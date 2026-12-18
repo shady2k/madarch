@@ -1,0 +1,353 @@
+# The milestone overview card (ALX-4533 / ALX-4536): original request, declared fields, stages and deduplicated
+# reachable work items with criteria, status, catalog-driven readiness, confirmations and open problems.
+template: milestone
+extends: entity
+records: [milestone]
+excludeSections: [editAuthored, diagram]
+sections:
+  - id: request
+    component: text
+    after: header
+    title: { en: Original request, ru: Исходный запрос }
+    query: |
+      originalRequest
+    params:
+      path: originalRequest.text
+      emptyText: { en: 'No words were recorded with this item.', ru: 'Слова, с которых началась веха, не записаны.' }
+  - id: details
+    replace: true
+    component: details
+    title: { en: Declared fields, ru: Объявленные поля }
+    query: |
+      details {
+        name
+        type
+        key
+        value
+        contested
+        assertions {
+          id
+          source { id kind label }
+          author { id kind label }
+          delegation { client confirmedBy }
+          recordedAt
+          validFrom
+          selected
+          value
+          evidence {
+            target { id kind label }
+            relation
+            locator
+            historicalValidity
+            currentApplicability
+            availability
+          }
+        }
+      }
+    params:
+      path: details
+      values:
+        status:
+          open: { en: Open, ru: Открыта }
+          in_progress: { en: In progress, ru: В работе }
+          blocked: { en: Blocked, ru: Заблокирована }
+          closed: { en: Closed, ru: Закрыта }
+          done: { en: Done, ru: Выполнена }
+          archived: { en: Archived, ru: В архиве }
+          deferred: { en: Deferred, ru: Отложена }
+          tombstone: { en: Tombstone, ru: Архивная метка }
+        priority:
+          p0: { en: Critical, ru: Критический }
+          p1: { en: High, ru: Высокий }
+          p2: { en: Normal, ru: Обычный }
+          p3: { en: Low, ru: Низкий }
+          p4: { en: Backlog, ru: Когда-нибудь }
+  - id: stages
+    component: table
+    after: details
+    'on': root
+    title: { en: Stages, ru: Этапы }
+    query: |
+      relatedHierarchy(
+        id: $id,
+        steps: [
+          { edge: "parent", direction: IN, optional: true },
+          { edge: "stage.contains", direction: OUT, optional: true },
+          { edge: "hasPart", direction: OUT, optional: true },
+          { edge: "partOf", direction: IN, optional: true }
+        ],
+        includeKinds: ["stage"],
+        maxDepth: 4,
+        first: $stages_first,
+        after: $stages_after
+      ) {
+        edges {
+          cursor
+          depth
+          viaEdge
+          node {
+            id
+            kind
+            label
+            trail {
+              id
+              kind
+              label
+            }
+            statusWorkflow {
+              field
+              statuses
+              satisfies
+            }
+            problems {
+              id
+              rule
+              fingerprint
+              reason
+              locator
+              relation
+            }
+            details {
+              name
+              type
+              key
+              value
+              contested
+              assertions {
+                id
+                selected
+                value
+                evidence {
+                  targetUid
+                  target {
+                    id
+                    kind
+                    label
+                  }
+                  relation
+                  locator
+                  historicalValidity
+                  currentApplicability
+                  availability
+                }
+              }
+            }
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+        totalCount
+      }
+    params:
+      path: '.'
+      pageSize: 20
+      emptyText: { en: 'No stages are linked to this milestone yet.', ru: 'С этой вехой пока не связаны этапы.' }
+      columns:
+        - label: { en: Stage, ru: Этап }
+          path: node.label
+        - label: { en: Criterion, ru: Критерий }
+          path: node.details
+          detailFields: [acceptance_criterion, criterion, done_criterion, outcome]
+          unspecified: { en: No criterion, ru: Критерий не задан }
+        - label: { en: Status, ru: Статус }
+          path: node.details
+          detailField: status
+          format: badge
+          unspecified: { en: Status not set, ru: Статус не задан }
+          values:
+            open: { en: Open, ru: Открыта }
+            in_progress: { en: In progress, ru: В работе }
+            blocked: { en: Blocked, ru: Заблокирована }
+            closed: { en: Closed, ru: Закрыта }
+            done: { en: Done, ru: Выполнена }
+            archived: { en: Archived, ru: В архиве }
+            deferred: { en: Deferred, ru: Отложена }
+            tombstone: { en: Tombstone, ru: Архивная метка }
+        - label: { en: Readiness, ru: Готовность }
+          path: node.statusWorkflow
+          format: readiness
+        - label: { en: Confirmations, ru: Подтверждения }
+          path: node.details
+          format: evidence
+        - label: { en: Problems, ru: Проблемы }
+          path: node.problems
+          format: problems
+  - id: workOverview
+    component: table
+    after: stages
+    'on': root
+    title: { en: Work in this milestone, ru: Работы в вехе }
+    query: |
+      relatedHierarchy(
+        id: $id,
+        steps: [
+          { edge: "parent", direction: IN, optional: true },
+          { edge: "stage.contains", direction: OUT, optional: true },
+          { edge: "task.contains", direction: OUT, optional: true },
+          { edge: "hasPart", direction: OUT, optional: true },
+          { edge: "partOf", direction: IN, optional: true }
+        ],
+        groupKinds: ["stage"],
+        excludeKinds: ["stage"],
+        maxDepth: 4,
+        first: $workOverview_first,
+        after: $workOverview_after
+      ) {
+        edges {
+          cursor
+          depth
+          viaEdge
+          group {
+            id
+            kind
+            label
+          }
+          node {
+            id
+            kind
+            label
+            trail {
+              id
+              kind
+              label
+            }
+            statusWorkflow {
+              field
+              statuses
+              satisfies
+            }
+            problems {
+              id
+              rule
+              fingerprint
+              reason
+              locator
+              relation
+            }
+            details {
+              name
+              type
+              key
+              value
+              contested
+              assertions {
+                id
+                selected
+                value
+                evidence {
+                  targetUid
+                  target {
+                    id
+                    kind
+                    label
+                  }
+                  relation
+                  locator
+                  historicalValidity
+                  currentApplicability
+                  availability
+                }
+              }
+            }
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+        totalCount
+      }
+    params:
+      path: '.'
+      pageSize: 50
+      emptyText: { en: 'No tasks or work items are linked to this milestone yet.', ru: 'С этой вехой пока не связаны задачи и работы.' }
+      columns:
+        - label: { en: Item, ru: Задача }
+          path: node.label
+        - label: { en: Kind, ru: Вид }
+          path: node.kind
+          format: kind
+        - label: { en: Stage, ru: Этап }
+          path: group.label
+          entityPath: group
+          unspecified: { en: Direct, ru: Прямая связь }
+        - label: { en: Criterion, ru: Критерий }
+          path: node.details
+          detailFields: [done_criterion, acceptance_criterion, criterion, outcome]
+          unspecified: { en: No criterion, ru: Критерий не задан }
+        - label: { en: Status, ru: Статус }
+          path: node.details
+          detailField: status
+          format: badge
+          unspecified: { en: Status not set, ru: Статус не задан }
+          values:
+            open: { en: Open, ru: Открыта }
+            in_progress: { en: In progress, ru: В работе }
+            blocked: { en: Blocked, ru: Заблокирована }
+            closed: { en: Closed, ru: Закрыта }
+            done: { en: Done, ru: Выполнена }
+            archived: { en: Archived, ru: В архиве }
+            deferred: { en: Deferred, ru: Отложена }
+            tombstone: { en: Tombstone, ru: Архивная метка }
+        - label: { en: Readiness, ru: Готовность }
+          path: node.statusWorkflow
+          format: readiness
+        - label: { en: Confirmations, ru: Подтверждения }
+          path: node.details
+          format: evidence
+        - label: { en: Problems, ru: Проблемы }
+          path: node.problems
+          format: problems
+  - id: comments
+    component: table
+    after: backlinks
+    'on': root
+    title: { en: Comments, ru: Комментарии }
+    query: |
+      related(id: $id, edge: "appliesTo", inverse: true, kinds: ["comment"], orderBy: [{field: "createdAt"}], first: $comments_first, after: $comments_after) {
+        edges {
+          node {
+            id
+            kind
+            label
+            ... on KindComment {
+              body
+              createdAt
+              author: commentAuthor(first: 1) {
+                edges {
+                  node {
+                    node {
+                      id
+                      kind
+                      label
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+        totalCount
+      }
+    params:
+      path: '.'
+      pageSize: 20
+      emptyText: { en: 'Nothing has been said on this item yet.', ru: 'По этой вехе пока ничего не сказано.' }
+      columns:
+        - label: { en: Comment, ru: Комментарий }
+          path: node.body
+        - label: { en: Author, ru: Автор }
+          path: node.author.edges.0.node.node.label
+        - label: { en: Written, ru: Написан }
+          path: node.createdAt
+          format: date
+  - id: outgoing
+    title: { en: Links, ru: Связи }
+  - id: backlinks
+    title: { en: Linked from, ru: Ссылаются }

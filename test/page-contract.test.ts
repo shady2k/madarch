@@ -187,11 +187,11 @@ describe('the starter templates', () => {
   // compose against the starter schema — the list over `instances` and the card over the entity — and neither writes.
   describe('the tracker pages', () => {
     // The graph's own kind names, which a record template binds; the kind's catalogue entry goes by `local.<kind>`.
-    const WORK_KINDS = ['native-task', 'task', 'epic', 'feature', 'milestone', 'stage'];
+    const WORK_KINDS = ['native-task', 'task', 'epic', 'feature', 'stage'];
     const tracker: Bootstrap = {
       ...bootstrap,
-      templates: ['entity', 'catalogue-entity', 'native-task', 'catalogue-native-task'].map((name) => ({ name, body: body(name) })),
-      recordTemplates: WORK_KINDS.map((kind) => ({ kind, template: 'native-task' })),
+      templates: ['entity', 'catalogue-entity', 'native-task', 'catalogue-native-task', 'milestone'].map((name) => ({ name, body: body(name) })),
+      recordTemplates: [...WORK_KINDS.map((kind) => ({ kind, template: 'native-task' })), { kind: 'milestone', template: 'milestone' }],
       ownTemplates: [{ id: '00000000-0000-0000-0000-000000000007', template: 'catalogue-native-task' }],
     };
     const card = (kind: string) => composePage(tracker, { kind, id: '00000000-0000-0000-0000-000000000008' });
@@ -214,6 +214,16 @@ describe('the starter templates', () => {
           failures.push(`${kind}: the card's sections are ${page.sections.map((section) => section.id).join(',')}`);
         }
       }
+      const milestone = card('milestone');
+      expect(milestone.findings).toEqual([]);
+      expect(milestone.template).toBe('milestone');
+      expect(validate(schema, parse(milestone.operation)).map((error) => error.message)).toEqual([]);
+      expect(milestone.operation).toMatch(/\boriginalRequest\b/u);
+      expect(milestone.operation).toMatch(/\brelatedHierarchy\b/u);
+      expect(milestone.operation).toMatch(/\bstatusWorkflow\b/u);
+      expect(milestone.operation).toMatch(/\bproblems\b/u);
+      expect(milestone.sections.some((section) => section.component === 'authored')).toBe(false);
+      expect(milestone.sections.map((section) => section.id)).toEqual(['header', 'request', 'details', 'stages', 'workOverview', 'outgoing', 'backlinks', 'comments']);
       expect(failures).toEqual([]);
     });
 

@@ -4,7 +4,7 @@
 # through the `madarch work` commands.
 template: native-task
 extends: entity
-records: [native-task, task, epic, feature, milestone, stage]
+records: [native-task, task, epic, feature, stage]
 # The authored edit form is a write, and the picture of a work item's neighbourhood is no part of its card.
 excludeSections: [editAuthored, diagram]
 sections:

@@ -28,6 +28,12 @@ export interface NavigationKind {
   readonly purpose: string | null;
   /** The roles the kind is meant for (`audience:`), or null for every role. */
   readonly audience: readonly string[] | null;
+  /** Declared status workflow (field, allowed statuses and completion states), if any. */
+  readonly statusWorkflow?: {
+    readonly field: string;
+    readonly statuses: readonly string[];
+    readonly satisfies: readonly string[] | null;
+  } | null;
 }
 
 /** One group of the navigation: the manifest's own words for it, the group it stands under and whether it opens. */
@@ -72,7 +78,7 @@ export const BOOTSTRAP_QUERY = `query Bootstrap($lang: String) {
   navigation(lang: $lang) {
     product
     groups { name labels short open parent }
-    kinds { kind one many definition taken authored group nav count entryId purpose audience }
+    kinds { kind one many definition taken authored group nav count entryId purpose audience statusWorkflow { field statuses satisfies } }
     purposes { id labels }
   }
 }`;
@@ -82,7 +88,7 @@ export const NAVIGATION_QUERY = `query Navigation($lang: String) {
   navigation(lang: $lang) {
     product
     groups { name labels short open parent }
-    kinds { kind one many definition taken authored group nav count entryId purpose audience }
+    kinds { kind one many definition taken authored group nav count entryId purpose audience statusWorkflow { field statuses satisfies } }
     purposes { id labels }
   }
 }`;

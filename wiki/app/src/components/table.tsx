@@ -16,7 +16,7 @@ import { FilterBar, FilterCount, FilterField, FilterSearchInput, PaginationBar, 
 import { Input } from './ui/input.js';
 import { useRecordActions } from './ui/page-actions.js';
 import { Table, TableBody, TableCell, TableClampedText, TableCodeLink, TableCodeText, TableDateText, TableEmptyState, TableHead, TableHeader, TableMutedDash, TablePrimaryLink, TableRow, TableSortButton } from './ui/table.js';
-import { Paragraph, TextLink } from './ui/typography.js';
+import { Metadata, Paragraph, TextLink } from './ui/typography.js';
 import { at, dateOf, formatValue, hostOf, localized } from './format.js';
 import { CommitLine, isCommit, type CommitNode } from './commit.js';
 import { edgesOf, entityHref, nextOf, qualifiedLabel, rowKey, rowKeys, totalOf } from './connection.js';
@@ -27,12 +27,37 @@ import { prepareAddress } from '../address.js';
 import { postQuery } from '../client.js';
 import type { SectionContext } from './types.js';
 
+interface EvidenceEntryView {
+  readonly targetUid?: string;
+  readonly target?: Readonly<Record<string, unknown>> | null;
+  readonly relation?: string;
+  readonly locator?: unknown;
+  readonly historicalValidity?: string;
+  readonly currentApplicability?: string;
+  readonly availability?: string;
+}
+
+interface DetailAssertionView {
+  readonly id?: string;
+  readonly selected?: boolean;
+  readonly value?: unknown;
+  readonly evidence?: readonly EvidenceEntryView[];
+}
+
 interface DetailEntry {
   readonly name: string;
   readonly label?: string | null;
   readonly type: string;
   readonly key?: boolean;
+  readonly contested?: boolean;
   readonly value?: unknown;
+  readonly assertions?: readonly DetailAssertionView[];
+}
+
+interface StatusWorkflowView {
+  readonly field: string;
+  readonly statuses: readonly string[];
+  readonly satisfies: readonly string[] | null;
 }
 
 interface Column {
@@ -58,8 +83,8 @@ interface Column {
   readonly total?: { readonly of?: unknown; readonly completePath?: unknown };
   /** The words a cell shows when it holds nothing, so a column the graph states no field for still says so. */
   readonly unspecified?: unknown;
-  /** Auto-derived column metadata (never written in templates). */
   readonly detailField?: string;
+  readonly detailFields?: readonly string[];
   readonly codeLink?: boolean;
   readonly primaryTitle?: boolean;
   readonly autoKind?: 'badge' | 'date' | 'clamped' | 'number';
@@ -83,6 +108,8 @@ const COMMON_VALUE_TOKENS: Readonly<Record<string, Readonly<{ en: string; ru: st
   closed: { en: 'Closed', ru: 'Закрыта' },
   done: { en: 'Done', ru: 'Выполнена' },
   archived: { en: 'Archived', ru: 'В архиве' },
+  deferred: { en: 'Deferred', ru: 'Отложена' },
+  tombstone: { en: 'Tombstone', ru: 'Архивная метка' },
   p0: { en: 'Critical', ru: 'Критический' },
   p1: { en: 'High', ru: 'Высокий' },
   p2: { en: 'Normal', ru: 'Обычный' },
@@ -212,8 +239,60 @@ function columnTotal(column: Column, row: Readonly<Record<string, unknown>>): nu
   return Number.isFinite(sum) ? sum : undefined;
 }
 
+function statusWorkflowOfRow(row: Readonly<Record<string, unknown>>, context: SectionContext): StatusWorkflowView | null {
+  const node = (row['node'] ?? row) as Record<string, unknown>;
+  const inline = node['statusWorkflow'];
+  if (inline !== null && typeof inline === 'object' && typeof (inline as StatusWorkflowView).field === 'string') {
+    return inline as StatusWorkflowView;
+  }
+  const kind = typeof node['kind'] === 'string' ? node['kind'] : undefined;
+  const fromNav = kind === undefined ? undefined : context.navigation?.kinds.find((one) => one.kind === kind)?.statusWorkflow;
+  return fromNav ?? null;
+}
+
+function isUsableEvidence(entry: EvidenceEntryView): boolean {
+  const availability = String(entry.availability ?? '').toUpperCase();
+  const historical = String(entry.historicalValidity ?? '').toUpperCase();
+  const current = String(entry.currentApplicability ?? '').toUpperCase();
+  return availability !== 'UNAVAILABLE' && historical !== 'INVALID' && current !== 'STALE' && current !== 'ENDED';
+}
+
+function confirmationEvidenceOfRow(column: Column, row: Readonly<Record<string, unknown>>, workflow: StatusWorkflowView | null): readonly EvidenceEntryView[] {
+  const candidateFields = [
+    ...(column.detailField === undefined ? [] : [column.detailField]),
+    ...(workflow === null ? [] : [workflow.field]),
+    ...(Array.isArray(column.detailFields) ? column.detailFields : []),
+    'status',
+  ];
+  let chosen: DetailEntry | undefined;
+  for (const fieldName of candidateFields) {
+    const entry = detailOf(row, fieldName);
+    if (entry !== undefined) { chosen = entry; break; }
+  }
+  if (chosen === undefined || !Array.isArray(chosen.assertions)) return [];
+  const selected = chosen.assertions.filter((item) => item.selected !== false);
+  const seen = new Set<string>();
+  const collected: EvidenceEntryView[] = [];
+  for (const assertion of selected) {
+    for (const item of assertion.evidence ?? []) {
+      const key = `${item.targetUid ?? ''}\u0000${item.relation ?? ''}\u0000${JSON.stringify(item.locator ?? null)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      collected.push(item);
+    }
+  }
+  return collected;
+}
+
 function columnValue(column: Column, row: Readonly<Record<string, unknown>>): unknown {
   if (column.detailField !== undefined) return detailOf(row, column.detailField)?.value;
+  if (Array.isArray(column.detailFields)) {
+    for (const name of column.detailFields) {
+      const entry = detailOf(row, name);
+      if (entry !== undefined && hasValue(entry.value)) return entry.value;
+    }
+    return undefined;
+  }
   return column.total === undefined ? at(row, column.path) : columnTotal(column, row);
 }
 function isNumeric(column: Column): boolean {
@@ -449,7 +528,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
     const key = rowSource === undefined ? undefined : row[rowSource.key];
     return key == null ? rowKey(row) : JSON.stringify(key);
   });
-  const columnKeys = rowKeys(columns, column => JSON.stringify([column.path, column.detailField, column.label]));
+  const columnKeys = rowKeys(columns, column => JSON.stringify([column.path, column.detailField, column.detailFields, column.format, column.label]));
   const body: ReactNode[][] = rows.map((row) => {
     const href = hrefOf(row) ?? (rowSource === undefined ? undefined : source.links.get(row[rowSource.key]));
     return columns.map((column, index) => {
@@ -469,6 +548,86 @@ export function TableSection({ context }: { readonly context: SectionContext }):
       }
       if (column.format === 'source' && column.sourceRepositoryKind !== undefined) {
         return <RetainedSourceLink context={context} evidence={selectedEvidence(value)} trail={at(row['node'] ?? row, 'trail')} repositoryKind={column.sourceRepositoryKind} />;
+      }
+      if (column.format === 'kind') {
+        const kindName = typeof value === 'string' ? value : '';
+        if (kindName === '') return localized(column.unspecified, language) ?? <TableMutedDash />;
+        const navKind = context.navigation?.kinds.find((one) => one.kind === kindName);
+        return <Badge variant="neutral">{navKind?.one ?? kindName}</Badge>;
+      }
+      if (column.format === 'readiness') {
+        const workflow = statusWorkflowOfRow(row, context);
+        if (workflow === null || !Array.isArray(workflow.satisfies)) {
+          return <Metadata>{t('knowledge.readiness.notDeclared')}</Metadata>;
+        }
+        const statusEntry = detailOf(row, workflow.field);
+        if (statusEntry?.contested === true) {
+          return <Badge variant="key">{t('knowledge.readiness.contested')}</Badge>;
+        }
+        const statusValue = statusEntry?.value;
+        if (typeof statusValue !== 'string' || statusValue === '') {
+          return <Metadata>{t('knowledge.readiness.statusMissing')}</Metadata>;
+        }
+        if (!workflow.satisfies.includes(statusValue)) {
+          return <Badge variant="outline">{t('knowledge.readiness.notReady')}</Badge>;
+        }
+        const evidence = confirmationEvidenceOfRow(column, row, workflow);
+        if (!evidence.some(isUsableEvidence)) {
+          return <Badge variant="key">{t('knowledge.readiness.unverified')}</Badge>;
+        }
+        return <Badge variant="solid">{t('knowledge.readiness.ready')}</Badge>;
+      }
+      if (column.format === 'evidence') {
+        const workflow = statusWorkflowOfRow(row, context);
+        const evidence = confirmationEvidenceOfRow(column, row, workflow);
+        if (evidence.length === 0) {
+          return <Metadata>{localized(column.unspecified, language) ?? t('knowledge.evidence.none')}</Metadata>;
+        }
+        const rowTrail = at(row['node'] ?? row, 'trail');
+        return <InlineGroup flush>{evidence.map((entry, idx) => {
+          const targetObj = entry.target ?? undefined;
+          const addr = targetObj == null ? undefined : entityHref(targetObj);
+          const loc = entry.locator !== null && typeof entry.locator === 'object' ? entry.locator as Record<string, unknown> : undefined;
+          const locText = typeof loc?.['path'] === 'string'
+            ? `${String(loc['path'])}${typeof loc['lineStart'] === 'number' ? `:${String(loc['lineStart'])}` : ''}`
+            : undefined;
+          const label = typeof targetObj?.['label'] === 'string' && targetObj['label'] !== ''
+            ? String(targetObj['label'])
+            : locText ?? String(entry.targetUid ?? entry.relation ?? '');
+          const avail = String(entry.availability ?? '').toUpperCase();
+          const hist = String(entry.historicalValidity ?? '').toUpperCase();
+          const curr = String(entry.currentApplicability ?? '').toUpperCase();
+          const stateBadge = avail === 'UNAVAILABLE'
+            ? <Badge variant="attention">{t('knowledge.evidence.unavailable')}</Badge>
+            : hist === 'INVALID'
+              ? <Badge variant="attention">{t('knowledge.evidence.invalid')}</Badge>
+              : curr === 'STALE'
+                ? <Badge variant="key">{t('knowledge.evidence.stale')}</Badge>
+                : curr === 'ENDED'
+                  ? <Badge variant="key">{t('knowledge.evidence.ended')}</Badge>
+                  : null;
+          const node = addr !== undefined
+            ? <TextLink href={context.base + addr} {...follow(context.open, context.base + addr)}>{label}</TextLink>
+            : (locText !== undefined && column.sourceRepositoryKind !== undefined
+              ? <RetainedSourceLink context={context} evidence={entry} trail={rowTrail} repositoryKind={column.sourceRepositoryKind} />
+              : <Metadata>{label}</Metadata>);
+          return <Fragment key={idx}>{idx > 0 ? ' · ' : null}{node}{stateBadge !== null ? <>{' '}{stateBadge}</> : null}</Fragment>;
+        })}</InlineGroup>;
+      }
+      if (column.format === 'problems') {
+        const list = Array.isArray(value) ? value as Record<string, unknown>[] : [];
+        if (list.length === 0) {
+          return <Metadata>{localized(column.unspecified, language) ?? t('knowledge.problemsCell.none')}</Metadata>;
+        }
+        return <InlineGroup flush>{list.map((problem, idx) => {
+          const rule = String(problem['rule'] ?? '');
+          const reason = String(problem['reason'] ?? '');
+          const key = typeof problem['id'] === 'string' ? problem['id'] : String(idx);
+          return <InlineGroup key={key} flush>
+            <Badge variant="attention">{rule}</Badge>
+            {reason !== '' ? <Metadata>{reason}</Metadata> : null}
+          </InlineGroup>;
+        })}</InlineGroup>;
       }
       const format = isFieldFormat(column.format) ? column.format : 'text';
       if (format === 'commit' && isCommit(value)) {
@@ -536,7 +695,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
           ? <TableCodeLink href={context.base + href} {...follow(context.open, context.base + href)}>{written}</TableCodeLink>
           : <TableCodeText>{written}</TableCodeText>;
       }
-      if (column.autoKind === 'badge') {
+      if (column.autoKind === 'badge' || column.format === 'badge') {
         if (written === '') return <TableMutedDash />;
         return <Badge variant={typeof value === 'string' && ACTIVE_STATUS_TOKENS.has(value) ? 'solid' : 'outline'}>{written}</Badge>;
       }
