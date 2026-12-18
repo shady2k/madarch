@@ -396,6 +396,7 @@ test('ALX-174 catalogue reads preserve sub-millisecond cutoffs across startup', 
       const query = tx.query;
       const cutoffs: string[] = [];
       let installationReads = 0;
+      let installationStampReads = 0;
       let lastReadCutoff: string | undefined;
       tx.query = async (sql, values) => {
         const result = await query.call(tx, sql, values);
@@ -409,6 +410,7 @@ test('ALX-174 catalogue reads preserve sub-millisecond cutoffs across startup', 
           installationReads++;
           expect(sql).not.toContain('r.recorded_at<=');
         }
+        if (sql.includes('AS valid_window_ok') && sql.includes('AS subject_max_edge_id')) installationStampReads++;
         if (!installationRead && sql.includes('WITH RECURSIVE context_path') && !sql.startsWith('SELECT marker.value') && cutoffs.length > 0) {
           const cutoff = cutoffs.at(-1)!;
           // A parameterized selector keeps the cutoff out of the SQL text; either place must carry it unchanged.
@@ -429,11 +431,19 @@ test('ALX-174 catalogue reads preserve sub-millisecond cutoffs across startup', 
         return result as never;
       };
       const first = await startupBinding(tx, withManifestContract(EMPTY_CONTRACT), 'manifest');
+      // An empty store creates the initial installation without a full installation read, then records its stamp.
+      expect(installationReads).toBe(0);
+      expect(installationStampReads).toBe(1);
       const second = await startupBinding(tx, withManifestContract(EMPTY_CONTRACT), 'manifest');
       expect(second.binding.sourceUid).toBe(first.binding.sourceUid);
+      // Repeat startupBinding hits the transaction cache through the stamp check instead of re-reading the installation.
+      expect(installationReads).toBe(0);
+      expect(installationStampReads).toBe(2);
       const borrowed: typeof owner = { ...owner, transaction: async (_kind, body) => await body(tx) };
       expect(await publishValidatedManifests(borrowed, validated)).toBeGreaterThan(0);
-      expect(installationReads).toBeGreaterThanOrEqual(2);
+      // Publication hits the cache until writeProductEntity mutates the product subject, triggering one full re-read.
+      expect(installationReads).toBe(1);
+      expect(installationStampReads).toBeGreaterThan(2);
       expect(cutoffs.length).toBeGreaterThan(2);
     });
   } finally { await owner.close(); }
