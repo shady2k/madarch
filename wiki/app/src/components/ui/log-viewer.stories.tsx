@@ -155,29 +155,54 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+function momentOf(value: string): number | undefined {
+  if (value === '') return undefined;
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? at : undefined;
+}
+
+function summaryOf(template: string | undefined, shown: number, total: number): string | undefined {
+  if (template === undefined) return undefined;
+  const match = template.match(/^(\d+) shown of (\d+) scanned$/);
+  if (match === null) return template;
+  const scanned = Math.max(Number(match[2]), total);
+  return `${String(shown)} shown of ${String(scanned)} scanned`;
+}
+
 export const Default: Story = {
   render: function Render(args) {
     const [filters, setFilters] = useState(args.filters);
     const [live, setLive] = useState(args.live);
     useEffect(() => { setFilters(args.filters); }, [args.filters]);
     useEffect(() => { setLive(args.live); }, [args.live]);
-    const filtered = useMemo(() => args.entries.filter((entry) => {
-      if (filters.source !== '' && entry.source !== filters.source) return false;
-      if (filters.level !== '' && entry.level !== filters.level) return false;
-      if (filters.run !== '' && entry.run !== filters.run) return false;
+    const filtered = useMemo(() => {
+      const fromAt = momentOf(filters.from);
+      const toAt = momentOf(filters.to);
       const needle = filters.query.trim().toLowerCase();
-      if (needle !== '') {
-        const haystack = `${entry.message}\n${entry.raw ?? ''}\n${entry.detail ?? ''}`.toLowerCase();
-        if (!haystack.includes(needle)) return false;
-      }
-      return true;
-    }), [args.entries, filters]);
+      return args.entries.filter((entry) => {
+        if (filters.source !== '' && entry.source !== filters.source) return false;
+        if (filters.level !== '' && entry.level !== filters.level) return false;
+        if (filters.run !== '' && entry.run !== filters.run) return false;
+        if (fromAt !== undefined || toAt !== undefined) {
+          const entryAt = entry.at === null ? undefined : momentOf(entry.at);
+          if (fromAt !== undefined && (entryAt === undefined || entryAt < fromAt)) return false;
+          if (toAt !== undefined && (entryAt === undefined || entryAt > toAt)) return false;
+        }
+        if (needle !== '') {
+          const haystack = `${entry.message}\n${entry.raw ?? ''}\n${entry.detail ?? ''}`.toLowerCase();
+          if (!haystack.includes(needle)) return false;
+        }
+        return true;
+      });
+    }, [args.entries, filters]);
+    const summary = summaryOf(args.summary, filtered.length, args.entries.length);
     return (
       <LogViewer
         {...args}
         entries={filtered}
         filters={filters}
         live={live}
+        summary={summary}
         onFilters={(next) => { setFilters(next); args.onFilters(next); }}
         onLive={(next) => { setLive(next); args.onLive(next); }}
       />

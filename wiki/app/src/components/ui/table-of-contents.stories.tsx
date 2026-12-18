@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { KitNarrow } from './kit-preview.js';
 import { ResponsiveContents, TableOfContents, type ContentsItem } from './table-of-contents.js';
 import { PageSection, Paragraph, SectionTitle, Stack } from './typography.js';
 
@@ -29,6 +28,14 @@ const meta = {
     title: { control: 'text' },
     activeId: { control: 'select', options: ['overview', 'schema', 'tables', 'indexes', 'decisions'] },
     className: { control: 'text' },
+  },
+  parameters: {
+    viewport: {
+      options: {
+        desktop: { name: 'Desktop (1440 px)', styles: { width: '1440px', height: '900px' } },
+        phone: { name: 'Phone (390 px)', styles: { width: '390px', height: '844px' } },
+      },
+    },
   },
 } satisfies Meta<typeof TableOfContents>;
 
@@ -83,9 +90,6 @@ export const Responsive: Story = {
 };
 
 export const Narrow: Story = {
-  render: (args) => (
-    <KitNarrow>
-      <ResponsiveContents title={args.title} items={args.items} />
-    </KitNarrow>
-  ),
+  ...Responsive,
+  globals: { viewport: { value: 'phone', isRotated: false } },
 };
