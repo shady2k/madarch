@@ -1282,12 +1282,17 @@ const QUEUE_ROLES = ['work-queue', 'work-queue-group', 'subtree-hold', 'priority
  * The task's own predecessor hash separately guards its replacement.
  */
 function decemberQueueUpgrade(folder: string, catalogPath: string, document: Document, prints: string[]): PendingStarterKindUpdate[] {
-  if (QUEUE_ROLES.every(role => document.hasIn(['semantic-bindings', role]))) return [];
   const taskPath = join(folder, DECEMBER_TASK);
   const task = lstatSync(taskPath, { throwIfNoEntry: false });
   if (!task?.isFile() || realpathSync(dirname(taskPath)) !== dirname(taskPath)) return [];
   const held = readFileSync(taskPath);
   if (!held.toString('utf8').startsWith('id: practice.product-task\n')) return [];
+  const currentTask = CATALOG_FILES['work/execution/task.yaml']!
+    .replace(/^id: .+$/m, 'id: practice.product-task');
+  if (held.equals(Buffer.from(currentTask))) return [];
+  const oldTask = createHash('sha256').update(held).digest('hex') ===
+    '565cf46f82eb4e6a92a4a94c4efc6888057f4b83a0a5d502fb8819d14e8dfbd4';
+  if (!oldTask && QUEUE_ROLES.every(role => document.hasIn(['semantic-bindings', role]))) return [];
 
   const paths = workingTreeFiles(folder).filesBelow('madarch/kinds')
     .filter(path => kindDeclarationAtPath(path) !== undefined && !DECEMBER_QUEUE_KINDS.some(added => added === path))
@@ -1298,14 +1303,10 @@ function decemberQueueUpgrade(folder: string, catalogPath: string, document: Doc
     return [];
   }
 
-  if (createHash('sha256').update(held).digest('hex') !==
-      '565cf46f82eb4e6a92a4a94c4efc6888057f4b83a0a5d502fb8819d14e8dfbd4') {
-    // A migrated task keeps its old ID. Its installed roles prevent a second upgrade.
+  if (!oldTask) {
     throw new Error(`${taskPath}:1: the December queue upgrade requires the unchanged starter task declaration`);
   }
 
-  const currentTask = CATALOG_FILES['work/execution/task.yaml']!
-    .replace(/^id: .+$/m, 'id: practice.product-task');
   return [
     { path: taskPath, current: currentTask, held, mode: task.mode & 0o777 },
     ...DECEMBER_QUEUE_KINDS.map(relative => {
