@@ -11,6 +11,10 @@ const meta = {
     size: 'default',
   },
   argTypes: {
+    children: { control: 'text' },
+    fit: { control: 'boolean' },
+    disabled: { control: 'boolean' },
+    disabledReason: { control: 'text' },
     variant: { control: 'select', options: ['default', 'outline', 'ghost', 'link'] },
     size: { control: 'select', options: ['default', 'sm', 'content', 'icon', 'icon-sm'] },
   },
@@ -18,6 +22,8 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const Default: Story = { args: { disabled: false, disabledReason: 'This control is disabled', fit: false } };
 
 export const Variants: Story = {
   render: () => (

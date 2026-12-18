@@ -9,12 +9,16 @@ const meta = {
     children: 'Active',
   },
   argTypes: {
+    children: { control: 'text' },
+    status: { control: 'boolean' },
     variant: { control: 'select', options: ['outline', 'solid', 'neutral', 'arch', 'code', 'proc', 'key', 'attention'] },
   },
 } satisfies Meta<typeof Badge>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const Default: Story = { args: { variant: 'outline', status: false } };
 
 export const Variants: Story = {
   render: () => (

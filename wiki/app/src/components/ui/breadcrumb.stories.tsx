@@ -4,10 +4,20 @@ import { PageBreadcrumb } from './breadcrumb.js';
 const meta = {
   title: 'v4/Breadcrumb',
   component: PageBreadcrumb,
+  argTypes: {
+    label: { control: 'text' },
+  },
 } satisfies Meta<typeof PageBreadcrumb>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  args: {
+    label: 'Breadcrumb',
+    items: [{ label: 'Tables', href: '#tables' }, { label: 'public.orders' }],
+  },
+};
 
 export const PageTrail: Story = {
   args: {

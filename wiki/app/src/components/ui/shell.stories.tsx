@@ -69,6 +69,9 @@ function ShellExample({ initiallyCollapsed = false }: { readonly initiallyCollap
 const meta = {
   title: 'v4/Shell',
   component: ShellExample,
+  argTypes: {
+    initiallyCollapsed: { control: 'boolean' },
+  },
   parameters: {
     viewport: {
       options: {
@@ -81,6 +84,11 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  args: { initiallyCollapsed: false },
+  render: (args) => <ShellExample key={String(args.initiallyCollapsed)} {...args} />,
+};
 
 export const Desktop: Story = {
   globals: { viewport: { value: 'desktop', isRotated: false } },

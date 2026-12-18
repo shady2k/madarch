@@ -4,10 +4,16 @@ import { SyntaxToken } from './syntax-token.js';
 const meta = {
   title: 'v4/Syntax Token',
   component: SyntaxToken,
+  argTypes: {
+    children: { control: 'text' },
+    fontStyle: { control: 'select', options:[0, 1, 2, 3, 4, 5, 6, 7] },
+  },
 } satisfies Meta<typeof SyntaxToken>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const Default: Story = { args: { children: 'CREATE', colors: { color: 'var(--syntax-keyword)' }, fontStyle: 0 } };
 
 export const Tokens: Story = {
   args: { colors: {} },
