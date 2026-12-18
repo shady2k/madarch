@@ -74,7 +74,7 @@ function failedKinds(runs: readonly FillRunSummary[]): Set<string> {
     for (const group of run.groups) {
       if (seen.has(group.kind)) continue;
       seen.add(group.kind);
-      if (group.phase === 'failed' || group.phase === 'cancelled') failed.add(group.kind);
+      if (group.phase === 'failed') failed.add(group.kind);
     }
   }
   return failed;

@@ -260,11 +260,10 @@ test('a published repository inventory keeps riding beside the file, and the fil
     const inventory = (repository.edges ?? []).find(edge => edge.kind === 'code.blob-about' && edge.to.kind === 'code.repository')!.from as EntityRef;
     expect(blobOf(repository, inventory.key['digest'])?.values?.['content']).toBeString();
     const result = await diskExtract({ ...unit(root, pin, [{ path: LARGE }]), inputs: { ...(unit(root, pin, [{ path: LARGE }]).inputs as object), inventoryDigests: { fixture: inventory.key['digest'] } } } as unknown as Unit, context());
-    // With the inventory published, the placement edge stands on it: where a file sits belongs to the tree.
-    expect((result.edges ?? []).filter(edge => edge.kind === 'code.contains').every(edge => edge.evidence?.target.key['digest'] === inventory.key['digest'])).toBe(true);
-    // What the file itself is stands on its own row, published here with the edge that ties it to the file — the same
-    // support a binary blob stands on, never a text of its own.
+    // What the file and its placement edge stand on is the file's own row, published here with the edge that ties it to
+    // the file — so an unchanged file keeps its placement and row evidence even when a sibling moves.
     const row = JSON.stringify([[LARGE, git('rev-parse', `${pin}:${LARGE}`)]]);
+    expect((result.edges ?? []).filter(edge => edge.kind === 'code.contains').every(edge => edge.evidence?.target.key['digest'] === digestOf(row))).toBe(true);
     expect(fileOf(result, LARGE)!.evidence?.target.key['digest']).toBe(digestOf(row));
     expect(blobOf(result, digestOf(row))?.values?.['content']).toBe(row);
     expect((result.edges ?? []).some(edge => edge.kind === 'code.blob-about' && String(edge.from.key['digest']) === digestOf(row) && edge.to.kind === 'code.file' && edge.to.key['path'] === LARGE)).toBe(true);
@@ -298,8 +297,8 @@ test('a sibling that moves leaves an unchanged large file citing the same file-l
     const second = await filesOf(git('rev-parse', 'HEAD'));
     const secondInventory = await inventoryOf(git('rev-parse', 'HEAD'));
     expect(secondInventory.digest).not.toBe(firstInventory.digest);
-    // The placement evidence moved with the inventory, and the file's own evidence did not: the same row, cited again.
-    expect((second.edges ?? []).filter(edge => edge.kind === 'code.contains').map(edge => String(edge.evidence?.target.key['digest']))).not.toContain(digestOf(row));
+    // Both the placement edge and the file's own evidence keep the unchanged row rather than rotating with the inventory.
+    expect((second.edges ?? []).filter(edge => edge.kind === 'code.contains' && edge.to.key['path'] === LARGE).map(edge => String(edge.evidence?.target.key['digest']))).toEqual([digestOf(row)]);
     expect(fileOf(second, LARGE)!.evidence?.target).toEqual(fileOf(first, LARGE)!.evidence?.target);
     expect(fileOf(second, LARGE)!.evidence?.target.key['digest']).toBe(digestOf(row));
     // What makes that evidence current is the support the fill publishes again: the row and the edge to its file.
@@ -341,7 +340,7 @@ test('disk upgrades keep the old proof current and publish both sides of the tex
       for (const name of ['glob.ts', 'package.json', 'bun.lock', 'node_modules']) rmSync(join(previousDisk, name), { recursive: true, force: true });
       writeFileSync(join(previousDisk, 'plugin.json'), readFileSync(join(import.meta.dir, 'fixtures/glob-legacy/disk-plugin.json.txt')));
       writeFileSync(join(previousDisk, 'reader.ts'), readFileSync(join(import.meta.dir, 'fixtures/glob-legacy/disk-reader.ts.txt')));
-      for (const name of ['main.ts', 'partition.ts']) {
+      for (const name of ['contract.json', 'main.ts', 'partition.ts']) {
         writeFileSync(join(previousDisk, name), readFileSync(join(import.meta.dir, 'fixtures/alx2935', `disk-${name}.txt`)));
       }
       const previousClosure = closureOf(previousDisk);

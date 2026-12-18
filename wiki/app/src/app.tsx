@@ -508,7 +508,7 @@ export function App(): ReactElement {
     const unknown = notice.moved === undefined && notice.kinds === undefined && notice.structure !== true;
     const catalogue = !unknown && noticeMoves(notice, 'catalogue');
     const fact = !unknown && noticeMoves(notice, 'fact');
-    if (catalogue || fact) problems.reload();
+    if (unknown || catalogue || fact) problems.reload();
     const kinds = notice.kinds;
     const shows = pageKinds.current;
     const whole = kinds !== undefined && kinds.length > 0 && notice.fact !== undefined;

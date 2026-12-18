@@ -167,6 +167,10 @@
     "language": "Choose language"
   },
   "knowledge": {
+    "stoppedTitle": "Fill stopped by user",
+    "stoppedDescription": "The last fill was stopped before finishing, so the graph holds partial or older source facts.",
+    "partialTitle": "Graph updated partially",
+    "partialDescription": "Part of the fill did not complete, so the wiki does not cover the full selected revision yet.",
     "facets": {
       "arch": "Architecture",
       "code": "Code",
@@ -1690,6 +1694,7 @@
     "tableFind": "Find"
   },
   "loop": {
+    "problemsUpdating": "Updating problems summary…",
     "questionsTitle": "Questions",
     "problemsTitle": "Problems",
     "questionsIntro": "What the agent could not settle from the code and the documents: two sources that disagree, a word used two ways, behaviour no document describes. Answer one; the next refresh edits the pages it touches and the question shows as closed by that rewrite.",
@@ -1897,6 +1902,7 @@
     "problemTaskCreated": "Task {{title}} created.",
     "problemDismissedCount": "{{count}} marked as not a problem.",
     "rule": {
+      "evidence-applicability": "Evidence applicability",
       "dependency.cycle": "Dependency cycle",
       "security.sql-input": "Untrusted input reaches SQL",
       "security.export-route": "Route outside the auth group",
@@ -1924,6 +1930,7 @@
     "problemPageNext": "Show more",
     "problemCount": "{{count}} open of {{total}} problems",
     "ruleMeaning": {
+      "evidence-applicability": "Checks whether stored facts still cite a current source snapshot rather than an outdated or unavailable one.",
       "wiki.open-question": "The agent asked what it could not settle from the product: answer the question here, and the row closes.",
       "dependency.cycle": "Two or more modules import each other, so neither can be understood or changed alone.",
       "security.sql-input": "A value a request can set reaches a SQL statement without being bound.",
@@ -1975,6 +1982,12 @@
     "answerMissing": "The question is gone: reload the page",
     "problemAnswered": "Your answer is saved: the question no longer waits",
     "problemText": {
+      "evidenceStale": "The source {{subject}} changed: the previous snapshot ({{evidence}}) no longer backs the current state ({{count}} fact(s) need rechecking, not a code edit).",
+      "evidenceContentMissing": "Could not verify {{subject}}: the retained snapshot ({{evidence}}) content is unavailable.",
+      "evidenceTargetInvalid": "Could not verify {{subject}}: the retained snapshot ({{evidence}}) does not match its digest or locator.",
+      "evidenceSupportMissing": "Could not verify {{subject}}: active source support for the snapshot ({{evidence}}) is unavailable.",
+      "evidenceSupportContested": "Could not verify {{subject}}: source support for the snapshot ({{evidence}}) is contested or ambiguous.",
+      "evidenceUnavailable": "Could not verify {{subject}}: the retained snapshot ({{evidence}}) or its support is unavailable.",
       "agentQuestion": "The agent's question above is in its own words, untranslated. The entity it asks about is named beside it: answer the question here, in the answer field.",
       "cycleFiles": "{{names}} import one another in a cycle of files: every change to one reaches the others.",
       "cycleModules": "{{names}} import one another in a cycle of modules: every change to one reaches the others.",
@@ -2597,6 +2610,8 @@
 
   },
   "overview": {
+    "fillStopped": "Stopped by user",
+    "fillPartial": "Partially filled",
     "problemsLabel": "Open problems",
     "fillLabel": "Last fill",
     "fillRunning": "Fill in progress",

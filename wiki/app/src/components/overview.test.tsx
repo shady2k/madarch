@@ -196,3 +196,28 @@ test('a failed run stays with its retry until the reader dismisses it', async ()
     expect(page.host.querySelector('[data-testid="overview-fill-failed"]')).toBeNull();
   } finally { await page.close(); }
 });
+
+test('a stopped run renders honest stopped state instead of failed', async () => {
+  answers(
+    [runOf({ runId: 'fill-stopped', state: 'cancelled', phase: 'stopped', final: true, finishedAt: '2026-11-15T02:11:00.000Z', groups: [{ kind: 'demo.file', group: 'code', plugin: 'disk', done: 1, total: 2, state: 'cancelled', phase: 'stopped' }] })],
+    { fill: { state: 'stopped', runPhase: 'stopped' }, filled: true, incomplete: true },
+  );
+  const page = await render();
+  try {
+    expect(fillBadge(page.host)?.textContent).toBe(i18n.t('overview.fillStopped'));
+    expect(page.host.querySelector('[data-testid="overview-fill-stopped"]')).not.toBeNull();
+    expect(page.host.querySelector('[data-testid="overview-fill-failed"]')).toBeNull();
+  } finally { await page.close(); }
+});
+
+test('a partial run renders honest partial badge and incomplete notice', async () => {
+  answers(
+    [runOf({ runId: 'fill-partial', state: 'completed_partial', phase: 'partial', final: true, finishedAt: '2026-11-15T02:12:00.000Z', groups: [{ kind: 'demo.file', group: 'code', plugin: 'disk', done: 1, total: 2, state: 'completed_partial', phase: 'partial' }] })],
+    { fill: { state: 'idle', runPhase: 'partial' }, filled: true, incomplete: true },
+  );
+  const page = await render();
+  try {
+    expect(fillBadge(page.host)?.textContent).toBe(i18n.t('overview.fillPartial'));
+    expect(page.host.querySelector('[data-testid="overview-fill-incomplete"]')).not.toBeNull();
+  } finally { await page.close(); }
+});

@@ -298,9 +298,11 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
   let lastNotice: number | undefined;
   const noticeEveryMs = options.snapshotMs ?? DEFAULT_PUBLISH_MS;
   let closed = false;
+  const inFlightControls = new Set<Promise<unknown>>();
   const close = async (): Promise<void> => {
     if (closed) return;
     closed = true;
+    if (inFlightControls.size > 0) await Promise.allSettled([...inFlightControls]);
     try { await service?.stop(); } catch { /* the service's queue or database was already shut: the run's own answer said so */ }
     await owner.close().catch(() => undefined);
   };
@@ -550,8 +552,10 @@ export async function startKnowledgeFill(options: KnowledgeFillOptions): Promise
       runId: options.runId,
       done,
       async control(action) {
-        if (service === undefined) return { ok: false, message: `the run ${JSON.stringify(options.runId)} has not started yet: nothing was ${action === 'pause' ? 'paused' : 'stopped'}` };
-        const answer = await service.control({ productFolder: options.productFolder, runId: options.runId, action, ...(stillClaimed === undefined ? {} : { eligible: stillClaimed }) });
+        if (service === undefined || closed) return { ok: false, message: `the run ${JSON.stringify(options.runId)} has not started yet: nothing was ${action === 'pause' ? 'paused' : 'stopped'}` };
+        const pending = service.control({ productFolder: options.productFolder, runId: options.runId, action, ...(stillClaimed === undefined ? {} : { eligible: stillClaimed }) });
+        inFlightControls.add(pending);
+        const answer = await pending.finally(() => { inFlightControls.delete(pending); });
         if (answer === null) return { ok: false, message: `the run ${JSON.stringify(options.runId)} is not one this store drives: nothing was ${action === 'pause' ? 'paused' : 'stopped'}` };
         if (!answer.ok) return { ok: false, message: answer.reason };
         return { ok: true, state: answer.state };
