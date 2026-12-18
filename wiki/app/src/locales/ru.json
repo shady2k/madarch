@@ -445,6 +445,7 @@
       "status": {
         "queued": "Идёт",
         "running": "Идёт",
+        "cancelling": "Останавливается",
         "paused": "Пауза",
         "succeeded": "Завершён",
         "partial": "Частично",

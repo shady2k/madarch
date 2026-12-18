@@ -3607,22 +3607,23 @@ export async function cancelRun(orchestrator: RunControlContext, options: { read
     // The run's live generations are read once, and each is re-read by its own id under the write it takes: a run of many
     // units costs one read of its units, not a whole read per unit under the fill's lock (ALX-2172).
     const candidates = (await readRunUnits(orchestrator.database, options.runId)).filter(unit => LIVE_STATES.includes(unit.state));
-    for (const candidate of candidates) {
-      const result = await controlWrite(orchestrator, options.runId, async (tx, events) => {
+    await controlWrite(orchestrator, options.runId, async (tx, events) => {
+      await checkControlEligibility(tx, options.runId, options.eligible);
+      for (const candidate of candidates) {
         const unit = await readUnitIn(tx, candidate.unitId);
-        if (unit === null || unit.generation !== candidate.generation || !LIVE_STATES.includes(unit.state)) return null;
-        await checkControlEligibility(tx, options.runId, options.eligible);
+        if (unit === null || unit.generation !== candidate.generation || !LIVE_STATES.includes(unit.state)) continue;
         const at = orchestrator.clock();
         const step = await advanceUnitIn(tx, { unitId: unit.unitId, event: { type: 'cancel', at, cause: options.cause } });
-        if (step.ok) events.push(await appendProgressIn(tx, { runId: options.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-cancelled', summary: `${unit.unitId} is cancelled: ${options.cause}` }));
-        return step;
-      }, step => {
-        if (step?.ok) orchestrator.authority.get(authorityKey(candidate.unitId, candidate.generation))?.abort();
-      });
-      if (!result) continue;
-      if (!result.ok) { refused.push({ unitId: candidate.unitId, code: result.refusal.code, reason: result.refusal.reason }); continue; }
-      cancelledUnits.push(candidate.unitId);
-    }
+        if (!step.ok) { refused.push({ unitId: candidate.unitId, code: step.refusal.code, reason: step.refusal.reason }); continue; }
+        events.push(await appendProgressIn(tx, { runId: options.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-cancelled', summary: `${unit.unitId} is cancelled: ${options.cause}` }));
+        cancelledUnits.push(candidate.unitId);
+      }
+    }, () => {
+      const cancelled = new Set(cancelledUnits);
+      for (const candidate of candidates) {
+        if (cancelled.has(candidate.unitId)) orchestrator.authority.get(authorityKey(candidate.unitId, candidate.generation))?.abort();
+      }
+    });
     const settlement = await settleRun(orchestrator, options);
     return { run: settlement.run, cancelledUnits, refused, settlement, lapsed: false };
   } catch (error) {

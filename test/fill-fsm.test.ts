@@ -640,7 +640,7 @@ describe('run machine: every allowed transition, from decision 0027', () => {
 
 describe('the public state machines every reader maps through', () => {
   test('every persisted run state has one public phase, and only the final phases are final', () => {
-    expect(RUN_STATES.map(runPhaseOf)).toEqual(['queued', 'queued', 'running', 'running', 'paused', 'running', 'stopped', 'succeeded', 'partial', 'failed', 'failed']);
+    expect(RUN_STATES.map(runPhaseOf)).toEqual(['queued', 'queued', 'running', 'running', 'paused', 'cancelling', 'stopped', 'succeeded', 'partial', 'failed', 'failed']);
     expect(RUN_PHASES.filter(isFinalRunPhase)).toEqual(['succeeded', 'partial', 'failed', 'stopped']);
   });
 

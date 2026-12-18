@@ -24,11 +24,11 @@ export function useLiveRun(base: string): LiveRun & { readonly status: CommandRe
   const ready = status.data?.publication === 'published';
   const fill = status.data?.fill;
   const phase = fill?.runPhase ?? fill?.state;
-  const requested = ready && (phase === 'queued' || phase === 'running' || phase === 'paused');
+  const requested = ready && (phase === 'queued' || phase === 'running' || phase === 'paused' || phase === 'cancelling');
   const detail = useCommandRead<{ run: FillRunDetail }>(`fill-run:${fill?.runId ?? ''}`, (signal) => readFillRun(base, fill!.runId as string, signal), requested && fill?.runId !== undefined);
   // The status poll can lag the run's own end; the run's state is the one that says whether it is still going.
   const runPhase = detail.data?.run.phase;
-  const runLive = runPhase === undefined || runPhase === 'queued' || runPhase === 'running' || runPhase === 'paused';
+  const runLive = runPhase === undefined || runPhase === 'queued' || runPhase === 'running' || runPhase === 'paused' || runPhase === 'cancelling';
   const live = requested && runLive;
   // The store's committed run publications wake the frame (ALX-2181): the indicator and the sidebar's counts read the
   // run again then, and nothing reads it on a timer while the fill writes.

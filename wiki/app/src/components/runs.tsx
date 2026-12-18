@@ -40,7 +40,7 @@ export function RunsSection({ context }: { readonly context: SectionContext }): 
         <PlainList flush grid gap={2}>
           {read.data.runs.map((run) => {
             const failed = run.failedUnits;
-            const live = ['queued', 'running', 'paused'].includes(run.phase);
+            const live = ['queued', 'running', 'paused', 'cancelling'].includes(run.phase);
             const words = live ? t('runs.live') : run.recordCount > 0 ? publishedFactsWords(t, run) : t('knowledge.fillRun.result.nothing');
             return (
             <ListItem key={run.runId} variant="card" data-testid="runs-run" data-state={run.phase}>

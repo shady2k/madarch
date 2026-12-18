@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createTestDatabaseOwner } from './test-database.js';
-import { advanceChainIn, advanceRunIn, createRunIn, createUnitIn, openChainIn, readProductFillState, readRun, type FillStateDatabase } from '../src/graph/fill-state.js';
+import { advanceChainIn, advanceRunIn, createRunIn, createUnitIn, openChainIn, readProductFillState, readRun, readRunUnits, type FillStateDatabase } from '../src/graph/fill-state.js';
 import { appendProgress, peekRunControl, readFillEnd, readProgress, recordUnitPlanIn, writeOrchestration } from '../src/graph/fill-orchestration.js';
 import { claimFillRun, enqueueFillRun, FILL_RUN_QUEUE, openFillRunQueue } from '../src/fill/run-jobs.js';
 import { FILL_UNIT_QUEUE } from '../src/fill/queue-limits.js';
@@ -79,9 +79,9 @@ test('a repeated Stop leaves control for the exact live claim', async () => {
   try {
     expect(await owner.run((tx) => queue.isActive(job, tx))).toBe(true);
     for (const path of ['/api/fill-runs/held-run/stop', '/api/fill-runs/held-run/stop']) {
-      expect((await operationRequest(api, post(path, { confirm: true }))).response.status).toBe(409);
+      expect((await operationRequest(api, post(path, { confirm: true }))).response.status).toBe(200);
       expect(await peekRunControl(owner, 'held-run')).toBe('stop');
-      expect((await readRun(owner, 'held-run'))?.state).toBe('running');
+      expect((await readRun(owner, 'held-run'))?.state).toBe('cancelling');
       expect(await readFillEnd(owner, 'held-run')).toBeNull();
     }
     expect(await owner.run((tx) => queue.isActive(job, tx))).toBe(true);
@@ -157,8 +157,8 @@ test('a recent direct Fill progress event protects planning even without queue j
   await activeRun('direct', 'direct-run', orphanAt(), true);
   await appendProgress(owner, { runId: 'direct-run', at: Date.now(), stage: '', unitId: '', generation: null, kind: 'run-planned', summary: 'planning the direct fill' });
   const { api } = productOver('direct');
-  expect((await operationRequest(api, post('/api/fill-runs/direct-run/stop', { confirm: true }))).response.status).toBe(409);
-  expect((await readRun(owner, 'direct-run'))?.state).toBe('planning');
+  expect((await operationRequest(api, post('/api/fill-runs/direct-run/stop', { confirm: true }))).response.status).toBe(200);
+  expect((await readRun(owner, 'direct-run'))?.state).toBe('cancelling');
   expect(await peekRunControl(owner, 'direct-run')).toBe('stop');
 });
 
@@ -303,8 +303,8 @@ test('a live active fill-units claim still protects an old run from immediate ca
   if (claimed === undefined) throw new Error('test/fill-stop-ownership.test.ts: expected to claim live-active-unit');
   try {
     const { api } = productOver(name);
-    expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(409);
-    expect((await readRun(owner, runId))?.state).toBe('running');
+    expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(200);
+    expect((await readRun(owner, runId))?.state).toBe('cancelling');
     expect(await peekRunControl(owner, runId)).toBe('stop');
   } finally {
     await queue.complete(FILL_UNIT_QUEUE, claimed);
@@ -373,7 +373,7 @@ test('startup recovery preserves a post-startup direct run and retries after an 
 
 
 test('direct ownership protects only the matching run', async () => {
-  for (const [name, directId, expected] of [['direct-own', 'direct-own-run', 409], ['direct-other', 'another-run', 200]] as const) {
+  for (const [name, directId, expected] of [['direct-own', 'direct-own-run', 200], ['direct-other', 'another-run', 200]] as const) {
     const runId = `${name}-run`;
     await activeRun(name, runId, orphanAt());
     const folder = join(work, name);
@@ -427,3 +427,45 @@ test('startup retries a partially cancelled run after a transient write failure'
   expect((await readProductFillState(owner, name)).chain?.state).toBe('quiescent');
   expect((await readFillEnd(owner, runId))?.state).toBe('cancelled');
 });
+
+
+test('stopping hundreds of units commits one guarded cancellation and leaves no live work', async () => {
+  const name = 'batch-stop';
+  const runId = 'batch-stop-run';
+  const at = orphanAt();
+  await activeRun(name, runId, at);
+  await writeOrchestration(owner, async tx => {
+    for (let index = 0; index < 200; index++) {
+      const unitId = `batch-stop-unit-${index}`;
+      await createUnitIn(tx, { unitId, product: name, runId, stageId: 'fixture-stage', scopeKey: unitId, inputsDigest: 'fixture', retries: 0, at });
+      await recordUnitPlanIn(tx, { unitId, generation: 1, runId, stageId: 'fixture-stage', stageUnitId: unitId, scope: unitId, stagePosition: 0, planPosition: index, at });
+    }
+  });
+  let writes = 0;
+  let ownershipReads = 0;
+  const database: FillStateDatabase = {
+    graphContract: owner.graphContract,
+    transaction: (kind, apply) => {
+      if (kind === 'write') writes++;
+      return owner.transaction(kind, tx => apply(new Proxy(tx, {
+        get: (target, key, receiver) => key !== 'query' ? Reflect.get(target, key, receiver) : (sql: string, parameters?: readonly unknown[]) => {
+          if (sql.includes('FROM pgboss.job')) ownershipReads++;
+          return tx.query(sql, parameters);
+        },
+      })));
+    },
+  };
+  const { api } = productOver(name, undefined, { fillDatabase: async () => database });
+  const started = performance.now();
+  const response = await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }));
+  const elapsed = performance.now() - started;
+  expect(response.response.status).toBe(200);
+  expect((await readRun(owner, runId))?.state).toBe('cancelled');
+  const units = await readRunUnits(owner, runId);
+  expect(units).toHaveLength(200);
+  expect(units.every(unit => unit.state === 'cancelled')).toBe(true);
+  expect(await readFillEnd(owner, runId)).toMatchObject({ state: 'cancelled' });
+  expect(ownershipReads).toBeLessThan(20);
+  expect(writes).toBeLessThan(15);
+  console.log(`batch-stop: 200 units, ${elapsed.toFixed(0)}ms, ${writes} writes, ${ownershipReads} queue reads`);
+}, 120_000);

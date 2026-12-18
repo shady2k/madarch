@@ -1041,7 +1041,13 @@ export async function askRunStop(database:OrchestratorDatabase,request:{
    }
   }
   if(queueState===undefined||queueState==='unfinished'){
-   await write(tx,'system.run',uid,{control_action:'stop',control_at:request.at});return unavailable?'unavailable':'asked';
+   await write(tx,'system.run',uid,{control_action:'stop',control_at:request.at});
+   if (!unavailable && run.state !== 'cancelling') {
+    const intent = await advanceRunIn(tx,{runId:request.runId,event:{type:'cancel',at:request.at,cause:request.cause}});
+    if (!intent.ok) return null;
+    await appendProgressIn(tx,{runId:request.runId,at:request.at,stage:'',unitId:'',generation:null,kind:'run-cancelling',summary:`the run is cancelling: ${request.cause}`});
+   }
+   return unavailable?'unavailable':'asked';
   }
  }
  if(run.state!=='cancelling'){

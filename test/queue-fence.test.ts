@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
+import { createPgBossQueue, holdsAnyUnfinishedIn } from '../src/adapters/pg-boss-queue.js';
 import { beginRunHeartbeat, stopHeartbeat, type RunClaim } from '../src/fill/orchestrator.js';
 import { claimFillRun, enqueueFillRun, openFillRunQueue } from '../src/fill/run-jobs.js';
 import { prepareQueueSchema } from '../src/adapters/schemas/queue.js';
@@ -158,3 +158,32 @@ test('the run heartbeats through the queue client that owns its claim, not the u
     await owner.close();
   }
 }, 15_000);
+
+
+test('ownership check locks a queued unit against a concurrent claim', async () => {
+  const owner = await createTestDatabaseOwner({ authenticated: false });
+  const spec = { ...declaration, singletons: true };
+  await prepareQueueSchema(owner, { declarations: [spec] });
+  const queue = await createPgBossQueue({ owner, supervise: false });
+  try {
+    await queue.declare(spec);
+    const job = await queue.enqueue({ queue: spec.name, data: {}, singletonKey: 'unit-key' });
+    const locked = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const transaction = owner.transaction('write', async tx => {
+      expect(await holdsAnyUnfinishedIn(tx, { queue: spec.name, singletonKeys: ['unit-key'], lock: true })).toBe(false);
+      locked.resolve();
+      await release.promise;
+    });
+    await locked.promise;
+    try {
+      const rows = await owner.run(tx => tx.query('SELECT id FROM pgboss.job WHERE id = $1 FOR UPDATE SKIP LOCKED', [job.id]));
+      expect(rows.rows).toEqual([]);
+    } finally { release.resolve(); }
+    await transaction;
+    expect(await queue.claim({ queue: spec.name })).toHaveLength(1);
+  } finally {
+    await queue.stop();
+    await owner.close();
+  }
+}, 60_000);

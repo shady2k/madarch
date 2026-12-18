@@ -174,8 +174,8 @@ async function runJobStateIn(
  * Whether any of these singleton keys currently has a live active claim, asked as one set: the units of one run are
  * read in one statement, so a run of thousands of units costs one read and not one per unit (ALX-2172). Unclaimed
  * `created`/`retry` jobs and expired `active` claims left behind by a dead process are not live workers (ALX-3949).
- * When `lock` is true (inside a write transaction deciding recovery/cancellation), matching active rows are locked
- * `FOR SHARE` first so an in-flight heartbeat `UPDATE` commits before its deadline is evaluated.
+ * When `lock` is true, lock every unfinished job row, including queued jobs, so no unit can be claimed
+ * between the ownership check and the destructive write. Active heartbeats commit before their deadline is evaluated.
  */
 export async function holdsAnyUnfinishedIn(
   executor: Pick<OuterTransaction, 'query'>,
@@ -186,16 +186,16 @@ export async function holdsAnyUnfinishedIn(
   return await withSpan('queue.holds-any-unfinished', { 'madarch.queue': options.queue, 'madarch.keys': options.singletonKeys.length }, async () => {
     const sql = options.lock === true
       ? `WITH active AS (
-           SELECT started_on, expire_seconds, heartbeat_on, heartbeat_seconds
+           SELECT state, started_on, expire_seconds, heartbeat_on, heartbeat_seconds
            FROM ${schema}.job
            WHERE name = $1
-             AND state = 'active'
+             AND state <= 'active'
              AND singleton_key = ANY($2::text[])
            FOR SHARE
          )
          SELECT EXISTS(
            SELECT 1 FROM active
-           WHERE started_on + expire_seconds * interval '1 second' > clock_timestamp()
+           WHERE state = 'active' AND started_on + expire_seconds * interval '1 second' > clock_timestamp()
              AND (heartbeat_seconds IS NULL OR COALESCE(heartbeat_on, started_on) + heartbeat_seconds * interval '1 second' > clock_timestamp())
          ) AS held`
       : `SELECT EXISTS(

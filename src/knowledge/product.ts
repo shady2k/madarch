@@ -3805,7 +3805,6 @@ export class KnowledgeProduct {
         if (!isFinalRunState(finalState)) return { ok: false as const, status: 409, message: `${here()}: run ${runId} could not be stopped and still stands ${finalState}` };
       }
       if (decided === 'unavailable') return { ok: false as const, status: 503, message: `${here()}: stop was recorded, but the fill queue could not be checked; try again` };
-      if (decided === 'asked') return { ok: false as const, status: 409, message: `${here()}: stop for run ${runId} is in progress` };
       return { ok: true as const, runId };
     } finally {
       await ownership?.close();

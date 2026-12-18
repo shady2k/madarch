@@ -445,6 +445,7 @@
       "status": {
         "queued": "Running",
         "running": "Running",
+        "cancelling": "Stopping",
         "paused": "Paused",
         "succeeded": "Succeeded",
         "partial": "Partly completed",
