@@ -674,6 +674,7 @@
     "test/milestone-overview-cap.test.ts": 28092,
     "test/milestone-overview-traversal.test.ts": 21231,
     "test/milestone-overview-custom.test.ts": 21387,
-    "test/milestone-overview-upgrade.test.ts": 23565
+    "test/milestone-overview-upgrade.test.ts": 23565,
+    "test/problems-summary-contract.test.ts": 28961
   }
 }
