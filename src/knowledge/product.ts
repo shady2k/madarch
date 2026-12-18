@@ -619,6 +619,7 @@ export class KnowledgeProduct {
    */
   private readonly problemsFlight = new Map<'count' | 'listing', { key: string; read: SharedRead<ProblemListing> }>();
   private problemsSummaryFlight: { key: string; read: SharedRead<{ summary: ProblemSummary; otherProblems: readonly Problem[]; dismissed: ReadonlySet<string> }> } | undefined;
+  private readonly problemsGroupPageFlight = new Map<string, SharedRead<ProblemGroupPage>>();
   /** Every listing that has not answered yet, a superseded key's included: a reset or a close waits for all of them. */
   private readonly problemsReads = new Set<SharedRead<unknown>>();
   /** The product's own two connections, shared by every listing: a changed key adds a walk, never two more connections. */
@@ -4218,35 +4219,7 @@ export class KnowledgeProduct {
         if (query.section !== undefined && query.section !== 'wiki') {
           return { revision: key, rule: query.rule, section: query.section, total: 0, offset: query.offset, limit: query.limit, hasMore: false, problems: [] };
         }
-        let currentKey = key;
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const entry = await this.problemsSummaryFor({ manifest: read.manifest, owner, key: currentKey, started }, signal);
-          const budget = this.problemReadBudget(started);
-          const bound = boundedReadOwner(owner, { deadlineMs: budget, connections: PROBLEMS_CONNECTIONS, share: this.problemsConnections, signal });
-          try {
-            const kinds = graphKindsOf(read.manifest);
-            const graph = new GraphReader(bound.owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(read.manifest), read.manifest);
-            // Reuse the exact dismissed set captured for entry.summary.revision so page slices never drift under one revision.
-            const page = await readEvidenceProblemPage({
-              owner: bound.owner,
-              manifest: read.manifest,
-              settings: read.manifest.problems ?? defaultSettings(),
-              dismissed: entry.dismissed,
-              offset: query.offset,
-              limit: query.limit,
-              ...(query.kind === undefined ? {} : { kind: query.kind }),
-            });
-            const afterKey = await this.problemsKey(undefined, owner);
-            if (afterKey !== currentKey && attempt === 0) {
-              currentKey = afterKey;
-              continue;
-            }
-            const problems = await linkProblemsSlice(page.problems, graph, read.manifest);
-            return { revision: entry.summary.revision, rule: query.rule, section: 'wiki', total: page.total, offset: page.offset, limit: page.limit, hasMore: page.hasMore, problems };
-          } finally {
-            await bound.close();
-          }
-        }
+        return await this.evidenceGroupPageFor({ manifest: read.manifest, owner, key, started }, query, signal);
       }
       const entry = await this.problemsSummaryFor({ manifest: read.manifest, owner, key, started }, signal);
       const filtered = entry.otherProblems.filter((problem) => !problem.closed && problem.rule === query.rule && (query.section === undefined || problem.section === query.section));
@@ -4512,6 +4485,62 @@ export class KnowledgeProduct {
     void read.promise.then(() => undefined, () => undefined).then(() => {
       this.problemsReads.delete(read);
       if (this.problemsSummaryFlight === nextFlight) this.problemsSummaryFlight = undefined;
+    });
+    return read.join(signal);
+  }
+
+  /** Coalesces concurrent evidence-applicability group page reads for the same graph revision and slice key. */
+  private evidenceGroupPageFor(
+    input: ProblemRead,
+    query: {
+      readonly rule: string;
+      readonly offset: number;
+      readonly limit: number;
+      readonly kind?: 'unavailable' | 'stale';
+    },
+    signal: AbortSignal | undefined,
+  ): Promise<ProblemGroupPage> {
+    const pageKey = `${input.key}|${query.kind ?? ''}|${String(query.offset)}|${String(query.limit)}`;
+    signal?.throwIfAborted();
+    const flight = this.problemsGroupPageFlight.get(pageKey);
+    if (flight !== undefined && flight.acceptsReaders) return flight.join(signal);
+    const read = sharedRead<ProblemGroupPage>(async (leaving) => {
+      let currentKey = input.key;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const entry = await this.problemsSummaryFor({ manifest: input.manifest, owner: input.owner, key: currentKey, started: input.started }, leaving);
+        const budget = this.problemReadBudget(input.started);
+        const bound = boundedReadOwner(input.owner, { deadlineMs: budget, connections: PROBLEMS_CONNECTIONS, share: this.problemsConnections, signal: leaving });
+        try {
+          const kinds = graphKindsOf(input.manifest);
+          const graph = new GraphReader(bound.owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(input.manifest), input.manifest);
+          // Reuse the exact dismissed set captured for entry.summary.revision so page slices never drift under one revision.
+          const page = await readEvidenceProblemPage({
+            owner: bound.owner,
+            manifest: input.manifest,
+            settings: input.manifest.problems ?? defaultSettings(),
+            dismissed: entry.dismissed,
+            offset: query.offset,
+            limit: query.limit,
+            ...(query.kind === undefined ? {} : { kind: query.kind }),
+          });
+          const afterKey = await this.problemsKey(undefined, input.owner);
+          if (afterKey !== currentKey && attempt === 0) {
+            currentKey = afterKey;
+            continue;
+          }
+          const problems = await linkProblemsSlice(page.problems, graph, input.manifest);
+          return { revision: entry.summary.revision, rule: query.rule, section: 'wiki', total: page.total, offset: page.offset, limit: page.limit, hasMore: page.hasMore, problems };
+        } finally {
+          await bound.close();
+        }
+      }
+      throw new LoopRefusal(504, `the problems did not finish within ${String(this.readDeadlineMs)} ms; open the page again to read them`);
+    });
+    this.problemsReads.add(read);
+    this.problemsGroupPageFlight.set(pageKey, read);
+    void read.promise.then(() => undefined, () => undefined).then(() => {
+      this.problemsReads.delete(read);
+      if (this.problemsGroupPageFlight.get(pageKey) === read) this.problemsGroupPageFlight.delete(pageKey);
     });
     return read.join(signal);
   }

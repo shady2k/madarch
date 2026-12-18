@@ -683,6 +683,8 @@
     "test/fill-incremental-regressions.test.ts": 20543,
     "test/fill-read-memo.test.ts": 23458,
     "test/problems-summary-contract.test.ts": 28961,
-    "test/operation-preconditions-batch.test.ts": 4295
+    "test/operation-preconditions-batch.test.ts": 4295,
+    "test/alx-4626-problems-plan-and-coalescing.test.ts": 26574,
+    "test/alx-4626-evidence-path-and-selectivity.test.ts": 21924
   }
 }
