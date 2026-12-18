@@ -1703,11 +1703,14 @@
       "invalid": "Invalid",
       "stale": "Stale",
       "ended": "Ended",
-      "unavailable": "Unavailable"
+      "unavailable": "Unavailable",
+      "unknown": "Unknown"
     },
     "problemsCell": {
       "none": "None"
-    }
+    },
+    "tableTruncated": "Traversal limit reached — showing {{shown}} reachable items; deeper or additional items are omitted.",
+    "tableTruncatedLastPage": "End of the reached slice (traversal limit reached; some items are omitted)."
   },
   "loop": {
     "questionsTitle": "Questions",

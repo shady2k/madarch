@@ -73,11 +73,13 @@ sections:
         steps: [
           { edge: "parent", direction: IN, optional: true },
           { edge: "stage.contains", direction: OUT, optional: true },
+          { edge: "task.contains", direction: OUT, optional: true },
           { edge: "hasPart", direction: OUT, optional: true },
           { edge: "partOf", direction: IN, optional: true }
         ],
+        groupKinds: ["stage"],
         includeKinds: ["stage"],
-        maxDepth: 4,
+        maxDepth: 8,
         first: $stages_first,
         after: $stages_after
       ) {
@@ -99,7 +101,7 @@ sections:
               statuses
               satisfies
             }
-            problems {
+            entityProblems {
               id
               rule
               fingerprint
@@ -139,6 +141,7 @@ sections:
           endCursor
         }
         totalCount
+        truncated
       }
     params:
       path: '.'
@@ -172,7 +175,7 @@ sections:
           path: node.details
           format: evidence
         - label: { en: Problems, ru: Проблемы }
-          path: node.problems
+          path: node.entityProblems
           format: problems
   - id: workOverview
     component: table
@@ -191,7 +194,7 @@ sections:
         ],
         groupKinds: ["stage"],
         excludeKinds: ["stage"],
-        maxDepth: 4,
+        maxDepth: 8,
         first: $workOverview_first,
         after: $workOverview_after
       ) {
@@ -218,7 +221,7 @@ sections:
               statuses
               satisfies
             }
-            problems {
+            entityProblems {
               id
               rule
               fingerprint
@@ -258,6 +261,7 @@ sections:
           endCursor
         }
         totalCount
+        truncated
       }
     params:
       path: '.'
@@ -298,7 +302,7 @@ sections:
           path: node.details
           format: evidence
         - label: { en: Problems, ru: Проблемы }
-          path: node.problems
+          path: node.entityProblems
           format: problems
   - id: comments
     component: table

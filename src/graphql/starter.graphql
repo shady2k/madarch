@@ -229,7 +229,7 @@ type CatalogueEntity implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String!
@@ -2254,7 +2254,7 @@ interface Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -2566,7 +2566,7 @@ type KindAccounting implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -2613,7 +2613,7 @@ type KindActivity implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -2662,7 +2662,7 @@ type KindActivityNode implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -2716,7 +2716,7 @@ type KindAgent implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   installation: String
@@ -2767,7 +2767,7 @@ type KindAgentSession implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   installation: String
@@ -2818,7 +2818,7 @@ type KindAgentUsage implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
@@ -2917,7 +2917,7 @@ type KindBusinessProcess implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -2970,7 +2970,7 @@ type KindC4Component implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3021,7 +3021,7 @@ type KindChaosExperiment implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3072,7 +3072,7 @@ type KindClassDiagram implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3121,7 +3121,7 @@ type KindCodeAuthor implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3169,7 +3169,7 @@ type KindCodeBlob implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   digest: String
@@ -3215,7 +3215,7 @@ type KindCodeBroker implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3265,7 +3265,7 @@ type KindCodeChannel implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   address: String
@@ -3316,7 +3316,7 @@ type KindCodeCiJob implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3368,7 +3368,7 @@ type KindCodeCiWorkflow implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -3419,7 +3419,7 @@ type KindCodeColumn implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3481,7 +3481,7 @@ type KindCodeCommit implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   hash: String
@@ -3550,7 +3550,7 @@ type KindCodeComposeService implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3606,7 +3606,7 @@ type KindCodeContract implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -3662,7 +3662,7 @@ type KindCodeConvention implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3715,7 +3715,7 @@ type KindCodeCycle implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   level: String
@@ -3763,7 +3763,7 @@ type KindCodeDatabase implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3817,7 +3817,7 @@ type KindCodeDebt implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -3869,7 +3869,7 @@ type KindCodeDirectory implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -3922,7 +3922,7 @@ type KindCodeDockerfile implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   baseImage: String
@@ -3972,7 +3972,7 @@ type KindCodeDocumentSection implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   anchor: String
@@ -4028,7 +4028,7 @@ type KindCodeEntryPoint implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   language: String
@@ -4077,7 +4077,7 @@ type KindCodeEnvDefinition implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   place: String
@@ -4127,7 +4127,7 @@ type KindCodeEnvVar implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -4178,7 +4178,7 @@ type KindCodeField implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -4234,7 +4234,7 @@ type KindCodeFile implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -4325,7 +4325,7 @@ type KindCodeGitlink implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -4375,7 +4375,7 @@ type KindCodeHealthEndpoint implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -4427,7 +4427,7 @@ type KindCodeImage implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   registry: String
@@ -4478,7 +4478,7 @@ type KindCodeIndex implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -4536,7 +4536,7 @@ type KindCodeInput implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -4584,7 +4584,7 @@ type KindCodeK8sDeployment implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   namespace: String
@@ -4641,7 +4641,7 @@ type KindCodeK8sService implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   namespace: String
@@ -4692,7 +4692,7 @@ type KindCodeLockfile implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -4745,7 +4745,7 @@ type KindCodeLogger implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   library: String
@@ -4796,7 +4796,7 @@ type KindCodeMakeTarget implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -4846,7 +4846,7 @@ type KindCodeManifest implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -4901,7 +4901,7 @@ type KindCodeMessage implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -4950,7 +4950,7 @@ type KindCodeMetric implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5004,7 +5004,7 @@ type KindCodeMetricsEndpoint implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -5058,7 +5058,7 @@ type KindCodeMigration implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -5106,7 +5106,7 @@ type KindCodeModule implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5162,7 +5162,7 @@ type KindCodeNewcomerCommand implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   command: String
@@ -5212,7 +5212,7 @@ type KindCodeOperation implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5269,7 +5269,7 @@ type KindCodePackage implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   ecosystem: String
@@ -5320,7 +5320,7 @@ type KindCodePort implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   port: Int
@@ -5368,7 +5368,7 @@ type KindCodeProcess implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5420,7 +5420,7 @@ type KindCodeRepository implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5497,7 +5497,7 @@ type KindCodeRoute implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   method: String
@@ -5551,7 +5551,7 @@ type KindCodeService implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5623,7 +5623,7 @@ type KindCodeSnapshot implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   codeSnapshotCommit(first: Int, after: String): CodeSnapshotCommitConnection!
@@ -5668,7 +5668,7 @@ type KindCodeSqlBuild implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -5716,7 +5716,7 @@ type KindCodeSqlSink implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -5764,7 +5764,7 @@ type KindCodeSymbol implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5835,7 +5835,7 @@ type KindCodeTable implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5893,7 +5893,7 @@ type KindCodeTestCase implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5956,7 +5956,7 @@ type KindCodeTestQuarantine implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -6012,7 +6012,7 @@ type KindCodeTrigger implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -6066,7 +6066,7 @@ type KindComment implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   body: String
@@ -6120,7 +6120,7 @@ type KindConstitution implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   body: String
@@ -6170,7 +6170,7 @@ type KindContainerHealthCheck implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   platform: String
@@ -6231,7 +6231,7 @@ type KindCorrection implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   statement: String
@@ -6293,7 +6293,7 @@ type KindDataJob implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   namespace: String
@@ -6343,7 +6343,7 @@ type KindDataJobRun implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   startedAt: DateTime
@@ -6393,7 +6393,7 @@ type KindDataset implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   namespace: String
@@ -6442,7 +6442,7 @@ type KindDefect implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -6503,7 +6503,7 @@ type KindDocDecision implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
@@ -6567,7 +6567,7 @@ type KindDocRequirement implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
@@ -6620,7 +6620,7 @@ type KindDocRule implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -6669,7 +6669,7 @@ type KindDocTerm implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
@@ -6725,7 +6725,7 @@ type KindDocUseCase implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
@@ -6780,7 +6780,7 @@ type KindDocument implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   content: String
@@ -6837,7 +6837,7 @@ type KindDomain implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -6893,7 +6893,7 @@ type KindDomainEntity implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -6941,7 +6941,7 @@ type KindDrill implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -6992,7 +6992,7 @@ type KindEpic implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -7065,7 +7065,7 @@ type KindEvent implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
@@ -7110,7 +7110,7 @@ type KindEvidence implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   check: String
@@ -7161,7 +7161,7 @@ type KindExternalReference implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   system: String
@@ -7211,7 +7211,7 @@ type KindFeature implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -7284,7 +7284,7 @@ type KindFieldSet implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -7331,7 +7331,7 @@ type KindGuide implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -7380,7 +7380,7 @@ type KindHandoff implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   branch: String
@@ -7433,7 +7433,7 @@ type KindIamRole implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -7482,7 +7482,7 @@ type KindIdea implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
@@ -7535,7 +7535,7 @@ type KindIncident implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -7594,7 +7594,7 @@ type KindJobRun implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   startedAt: DateTime
@@ -7648,7 +7648,7 @@ type KindK8sAutoscaler implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7691,7 +7691,7 @@ type KindK8sConfigmap implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7734,7 +7734,7 @@ type KindK8sCronjob implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7777,7 +7777,7 @@ type KindK8sDaemonset implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7820,7 +7820,7 @@ type KindK8sIngress implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7863,7 +7863,7 @@ type KindK8sJob implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7906,7 +7906,7 @@ type KindK8sNamespace implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7949,7 +7949,7 @@ type KindK8sPod implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7992,7 +7992,7 @@ type KindK8sSecret implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -8035,7 +8035,7 @@ type KindK8sStatefulset implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -8078,7 +8078,7 @@ type KindKind implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8132,7 +8132,7 @@ type KindKnownIssue implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8183,7 +8183,7 @@ type KindKubernetesCluster implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -8226,7 +8226,7 @@ type KindKubernetesNode implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -8269,7 +8269,7 @@ type KindLinkBehaviour implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8320,7 +8320,7 @@ type KindLinkType implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8373,7 +8373,7 @@ type KindLogicalDataModel implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8421,7 +8421,7 @@ type KindManifestCatalogue implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8470,7 +8470,7 @@ type KindManifestDependency implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8517,7 +8517,7 @@ type KindManifestField implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8564,7 +8564,7 @@ type KindManifestRelation implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8611,7 +8611,7 @@ type KindManifestWorkflow implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8658,7 +8658,7 @@ type KindManifestWorkflowStage implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8707,7 +8707,7 @@ type KindMerge implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   source: String
@@ -8760,7 +8760,7 @@ type KindMilestone implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8827,7 +8827,7 @@ type KindMlModel implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -8870,7 +8870,7 @@ type KindNativeTask implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   title: String
@@ -8957,7 +8957,7 @@ type KindNodePool implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -9000,7 +9000,7 @@ type KindOperation implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
@@ -9045,7 +9045,7 @@ type KindPageTemplate implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9092,7 +9092,7 @@ type KindPermission implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9141,7 +9141,7 @@ type KindPerson implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9206,7 +9206,7 @@ type KindPlugin implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   installation: String
@@ -9257,7 +9257,7 @@ type KindPractice implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9310,7 +9310,7 @@ type KindPrinciple implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9363,7 +9363,7 @@ type KindProblem implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
@@ -9408,7 +9408,7 @@ type KindProcessEvent implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9460,7 +9460,7 @@ type KindProcessGateway implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9512,7 +9512,7 @@ type KindProcessStep implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9564,7 +9564,7 @@ type KindProduct implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9618,7 +9618,7 @@ type KindProductProfile implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   deployment: JSON
@@ -9678,7 +9678,7 @@ type KindProposedKind implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9737,7 +9737,7 @@ type KindQuestion implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   question: String
@@ -9804,7 +9804,7 @@ type KindQuestionSide implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   position: Int
@@ -9852,7 +9852,7 @@ type KindResponsibility implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   executorType: String
@@ -9899,7 +9899,7 @@ type KindReviewFinding implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   severity: String
@@ -9951,7 +9951,7 @@ type KindRole implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -10008,7 +10008,7 @@ type KindRun implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
@@ -10053,7 +10053,7 @@ type KindRuntimeScenario implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -10103,7 +10103,7 @@ type KindScenarioStep implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   order: Int
@@ -10157,7 +10157,7 @@ type KindScheduledJob implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -10209,7 +10209,7 @@ type KindScreen implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -10252,7 +10252,7 @@ type KindSetting implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
@@ -10297,7 +10297,7 @@ type KindSkill implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -10350,7 +10350,7 @@ type KindSource implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   installation: String
@@ -10401,7 +10401,7 @@ type KindStage implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -10468,7 +10468,7 @@ type KindState implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -10522,7 +10522,7 @@ type KindStateEvent implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -10570,7 +10570,7 @@ type KindStateMachine implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -10623,7 +10623,7 @@ type KindSuppression implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   rule: String
@@ -10677,7 +10677,7 @@ type KindSystemAgentJournalAttempt implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   unitName: String
@@ -10732,7 +10732,7 @@ type KindSystemAgentJournalEntry implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   position: Int
@@ -10785,7 +10785,7 @@ type KindSystemAssertion implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -10828,7 +10828,7 @@ type KindSystemAuthoredImport implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   sourcePath: String
@@ -10875,7 +10875,7 @@ type KindSystemChain implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   productName: String
@@ -10924,7 +10924,7 @@ type KindSystemContentSnapshot implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   digest: String
@@ -10971,7 +10971,7 @@ type KindSystemDisputePin implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   canonicalValue: String
@@ -11022,7 +11022,7 @@ type KindSystemDisputeQuestion implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   property: String
@@ -11075,7 +11075,7 @@ type KindSystemDisputeResolution implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   rationale: String
@@ -11124,7 +11124,7 @@ type KindSystemFillTransition implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   step: String
@@ -11185,7 +11185,7 @@ type KindSystemKindApplicability implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   state: String
@@ -11232,7 +11232,7 @@ type KindSystemMerge implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   state: String
@@ -11267,7 +11267,7 @@ type KindSystemMergeAllocation implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   direction: String
@@ -11324,7 +11324,7 @@ type KindSystemMergeQuestion implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   state: String
@@ -11371,7 +11371,7 @@ type KindSystemOperation implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   words: String
@@ -11426,7 +11426,7 @@ type KindSystemProblem implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   rule: String
@@ -11478,7 +11478,7 @@ type KindSystemProduct implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -11522,7 +11522,7 @@ type KindSystemProgress implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   seq: Int
@@ -11579,7 +11579,7 @@ type KindSystemRun implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   maxUnits: BigInt
@@ -11682,7 +11682,7 @@ type KindSystemRunSelection implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   role: String
@@ -11737,7 +11737,7 @@ type KindSystemRunStage implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   stageName: String
@@ -11788,7 +11788,7 @@ type KindSystemRunTarget implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   role: String
@@ -11837,7 +11837,7 @@ type KindSystemTrackedRead implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   queryDigest: String
@@ -11892,7 +11892,7 @@ type KindSystemUnit implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   planStageName: String
@@ -11951,8 +11951,8 @@ type KindSystemUnit implements Entity {
   producerVersionAssertions: [Assertion!]!
   endState: String
   endStateAssertions: [Assertion!]!
-  problemsField: Int
-  problemsFieldAssertions: [Assertion!]!
+  problems: Int
+  problemsAssertions: [Assertion!]!
   confirmedRoots: String
   confirmedRootsAssertions: [Assertion!]!
   confirmedDeferred: String
@@ -11993,7 +11993,7 @@ type KindSystemUnitCacheVersion implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -12052,7 +12052,7 @@ type KindSystemUnread implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   repository: String
@@ -12101,7 +12101,7 @@ type KindTask implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   tracker: String
@@ -12185,7 +12185,7 @@ type KindTechnicalDebt implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   priority: String
@@ -12232,7 +12232,7 @@ type KindTechnology implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -12281,7 +12281,7 @@ type KindTestResult implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   outcome: String
@@ -12332,7 +12332,7 @@ type KindTransition implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   guard: String
@@ -12381,7 +12381,7 @@ type KindUnit implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
@@ -12426,7 +12426,7 @@ type KindUseCaseStep implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   order: Int
@@ -12478,7 +12478,7 @@ type KindValueSet implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -12534,7 +12534,7 @@ type KindValueSetEntry implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   value: String
@@ -12588,7 +12588,7 @@ type KindWorkOrderException implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   reason: String
@@ -12635,7 +12635,7 @@ type KindWorkReservation implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   title: String
@@ -12683,7 +12683,7 @@ type KindWorkSpan implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   step: String
@@ -12743,7 +12743,7 @@ type KindWorkflow implements Entity {
   originalRequest: JSON
   clarifications: JSON!
   statusWorkflow: StatusWorkflow
-  problems: [EntityProblem!]!
+  entityProblems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -13335,6 +13335,7 @@ type RelatedHierarchyConnection {
   pageInfo: PageInfo!
   totalCount: Int!
   relationLabel: String
+  truncated: Boolean!
 }
 
 type RelatedHierarchyEdge {
@@ -26008,7 +26009,7 @@ input KindSystemUnitPlannedAtFilter {
   _is_null: Boolean
 }
 
-input KindSystemUnitProblemsFieldFilter {
+input KindSystemUnitProblemsFilter {
   _eq: Int
   _neq: Int
   _in: [Int!]
@@ -26273,7 +26274,7 @@ input KindSystemUnitWhere {
   reason: KindSystemUnitReasonFilter
   producerVersion: KindSystemUnitProducerVersionFilter
   endState: KindSystemUnitEndStateFilter
-  problemsField: KindSystemUnitProblemsFieldFilter
+  problems: KindSystemUnitProblemsFilter
   confirmedRoots: KindSystemUnitConfirmedRootsFilter
   confirmedDeferred: KindSystemUnitConfirmedDeferredFilter
   scope: KindSystemUnitScopeFilter
@@ -28509,7 +28510,7 @@ enum KindSystemUnitOrderField {
   reason
   producerVersion
   endState
-  problemsField
+  problems
   confirmedRoots
   confirmedDeferred
   scope

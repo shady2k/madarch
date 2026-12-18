@@ -221,7 +221,8 @@ describe('the starter templates', () => {
       expect(milestone.operation).toMatch(/\boriginalRequest\b/u);
       expect(milestone.operation).toMatch(/\brelatedHierarchy\b/u);
       expect(milestone.operation).toMatch(/\bstatusWorkflow\b/u);
-      expect(milestone.operation).toMatch(/\bproblems\b/u);
+      expect(milestone.operation).toMatch(/\bentityProblems\b/u);
+      expect(milestone.operation).toMatch(/\btruncated\b/u);
       expect(milestone.sections.some((section) => section.component === 'authored')).toBe(false);
       expect(milestone.sections.map((section) => section.id)).toEqual(['header', 'request', 'details', 'stages', 'workOverview', 'outgoing', 'backlinks', 'comments']);
       expect(failures).toEqual([]);

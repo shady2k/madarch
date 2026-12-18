@@ -348,7 +348,7 @@
     "test/owner-fill-path.test.ts": 82000,
     "test/owner-stop.test.ts": 11280,
     "test/page-contract-command.test.ts": 7100,
-    "test/page-contract.test.ts": 19001,
+    "test/page-contract.test.ts": 19450,
     "test/pinned-plugin-installations.test.ts": 4729,
     "test/plugin-agent-auth.test.ts": 7100,
     "test/plugin-agent-bridge.test.ts": 3391,
@@ -667,6 +667,11 @@
     "test/bun-version-gate.test.ts": 3336,
     "test/build-smoke-phase.test.ts": 19822,
     "test/fill-split-create-unit-reads.test.ts": 29309,
-    "test/milestone-overview.test.ts": 20377
+    "test/milestone-overview.test.ts": 23463,
+    "test/milestone-overview-merges.test.ts": 29711,
+    "test/milestone-overview-cap.test.ts": 28092,
+    "test/milestone-overview-traversal.test.ts": 21231,
+    "test/milestone-overview-custom.test.ts": 21387,
+    "test/milestone-overview-upgrade.test.ts": 23565
   }
 }
