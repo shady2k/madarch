@@ -164,6 +164,7 @@ function legendPairs(bar: Element | null | undefined): string[] {
 
 const requests: { path: string; method: string; body: unknown }[] = [];
 let fillSelectionFailure: { status: number; body: unknown } | null = null;
+let statusFillState = 'idle';
 let runAnswer: unknown = RUN;
 let planAnswer: unknown = null;
 /** The fill plan's route answers 500, so a test reads the catalogue while the plan is unavailable. */
@@ -602,10 +603,79 @@ test('committed fact notices refresh a running counter once and leave a finished
     await settle();
     expect(counter()).toBe('Wrote 1 entity and 17 relations');
     const finished = reads();
-    await act(async () => emit({ revision: '5', fact: 'f4' }));
+    await act(async () => {
+      emit({ revision: '5', fact: 'f4' });
+      emit({ revision: '6', run: 'r3' });
+    });
     await settle();
     expect(reads()).toBe(finished);
   } finally {
+    await page.close();
+    globalThis.EventSource = previousSource;
+  }
+});
+
+test('a finalized run with an unsealed trace refreshes until the trace is sealed, then stops', async () => {
+  runAnswer = { ...RUN, state: 'succeeded', phase: 'succeeded', final: true, traceSealed: false, summary: { wallMs: 100, steps: [] } };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    const reads = () => requests.filter(request => request.path.endsWith('/api/fill-runs/fill-run-1')).length;
+    const initial = reads();
+    runAnswer = { ...RUN, state: 'succeeded', phase: 'succeeded', final: true, traceSealed: true, summary: { wallMs: 500, steps: [] } };
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 450)); });
+    await settle();
+    const afterSeal = reads();
+    expect(afterSeal).toBeGreaterThan(initial);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 450)); });
+    await settle();
+    expect(reads()).toBe(afterSeal);
+  } finally {
+    await page.close();
+  }
+});
+
+test('prepare ignores fact and running run SSE notices and refreshes POST /api/fill-plans once on run completion or catalogue change', async () => {
+  const previousSource = globalThis.EventSource;
+  const sources: EventTarget[] = [];
+  class FixtureEventSource extends EventTarget {
+    constructor() { super(); sources.push(this); }
+    close(): void {}
+  }
+  globalThis.EventSource = FixtureEventSource as unknown as typeof EventSource;
+  const previousFillState = statusFillState;
+  statusFillState = 'running';
+  const page = await render([section('prepare', 'prepare', {})], { kinds: 'demo.alpha' });
+  try {
+    const planReads = () => requests.filter(request => request.method === 'POST' && request.path.endsWith('/api/fill-plans')).length;
+    const emit = (notice: object) => {
+      for (const source of sources) source.dispatchEvent(new MessageEvent('change', { data: JSON.stringify(notice) }));
+    };
+    const initial = planReads();
+    expect(initial).toBeGreaterThan(0);
+    await act(async () => {
+      emit({ revision: '1', fact: 'f1', run: 'r1' });
+      emit({ revision: '2', fact: 'f2' });
+      emit({ revision: '3', run: 'r2' });
+    });
+    await settle();
+    expect(planReads()).toBe(initial);
+
+    // Run finishes -> status transitions from live to idle -> one POST /api/fill-plans refresh.
+    statusFillState = 'idle';
+    await act(async () => {
+      emit({ revision: '4', run: 'r3' });
+    });
+    await settle();
+    expect(planReads()).toBe(initial + 1);
+
+    // Catalogue change -> one POST /api/fill-plans refresh.
+    await act(async () => {
+      emit({ revision: '5', catalogue: 'c1' });
+    });
+    await settle();
+    expect(planReads()).toBe(initial + 2);
+  } finally {
+    statusFillState = previousFillState;
     await page.close();
     globalThis.EventSource = previousSource;
   }
@@ -759,6 +829,7 @@ beforeEach(async () => {
       if (operation.includes('fillRuns')) return answer(url.pathname, { data: { fillRuns: [summary] } });
       if (operation.includes('fillStatus')) return answer(url.pathname, { data: { fillStatus: { fill: { state: 'idle' }, filled: true, incomplete: false, manifest: 'ok' } } });
       if (operation.includes('fillPlan')) {
+        if (planFailure) return Response.json({ errors: [{ message: 'The operation could not be completed.' }] }, { status: 200 });
         const variables = (body as { variables?: { selected?: string[]; pluginsOnly?: boolean } }).variables;
         const planned = (planAnswer ?? planFor({ selected: variables?.selected, pluginsOnly: variables?.pluginsOnly === true })) as { plan: unknown };
         return answer(url.pathname, { data: { fillPlan: planned.plan } });
@@ -783,7 +854,7 @@ beforeEach(async () => {
       if (holdChoices !== null) return await new Promise<Response>((resolve) => { holdChoices = () => resolve(answer(url.pathname, { agent: offeredAgent, ...offered })); });
       return answer(url.pathname, { agent: offeredAgent, ...offered });
     }
-    if (url.pathname.endsWith('/api/status')) return answer(url.pathname, { fill: { state: 'idle' }, product: { id: 'p1', name: 'Portal' }, repositories: [{ name: 'app', filled: true }] });
+    if (url.pathname.endsWith('/api/status')) return answer(url.pathname, { fill: { state: statusFillState, ...(statusFillState === 'idle' ? {} : { runId: 'fill-run-1' }) }, product: { id: 'p1', name: 'Portal' }, repositories: [{ name: 'app', filled: true }] });
     if (url.pathname.endsWith('/api/pairing-requests')) return answer(url.pathname, { data: [] });
     if (url.pathname.endsWith('/api/settings')) {
       if (method === 'POST') {
@@ -2076,7 +2147,9 @@ test('the run page asks its plan for the press, never for the run order with its
   runAnswer = { ...RUN, selected: ['demo.alpha'], order: ['system.product', 'demo.alpha'] };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
-    const asked = requests.filter((one) => one.path.endsWith('/api/fill-plans')).map((one) => (one.body as { selected?: readonly string[] }).selected);
+    const asked = requests
+      .filter((one) => one.path.endsWith('/graphql') && typeof (one.body as { query?: unknown } | undefined)?.query === 'string' && ((one.body as { query: string }).query).includes('fillPlan'))
+      .map((one) => ((one.body as { variables?: { selected?: readonly string[] } }).variables?.selected));
     expect(asked).toEqual([['demo.alpha']]);
     // What the engine refuses: a kind the product's manifest does not declare (src/knowledge/fill-targets.ts).
     const undeclared = (asked as (readonly string[])[]).flatMap((kinds) => kinds.filter((kind) => !NAVIGATION.kinds.some((one) => one.kind === kind)));
@@ -2093,8 +2166,10 @@ test('an older run without its original selection asks for the public kinds in i
   runAnswer = { ...RUN, selected: null, order: ['system.product', 'demo.alpha'] };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
-    const asked = requests.filter((one) => one.path.endsWith('/api/fill-plans')).map((one) => one.body);
-    expect(asked).toEqual([{ selected: ['demo.alpha'] }]);
+    const asked = requests
+      .filter((one) => one.path.endsWith('/graphql') && typeof (one.body as { query?: unknown } | undefined)?.query === 'string' && ((one.body as { query: string }).query).includes('fillPlan'))
+      .map((one) => (one.body as { variables?: { selected?: readonly string[]; pluginsOnly?: boolean } }).variables);
+    expect(asked).toEqual([{ selected: ['demo.alpha'], pluginsOnly: false }]);
   } finally {
     await page.close();
   }

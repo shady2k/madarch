@@ -4,7 +4,6 @@
  * GraphQL addresses; no product code is called directly.
  */
 import { afterAll, expect, test } from 'bun:test';
-import { createServer } from 'node:net';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,10 +33,6 @@ function run(args: string[], options: { cwd?: string; env?: Record<string, strin
 
 function git(folder: string, args: string[]): string {
   return execFileSync('git', args, { cwd: folder, encoding: 'utf8', env: { ...process.env, ...IDENTITY } });
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolvePort) => { const listener = createServer(); listener.listen(0, '127.0.0.1', () => { const address = listener.address(); const port = typeof address === 'object' && address ? address.port : 0; listener.close(() => resolvePort(port)); }); });
 }
 
 async function step(name: string, work: () => Promise<void>): Promise<void> {
@@ -79,7 +74,7 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
     // The one server serves the products of its home (ALX-3153: `serve --product` is gone). The product `init` makes is
     // a draft of that home, and the checkout is its declared repository: the same tree, file for file, read through the
     // link `repos/code`.
-    const made = run(['init', code, '--template', 'everything', '--no-open', '--json', '--port', String(await freePort())]);
+    const made = run(['init', code, '--template', 'everything', '--no-open', '--json', '--port', '0']);
     if (made.status !== 0) throw new Error(`init exited ${String(made.status)}: ${made.stderr || made.stdout}`);
     const facts = JSON.parse(made.stdout.trim().split('\n').at(-1)!) as { folder?: string; url?: string; linked?: string };
     if (facts.folder === undefined) throw new Error(`init printed no folder: ${made.stdout}`);
@@ -99,7 +94,7 @@ test('the owner starts a fresh product, serves it, plans and runs the code fill,
     // One home, named one way: `MADARCH_HOME` is the madarch home whose `products` folder holds the products, and
     // `--home` names the products home itself — passing both here read two different folders (ALX-3301).
     run(['stop']);
-    const started = run(['start', '--port', String(await freePort()), '--no-open']);
+    const started = run(['start', '--port', '0', '--no-open']);
     const url = started.stdout.match(/https?:\/\/\S+/)?.[0];
     address = url === undefined ? '' : `${url.replace(/\/$/, '')}/products/${encodeURIComponent(basename(folder))}/`;
     if (started.status !== 0 || url === undefined) throw new Error(`madarch start failed: ${started.stderr}`);

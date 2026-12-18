@@ -681,6 +681,7 @@
     "test/fill-incremental-propagation.test.ts": 18193,
     "test/fill-incremental-scaling.test.ts": 27935,
     "test/fill-incremental-regressions.test.ts": 20543,
+    "test/fill-read-memo.test.ts": 23458,
     "test/problems-summary-contract.test.ts": 28961
   }
 }

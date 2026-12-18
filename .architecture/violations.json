@@ -16,11 +16,6 @@
   },
   {
     "rule": "app-graph-reads",
-    "file": "wiki/app/src/components/catalogue.tsx",
-    "symbol": "readFillPlan"
-  },
-  {
-    "rule": "app-graph-reads",
     "file": "wiki/app/src/components/first-run.tsx",
     "symbol": "readFillStatus"
   },
@@ -83,11 +78,6 @@
     "rule": "app-graph-reads",
     "file": "wiki/app/src/components/run-indicator.tsx",
     "symbol": "readFillStatus"
-  },
-  {
-    "rule": "app-graph-reads",
-    "file": "wiki/app/src/components/run.tsx",
-    "symbol": "readFillPlan"
   },
   {
     "rule": "app-graph-reads",

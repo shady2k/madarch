@@ -155,7 +155,7 @@ const navigation = {
 
 const requests: { query: string; variables: Record<string, unknown> }[] = [];
 /** The operations a page asked for: the frame's bootstrap and products reads are not pages. */
-const pageReads = (): { query: string; variables: Record<string, unknown> }[] => requests.filter((one) => !one.query.includes('bootstrap') && !one.query.includes('products'));
+const pageReads = (): { query: string; variables: Record<string, unknown> }[] => requests.filter((one) => !one.query.includes('bootstrap') && !one.query.includes('products') && !one.query.includes('fillPlan'));
 let readerRole = 'everything';
 let previousLanguage: string;
 let cataloguePage: 'kind' | 'graph' | undefined;

@@ -406,6 +406,7 @@ export interface TraceRunSummaryValue {
   readonly steps: readonly StepReport[];
   readonly startedAtMs: number;
   readonly endedAtMs: number;
+  readonly sealed?: boolean;
 }
 
 interface NameTotal { count: number; selfMs: number }
@@ -468,6 +469,7 @@ class TraceSummaryFold {
   private spanCount = 0;
   private start = Infinity;
   private end = -Infinity;
+  private lastSpanName: string | undefined;
 
   constructor(private readonly file: string) {}
 
@@ -513,6 +515,7 @@ class TraceSummaryFold {
   }
 
   add(raw: RawTraceLine, line: number): void {
+    this.lastSpanName = raw.name;
     const slot = this.ids.slot(raw.spanId);
     const page = this.slots.page(slot);
     const at = this.slots.at(slot);
@@ -611,6 +614,7 @@ class TraceSummaryFold {
       steps,
       startedAtMs,
       endedAtMs,
+      sealed: this.lastSpanName === 'trace.summary',
     };
   }
 }
