@@ -152,6 +152,7 @@
     "test/fill-poll-snapshot.test.ts": 11552,
     "test/fill-preparation-failure.test.ts": 5984,
     "test/fill-prime-runtime.test.ts": 7400,
+    "test/fill-product-units-reads.test.ts": 24730,
     "test/fill-progress-graph.test.ts": 1169,
     "test/fill-role-language.test.ts": 277900,
     "test/fill-role-parent.test.ts": 149500,
@@ -666,7 +667,6 @@
     "test/wiki-live-refresh-e2e.test.ts": 11073,
     "test/bun-version-gate.test.ts": 3336,
     "test/build-smoke-phase.test.ts": 19822,
-    "test/fill-split-create-unit-reads.test.ts": 29309,
-    "test/fill-product-units-reads.test.ts": 18290
+    "test/fill-split-create-unit-reads.test.ts": 29309
   }
 }

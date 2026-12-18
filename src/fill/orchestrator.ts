@@ -3672,13 +3672,13 @@ async function propagatedUnits(
   orchestrator: FillOrchestrator,
   options: { readonly runId: string; readonly own: readonly UnitRecord[] },
 ): Promise<readonly { readonly unit: UnitRecord; readonly plan: UnitPlanRecord | null }[]> {
+  const graph = await currentGraph(orchestrator, options.runId);
   // The kinds this run published: the `produces` of every stage whose units stand published in it.
   const movedKinds = new Set<string>();
   for (const stageId of new Set(options.own.filter((unit) => unit.state === 'published').map((unit) => unit.stageId))) {
     for (const produced of stageOf(orchestrator, stageId).produces) movedKinds.add(produced.kind);
   }
   if (movedKinds.size === 0) return [];
-  const graph = await currentGraph(orchestrator, options.runId);
   const consumerStages = new Set<string>();
   for (const stageId of graph.order) {
     const stage = orchestrator.registry.get(stageId);
