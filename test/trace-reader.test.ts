@@ -18,7 +18,7 @@ test('a live trace reader follows appends and resets on truncation or replacemen
     const spans = readTraceSpans(file);
     const { spanCount, wallMs, names } = traceReportOf(spans, file);
     expect(await readTraceRunSummary({ store: folder, runId: 'run' }, reader)).toEqual({
-      file, runId: 'run', startedAtMs: 1, endedAtMs: 2,
+      file, runId: 'run', startedAtMs: 1, endedAtMs: 2, sealed: false,
       report: { spanCount, wallMs, names }, steps: [],
     });
     const next = span('second');
