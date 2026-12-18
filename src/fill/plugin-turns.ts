@@ -936,10 +936,14 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     outputOrder.filter((kind) => kind === from || kind === to).at(-1) ?? outputOrder.at(-1);
   // Only the edge kinds the product's own catalogue declares reach the unit: a plugin's contract is wider than any one
   // product's declaration, and an edge the product does not hold has no table to be written to or read from.
-  const declaredEdgeKinds = new Set(wiring.contract.edge.map((edge) => edge.name));
-  const edgeOutputs = (unit.plugin.contract?.edges ?? []).filter((edge) => declaredEdgeKinds.has(edge.kind)).flatMap((edge) => {
-    const fromKinds = typeof edge.from === 'string' ? [edge.from] : edge.from;
-    const toKinds = typeof edge.to === 'string' ? [edge.to] : edge.to;
+  const declaredEdges = new Map(wiring.contract.edge.map((edge) => [edge.name, edge]));
+  const endpointListed = (declared: string | readonly string[], candidate: string): boolean =>
+    typeof declared === 'string' ? declared === candidate : declared.includes(candidate);
+  const edgeOutputs = (unit.plugin.contract?.edges ?? []).flatMap((edge) => {
+    const declared = declaredEdges.get(edge.kind);
+    if (declared === undefined) return [];
+    const fromKinds = (typeof edge.from === 'string' ? [edge.from] : edge.from).filter((kind) => endpointListed(declared.from, kind));
+    const toKinds = (typeof edge.to === 'string' ? [edge.to] : edge.to).filter((kind) => endpointListed(declared.to, kind));
     return fromKinds.flatMap((from) => toKinds.filter((to) => support.edges.has(edge.kind) || edgeOwner(edge.kind, from, to) === unit.kind.name)
       .map((to) => ({ kind: edge.kind, from, to })));
   });

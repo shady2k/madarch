@@ -2411,6 +2411,8 @@ async function attemptUnitPhases(
         });
       } catch (error) {
         if (error instanceof AttemptStaleError) return await claimLapsed(orchestrator, unit, request.job, stopped.message);
+        const cancelled = await cancelSettledAttempt(orchestrator, unit, request.job, errorText(error));
+        if (cancelled !== undefined) return cancelled;
         throw error;
       }
       if (!failed) return await claimLapsed(orchestrator, unit, request.job, stopped.message);
@@ -2420,12 +2422,14 @@ async function attemptUnitPhases(
     if (failure?.kind === 'stale') return await claimLapsed(orchestrator, unit, request.job, failure.message);
     if (failure?.kind === 'raised' || result === undefined) {
       const text = failure?.kind === 'raised' ? failure.text : 'it answered nothing';
+      const cancelled = await cancelSettledAttempt(orchestrator, started.record, request.job, text);
+      if (cancelled !== undefined) return cancelled;
       return await retryAttempt(orchestrator, { unit: started.record, fence, job: request.job, cause: 'transient-failure', reason: `the stage raised: ${text}`, summary: `${unit.unitId} raised: ${text}` });
     }
 
     if (result.outcome === 'blocked') {
       const blocked = await takeAttemptStep(orchestrator, { unit, step: 'block', job: request.job, event: { type: 'block', at: orchestrator.clock(), generation: unit.generation, fence, reason: result.reason }, progress: { runId: unit.runId, at: orchestrator.clock(), stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-blocked', summary: `${unit.unitId} is blocked: ${result.reason}` } });
-      if (!blocked.ok) return blocked.outcome;
+      if (!blocked.ok) return (await cancelSettledAttempt(orchestrator, started.record, request.job, blocked.outcome.summary ?? 'run cancelled')) ?? blocked.outcome;
 
       return { claimed: true, unitId: unit.unitId, generation: unit.generation, result: 'blocked', summary: result.reason, job: 'completed' };
     }
@@ -2467,6 +2471,8 @@ async function attemptUnitPhases(
         });
       } catch (error) {
         if (error instanceof AttemptStaleError) return await claimLapsed(orchestrator, unit, request.job, error.message);
+        const cancelled = await cancelSettledAttempt(orchestrator, unit, request.job, errorText(error));
+        if (cancelled !== undefined) return cancelled;
         throw error;
       }
       if(published!==undefined)await orchestrator.sink?.(published);
@@ -2549,6 +2555,38 @@ async function endEndedAttempt(
   return answered;
 }
 
+/**
+ * Settles an active unit attempt cleanly when the parent run entered `cancelling` or `cancelled`
+ * concurrently (for instance `RUN_NOT_WRITABLE run cancelling` during complete/retry/fail).
+ */
+async function cancelSettledAttempt(
+  orchestrator: FillOrchestrator,
+  unit: UnitRecord,
+  job: ClaimedJob<{ readonly unitId: string; readonly generation: number }>,
+  reason: string,
+): Promise<WorkOutcome | undefined> {
+  const run = await readRun(orchestrator.database, unit.runId);
+  if (run === null || (run.state !== "cancelling" && run.state !== "cancelled")) return undefined;
+  const at = orchestrator.clock();
+  let cancelledEvent: FillProgressEvent | undefined;
+  await writeOrchestration(orchestrator.database, async tx => {
+    await lockFillScope(tx, unit.runId);
+    const current = await readUnitIn(tx, unit.unitId);
+    if (current !== null && current.generation === unit.generation && !isFinalUnitState(current.state)) {
+      const step = await advanceUnitIn(tx, { unitId: unit.unitId, event: { type: "cancel", at, cause: reason } });
+      if (step.ok) {
+        cancelledEvent = await appendProgressIn(tx, {
+          runId: unit.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation,
+          kind: "unit-cancelled", summary: `${unit.unitId} is cancelled: ${reason}`,
+        });
+      }
+    }
+    await orchestrator.queue.complete(orchestrator.queueName, job, { reason }, tx);
+  });
+  if (cancelledEvent !== undefined) await orchestrator.sink?.(cancelledEvent);
+  return { claimed: true, unitId: unit.unitId, generation: unit.generation, result: "cancelled", summary: reason, job: "completed" };
+}
+
 async function claimLapsed(orchestrator: FillOrchestrator, unit: UnitRecord, job: ClaimedJob<{ readonly unitId: string; readonly generation: number }>, stageReason?: string): Promise<WorkOutcome> {
   const refusal = { code: 'fill-orchestrator/claim-lapsed', reason: `fill-orchestrator: the claim of job ${job.id} lapsed during ${unit.unitId}${stageReason === undefined ? '' : `: ${stageReason}`}` };
   await emit(orchestrator, { runId: unit.runId, at: orchestrator.clock(), stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-refused', summary: `${refusal.code}: ${refusal.reason}. The queue no longer held its claim, so the queue's own maintenance owns it` });
@@ -2590,6 +2628,8 @@ async function retryAttempt(
       });
     } catch (error) {
       if (error instanceof AttemptStaleError) return await claimLapsed(orchestrator, unit, request.job, request.reason);
+      const cancelled = await cancelSettledAttempt(orchestrator, unit, request.job, errorText(error));
+      if (cancelled !== undefined) return cancelled;
       throw error;
     }
     if (!failed) return await claimLapsed(orchestrator, unit, request.job, request.reason);
@@ -2607,6 +2647,8 @@ async function retryAttempt(
     });
   } catch (error) {
     if (error instanceof AttemptStaleError) return await claimLapsed(orchestrator, unit, request.job, request.reason);
+    const cancelled = await cancelSettledAttempt(orchestrator, unit, request.job, errorText(error));
+    if (cancelled !== undefined) return cancelled;
     throw error;
   }
   if(stored!==undefined)await orchestrator.sink?.(stored);
@@ -2814,7 +2856,7 @@ async function splitAttempt(
     if (error instanceof SplitRefused) return error;
     throw error;
   });
-  if (sealed instanceof SplitRefused) return await refusedStep(orchestrator, { unit, step: 'wait-for-children', job: request.job, refusal: sealed.refusal });
+  if (sealed instanceof SplitRefused) return (await cancelSettledAttempt(orchestrator, unit, request.job, sealed.refusal.reason)) ?? await refusedStep(orchestrator, { unit, step: 'wait-for-children', job: request.job, refusal: sealed.refusal });
   for (const event of splitEvents) await orchestrator.sink?.(event);
   return { claimed: true, unitId: unit.unitId, generation: unit.generation, result: 'split', summary: `sealed ${sealed.children.length} children`, job: 'completed' };
 }
@@ -3322,19 +3364,25 @@ export interface CancelOutcome {
 export async function cancelRun(orchestrator: RunControlContext, options: { readonly runId: string; readonly cause: string; readonly eligible?: RunControlEligibility }): Promise<CancelOutcome> {
   const cancelledUnits: string[] = [];
   const refused: UnitRefusal[] = [];
+  let alreadyCancelled: RunRecord | undefined;
   try {
     await controlWrite(orchestrator, options.runId, async (tx, events) => {
       const run = await readRunIn(tx, options.runId);
       if (!run) raise(`no run ${options.runId} is recorded`);
       await checkControlEligibility(tx, run.runId, options.eligible);
+      if (run.state === 'cancelled') { alreadyCancelled = run; return; }
       // A caller that decided the cancellation under this same fence — the stop of a run no queue holds — has already walked
       // the run into `cancelling`; this cancellation carries it to its end instead of refusing its own intent (ALX-2172).
-      if (run.state === 'cancelling' || run.state === 'cancelled') return;
+      if (run.state === 'cancelling') return;
       const at = orchestrator.clock();
       const intent = await advanceRunIn(tx, { runId: run.runId, event: { type: 'cancel', at, cause: options.cause } });
       if (!intent.ok) raise(`run "${run.runId}" cannot be cancelled from ${run.state}: ${intent.refusal.reason}`);
       events.push(await appendProgressIn(tx, { runId: run.runId, at, stage: '', unitId: '', generation: null, kind: 'run-cancelling', summary: `the run is cancelling: ${options.cause}` }));
     });
+    if (alreadyCancelled !== undefined) {
+      const evidence = await runEvidence(orchestrator, options.runId);
+      return { run: alreadyCancelled, cancelledUnits, refused, settlement: { run: alreadyCancelled, outcome: 'unchanged', evidence }, lapsed: false };
+    }
     // The run's live generations are read once, and each is re-read by its own id under the write it takes: a run of many
     // units costs one read of its units, not a whole read per unit under the fill's lock (ALX-2172).
     const candidates = (await readRunUnits(orchestrator.database, options.runId)).filter(unit => LIVE_STATES.includes(unit.state));
@@ -3809,12 +3857,12 @@ export async function schedulerPass(orchestrator: FillOrchestrator, options: { r
     return { run: settlement.run, admitted: 0, ready: 0, swept: 0, stale: 0, settlement, refused: [], moved: false, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
   }
   const control = await orchestrator.control(run.runId, options.eligible !== undefined);
-  if (control === 'stopped') {
+  if (control === 'stopped' || run.state === 'cancelling') {
     const cancelled = await cancelRun(orchestrator, { ...options, cause: 'the person stopped the run' });
-    if (cancelled.run.state === 'cancelled' && options.eligible === undefined) await clearRunControl(database, run.runId, 'stop');
+    if (cancelled.run.state === 'cancelled' && control === 'stopped' && options.eligible === undefined) await clearRunControl(database, run.runId, 'stop');
     tick('read');
     const refusal = cancelled.settlement.refusal;
-    return { run: cancelled.run, admitted: 0, ready: 0, swept: cancelled.cancelledUnits.length, stale: 0, settlement: cancelled.settlement, refused: cancelled.lapsed && refusal ? [{ unitId: '', ...refusal }] : cancelled.refused, moved: !cancelled.lapsed, guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
+    return { run: cancelled.run, admitted: 0, ready: 0, swept: cancelled.cancelledUnits.length, stale: 0, settlement: cancelled.settlement, refused: cancelled.lapsed && refusal ? [{ unitId: '', ...refusal }] : cancelled.refused, moved: !cancelled.lapsed && (cancelled.run.state === 'cancelled' || cancelled.cancelledUnits.length > 0 || control === 'stopped'), guarded: [], reused: [], foundNothing: [], units: 0, ms: elapsed(), phases: { ...phases } };
   }
   if (control === 'paused' && run.state === 'running') {
     const settlement = await pauseRun(orchestrator, options);

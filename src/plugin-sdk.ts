@@ -276,23 +276,34 @@ export function reconcileFacts(source: UnitResult, current: OwnFacts, scope: Rec
   const underParent = (ref: EntityRef): boolean => canonical(ref) === canonical(scope.parent) || Object.values(ref.keyEdges ?? {}).some(underParent);
   const covered = (fact: VertexResult | EdgeResult): boolean => scope.parent === undefined || ('key' in fact ? underParent(fact) : underParent(fact.from) || underParent(fact.to));
 
+  const index = <T extends VertexResult | EdgeResult>(type: 'vertex' | 'edge', facts: readonly T[], identity: (fact: T) => string): Map<string, T> => {
+    const indexed = new Map<string, T>();
+    for (const fact of facts.filter(covered)) {
+      const key = identity(fact);
+      if (indexed.has(key)) throw new Error(`${import.meta.filename}:1: duplicate ${type} identity in reconciliation: ${key}`);
+      indexed.set(key, fact);
+    }
+    return indexed;
+  };
+  const withdrawnTargets = new Set<string>();
+  if (source.end.state === 'complete' && (source.problems?.length ?? 0) === 0 && immutable !== undefined && immutable.size > 0) {
+    const edgeId = (edge: EdgeResult): string => canonical([edge.kind, edge.from, edge.to, edge.discriminator ?? '']);
+    for (const fact of source.edges ?? []) if (!covered(fact)) throw new Error(`${import.meta.filename}:1: source edge is outside the reconciliation parent scope`);
+    const beforeEdges = index('edge', current.edges, edgeId);
+    const afterEdges = index('edge', source.edges ?? [], edgeId);
+    for (const [key, edge] of beforeEdges) {
+      if (!afterEdges.has(key) && immutable.has(edge.from.kind)) withdrawnTargets.add(canonical(edge.from));
+    }
+  }
   const compare = <T extends VertexResult | EdgeResult>(type: 'vertex' | 'edge', desired: readonly T[], existing: readonly T[], identity: (fact: T) => string): void => {
-    const index = (facts: readonly T[]): Map<string, T> => {
-      const indexed = new Map<string, T>();
-      for (const fact of facts.filter(covered)) {
-        const key = identity(fact);
-        if (indexed.has(key)) throw new Error(`${import.meta.filename}:1: duplicate ${type} identity in reconciliation: ${key}`);
-        indexed.set(key, fact);
-      }
-      return indexed;
-    };
     for (const fact of desired) if (!covered(fact)) throw new Error(`${import.meta.filename}:1: source ${type} is outside the reconciliation parent scope`);
-    const before = index(existing), after = index(desired);
+    const before = index(type, existing, identity), after = index(type, desired, identity);
     for (const key of [...after.keys()].sort(codePointOrder)) {
       const fact = after.get(key)!;
       const previous = before.get(key);
       if (previous !== undefined && support(fact)) continue;
-      if (previous !== undefined && canonical(presentValues(previous.values)) === canonical(presentValues(fact.values))) continue;
+      const evidenceRetracted = previous?.evidence?.target !== undefined && withdrawnTargets.has(canonical(previous.evidence.target)) && fact.evidence?.target !== undefined && canonical(previous.evidence.target) !== canonical(fact.evidence.target);
+      if (previous !== undefined && canonical(presentValues(previous.values)) === canonical(presentValues(fact.values)) && !evidenceRetracted) continue;
       writes.push({ operation: previous === undefined ? 'add' : 'update', [type]: fact, ...(fact.evidence === undefined ? {} : { evidence: fact.evidence }) });
     }
     if (source.end.state !== 'complete' || (source.problems?.length ?? 0) > 0) return;

@@ -354,6 +354,7 @@
         "from": "code.blob",
         "to": [
           "code.file",
+          "code.directory",
           "code.repository"
         ],
         "cardinality": {

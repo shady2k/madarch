@@ -443,7 +443,7 @@ export async function pinnedTextCorpusIn(
       }).map(row => ({
         uid: String(row.uid), path: String(row.values['path']), blob: text(row.values['blob']),
         mode: text(row.values['mode']), form: row.values['form'] === 'text' || row.values['form'] === 'binary' ? row.values['form'] : null,
-        bytes: number(row.values['bytes']), removed: row.values['removedAt'] != null,
+        bytes: number(row.values['bytes']), removed: row.values['removedAt'] != null || text(row.values['blob']) === null,
       })));
     }
     return { pins, files };
@@ -893,12 +893,54 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
       ...JSON.parse(candidate.link.discriminator) as { locator: Record<string, unknown>; relation: string },
     }));
     const states = await readEvidenceStates(tx, evidenceContract, page.map(candidate => ({ targetUid: candidate.link.target, locator: candidate.locator, assertion: candidate.assertion })), selector, selectedSupport);
+    const staleAssertions = [...new Set(page.flatMap((candidate, index) => {
+      const state = states[index]!;
+      return state.historicalValidity !== 'invalid' && state.availability === 'available'
+        && evidenceApplicability(state, candidate.link.target_kind, selectedSupport?.kind) === 'stale'
+        ? [candidate.assertion.id] : [];
+    }))];
+    const supersededByCurrent = new Set<string>();
+    if (staleAssertions.length > 0 && selectedSupport !== undefined && 'edgeKind' in selectedSupport) {
+      const here = selectedSupport.direction === 'from' ? 'from_node' : 'to_node';
+      const there = selectedSupport.direction === 'from' ? 'to_node' : 'from_node';
+      const { rows: siblings } = await tx.query<{ assertion_uid: string; link_target: string; sibling_target_uid: string }>(`
+        SELECT DISTINCT a.uid::text AS assertion_uid, stale_e.to_node::text AS link_target, other_n.uid::text AS sibling_target_uid
+        FROM unnest($1::uuid[]) wanted(uid)
+        JOIN node a ON a.uid=wanted.uid
+        JOIN edge stale_e ON stale_e.from_node=a.id AND stale_e.entity_id=(SELECT id FROM entity WHERE name='system.assertion-evidence')
+        JOIN edge other_e ON other_e.from_node=a.id AND other_e.entity_id=stale_e.entity_id AND other_e.to_node<>stale_e.to_node
+        JOIN node other_n ON other_n.id=other_e.to_node
+        WHERE EXISTS (
+          SELECT 1
+          FROM edge old_sup
+          JOIN edge new_sup ON new_sup.${there}=old_sup.${there}
+          JOIN entity sup_k ON sup_k.id=old_sup.entity_id AND sup_k.name=$2 AND new_sup.entity_id=sup_k.id
+          WHERE old_sup.${here}=stale_e.to_node AND new_sup.${here}=other_e.to_node
+        )
+      `, [staleAssertions, selectedSupport.edgeKind]);
+      if (siblings.length > 0) {
+        const uniqueTargets = [...new Set(siblings.map(row => row.sibling_target_uid))];
+        const siblingStates = await readEvidenceStates(tx, evidenceContract, uniqueTargets.map(targetUid => ({
+          targetUid, locator: null, assertion: { operation: 'assert', validTo: null },
+        })), selector, selectedSupport);
+        const currentTargets = new Set(uniqueTargets.filter((_, index) => {
+          const st = siblingStates[index]!;
+          return st.currentApplicability === 'current' && st.availability === 'available';
+        }));
+        for (const row of siblings) {
+          if (currentTargets.has(row.sibling_target_uid)) {
+            supersededByCurrent.add(`${row.assertion_uid}:${row.link_target}`);
+          }
+        }
+      }
+    }
     const rows: StaleEvidence[] = [];
     for (const [index, candidate] of page.entries()) {
       const state = states[index]!;
       const { link } = candidate;
       const applicability = evidenceApplicability(state, link.target_kind, selectedSupport?.kind);
       if (applicability === undefined) continue;
+      if (applicability === 'stale' && supersededByCurrent.has(`${candidate.assertion.id}:${String(link.to_node)}`)) continue;
       rows.push({ kind: link.kind, key: candidate.key, opinion: candidate.assertion.id, producer: candidate.assertion.source,
         evidence: { target: { kind: link.target_kind, uid: link.target, key: link.target_key }, locator: candidate.locator, relation: candidate.relation },
         reason: applicability === 'stale' ? 'the immutable evidence no longer supports the current source' : state.issues.join('; ') || 'current evidence support is unavailable', applicability, state });

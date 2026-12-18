@@ -20,7 +20,7 @@ import { unimplementedRuleNotes } from './rules.js';
 import { entityAddress } from '../knowledge/addresses.js';
 import { graphProblemTasks } from '../loop/graph.js';
 import { problemFingerprint } from '../loop/problem-task.js';
-import { vanishedCurrentEvidence } from '../graph/index.js';
+import { vanishedCurrentEvidence, type StaleEvidence } from '../graph/index.js';
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
 
 export interface CollectInput {
@@ -83,19 +83,61 @@ async function readEvidenceProblems(input: CollectInput): Promise<{ drafts: Prob
   try {
     const contract = graphContractOf(input.manifest);
     const evidence = await vanishedCurrentEvidence(input.owner, contract, { manifest: input.manifest, allFindings: true });
+    const readableKey = (key: Record<string, unknown>): string | undefined => {
+      for (const field of ['path', 'name', 'identifier', 'title', 'slug', 'id']) {
+        const val = key[field];
+        if (typeof val === 'string' && val !== '') return val;
+      }
+      return undefined;
+    };
+    const describe = (finding: StaleEvidence) => {
+      const locator = finding.evidence.locator;
+      const path = typeof locator?.['path'] === 'string' && locator['path'] !== '' ? locator['path'] : '';
+      const line = typeof locator?.['lineStart'] === 'number' ? locator['lineStart'] : null;
+      const commit = typeof locator?.['commit'] === 'string' && locator['commit'] !== '' ? locator['commit'].slice(0, 7) : undefined;
+      const digest = typeof finding.evidence.target.key['digest'] === 'string' ? finding.evidence.target.key['digest'].slice(0, 12) : undefined;
+      const keyLabel = readableKey(finding.key);
+      const subjectLabel = path !== '' ? path : keyLabel ?? finding.kind;
+      const placeLabel = path !== '' ? path : keyLabel !== undefined ? `${finding.kind} (${keyLabel})` : finding.kind;
+      const evidenceLabel = path !== ''
+        ? (line !== null ? `${path}:${String(line)}` : commit !== undefined ? `${path} (${commit})` : path)
+        : digest !== undefined ? `${finding.evidence.target.kind}#${digest}` : finding.evidence.target.kind;
+      return { path, line, subjectLabel, placeLabel, evidenceLabel };
+    };
+    const staleGroups = new Map<string, StaleEvidence[]>();
     for (const finding of evidence.rows) {
-      const path = typeof finding.evidence.locator?.['path'] === 'string' ? finding.evidence.locator['path'] : '';
-      const line = typeof finding.evidence.locator?.['lineStart'] === 'number' ? finding.evidence.locator['lineStart'] : 1;
-      const target = finding.evidence.target.kind;
+      if (finding.applicability === 'stale') {
+        const groupKey = `${finding.kind}:${JSON.stringify(finding.key)}`;
+        const held = staleGroups.get(groupKey) ?? [];
+        held.push(finding);
+        staleGroups.set(groupKey, held);
+        continue;
+      }
+      const { path, line, subjectLabel, placeLabel, evidenceLabel } = describe(finding);
       const identity = `${finding.kind}:${JSON.stringify(finding.key)}:opinion:${finding.opinion}:${JSON.stringify(finding.evidence)}`;
       drafts.push({
-        identity, section: 'code', rule, kind: 'bug', sonar: 'bug', severity: 'major',
-        closed: false, text: { code: 'consistencyFinding', args: { cause: `${target}/${path}:${String(line)}: ${finding.reason}` } },
+        identity, section: 'wiki', rule, kind: 'evidence-applicability',
+        sonar: 'code-smell', severity: evidenceRule?.severity ?? 'major',
+        closed: false, text: { code: 'evidenceUnavailable', args: { subject: subjectLabel, evidence: evidenceLabel, reason: finding.reason } },
         file: path, line, page: null, pageTitle: null, statement: null, sentence: null, target: null,
-        place: { label: path || finding.kind, href: null, key: null },
-        entity: { label: finding.kind, href: null, key: JSON.stringify(finding.key) },
-        evidence: [{ label: `${target}/${path}:${String(line)}`, href: null, key: null }],
+        place: { label: placeLabel, href: null, key: null },
+        entity: { label: subjectLabel, href: null, key: JSON.stringify(finding.key) },
+        evidence: [{ label: evidenceLabel, href: null, key: null }],
         by: null, at: null, source: finding.producer,
+      });
+    }
+    for (const [groupKey, group] of staleGroups) {
+      const first = group[0]!;
+      const { path, line, subjectLabel, placeLabel, evidenceLabel } = describe(first);
+      drafts.push({
+        identity: `${groupKey}:stale`, section: 'wiki', rule, kind: 'evidence-applicability',
+        sonar: 'code-smell', severity: 'minor',
+        closed: false, text: { code: 'evidenceStale', args: { subject: subjectLabel, evidence: evidenceLabel, count: group.length } },
+        file: path, line, page: null, pageTitle: null, statement: null, sentence: null, target: null,
+        place: { label: placeLabel, href: null, key: null },
+        entity: { label: subjectLabel, href: null, key: JSON.stringify(first.key) },
+        evidence: [{ label: evidenceLabel, href: null, key: null }],
+        by: null, at: null, source: first.producer,
       });
     }
   } catch (error) {

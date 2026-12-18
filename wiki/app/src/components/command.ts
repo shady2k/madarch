@@ -1024,6 +1024,20 @@ function start(entry: ReadEntry): void {
       entry.stale = false;
       entry.error = null;
       entry.busy = false;
+      if (entry === readEntries.get("problems") && answer !== null && typeof answer === "object") {
+        const listing = answer as Partial<ProblemListing>;
+        const countEntry = readEntries.get("problems-count");
+        if (countEntry !== undefined && typeof listing.open === "number" && typeof listing.closed === "number" && typeof listing.dismissed === "number" && listing.sections !== undefined) {
+          countEntry.data = { open: listing.open, closed: listing.closed, dismissed: listing.dismissed, sections: listing.sections } satisfies ProblemsCount;
+          countEntry.hasAnswer = true;
+          countEntry.changeCount = answeredAt;
+          countEntry.generation = entry.generation;
+          countEntry.stale = false;
+          countEntry.error = null;
+          countEntry.busy = false;
+          announce(countEntry);
+        }
+      }
       settled();
     },
     (failure: unknown) => {

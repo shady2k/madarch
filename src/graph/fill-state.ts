@@ -811,3 +811,44 @@ async function replaceIn(tx:SqlExecutor,options:ReplacementOptions,retry:boolean
 }
 export async function replaceStaleGenerationIn(tx:SqlExecutor,options:ReplacementOptions):Promise<StoreStep<UnitRecord,UnitState>>{return await replaceIn(tx,options,false);}
 export async function retryGenerationIn(tx:SqlExecutor,options:ReplacementOptions):Promise<StoreStep<UnitRecord,UnitState>>{return await replaceIn(tx,options,true);}
+
+/**
+ * Whether the product store holds a fill run where the file kind has not finished cleanly
+ * for the latest repository pin update (e.g. stopped, partial, failed, or repository updated without file completion).
+ */
+export async function readPinnedTextFillIncompleteIn(
+  tx: SqlExecutor, product: string, fileKind: string, repositoryKind?: string,
+): Promise<boolean> {
+ return await withSpan('graph.fill.readPinnedTextFillIncomplete', {}, async () => {
+  const hasRun = (await tx.query<{ ok: boolean }>("SELECT exists(SELECT 1 FROM entity WHERE sort='node' AND name='system.run') AS ok")).rows[0]?.ok === true;
+  if (!hasRun) return false;
+  const chain = await readChainIn(tx, product);
+  const runs = (await productRuns(tx, product, chain?.node ?? null, false)).sort(newest);
+  if (runs.length === 0) return false;
+  const latest = runs[0]!;
+  const isFileUnit = (unit: UnitRecord): boolean =>
+    unit.scopeKey === fileKind || unit.unitId.endsWith(`:${fileKind}`) || unit.unitId.includes(`:${fileKind}#`);
+  const isRepoUnit = (unit: UnitRecord): boolean =>
+    repositoryKind !== undefined && (unit.scopeKey === repositoryKind || unit.unitId.endsWith(`:${repositoryKind}`) || unit.unitId.includes(`:${repositoryKind}#`));
+  const latestUnits = await readRunUnitsIn(tx, latest.runId);
+  const latestFileUnits = latestUnits.filter(isFileUnit);
+  const isUnitComplete = (unit: UnitRecord, all: readonly UnitRecord[]): boolean =>
+    unit.state === "published" ||
+    (unit.state === "stale" && all.some(other => other.unitId === unit.unitId && other.generation > unit.generation));
+  if (latestFileUnits.some(unit => !isUnitComplete(unit, latestFileUnits))) return true;
+  if (latestFileUnits.length > 0 && latest.state !== "succeeded") return true;
+  const latestRepoPublished = repositoryKind !== undefined && latestUnits.some(unit => isRepoUnit(unit) && unit.state === "published");
+  if (latestRepoPublished && latestFileUnits.length === 0) return true;
+  if (latest.state !== "succeeded") {
+    for (const run of runs) {
+      const units = run.runId === latest.runId ? latestUnits : await readRunUnitsIn(tx, run.runId);
+      const repoPub = repositoryKind !== undefined && units.some(unit => isRepoUnit(unit) && unit.state === "published");
+      const fileUnits = units.filter(isFileUnit);
+      const fileDone = fileUnits.length > 0 && fileUnits.every(unit => isUnitComplete(unit, fileUnits)) && run.state === "succeeded";
+      if (fileDone) return false;
+      if (repoPub || fileUnits.length > 0) return true;
+    }
+  }
+  return false;
+ });
+}

@@ -2061,3 +2061,30 @@ test('a refreshed facet keeps focus on the same value when a group is inserted b
     await page.close();
   }
 });
+
+test('problems SSE notice reloads nav-problems-count', async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  let openCount = 3;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes('/api/problems')) {
+      return new Response(JSON.stringify({ open: openCount, closed: 0, dismissed: 0, sections: { code: openCount, documents: 0, wiki: 0 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return await (originalFetch as typeof fetch)(input, init);
+  }) as typeof fetch;
+  window.history.pushState({}, '', '/');
+  const page = await render();
+  try {
+    expect(page.container.querySelector('[data-testid="nav-problems-count"]')?.textContent).toBe('3');
+    openCount = 7;
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '1' })); });
+    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', kinds: ['problems'] })); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+    await settle();
+    expect(page.container.querySelector('[data-testid="nav-problems-count"]')?.textContent).toBe('7');
+  } finally {
+    await page.close();
+  }
+}, 10_000);

@@ -24,6 +24,7 @@ import type { ClaimedJob, QueueService } from '../fill/queue.js';
 import { readPublishedManifest } from '../graph/manifest-publication.js';
 import { resolveFileText } from './file-text-kind.js';
 import { pinnedTextCorpusIn, type PinnedFileFact } from '../graph/records.js';
+import { readPinnedTextFillIncompleteIn } from '../graph/fill-state.js';
 import { describeReadFailure } from '../plugin/wire.js';
 import {
   PINNED_TEXT_INDEX_FORMAT, PINNED_TEXT_MAX_BYTES, PINNED_TEXT_OBJECT_FORMAT,
@@ -91,6 +92,7 @@ export interface PinnedTextCorpusSource {
     readonly files: ReadonlyMap<string, readonly PinnedFileFact[]>;
     /** The source policy of the catalogue that answered: its text and the paths it declares unreadable. */
     readonly policy: { readonly text: string; readonly exclusions: readonly string[] };
+    readonly incomplete?: boolean;
   }>;
 }
 
@@ -102,7 +104,12 @@ export async function graphPinnedTextCorpus(
   if (manifest === undefined) throw new Error(`${WHERE}:1: the store holds no published catalogue, so no pinned text can be resolved`);
   const held = await pinnedTextCorpusIn(transaction, repositories, manifest);
   const role = resolveFileText(manifest);
-  return { ...held, policy: { text: pinnedTextPolicy(role), exclusions: role.exclusions } };
+  const productName = manifest.productIdentity?.name;
+  const repoRole = manifest.semanticBindings?.get('repository');
+  const incomplete = productName !== undefined
+    ? await readPinnedTextFillIncompleteIn(transaction, productName, role.kind, repoRole?.kind)
+    : false;
+  return { ...held, policy: { text: pinnedTextPolicy(role), exclusions: role.exclusions }, ...(incomplete ? { incomplete: true } : {}) };
 }
 
 export interface PinnedTextBuildOptions {

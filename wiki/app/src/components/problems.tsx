@@ -192,12 +192,17 @@ function ProblemRow({ problem, base, open, refresh, say }: {
 }
 
 /** The Problems page. */
+const PROBLEMS_PAGE_SIZE = 50;
+
+/** The Problems page. */
 export function ProblemsSection({ context }: { readonly context: SectionContext }): ReactElement {
   const { t, i18n } = useTranslation();
   const language = context.language !== undefined && context.language !== '' ? context.language : (i18n.resolvedLanguage ?? 'en').startsWith('ru') ? 'ru' : 'en';
   const read = useCommandRead<ProblemListing>('problems', (signal) => readProblems(context.base, signal));
   useScopedChange(context.base, read.reload, 'catalogue', 'fact');
   const [section, setSection] = useState<string>('all');
+  const [openRules, setOpenRules] = useState<ReadonlySet<string>>(() => new Set());
+  const [shownByRule, setShownByRule] = useState<Readonly<Record<string, number>>>({});
   const listing = read.data;
   const say = (key: string, values: Record<string, string | number>): string => t(key, { ...values, defaultValue: '' });
   const filters = [
@@ -218,6 +223,7 @@ export function ProblemsSection({ context }: { readonly context: SectionContext 
         <SegmentedChoice label={t('loop.problemFilterLabel')} testId="problems-filters-segments" value={section} options={filters.map((filter) => ({ value: filter.value, label: filter.label, testId: filter.testId }))} onChange={setSection} />
       </Stack>
       {listing === null ? null : <Paragraph tone="secondary" data-testid="problems-total">{t('loop.problemCount', { count: listing.open, total: listing.open + listing.closed })}</Paragraph>}
+      {listing !== null && read.busy ? <Paragraph small tone="muted" role="status" data-testid="problems-updating">{t('loop.problemsUpdating')}</Paragraph> : null}
       {listing === null ? null : categories.length === 0 ? <Paragraph tone="muted" data-testid="problems-empty">{t('loop.noProblems')}</Paragraph> : (
         <Card>
           <CardHeader><CardTitle>{t('loop.problemsTitle')}</CardTitle></CardHeader>
@@ -226,21 +232,48 @@ export function ProblemsSection({ context }: { readonly context: SectionContext 
               {categories.map((category) => {
                 const rows = listing.problems.filter((problem) => !problem.closed && problem.rule === category.rule && (selected === undefined || problem.section === selected));
                 const meaning = t(`loop.ruleMeaning.${category.rule}`, { defaultValue: '' });
+                const isOpen = openRules.has(category.rule);
+                const limit = shownByRule[category.rule] ?? PROBLEMS_PAGE_SIZE;
+                const visibleRows = isOpen ? rows.slice(0, limit) : [];
                 return (
                   <ListItem key={category.rule} variant="divided" density="normal">
-                    <Disclosure data-testid="problem-category" data-rule={category.rule}>
+                    <Disclosure
+                      open={isOpen}
+                      onToggle={(event) => {
+                        const nextOpen = event.currentTarget.open;
+                        setOpenRules((held) => {
+                          if (held.has(category.rule) === nextOpen) return held;
+                          const copy = new Set(held);
+                          if (nextOpen) copy.add(category.rule);
+                          else copy.delete(category.rule);
+                          return copy;
+                        });
+                      }}
+                      data-testid="problem-category"
+                      data-rule={category.rule}
+                    >
                       <DisclosureSummary row align="center" gapX={3} gapY={1}>
                         <Text emphasis>{t(`loop.rule.${category.rule}`, { defaultValue: category.label?.[language] ?? category.rule })}</Text>
                         <Badge variant={category.severity === 'blocker' || category.severity === 'critical' ? 'attention' : 'key'} data-testid="problem-category-severity">{t(`loop.severity.${category.severity}`, { defaultValue: category.severity })}</Badge>
                         <Text secondary data-testid="problem-category-needs">{t(`loop.needs.${category.section}`)}</Text>
                         <Text pushed emphasis data-testid="problem-category-count">{rows.length}</Text>
                       </DisclosureSummary>
-                      {meaning === '' ? null : <Paragraph small tone="secondary" space={{ top: 1, bottom: 2 }} data-testid="problem-category-meaning">{meaning}</Paragraph>}
-                      <PlainList flush>
-                        {rows.map((problem) => (
-                          <ProblemRow key={problem.id} problem={problem} base={context.base} open={context.open} refresh={read.reload} say={say} />
-                        ))}
-                      </PlainList>
+                      {!isOpen ? null : (
+                        <>
+                          {meaning === '' ? null : <Paragraph small tone="secondary" space={{ top: 1, bottom: 2 }} data-testid="problem-category-meaning">{meaning}</Paragraph>}
+                          <PlainList flush>
+                            {visibleRows.map((problem) => (
+                              <ProblemRow key={problem.id} problem={problem} base={context.base} open={context.open} refresh={read.reload} say={say} />
+                            ))}
+                          </PlainList>
+                          {rows.length > visibleRows.length ? (
+                            <Stack row wrap align="center" gap={2} space={{ top: 2, bottom: 2 }} data-testid="problem-category-pagination">
+                              <Text small muted data-testid="problem-category-shown">{t('loop.problemPageShown', { shown: visibleRows.length, count: rows.length })}</Text>
+                              <Button size="default" data-testid="problem-category-more" onClick={() => setShownByRule((held) => ({ ...held, [category.rule]: limit + PROBLEMS_PAGE_SIZE }))}>{t('loop.problemPageNext')}</Button>
+                            </Stack>
+                          ) : null}
+                        </>
+                      )}
                     </Disclosure>
                   </ListItem>
                 );

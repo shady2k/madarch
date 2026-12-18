@@ -1,5 +1,5 @@
 /** Reads of ordinary published graph facts. */
-export { vanishedCurrentEvidence } from './records.js';
+export { vanishedCurrentEvidence, type StaleEvidence } from './records.js';
 export {
   bindsRepositoryRole, commitFacts, fileFacts, listFiles, listRepositories, repositoryFacts, repositoryFactsAll, productFileIndex,
   type FileDate, type FileRecord,

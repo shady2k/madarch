@@ -196,14 +196,20 @@ test('the Problems page groups the open findings and presses the retained action
     expect(text).not.toContain('large-file');
     expect(text).toContain('Битая ссылка');
     expect(text).toContain('3 открытых из 3 проблем');
-    expect(text).toContain('src/big.ts:1');
-    expect(text).toContain('A refund is checked.');
+    expect(page.container.querySelectorAll('[data-testid="problem-row"]')).toHaveLength(0);
+    for (const summary of page.container.querySelectorAll('[data-testid="problem-category"] summary')) {
+      await act(async () => { (summary as HTMLElement).click(); });
+    }
+    await settle();
+    const expandedText = page.container.textContent ?? '';
+    expect(expandedText).toContain('src/big.ts:1');
+    expect(expandedText).toContain('A refund is checked.');
     // The sentence is the one the locale builds from the server's code and values, not an English sentence.
-    expect(text).toContain('src/big.ts: 674 строки при пороге 600');
-    expect(text).toContain('В графе нет «payments»');
+    expect(expandedText).toContain('src/big.ts: 674 строки при пороге 600');
+    expect(expandedText).toContain('В графе нет «payments»');
     // What a problem needs, not who fixes it: code is changed by people and agents alike.
     expect(page.container.querySelector('[data-testid="problem-needs"]')?.textContent).toBe('Нужна правка кода');
-    expect(text).not.toContain('Исправит человек');
+    expect(expandedText).not.toContain('Исправит человек');
     expect(page.container.querySelector('a[href="/e/demo.page/uid-1"]')).not.toBeNull();
 
     const first = page.container.querySelector('[data-testid="problem-row"][data-rule="large-file"]') as HTMLElement;
@@ -229,6 +235,8 @@ test('the Problems page groups the open findings and presses the retained action
 test('a problem that already has its task links to it, and the press opens that task instead of a second', async () => {
   const page = await render('problem-actions', { path: 'problems' });
   try {
+    await act(async () => { (page.container.querySelector('[data-testid="problem-category"][data-rule="wiki.broken-link"] summary') as HTMLElement).click(); });
+    await settle();
     const second = page.container.querySelector('[data-testid="problem-row"][data-rule="wiki.broken-link"]') as HTMLElement;
     const link = second.querySelector('[data-testid="problem-task"] a') as HTMLAnchorElement | null;
     expect(link?.getAttribute('href')).toBe('/e/task/uid-task-1');
