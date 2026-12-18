@@ -1382,16 +1382,18 @@ async function prepareEvidenceFindingsSql(
     : [];
   const dismissed = parseDismissedEvidence(options.dismissed, options.ruleId ?? 'evidence-applicability');
 
-  const mayProduceFinding = profileRows.some(p =>
-    p.target_unavailable
-    || p.target_invalid
-    || p.target_digest !== null
-    || p.target_is_support_kind
-    || p.base_support === 'stale'
-    || (p.has_path_dispatch && (p.stale_paths.length > 0 || p.non_path_support === 'stale'))
-    || p.stale_edge_ids.length > 0,
-  );
-  if (!mayProduceFinding) return null;
+  const candidateTargetIds = profileRows
+    .filter(p =>
+      p.target_unavailable
+      || p.target_invalid
+      || p.target_digest !== null
+      || p.target_is_support_kind
+      || p.base_support === 'stale'
+      || (p.has_path_dispatch && (p.stale_paths.length > 0 || p.non_path_support === 'stale'))
+      || p.stale_edge_ids.length > 0,
+    )
+    .map(p => p.target_id);
+  if (candidateTargetIds.length === 0) return null;
 
   const declaredPropKeys = declaredProps.map(dp => `${dp.sort}:${dp.kind}:${dp.property}`);
   const params: unknown[] = [
@@ -1405,6 +1407,7 @@ async function prepareEvidenceFindingsSql(
   const pEvidenceEid = pushParam(evidenceEid);
   const pSubjectEid = pushParam(subjectEid);
   const pSourceEid = pushParam(sourceEid);
+  const pCandidateTargetIds = pushParam(candidateTargetIds);
 
   const hasSupportEdge = support !== undefined && 'edgeKind' in support;
   let supersededCte = `superseded AS (SELECT NULL::bigint AS assertion_id, NULL::bigint AS stale_target, NULL::text AS stale_support_edge_id WHERE FALSE)`;
@@ -1547,19 +1550,6 @@ async function prepareEvidenceFindingsSql(
       SELECT NULL::bigint AS assertion_id WHERE FALSE
     ),`;
 
-  const candidateProfileCount = profileRows.filter(p =>
-    p.target_unavailable
-    || p.target_invalid
-    || p.target_digest !== null
-    || p.target_is_support_kind
-    || p.base_support === 'stale'
-    || (p.has_path_dispatch && (p.stale_paths.length > 0 || p.non_path_support === 'stale'))
-    || p.stale_edge_ids.length > 0,
-  ).length;
-  const rawLinksFrom = options.targetFilter === undefined && candidateProfileCount > 50
-    ? `(SELECT e.from_node, e.to_node, e.support_edge_id, e.discriminator, e.context_id FROM edge e WHERE e.entity_id = ${pEvidenceEid}::bigint OFFSET 0) e JOIN candidate_targets tp ON tp.target_id = e.to_node`
-    : `candidate_targets tp JOIN edge e ON e.to_node = tp.target_id AND e.entity_id = ${pEvidenceEid}::bigint`;
-
   const cte = `
     WITH RECURSIVE
     target_profiles AS MATERIALIZED (
@@ -1651,12 +1641,15 @@ async function prepareEvidenceFindingsSql(
           tp.target_kind,
           tp.target_key,
           CASE
-            WHEN tp.target_unavailable OR tp.target_invalid THEN NULL::jsonb
-            WHEN (tp.target_digest IS NULL AND NOT tp.has_path_dispatch) THEN NULL::jsonb
+            WHEN tp.target_invalid THEN NULL::jsonb
+            WHEN tp.target_digest IS NULL AND NOT tp.has_path_dispatch THEN NULL::jsonb
             WHEN e.discriminator LIKE '{%' THEN (e.discriminator::jsonb)->'locator'
             ELSE NULL::jsonb
           END AS loc
-        FROM ${rawLinksFrom}
+        FROM edge e
+        JOIN candidate_targets tp ON tp.target_id = e.to_node
+        WHERE e.entity_id = ${pEvidenceEid}::bigint
+          AND e.to_node = ANY(${pCandidateTargetIds}::bigint[])
         OFFSET 0
       ) p
       CROSS JOIN LATERAL (

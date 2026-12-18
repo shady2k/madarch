@@ -613,7 +613,6 @@ export class KnowledgeProduct {
    */
   private readonly problemsCache = new Map<'count' | 'listing', { key: string; sequence: number; listing: ProblemListing }>();
   private problemsSummaryCache: { key: string; sequence: number; summary: ProblemSummary; otherProblems: readonly Problem[]; dismissed: ReadonlySet<string> } | undefined;
-  private readonly problemsGroupPageCache = new Map<string, { key: string; page: ProblemGroupPage }>();
   /**
    * The listing being collected for a key: a reader that asks while it runs waits for the same work, never a second walk.
    * Its readers are counted, so one of them leaving cancels that reader's wait and not the listing of the others (ALX-2100).
@@ -1391,7 +1390,7 @@ export class KnowledgeProduct {
       this.generation += 1;
       this.kindCountsCache.clear();
       this.problemsCache.clear();
-      this.problemsSummaryCache = undefined; this.problemsGroupPageCache.clear();
+      this.problemsSummaryCache = undefined;
       this.reader = { owner, seq: this.generation };
       // What the repositories were filled to is read with the graph: a source is read at the commit the graph it is
       // shown beside was filled from.
@@ -3138,7 +3137,7 @@ export class KnowledgeProduct {
       this.manifestMemo = undefined;
       this.kindCountsCache.clear();
       this.problemsCache.clear();
-      this.problemsSummaryCache = undefined; this.problemsGroupPageCache.clear();
+      this.problemsSummaryCache = undefined;
       this.pins.clear();
       this.fill = { state: 'idle' };
       this.fillRun = undefined;
@@ -4473,7 +4472,6 @@ export class KnowledgeProduct {
         const summary: ProblemSummary = { revision: key, ...collected.summary };
         const result = { summary, otherProblems: collected.otherProblems, dismissed };
         if ((this.problemsSummaryCache?.sequence ?? 0) < sequence) {
-          if (this.problemsSummaryCache?.key !== key) this.problemsGroupPageCache.clear();
           this.problemsSummaryCache = { key, sequence, ...result };
         }
         return result;
@@ -4503,8 +4501,6 @@ export class KnowledgeProduct {
     signal: AbortSignal | undefined,
   ): Promise<ProblemGroupPage> {
     const pageKey = `${input.key}|${query.kind ?? ''}|${String(query.offset)}|${String(query.limit)}`;
-    const cached = this.problemsGroupPageCache.get(pageKey);
-    if (cached?.key === input.key) return Promise.resolve(cached.page);
     signal?.throwIfAborted();
     const flight = this.problemsGroupPageFlight.get(pageKey);
     if (flight !== undefined && flight.acceptsReaders) return flight.join(signal);
@@ -4533,11 +4529,7 @@ export class KnowledgeProduct {
             continue;
           }
           const problems = await linkProblemsSlice(page.problems, graph, input.manifest);
-          const result: ProblemGroupPage = { revision: entry.summary.revision, rule: query.rule, section: 'wiki', total: page.total, offset: page.offset, limit: page.limit, hasMore: page.hasMore, problems };
-          const cacheKey = `${currentKey}|${query.kind ?? ''}|${String(query.offset)}|${String(query.limit)}`;
-          if (this.problemsGroupPageCache.size >= 64) this.problemsGroupPageCache.clear();
-          this.problemsGroupPageCache.set(cacheKey, { key: currentKey, page: result });
-          return result;
+          return { revision: entry.summary.revision, rule: query.rule, section: 'wiki', total: page.total, offset: page.offset, limit: page.limit, hasMore: page.hasMore, problems };
         } finally {
           await bound.close();
         }
@@ -4651,7 +4643,7 @@ export class KnowledgeProduct {
     }
     const committed = await commitFiles(this.options.productFolder, [written.file], `Record that a problem is not one\n\nTask: madarch-m38l.19`, by, { ...process.env, ...(this.options.env ?? {}) } as NodeJS.ProcessEnv);
     this.problemsCache.clear();
-    this.problemsSummaryCache = undefined; this.problemsGroupPageCache.clear();
+    this.problemsSummaryCache = undefined;
     this.notify();
     return { file: written.file, ...committed };
   }
@@ -4704,7 +4696,7 @@ export class KnowledgeProduct {
     if (written.uid === undefined) throw new LoopRefusal(409, problemTaskRefusal(language, 'write-refused'));
     // Nothing written means the task stood exactly as this press states it: another press made it, and this one found it.
     const state = written.written === 0 ? 'existing' as const : 'created' as const;
-    if (state === 'created') { this.problemsCache.clear(); this.problemsSummaryCache = undefined; this.problemsGroupPageCache.clear(); this.notify(); }
+    if (state === 'created') { this.problemsCache.clear(); this.problemsSummaryCache = undefined; this.notify(); }
     return { task: { label: record.title, href: entityPageAddress(binding.kind, written.uid), key: `${binding.kind}:${written.uid}` }, state };
   }
 
