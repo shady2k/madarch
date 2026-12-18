@@ -510,4 +510,73 @@ describe('ALX-4580 incremental fill regressions', () => {
       await owner.close();
     }
   }, 60_000);
+
+  test('proven no-op declines when a baseline root has reuseAcrossRuns: false and replans it in generation 2', async () => {
+    const owner = await createTestDatabaseOwner();
+    await prepareTestStore(owner, { contract: TEST_CONTRACT });
+    await createOrchestratorSchema(owner);
+    const queue = await createPgBossQueue({ owner });
+    await queue.declare({ name: 'fill-units', leaseSeconds: 30, heartbeatSeconds: 10, retries: 0, retryDelaySeconds: 0, retryBackoff: false, singletons: true });
+    let tick = NOW;
+
+    const stage: FillStage = {
+      id: 'barrier-stage',
+      version: 1,
+      consumes: { required: [], optional: [] },
+      produces: [],
+      configSchema: Type.Object({}),
+      defaults: DEFAULT_STAGE_DEFAULTS,
+      unitScheduling: (id) => id === 'non-reusable'
+        ? { after: ['root-a'], group: 'non-reusable', concurrency: 1, reuseAcrossRuns: false }
+        : { after: [], group: id, concurrency: 1 },
+      plan: async () => ({
+        units: [
+          { id: 'root-a', scope: 'root-a' },
+          { id: 'non-reusable', scope: 'non-reusable' },
+        ],
+        coverage: 'planned',
+      }),
+      execute: async (_unit, ctx) => {
+        ctx.completeOutcome?.({ plugin: 'barrier-stage', kind: 'barrier', outcome: 'completed', produced: 1, end: 'complete', problems: 0 });
+        return { outcome: 'draft' };
+      },
+    };
+
+    const orchestrator = createOrchestrator({
+      database: { transaction: owner.transaction.bind(owner), graphContract: TEST_CONTRACT },
+      registry: new StageRegistry().register(stage),
+      queue,
+      queueName: 'fill-units',
+      product: 'p-non-reusable',
+      configuration: async () => ({ ok: true, file: 'test.yaml', stages: { 'barrier-stage': { enabled: true } }, lines: {} }),
+      snapshot: async () => ({ repository: 'repo', defaultBranch: 'main', commit: 'c1', registryHash: 'reg-1' }),
+      graph: async () => ({ query: async () => [] }),
+      inputs: async (ref) => ({ scope: ref.scope }),
+      operations: fixtureOperations(owner),
+      clock: () => (tick += 10),
+      limits: DEFAULT_ORCHESTRATOR_LIMITS,
+    });
+
+    try {
+      expect((await startRun(orchestrator, { runId: 'run-1' })).ok).toBe(true);
+      expect((await planRun(orchestrator, { runId: 'run-1' })).outcome).toBe('planned');
+      expect((await driveRun(orchestrator, { runId: 'run-1' })).run.state).toBe('succeeded');
+
+      expect((await startRun(orchestrator, { runId: 'run-2' })).ok).toBe(true);
+      const planned = await planRun(orchestrator, { runId: 'run-2' });
+      expect(planned.outcome).toBe('planned');
+      if (planned.outcome !== 'planned') return;
+      expect(planned.reused).toEqual(['barrier-stage/root-a']);
+      expect(planned.units.map(unit => ({ unitId: unit.unitId, generation: unit.generation }))).toEqual([
+        { unitId: 'barrier-stage/non-reusable', generation: 2 },
+      ]);
+      const current = await readUnit(owner, 'barrier-stage/non-reusable');
+      expect(current?.runId).toBe('run-2');
+      expect(current?.generation).toBe(2);
+    } finally {
+      stopHeartbeat(orchestrator);
+      await queue.stop();
+      await owner.close();
+    }
+  }, 60_000);
 });

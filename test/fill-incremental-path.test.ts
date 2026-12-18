@@ -48,6 +48,7 @@ describe('ALX-4580 incremental fill path', () => {
       version: 1,
       consumes: { required: [], optional: [] },
       produces: [{ kind: 'code.file', schemaVersion: 1, scope: 'product' }],
+      finalizesDeferred: 'finalize-retirements',
       configSchema: Type.Object({ opt: Type.Optional(Type.Number()) }),
       defaults: DEFAULT_STAGE_DEFAULTS,
       unitScheduling: (id) => id === 'finalize-retirements'

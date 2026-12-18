@@ -813,7 +813,7 @@ async function tryProvenNoOpReuse(
       return null;
     }
     const stage = stageOf(orchestrator, standing.stageId);
-    if (stage.unitScheduling?.(plan.stageUnitId, plan.scope)?.reuseAcrossRuns === false) continue;
+    if (stage.unitScheduling?.(plan.stageUnitId, plan.scope)?.reuseAcrossRuns === false) return null;
     if (stage.id === PLUGIN_TURN_STAGE_ID) {
       if (standing.outcome === 'inapplicable' || standing.end === 'inapplicable' || !completionClean(standing)) {
         return null;
