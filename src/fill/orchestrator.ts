@@ -19,7 +19,7 @@ import { annotateSpan, withSpan } from '../obs/trace.js';
 import type { FillControl } from '../product/fill-runtime.js';
 import { hashFillInputs } from '../product/fill-runtime.js';
 import { here, raise, withLocation } from './fsm-core.js';
-import { GraphReadRefusal, SPAN_READ_KIND, answerMembership, recordedReadText } from './read-record.js';
+import { GraphReadRefusal, answerMembership, recordedReadText } from './read-record.js';
 import { SnapshotError } from '../plugin/repository-snapshot.js';
 import { FINAL_RUN_STATES, isFinalRunState, isFinalUnitState, runPhaseOf, type UnitAdvanceEvent, type UnitChildOutcome, type UnitFailedChildPolicy, type UnitRetryCause, type UnitState } from './fsm.js';
 import { UnitBoundStop } from './unit-bound.js';
@@ -71,6 +71,7 @@ import {
   readRunUnits,
   readRunUnitsIn,
   readRunInheritedUnitsIn,
+  readRunBaselineIdIn,
   readUnitsNamedIn,
   lockFillScope, lockRunSnapshotIn,
   readUnit,
@@ -82,7 +83,8 @@ import {
   readLatestPriorRun,
   readRunStartSequence,
   readStoreStamp,
-  hasGraphMutationSinceRun,
+  storeStampIn,
+  hasGraphMutationSinceRunIn,
   RETRYABLE_UNIT_STATES,
   type ChainRecord,
   type RunRecord,
@@ -765,17 +767,25 @@ async function tryProvenNoOpReuse(
   if (prevConfig === null || prevConfig.digest !== configurationDigest) return null;
   if (canonicalJson(prevConfig.snapshot) !== canonicalJson(snapshot)) return null;
   if (prevBounds.leftOutUnits > 0 || prevBounds.maxUnits !== (orchestrator.limits.maxUnits ?? null)) return null;
-  if (await hasGraphMutationSinceRun(database, { previousRunId: prevRun.runId, currentRunId: run.runId, product: orchestrator.product })) {
-    return null;
-  }
 
-  const baselineUnits = await snapshotTransaction(database, async tx => {
-    const [ownUnits, inheritedUnits] = await Promise.all([
+  const proofSnapshot = await snapshotTransaction(database, async tx => {
+    const proofStamp = await storeStampIn(tx);
+    if (await hasGraphMutationSinceRunIn(tx, { previousRunId: prevRun.runId, currentRunId: run.runId, product: orchestrator.product })) {
+      return null;
+    }
+    const [ownUnits, inheritedUnits, prevBaselineId] = await Promise.all([
       readRunUnitsIn(tx, prevRun.runId),
       readRunInheritedUnitsIn(tx, prevRun.runId),
+      readRunBaselineIdIn(tx, prevRun.runId),
     ]);
-    return [...ownUnits, ...inheritedUnits];
+    return {
+      proofStamp,
+      coverageRunId: prevBaselineId ?? prevRun.runId,
+      baselineUnits: [...ownUnits, ...inheritedUnits],
+    };
   });
+  if (proofSnapshot === null) return null;
+  const { proofStamp, coverageRunId, baselineUnits } = proofSnapshot;
   const enabledStages = new Set(graph.order);
   const rootById = new Map<string, UnitRecord>();
   for (const unit of baselineUnits) {
@@ -829,7 +839,8 @@ async function tryProvenNoOpReuse(
   let startedEvent: FillProgressEvent | undefined;
   const started = await writeOrchestration(database, async tx => {
     await lockFillScope(tx, run.runId);
-    await recordRunBaselineIn(tx, { runId: run.runId, baselineRunId: prevRun.runId });
+    if ((await storeStampIn(tx)) !== proofStamp) return { outcome: 'stale' as const };
+    await recordRunBaselineIn(tx, { runId: run.runId, baselineRunId: coverageRunId });
     await recordRunBoundsIn(tx, {
       runId: run.runId,
       maxUnits: orchestrator.limits.maxUnits ?? null,
@@ -846,16 +857,17 @@ async function tryProvenNoOpReuse(
         unitId: '',
         generation: null,
         kind: 'run-started',
-        summary: `the run verified unchanged coverage from ${prevRun.runId} across ${graph.order.length} ${graph.order.length === 1 ? 'stage' : 'stages'}`,
+        summary: `the run verified unchanged coverage from ${coverageRunId} across ${graph.order.length} ${graph.order.length === 1 ? 'stage' : 'stages'}`,
       });
     }
-    return step;
+    return { outcome: 'started' as const, step };
   });
-  if (!started.ok) return { outcome: 'refused', run, code: started.refusal.code, reason: started.refusal.reason };
+  if (started.outcome === 'stale') return null;
+  if (!started.step.ok) return { outcome: 'refused', run, code: started.step.refusal.code, reason: started.step.refusal.reason };
   if (startedEvent !== undefined) await orchestrator.sink?.(startedEvent);
   return {
     outcome: 'planned',
-    run: started.record,
+    run: started.step.record,
     graph,
     snapshot,
     configurationDigest,
@@ -1127,6 +1139,32 @@ async function planStageUnitsSpanned(
     ? new Map<string, UnitRecord>()
     : new Map((await snapshotTransaction(database, tx => readUnitsNamedIn(tx, takenScopes.map((scope) => unitIdFor(stageId, scope.id))))).map((unit) => [unit.unitId, unit] as const));
   const pendingInherited: { readonly unitId: string; readonly generation: number; readonly inputsDigest: string }[] = [];
+  const flushPendingInherited = async (): Promise<void> => {
+    if (pendingInherited.length === 0) return;
+    const batch = pendingInherited.splice(0, pendingInherited.length);
+    const inheritedEvents = await writeOrchestration(database, async tx => {
+      await lockFillScope(tx, run.runId);
+      const currentList = await readUnitsNamedIn(tx, batch.map((item) => item.unitId));
+      const currentById = new Map(currentList.map((unit) => [unit.unitId, unit] as const));
+      for (const item of batch) {
+        const current = currentById.get(item.unitId);
+        if (current?.generation !== item.generation || current.state !== 'published' || current.inputsDigest !== item.inputsDigest) {
+          raise(`unit "${item.unitId}" changed while inheritance was prepared`);
+        }
+      }
+      if (batch.length === 1) {
+        await recordInheritedUnitIn(tx, { runId: run.runId, unitId: batch[0]!.unitId, generation: batch[0]!.generation });
+      } else {
+        await recordInheritedUnitsBatchIn(tx, { runId: run.runId, units: batch });
+      }
+      return await appendProgressBatchIn(tx, batch.map((item) => ({
+        runId: run.runId, at, stage: stageId, unitId: item.unitId, generation: item.generation,
+        kind: 'unit-inherited' as const,
+        summary: `${item.unitId} generation ${item.generation} verified unchanged for this run`,
+      })));
+    });
+    for (const event of inheritedEvents) await orchestrator.sink?.(event);
+  };
   for (const [planPosition, scope] of takenScopes.entries()) {
 
     const unitId = unitIdFor(stageId, scope.id);
@@ -1135,7 +1173,9 @@ async function planStageUnitsSpanned(
     const { digest } = cache;
     let plannedEvent: FillProgressEvent | undefined;
     const preRead = existingById.get(unitId);
-    const { before, answer } = preRead !== undefined && preRead.runId !== run.runId
+    const usePreRead = preRead !== undefined && preRead.runId !== run.runId;
+    if (!usePreRead) await flushPendingInherited();
+    const { before, answer } = usePreRead
       ? { before: preRead, answer: preRead }
       : await ownTransaction(here(), orchestrator, `planUnit(${unitId})`, ['node','edge','assertion'], async executor => {
         await lockFillScope(executor, run.runId);
@@ -1164,6 +1204,7 @@ async function planStageUnitsSpanned(
               reused.push(unitId);
               continue;
             }
+            await flushPendingInherited();
             // The invalidation that marks the publication stale, the generation that replaces it and the plan row that
             // records it are one write: the run that does it is re-read by both steps inside this transaction, so a
             // cancellation that lands while this planning read the cache key leaves no stale generation without its
@@ -1197,6 +1238,7 @@ async function planStageUnitsSpanned(
             units.push({ unitId, stageId, stageUnitId: scope.id, scope: scope.scope, generation: renewal.step.record.generation, stagePosition, planPosition, state: renewal.step.record.state, created: true });
             continue;
           }
+          await flushPendingInherited();
           let generationEvent: FillProgressEvent | undefined;
           const replaced = await writeOrchestration(database, async tx => {
             await lockFillScope(tx, run.runId);
@@ -1217,6 +1259,7 @@ async function planStageUnitsSpanned(
           if (generationEvent !== undefined) await orchestrator.sink?.(generationEvent);
           continue;
         }
+        await flushPendingInherited();
         // A generation that published nothing, of a run that has ended, is the unit's last attempt: a new fill retries
         // it with a fresh budget rather than refusing forever. A generation such a run left live without publishing it —
         // a crash between the run's end and the settlement of its units, or one a run that ended before it settled what
@@ -1270,30 +1313,7 @@ async function planStageUnitsSpanned(
       units.push({ unitId, stageId, stageUnitId: scope.id, scope: scope.scope, generation: answer.generation, stagePosition, planPosition, state: answer.state, created });
       if (plannedEvent !== undefined) await orchestrator.sink?.(plannedEvent);
     }
-  if (pendingInherited.length > 0) {
-    const inheritedEvents = await writeOrchestration(database, async tx => {
-      await lockFillScope(tx, run.runId);
-      const currentList = await readUnitsNamedIn(tx, pendingInherited.map((item) => item.unitId));
-      const currentById = new Map(currentList.map((unit) => [unit.unitId, unit] as const));
-      for (const item of pendingInherited) {
-        const current = currentById.get(item.unitId);
-        if (current?.generation !== item.generation || current.state !== 'published' || current.inputsDigest !== item.inputsDigest) {
-          raise(`unit "${item.unitId}" changed while inheritance was prepared`);
-        }
-      }
-      if (pendingInherited.length === 1) {
-        await recordInheritedUnitIn(tx, { runId: run.runId, unitId: pendingInherited[0]!.unitId, generation: pendingInherited[0]!.generation });
-      } else {
-        await recordInheritedUnitsBatchIn(tx, { runId: run.runId, units: pendingInherited });
-      }
-      return await appendProgressBatchIn(tx, pendingInherited.map((item) => ({
-        runId: run.runId, at, stage: stageId, unitId: item.unitId, generation: item.generation,
-        kind: 'unit-inherited' as const,
-        summary: `${item.unitId} generation ${item.generation} verified unchanged for this run`,
-      })));
-    });
-    for (const event of inheritedEvents) await orchestrator.sink?.(event);
-  }
+  await flushPendingInherited();
   return { stageId, units, reused, foundNothing, leftOut };
 }
 
@@ -2397,6 +2417,7 @@ async function attemptUnitPhases(
       reject: (error: unknown) => void;
     };
     let pendingReads: PendingRead[] = [];
+    let recordedReadsInAttempt = 0;
     let flushingReads = false;
     let scheduledReads = false;
     let activeFlush: Promise<void> | undefined;
@@ -2419,6 +2440,7 @@ async function attemptUnitPhases(
               const current = await readUnitIn(tx, unit.unitId);
               if (current?.generation !== unit.generation || current.context.fence !== fence || current.state !== 'running') throw new AttemptStaleError('tracked read belongs to an obsolete attempt');
               await recordUnitReadBatchIn(tx, batch.map(entry => entry.read));
+              recordedReadsInAttempt += batch.length;
               return await appendProgressBatchIn(tx, batch.map(entry => entry.event));
             });
           } catch (error) {
@@ -2656,7 +2678,7 @@ async function attemptUnitPhases(
       let published: FillProgressEvent | undefined;
       try {
         await immediate.host.execute({key:'complete',request:terminal,completion:{output:terminal,enqueue:[],...(producerOutcome===undefined?{}:{outcome:producerOutcome})}},async (tx,writeContext)=>{
-          const step=await advanceUnitIn(tx,{unitId:unit.unitId,event:{type:'complete',at:orchestrator.clock(),generation:unit.generation,fence}},writeContext);
+          const step=await advanceUnitIn(tx,{unitId:unit.unitId,event:{type:'complete',at:orchestrator.clock(),generation:unit.generation,fence},hasTrackedReads:recordedReadsInAttempt>0},writeContext);
           if(!step.ok)throw new Error(`${new URL(import.meta.url).pathname}:1850: TERMINAL_CONFLICT ${step.refusal.reason}`);
           if (stopCheck !== undefined) await updateAddressedCheckIn(tx, plan, { stopReason: stopCheck });
           published=await appendProgressIn(tx,{runId:unit.runId,at:orchestrator.clock(),stage:unit.stageId,unitId:unit.unitId,generation:unit.generation,kind:'unit-published',summary:`${unit.unitId} completed; accepted operations remain visible`});
@@ -3968,7 +3990,6 @@ async function propagatedUnits(
       state: 'published',
       stages: [...consumerStages],
       delta,
-      spanReadKind: SPAN_READ_KIND,
     });
   }
   const ownIds = new Set(options.own.map((unit) => unit.unitId));
