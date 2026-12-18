@@ -67,11 +67,11 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      # Bound one run's peak: five shards plus five slow batches plus checks and
-      # bootstrap otherwise take 13-14 of the account's 20 ubuntu slots at once.
+      # Bound one run's peak to 8 runners: three shards plus three slow batches
+      # plus checks and bootstrap keep within the account's 20 ubuntu slots.
       max-parallel: 3
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -125,7 +125,7 @@ jobs:
         run: |
           shard_files="$RUNNER_TEMP/shard-${{ matrix.shard }}.json"
           cp test/test-timings.json "$shard_files"
-          scripts/plugin-sandbox-cgroup.sh bun run test --shard=${{ matrix.shard }}/5 \
+          scripts/plugin-sandbox-cgroup.sh bun run test --shard=${{ matrix.shard }}/3 \
             --timings="$shard_files" --update-timings
       - name: The run left the home and the temporary folder as it found them
         if: always()
@@ -528,7 +528,7 @@ jobs:
           merge-multiple: true
       - name: Verify every blocking test file ran exactly once
         if: needs.changes.outputs.docs-only != 'true'
-        run: node scripts/ci/check-test-shards.mjs "$RUNNER_TEMP/shard-files" 5 --exclude test/slow-files.json
+        run: node scripts/ci/check-test-shards.mjs "$RUNNER_TEMP/shard-files" 3 --exclude test/slow-files.json
       # Confirm a shard outlier alone before requiring a slow-list entry.
       # Both measurements must exceed 30 seconds to report a speed finding.
       - name: No test over 30 s hides outside the slow list
