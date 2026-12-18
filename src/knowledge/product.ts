@@ -3548,6 +3548,8 @@ export class KnowledgeProduct {
       if (this.fill.state !== 'running' || this.fillRunId !== live.runId) {
         this.fillRunId = live.runId;
         this.fill = { state: 'running', runPhase: runPhaseOf(live.state), runId: live.runId, startedAt: new Date(live.createdAt).toISOString(), commit: 0, commits: 0, gaps: 0 };
+      } else if (this.fill.runPhase !== runPhaseOf(live.state)) {
+        this.fill = { ...this.fill, runPhase: runPhaseOf(live.state) };
       }
       return;
     }

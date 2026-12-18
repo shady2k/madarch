@@ -3245,7 +3245,7 @@ export async function failAndSettleRun(
   const cause = options.cause ?? 'process-ended';
   const outcome = await controlWrite(orchestrator, options.runId, async (tx, events) => {
     const run = await readRunIn(tx, options.runId);
-    if (!run || isFinalRunState(run.state) || run.state === 'paused') return { run, transitioned: false, lapsed: false };
+    if (!run || isFinalRunState(run.state) || run.state === 'paused' || run.state === 'cancelling') return { run, transitioned: false, lapsed: false };
     if (options.eligible !== undefined && !(await options.eligible(tx))) return { run, transitioned: false, lapsed: true };
     for (const unit of await readRunUnitsIn(tx, options.runId)) {
       if (isFinalUnitState(unit.state)) continue;
@@ -3607,23 +3607,30 @@ export async function cancelRun(orchestrator: RunControlContext, options: { read
     // The run's live generations are read once, and each is re-read by its own id under the write it takes: a run of many
     // units costs one read of its units, not a whole read per unit under the fill's lock (ALX-2172).
     const candidates = (await readRunUnits(orchestrator.database, options.runId)).filter(unit => LIVE_STATES.includes(unit.state));
-    await controlWrite(orchestrator, options.runId, async (tx, events) => {
+    const batch = await controlWrite(orchestrator, options.runId, async (tx, events) => {
       await checkControlEligibility(tx, options.runId, options.eligible);
+      const cancelled: string[] = [];
+      const refusals: UnitRefusal[] = [];
+      const progress: Omit<FillProgressEvent, 'seq'>[] = [];
       for (const candidate of candidates) {
         const unit = await readUnitIn(tx, candidate.unitId);
         if (unit === null || unit.generation !== candidate.generation || !LIVE_STATES.includes(unit.state)) continue;
         const at = orchestrator.clock();
         const step = await advanceUnitIn(tx, { unitId: unit.unitId, event: { type: 'cancel', at, cause: options.cause } });
-        if (!step.ok) { refused.push({ unitId: candidate.unitId, code: step.refusal.code, reason: step.refusal.reason }); continue; }
-        events.push(await appendProgressIn(tx, { runId: options.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-cancelled', summary: `${unit.unitId} is cancelled: ${options.cause}` }));
-        cancelledUnits.push(candidate.unitId);
+        if (!step.ok) { refusals.push({ unitId: candidate.unitId, code: step.refusal.code, reason: step.refusal.reason }); continue; }
+        progress.push({ runId: options.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-cancelled', summary: `${unit.unitId} is cancelled: ${options.cause}` });
+        cancelled.push(candidate.unitId);
       }
-    }, () => {
-      const cancelled = new Set(cancelledUnits);
+      events.push(...await appendProgressBatchIn(tx, progress));
+      return { cancelled, refusals };
+    }, result => {
+      const cancelled = new Set(result.cancelled);
       for (const candidate of candidates) {
         if (cancelled.has(candidate.unitId)) orchestrator.authority.get(authorityKey(candidate.unitId, candidate.generation))?.abort();
       }
     });
+    cancelledUnits.push(...batch.cancelled);
+    refused.push(...batch.refusals);
     const settlement = await settleRun(orchestrator, options);
     return { run: settlement.run, cancelledUnits, refused, settlement, lapsed: false };
   } catch (error) {

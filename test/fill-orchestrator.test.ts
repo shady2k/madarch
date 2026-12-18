@@ -1218,6 +1218,35 @@ describe('driving a whole run', () => {
 });
 
 describe('the service the background server owns', () => {
+  for (const phase of ['created', 'planning'] as const) test(`a stop during ${phase} ends cancelled rather than failed`, async () => await withStorePreparationOwner(async () => {
+    const home = await mkdtemp(join(tmpdir(), 'madarch-fill-stop-planning-'));
+    const databasePath = join(home, 'store', 'graph');
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    try {
+      await requestStorePreparation(databasePath);
+      const service = trackedService({
+        databasePath,
+        registry: new StageRegistry().register(fakeStage('fixture', { plan: async () => { if (phase === 'planning') { entered.resolve(); await release.promise; } return { units: [{ id: 'one', scope: 'one' }], coverage: 'planned' }; } })),
+        wiring: (_product, { owner }) => ({
+          graphContract: withAssertionContract(EMPTY_CONTRACT), operations: fixtureOperations(owner),
+          snapshot: async () => { if (phase === 'created') { entered.resolve(); await release.promise; } return SNAPSHOT; },
+          configuration: () => undefined, graph: () => fakeGraph().reader, inputs: () => ({ commit: 'a1b2c3d4' }),
+        }),
+      });
+      try {
+        const run = service.run({ product: { name: 'fixture-product', folder: home }, runId: 'stop-planning' });
+        await entered.promise;
+        const status = await service.status({ product: { name: 'fixture-product', folder: home }, runId: 'stop-planning' });
+        expect(status?.run.state).toBe(phase);
+        const owner = await createDatabaseOwner({ store: databasePath, connectOnly: true });
+        await owner.ready;
+        try { await advanceRun({ transaction: owner.transaction.bind(owner), graphContract: withAssertionContract(EMPTY_CONTRACT) }, { runId: 'stop-planning', event: { type: 'cancel', at: Date.now(), cause: 'fixture stop' } }); }
+        finally { await owner.close(); release.resolve(); }
+        expect(await run).toMatchObject({ ok: true, state: 'cancelled', settled: true });
+      } finally { release.resolve(); await service.stop(); }
+    } finally { await rm(home, { recursive: true, force: true }); }
+  }), 120_000);
   test('a service with nothing wired refuses a run and names what is missing, and opens nothing', async () => {
     const home = await mkdtemp(join(tmpdir(), 'madarch-fill-host-'));
     try {

@@ -157,9 +157,12 @@ test('a recent direct Fill progress event protects planning even without queue j
   await activeRun('direct', 'direct-run', orphanAt(), true);
   await appendProgress(owner, { runId: 'direct-run', at: Date.now(), stage: '', unitId: '', generation: null, kind: 'run-planned', summary: 'planning the direct fill' });
   const { api } = productOver('direct');
-  expect((await operationRequest(api, post('/api/fill-runs/direct-run/stop', { confirm: true }))).response.status).toBe(200);
-  expect((await readRun(owner, 'direct-run'))?.state).toBe('cancelling');
-  expect(await peekRunControl(owner, 'direct-run')).toBe('stop');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect((await operationRequest(api, post('/api/fill-runs/direct-run/stop', { confirm: true }))).response.status).toBe(200);
+    expect((await readRun(owner, 'direct-run'))?.state).toBe('cancelling');
+    expect(await peekRunControl(owner, 'direct-run')).toBe('stop');
+    expect(await readFillEnd(owner, 'direct-run')).toBeNull();
+  }
 });
 
 test('a second Stop finishes cancellation after an API interruption, ignoring another job of the product', async () => {
@@ -379,6 +382,14 @@ test('direct ownership protects only the matching run', async () => {
     const folder = join(work, name);
     const { api } = productOver(name, folder, { options: { productFolder: folder, storeRoot: join(work, 'knowledge'), fillQueued: true, directFillRunId: () => directId } });
     expect((await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }))).response.status).toBe(expected);
+    if (directId === runId) {
+      expect((await readRun(owner, runId))?.state).toBe('cancelling');
+      expect(await readFillEnd(owner, runId)).toBeNull();
+      expect(await peekRunControl(owner, runId)).toBe('stop');
+    } else {
+      expect((await readRun(owner, runId))?.state).toBe('cancelled');
+      expect((await readFillEnd(owner, runId))?.state).toBe('cancelled');
+    }
   }
 });
 
@@ -456,9 +467,7 @@ test('stopping hundreds of units commits one guarded cancellation and leaves no 
     },
   };
   const { api } = productOver(name, undefined, { fillDatabase: async () => database });
-  const started = performance.now();
   const response = await operationRequest(api, post(`/api/fill-runs/${runId}/stop`, { confirm: true }));
-  const elapsed = performance.now() - started;
   expect(response.response.status).toBe(200);
   expect((await readRun(owner, runId))?.state).toBe('cancelled');
   const units = await readRunUnits(owner, runId);
@@ -467,5 +476,4 @@ test('stopping hundreds of units commits one guarded cancellation and leaves no 
   expect(await readFillEnd(owner, runId)).toMatchObject({ state: 'cancelled' });
   expect(ownershipReads).toBeLessThan(20);
   expect(writes).toBeLessThan(15);
-  console.log(`batch-stop: 200 units, ${elapsed.toFixed(0)}ms, ${writes} writes, ${ownershipReads} queue reads`);
 }, 120_000);
