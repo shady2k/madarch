@@ -758,20 +758,40 @@ async function evidencePosition(tx: SqlExecutor, cursor: string): Promise<Eviden
 const currentEvidenceAssertion = `operation='assert' AND recorded_at<=$1::timestamptz
   AND valid_from<=$1::timestamptz AND (valid_to IS NULL OR valid_to>$1::timestamptz)`;
 
-async function currentEvidenceTargets(tx: SqlExecutor, now: string): Promise<{ id: string; uid: string; kind: string }[]> {
+async function currentEvidenceTargets(tx: SqlExecutor, now: string, evidenceEid?: string): Promise<{ id: string; uid: string; kind: string }[]> {
   return await withSpan('graph.currentEvidence.targets', {}, async span => {
+    const eid = evidenceEid ?? (await tx.query<{ id: string }>(`SELECT id::text FROM entity WHERE name='system.assertion-evidence'`)).rows[0]?.id;
+    if (eid === undefined) {
+      span.setAttribute('graph.evidence.targets', 0);
+      return [];
+    }
     const { rows } = await tx.query<{ id: string; uid: string; kind: string }>(`
-      WITH targets AS MATERIALIZED (
-        SELECT DISTINCT e.to_node
-        FROM edge e
+      WITH RECURSIVE distinct_targets(to_node) AS (
+        (SELECT e.to_node FROM edge e WHERE e.entity_id=$2::bigint ORDER BY e.to_node LIMIT 1)
+        UNION ALL
+        SELECT next_t.to_node
+        FROM distinct_targets dt
         CROSS JOIN LATERAL (
-          SELECT 1 FROM assertion a WHERE a.assertion_id=e.from_node AND ${currentEvidenceAssertion}
-          OFFSET 0
-        ) active
-        WHERE e.entity_id=(SELECT id FROM entity WHERE name='system.assertion-evidence')
+          SELECT e.to_node FROM edge e
+          WHERE e.entity_id=$2::bigint AND e.to_node>dt.to_node
+          ORDER BY e.to_node LIMIT 1
+        ) next_t
       )
       SELECT n.id::text,n.uid::text,k.name AS kind
-      FROM targets JOIN node n ON n.id=targets.to_node JOIN entity k ON k.id=n.entity_id`, [now]);
+      FROM distinct_targets dt
+      JOIN LATERAL (SELECT n.id, n.uid, n.entity_id FROM node n WHERE n.id=dt.to_node OFFSET 0) n ON TRUE
+      JOIN entity k ON k.id=n.entity_id
+      WHERE EXISTS (
+        SELECT 1
+        FROM edge e
+        CROSS JOIN LATERAL (
+          SELECT 1 FROM assertion a
+          WHERE a.assertion_id=e.from_node AND ${currentEvidenceAssertion}
+          OFFSET 0
+        ) a
+        WHERE e.to_node=dt.to_node
+          AND e.entity_id=$2::bigint
+      )`, [now, eid]);
     span.setAttribute('graph.evidence.targets', rows.length);
     return rows;
   });
@@ -1266,11 +1286,29 @@ async function prepareEvidenceFindingsSql(
   const { readPublishedManifest } = await import('./manifest-publication.js');
   const { evidenceSupportRoles } = await import('./evidence-support.js');
   const { readEvidenceTargetProfiles } = await import('./evidence-read.js');
-  const snapshotRow = (await tx.query<{ now: string | Date; has_merges: boolean }>(
-    `SELECT transaction_timestamp() AS now, ${vertexKindPresentSql('system.merge')} AS has_merges`,
-  )).rows[0]!;
+  const snapshotRow = (await tx.query<{
+    now: string | Date;
+    has_merges: boolean;
+    evidence_eid: string | null;
+    subject_eid: string | null;
+    source_eid: string | null;
+    has_edge_subjects: boolean;
+  }>(`
+    SELECT
+      transaction_timestamp() AS now,
+      ${vertexKindPresentSql('system.merge')} AS has_merges,
+      (SELECT id::text FROM entity WHERE name = 'system.assertion-evidence') AS evidence_eid,
+      (SELECT id::text FROM entity WHERE name = 'system.assertion-subject') AS subject_eid,
+      (SELECT id::text FROM entity WHERE name = 'system.assertion-source') AS source_eid,
+      EXISTS (SELECT 1 FROM assertion_edge_subject) AS has_edge_subjects
+  `)).rows[0]!;
   const now = new Date(snapshotRow.now).toISOString();
   const hasMerges = snapshotRow.has_merges;
+  if (snapshotRow.evidence_eid === null) return null;
+  const evidenceEid = snapshotRow.evidence_eid;
+  const subjectEid = snapshotRow.subject_eid ?? '-1';
+  const sourceEid = snapshotRow.source_eid ?? '-1';
+  const hasEdgeSubjects = snapshotRow.has_edge_subjects;
   const selector = { validAt: now, recordedAt: now, contexts: [1] };
   const resolvedManifest = options.manifest ?? await readPublishedManifest(tx);
   const support = evidenceSupportRoles(resolvedManifest?.semanticBindings);
@@ -1308,7 +1346,7 @@ async function prepareEvidenceFindingsSql(
       `, [now, tf.kind, JSON.stringify(tf.key)]);
     targetUids = rows.map(row => row.uid);
   } else {
-    const targets = await currentEvidenceTargets(tx, now);
+    const targets = await currentEvidenceTargets(tx, now, evidenceEid);
     targetUids = targets.map(target => target.uid);
   }
   if (targetUids.length === 0) return null;
@@ -1344,14 +1382,29 @@ async function prepareEvidenceFindingsSql(
     : [];
   const dismissed = parseDismissedEvidence(options.dismissed, options.ruleId ?? 'evidence-applicability');
 
+  const mayProduceFinding = profileRows.some(p =>
+    p.target_unavailable
+    || p.target_invalid
+    || p.target_digest !== null
+    || p.target_is_support_kind
+    || p.base_support === 'stale'
+    || (p.has_path_dispatch && (p.stale_paths.length > 0 || p.non_path_support === 'stale'))
+    || p.stale_edge_ids.length > 0,
+  );
+  if (!mayProduceFinding) return null;
+
+  const declaredPropKeys = declaredProps.map(dp => `${dp.sort}:${dp.kind}:${dp.property}`);
   const params: unknown[] = [
     now,
     JSON.stringify(profileRows),
-    JSON.stringify(declaredProps),
+    declaredPropKeys,
     JSON.stringify(dismissed.stale),
     JSON.stringify(dismissed.unavailable),
   ];
   const pushParam = (value: unknown): string => `$${params.push(value)}`;
+  const pEvidenceEid = pushParam(evidenceEid);
+  const pSubjectEid = pushParam(subjectEid);
+  const pSourceEid = pushParam(sourceEid);
 
   const hasSupportEdge = support !== undefined && 'edgeKind' in support;
   let supersededCte = `superseded AS (SELECT NULL::bigint AS assertion_id, NULL::bigint AS stale_target, NULL::text AS stale_support_edge_id WHERE FALSE)`;
@@ -1372,7 +1425,7 @@ async function prepareEvidenceFindingsSql(
           other_e.to_node AS other_target, other_e.support_edge_id AS other_support_edge_id
         FROM active_links al
         JOIN edge other_e ON other_e.from_node = al.from_node
-          AND other_e.entity_id = (SELECT id FROM entity WHERE name = 'system.assertion-evidence')
+          AND other_e.entity_id = ${pEvidenceEid}::bigint
           AND (other_e.to_node <> al.to_node OR al.support_edge_id IS DISTINCT FROM other_e.support_edge_id::text)
         JOIN target_profiles other_tp ON other_tp.target_id = other_e.to_node
           AND NOT other_tp.target_unavailable AND NOT other_tp.target_invalid
@@ -1430,14 +1483,85 @@ async function prepareEvidenceFindingsSql(
     ? `CASE WHEN vertex.id IS NOT NULL THEN graph_assertion_target(vertex.id, r.from_node, 1, $1::timestamptz, $1::timestamptz) ELSE relation.id END`
     : `coalesce(vertex.id, relation.id)`;
 
+  const edgeSubjectJoin = hasEdgeSubjects
+    ? `LEFT JOIN LATERAL (
+        SELECT rel.id, rel.entity_id, rel.from_node, rel.to_node, rel.discriminator
+        FROM assertion_edge_subject ae
+        JOIN edge rel ON rel.id = ae.edge_id
+        WHERE vsub.vertex_id IS NULL AND ae.assertion_id = r.from_node
+        LIMIT 1
+      ) relation ON TRUE`
+    : `LEFT JOIN (
+        SELECT NULL::bigint AS id, NULL::bigint AS entity_id, NULL::bigint AS from_node, NULL::bigint AS to_node, NULL::text AS discriminator
+        WHERE FALSE
+      ) relation ON TRUE`;
+
+  const candEdgeCtes = hasEdgeSubjects
+    ? `cand_edge_subjects AS MATERIALIZED (
+      SELECT DISTINCT raw_subject_id FROM attached_links WHERE sort = 'edge'
+    ),
+    cand_edge_slots AS MATERIALIZED (
+      SELECT DISTINCT raw_subject_id, property FROM attached_links WHERE sort = 'edge'
+      UNION
+      SELECT raw_subject_id, '$exists'::text FROM cand_edge_subjects
+    ),
+    cand_edge_ranked AS (
+      SELECT
+        ces.raw_subject_id,
+        a2.assertion_id,
+        a2.property,
+        a2.operation,
+        lin2.source_id,
+        row_number() OVER (
+          PARTITION BY ces.raw_subject_id, a2.property, a2.language, lin2.source_id
+          ORDER BY a2.recorded_sequence::bigint DESC
+        ) AS rn
+      FROM cand_edge_subjects ces
+      JOIN assertion_edge_subject ae2 ON ae2.edge_id = ces.raw_subject_id
+      JOIN LATERAL (
+        SELECT a2.assertion_id, a2.property, a2.language, a2.operation, a2.recorded_sequence
+        FROM assertion a2
+        WHERE a2.assertion_id = ae2.assertion_id
+          AND a2.context_id = 1
+          AND a2.recorded_at <= $1::timestamptz AND a2.valid_from <= $1::timestamptz
+          AND (a2.valid_to IS NULL OR a2.valid_to > $1::timestamptz)
+        OFFSET 0
+      ) a2 ON TRUE
+      JOIN cand_edge_slots sl ON sl.raw_subject_id = ces.raw_subject_id AND sl.property = a2.property
+      LEFT JOIN LATERAL (
+        SELECT lin2.to_node AS source_id
+        FROM edge lin2
+        WHERE lin2.from_node = a2.assertion_id AND lin2.entity_id = ${pSourceEid}::bigint
+      ) lin2 ON TRUE
+    ),
+    cand_edge_active AS (
+      SELECT assertion_id
+      FROM (
+        SELECT assertion_id, rn, operation,
+          bool_or(property = '$exists' AND rn = 1 AND operation = 'assert') OVER (PARTITION BY raw_subject_id, source_id) AS source_active
+        FROM cand_edge_ranked
+      ) t
+      WHERE rn = 1 AND operation = 'assert' AND source_active
+    ),`
+    : `cand_edge_active AS (
+      SELECT NULL::bigint AS assertion_id WHERE FALSE
+    ),`;
+
+  const candidateProfileCount = profileRows.filter(p =>
+    p.target_unavailable
+    || p.target_invalid
+    || p.target_digest !== null
+    || p.target_is_support_kind
+    || p.base_support === 'stale'
+    || (p.has_path_dispatch && (p.stale_paths.length > 0 || p.non_path_support === 'stale'))
+    || p.stale_edge_ids.length > 0,
+  ).length;
+  const rawLinksFrom = options.targetFilter === undefined && candidateProfileCount > 50
+    ? `(SELECT e.from_node, e.to_node, e.support_edge_id, e.discriminator, e.context_id FROM edge e WHERE e.entity_id = ${pEvidenceEid}::bigint OFFSET 0) e JOIN candidate_targets tp ON tp.target_id = e.to_node`
+    : `candidate_targets tp JOIN edge e ON e.to_node = tp.target_id AND e.entity_id = ${pEvidenceEid}::bigint`;
+
   const cte = `
     WITH RECURSIVE
-    sys_ids AS (
-      SELECT
-        (SELECT id FROM entity WHERE name = 'system.assertion-evidence') AS evidence_eid,
-        (SELECT id FROM entity WHERE name = 'system.assertion-subject') AS subject_eid,
-        (SELECT id FROM entity WHERE name = 'system.assertion-source') AS source_eid
-    ),
     target_profiles AS MATERIALIZED (
       SELECT
         (x.target_id)::bigint AS target_id,
@@ -1473,58 +1597,91 @@ async function prepareEvidenceFindingsSql(
         target_digest text
       )
     ),
-    declared_props AS MATERIALIZED (
-      SELECT x.sort, x.kind, x.property
-      FROM jsonb_to_recordset($3::jsonb) AS x(sort text, kind text, property text)
-    ),
-    raw_links AS MATERIALIZED (
+    candidate_targets AS MATERIALIZED (
       SELECT
-        e.from_node,
-        e.to_node,
-        e.support_edge_id::text AS support_edge_id,
-        e.discriminator,
-        e.context_id,
-        origin.uid::text AS assertion_uid,
-        a.property,
-        a.language,
-        a.operation,
-        a.valid_to,
-        a.recorded_sequence,
-        tp.target_unavailable,
-        cls.applicability
+        tp.*,
+        t.uid::text AS target_uid,
+        tk.name AS target_kind,
+        t.key AS target_key
       FROM target_profiles tp
-      CROSS JOIN sys_ids sys
-      JOIN edge e ON e.to_node = tp.target_id AND e.entity_id = sys.evidence_eid
-      JOIN node origin ON origin.id = e.from_node
-      JOIN assertion a ON a.assertion_id = e.from_node
-        AND a.context_id = 1
-        AND ${currentEvidenceAssertion}
-      CROSS JOIN LATERAL (
-        SELECT CASE WHEN e.discriminator LIKE '{%' THEN (e.discriminator::jsonb)->'locator' ELSE NULL::jsonb END AS loc
-      ) parsed
+      JOIN LATERAL (SELECT t.id, t.uid, t.entity_id, t.key FROM node t WHERE t.id = tp.target_id OFFSET 0) t ON TRUE
+      JOIN entity tk ON tk.id = t.entity_id
+      WHERE tp.target_unavailable
+        OR tp.target_invalid
+        OR tp.target_digest IS NOT NULL
+        OR tp.target_is_support_kind
+        OR tp.base_support = 'stale'
+        OR (tp.has_path_dispatch AND (cardinality(tp.stale_paths) > 0 OR tp.non_path_support = 'stale'))
+        OR cardinality(tp.stale_edge_ids) > 0
+    ),
+    classified_edges AS MATERIALIZED (
+      SELECT
+        p.from_node,
+        p.to_node,
+        p.support_edge_id,
+        p.discriminator,
+        p.context_id,
+        p.target_unavailable,
+        p.target_uid,
+        p.target_kind,
+        p.target_key,
+        cls.applicability
+      FROM (
+        SELECT
+          e.from_node,
+          e.to_node,
+          e.support_edge_id::text AS support_edge_id,
+          e.discriminator,
+          e.context_id,
+          tp.target_unavailable,
+          tp.target_invalid,
+          tp.target_is_support_kind,
+          tp.has_path_dispatch,
+          tp.non_path_support,
+          tp.base_support,
+          tp.active_paths,
+          tp.stale_paths,
+          tp.unknown_paths,
+          tp.active_edge_ids,
+          tp.stale_edge_ids,
+          tp.content_len,
+          tp.line_count,
+          tp.target_digest,
+          tp.target_uid,
+          tp.target_kind,
+          tp.target_key,
+          CASE
+            WHEN tp.target_unavailable OR tp.target_invalid THEN NULL::jsonb
+            WHEN (tp.target_digest IS NULL AND NOT tp.has_path_dispatch) THEN NULL::jsonb
+            WHEN e.discriminator LIKE '{%' THEN (e.discriminator::jsonb)->'locator'
+            ELSE NULL::jsonb
+          END AS loc
+        FROM ${rawLinksFrom}
+        OFFSET 0
+      ) p
       CROSS JOIN LATERAL (
         SELECT
           CASE
-            WHEN e.support_edge_id IS NOT NULL THEN
+            WHEN p.support_edge_id IS NOT NULL THEN
               CASE
-                WHEN e.support_edge_id::text = ANY(tp.active_edge_ids) THEN 'current'
-                WHEN e.support_edge_id::text = ANY(tp.stale_edge_ids) THEN 'stale'
+                WHEN p.support_edge_id = ANY(p.active_edge_ids) THEN 'current'
+                WHEN p.support_edge_id = ANY(p.stale_edge_ids) THEN 'stale'
                 ELSE 'unknown'
               END
-            WHEN tp.has_path_dispatch AND parsed.loc IS NOT NULL AND jsonb_typeof(parsed.loc->'path') = 'string' THEN
+            WHEN p.has_path_dispatch AND p.loc IS NOT NULL AND jsonb_typeof(p.loc->'path') = 'string' THEN
               CASE
-                WHEN (parsed.loc->>'path') = ANY(tp.active_paths) THEN 'current'
-                WHEN (parsed.loc->>'path') = ANY(tp.stale_paths) THEN 'stale'
-                WHEN (parsed.loc->>'path') = ANY(tp.unknown_paths) THEN 'unknown'
-                ELSE tp.non_path_support
+                WHEN (p.loc->>'path') = ANY(p.active_paths) THEN 'current'
+                WHEN (p.loc->>'path') = ANY(p.stale_paths) THEN 'stale'
+                WHEN (p.loc->>'path') = ANY(p.unknown_paths) THEN 'unknown'
+                ELSE p.non_path_support
               END
-            ELSE tp.base_support
+            ELSE p.base_support
           END AS support_app,
-          (tp.target_invalid OR (
-            tp.target_digest IS NOT NULL AND parsed.loc IS NOT NULL AND (
-              (parsed.loc->>'digest' IS NOT NULL AND parsed.loc->>'digest' <> tp.target_digest)
-              OR (jsonb_typeof(parsed.loc->'end') = 'number' AND (parsed.loc->>'end')::numeric > tp.content_len)
-              OR (jsonb_typeof(parsed.loc->'lineEnd') = 'number' AND (parsed.loc->>'lineEnd')::numeric > tp.line_count)
+          (p.target_invalid OR (
+            p.target_digest IS NOT NULL AND p.loc IS NOT NULL AND (
+              (p.loc->>'digest' IS NOT NULL AND p.loc->>'digest' <> p.target_digest)
+              OR (jsonb_typeof(p.loc->'end') = 'number' AND (p.loc->>'end')::numeric > p.content_len)
+              OR (jsonb_typeof(p.loc->'lineEnd') = 'number' AND (p.loc->>'lineEnd')::numeric > p.line_count)
             )
           )) AS loc_invalid
       ) eval
@@ -1532,15 +1689,52 @@ async function prepareEvidenceFindingsSql(
         SELECT CASE
           WHEN eval.loc_invalid THEN 'unavailable'
           WHEN eval.support_app = 'stale' THEN 'stale'
-          WHEN tp.target_unavailable OR (tp.target_is_support_kind AND eval.support_app = 'unknown') THEN 'unavailable'
+          WHEN p.target_unavailable OR (p.target_is_support_kind AND eval.support_app = 'unknown') THEN 'unavailable'
           ELSE NULL
         END AS applicability
       ) cls
-      WHERE cls.applicability IS NOT NULL${rawExtraWhere}
+      WHERE cls.applicability IS NOT NULL
+    ),
+    raw_links AS MATERIALIZED (
+      SELECT
+        ce.from_node,
+        ce.to_node,
+        ce.support_edge_id,
+        ce.discriminator,
+        ce.context_id,
+        origin.uid::text AS assertion_uid,
+        a.property,
+        a.language,
+        a.operation,
+        a.valid_to,
+        a.recorded_sequence,
+        ce.target_unavailable,
+        ce.target_uid,
+        ce.target_kind,
+        ce.target_key,
+        ce.applicability
+      FROM classified_edges ce
+      JOIN node origin ON origin.id = ce.from_node
+      JOIN assertion a ON a.assertion_id = ce.from_node
+        AND a.context_id = 1
+        AND ${currentEvidenceAssertion}
+      WHERE TRUE${rawExtraWhere}
     ),
     attached_links AS MATERIALIZED (
       SELECT
-        r.*,
+        r.from_node,
+        r.to_node,
+        r.support_edge_id,
+        r.discriminator,
+        r.context_id,
+        r.assertion_uid,
+        r.property,
+        r.language,
+        r.operation,
+        r.valid_to,
+        r.recorded_sequence,
+        r.target_unavailable,
+        r.applicability,
         CASE WHEN vertex.id IS NULL THEN 'edge' ELSE 'vertex' END AS sort,
         kind.name AS kind,
         coalesce(vertex.id, relation.id) AS raw_subject_id,
@@ -1548,33 +1742,36 @@ async function prepareEvidenceFindingsSql(
         CASE WHEN vertex.id IS NOT NULL THEN vertex.key
           ELSE jsonb_build_object('from', relation.from_node, 'to', relation.to_node, 'discriminator', relation.discriminator)
         END AS subject_key,
-        target.uid::text AS target_uid,
-        target_kind.name AS target_kind,
-        target.key AS target_key,
+        r.target_uid,
+        r.target_kind,
+        r.target_key,
         src.source_id,
         src.producer
       FROM raw_links r
-      CROSS JOIN sys_ids sys
-      LEFT JOIN assertion_vertex_subject av ON av.assertion_id = r.from_node
-      LEFT JOIN edge subject ON subject.id = av.subject_edge_id
-      LEFT JOIN node vertex ON vertex.id = subject.to_node
-      LEFT JOIN assertion_edge_subject ae ON ae.assertion_id = r.from_node
-      LEFT JOIN edge relation ON relation.id = ae.edge_id
+      LEFT JOIN LATERAL (
+        SELECT subject.to_node AS vertex_id
+        FROM edge subject
+        WHERE subject.from_node = r.from_node AND subject.entity_id = ${pSubjectEid}::bigint
+        LIMIT 1
+      ) vsub ON TRUE
+      LEFT JOIN node vertex ON vertex.id = vsub.vertex_id
+      ${edgeSubjectJoin}
       JOIN entity kind ON kind.id = coalesce(vertex.entity_id, relation.entity_id)
-      JOIN declared_props dp ON dp.sort = (CASE WHEN vertex.id IS NULL THEN 'edge' ELSE 'vertex' END)
-        AND dp.kind = kind.name AND dp.property = r.property
-      JOIN node target ON target.id = r.to_node
-      JOIN entity target_kind ON target_kind.id = target.entity_id
       LEFT JOIN LATERAL (
         SELECT lin.to_node AS source_id, sn.uid::text AS producer
         FROM edge lin JOIN node sn ON sn.id = lin.to_node
-        WHERE lin.from_node = r.from_node AND lin.entity_id = sys.source_eid
+        WHERE lin.from_node = r.from_node AND lin.entity_id = ${pSourceEid}::bigint
         LIMIT 1
       ) src ON TRUE
-      WHERE TRUE${attachedExtraWhere}
+      WHERE ((CASE WHEN vertex.id IS NULL THEN 'edge' ELSE 'vertex' END) || ':' || kind.name || ':' || r.property) = ANY($3::text[])${attachedExtraWhere}
     ),
     cand_vertex_subjects AS MATERIALIZED (
       SELECT DISTINCT raw_subject_id FROM attached_links WHERE sort = 'vertex'
+    ),
+    cand_vertex_slots AS MATERIALIZED (
+      SELECT DISTINCT raw_subject_id, property FROM attached_links WHERE sort = 'vertex'
+      UNION
+      SELECT raw_subject_id, '$exists'::text FROM cand_vertex_subjects
     ),
     cand_vertex_ranked AS (
       SELECT
@@ -1582,21 +1779,24 @@ async function prepareEvidenceFindingsSql(
         a2.assertion_id,
         a2.property,
         a2.operation,
-        lin2.to_node AS source_id,
+        lin2.source_id,
         row_number() OVER (
-          PARTITION BY cvs.raw_subject_id, a2.property, a2.language, lin2.to_node
-          ORDER BY a2.recorded_sequence::bigint DESC, n2.uid::text COLLATE "C" DESC
+          PARTITION BY cvs.raw_subject_id, a2.property, a2.language, lin2.source_id
+          ORDER BY a2.recorded_sequence::bigint DESC
         ) AS rn
       FROM cand_vertex_subjects cvs
-      CROSS JOIN sys_ids sys
-      JOIN edge subj2 ON subj2.to_node = cvs.raw_subject_id AND subj2.entity_id = sys.subject_eid
+      JOIN edge subj2 ON subj2.to_node = cvs.raw_subject_id AND subj2.entity_id = ${pSubjectEid}::bigint
       JOIN assertion_vertex_subject av2 ON av2.subject_edge_id = subj2.id
       JOIN assertion a2 ON a2.assertion_id = av2.assertion_id
         AND a2.context_id = 1
         AND a2.recorded_at <= $1::timestamptz AND a2.valid_from <= $1::timestamptz
         AND (a2.valid_to IS NULL OR a2.valid_to > $1::timestamptz)
-      JOIN node n2 ON n2.id = a2.assertion_id
-      LEFT JOIN edge lin2 ON lin2.from_node = a2.assertion_id AND lin2.entity_id = sys.source_eid
+      JOIN cand_vertex_slots sl ON sl.raw_subject_id = cvs.raw_subject_id AND sl.property = a2.property
+      LEFT JOIN LATERAL (
+        SELECT lin2.to_node AS source_id
+        FROM edge lin2
+        WHERE lin2.from_node = a2.assertion_id AND lin2.entity_id = ${pSourceEid}::bigint
+      ) lin2 ON TRUE
     ),
     cand_vertex_active AS (
       SELECT assertion_id
@@ -1607,52 +1807,16 @@ async function prepareEvidenceFindingsSql(
       ) t
       WHERE rn = 1 AND operation = 'assert' AND source_active
     ),
-    cand_edge_subjects AS MATERIALIZED (
-      SELECT DISTINCT raw_subject_id FROM attached_links WHERE sort = 'edge'
-    ),
-    cand_edge_ranked AS (
-      SELECT
-        ces.raw_subject_id,
-        a2.assertion_id,
-        a2.property,
-        a2.operation,
-        lin2.to_node AS source_id,
-        row_number() OVER (
-          PARTITION BY ces.raw_subject_id, a2.property, a2.language, lin2.to_node
-          ORDER BY a2.recorded_sequence::bigint DESC, n2.uid::text COLLATE "C" DESC
-        ) AS rn
-      FROM cand_edge_subjects ces
-      CROSS JOIN sys_ids sys
-      JOIN assertion_edge_subject ae2 ON ae2.edge_id = ces.raw_subject_id
-      JOIN assertion a2 ON a2.assertion_id = ae2.assertion_id
-        AND a2.context_id = 1
-        AND a2.recorded_at <= $1::timestamptz AND a2.valid_from <= $1::timestamptz
-        AND (a2.valid_to IS NULL OR a2.valid_to > $1::timestamptz)
-      JOIN node n2 ON n2.id = a2.assertion_id
-      LEFT JOIN edge lin2 ON lin2.from_node = a2.assertion_id AND lin2.entity_id = sys.source_eid
-    ),
-    cand_edge_active AS (
-      SELECT assertion_id
-      FROM (
-        SELECT assertion_id, rn, operation,
-          bool_or(property = '$exists' AND rn = 1 AND operation = 'assert') OVER (PARTITION BY raw_subject_id, source_id) AS source_active
-        FROM cand_edge_ranked
-      ) t
-      WHERE rn = 1 AND operation = 'assert' AND source_active
-    ),
-    active_assertion_map AS MATERIALIZED (
-      SELECT coalesce(jsonb_object_agg(assertion_id::text, true), '{}'::jsonb) AS active_set
-      FROM (
-        SELECT assertion_id FROM cand_vertex_active
-        UNION ALL
-        SELECT assertion_id FROM cand_edge_active
-      ) u
+    ${candEdgeCtes}
+    active_assertions AS MATERIALIZED (
+      SELECT assertion_id FROM cand_vertex_active
+      UNION ALL
+      SELECT assertion_id FROM cand_edge_active
     ),
     active_links AS MATERIALIZED (
       SELECT al.*
       FROM attached_links al
-      CROSS JOIN active_assertion_map am
-      WHERE am.active_set ? al.from_node::text
+      WHERE EXISTS (SELECT 1 FROM active_assertions aa WHERE aa.assertion_id = al.from_node)
     ),
     ${supersededCte},
     effective_findings AS (

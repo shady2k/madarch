@@ -79,6 +79,7 @@ export const SCHEMA: readonly string[] = [
   `ALTER TABLE edge ADD COLUMN IF NOT EXISTS support_edge_id bigint REFERENCES edge(id)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS edge_once ON edge(entity_id,from_node,to_node,discriminator,context_id)`,
   `CREATE INDEX IF NOT EXISTS edge_to ON edge(to_node,entity_id)`,
+  `CREATE INDEX IF NOT EXISTS edge_entity_to ON edge(entity_id,to_node)`,
   `CREATE INDEX IF NOT EXISTS edge_from ON edge(from_node,entity_id)`,
   `CREATE INDEX IF NOT EXISTS edge_support_edge ON edge(support_edge_id) WHERE support_edge_id IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS assertion (

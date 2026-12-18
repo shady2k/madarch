@@ -613,12 +613,14 @@ export class KnowledgeProduct {
    */
   private readonly problemsCache = new Map<'count' | 'listing', { key: string; sequence: number; listing: ProblemListing }>();
   private problemsSummaryCache: { key: string; sequence: number; summary: ProblemSummary; otherProblems: readonly Problem[]; dismissed: ReadonlySet<string> } | undefined;
+  private readonly problemsGroupPageCache = new Map<string, { key: string; page: ProblemGroupPage }>();
   /**
    * The listing being collected for a key: a reader that asks while it runs waits for the same work, never a second walk.
    * Its readers are counted, so one of them leaving cancels that reader's wait and not the listing of the others (ALX-2100).
    */
   private readonly problemsFlight = new Map<'count' | 'listing', { key: string; read: SharedRead<ProblemListing> }>();
   private problemsSummaryFlight: { key: string; read: SharedRead<{ summary: ProblemSummary; otherProblems: readonly Problem[]; dismissed: ReadonlySet<string> }> } | undefined;
+  private readonly problemsGroupPageFlight = new Map<string, SharedRead<ProblemGroupPage>>();
   /** Every listing that has not answered yet, a superseded key's included: a reset or a close waits for all of them. */
   private readonly problemsReads = new Set<SharedRead<unknown>>();
   /** The product's own two connections, shared by every listing: a changed key adds a walk, never two more connections. */
@@ -1389,7 +1391,7 @@ export class KnowledgeProduct {
       this.generation += 1;
       this.kindCountsCache.clear();
       this.problemsCache.clear();
-      this.problemsSummaryCache = undefined;
+      this.problemsSummaryCache = undefined; this.problemsGroupPageCache.clear();
       this.reader = { owner, seq: this.generation };
       // What the repositories were filled to is read with the graph: a source is read at the commit the graph it is
       // shown beside was filled from.
@@ -3136,7 +3138,7 @@ export class KnowledgeProduct {
       this.manifestMemo = undefined;
       this.kindCountsCache.clear();
       this.problemsCache.clear();
-      this.problemsSummaryCache = undefined;
+      this.problemsSummaryCache = undefined; this.problemsGroupPageCache.clear();
       this.pins.clear();
       this.fill = { state: 'idle' };
       this.fillRun = undefined;
@@ -4218,35 +4220,7 @@ export class KnowledgeProduct {
         if (query.section !== undefined && query.section !== 'wiki') {
           return { revision: key, rule: query.rule, section: query.section, total: 0, offset: query.offset, limit: query.limit, hasMore: false, problems: [] };
         }
-        let currentKey = key;
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const entry = await this.problemsSummaryFor({ manifest: read.manifest, owner, key: currentKey, started }, signal);
-          const budget = this.problemReadBudget(started);
-          const bound = boundedReadOwner(owner, { deadlineMs: budget, connections: PROBLEMS_CONNECTIONS, share: this.problemsConnections, signal });
-          try {
-            const kinds = graphKindsOf(read.manifest);
-            const graph = new GraphReader(bound.owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(read.manifest), read.manifest);
-            // Reuse the exact dismissed set captured for entry.summary.revision so page slices never drift under one revision.
-            const page = await readEvidenceProblemPage({
-              owner: bound.owner,
-              manifest: read.manifest,
-              settings: read.manifest.problems ?? defaultSettings(),
-              dismissed: entry.dismissed,
-              offset: query.offset,
-              limit: query.limit,
-              ...(query.kind === undefined ? {} : { kind: query.kind }),
-            });
-            const afterKey = await this.problemsKey(undefined, owner);
-            if (afterKey !== currentKey && attempt === 0) {
-              currentKey = afterKey;
-              continue;
-            }
-            const problems = await linkProblemsSlice(page.problems, graph, read.manifest);
-            return { revision: entry.summary.revision, rule: query.rule, section: 'wiki', total: page.total, offset: page.offset, limit: page.limit, hasMore: page.hasMore, problems };
-          } finally {
-            await bound.close();
-          }
-        }
+        return await this.evidenceGroupPageFor({ manifest: read.manifest, owner, key, started }, query, signal);
       }
       const entry = await this.problemsSummaryFor({ manifest: read.manifest, owner, key, started }, signal);
       const filtered = entry.otherProblems.filter((problem) => !problem.closed && problem.rule === query.rule && (query.section === undefined || problem.section === query.section));
@@ -4499,6 +4473,7 @@ export class KnowledgeProduct {
         const summary: ProblemSummary = { revision: key, ...collected.summary };
         const result = { summary, otherProblems: collected.otherProblems, dismissed };
         if ((this.problemsSummaryCache?.sequence ?? 0) < sequence) {
+          if (this.problemsSummaryCache?.key !== key) this.problemsGroupPageCache.clear();
           this.problemsSummaryCache = { key, sequence, ...result };
         }
         return result;
@@ -4512,6 +4487,68 @@ export class KnowledgeProduct {
     void read.promise.then(() => undefined, () => undefined).then(() => {
       this.problemsReads.delete(read);
       if (this.problemsSummaryFlight === nextFlight) this.problemsSummaryFlight = undefined;
+    });
+    return read.join(signal);
+  }
+
+  /** Coalesces concurrent evidence-applicability group page reads for the same graph revision and slice key. */
+  private evidenceGroupPageFor(
+    input: ProblemRead,
+    query: {
+      readonly rule: string;
+      readonly offset: number;
+      readonly limit: number;
+      readonly kind?: 'unavailable' | 'stale';
+    },
+    signal: AbortSignal | undefined,
+  ): Promise<ProblemGroupPage> {
+    const pageKey = `${input.key}|${query.kind ?? ''}|${String(query.offset)}|${String(query.limit)}`;
+    const cached = this.problemsGroupPageCache.get(pageKey);
+    if (cached?.key === input.key) return Promise.resolve(cached.page);
+    signal?.throwIfAborted();
+    const flight = this.problemsGroupPageFlight.get(pageKey);
+    if (flight !== undefined && flight.acceptsReaders) return flight.join(signal);
+    const read = sharedRead<ProblemGroupPage>(async (leaving) => {
+      let currentKey = input.key;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const entry = await this.problemsSummaryFor({ manifest: input.manifest, owner: input.owner, key: currentKey, started: input.started }, leaving);
+        const budget = this.problemReadBudget(input.started);
+        const bound = boundedReadOwner(input.owner, { deadlineMs: budget, connections: PROBLEMS_CONNECTIONS, share: this.problemsConnections, signal: leaving });
+        try {
+          const kinds = graphKindsOf(input.manifest);
+          const graph = new GraphReader(bound.owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(input.manifest), input.manifest);
+          // Reuse the exact dismissed set captured for entry.summary.revision so page slices never drift under one revision.
+          const page = await readEvidenceProblemPage({
+            owner: bound.owner,
+            manifest: input.manifest,
+            settings: input.manifest.problems ?? defaultSettings(),
+            dismissed: entry.dismissed,
+            offset: query.offset,
+            limit: query.limit,
+            ...(query.kind === undefined ? {} : { kind: query.kind }),
+          });
+          const afterKey = await this.problemsKey(undefined, input.owner);
+          if (afterKey !== currentKey && attempt === 0) {
+            currentKey = afterKey;
+            continue;
+          }
+          const problems = await linkProblemsSlice(page.problems, graph, input.manifest);
+          const result: ProblemGroupPage = { revision: entry.summary.revision, rule: query.rule, section: 'wiki', total: page.total, offset: page.offset, limit: page.limit, hasMore: page.hasMore, problems };
+          const cacheKey = `${currentKey}|${query.kind ?? ''}|${String(query.offset)}|${String(query.limit)}`;
+          if (this.problemsGroupPageCache.size >= 64) this.problemsGroupPageCache.clear();
+          this.problemsGroupPageCache.set(cacheKey, { key: currentKey, page: result });
+          return result;
+        } finally {
+          await bound.close();
+        }
+      }
+      throw new LoopRefusal(504, `the problems did not finish within ${String(this.readDeadlineMs)} ms; open the page again to read them`);
+    });
+    this.problemsReads.add(read);
+    this.problemsGroupPageFlight.set(pageKey, read);
+    void read.promise.then(() => undefined, () => undefined).then(() => {
+      this.problemsReads.delete(read);
+      if (this.problemsGroupPageFlight.get(pageKey) === read) this.problemsGroupPageFlight.delete(pageKey);
     });
     return read.join(signal);
   }
@@ -4614,7 +4651,7 @@ export class KnowledgeProduct {
     }
     const committed = await commitFiles(this.options.productFolder, [written.file], `Record that a problem is not one\n\nTask: madarch-m38l.19`, by, { ...process.env, ...(this.options.env ?? {}) } as NodeJS.ProcessEnv);
     this.problemsCache.clear();
-    this.problemsSummaryCache = undefined;
+    this.problemsSummaryCache = undefined; this.problemsGroupPageCache.clear();
     this.notify();
     return { file: written.file, ...committed };
   }
@@ -4667,7 +4704,7 @@ export class KnowledgeProduct {
     if (written.uid === undefined) throw new LoopRefusal(409, problemTaskRefusal(language, 'write-refused'));
     // Nothing written means the task stood exactly as this press states it: another press made it, and this one found it.
     const state = written.written === 0 ? 'existing' as const : 'created' as const;
-    if (state === 'created') { this.problemsCache.clear(); this.problemsSummaryCache = undefined; this.notify(); }
+    if (state === 'created') { this.problemsCache.clear(); this.problemsSummaryCache = undefined; this.problemsGroupPageCache.clear(); this.notify(); }
     return { task: { label: record.title, href: entityPageAddress(binding.kind, written.uid), key: `${binding.kind}:${written.uid}` }, state };
   }
 
