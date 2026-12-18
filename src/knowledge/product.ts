@@ -420,6 +420,27 @@ export class KnowledgeProduct {
     stamp: string;
     pending: Promise<{ stamp: string; entries: Awaited<ReturnType<typeof prepareFillRunListEntry>>[] }>;
   } | undefined;
+  private fillRunDetailMemo: Map<string, {
+    owner: DatabaseOwner;
+    product: string;
+    stamp: string;
+    inFlight: boolean;
+    pending: Promise<{
+      stamp: string;
+      run: RunRecord;
+      storeRun: RunRecord | null;
+      usage: AgentUsageReport;
+      configuration: Awaited<ReturnType<typeof readRunConfiguration>>;
+      base: Awaited<ReturnType<KnowledgeProduct['readFillRunDetailRecord']>>;
+    } | null>;
+  }> | undefined;
+  private fillPlanForecastMemo: Map<string, {
+    owner: DatabaseOwner;
+    stamp: string;
+    pinsKey: string;
+    inFlight: boolean;
+    pending: Promise<Awaited<ReturnType<KnowledgeProduct['prepareFillPlan']>>>;
+  }> | undefined;
   private fillStateMemo: {
     owner: DatabaseOwner;
     snapshot: Awaited<ReturnType<typeof readProductFillState>>;
@@ -1288,6 +1309,8 @@ export class KnowledgeProduct {
     this.reader = undefined;
     this.fillStateMemo = undefined;
     this.fillRunListMemo = undefined;
+    this.fillRunDetailMemo?.clear();
+    this.fillPlanForecastMemo?.clear();
     this.opening = undefined;
     // The observation and the reader it reads through are one lifetime: a listener left behind a closed reader would
     // wake nobody and hand its pages the revision of a store this process no longer reads.
@@ -1808,19 +1831,52 @@ export class KnowledgeProduct {
     return (await this.forecastFillPlan(prepared)).view;
   }
 
-  private async forecastFillPlan(prepared: Awaited<ReturnType<KnowledgeProduct['prepareFillPlan']>>) {
-    const { admission, view } = prepared;
+  private planPinsKey(manifest: KindsManifest): string {
+    const own = headCommitOf(this.folder)?.commit ?? '';
+    const repos = this.repositories(manifest.productIdentity)
+      .map(repo => `${repo.name}:${headCommitOf(join(this.folder, 'repos', repo.name))?.commit ?? ''}`)
+      .sort(byCodePoint);
+    return JSON.stringify([own, ...repos]);
+  }
+
+  private async forecastFillPlan(prepared: Awaited<ReturnType<KnowledgeProduct['prepareFillPlan']>>): Promise<Awaited<ReturnType<KnowledgeProduct['prepareFillPlan']>>> {
+    const { admission, view, manifest } = prepared;
     if (view.steps.length === 0) return prepared;
     const database = await this.open(true);
     const adapterRevision = admission.executor.agent === null ? undefined : fillAdapterRevision(admission.executor.agent, this.env);
-    const steps = await previewStagesFill(this.folder, database, admission, view.steps, adapterRevision);
-    // Record the admission-time forecast alongside the roots. The plan digest still describes the execution inputs.
-    const forecasts = new Map(steps.map(step => [step.stepKey, step.forecast]));
-    const definitions = admission.steps.map(step => {
-      const forecast = forecasts.get(fillStepKey(step.stage, step.id));
-      return forecast === undefined ? step : { ...step, forecast };
-    });
-    return { ...prepared, view: { ...view, steps }, admission: { ...admission, steps: definitions } };
+    const stamp = await readStoreStamp(database);
+    const pinsKey = this.planPinsKey(manifest);
+    const cacheKey = `${admission.planDigest}:${adapterRevision ?? ''}`;
+    const cache = (this.fillPlanForecastMemo ??= new Map());
+    const cached = cache.get(cacheKey);
+    if (cached?.owner === database && cached.pinsKey === pinsKey && (cached.inFlight || cached.stamp === stamp)) {
+      return await cached.pending;
+    }
+    const pending = (async () => {
+      const steps = await previewStagesFill(this.folder, database, admission, view.steps, adapterRevision, manifest);
+      // Record the admission-time forecast alongside the roots. The plan digest still describes the execution inputs.
+      const forecasts = new Map(steps.map(step => [step.stepKey, step.forecast]));
+      const definitions = admission.steps.map(step => {
+        const forecast = forecasts.get(fillStepKey(step.stage, step.id));
+        return forecast === undefined ? step : { ...step, forecast };
+      });
+      return { ...prepared, view: { ...view, steps }, admission: { ...admission, steps: definitions } };
+    })();
+    const memo = { owner: database, stamp, pinsKey, inFlight: true, pending };
+    if (cache.size >= 8 && !cache.has(cacheKey)) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(cacheKey, memo);
+    try {
+      const result = await pending;
+      memo.inFlight = false;
+      return result;
+    } catch (error) {
+      memo.inFlight = false;
+      if (cache.get(cacheKey) === memo) cache.delete(cacheKey);
+      throw error;
+    }
   }
 
   async describeFill(selected: readonly string[] | undefined, pluginsOnly: boolean, signal?: AbortSignal, vertex?: string, retries?: number) {
@@ -3678,30 +3734,12 @@ export class KnowledgeProduct {
       const now = (this.options.now?.() ?? new Date()).getTime();
       return entries.map(project => project(now));
     }
-    const run = await readRun(owner, runId);
-    if (run === null || run.product !== product.name) return [];
-    // The run page and status agree which trace is live.
-    const storeRun = await this.storeRunOf(owner, product.name);
-    const usage = usageReportOf(await readRunObservedUsage(owner, runId));
-    const configuration = await readRunConfiguration(owner, runId);
-    const summary = (await this.runViewOf(runId, undefined, { record: run, storeRun, usage, configuration }))!;
-    // The questions the run's own attempts opened, with the kind and fields the product binds (ALX-3472).
-    const manifest = await this.manifestRead(product.folder);
-    const question = manifest.present ? questionProjection(manifest.manifest) : undefined;
-    const admittedManifest = run.admission?.manifestPoint === undefined ? undefined : await readPublishedManifest(owner, run.admission.manifestPoint);
-    const pluginExecutors = admittedManifest === undefined
-      ? configuration?.snapshot.pluginExecutors === undefined ? undefined : new Map(Object.entries(configuration.snapshot.pluginExecutors))
-      : new Map([...(admittedManifest.plugins?.values() ?? [])].flatMap(plugin => plugin.declaration === undefined ? [] : [[
-        plugin.declaration.name, plugin.declaration.agent === undefined ? 'plugin' as const : 'agent' as const,
-      ] as const]));
-    const detail = (await readFillRunDetail(owner, runId, {
-      now: (this.options.now?.() ?? new Date()).getTime(), summary, detail: true, record: run, product: this.options.productFolder,
-      stepPlan: configuration?.snapshot.stepPlan,
-      executionModel: configuration?.snapshot.press?.model,
-      ...(question === undefined ? {} : { question }),
-      ...(manifest.present ? { contract: graphContractOf(manifest.manifest) } : {}),
-      ...(pluginExecutors === undefined ? {} : { pluginExecutors }),
-    }))!;
+    const now = (this.options.now?.() ?? new Date()).getTime();
+    const detail = await this.fillRunDetail(owner, product, runId, now);
+    return detail === null ? [] : [detail];
+  }
+
+  private readRunTraceFiles(runId: string) {
     const shown = engineDisplay(this.options.productFolder);
     const traces = join(this.storeFolder(), 'traces');
     const agentExchanges = readRunAgentExchanges(traces, runId).units.map(exchange =>
@@ -3714,8 +3752,99 @@ export class KnowledgeProduct {
       ...(failure.attempt === undefined ? {} : { attempt: failure.attempt }),
       ...(failure.error === undefined ? {} : { error: failure.error }),
     }));
-    const end = run.state === 'failed' ? await readFillEnd(owner, runId) : null;
-    return [{ ...detail, ...(end?.message === undefined ? {} : { message: shown(end.message) }), agentExchanges, agentRefusals }];
+    return { agentExchanges, agentRefusals };
+  }
+
+  private async readFillRunDetailRecord(
+    runId: string,
+    manifest: Awaited<ReturnType<KnowledgeProduct['manifestRead']>>,
+    run: RunRecord,
+    summary: FillRunView,
+    configuration: Awaited<ReturnType<typeof readRunConfiguration>>,
+    pluginExecutors: ReadonlyMap<string, 'agent' | 'plugin'> | undefined,
+    end: Awaited<ReturnType<typeof readFillEnd>>,
+    database: Pick<DatabaseOwner, 'location' | 'transaction'>,
+  ) {
+    const question = manifest.present ? questionProjection(manifest.manifest) : undefined;
+    const contract = manifest.present ? graphContractOf(manifest.manifest) : undefined;
+    const detail = (await readFillRunDetail(database, runId, {
+      now: (this.options.now?.() ?? new Date()).getTime(), summary, detail: true, record: run, product: this.options.productFolder,
+      stepPlan: configuration?.snapshot.stepPlan,
+      executionModel: configuration?.snapshot.press?.model,
+      ...(question === undefined ? {} : { question }),
+      ...(contract === undefined ? {} : { contract }),
+      ...(pluginExecutors === undefined ? {} : { pluginExecutors }),
+    }))!;
+    const shown = engineDisplay(this.options.productFolder);
+    const { agentExchanges, agentRefusals } = this.readRunTraceFiles(runId);
+    return { ...detail, ...(end?.message === undefined ? {} : { message: shown(end.message) }), agentExchanges, agentRefusals };
+  }
+
+  private async fillRunDetail(owner: DatabaseOwner, product: { readonly name: string; readonly folder: string }, runId: string, now: number) {
+    const stamp = await readStoreStamp(owner);
+    const cache = (this.fillRunDetailMemo ??= new Map());
+    const cached = cache.get(runId);
+    const project = async (snapshot: NonNullable<Awaited<NonNullable<typeof cached>['pending']>>) => {
+      const { run, storeRun, usage, configuration, base } = snapshot;
+      if (base.final) return base;
+      const summary = (await this.runViewOf(runId, undefined, { record: run, storeRun, usage, configuration }))!;
+      const traceFiles = this.readRunTraceFiles(runId);
+      if (run.state === 'paused') return { ...base, summary, ...traceFiles };
+      const completed = 'units' in base ? base.units.filter((unit: { readonly status: string }) => unit.status === 'published').length : 0;
+      const totalUnits = 'units' in base ? base.units.length : base.totalUnits;
+      const elapsedMs = Math.max(0, now - run.createdAt);
+      const remainingMs = run.state === 'running' && run.context.planningClosed && completed > 0 && completed < totalUnits
+        ? Math.round(elapsedMs * (totalUnits - completed) / completed) : null;
+      return { ...base, summary, ...traceFiles, elapsedMs, remainingMs };
+    };
+    if (cached?.owner === owner && cached.product === product.name && (cached.inFlight || cached.stamp === stamp)) {
+      const hit = await cached.pending;
+      return hit === null ? null : await project(hit);
+    }
+    const pending = (async () => {
+      const manifest = await this.manifestRead(product.folder);
+      const snapshotData = await owner.transaction('snapshot', async tx => {
+        const database: Pick<DatabaseOwner, 'location' | 'transaction'> = {
+          location: owner.location, transaction: async (_kind, work) => await work(tx),
+        };
+        const readStamp = await readStoreStamp(database);
+        const run = await readRun(database, runId);
+        if (run === null || run.product !== product.name) return { found: false as const, readStamp };
+        const storeRun = await readStoreFillRun(database, product.name).catch(() => null);
+        const usage = usageReportOf(await readRunObservedUsage(database, runId));
+        const configuration = await readRunConfiguration(database, runId);
+        const admittedManifest = run.admission?.manifestPoint === undefined ? undefined : await readPublishedManifest(database, run.admission.manifestPoint);
+        const pluginExecutors = admittedManifest === undefined
+          ? configuration?.snapshot.pluginExecutors === undefined ? undefined : new Map(Object.entries(configuration.snapshot.pluginExecutors))
+          : new Map([...(admittedManifest.plugins?.values() ?? [])].flatMap(plugin => plugin.declaration === undefined ? [] : [[
+            plugin.declaration.name, plugin.declaration.agent === undefined ? 'plugin' as const : 'agent' as const,
+          ] as const]));
+        const end = run.state === 'failed' ? await readFillEnd(database, runId) : null;
+        const baseSummary = this.runSummaryOf(run, configuration, usage);
+        const base = await this.readFillRunDetailRecord(runId, manifest, run, baseSummary, configuration, pluginExecutors, end, database);
+        return { found: true as const, readStamp, run, storeRun, usage, configuration, base };
+      });
+      if (!snapshotData.found) return null;
+      const { readStamp, run, storeRun, usage, configuration, base } = snapshotData;
+      const summary = base.final ? (await this.runViewOf(runId, undefined, { record: run, storeRun, usage, configuration }))! : base.summary;
+      return { stamp: readStamp, run, storeRun, usage, configuration, base: summary === undefined ? base : { ...base, summary } };
+    })();
+    const memo = { owner, product: product.name, stamp, inFlight: true, pending };
+    if (cache.size >= 4 && !cache.has(runId)) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(runId, memo);
+    try {
+      const result = await pending;
+      memo.inFlight = false;
+      if (result !== null) memo.stamp = result.stamp;
+      return result === null ? null : await project(result);
+    } catch (error) {
+      memo.inFlight = false;
+      if (cache.get(runId) === memo) cache.delete(runId);
+      throw error;
+    }
   }
 
   private async fillRunList(owner: DatabaseOwner, product: string) {
@@ -4297,6 +4426,8 @@ export class KnowledgeProduct {
     this.reader = undefined;
     this.fillStateMemo = undefined;
     this.fillRunListMemo = undefined;
+    this.fillRunDetailMemo?.clear();
+    this.fillPlanForecastMemo?.clear();
     this.opening = undefined;
   }
 }

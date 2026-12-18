@@ -33,8 +33,8 @@ import { Skeleton } from './ui/skeleton.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table.js';
 import { Toggle } from './ui/toggle.js';
 import { FieldLabel, InlineGroup, Paragraph, SectionTitle, SmallTitle, Stack, Text, TextLink } from './ui/typography.js';
-import { readFillPlan, useCommandRead, useScopedChange, type FillPlanError, type FillPlanView, type FillRunSummary } from './command.js';
-import { fetchFillRuns } from '../client.js';
+import { useCommandRead, useScopedChange, type FillPlanError, type FillPlanView, type FillRunSummary } from './command.js';
+import { fetchFillPlan, fetchFillRuns } from '../client.js';
 import { fieldLabel, filledBy, planKindOf } from './plan-words.js';
 import { PluginNames } from './plugin-names.js';
 import { CATALOGUE_KIND } from '../../../../src/page-contract/index.js';
@@ -122,10 +122,10 @@ export function CatalogueSection({ context }: { readonly context: SectionContext
   const areaOfKind = structure.areaOfKind;
   const allKinds = useMemo(() => [...connected].sort(), [connected]);
   const allKey = allKinds.join(',');
-  const allRead = useCommandRead<{ plan: FillPlanView }>(`catalogue-plan:${allKey}`, (signal) => readFillPlan(base, allKinds, signal), allKinds.length > 0);
+  const allRead = useCommandRead<{ plan: FillPlanView }>(`catalogue-plan:${allKey}`, (signal) => fetchFillPlan(base, allKinds, false, signal), allKinds.length > 0);
   const selection = [...onlyConnected(selected)].sort();
   const selectedKey = selection.join(',');
-  const planRead = useCommandRead<{ plan: FillPlanView }>(`catalogue-selection:${selectedKey}`, (signal) => readFillPlan(base, selection, signal), selecting && selection.length > 0);
+  const planRead = useCommandRead<{ plan: FillPlanView }>(`catalogue-selection:${selectedKey}`, (signal) => fetchFillPlan(base, selection, false, signal), selecting && selection.length > 0);
   const allPlan = allRead.data?.plan;
   const selectionPlan = selection.length === 0 ? undefined : planRead.data?.plan;
   // The fill's own record of each kind: the newest run that reached a kind says whether a fill left it failed, and the

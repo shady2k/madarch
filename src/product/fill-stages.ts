@@ -34,7 +34,7 @@ import { canonicalJson } from '../model/canonical.js';
 import { FILL_PROMPT_REVISION } from '../fill/agent-summary.js';
 import { FILL_ANSWER_SCHEMA_REVISION } from '../model/agent-submission.js';
 import type { FillForecast, FillStep } from '../model/fill-step-view.js';
-import {readConfirmedRoots,readOpenDeferred,readRunConfiguration,readRunPauseSetting,readSplitParents} from '../graph/fill-orchestration.js';
+import {readConfirmedRoots,readOpenDeferred,readRunConfiguration,readRunPauseSetting,readSplitParents,snapshotTransaction} from '../graph/fill-orchestration.js';
 import type { RunSnapshot } from '../graph/fill-orchestration.js';
 import type { StageRegistry } from '../fill/registry.js';
 import { codeRepositoryPins, createGitSnapshotSource, type RepositoryPin, type SnapshotSource } from '../plugin/repository-snapshot.js';
@@ -163,19 +163,20 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
 /** Previews declared roots through the same cache inputs and graph reader, without preparing a store for writes. */
 export async function previewStagesFill(
   product: string, database: FillDatabase, admission: FillAdmission, steps: readonly FillStep[], adapterRevision?: string,
+  manifest?: KindsManifest,
 ): Promise<FillStep[]> {
-  const fill = await wireStagesFill({ product, database, admission, targets: admission.targets }, { adapterRevision });
+  const fill = await wireStagesFill({ product, database, admission, targets: admission.targets }, { adapterRevision, ...(manifest === undefined ? {} : { manifest }) });
   return await fill.previewSteps(steps);
 }
 
-async function wireStagesFill(options: StagesFillOptions, preview?: { readonly adapterRevision?: string }): Promise<StagesFill> {
+async function wireStagesFill(options: StagesFillOptions, preview?: { readonly adapterRevision?: string; readonly manifest?: KindsManifest }): Promise<StagesFill> {
   const folder = resolve(options.product);
   const admission = options.admission;
   const verifyAdmission = admission !== undefined && options.verifyAdmission !== false && preview === undefined;
   const resumed = (options.resume === true || (admission !== undefined && !verifyAdmission)) && options.runId !== undefined
     ? await readRunConfiguration(options.database, options.runId)
     : null;
-  const manifest = await readPublishedManifest(options.database, options.manifestPoint ?? admission?.manifestPoint);
+  const manifest = preview?.manifest ?? await readPublishedManifest(options.database, options.manifestPoint ?? admission?.manifestPoint);
   const read = await withSpan('fill.identity', { 'madarch.product': folder }, async () => fillFolderIdentity(folder, manifest?.productIdentity));
   const identity = read.identity;
   const product: FillProduct = { name: identity.name, folder };
@@ -389,26 +390,36 @@ async function wireStagesFill(options: StagesFillOptions, preview?: { readonly a
     const dependencyOrder = fillStepDependencyOrder(definitions, `${manifest?.file ?? import.meta.path}:1`);
     const positions = new Map(dependencyOrder.map((key, index) => [key, index]));
     const verdicts = new Map<string, FillForecast>();
-    const reads = { database: { transaction: options.database.transaction.bind(options.database), graphContract: contract },
-      registry, graph: async (ref: UnitRef, tx?: Parameters<ProductFillWiring['graph']>[1]) => await wiring.graph(ref, tx),
-      inputs: async (ref: UnitRef) => await wiring.inputs(ref) };
     const byDependency = steps.toSorted((left, right) =>
       (positions.get(left.stepKey) ?? steps.length) - (positions.get(right.stepKey) ?? steps.length));
-    for (const step of byDependency) {
-      const definition = candidates.get(step.unitId);
-      if (step.stage === PLUGIN_TURN_STAGE_ID && definition?.id === FINALIZE_RETIREMENTS_UNIT) {
-        verdicts.set(step.stepKey, { state: 'plan', cause: 'retirements are finalized separately for each run' });
-        continue;
+    // Share one snapshot transaction across all step reuse checks instead of opening separate transactions per unit and read.
+    await snapshotTransaction(options.database, async tx => {
+      const snapshotDatabase: Parameters<typeof predictUnitReuse>[0]['database'] = {
+        transaction: async (_kind, work) => await work(tx),
+        graphContract: contract,
+      };
+      const reads = {
+        database: snapshotDatabase,
+        registry,
+        graph: async (ref: UnitRef, executor?: Parameters<ProductFillWiring['graph']>[1]) => await wiring.graph(ref, executor ?? tx),
+        inputs: async (ref: UnitRef) => await wiring.inputs(ref),
+      };
+      for (const step of byDependency) {
+        const definition = candidates.get(step.unitId);
+        if (step.stage === PLUGIN_TURN_STAGE_ID && definition?.id === FINALIZE_RETIREMENTS_UNIT) {
+          verdicts.set(step.stepKey, { state: 'plan', cause: 'retirements are finalized separately for each run' });
+          continue;
+        }
+        const decision = definition === undefined || step.kind === null || unread.length > 0 || !bounded.has(step.unitId) || (step.plugin !== null && !locks.has(step.plugin))
+          ? { state: 'unknown' as const, cause: 'the complete unit scope is resolved at launch' }
+          : await predictUnitReuse(reads, {
+            stageId: step.stage, stageUnitId: definition.id, unitId: step.unitId, scope: step.kind, generation: 1,
+          });
+        verdicts.set(step.stepKey, decision.state === 'reuse' && step.dependsOn.some(key => verdicts.get(key)?.state !== 'reuse')
+          ? { state: 'unknown', cause: 'a prerequisite can change the inputs of this step' }
+          : decision);
       }
-      const decision = definition === undefined || step.kind === null || unread.length > 0 || !bounded.has(step.unitId) || (step.plugin !== null && !locks.has(step.plugin))
-        ? { state: 'unknown' as const, cause: 'the complete unit scope is resolved at launch' }
-        : await predictUnitReuse(reads, {
-          stageId: step.stage, stageUnitId: definition.id, unitId: step.unitId, scope: step.kind, generation: 1,
-        });
-      verdicts.set(step.stepKey, decision.state === 'reuse' && step.dependsOn.some(key => verdicts.get(key)?.state !== 'reuse')
-        ? { state: 'unknown', cause: 'a prerequisite can change the inputs of this step' }
-        : decision);
-    }
+    });
     return steps.map(step => ({ ...step, forecast: verdicts.get(step.stepKey) }));
   };
   return { product, registry, wiring, kinds, unread: () => unread, previewSteps };

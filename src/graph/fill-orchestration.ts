@@ -1508,45 +1508,84 @@ export async function readRunStepHistory(database: FillStateSnapshotDatabase, ru
     ORDER BY min(recorded_sequence), name COLLATE "C", generation, operation_uid, subject`, [JSON.stringify(selectedUnits), bookkeepingKindNames().filter(kind => kind !== SYSTEM_QUESTION)]));
     if (rows.length === 0) return { units: history, changes: [] };
 
-    const requested = new Map<string, { ids: Set<number>; properties: Set<string> }>();
+    // Load only `$exists` first so created and retired vertices never pull full property payloads (blobs, text) into memory.
+    const existenceScope = new Map<string, Set<number>>();
     for (const row of rows) {
-      const scope = requested.get(row.kind) ?? { ids: new Set<number>(), properties: new Set<string>(['$exists']) };
-      scope.ids.add(Number(row.subject));
-      for (const property of row.properties) scope.properties.add(property);
-      requested.set(row.kind, scope);
+      let ids = existenceScope.get(row.kind);
+      if (ids === undefined) { ids = new Set<number>(); existenceScope.set(row.kind, ids); }
+      ids.add(Number(row.subject));
     }
-    const histories = new Map<number, Map<string, StoredAssertion[]>>();
-    const loaded = await loadAssertionsBatch(tx, [...requested].map(([kind, scope]) => ({
-      sort: 'vertex', kind, subjectIds: [...scope.ids], properties: [...scope.properties],
+    const existenceHistories = new Map<number, StoredAssertion[]>();
+    const existenceLoaded = await loadAssertionsBatch(tx, [...existenceScope].map(([kind, ids]) => ({
+      sort: 'vertex', kind, subjectIds: [...ids], properties: ['$exists'],
     })), undefined, 'values');
-    for (const assertion of loaded.flat()) {
-      const fields = histories.get(assertion.subjectId) ?? new Map<string, StoredAssertion[]>();
-      const slot = JSON.stringify([assertion.property, assertion.language]);
-      const history = fields.get(slot) ?? [];
-      history.push(assertion);
-      fields.set(slot, history);
-      histories.set(assertion.subjectId, fields);
+    for (const assertion of existenceLoaded.flat()) {
+      if (assertion.language !== null) continue;
+      const list = existenceHistories.get(assertion.subjectId);
+      if (list === undefined) existenceHistories.set(assertion.subjectId, [assertion]);
+      else list.push(assertion);
     }
 
-    const changes: RunStepChange[] = [];
+    const valueAt = (history: readonly StoredAssertion[], at: string, seq: string) => selectAssertions(history, {
+      validAt: at, recordedAt: at, contexts: [1], contextRecordedThrough: { 1: seq },
+    }).selected?.value;
+
+    const classified: ({ readonly kind: 'resolved'; readonly type: RunStepChange['type']; readonly row: StepChangeCandidate }
+      | { readonly kind: 'check-update'; readonly row: StepChangeCandidate; readonly before: string })[] = [];
+    const updateScope = new Map<string, { ids: Set<number>; properties: Set<string> }>();
     for (const row of rows) {
-      const fields = histories.get(Number(row.subject));
-      if (fields === undefined) continue;
+      const subjectId = Number(row.subject);
+      const existence = existenceHistories.get(subjectId);
+      if (existence === undefined) continue;
       const before = (BigInt(row.first) - 1n).toString();
-      const valueAt = (history: readonly StoredAssertion[], seq: string) => selectAssertions(history, {
-        validAt: row.at, recordedAt: row.at, contexts: [1], contextRecordedThrough: { 1: seq },
-      }).selected?.value;
-      const existence = fields.get(JSON.stringify(['$exists', null])) ?? [];
-      const wasActive = valueAt(existence, before) === true;
-      const isActive = valueAt(existence, row.last) === true;
-      const valueKey = (value: unknown) => value === undefined ? undefined : canonicalAssertionValue(value);
+      const wasActive = valueAt(existence, row.at, before) === true;
+      const isActive = valueAt(existence, row.at, row.last) === true;
+      if (wasActive && !isActive && row.retirementUid !== null) {
+        classified.push({ kind: 'resolved', type: 'retired', row });
+      } else if (!wasActive && isActive) {
+        classified.push({ kind: 'resolved', type: 'created', row });
+      } else if (wasActive && isActive) {
+        const nonExistence = row.properties.filter(property => property !== '$exists');
+        if (nonExistence.length === 0) continue;
+        let scope = updateScope.get(row.kind);
+        if (scope === undefined) { scope = { ids: new Set<number>(), properties: new Set<string>() }; updateScope.set(row.kind, scope); }
+        scope.ids.add(subjectId);
+        for (const property of nonExistence) scope.properties.add(property);
+        classified.push({ kind: 'check-update', row, before });
+      }
+    }
+
+    const propertyHistories = new Map<number, Map<string, StoredAssertion[]>>();
+    if (updateScope.size > 0) {
+      const loaded = await loadAssertionsBatch(tx, [...updateScope].map(([kind, scope]) => ({
+        sort: 'vertex', kind, subjectIds: [...scope.ids], properties: [...scope.properties],
+      })), undefined, 'values');
+      for (const assertion of loaded.flat()) {
+        const fields = propertyHistories.get(assertion.subjectId) ?? new Map<string, StoredAssertion[]>();
+        const slot = JSON.stringify([assertion.property, assertion.language]);
+        const list = fields.get(slot) ?? [];
+        list.push(assertion);
+        fields.set(slot, list);
+        propertyHistories.set(assertion.subjectId, fields);
+      }
+    }
+
+    const valueKey = (value: unknown) => value === undefined ? undefined : canonicalAssertionValue(value);
+    const changes: RunStepChange[] = [];
+    for (const entry of classified) {
+      const { row } = entry;
       let type: RunStepChange['type'];
-      if (wasActive && !isActive && row.retirementUid !== null) type = 'retired';
-      else if (!wasActive && isActive) type = 'created';
-      else if (wasActive && isActive && [...fields.values()].some(history =>
-        history[0]!.property !== '$exists' && row.properties.includes(history[0]!.property) &&
-        valueKey(valueAt(history, before)) !== valueKey(valueAt(history, row.last)))) type = 'updated';
-      else continue;
+      if (entry.kind === 'resolved') {
+        type = entry.type;
+      } else {
+        const fields = propertyHistories.get(Number(row.subject));
+        if (fields === undefined || ![...fields.values()].some(fieldHistory =>
+          fieldHistory[0]!.property !== '$exists' && row.properties.includes(fieldHistory[0]!.property) &&
+          valueKey(valueAt(fieldHistory, row.at, entry.before)) !== valueKey(valueAt(fieldHistory, row.at, row.last)))) {
+          continue;
+        }
+        type = 'updated';
+      }
       changes.push({ type, change: {
         kind: row.kind, vertexUid: row.vertexUid,
         journal: { runId, unitId: row.unitId, generation: row.generation, operationUid: row.operationUid,

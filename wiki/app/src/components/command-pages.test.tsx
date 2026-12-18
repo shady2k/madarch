@@ -593,7 +593,10 @@ test('committed fact notices refresh a running counter once and leave a finished
     await settle();
     expect(counter()).toBe('Wrote 1 entity and 17 relations');
     const finished = reads();
-    await act(async () => emit({ revision: '5', fact: 'f4' }));
+    await act(async () => {
+      emit({ revision: '5', fact: 'f4' });
+      emit({ revision: '6', run: 'r3' });
+    });
     await settle();
     expect(reads()).toBe(finished);
   } finally {
@@ -750,6 +753,7 @@ beforeEach(async () => {
       if (operation.includes('fillRuns')) return answer(url.pathname, { data: { fillRuns: [summary] } });
       if (operation.includes('fillStatus')) return answer(url.pathname, { data: { fillStatus: { fill: { state: 'idle' }, filled: true, incomplete: false, manifest: 'ok' } } });
       if (operation.includes('fillPlan')) {
+        if (planFailure) return Response.json({ errors: [{ message: 'The operation could not be completed.' }] }, { status: 200 });
         const variables = (body as { variables?: { selected?: string[]; pluginsOnly?: boolean } }).variables;
         const planned = (planAnswer ?? planFor({ selected: variables?.selected, pluginsOnly: variables?.pluginsOnly === true })) as { plan: unknown };
         return answer(url.pathname, { data: { fillPlan: planned.plan } });
@@ -2067,7 +2071,9 @@ test('the run page asks its plan for the press, never for the run order with its
   runAnswer = { ...RUN, selected: ['demo.alpha'], order: ['system.product', 'demo.alpha'] };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
-    const asked = requests.filter((one) => one.path.endsWith('/api/fill-plans')).map((one) => (one.body as { selected?: readonly string[] }).selected);
+    const asked = requests
+      .filter((one) => one.path.endsWith('/graphql') && typeof (one.body as { query?: unknown } | undefined)?.query === 'string' && ((one.body as { query: string }).query).includes('fillPlan'))
+      .map((one) => ((one.body as { variables?: { selected?: readonly string[] } }).variables?.selected));
     expect(asked).toEqual([['demo.alpha']]);
     // What the engine refuses: a kind the product's manifest does not declare (src/knowledge/fill-targets.ts).
     const undeclared = (asked as (readonly string[])[]).flatMap((kinds) => kinds.filter((kind) => !NAVIGATION.kinds.some((one) => one.kind === kind)));
@@ -2084,8 +2090,10 @@ test('an older run without its original selection asks for the public kinds in i
   runAnswer = { ...RUN, selected: null, order: ['system.product', 'demo.alpha'] };
   const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
   try {
-    const asked = requests.filter((one) => one.path.endsWith('/api/fill-plans')).map((one) => one.body);
-    expect(asked).toEqual([{ selected: ['demo.alpha'] }]);
+    const asked = requests
+      .filter((one) => one.path.endsWith('/graphql') && typeof (one.body as { query?: unknown } | undefined)?.query === 'string' && ((one.body as { query: string }).query).includes('fillPlan'))
+      .map((one) => (one.body as { variables?: { selected?: readonly string[]; pluginsOnly?: boolean } }).variables);
+    expect(asked).toEqual([{ selected: ['demo.alpha'], pluginsOnly: false }]);
   } finally {
     await page.close();
   }

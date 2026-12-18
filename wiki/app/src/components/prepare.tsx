@@ -157,7 +157,8 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   }, [readKey, sendsAgent, pressKey]);
   // What the page draws is the last plan it was given, and what a press may start is only the answer prepared for this very
   // press: an answer that belongs to an earlier press is drawn as it is and never confirmed (ALX-4105).
-  useScopedChange(base, () => { kindsRead.reload(); pressRead.reload(); }, 'catalogue', 'fact', 'run');
+  useScopedChange(base, () => { kindsRead.reload(); }, 'catalogue');
+  useScopedChange(base, () => { read.reload(); }, 'catalogue', 'fact', 'run');
   useScopedChange(base, () => { product.reload(); settings.reload(); agents.reload(); }, 'catalogue');
   const plan = pressRead.data?.plan ?? kindsRead.data?.plan;
   const confirmable = pressRead.data !== null && pressRead.data.press === pressKey ? pressRead.data.plan

@@ -24,9 +24,10 @@ import { Skeleton } from './ui/skeleton.js';
 import { FieldLabel, InlineGroup, ListItem, Metadata, Paragraph, PlainList, Stack, Text, TextLink } from './ui/typography.js';
 import { TechnicalText } from './ui/technical-text.js';
 import {
-  finishFillRunPartial, isOffline, pauseFillRun, noticeMoves, planKindsOf, readFillPlan, readFillRun, resumeFillRun, stopFillRun, useChangeStream, useCommandRead,
+  finishFillRunPartial, isOffline, pauseFillRun, noticeMoves, planKindsOf, readFillRun, resumeFillRun, stopFillRun, useChangeStream, useCommandRead,
   type FillPlanView, type FillRunCompletion, type FillRunDetail, type FillRunGroup, type FillRunWait,
 } from './command.js';
+import { fetchFillPlan } from '../client.js';
 import { Input } from './ui/input.js';
 import { entityAddress, logsAddress, prepareAddress, RUNS_PAGE } from '../address.js';
 import { InlineCode } from './ui/inline-content.js';
@@ -612,9 +613,9 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   const read = useCommandRead<{ run: FillRunDetail }>(`fill-run:${runId}`, (signal) => readFillRun(context.base, runId, signal), runId !== '');
   const run = read.data?.run ?? null;
   const orderKey = planKindsOf(run).join(',');
-  const plan = useCommandRead<{ plan: FillPlanView }>(`run-plan-labels:${orderKey}`, (signal) => readFillPlan(context.base, planKindsOf(run), signal), run !== null && orderKey !== '');
+  const plan = useCommandRead<{ plan: FillPlanView }>(`run-plan-labels:${orderKey}`, (signal) => fetchFillPlan(context.base, planKindsOf(run), false, signal), run !== null && orderKey !== '');
   useChangeStream(context.base, notice => {
-    if (noticeMoves(notice, 'catalogue', 'run') || (run?.final !== true && noticeMoves(notice, 'fact'))) read.reload();
+    if (noticeMoves(notice, 'catalogue') || (run?.final !== true && noticeMoves(notice, 'run', 'fact'))) read.reload();
   });
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
