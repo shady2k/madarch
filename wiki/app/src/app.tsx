@@ -12,7 +12,7 @@ import { basePathOf, codesOf, fetchProducts, postQuery, readBootstrap, readNavig
 import { currentPublicationEpoch, isCatalogueGateOpen, registerStatusGate, reportOffline, setConnectionProbe, useConnection } from './connection.js';
 import { ConnectionBanner } from './components/connection-banner.js';
 import {
-  CommandReadGateContext, readProblemsCount, readProduct, readReaderSettings, refreshFillStatus, saveReaderRole,
+  CommandReadGateContext, readProblemsCount, readProduct, readReaderSettings, timeoutRefusalOf, refreshFillStatus, saveReaderRole,
   kindsOnPage, useChangeStream, useCommandRead, ChangeStreamEnabled, noticeMoves,
   type ChangeNotice, type ProblemSummary, type ReaderSettingsAnswer,
 } from './components/command.js';
@@ -353,7 +353,9 @@ export function App(): ReactElement {
     });
     if (answer.ok) await refreshFillStatus(base);
     else if (answer.status === 503) reportOffline('starting');
-    else if (answer.status === 502 || answer.status === 504) reportOffline();
+    else if (answer.status === 502 || answer.status === 504) {
+      if (await timeoutRefusalOf(answer) === undefined) reportOffline();
+    }
     else if (answer.status >= 500) throw new Error(`the server answered ${String(answer.status)}`);
   }), [base]);
 

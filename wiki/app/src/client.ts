@@ -6,7 +6,7 @@ import type { FillStepChangePage } from '../../../src/model/fill-step-view.js';
 import { browserCsrfHeader } from './lib/browser-authorization.js';
 import type { Bootstrap } from '../../../src/page-contract/index.js';
 import { connectionState, currentPublicationEpoch, reportOffline, reportOnline, reportPublication, type PublicationState } from './connection.js';
-import { CommandError, offlineWords, publicationError, publicationOf, retryAfterMsOf, type FillPlanView, type FillRunSummary } from './components/command.js';
+import { CommandError, offlineWords, publicationError, publicationOf, timeoutErrorOf, retryAfterMsOf, type FillPlanView, type FillRunSummary } from './components/command.js';
 import { withSpan } from './trace.js';
 import { graphRefusalMessage } from './graph-refusal.js';
 
@@ -153,8 +153,21 @@ export async function postQuery<T>(base: string, query: string, variables: Recor
     return { errors: [], offline: true };
   }
   if (response.status === 502 || response.status === 504) {
-    reportOffline();
-    return { errors: [], offline: true };
+    let timeout: CommandError | undefined;
+    try {
+      timeout = timeoutErrorOf(await response.json(), response.status);
+    } catch { /* A proxy may answer these without JSON. */ }
+    if (signal?.aborted) return { errors: [], offline: true };
+    if (timeout === undefined) {
+      reportOffline();
+      return { errors: [], offline: true };
+    }
+    if (startedEpoch !== currentPublicationEpoch()) {
+      const heldPub = connectionState().publication;
+      return heldPub !== null ? { errors: [], publication: heldPub } : { errors: [], offline: true };
+    }
+    reportOnline();
+    return { errors: [{ message: timeout.message, extensions: { code: 'TIMEOUT' } }] };
   }
   if (!response.ok) {
     let body: { error?: unknown; errors?: GraphqlError[] } | undefined;

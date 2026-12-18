@@ -103,12 +103,14 @@ const answer = async (path: string, init?: RequestInit): Promise<{ status: numbe
 };
 
 const timeout = { status: 504, message: `the problems did not finish within ${String(DEADLINE_MS)} ms; open the page again to read them` };
+const code = (body: Record<string, unknown>): unknown => (body['error'] as { code?: unknown } | undefined)?.code;
 
 describe('a Problems read that meets its deadline', () => {
   test('the listing says the timeout instead of a page of no problems', async () => {
     const { status, body } = await answer('/api/problems');
     expect(status).toBe(timeout.status);
     expect(body).toMatchObject({ message: timeout.message });
+    expect(code(body)).toBe('TIMEOUT');
     // No counter stands for a listing that was never read.
     expect(body['open']).toBeUndefined();
   }, 120_000);
@@ -117,6 +119,7 @@ describe('a Problems read that meets its deadline', () => {
     const { status, body } = await answer('/api/problems?count=1');
     expect(status).toBe(timeout.status);
     expect(body).toMatchObject({ message: timeout.message });
+    expect(code(body)).toBe('TIMEOUT');
     // The sidebar draws no count at all rather than a zero: the listing was never read.
     expect(body['open']).toBeUndefined();
   }, 120_000);
@@ -125,11 +128,13 @@ describe('a Problems read that meets its deadline', () => {
     const { status, body } = await answer('/api/problem-dismiss', { method: 'POST', body: JSON.stringify({ id: 'large-file\u0000code.file:src/a.ts', reason: 'It is one table.' }) });
     expect(status).toBe(timeout.status);
     expect(body['message']).toContain(timeout.message);
+    expect(code(body)).toBe('TIMEOUT');
   }, 120_000);
 
   test('«Создать задачу» says the timeout, not that the problem is not listed', async () => {
     const { status, body } = await answer('/api/problem-task', { method: 'POST', body: JSON.stringify({ id: 'large-file\u0000code.file:src/a.ts' }) });
     expect(status).toBe(timeout.status);
     expect(body['message']).toContain(timeout.message);
+    expect(code(body)).toBe('TIMEOUT');
   }, 120_000);
 });
