@@ -102,7 +102,7 @@ export interface FillState {
    */
   state: 'idle' | 'running' | 'paused' | 'stopped' | 'done' | 'failed';
   /** The run's public phase from the one fill machine; absent at idle. */
-  runPhase?: 'queued' | 'running' | 'paused' | 'succeeded' | 'partial' | 'failed' | 'stopped';
+  runPhase?: 'queued' | 'running' | 'paused' | 'cancelling' | 'succeeded' | 'partial' | 'failed' | 'stopped';
   /** The repository being read. */
   repository?: string;
   /** Commits read of the commits to read, in the repository being read. */

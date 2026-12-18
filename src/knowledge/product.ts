@@ -3548,6 +3548,8 @@ export class KnowledgeProduct {
       if (this.fill.state !== 'running' || this.fillRunId !== live.runId) {
         this.fillRunId = live.runId;
         this.fill = { state: 'running', runPhase: runPhaseOf(live.state), runId: live.runId, startedAt: new Date(live.createdAt).toISOString(), commit: 0, commits: 0, gaps: 0 };
+      } else if (this.fill.runPhase !== runPhaseOf(live.state)) {
+        this.fill = { ...this.fill, runPhase: runPhaseOf(live.state) };
       }
       return;
     }
@@ -3805,7 +3807,6 @@ export class KnowledgeProduct {
         if (!isFinalRunState(finalState)) return { ok: false as const, status: 409, message: `${here()}: run ${runId} could not be stopped and still stands ${finalState}` };
       }
       if (decided === 'unavailable') return { ok: false as const, status: 503, message: `${here()}: stop was recorded, but the fill queue could not be checked; try again` };
-      if (decided === 'asked') return { ok: false as const, status: 409, message: `${here()}: stop for run ${runId} is in progress` };
       return { ok: true as const, runId };
     } finally {
       await ownership?.close();

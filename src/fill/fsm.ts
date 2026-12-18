@@ -609,7 +609,7 @@ export function ownerOfProcess(env: NodeJS.ProcessEnv = process.env, pid = proce
  * failed | stopped. The persisted run machine has finer steps; every reader maps through
  * `runPhaseOf`, and no page, API answer or indicator keeps its own idea of "finished".
  */
-export const RUN_PHASES = ['queued', 'running', 'paused', 'succeeded', 'partial', 'failed', 'stopped'] as const;
+export const RUN_PHASES = ['queued', 'running', 'paused', 'cancelling', 'succeeded', 'partial', 'failed', 'stopped'] as const;
 export type RunPhase = typeof RUN_PHASES[number];
 
 /** Every transition of the public run machine, with the reason it carries. */
@@ -620,6 +620,10 @@ const RUN_PHASE_TRANSITIONS: readonly { readonly from: RunPhase; readonly event:
   { from: 'running', event: 'succeed', to: 'succeeded', reason: 'every required unit published' },
   { from: 'running', event: 'partial', to: 'partial', reason: 'the run ended with some work uncovered' },
   { from: 'running', event: 'fail', to: 'failed', reason: 'the run failed or became blocked' },
+  { from: 'running', event: 'cancel', to: 'cancelling', reason: 'a person requested a stop' },
+  { from: 'queued', event: 'cancel', to: 'cancelling', reason: 'a person requested a stop' },
+  { from: 'paused', event: 'cancel', to: 'cancelling', reason: 'a person requested a stop' },
+  { from: 'cancelling', event: 'drained', to: 'stopped', reason: 'the stop completed' },
   { from: 'running', event: 'stop', to: 'stopped', reason: 'a person stopped the run' },
   { from: 'queued', event: 'fail', to: 'failed', reason: 'initialization failed before any work ran' },
   { from: 'queued', event: 'stop', to: 'stopped', reason: 'a person stopped the run before it began' },
@@ -645,7 +649,7 @@ export function runPhaseOf(state: RunState): RunPhase {
     case 'succeeded': return 'succeeded';
     case 'completed_partial': return 'partial';
     case 'blocked': case 'failed': return 'failed';
-    case 'cancelling': return 'running';
+    case 'cancelling': return 'cancelling';
     case 'cancelled': return 'stopped';
   }
 }

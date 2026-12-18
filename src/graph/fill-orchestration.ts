@@ -1030,7 +1030,8 @@ export async function askRunStop(database:OrchestratorDatabase,request:{
     catch{await tx.query('ROLLBACK TO SAVEPOINT stop_queue_read');unavailable=true;return undefined;}
     finally{await tx.query('RELEASE SAVEPOINT stop_queue_read');}
    });
-   if(queueState==='absent'&&run.state!=='cancelling'){
+   const savedStop=(await read(tx,'system.run',uid))?.values.control_action==='stop';
+   if(queueState==='absent'&&(run.state!=='cancelling'||savedStop)){
     // Without a recorded queue job the run may be a direct fill, still planning or between units.
     let last=run.updatedAt;
     for(const unit of units)last=Math.max(last,Number(unit.values.updated_at));
@@ -1041,7 +1042,13 @@ export async function askRunStop(database:OrchestratorDatabase,request:{
    }
   }
   if(queueState===undefined||queueState==='unfinished'){
-   await write(tx,'system.run',uid,{control_action:'stop',control_at:request.at});return unavailable?'unavailable':'asked';
+   if (!unavailable && run.state !== 'cancelling') {
+    const intent = await advanceRunIn(tx,{runId:request.runId,event:{type:'cancel',at:request.at,cause:request.cause}});
+    if (!intent.ok) return null;
+    await appendProgressIn(tx,{runId:request.runId,at:request.at,stage:'',unitId:'',generation:null,kind:'run-cancelling',summary:`the run is cancelling: ${request.cause}`});
+   }
+   await write(tx,'system.run',uid,{control_action:'stop',control_at:request.at});
+   return unavailable?'unavailable':'asked';
   }
  }
  if(run.state!=='cancelling'){

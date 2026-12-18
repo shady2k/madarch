@@ -79,7 +79,7 @@ export function ProductOverviewSection({ context }: { readonly context: SectionC
           : partial
             ? { variant: 'key' as const, word: t('overview.fillPartial') }
             : running !== undefined
-              ? { variant: 'proc' as const, word: t('overview.fillRunning') }
+              ? { variant: 'proc' as const, word: t(running.phase === 'cancelling' ? 'knowledge.fillRun.status.cancelling' : 'overview.fillRunning') }
               : { variant: 'code' as const, word: t('overview.fillLabel') };
   return (
     <Stack data-testid="product-overview">
@@ -123,7 +123,7 @@ export function ProductOverviewSection({ context }: { readonly context: SectionC
               )}
               {running === undefined ? null : (
                 <Stack data-testid="overview-fill-running">
-                  <Paragraph data-testid="overview-fill-counts">{t(running.phase === 'paused' ? 'navigation.runPaused' : 'navigation.runGoing', {
+                  <Paragraph data-testid="overview-fill-counts">{t(running.phase === 'cancelling' ? 'knowledge.fillRun.status.cancelling' : running.phase === 'paused' ? 'navigation.runPaused' : 'navigation.runGoing', {
                     done: running.publishedUnits, total: 'units' in running ? running.units.length : running.totalUnits,
                   })}</Paragraph>
                   {lastWords === undefined ? null : <Paragraph data-testid="overview-fill-last">{lastWords}</Paragraph>}

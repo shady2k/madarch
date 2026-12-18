@@ -37,8 +37,8 @@ import { formatCompactNumber, formatExactNumber, publishedFactsWords } from './f
 import { runRefusalWords } from '../run-refusal.js';
 import type { SectionContext } from './types.js';
 
-const LIVE = ['queued', 'running', 'paused'];
-const STOPPABLE = ['queued', 'running', 'paused'];
+const LIVE = ['queued', 'running', 'paused', 'cancelling'];
+const STOPPABLE = ['queued', 'running', 'paused', 'cancelling'];
 /** The phases a group's own work has ended in, whatever the run around it is still doing (ALX-3448, item 4). */
 const GROUP_SETTLED = ['done', 'failed', 'skipped', 'cancelled', 'stopped'];
 

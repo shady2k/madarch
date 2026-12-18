@@ -195,6 +195,15 @@ function answer(_path: string, body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 }
 
+test('a stopping run names the accepted stop and disables repeated presses', async () => {
+  runAnswer = { ...RUN, state: 'cancelling', phase: 'cancelling', final: false, finishedAt: null };
+  const page = await render([section('run', 'run', { runVariable: 'run' })], { run: 'fill-run-1' });
+  try {
+    expect(page.container.querySelector('[data-testid="fill-run-status-badge"]')?.textContent).toBe('Останавливается');
+    expect(page.container.querySelector('[data-testid="run-stop"]')?.hasAttribute('disabled')).toBe(true);
+  } finally { await page.close(); }
+});
+
 test('a successful run reads unmistakably finished at the top, with its end time', async () => {
   runAnswer = {
     ...RUN, state: 'succeeded', phase: 'succeeded', final: true, finishedAt: new Date().toISOString(), remainingMs: 0,
