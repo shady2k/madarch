@@ -121,7 +121,7 @@ async function readInstallationStamp(
       SELECT
         EXISTS (SELECT 1 FROM node WHERE id=$1::bigint AND uid=$2::uuid) AS product_ok,
         EXISTS (SELECT 1 FROM node WHERE id=$3::bigint AND uid=$4::uuid) AS source_ok,
-        ($5::timestamptz IS NULL OR clock_timestamp() < $5::timestamptz) AS valid_window_ok,
+        ($5::timestamptz IS NULL OR statement_timestamp() < $5::timestamptz) AS valid_window_ok,
         coalesce((SELECT id FROM node WHERE entity_id=(SELECT id FROM product_kind) ORDER BY id DESC LIMIT 1), 0)::text AS product_max_id,
         coalesce((SELECT id FROM node WHERE entity_id=(SELECT id FROM plugin_kind) ORDER BY id DESC LIMIT 1), 0)::text AS plugin_max_id,
         coalesce((SELECT id FROM node WHERE entity_id=(SELECT id FROM merge_kind) ORDER BY id DESC LIMIT 1), 0)::text AS merge_max_id,

@@ -260,3 +260,26 @@ test('installationStamp reads O(1) rows without Seq Scan even as historical plug
     expect(rowsAfter).toBeLessThanOrEqual(40);
   } finally { await owner.close(); }
 }, 60_000);
+
+test('repeated startupBinding calls in the same transaction share staged memory and rollback discards it', async () => {
+  const counted = countedOwner(await createTestDatabaseOwner());
+  try {
+    await expect(counted.owner.transaction('write', async tx => {
+      const first = await startupBinding(tx, contract, 'probe');
+      expect(counted.discovery()).toBe(1);
+      expect(counted.locks()).toBe(1);
+      counted.reset();
+      const second = await startupBinding(tx, contract, 'probe');
+      expect(second.binding.productUid).toBe(first.binding.productUid);
+      expect(second.binding.sourceUid).toBe(first.binding.sourceUid);
+      expect(counted.discovery()).toBe(0);
+      expect(counted.locks()).toBe(0);
+      expect(counted.candidates()).toBe(0);
+      throw new Error('rollback-probe');
+    })).rejects.toThrow('rollback-probe');
+    counted.reset();
+    await bind(counted.owner, contract, 'probe');
+    expect(counted.discovery()).toBe(1);
+    expect(counted.locks()).toBe(1);
+  } finally { await counted.owner.close(); }
+}, 30_000);

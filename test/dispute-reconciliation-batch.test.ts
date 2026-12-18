@@ -166,10 +166,11 @@ test('opening questions reads the same statements and rows per change',async()=>
  // Each new question validates its endpoints and refreshes the reconciliation snapshot.
  expect(large.endpointChecks-small.endpointChecks).toBe(largeSlots-smallSlots);
  expect(large.independentClockReads-small.independentClockReads).toBe(largeSlots-smallSlots);
- // The reconciliation snapshot and write rights cost 21 statements and 26 rows per transaction.
+ // The reconciliation snapshot and write rights cost 20 statements and 20 rows per transaction
+ // (down from 21/26 after startupBinding checks its remembered installation with one stamp query).
  // The startup operation and its author record lineage without a PostgreSQL notification.
  // The remaining statements and rows are per slot.
- const fixedStatements=21,fixedRows=26;
+ const fixedStatements=20,fixedRows=20;
  expect((large.total-fixedStatements)/largeSlots).toBe((small.total-fixedStatements)/smallSlots);
  expect((large.rows-fixedRows)/largeSlots).toBe((small.rows-fixedRows)/smallSlots);
 },60000);
