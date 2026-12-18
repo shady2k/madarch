@@ -54,6 +54,7 @@ interface CatRequest {
 
 interface Citation {
   readonly target: object;
+  readonly source?: object;
   readonly path: string;
   readonly commit?: string;
   readonly digest: string;
@@ -146,7 +147,10 @@ export function attemptPaths(
         if (file.entry.path !== evidence.path && file.path !== evidence.path) continue;
         const held = await cite(file, range, true, tx);
         if (held !== undefined && held.commit === evidence.commit && held.digest === evidence.digest &&
-            canonicalJson(held.target) === canonicalJson(evidence.target)) return true;
+            canonicalJson(held.target) === canonicalJson(evidence.target) &&
+            (held.source === undefined
+              ? evidence.source === undefined
+              : evidence.source !== undefined && canonicalJson(held.source) === canonicalJson(evidence.source))) return true;
       }
       return false;
     },

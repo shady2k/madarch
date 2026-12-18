@@ -146,8 +146,15 @@ export interface EdgeContract {
   readonly indexes?: readonly { readonly name: string; readonly columns: readonly string[] }[];
 }
 
+export interface EvidenceSupportContract {
+  readonly kind: string;
+  readonly edgeKind: string;
+  readonly direction: 'from' | 'to';
+}
+
 export interface GraphContract {
   readonly valueTypes?: ValueTypes;
+  readonly evidenceSupport?: EvidenceSupportContract;
   readonly vertex: readonly VertexContract[];
   readonly edge: readonly EdgeContract[];
   readonly dictionary: readonly DictionaryContract[];
@@ -156,6 +163,7 @@ export interface GraphContract {
 /** Evidence is graph lineage, never a hidden string identity (0039.14,31). */
 export interface EvidenceDraft {
  readonly target: EntityRefDraft;
+ readonly source?: EntityRefDraft;
  readonly relation?: string;
  readonly locator?: Readonly<Record<string, unknown>>;
 }

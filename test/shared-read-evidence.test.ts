@@ -81,10 +81,10 @@ function stubRead(options: {
     },
     async taskIdentities(entities: readonly EntityValue[]) {
       return entities.map((held: EntityValue) => {
-        const target = byUid.get(held.uid)!;
+        const target = byUid.get(held.uid);
         return {
           kind: held.kind, key: held.key,
-          ...(target.keyEdges === undefined ? {} : { keyEdges: Object.fromEntries(Object.entries(target.keyEdges).map(([role, uid]) => [role, { uid }])) }),
+          ...(target?.keyEdges === undefined ? {} : { keyEdges: Object.fromEntries(Object.entries(target.keyEdges).map(([role, uid]) => [role, { uid }])) }),
         };
       });
     },
@@ -113,7 +113,7 @@ test('the citation is the immutable content whose Git blob is the file bytes at 
     file: 'file', attachments: [{ targetUid: 'blob' }],
     targets: [{ uid: 'blob', kind: 'code.blob', digest: sha256(text), content: text, about: ['file'] }],
   }), manifest, file, pinned);
-  expect(cited).toEqual({ target: { kind: 'code.blob', key: { digest: sha256(text) } }, digest: sha256(text), path: 'src/main.ts', commit: pinned.commit });
+  expect(cited).toEqual({ target: { kind: 'code.blob', key: { digest: sha256(text) } }, source: { kind: 'code.file', key: { path: 'src/main.ts' } }, digest: sha256(text), path: 'src/main.ts', commit: pinned.commit });
 });
 
 test('a placeholder row, an inventory, another file bytes and a missing about edge never become evidence', async () => {
@@ -255,8 +255,13 @@ test('a pinned read cites the admitted blob, and the writer admits exactly those
     const cited = await read('read_text', { target: fileRef('docs/README.md'), field: selector, lineStart: 2, lineEnd: 2 });
     expect(cited.isError).toBe(false);
     expect(dataOf(cited).data?.text as string).toBe('beta\n');
-    const base = dataOf(cited).data?.evidenceBase as { target: { kind: string; key: Record<string, string> }; digest: string; path: string };
-    expect(base).toMatchObject({ target: { kind: blobKind, key: { digest } }, digest, path: 'docs/README.md' });
+    const base = dataOf(cited).data?.evidenceBase as { target: { kind: string; key: Record<string, string> }; source?: import("../src/graph/contract.js").EntityRefDraft; digest: string; path: string };
+    expect(base).toMatchObject({
+      target: { kind: blobKind, key: { digest } },
+      source: { kind: fileKind, key: { path: 'docs/README.md' }, keyEdges: { [role.role]: { kind: repositoryKind.kind, key: repositoryRef.key } } },
+      digest,
+      path: 'docs/README.md',
+    });
     // The pin verified the commit, so the citation names it rather than the locator's stale one.
     expect((base as { commit?: string }).commit).toBeUndefined();
 
@@ -264,7 +269,7 @@ test('a pinned read cites the admitted blob, and the writer admits exactly those
     const fact = (citedBase: typeof base, locatorDigest: string) => ({
       kind: fileKind, key: { path: 'docs/note.md' }, keyEdges: { [role.role]: repositoryRef },
       ...producer, values: { mode: '100644' },
-      evidence: [{ target: { kind: citedBase.target.kind, key: citedBase.target.key }, locator: { digest: locatorDigest, lineStart: 2, lineEnd: 2 } }],
+      evidence: [{ target: { kind: citedBase.target.kind, key: citedBase.target.key }, ...(citedBase.source === undefined ? {} : { source: citedBase.source }), locator: { digest: locatorDigest, lineStart: 2, lineEnd: 2 } }],
     });
     await db.transaction('write', async tx => {
       await bindTestWriteCapability(tx, contract);

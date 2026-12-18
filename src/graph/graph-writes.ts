@@ -634,7 +634,7 @@ export { admitRetirements, blockedRetirementsByGroup, subjectUid, type WriteSubj
 /** The evidence a plugin states, as the writer's own draft: one target and the place it was read from. */
 export function wireEvidence(evidence: import('../plugin/protocol.js').PluginEvidence | undefined): EvidenceDraft[] {
   if (evidence === undefined) return [];
-  return [{ target: evidence.target, locator: {
+  return [{ target: evidence.target, ...(evidence.source === undefined ? {} : { source: evidence.source }), locator: {
     ...(evidence.path === undefined ? {} : { path: evidence.path }),
     ...(evidence.commit === undefined ? {} : { commit: evidence.commit }),
     ...(evidence.digest === undefined ? {} : { digest: evidence.digest }),

@@ -192,14 +192,30 @@ function checkKeyEdges(contract: PluginContractDeclaration, declaration: PluginV
  */
 export function validateUnitResult(contract: PluginContractDeclaration, result: { unitId: string; vertices?: readonly PluginVertexResult[]; edges?: readonly PluginEdgeResult[]; removals?: readonly PluginEntityRef[]; problems?: readonly PluginUnitProblem[]; end: ValidatedUnit['end'] }): ResultCheck {
   if (!Value.Check(PluginUnitEnd, result.end)) return refuse('malformed-result', 'end', 'the unit end does not match the protocol');
+  const checkEvidence = (evidence: import('./protocol.js').PluginEvidence, atPath: string): ResultCheck | undefined => {
+    if (!Value.Check(PluginEvidence, evidence)) return refuse('malformed-evidence', atPath, 'evidence requires an actual entity target and optional typed source, with no repository alias');
+    if (evidence.source !== undefined) {
+      const sourceDecl = vertexKind(contract, evidence.source.kind);
+      if (sourceDecl !== undefined) {
+        if (!keyConforms(evidence.source.key ?? {}, declaredKeyFields(sourceDecl))) {
+          return refuse('malformed-evidence', `${atPath}.source.key`, `the kind "${evidence.source.kind}" is keyed by ${declaredKeyFields(sourceDecl).join(', ')}`);
+        }
+        const sourceParents = checkKeyEdges(contract, sourceDecl, evidence.source, `${atPath}.source`);
+        if (sourceParents !== undefined) return sourceParents;
+      }
+    }
+    if ((evidence.lineStart !== undefined || evidence.lineEnd !== undefined) && evidence.path === undefined) return refuse('malformed-evidence', atPath, 'evidence line spans require a path');
+    if (evidence.lineStart !== undefined && evidence.lineEnd !== undefined && evidence.lineEnd < evidence.lineStart) return refuse('malformed-evidence', atPath, 'evidence lineEnd precedes lineStart');
+    return undefined;
+  };
   if (result.end.state === 'inapplicable') {
     if (result.end.searched.trim() === '') return refuse('malformed-result', 'end.searched', 'inapplicable requires what was searched');
     for (const name of ['vertices', 'edges', 'removals', 'problems'] as const) {
       if ((result[name]?.length ?? 0) > 0) return refuse('malformed-result', name, 'inapplicable requires a complete search with no instances, removals or unread places');
     }
     for (const [at, evidence] of result.end.evidence.entries()) {
-      if ((evidence.lineStart !== undefined || evidence.lineEnd !== undefined) && evidence.path === undefined) return refuse('malformed-evidence', `end.evidence[${String(at)}]`, 'evidence line spans require a path');
-      if (evidence.lineStart !== undefined && evidence.lineEnd !== undefined && evidence.lineEnd < evidence.lineStart) return refuse('malformed-evidence', `end.evidence[${String(at)}]`, 'evidence lineEnd precedes lineStart');
+      const evidenceProblem = checkEvidence(evidence, `end.evidence[${String(at)}]`);
+      if (evidenceProblem !== undefined) return evidenceProblem;
     }
   }
   const vertices: PluginVertexResult[] = [];
@@ -219,10 +235,8 @@ export function validateUnitResult(contract: PluginContractDeclaration, result: 
     const fieldProblem = checkFields(declaration, vertex, where);
     if (fieldProblem !== undefined) return fieldProblem;
     if (vertex.evidence !== undefined) {
-      const evidence = vertex.evidence;
-      if (!Value.Check(PluginEvidence, evidence)) return refuse('malformed-evidence', `${where}.evidence`, 'evidence requires an actual entity target, with no repository alias');
-      if ((evidence.lineStart !== undefined || evidence.lineEnd !== undefined) && evidence.path === undefined) return refuse('malformed-evidence', `${where}.evidence`, 'evidence line spans require a path');
-      if (evidence.lineStart !== undefined && evidence.lineEnd !== undefined && evidence.lineEnd < evidence.lineStart) return refuse('malformed-evidence', `${where}.evidence`, 'evidence lineEnd precedes lineStart');
+      const evidenceProblem = checkEvidence(vertex.evidence, `${where}.evidence`);
+      if (evidenceProblem !== undefined) return evidenceProblem;
     }
     const identity = canonicalEntity(vertex);
     if (seenVertices.has(identity)) return refuse('duplicate-vertex', where, `the kind "${vertex.kind}" with key ${canonicalKey(vertex.key ?? {})} stands twice in one answer`);
@@ -261,6 +275,10 @@ export function validateUnitResult(contract: PluginContractDeclaration, result: 
     }
     const fieldProblem = checkFields(declaration, edge, where);
     if (fieldProblem !== undefined) return fieldProblem;
+    if (edge.evidence !== undefined) {
+      const evidenceProblem = checkEvidence(edge.evidence, `${where}.evidence`);
+      if (evidenceProblem !== undefined) return evidenceProblem;
+    }
     const identity = JSON.stringify([edge.kind, canonicalEntity(edge.from), canonicalEntity(edge.to), edge.discriminator ?? '']);
     if (seenEdges.has(identity)) return refuse('duplicate-edge', where, `the edge kind "${edge.kind}" between ${canonicalKey(edge.from.key)} and ${canonicalKey(edge.to.key)} stands twice in one answer`);
     seenEdges.add(identity);

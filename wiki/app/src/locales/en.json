@@ -2028,6 +2028,7 @@
       "evidenceStale": "The source {{subject}} changed: the previous snapshot ({{evidence}}) no longer backs the current state ({{count}} fact(s) need rechecking, not a code edit).",
       "evidenceContentMissing": "Could not verify {{subject}}: the retained snapshot ({{evidence}}) content is unavailable.",
       "evidenceTargetInvalid": "Could not verify {{subject}}: the retained snapshot ({{evidence}}) does not match its digest or locator.",
+      "evidenceSupportAmbiguous": "Could not determine which source backs {{subject}} ({{evidence}}): candidates differ and re-verification is needed.",
       "evidenceSupportMissing": "Could not verify {{subject}}: active source support for the snapshot ({{evidence}}) is unavailable.",
       "evidenceSupportContested": "Could not verify {{subject}}: source support for the snapshot ({{evidence}}) is contested or ambiguous.",
       "evidenceUnavailable": "Could not verify {{subject}}: the retained snapshot ({{evidence}}) or its support is unavailable.",

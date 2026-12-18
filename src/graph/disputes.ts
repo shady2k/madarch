@@ -206,8 +206,8 @@ async function resolutionEvidenceValid(tx:SqlExecutor,contract:GraphContract,uid
  const assertion=selectAssertions(values,selectors).selected as StoredAssertion|null;
  if(assertion===null||assertion.evidence.length===0)return false;
  const manifest=await readPublishedManifest(tx,selectors);const support=evidenceSupportRoles(manifest?.semanticBindings);
- const attachments=(await tx.query<{target:string;locator:Record<string,unknown>}>(`SELECT target.uid::text AS target,e.discriminator::jsonb->'locator' AS locator FROM edge e JOIN entity k ON k.id=e.entity_id JOIN node origin ON origin.id=e.from_node JOIN node target ON target.id=e.to_node WHERE origin.uid=$1::uuid AND k.name='system.assertion-evidence'`,[assertion.id])).rows;
- const states=await readEvidenceStates(tx,contract,attachments.map(attachment=>({targetUid:attachment.target,locator:attachment.locator,assertion})),selectors,support);
+ const attachments=(await tx.query<{target:string;locator:Record<string,unknown>;support_edge_id:string|null}>(`SELECT target.uid::text AS target,e.discriminator::jsonb->'locator' AS locator,e.support_edge_id::text AS support_edge_id FROM edge e JOIN entity k ON k.id=e.entity_id JOIN node origin ON origin.id=e.from_node JOIN node target ON target.id=e.to_node WHERE origin.uid=$1::uuid AND k.name='system.assertion-evidence'`,[assertion.id])).rows;
+ const states=await readEvidenceStates(tx,contract,attachments.map(attachment=>({targetUid:attachment.target,locator:attachment.locator,assertion,supportEdgeId:attachment.support_edge_id})),selectors,support);
  for(const [index,attachment] of attachments.entries()){
   const node=(await tx.query<{kind:string;id:number}>(`SELECT k.name AS kind,n.id FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.uid=$1::uuid`,[attachment.target])).rows[0];if(!node)return false;
   const active=selectAssertions(await loadAssertions(tx,'vertex',node.kind,['$exists'],[Number(node.id)]),selectors);
@@ -216,7 +216,10 @@ async function resolutionEvidenceValid(tx:SqlExecutor,contract:GraphContract,uid
   let stale=state.currentApplicability==='stale';
   if(support){
    const here=support.direction==='from'?'from_node':'to_node';
-   const supportEdges=(await tx.query<{id:number}>(`SELECT e.id FROM edge e JOIN entity k ON k.id=e.entity_id WHERE e.${here}=$1::bigint AND k.name=$2`,[node.id,support.edgeKind])).rows;
+   const supportEdges=attachment.support_edge_id===null
+    ?(await tx.query<{id:number}>(`SELECT e.id FROM edge e JOIN entity k ON k.id=e.entity_id WHERE e.${here}=$1::bigint AND k.name=$2`,[node.id,support.edgeKind])).rows
+    :(await tx.query<{id:number}>(`SELECT e.id FROM edge e JOIN entity k ON k.id=e.entity_id WHERE e.${here}=$1::bigint AND k.name=$2 AND e.id=$3::bigint`,[node.id,support.edgeKind,attachment.support_edge_id])).rows;
+   if(attachment.support_edge_id!==null&&supportEdges.length===0)stale=true;
    if(supportEdges.length>0&&state.currentApplicability==='unknown')stale=true;
    const supportAssertions=await loadAssertions(tx,'edge',support.edgeKind,['$exists'],supportEdges.map(edge=>Number(edge.id)));
    for(const edge of supportEdges){

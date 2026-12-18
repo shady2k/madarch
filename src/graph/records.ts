@@ -734,6 +734,7 @@ type CurrentEvidenceLink = EvidencePosition & {
   readonly target: string;
   readonly target_kind: string;
   readonly target_key: Record<string, KeyValueDraft>;
+  readonly support_edge_id: string | null;
 };
 
 function invalidEvidenceCursor(cursor: string): never {
@@ -784,7 +785,7 @@ async function currentEvidenceLinks(tx: SqlExecutor, after: EvidencePosition | u
   return await withSpan('graph.currentEvidence.links', {}, async span => {
     const { rows } = await tx.query<CurrentEvidenceLink>(`
     WITH links AS MATERIALIZED (
-      SELECT e.uid,e.from_node,e.to_node,e.discriminator,e.context_id,a.property
+      SELECT e.uid,e.from_node,e.to_node,e.discriminator,e.context_id,e.support_edge_id,a.property
       FROM edge e
       CROSS JOIN LATERAL (
         SELECT property FROM assertion
@@ -795,7 +796,7 @@ async function currentEvidenceLinks(tx: SqlExecutor, after: EvidencePosition | u
       ORDER BY e.from_node,e.to_node,e.discriminator,e.context_id LIMIT $2
     )
     SELECT origin.uid::text || ':' || links.uid::text AS cursor,origin.uid::text AS assertion_uid,
-      links.from_node,links.to_node,links.discriminator,links.context_id,links.property,
+      links.from_node,links.to_node,links.discriminator,links.context_id,links.support_edge_id::text AS support_edge_id,links.property,
       CASE WHEN vertex.id IS NULL THEN 'edge' ELSE 'vertex' END AS sort,kind.name AS kind,
       CASE WHEN vertex.id IS NOT NULL AND ${vertexKindPresentSql('system.merge')}
         THEN graph_assertion_target(vertex.id,links.from_node,1,$1::timestamptz,$1::timestamptz)
@@ -900,7 +901,12 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
       ...candidate,
       ...JSON.parse(candidate.link.discriminator) as { locator: Record<string, unknown>; relation: string },
     }));
-    const states = await readEvidenceStates(tx, evidenceContract, page.map(candidate => ({ targetUid: candidate.link.target, locator: candidate.locator, assertion: candidate.assertion })), selector, selectedSupport);
+    const states = await readEvidenceStates(tx, evidenceContract, page.map(candidate => ({
+      targetUid: candidate.link.target,
+      locator: candidate.locator,
+      assertion: candidate.assertion,
+      supportEdgeId: candidate.link.support_edge_id,
+    })), selector, selectedSupport);
     const staleAssertions = [...new Set(page.flatMap((candidate, index) => {
       const state = states[index]!;
       return state.historicalValidity !== 'invalid' && state.availability === 'available'
@@ -929,23 +935,35 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
           }
         }
       }
-      const { rows: siblings } = await tx.query<{ assertion_uid: string; link_target: string; sibling_target_uid: string }>(`
+      const { rows: siblings } = await tx.query<{
+        assertion_uid: string;
+        link_target: string;
+        link_support_edge_id: string | null;
+        sibling_target_uid: string;
+        sibling_support_edge_id: string | null;
+      }>(`
         WITH RECURSIVE parent_spec AS (
           SELECT e.id AS entity_id, x.parent_is_from
           FROM jsonb_to_recordset($3::jsonb) x(edge text, parent_is_from boolean)
           JOIN entity e ON e.name = x.edge AND e.sort = 'edge'
         ),
         pairs AS (
-          SELECT DISTINCT a.uid::text AS assertion_uid, stale_e.to_node::text AS link_target, other_n.uid::text AS sibling_target_uid,
+          SELECT DISTINCT a.uid::text AS assertion_uid, stale_e.to_node::text AS link_target,
+            stale_e.support_edge_id::text AS link_support_edge_id,
+            other_n.uid::text AS sibling_target_uid,
+            other_e.support_edge_id::text AS sibling_support_edge_id,
             old_sup.${there} AS old_source, new_sup.${there} AS new_source
           FROM unnest($1::uuid[]) wanted(uid)
           JOIN node a ON a.uid = wanted.uid
           JOIN edge stale_e ON stale_e.from_node = a.id AND stale_e.entity_id = (SELECT id FROM entity WHERE name = 'system.assertion-evidence')
-          JOIN edge other_e ON other_e.from_node = a.id AND other_e.entity_id = stale_e.entity_id AND other_e.to_node <> stale_e.to_node
+          JOIN edge other_e ON other_e.from_node = a.id AND other_e.entity_id = stale_e.entity_id
+            AND (other_e.to_node <> stale_e.to_node OR stale_e.support_edge_id IS DISTINCT FROM other_e.support_edge_id)
           JOIN node other_n ON other_n.id = other_e.to_node
           JOIN entity sup_k ON sup_k.name = $2 AND sup_k.sort = 'edge'
           JOIN edge old_sup ON old_sup.entity_id = sup_k.id AND old_sup.${here} = stale_e.to_node
+            AND (stale_e.support_edge_id IS NULL OR old_sup.id = stale_e.support_edge_id)
           JOIN edge new_sup ON new_sup.entity_id = sup_k.id AND new_sup.${here} = other_e.to_node
+            AND (other_e.support_edge_id IS NULL OR new_sup.id = other_e.support_edge_id)
           WHERE stale_e.discriminator NOT LIKE '{%' OR other_e.discriminator NOT LIKE '{%'
              OR (coalesce((stale_e.discriminator::jsonb)->'index', '0'::jsonb) = coalesce((other_e.discriminator::jsonb)->'index', '0'::jsonb)
              AND coalesce(stale_e.discriminator::jsonb->>'relation', 'supports') = coalesce(other_e.discriminator::jsonb->>'relation', 'supports'))
@@ -964,39 +982,105 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
           WHERE anc.depth < 8
             AND NOT (CASE WHEN ps.parent_is_from THEN pe.from_node ELSE pe.to_node END = ANY(anc.path))
         )
-        SELECT DISTINCT p.assertion_uid, p.link_target, p.sibling_target_uid
+        SELECT DISTINCT p.assertion_uid, p.link_target, p.link_support_edge_id, p.sibling_target_uid, p.sibling_support_edge_id
         FROM pairs p
         JOIN ancestors anc ON anc.root_id = p.new_source AND anc.ancestor_id = p.old_source
       `, [staleAssertions, selectedSupport.edgeKind, JSON.stringify(parentSpecs)]);
       if (siblings.length > 0) {
-        const uniqueTargets = [...new Set(siblings.map(row => row.sibling_target_uid))];
-        const siblingStates = await readEvidenceStates(tx, evidenceContract, uniqueTargets.map(targetUid => ({
-          targetUid, locator: null, assertion: { operation: 'assert', validTo: null },
-        })), selector, selectedSupport);
-        const currentTargets = new Set(uniqueTargets.filter((_, index) => {
+        const siblingRequests = [...new Map(siblings.map(row => [`${row.sibling_target_uid}:${row.sibling_support_edge_id ?? ''}`, {
+          targetUid: row.sibling_target_uid,
+          locator: null,
+          assertion: { operation: 'assert' as const, validTo: null },
+          supportEdgeId: row.sibling_support_edge_id,
+        }])).values()];
+        const siblingStates = await readEvidenceStates(tx, evidenceContract, siblingRequests, selector, selectedSupport);
+        const currentTargets = new Set(siblingRequests.filter((_, index) => {
           const st = siblingStates[index]!;
           return st.currentApplicability === 'current' && st.availability === 'available';
-        }));
+        }).map(request => `${request.targetUid}:${request.supportEdgeId ?? ''}`));
         for (const row of siblings) {
-          if (currentTargets.has(row.sibling_target_uid)) {
-            supersededByCurrent.add(`${row.assertion_uid}:${row.link_target}`);
+          if (currentTargets.has(`${row.sibling_target_uid}:${row.sibling_support_edge_id ?? ''}`)) {
+            supersededByCurrent.add(`${row.assertion_uid}:${row.link_target}:${row.link_support_edge_id ?? ''}`);
           }
         }
       }
     }
-    const rows: StaleEvidence[] = [];
+    const reported: {
+      candidate: typeof page[number];
+      applicability: StaleEvidence['applicability'];
+      state: StaleEvidence['state'];
+    }[] = [];
     for (const [index, candidate] of page.entries()) {
       const state = states[index]!;
       const { link } = candidate;
       const applicability = evidenceApplicability(state, link.target_kind, selectedSupport?.kind);
       if (applicability === undefined) continue;
-      if (applicability === 'stale' && supersededByCurrent.has(`${candidate.assertion.id}:${String(link.to_node)}`)) continue;
-      rows.push({ kind: link.kind, key: candidate.key, opinion: candidate.assertion.id, producer: candidate.assertion.source,
-        evidence: { target: { kind: link.target_kind, uid: link.target, key: link.target_key }, locator: candidate.locator, relation: candidate.relation },
-        reason: applicability === 'stale' ? 'the immutable evidence no longer supports the current source' : state.issues.join('; ') || 'current evidence support is unavailable', applicability, state });
+      if (applicability === 'stale' && supersededByCurrent.has(`${candidate.assertion.id}:${String(link.to_node)}:${link.support_edge_id ?? ''}`)) continue;
+      reported.push({ candidate, applicability, state });
     }
+    const boundSupportPairs = [...new Map(reported.flatMap(entry =>
+      entry.candidate.link.support_edge_id === null
+        ? []
+        : [[entry.candidate.link.support_edge_id, { id: entry.candidate.link.support_edge_id, targetId: entry.candidate.link.to_node }]])).values()];
+    const sourcesByEdgeId = await resolveBoundSupportSources(tx, contract, selectedSupport, boundSupportPairs);
+    const rows: StaleEvidence[] = reported.map(({ candidate, applicability, state }) => {
+      const { link } = candidate;
+      const source = link.support_edge_id === null ? undefined : sourcesByEdgeId.get(link.support_edge_id);
+      return {
+        kind: link.kind, key: candidate.key, opinion: candidate.assertion.id, producer: candidate.assertion.source,
+        evidence: {
+          target: { kind: link.target_kind, uid: link.target, key: link.target_key },
+          ...(source === undefined ? {} : { source }),
+          locator: candidate.locator,
+          relation: candidate.relation,
+        },
+        reason: applicability === 'stale' ? 'the immutable evidence no longer supports the current source' : state.issues.join('; ') || 'current evidence support is unavailable',
+        applicability, state,
+      };
+    });
     return { rows, ...(candidates.length > pageLimit ? { next: page.at(-1)!.link.cursor } : {}) };
   }));
+}
+
+async function resolveBoundSupportSources(
+  tx: SqlExecutor,
+  contract: GraphContract,
+  selectedSupport: import('./evidence-read.js').EvidenceSupport | import('./evidence-read.js').EvidenceSupportRoles | undefined,
+  boundSupportPairs: readonly { readonly id: string; readonly targetId: number }[],
+): Promise<Map<string, import('./contract.js').EntityRefDraft>> {
+  const sourcesByEdgeId = new Map<string, import('./contract.js').EntityRefDraft>();
+  if (boundSupportPairs.length === 0) return sourcesByEdgeId;
+  return await withSpan('graph.evidence.boundSources', {}, async () => {
+    const sourceQuery = selectedSupport !== undefined && 'edgeKind' in selectedSupport
+      ? tx.query<{ edge_id: string; source_id: number; kind: string }>(
+          `SELECT e.id::text AS edge_id,sn.id AS source_id,sk.name AS kind
+           FROM edge e JOIN node sn ON sn.id=e.${selectedSupport.direction === 'from' ? 'to_node' : 'from_node'}
+           JOIN entity sk ON sk.id=sn.entity_id
+           WHERE e.id=ANY($1::bigint[])`,
+          [boundSupportPairs.map(pair => pair.id)])
+      : tx.query<{ edge_id: string; source_id: number; kind: string }>(
+          `SELECT e.id::text AS edge_id,sn.id AS source_id,sk.name AS kind
+           FROM jsonb_to_recordset($1::jsonb) req(id bigint, target_id bigint)
+           JOIN edge e ON e.id=req.id
+           JOIN node sn ON sn.id=CASE WHEN e.from_node=req.target_id THEN e.to_node ELSE e.from_node END
+           JOIN entity sk ON sk.id=sn.entity_id`,
+          [JSON.stringify(boundSupportPairs.map(pair => ({ id: pair.id, target_id: String(pair.targetId) })))]);
+    const sourceEdges = (await sourceQuery).rows;
+    if (sourceEdges.length === 0) return sourcesByEdgeId;
+    const { storedReferencesByKind } = await import('./entity-references.js');
+    const roots = new Map<string, Set<number>>();
+    for (const row of sourceEdges) {
+      let ids = roots.get(row.kind);
+      if (ids === undefined) { ids = new Set(); roots.set(row.kind, ids); }
+      ids.add(Number(row.source_id));
+    }
+    const resolved = await storedReferencesByKind(tx, contract, roots);
+    for (const row of sourceEdges) {
+      const ref = resolved.get(row.kind)?.get(Number(row.source_id));
+      if (ref !== undefined) sourcesByEdgeId.set(row.edge_id, ref);
+    }
+    return sourcesByEdgeId;
+  });
 }
 
 export interface EvidenceProblemsSummary {
@@ -1150,6 +1234,8 @@ interface EvidenceSqlRow {
   readonly producer: string | null;
   readonly operation: 'assert' | 'retract';
   readonly valid_to: string | Date | null;
+  readonly to_node: number;
+  readonly support_edge_id: string | null;
   readonly target_uid: string;
   readonly target_kind: string;
   readonly target_key: Record<string, KeyValueDraft>;
@@ -1242,6 +1328,8 @@ async function prepareEvidenceFindingsSql(
     active_paths: profile.activePaths,
     stale_paths: profile.stalePaths,
     unknown_paths: profile.unknownPaths,
+    active_edge_ids: profile.activeEdgeIds,
+    stale_edge_ids: profile.staleEdgeIds,
     content_len: profile.contentLen,
     line_count: profile.lineCount,
     target_digest: profile.targetDigest,
@@ -1266,7 +1354,7 @@ async function prepareEvidenceFindingsSql(
   const pushParam = (value: unknown): string => `$${params.push(value)}`;
 
   const hasSupportEdge = support !== undefined && 'edgeKind' in support;
-  let supersededCte = `superseded AS (SELECT NULL::bigint AS assertion_id, NULL::bigint AS stale_target WHERE FALSE)`;
+  let supersededCte = `superseded AS (SELECT NULL::bigint AS assertion_id, NULL::bigint AS stale_target, NULL::text AS stale_support_edge_id WHERE FALSE)`;
   if (hasSupportEdge) {
     const here = support.direction === 'from' ? 'from_node' : 'to_node';
     const there = support.direction === 'from' ? 'to_node' : 'from_node';
@@ -1280,23 +1368,31 @@ async function prepareEvidenceFindingsSql(
         JOIN entity e ON e.name = x.edge AND e.sort = 'edge'
       ),
       multi_evidence AS MATERIALIZED (
-        SELECT DISTINCT al.from_node AS assertion_id, al.to_node AS stale_target, other_e.to_node AS other_target
+        SELECT DISTINCT al.from_node AS assertion_id, al.to_node AS stale_target, al.support_edge_id AS stale_support_edge_id,
+          other_e.to_node AS other_target, other_e.support_edge_id AS other_support_edge_id
         FROM active_links al
         JOIN edge other_e ON other_e.from_node = al.from_node
           AND other_e.entity_id = (SELECT id FROM entity WHERE name = 'system.assertion-evidence')
-          AND other_e.to_node <> al.to_node
-          AND other_e.to_node = ANY(${pCurrentTargets}::bigint[])
+          AND (other_e.to_node <> al.to_node OR al.support_edge_id IS DISTINCT FROM other_e.support_edge_id::text)
+        JOIN target_profiles other_tp ON other_tp.target_id = other_e.to_node
+          AND NOT other_tp.target_unavailable AND NOT other_tp.target_invalid
+          AND (
+            (other_e.support_edge_id IS NOT NULL AND other_e.support_edge_id::text = ANY(other_tp.active_edge_ids))
+            OR (other_e.support_edge_id IS NULL AND other_e.to_node = ANY(${pCurrentTargets}::bigint[]))
+          )
         WHERE al.applicability = 'stale' AND NOT al.target_unavailable
           AND (al.discriminator NOT LIKE '{%' OR other_e.discriminator NOT LIKE '{%'
             OR (coalesce((al.discriminator::jsonb)->'index', '0'::jsonb) = coalesce((other_e.discriminator::jsonb)->'index', '0'::jsonb)
             AND coalesce(al.discriminator::jsonb->>'relation', 'supports') = coalesce(other_e.discriminator::jsonb->>'relation', 'supports')))
       ),
       sup_pairs AS (
-        SELECT DISTINCT me.assertion_id, me.stale_target, old_sup.${there} AS old_source, new_sup.${there} AS new_source
+        SELECT DISTINCT me.assertion_id, me.stale_target, me.stale_support_edge_id, old_sup.${there} AS old_source, new_sup.${there} AS new_source
         FROM multi_evidence me
         JOIN entity sup_k ON sup_k.name = ${pSupportEdgeKind} AND sup_k.sort = 'edge'
         JOIN edge old_sup ON old_sup.entity_id = sup_k.id AND old_sup.${here} = me.stale_target
+          AND (me.stale_support_edge_id IS NULL OR old_sup.id = me.stale_support_edge_id::bigint)
         JOIN edge new_sup ON new_sup.entity_id = sup_k.id AND new_sup.${here} = me.other_target
+          AND (me.other_support_edge_id IS NULL OR new_sup.id = me.other_support_edge_id)
       ),
       sup_ancestors(root_id, ancestor_id, depth, path) AS (
         SELECT DISTINCT new_source, new_source, 0, ARRAY[new_source] FROM sup_pairs
@@ -1313,7 +1409,7 @@ async function prepareEvidenceFindingsSql(
           AND NOT (CASE WHEN ps.parent_is_from THEN pe.from_node ELSE pe.to_node END = ANY(anc.path))
       ),
       superseded AS (
-        SELECT DISTINCT p.assertion_id, p.stale_target
+        SELECT DISTINCT p.assertion_id, p.stale_target, p.stale_support_edge_id
         FROM sup_pairs p
         JOIN sup_ancestors anc ON anc.root_id = p.new_source AND anc.ancestor_id = p.old_source
       )`;
@@ -1354,6 +1450,8 @@ async function prepareEvidenceFindingsSql(
         x.active_paths,
         x.stale_paths,
         x.unknown_paths,
+        x.active_edge_ids,
+        x.stale_edge_ids,
         x.content_len,
         x.line_count,
         x.target_digest
@@ -1368,6 +1466,8 @@ async function prepareEvidenceFindingsSql(
         active_paths text[],
         stale_paths text[],
         unknown_paths text[],
+        active_edge_ids text[],
+        stale_edge_ids text[],
         content_len int,
         line_count int,
         target_digest text
@@ -1381,6 +1481,7 @@ async function prepareEvidenceFindingsSql(
       SELECT
         e.from_node,
         e.to_node,
+        e.support_edge_id::text AS support_edge_id,
         e.discriminator,
         e.context_id,
         origin.uid::text AS assertion_uid,
@@ -1404,6 +1505,12 @@ async function prepareEvidenceFindingsSql(
       CROSS JOIN LATERAL (
         SELECT
           CASE
+            WHEN e.support_edge_id IS NOT NULL THEN
+              CASE
+                WHEN e.support_edge_id::text = ANY(tp.active_edge_ids) THEN 'current'
+                WHEN e.support_edge_id::text = ANY(tp.stale_edge_ids) THEN 'stale'
+                ELSE 'unknown'
+              END
             WHEN tp.has_path_dispatch AND parsed.loc IS NOT NULL AND jsonb_typeof(parsed.loc->'path') = 'string' THEN
               CASE
                 WHEN (parsed.loc->>'path') = ANY(tp.active_paths) THEN 'current'
@@ -1553,7 +1660,7 @@ async function prepareEvidenceFindingsSql(
       FROM active_links al
       WHERE NOT (
         al.applicability = 'stale'
-        AND EXISTS (SELECT 1 FROM superseded s WHERE s.assertion_id = al.from_node AND s.stale_target = al.to_node)
+        AND EXISTS (SELECT 1 FROM superseded s WHERE s.assertion_id = al.from_node AND s.stale_target = al.to_node AND s.stale_support_edge_id IS NOT DISTINCT FROM al.support_edge_id)
       )
     ),
     dismissed_stale AS (
@@ -1567,7 +1674,7 @@ async function prepareEvidenceFindingsSql(
       SELECT
         'unavailable'::text AS kind_bucket,
         ef.sort, ef.kind, ef.subject_id, ef.subject_key,
-        ef.from_node, ef.to_node, ef.discriminator, ef.context_id,
+        ef.from_node, ef.to_node, ef.support_edge_id, ef.discriminator, ef.context_id,
         ef.assertion_uid, ef.producer, ef.operation, ef.valid_to,
         ef.target_uid, ef.target_kind, ef.target_key,
         1::int AS stale_count,
@@ -1595,7 +1702,7 @@ async function prepareEvidenceFindingsSql(
       SELECT
         'stale'::text AS kind_bucket,
         sc.sort, sc.kind, sc.subject_id, sc.subject_key,
-        sc.from_node, sc.to_node, sc.discriminator, sc.context_id,
+        sc.from_node, sc.to_node, sc.support_edge_id, sc.discriminator, sc.context_id,
         sc.assertion_uid, sc.producer, sc.operation, sc.valid_to,
         sc.target_uid, sc.target_kind, sc.target_key,
         sc.stale_count,
@@ -1620,6 +1727,7 @@ function entryFromSqlRow(
   row: EvidenceSqlRow,
   state: import('./evidence-read.js').EvidenceState,
   supportKind: string | undefined,
+  source?: import('./contract.js').EntityRefDraft,
 ): EvidenceFindingEntry {
   const parsed = row.discriminator.startsWith('{')
     ? JSON.parse(row.discriminator) as { locator?: Record<string, unknown>; relation?: string }
@@ -1628,6 +1736,7 @@ function entryFromSqlRow(
   const relation = parsed.relation ?? 'supports';
   const evidence = {
     target: { kind: row.target_kind, uid: row.target_uid, key: row.target_key },
+    ...(source === undefined ? {} : { source }),
     locator,
     relation,
   };
@@ -1720,6 +1829,7 @@ export async function pageEvidenceFindings(
       )
       SELECT totals.total_count, slice.kind_bucket, slice.sort, slice.kind, slice.subject_key,
         slice.assertion_uid, slice.producer, slice.operation, slice.valid_to,
+        slice.to_node, slice.support_edge_id,
         slice.target_uid, slice.target_kind, slice.target_key, slice.discriminator, slice.stale_count
       FROM totals LEFT JOIN slice ON TRUE
     `, params);
@@ -1739,9 +1849,13 @@ export async function pageEvidenceFindings(
           operation: row.operation,
           validTo: row.valid_to === null ? null : new Date(row.valid_to).toISOString(),
         },
+        supportEdgeId: row.support_edge_id,
       };
     }), setup.selector, setup.support);
-    const items = slice.map((row, index) => entryFromSqlRow(row, states[index]!, setup.support?.kind));
+    const boundSupportPairs = [...new Map(slice.flatMap(row =>
+      row.support_edge_id === null ? [] : [[row.support_edge_id, { id: row.support_edge_id, targetId: Number(row.to_node) }]])).values()];
+    const sourcesByEdgeId = await resolveBoundSupportSources(tx, contract, setup.support, boundSupportPairs);
+    const items = slice.map((row, index) => entryFromSqlRow(row, states[index]!, setup.support?.kind, row.support_edge_id === null ? undefined : sourcesByEdgeId.get(row.support_edge_id)));
     return { total, offset: options.offset, limit: options.limit, hasMore: options.offset + slice.length < total, items };
   }));
 }
@@ -1766,6 +1880,7 @@ export async function findEvidenceFindingByIdentity(
     const { rows } = await tx.query<EvidenceSqlRow>(`
       ${setup.cte}
       SELECT kind_bucket, sort, kind, subject_key, assertion_uid, producer, operation, valid_to,
+        to_node, support_edge_id,
         target_uid, target_kind, target_key, discriminator, stale_count
       FROM grouped
       WHERE kind_bucket = ${pBucket}::text
@@ -1784,10 +1899,14 @@ export async function findEvidenceFindingByIdentity(
           operation: row.operation,
           validTo: row.valid_to === null ? null : new Date(row.valid_to).toISOString(),
         },
+        supportEdgeId: row.support_edge_id,
       };
     }), setup.selector, setup.support);
+    const boundSupportPairs = [...new Map(rows.flatMap(row =>
+      row.support_edge_id === null ? [] : [[row.support_edge_id, { id: row.support_edge_id, targetId: Number(row.to_node) }]])).values()];
+    const sourcesByEdgeId = await resolveBoundSupportSources(tx, contract, setup.support, boundSupportPairs);
     for (const [index, row] of rows.entries()) {
-      const entry = entryFromSqlRow(row, states[index]!, setup.support?.kind);
+      const entry = entryFromSqlRow(row, states[index]!, setup.support?.kind, row.support_edge_id === null ? undefined : sourcesByEdgeId.get(row.support_edge_id));
       if (entry.identity === options.identity) return entry;
     }
     return undefined;

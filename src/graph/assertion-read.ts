@@ -281,7 +281,7 @@ export interface StoredAssertion extends AssertionRow {
   readonly operationUid: string;
   readonly evidence: readonly string[];
   readonly evidenceAttachments: readonly { readonly targetUid: string; readonly locator: string; readonly key: Record<string, unknown> }[];
-  readonly firstEvidenceLink?: { readonly id: string; readonly uid: string; readonly kind: string; readonly key: Record<string, unknown>; readonly discriminator: string };
+  readonly firstEvidenceLink?: { readonly id: string; readonly uid: string; readonly kind: string; readonly key: Record<string, unknown>; readonly discriminator: string; readonly supportSourceId?: string; readonly supportSourceKind?: string };
   readonly repositoryTargets: readonly { readonly uid: string; readonly key: Record<string, unknown> }[];
 }
 
@@ -468,9 +468,15 @@ SELECT batches.*${selector?.currentInstallation ? ',batches.valid_from::text AS 
            coalesce(jsonb_agg(jsonb_build_object('targetUid',target.uid::text,'locator',lineage.discriminator,'key',target.key) ORDER BY target.uid,lineage.discriminator) FILTER (WHERE k.name='system.assertion-evidence'),'[]'::jsonb) AS evidence_attachments`
              : `ARRAY[]::text[] AS evidence,'[]'::jsonb AS evidence_attachments`}${firstEvidenceLink ? `,
            (array_agg(jsonb_build_object('id',target.id::text,'uid',target.uid::text,'kind',target_kind.name,'key',target.key,
-                                        'discriminator',lineage.discriminator) ORDER BY lineage.discriminator,lineage.uid)
+                                        'discriminator',lineage.discriminator)
+                      || CASE WHEN support_source.id IS NULL THEN '{}'::jsonb
+                         ELSE jsonb_build_object('supportSourceId',support_source.id::text,'supportSourceKind',support_source_kind.name) END
+                      ORDER BY lineage.discriminator,lineage.uid)
              FILTER (WHERE k.name='system.assertion-evidence'))[1] AS first_evidence_link` : ''}
-    FROM edge lineage JOIN entity k ON k.id=lineage.entity_id JOIN node target ON target.id=lineage.to_node${firstEvidenceLink ? ' JOIN entity target_kind ON target_kind.id=target.entity_id' : ''}
+    FROM edge lineage JOIN entity k ON k.id=lineage.entity_id JOIN node target ON target.id=lineage.to_node${firstEvidenceLink ? ` JOIN entity target_kind ON target_kind.id=target.entity_id
+      LEFT JOIN edge support_edge ON support_edge.id=lineage.support_edge_id
+      LEFT JOIN node support_source ON support_source.id=CASE WHEN support_edge.from_node=target.id THEN support_edge.to_node ELSE support_edge.from_node END
+      LEFT JOIN entity support_source_kind ON support_source_kind.id=support_source.entity_id` : ''}
     WHERE lineage.from_node=batches.assertion_id
       AND k.name IN ('system.assertion-author','system.assertion-unit','system.assertion-operation'${includeEvidence || firstEvidenceLink ? ",'system.assertion-evidence'" : ''})
   ) lineage ON TRUE`}${valueBranches.length === 0 ? '' : `

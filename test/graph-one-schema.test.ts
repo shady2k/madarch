@@ -12,7 +12,7 @@ test('0039.25: graph identities have no mutable opinion state and assertion head
  const columns=await owner.run(tx=>tx.query<{table_name:string;column_name:string}>("SELECT table_name,column_name FROM information_schema.columns WHERE table_schema=current_schema() ORDER BY table_name,ordinal_position"));
  const names=(table:string)=>columns.rows.filter(r=>r.table_name===table).map(r=>r.column_name);
  expect(names('node')).toEqual(['id','entity_id','uid','key','identity_scope','context_id']);
- expect(names('edge')).toEqual(['id','uid','entity_id','from_node','to_node','discriminator','context_id']);
+ expect(names('edge')).toEqual(['id','uid','entity_id','from_node','to_node','discriminator','context_id','support_edge_id']);
  expect(names('assertion')).toEqual(['assertion_id','property','language','context_id','valid_from','valid_to','recorded_at','recorded_sequence','operation']);
  expect(names('assertion_vertex_subject')).toEqual(['assertion_id','subject_edge_id']);
  expect(names('assertion_edge_subject')).toEqual(['assertion_id','edge_id']);

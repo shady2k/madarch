@@ -170,6 +170,7 @@ plugins:
   manifest.set('semantic-bindings', {
     file: bindings.file,
     repository: bindings.repository,
+    'evidence-support': bindings['evidence-support'],
     ...(questions ? { question: { ...bindings.question, edges: { about: bindings.question.edges.about } } } : {}),
   });
   const starterEdges = new Map((starter['edges'] as { name: string }[]).map((edge) => [edge.name, edge]));

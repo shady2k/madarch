@@ -3,7 +3,8 @@ import {createHash} from 'node:crypto';
 import {CommittedLookups,TransactionLookups} from './immutable-lookups.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import { withSpan } from '../obs/trace.js';
-import { endpointKindNames, assertionValueTableName, graphContractVersion, hasExactKey, type GraphContract, type EntityRefDraft, type KeyValueDraft, type VertexDraft, type VertexRemovalDraft, type EdgeDraft, type EdgeRemovalDraft, type EvidenceDraft, type FieldContract, type VertexContract } from './contract.js';
+import { endpointKindNames, assertionValueTableName, graphContractVersion, hasExactKey, type GraphContract, type EntityRefDraft, type KeyValueDraft, type VertexDraft, type VertexRemovalDraft, type EdgeDraft, type EdgeRemovalDraft, type EvidenceDraft, type EvidenceSupportContract, type FieldContract, type VertexContract } from './contract.js';
+import { readPublishedEvidenceSupport } from './evidence-support.js';
 import { withAssertionContract } from './system-contract.js';
 import { isCanonicalUuid, keyUid, newUid } from './uid.js';
 import {validateEvidenceLocator} from './evidence-locator.js';
@@ -523,17 +524,25 @@ async function admitAssertionInputs(executor:SqlExecutor,declared:GraphContract,
  // A target named by its uid alone takes no read of its own: the batch read below resolves every reference in one
  // statement, and its kind and key then decide the identity and the writer's scope exactly as `refUid` would
  // (madarch-59r08; ALX-3203 kept the check, not only the statement).
+ const sourceReferences=new Map<EvidenceDraft,string>();
  const byUidOnly:EvidenceDraft[]=[];
+ const sourceByUidOnly:EvidenceDraft[]=[];
  for(const input of inputs)for(const evidence of input.evidence??[]){
   validateEvidenceLocator(evidence.locator??{});
   const declared=contract.vertex.find(kind=>kind.name===evidence.target.kind);
   if(!declared?.evidence?.immutable)throw new Error(`${WHERE}:151: EVIDENCE_INVALID target must declare immutable evidence support`);
   if(namedByUidOnly(evidence.target,declared)){references.set(evidence,evidence.target.uid!);byUidOnly.push(evidence);}
   else references.set(evidence,await refUid(executor,contract,await storedReference(executor,contract,evidence.target),context));
+  if(evidence.source!==undefined){
+   const sourceDeclared=contract.vertex.find(kind=>kind.name===evidence.source!.kind);
+   if(!sourceDeclared)throw new Error(`${WHERE}:151: EVIDENCE_INVALID source kind ${evidence.source.kind} is not declared`);
+   if(namedByUidOnly(evidence.source,sourceDeclared)){sourceReferences.set(evidence,evidence.source.uid!);sourceByUidOnly.push(evidence);}
+   else sourceReferences.set(evidence,await refUid(executor,contract,await storedReference(executor,contract,evidence.source),context));
+  }
  }
  const scannedMentions=(input:AssertionInput):ReturnType<typeof scanMentions>=>input.operation==='assert'&&fieldScansMentions(contract[input.sort].find(kind=>kind.name===input.kind),input.property)?scanMentions(input.value,`/values/${input.property}`):[];
  const mentions=inputs.flatMap(input=>scannedMentions(input));
- const requested=[binding.sourceUid,binding.principalUid,binding.operationUid,...(binding.unitUid?[binding.unitUid]:[]),...mentions.map(mention=>mention.uid),...references.values()];
+ const requested=[binding.sourceUid,binding.principalUid,binding.operationUid,...(binding.unitUid?[binding.unitUid]:[]),...mentions.map(mention=>mention.uid),...references.values(),...sourceReferences.values()];
  const held=(await executor.query<BatchNode>(`SELECT n.id::text,n.uid::text,k.name AS kind,n.key,n.identity_scope::text AS scope FROM node n JOIN entity k ON k.id=n.entity_id WHERE n.uid=ANY($1::uuid[]) OR n.id=ANY($2::bigint[]) ORDER BY n.id FOR UPDATE OF n`,[requested,inputs.filter(input=>input.sort==='vertex').map(input=>input.subjectId)])).rows;
  const nodes=new Map(held.map(node=>[node.uid,{...node,parents:[]}]));
  // The reference the batch read just resolved still stands `refUid`: a uid that is not the identity of its kind and
@@ -542,6 +551,10 @@ async function admitAssertionInputs(executor:SqlExecutor,declared:GraphContract,
  for(const evidence of byUidOnly){
   const node=nodes.get(evidence.target.uid!);
   if(node!==undefined)references.set(evidence,await refUid(executor,contract,{kind:node.kind,key:node.key as EntityRefDraft['key'],uid:evidence.target.uid},context));
+ }
+ for(const evidence of sourceByUidOnly){
+  const node=nodes.get(evidence.source!.uid!);
+  if(node!==undefined)sourceReferences.set(evidence,await refUid(executor,contract,{kind:node.kind,key:node.key as EntityRefDraft['key'],uid:evidence.source!.uid},context));
  }
  const nodesById=new Map(held.map(node=>[node.id,node]));
  const edgeSubjects=(await executor.query<{id:string;kind:string;from:string;to:string}>(`SELECT e.id::text,k.name AS kind,e.from_node::text AS "from",e.to_node::text AS "to" FROM edge e JOIN entity k ON k.id=e.entity_id WHERE e.id=ANY($1::bigint[]) ORDER BY e.id FOR UPDATE OF e`,[inputs.filter(input=>input.sort==='edge').map(input=>input.subjectId)])).rows;
@@ -553,7 +566,17 @@ async function admitAssertionInputs(executor:SqlExecutor,declared:GraphContract,
   if((node??edge)?.kind!==input.kind)throw new Error(`${WHERE}:114: END_KIND_INVALID assertion subject ${input.subjectId}`);
   if(edge)subjectNodes.push(edge.from,edge.to);else subjectNodes.push(input.subjectId);
   for(const mention of scannedMentions(input)){const node=nodes.get(mention.uid);if(!node)throw new Error(`${WHERE}:120: TARGET_MISSING ${input.kind} ${mention.uid}`);needActive.set(node.uid,{uid:node.uid,kind:node.kind,error:'TARGET_MISSING'});}
-  for(const evidence of input.evidence??[]){const uid=references.get(evidence)!,node=nodes.get(uid);if(!node||node.kind!==evidence.target.kind)throw new Error(`${WHERE}:73: MISSING_ENDPOINT ${evidence.target.kind} ${uid}`);needActive.set(uid,{uid,kind:node.kind,error:'MISSING_ENDPOINT'});}
+  for(const evidence of input.evidence??[]){
+   const uid=references.get(evidence)!,node=nodes.get(uid);
+   if(!node||node.kind!==evidence.target.kind)throw new Error(`${WHERE}:73: MISSING_ENDPOINT ${evidence.target.kind} ${uid}`);
+   needActive.set(uid,{uid,kind:node.kind,error:'MISSING_ENDPOINT'});
+   if(evidence.source!==undefined){
+    const sourceUid=sourceReferences.get(evidence)!,sourceNode=nodes.get(sourceUid);
+    if(!sourceNode||sourceNode.kind!==evidence.source.kind)throw new Error(`${WHERE}:73: MISSING_ENDPOINT ${evidence.source.kind} ${sourceUid}`);
+    needActive.set(sourceUid,{uid:sourceUid,kind:sourceNode.kind,error:'MISSING_ENDPOINT'});
+    subjectNodes.push(sourceNode.id);
+   }
+  }
  }
  await checkBatchActivity(executor,needActive,context,nodes);
  await checkBatchScope(executor,contract,binding,subjectNodes,[],context);
@@ -584,8 +607,8 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  };
  for(const draft of drafts.vertices){permitted(binding,contract,draft.kind,'$exists');vertexUids.push(await collect(draft));}
  for(const draft of drafts.edges??[]){await collect(draft.from);await collect(draft.to);}
- for(const draft of drafts.vertices)for(const evidence of draft.evidence??[])await collect(evidence.target);
- for(const draft of drafts.edges??[])for(const evidence of draft.evidence??[])await collect(evidence.target);
+ for(const draft of drafts.vertices)for(const evidence of draft.evidence??[]){await collect(evidence.target);if(evidence.source!==undefined)await collect(evidence.source);}
+ for(const draft of drafts.edges??[])for(const evidence of draft.evidence??[]){await collect(evidence.target);if(evidence.source!==undefined)await collect(evidence.source);}
  const scannedFields=(kind:MentionFieldKind|undefined,values:Readonly<Record<string,unknown>>|undefined,literal?:LiteralVertexField)=>Object.entries(values??{}).flatMap(([field,value])=>scansPublishedMentions(kind,field,literal)?scanMentions(value,''):[]);
  const mentions=drafts.vertices.flatMap(draft=>{const kind=kinds.get(draft.kind);return [...scannedFields(kind,draft.key,literal),...scannedFields(kind,draft.values,literal)];}).concat((drafts.edges??[]).flatMap(draft=>scannedFields(contract.edge.find(kind=>kind.name===draft.kind),draft.values)));
  const requested=new Set<string>([...vertexUids,...mentions.map(mention=>mention.uid)]);
@@ -681,9 +704,10 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
   plans.push({...common,property:'$exists',value:true});written++;
   for(const [property,value] of Object.entries(draft.values??{})){plans.push({...common,property,value,language:draft.lang});written++;}
  }
+ const evidenceSourceNodes:string[]=[];
  for(const plan of plans){
   for(const mention of scansPublishedMentions(contract[plan.sort].find(kind=>kind.name===plan.kind),plan.property,plan.sort==='vertex'?literal:undefined)?scanMentions(plan.value,`/values/${plan.property.split('~').join('~0').split('/').join('~1')}`):[]){const node=nodes.get(mention.uid);if(!node)throw new Error(`${WHERE}:120: TARGET_MISSING ${mention.path} ${mention.uid}`);if(!(activeBirths.has(node.uid)))needActive.set(node.uid,{uid:node.uid,kind:node.kind,error:`TARGET_MISSING ${mention.path}`});}
-  for(const evidence of plan.evidence??[]){try{validateEvidenceLocator(evidence.locator??{});if(!kinds.get(evidence.target.kind)?.evidence?.immutable)throw new Error(`${WHERE}:151: EVIDENCE_INVALID target must declare immutable evidence support`);await getEndpoint(evidence.target);}catch(error){throw Object.assign(new Error(`${String(error)}; subject ${plan.kind} ${[...nodes.values()].find(node=>node.id===plan.subjectId)?.uid??plan.subjectId}`), { code: error instanceof Error && 'code' in error ? error.code : undefined });}}
+  for(const evidence of plan.evidence??[]){try{validateEvidenceLocator(evidence.locator??{});if(!kinds.get(evidence.target.kind)?.evidence?.immutable)throw new Error(`${WHERE}:151: EVIDENCE_INVALID target must declare immutable evidence support`);await getEndpoint(evidence.target);if(evidence.source!==undefined){if(!kinds.has(evidence.source.kind))throw new Error(`${WHERE}:151: EVIDENCE_INVALID source kind ${evidence.source.kind} is not declared`);const sourceNode=await getEndpoint(evidence.source);evidenceSourceNodes.push(sourceNode.id);}}catch(error){throw Object.assign(new Error(`${String(error)}; subject ${plan.kind} ${[...nodes.values()].find(node=>node.id===plan.subjectId)?.uid??plan.subjectId}`), { code: error instanceof Error && 'code' in error ? error.code : undefined });}}
  }
  const edgeRows=edgeInputs.length?(await executor.query<{id:string;uid:string}>(`INSERT INTO edge(uid,entity_id,from_node,to_node,discriminator,context_id)
  SELECT DISTINCT input.uid,k.id,input.f,input.t,input.discriminator,$2::bigint FROM jsonb_to_recordset($1::jsonb) input(uid uuid,kind text,f bigint,t bigint,discriminator text) JOIN entity k ON k.name=input.kind AND k.sort='edge' ON CONFLICT DO NOTHING RETURNING id::text,uid::text`,[JSON.stringify(edgeInputs.map(edge=>({...edge,f:edge.from,t:edge.to}))),context])).rows:[];
@@ -695,7 +719,7 @@ async function publishBatch(executor:SqlExecutor,prepared:PreparedContract,draft
  const endpointsByUid=new Map<string,string[]>();
  for(const edge of edgeInputs){const endpoints=endpointsByUid.get(edge.uid)??[];endpoints.push(edge.from,edge.to);endpointsByUid.set(edge.uid,endpoints);}
  const subjectNodes=plans.flatMap(plan=>plan.sort==='vertex'?[plan.subjectId]:endpointsByUid.get(plan.edgeUid!)!);
- await checkBatchScope(executor,contract,binding,subjectNodes,[...edges.values()],context);
+ await checkBatchScope(executor,contract,binding,[...subjectNodes,...evidenceSourceNodes],[...edges.values()],context);
  // A concurrent writer can admit an endpoint after this transaction opened.
  // In that case its dependent batch needs a shared start so a new vertex and
  // its required edges take effect together. Keep explicitly bounded intervals.
@@ -799,8 +823,9 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
   if(table===undefined){table=assertionValueTableName(input.kind,input.sort,input.property);slots.set(slot,table);tables.set(table,{kind:input.kind,sort:input.sort,property:input.property,inputs:[]});}
   tables.get(table)!.inputs.push(input);
  }
+ const hasSourceEvidence=assertions.some(input=>input.evidence?.some(evidence=>evidence.source!==undefined));
  const literal=(value:string)=>"'"+value.replaceAll("'","''")+"'";
- const streamParts=[...tables].map(([table,slot])=>`SELECT ${literal(slot.sort)}::text AS sort,wanted.subject::text AS subject,a.property,a.language,a.operation,a.valid_from::text,a.valid_to::text,a.recorded_sequence::text,n.uid::text,a.assertion_id::text AS id,CASE WHEN pg_typeof(v.value)::text='bigint' THEN to_jsonb(v.value::text) ELSE to_jsonb(v.value) END AS value
+ const streamParts=[...tables].map(([table,slot])=>`SELECT ${literal(slot.sort)}::text AS sort,wanted.subject::text AS subject,a.property,a.language,a.operation,a.valid_from::text,a.valid_to::text,a.recorded_sequence::text,n.uid::text,a.assertion_id::text AS id,CASE WHEN pg_typeof(v.value)::text='bigint' THEN to_jsonb(v.value::text) ELSE to_jsonb(v.value) END AS value${hasSourceEvidence?`,coalesce((SELECT jsonb_agg(jsonb_build_object('to',se.to_node::text,'disc',se.discriminator,'sup',se.support_edge_id::text)) FROM edge se JOIN entity sk ON sk.id=se.entity_id AND sk.name='system.assertion-evidence' WHERE se.from_node=a.assertion_id),'[]'::jsonb) AS evidence_links`:''}
  FROM (SELECT DISTINCT subject,language FROM jsonb_to_recordset($1::jsonb) x(sort text,kind text,subject bigint,property text,language text) WHERE sort=${literal(slot.sort)} AND kind=${literal(slot.kind)} AND property=${literal(slot.property)}) wanted
  CROSS JOIN LATERAL (
  ${slot.sort==='vertex'?`SELECT attachment.assertion_id FROM edge se CROSS JOIN LATERAL (SELECT s.assertion_id FROM assertion_vertex_subject s WHERE s.subject_edge_id=se.id OFFSET 0) attachment WHERE se.to_node=wanted.subject AND se.entity_id=${entities.get('edge:system.assertion-subject')}::bigint`:`SELECT s.assertion_id FROM assertion_edge_subject s WHERE s.edge_id=wanted.subject`}
@@ -810,7 +835,7 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
  JOIN node n ON n.id=a.assertion_id
  LEFT JOIN "${table}" v ON v.assertion_id=a.assertion_id
  WHERE a.context_id=$2::bigint AND a.property=${literal(slot.property)} AND a.language IS NOT DISTINCT FROM wanted.language AND EXISTS(SELECT 1 FROM edge source WHERE source.from_node=a.assertion_id AND source.entity_id=${entities.get('edge:system.assertion-source')}::bigint AND source.to_node=${nodes.get(binding.sourceUid)!.id}::bigint)`);
- interface StreamRow extends Record<string,unknown> {sort:string;subject:string;property:string;language:string|null;operation:string;valid_from:string;valid_to:string|null;recorded_sequence:string;uid:string;id:string;value:unknown}
+ interface StreamRow extends Record<string,unknown> {sort:string;subject:string;property:string;language:string|null;operation:string;valid_from:string;valid_to:string|null;recorded_sequence:string;uid:string;id:string;value:unknown;evidence_links?:{to:string;disc:string;sup:string|null}[]}
  const streams=new Map<string,StreamRow[]>();
  const streamKey=(sort:string,subject:string,property:string,language:string|null)=>JSON.stringify([sort,subject,property,language]);
  const streamRows=streamParts.length?(await executor.query<StreamRow>(streamParts.join(' UNION ALL '),[JSON.stringify(assertions.map(input=>({sort:input.sort,kind:input.kind,subject:input.subjectId,property:input.property,language:input.language??null}))),context])).rows:[];
@@ -838,6 +863,89 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
   const key=JSON.stringify([id,slot.property]),value=cache.values.get(key);
   if(value!==undefined&&!immutableValues.has(key)){immutableValues.set(key,[value]);content.set(key,{value,sequence:0n});}
  }
+ const resolveRefNode=async(ref:EntityRefDraft):Promise<BatchNode|undefined>=>{
+  if(ref.uid)return nodes.get(ref.uid);
+  const resolved=resolveStoredReference(contract,nodes,ref);
+  const uid=await refUid(executor,contract,resolved,context);
+  return nodes.get(uid);
+ };
+ const evidenceTargets=new Map<EvidenceDraft,BatchNode>();
+ const evidenceSupportEdges=new Map<EvidenceDraft,string>();
+ if(assertions.some(input=>(input.evidence?.length??0)>0)){
+  const supportLookupEntries:{ord:number;evidence:EvidenceDraft;fromId:string;toId:string;operation:AssertionInput['operation']}[]=[];
+  let supportRole:EvidenceSupportContract|undefined=contract.evidenceSupport;
+  let supportEdgeKindId:string|undefined;
+  let supportFromKinds:readonly string[]=[];
+  let supportToKinds:readonly string[]=[];
+  const batchAssertedActiveEdges=new Set<string>();
+  const batchRetractedEdges=new Set<string>();
+  if(hasSourceEvidence){
+   if(supportRole===undefined&&entities.has('node:manifest.catalogue')){
+    supportRole=await readPublishedEvidenceSupport(executor,context);
+   }
+   if(supportRole===undefined)throw new Error(`${WHERE}:151: EVIDENCE_INVALID source requires a declared evidence-support binding`);
+   const supportEdgeDecl=contract.edge.find(kind=>kind.name===supportRole!.edgeKind);
+   supportEdgeKindId=entities.get('edge:'+supportRole.edgeKind);
+   if(supportEdgeDecl===undefined||supportEdgeKindId===undefined)throw new Error(`${WHERE}:151: EVIDENCE_INVALID evidence support relation ${supportRole.edgeKind} is not declared`);
+   supportFromKinds=endpointKindNames(supportEdgeDecl.from,contract.vertex);
+   supportToKinds=endpointKindNames(supportEdgeDecl.to,contract.vertex);
+   for(const input of assertions){
+    if(input.sort!=='edge'||input.kind!==supportRole.edgeKind||input.property!=='$exists')continue;
+    const endMs=input.validTo==null?null:Date.parse(input.validTo);
+    const startMs=input.validFrom===undefined?(endMs===null?lateEndpointAt??instant:instant):Date.parse(input.validFrom);
+    if(input.operation==='assert'&&input.value===true&&startMs<=accepted&&(endMs===null||endMs>instant))batchAssertedActiveEdges.add(input.subjectId);
+    else if(input.operation==='retract')batchRetractedEdges.add(input.subjectId);
+   }
+  }
+  for(const input of assertions)for(const evidence of input.evidence??[]){
+   const target=await resolveRefNode(evidence.target);
+   if(!target)throw new Error(`${WHERE}:73: MISSING_ENDPOINT ${evidence.target.kind}`);
+   evidenceTargets.set(evidence,target);
+   if(evidence.source!==undefined){
+    const role=supportRole!;
+    if(evidence.target.kind!==role.kind)throw new Error(`${WHERE}:151: EVIDENCE_INVALID evidence.source requires target kind ${role.kind}`);
+    const sourceNode=await resolveRefNode(evidence.source);
+    if(!sourceNode||sourceNode.kind!==evidence.source.kind)throw new Error(`${WHERE}:73: MISSING_ENDPOINT ${evidence.source.kind}`);
+    const fromKindOk=role.direction==='from'?supportFromKinds.includes(target.kind)&&supportToKinds.includes(sourceNode.kind):supportFromKinds.includes(sourceNode.kind)&&supportToKinds.includes(target.kind);
+    if(!fromKindOk)throw new Error(`${WHERE}:151: EVIDENCE_INVALID ${role.edgeKind} cannot link ${target.kind} and ${sourceNode.kind}`);
+    const fromId=role.direction==='from'?target.id:sourceNode.id;
+    const toId=role.direction==='from'?sourceNode.id:target.id;
+    supportLookupEntries.push({ord:supportLookupEntries.length,evidence,fromId,toId,operation:input.operation});
+   }
+  }
+  if(supportLookupEntries.length>0){
+   const supportRows=(await executor.query<{ord:number;id:string;active:boolean}>(`WITH wanted AS (
+    SELECT DISTINCT x.ord,x.from_node,x.to_node FROM jsonb_to_recordset($1::jsonb) x(ord int,from_node bigint,to_node bigint)
+   ) SELECT w.ord,e.id::text AS id,graph_edge_active(e.id,$3::text,$4::bigint) AS active
+   FROM wanted w JOIN edge e ON e.entity_id=$2::bigint AND e.from_node=w.from_node AND e.to_node=w.to_node ORDER BY w.ord,e.id`,[
+    JSON.stringify(supportLookupEntries.map(({ord,fromId,toId})=>({ord,from_node:fromId,to_node:toId}))),
+    supportEdgeKindId!,
+    supportRole!.edgeKind,
+    context,
+   ])).rows;
+   const byOrd=new Map<number,{id:string;active:boolean}[]>();
+   for(const row of supportRows){const list=byOrd.get(row.ord)??[];list.push(row);byOrd.set(row.ord,list);}
+   for(const entry of supportLookupEntries){
+    const rowList=byOrd.get(entry.ord)??[];
+    const match=rowList.find(row=>(row.active&&!batchRetractedEdges.has(row.id))||batchAssertedActiveEdges.has(row.id))??(entry.operation==='retract'?rowList[0]:undefined);
+    if(match===undefined)throw new Error(`${WHERE}:154: EVIDENCE_INVALID active support edge ${supportRole!.edgeKind} is missing between ${entry.evidence.target.kind} and ${entry.evidence.source!.kind}`);
+    evidenceSupportEdges.set(entry.evidence,match.id);
+   }
+  }
+ }
+ const sameEvidence=(currentRow:StreamRow,draft:BatchAssertion):boolean=>{
+  const withSource=(draft.evidence??[]).map((entry,index)=>({
+   to:evidenceTargets.get(entry)!.id,
+   disc:canonicalJson({index,relation:entry.relation??'supports',locator:entry.locator??{}}),
+   sup:evidenceSupportEdges.get(entry)??null,
+  })).filter(link=>link.sup!==null);
+  if(withSource.length===0)return true;
+  const heldLinks=currentRow.evidence_links??[];
+  return withSource.every(link=>
+   heldLinks.some(existing=>existing.to===link.to&&existing.disc===link.disc&&existing.sup===link.sup)
+   &&!heldLinks.some(existing=>existing.to===link.to&&existing.disc===link.disc&&existing.sup!==link.sup)
+  );
+ };
  let sequence=streamRows.reduce((max,row)=>BigInt(row.recorded_sequence)>max?BigInt(row.recorded_sequence):max,0n);
  for(const input of assertions){
   const kind=input.sort==='vertex'?contract.vertex.find(kind=>kind.name===input.kind):undefined;
@@ -869,18 +977,13 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
   if(input.validFrom===undefined)input.at=standing;
   const current=stream.filter(row=>Date.parse(row.valid_from)<=standing&&(row.valid_to===null||Date.parse(row.valid_to)>standing)).sort((a,b)=>BigInt(a.recorded_sequence)>BigInt(b.recorded_sequence)?-1:1)[0];
   const unchanged=current!==undefined&&(current.valid_to===null?end===null:Date.parse(current.valid_to)===end)&&!stream.some(row=>BigInt(row.recorded_sequence)>BigInt(current.recorded_sequence)&&(end===null||Date.parse(row.valid_from)<end)&&(row.valid_to===null||Date.parse(row.valid_to)>standing));
-  if(input.operation==='assert'&&input.append!==true&&current?.operation==='assert'&&unchanged&&sameValue(comparable(input.field,current.value),comparable(input.field,input.value))){input.uid=current.uid;input.id=current.id;input.repeat=true;}
+  if(input.operation==='assert'&&input.append!==true&&current?.operation==='assert'&&unchanged&&sameValue(comparable(input.field,current.value),comparable(input.field,input.value))&&sameEvidence(current,input)){input.uid=current.uid;input.id=current.id;input.repeat=true;}
   else {input.id=input.uid;stream.push({sort:input.sort,subject:input.subjectId,property:input.property,language:input.language??null,operation:input.operation,value:input.value,valid_from:new Date(standing).toISOString(),valid_to:end===null?null:new Date(end).toISOString(),recorded_sequence:String(++sequence),uid:input.uid,id:input.uid});streams.set(key,stream);}
  }
  // Validate evidence only after all immutable support values in this batch are known.
- const evidenceTargets=new Map<EvidenceDraft,BatchNode>();
  const contentMeasures=new Map<string,{points?:number;lines?:number;digest?:string}>();
  for(const input of assertions)for(const evidence of input.evidence??[]){
-  let target:BatchNode|undefined;
-  if(evidence.target.uid)target=nodes.get(evidence.target.uid);
-  else {const uid=await refUid(executor,contract,evidence.target,context);target=nodes.get(uid);}
-  if(!target)throw new Error(`${WHERE}:73: MISSING_ENDPOINT ${evidence.target.kind}`);
-  evidenceTargets.set(evidence,target);const field=contract.vertex.find(kind=>kind.name===evidence.target.kind)!.evidence!.contentField;
+  const target=evidenceTargets.get(evidence)!;const field=contract.vertex.find(kind=>kind.name===evidence.target.kind)!.evidence!.contentField;
   const contentKey=JSON.stringify([target.id,field]);
   const text=field?content.get(contentKey)?.value:undefined;
   const locator=evidence.locator??{};
@@ -925,12 +1028,12 @@ async function insertBatchAssertions(executor:SqlExecutor,prepared:PreparedContr
  const repeatEdges:{uid:string;kind:string;from:string;to:string}[]=[];
  for(const input of assertions.filter(input=>input.repeat))for(const [relation,uid] of [['operation',binding.operationUid],...(binding.unitUid?[['unit',binding.unitUid]]:[])]){const kind='system.assertion-'+relation;repeatEdges.push({uid:edgeUid(kind,input.uid,uid!,''),kind:entities.get('edge:'+kind)!,from:input.id!,to:lineageNode(uid!).id});}
  if(repeatEdges.length)await executor.query(`INSERT INTO edge(uid,entity_id,from_node,to_node,discriminator,context_id) SELECT DISTINCT x.uid,x.kind,x.f,x.t,'',$2::bigint FROM jsonb_to_recordset($1::jsonb) x(uid uuid,kind bigint,f bigint,t bigint) ON CONFLICT DO NOTHING`,[JSON.stringify(repeatEdges.map(edge=>({...edge,f:edge.from,t:edge.to}))),context]);
- const extraEdges:{uid:string;kind:string;from:string;to:string;discriminator:string}[]=[];
+ const extraEdges:{uid:string;kind:string;from:string;to:string;discriminator:string;supportEdgeId:string|null}[]=[];
  for(const input of assertions){
-  for(const [index,evidence] of (input.evidence??[]).entries()){const target=evidenceTargets.get(evidence)!;const discriminator=canonicalJson({index,relation:evidence.relation??'supports',locator:evidence.locator??{}});const kind='system.assertion-evidence';extraEdges.push({uid:edgeUid(kind,input.uid,target.uid,discriminator),kind:entities.get('edge:'+kind)!,from:input.id!,to:target.id,discriminator});}
-  for(const mention of input.mentions){const target=lineageNode(mention.uid);const discriminator=JSON.stringify({path:mention.path,start:mention.start,end:mention.end});const kind='system.assertion-mentions';extraEdges.push({uid:edgeUid(kind,input.uid,target.uid,discriminator),kind:entities.get('edge:'+kind)!,from:input.id!,to:target.id,discriminator});}
+  for(const [index,evidence] of (input.evidence??[]).entries()){const target=evidenceTargets.get(evidence)!;const discriminator=canonicalJson({index,relation:evidence.relation??'supports',locator:evidence.locator??{}});const kind='system.assertion-evidence';extraEdges.push({uid:edgeUid(kind,input.uid,target.uid,discriminator),kind:entities.get('edge:'+kind)!,from:input.id!,to:target.id,discriminator,supportEdgeId:evidenceSupportEdges.get(evidence)??null});}
+  for(const mention of input.mentions){const target=lineageNode(mention.uid);const discriminator=JSON.stringify({path:mention.path,start:mention.start,end:mention.end});const kind='system.assertion-mentions';extraEdges.push({uid:edgeUid(kind,input.uid,target.uid,discriminator),kind:entities.get('edge:'+kind)!,from:input.id!,to:target.id,discriminator,supportEdgeId:null});}
  }
- if(extraEdges.length)await executor.query(`INSERT INTO edge(uid,entity_id,from_node,to_node,discriminator,context_id) SELECT DISTINCT x.uid,x.kind,x.f,x.t,x.discriminator,$2::bigint FROM jsonb_to_recordset($1::jsonb) x(uid uuid,kind bigint,f bigint,t bigint,discriminator text) ON CONFLICT DO NOTHING`,[JSON.stringify(extraEdges.map(edge=>({...edge,f:edge.from,t:edge.to}))),context]);
+ if(extraEdges.length)await executor.query(`INSERT INTO edge(uid,entity_id,from_node,to_node,discriminator,context_id,support_edge_id) SELECT DISTINCT x.uid,x.kind,x.f,x.t,x.discriminator,$2::bigint,x.support_edge_id FROM jsonb_to_recordset($1::jsonb) x(uid uuid,kind bigint,f bigint,t bigint,discriminator text,support_edge_id bigint) ON CONFLICT DO NOTHING`,[JSON.stringify(extraEdges.map(edge=>({...edge,f:edge.from,t:edge.to,support_edge_id:edge.supportEdgeId}))),context]);
  for(const [key,values] of immutableValues){
   const [subject,property]=JSON.parse(key) as [string,string];
   const field=property==='$exists'?{name:property,type:'boolean' as const}:contract.vertex.find(kind=>kind.name===nodeIds.get(subject)!.kind)!.fields.find(field=>field.name===property)!;
@@ -981,10 +1084,10 @@ async function publishDrafts(executor:SqlExecutor,declared:GraphContract,drafts:
   const binding=requireWriteCapability(executor);permitted(binding,contract,draft.kind,'$exists');
   for(const name of kind.key)permitted(binding,contract,draft.kind,name);
   for(const name of Object.keys(draft.values??{}))permitted(binding,contract,draft.kind,name);
-  for(const evidence of draft.evidence??[])validateEvidenceLocator(evidence.locator??{});
+  for(const evidence of draft.evidence??[]){validateEvidenceLocator(evidence.locator??{});if(evidence.source!==undefined)checkRef(evidence.source);}
   for(const [property,value] of Object.entries(draft.values??{}))if(scansPublishedMentions(kind,property,literal))scanMentions(value,'/values');
  }catch(error){if(error instanceof Error){error.message+=`; subject ${draft.kind} ${draft.uid??canonicalJson(draft.key)}`;throw error;}throw error;}}
- for(const draft of drafts.edges??[]){const kind=contract.edge.find(kind=>kind.name===draft.kind);if(!kind)throw new Error(`${WHERE}:198: UNKNOWN_EDGE ${draft.kind}`);checkRef(draft.from);checkRef(draft.to);checkFields(kind,draft.values??{});}
+ for(const draft of drafts.edges??[]){const kind=contract.edge.find(kind=>kind.name===draft.kind);if(!kind)throw new Error(`${WHERE}:198: UNKNOWN_EDGE ${draft.kind}`);checkRef(draft.from);checkRef(draft.to);checkFields(kind,draft.values??{});for(const evidence of draft.evidence??[]){validateEvidenceLocator(evidence.locator??{});if(evidence.source!==undefined)checkRef(evidence.source);}}
  let written=await publishBatch(executor,prepared,drafts,context,startup,literal);
  if(drafts.removals.length)written+=await removeEntities(executor,contract,drafts.removals,context);
  if(drafts.edgeRemovals?.length){const named=await resolveEdgeRemovals(executor,contract,drafts.edgeRemovals,context);for(const [index,draft] of drafts.edgeRemovals.entries()){const edge=named[index];if(edge?.id!==undefined&&await withdrawEdge(executor,contract,draft.kind,edge.id,context,draft.evidence))written++;}}
