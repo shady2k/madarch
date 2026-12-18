@@ -338,10 +338,140 @@ test('HTTP /api/problems serves summary, count=1, group pages, revision updates 
       const nextSummary = await nextSumRes.json() as ProblemSummary;
       expect(nextSummary.revision).not.toBe(summary.revision);
       expect(nextSummary.open).toBeGreaterThan(summary.open);
+
+      // 7. ALX-4567 Finding 3: page 0 and page 1 share one revision; a concurrent graph removal advances revision so no shifted row is skipped under the old revision.
+      const p0Res = await browserFetch(`${server.url}/api/problems?rule=evidence-applicability&offset=0&limit=1`);
+      const p1Res = await browserFetch(`${server.url}/api/problems?rule=evidence-applicability&offset=1&limit=1`);
+      const p0 = await p0Res.json() as ProblemGroupPage;
+      const p1 = await p1Res.json() as ProblemGroupPage;
+      expect(p0.revision).toBe(p1.revision);
+      expect(p0.problems).toHaveLength(1);
+      expect(p1.problems).toHaveLength(1);
+      expect(p0.problems[0]!.id).not.toBe(p1.problems[0]!.id);
+      const owner3 = await createTestDatabaseOwner({ store: storePath, graphContract: contract });
+      try {
+        await owner3.transaction('write', async tx => {
+          await bindTestWriteCapability(tx, contract);
+          await publishGraphDrafts(tx, contract, {
+            vertices: [], edges: [],
+            removals: [{ kind: 'idea', key: { identifier: 'idea-1' }, producer: 'fixture' }],
+          });
+        });
+      } finally {
+        await owner3.close();
+      }
+      const afterPage1 = await (await browserFetch(`${server.url}/api/problems?rule=evidence-applicability&offset=1&limit=1`)).json() as ProblemGroupPage;
+      expect(afterPage1.revision).not.toBe(p0.revision);
+      expect(afterPage1.total).toBeLessThan(p0.total);
+      const afterPage0 = await (await browserFetch(`${server.url}/api/problems?rule=evidence-applicability&offset=0&limit=1`)).json() as ProblemGroupPage;
+      expect(afterPage0.revision).toBe(afterPage1.revision);
     } finally {
       await server.stop();
+    }
+
+    // 8. ALX-4567 Finding 4: on a cold-cache KnowledgeProduct, dismissProblem succeeds WITHOUT calling problemsSummaryFor.
+    const { KnowledgeProduct } = await import('../src/knowledge/product.js');
+    const coldProduct = new KnowledgeProduct({ productFolder: folder, storeRoot: knowledgeRoot, env });
+    try {
+      let summaryCalled = false;
+      const originalSummaryFor = (coldProduct as unknown as { problemsSummaryFor: (...args: unknown[]) => unknown }).problemsSummaryFor;
+      (coldProduct as unknown as { problemsSummaryFor: (...args: unknown[]) => unknown }).problemsSummaryFor = (...args: unknown[]) => {
+        summaryCalled = true;
+        return originalSummaryFor.apply(coldProduct, args);
+      };
+      const coldPage = await (async () => {
+        const { readEvidenceProblemPage: readPage } = await import('../src/problems/index.js');
+        const ro = await createTestDatabaseOwner({ store: storePath, graphContract: contract });
+        try {
+          return await readPage({ owner: ro, manifest: validated.value!.manifest, settings: validated.value!.manifest.problems ?? defaultSettings(), offset: 0, limit: 1 });
+        } finally { await ro.close(); }
+      })();
+      expect(coldPage.problems.length).toBeGreaterThan(0);
+      const dismissed = await coldProduct.dismissProblem(coldPage.problems[0]!.id, 'Cold cache dismiss');
+      expect(dismissed.committed).toBe(true);
+      expect(summaryCalled).toBe(false);
+    } finally {
+      await coldProduct.close();
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 }, 90_000);
+
+test('ALX-4567 Finding 2: path-specific locator mismatch on active target and out-of-range locator on stale target appear as unavailable in both summary and first page', async () => {
+  const owner = await createTestDatabaseOwner({ graphContract: evidenceContract });
+  const prod = { producer: 'fixture', producerVersion: '1' };
+  const digestOf = (text: string) => sha256Hex(Buffer.from(text));
+  const activeOnlyText = 'shared content at path B';
+  const activeOnlyDigest = digestOf(activeOnlyText);
+  const shortOldText = 'single line content';
+  const shortOldDigest = digestOf(shortOldText);
+  const shortNewText = 'updated content v2';
+  const shortNewDigest = digestOf(shortNewText);
+
+  try {
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, evidenceContract);
+      await publishGraphDrafts(tx, evidenceContract, {
+        vertices: [
+          { kind: 'code.blob', key: { digest: activeOnlyDigest }, values: { content: activeOnlyText }, ...prod },
+          { kind: 'code.blob', key: { digest: shortOldDigest }, ...prod },
+          { kind: 'code.blob', key: { digest: shortNewDigest }, values: { content: shortNewText }, ...prod },
+          { kind: 'code.file', key: { path: 'src/path-b.ts' }, ...prod },
+          { kind: 'code.file', key: { path: 'src/short.ts' }, ...prod },
+          // Active support exists ONLY at src/path-b.ts, while saved locator cites src/path-a.ts (missing path -> unknown -> unavailable).
+          { kind: 'probe.fact', key: { id: 'missing-path-locator' }, values: { title: 'Missing path' },
+            evidence: [{ target: { kind: 'code.blob', key: { digest: activeOnlyDigest } }, locator: { path: 'src/path-a.ts' } }], ...prod },
+          // Control: same active blob cited at src/path-b.ts stays current (0 findings).
+          { kind: 'probe.fact', key: { id: 'matching-path-locator' }, values: { title: 'Matching path' },
+            evidence: [{ target: { kind: 'code.blob', key: { digest: activeOnlyDigest } }, locator: { path: 'src/path-b.ts' } }], ...prod },
+          // Stale target with out-of-range lineEnd (50 > 1 line) -> historicalValidity invalid -> unavailable (evidenceTargetInvalid), NOT stale.
+          { kind: 'probe.fact', key: { id: 'out-of-range-locator' }, values: { title: 'Out of range' },
+            evidence: [{ target: { kind: 'code.blob', key: { digest: shortOldDigest } }, locator: { path: 'src/short.ts', lineStart: 1, lineEnd: 50 } }], ...prod },
+        ],
+        edges: [
+          { kind: 'code.blob-about', from: { kind: 'code.blob', key: { digest: activeOnlyDigest } }, to: { kind: 'code.file', key: { path: 'src/path-b.ts' } }, ...prod },
+          { kind: 'code.blob-about', from: { kind: 'code.blob', key: { digest: shortOldDigest } }, to: { kind: 'code.file', key: { path: 'src/short.ts' } }, ...prod },
+        ],
+        removals: [],
+      });
+      // Populate retained content for shortOldDigest and advance src/short.ts to shortNewDigest so shortOldDigest becomes stale.
+      await publishGraphDrafts(tx, evidenceContract, {
+        vertices: [
+          { kind: 'code.blob', key: { digest: shortOldDigest }, values: { content: shortOldText }, ...prod },
+        ],
+        edges: [
+          { kind: 'code.blob-about', from: { kind: 'code.blob', key: { digest: shortNewDigest } }, to: { kind: 'code.file', key: { path: 'src/short.ts' } }, ...prod },
+        ],
+        edgeRemovals: [
+          { kind: 'code.blob-about', from: { kind: 'code.blob', key: { digest: shortOldDigest } }, to: { kind: 'code.file', key: { path: 'src/short.ts' } }, producer: 'fixture' },
+        ],
+        removals: [],
+      });
+    });
+
+    const graph = new GraphReader(owner, () => new Date().toISOString(), undefined, undefined, new Set(evidenceContract.vertex.map(v => v.name)), new Map(), new Map(), evidenceContract, fixtureManifest);
+    const { summary } = await collectProblemSummary({
+      productFolder: '/fixture', owner, manifest: fixtureManifest, graph,
+      settings: fixtureManifest.problems!, resolve: async (target) => ({ state: 'ok', target, kind: 'external', label: target, href: null }), findings: [],
+    });
+    const evCat = summary.categories.find(c => c.rule === 'evidence-applicability');
+    expect(evCat?.breakdown).toEqual({ unavailable: 4, stale: 0 });
+
+    const page = await readEvidenceProblemPage({
+      owner, manifest: fixtureManifest, settings: fixtureManifest.problems!, offset: 0, limit: 10,
+    });
+    expect(page.total).toBe(4);
+    expect(page.problems.every(row => row.severity === 'major')).toBe(true);
+    const missingPathRows = page.problems.filter(row => row.identity.includes('missing-path-locator'));
+    expect(missingPathRows).toHaveLength(2);
+    expect(missingPathRows.every(row => row.text.code === 'evidenceSupportMissing')).toBe(true);
+    const outOfRangeRows = page.problems.filter(row => row.identity.includes('out-of-range-locator'));
+    expect(outOfRangeRows).toHaveLength(2);
+    expect(outOfRangeRows.every(row => row.text.code === 'evidenceTargetInvalid')).toBe(true);
+    expect(page.problems.some(row => row.identity.includes('matching-path-locator'))).toBe(false);
+  } finally {
+    await owner.close();
+  }
+});
+

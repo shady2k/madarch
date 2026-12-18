@@ -240,10 +240,10 @@ test('the Problems API reads a cold listing and count on the populated starter c
           }
         }
         const reads = spans.filter(span => span.spanId !== undefined && span.spanId !== transaction!.spanId && inside.has(span.spanId));
-        expect(reads.filter(span => span.name === 'graph.currentEvidence.links').map(span => span.attributes['graph.evidence.links'])).toEqual([4]);
-        const batches = new Set(reads.filter(span => span.name === 'graph.records.batch').map(span => span.spanId));
-        expect(spans.filter(span => span.parentSpanId !== undefined && batches.has(span.parentSpanId) && span.name === 'graph.assertions.read')
-          .map(span => [span.attributes['graph.kinds'], span.attributes['graph.subject.counts']])).toEqual([['["idea"]', '[1]']]);
+        // Summary aggregates directly in SQL: no JS link-batch scan or per-batch assertion reads.
+        expect(reads.filter(span => span.name === 'graph.currentEvidence.links')).toHaveLength(0);
+        expect(reads.filter(span => span.name === 'graph.records.batch')).toHaveLength(0);
+        expect(reads.filter(span => span.name === 'graph.evidence.profiles')).toHaveLength(1);
         // A cold server reads the published manifest once for the manifest memo and once while opening the reader's pins.
         expect(spans.filter(span => span.traceId === evidence[0]!.traceId && span.name === 'manifest.readPublished')).toHaveLength(2);
       }

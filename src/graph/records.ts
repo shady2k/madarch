@@ -711,6 +711,7 @@ export interface StaleEvidence {
 }
 
 function evidenceApplicability(state: StaleEvidence['state'], targetKind: string, supportKind?: string): StaleEvidence['applicability'] | undefined {
+  if (state.historicalValidity === 'invalid') return 'unavailable';
   if (state.currentApplicability === 'stale') return 'stale';
   if (state.availability === 'unavailable' || (targetKind === supportKind && state.currentApplicability === 'unknown')) return 'unavailable';
   return undefined;
@@ -1016,399 +1017,666 @@ export interface EvidenceFindingsPage {
   readonly items: readonly EvidenceFindingEntry[];
 }
 
-interface ClassifiedCandidate {
-  readonly link: CurrentEvidenceLink;
-  readonly key: Record<string, unknown>;
-  readonly assertion: StoredAssertion;
-  readonly locator: Record<string, unknown>;
-  readonly relation: string;
-  readonly applicability: 'stale' | 'unavailable';
-  readonly state?: import('./evidence-read.js').EvidenceState;
-}
-
-function unavailableIdentityOf(candidate: Pick<ClassifiedCandidate, 'link' | 'key' | 'assertion' | 'locator' | 'relation'>): string {
-  const evidence = {
-    target: { kind: candidate.link.target_kind, uid: candidate.link.target, key: candidate.link.target_key },
-    locator: candidate.locator,
-    relation: candidate.relation,
+type ParsedEvidenceIdentity =
+  | { readonly bucket: 'stale'; readonly kind: string; readonly key: Record<string, unknown> }
+  | {
+    readonly bucket: 'unavailable';
+    readonly kind: string;
+    readonly key: Record<string, unknown>;
+    readonly opinion: string;
+    readonly targetUid: string;
+    readonly locator: Record<string, unknown>;
+    readonly relation: string;
   };
-  return `${candidate.link.kind}:${JSON.stringify(candidate.key)}:opinion:${candidate.assertion.id}:${JSON.stringify(evidence)}`;
+
+function isUuid(value: string): boolean {
+  if (value.length !== 36) return false;
+  for (let i = 0; i < 36; i++) {
+    const ch = value.charCodeAt(i);
+    if (i === 8 || i === 13 || i === 18 || i === 23) {
+      if (ch !== 45) return false;
+      continue;
+    }
+    const hex = (ch >= 48 && ch <= 57) || (ch >= 65 && ch <= 70) || (ch >= 97 && ch <= 102);
+    if (!hex) return false;
+  }
+  return true;
 }
 
-function staleGroupKeyOf(candidate: Pick<ClassifiedCandidate, 'link' | 'key'>): string {
-  return `${candidate.link.kind}:${JSON.stringify(candidate.key)}`;
+function parseEvidenceIdentity(identity: string): ParsedEvidenceIdentity | undefined {
+  if (identity.endsWith(':stale')) {
+    const body = identity.slice(0, -':stale'.length);
+    const colon = body.indexOf(':');
+    if (colon <= 0) return undefined;
+    try {
+      const key = JSON.parse(body.slice(colon + 1)) as unknown;
+      if (typeof key !== 'object' || key === null || Array.isArray(key)) return undefined;
+      return { bucket: 'stale', kind: body.slice(0, colon), key: key as Record<string, unknown> };
+    } catch { return undefined; }
+  }
+  let searchFrom = 0;
+  while (true) {
+    const markerPos = identity.indexOf(':opinion:', searchFrom);
+    if (markerPos <= 0) return undefined;
+    const uidStart = markerPos + ':opinion:'.length;
+    const opinion = identity.slice(uidStart, uidStart + 36);
+    if (identity[uidStart + 36] === ':' && isUuid(opinion)) {
+      const prefix = identity.slice(0, markerPos);
+      const colon = prefix.indexOf(':');
+      if (colon <= 0) return undefined;
+      try {
+        const key = JSON.parse(prefix.slice(colon + 1)) as unknown;
+        const evidence = JSON.parse(identity.slice(uidStart + 37)) as {
+          target?: { uid?: unknown };
+          locator?: unknown;
+          relation?: unknown;
+        };
+        if (typeof key !== 'object' || key === null || Array.isArray(key)) return undefined;
+        if (typeof evidence !== 'object' || evidence === null || typeof evidence.target?.uid !== 'string') return undefined;
+        const locator = typeof evidence.locator === 'object' && evidence.locator !== null && !Array.isArray(evidence.locator)
+          ? evidence.locator as Record<string, unknown>
+          : {};
+        const relation = typeof evidence.relation === 'string' ? evidence.relation : 'supports';
+        return { bucket: 'unavailable', kind: prefix.slice(0, colon), key: key as Record<string, unknown>, opinion, targetUid: evidence.target.uid, locator, relation };
+      } catch { return undefined; }
+    }
+    searchFrom = markerPos + 1;
+  }
 }
 
-export interface ClassifiedEvidenceIndex {
+function parseDismissedEvidence(dismissed: ReadonlySet<string> | undefined, ruleId: string) {
+  const stale: { kind: string; key: Record<string, unknown> }[] = [];
+  const unavailable: { kind: string; key: Record<string, unknown>; opinion: string; target_uid: string; locator: Record<string, unknown>; relation: string }[] = [];
+  if (dismissed === undefined || dismissed.size === 0) return { stale, unavailable };
+  const prefix = `${ruleId}\u0000`;
+  for (const id of dismissed) {
+    if (!id.startsWith(prefix)) continue;
+    const parsed = parseEvidenceIdentity(id.slice(prefix.length));
+    if (parsed === undefined) continue;
+    if (parsed.bucket === 'stale') stale.push({ kind: parsed.kind, key: parsed.key });
+    else unavailable.push({ kind: parsed.kind, key: parsed.key, opinion: parsed.opinion, target_uid: parsed.targetUid, locator: parsed.locator, relation: parsed.relation });
+  }
+  return { stale, unavailable };
+}
+
+function collectParentSpecs(
+  evidenceContract: GraphContract,
+  resolvedManifest: Pick<KindsManifest, 'semanticBindings'> | undefined,
+): { edge: string; parent_is_from: boolean }[] {
+  const parentSpecs: { edge: string; parent_is_from: boolean }[] = [];
+  const seenSpec = new Set<string>();
+  const addSpec = (edge: string, parent_is_from: boolean): void => {
+    const specKey = `${edge}:${String(parent_is_from)}`;
+    if (!seenSpec.has(specKey)) { seenSpec.add(specKey); parentSpecs.push({ edge, parent_is_from }); }
+  };
+  for (const vertex of evidenceContract.vertex) {
+    for (const keyEdge of vertex.keyEdges ?? []) addSpec(keyEdge.edge, keyEdge.direction === 'to');
+  }
+  for (const binding of resolvedManifest?.semanticBindings?.values() ?? []) {
+    for (const [edgeRole, edgeDecl] of Object.entries(binding.edges ?? {})) {
+      if (edgeRole === 'repository' || edgeRole === 'directory' || edgeRole === 'parent') {
+        addSpec(edgeDecl.kind, edgeDecl.direction === 'to');
+      } else if (edgeRole === 'contains') {
+        addSpec(edgeDecl.kind, edgeDecl.direction === 'from');
+      }
+    }
+  }
+  return parentSpecs;
+}
+
+function declaredContractProps(contract: GraphContract): { sort: 'vertex' | 'edge'; kind: string; property: string }[] {
+  const props: { sort: 'vertex' | 'edge'; kind: string; property: string }[] = [];
+  for (const kind of contract.vertex) {
+    props.push({ sort: 'vertex', kind: kind.name, property: '$exists' });
+    for (const field of kind.fields) {
+      if (!kind.key.includes(field.name)) props.push({ sort: 'vertex', kind: kind.name, property: field.name });
+    }
+  }
+  for (const kind of contract.edge) {
+    props.push({ sort: 'edge', kind: kind.name, property: '$exists' });
+    for (const field of kind.fields) {
+      props.push({ sort: 'edge', kind: kind.name, property: field.name });
+    }
+  }
+  return props;
+}
+
+interface EvidenceSqlRow {
+  readonly kind_bucket: 'unavailable' | 'stale' | null;
+  readonly sort: 'vertex' | 'edge';
+  readonly kind: string;
+  readonly subject_key: Record<string, unknown>;
+  readonly assertion_uid: string;
+  readonly producer: string | null;
+  readonly operation: 'assert' | 'retract';
+  readonly valid_to: string | Date | null;
+  readonly target_uid: string;
+  readonly target_kind: string;
+  readonly target_key: Record<string, KeyValueDraft>;
+  readonly discriminator: string;
+  readonly stale_count: number;
+}
+
+interface EvidenceSqlSetup {
   readonly now: string;
   readonly selector: { readonly validAt: string; readonly recordedAt: string; readonly contexts: number[] };
   readonly evidenceContract: GraphContract;
   readonly support: Awaited<ReturnType<typeof import('./evidence-support.js').evidenceSupportRoles>>;
-  readonly unavailable: readonly { readonly identity: string; readonly candidate: ClassifiedCandidate }[];
-  readonly staleGroups: readonly { readonly identity: string; readonly groupKey: string; readonly count: number; readonly first: ClassifiedCandidate }[];
+  readonly cte: string;
+  readonly params: unknown[];
 }
 
-async function collectClassifiedEvidence(
+async function prepareEvidenceFindingsSql(
   tx: SqlExecutor,
   contract: GraphContract,
-  manifest: Pick<KindsManifest, 'semanticBindings'> | undefined,
-): Promise<ClassifiedEvidenceIndex> {
-  return await withSpan('graph.evidence.classify', {}, async () => {
+  options: {
+    readonly manifest?: Pick<KindsManifest, 'semanticBindings'>;
+    readonly dismissed?: ReadonlySet<string>;
+    readonly ruleId?: string;
+    readonly targetFilter?: ParsedEvidenceIdentity;
+  },
+): Promise<EvidenceSqlSetup | null> {
+  return await withSpan('graph.evidence.prepare', {}, async () => {
   const { readPublishedManifest } = await import('./manifest-publication.js');
   const { evidenceSupportRoles } = await import('./evidence-support.js');
-  const { readEvidenceStates } = await import('./evidence-read.js');
-  const now = new Date((await tx.query<{ now: string | Date }>('SELECT transaction_timestamp() AS now')).rows[0]!.now).toISOString();
+  const { readEvidenceTargetProfiles } = await import('./evidence-read.js');
+  const snapshotRow = (await tx.query<{ now: string | Date; has_merges: boolean }>(
+    `SELECT transaction_timestamp() AS now, ${vertexKindPresentSql('system.merge')} AS has_merges`,
+  )).rows[0]!;
+  const now = new Date(snapshotRow.now).toISOString();
+  const hasMerges = snapshotRow.has_merges;
   const selector = { validAt: now, recordedAt: now, contexts: [1] };
-  const resolvedManifest = manifest ?? await readPublishedManifest(tx);
+  const resolvedManifest = options.manifest ?? await readPublishedManifest(tx);
   const support = evidenceSupportRoles(resolvedManifest?.semanticBindings);
   const evidenceContract = withAssertionContract(contract);
-  const targets = await currentEvidenceTargets(tx, now);
-  if (targets.length === 0) return { now, selector, evidenceContract, support, unavailable: [], staleGroups: [] };
-  const targetStates = await readEvidenceStates(tx, evidenceContract, targets.map(target => ({
-    targetUid: target.uid, locator: null, assertion: { operation: 'assert', validTo: null },
-  })), selector, support, { includeMixedSupportTargets: true });
-  const targetInfo = new Map<string, { target: { id: string; uid: string; kind: string }; applicability: 'stale' | 'unavailable'; state: import('./evidence-read.js').EvidenceState; mixed: boolean }>();
-  const staleTargets: { id: string; uid: string; kind: string }[] = [];
-  for (const [index, target] of targets.entries()) {
-    const state = targetStates[index]!;
-    const applicability = evidenceApplicability(state, target.kind, support?.kind);
-    if (applicability === undefined) continue;
-    targetInfo.set(target.id, { target, applicability, state, mixed: false });
-    if (applicability === 'stale') staleTargets.push(target);
-  }
-  if (targetInfo.size === 0) return { now, selector, evidenceContract, support, unavailable: [], staleGroups: [] };
-  if (staleTargets.length > 0 && support !== undefined && 'edgeKind' in support) {
-    // Only stale targets that also carry at least one active support edge can be mixed-support targets.
-    const hereCol = support.direction === 'from' ? 'from_node' : 'to_node';
-    const { rows: activeSupportTargets } = await tx.query<{ target_id: string }>(`
-      SELECT DISTINCT e.${hereCol}::text AS target_id
-      FROM unnest($1::bigint[]) wanted(id)
-      JOIN edge e ON e.${hereCol} = wanted.id AND e.entity_id = (SELECT id FROM entity WHERE name = $2 AND sort = 'edge')
-      JOIN assertion_edge_subject aes ON aes.edge_id = e.id
-      JOIN assertion a ON a.assertion_id = aes.assertion_id
-        AND a.property = '$exists' AND a.operation = 'assert'
-        AND a.recorded_at <= $3::timestamptz AND a.valid_from <= $3::timestamptz
-        AND (a.valid_to IS NULL OR a.valid_to > $3::timestamptz)
-      WHERE NOT EXISTS (
-        SELECT 1 FROM assertion_edge_subject r_aes
-        JOIN assertion r ON r.assertion_id = r_aes.assertion_id
-        WHERE r_aes.edge_id = e.id AND r.property = '$exists' AND r.operation = 'retract'
-          AND r.recorded_at <= $3::timestamptz AND r.valid_from <= $3::timestamptz
-          AND r.recorded_sequence > a.recorded_sequence
-      )
-    `, [staleTargets.map(target => target.id), support.edgeKind, now]);
-    if (activeSupportTargets.length > 0) {
-      const candidateIds = new Set(activeSupportTargets.map(row => row.target_id));
-      const mixedCheckTargets = staleTargets.filter(target => candidateIds.has(target.id));
-      const plainStates = await readEvidenceStates(tx, evidenceContract, mixedCheckTargets.map(target => ({
-        targetUid: target.uid, locator: null, assertion: { operation: 'assert', validTo: null },
-      })), selector, support, { includeMixedSupportTargets: false });
-      for (const [index, target] of mixedCheckTargets.entries()) {
-        if (evidenceApplicability(plainStates[index]!, target.kind, support?.kind) === undefined) {
-          targetInfo.get(target.id)!.mixed = true;
-        }
-      }
-    }
-  }
-  const possibleTargets = [...targetInfo.keys()];
-  const declarations = {
-    vertex: new Map(contract.vertex.map(kind => [kind.name, new Set(['$exists', ...kind.fields.map(field => field.name).filter(field => !kind.key.includes(field))])])),
-    edge: new Map(contract.edge.map(kind => [kind.name, new Set(['$exists', ...kind.fields.map(field => field.name)])])),
-  };
-  const disputeAnchorsAbsent = (await tx.query<{ absent: boolean }>(`SELECT NOT ${edgeKindPresentSql('system.dispute-anchor')} AS absent`)).rows[0]?.absent === true;
-  const rawCandidates: { link: CurrentEvidenceLink; key: Record<string, unknown>; assertion: StoredAssertion; locator: Record<string, unknown>; relation: string }[] = [];
-  const batchSize = 20_000;
-  let after: EvidencePosition | undefined;
-  while (true) {
-    const links = await currentEvidenceLinks(tx, after, batchSize, now, possibleTargets);
-    const possible = links.filter(link => declarations[link.sort].get(link.kind)?.has(link.property));
-    const requested = new Map<string, { sort: CurrentEvidenceLink['sort']; kind: string; fields: Set<string>; subjectIds: Set<number> }>();
-    for (const link of possible) {
-      const requestKey = `${link.sort}:${link.kind}`;
-      let request = requested.get(requestKey);
-      if (request === undefined) {
-        request = { sort: link.sort, kind: link.kind, fields: new Set(), subjectIds: new Set() };
-        requested.set(requestKey, request);
-      }
-      request.fields.add(link.property);
-      request.subjectIds.add(link.subject_id);
-    }
-    const requests = [...requested.values()].map(request => ({ ...request, fields: [...request.fields], subjectIds: [...request.subjectIds] }));
-    const batches = requests.length === 0 ? [] : await readKindsAssertions(tx, requests, {
-      contract, ...selector, currentValues: true, includeEvidence: false, existenceValuesOnly: true,
-      ...(disputeAnchorsAbsent ? { disputeAnchorsAbsent: true as const } : {}),
-    }, 'values');
-    const active = new Map<string, { key: Record<string, unknown>; assertion: StoredAssertion }>();
-    for (const [index, records] of batches.entries()) for (const record of records) {
-      const key = requests[index]!.sort === 'vertex' ? record.key : { from: record.from, to: record.to, discriminator: record.discriminator };
-      for (const assertion of record.assertions) {
-        if (assertion.active && record.activeSources.includes(assertion.source)) active.set(assertion.id, { key, assertion });
-      }
-    }
-    for (const link of possible) {
-      const entry = active.get(link.assertion_uid);
-      if (entry === undefined) continue;
-      const parsed = JSON.parse(link.discriminator) as { locator: Record<string, unknown>; relation: string };
-      rawCandidates.push({ link, ...entry, locator: parsed.locator, relation: parsed.relation });
-    }
-    if (links.length < batchSize) break;
-    after = links.at(-1);
-  }
-  if (rawCandidates.length === 0) return { now, selector, evidenceContract, support, unavailable: [], staleGroups: [] };
 
-  const mixedCandidates: typeof rawCandidates = [];
-  const classified: ClassifiedCandidate[] = [];
-  for (const candidate of rawCandidates) {
-    const info = targetInfo.get(String(candidate.link.to_node));
-    if (info === undefined) continue;
-    if (info.mixed) {
-      mixedCandidates.push(candidate);
-    } else {
-      classified.push({ ...candidate, applicability: info.applicability, state: info.state });
-    }
+  let targetUids: string[];
+  if (options.targetFilter?.bucket === 'unavailable') {
+    targetUids = [options.targetFilter.targetUid];
+  } else if (options.targetFilter?.bucket === 'stale') {
+    const tf = options.targetFilter;
+    const isEdgeKind = contract.edge.some(e => e.name === tf.kind);
+    const { rows } = isEdgeKind
+      ? await tx.query<{ uid: string }>(`
+        SELECT DISTINCT target.uid::text AS uid
+        FROM edge relation
+        JOIN entity k ON k.id = relation.entity_id AND k.sort = 'edge' AND k.name = $2
+        JOIN assertion_edge_subject ae ON ae.edge_id = relation.id
+        JOIN assertion a ON a.assertion_id = ae.assertion_id AND ${currentEvidenceAssertion}
+        JOIN edge e ON e.from_node = a.assertion_id AND e.entity_id = (SELECT id FROM entity WHERE name = 'system.assertion-evidence')
+        JOIN node target ON target.id = e.to_node
+        WHERE relation.from_node = ($3::jsonb->>'from')::bigint
+          AND relation.to_node = ($3::jsonb->>'to')::bigint
+          AND relation.discriminator = coalesce($3::jsonb->>'discriminator', '')
+      `, [now, tf.kind, JSON.stringify(tf.key)])
+      : await tx.query<{ uid: string }>(`
+        SELECT DISTINCT target.uid::text AS uid
+        FROM node vertex
+        JOIN entity k ON k.id = vertex.entity_id AND k.sort = 'node' AND k.name = $2
+        JOIN edge subject ON subject.to_node = vertex.id AND subject.entity_id = (SELECT id FROM entity WHERE name = 'system.assertion-subject')
+        JOIN assertion_vertex_subject av ON av.subject_edge_id = subject.id
+        JOIN assertion a ON a.assertion_id = av.assertion_id AND ${currentEvidenceAssertion}
+        JOIN edge e ON e.from_node = a.assertion_id AND e.entity_id = (SELECT id FROM entity WHERE name = 'system.assertion-evidence')
+        JOIN node target ON target.id = e.to_node
+        WHERE vertex.key = $3::jsonb
+      `, [now, tf.kind, JSON.stringify(tf.key)]);
+    targetUids = rows.map(row => row.uid);
+  } else {
+    const targets = await currentEvidenceTargets(tx, now);
+    targetUids = targets.map(target => target.uid);
   }
-  if (mixedCandidates.length > 0) {
-    const mixedStates = await readEvidenceStates(tx, evidenceContract, mixedCandidates.map(candidate => ({
-      targetUid: candidate.link.target, locator: candidate.locator, assertion: candidate.assertion,
-    })), selector, support);
-    for (const [index, candidate] of mixedCandidates.entries()) {
-      const state = mixedStates[index]!;
-      const applicability = evidenceApplicability(state, candidate.link.target_kind, support?.kind);
-      if (applicability !== undefined) classified.push({ ...candidate, applicability, state });
-    }
-  }
+  if (targetUids.length === 0) return null;
 
-  const staleAssertions = [...new Set(classified.flatMap(candidate => {
-    const state = candidate.state;
-    return candidate.applicability === 'stale' && state?.historicalValidity !== 'invalid' && state?.availability === 'available'
-      ? [candidate.assertion.id] : [];
-  }))];
-  const supersededByCurrent = new Set<string>();
-  if (staleAssertions.length > 0 && support !== undefined && 'edgeKind' in support) {
+  const profiles = await readEvidenceTargetProfiles(tx, evidenceContract, targetUids, selector, support);
+  if (profiles.length === 0) return null;
+
+  const supportKind = support?.kind;
+  const profileRows = profiles.map(profile => ({
+    target_id: profile.targetId,
+    base_support: profile.baseSupport,
+    target_unavailable: profile.targetUnavailable,
+    target_invalid: profile.targetInvalid,
+    target_is_support_kind: supportKind !== undefined && profile.targetKind === supportKind,
+    has_path_dispatch: profile.hasPathDispatch,
+    non_path_support: profile.nonPathSupport,
+    active_paths: profile.activePaths,
+    stale_paths: profile.stalePaths,
+    unknown_paths: profile.unknownPaths,
+    content_len: profile.contentLen,
+    line_count: profile.lineCount,
+    target_digest: profile.targetDigest,
+  }));
+  const currentAvailableTargetIds = profiles
+    .filter(profile => profile.isCurrentAvailable)
+    .map(profile => profile.targetId);
+
+  const declaredProps = declaredContractProps(contract);
+  const parentSpecs = support !== undefined && 'edgeKind' in support
+    ? collectParentSpecs(evidenceContract, resolvedManifest)
+    : [];
+  const dismissed = parseDismissedEvidence(options.dismissed, options.ruleId ?? 'evidence-applicability');
+
+  const params: unknown[] = [
+    now,
+    JSON.stringify(profileRows),
+    JSON.stringify(declaredProps),
+    JSON.stringify(dismissed.stale),
+    JSON.stringify(dismissed.unavailable),
+  ];
+  const pushParam = (value: unknown): string => `$${params.push(value)}`;
+
+  const hasSupportEdge = support !== undefined && 'edgeKind' in support;
+  let supersededCte = `superseded AS (SELECT NULL::bigint AS assertion_id, NULL::bigint AS stale_target WHERE FALSE)`;
+  if (hasSupportEdge) {
     const here = support.direction === 'from' ? 'from_node' : 'to_node';
     const there = support.direction === 'from' ? 'to_node' : 'from_node';
-    const parentSpecs: { edge: string; parent_is_from: boolean }[] = [];
-    const seenSpec = new Set<string>();
-    const addSpec = (edge: string, parent_is_from: boolean): void => {
-      const specKey = `${edge}:${String(parent_is_from)}`;
-      if (!seenSpec.has(specKey)) { seenSpec.add(specKey); parentSpecs.push({ edge, parent_is_from }); }
-    };
-    for (const vertex of evidenceContract.vertex) {
-      for (const keyEdge of vertex.keyEdges ?? []) addSpec(keyEdge.edge, keyEdge.direction === 'to');
-    }
-    for (const binding of resolvedManifest?.semanticBindings?.values() ?? []) {
-      for (const [edgeRole, edgeDecl] of Object.entries(binding.edges ?? {})) {
-        if (edgeRole === 'repository' || edgeRole === 'directory' || edgeRole === 'parent') {
-          addSpec(edgeDecl.kind, edgeDecl.direction === 'to');
-        } else if (edgeRole === 'contains') {
-          addSpec(edgeDecl.kind, edgeDecl.direction === 'from');
-        }
-      }
-    }
-    const { rows: siblings } = await tx.query<{ assertion_uid: string; link_target: string; sibling_target_uid: string }>(`
-      WITH RECURSIVE parent_spec AS (
+    const pSupportEdgeKind = pushParam(support.edgeKind);
+    const pParentSpecs = pushParam(JSON.stringify(parentSpecs));
+    const pCurrentTargets = pushParam(currentAvailableTargetIds);
+    supersededCte = `
+      parent_spec AS (
         SELECT e.id AS entity_id, x.parent_is_from
-        FROM jsonb_to_recordset($3::jsonb) x(edge text, parent_is_from boolean)
+        FROM jsonb_to_recordset(${pParentSpecs}::jsonb) x(edge text, parent_is_from boolean)
         JOIN entity e ON e.name = x.edge AND e.sort = 'edge'
       ),
       multi_evidence AS MATERIALIZED (
-        SELECT DISTINCT a.uid::text AS assertion_uid, stale_e.to_node AS stale_target, other_e.to_node AS other_target
-        FROM unnest($1::uuid[]) wanted(uid)
-        JOIN node a ON a.uid = wanted.uid
-        JOIN edge stale_e ON stale_e.from_node = a.id AND stale_e.entity_id = (SELECT id FROM entity WHERE name = 'system.assertion-evidence')
-        JOIN edge other_e ON other_e.from_node = a.id AND other_e.entity_id = stale_e.entity_id AND other_e.to_node <> stale_e.to_node
-        WHERE stale_e.discriminator NOT LIKE '{%' OR other_e.discriminator NOT LIKE '{%'
-           OR (coalesce((stale_e.discriminator::jsonb)->'index', '0'::jsonb) = coalesce((other_e.discriminator::jsonb)->'index', '0'::jsonb)
-           AND coalesce(stale_e.discriminator::jsonb->>'relation', 'supports') = coalesce(other_e.discriminator::jsonb->>'relation', 'supports'))
+        SELECT DISTINCT al.from_node AS assertion_id, al.to_node AS stale_target, other_e.to_node AS other_target
+        FROM active_links al
+        JOIN edge other_e ON other_e.from_node = al.from_node
+          AND other_e.entity_id = (SELECT id FROM entity WHERE name = 'system.assertion-evidence')
+          AND other_e.to_node <> al.to_node
+          AND other_e.to_node = ANY(${pCurrentTargets}::bigint[])
+        WHERE al.applicability = 'stale' AND NOT al.target_unavailable
+          AND (al.discriminator NOT LIKE '{%' OR other_e.discriminator NOT LIKE '{%'
+            OR (coalesce((al.discriminator::jsonb)->'index', '0'::jsonb) = coalesce((other_e.discriminator::jsonb)->'index', '0'::jsonb)
+            AND coalesce(al.discriminator::jsonb->>'relation', 'supports') = coalesce(other_e.discriminator::jsonb->>'relation', 'supports')))
       ),
-      pairs AS (
-        SELECT DISTINCT me.assertion_uid, me.stale_target::text AS link_target, other_n.uid::text AS sibling_target_uid,
-          old_sup.${there} AS old_source, new_sup.${there} AS new_source
+      sup_pairs AS (
+        SELECT DISTINCT me.assertion_id, me.stale_target, old_sup.${there} AS old_source, new_sup.${there} AS new_source
         FROM multi_evidence me
-        JOIN node other_n ON other_n.id = me.other_target
-        JOIN entity sup_k ON sup_k.name = $2 AND sup_k.sort = 'edge'
+        JOIN entity sup_k ON sup_k.name = ${pSupportEdgeKind} AND sup_k.sort = 'edge'
         JOIN edge old_sup ON old_sup.entity_id = sup_k.id AND old_sup.${here} = me.stale_target
         JOIN edge new_sup ON new_sup.entity_id = sup_k.id AND new_sup.${here} = me.other_target
       ),
-      ancestors(root_id, ancestor_id, depth, path) AS (
-        SELECT DISTINCT new_source, new_source, 0, ARRAY[new_source] FROM pairs
+      sup_ancestors(root_id, ancestor_id, depth, path) AS (
+        SELECT DISTINCT new_source, new_source, 0, ARRAY[new_source] FROM sup_pairs
         UNION ALL
         SELECT anc.root_id,
           CASE WHEN ps.parent_is_from THEN pe.from_node ELSE pe.to_node END,
           anc.depth + 1,
           anc.path || CASE WHEN ps.parent_is_from THEN pe.from_node ELSE pe.to_node END
-        FROM ancestors anc
+        FROM sup_ancestors anc
         JOIN parent_spec ps ON TRUE
         JOIN edge pe ON pe.entity_id = ps.entity_id
           AND ((ps.parent_is_from AND pe.to_node = anc.ancestor_id) OR (NOT ps.parent_is_from AND pe.from_node = anc.ancestor_id))
         WHERE anc.depth < 8
           AND NOT (CASE WHEN ps.parent_is_from THEN pe.from_node ELSE pe.to_node END = ANY(anc.path))
-      )
-      SELECT DISTINCT p.assertion_uid, p.link_target, p.sibling_target_uid
-      FROM pairs p
-      JOIN ancestors anc ON anc.root_id = p.new_source AND anc.ancestor_id = p.old_source
-    `, [staleAssertions, support.edgeKind, JSON.stringify(parentSpecs)]);
-    if (siblings.length > 0) {
-      const uniqueTargets = [...new Set(siblings.map(row => row.sibling_target_uid))];
-      const siblingStates = await readEvidenceStates(tx, evidenceContract, uniqueTargets.map(targetUid => ({
-        targetUid, locator: null, assertion: { operation: 'assert', validTo: null },
-      })), selector, support);
-      const currentTargets = new Set(uniqueTargets.filter((_, index) => {
-        const st = siblingStates[index]!;
-        return st.currentApplicability === 'current' && st.availability === 'available';
-      }));
-      for (const row of siblings) {
-        if (currentTargets.has(row.sibling_target_uid)) {
-          supersededByCurrent.add(`${row.assertion_uid}:${row.link_target}`);
-        }
-      }
-    }
+      ),
+      superseded AS (
+        SELECT DISTINCT p.assertion_id, p.stale_target
+        FROM sup_pairs p
+        JOIN sup_ancestors anc ON anc.root_id = p.new_source AND anc.ancestor_id = p.old_source
+      )`;
   }
 
-  const unavailable: { identity: string; candidate: ClassifiedCandidate }[] = [];
-  const staleMap = new Map<string, { identity: string; groupKey: string; count: number; first: ClassifiedCandidate }>();
-  for (const candidate of classified) {
-    if (candidate.applicability === 'stale') {
-      if (supersededByCurrent.has(`${candidate.assertion.id}:${String(candidate.link.to_node)}`)) continue;
-      const groupKey = staleGroupKeyOf(candidate);
-      const existing = staleMap.get(groupKey);
-      if (existing === undefined) {
-        staleMap.set(groupKey, { identity: `${groupKey}:stale`, groupKey, count: 1, first: candidate });
-      } else {
-        existing.count += 1;
-      }
-      continue;
-    }
-    unavailable.push({ identity: unavailableIdentityOf(candidate), candidate });
+  let rawExtraWhere = '';
+  let attachedExtraWhere = '';
+  if (options.targetFilter?.bucket === 'unavailable') {
+    const pOpinion = pushParam(options.targetFilter.opinion);
+    rawExtraWhere = ` AND origin.uid = ${pOpinion}::uuid`;
+  } else if (options.targetFilter?.bucket === 'stale') {
+    const pKind = pushParam(options.targetFilter.kind);
+    const pKey = pushParam(JSON.stringify(options.targetFilter.key));
+    attachedExtraWhere = ` AND kind.name = ${pKind} AND (CASE WHEN vertex.id IS NOT NULL THEN vertex.key ELSE jsonb_build_object('from', relation.from_node, 'to', relation.to_node, 'discriminator', relation.discriminator) END) = ${pKey}::jsonb`;
   }
-  unavailable.sort((a, b) => byCodePoint(a.identity, b.identity));
-  const staleGroups = [...staleMap.values()].sort((a, b) => byCodePoint(a.identity, b.identity));
-  return { now, selector, evidenceContract, support, unavailable, staleGroups };
+
+  const subjectIdExpr = hasMerges
+    ? `CASE WHEN vertex.id IS NOT NULL THEN graph_assertion_target(vertex.id, r.from_node, 1, $1::timestamptz, $1::timestamptz) ELSE relation.id END`
+    : `coalesce(vertex.id, relation.id)`;
+
+  const cte = `
+    WITH RECURSIVE
+    sys_ids AS (
+      SELECT
+        (SELECT id FROM entity WHERE name = 'system.assertion-evidence') AS evidence_eid,
+        (SELECT id FROM entity WHERE name = 'system.assertion-subject') AS subject_eid,
+        (SELECT id FROM entity WHERE name = 'system.assertion-source') AS source_eid
+    ),
+    target_profiles AS MATERIALIZED (
+      SELECT
+        (x.target_id)::bigint AS target_id,
+        x.base_support,
+        x.target_unavailable,
+        x.target_invalid,
+        x.target_is_support_kind,
+        x.has_path_dispatch,
+        x.non_path_support,
+        x.active_paths,
+        x.stale_paths,
+        x.unknown_paths,
+        x.content_len,
+        x.line_count,
+        x.target_digest
+      FROM jsonb_to_recordset($2::jsonb) AS x(
+        target_id text,
+        base_support text,
+        target_unavailable boolean,
+        target_invalid boolean,
+        target_is_support_kind boolean,
+        has_path_dispatch boolean,
+        non_path_support text,
+        active_paths text[],
+        stale_paths text[],
+        unknown_paths text[],
+        content_len int,
+        line_count int,
+        target_digest text
+      )
+    ),
+    declared_props AS MATERIALIZED (
+      SELECT x.sort, x.kind, x.property
+      FROM jsonb_to_recordset($3::jsonb) AS x(sort text, kind text, property text)
+    ),
+    raw_links AS MATERIALIZED (
+      SELECT
+        e.from_node,
+        e.to_node,
+        e.discriminator,
+        e.context_id,
+        origin.uid::text AS assertion_uid,
+        a.property,
+        a.language,
+        a.operation,
+        a.valid_to,
+        a.recorded_sequence,
+        tp.target_unavailable,
+        cls.applicability
+      FROM target_profiles tp
+      CROSS JOIN sys_ids sys
+      JOIN edge e ON e.to_node = tp.target_id AND e.entity_id = sys.evidence_eid
+      JOIN node origin ON origin.id = e.from_node
+      JOIN assertion a ON a.assertion_id = e.from_node
+        AND a.context_id = 1
+        AND ${currentEvidenceAssertion}
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN e.discriminator LIKE '{%' THEN (e.discriminator::jsonb)->'locator' ELSE NULL::jsonb END AS loc
+      ) parsed
+      CROSS JOIN LATERAL (
+        SELECT
+          CASE
+            WHEN tp.has_path_dispatch AND parsed.loc IS NOT NULL AND jsonb_typeof(parsed.loc->'path') = 'string' THEN
+              CASE
+                WHEN (parsed.loc->>'path') = ANY(tp.active_paths) THEN 'current'
+                WHEN (parsed.loc->>'path') = ANY(tp.stale_paths) THEN 'stale'
+                WHEN (parsed.loc->>'path') = ANY(tp.unknown_paths) THEN 'unknown'
+                ELSE tp.non_path_support
+              END
+            ELSE tp.base_support
+          END AS support_app,
+          (tp.target_invalid OR (
+            tp.target_digest IS NOT NULL AND parsed.loc IS NOT NULL AND (
+              (parsed.loc->>'digest' IS NOT NULL AND parsed.loc->>'digest' <> tp.target_digest)
+              OR (jsonb_typeof(parsed.loc->'end') = 'number' AND (parsed.loc->>'end')::numeric > tp.content_len)
+              OR (jsonb_typeof(parsed.loc->'lineEnd') = 'number' AND (parsed.loc->>'lineEnd')::numeric > tp.line_count)
+            )
+          )) AS loc_invalid
+      ) eval
+      CROSS JOIN LATERAL (
+        SELECT CASE
+          WHEN eval.loc_invalid THEN 'unavailable'
+          WHEN eval.support_app = 'stale' THEN 'stale'
+          WHEN tp.target_unavailable OR (tp.target_is_support_kind AND eval.support_app = 'unknown') THEN 'unavailable'
+          ELSE NULL
+        END AS applicability
+      ) cls
+      WHERE cls.applicability IS NOT NULL${rawExtraWhere}
+    ),
+    attached_links AS MATERIALIZED (
+      SELECT
+        r.*,
+        CASE WHEN vertex.id IS NULL THEN 'edge' ELSE 'vertex' END AS sort,
+        kind.name AS kind,
+        coalesce(vertex.id, relation.id) AS raw_subject_id,
+        ${subjectIdExpr} AS subject_id,
+        CASE WHEN vertex.id IS NOT NULL THEN vertex.key
+          ELSE jsonb_build_object('from', relation.from_node, 'to', relation.to_node, 'discriminator', relation.discriminator)
+        END AS subject_key,
+        target.uid::text AS target_uid,
+        target_kind.name AS target_kind,
+        target.key AS target_key,
+        src.source_id,
+        src.producer
+      FROM raw_links r
+      CROSS JOIN sys_ids sys
+      LEFT JOIN assertion_vertex_subject av ON av.assertion_id = r.from_node
+      LEFT JOIN edge subject ON subject.id = av.subject_edge_id
+      LEFT JOIN node vertex ON vertex.id = subject.to_node
+      LEFT JOIN assertion_edge_subject ae ON ae.assertion_id = r.from_node
+      LEFT JOIN edge relation ON relation.id = ae.edge_id
+      JOIN entity kind ON kind.id = coalesce(vertex.entity_id, relation.entity_id)
+      JOIN declared_props dp ON dp.sort = (CASE WHEN vertex.id IS NULL THEN 'edge' ELSE 'vertex' END)
+        AND dp.kind = kind.name AND dp.property = r.property
+      JOIN node target ON target.id = r.to_node
+      JOIN entity target_kind ON target_kind.id = target.entity_id
+      LEFT JOIN LATERAL (
+        SELECT lin.to_node AS source_id, sn.uid::text AS producer
+        FROM edge lin JOIN node sn ON sn.id = lin.to_node
+        WHERE lin.from_node = r.from_node AND lin.entity_id = sys.source_eid
+        LIMIT 1
+      ) src ON TRUE
+      WHERE TRUE${attachedExtraWhere}
+    ),
+    cand_vertex_subjects AS MATERIALIZED (
+      SELECT DISTINCT raw_subject_id FROM attached_links WHERE sort = 'vertex'
+    ),
+    cand_vertex_ranked AS (
+      SELECT
+        cvs.raw_subject_id,
+        a2.assertion_id,
+        a2.property,
+        a2.operation,
+        lin2.to_node AS source_id,
+        row_number() OVER (
+          PARTITION BY cvs.raw_subject_id, a2.property, a2.language, lin2.to_node
+          ORDER BY a2.recorded_sequence::bigint DESC, n2.uid::text COLLATE "C" DESC
+        ) AS rn
+      FROM cand_vertex_subjects cvs
+      CROSS JOIN sys_ids sys
+      JOIN edge subj2 ON subj2.to_node = cvs.raw_subject_id AND subj2.entity_id = sys.subject_eid
+      JOIN assertion_vertex_subject av2 ON av2.subject_edge_id = subj2.id
+      JOIN assertion a2 ON a2.assertion_id = av2.assertion_id
+        AND a2.context_id = 1
+        AND a2.recorded_at <= $1::timestamptz AND a2.valid_from <= $1::timestamptz
+        AND (a2.valid_to IS NULL OR a2.valid_to > $1::timestamptz)
+      JOIN node n2 ON n2.id = a2.assertion_id
+      LEFT JOIN edge lin2 ON lin2.from_node = a2.assertion_id AND lin2.entity_id = sys.source_eid
+    ),
+    cand_vertex_active AS (
+      SELECT assertion_id
+      FROM (
+        SELECT assertion_id, rn, operation,
+          bool_or(property = '$exists' AND rn = 1 AND operation = 'assert') OVER (PARTITION BY raw_subject_id, source_id) AS source_active
+        FROM cand_vertex_ranked
+      ) t
+      WHERE rn = 1 AND operation = 'assert' AND source_active
+    ),
+    cand_edge_subjects AS MATERIALIZED (
+      SELECT DISTINCT raw_subject_id FROM attached_links WHERE sort = 'edge'
+    ),
+    cand_edge_ranked AS (
+      SELECT
+        ces.raw_subject_id,
+        a2.assertion_id,
+        a2.property,
+        a2.operation,
+        lin2.to_node AS source_id,
+        row_number() OVER (
+          PARTITION BY ces.raw_subject_id, a2.property, a2.language, lin2.to_node
+          ORDER BY a2.recorded_sequence::bigint DESC, n2.uid::text COLLATE "C" DESC
+        ) AS rn
+      FROM cand_edge_subjects ces
+      CROSS JOIN sys_ids sys
+      JOIN assertion_edge_subject ae2 ON ae2.edge_id = ces.raw_subject_id
+      JOIN assertion a2 ON a2.assertion_id = ae2.assertion_id
+        AND a2.context_id = 1
+        AND a2.recorded_at <= $1::timestamptz AND a2.valid_from <= $1::timestamptz
+        AND (a2.valid_to IS NULL OR a2.valid_to > $1::timestamptz)
+      JOIN node n2 ON n2.id = a2.assertion_id
+      LEFT JOIN edge lin2 ON lin2.from_node = a2.assertion_id AND lin2.entity_id = sys.source_eid
+    ),
+    cand_edge_active AS (
+      SELECT assertion_id
+      FROM (
+        SELECT assertion_id, rn, operation,
+          bool_or(property = '$exists' AND rn = 1 AND operation = 'assert') OVER (PARTITION BY raw_subject_id, source_id) AS source_active
+        FROM cand_edge_ranked
+      ) t
+      WHERE rn = 1 AND operation = 'assert' AND source_active
+    ),
+    active_assertion_map AS MATERIALIZED (
+      SELECT coalesce(jsonb_object_agg(assertion_id::text, true), '{}'::jsonb) AS active_set
+      FROM (
+        SELECT assertion_id FROM cand_vertex_active
+        UNION ALL
+        SELECT assertion_id FROM cand_edge_active
+      ) u
+    ),
+    active_links AS MATERIALIZED (
+      SELECT al.*
+      FROM attached_links al
+      CROSS JOIN active_assertion_map am
+      WHERE am.active_set ? al.from_node::text
+    ),
+    ${supersededCte},
+    effective_findings AS (
+      SELECT al.*
+      FROM active_links al
+      WHERE NOT (
+        al.applicability = 'stale'
+        AND EXISTS (SELECT 1 FROM superseded s WHERE s.assertion_id = al.from_node AND s.stale_target = al.to_node)
+      )
+    ),
+    dismissed_stale AS (
+      SELECT x.kind, x.key FROM jsonb_to_recordset($4::jsonb) AS x(kind text, key jsonb)
+    ),
+    dismissed_unavailable AS (
+      SELECT x.kind, x.key, x.opinion, x.target_uid, x.locator, x.relation
+      FROM jsonb_to_recordset($5::jsonb) AS x(kind text, key jsonb, opinion text, target_uid text, locator jsonb, relation text)
+    ),
+    unavailable_rows AS (
+      SELECT
+        'unavailable'::text AS kind_bucket,
+        ef.sort, ef.kind, ef.subject_id, ef.subject_key,
+        ef.from_node, ef.to_node, ef.discriminator, ef.context_id,
+        ef.assertion_uid, ef.producer, ef.operation, ef.valid_to,
+        ef.target_uid, ef.target_kind, ef.target_key,
+        1::int AS stale_count,
+        EXISTS (
+          SELECT 1 FROM dismissed_unavailable d
+          WHERE d.kind = ef.kind
+            AND d.key = ef.subject_key
+            AND d.opinion = ef.assertion_uid
+            AND d.target_uid = ef.target_uid
+            AND d.locator = CASE WHEN ef.discriminator LIKE '{%' THEN coalesce((ef.discriminator::jsonb)->'locator', '{}'::jsonb) ELSE '{}'::jsonb END
+            AND d.relation = CASE WHEN ef.discriminator LIKE '{%' THEN coalesce(ef.discriminator::jsonb->>'relation', 'supports') ELSE 'supports' END
+        ) AS is_dismissed
+      FROM effective_findings ef
+      WHERE ef.applicability = 'unavailable'
+    ),
+    stale_counted AS (
+      SELECT
+        ef.*,
+        COUNT(*) OVER (PARTITION BY ef.sort, ef.kind, ef.subject_id)::int AS stale_count,
+        row_number() OVER (PARTITION BY ef.sort, ef.kind, ef.subject_id ORDER BY ef.from_node, ef.to_node, ef.discriminator COLLATE "C", ef.context_id) AS rn
+      FROM effective_findings ef
+      WHERE ef.applicability = 'stale'
+    ),
+    stale_rows AS (
+      SELECT
+        'stale'::text AS kind_bucket,
+        sc.sort, sc.kind, sc.subject_id, sc.subject_key,
+        sc.from_node, sc.to_node, sc.discriminator, sc.context_id,
+        sc.assertion_uid, sc.producer, sc.operation, sc.valid_to,
+        sc.target_uid, sc.target_kind, sc.target_key,
+        sc.stale_count,
+        EXISTS (
+          SELECT 1 FROM dismissed_stale d
+          WHERE d.kind = sc.kind AND d.key = sc.subject_key
+        ) AS is_dismissed
+      FROM stale_counted sc
+      WHERE sc.rn = 1
+    ),
+    grouped AS (
+      SELECT * FROM unavailable_rows
+      UNION ALL
+      SELECT * FROM stale_rows
+    )`;
+
+  return { now, selector, evidenceContract, support, cte, params };
   });
 }
 
-/** Read and classify current evidence once per revision so summary, group paging and targeted lookup share one scan. */
-export async function readClassifiedEvidenceIndex(
+function entryFromSqlRow(
+  row: EvidenceSqlRow,
+  state: import('./evidence-read.js').EvidenceState,
+  supportKind: string | undefined,
+): EvidenceFindingEntry {
+  const parsed = row.discriminator.startsWith('{')
+    ? JSON.parse(row.discriminator) as { locator?: Record<string, unknown>; relation?: string }
+    : {};
+  const locator = parsed.locator ?? {};
+  const relation = parsed.relation ?? 'supports';
+  const evidence = {
+    target: { kind: row.target_kind, uid: row.target_uid, key: row.target_key },
+    locator,
+    relation,
+  };
+  const effectiveBucket = evidenceApplicability(state, row.target_kind, supportKind) ?? row.kind_bucket ?? 'unavailable';
+  const finding: StaleEvidence = {
+    kind: row.kind,
+    key: row.subject_key,
+    opinion: row.assertion_uid,
+    producer: row.producer ?? '',
+    evidence,
+    reason: effectiveBucket === 'stale'
+      ? 'the immutable evidence no longer supports the current source'
+      : state.issues.join('; ') || 'current evidence support is unavailable',
+    applicability: effectiveBucket,
+    state,
+  };
+  if (effectiveBucket === 'stale') {
+    return { kind: 'stale', identity: `${row.kind}:${JSON.stringify(row.subject_key)}:stale`, count: row.stale_count, finding };
+  }
+  const identity = `${row.kind}:${JSON.stringify(row.subject_key)}:opinion:${row.assertion_uid}:${JSON.stringify(evidence)}`;
+  return { kind: 'unavailable', identity, finding };
+}
+
+/** Exact SQL aggregation of evidence-applicability counts (unavailable, stale, dismissed) without transferring rows to JS. */
+export async function summarizeEvidenceFindings(
   owner: DatabaseOwner,
   contract: GraphContract,
-  options: { readonly manifest?: Pick<KindsManifest, 'semanticBindings'> } = {},
-): Promise<ClassifiedEvidenceIndex> {
-  return await withSpan('graph.vanishedCurrentEvidence', {}, async () => await owner.transaction('snapshot', async tx =>
-    await collectClassifiedEvidence(tx, contract, options.manifest),
-  ));
-}
-
-/** Compute exact summary counts from a pre-classified evidence index without touching PostgreSQL. */
-export function summarizeClassifiedEvidence(
-  collected: ClassifiedEvidenceIndex,
-  options: { readonly dismissed?: ReadonlySet<string>; readonly ruleId?: string } = {},
-): EvidenceProblemsSummary {
-  const ruleId = options.ruleId ?? 'evidence-applicability';
-  const dismissed = options.dismissed ?? new Set<string>();
-  let unavailable = 0;
-  let stale = 0;
-  let dismissedCount = 0;
-  for (const item of collected.unavailable) {
-    if (dismissed.has(`${ruleId}\u0000${item.identity}`)) dismissedCount += 1;
-    else unavailable += 1;
-  }
-  for (const group of collected.staleGroups) {
-    if (dismissed.has(`${ruleId}\u0000${group.identity}`)) dismissedCount += 1;
-    else stale += 1;
-  }
-  return { unavailable, stale, dismissed: dismissedCount };
-}
-
-/** Page one slice from a pre-classified evidence index, running readEvidenceStates only for the returned slice. */
-export async function pageClassifiedEvidence(
-  owner: DatabaseOwner,
-  collected: ClassifiedEvidenceIndex,
   options: {
+    readonly manifest?: Pick<KindsManifest, 'semanticBindings'>;
     readonly dismissed?: ReadonlySet<string>;
     readonly ruleId?: string;
-    readonly offset: number;
-    readonly limit: number;
-    readonly kind?: 'unavailable' | 'stale';
-  },
-): Promise<EvidenceFindingsPage> {
-  const ruleId = options.ruleId ?? 'evidence-applicability';
-  const dismissed = options.dismissed ?? new Set<string>();
-  type Slot =
-    | { readonly kind: 'unavailable'; readonly identity: string; readonly candidate: ClassifiedCandidate }
-    | { readonly kind: 'stale'; readonly identity: string; readonly count: number; readonly candidate: ClassifiedCandidate };
-  const unavailableSlots: Slot[] = options.kind === 'stale' ? [] : collected.unavailable
-    .filter(item => !dismissed.has(`${ruleId}\u0000${item.identity}`))
-    .map(item => ({ kind: 'unavailable', identity: item.identity, candidate: item.candidate }));
-  const staleSlots: Slot[] = options.kind === 'unavailable' ? [] : collected.staleGroups
-    .filter(group => !dismissed.has(`${ruleId}\u0000${group.identity}`))
-    .map(group => ({ kind: 'stale', identity: group.identity, count: group.count, candidate: group.first }));
-  const ordered = [...unavailableSlots, ...staleSlots];
-  const total = ordered.length;
-  const slice = ordered.slice(options.offset, options.offset + options.limit);
-  if (slice.length === 0) {
-    return { total, offset: options.offset, limit: options.limit, hasMore: false, items: [] };
-  }
-  return await withSpan('graph.vanishedCurrentEvidence.page', {}, async () => await owner.transaction('snapshot', async tx => {
-    const { readEvidenceStates } = await import('./evidence-read.js');
-    const states = await readEvidenceStates(tx, collected.evidenceContract, slice.map(slot => ({
-      targetUid: slot.candidate.link.target,
-      locator: slot.candidate.locator,
-      assertion: slot.candidate.assertion,
-    })), collected.selector, collected.support);
-    const items: EvidenceFindingEntry[] = slice.map((slot, index) => {
-      const state = states[index]!;
-      const { link, key, assertion, locator, relation } = slot.candidate;
-      const finding: StaleEvidence = {
-        kind: link.kind, key, opinion: assertion.id, producer: assertion.source,
-        evidence: { target: { kind: link.target_kind, uid: link.target, key: link.target_key }, locator, relation },
-        reason: slot.kind === 'stale' ? 'the immutable evidence no longer supports the current source' : state.issues.join('; ') || 'current evidence support is unavailable',
-        applicability: slot.kind, state,
-      };
-      return slot.kind === 'stale'
-        ? { kind: 'stale', identity: slot.identity, count: slot.count, finding }
-        : { kind: 'unavailable', identity: slot.identity, finding };
-    });
-    return { total, offset: options.offset, limit: options.limit, hasMore: options.offset + slice.length < total, items };
+  } = {},
+): Promise<EvidenceProblemsSummary> {
+  return await withSpan('graph.vanishedCurrentEvidence', {}, async () => await owner.transaction('snapshot', async tx => {
+    const setup = await prepareEvidenceFindingsSql(tx, contract, options);
+    if (setup === null) return { unavailable: 0, stale: 0, dismissed: 0 };
+    const { rows } = await tx.query<{ unavailable: number; stale: number; dismissed: number }>(`
+      ${setup.cte}
+      SELECT
+        COUNT(*) FILTER (WHERE kind_bucket = 'unavailable' AND NOT is_dismissed)::int AS unavailable,
+        COUNT(*) FILTER (WHERE kind_bucket = 'stale' AND NOT is_dismissed)::int AS stale,
+        COUNT(*) FILTER (WHERE is_dismissed)::int AS dismissed
+      FROM grouped
+    `, setup.params);
+    return rows[0] ?? { unavailable: 0, stale: 0, dismissed: 0 };
   }));
 }
 
-/** Targeted lookup of one finding from a pre-classified evidence index without re-scanning the graph. */
-export async function findClassifiedEvidenceByIdentity(
-  owner: DatabaseOwner,
-  collected: ClassifiedEvidenceIndex,
-  identity: string,
-): Promise<EvidenceFindingEntry | undefined> {
-  const matched = identity.endsWith(':stale')
-    ? (() => {
-        const group = collected.staleGroups.find(item => item.identity === identity);
-        return group === undefined ? undefined : { kind: 'stale' as const, identity: group.identity, count: group.count, candidate: group.first };
-      })()
-    : (() => {
-        const item = collected.unavailable.find(entry => entry.identity === identity);
-        return item === undefined ? undefined : { kind: 'unavailable' as const, identity: item.identity, candidate: item.candidate };
-      })();
-  if (matched === undefined) return undefined;
-  return await withSpan('graph.vanishedCurrentEvidence.find', {}, async () => await owner.transaction('snapshot', async tx => {
-    const { readEvidenceStates } = await import('./evidence-read.js');
-    const [state] = await readEvidenceStates(tx, collected.evidenceContract, [{
-      targetUid: matched.candidate.link.target,
-      locator: matched.candidate.locator,
-      assertion: matched.candidate.assertion,
-    }], collected.selector, collected.support);
-    const { link, key, assertion, locator, relation } = matched.candidate;
-    const finding: StaleEvidence = {
-      kind: link.kind, key, opinion: assertion.id, producer: assertion.source,
-      evidence: { target: { kind: link.target_kind, uid: link.target, key: link.target_key }, locator, relation },
-      reason: matched.kind === 'stale' ? 'the immutable evidence no longer supports the current source' : state!.issues.join('; ') || 'current evidence support is unavailable',
-      applicability: matched.kind, state: state!,
-    };
-    return matched.kind === 'stale'
-      ? { kind: 'stale', identity: matched.identity, count: matched.count, finding }
-      : { kind: 'unavailable', identity: matched.identity, finding };
-  }));
-}
-
-/** Deterministic paged read of evidence-applicability rows: unavailable first, then stale, full proof only on the slice. */
+/** Deterministic SQL-paged read of evidence-applicability rows: unavailable first, then stale, full proof only on the returned slice. */
 export async function pageEvidenceFindings(
   owner: DatabaseOwner,
   contract: GraphContract,
@@ -1421,51 +1689,64 @@ export async function pageEvidenceFindings(
     readonly kind?: 'unavailable' | 'stale';
   },
 ): Promise<EvidenceFindingsPage> {
-  const ruleId = options.ruleId ?? 'evidence-applicability';
-  const dismissed = options.dismissed ?? new Set<string>();
-  return await withSpan('graph.vanishedCurrentEvidence', {}, async () => await owner.transaction('snapshot', async tx => {
+  return await withSpan('graph.vanishedCurrentEvidence.page', {}, async () => await owner.transaction('snapshot', async tx => {
+    const setup = await prepareEvidenceFindingsSql(tx, contract, options);
+    if (setup === null) {
+      return { total: 0, offset: options.offset, limit: options.limit, hasMore: false, items: [] };
+    }
     const { readEvidenceStates } = await import('./evidence-read.js');
-    const collected = await collectClassifiedEvidence(tx, contract, options.manifest);
-    type Slot =
-      | { readonly kind: 'unavailable'; readonly identity: string; readonly candidate: ClassifiedCandidate }
-      | { readonly kind: 'stale'; readonly identity: string; readonly count: number; readonly candidate: ClassifiedCandidate };
-    const unavailableSlots: Slot[] = options.kind === 'stale' ? [] : collected.unavailable
-      .filter(item => !dismissed.has(`${ruleId}\u0000${item.identity}`))
-      .sort((a, b) => byCodePoint(a.identity, b.identity))
-      .map(item => ({ kind: 'unavailable', identity: item.identity, candidate: item.candidate }));
-    const staleSlots: Slot[] = options.kind === 'unavailable' ? [] : collected.staleGroups
-      .filter(group => !dismissed.has(`${ruleId}\u0000${group.identity}`))
-      .sort((a, b) => byCodePoint(a.identity, b.identity))
-      .map(group => ({ kind: 'stale', identity: group.identity, count: group.count, candidate: group.first }));
-    const ordered = [...unavailableSlots, ...staleSlots];
-    const total = ordered.length;
-    const slice = ordered.slice(options.offset, options.offset + options.limit);
+    const params = [...setup.params];
+    const pKind = `$${params.push(options.kind ?? null)}`;
+    const pLimit = `$${params.push(options.limit)}`;
+    const pOffset = `$${params.push(options.offset)}`;
+    const { rows } = await tx.query<EvidenceSqlRow & { readonly total_count: number }>(`
+      ${setup.cte},
+      filtered AS MATERIALIZED (
+        SELECT * FROM grouped
+        WHERE NOT is_dismissed
+          AND (${pKind}::text IS NULL OR kind_bucket = ${pKind}::text)
+      ),
+      totals AS (SELECT COUNT(*)::int AS total_count FROM filtered),
+      slice AS (
+        SELECT * FROM filtered
+        ORDER BY
+          CASE WHEN kind_bucket = 'unavailable' THEN 0 ELSE 1 END,
+          kind COLLATE "C",
+          subject_key::text COLLATE "C",
+          assertion_uid COLLATE "C",
+          to_node,
+          discriminator COLLATE "C"
+        LIMIT ${pLimit}::int OFFSET ${pOffset}::int
+      )
+      SELECT totals.total_count, slice.kind_bucket, slice.sort, slice.kind, slice.subject_key,
+        slice.assertion_uid, slice.producer, slice.operation, slice.valid_to,
+        slice.target_uid, slice.target_kind, slice.target_key, slice.discriminator, slice.stale_count
+      FROM totals LEFT JOIN slice ON TRUE
+    `, params);
+    const total = rows[0]?.total_count ?? 0;
+    const slice = rows.filter((row): row is EvidenceSqlRow & { readonly total_count: number; readonly kind_bucket: 'unavailable' | 'stale' } => row.kind_bucket !== null);
     if (slice.length === 0) {
       return { total, offset: options.offset, limit: options.limit, hasMore: false, items: [] };
     }
-    const states = await readEvidenceStates(tx, collected.evidenceContract, slice.map(slot => ({
-      targetUid: slot.candidate.link.target,
-      locator: slot.candidate.locator,
-      assertion: slot.candidate.assertion,
-    })), collected.selector, collected.support);
-    const items: EvidenceFindingEntry[] = slice.map((slot, index) => {
-      const state = states[index]!;
-      const { link, key, assertion, locator, relation } = slot.candidate;
-      const finding: StaleEvidence = {
-        kind: link.kind, key, opinion: assertion.id, producer: assertion.source,
-        evidence: { target: { kind: link.target_kind, uid: link.target, key: link.target_key }, locator, relation },
-        reason: slot.kind === 'stale' ? 'the immutable evidence no longer supports the current source' : state.issues.join('; ') || 'current evidence support is unavailable',
-        applicability: slot.kind, state,
+    const states = await readEvidenceStates(tx, setup.evidenceContract, slice.map(row => {
+      const parsed = row.discriminator.startsWith('{')
+        ? JSON.parse(row.discriminator) as { locator?: Record<string, unknown> }
+        : {};
+      return {
+        targetUid: row.target_uid,
+        locator: parsed.locator ?? {},
+        assertion: {
+          operation: row.operation,
+          validTo: row.valid_to === null ? null : new Date(row.valid_to).toISOString(),
+        },
       };
-      return slot.kind === 'stale'
-        ? { kind: 'stale', identity: slot.identity, count: slot.count, finding }
-        : { kind: 'unavailable', identity: slot.identity, finding };
-    });
+    }), setup.selector, setup.support);
+    const items = slice.map((row, index) => entryFromSqlRow(row, states[index]!, setup.support?.kind));
     return { total, offset: options.offset, limit: options.limit, hasMore: options.offset + slice.length < total, items };
   }));
 }
 
-/** Targeted lookup of a single evidence-applicability finding by its identity (for dismiss / create-task). */
+/** Targeted O(1) SQL lookup of a single evidence-applicability finding by its identity (for cold-cache dismiss / create-task). */
 export async function findEvidenceFindingByIdentity(
   owner: DatabaseOwner,
   contract: GraphContract,
@@ -1474,33 +1755,41 @@ export async function findEvidenceFindingByIdentity(
     readonly identity: string;
   },
 ): Promise<EvidenceFindingEntry | undefined> {
-  return await withSpan('graph.vanishedCurrentEvidence', {}, async () => await owner.transaction('snapshot', async tx => {
+  const parsed = parseEvidenceIdentity(options.identity);
+  if (parsed === undefined) return undefined;
+  return await withSpan('graph.vanishedCurrentEvidence.find', {}, async () => await owner.transaction('snapshot', async tx => {
+    const setup = await prepareEvidenceFindingsSql(tx, contract, { manifest: options.manifest, targetFilter: parsed });
+    if (setup === null) return undefined;
     const { readEvidenceStates } = await import('./evidence-read.js');
-    const collected = await collectClassifiedEvidence(tx, contract, options.manifest);
-    const matched = options.identity.endsWith(':stale')
-      ? (() => {
-          const group = collected.staleGroups.find(item => item.identity === options.identity);
-          return group === undefined ? undefined : { kind: 'stale' as const, identity: group.identity, count: group.count, candidate: group.first };
-        })()
-      : (() => {
-          const item = collected.unavailable.find(entry => entry.identity === options.identity);
-          return item === undefined ? undefined : { kind: 'unavailable' as const, identity: item.identity, candidate: item.candidate };
-        })();
-    if (matched === undefined) return undefined;
-    const [state] = await readEvidenceStates(tx, collected.evidenceContract, [{
-      targetUid: matched.candidate.link.target,
-      locator: matched.candidate.locator,
-      assertion: matched.candidate.assertion,
-    }], collected.selector, collected.support);
-    const { link, key, assertion, locator, relation } = matched.candidate;
-    const finding: StaleEvidence = {
-      kind: link.kind, key, opinion: assertion.id, producer: assertion.source,
-      evidence: { target: { kind: link.target_kind, uid: link.target, key: link.target_key }, locator, relation },
-      reason: matched.kind === 'stale' ? 'the immutable evidence no longer supports the current source' : state!.issues.join('; ') || 'current evidence support is unavailable',
-      applicability: matched.kind, state: state!,
-    };
-    return matched.kind === 'stale'
-      ? { kind: 'stale', identity: matched.identity, count: matched.count, finding }
-      : { kind: 'unavailable', identity: matched.identity, finding };
+    const params = [...setup.params];
+    const pBucket = `$${params.push(parsed.bucket)}`;
+    const { rows } = await tx.query<EvidenceSqlRow>(`
+      ${setup.cte}
+      SELECT kind_bucket, sort, kind, subject_key, assertion_uid, producer, operation, valid_to,
+        target_uid, target_kind, target_key, discriminator, stale_count
+      FROM grouped
+      WHERE kind_bucket = ${pBucket}::text
+      ORDER BY from_node, to_node, discriminator COLLATE "C", context_id
+      LIMIT 10
+    `, params);
+    if (rows.length === 0) return undefined;
+    const states = await readEvidenceStates(tx, setup.evidenceContract, rows.map(row => {
+      const disc = row.discriminator.startsWith('{')
+        ? JSON.parse(row.discriminator) as { locator?: Record<string, unknown> }
+        : {};
+      return {
+        targetUid: row.target_uid,
+        locator: disc.locator ?? {},
+        assertion: {
+          operation: row.operation,
+          validTo: row.valid_to === null ? null : new Date(row.valid_to).toISOString(),
+        },
+      };
+    }), setup.selector, setup.support);
+    for (const [index, row] of rows.entries()) {
+      const entry = entryFromSqlRow(row, states[index]!, setup.support?.kind);
+      if (entry.identity === options.identity) return entry;
+    }
+    return undefined;
   }));
 }

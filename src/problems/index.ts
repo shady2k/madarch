@@ -21,9 +21,8 @@ import { entityAddress } from '../knowledge/addresses.js';
 import { graphProblemTasks } from '../loop/graph.js';
 import { problemFingerprint } from '../loop/problem-task.js';
 import {
-  vanishedCurrentEvidence, pageEvidenceFindings, findEvidenceFindingByIdentity,
-  readClassifiedEvidenceIndex, summarizeClassifiedEvidence, pageClassifiedEvidence, findClassifiedEvidenceByIdentity,
-  type ClassifiedEvidenceIndex, type StaleEvidence, type EvidenceFindingEntry,
+  vanishedCurrentEvidence, summarizeEvidenceFindings, pageEvidenceFindings, findEvidenceFindingByIdentity,
+  type StaleEvidence, type EvidenceFindingEntry,
 } from '../graph/index.js';
 function isReadBound(error: unknown): boolean { return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError' || (error as { code?: unknown }).code === '57014'); }
 import { graphContractOf } from '../fill/stages/plugin-contract.js';
@@ -265,29 +264,43 @@ export async function collectProblems(input: CollectInput): Promise<ProblemListi
  * Lightweight exact summary of all problems without materializing evidence-applicability Problem rows or running
  * per-row task linking. Non-evidence problems are returned so opening a non-evidence group needs no re-walk.
  */
+/** Collects only non-evidence problems (for cold-cache targeted actions on non-evidence rules without touching evidence). */
+export async function collectNonEvidenceProblems(input: CollectInput): Promise<{
+  readonly problems: readonly Problem[];
+  readonly categories: readonly ProblemCategory[];
+}> {
+  const nonEvidence = await collectNonEvidenceDrafts(input);
+  const listing = await listProblems({
+    productFolder: input.productFolder, graph: input.graph, manifest: input.manifest, resolve: input.resolve, findings: input.findings,
+    settings: input.settings,
+    ...(input.repository === undefined ? {} : { repository: input.repository }),
+    ...(input.unplaced === undefined ? {} : { unplaced: input.unplaced }),
+    ...(input.dismissed === undefined ? {} : { dismissed: input.dismissed }),
+    ...(input.agentQuestions === undefined ? {} : { agentQuestions: input.agentQuestions }),
+    extraProblems: nonEvidence.drafts.map(problemOf),
+  });
+  return { problems: listing.problems, categories: listing.categories };
+}
+
 export async function collectProblemSummary(input: CollectInput): Promise<{
   readonly summary: Omit<ProblemSummary, 'revision'>;
   readonly otherProblems: readonly Problem[];
-  readonly evidenceIndex: ClassifiedEvidenceIndex | null;
 }> {
   const notes: ProblemNote[] = [];
   const evidenceRule = input.settings.rules[EVIDENCE_RULE];
   const evidenceActive = evidenceRule !== undefined && evidenceRule.enabled !== false;
   const evidencePromise = shouldReadEvidenceRule(input.settings, input.dismissed)
-    ? readClassifiedEvidenceIndex(input.owner, graphContractOf(input.manifest), { manifest: input.manifest })
-      .then((index) => ({
-        index,
-        counts: summarizeClassifiedEvidence(index, {
-          ...(input.dismissed === undefined ? {} : { dismissed: input.dismissed }),
-          ruleId: EVIDENCE_RULE,
-        }),
-      }))
+    ? summarizeEvidenceFindings(input.owner, graphContractOf(input.manifest), {
+      manifest: input.manifest,
+      ...(input.dismissed === undefined ? {} : { dismissed: input.dismissed }),
+      ruleId: EVIDENCE_RULE,
+    })
       .catch((error: unknown) => {
         if (isReadBound(error)) throw error;
         notes.push({ message: `the evidence applicability check could not be read: ${(error as Error).message}`, textKey: 'consistencyUnread', textArgs: { error: (error as Error).message } });
-        return { index: null, counts: { unavailable: 0, stale: 0, dismissed: 0 } };
+        return { unavailable: 0, stale: 0, dismissed: 0 };
       })
-    : Promise.resolve({ index: null, counts: { unavailable: 0, stale: 0, dismissed: 0 } });
+    : Promise.resolve({ unavailable: 0, stale: 0, dismissed: 0 });
   const nonEvidence = await collectNonEvidenceDrafts(input);
   notes.push(...nonEvidence.notes);
   const listing = await listProblems({
@@ -299,7 +312,7 @@ export async function collectProblemSummary(input: CollectInput): Promise<{
     ...(input.agentQuestions === undefined ? {} : { agentQuestions: input.agentQuestions }),
     extraProblems: nonEvidence.drafts.map(problemOf),
   });
-  const { index: evidenceIndex, counts: evidence } = await evidencePromise;
+  const evidence = await evidencePromise;
   const evidenceOpen = evidenceActive ? evidence.unavailable + evidence.stale : 0;
   const sections: Record<ProblemSection, number> = {
     code: listing.sections.code,
@@ -333,57 +346,7 @@ export async function collectProblemSummary(input: CollectInput): Promise<{
       notes: [...notes, ...listing.notes].map((note) => readerNote(note, input.productFolder)),
     },
     otherProblems: listing.problems,
-    evidenceIndex,
   };
-}
-
-/** Reads one deterministic page from a pre-classified evidence index without re-scanning the graph. */
-export async function readEvidenceProblemPageFromIndex(input: {
-  readonly owner: DatabaseOwner;
-  readonly index: ClassifiedEvidenceIndex;
-  readonly settings: ProblemSettings;
-  readonly dismissed?: ReadonlySet<string>;
-  readonly offset: number;
-  readonly limit: number;
-  readonly kind?: 'unavailable' | 'stale';
-}): Promise<{ readonly total: number; readonly offset: number; readonly limit: number; readonly hasMore: boolean; readonly problems: readonly Problem[] }> {
-  const evidenceRule = input.settings.rules[EVIDENCE_RULE];
-  if (evidenceRule === undefined || evidenceRule.enabled === false) {
-    return { total: 0, offset: input.offset, limit: input.limit, hasMore: false, problems: [] };
-  }
-  const page = await pageClassifiedEvidence(input.owner, input.index, {
-    ...(input.dismissed === undefined ? {} : { dismissed: input.dismissed }),
-    ruleId: EVIDENCE_RULE,
-    offset: input.offset,
-    limit: input.limit,
-    ...(input.kind === undefined ? {} : { kind: input.kind }),
-  });
-  return {
-    total: page.total,
-    offset: page.offset,
-    limit: page.limit,
-    hasMore: page.hasMore,
-    problems: page.items.map(entry => problemOf(evidenceEntryToDraft(entry, evidenceRule))),
-  };
-}
-
-/** Targeted lookup of one evidence-applicability problem from a pre-classified index. */
-export async function findEvidenceProblemByIdFromIndex(input: {
-  readonly owner: DatabaseOwner;
-  readonly index: ClassifiedEvidenceIndex;
-  readonly settings: ProblemSettings;
-  readonly dismissed?: ReadonlySet<string>;
-  readonly id: string;
-}): Promise<Problem | undefined> {
-  const evidenceRule = input.settings.rules[EVIDENCE_RULE];
-  if (evidenceRule === undefined || evidenceRule.enabled === false) return undefined;
-  if (input.dismissed?.has(input.id) === true) return undefined;
-  const prefix = problemId(EVIDENCE_RULE, '');
-  if (!input.id.startsWith(prefix)) return undefined;
-  const identity = input.id.slice(prefix.length);
-  if (identity === '') return undefined;
-  const entry = await findClassifiedEvidenceByIdentity(input.owner, input.index, identity);
-  return entry === undefined ? undefined : problemOf(evidenceEntryToDraft(entry, evidenceRule));
 }
 
 /** Reads one deterministic page of evidence-applicability problems (unavailable first, then stale). */
