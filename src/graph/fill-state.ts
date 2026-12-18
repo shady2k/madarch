@@ -752,16 +752,32 @@ export async function readRunStateSnapshot(database: FillStateSnapshotDatabase, 
 export async function readRunUnits(database:FillStateSnapshotDatabase,runId:string):Promise<readonly UnitRecord[]>{return await snapshotRun(here(),database,`readRunUnits(${runId})`,tx=>readRunUnitsIn(tx,runId));}
 export async function readRunUnitHistory(database:FillStateSnapshotDatabase,runId:string):Promise<readonly UnitRecord[]>{return await snapshotRun(here(),database,`readRunUnitHistory(${runId})`,tx=>readRunUnitsIn(tx,runId,false));}
 /**
- * A product's units in one state. No subject names this set — the product's units are not one node's edges —
- * so it reads the kind; it is not on the fill service's poll path (madarch-64o5.74 leaves `prepare-store.ts:40`
- * and the whole-kind product reads aside).
+ * A product's unreplaced units in one state, walked from the product's chain through its runs'
+ * `system.unit-run` edges and resolved in batched reads (no full `system.unit` kind scan and no
+ * per-unit `system.run` N+1).
  */
 export async function readProductUnits(database:FillStateSnapshotDatabase,options:{readonly product:string;readonly state:UnitState}):Promise<readonly UnitRecord[]>{
   return await snapshotRun(here(),database,`readProductUnits(${options.product})`,async tx=>{
-    const all=await rows(tx,'unit');
-    const replaced=new Set((await edgeRowsIn(tx,'system.unit-replacement','from',all.map(row=>row.id))).map(edge=>edge.from));
-    const current=all.filter(row=>!replaced.has(row.id));
-    return (await Promise.all(current.map(row=>unitRecord(tx,row)))).filter(r=>r.product===options.product&&r.state===options.state).sort((a,b)=>byCodePoint(a.unitId,b.unitId)||a.generation-b.generation);
+    const chain=await readChainIn(tx,options.product);
+    if(chain===null)return [];
+    const runEdges=await edgeRowsIn(tx,'system.chain-run','from',[chain.node.id]);
+    if(runEdges.length===0)return [];
+    const unitRunEdges=await edgeRowsIn(tx,'system.unit-run','to',runEdges.map(edge=>edge.to));
+    if(unitRunEdges.length===0)return [];
+    const ownerByUnit=new Map<number,number>();
+    for(const edge of unitRunEdges)if(!ownerByUnit.has(edge.from))ownerByUnit.set(edge.from,edge.to);
+    const unitIds=[...ownerByUnit.keys()];
+    const replaced=new Set((await edgeRowsIn(tx,'system.unit-replacement','from',unitIds)).map(edge=>edge.from));
+    const currentIds=unitIds.filter(id=>!replaced.has(id));
+    if(currentIds.length===0)return [];
+    const matching=(await readRecordsIn(tx,'vertex','system.unit',fields.unit,currentIds))
+      .filter(row=>row.values['product_name']===options.product&&row.values['state']===options.state);
+    if(matching.length===0)return [];
+    const runIds=[...new Set(matching.map(row=>ownerByUnit.get(row.id)!))];
+    const runs=new Map((await readRecordsIn(tx,'vertex','system.run',['run_name'],runIds)).map(run=>[run.id,run]));
+    return matching
+      .map(row=>decodeUnitRecord(row,runs.get(ownerByUnit.get(row.id)!)))
+      .sort((a,b)=>byCodePoint(a.unitId,b.unitId)||a.generation-b.generation);
   });
 }
 export async function advanceUnitIn(tx:SqlExecutor,options:{readonly unitId:string;readonly event:UnitAdvanceEvent;readonly actingRunId?:string;readonly trackChangeHistory?:true},context?:GraphWriteContext):Promise<StoreStep<UnitRecord,UnitState>>{

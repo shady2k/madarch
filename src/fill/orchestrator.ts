@@ -2157,8 +2157,7 @@ async function attemptUnitPhases(
             }
           }
           startEvents = await appendProgressBatchIn(tx, [
-            { runId: unit.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-started', summary: `${unit.unitId} runs queue attempt ${request.job.attempt} for ${request.worker}` },
-            { runId: unit.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-started', summary: `${unit.unitId} attempt ${request.job.attempt} runs under fence ${fence}` },
+            { runId: unit.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-started', summary: `${unit.unitId} runs queue attempt ${request.job.attempt} for ${request.worker} under fence ${fence}` },
           ]);
         }
         return step;
@@ -3673,24 +3672,27 @@ async function propagatedUnits(
   orchestrator: FillOrchestrator,
   options: { readonly runId: string; readonly own: readonly UnitRecord[] },
 ): Promise<readonly { readonly unit: UnitRecord; readonly plan: UnitPlanRecord | null }[]> {
-  const graph = await currentGraph(orchestrator, options.runId);
-  const enabled = new Set(graph.order);
-  const published = await readProductUnits(orchestrator.database, { product: orchestrator.product, state: 'published' });
-  const ownIds = new Set(options.own.map((unit) => unit.unitId));
-  const candidates = published.filter((unit) => !ownIds.has(unit.unitId) && enabled.has(unit.stageId) && addressedCheckProducer(unit.scopeKey) === unit.scopeKey);
-  if (candidates.length === 0) return [];
   // The kinds this run published: the `produces` of every stage whose units stand published in it.
   const movedKinds = new Set<string>();
   for (const stageId of new Set(options.own.filter((unit) => unit.state === 'published').map((unit) => unit.stageId))) {
     for (const produced of stageOf(orchestrator, stageId).produces) movedKinds.add(produced.kind);
   }
   if (movedKinds.size === 0) return [];
-  const reached: { unit: UnitRecord; plan: UnitPlanRecord | null }[] = [];
-  for (const unit of candidates) {
-    const stage = orchestrator.registry.get(unit.stageId);
+  const graph = await currentGraph(orchestrator, options.runId);
+  const consumerStages = new Set<string>();
+  for (const stageId of graph.order) {
+    const stage = orchestrator.registry.get(stageId);
     if (stage === undefined) continue;
     const consumed = [...stage.consumes.required, ...stage.consumes.optional].map((entry) => entry.capability);
-    if (!consumed.some((kind) => movedKinds.has(kind))) continue;
+    if (consumed.some((kind) => movedKinds.has(kind))) consumerStages.add(stageId);
+  }
+  if (consumerStages.size === 0) return [];
+  const published = await readProductUnits(orchestrator.database, { product: orchestrator.product, state: 'published' });
+  const ownIds = new Set(options.own.map((unit) => unit.unitId));
+  const candidates = published.filter((unit) => !ownIds.has(unit.unitId) && consumerStages.has(unit.stageId) && addressedCheckProducer(unit.scopeKey) === unit.scopeKey);
+  if (candidates.length === 0) return [];
+  const reached: { unit: UnitRecord; plan: UnitPlanRecord | null }[] = [];
+  for (const unit of candidates) {
     reached.push({ unit, plan: await readUnitPlan(orchestrator.database, unit.unitId, unit.generation) });
   }
   return reached;
