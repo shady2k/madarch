@@ -26,13 +26,15 @@
  */
 import { basename, dirname, join, resolve } from 'node:path';
 import { withSpanSync } from '../obs/trace.js';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { porcelainStatus, runGit, sameFolder, type GitEnv } from './git.js';
 import { isMap, isScalar, isSeq, parseDocument, YAMLMap, YAMLSeq, type Document, type Node } from 'yaml';
 import { MANIFEST_CONTRACT } from '../graph/manifest-contract.js';
 import { withAssertionContract } from '../graph/system-contract.js';
-import { CATALOG_FILES } from '../knowledge/catalog-assets.js';
+import { CATALOG_FILES, embeddedCatalogueValue } from '../knowledge/catalog-assets.js';
+import { conceptPrefixOf } from '../knowledge/catalog.js';
 import { workingTreeFiles } from '../plugin/product-files.js';
 import { kindDeclarationAtPath } from './manifest/paths.js';
 import { readKindsFrom } from './manifest/kinds.js';
@@ -917,7 +919,7 @@ function legacyOriginPredecessors(asset: string): readonly string[] {
 interface PendingStarterKindUpdate {
   readonly path: string;
   readonly current: string;
-  readonly held: Buffer;
+  readonly held: Buffer | undefined;
   readonly mode: number;
 }
 
@@ -943,9 +945,9 @@ const PROTECTED_KIND_NAMES: ReadonlySet<string> = new Set(
 );
 
 /** Resolves all kind names declared in `madarch/kinds` or provided by the engine contract. */
-function declaredProductKinds(folder: string): ReadonlySet<string> {
+function declaredProductKinds(folder: string, additions: readonly string[] = []): ReadonlySet<string> {
   const kinds = new Set<string>(PROTECTED_KIND_NAMES);
-  for (const path of workingTreeFiles(folder).filesBelow('madarch/kinds')) {
+  for (const path of [...workingTreeFiles(folder).filesBelow('madarch/kinds'), ...additions]) {
     const declaration = kindDeclarationAtPath(path);
     if (declaration !== undefined) kinds.add(declaration.name);
   }
@@ -984,6 +986,7 @@ function filterStarterEdge(document: Document, source: YAMLMap, productKinds: Re
 
 /** Inspects all registered starter kinds on disk and queues exact predecessor matches for update. */
 function inspectStarterKinds(folder: string): {
+  readonly assets: readonly string[];
   readonly updates: PendingStarterKindUpdate[];
   readonly activeSources: string[];
   readonly prints: string[];
@@ -1032,7 +1035,28 @@ function inspectStarterKinds(folder: string): {
       errors.push(`${path}:1: could not update the starter declaration: ${(error as Error).message}`);
     }
   }
-  return { updates, activeSources, prints, errors };
+  return { assets: kinds, updates, activeSources, prints, errors };
+}
+
+/** The tracked starter declarations whose files currently hold the shipped starter bytes. */
+function currentStarterSources(folder: string, assets: readonly string[]): string[] {
+  const sources: string[] = [];
+  for (const asset of assets) {
+    const current = CATALOG_FILES[asset];
+    if (current === undefined) continue;
+    const path = join(folder, 'madarch/kinds', asset);
+    try {
+      const entry = withSpanSync('fs.stat', { 'file.path': path }, () => lstatSync(path, { throwIfNoEntry: false }));
+      if (entry?.isFile() !== true) continue;
+      const held = withSpanSync('fs.read', { 'file.path': path }, (span) => {
+        const bytes = readFileSync(path);
+        span.setAttribute('file.bytes', bytes.length);
+        return bytes;
+      });
+      if (held.equals(Buffer.from(current))) sources.push(current);
+    } catch { /* A declaration that cannot be read is not an active starter source. */ }
+  }
+  return sources;
 }
 
 /**
@@ -1045,6 +1069,7 @@ function prepareKindDependencies(
   document: Document,
   starterCatalogue: string,
   referencedRelations: readonly string[],
+  additions: readonly string[] = [],
 ): { readonly prints: string[]; readonly errors: string[]; readonly blocked: boolean; readonly changed: boolean } {
   if (referencedRelations.length === 0) return { prints: [], errors: [], blocked: false, changed: false };
   try {
@@ -1095,7 +1120,7 @@ function prepareKindDependencies(
       const name = String(edge.get('name'));
       return referencedSet.has(name) && !heldEdges.has(name);
     });
-    const productKinds = candidateEdges.length > 0 ? declaredProductKinds(folder) : new Set<string>();
+    const productKinds = candidateEdges.length > 0 ? declaredProductKinds(folder, additions) : new Set<string>();
     const edgesToAdd = candidateEdges
       .map(edge => ({ name: String(edge.get('name')), node: filterStarterEdge(document, edge, productKinds) }))
       .filter((entry): entry is { name: string; node: YAMLMap } => entry.node !== undefined);
@@ -1146,9 +1171,10 @@ function prepareKindDependencies(
 }
 
 /** Atomically writes queued starter kind updates, guarding each file against concurrent edits and symlinks. */
-function applyStarterKindUpdates(updates: readonly PendingStarterKindUpdate[]): Pick<CatalogueUpdateResult, 'prints' | 'errors'> {
+function applyStarterKindUpdates(updates: readonly PendingStarterKindUpdate[]): Pick<CatalogueUpdateResult, 'prints' | 'errors'> & { readonly skipped: boolean } {
   const prints: string[] = [];
   const errors: string[] = [];
+  let skipped = false;
   for (const update of updates) {
     const entryAtPath = () => withSpanSync('fs.stat', { 'file.path': update.path }, () => lstatSync(update.path, { throwIfNoEntry: false }));
     const ownDirectory = () => realpathSync(dirname(update.path)) === dirname(update.path);
@@ -1159,17 +1185,18 @@ function applyStarterKindUpdates(updates: readonly PendingStarterKindUpdate[]): 
     });
     try {
       const updated = writeFileAtomically(update.path, update.current, update.mode, temporary => {
-        if (entryAtPath()?.isFile() !== true || !ownDirectory() || !read().equals(update.held)) return false;
+        if (entryAtPath()?.isFile() !== true || !ownDirectory() || update.held === undefined || !read().equals(update.held)) return false;
         withSpanSync('fs.rename', { 'file.path': update.path }, () => renameSync(temporary, update.path));
         return true;
       });
+      if (!updated) skipped = true;
       prints.push(updated ? `${update.path}:1: updated to the current starter declaration`
         : `${update.path}:1: skipped catalogue update: declaration changed during the update`);
     } catch (error) {
       errors.push(`${update.path}:1: could not update the starter declaration: ${(error as Error).message}`);
     }
   }
-  return { prints, errors };
+  return { prints, errors, skipped };
 }
 
 /** The rules the engine's starter catalogue declares, by id, as that catalogue writes them. */
@@ -1242,6 +1269,131 @@ function writeRegistry(document: Document, registry: { readonly authorities?: YA
   return prints;
 }
 
+const DECEMBER_QUEUE_KINDS = [
+  'madarch/kinds/work/execution/work-order-exception.yaml',
+  'madarch/kinds/work/execution/work-reservation.yaml',
+] as const;
+const DECEMBER_TASK = 'madarch/kinds/work/execution/task.yaml';
+const QUEUE_ROLES = ['work-queue', 'work-queue-group', 'subtree-hold', 'priority-waiver'] as const;
+
+/**
+ * Recognise the 503 declaration paths shipped by the December 5 everything template.
+ * Hash the code-point-sorted paths joined by LF, so local edits to planning files can stand.
+ * The task's own predecessor hash separately guards its replacement.
+ */
+function decemberQueueUpgrade(folder: string, catalogPath: string, document: Document, prints: string[]): PendingStarterKindUpdate[] {
+  const taskPath = join(folder, DECEMBER_TASK);
+  const task = lstatSync(taskPath, { throwIfNoEntry: false });
+  if (!task?.isFile() || realpathSync(dirname(taskPath)) !== dirname(taskPath)) return [];
+  const held = withSpanSync('fs.read', { 'file.path': taskPath }, () => readFileSync(taskPath));
+  if (!held.toString('utf8').startsWith('id: practice.product-task\n')) return [];
+  const starterTask = parseDocument(CATALOG_FILES['work/execution/task.yaml']!);
+  starterTask.set('id', 'practice.product-task');
+  const currentTask = starterTask.toString({ lineWidth: 0 });
+  if (held.equals(Buffer.from(currentTask))) return [];
+  const oldTask = createHash('sha256').update(held).digest('hex') ===
+    '565cf46f82eb4e6a92a4a94c4efc6888057f4b83a0a5d502fb8819d14e8dfbd4';
+  const details = parseDocument(held.toString('utf8')).get('details', true);
+  if (!oldTask && (QUEUE_ROLES.every(role => document.hasIn(['semantic-bindings', role])) ||
+      (isSeq(details) && details.items.some(detail => isMap(detail) && detail.has('transitions') && detail.has('queue'))))) return [];
+
+  const paths = workingTreeFiles(folder).filesBelow('madarch/kinds')
+    .filter(path => kindDeclarationAtPath(path) !== undefined && !(oldTask && DECEMBER_QUEUE_KINDS.some(added => added === path)))
+    .sort(byCodePoint);
+  if (createHash('sha256').update(paths.join('\n')).digest('hex') !==
+      '130c176a662c5585713c05ca227f35550ee47e4cff70603a69da15b7e6d8c8d6') {
+    prints.push(`${catalogPath}:1: skipped December queue upgrade: the starter declaration inventory does not match`);
+    return [];
+  }
+
+  if (!oldTask) {
+    throw new Error(`${taskPath}:1: the December queue upgrade requires the unchanged starter task declaration`);
+  }
+
+  return [
+    { path: taskPath, current: currentTask, held, mode: task.mode & 0o777 },
+    ...DECEMBER_QUEUE_KINDS.map(relative => {
+      const path = join(folder, relative);
+      if (realpathSync(dirname(path)) !== dirname(path) || lstatSync(path, { throwIfNoEntry: false }) !== undefined) {
+        throw new Error(`${path}:1: the December queue upgrade conflicts with an existing declaration`);
+      }
+      return { path, current: CATALOG_FILES[relative.slice('madarch/kinds/'.length)]!, held: undefined, mode: 0o644 };
+    }),
+  ];
+}
+
+function addDecemberQueueMetadata(document: Document, starter: Document, catalogPath: string): string {
+  const template = embeddedCatalogueValue('templates/everything.yaml') as { values: Record<string, unknown> };
+  const urgency = starter.getIn(['semantic-bindings', 'work-queue', 'values', 'urgency', 'valueSet']);
+  if (typeof urgency !== 'string' || template.values[urgency] === undefined) {
+    throw new Error(`${catalogPath}:1: the starter queue has no urgency value set`);
+  }
+  for (const section of ['values', 'semantic-bindings']) {
+    const node = document.get(section, true);
+    if (isEmptyYamlNode(node)) document.set(section, new YAMLMap());
+    else if (!isMap(node)) throw new Error(`${catalogPath}:1: the December queue upgrade requires ${section} to be a YAML mapping`);
+  }
+  for (const name of [urgency, 'task-status']) {
+    if (!document.hasIn(['values', name])) document.setIn(['values', name], template.values[name]);
+  }
+  for (const role of QUEUE_ROLES) {
+    const path = ['semantic-bindings', role];
+    const binding = starter.getIn(path, true) as Node;
+    if (!document.hasIn(path)) document.setIn(path, starterNode(document, binding));
+    else {
+      const existing = document.getIn(path, true);
+      if (!isMap(existing) || !isDeepStrictEqual(existing.toJSON(), binding.toJSON())) {
+        throw new Error(`${catalogPath}:1: the December queue upgrade conflicts with semantic-bindings.${role}`);
+      }
+    }
+  }
+  return urgency;
+}
+
+/** Roll back writes in reverse order if an upgrade loses a compare-and-swap or a write fails. */
+function publishDecemberQueue(updates: readonly PendingStarterKindUpdate[]): CatalogueUpdateResult {
+  const applied: PendingStarterKindUpdate[] = [];
+  const errors: string[] = [];
+  const matches = (path: string, expected: Buffer | undefined): boolean => {
+    if (realpathSync(dirname(path)) !== dirname(path)) return false;
+    const entry = lstatSync(path, { throwIfNoEntry: false });
+    return expected === undefined ? entry === undefined : entry?.isFile() === true && readFileSync(path).equals(expected);
+  };
+  for (const update of updates) {
+    try {
+      const wrote = writeFileAtomically(update.path, update.current, update.mode, temporary => {
+        if (!matches(update.path, update.held)) return false;
+        if (update.held === undefined) linkSync(temporary, update.path);
+        else renameSync(temporary, update.path);
+        return true;
+      });
+      if (!wrote) throw new Error('declaration changed during the update');
+      applied.push(update);
+    } catch (error) {
+      errors.push(`${update.path}:1: could not publish the December queue upgrade: ${(error as Error).message}`);
+      break;
+    }
+  }
+  if (errors.length === 0) {
+    return { prints: applied.map(update => `${update.path}:1: published December queue declaration`), errors, exit: 0 };
+  }
+  for (const update of applied.reverse()) {
+    try {
+      const expected = Buffer.from(update.current);
+      if (!matches(update.path, expected)) throw new Error('declaration changed after publication');
+      if (update.held === undefined) withSpanSync('fs.remove', { 'file.path': update.path }, () => rmSync(update.path));
+      else if (!writeFileAtomically(update.path, update.held.toString('utf8'), update.mode, temporary => {
+        if (!matches(update.path, expected)) return false;
+        renameSync(temporary, update.path);
+        return true;
+      })) throw new Error('declaration changed during rollback');
+    } catch (error) {
+      errors.push(`${update.path}:1: could not roll back the December queue upgrade: ${(error as Error).message}`);
+    }
+  }
+  return { prints: [], errors, exit: 1 };
+}
+
 /**
  * `madarch catalogue update` (ALX-3472; the review's second finding): the Problems page runs the rules the product's own
  * manifest declares, so a rule the engine's starter catalogue gained reaches a product that already existed only when
@@ -1309,14 +1461,28 @@ export function updateProductCatalogue(options: {
   const document = parseDocument(heldBytes.toString('utf8'));
   if (document.errors.length > 0) return { prints: [], errors: [`${catalogPath}: ${document.errors[0]!.message}`], exit: 2 };
 
+  const baseline = baselineFindingCounts(folder);
   const starterCatalogue = options.catalogue ?? CATALOG_FILES['catalog.yaml']!;
   const inspected = inspectStarterKinds(folder);
-  const dependencies = prepareKindDependencies(
+  let december: PendingStarterKindUpdate[] = [];
+  let decemberUrgency: string | undefined;
+  if (options.kindsOnly !== true && options.catalogue === undefined) {
+    try {
+      december = decemberQueueUpgrade(folder, catalogPath, document, inspected.prints);
+      if (december.length > 0) decemberUrgency = addDecemberQueueMetadata(document, parseDocument(starterCatalogue), catalogPath);
+    } catch (error) {
+      return { prints: [], errors: [(error as Error).message], exit: 1 };
+    }
+  }
+  const updates = [...inspected.updates, ...december];
+  const additions = december.filter(update => update.held === undefined).map(update => update.path.slice(folder.length + 1));
+  let dependencies = prepareKindDependencies(
     folder,
     catalogPath,
     document,
     starterCatalogue,
-    referencedKindRelations(inspected.activeSources),
+    referencedKindRelations([...inspected.activeSources, ...december.map(update => update.current)]),
+    additions,
   );
 
   const prints = [...inspected.prints];
@@ -1326,10 +1492,82 @@ export function updateProductCatalogue(options: {
     return { prints, errors, exit: errors.length === 0 ? 0 : 1 };
   }
 
-  const metadataPrints = options.kindsOnly === true ? [] : collectCatalogueMetadataChanges(document, starterCatalogue, folder, inspected.updates);
+  let metadataNotes: string[] = [];
+  let metadataPrints = options.kindsOnly === true ? [] : collectCatalogueMetadataChanges(document, starterCatalogue, folder, updates, metadataNotes);
+  if (metadataPrints.length > 0 || dependencies.changed || updates.length > 0) {
+    try {
+      if (entryAtPath()?.isFile() !== true || !ownDirectory() || !readCatalogBytes().equals(heldBytes)) {
+        prints.push(`${catalogPath}:1: skipped catalogue update: declaration changed during the update`);
+        return { prints, errors, exit: errors.length === 0 ? 0 : 1 };
+      }
+    } catch (error) {
+      errors.push(`${catalogPath}:1: could not update the catalogue: ${(error as Error).message}`);
+      return { prints, errors, exit: 1 };
+    }
+  }
+  // Validate the whole proposed result before writing, even when the product already has findings:
+  // the baseline is subtracted, so an existing finding stands and only a newly introduced one refuses the update.
+  const introduced = introducedFindings(folder, document.toString({ lineWidth: 0 }), updates, baseline);
+  if (introduced.length > 0) {
+    errors.push(...introduced.map(finding => `${finding.file}:${finding.line}: ${finding.message}`));
+    return { prints, errors, exit: 1 };
+  }
+
+  if (december.length > 0) {
+    if (errors.length > 0) return { prints, errors, exit: 1 };
+    const proposed = document.toString({ lineWidth: 0 });
+    const read = readKindsFrom(productFilesWith(folder, proposed, updates), folder);
+    if (!read.present || !QUEUE_ROLES.every(role => read.manifest.semanticBindings?.has(role)) ||
+        !read.manifest.values?.has(decemberUrgency!) || !read.manifest.kinds.get('task')?.statusWorkflow) {
+      return { prints, errors: [`${catalogPath}:1: the proposed December queue contract is incomplete`], exit: 1 };
+    }
+    for (const [edge, behaviour] of [['parent', 'hierarchy'], ['blocks', 'acyclic'], ['work-reservation-root', 'reservation-root']] as const) {
+      if (read.manifest.edges?.get(edge)?.behaviour !== behaviour) {
+        return { prints, errors: [`${catalogPath}:1: the December queue upgrade requires edge "${edge}" with behaviour "${behaviour}"`], exit: 1 };
+      }
+    }
+    const publication = publishDecemberQueue([...updates, {
+      path: catalogPath,
+      current: proposed,
+      held: heldBytes,
+      mode: initialEntry.mode & 0o777,
+    }]);
+    if (publication.exit !== 0) return publication;
+    return { ...publication, prints: [...prints, ...metadataNotes, ...metadataPrints, ...dependencies.prints, ...publication.prints] };
+  }
+
+  let finalDocument = document;
+  if (inspected.updates.length > 0) {
+    const applied = applyStarterKindUpdates(inspected.updates);
+    prints.push(...applied.prints);
+    errors.push(...applied.errors);
+    if (applied.skipped || applied.errors.length > 0) {
+      finalDocument = parseDocument(heldBytes.toString('utf8'));
+      dependencies = prepareKindDependencies(
+        folder,
+        catalogPath,
+        finalDocument,
+        starterCatalogue,
+        referencedKindRelations(currentStarterSources(folder, inspected.assets)),
+      );
+      if (dependencies.blocked) {
+        prints.push(...dependencies.prints);
+        errors.push(...dependencies.errors);
+        return { prints, errors, exit: errors.length === 0 ? 0 : 1 };
+      }
+      metadataNotes = [];
+      metadataPrints = options.kindsOnly === true ? [] : collectCatalogueMetadataChanges(finalDocument, starterCatalogue, folder, [], metadataNotes);
+      const again = introducedFindings(folder, finalDocument.toString({ lineWidth: 0 }), [], baseline);
+      if (again.length > 0) {
+        errors.push(...again.map(finding => `${finding.file}:${finding.line}: ${finding.message}`));
+        return { prints, errors, exit: 1 };
+      }
+    }
+  }
+
   if (metadataPrints.length > 0 || dependencies.changed) {
     // Serialize metadata and dependency updates together once and compare against the bytes read before parsing.
-    const written = document.toString({ lineWidth: 0 });
+    const written = finalDocument.toString({ lineWidth: 0 });
     try {
       const updated = writeFileAtomically(catalogPath, written, initialEntry.mode & 0o777, temporary => {
         if (entryAtPath()?.isFile() !== true || !ownDirectory() || !readCatalogBytes().equals(heldBytes)) return false;
@@ -1346,22 +1584,9 @@ export function updateProductCatalogue(options: {
       errors.push(`${catalogPath}:1: could not update the catalogue: ${(error as Error).message}`);
       return { prints, errors, exit: 1 };
     }
-  } else if (inspected.updates.length > 0) {
-    try {
-      if (entryAtPath()?.isFile() !== true || !ownDirectory() || !readCatalogBytes().equals(heldBytes)) {
-        prints.push(`${catalogPath}:1: skipped catalogue update: declaration changed during the update`);
-        return { prints, errors, exit: errors.length === 0 ? 0 : 1 };
-      }
-    } catch (error) {
-      errors.push(`${catalogPath}:1: could not update the catalogue: ${(error as Error).message}`);
-      return { prints, errors, exit: 1 };
-    }
   }
 
-  const applied = applyStarterKindUpdates(inspected.updates);
-  prints.push(...applied.prints);
-  errors.push(...applied.errors);
-
+  prints.unshift(...metadataNotes);
   if (prints.length === 0 && errors.length === 0) {
     prints.push(options.kindsOnly === true ? 'Starter kind declarations: nothing changed'
       : 'madarch/catalog.yaml: every starter rule is declared; nothing changed');
@@ -1369,7 +1594,81 @@ export function updateProductCatalogue(options: {
   return { prints, errors, exit: errors.length === 0 ? 0 : 1 };
 }
 
-function collectCatalogueMetadataChanges(document: Document, catalogue: string, folder: string, updates: readonly PendingStarterKindUpdate[]): string[] {
+type CandidateFinding = { readonly file: string; readonly line: number; readonly message: string };
+
+/** The product's files with the proposed catalogue and queued kind updates overlaid. */
+function productFilesWith(folder: string, catalogText: string, updates: readonly PendingStarterKindUpdate[]) {
+  const files = workingTreeFiles(folder);
+  const pending = new Map(updates.map(update => [update.path, update.current]));
+  const additions = updates.filter(update => update.held === undefined).map(update => update.path.slice(folder.length + 1));
+  return {
+    ...files,
+    filesBelow: (path: string) => [...files.filesBelow(path), ...additions.filter(file => file.startsWith(path + '/'))],
+    has: (path: string) => path === 'madarch/catalog.yaml' || pending.has(join(folder, path)) || files.has(path),
+    text: (path: string) => path === 'madarch/catalog.yaml' ? catalogText
+      : pending.get(join(folder, path)) ?? files.text(path),
+    size: (path: string) => path === 'madarch/catalog.yaml' ? Buffer.byteLength(catalogText)
+      : pending.has(join(folder, path)) ? Buffer.byteLength(pending.get(join(folder, path))!)
+        : files.size(path),
+  };
+}
+
+function findingMultiplicity(findings: readonly { readonly file: string; readonly message: string }[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const finding of findings) {
+    const key = `${finding.file}\0${finding.message}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function baselineFindingCounts(folder: string): Map<string, number> {
+  const read = readKindsFrom(workingTreeFiles(folder), folder);
+  return findingMultiplicity(read.present ? read.manifest.findings : []);
+}
+
+/** Findings the proposed catalogue and kind files would add to the product's current findings. */
+function introducedFindings(folder: string, catalogText: string, updates: readonly PendingStarterKindUpdate[], baseline: ReadonlyMap<string, number>): CandidateFinding[] {
+  const read = readKindsFrom(productFilesWith(folder, catalogText, updates), folder);
+  if (!read.present) return [];
+  const counts = new Map(baseline);
+  const added: CandidateFinding[] = [];
+  for (const finding of read.manifest.findings) {
+    const key = `${finding.file}\0${finding.message}`;
+    const left = counts.get(key) ?? 0;
+    if (left > 0) counts.set(key, left - 1);
+    else added.push({ file: finding.file, line: finding.line, message: finding.message });
+  }
+  return added;
+}
+
+/** Kind ids whose prefixes neither the product nor the starter registry declares. */
+function uncoveredConceptPrefixes(
+  document: Document,
+  registry: { readonly prefixes?: YAMLMap },
+  folder: string,
+  updates: readonly PendingStarterKindUpdate[],
+): { readonly prefix: string; readonly kind: string }[] {
+  if (registry.prefixes === undefined) return [];
+  const declared = isMap(document.contents) ? document.getIn(['catalog', 'concept-prefixes'], true) : undefined;
+  const known = new Set<string>();
+  if (isMap(declared)) for (const item of declared.items) known.add(String(item.key));
+  for (const item of registry.prefixes.items) known.add(String(item.key));
+  const read = readKindsFrom(productFilesWith(folder, document.toString({ lineWidth: 0 }), updates), folder);
+  if (!read.present) return [];
+  const entries = read.manifest.catalog?.kinds;
+  if (entries === undefined) return [];
+  const unknown = new Map<string, string>();
+  for (const entry of entries.values()) {
+    const prefix = conceptPrefixOf(entry.id);
+    if (known.has(prefix) || unknown.has(prefix)) continue;
+    unknown.set(prefix, entry.name);
+  }
+  return [...unknown.entries()].sort((left, right) => byCodePoint(left[0], right[0]))
+    .map(([prefix, kind]) => ({ prefix, kind }));
+}
+
+function collectCatalogueMetadataChanges(document: Document, catalogue: string, folder: string, updates: readonly PendingStarterKindUpdate[], notes: string[]): string[] {
   if (!hasMapRoot(document)) return [];
   const problemsNode = isMap(document.contents) ? document.get('problems', true) : undefined;
   const canWriteProblems = isEmptyYamlNode(problemsNode) || isMap(problemsNode);
@@ -1379,7 +1678,11 @@ function collectCatalogueMetadataChanges(document: Document, catalogue: string, 
   const declared = isMap(rulesNode) ? rulesNode : undefined;
   const held = declared !== undefined ? new Set(declared.items.map(item => String(item.key))) : new Set<string>();
   const missing = canWriteRules ? Object.keys(rules).filter(id => !held.has(id)).sort(byCodePoint) : [];
-  const registry = writeRegistry(document, starterRegistry(catalogue));
+  const registry = starterRegistry(catalogue);
+  const uncovered = uncoveredConceptPrefixes(document, registry, folder, updates);
+  const registryPrints = uncovered.length > 0 ? [] : writeRegistry(document, registry);
+  notes.push(...uncovered.map(({ prefix, kind }) =>
+    `madarch/catalog.yaml: skipped concept registry: kind "${kind}" uses prefix "${prefix}" that the product and starter registry do not declare`));
   if (missing.length > 0) {
     ensureMapRoot(document);
     if (!isMap(document.get('problems', true))) document.set('problems', new YAMLMap());
@@ -1396,8 +1699,6 @@ function collectCatalogueMetadataChanges(document: Document, catalogue: string, 
   const bindings: string[] = [];
   if (isMap(sourceBindings) && (isEmptyYamlNode(targetBindings) || isMap(targetBindings))) {
     if (!isMap(targetBindings)) document.set('semantic-bindings', new YAMLMap());
-    const files = workingTreeFiles(folder);
-    const pending = new Map(updates.map(update => [update.path, update.current]));
     const candidates: string[] = [];
     for (const pair of sourceBindings.items) {
       const role = String(pair.key);
@@ -1406,13 +1707,13 @@ function collectCatalogueMetadataChanges(document: Document, catalogue: string, 
       candidates.push(role);
     }
     const candidateText = document.toString({ lineWidth: 0 });
-    const read = readKindsFrom({ ...files, text: path => path === 'madarch/catalog.yaml' ? candidateText : pending.get(join(folder, path)) ?? files.text(path) }, folder);
+    const read = readKindsFrom(productFilesWith(folder, candidateText, updates), folder);
     for (const role of candidates) {
       if (!read.present || !read.manifest.semanticBindings?.has(role)) document.deleteIn(['semantic-bindings', role]);
       else bindings.push(`madarch/catalog.yaml: declares semantic binding ${role} now`);
     }
   }
-  return [...missing.map(id => `madarch/catalog.yaml: declares ${id} now`), ...registry, ...bindings];
+  return [...missing.map(id => `madarch/catalog.yaml: declares ${id} now`), ...registryPrints, ...bindings];
 }
 
 
