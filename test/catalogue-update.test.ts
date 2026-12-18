@@ -485,6 +485,118 @@ describe('updating a product catalogue', () => {
     } finally { await server.stop(); await prepare(); }
   }, 120_000);
 
+  test('an all-practice legacy product gains the work-queue binding without an undeclared registry', () => {
+    const home = mkdtempSync(join(tmpdir(), 'madarch-practice-legacy-'));
+    homes.push(home);
+    const made = createDraft({ home, name: 'practice-legacy', template: 'everything', gitEnv: gitEnv(SAMPLE_IDENTITY) });
+    if (made.outcome !== 'created') throw new Error(JSON.stringify(made));
+    const product = made.folder;
+    const template = starterTemplateOf('everything')!;
+    for (const file of starterFilesFor(template)) {
+      if (!file.path.startsWith('madarch/kinds/')) continue;
+      const path = join(product, file.path);
+      writeFileSync(path, readFileSync(path, 'utf8').replace('id: local.', 'id: practice.'));
+    }
+    const catalog = join(product, 'madarch/catalog.yaml');
+    const doc = parseDocument(withoutRegistry(readFileSync(catalog, 'utf8')));
+    doc.deleteIn(['semantic-bindings', 'work-queue']);
+    doc.deleteIn(['semantic-bindings', 'work-comment']);
+    writeFileSync(catalog, doc.toString({ lineWidth: 0 }));
+    const beforeFeature = readFileSync(join(product, 'madarch/kinds/work/planning/feature.yaml'), 'utf8');
+
+    const outcome = updateProductCatalogue({ productFolder: product });
+    expect(outcome.exit, outcome.errors.join('\n')).toBe(0);
+    expect(outcome.prints.join('\n')).toContain('skipped concept registry');
+    const after = readFileSync(catalog, 'utf8');
+    expect(after).not.toContain('concept-prefixes');
+    expect(after).not.toContain('concept-authorities');
+    expect(parseDocument(after).getIn(['semantic-bindings', 'work-queue'])).toBeDefined();
+    expect(readFileSync(join(product, 'madarch/kinds/work/planning/feature.yaml'), 'utf8')).toBe(beforeFeature);
+    const validated = validateProductManifests(product);
+    expect(validated.ok, validated.ok ? '' : JSON.stringify(validated)).toBe(true);
+
+    const again = updateProductCatalogue({ productFolder: product });
+    expect(again.exit).toBe(0);
+    expect(readFileSync(catalog, 'utf8')).toBe(after);
+  });
+
+  test('a concurrent kind edit is preserved and its unverified binding is left out in the same partial update', () => {
+    const product = createDec5PlanningProduct(PLANNING_KINDS, true);
+    const catalogPath = join(product, 'madarch/catalog.yaml');
+    const initial = parseDocument(readFileSync(catalogPath, 'utf8'));
+    for (const role of ['work-queue', 'work-queue-group']) initial.deleteIn(['semantic-bindings', role]);
+    writeFileSync(catalogPath, initial.toString({ lineWidth: 0 }));
+    const script = `
+      import { mock } from 'bun:test';
+      import * as fs from 'node:fs';
+      import { join } from 'node:path';
+      import { isMap, isSeq, parseDocument } from 'yaml';
+
+      const actual = { ...fs };
+      const product = process.argv[1];
+      const featurePath = join(product, 'madarch/kinds/work/planning/feature.yaml');
+      const milestonePath = join(product, 'madarch/kinds/work/planning/milestone.yaml');
+      const catalogPath = join(product, 'madarch/catalog.yaml');
+      const doc = parseDocument(actual.readFileSync(featurePath, 'utf8'));
+      const fields = doc.get('fields', true);
+      if (!isSeq(fields)) throw new Error('Expected fields');
+      fields.items = fields.items.filter((item) => !(isMap(item) && item.get('name') === 'priority'));
+      const custom = doc.toString({ lineWidth: 0 });
+      let featureReads = 0;
+      let injected = false;
+      mock.module('node:fs', () => ({
+        ...actual,
+        readFileSync: (...args) => {
+          const path = String(args[0]);
+          if (path === featurePath) featureReads += 1;
+          if (!injected && featureReads >= 2 && path === milestonePath) {
+            injected = true;
+            actual.writeFileSync(featurePath, custom);
+          }
+          return Reflect.apply(actual.readFileSync, actual, args);
+        },
+      }));
+      const { updateProductCatalogue } = await import('./src/product/manifest.js');
+      const outcome = updateProductCatalogue({ productFolder: product });
+      const afterFeature = actual.readFileSync(featurePath, 'utf8');
+      const afterCatalog = actual.readFileSync(catalogPath, 'utf8');
+      const repeat = updateProductCatalogue({ productFolder: product });
+      const afterRepeat = actual.readFileSync(catalogPath, 'utf8');
+      console.log(JSON.stringify({
+        outcome,
+        repeat,
+        injected,
+        preserved: afterFeature === custom,
+        hasWorkQueue: afterCatalog.includes('work-queue:'),
+        hasWorkQueueGroup: afterCatalog.includes('work-queue-group:'),
+        hasRegistry: afterCatalog.includes('concept-prefixes'),
+        stableCatalog: afterRepeat === afterCatalog,
+      }));
+    `;
+    const run = Bun.spawnSync([process.execPath, '-e', script, product], { cwd: process.cwd() });
+    expect(run.exitCode, run.stderr.toString()).toBe(0);
+    const report = JSON.parse(run.stdout.toString()) as {
+      outcome: { exit: number; errors: string[]; prints: string[] };
+      repeat: { exit: number; errors: string[] };
+      injected: boolean;
+      preserved: boolean;
+      hasWorkQueue: boolean;
+      hasWorkQueueGroup: boolean;
+      hasRegistry: boolean;
+      stableCatalog: boolean;
+    };
+    expect(report.outcome.exit, report.outcome.errors.join('\n')).toBe(0);
+    expect(report.injected).toBe(true);
+    expect(report.preserved).toBe(true);
+    expect(report.hasWorkQueue).toBe(true);
+    expect(report.hasWorkQueueGroup).toBe(false);
+    expect(report.hasRegistry).toBe(false);
+    expect(report.repeat.exit).toBe(0);
+    expect(report.stableCatalog).toBe(true);
+    const validated = validateProductManifests(product);
+    expect(validated.ok, validated.ok ? '' : JSON.stringify(validated)).toBe(true);
+  });
+
   test('does not add a binding when a customized edge excludes its kind', () => {
     const product = createDec5PlanningProduct(PLANNING_KINDS, true);
     const catalog = join(product, 'madarch/catalog.yaml');
