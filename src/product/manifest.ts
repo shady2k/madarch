@@ -1285,10 +1285,11 @@ function decemberQueueUpgrade(folder: string, catalogPath: string, document: Doc
   const taskPath = join(folder, DECEMBER_TASK);
   const task = lstatSync(taskPath, { throwIfNoEntry: false });
   if (!task?.isFile() || realpathSync(dirname(taskPath)) !== dirname(taskPath)) return [];
-  const held = readFileSync(taskPath);
+  const held = withSpanSync('fs.read', { 'file.path': taskPath }, () => readFileSync(taskPath));
   if (!held.toString('utf8').startsWith('id: practice.product-task\n')) return [];
-  const currentTask = CATALOG_FILES['work/execution/task.yaml']!
-    .replace(/^id: .+$/m, 'id: practice.product-task');
+  const starterTask = parseDocument(CATALOG_FILES['work/execution/task.yaml']!);
+  starterTask.set('id', 'practice.product-task');
+  const currentTask = starterTask.toString({ lineWidth: 0 });
   if (held.equals(Buffer.from(currentTask))) return [];
   const oldTask = createHash('sha256').update(held).digest('hex') ===
     '565cf46f82eb4e6a92a4a94c4efc6888057f4b83a0a5d502fb8819d14e8dfbd4';
@@ -1319,9 +1320,13 @@ function decemberQueueUpgrade(folder: string, catalogPath: string, document: Doc
   ];
 }
 
-function addDecemberQueueMetadata(document: Document, starter: Document, catalogPath: string): void {
+function addDecemberQueueMetadata(document: Document, starter: Document, catalogPath: string): string {
   const template = embeddedCatalogueValue('templates/everything.yaml') as { values: Record<string, unknown> };
-  for (const name of ['priority', 'task-status']) {
+  const urgency = starter.getIn(['semantic-bindings', 'work-queue', 'values', 'urgency', 'valueSet']);
+  if (typeof urgency !== 'string' || template.values[urgency] === undefined) {
+    throw new Error(`${catalogPath}:1: the starter queue has no urgency value set`);
+  }
+  for (const name of [urgency, 'task-status']) {
     if (!document.hasIn(['values', name])) document.setIn(['values', name], template.values[name]);
   }
   for (const role of QUEUE_ROLES) {
@@ -1335,6 +1340,7 @@ function addDecemberQueueMetadata(document: Document, starter: Document, catalog
       }
     }
   }
+  return urgency;
 }
 
 /** Roll back writes in reverse order if an upgrade loses a compare-and-swap or a write fails. */
@@ -1368,7 +1374,7 @@ function publishDecemberQueue(updates: readonly PendingStarterKindUpdate[]): Cat
     try {
       const expected = Buffer.from(update.current);
       if (!matches(update.path, expected)) throw new Error('declaration changed after publication');
-      if (update.held === undefined) rmSync(update.path);
+      if (update.held === undefined) withSpanSync('fs.remove', { 'file.path': update.path }, () => rmSync(update.path));
       else if (!writeFileAtomically(update.path, update.held.toString('utf8'), update.mode, temporary => {
         if (!matches(update.path, expected)) return false;
         renameSync(temporary, update.path);
@@ -1452,10 +1458,11 @@ export function updateProductCatalogue(options: {
   const starterCatalogue = options.catalogue ?? CATALOG_FILES['catalog.yaml']!;
   const inspected = inspectStarterKinds(folder);
   let december: PendingStarterKindUpdate[] = [];
+  let decemberUrgency: string | undefined;
   if (options.kindsOnly !== true && options.catalogue === undefined) {
     try {
       december = decemberQueueUpgrade(folder, catalogPath, document, inspected.prints);
-      if (december.length > 0) addDecemberQueueMetadata(document, parseDocument(starterCatalogue), catalogPath);
+      if (december.length > 0) decemberUrgency = addDecemberQueueMetadata(document, parseDocument(starterCatalogue), catalogPath);
     } catch (error) {
       return { prints: [], errors: [(error as Error).message], exit: 1 };
     }
@@ -1503,7 +1510,7 @@ export function updateProductCatalogue(options: {
     const proposed = document.toString({ lineWidth: 0 });
     const read = readKindsFrom(productFilesWith(folder, proposed, updates), folder);
     if (!read.present || !QUEUE_ROLES.every(role => read.manifest.semanticBindings?.has(role)) ||
-        !read.manifest.values?.has('priority') || !read.manifest.kinds.get('task')?.statusWorkflow) {
+        !read.manifest.values?.has(decemberUrgency!) || !read.manifest.kinds.get('task')?.statusWorkflow) {
       return { prints, errors: [`${catalogPath}:1: the proposed December queue contract is incomplete`], exit: 1 };
     }
     for (const [edge, behaviour] of [['parent', 'hierarchy'], ['blocks', 'acyclic'], ['work-reservation-root', 'reservation-root']] as const) {
