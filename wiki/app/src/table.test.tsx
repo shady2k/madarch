@@ -7,7 +7,7 @@ const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { TableSection } = await import('./components/table.js');
 const { formatValue } = await import('./components/format.js');
-await import('./i18n.js');
+const { i18n } = await import('./i18n.js');
 afterAll(() => { GlobalRegistrator.unregister(); });
 
 for (const typed of [false, true]) test(`${typed ? 'typed edge' : 'related'} members expose stable anchors and linked readers, with an explicit incomplete-list count`, async () => {
@@ -195,4 +195,204 @@ test('a page turn keeps the range of the page on screen until its rows arrive, a
     expect(range()).toBe('51–57 / 57');
     expect(summary()).not.toContain('56–65');
   } finally { await act(async () => { root.unmount(); }); container.remove(); }
+});
+
+test('milestone overview formats render detailFields, kind names, catalog readiness, evidence states, problems and stage links in EN and RU', async () => {
+  const columns = [
+    { label: { en: 'Item', ru: 'Задача' }, path: 'node.label' },
+    { label: { en: 'Kind', ru: 'Вид' }, path: 'node.kind', format: 'kind' },
+    { label: { en: 'Stage', ru: 'Этап' }, path: 'group.label', entityPath: 'group', unspecified: { en: 'Direct', ru: 'Прямая связь' } },
+    { label: { en: 'Criterion', ru: 'Критерий' }, path: 'node.details', detailFields: ['done_criterion', 'acceptance_criterion'], unspecified: { en: 'No criterion', ru: 'Критерий не задан' } },
+    { label: { en: 'Status', ru: 'Статус' }, path: 'node.details', detailField: 'status', format: 'badge', unspecified: { en: 'Status not set', ru: 'Статус не задан' }, values: { done: { en: 'Done', ru: 'Выполнена' }, accepted: { en: 'Accepted', ru: 'Принят' }, open: { en: 'Open', ru: 'Открыта' } } },
+    { label: { en: 'Readiness', ru: 'Готовность' }, path: 'node.statusWorkflow', format: 'readiness' },
+    { label: { en: 'Confirmations', ru: 'Подтверждения' }, path: 'node.details', format: 'evidence' },
+    { label: { en: 'Problems', ru: 'Проблемы' }, path: 'node.entityProblems', format: 'problems' },
+  ];
+  const edges = [
+    {
+      group: { id: 'stage-1', kind: 'stage', label: 'Stage 1' },
+      node: {
+        id: 'task-1', kind: 'task', label: 'Verified task',
+        statusWorkflow: { field: 'status', statuses: ['open', 'done'], satisfies: ['done'] },
+        entityProblems: [],
+        details: [
+          { name: 'done_criterion', type: 'text', value: 'Unit tests green' },
+          { name: 'status', type: 'value-set-value', value: 'done', contested: false, assertions: [{ id: 'a1', selected: true, value: 'done', evidence: [{ targetUid: 'snap-1', target: { id: 'snap-1', kind: 'sample.file', label: 'proof.ts' }, relation: 'supports', locator: {}, historicalValidity: 'VALID', currentApplicability: 'CURRENT', availability: 'AVAILABLE' }] }] },
+        ],
+      },
+    },
+    {
+      group: null,
+      node: {
+        id: 'task-2', kind: 'task', label: 'Done without proof',
+        statusWorkflow: { field: 'status', statuses: ['open', 'done'], satisfies: ['done'] },
+        entityProblems: [{ id: 'prob-1', rule: 'missing-proof', fingerprint: 'f1', reason: 'Needs test log', locator: null, relation: 'system.problem-about' }],
+        details: [
+          { name: 'title', type: 'text', value: 'Done without proof', assertions: [{ id: 'atitle', selected: true, value: 'Done without proof', evidence: [{ targetUid: 'doc-1', target: { id: 'doc-1', kind: 'document', label: 'prd.md' }, relation: 'supports', locator: {}, historicalValidity: 'VALID', currentApplicability: 'CURRENT', availability: 'AVAILABLE' }] }] },
+          { name: 'status', type: 'value-set-value', value: 'done', contested: false, assertions: [{ id: 'a2', selected: true, value: 'done', evidence: [] }] },
+        ],
+      },
+    },
+    {
+      group: null,
+      node: {
+        id: 'task-3', kind: 'task', label: 'Stale proof',
+        statusWorkflow: { field: 'status', statuses: ['open', 'done'], satisfies: ['done'] },
+        entityProblems: [],
+        details: [
+          { name: 'status', type: 'value-set-value', value: 'done', contested: false, assertions: [{ id: 'a3', selected: true, value: 'done', evidence: [{ targetUid: 'snap-2', target: { id: 'snap-2', kind: 'sample.file', label: 'old.ts' }, relation: 'supports', locator: {}, historicalValidity: 'VALID', currentApplicability: 'STALE', availability: 'AVAILABLE' }] }] },
+        ],
+      },
+    },
+    {
+      group: null,
+      node: {
+        id: 'stage-2', kind: 'stage', label: 'Unruled stage',
+        statusWorkflow: null,
+        entityProblems: [],
+        details: [
+          { name: 'acceptance_criterion', type: 'text', value: 'All features pass' },
+          { name: 'status', type: 'value-set-value', value: 'done', contested: false, assertions: [] },
+        ],
+      },
+    },
+    {
+      group: null,
+      node: {
+        id: 'custom-1', kind: 'custom.gate', label: 'Custom workflow item',
+        statusWorkflow: { field: 'status', statuses: ['draft', 'accepted'], satisfies: ['accepted'] },
+        entityProblems: [],
+        details: [
+          { name: 'status', type: 'value-set-value', value: 'accepted', contested: false, assertions: [{ id: 'a4', selected: true, value: 'accepted', evidence: [{ targetUid: 'snap-3', target: { id: 'snap-3', kind: 'sample.file', label: 'signed.txt' }, relation: 'supports', locator: {}, historicalValidity: 'VALID', currentApplicability: 'CURRENT', availability: 'AVAILABLE' }] }] },
+        ],
+      },
+    },
+  ];
+  const makeContext = (language: 'en' | 'ru') => ({
+    section: { id: 'workOverview', component: 'table', on: 'root', replace: false, line: 1, alias: 'workOverview', params: { path: '.', columns } },
+    data: { edges, totalCount: edges.length, pageInfo: { hasNextPage: false, endCursor: null } },
+    language, base: '', busy: false, variables: {}, open: () => undefined, reload: () => undefined,
+    renderSection: () => null, product: null, pageName: null,
+    navigation: {
+      product: 'Test', groups: [], purposes: [],
+      kinds: [
+        { kind: 'task', one: language === 'ru' ? 'Задача' : 'Task', many: 'Tasks', definition: null, taken: true, authored: true, group: null, nav: null, count: 3, entryId: null, purpose: null, audience: null },
+        { kind: 'stage', one: language === 'ru' ? 'Этап' : 'Stage', many: 'Stages', definition: null, taken: true, authored: true, group: null, nav: null, count: 1, entryId: null, purpose: null, audience: null },
+      ],
+    },
+  }) as unknown as Parameters<typeof TableSection>[0]['context'];
+
+  const container = document.createElement('div'); document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => { await i18n.changeLanguage('en'); root.render(createElement(TableSection, { context: makeContext('en') })); });
+    const rowsEn = [...container.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
+    expect(rowsEn).toEqual([
+      ['Verified task', 'Task', 'Stage 1', 'Unit tests green', 'Done', 'Ready (confirmed)', 'proof.ts', 'None'],
+      ['Done without proof', 'Task', 'Direct', 'No criterion', 'Done', 'Unverified (no valid evidence)', 'No evidence', 'missing-proofNeeds test log'],
+      ['Stale proof', 'Task', 'Direct', 'No criterion', 'Done', 'Unverified (no valid evidence)', 'old.ts Stale', 'None'],
+      ['Unruled stage', 'Stage', 'Direct', 'All features pass', 'Done', 'No readiness rule in catalog', 'No evidence', 'None'],
+      ['Custom workflow item', 'custom.gate', 'Direct', 'No criterion', 'Accepted', 'Ready (confirmed)', 'signed.txt', 'None'],
+    ]);
+    expect(container.querySelector('a[href="/e/stage/stage-1"]')?.textContent).toBe('Stage 1');
+    expect(container.querySelector('a[href="/e/sample.file/snap-1"]')?.textContent).toBe('proof.ts');
+
+    await act(async () => { await i18n.changeLanguage('ru'); root.render(createElement(TableSection, { context: makeContext('ru') })); });
+    const rowsRu = [...container.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
+    expect(rowsRu[0]).toEqual(['Verified task', 'Задача', 'Stage 1', 'Unit tests green', 'Выполнена', 'Готова (подтверждена)', 'proof.ts', 'Нет']);
+    expect(rowsRu[1]).toEqual(['Done without proof', 'Задача', 'Прямая связь', 'Критерий не задан', 'Выполнена', 'Не подтверждена (нет действующих подтверждений)', 'Подтверждений нет', 'missing-proofNeeds test log']);
+    expect(rowsRu[3]).toEqual(['Unruled stage', 'Этап', 'Прямая связь', 'All features pass', 'Выполнена', 'В каталоге не задано правило готовности', 'Подтверждений нет', 'Нет']);
+  } finally {
+    await act(async () => { await i18n.changeLanguage('en'); root.unmount(); });
+    container.remove();
+  }
+});
+
+
+test('unknown evidence applicability stays unverified and shows Unknown badge; workflowField reads non-status field; truncated slice warns reader', async () => {
+  const columns = [
+    { label: { en: 'Item', ru: 'Задача' }, path: 'node.label' },
+    { label: { en: 'Status', ru: 'Статус' }, path: 'node.details', detailField: 'status', format: 'badge', unspecified: { en: 'Status not set', ru: 'Статус не задан' }, values: { done: { en: 'Done', ru: 'Выполнена' }, shipped: { en: 'Shipped', ru: 'Поставлена' } } },
+    { label: { en: 'Readiness', ru: 'Готовность' }, path: 'node.statusWorkflow', format: 'readiness' },
+    { label: { en: 'Confirmations', ru: 'Подтверждения' }, path: 'node.details', format: 'evidence' },
+    { label: { en: 'Problems', ru: 'Проблемы' }, path: 'node.entityProblems', format: 'problems', unspecified: { en: 'None', ru: 'Нет' } },
+  ];
+  const edges = [
+    {
+      node: {
+        id: 'task-unknown', kind: 'task', label: 'Snapshot without source link',
+        statusWorkflow: { field: 'status', statuses: ['open', 'done'], satisfies: ['done'] },
+        entityProblems: [],
+        details: [
+          {
+            name: 'status', type: 'value-set-value', value: 'done', contested: false,
+            assertions: [{
+              id: 'a-unk', selected: true, value: 'done',
+              evidence: [{
+                targetUid: 'snap-unk',
+                target: { id: 'snap-unk', kind: 'system.content-snapshot', label: 'retained.txt' },
+                relation: 'supports', locator: {},
+                availability: 'AVAILABLE', historicalValidity: 'VALID', currentApplicability: 'UNKNOWN',
+              }],
+            }],
+          },
+        ],
+      },
+    },
+    {
+      node: {
+        id: 'task-state', kind: 'custom.work', label: 'Custom state field task',
+        statusWorkflow: { field: 'state', statuses: ['queued', 'shipped'], satisfies: ['shipped'] },
+        entityProblems: [],
+        details: [
+          {
+            name: 'state', type: 'value-set-value', value: 'shipped', contested: false,
+            assertions: [{
+              id: 'a-state', selected: true, value: 'shipped',
+              evidence: [{
+                targetUid: 'snap-ok',
+                target: { id: 'snap-ok', kind: 'sample.file', label: 'ok.ts' },
+                relation: 'supports', locator: {},
+                availability: 'AVAILABLE', historicalValidity: 'VALID', currentApplicability: 'CURRENT',
+              }],
+            }],
+          },
+        ],
+      },
+    },
+  ];
+  const makeContext = (language: 'en' | 'ru', truncated: boolean, hasNextPage: boolean) => ({
+    section: {
+      id: 'workOverview', component: 'table', on: 'root', replace: false, line: 1, alias: 'workOverview',
+      query: 'relatedHierarchy(id: $id, first: $workOverview_first, after: $workOverview_after) { edges { node { id } } }',
+      params: { path: '.', pageSize: 2, columns },
+    },
+    data: { edges, totalCount: 3, truncated, pageInfo: { hasNextPage, endCursor: 'c2' } },
+    language, base: '', busy: false, variables: {}, open: () => undefined, reload: () => undefined,
+    renderSection: () => null, product: null, pageName: null, navigation: null,
+  }) as unknown as Parameters<typeof TableSection>[0]['context'];
+
+  const container = document.createElement('div'); document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => { await i18n.changeLanguage('en'); root.render(createElement(TableSection, { context: makeContext('en', true, false) })); });
+    const rowsEn = [...container.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
+    expect(rowsEn).toEqual([
+      ['Snapshot without source link', 'Done', 'Unverified (no valid evidence)', 'retained.txt Unknown', 'None'],
+      ['Custom state field task', 'Shipped', 'Ready (confirmed)', 'ok.ts', 'None'],
+    ]);
+    expect(container.querySelector('[data-testid="pagination-summary"]')?.textContent).toBe('1–2 / 3+');
+    expect(container.querySelector('[data-testid="table-truncated"]')?.textContent).toContain('Traversal limit reached');
+
+    await act(async () => { await i18n.changeLanguage('ru'); root.render(createElement(TableSection, { context: makeContext('ru', true, false) })); });
+    const rowsRu = [...container.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
+    expect(rowsRu).toEqual([
+      ['Snapshot without source link', 'Выполнена', 'Не подтверждена (нет действующих подтверждений)', 'retained.txt Неизвестно', 'Нет'],
+      ['Custom state field task', 'Поставлена', 'Готова (подтверждена)', 'ok.ts', 'Нет'],
+    ]);
+    expect(container.querySelector('[data-testid="table-truncated"]')?.textContent).toContain('Достигнут предел обхода');
+  } finally {
+    await act(async () => { await i18n.changeLanguage('en'); root.unmount(); });
+    container.remove();
+  }
 });

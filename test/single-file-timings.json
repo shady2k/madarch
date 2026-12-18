@@ -304,7 +304,7 @@
     "test/knowledge-kind-counts-trace.test.ts": 2800,
     "test/knowledge-kind-counts.test.ts": 7000,
     "test/knowledge-page-opinion-kinds.test.ts": 6400,
-    "test/knowledge-parse.test.ts": 17600,
+    "test/knowledge-parse.test.ts": 15501,
     "test/knowledge-publication-state.test.ts": 13288,
     "test/knowledge-purposes.test.ts": 9300,
     "test/knowledge-repository-tree.test.ts": 17500,
@@ -348,7 +348,7 @@
     "test/owner-fill-path.test.ts": 82000,
     "test/owner-stop.test.ts": 11280,
     "test/page-contract-command.test.ts": 7100,
-    "test/page-contract.test.ts": 17200,
+    "test/page-contract.test.ts": 19450,
     "test/pinned-plugin-installations.test.ts": 4729,
     "test/plugin-agent-auth.test.ts": 7100,
     "test/plugin-agent-bridge.test.ts": 3391,
@@ -628,7 +628,7 @@
     "test/graph-mention-dictionary.test.ts": 9058,
     "test/i18n-coverage.test.ts": 14928,
     "test/problems-open-question.test.ts": 3225,
-    "test/catalogue-update.test.ts": 16425,
+    "test/catalogue-update.test.ts": 37806,
     "test/entity-id.test.ts": 7790,
     "test/person-request.test.ts": 15278,
     "test/work-rules.test.ts": 26811,
@@ -668,6 +668,12 @@
     "test/build-smoke-phase.test.ts": 19822,
     "test/alx-4529-revision-evidence.test.ts": 8380,
     "test/alx-4529-stop-and-partial.test.ts": 20076,
-    "test/fill-split-create-unit-reads.test.ts": 29309
+    "test/fill-split-create-unit-reads.test.ts": 29309,
+    "test/milestone-overview.test.ts": 23463,
+    "test/milestone-overview-merges.test.ts": 29711,
+    "test/milestone-overview-cap.test.ts": 28092,
+    "test/milestone-overview-traversal.test.ts": 21231,
+    "test/milestone-overview-custom.test.ts": 21387,
+    "test/milestone-overview-upgrade.test.ts": 23565
   }
 }
