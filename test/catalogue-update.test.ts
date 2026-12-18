@@ -24,6 +24,10 @@ import { publishValidatedManifests, readPublishedManifest, validateProductManife
 import { publicationContractOf } from '../src/graph/publication-contract.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import { createManifestWatch } from '../src/product/manifest-watch.js';
+import { browserFetch, issueCliToken, startBrowserServer } from './browser-session.js';
+import { prepareTestProduct } from './prepared-server.js';
+import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
+import { createDatabaseOwner } from '../src/adapters/database-owner.js';
 
 const STARTER = CATALOG_FILES['catalog.yaml']!;
 const STEP_DECLARATION = 'requirements/statement/use-case-step.yaml';
@@ -409,7 +413,7 @@ describe('updating a product catalogue', () => {
     return doc.toString({ lineWidth: 0 });
   }
 
-  function createDec5PlanningProduct(planningKinds: readonly ('epic' | 'feature' | 'milestone' | 'stage')[] = PLANNING_KINDS): string {
+  function createDec5PlanningProduct(planningKinds: readonly ('epic' | 'feature' | 'milestone' | 'stage')[] = PLANNING_KINDS, workSupport = false): string {
     const home = mkdtempSync(join(tmpdir(), 'madarch-dec5-planning-'));
     homes.push(home);
     const made = createDraft({ home, name: 'dec5-legacy', template: 'none', gitEnv: gitEnv(SAMPLE_IDENTITY) });
@@ -418,7 +422,7 @@ describe('updating a product catalogue', () => {
     const template = {
       ...starterTemplateOf('everything')!,
       id: 'dec5-planning-test',
-      kinds: [...planningKinds, 'task', 'comment', 'person'],
+      kinds: [...planningKinds, 'task', 'comment', 'person', ...(workSupport ? ['work-reservation', 'work-order-exception'] : [])],
     };
     for (const file of starterFilesFor(template)) {
       if (file.path !== 'madarch/catalog.yaml' && !file.path.startsWith('madarch/kinds/')) continue;
@@ -432,6 +436,50 @@ describe('updating a product catalogue', () => {
     }
     return product;
   }
+
+  test('updated Dec 5 catalogue serves the work list', async () => {
+    const product = createDec5PlanningProduct(PLANNING_KINDS, true);
+    const catalog = join(product, 'madarch/catalog.yaml');
+    const roles = () => Object.keys((parseDocument(readFileSync(catalog, 'utf8')).toJS() as { 'semantic-bindings': Record<string, unknown> })['semantic-bindings']).sort();
+    expect(roles()).not.toContain('work-queue');
+    expect(roles()).not.toContain('work-comment');
+    expect(updateProductCatalogue({ productFolder: product }).exit).toBe(0);
+    expect(roles()).toContain('work-queue');
+    expect(roles()).toContain('work-comment');
+    const home = dirname(product);
+    const prepare = await prepareTestProduct(product, home);
+    const owner = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(product, knowledgeRootOf(home))), connectOnly: true });
+    const validated = validateProductManifests(product);
+    if (!validated.ok || validated.value === undefined) throw new Error(JSON.stringify(validated));
+    await publishValidatedManifests(owner, validated.value);
+    await owner.close();
+    const app = join(home, 'app-test'); mkdirSync(app); writeFileSync(join(app, 'index.html'), '<!doctype html>');
+    const server = await startBrowserServer({ productHome: home, appFolder: app, knowledgeRoot: knowledgeRootOf(home), port: 0, env: gitEnv(SAMPLE_IDENTITY), fillProcess: false, log: () => {} });
+    try {
+      const base = `${server.url}/products/dec5-legacy`;
+      const create = async (kind: string, values: Record<string, string>, links: object[] = []) => {
+        const response = await browserFetch(`${base}/api/entities`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, values, links }) });
+        const body = await response.json() as { entity: { uid: string } };
+        expect(response.status, JSON.stringify(body)).toBe(201);
+        return body.entity.uid;
+      };
+      const milestone = await create('milestone', { name: 'Milestone' });
+      const first = await create('task', { tracker: 'local', key: '1', title: 'First task', status: 'open' }, [{ edge: 'parent', target: milestone }]);
+      const second = await create('task', { tracker: 'local', key: '2', title: 'Second task', status: 'open' }, [{ edge: 'blocks', side: 'to', target: first }]);
+      const token = await issueCliToken(server.url, home);
+      const cli = async (...args: string[]) => {
+        const child = Bun.spawn([process.execPath, new URL('../scripts/madarch.ts', import.meta.url).pathname, 'work', 'list', '--api-url', base, '--json', ...args], { env: { ...process.env, MADARCH_TOKEN: token }, stdout: 'pipe', stderr: 'pipe' });
+        const [exit, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+        expect(exit, err + out).toBe(0);
+        return JSON.parse(out) as { uid: string; ready: boolean; parent: string | null }[];
+      };
+      const all = await cli();
+      expect(all.map(row => row.uid)).toEqual(expect.arrayContaining([milestone, first, second]));
+      expect((await cli('--kind', 'task', '--parent', milestone)).map(row => row.uid)).toEqual([first]);
+      expect((await cli('--ready')).some(row => row.uid === second)).toBe(false);
+      expect((await cli('--kind', 'task')).map(row => row.uid)).toEqual(expect.arrayContaining([first, second]));
+    } finally { await server.stop(); await prepare(); }
+  }, 120_000);
 
   test('upgrades all four Dec 5 planning kinds, reconciles missing relations and filtered edges under --kinds-only, and passes validation', () => {
     const product = createDec5PlanningProduct();

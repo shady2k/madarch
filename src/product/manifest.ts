@@ -1325,7 +1325,6 @@ export function updateProductCatalogue(options: {
   if (document.errors.length > 0) return { prints: [], errors: [`${catalogPath}: ${document.errors[0]!.message}`], exit: 2 };
 
   const starterCatalogue = options.catalogue ?? CATALOG_FILES['catalog.yaml']!;
-  const metadataPrints = options.kindsOnly === true ? [] : collectCatalogueMetadataChanges(document, starterCatalogue);
   const inspected = inspectStarterKinds(folder);
   const dependencies = prepareKindDependencies(
     folder,
@@ -1342,6 +1341,7 @@ export function updateProductCatalogue(options: {
     return { prints, errors, exit: errors.length === 0 ? 0 : 1 };
   }
 
+  const metadataPrints = options.kindsOnly === true ? [] : collectCatalogueMetadataChanges(document, starterCatalogue, folder);
   if (metadataPrints.length > 0 || dependencies.changed) {
     // Serialize metadata and dependency updates together once and compare against the bytes read before parsing.
     const written = document.toString({ lineWidth: 0 });
@@ -1384,7 +1384,7 @@ export function updateProductCatalogue(options: {
   return { prints, errors, exit: errors.length === 0 ? 0 : 1 };
 }
 
-function collectCatalogueMetadataChanges(document: Document, catalogue: string): string[] {
+function collectCatalogueMetadataChanges(document: Document, catalogue: string, folder: string): string[] {
   if (!hasMapRoot(document)) return [];
   const problemsNode = isMap(document.contents) ? document.get('problems', true) : undefined;
   const canWriteProblems = isEmptyYamlNode(problemsNode) || isMap(problemsNode);
@@ -1406,7 +1406,27 @@ function collectCatalogueMetadataChanges(document: Document, catalogue: string):
       document.setIn(['problems', 'rules', id], node);
     }
   }
-  return [...missing.map(id => `madarch/catalog.yaml: declares ${id} now`), ...registry];
+  const sourceBindings = parseDocument(catalogue).get('semantic-bindings', true);
+  const targetBindings = document.get('semantic-bindings', true);
+  const bindings: string[] = [];
+  if (isMap(sourceBindings) && (isEmptyYamlNode(targetBindings) || isMap(targetBindings))) {
+    if (!isMap(targetBindings)) document.set('semantic-bindings', new YAMLMap());
+    const kinds = new Set(workingTreeFiles(folder).filesBelow('madarch/kinds').flatMap(path => {
+      const declaration = kindDeclarationAtPath(path);
+      return declaration === undefined ? [] : [declaration.name];
+    }));
+    const edges = document.get('edges', true);
+    const edgeNames = new Set(isSeq(edges) ? edges.items.flatMap(item => isMap(item) && typeof item.get('name') === 'string' ? [String(item.get('name'))] : []) : []);
+    for (const pair of sourceBindings.items) {
+      const role = String(pair.key);
+      if (document.hasIn(['semantic-bindings', role]) || !isMap(pair.value) || !kinds.has(String(pair.value.get('kind')))) continue;
+      const bindingEdges = pair.value.get('edges', true);
+      if (isMap(bindingEdges) && bindingEdges.items.some(item => !isMap(item.value) || !edgeNames.has(String(item.value.get('kind'))))) continue;
+      document.setIn(['semantic-bindings', role], starterNode(document, pair.value as Node));
+      bindings.push(`madarch/catalog.yaml: declares semantic binding ${role} now`);
+    }
+  }
+  return [...missing.map(id => `madarch/catalog.yaml: declares ${id} now`), ...registry, ...bindings];
 }
 
 
