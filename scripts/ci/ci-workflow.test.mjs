@@ -47,7 +47,13 @@ test('branch pushes get the lightweight neutrality workflow without the CI toolc
 test('CI bounds the shard and slow-file bursts to three parallel jobs each', () => {
   const jobs = workflow().jobs;
   assert.equal(jobs['test-shard'].strategy['max-parallel'], 3);
+  assert.deepEqual(jobs['test-shard'].strategy.matrix.shard, [1, 2, 3]);
+  const shardRun = jobs['test-shard'].steps.find(step => step.name === 'Run shard and record its file list');
+  assert.match(shardRun.run, /--shard=\$\{\{ matrix\.shard \}\}\/3/);
+  const verify = jobs.test.steps.find(step => step.name === 'Verify every blocking test file ran exactly once');
+  assert.match(verify.run, /check-test-shards\.mjs "\$RUNNER_TEMP\/shard-files" 3 --exclude test\/slow-files\.json/);
   assert.equal(jobs['slow-files'].strategy['max-parallel'], 3);
+  assert.equal(jobs['slow-files']['timeout-minutes'], 30);
 });
 
 test('checks always run, and only documentation-only branch pushes skip the heavy test jobs', () => {

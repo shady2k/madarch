@@ -17,7 +17,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { expect, test } from 'bun:test';
 import { parse } from 'yaml';
-import { slowMatrix } from '../../scripts/slow-matrix.js';
+import { readSlowRunnerTimings, slowMatrix } from '../../scripts/slow-matrix.js';
 import { readSlowList, testFiles, type SlowFile, type SlowList } from '../../scripts/run-tests.js';
 
 const SCRIPT = resolve(import.meta.dir, '../../scripts/slow-matrix.ts');
@@ -52,14 +52,34 @@ test('the longest files go to different batches before short files fill in', () 
   const slow = list(Array.from({ length: 10 }, (_, index) =>
     row(`test/${index}.test.ts`, 1, index < 5 ? 30 : (index - 4) * 30),
   ));
-  expect(slowMatrix(slow).include.map(batch => batch.estimatedSeconds)).toEqual([150, 120, 120, 120, 90]);
+  expect(slowMatrix(slow).include.map(batch => batch.estimatedSeconds)).toEqual([210, 210, 180]);
 });
 
-test('the repository list yields five batches that cover each required case count exactly once', () => {
+test('measured runner timings replace slow-list seconds and fall back for unlisted files', () => {
+  const slow = list([
+    row('test/a.test.ts', 1, 700),
+    row('test/b.test.ts', 1, 600),
+    row('test/c.test.ts', 1, 500),
+    row('test/d.test.ts', 1, 100),
+  ]);
+  const runnerTimings = {
+    'test/a.test.ts': 550_000,
+    'test/b.test.ts': 540_000,
+    'test/c.test.ts': 530_000,
+  };
+  const matrix = slowMatrix(slow, { runnerTimings });
+  expect(matrix.include.map(batch => batch.estimatedSeconds)).toEqual([550, 540, 630]);
+  expect(JSON.parse(matrix.include[2]!.files)).toEqual([
+    { file: 'test/c.test.ts', cases: 1 },
+    { file: 'test/d.test.ts', cases: 1 },
+  ]);
+});
+
+test('the repository list yields three batches that cover each required case count exactly once', () => {
   const root = resolve(import.meta.dir, '../..');
   const slow = readSlowList(root, testFiles(root));
-  const matrix = slowMatrix(slow);
-  expect(matrix.include).toHaveLength(5);
+  const matrix = slowMatrix(slow, { runnerTimings: readSlowRunnerTimings(root) });
+  expect(matrix.include).toHaveLength(3);
   const planned = matrix.include.flatMap(batch => JSON.parse(batch.files) as { file: string; cases: number }[]);
   const required = slow.files.flatMap(({ path, cases, result }) => {
     if (cases === undefined) return [];

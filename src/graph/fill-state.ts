@@ -755,16 +755,83 @@ export async function readRunStateSnapshot(database: FillStateSnapshotDatabase, 
 export async function readRunUnits(database:FillStateSnapshotDatabase,runId:string):Promise<readonly UnitRecord[]>{return await snapshotRun(here(),database,`readRunUnits(${runId})`,tx=>readRunUnitsIn(tx,runId));}
 export async function readRunUnitHistory(database:FillStateSnapshotDatabase,runId:string):Promise<readonly UnitRecord[]>{return await snapshotRun(here(),database,`readRunUnitHistory(${runId})`,tx=>readRunUnitsIn(tx,runId,false));}
 /**
- * A product's units in one state. No subject names this set — the product's units are not one node's edges —
- * so it reads the kind; it is not on the fill service's poll path (madarch-64o5.74 leaves `prepare-store.ts:40`
- * and the whole-kind product reads aside).
+ * A product's unreplaced units in one state (optionally scoped to a set of stages), resolved through
+ * the standard `system.unit` value tables (`stage_name`, `product_name`, `state`) and excluding
+ * `system.unit-replacement` before reading unit fields or runs. Preserves lookup by the unit's stored
+ * `product_name`, current-generation selection, snapshot visibility, and code-point + generation order.
  */
-export async function readProductUnits(database:FillStateSnapshotDatabase,options:{readonly product:string;readonly state:UnitState}):Promise<readonly UnitRecord[]>{
-  return await snapshotRun(here(),database,`readProductUnits(${options.product})`,async tx=>{
-    const all=await rows(tx,'unit');
-    const replaced=new Set((await edgeRowsIn(tx,'system.unit-replacement','from',all.map(row=>row.id))).map(edge=>edge.from));
-    const current=all.filter(row=>!replaced.has(row.id));
-    return (await Promise.all(current.map(row=>unitRecord(tx,row)))).filter(r=>r.product===options.product&&r.state===options.state).sort((a,b)=>byCodePoint(a.unitId,b.unitId)||a.generation-b.generation);
+export async function readProductUnits(
+  database: FillStateSnapshotDatabase,
+  options: { readonly product: string; readonly state: UnitState; readonly stages?: readonly string[] },
+): Promise<readonly UnitRecord[]> {
+  const stageList = options.stages === undefined ? undefined : [...new Set(options.stages)];
+  if (stageList !== undefined && stageList.length === 0) return [];
+  return await snapshotRun(here(), database, `readProductUnits(${options.product})`, async tx => {
+    const productTable = assertionValueTableName('system.unit', 'vertex', 'product_name');
+    const stateTable = assertionValueTableName('system.unit', 'vertex', 'state');
+    const stageTable = assertionValueTableName('system.unit', 'vertex', 'stage_name');
+    const held = await withSpan('graph.fill.lookup', { 'graph.kind': 'system.unit' }, async () =>
+      await tx.query<{ id: string; uid: string; key: Record<string, unknown> }>(
+        stageList === undefined
+          ? `SELECT DISTINCT n.id::text AS id, n.uid::text AS uid, n.key
+             FROM "${productTable}" pv
+             JOIN assertion_vertex_subject ps ON ps.assertion_id = pv.assertion_id
+             JOIN edge pe ON pe.id = ps.subject_edge_id
+             JOIN node n ON n.id = pe.to_node
+             WHERE pv.value = $1
+               AND EXISTS (
+                 SELECT 1
+                 FROM "${stateTable}" stv
+                 JOIN assertion_vertex_subject sts ON sts.assertion_id = stv.assertion_id
+                 JOIN edge ste ON ste.id = sts.subject_edge_id
+                 WHERE ste.to_node = n.id AND stv.value = $2
+               )
+               AND NOT EXISTS (
+                 SELECT 1
+                 FROM edge rep
+                 WHERE rep.from_node = n.id
+                   AND rep.entity_id = (SELECT id FROM entity WHERE name = 'system.unit-replacement')
+               )`
+          : `SELECT DISTINCT n.id::text AS id, n.uid::text AS uid, n.key
+             FROM "${stageTable}" sv
+             JOIN assertion_vertex_subject ss ON ss.assertion_id = sv.assertion_id
+             JOIN edge se ON se.id = ss.subject_edge_id
+             JOIN node n ON n.id = se.to_node
+             WHERE sv.value = ANY($3::text[])
+               AND EXISTS (
+                 SELECT 1
+                 FROM "${productTable}" pv
+                 JOIN assertion_vertex_subject ps ON ps.assertion_id = pv.assertion_id
+                 JOIN edge pe ON pe.id = ps.subject_edge_id
+                 WHERE pe.to_node = n.id AND pv.value = $1
+               )
+               AND EXISTS (
+                 SELECT 1
+                 FROM "${stateTable}" stv
+                 JOIN assertion_vertex_subject sts ON sts.assertion_id = stv.assertion_id
+                 JOIN edge ste ON ste.id = sts.subject_edge_id
+                 WHERE ste.to_node = n.id AND stv.value = $2
+               )
+               AND NOT EXISTS (
+                 SELECT 1
+                 FROM edge rep
+                 WHERE rep.from_node = n.id
+                   AND rep.entity_id = (SELECT id FROM entity WHERE name = 'system.unit-replacement')
+               )`,
+        stageList === undefined ? [options.product, options.state] : [options.product, options.state, stageList],
+      ),
+    );
+    const current: Identity[] = held.rows.map(row => ({ id: Number(row.id), uid: row.uid, key: row.key }));
+    if (current.length === 0) return [];
+    const stageSet = stageList === undefined ? undefined : new Set(stageList);
+    const matching = (await readAssertions(tx, 'vertex', 'system.unit', fields.unit, { ...fillStateSelection, identities: current }))
+      .filter(row =>
+        row.values['product_name'] === options.product
+        && row.values['state'] === options.state
+        && (stageSet === undefined || stageSet.has(text(row.values['stage_name']))),
+      );
+    return (await unitRecords(tx, matching))
+      .sort((a, b) => byCodePoint(a.unitId, b.unitId) || a.generation - b.generation);
   });
 }
 export async function advanceUnitIn(tx:SqlExecutor,options:{readonly unitId:string;readonly event:UnitAdvanceEvent;readonly actingRunId?:string;readonly trackChangeHistory?:true},context?:GraphWriteContext):Promise<StoreStep<UnitRecord,UnitState>>{
