@@ -4356,62 +4356,67 @@ export class KnowledgeProduct {
     const started = performance.now();
     const settings = read.manifest.problems ?? defaultSettings();
     const ruleLabel = settings.rules[rule]?.label;
-    const budget = this.problemReadBudget(started);
-    const bound = boundedReadOwner(owner, { deadlineMs: budget, connections: PROBLEMS_CONNECTIONS, share: this.problemsConnections });
     try {
-      const kinds = graphKindsOf(read.manifest);
-      const graph = new GraphReader(bound.owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(read.manifest), read.manifest);
-      if (rule === 'evidence-applicability') {
-        // Targeted O(1) lookup by rule and id: works on cold cache without triggering full summary.
-        const dismissals = await graphProblemDismissals(graph);
-        const dismissed = new Set(dismissals.map((item) => item.id));
-        const found = await findEvidenceProblemById({ owner: bound.owner, manifest: read.manifest, settings, dismissed, id });
+      const budget = this.problemReadBudget(started);
+      const bound = boundedReadOwner(owner, { deadlineMs: budget, connections: PROBLEMS_CONNECTIONS, share: this.problemsConnections });
+      try {
+        const kinds = graphKindsOf(read.manifest);
+        const graph = new GraphReader(bound.owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(read.manifest), read.manifest);
+        if (rule === 'evidence-applicability') {
+          // Targeted O(1) lookup by rule and id: works on cold cache without triggering full summary.
+          const dismissals = await graphProblemDismissals(graph);
+          const dismissed = new Set(dismissals.map((item) => item.id));
+          const found = await findEvidenceProblemById({ owner: bound.owner, manifest: read.manifest, settings, dismissed, id });
+          if (found === undefined) return undefined;
+          const problem = withTaskLink ? (await linkProblemsSlice([found], graph, read.manifest))[0]! : found;
+          return { problem, ...(ruleLabel === undefined ? {} : { label: { ...ruleLabel } }) };
+        }
+        // For non-evidence rules: use warm cache if available, otherwise collect ONLY non-evidence rules (never evidence-applicability).
+        const key = await this.problemsKey(undefined, bound.owner);
+        let found: Problem | undefined;
+        let categoryLabel: Readonly<Record<string, string>> | undefined = ruleLabel;
+        if (this.problemsSummaryCache?.key === key) {
+          found = this.problemsSummaryCache.otherProblems.find((candidate) => candidate.id === id);
+          if (found !== undefined) {
+            categoryLabel = this.problemsSummaryCache.summary.categories.find((category) => category.rule === found!.rule)?.label ?? ruleLabel;
+          }
+        } else {
+          const repository = this.singleRepository(read.manifest);
+          const question = questionProjection(read.manifest);
+          const dismissals = await graphProblemDismissals(graph);
+          const dismissed = new Set(dismissals.map((item) => item.id));
+          let resolver: Promise<Resolver> | undefined;
+          const openResolver = async (): Promise<Resolver> => {
+            const [markdownRead, documents] = await allOrFirst([
+              graphMarkdownEntities(graph, pageOpinionKinds(read.manifest, kinds.generated)), documentOpinions(graph, read.manifest),
+            ] as const);
+            return new Resolver({ graph, documents, markdown: new Map(markdownRead.entities.map(entity => [entity.id, entity])),
+              declared: kind => read.manifest.kinds.has(kind), repositories: () => [...this.pins.keys()].sort(byCodePoint), locate: () => undefined });
+          };
+          const collected = await collectNonEvidenceProblems({
+            productFolder: this.options.productFolder, owner: bound.owner, manifest: read.manifest, graph,
+            findingKinds: [...read.manifest.kinds.values()].filter((kind) => kind.findings === true).map((kind) => kind.name).sort(),
+            settings,
+            ...(repository === undefined ? {} : { repository }),
+            resolve: async url => (await (resolver ??= openResolver())).resolve(url), findings: read.manifest.findings,
+            ...(this.writer.plan === undefined ? {} : { unplaced: this.writer.plan.unplaced }),
+            dismissed,
+            ...(question === undefined ? {} : { agentQuestions: await bound.owner.transaction('snapshot', async executor => await readWaitingQuestions(executor, question, { contract: graphContractOf(read.manifest), limit: WAITING_QUESTIONS_SHOWN })) }),
+          });
+          found = collected.problems.find((candidate) => candidate.id === id);
+          if (found !== undefined) {
+            categoryLabel = collected.categories.find((category) => category.rule === found!.rule)?.label ?? ruleLabel;
+          }
+        }
         if (found === undefined) return undefined;
         const problem = withTaskLink ? (await linkProblemsSlice([found], graph, read.manifest))[0]! : found;
-        return { problem, ...(ruleLabel === undefined ? {} : { label: { ...ruleLabel } }) };
+        return { problem, ...(categoryLabel === undefined ? {} : { label: categoryLabel }) };
+      } finally {
+        await bound.close();
       }
-      // For non-evidence rules: use warm cache if available, otherwise collect ONLY non-evidence rules (never evidence-applicability).
-      const key = await this.problemsKey(undefined, owner);
-      let found: Problem | undefined;
-      let categoryLabel: Readonly<Record<string, string>> | undefined = ruleLabel;
-      if (this.problemsSummaryCache?.key === key) {
-        found = this.problemsSummaryCache.otherProblems.find((candidate) => candidate.id === id);
-        if (found !== undefined) {
-          categoryLabel = this.problemsSummaryCache.summary.categories.find((category) => category.rule === found!.rule)?.label ?? ruleLabel;
-        }
-      } else {
-        const repository = this.singleRepository(read.manifest);
-        const question = questionProjection(read.manifest);
-        const dismissals = await graphProblemDismissals(graph);
-        const dismissed = new Set(dismissals.map((item) => item.id));
-        let resolver: Promise<Resolver> | undefined;
-        const openResolver = async (): Promise<Resolver> => {
-          const [markdownRead, documents] = await allOrFirst([
-            graphMarkdownEntities(graph, pageOpinionKinds(read.manifest, kinds.generated)), documentOpinions(graph, read.manifest),
-          ] as const);
-          return new Resolver({ graph, documents, markdown: new Map(markdownRead.entities.map(entity => [entity.id, entity])),
-            declared: kind => read.manifest.kinds.has(kind), repositories: () => [...this.pins.keys()].sort(byCodePoint), locate: () => undefined });
-        };
-        const collected = await collectNonEvidenceProblems({
-          productFolder: this.options.productFolder, owner: bound.owner, manifest: read.manifest, graph,
-          findingKinds: [...read.manifest.kinds.values()].filter((kind) => kind.findings === true).map((kind) => kind.name).sort(),
-          settings,
-          ...(repository === undefined ? {} : { repository }),
-          resolve: async url => (await (resolver ??= openResolver())).resolve(url), findings: read.manifest.findings,
-          ...(this.writer.plan === undefined ? {} : { unplaced: this.writer.plan.unplaced }),
-          dismissed,
-          ...(question === undefined ? {} : { agentQuestions: await bound.owner.transaction('snapshot', async executor => await readWaitingQuestions(executor, question, { contract: graphContractOf(read.manifest), limit: WAITING_QUESTIONS_SHOWN })) }),
-        });
-        found = collected.problems.find((candidate) => candidate.id === id);
-        if (found !== undefined) {
-          categoryLabel = collected.categories.find((category) => category.rule === found!.rule)?.label ?? ruleLabel;
-        }
-      }
-      if (found === undefined) return undefined;
-      const problem = withTaskLink ? (await linkProblemsSlice([found], graph, read.manifest))[0]! : found;
-      return { problem, ...(categoryLabel === undefined ? {} : { label: categoryLabel }) };
-    } finally {
-      await bound.close();
+    } catch (error) {
+      if (!isReadBound(error)) throw error;
+      throw new LoopRefusal(504, `the problems did not finish within ${String(this.readDeadlineMs)} ms; open the page again to read them`);
     }
   }
 
