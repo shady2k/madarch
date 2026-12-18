@@ -8,11 +8,27 @@
  * matches. The graph's own corpus is `pinnedTextCorpusIn`, covered by the store's record reads.
  */
 import { expect, test } from 'bun:test';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createTestDatabaseOwner } from './test-database.js';
+import { countStatements } from './sql-statements.js';
+import { seedRepositoryPlugins } from './enabled-plugins-fixture.js';
+import { restrictRepositoryDeclarations } from './repository-contract-fixture.js';
+import { bindTestWriteCapability } from './write-capability-fixture.js';
+import { gitEnv } from './git-env.js';
+import { SAMPLE_IDENTITY } from './knowledge-fixture.js';
+import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
+import { withManifestContract } from '../src/graph/manifest-contract.js';
+import { publishValidatedManifests, validateProductManifests, type ValidatedManifests } from '../src/graph/manifest-publication.js';
+import { publishGraphDrafts } from '../src/graph/write.js';
+import { advanceRunIn, createRunIn, fillEdge, putFillVertexIn, readRunGraphUidIn } from '../src/graph/fill-state.js';
+import { newUid } from '../src/graph/uid.js';
 import type { PinnedFileFact } from '../src/graph/records.js';
 import type { FileTextResult } from '../src/knowledge/file-text-shape.js';
 import {
-  buildPinnedTextRevision, pinnedTextPublicationOf, type PinnedTextBuildJob, type PinnedTextCorpusSource,
+  buildPinnedTextRevision, graphPinnedTextCorpus, pinnedTextPublicationOf, type PinnedTextBuildJob, type PinnedTextCorpusSource,
 } from '../src/knowledge/pinned-text-build.js';
 import {
   readResolvedPinnedText, resolvePinnedText, type PinnedTextReadOptions, type PinnedTextScope,
@@ -72,6 +88,13 @@ function reader(bytes: Readonly<Record<string, string>>, overrides: Readonly<Rec
   };
 }
 
+/** Number of publication headers stored for `revision`. */
+async function publicationCount(owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>, revision: string): Promise<number> {
+  const held = await owner.run(tx => tx.query<{ count: number }>(
+    'SELECT count(*)::int AS count FROM pinned_text_publication WHERE source_revision = $1', [revision]));
+  return held.rows[0]?.count ?? 0;
+}
+
 /** The snapshot and job a scope resolves to, from the same corpus the read gate would use. */
 async function plan(owner: Awaited<ReturnType<typeof createTestDatabaseOwner>>, corpus: PinnedTextCorpusSource): Promise<PinnedTextBuildJob> {
   const answer = await owner.transaction('snapshot', async transaction =>
@@ -101,9 +124,15 @@ test('a build reads each missing blob once, stages and seals, and a search finds
     expect((await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'ph', 10, corpus))).matches.map(match => match.uid))
       .toEqual(['uid:README.md']);
 
-    // A second build of the same revision reads nothing: the revision is content-addressed and already sealed.
+    // A second build of the same revision reads nothing and invokes corpus 0 times: already sealed.
     const again = reader(bytes);
-    expect(await buildPinnedTextRevision(owner, job, { readBlob: again.readBlob, corpus })).toBe('sealed');
+    let againCorpusCalls = 0;
+    const countedAgainCorpus: PinnedTextCorpusSource = async (tx, repos) => {
+      againCorpusCalls += 1;
+      return await corpus(tx, repos);
+    };
+    expect(await buildPinnedTextRevision(owner, job, { readBlob: again.readBlob, corpus: countedAgainCorpus })).toBe('sealed');
+    expect(againCorpusCalls).toBe(0);
     expect(again.reads).toEqual([]);
   } finally { await owner.close(); }
 }, 120_000);
@@ -200,7 +229,8 @@ test('a job the graph overtook seals nothing and a superseded revision is droppe
     const after = corpusOf([file('README.md', 'blob-two')], 'commit-b');
     const stale = reader({ 'blob-one': 'one\n' });
     expect(await buildPinnedTextRevision(owner, move, { readBlob: stale.readBlob, corpus: after })).toBe('stale');
-    expect(stale.reads).toEqual([]);
+    expect(await publicationCount(owner, move.revision)).toBe(0);
+    expect(await owner.transaction('snapshot', tx => pinnedTextIndex.stateIn(tx, pinnedTextPublicationOf(move)))).toBe('absent');
 
     // A newer ready publication takes the domain before the older job seals: the older staging is dropped, not sealed.
     // The seal writes the request moment its job carries as the publication's ready moment, and a plan reads that
@@ -212,9 +242,7 @@ test('a job the graph overtook seals nothing and a superseded revision is droppe
     const newer = { ...await plan(owner, corpusOf([file('README.md', 'blob-two')])), requestedAt: requestedAt + 1 };
     expect(await buildPinnedTextRevision(owner, newer, { readBlob: reader({ 'blob-two': 'two\n' }).readBlob, corpus: corpusOf([file('README.md', 'blob-two')]) })).toBe('sealed');
     expect(await buildPinnedTextRevision(owner, older, { readBlob: reader({ 'blob-one': 'one\n' }).readBlob, corpus: corpusOf([file('README.md', 'blob-one')]) })).toBe('superseded');
-    const held = await owner.run(tx => tx.query<{ count: number }>(
-      'SELECT count(*)::int AS count FROM pinned_text_publication WHERE source_revision = $1', [older.revision]));
-    expect(held.rows[0]?.count).toBe(0);
+    expect(await publicationCount(owner, older.revision)).toBe(0);
     const found = await owner.transaction('snapshot', async transaction => await readPinnedTextIn(transaction, SCOPE, 'two', 10, corpusOf([file('README.md', 'blob-two')])));
     expect(found.matches.map(match => match.path)).toEqual(['README.md']);
   } finally { await owner.close(); }
@@ -327,10 +355,7 @@ test('a repository that moved to another commit makes the job stale even when no
     const bytes = reader({ 'blob-readme': 'alpha\n' });
     // The pin moved while the job waited; the same bytes are not proof that the pin is the one the job planned.
     expect(await buildPinnedTextRevision(owner, job, { readBlob: bytes.readBlob, corpus: corpusOf(files, 'commit-b') })).toBe('stale');
-    expect(bytes.reads).toEqual([]);
-    const held = await owner.run(tx => tx.query<{ count: number }>(
-      'SELECT count(*)::int AS count FROM pinned_text_publication WHERE source_revision = $1', [job.revision]));
-    expect(held.rows[0]?.count).toBe(0);
+    expect(await publicationCount(owner, job.revision)).toBe(0);
   } finally { await owner.close(); }
 }, 120_000);
 
@@ -440,22 +465,248 @@ test('buildPinnedTextRevision refuses to seal an incomplete corpus initially or 
     const complete = corpusOf([file('README.md', 'blob-one')]);
     const job = await plan(owner, complete);
 
-    // Case 1: corpus already incomplete when build begins -> stale, reads 0 blobs, seals nothing.
+    // Case 1: corpus already incomplete when build begins -> stale, seals nothing and writes no publication.
     const incompleteCorpus: PinnedTextCorpusSource = async (tx, repos) => ({ ...(await complete(tx, repos)), incomplete: true });
     const first = reader({ 'blob-one': 'alpha\n' });
     expect(await buildPinnedTextRevision(owner, job, { readBlob: first.readBlob, corpus: incompleteCorpus })).toBe('stale');
-    expect(first.reads).toEqual([]);
-
-    // Case 2: corpus becomes incomplete while blobs are being read -> stale before seal, publication stays unready.
-    let checks = 0;
-    const flippingCorpus: PinnedTextCorpusSource = async (tx, repos) => {
-      checks += 1;
-      const base = await complete(tx, repos);
-      return checks >= 2 ? { ...base, incomplete: true } : base;
-    };
-    const second = reader({ 'blob-one': 'alpha\n' });
-    expect(await buildPinnedTextRevision(owner, job, { readBlob: second.readBlob, corpus: flippingCorpus })).toBe('stale');
-    expect(second.reads).toEqual(['blob-one']);
+    expect(await publicationCount(owner, job.revision)).toBe(0);
     expect(await owner.transaction('snapshot', tx => pinnedTextIndex.stateIn(tx, pinnedTextPublicationOf(job)))).toBe('absent');
+
+    // Case 2: corpus becomes incomplete while blobs are being read -> single check after read returns stale, publication stays absent.
+    const midComplete = corpusOf([file('README.md', 'blob-two')]);
+    const midJob = await plan(owner, midComplete);
+    let blobRead = false;
+    let midCorpusCalls = 0;
+    const flippingCorpus: PinnedTextCorpusSource = async (tx, repos) => {
+      midCorpusCalls += 1;
+      const base = await midComplete(tx, repos);
+      return blobRead ? { ...base, incomplete: true } : base;
+    };
+    const second = reader({ 'blob-two': 'alpha\n' });
+    expect(await buildPinnedTextRevision(owner, midJob, {
+      readBlob: async ask => {
+        const answer = await second.readBlob(ask);
+        blobRead = true;
+        return answer;
+      },
+      corpus: flippingCorpus,
+    })).toBe('stale');
+    expect(midCorpusCalls).toBe(1);
+    expect(second.reads).toEqual(['blob-two']);
+    expect(await publicationCount(owner, midJob.revision)).toBe(0);
+    expect(await owner.transaction('snapshot', tx => pinnedTextIndex.stateIn(tx, pinnedTextPublicationOf(midJob)))).toBe('absent');
   } finally { await owner.close(); }
+}, 120_000);
+
+
+interface CounterSample {
+  readonly corpusCalls: number;
+  readonly reads: readonly string[];
+  readonly statements: number;
+  readonly rows: number;
+  readonly bySpan: ReadonlyMap<string, number>;
+}
+
+/** Measures repeat ready-index builds and small-edit builds over a real PostgreSQL graph with `unaffectedCount` unrelated published generations/records. */
+async function measureRealCorpusBuild(
+  folder: string, productName: string, validated: ValidatedManifests,
+  contract: ReturnType<typeof withManifestContract>, unaffectedCount: number,
+): Promise<{
+  readonly readyRepeat: CounterSample;
+  readonly smallEdit: CounterSample;
+  readonly repeatAfterEdit: CounterSample;
+  readonly singleCorpusWalk: { readonly statements: number; readonly rows: number };
+}> {
+  const owner = await createTestDatabaseOwner({ graphContract: contract });
+  try {
+    await publishValidatedManifests(owner, validated, contract);
+    const prod = { producer: 'git', producerVersion: '1' };
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      const dirVertices = Array.from({ length: unaffectedCount }, (_, i) => ({
+        kind: 'code.directory',
+        key: { path: `pkg-${i}` },
+        keyEdges: { 'code.directory-repository': { kind: 'code.repository', key: { name: 'shop' } } },
+        values: { path: `pkg-${i}` },
+        ...prod,
+      }));
+      const dirEdges = Array.from({ length: unaffectedCount }, (_, i) => ({
+        kind: 'code.directory-repository',
+        from: { kind: 'code.directory', key: { path: `pkg-${i}` }, keyEdges: { 'code.directory-repository': { kind: 'code.repository', key: { name: 'shop' } } } },
+        to: { kind: 'code.repository', key: { name: 'shop' } },
+        ...prod,
+      }));
+      await publishGraphDrafts(tx, contract, {
+        vertices: [
+          { kind: 'code.repository', key: { name: 'shop' }, values: { name: 'shop' }, ...prod },
+          { kind: 'code.commit', key: { hash: 'commit-1' }, values: { hash: 'commit-1' }, ...prod },
+          { kind: 'code.file', key: { path: 'README.md' }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'shop' } } }, values: { path: 'README.md', mode: '100644', blob: 'blob-readme-1', form: 'text', bytes: 15 }, ...prod },
+          { kind: 'code.file', key: { path: 'src/app.ts' }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'shop' } } }, values: { path: 'src/app.ts', mode: '100644', blob: 'blob-app-1', form: 'text', bytes: 30 }, ...prod },
+          ...dirVertices,
+        ],
+        edges: [
+          { kind: 'code.as-is', from: { kind: 'code.repository', key: { name: 'shop' } }, to: { kind: 'code.commit', key: { hash: 'commit-1' } }, values: {}, ...prod },
+          { kind: 'code.file-repository', from: { kind: 'code.file', key: { path: 'README.md' }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'shop' } } } }, to: { kind: 'code.repository', key: { name: 'shop' } }, values: {}, ...prod },
+          { kind: 'code.file-repository', from: { kind: 'code.file', key: { path: 'src/app.ts' }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'shop' } } } }, to: { kind: 'code.repository', key: { name: 'shop' } }, values: {}, ...prod },
+          ...dirEdges,
+        ],
+        removals: [],
+      });
+
+      await createRunIn(tx, { runId: 'run-1', product: productName, at: 1 });
+      await advanceRunIn(tx, { runId: 'run-1', event: { type: 'plan', at: 2, configuration: 'cfg-1' } });
+      await advanceRunIn(tx, { runId: 'run-1', event: { type: 'start', at: 3, stages: 1 } });
+      const runUid = (await readRunGraphUidIn(tx, 'run-1'))!;
+      const writeUnit = async (unitName: string, scope: string, generation: number) => {
+        const uid = newUid();
+        await putFillVertexIn(tx, 'system.unit', uid, {
+          unit_name: unitName, product_name: productName, stage_name: 'plugin-turns', scope, generation,
+          state: 'published', inputs_digest: `d-${generation}`, fence: 0, attempt: 0, retries_left: 0,
+          retry_at: null, replacement_generation: null, skipped_because: null, published_at: 4 + generation,
+          stale_at: null, updated_at: 4 + generation, outcome: 'completed', end_state: 'complete', problems: 0,
+        }, [fillEdge('system.unit-run', 'system.unit', uid, 'system.run', runUid)]);
+      };
+      await writeUnit('plugin-turns/code.repository', 'code.repository', 1);
+      await writeUnit('plugin-turns/code.file', 'code.file', 1);
+      for (let i = 1; i <= unaffectedCount; i += 1) {
+        await writeUnit(`plugin-turns/code.directory:pkg-${i}`, 'code.directory', i);
+      }
+      await advanceRunIn(tx, { runId: 'run-1', event: { type: 'complete', at: 100, evidence: { runnable: 0, inFlight: 0, waiting: 0, coverageMet: true } } });
+    });
+
+    for (let i = 1; i <= unaffectedCount; i += 1) {
+      const pub = { domain: 'fill:fixture', pins: `shop=hist-${i}`, sourceRevision: `rev-hist-${i}`, requestedAt: new Date(1000 + i) };
+      await pinnedTextIndex.stage(owner, pub, [{ uid: `uid:hist-${i}`, commit: `hist-${i}`, path: 'README.md', repository: 'shop', omission: 'PINNED_TEXT_POLICY_EXCLUDED' }]);
+      await pinnedTextIndex.seal(owner, pub);
+    }
+
+    const scope: PinnedTextScope = {
+      domain: 'fill:fixture', product: folder, roots: { shop: join(folder, 'repos/shop') }, repositories: ['shop'],
+    };
+    const res1 = await owner.transaction('snapshot', tx => resolvePinnedText(tx, scope));
+    expect(res1.build).toBeDefined();
+    expect(await buildPinnedTextRevision(owner, res1.build!, {
+      readBlob: reader({ 'blob-readme-1': 'initial readme\n', 'blob-app-1': 'export const tokenBefore = 1;\n' }).readBlob,
+    })).toBe('sealed');
+
+    const tally = countStatements(owner);
+    let corpusCalls = 0;
+    const countedCorpus: PinnedTextCorpusSource = async (tx, repos) => {
+      corpusCalls += 1;
+      return await graphPinnedTextCorpus(tx, repos);
+    };
+
+    corpusCalls = 0;
+    tally.reset();
+    const readyReader = reader({});
+    expect(await buildPinnedTextRevision(owner, res1.build!, { readBlob: readyReader.readBlob, corpus: countedCorpus })).toBe('sealed');
+    const readyRepeat: CounterSample = {
+      corpusCalls, reads: [...readyReader.reads], statements: tally.statements, rows: tally.rows, bySpan: tally.bySpan(),
+    };
+
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, {
+        vertices: [
+          { kind: 'code.commit', key: { hash: 'commit-2' }, values: { hash: 'commit-2' }, ...prod },
+          { kind: 'code.file', key: { path: 'src/app.ts' }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'shop' } } }, values: { path: 'src/app.ts', mode: '100644', blob: 'blob-app-2', form: 'text', bytes: 36 }, ...prod },
+        ],
+        edges: [
+          { kind: 'code.as-is', from: { kind: 'code.repository', key: { name: 'shop' } }, to: { kind: 'code.commit', key: { hash: 'commit-2' } }, values: {}, ...prod },
+        ],
+        removals: [],
+        edgeRemovals: [
+          { kind: 'code.as-is', from: { kind: 'code.repository', key: { name: 'shop' } }, to: { kind: 'code.commit', key: { hash: 'commit-1' } }, ...prod },
+        ],
+      });
+    });
+
+    const res2 = await owner.transaction('snapshot', tx => resolvePinnedText(tx, scope));
+    expect(res2.build).toBeDefined();
+
+    tally.reset();
+    await owner.transaction('snapshot', tx => graphPinnedTextCorpus(tx, ['shop']));
+    const singleCorpusWalk = { statements: tally.statements, rows: tally.rows };
+
+    corpusCalls = 0;
+    tally.reset();
+    const editReader = reader({ 'blob-app-2': 'export const uniqueEditedToken = 42;\n' });
+    expect(await buildPinnedTextRevision(owner, res2.build!, { readBlob: editReader.readBlob, corpus: countedCorpus })).toBe('sealed');
+    const smallEdit: CounterSample = {
+      corpusCalls, reads: [...editReader.reads], statements: tally.statements, rows: tally.rows, bySpan: tally.bySpan(),
+    };
+
+    const found = await owner.transaction('snapshot', async tx => {
+      const resolved = await resolvePinnedText(tx, scope);
+      return await readResolvedPinnedText(tx, resolved, 'uniqueEditedToken', 10);
+    });
+    expect(found.coverage).toBe('complete');
+    expect(found.total).toBe(1);
+    expect(found.matches.map(match => match.path)).toEqual(['src/app.ts']);
+
+    corpusCalls = 0;
+    tally.reset();
+    const repeatReader = reader({});
+    expect(await buildPinnedTextRevision(owner, res2.build!, { readBlob: repeatReader.readBlob, corpus: countedCorpus })).toBe('sealed');
+    const repeatAfterEdit: CounterSample = {
+      corpusCalls, reads: [...repeatReader.reads], statements: tally.statements, rows: tally.rows, bySpan: tally.bySpan(),
+    };
+
+    return { readyRepeat, smallEdit, repeatAfterEdit, singleCorpusWalk };
+  } finally { await owner.close(); }
+}
+
+test('ready repeat skips corpus (0 calls) and a small edit runs 1 corpus walk without growing on unaffected published generations', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'madarch-pinned-counters-'));
+  const productName = 'pinned-counters';
+  try {
+    mkdirSync(join(folder, 'repos/shop'), { recursive: true });
+    writeFileSync(join(folder, 'workspace.yaml'), `schemaVersion: 1\nid: 8a1c6f2e-4f2b-4b8a-9f7e-1a2b3c4d5e6f\nname: ${productName}\nrepos:\n  - name: shop\n    url: file://${join(folder, 'repos/shop')}\n`);
+    seedRepositoryPlugins(folder);
+    restrictRepositoryDeclarations(folder);
+    execFileSync('git', ['init', '-q'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
+    execFileSync('git', ['add', '-A'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
+    execFileSync('git', ['commit', '-qm', 'fixture'], { cwd: folder, env: gitEnv(SAMPLE_IDENTITY) });
+
+    const validated = validateProductManifests(folder);
+    if (!validated.ok || validated.value === undefined) throw new Error('invalid fixture manifest');
+    const contract = withManifestContract(graphContractOf(validated.value.manifest));
+
+    const small = await measureRealCorpusBuild(folder, productName, validated.value, contract, 2);
+    const large = await measureRealCorpusBuild(folder, productName, validated.value, contract, 20);
+
+    for (const sample of [small, large]) {
+      expect(sample.readyRepeat.corpusCalls).toBe(0);
+      expect(sample.readyRepeat.reads).toEqual([]);
+      expect(sample.readyRepeat.statements).toBe(1);
+      expect(sample.readyRepeat.rows).toBe(1);
+      expect(Object.fromEntries(sample.readyRepeat.bySpan)).toEqual({ 'db.pinned-text.state': 1 });
+
+      expect(sample.repeatAfterEdit.corpusCalls).toBe(0);
+      expect(sample.repeatAfterEdit.reads).toEqual([]);
+      expect(sample.repeatAfterEdit.statements).toBe(1);
+      expect(sample.repeatAfterEdit.rows).toBe(1);
+
+      expect(sample.smallEdit.corpusCalls).toBe(1);
+      expect(sample.smallEdit.reads).toEqual(['blob-app-2']);
+      expect(sample.smallEdit.bySpan.get('graph.records.batch')).toBe(7);
+      expect(sample.smallEdit.bySpan.get('graph.fill.readPinnedTextFillIncomplete')).toBe(2);
+      expect(sample.smallEdit.statements).toBeLessThan(sample.singleCorpusWalk.statements * 2);
+      expect(sample.smallEdit.rows).toBeLessThan(sample.singleCorpusWalk.rows * 2);
+    }
+
+    // Growing unaffected published generations/records from 2 to 20 adds neither extra SQL statements nor extra rows.
+    expect(large.smallEdit.statements).toBe(small.smallEdit.statements);
+    expect(large.smallEdit.rows).toBe(small.smallEdit.rows);
+    console.log('PINNED_TEXT_AFTER', JSON.stringify({
+      small: {
+        readyRepeat: { corpusCalls: small.readyRepeat.corpusCalls, statements: small.readyRepeat.statements, rows: small.readyRepeat.rows },
+        smallEdit: { corpusCalls: small.smallEdit.corpusCalls, statements: small.smallEdit.statements, rows: small.smallEdit.rows, singleCorpusWalk: small.singleCorpusWalk, bySpan: Object.fromEntries(small.smallEdit.bySpan) },
+      },
+      large: {
+        readyRepeat: { corpusCalls: large.readyRepeat.corpusCalls, statements: large.readyRepeat.statements, rows: large.readyRepeat.rows },
+        smallEdit: { corpusCalls: large.smallEdit.corpusCalls, statements: large.smallEdit.statements, rows: large.smallEdit.rows, singleCorpusWalk: large.singleCorpusWalk, bySpan: Object.fromEntries(large.smallEdit.bySpan) },
+      },
+    }));
+  } finally { rmSync(folder, { recursive: true, force: true }); }
 }, 120_000);
