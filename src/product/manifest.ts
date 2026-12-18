@@ -1293,10 +1293,12 @@ function decemberQueueUpgrade(folder: string, catalogPath: string, document: Doc
   if (held.equals(Buffer.from(currentTask))) return [];
   const oldTask = createHash('sha256').update(held).digest('hex') ===
     '565cf46f82eb4e6a92a4a94c4efc6888057f4b83a0a5d502fb8819d14e8dfbd4';
-  if (!oldTask && QUEUE_ROLES.every(role => document.hasIn(['semantic-bindings', role]))) return [];
+  const details = parseDocument(held.toString('utf8')).get('details', true);
+  if (!oldTask && (QUEUE_ROLES.every(role => document.hasIn(['semantic-bindings', role])) ||
+      (isSeq(details) && details.items.some(detail => isMap(detail) && detail.has('transitions') && detail.has('queue'))))) return [];
 
   const paths = workingTreeFiles(folder).filesBelow('madarch/kinds')
-    .filter(path => kindDeclarationAtPath(path) !== undefined && !DECEMBER_QUEUE_KINDS.some(added => added === path))
+    .filter(path => kindDeclarationAtPath(path) !== undefined && !(oldTask && DECEMBER_QUEUE_KINDS.some(added => added === path)))
     .sort(byCodePoint);
   if (createHash('sha256').update(paths.join('\n')).digest('hex') !==
       '130c176a662c5585713c05ca227f35550ee47e4cff70603a69da15b7e6d8c8d6') {
@@ -1325,6 +1327,11 @@ function addDecemberQueueMetadata(document: Document, starter: Document, catalog
   const urgency = starter.getIn(['semantic-bindings', 'work-queue', 'values', 'urgency', 'valueSet']);
   if (typeof urgency !== 'string' || template.values[urgency] === undefined) {
     throw new Error(`${catalogPath}:1: the starter queue has no urgency value set`);
+  }
+  for (const section of ['values', 'semantic-bindings']) {
+    const node = document.get(section, true);
+    if (isEmptyYamlNode(node)) document.set(section, new YAMLMap());
+    else if (!isMap(node)) throw new Error(`${catalogPath}:1: the December queue upgrade requires ${section} to be a YAML mapping`);
   }
   for (const name of [urgency, 'task-status']) {
     if (!document.hasIn(['values', name])) document.setIn(['values', name], template.values[name]);
@@ -1485,8 +1492,9 @@ export function updateProductCatalogue(options: {
     return { prints, errors, exit: errors.length === 0 ? 0 : 1 };
   }
 
-  let metadataPrints = options.kindsOnly === true ? [] : collectCatalogueMetadataChanges(document, starterCatalogue, folder, updates);
-  if (metadataPrints.length > 0 || dependencies.changed || inspected.updates.length > 0) {
+  let metadataNotes: string[] = [];
+  let metadataPrints = options.kindsOnly === true ? [] : collectCatalogueMetadataChanges(document, starterCatalogue, folder, updates, metadataNotes);
+  if (metadataPrints.length > 0 || dependencies.changed || updates.length > 0) {
     try {
       if (entryAtPath()?.isFile() !== true || !ownDirectory() || !readCatalogBytes().equals(heldBytes)) {
         prints.push(`${catalogPath}:1: skipped catalogue update: declaration changed during the update`);
@@ -1525,7 +1533,7 @@ export function updateProductCatalogue(options: {
       mode: initialEntry.mode & 0o777,
     }]);
     if (publication.exit !== 0) return publication;
-    return { ...publication, prints: [...prints, ...metadataPrints, ...dependencies.prints, ...publication.prints] };
+    return { ...publication, prints: [...prints, ...metadataNotes, ...metadataPrints, ...dependencies.prints, ...publication.prints] };
   }
 
   let finalDocument = document;
@@ -1547,7 +1555,8 @@ export function updateProductCatalogue(options: {
         errors.push(...dependencies.errors);
         return { prints, errors, exit: errors.length === 0 ? 0 : 1 };
       }
-      metadataPrints = options.kindsOnly === true ? [] : collectCatalogueMetadataChanges(finalDocument, starterCatalogue, folder, []);
+      metadataNotes = [];
+      metadataPrints = options.kindsOnly === true ? [] : collectCatalogueMetadataChanges(finalDocument, starterCatalogue, folder, [], metadataNotes);
       const again = introducedFindings(folder, finalDocument.toString({ lineWidth: 0 }), [], baseline);
       if (again.length > 0) {
         errors.push(...again.map(finding => `${finding.file}:${finding.line}: ${finding.message}`));
@@ -1577,6 +1586,7 @@ export function updateProductCatalogue(options: {
     }
   }
 
+  prints.unshift(...metadataNotes);
   if (prints.length === 0 && errors.length === 0) {
     prints.push(options.kindsOnly === true ? 'Starter kind declarations: nothing changed'
       : 'madarch/catalog.yaml: every starter rule is declared; nothing changed');
@@ -1658,7 +1668,7 @@ function uncoveredConceptPrefixes(
     .map(([prefix, kind]) => ({ prefix, kind }));
 }
 
-function collectCatalogueMetadataChanges(document: Document, catalogue: string, folder: string, updates: readonly PendingStarterKindUpdate[]): string[] {
+function collectCatalogueMetadataChanges(document: Document, catalogue: string, folder: string, updates: readonly PendingStarterKindUpdate[], notes: string[]): string[] {
   if (!hasMapRoot(document)) return [];
   const problemsNode = isMap(document.contents) ? document.get('problems', true) : undefined;
   const canWriteProblems = isEmptyYamlNode(problemsNode) || isMap(problemsNode);
@@ -1671,8 +1681,8 @@ function collectCatalogueMetadataChanges(document: Document, catalogue: string, 
   const registry = starterRegistry(catalogue);
   const uncovered = uncoveredConceptPrefixes(document, registry, folder, updates);
   const registryPrints = uncovered.length > 0 ? [] : writeRegistry(document, registry);
-  const registryNotes = uncovered.map(({ prefix, kind }) =>
-    `madarch/catalog.yaml: skipped concept registry: kind "${kind}" uses prefix "${prefix}" that the product and starter registry do not declare`);
+  notes.push(...uncovered.map(({ prefix, kind }) =>
+    `madarch/catalog.yaml: skipped concept registry: kind "${kind}" uses prefix "${prefix}" that the product and starter registry do not declare`));
   if (missing.length > 0) {
     ensureMapRoot(document);
     if (!isMap(document.get('problems', true))) document.set('problems', new YAMLMap());
@@ -1703,7 +1713,7 @@ function collectCatalogueMetadataChanges(document: Document, catalogue: string, 
       else bindings.push(`madarch/catalog.yaml: declares semantic binding ${role} now`);
     }
   }
-  return [...missing.map(id => `madarch/catalog.yaml: declares ${id} now`), ...registryNotes, ...registryPrints, ...bindings];
+  return [...missing.map(id => `madarch/catalog.yaml: declares ${id} now`), ...registryPrints, ...bindings];
 }
 
 

@@ -8,7 +8,7 @@
  * product that declares either map keeps its own entries and gains only the starter's remaining ones.
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isMap, isSeq, parseDocument } from 'yaml';
@@ -437,33 +437,192 @@ describe('updating a product catalogue', () => {
     return product;
   }
 
-  test('a December starter with a conflicting queue declaration is left intact', () => {
+  function decemberQueueFixture() {
     const product = seededProduct();
-    for (const path of [
+    const removed = [
       'data/storage/code.trigger.yaml',
       'work/execution/native-task.yaml',
       'work/execution/work-order-exception.yaml',
-    ]) rmSync(join(product, 'madarch/kinds', path));
+      'work/execution/work-reservation.yaml',
+    ];
+    const absent = new Set(removed.map(path => path.split('/').at(-1)!.slice(0, -5)));
+    for (const path of removed) rmSync(join(product, 'madarch/kinds', path));
     const catalog = join(product, 'madarch/catalog.yaml');
-    const doc = parseDocument(withoutRegistry(readFileSync(catalog, 'utf8')));
-    for (const role of ['work-queue', 'work-queue-group', 'subtree-hold', 'priority-waiver']) {
-      doc.deleteIn(['semantic-bindings', role]);
-    }
-    const original = doc.toString({ lineWidth: 0 });
-    writeFileSync(catalog, original);
     const task = join(product, 'madarch/kinds/work/execution/task.yaml');
     const reservation = join(product, 'madarch/kinds/work/execution/work-reservation.yaml');
-    const collision = readFileSync(reservation, 'utf8') + '\n# Local declaration\n';
-    writeFileSync(reservation, collision);
+    const exception = join(product, 'madarch/kinds/work/execution/work-order-exception.yaml');
+    const doc = parseDocument(withoutRegistry(readFileSync(catalog, 'utf8')));
+    const roles = doc.get('semantic-bindings', true);
+    const edges = doc.get('edges', true);
+    if (!isMap(roles) || !isSeq(edges)) throw new Error('The starter fixture has no bindings or edges');
+    roles.items = roles.items.filter(({ key, value }) =>
+      !['work-queue', 'work-queue-group'].includes(String(key)) &&
+      !(isMap(value) && absent.has(String(value.get('kind')))));
+    edges.items = edges.items.filter(edge => {
+      if (!isMap(edge)) return true;
+      for (const side of ['from', 'to']) {
+        const endpoints = edge.get(side, true);
+        if (!isSeq(endpoints)) continue;
+        endpoints.items = endpoints.items.filter(kind => !absent.has(String(kind)));
+        if (endpoints.items.length === 0) return false;
+      }
+      return true;
+    });
+    doc.deleteIn(['mapping', 'beads']);
+    writeFileSync(catalog, doc.toString({ lineWidth: 0 }));
     writeFileSync(task, dec5Fixture('task'));
+    return { product, catalog, task, reservation, exception };
+  }
 
+  test('a December starter with a conflicting queue declaration is left intact', () => {
+    const { product, catalog, task, reservation, exception } = decemberQueueFixture();
+    const original = readFileSync(catalog, 'utf8');
+    const collision = CATALOG_FILES['work/execution/work-reservation.yaml']! + '\n# Local declaration\n';
+    writeFileSync(reservation, collision);
     const result = updateProductCatalogue({ productFolder: product });
     expect(result.exit).toBe(1);
     expect(result.errors).toContain(`${reservation}:1: the December queue upgrade conflicts with an existing declaration`);
     expect(readFileSync(catalog, 'utf8')).toBe(original);
     expect(readFileSync(task, 'utf8')).toBe(dec5Fixture('task'));
     expect(readFileSync(reservation, 'utf8')).toBe(collision);
-    expect(existsSync(join(product, 'madarch/kinds/work/execution/work-order-exception.yaml'))).toBe(false);
+    expect(existsSync(exception)).toBe(false);
+  });
+
+  test('migrates the December queue once, including empty YAML sections, and respects a later deletion and edit', () => {
+    const { product, catalog, task, reservation, exception } = decemberQueueFixture();
+    const doc = parseDocument(readFileSync(catalog, 'utf8'));
+    doc.set('values', null);
+    doc.set('semantic-bindings', null);
+    writeFileSync(catalog, doc.toString({ lineWidth: 0 }));
+    const epic = join(product, 'madarch/kinds/work/planning/epic.yaml');
+    const local = dec5Fixture('epic') + '\n# Local planning declaration\n';
+    writeFileSync(epic, local);
+
+    const update = () => updateProductCatalogue({ productFolder: product });
+    const first = update();
+    expect(first.errors).toEqual([]);
+    expect(first.exit).toBe(0);
+    expect(readFileSync(epic, 'utf8')).toBe(local);
+    const taskText = readFileSync(task, 'utf8');
+    expect(parseDocument(taskText).get('id')).toBe('practice.product-task');
+    expect(taskText).toContain('transitions:');
+    expect(existsSync(reservation)).toBe(true);
+    expect(existsSync(exception)).toBe(true);
+    const migrated = parseDocument(readFileSync(catalog, 'utf8'));
+    for (const role of ['work-queue', 'work-queue-group', 'subtree-hold', 'priority-waiver']) {
+      expect(migrated.hasIn(['semantic-bindings', role])).toBe(true);
+    }
+    expect(migrated.hasIn(['values', 'priority'])).toBe(true);
+    const inode = statSync(catalog).ino;
+    expect(update().exit).toBe(0);
+    expect(statSync(catalog).ino).toBe(inode);
+
+    rmSync(reservation);
+    migrated.deleteIn(['semantic-bindings', 'subtree-hold']);
+    writeFileSync(catalog, migrated.toString({ lineWidth: 0 }));
+    const localTask = taskText + '\n# Local task declaration\n';
+    writeFileSync(task, localTask);
+    expect(update().exit).toBe(0);
+    expect(existsSync(reservation)).toBe(false);
+    expect(readFileSync(task, 'utf8')).toBe(localTask);
+  });
+
+  test('skips a legacy queue when the December inventory cannot be verified', () => {
+    const { product, task, reservation, exception } = decemberQueueFixture();
+    rmSync(join(product, 'madarch/kinds/work/planning/epic.yaml'));
+    const result = updateProductCatalogue({ productFolder: product });
+    expect(result.exit).toBe(0);
+    expect(result.prints.join('\n')).toContain('skipped December queue upgrade: the starter declaration inventory does not match');
+    expect(readFileSync(task, 'utf8')).toBe(dec5Fixture('task'));
+    expect(existsSync(reservation)).toBe(false);
+    expect(existsSync(exception)).toBe(false);
+  });
+
+  test('refuses incompatible December queue metadata without writing dependencies', () => {
+    const { product, catalog, task, reservation, exception } = decemberQueueFixture();
+    const doc = parseDocument(readFileSync(catalog, 'utf8'));
+    for (const section of ['values', 'semantic-bindings']) {
+      const invalid = doc.clone();
+      invalid.set(section, []);
+      const before = invalid.toString({ lineWidth: 0 });
+      writeFileSync(catalog, before);
+      const result = updateProductCatalogue({ productFolder: product });
+      expect(result.exit).toBe(1);
+      expect(result.errors).toEqual([`${catalog}:1: the December queue upgrade requires ${section} to be a YAML mapping`]);
+      expect(readFileSync(catalog, 'utf8')).toBe(before);
+    }
+    expect(readFileSync(task, 'utf8')).toBe(dec5Fixture('task'));
+    expect(existsSync(reservation)).toBe(false);
+    expect(existsSync(exception)).toBe(false);
+  });
+
+  test('refuses a conflicting December role or a locally changed predecessor task', () => {
+    const { product, catalog, task, reservation, exception } = decemberQueueFixture();
+    const before = readFileSync(catalog, 'utf8');
+    const conflict = parseDocument(before);
+    conflict.setIn(['semantic-bindings', 'work-queue'], { kind: 'feature', fields: {} });
+    const conflicted = conflict.toString({ lineWidth: 0 });
+    writeFileSync(catalog, conflicted);
+    expect(updateProductCatalogue({ productFolder: product }).errors).toEqual([
+      `${catalog}:1: the December queue upgrade conflicts with semantic-bindings.work-queue`,
+    ]);
+    expect(readFileSync(catalog, 'utf8')).toBe(conflicted);
+    expect(readFileSync(task, 'utf8')).toBe(dec5Fixture('task'));
+    writeFileSync(catalog, before);
+    const local = dec5Fixture('task') + '\n# Local task declaration\n';
+    writeFileSync(task, local);
+    expect(updateProductCatalogue({ productFolder: product }).errors).toEqual([
+      `${task}:1: the December queue upgrade requires the unchanged starter task declaration`,
+    ]);
+    expect(readFileSync(catalog, 'utf8')).toBe(before);
+    expect(readFileSync(task, 'utf8')).toBe(local);
+    expect(existsSync(reservation)).toBe(false);
+    expect(existsSync(exception)).toBe(false);
+  });
+
+  test('does not restore a queue declaration deleted from the current starter', () => {
+    const product = seededProduct();
+    const catalog = join(product, 'madarch/catalog.yaml');
+    const path = join(product, 'madarch/kinds/work/execution/work-reservation.yaml');
+    const doc = parseDocument(readFileSync(catalog, 'utf8'));
+    doc.deleteIn(['semantic-bindings', 'subtree-hold']);
+    const before = doc.toString({ lineWidth: 0 });
+    writeFileSync(catalog, before);
+    rmSync(path);
+    const result = updateProductCatalogue({ productFolder: product });
+    expect(result.errors).toEqual([]);
+    expect(result.exit).toBe(0);
+    expect(existsSync(path)).toBe(false);
+    expect(readFileSync(catalog, 'utf8')).toBe(before);
+  });
+
+  test('rolls back a December queue upgrade when the reservation file appears during publication', () => {
+    const { product, catalog, task, reservation, exception } = decemberQueueFixture();
+    const before = readFileSync(catalog, 'utf8');
+    const script = `
+      import { mock } from 'bun:test';
+      import * as fs from 'node:fs';
+      const actual = { ...fs };
+      const [folder, reservation] = process.argv.slice(1);
+      mock.module('node:fs', () => ({
+        ...actual,
+        linkSync(source, target) {
+          if (target === reservation) actual.writeFileSync(target, '# Concurrent declaration\\n', { flag: 'wx' });
+          return actual.linkSync(source, target);
+        },
+      }));
+      const { updateProductCatalogue } = await import('./src/product/manifest.js');
+      console.log(JSON.stringify(updateProductCatalogue({ productFolder: folder })));
+    `;
+    const run = Bun.spawnSync([process.execPath, '-e', script, product, reservation], { cwd: process.cwd() });
+    expect(run.exitCode, run.stderr.toString()).toBe(0);
+    const result = JSON.parse(run.stdout.toString()) as { exit: number; errors: string[] };
+    expect(result.exit).toBe(1);
+    expect(result.errors.join('\n')).toContain(`${reservation}:1: could not publish the December queue upgrade`);
+    expect(readFileSync(catalog, 'utf8')).toBe(before);
+    expect(readFileSync(task, 'utf8')).toBe(dec5Fixture('task'));
+    expect(readFileSync(reservation, 'utf8')).toBe('# Concurrent declaration\n');
+    expect(existsSync(exception)).toBe(false);
   });
 
   test('updated Dec 5 catalogue serves the work list', async () => {
