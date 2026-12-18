@@ -276,13 +276,13 @@
     },
     {
       "path": "test/fill-updates-before-fill.test.ts",
-      "seconds": 73.2,
-      "reason": "red-defect",
-      "result": "red",
+      "seconds": 90.602,
+      "reason": "green-slow",
+      "result": "green",
       "owner": "madarch-x9a7",
-      "defect": "The repo-add-before-first-fill case expects every stored kind to be manifest metadata, product, value sets or the page template, but its row predicate is false.",
-      "replacement": "Read the actual baseline kinds explicitly and assert repo add advances only the approved metadata baseline, leaves content unfilled and creates no repository facts before Fill.",
-      "exit": "Rewrite test/fill-updates-before-fill.test.ts to cover the behavior above, pass the rewritten file and its affected cases in the blocking suite, then remove this entry after a green single-file run at or below 30 seconds."
+      "defect": "The case now passes on commit 73eb9932. It snapshots the actual node kinds and counts published by manifests, then asserts that repo add with the watch running keeps that exact baseline, leaves content unfilled, and writes no connected-repository or code facts before the first Fill. The standard runner measured the complete file 90.602 s alone (case 72766.43 ms, 19 expect() calls); this is the number test/single-file-timings.json holds.",
+      "replacement": "Keep the complete file in the required slow-files matrix while real store startup and manifest publication keep it over the 30 s bound; the case is its own subject and keeps every assertion.",
+      "exit": "Remove this entry only after a green complete-file runner measurement of test/fill-updates-before-fill.test.ts at or below 30 seconds, confirmed on a fresh run, with verified required-shard coverage; the required job that runs this file stays until then. The allowed-to-fail nightly / quarantine job is not coverage."
     },
     {
       "path": "test/fill-updates-run.test.ts",

@@ -106,14 +106,8 @@ test('repo add with the server running advances only the baseline before the fir
       expect(codeEdgeRows.rows).toEqual([]);
       expect(await repositoryFactsAll(owner)).toEqual([]);
 
-      // Node kinds and counts must remain identical to the actual startup baseline published by publishManifests.
-      const outsideBaseline = await owner.run((tx) =>
-        tx.query<KindCount>(
-          'SELECT k.name AS name, count(*)::int AS count FROM node n JOIN entity k ON k.id = n.entity_id WHERE NOT (k.name = ANY($1::text[])) GROUP BY k.name ORDER BY k.name COLLATE "C"',
-          [baseline.map((row) => row.name)],
-        ),
-      );
-      expect(outsideBaseline.rows).toEqual([]);
+      // Node kinds and counts must remain identical to the actual startup baseline published by publishManifests;
+      // a new kind or changed count fails this exact comparison with its name and count.
       expect(await readNodeKindCounts(owner)).toEqual(baseline);
     } finally {
       await owner.close();
