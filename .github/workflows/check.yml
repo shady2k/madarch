@@ -1,0 +1,37 @@
+name: kernel-v2-check
+
+on:
+  push:
+    branches: [kernel-v2]
+  pull_request:
+    branches: [kernel-v2]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install dependencies (frozen)
+        run: bun install --frozen-lockfile --registry https://registry.npmjs.org
+      - name: Format, lint, types, depcruise, knip, G1-G6, fixtures
+        run: bun run check
+      - name: G5 trusted base integrity check
+        run: |
+          BASE_SHA="$(git rev-parse origin/kernel-v2)"
+          BASE_DIR="$(mktemp -d)"
+          trap 'rm -rf "$BASE_DIR"' EXIT
+          git archive "$BASE_SHA" | tar -x -C "$BASE_DIR" 2>/dev/null || true
+          if [ -f "$BASE_DIR/gates/g5.ts" ]; then
+            ln -s "$PWD/node_modules" "$BASE_DIR/node_modules"
+            bun "$BASE_DIR/gates/g5.ts" --base "$BASE_DIR" --head "$PWD"
+          else
+            bun gates/g5.ts --base "$BASE_DIR" --head "$PWD" --bootstrap-check
+          fi

@@ -1,0 +1,35 @@
+{
+  "name": "madarch-kernel-v2",
+  "private": true,
+  "type": "module",
+  "prettier": {
+    "printWidth": 120
+  },
+  "workspaces": [
+    "packages/kernel",
+    "packages/plugin-api",
+    "packages/contracts/*",
+    "plugins/*",
+    "apps/madarch"
+  ],
+  "scripts": {
+    "format": "prettier --check .",
+    "lint": "eslint . --max-warnings 0",
+    "types": "tsc --noEmit",
+    "dependencies": "depcruise --config .dependency-cruiser.cjs .",
+    "unused": "knip --include-entry-exports && knip --production --strict --include-entry-exports",
+    "gates": "bun gates/run.ts",
+    "fixtures": "bun tests/run-fixtures.ts",
+    "check": "bun run format && bun run lint && bun run types && bun run dependencies && bun run unused && bun run gates && bun run fixtures"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.2",
+    "@types/node": "22.15.3",
+    "dependency-cruiser": "17.3.2",
+    "eslint": "9.39.2",
+    "knip": "5.85.0",
+    "prettier": "3.8.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.55.0"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "fileMaxLines": 180,
+  "testFileMaxLines": 240,
+  "functionMaxLines": 40,
+  "maxComplexity": 8,
+  "maxDepth": 3,
+  "kernelMaxLines": 750,
+  "pluginApiMaxLines": 250,
+  "kernelFileLimits": {
+    "bootstrap.ts": 60,
+    "supervisor.ts": 110,
+    "activation.ts": 150,
+    "lifecycle.ts": 100,
+    "composition.ts": 130,
+    "capabilities.ts": 80,
+    "health.ts": 50,
+    "observability.ts": 70
+  },
+  "pr1": { "prodLines": 0, "totalLines": 1100, "files": 32 },
+  "prNext": { "prodLines": 400, "totalLines": 650, "files": 16 },
+  "depWhitelist": {
+    "packages/plugin-api": [],
+    "packages/contracts/*": [],
+    "packages/kernel": ["@deepseek-ai/cordis"],
+    "plugins/*": [],
+    "apps/madarch": [],
+    "rootDev": [
+      "@eslint/js",
+      "@types/node",
+      "dependency-cruiser",
+      "eslint",
+      "knip",
+      "prettier",
+      "typescript",
+      "typescript-eslint"
+    ]
+  }
+}
