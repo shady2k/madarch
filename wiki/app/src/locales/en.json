@@ -1999,6 +1999,26 @@
       "documents": "Needs a document change",
       "wiki": "Needs a wiki change"
     },
+    "needsRule": {
+      "evidence-applicability": "Facts need rechecking"
+    },
+    "evidenceKind": {
+      "unavailable": "Unavailable or contested",
+      "stale": "Needs rechecking"
+    },
+    "needsEvidence": {
+      "unavailable": "Check support",
+      "stale": "Needs rechecking"
+    },
+    "evidenceBreakdown": "unavailable/contested: {{unavailable}} · need rechecking: {{stale}}",
+    "evidenceBreakdownUnavailable": "unavailable/contested: {{unavailable}}",
+    "evidenceBreakdownStale": "need rechecking: {{stale}}",
+    "evidenceFilter": {
+      "label": "Evidence state",
+      "all": "All",
+      "unavailable": "Unavailable / contested",
+      "stale": "Need rechecking"
+    },
     "answerPrompt": "Your answer",
     "answerEmpty": "Write the answer first",
     "answerSaving": "Saving",

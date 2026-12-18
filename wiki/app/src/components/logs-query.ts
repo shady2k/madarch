@@ -4,7 +4,7 @@
  * reader state.
  */
 import { postQuery } from '../client.js';
-import { CommandError, offlineWords } from './command.js';
+import { CommandError, offlineWords, publicationError } from './command.js';
 
 /** One entry of one madarch log, as the graph answers it. */
 export interface LogEntryView {
@@ -80,6 +80,7 @@ function variablesOf(asked: LogsAsked): Record<string, unknown> {
 export async function logsOf(base: string, asked: LogsAsked, signal?: AbortSignal): Promise<LogsAnswer> {
   const answer = await postQuery<{ logs: LogsAnswer | null }>(base, LOGS_QUERY, variablesOf(asked), signal);
   if (answer.offline === true) throw new CommandError(offlineWords(), 'offline');
+  if (answer.publication !== undefined) throw publicationError(answer.publication);
   if (answer.errors.length > 0) throw new CommandError(answer.errors.map((error) => error.message).join('; '), answer.errors[0]?.extensions?.code ?? 'failed');
   const held = answer.data?.logs;
   if (held === null || held === undefined) throw new CommandError('the graph answered no page of the logs', 'failed');

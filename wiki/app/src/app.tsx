@@ -9,9 +9,13 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { EVERY_ROLE, composePage, diagramInputsOf, splitResponse, type Bootstrap, type PageComposition } from '../../../src/page-contract/index.js';
 import { basePathOf, codesOf, fetchProducts, postQuery, readBootstrap, readNavigation, type Navigation, type ProductsAnswer, type PublicationState } from './client.js';
-import { reportOffline, reportOnline, setConnectionProbe, useConnection } from './connection.js';
+import { currentPublicationEpoch, isCatalogueGateOpen, registerStatusGate, reportOffline, setConnectionProbe, useConnection } from './connection.js';
 import { ConnectionBanner } from './components/connection-banner.js';
-import { readProblemsCount, readProduct, readReaderSettings, saveReaderRole, kindsOnPage, useChangeStream, useCommandRead, ChangeStreamEnabled, noticeMoves, type ChangeNotice, type ProblemsCount, type ReaderSettingsAnswer } from './components/command.js';
+import {
+  CommandReadGateContext, readProblemsCount, readProduct, readReaderSettings, refreshFillStatus, saveReaderRole,
+  kindsOnPage, useChangeStream, useCommandRead, ChangeStreamEnabled, noticeMoves,
+  type ChangeNotice, type ProblemSummary, type ReaderSettingsAnswer,
+} from './components/command.js';
 import { MissingManifest } from './components/missing-manifest.js';
 import { adoptProductLanguage, normalizeLanguage, setWikiLanguage } from './i18n.js';
 import { frameWord, FrameNavigation, FrameToolbar, PhoneNavigation } from './frame.js';
@@ -141,30 +145,41 @@ export function App(): ReactElement {
   const reader = `${language}\u0000${role}`;
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [navigation, setNavigation] = useState<Navigation | null>(null);
-  const [graphPublication, setGraphPublication] = useState<PublicationState | null>(null);
   // The frame already reads status for the live run. The catalogue state in that answer also gates its first reads.
+  useEffect(() => registerStatusGate(), []);
   const liveRun = useLiveRun(base);
   const { data: status, error: statusError, busy: statusBusy, reload: reloadStatus } = liveRun.status;
-  const publicationStatus = status?.publication;
-  const ready = publicationStatus === 'published';
+  const publicationStatus = connection.publication?.status ?? status?.publication;
+  const publication: PublicationState | null = connection.publication ?? (
+    publicationStatus === 'pending' || publicationStatus === 'failed'
+      ? { status: publicationStatus, message: status?.publicationMessage ?? null }
+      : null
+  );
+  const ready = connection.publication === null && publicationStatus === 'published';
+  const catalogueReady = ready && !connection.statusStale;
   const [streamOpened, setStreamOpened] = useState(false);
-  const publication: PublicationState | null = publicationStatus === 'pending' || publicationStatus === 'failed'
-    ? { status: publicationStatus, message: status?.publicationMessage ?? null }
-    : graphPublication;
   useEffect(() => {
-    if (ready || status === null || statusBusy || connection.offline) return;
-    const timer = setTimeout(reloadStatus, publicationStatus === 'pending' ? 1000 : 5000);
+    if (connection.offline || statusBusy) return;
+    if (connection.statusStale) {
+      reloadStatus();
+      return;
+    }
+    if (ready || (status === null && publication === null)) return;
+    const waitMs = publication?.status === 'pending'
+      ? Math.max(1000, connection.publicationRetryAfterMs)
+      : Math.max(5000, connection.publicationRetryAfterMs);
+    const timer = setTimeout(reloadStatus, waitMs);
     return () => { clearTimeout(timer); };
-  }, [connection.offline, publicationStatus, ready, reloadStatus, status, statusBusy]);
+  }, [connection.offline, connection.publicationRetryAfterMs, connection.statusStale, publication?.status, ready, reloadStatus, status === null, statusBusy]);
   // The run page polls its own run; the problems listing reads the whole product and would stand in its way while a
   // fill writes. Its count is read on every other page.
   const onRunPage = path.split('?')[0] === '/p/run';
-  const problems = useCommandRead<ProblemsCount>('problems-count', (signal) => readProblemsCount(base, signal), ready && streamOpened && !onRunPage);
-  const identity = useCommandRead<{ readonly id: string; readonly name: string }>('product', (signal) => readProduct(base, signal));
+  const problems = useCommandRead<ProblemSummary>('problems-summary', (signal) => readProblemsCount(base, signal), !onRunPage, catalogueReady && streamOpened);
+  const identity = useCommandRead<{ readonly id: string; readonly name: string }>('frame-identity', (signal) => readProduct(base, signal));
   // The products this server serves, for the top bar's switcher and the «?» of madarch's own docs.
-  const products = useCommandRead<ProductsAnswer>('products', (signal) => fetchProducts(base, signal), ready);
+  const products = useCommandRead<ProductsAnswer>('products', (signal) => fetchProducts(base, signal), true, catalogueReady);
   const grown = useMemo(() => grownByKind(liveRun.run), [liveRun.run]);
-  const savedRole = useCommandRead<ReaderSettingsAnswer>('reader-settings', (signal) => readReaderSettings(base, signal), ready);
+  const savedRole = useCommandRead<ReaderSettingsAnswer>('reader-settings', (signal) => readReaderSettings(base, signal), true, catalogueReady);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   // The page in front as the last answer left it, for the handlers that decide whether a notice moves it (ALX-3461): the
   // state the page holds and the kinds its answer shows.
@@ -283,16 +298,13 @@ export function App(): ReactElement {
   const queueBootstrap = usePageRead(frameKey);
   const queueNavigation = usePageRead(frameKey);
   const loadBootstrap = useCallback((background = false): void => {
-    if (!ready || !streamOpened) return;
+    if (!catalogueReady || !streamOpened) return;
     queueBootstrap(async (signal) => {
+      if (!isCatalogueGateOpen()) return;
+      const startedEpoch = currentPublicationEpoch();
       const request = ++navigationRequest.current;
       const read = await readBootstrap(base, language, signal);
-      if (signal.aborted || read.offline === true) return;
-      if (read.publication !== undefined) {
-        setGraphPublication(read.publication);
-        return;
-      }
-      setGraphPublication(null);
+      if (signal.aborted || startedEpoch !== currentPublicationEpoch() || read.offline === true || read.publication !== undefined) return;
       if (read.bootstrap === undefined) {
         if (background) { setRefreshFailed(true); return; }
         setNoManifest((read.codes ?? []).includes('NO_MANIFEST'));
@@ -311,15 +323,18 @@ export function App(): ReactElement {
       setLastDataAt(Date.now());
       await adoptProductLanguage(read.bootstrap.language);
     });
-  }, [base, frameKey, language, queueBootstrap, ready, streamOpened]);
+  }, [base, catalogueReady, frameKey, language, queueBootstrap, streamOpened]);
 
   const refreshNavigation = useCallback((): void => {
-    if (!ready || !streamOpened) return;
+    if (!catalogueReady || !streamOpened) return;
     queueNavigation(async (signal) => {
+      if (!isCatalogueGateOpen()) return;
+      const startedEpoch = currentPublicationEpoch();
       const request = ++navigationRequest.current;
       const read = await readNavigation(base, language, signal);
-      if (signal.aborted || request !== navigationRequest.current) return;
-      if (read.navigation === undefined) {
+      if (signal.aborted || request !== navigationRequest.current || startedEpoch !== currentPublicationEpoch()) return;
+      if (read.publication !== undefined) return;
+      if (read.offline === true || read.navigation === undefined) {
         setFailedNavigation(frameKey);
         return;
       }
@@ -327,34 +342,33 @@ export function App(): ReactElement {
       setNavigation(read.navigation);
       setLastDataAt(Date.now());
     });
-  }, [base, frameKey, language, queueNavigation, ready, streamOpened]);
+  }, [base, catalogueReady, frameKey, language, queueNavigation, streamOpened]);
 
-  // The probe that lifts the calm state: the product read the server answers first, without touching the graph.
+  // The probe that lifts the calm state: `/api/product` confirms connectivity, then `/api/status` confirms catalogue readiness.
   useEffect(() => setConnectionProbe(async () => {
     const answer = await withSpan('net.fetch', { 'http.method': 'GET', 'http.url': `${base}/api/product` }, async (span) => {
       const held = await fetch(`${base}/api/product`, { credentials: 'same-origin', cache: 'no-store' });
       span.setAttribute('http.status', held.status);
       return held;
     });
-    if (answer.ok) reportOnline();
+    if (answer.ok) await refreshFillStatus(base);
     else if (answer.status === 503) reportOffline('starting');
     else if (answer.status === 502 || answer.status === 504) reportOffline();
     else if (answer.status >= 500) throw new Error(`the server answered ${String(answer.status)}`);
   }), [base]);
 
-  // A returned server is a reason to read the frame and its page again; the last generation makes that one read.
-  const lastGeneration = useRef(connection.generation);
+  // A returned server or newly ready catalogue reads the bootstrap once per transition.
+  const bootstrapTrigger = `${base}\u0000${frameKey}\u0000${String(connection.generation)}`;
+  const lastBootstrapTrigger = useRef<string | null>(null);
   useEffect(() => {
-    if (connection.generation === lastGeneration.current) return;
-    lastGeneration.current = connection.generation;
+    if (!catalogueReady || !streamOpened) {
+      if (!ready) lastBootstrapTrigger.current = null;
+      return;
+    }
+    if (lastBootstrapTrigger.current === bootstrapTrigger) return;
+    lastBootstrapTrigger.current = bootstrapTrigger;
     loadBootstrap(loadedNow.current !== null);
-  }, [connection.generation, loadBootstrap]);
-
-  // The bootstrap and the navigation are read once per structure and language: what they hold changes only with the
-  // product's files or the reader's language.
-  useEffect(() => {
-    loadBootstrap();
-  }, [loadBootstrap]);
+  }, [bootstrapTrigger, catalogueReady, loadBootstrap, ready, streamOpened]);
   useEffect(() => {
     if (ready) return;
     bootstrappedFor.current = undefined;
@@ -384,20 +398,18 @@ export function App(): ReactElement {
   }, [readKey]);
 
   const ask = useCallback((composition: PageComposition, variables: Record<string, unknown>, requestedInBackground: boolean): void => {
-    if (!ready) return;
+    if (!catalogueReady) return;
     latestAsk.current = { key: readKey, composition, variables };
     queuePage(async (signal, background) => {
+      if (!isCatalogueGateOpen()) return;
+      const startedEpoch = currentPublicationEpoch();
       if (!background) setBusy(true);
       const answer = await postQuery<Record<string, unknown>>(base, composition.operation, variables, signal);
       if (signal.aborted) return;
       if (!background) setBusy(false);
-      if (latestAsk.current?.variables !== variables) return;
+      if (latestAsk.current?.variables !== variables || startedEpoch !== currentPublicationEpoch()) return;
       if (answer.offline === true) { failedPage.current = readKey; return; }
-      if (answer.publication !== undefined) {
-        setGraphPublication(answer.publication);
-        return;
-      }
-      setGraphPublication(null);
+      if (answer.publication !== undefined) return;
       if (answer.errors.length > 0) {
         if (codesOf(answer.errors).includes(STALE_STRUCTURE) && staleStructure.current !== readKey) {
           staleStructure.current = readKey;
@@ -424,12 +436,12 @@ export function App(): ReactElement {
       setFailure(missing ? { address: route, message: t('authored.missingEntity') } : null);
       setLoaded({ composition, variables, data, address: route, reader, missing, ...(subject === undefined ? {} : { subject }) });
     }, requestedInBackground);
-  }, [address, base, bootstrap, loadBootstrap, queuePage, readKey, reader, ready, route, t]);
+  }, [address, base, bootstrap, catalogueReady, loadBootstrap, queuePage, readKey, reader, route, t]);
 
   // One page view, one operation: the page is composed from the bootstrap and the address, then asked once.
   const compositionKey = `${String(ready && streamOpened)}\u0000${language}\u0000${role}\u0000${route}\u0000${bootstrap?.structureRevision ?? ''}\u0000${String(bootstrapVersion.current)}`;
   useEffect(() => {
-    if (bootstrap === null || !ready || !streamOpened || bootstrappedFor.current !== frameKey) return;
+    if (bootstrap === null || !catalogueReady || !streamOpened || bootstrappedFor.current !== frameKey) return;
     if (address.unknown) {
       setFailure({ address: route, message: `no page stands at ${window.location.pathname}` });
       setLoaded(null);
@@ -497,12 +509,13 @@ export function App(): ReactElement {
   useEffect(() => {
     const previous = lastRecovery.current;
     if (previous.recovery === connection.recovery) return;
+    if (!catalogueReady || !streamOpened) return;
     lastRecovery.current = { generation: connection.generation, recovery: connection.recovery };
     // An HTTP recovery already queues a bootstrap read, which also reads the navigation.
     if (connection.generation !== previous.generation) return;
     if (failedNavigation === frameKey) refreshNavigation();
     if (failedPage.current === readKey) refreshPage();
-  }, [connection.generation, connection.recovery, failedNavigation, frameKey, readKey, refreshNavigation, refreshPage]);
+  }, [catalogueReady, connection.generation, connection.recovery, failedNavigation, frameKey, readKey, refreshNavigation, refreshPage, streamOpened]);
 
   const replyToNotice = useCallback((notice: ChangeNotice): void => {
     const unknown = notice.moved === undefined && notice.kinds === undefined && notice.structure !== true;
@@ -602,12 +615,6 @@ export function App(): ReactElement {
       ? t('knowledge.title', { product })
       : t('knowledge.titleOf', { page: knownTitle, product });
   }, [knownTitle, language, navigation?.product, productName, t]);
-  // A catalogue being published, or one that could not be, is read again by itself: the frame waits on the product it shows.
-  useEffect(() => {
-    if (graphPublication === null || !ready) return;
-    const timer = setTimeout(() => { void loadBootstrap(); }, graphPublication.status === 'pending' ? 1000 : 5000);
-    return () => { clearTimeout(timer); };
-  }, [graphPublication, loadBootstrap, ready]);
   // This machine's plugin isolation is read here, once, beside the role: a page that offers the isolation choice reads
   // it from the runtime instead of asking the settings route for itself.
   const machine = savedRole.data === null ? undefined : { pluginIsolation: savedRole.data.pluginIsolation ?? null, pluginsUnconfined: savedRole.data.pluginsUnconfined, reload: savedRole.reload };
@@ -735,7 +742,9 @@ export function App(): ReactElement {
                         : loaded.missing === true ? null
                           : (
                             <ChangeStreamEnabled.Provider value={ready}>
-                              <PageView composition={loaded.composition} data={loaded.data} runtime={runtime} />
+                              <CommandReadGateContext.Provider value={catalogueReady && streamOpened}>
+                                <PageView composition={loaded.composition} data={loaded.data} runtime={runtime} />
+                              </CommandReadGateContext.Provider>
                             </ChangeStreamEnabled.Provider>
                           )}
                     </Stack>

@@ -338,14 +338,36 @@ export function createKnowledgePart(
     }),
     problems: guarded('list the problems', async (request) => {
       // A reader that leaves takes its own read with it: the bound covers a read nobody waits for any more (ALX-2081).
-      const countOnly = new URL(request.url).searchParams.get('count') === '1';
-      const listing = await product.problems(request.signal, countOnly).catch((error: unknown) => {
+      const query = new URL(request.url).searchParams;
+      const countOnly = query.get('count') === '1';
+      const rule = query.get('rule');
+      if (!countOnly && rule !== null) {
+        const offset = Number(query.get('offset') ?? '0');
+        const limit = Number(query.get('limit') ?? '50');
+        const section = query.get('section') as import('../problems/types.js').ProblemSection | null;
+        const kind = query.get('kind') as 'unavailable' | 'stale' | null;
+        const page = await product.problemsGroupPage({
+          rule,
+          offset,
+          limit,
+          ...(section === null ? {} : { section }),
+          ...(kind === null ? {} : { kind }),
+        }, request.signal).catch((error: unknown) => {
+          if (request.signal.aborted && error === request.signal.reason) return undefined;
+          throw error;
+        });
+        if (page === undefined) return { response: new Response(null, { status: 499 }) };
+        return { response: json(200, page) };
+      }
+      const summary = await product.problemsSummary(request.signal).catch((error: unknown) => {
         if (request.signal.aborted && error === request.signal.reason) return undefined;
         throw error;
       });
-      if (listing === undefined) return { response: new Response(null, { status: 499 }) };
-      if (countOnly) return { response: json(200, { open: listing.open, closed: listing.closed, dismissed: listing.dismissed, sections: listing.sections }) };
-      return { response: json(200, listing) };
+      if (summary === undefined) return { response: new Response(null, { status: 499 }) };
+      if (countOnly) {
+        return { response: json(200, { revision: summary.revision, open: summary.open, closed: summary.closed, dismissed: summary.dismissed, sections: summary.sections }) };
+      }
+      return { response: json(200, summary) };
     }),
     sources: guarded('list the sources', async () => ({ response: json(200, await product.sources()) })),
     logs: guarded('read the logs', async (request) => {

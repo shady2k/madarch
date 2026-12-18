@@ -9,6 +9,13 @@ import { useSyncExternalStore } from 'react';
 /** Why the server cannot answer: it is not there, or it says it is starting. */
 export type UnreachableReason = 'offline' | 'starting';
 
+/** Why the catalogue cannot answer yet: publication is `pending`, or it `failed`. */
+export interface PublicationState {
+  readonly status: 'pending' | 'failed';
+  /** The server's own words for a failure; null for a publication still under way. */
+  readonly message: string | null;
+}
+
 /** What the app knows of the link and which consumers need to recover. */
 export interface ConnectionState {
   readonly offline: boolean;
@@ -23,6 +30,14 @@ export interface ConnectionState {
   readonly recovery: number;
   /** True for a short while after a return, while the frame says «Связь восстановлена». */
   readonly restored: boolean;
+  /** Non-null when catalogue publication is pending or failed, closing catalogue-dependent reads. */
+  readonly publication: PublicationState | null;
+  /** Wait in milliseconds before the next status check while publication is blocked. */
+  readonly publicationRetryAfterMs: number;
+  /** True after going offline inside the framed app until a fresh `/api/status` confirms readiness. */
+  readonly statusStale: boolean;
+  /** Monotonic gate epoch: guards against stale in-flight status and catalogue responses. */
+  readonly publicationEpoch: number;
 }
 
 type Listener = () => void;
@@ -40,14 +55,45 @@ let nextRetryAt: number | null = null;
 let generation = 0;
 let recovery = 0;
 let restored = false;
+let publication: PublicationState | null = null;
+let publicationRetryAfterMs = 1000;
+let statusStale = false;
+let publicationEpoch = 0;
+let publishedEpoch = 0;
+let statusGateActive = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let restoredTimer: ReturnType<typeof setTimeout> | undefined;
 let probe: (() => Promise<void>) | undefined;
 const listeners = new Set<Listener>();
-let snapshot: ConnectionState = { offline: false, reason: null, attempt: 0, nextRetryAt: null, generation: 0, recovery: 0, restored: false };
+const gateCloseListeners = new Set<() => void>();
+let snapshot: ConnectionState = {
+  offline: false,
+  reason: null,
+  attempt: 0,
+  nextRetryAt: null,
+  generation: 0,
+  recovery: 0,
+  restored: false,
+  publication: null,
+  publicationRetryAfterMs: 1000,
+  statusStale: false,
+  publicationEpoch: 0,
+};
 
 function publish(): void {
-  snapshot = { offline, reason, attempt, nextRetryAt, generation, recovery, restored };
+  snapshot = {
+    offline,
+    reason,
+    attempt,
+    nextRetryAt,
+    generation,
+    recovery,
+    restored,
+    publication,
+    publicationRetryAfterMs,
+    statusStale,
+    publicationEpoch,
+  };
   for (const listener of listeners) listener();
 }
 
@@ -86,6 +132,14 @@ async function askAgain(): Promise<void> {
 export function reportOffline(why: UnreachableReason = 'offline', options?: { readonly stream?: boolean }): void {
   if (options?.stream !== true) failedHttpRead = true;
   const nextReason: UnreachableReason = why === 'starting' || reason === 'starting' ? 'starting' : 'offline';
+  let changed = false;
+  if (statusGateActive) {
+    if (!statusStale) {
+      statusStale = true;
+      changed = true;
+    }
+    publicationEpoch += 1;
+  }
   if (!offline) {
     offline = true;
     reason = nextReason;
@@ -95,11 +149,12 @@ export function reportOffline(why: UnreachableReason = 'offline', options?: { re
       clearTimeout(restoredTimer);
       restoredTimer = undefined;
     }
-    publish();
+    changed = true;
   } else if (reason !== nextReason) {
     reason = nextReason;
-    publish();
+    changed = true;
   }
+  if (changed) publish();
   schedule();
 }
 
@@ -128,6 +183,82 @@ export function reportOnline(options: { readonly revalidate?: boolean } = {}): v
     restored = false;
     publish();
   }, RESTORED_MS);
+  publish();
+}
+
+/** Marks the framed app as the owner of status-gated offline recovery. */
+export function registerStatusGate(): () => void {
+  statusGateActive = true;
+  return () => {
+    statusGateActive = false;
+    publication = null;
+    publicationRetryAfterMs = 1000;
+    statusStale = false;
+    publicationEpoch = 0;
+    publishedEpoch = 0;
+    publish();
+  };
+}
+
+/** Notifies command/read layers immediately whenever the publication gate closes. */
+export function onPublicationGateClosed(listener: () => void): () => void {
+  gateCloseListeners.add(listener);
+  return () => { gateCloseListeners.delete(listener); };
+}
+
+export function currentPublicationEpoch(): number {
+  return publicationEpoch;
+}
+
+export function isCatalogueGateOpen(): boolean {
+  return !offline && publication === null && !statusStale;
+}
+
+/** Closes or updates the shared publication gate without affecting connection offline state. */
+export function reportPublication(next: PublicationState, retryAfterMs?: number, startedEpoch?: number): void {
+  if (startedEpoch !== undefined && startedEpoch < publishedEpoch) return;
+  const nextWait = next.status === 'pending'
+    ? Math.max(1000, retryAfterMs ?? 1000)
+    : Math.max(5000, retryAfterMs ?? 5000);
+  if (publication !== null && publication.status === next.status && publication.message === next.message && (!statusStale || offline)) {
+    if (nextWait > publicationRetryAfterMs) {
+      publicationRetryAfterMs = nextWait;
+      publish();
+    }
+    return;
+  }
+  publication = next;
+  publicationRetryAfterMs = nextWait;
+  if (!offline) statusStale = false;
+  publicationEpoch += 1;
+  for (const listener of gateCloseListeners) listener();
+  publish();
+}
+
+/** Opens the shared publication gate only when a fresh `/api/status` confirms `published` at the current epoch. */
+export function confirmPublicationPublished(startedEpoch: number): boolean {
+  if (startedEpoch !== publicationEpoch) return false;
+  if (publication === null && !statusStale) {
+    publishedEpoch = Math.max(publishedEpoch, publicationEpoch);
+    return true;
+  }
+  publication = null;
+  publicationRetryAfterMs = 1000;
+  statusStale = false;
+  publicationEpoch += 1;
+  publishedEpoch = publicationEpoch;
+  publish();
+  return true;
+}
+
+/** Clears standalone publication state when no status gate or readers remain active. */
+export function resetPublicationWhenIdle(): void {
+  if (statusGateActive || offline) return;
+  if (publication === null && !statusStale && publicationRetryAfterMs === 1000) return;
+  publication = null;
+  publicationRetryAfterMs = 1000;
+  statusStale = false;
+  publicationEpoch += 1;
   publish();
 }
 
@@ -173,6 +304,12 @@ function forgetConnection(): void {
   generation = 0;
   recovery = 0;
   restored = false;
+  publication = null;
+  publicationRetryAfterMs = 1000;
+  statusStale = false;
+  publicationEpoch = 0;
+  publishedEpoch = 0;
+  statusGateActive = false;
   publish();
 }
 

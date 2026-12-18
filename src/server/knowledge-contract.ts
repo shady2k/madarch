@@ -40,7 +40,18 @@ export const queryRequests: Readonly<Record<string, z.ZodType>> = {
     from: z.string().optional(), before: z.string().optional(), limit: z.string().optional(),
   }),
   'read the run': z.strictObject({ run: text.optional() }),
-  'list the problems': z.strictObject({ count: flag.optional() }),
+  'list the problems': z.strictObject({
+    count: flag.optional(),
+    view: z.literal('summary').optional(),
+    rule: text.optional(),
+    offset: unsigned.optional(),
+    limit: unsigned.refine(value => {
+      const n = Number(value);
+      return Number.isSafeInteger(n) && n >= 1 && n <= 200;
+    }, 'integer from 1 to 200').optional(),
+    section: z.enum(['code', 'documents', 'wiki']).optional(),
+    kind: z.enum(['unavailable', 'stale']).optional(),
+  }),
   'plan the refresh': z.strictObject({ language: language.optional() }),
   'ask the agent for its models': z.strictObject({ agent: text.optional(), fresh: flag.optional() }),
   'read the graph verdicts': z.strictObject({ peek: flag.optional(), force: flag.optional(), verdict: z.enum(['valid', 'invalid', 'unreviewed', 'non-valid']).optional(), role: z.enum(['node', 'edge']).optional(), kind: text.optional(), limit: unsigned.optional(), offset: unsigned.optional() }),

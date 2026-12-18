@@ -161,7 +161,7 @@ test('a disconnected Problems count is recorded as cancellation and genuine read
   const errors: string[] = [];
   const product = {
     folder: '/example',
-    problems: async (signal: AbortSignal) => {
+    problemsSummary: async (signal: AbortSignal) => {
       reading.resolve();
       await new Promise<void>((_resolve, reject) => {
         signal.addEventListener('abort', () => reject(signal.reason), { once: true });
@@ -180,7 +180,7 @@ test('a disconnected Problems count is recorded as cancellation and genuine read
   expect((await answer).response.status).toBe(499);
   expect(errors).toEqual([]);
 
-  product.problems = async () => { throw new Error('/example/madarch/catalog.yaml:7: malformed fixture'); };
+  product.problemsSummary = async () => { throw new Error('/example/madarch/catalog.yaml:7: malformed fixture'); };
   expect((await part.problems(new Request(url))).response.status).toBe(500);
   expect(errors[0]).toContain('/example/madarch/catalog.yaml:7: malformed fixture');
 });

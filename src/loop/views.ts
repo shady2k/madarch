@@ -75,6 +75,32 @@ export interface Problem {
   readonly answer?: { readonly kind: string; readonly uid: string };
 }
 
+export interface ProblemSummary {
+  /** The graph/product revision key this summary was computed from. */
+  readonly revision: string;
+  /** One row per rule: the Problems page's first level (madarch-8bdc.2.5). */
+  readonly categories: readonly ProblemCategory[];
+  /** How many problems each section of the page holds, dismissals left out. */
+  readonly sections: Readonly<Record<ProblemSection, number>>;
+  readonly open: number;
+  readonly closed: number;
+  /** Problems a person marked «Не проблема»; their records are files in the product repository. */
+  readonly dismissed: number;
+  /** Why a check could not be made (no single repository, say): said, never skipped silently. */
+  readonly notes: readonly ProblemNote[];
+}
+
+export interface ProblemGroupPage {
+  readonly revision: string;
+  readonly rule: string;
+  readonly section: ProblemSection | null;
+  readonly total: number;
+  readonly offset: number;
+  readonly limit: number;
+  readonly hasMore: boolean;
+  readonly problems: readonly Problem[];
+}
+
 export interface ProblemListing {
   readonly problems: readonly Problem[];
   /** One row per rule: the Problems page's first level (madarch-8bdc.2.5). */
@@ -100,6 +126,8 @@ export interface ProblemCategory {
   readonly count: number;
   readonly open: number;
   readonly closed: number;
+  /** Optional rule-specific breakdown (e.g. unavailable vs stale for evidence-applicability). */
+  readonly breakdown?: { readonly unavailable: number; readonly stale: number };
   /** The rule's own name per interface language, from the manifest; the app prefers the locale's one-line meaning. */
   readonly label?: Readonly<Record<string, string>>;
 }

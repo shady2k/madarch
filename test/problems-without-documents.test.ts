@@ -17,7 +17,7 @@ import { validateProductManifests, publishValidatedManifests, startupBinding } f
 import { graphContractOf } from '../src/fill/stages/plugin-contract.js';
 import { withManifestContract } from '../src/graph/manifest-contract.js';
 import { bindWriteCapability, publishGraphDrafts } from '../src/graph/write.js';
-import type { ProblemListing } from '../src/loop/views.js';
+import type { ProblemGroupPage, ProblemSummary } from '../src/loop/views.js';
 import { traceFiles } from '../src/obs/trace.js';
 import { TraceSpanReader } from '../src/obs/trace-report.js';
 import { setManifestPublicationState } from '../src/product/manifest-publication-state.js';
@@ -152,12 +152,13 @@ afterAll(async () => {
 });
 
 /** The Problems answers of the fixture product, read the way the wiki's frame reads them. */
-type ProblemCount = Pick<ProblemListing, 'open' | 'closed' | 'dismissed' | 'sections'>;
-async function problems(): Promise<{ status: number; body: ProblemListing }>;
+type ProblemCount = Pick<ProblemSummary, 'revision' | 'open' | 'closed' | 'dismissed' | 'sections'>;
+async function problems(): Promise<{ status: number; body: ProblemSummary }>;
 async function problems(query: '?count=1'): Promise<{ status: number; body: ProblemCount }>;
-async function problems(query = ''): Promise<{ status: number; body: ProblemListing | ProblemCount }> {
+async function problems(query: `?rule=${string}`): Promise<{ status: number; body: ProblemGroupPage }>;
+async function problems(query = ''): Promise<{ status: number; body: ProblemSummary | ProblemCount | ProblemGroupPage }> {
   const response = await browserFetch(`${server!.url}/products/${PRODUCT}/api/problems${query}`, { headers: { accept: 'application/json' } });
-  return { status: response.status, body: (await response.json()) as ProblemListing | ProblemCount };
+  return { status: response.status, body: (await response.json()) as ProblemSummary | ProblemCount | ProblemGroupPage };
 }
 
 test('Problems without documents lists and counts every finding, even after a task is linked', async () => {
@@ -173,8 +174,9 @@ test('Problems without documents lists and counts every finding, even after a ta
   expect(graph.status).toBe(200);
   expect(await graph.json()).toEqual({ data: { __typename: 'Query' } });
   expect(status).toBe(200);
-  expect(body).toMatchObject({ problems: [], categories: [], sections: { code: 0, documents: 0, wiki: 0 }, open: 0, closed: 0, dismissed: 0 });
-  expect(count).toEqual({ status: 200, body: { open: body.open, closed: body.closed, dismissed: body.dismissed, sections: body.sections } });
+  expect(body).toMatchObject({ categories: [], sections: { code: 0, documents: 0, wiki: 0 }, open: 0, closed: 0, dismissed: 0 });
+  expect('problems' in body).toBe(false);
+  expect(count).toEqual({ status: 200, body: { revision: body.revision, open: body.open, closed: body.closed, dismissed: body.dismissed, sections: body.sections } });
   const notes = body.notes.map((note) => note.message);
   // A declared role's own faults stay refusals; a role the product does not declare is no fault of the page.
   expect(notes.filter((note) => note.includes('semantic role "document"'))).toEqual([]);
@@ -191,7 +193,10 @@ test('Problems without documents lists and counts every finding, even after a ta
     });
   });
   await addLargeFiles(['src/alpha.ts', 'src/beta.ts']);
-  const before = await problems();
+  const beforeSummary = await problems();
+  expect(beforeSummary.status).toBe(200);
+  const largeFileRule = beforeSummary.body.categories[0]!.rule;
+  const before = await problems(`?rule=${encodeURIComponent(largeFileRule)}&offset=0&limit=50`);
   expect(before.status).toBe(200);
   expect(before.body.problems.map(problem => problem.file)).toEqual(['src/alpha.ts', 'src/beta.ts']);
   const finding = before.body.problems[0]!;
@@ -204,21 +209,23 @@ test('Problems without documents lists and counts every finding, even after a ta
   expect(result.task.label).toBe('Fix: Large file — src/alpha.ts:1');
   expect(result.task.href).toMatch(/^\/e\/task\/[0-9a-f-]+$/);
 
-  expect(await problems('?count=1')).toEqual({
+  expect(await problems('?count=1')).toMatchObject({
     status: 200, body: { open: 2, closed: 0, dismissed: 0, sections: { code: 2, documents: 0, wiki: 0 } },
   });
 
   await addLargeFiles(['src/gamma.ts', 'src/omega.ts']);
-  const listing = await problems();
+  const summary = await problems();
+  expect(summary.status).toBe(200);
+  const listing = await problems(`?rule=${encodeURIComponent(largeFileRule)}&offset=0&limit=50`);
   expect(listing.status).toBe(200);
   expect(listing.body.problems.map(({ file, task }) => [file, task])).toEqual([
     ['src/alpha.ts', result.task], ['src/beta.ts', undefined], ['src/gamma.ts', undefined], ['src/omega.ts', undefined],
   ]);
-  const { open, closed, dismissed, sections } = listing.body;
+  const { open, closed, dismissed, sections } = summary.body;
   expect({ open, closed, dismissed, sections }).toEqual({
     open: 4, closed: 0, dismissed: 0, sections: { code: 4, documents: 0, wiki: 0 },
   });
-  expect(await problems('?count=1')).toEqual({ status: 200, body: { open, closed, dismissed, sections } });
+  expect(await problems('?count=1')).toEqual({ status: 200, body: { revision: summary.body.revision, open, closed, dismissed, sections } });
 
   const dismissal = await browserFetch(`${server!.url}/products/${PRODUCT}/api/problem-dismiss`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
@@ -237,7 +244,7 @@ test('Problems without documents lists and counts every finding, even after a ta
   const requests = spans.filter(span => span.name === 'http.request' && span.attributes['url.path'] === '/api/problems')
     .sort((a, b) => a.start - b.start);
   const fileReads = spans.filter(span => span.name === 'graph.records.kind' && span.attributes['graph.kind'] === 'code.file');
-  // The cold count reads file facts once even after a task is linked. The full listing also loads its link targets.
-  // A count for the same revision reuses the completed listing without reading any file facts again.
-  expect(requests.slice(2).map(request => fileReads.filter(span => span.traceId === request.traceId).length)).toEqual([1, 1, 2, 0]);
+  // The summary reads file facts once; the group page reuses the cached summary and links only its slice (1 read);
+  // a count for the same revision reuses the completed summary without reading any file facts again.
+  expect(requests.slice(2).map(request => fileReads.filter(span => span.traceId === request.traceId).length)).toEqual([1, 0, 1, 1, 1, 0]);
 }, 120_000);
