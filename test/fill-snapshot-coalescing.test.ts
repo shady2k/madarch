@@ -5,6 +5,7 @@ import { createOrchestrator, admitUnits, planRun, schedulerPass, startRun, stopH
 import { StageRegistry } from '../src/fill/registry.js';
 import { DEFAULT_STAGE_DEFAULTS, type FillStage } from '../src/fill/stage.js';
 import * as fillState from '../src/graph/fill-state.js';
+import * as fillOrchestration from '../src/graph/fill-orchestration.js';
 import { createTestDatabaseOwner } from './test-database.js';
 import { fixtureOperations } from './fill-operation-fixture.js';
 
@@ -81,4 +82,76 @@ test('scheduler shares its initial timing snapshot with the sweep', async () => 
     offer.mockRestore();
     await world.close();
   }
+});
+
+test('admitUnits carries its own stamp across consecutive admissions instead of re-reading plans and units under the write lock', async () => {
+  async function measure(totalUnits: number, injectConcurrentWriteAfterFirst: boolean) {
+    const owner = await createTestDatabaseOwner();
+    const queue = await createPgBossQueue({ owner, supervise: false });
+    await queue.declare({ name: 'fill-units', singletons: true, leaseSeconds: 60, retries: 0, retryDelaySeconds: 0, retryBackoff: false });
+    const stage: FillStage = {
+      id: 'probe', version: 1, defaults: { ...DEFAULT_STAGE_DEFAULTS, concurrency: 4 }, configSchema: Type.Object({}),
+      consumes: { required: [], optional: [] }, produces: [],
+      plan: async () => ({
+        units: Array.from({ length: totalUnits }, (_, idx) => ({ id: `u-${String(idx).padStart(3, '0')}`, scope: `s-${String(idx)}` })),
+        coverage: 'planned',
+      }),
+      execute: async () => ({ outcome: 'draft' }),
+    };
+    const registry = new StageRegistry();
+    registry.register(stage);
+    let injected = false;
+    const orchestrator = createOrchestrator({
+      database: owner, queue, queueName: 'fill-units', product: 'admit-coalesce', registry,
+      limits: { maxInFlight: 4 },
+      configuration: () => undefined,
+      snapshot: () => ({ repository: 'fixture', defaultBranch: 'main', commit: 'abc', registryHash: 'hash' }),
+      graph: () => ({ query: async () => [] }), inputs: () => ({}), operations: fixtureOperations(owner),
+      sink: async (event) => {
+        if (injectConcurrentWriteAfterFirst && !injected && event.kind === 'unit-admitted') {
+          injected = true;
+          await fillOrchestration.appendProgress(owner, {
+            runId: 'admit-run', at: Date.now(), stage: 'probe', unitId: event.unitId, generation: event.generation,
+            kind: 'unit-progress', summary: 'external concurrent write',
+          });
+        }
+      },
+    });
+    const options = { runId: 'admit-run' };
+    await startRun(orchestrator, options);
+    await planRun(orchestrator, options);
+    const snapshot = await fillState.readRunStateSnapshot(owner, options.runId);
+    const planReads = spyOn(fillOrchestration, 'readRunPlansIn');
+    const unitReads = spyOn(fillState, 'readRunUnitsIn');
+    try {
+      const outcome = await admitUnits(orchestrator, options, async () => snapshot);
+      return {
+        admittedNow: outcome.admittedNow,
+        planReads: planReads.mock.calls.length,
+        unitReads: unitReads.mock.calls.length,
+      };
+    } finally {
+      planReads.mockRestore();
+      unitReads.mockRestore();
+      stopHeartbeat(orchestrator);
+      await queue.stop();
+      await owner.close();
+    }
+  }
+
+  const small = await measure(8, false);
+  const large = await measure(40, false);
+  expect(small.admittedNow).toBe(4);
+  expect(large.admittedNow).toBe(4);
+  // Consecutive admissions in the same pass do not re-read plans or units under the write lock.
+  expect(small.planReads).toBe(0);
+  expect(small.unitReads).toBe(0);
+  expect(large.planReads).toBe(0);
+  expect(large.unitReads).toBe(0);
+
+  // When an external writer genuinely advances the store stamp between admissions, the next candidate re-reads once and resumes coalescing.
+  const concurrent = await measure(8, true);
+  expect(concurrent.admittedNow).toBe(4);
+  expect(concurrent.planReads).toBe(1);
+  expect(concurrent.unitReads).toBe(1);
 });

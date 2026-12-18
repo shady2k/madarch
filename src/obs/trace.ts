@@ -94,6 +94,10 @@ export interface TraceRun {
   final: boolean;
   /** Whether this run writes every micro span on its own (`MADARCH_TRACE_DETAIL`), read once when it opens. */
   readonly detailed: boolean;
+  /** Bytes already in the file when this attempt opened (0 unless `append: true`). */
+  readonly openBytes: number;
+  /** Per-attempt byte limit when no store-wide `retention.bytes` budget is configured. */
+  readonly runByteLimit: number;
   /** Bytes in the current file, including any earlier attempt a queued retry appends to. */
   fileBytes: number;
   /** The pending batch flush, so a burst of spans costs one write rather than one per span (see `pushLine`). */
@@ -333,7 +337,7 @@ function sweepEvery(retention: RawRetention): number {
 
 /** Room for the span file after accounting for the rest of the store under a configured budget. */
 function traceCapacity(run: TraceRun): number {
-  if (run.retention.bytes === null) return run.rolling ? DEFAULT_SERVER_TRACE_BYTES : DEFAULT_RUN_TRACE_BYTES;
+  if (run.retention.bytes === null) return run.rolling ? run.runByteLimit : run.openBytes + run.runByteLimit;
   return Math.max(0, run.retention.bytes - run.budgetBase - sideBytesSinceWeigh(run.file));
 }
 
@@ -576,11 +580,15 @@ function publishTraceFile(file: string, initial = ''): number {
 }
 
 /** Opens one run's trace: its file starts empty and its lines are buffered. */
-export function openTrace(options: { readonly store: string; readonly runId: string; readonly console?: boolean; readonly retention?: Partial<RawRetention>; readonly append?: boolean; readonly rolling?: boolean }): TraceRun {
+export function openTrace(options: { readonly store: string; readonly runId: string; readonly console?: boolean; readonly retention?: Partial<RawRetention>; readonly append?: boolean; readonly rolling?: boolean; readonly maxBytes?: number }): TraceRun {
   enabled = process.env['MADARCH_TRACE'] !== 'off';
   const folder = join(options.store, 'traces');
   withSpanSync('fs.mkdir', { 'file.path': folder }, () => mkdirSync(folder, { recursive: true }));
   const file = join(folder, traceFileName(options.runId));
+  if (options.maxBytes !== undefined && (!Number.isInteger(options.maxBytes) || options.maxBytes < 1)) {
+    throw new Error(`${resolve(file)}:1: trace maxBytes must be a positive integer (got ${String(options.maxBytes)})`);
+  }
+  const runByteLimit = options.maxBytes ?? (options.rolling === true ? DEFAULT_SERVER_TRACE_BYTES : DEFAULT_RUN_TRACE_BYTES);
   const logFile = join(folder, `${traceStem(options.runId)}.log.jsonl`);
   // Queued retries retain the run's earlier evidence; other callers start a new generation.
   const local = withSpanSync('fs.write', { 'file.path': file, 'file.bytes': 0 }, () => options.append ? openSync(file, 'a') : publishTraceFile(file));
@@ -629,7 +637,7 @@ export function openTrace(options: { readonly store: string; readonly runId: str
     runId: options.runId, store: options.store, file, logFile, startedAt: Date.now(), console: options.console === true,
     retention, rolling: options.rolling === true, buffer: [], lines: 0, closed: !enabled, samples: [], statements: 0,
     bytesWritten: 0, bytesDropped: 0, bytesRotated: 0, bytesSinceSweep: 0, budgetBase, sweeps: 0, aggregates: new Map(), final: false, fileBytes: openBytes,
-    detailed: detailed(),
+    openBytes, runByteLimit, detailed: detailed(),
     ...(outputFile === undefined ? {} : { outputFile, outputLogFile }),
     ...(network === undefined ? {} : { network }),
   };

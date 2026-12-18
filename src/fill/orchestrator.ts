@@ -1665,19 +1665,25 @@ async function planAddressedCheckIn(
 export async function admitUnits(orchestrator: FillOrchestrator, options: { readonly runId: string }, state?: RunStateReader): Promise<AdmissionOutcome> {
   const database = orchestrator.database;
   const at = orchestrator.clock();
-  const run = (state === undefined ? await readRun(database, options.runId) : (await state()).run);
+  const snapshot = state === undefined
+    ? await readRunStateSnapshot(database, options.runId, { waitingChildren: false })
+    : await state();
+  const run = snapshot.run;
   if (run === null) raise(`no run ${options.runId} is recorded: a run is created before it admits anything`);
   if (run.state !== 'running') return { run, admitted: [], waitingForSlot: [], refused: [], admittedNow: 0, blockedNow: 0, checksPlanned: 0 };
   const graph = await currentGraph(orchestrator, run.runId);
-  const snapshot = state === undefined ? undefined : await state();
-  const units = snapshot === undefined ? await readRunUnits(database, run.runId) : snapshot.units;
-  const plans = snapshot === undefined ? await runPlans(orchestrator, run.runId) : new Map(snapshot.plans.map(plan => [plan.unitId, plan]));
+  const units = snapshot.units;
+  const plans = new Map(snapshot.plans.map(plan => [plan.unitId, plan]));
   const withoutPlan = units.filter((unit) => unit.state === 'planned' && !plans.has(unit.unitId));
   const candidates = units.filter((unit) => unit.state === 'planned' && plans.has(unit.unitId));
   const outcomeKey = (unitId: string, generation: number): string => JSON.stringify([unitId, generation]);
   // A sealed publication's completion record is immutable. Mutable state and generation are still read under the lock.
-  const publishedOutcomes = new Map((snapshot?.producerOutcomes ?? await readProducerOutcomes(database, { runId: run.runId }))
+  const publishedOutcomes = new Map(snapshot.producerOutcomes
     .map((outcome) => [outcomeKey(outcome.unitId, outcome.generation), outcome]));
+  let passStamp: string | undefined = snapshot.stamp;
+  let passRun: RunRecord = run;
+  let passPlans: ReadonlyMap<string, UnitPlanRecord> = plans;
+  let passUnits = new Map(units.map((u) => [u.unitId, u]));
   for (const [key, outcome] of publishedOutcomes) if (!producerSucceeded(outcome.outcome)) publishedOutcomes.delete(key);
   const ordered = admissionOrder(
     candidates.map((unit) => ({ unitId: unit.unitId, stagePosition: plans.get(unit.unitId)!.stagePosition, planPosition: plans.get(unit.unitId)!.planPosition, plannedAt: plans.get(unit.unitId)!.plannedAt })),
@@ -1770,23 +1776,34 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
       await lockFillScope(executor,run.runId);
       // The pass's own snapshot is the store while its stamp stands under this lock: a pass answers
       // its candidates' slots from what it read instead of reading the run and its every unit again
-      // in each candidate's transaction (madarch-64o5.176).
-      const unaffected = snapshot !== undefined && await lockRunSnapshotIn(executor, snapshot);
-      const currentRun = unaffected ? snapshot!.run : await readRunIn(executor, run.runId);
-      if (currentRun?.state !== 'running') return { admitted: false as const, why: 'run-state' as const };
+      // in each candidate's transaction (madarch-64o5.176), and carries its updated stamp across its own commits (ALX-4591).
+      const unaffected = passStamp !== undefined && await storeStampIn(executor) === passStamp;
+      if (!unaffected) passStamp = undefined;
+      const currentRun = unaffected ? passRun : await readRunIn(executor, run.runId);
+      if (currentRun?.state !== 'running') {
+        passStamp = undefined;
+        return { admitted: false as const, why: 'run-state' as const };
+      }
       // The plan rows the scheduling answers from are re-read as one set where the pass's snapshot no longer stands (a
       // re-plan moved them): the dependencies of a unit whose scope the plan holds are only as good as that record, and
       // the groups the run already occupies are the ones its current plans name — never the replaced pass's.
-      const currentPlans: ReadonlyMap<string, UnitPlanRecord> = unaffected ? plans : new Map((await readRunPlansIn(executor, run.runId)).map((plan) => [plan.unitId, plan] as const));
+      const currentPlans: ReadonlyMap<string, UnitPlanRecord> = unaffected ? passPlans : new Map((await readRunPlansIn(executor, run.runId)).map((plan) => [plan.unitId, plan] as const));
       const currentPlan: UnitPlanRecord | undefined = currentPlans.get(unit.unitId);
       const scheduling = currentPlan === undefined ? undefined : stageOf(orchestrator, unit.stageId).unitScheduling?.(currentPlan.stageUnitId, currentPlan.scope);
+      let plannedCheckInTx = false;
       const blockBeforeEnqueue = async (reason: string) => {
         // Planned units cannot block directly: admit without enqueueing, then take the ordinary block step.
         const admitted = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
-        if (!admitted.ok) return { admitted: false as const, why: 'refused' as const, refusal: admitted.refusal };
+        if (!admitted.ok) { passStamp = undefined; return { admitted: false as const, why: 'refused' as const, refusal: admitted.refusal }; }
         const stopped = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'block', at, generation: unit.generation, fence: unit.context.fence, reason } });
-        if (!stopped.ok) return { admitted: false as const, why: 'refused' as const, refusal: stopped.refusal };
+        if (!stopped.ok) { passStamp = undefined; return { admitted: false as const, why: 'refused' as const, refusal: stopped.refusal }; }
         admissionEvent = await appendProgressIn(executor, { runId: run.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-blocked', summary: reason });
+        if (unaffected && !plannedCheckInTx) {
+          passUnits.set(unit.unitId, stopped.record);
+          passStamp = await storeStampIn(executor);
+        } else {
+          passStamp = undefined;
+        }
         return { admitted: false as const, why: 'dependency-failed' as const, reason };
       };
       if (scheduling !== undefined && scheduling.reuseAcrossRuns === false) {
@@ -1861,6 +1878,8 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
               run, at, sourcePlan, consumer: currentPlan.stageUnitId.split('#')[0]!, currentPlans, evidence: addressedEvidence(previous.inputsDigest, result),
             });
             if (answer === undefined) continue;
+            plannedCheckInTx = true;
+            passStamp = undefined;
             if (answer.event !== undefined) checkEvents.push(answer.event);
             checks.push(answer);
           }
@@ -1873,19 +1892,36 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
         }
         if (failedParent !== undefined) return await blockBeforeEnqueue(failedParent);
       }
-      const states=unaffected ? snapshot!.units : await readRunUnitsIn(executor,run.runId);
+      const states = unaffected ? [...passUnits.values()] : await readRunUnitsIn(executor, run.runId);
+      if (!unaffected && !plannedCheckInTx) {
+        passRun = currentRun;
+        passPlans = currentPlans;
+        passUnits = new Map(states.map((row) => [row.unitId, row]));
+      }
       if (scheduling !== undefined) {
         const stage = stageOf(orchestrator, unit.stageId);
         const groupInFlight = states.filter((row) => row.stageId === unit.stageId && (ADMITTED_STATES.includes(row.state) || row.state === 'retry_wait')
           && stage.unitScheduling?.(currentPlans.get(row.unitId)?.stageUnitId ?? row.unitId.slice(`${unit.stageId}/`.length), currentPlans.get(row.unitId)?.scope)?.group === scheduling.group).length;
-        if (groupInFlight >= scheduling.concurrency) return { admitted: false as const, why: 'producer-slots' as const };
+        if (groupInFlight >= scheduling.concurrency) {
+          if (!plannedCheckInTx) passStamp = await storeStampIn(executor);
+          return { admitted: false as const, why: 'producer-slots' as const };
+        }
       }
       const inFlight = states.filter((row) => ADMITTED_STATES.includes(row.state)).length;
       const stageInFlight = states.filter((row) => row.stageId === unit.stageId && ADMITTED_STATES.includes(row.state)).length;
-      if (inFlight >= orchestrator.limits.maxInFlight) return { admitted: false as const, why: 'run-slots' as const };
-      if (stageInFlight >= resolved.concurrency) return { admitted: false as const, why: 'stage-slots' as const };
+      if (inFlight >= orchestrator.limits.maxInFlight) {
+        if (!plannedCheckInTx) passStamp = await storeStampIn(executor);
+        return { admitted: false as const, why: 'run-slots' as const };
+      }
+      if (stageInFlight >= resolved.concurrency) {
+        if (!plannedCheckInTx) passStamp = await storeStampIn(executor);
+        return { admitted: false as const, why: 'stage-slots' as const };
+      }
       const step = await advanceUnitIn(executor, { unitId: unit.unitId, event: { type: 'admit', at, generation: unit.generation } });
-      if (!step.ok) return { admitted: false as const, why: 'refused' as const, refusal: step.refusal };
+      if (!step.ok) {
+        passStamp = undefined;
+        return { admitted: false as const, why: 'refused' as const, refusal: step.refusal };
+      }
       const enqueued = await orchestrator.queue.enqueue({
         queue: orchestrator.queueName,
         data: { unitId: unit.unitId, generation: unit.generation },
@@ -1895,6 +1931,10 @@ export async function admitUnits(orchestrator: FillOrchestrator, options: { read
       });
       const jobId = enqueued.created ? enqueued.id : null;
       admissionEvent = await appendProgressIn(executor, { runId: run.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-admitted', summary: `admitted ${unit.unitId} at priority ${priority}${jobId === null ? ' (its job was already queued)' : ''}` });
+      if (!plannedCheckInTx) {
+        passUnits.set(unit.unitId, step.record);
+        passStamp = await storeStampIn(executor);
+      }
       return { admitted: true as const, jobId };
     });
     for (const event of checkEvents) await orchestrator.sink?.(event);

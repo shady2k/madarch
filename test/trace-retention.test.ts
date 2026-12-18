@@ -483,3 +483,55 @@ test('a sweep writes no span of its own into the run that asked for it', async (
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a second attempt of the same runId keeps the first attempt trace and writes its own trace when the default per-attempt limit was exhausted', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'madarch-trace-second-attempt-'));
+  const store = join(root, 'store');
+  try {
+    const cap = 4_096;
+    const first = openTrace({ store, runId: 'same-run', append: true, maxBytes: cap });
+    await runInTrace(first, async () => {
+      for (let at = 0; at < 30; at += 1) {
+        withSpanSync('fill.attempt-1', { 'madarch.step': `a1-${String(at)}`, 'madarch.pad': 'a'.repeat(240) }, () => undefined);
+      }
+      closeTrace(first);
+    });
+    expect(first.bytesWritten).toBeGreaterThan(0);
+    expect(first.bytesDropped).toBeGreaterThan(0);
+    const afterFirst = readFileSync(first.file);
+    expect(afterFirst.length).toBeGreaterThan(cap);
+
+    const second = openTrace({ store, runId: 'same-run', append: true, maxBytes: cap });
+    await runInTrace(second, async () => {
+      for (let at = 0; at < 30; at += 1) {
+        withSpanSync('fill.attempt-2', { 'madarch.step': `a2-${String(at)}`, 'madarch.pad': 'b'.repeat(240) }, () => undefined);
+      }
+      closeTrace(second);
+    });
+    const afterSecond = readFileSync(second.file);
+    // Attempt 1 bytes are preserved verbatim at the start of the trace file.
+    expect(afterSecond.subarray(0, afterFirst.length).equals(afterFirst)).toBe(true);
+    // Attempt 2 gets its own per-attempt allowance instead of writing 0 bytes.
+    expect(summaryNumber(linesOf(second.file).slice(-1), 'trace.bytes.written')).toBeGreaterThan(0);
+    expect(summaryNumber(linesOf(second.file).slice(-1), 'trace.bytes.written')).toBeLessThanOrEqual(cap);
+    expect(second.bytesDropped).toBeGreaterThan(0);
+    const lines = linesOf(second.file);
+    expect(lines.filter((line) => line.name === 'fill.attempt-1').length).toBeGreaterThan(0);
+    expect(lines.filter((line) => line.name === 'fill.attempt-2').length).toBeGreaterThan(0);
+    const summaries = lines.filter((line) => line.name === 'trace.summary');
+    expect(summaries).toHaveLength(2);
+    expect(summaryNumber([summaries[0]!], 'trace.bytes.written')).toBeGreaterThan(0);
+    expect(summaryNumber([summaries[0]!], 'trace.bytes.written')).toBeLessThanOrEqual(cap);
+    expect(summaryNumber([summaries[1]!], 'trace.bytes.written')).toBeGreaterThan(0);
+    expect(summaryNumber([summaries[1]!], 'trace.bytes.written')).toBeLessThanOrEqual(cap);
+    expect(() => openTrace({ store, runId: 'same-run', maxBytes: 0 })).toThrow(/maxBytes must be a positive integer/);
+    const minCap = openTrace({ store, runId: 'min-cap', maxBytes: 1 });
+    expect(minCap.runByteLimit).toBe(1);
+    closeTrace(minCap);
+    const defaultCap = openTrace({ store, runId: 'default-cap' });
+    expect(defaultCap.runByteLimit).toBe(64 * 1024 * 1024);
+    closeTrace(defaultCap);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
