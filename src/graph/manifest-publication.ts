@@ -121,7 +121,7 @@ async function readInstallationStamp(
       SELECT
         EXISTS (SELECT 1 FROM node WHERE id=$1::bigint AND uid=$2::uuid) AS product_ok,
         EXISTS (SELECT 1 FROM node WHERE id=$3::bigint AND uid=$4::uuid) AS source_ok,
-        ($5::timestamptz IS NULL OR statement_timestamp() < $5::timestamptz) AS valid_window_ok,
+        ($5::timestamptz IS NULL OR greatest(clock_timestamp(), transaction_timestamp()) < $5::timestamptz) AS valid_window_ok,
         coalesce((SELECT id FROM node WHERE entity_id=(SELECT id FROM product_kind) ORDER BY id DESC LIMIT 1), 0)::text AS product_max_id,
         coalesce((SELECT id FROM node WHERE entity_id=(SELECT id FROM plugin_kind) ORDER BY id DESC LIMIT 1), 0)::text AS plugin_max_id,
         coalesce((SELECT id FROM node WHERE entity_id=(SELECT id FROM merge_kind) ORDER BY id DESC LIMIT 1), 0)::text AS merge_max_id,
@@ -180,9 +180,9 @@ async function readNextTransitionAt(tx: SqlExecutor, watchedSubjects: readonly s
     CROSS JOIN LATERAL (
       SELECT b FROM (VALUES
         (a.valid_to),
-        (CASE WHEN a.valid_from > statement_timestamp() THEN a.valid_from ELSE NULL END)
+        (CASE WHEN a.valid_from > greatest(clock_timestamp(), transaction_timestamp()) THEN a.valid_from ELSE NULL END)
       ) AS v(b)
-      WHERE b IS NOT NULL AND b > statement_timestamp()
+      WHERE b IS NOT NULL AND b > greatest(clock_timestamp(), transaction_timestamp())
     ) bounds(boundary)`, [watchedSubjects])).rows[0];
   return row?.next_transition ?? null;
   });
@@ -327,12 +327,24 @@ async function installStartupBinding(tx: SqlExecutor, declared: GraphContract, p
     if (plugin !== undefined) ids.set(plugin.uid, String(plugin.id));
     const binding: WriteCapability = { productUid, sourceUid, principalUid: sourceUid, operationUid, context: 1, scope: productUid, contractVersion: prepared.version, ...(servedCapability === undefined ? {} : { capability: servedCapability }), permissions: permissions ?? hostPermissions };
     bindWriteCapability(tx, { ...binding, permissions: hostPermissions });
-    const assert = async (kind: string, uid: string, property: string, value: unknown): Promise<void> => {
+    const assert = async (kind: string, uid: string, property: string, value: unknown): Promise<string> =>
       await writeAssertion(tx, contract, { sort: 'vertex', kind, subjectId: ids.get(uid)!, property, operation: 'assert', value });
-    };
     if ((product?.activeSources.length ?? 0) === 0) await assert('system.product', productUid, '$exists', true);
-    if (plugin === undefined) await assert('plugin', sourceUid, '$exists', true);
-    if (ownsOperation) await publishStartupOperation(tx, contract, startupAuthorExistence(plugin));
+    let authorExistence = startupAuthorExistence(plugin);
+    if (plugin === undefined) {
+      const existsUid = await assert('plugin', sourceUid, '$exists', true);
+      const existsRow = (await tx.query<{ valid_from: string; valid_to: string | null }>(
+        'SELECT a.valid_from::text, a.valid_to::text FROM assertion a JOIN node n ON n.id=a.assertion_id WHERE n.uid=$1::uuid',
+        [existsUid],
+      )).rows[0];
+      if (existsRow !== undefined) {
+        authorExistence = {
+          validFrom: existsRow.valid_from,
+          ...(existsRow.valid_to === null ? {} : { validTo: existsRow.valid_to }),
+        };
+      }
+    }
+    if (ownsOperation) await publishStartupOperation(tx, contract, authorExistence);
     const changedMetadata = Object.entries({ installation, scope: productUid, version: metadata.version, label: producer })
       .filter(([property, value]) => !plugin?.selectedAssertions.some(assertion => assertion.property === property && assertion.source === sourceUid && assertion.value === value));
     if (changedMetadata.length) await writeAssertions(tx, contract, changedMetadata.map(([property, value]) => ({sort:'vertex',kind:'plugin',subjectId:ids.get(sourceUid)!,property,operation:'assert',value})));
@@ -343,15 +355,17 @@ async function installStartupBinding(tx: SqlExecutor, declared: GraphContract, p
       const watchedSubjects = [...new Set([String(productId), String(sourceId), ...candidateIds])].sort(byCodePoint);
       const nextTransitionAt = product === undefined && candidateIds.length === 0 ? null : await readNextTransitionAt(tx, watchedSubjects);
       const stamp = await readInstallationStamp(tx, productId, productUid, sourceId, sourceUid, nextTransitionAt, watchedSubjects);
-      remembered.set(key, { productId, productUid, sourceId, sourceUid, ...metadata, authorExistence: startupAuthorExistence(plugin), watchedSubjects, nextTransitionAt, stamp });
+      remembered.set(key, { productId, productUid, sourceId, sourceUid, ...metadata, authorExistence, watchedSubjects, nextTransitionAt, stamp });
     }
     if (firstAdmission !== undefined) await publishGraphDrafts(tx, contract, firstAdmission);
     return { contract, binding };
   });
 }
 
-function startupAuthorExistence(plugin: AssertionRecord | undefined) {
-  return plugin?.selectedAssertions.find(assertion => assertion.property === '$exists' && assertion.value === true);
+function startupAuthorExistence(plugin: AssertionRecord | undefined): { readonly validFrom: string; readonly validTo?: string } | undefined {
+  const found = plugin?.selectedAssertions.find(assertion => assertion.property === '$exists' && assertion.value === true);
+  if (found === undefined) return undefined;
+  return { validFrom: found.validFrom, ...(found.validTo == null ? {} : { validTo: found.validTo }) };
 }
 
 

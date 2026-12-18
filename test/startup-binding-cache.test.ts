@@ -6,7 +6,7 @@
  * checked, and a store that lost it — a start over replaced the schema — is discovered again.
  */
 import { expect, test } from 'bun:test';
-import { EMPTY_CONTRACT, type GraphContract } from '../src/graph/contract.js';
+import { assertionValueTableName, EMPTY_CONTRACT, type GraphContract } from '../src/graph/contract.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
 import { bootstrapWriteIdentity, writeAssertion } from '../src/graph/write.js';
@@ -216,9 +216,12 @@ test('changing scope of a second already-known candidate plugin invalidates the 
 
 test('installationStamp reads O(1) rows without Seq Scan even as historical plugin.installation rows grow', async () => {
   const owner = await createTestDatabaseOwner();
+  const instTable = assertionValueTableName('plugin', 'vertex', 'installation');
+  const grownTables = new Set(['node', 'edge', 'assertion', instTable]);
   try {
     await bind(owner, contract, 'probe');
-    const measureStamp = async () => {
+    const measureStamp = async (requireIndexOnGrownTables: boolean) => {
+      await owner.run(tx => tx.query('ANALYZE'));
       let captured: { sql: string; values: readonly unknown[] | undefined } | undefined;
       await owner.transaction('write', async tx => {
         const orig = tx.query.bind(tx);
@@ -231,12 +234,22 @@ test('installationStamp reads O(1) rows without Seq Scan even as historical plug
       expect(captured).toBeDefined();
       const planRows = await owner.run(async tx => (await tx.query<{ 'QUERY PLAN': { Plan: PlanNode }[] }>('EXPLAIN (ANALYZE, FORMAT JSON) ' + captured!.sql, captured!.values)).rows[0]!['QUERY PLAN']);
       const nodes = collectPlanNodes(planRows[0]!.Plan);
-      const seqScans = nodes.filter(node => node['Node Type'] === 'Seq Scan' && node['Relation Name'] !== 'entity');
-      expect(seqScans).toEqual([]);
-      return nodes.reduce((sum, node) => sum + (node['Actual Rows'] ?? 0) * (node['Actual Loops'] ?? 1), 0);
+      if (requireIndexOnGrownTables) {
+        // Once the history tables have grown and been ANALYZEd, none of them may fall back to Seq Scan.
+        const seqScans = nodes.filter(node => node['Node Type'] === 'Seq Scan' && grownTables.has(node['Relation Name'] ?? ''));
+        expect(seqScans).toEqual([]);
+      }
+      // Count actual rows read from the grown tables (excluding Bitmap Index Scan, whose rows are counted by its parent Bitmap Heap Scan).
+      const byTable: Record<string, number> = {};
+      for (const node of nodes) {
+        const rel = node['Relation Name'];
+        if (rel === undefined || !grownTables.has(rel) || node['Node Type'] === 'Bitmap Index Scan') continue;
+        byTable[rel] = (byTable[rel] ?? 0) + (node['Actual Rows'] ?? 0) * (node['Actual Loops'] ?? 1);
+      }
+      return byTable;
     };
 
-    const rowsBefore = await measureStamp();
+    const rowsBefore = await measureStamp(false);
 
     // Grow immutable history: 400 historical installation assertions on another plugin + 40 extra plugin nodes.
     await owner.transaction('write', async tx => {
@@ -253,11 +266,14 @@ test('installationStamp reads O(1) rows without Seq Scan even as historical plug
     });
     // One call refreshes the stamp after the unrelated writes; the next call is a cache hit.
     await bind(owner, contract, 'probe');
-    const rowsAfter = await measureStamp();
+    const rowsAfter = await measureStamp(true);
 
-    // Rows read by the stamp query must not grow with the 440 added historical rows/nodes.
-    expect(rowsAfter).toBe(rowsBefore);
-    expect(rowsAfter).toBeLessThanOrEqual(40);
+    // Rows read from every grown table by the stamp query must stay O(1) and unchanged despite 440 added historical rows/nodes.
+    for (const rel of grownTables) expect(rowsAfter[rel]!).toBeLessThanOrEqual(rowsBefore[rel]!);
+    expect(rowsAfter[instTable]).toBe(1);
+    expect(rowsAfter.assertion).toBe(1);
+    expect(rowsAfter.node).toBeLessThanOrEqual(5);
+    expect(rowsAfter.edge).toBeLessThanOrEqual(10);
   } finally { await owner.close(); }
 }, 60_000);
 
