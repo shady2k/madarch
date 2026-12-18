@@ -39,6 +39,7 @@ import {
   readSealedChildren,
   readSplitParents,
   readUnitPlan,
+  readUnitPlans,
   readUnitReads, readUnitReadsIn,
   recordUnitReads,
   recordRunConfigurationIn, recordRunStagePlannedIn,
@@ -542,8 +543,15 @@ type CacheKeyVerdict =
  * whose bytes at the run's own pin changed, included. A generation whose key moved is replaced, never
  * inherited and never overwritten (0027): a published one keeps its publication as its record.
  */
-async function generationFresh(orchestrator: PlanningReads, unit: UnitRecord, known?: CacheKeyParts): Promise<CacheKeyVerdict> {
-  const plan = await readUnitPlan(orchestrator.database, unit.unitId, unit.generation);
+async function generationFresh(
+  orchestrator: PlanningReads,
+  unit: UnitRecord,
+  known?: CacheKeyParts,
+  knownPlan?: UnitPlanRecord | null,
+): Promise<CacheKeyVerdict> {
+  const plan = knownPlan === undefined
+    ? await readUnitPlan(orchestrator.database, unit.unitId, unit.generation)
+    : knownPlan;
   if (plan === null) {
     // Nothing says what the generation's scope was, so its key cannot be read: it is reported as stale with the
     // digest the run resolves for it, never with the one it stands on — a replacement under an old digest would
@@ -2157,8 +2165,7 @@ async function attemptUnitPhases(
             }
           }
           startEvents = await appendProgressBatchIn(tx, [
-            { runId: unit.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-started', summary: `${unit.unitId} runs queue attempt ${request.job.attempt} for ${request.worker}` },
-            { runId: unit.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-started', summary: `${unit.unitId} attempt ${request.job.attempt} runs under fence ${fence}` },
+            { runId: unit.runId, at, stage: unit.stageId, unitId: unit.unitId, generation: unit.generation, kind: 'unit-started', summary: `${unit.unitId} runs queue attempt ${request.job.attempt} for ${request.worker} under fence ${fence}` },
           ]);
         }
         return step;
@@ -3659,7 +3666,7 @@ export async function invalidateStaleUnits(orchestrator: FillOrchestrator, optio
     if (plan === undefined || addressedCheckProducer(plan.stageUnitId) !== plan.stageUnitId) continue;
     if (unit.state === 'published') {
       // Every part of the key: the inputs and versions, and every read the publication recorded.
-      const verdict = await generationFresh(orchestrator, unit);
+      const verdict = await generationFresh(orchestrator, unit, undefined, plan.generation === unit.generation ? plan : undefined);
       if (verdict.fresh) continue;
       await replace(unit, plan, verdict.key, verdict.cause);
       continue;
@@ -3694,7 +3701,7 @@ export async function invalidateStaleUnits(orchestrator: FillOrchestrator, optio
   // What a commit reaches over the graph's edges: the product's published generations this run did not
   // plan, whose stage consumes a kind the stages that published here produce (`propagatedUnits`).
   for (const { unit, plan } of await propagatedUnits(orchestrator, { runId: run.runId, own })) {
-    const verdict = await generationFresh(orchestrator, unit);
+    const verdict = await generationFresh(orchestrator, unit, undefined, plan);
     if (verdict.fresh) continue;
     // A generation whose plan row is gone is replaced too, under the plan its unit's own record names:
     // nothing the change reached is skipped in silence, whatever its store holds.
@@ -3722,26 +3729,33 @@ async function propagatedUnits(
   options: { readonly runId: string; readonly own: readonly UnitRecord[] },
 ): Promise<readonly { readonly unit: UnitRecord; readonly plan: UnitPlanRecord | null }[]> {
   const graph = await currentGraph(orchestrator, options.runId);
-  const enabled = new Set(graph.order);
-  const published = await readProductUnits(orchestrator.database, { product: orchestrator.product, state: 'published' });
-  const ownIds = new Set(options.own.map((unit) => unit.unitId));
-  const candidates = published.filter((unit) => !ownIds.has(unit.unitId) && enabled.has(unit.stageId) && addressedCheckProducer(unit.scopeKey) === unit.scopeKey);
-  if (candidates.length === 0) return [];
   // The kinds this run published: the `produces` of every stage whose units stand published in it.
   const movedKinds = new Set<string>();
   for (const stageId of new Set(options.own.filter((unit) => unit.state === 'published').map((unit) => unit.stageId))) {
     for (const produced of stageOf(orchestrator, stageId).produces) movedKinds.add(produced.kind);
   }
   if (movedKinds.size === 0) return [];
-  const reached: { unit: UnitRecord; plan: UnitPlanRecord | null }[] = [];
-  for (const unit of candidates) {
-    const stage = orchestrator.registry.get(unit.stageId);
+  const consumerStages = new Set<string>();
+  for (const stageId of graph.order) {
+    const stage = orchestrator.registry.get(stageId);
     if (stage === undefined) continue;
     const consumed = [...stage.consumes.required, ...stage.consumes.optional].map((entry) => entry.capability);
-    if (!consumed.some((kind) => movedKinds.has(kind))) continue;
-    reached.push({ unit, plan: await readUnitPlan(orchestrator.database, unit.unitId, unit.generation) });
+    if (consumed.some((kind) => movedKinds.has(kind))) consumerStages.add(stageId);
   }
-  return reached;
+  if (consumerStages.size === 0) return [];
+  const published = await readProductUnits(orchestrator.database, {
+    product: orchestrator.product,
+    state: 'published',
+    stages: [...consumerStages],
+  });
+  const ownIds = new Set(options.own.map((unit) => unit.unitId));
+  const candidates = published.filter((unit) => !ownIds.has(unit.unitId) && consumerStages.has(unit.stageId) && addressedCheckProducer(unit.scopeKey) === unit.scopeKey);
+  if (candidates.length === 0) return [];
+  const plans = await readUnitPlans(
+    orchestrator.database,
+    candidates.map((unit) => ({ unitId: unit.unitId, generation: unit.generation })),
+  );
+  return candidates.map((unit, index) => ({ unit, plan: plans[index] ?? null }));
 }
 
 /** What the human-edit guard answered for one stage. */

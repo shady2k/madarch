@@ -1591,6 +1591,92 @@ export async function recordUnitPlanIn(tx:SqlExecutor,options:UnitPlanOptions):P
  return {...options,plannedAt:options.at};
 }
 export async function readUnitPlan(database:FillStateSnapshotDatabase,unitId:string,generation:number):Promise<UnitPlanRecord|null>{return snapshotTransaction(database,tx=>unitPlanIn(tx,unitId,generation));}
+async function readUnitPlansIn(
+  tx: SqlExecutor,
+  targets: readonly { readonly unitId: string; readonly generation: number }[],
+): Promise<readonly (UnitPlanRecord | null)[]> {
+  if (targets.length === 0) return [];
+  const unitNameTable = assertionValueTableName('system.unit', 'vertex', 'unit_name');
+  const generationTable = assertionValueTableName('system.unit', 'vertex', 'generation');
+  const held = await tx.query<{ id: string; uid: string; key: Record<string, unknown> }>(
+    `SELECT DISTINCT n.id::text AS id, n.uid::text AS uid, n.key
+     FROM unnest($1::text[], $2::integer[]) AS req(unit_name, generation)
+     JOIN "${unitNameTable}" uv ON uv.value = req.unit_name
+     JOIN assertion_vertex_subject us ON us.assertion_id = uv.assertion_id
+     JOIN edge ue ON ue.id = us.subject_edge_id
+     JOIN node n ON n.id = ue.to_node
+     WHERE EXISTS (
+       SELECT 1
+       FROM "${generationTable}" gv
+       JOIN assertion_vertex_subject gs ON gs.assertion_id = gv.assertion_id
+       JOIN edge ge ON ge.id = gs.subject_edge_id
+       WHERE ge.to_node = n.id AND gv.value = req.generation
+     )`,
+    [targets.map(target => target.unitId), targets.map(target => target.generation)],
+  );
+  if (held.rows.length === 0) return targets.map(() => null);
+  const identities = held.rows.map(row => ({ id: Number(row.id), uid: row.uid, key: row.key }));
+  const units = await withSpan('graph.orchestration.records', {}, async () =>
+    readSelectedKindAssertions(tx, 'vertex', 'system.unit', [
+      'unit_name', 'generation', 'plan_stage_name', 'plan_stage_unit_name', 'plan_scope',
+      'plan_addressed_check', 'plan_stage_position', 'plan_position', 'planned_at',
+    ], { ...fillStateSelection, identities }),
+  );
+  const planned = units.filter(row => row.values.planned_at !== undefined);
+  if (planned.length === 0) return targets.map(() => null);
+  const plannedIds = planned.map(row => row.id);
+  const runEdges = await edgeRowsIn(tx, 'system.unit-run', 'from', plannedIds);
+  const runByUnit = new Map<number, number>();
+  for (const edge of runEdges) if (!runByUnit.has(edge.from)) runByUnit.set(edge.from, edge.to);
+  const runIds = [...new Set(runByUnit.values())];
+  const runs = runIds.length === 0 ? [] : await readRecordsIn(tx, 'vertex', 'system.run', ['run_name'], runIds);
+  const runNameById = new Map(runs.map(row => [row.id, String(row.values.run_name)]));
+  const links = await edgeRowsIn(tx, 'system.unit-cache-version-unit', 'to', plannedIds);
+  const active = links.length === 0 ? [] : await readKindAssertions(tx, 'edge', 'system.unit-cache-version-unit', [], undefined, links.map(link => link.id));
+  const versions = active.length === 0 ? [] : await readKindAssertions(tx, 'vertex', 'system.unit-cache-version', fields['system.unit-cache-version']!, undefined, [...new Set(active.map(link => link.from!))]);
+  const byId = new Map(versions.map(row => [row.id, row]));
+  const byUnit = new Map<number, Record<string, string>>();
+  for (const link of active) {
+    const version = byId.get(link.from!);
+    if (version) {
+      let heldVersions = byUnit.get(link.to!);
+      if (!heldVersions) { heldVersions = {}; byUnit.set(link.to!, heldVersions); }
+      heldVersions[String(version.values.name)] = String(version.values.version);
+    }
+  }
+  const byTarget = new Map<string, UnitPlanRecord>();
+  for (const row of planned) {
+    const v = row.values;
+    const unitId = String(v.unit_name);
+    const generation = Number(v.generation);
+    const runNodeId = runByUnit.get(row.id);
+    const runId = runNodeId === undefined ? undefined : runNameById.get(runNodeId);
+    if (runId === undefined) throw new Error(`${import.meta.path}: planned unit ${unitId}/${generation} has no run`);
+    const cacheVersions = byUnit.get(row.id);
+    byTarget.set(`${unitId}\u0000${String(generation)}`, {
+      unitId,
+      generation,
+      runId,
+      stageId: String(v.plan_stage_name),
+      stageUnitId: String(v.plan_stage_unit_name),
+      scope: String(v.plan_scope),
+      ...readAddressedCheck(v.plan_addressed_check),
+      stagePosition: Number(v.plan_stage_position),
+      planPosition: Number(v.plan_position),
+      plannedAt: Number(v.planned_at),
+      ...(cacheVersions ? { cacheVersions } : {}),
+    });
+  }
+  return targets.map(target => byTarget.get(`${target.unitId}\u0000${String(target.generation)}`) ?? null);
+}
+/** Batch-read plan rows for explicit `(unitId, generation)` targets in one snapshot transaction. */
+export async function readUnitPlans(
+  database: FillStateSnapshotDatabase,
+  targets: readonly { readonly unitId: string; readonly generation: number }[],
+): Promise<readonly (UnitPlanRecord | null)[]> {
+  if (targets.length === 0) return [];
+  return await snapshotTransaction(database, tx => readUnitPlansIn(tx, targets));
+}
 export async function readRunPlans(database:FillStateSnapshotDatabase,runId:string,options:{readonly history?:boolean}={}):Promise<readonly UnitPlanRecord[]>{return snapshotTransaction(database,tx=>readRunPlansIn(tx,runId,options));}
 export async function readRunPlansIn(tx:SqlExecutor,runId:string,options:{readonly history?:boolean}={},currentUnits?:readonly AssertionRecord[]):Promise<readonly UnitPlanRecord[]>{
   const units=currentUnits??await runUnits(tx,runId);
