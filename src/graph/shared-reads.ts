@@ -108,7 +108,9 @@ function textPage(
             : 'Graph text is not immutable evidence; cite the field\'s own evidence through madarch graph show --include evidence.',
         } }
       : { evidenceBase: {
-          target: support.target, path: support.path,
+          target: support.target,
+          ...(support.source === undefined ? {} : { source: support.source }),
+          path: support.path,
           ...(support.commit === undefined ? {} : { commit: support.commit }),
           digest: support.digest,
         } }),

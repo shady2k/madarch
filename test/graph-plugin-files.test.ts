@@ -280,7 +280,7 @@ test('file listing fails as before when a key edge parent node is gone', async (
     await publish({ vertices: [repositoryDraft('alpha5'), repositoryDraft('beta5'), file('gone.ts', 'beta5')], removals: [] });
     await publish({ vertices: [], removals: [], edges: [membership('gone.ts', 'beta5', repository('alpha5'))] });
     await deleteRepositoryNode(owner, 'beta5');
-    await expect(graphFiles(owner, contract)).rejects.toThrow(/plugin-turns\.ts:\d+: fixture\.file .* requires exactly one key edge repository, found 0$/);
+    await expect(graphFiles(owner, contract)).rejects.toThrow(/src\/graph\/entity-references\.ts:\d+: fixture\.file .* requires exactly one key edge repository, found 0$/);
   } finally { await owner.close(); }
 }, 60_000);
 

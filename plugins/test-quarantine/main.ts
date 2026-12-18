@@ -100,7 +100,8 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
         if (enabled(kind) && await exists(to, field)) edges.push({ kind, from, to });
       };
 
-      vertices.push({ ...from, values: { quarantine_reason: test.reason }, evidence: { target: blob, digest, path, lineStart: test.lineStart, lineEnd: test.lineEnd } });
+      const fileRef: EntityRef = { kind: file.kind, key: file.key, ...(file.keyEdges === undefined ? {} : { keyEdges: file.keyEdges }) };
+      vertices.push({ ...from, values: { quarantine_reason: test.reason }, evidence: { target: blob, source: fileRef, digest, path, lineStart: test.lineStart, lineEnd: test.lineEnd } });
       used = true;
       if (enabled('code.test-quarantine-since')) edges.push({ kind: 'code.test-quarantine-since', from, to: since });
       await link('code.test-quarantine-test', target, 'name');

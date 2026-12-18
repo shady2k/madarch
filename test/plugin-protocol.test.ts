@@ -479,6 +479,10 @@ test('an own-facts answer states the coverage it speaks for, and a key list is i
   expect(ownFactsOutput.safeParse({ vertices: [], edges: [] }).success).toBe(true);
   expect(ownFactsOutput.safeParse({ vertices: [], edges: [], coverage: { ...coverage, vertices: { kind: 'code.file', keys: 'every' } } }).success).toBe(false);
   expect(ownFactsOutput.safeParse({ vertices: [], edges: [], coverage: { ...coverage, edges: 'code.file-link' } }).success).toBe(false);
+  const blob = { kind: 'code.blob', key: { digest: 'd' } };
+  const source = { kind: 'code.file', key: { path: 'src/a.ts' }, keyEdges: { repository: { kind: 'code.repository', key: { name: 'sample' } } } };
+  expect(ownFactsOutput.safeParse({ vertices: [], edges: [], withdrawnEvidenceTargets: [blob, { target: blob, source }] }).success).toBe(true);
+  expect(ownFactsOutput.safeParse({ vertices: [], edges: [], withdrawnEvidenceTargets: [{ target: blob, repository: 'sample' }] }).success).toBe(false);
 });
 
 test('evidence names its actual entity target including recursive key edges, never a repository alias', () => {
@@ -486,6 +490,9 @@ test('evidence names its actual entity target including recursive key edges, nev
   expect(Value.Check(PluginEvidence, { target, digest: 'sha256:value', path: 'src/a.ts', lineStart: 1, lineEnd: 2 })).toBe(true);
   expect(Value.Check(PluginEvidence, { repository: 'sample', digest: 'sha256:value' })).toBe(false);
   expect(Value.Check(PluginEvidence, { target, repository: 'sample', digest: 'sha256:value' })).toBe(false);
+  expect(Value.Check(PluginEvidence, { target, source: target, digest: 'sha256:value', path: 'src/a.ts' })).toBe(true);
+  expect(Value.Check(PluginEvidence, { target, source: 'sample', digest: 'sha256:value' })).toBe(false);
+  expect(Value.Check(PluginEvidence, { target, source: target, repository: 'sample', digest: 'sha256:value' })).toBe(false);
   expect(Value.Check(PluginEvidence, { target })).toBe(true);
   expect(Value.Check(PluginEvidence, { target, commit: 'commit', digest: 'digest' })).toBe(true);
 });

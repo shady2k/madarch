@@ -59,6 +59,74 @@ describe('shared plugin reconciliation (0039 items 18 and 26)', () => {
     expect(writes[0]?.vertex).toEqual(nested);
   });
 
+  test('withdrawn evidence tracks exact target/source pairs without forcing rewrites on still-supported sources', () => {
+    const repoA = { kind: 'code.repository', key: { name: 'A' } };
+    const repoB = { kind: 'code.repository', key: { name: 'B' } };
+    const srcA = { kind: 'code.file', key: { path: 'README.md' }, keyEdges: { 'code.file-repository': repoA } };
+    const srcB = { kind: 'code.file', key: { path: 'README.md' }, keyEdges: { 'code.file-repository': repoB } };
+    const blobX = { kind: 'code.blob', key: { digest: 'x'.repeat(64) } };
+    const blobY = { kind: 'code.blob', key: { digest: 'y'.repeat(64) } };
+    const blobZ = { kind: 'code.blob', key: { digest: 'z'.repeat(64) } };
+    const itemA = { kind: 'doc.item', key: { id: 'from-A' }, values: { summary: 'same' } };
+    const itemB = { kind: 'doc.item', key: { id: 'from-B' }, values: { summary: 'same' } };
+    const legacy = { kind: 'doc.item', key: { id: 'legacy' }, values: { summary: 'same' } };
+    const immutable = new Set(['code.blob']);
+
+    // External withdrawal on (blobX, srcA) + legacy unbound blobX must NOT rewrite bound (blobX, srcB) -> (blobY, srcB).
+    const writes = reconcileFacts(
+      {
+        vertices: [
+          { ...itemA, evidence: { target: blobZ, source: srcA } },
+          { ...itemB, evidence: { target: blobY, source: srcB } },
+          { ...legacy, evidence: { target: blobY } },
+        ],
+        end: { state: 'complete' },
+      },
+      {
+        vertices: [
+          { ...itemA, evidence: { target: blobX, source: srcA } },
+          { ...itemB, evidence: { target: blobX, source: srcB } },
+          { ...legacy, evidence: { target: blobX } },
+        ],
+        edges: [],
+        withdrawnEvidenceTargets: [{ target: blobX, source: srcA }, blobX] as never,
+      },
+      {},
+      undefined,
+      immutable,
+    );
+    expect(writes.map(w => w.vertex?.key['id'])).toEqual(['from-A', 'legacy']);
+
+    // In-turn removed edge (blobX -> srcA) while keeping (blobX -> srcB) must also only rewrite A, not B.
+    const edgeWrites = reconcileFacts(
+      {
+        vertices: [
+          { ...itemA, evidence: { target: blobZ, source: srcA } },
+          { ...itemB, evidence: { target: blobY, source: srcB } },
+        ],
+        edges: [
+          { kind: 'code.blob-about', from: blobX, to: srcB, values: {} },
+        ],
+        end: { state: 'complete' },
+      },
+      {
+        vertices: [
+          { ...itemA, evidence: { target: blobX, source: srcA } },
+          { ...itemB, evidence: { target: blobX, source: srcB } },
+        ],
+        edges: [
+          { kind: 'code.blob-about', from: blobX, to: srcA, values: {} },
+          { kind: 'code.blob-about', from: blobX, to: srcB, values: {} },
+        ],
+      },
+      {},
+      undefined,
+      immutable,
+    );
+    expect(edgeWrites.some(w => w.vertex?.key['id'] === 'from-A' && w.operation === 'update')).toBe(true);
+    expect(edgeWrites.some(w => w.vertex?.key['id'] === 'from-B')).toBe(false);
+  });
+
   test('duplicate identities fail rather than silently shrinking the source', () => {
     expect(() => reconcileFacts({ vertices: [vertex('same', 1), vertex('same', 2)], end: { state: 'complete' } }, { vertices: [], edges: [] }, scope)).toThrow('duplicate vertex identity');
   });

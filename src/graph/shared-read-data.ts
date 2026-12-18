@@ -102,15 +102,49 @@ export interface EvidenceSupportRef {
   readonly keyEdges?: Readonly<Record<string, { readonly uid: string }>>;
 }
 
+export interface EvidenceSourceRef {
+  readonly kind: string;
+  readonly key: Readonly<Record<string, string | number | boolean>>;
+  readonly keyEdges?: Readonly<Record<string, EvidenceSourceRef>>;
+}
+
 /** The citation one pinned source read stands on: the immutable content entity, proven to be this file's bytes. */
 export interface EvidenceSupport {
   readonly target: EvidenceSupportRef;
+  /** Exact support-edge endpoint identity (`code.file`, etc.) for shared-blob disambiguation. */
+  readonly source?: EvidenceSourceRef;
   /** The content digest the target's own key holds: what the citation says the bytes were. */
   readonly digest: string;
   /** The path inside the pinned repository the fill read the content at. */
   readonly path: string;
   /** The commit the pinned tree was verified at, when the adapter names one. */
   readonly commit?: string;
+}
+
+function scalarKey(raw: Readonly<Record<string, unknown>>): Readonly<Record<string, string | number | boolean>> {
+  const out: Record<string, string | number | boolean> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') out[k] = v;
+  }
+  return out;
+}
+
+async function entityReferenceOf(read: ReadContext, entity: EntityValue, depth = 0): Promise<EvidenceSourceRef | undefined> {
+  if (depth >= 16) return undefined;
+  const identities = await read.taskIdentities([entity]);
+  const identity = identities[0];
+  if (identity === undefined) return { kind: entity.kind, key: scalarKey(entity.key) };
+  const parentEntries = Object.entries(identity.keyEdges ?? {});
+  if (parentEntries.length === 0) return { kind: identity.kind, key: scalarKey(identity.key) };
+  const keyEdges: Record<string, EvidenceSourceRef> = {};
+  for (const [role, parentRef] of parentEntries) {
+    const parent = await read.taskEntity({ uid: parentRef.uid });
+    if (parent === undefined || typeof parent === 'string') return undefined;
+    const resolved = await entityReferenceOf(read, parent, depth + 1);
+    if (resolved === undefined) return undefined;
+    keyEdges[role] = resolved;
+  }
+  return { kind: identity.kind, key: scalarKey(identity.key), keyEdges };
 }
 
 /** The locator one evidence attachment states, as the writer wrote it (`{index, relation, locator}`). */
@@ -140,12 +174,15 @@ function locatedPath(discriminator: string): string | undefined {
  */
 export async function evidenceSupport(
   read: ReadContext, manifest: KindsManifest, file: EntityValue, pinned: { readonly path: string; readonly blob: string; readonly commit?: string },
+  sourceRef?: EvidenceSourceRef,
 ): Promise<EvidenceSupport | undefined> {
   const roles = resolveFileText(manifest);
   const values = await read.taskFields(file, [roles.blob]);
   const held = values.find(({ field }) => field.name === roles.blob);
   if (held === undefined) return undefined;
   const support = evidenceSupportRoles(manifest.semanticBindings);
+  let resolvedSource: EvidenceSourceRef | undefined = sourceRef;
+  let resolvedSourceLookedUp = sourceRef !== undefined || support === undefined;
   const proven = new Map<string, EvidenceSupport>();
   // Every active opinion of the file's blob may carry the fill's citation; each is proven or dropped on its own.
   for (const assertion of held.candidates) {
@@ -164,8 +201,14 @@ export async function evidenceSupport(
       const [identity] = await read.taskIdentities([target]);
       const digest = identity?.key[declared.digestField];
       if (identity === undefined || typeof digest !== 'string') continue;
+      if (!resolvedSourceLookedUp) {
+        resolvedSource = await entityReferenceOf(read, file);
+        resolvedSourceLookedUp = true;
+      }
       proven.set(target.uid, {
-        target: identity, digest, path: pinned.path,
+        target: identity,
+        ...(resolvedSource === undefined ? {} : { source: resolvedSource }),
+        digest, path: pinned.path,
         ...(pinned.commit === undefined ? {} : { commit: pinned.commit }),
       });
     }

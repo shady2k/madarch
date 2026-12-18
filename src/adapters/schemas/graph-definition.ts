@@ -21,7 +21,7 @@ export const GRAPH_CHECK_DIAGNOSTIC_SCHEMA = `CREATE TEMP TABLE madarch_graph_ch
     CREATE CONSTRAINT TRIGGER madarch_graph_check_trace AFTER INSERT ON madarch_graph_check_trace
       DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pg_temp.madarch_graph_check_trace()`;
 
-export const SCHEMA_REVISION = 10;
+export const SCHEMA_REVISION = 11;
 export const METADATA_SCHEMA = [
   'CREATE SCHEMA IF NOT EXISTS madarch_meta',
   `CREATE TABLE IF NOT EXISTS madarch_meta.schema_stamp(name text PRIMARY KEY,stamp text NOT NULL,created_at timestamptz NOT NULL DEFAULT now())`,
@@ -73,11 +73,14 @@ export const SCHEMA: readonly string[] = [
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     uid uuid NOT NULL UNIQUE, entity_id bigint NOT NULL REFERENCES entity(id),
     from_node bigint NOT NULL REFERENCES node(id), to_node bigint NOT NULL REFERENCES node(id),
-    discriminator text NOT NULL DEFAULT '', context_id bigint NOT NULL DEFAULT 1 REFERENCES context(id)
+    discriminator text NOT NULL DEFAULT '', context_id bigint NOT NULL DEFAULT 1 REFERENCES context(id),
+    support_edge_id bigint REFERENCES edge(id)
   )`,
+  `ALTER TABLE edge ADD COLUMN IF NOT EXISTS support_edge_id bigint REFERENCES edge(id)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS edge_once ON edge(entity_id,from_node,to_node,discriminator,context_id)`,
   `CREATE INDEX IF NOT EXISTS edge_to ON edge(to_node,entity_id)`,
   `CREATE INDEX IF NOT EXISTS edge_from ON edge(from_node,entity_id)`,
+  `CREATE INDEX IF NOT EXISTS edge_support_edge ON edge(support_edge_id) WHERE support_edge_id IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS assertion (
     assertion_id bigint PRIMARY KEY REFERENCES node(id),
     property text NOT NULL CHECK (property <> ''), language text,
@@ -389,7 +392,7 @@ export function generateContractStatements(declared: GraphContract) {
       SELECT e.id,e.uid,e.entity_id,
         CASE WHEN k.name=ANY(ARRAY[${keyEdgeNames.map(literal).join(',')}]::text[]) OR k.capability_system THEN e.from_node ELSE graph_edge_endpoint(e.id,e.from_node,'from',ctx,valid_at,recorded_cutoff) END,
         CASE WHEN k.name=ANY(ARRAY[${keyEdgeNames.map(literal).join(',')}]::text[]) OR k.capability_system THEN e.to_node ELSE graph_edge_endpoint(e.id,e.to_node,'to',ctx,valid_at,recorded_cutoff) END,
-        e.discriminator,e.context_id
+        e.discriminator,e.context_id,e.support_edge_id
       FROM edge e JOIN (SELECT entity.*,name=ANY(ARRAY[${contract.edge.filter(e=>e.capability==='system').map(e=>literal(e.name)).join(',')}]::text[]) AS capability_system FROM entity) k ON k.id=e.entity_id
       $$`);
     const relationChecks: string[] = [];

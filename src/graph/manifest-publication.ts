@@ -1,5 +1,6 @@
 /** Validate a product's declarations once, then publish only metadata through the graph writer. */
 import { isAbsolute, join, relative, resolve } from 'node:path';
+import { decodeManifestValue as decode, encodeManifestValue as encode } from './manifest-value.js';
 import { reconcileDisputes } from './disputes.js';
 import { withSpan } from '../obs/trace.js';
 import { installationReadSelection, readKindAssertions, readKindsAssertions, type AssertionRecord } from './records.js';
@@ -199,23 +200,7 @@ export async function bindStartupWriter(tx: SqlExecutor, declared: GraphContract
   return (await startupBinding(tx, declared, producer)).contract;
 }
 
-/** JSON stores maps explicitly; declarations have maps nested in catalogues and workflow stage locations. */
-function encode(value: unknown): unknown {
-  if (value === undefined) return null;
-  if (value instanceof Map) return { $map: [...value].map(([key, held]) => [key, encode(held)]) };
-  if (Array.isArray(value)) return value.map(encode);
-  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([, held]) => held !== undefined).map(([key, held]) => [key, encode(held)]));
-  return value;
-}
-function decode(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(decode);
-  if (value !== null && typeof value === 'object') {
-    const held = value as Record<string, unknown>;
-    if (Array.isArray(held.$map)) return new Map((held.$map as [string, unknown][]).map(([key, one]) => [key, decode(one)]));
-    return Object.fromEntries(Object.entries(held).map(([key, one]) => [key, decode(one)]));
-  }
-  return value;
-}
+
 
 /** The publication watcher needs only local plugin paths, including during invalid edits. */
 export function manifestWatchPluginPaths(folder: string): Set<string> {

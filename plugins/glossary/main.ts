@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
  * no positions. Nothing is guessed: a block that does not open with a bold term
  * is no term, and a term whose definition is empty is answered as it stands.
  */
-import { factsApplyFrameBytes, codePointOrder, fileInOutputScope, graphFileBlobs, planFileOutput, reconcileFacts, reconciliationBatches, type ContractDeclaration, type ExtractContext, type Unit, type UnitResult, type EdgeResult, type Evidence, type FactsOperation, type GraphVertex, type OwnFacts, type Precondition, type SubjectRef, type VertexResult } from 'madarch-plugin-sdk';
+import { factsApplyFrameBytes, codePointOrder, fileInOutputScope, graphFileBlobs, planFileOutput, reconcileFacts, reconciliationBatches, type ContractDeclaration, type EntityRef, type ExtractContext, type Unit, type UnitResult, type EdgeResult, type Evidence, type FactsOperation, type GraphVertex, type OwnFacts, type Precondition, type SubjectRef, type VertexResult } from 'madarch-plugin-sdk';
 import { lineStartsOf, usageMatcher } from './usages.js';
 
 /** The kind the plugin fills. */
@@ -405,13 +405,14 @@ async function readUnit(unit: Unit, context: ExtractContext, previewBudget?: num
     if (selected.length === 0 || (!usageOutput && !fileInOutputScope(source.path, inputs.paths))) continue;
     const digest = createHash('sha256').update(source.text).digest('hex');
     const blob = { kind: 'code.blob', key: { digest } };
+    const sourceRef: EntityRef = { kind: file.kind, key: file.key, ...(file.keyEdges === undefined ? {} : { keyEdges: file.keyEdges }) };
     if (!usageOutput) {
       blobs.set(digest, { ...blob, values: { content: source.text } });
       edges.push({ kind: 'code.blob-about', from: blob, to: file });
     }
     for (const term of selected) {
       const ref = { kind: TERM_KIND, key: { name: term.name } };
-      const evidence = { target: blob, digest, path: source.path, lineStart: term.lineStart, lineEnd: term.lineEnd };
+      const evidence = { target: blob, source: sourceRef, digest, path: source.path, lineStart: term.lineStart, lineEnd: term.lineEnd };
       if (usageOutput) declared.push({ key, term, ref, evidence, match: usageMatcher(term) });
       else vertices.push({ ...ref, values: { definition: term.definition, synonyms: term.synonyms, code: term.code }, evidence });
     }

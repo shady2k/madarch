@@ -653,9 +653,10 @@ function offsetOf(node: PgNode, field: string): number {
 
 /** One place's evidence, as a claim or a vertex names it. */
 const repositoryRef = (name: string) => ({ kind: 'code.repository', key: { name } });
+const fileRefOf = (repository: string, path: string) => ({ kind: 'code.file', key: { path }, keyEdges: { 'code.file-repository': repositoryRef(repository) } });
 
-function evidenceOf({ digest, path, lineStart, lineEnd, commit }: Place) {
-  return { target: { kind: 'code.blob', key: { digest } }, digest, path, lineStart, lineEnd, ...(commit === undefined ? {} : { commit }) };
+function evidenceOf({ repository, digest, path, lineStart, lineEnd, commit }: Place) {
+  return { target: { kind: 'code.blob', key: { digest } }, source: fileRefOf(repository, path), digest, path, lineStart, lineEnd, ...(commit === undefined ? {} : { commit }) };
 }
 
 /** The column a table holds, made on first sight so a later ALTER TABLE can add to it. */
