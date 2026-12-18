@@ -54,34 +54,34 @@ interface Fixture {
   readonly usage: (runUid: string) => Promise<void>;
   readonly fileKind: string;
   readonly blobKind: string;
-  readonly dispose: () => void;
+  readonly dispose: () => Promise<void>;
 }
 
 /** One product of the `everything` template on the run's own PostgreSQL server, its catalogue published. */
 async function fixture(): Promise<Fixture> {
   const home = mkdtempSync(join(tmpdir(), 'madarch-read-pages-'));
-  const draft = createDraft({ home, name: 'pages', template: 'everything', gitEnv: gitEnv(SAMPLE_IDENTITY) });
-  if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
-  const { folder } = draft;
-  const checked = validateProductManifests(folder);
-  if (!checked.ok || checked.value === undefined) throw new Error(JSON.stringify(checked));
-  const { manifest: catalogue } = checked.value;
-  const declared = writeContractOf(catalogue);
-  const repositoryKind = catalogue.semanticBindings?.get('repository');
-  const fileKind = catalogue.semanticBindings?.get('file')?.kind;
-  const blobKind = 'code.blob';
-  if (repositoryKind === undefined || fileKind === undefined) throw new Error('The fixture needs the declared repository and file identities');
-  // The catalogue's own snapshot and the kinds a read of it resolves, and the engine's kinds beside them: a store of the
-  // whole template would publish thousands of declarations no case here reads.
-  const kept = new Set([repositoryKind.kind, fileKind, blobKind, homeKind(catalogue)?.name]);
-  const contract: GraphContract = {
-    ...declared,
-    vertex: declared.vertex.filter(vertex => kept.has(vertex.name) || vertex.name.startsWith('system.') || vertex.name.startsWith('manifest.')),
-    edge: declared.edge.filter(edge => ['code.file-repository', 'code.blob-about'].includes(edge.name) || edge.name.startsWith('system.') || edge.name.startsWith('manifest.')),
-  };
-  await testStoreServer();
   let database: Awaited<ReturnType<typeof createTestDatabaseOwner>> | undefined;
   try {
+    const draft = createDraft({ home, name: 'pages', template: 'everything', gitEnv: gitEnv(SAMPLE_IDENTITY) });
+    if (draft.outcome !== 'created') throw new Error(JSON.stringify(draft));
+    const { folder } = draft;
+    const checked = validateProductManifests(folder);
+    if (!checked.ok || checked.value === undefined) throw new Error(JSON.stringify(checked));
+    const { manifest: catalogue } = checked.value;
+    const declared = writeContractOf(catalogue);
+    const repositoryKind = catalogue.semanticBindings?.get('repository');
+    const fileKind = catalogue.semanticBindings?.get('file')?.kind;
+    const blobKind = 'code.blob';
+    if (repositoryKind === undefined || fileKind === undefined) throw new Error('The fixture needs the declared repository and file identities');
+    // The catalogue's own snapshot and the kinds a read of it resolves, and the engine's kinds beside them: a store of the
+    // whole template would publish thousands of declarations no case here reads.
+    const kept = new Set([repositoryKind.kind, fileKind, blobKind, homeKind(catalogue)?.name]);
+    const contract: GraphContract = {
+      ...declared,
+      vertex: declared.vertex.filter(vertex => kept.has(vertex.name) || vertex.name.startsWith('system.') || vertex.name.startsWith('manifest.')),
+      edge: declared.edge.filter(edge => ['code.file-repository', 'code.blob-about'].includes(edge.name) || edge.name.startsWith('system.') || edge.name.startsWith('manifest.')),
+    };
+    await testStoreServer();
     database = await createTestDatabaseOwner({ graphContract: contract });
     const catalogueEntry = checked.value.vertices.find(vertex => vertex.kind === 'manifest.catalogue')!;
     const digests = new Set(catalogueEntry.evidence?.map(entry => entry.target.key.digest));
@@ -89,37 +89,46 @@ async function fixture(): Promise<Fixture> {
       ...checked.value, vertices: [catalogueEntry], edges: [], templates: [], starterValues: [],
       snapshots: checked.value.snapshots.filter(snapshot => digests.has(snapshot.key.digest)),
     }, contract);
+    const store = database;
+    const write: Fixture['write'] = async drafts => await store.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, contract);
+      await publishGraphDrafts(tx, contract, drafts);
+    });
+    const usage: Fixture['usage'] = async runUid => await store.transaction('write', async tx => {
+      const binding = await bindTestWriteCapability(tx, contract);
+      await publishAgentUsage(tx, contract, binding, [{
+        runUid,
+        record: {
+          run: 'run-a', unit: 'run-a/one', plugin: 'agent', pluginVersion: '1', kind: fileKind, field: 'path',
+          model: 'model-a', inputTokens: 120, outputTokens: 30, cachedWriteTokens: 0, cachedReadTokens: 0,
+          totalTokens: 150, cost: null, turns: 1, reported: true, stopped: null, stoppedScope: null,
+          updatedAt: '2026-12-12T17:39:20Z',
+        },
+      }]);
+    });
+    const read = sharedGraphRead({
+      owner: store, folder,
+      // The index's own rows: five files, whatever the page asks of them.
+      sourceText: async ask => ({ coverage: 'complete' as const, excludedReasons: [], total: matches.length, matches: matches.slice(0, ask.limit) }),
+    });
+    return {
+      read: async (tool, input) => await read(tool, input), write, usage, fileKind, blobKind,
+      dispose: async () => {
+        try {
+          await store.close();
+        } finally {
+          rmSync(home, { recursive: true, force: true });
+        }
+      },
+    };
   } catch (error) {
-    await database?.close();
-    rmSync(home, { recursive: true, force: true });
+    try {
+      await database?.close();
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
     throw error;
   }
-  const store = database;
-  const write: Fixture['write'] = async drafts => await store.transaction('write', async tx => {
-    await bindTestWriteCapability(tx, contract);
-    await publishGraphDrafts(tx, contract, drafts);
-  });
-  const usage: Fixture['usage'] = async runUid => await store.transaction('write', async tx => {
-    const binding = await bindTestWriteCapability(tx, contract);
-    await publishAgentUsage(tx, contract, binding, [{
-      runUid,
-      record: {
-        run: 'run-a', unit: 'run-a/one', plugin: 'agent', pluginVersion: '1', kind: fileKind, field: 'path',
-        model: 'model-a', inputTokens: 120, outputTokens: 30, cachedWriteTokens: 0, cachedReadTokens: 0,
-        totalTokens: 150, cost: null, turns: 1, reported: true, stopped: null, stoppedScope: null,
-        updatedAt: '2026-12-12T17:39:20Z',
-      },
-    }]);
-  });
-  const read = sharedGraphRead({
-    owner: store, folder,
-    // The index's own rows: five files, whatever the page asks of them.
-    sourceText: async ask => ({ coverage: 'complete' as const, excludedReasons: [], total: matches.length, matches: matches.slice(0, ask.limit) }),
-  });
-  return {
-    read: async (tool, input) => await read(tool, input), write, usage, fileKind, blobKind,
-    dispose: () => { rmSync(home, { recursive: true, force: true }); },
-  };
 }
 
 /** The page's answer, insisting the read failed for no reason: a refusal here is the defect the case states. */
@@ -158,7 +167,7 @@ test('a search continues across the bookkeeping the engine writes between two of
     expect([...first.data!.hits, ...second.data!.hits, ...third.data!.hits].map(hit => hit.label)).toEqual(paths);
     expect(third.data!.total).toBe(matches.length);
   } finally {
-    store.dispose();
+    await store.dispose();
   }
 });
 
@@ -175,6 +184,6 @@ test('a statement of the product between two pages still refuses the continuatio
     const refused = await store.read('search_entities', { query: 'readme', limit: 2, cursor });
     expect((refused.answer as unknown as Answer).error?.code).toBe('CURSOR_STALE');
   } finally {
-    store.dispose();
+    await store.dispose();
   }
 });
