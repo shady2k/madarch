@@ -1,3 +1,4 @@
+import { readRunInheritedUnitsIn } from '../src/graph/fill-state.js';
 import { browserFetch, browserGoto, browserSession, startBrowserServer as startServer } from './browser-session.js';
 import { agentFixtureProgram, startAgentFixtureObserver } from './agent-fixture-observer.js';
 import { createHash } from 'node:crypto';
@@ -716,7 +717,8 @@ ${stdout.slice(-4_000)}`);
       }
     }
     const reusedRun = await execute(modelB, same.planDigest);
-    const inherited = (await readProgress(owner, reusedRun)).filter(event => event.kind === 'unit-inherited').map(event => event.unitId);
+    // Proven no-op (ALX-4580): baseline inheritance resolves both units without per-unit `unit-inherited` progress writes.
+    const inherited = (await owner.transaction('snapshot', tx => readRunInheritedUnitsIn(tx, reusedRun))).map(unit => unit.unitId);
     expect(inherited).toContain(deterministic.unitId);
     expect(inherited, JSON.stringify(same.steps.map(step => [step.unitId, step.forecast]))).toContain(termUnit);
     const initial = await terms();

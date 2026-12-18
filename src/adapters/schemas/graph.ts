@@ -1,14 +1,82 @@
 /** Installs the final assertion graph. Existing products refill (0039 item 25). */
-import type { DatabaseOwner } from '../database-owner.js';
+import type { DatabaseOwner, OuterTransaction } from '../database-owner.js';
 import { withSpan } from '../../obs/trace.js';
 import { storeSchemaLockKey } from '../schema-lock.js';
-import { EMPTY_CONTRACT, type GraphContract } from '../../graph/contract.js';
-import { withAssertionContract } from '../../graph/system-contract.js';
+import { EMPTY_CONTRACT, assertionValueTableName, type GraphContract } from '../../graph/contract.js';
+import {
+  FILL_DEP_INDEX_LEGACY,
+  FILL_DEP_INDEX_READY,
+  FILL_DEP_INDEX_STAMP,
+  withAssertionContract,
+} from '../../graph/system-contract.js';
 import { createContractTablesIn } from './graph-contract.js';
 import { acquireGraphWriteLock } from '../../graph/write.js';
 import { migrateAgentUsage } from './graph-agent-usage-migration.js';
 import { validateValueContracts } from '../../graph/value-validation.js';
 import { METADATA_SCHEMA, SCHEMA, SCHEMA_REVISION, graphSchemaStamp } from './graph-definition.js';
+
+/**
+ * One-time upgrade check: detects whether an existing store holds pre-index fill records
+ * (tracked reads without `dependency_key` or unreplaced published units with zero tracked reads
+ * and no `untracked_reads` marker) so delta-scoped consumer selection stays conservative even after
+ * new indexed reads are written alongside them.
+ */
+async function hasUnindexedLegacyFillRecordsIn(tx: OuterTransaction): Promise<boolean> {
+  return await withSpan('graph.schema.legacyDepIndexCheck', {}, async () => {
+    const depKeyTable = assertionValueTableName('system.tracked-read', 'vertex', 'dependency_key');
+    const stateTable = assertionValueTableName('system.unit', 'vertex', 'state');
+    const untrackedTable = assertionValueTableName('system.unit', 'vertex', 'untracked_reads');
+    const row = (await tx.query<{ legacy: boolean }>(
+      `SELECT (
+         EXISTS (
+           SELECT 1
+           FROM node n
+           WHERE n.entity_id = (SELECT id FROM entity WHERE name = $1 AND sort = 'node')
+             AND NOT EXISTS (
+               SELECT 1
+               FROM "${depKeyTable}" dv
+               JOIN assertion_vertex_subject avs ON avs.assertion_id = dv.assertion_id
+               JOIN edge se ON se.id = avs.subject_edge_id
+               WHERE se.to_node = n.id
+             )
+         )
+         OR EXISTS (
+           SELECT 1
+           FROM node n
+           WHERE n.entity_id = (SELECT id FROM entity WHERE name = $2 AND sort = 'node')
+             AND NOT EXISTS (
+               SELECT 1
+               FROM edge rep
+               WHERE rep.from_node = n.id
+                 AND rep.entity_id = (SELECT id FROM entity WHERE name = $3 AND sort = 'edge')
+             )
+             AND EXISTS (
+               SELECT 1
+               FROM "${stateTable}" stv
+               JOIN assertion_vertex_subject sts ON sts.assertion_id = stv.assertion_id
+               JOIN edge ste ON ste.id = sts.subject_edge_id
+               WHERE ste.to_node = n.id AND stv.value = 'published'
+             )
+             AND NOT EXISTS (
+               SELECT 1
+               FROM edge tr
+               WHERE tr.to_node = n.id
+                 AND tr.entity_id = (SELECT id FROM entity WHERE name = $4 AND sort = 'edge')
+             )
+             AND NOT EXISTS (
+               SELECT 1
+               FROM "${untrackedTable}" uv
+               JOIN assertion_vertex_subject uvs ON uvs.assertion_id = uv.assertion_id
+               JOIN edge ue ON ue.id = uvs.subject_edge_id
+               WHERE ue.to_node = n.id
+             )
+         )
+       ) AS legacy`,
+      ['system.tracked-read', 'system.unit', 'system.unit-replacement', 'system.tracked-read-unit'],
+    )).rows[0];
+    return row?.legacy === true;
+  });
+}
 
 export const RETIRED_GRAPH_DROP_SQL: readonly string[] = [
   'DROP TABLE IF EXISTS assertion_vertex_subject CASCADE',
@@ -41,14 +109,25 @@ export async function prepareGraphSchema(owner: DatabaseOwner, declared: GraphCo
       legacyUsage = (await tx.query<{ standing: boolean }>("SELECT to_regclass('public.agent_usage') IS NOT NULL AS standing")).rows[0]!.standing;
     }
     const held = metadata.rows[0]?.standing == null ? { rows: [] } : await tx.query<{ name: string; stamp: string }>(
-      "SELECT name, stamp FROM madarch_meta.schema_stamp WHERE name IN ('one-graph','one-graph-revision','agent-usage')");
+      `SELECT name, stamp FROM madarch_meta.schema_stamp WHERE name IN ('one-graph','one-graph-revision','agent-usage',$1)`,
+      [FILL_DEP_INDEX_STAMP],
+    );
     const stamp = graphSchemaStamp(declared);
     const retiredStamp = held.rows.some(row => row.name === 'agent-usage');
+    const heldDepIndex = held.rows.find(row => row.name === FILL_DEP_INDEX_STAMP)?.stamp;
     const current = held.rows.some(row => row.name === 'one-graph' && row.stamp === stamp)
       && held.rows.some(row => row.name === 'one-graph-revision' && row.stamp === String(SCHEMA_REVISION));
     if (current) {
       if (legacyUsage) await migrateAgentUsage(tx, contract);
       if (retiredStamp) await tx.query("DELETE FROM madarch_meta.schema_stamp WHERE name='agent-usage'");
+      if (heldDepIndex === undefined) {
+        const depIndexState = (await hasUnindexedLegacyFillRecordsIn(tx)) ? FILL_DEP_INDEX_LEGACY : FILL_DEP_INDEX_READY;
+        await tx.query(
+          `INSERT INTO madarch_meta.schema_stamp(name,stamp) VALUES($1,$2)
+           ON CONFLICT(name) DO UPDATE SET stamp=excluded.stamp,created_at=now()`,
+          [FILL_DEP_INDEX_STAMP, depIndexState],
+        );
+      }
       return { reset: false };
     }
     const reset=!held.rows.some(row=>row.name==='one-graph-revision'&&row.stamp===String(SCHEMA_REVISION));
@@ -68,9 +147,12 @@ export async function prepareGraphSchema(owner: DatabaseOwner, declared: GraphCo
     await createContractTablesIn(tx,contract,statements,reset);
     if (legacyUsage) await migrateAgentUsage(tx, contract);
     if (retiredStamp) await tx.query("DELETE FROM madarch_meta.schema_stamp WHERE name='agent-usage'");
+    const depIndexState = reset
+      ? FILL_DEP_INDEX_READY
+      : (heldDepIndex ?? ((await hasUnindexedLegacyFillRecordsIn(tx)) ? FILL_DEP_INDEX_LEGACY : FILL_DEP_INDEX_READY));
     await tx.query(`INSERT INTO madarch_meta.schema_stamp(name,stamp)
-      VALUES('one-graph',$1),('one-graph-revision',$2)
-      ON CONFLICT(name) DO UPDATE SET stamp=excluded.stamp,created_at=now()`,[stamp,String(SCHEMA_REVISION)]);
+      VALUES('one-graph',$1),('one-graph-revision',$2),($3,$4)
+      ON CONFLICT(name) DO UPDATE SET stamp=excluded.stamp,created_at=now()`,[stamp,String(SCHEMA_REVISION),FILL_DEP_INDEX_STAMP,depIndexState]);
     if(reset) await tx.query(`INSERT INTO madarch_meta.schema_stamp(name,stamp) VALUES('graph-reset',now()::text) ON CONFLICT(name) DO UPDATE SET stamp=excluded.stamp,created_at=now()`);
     return {reset};
   }));

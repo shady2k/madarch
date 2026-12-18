@@ -1,3 +1,4 @@
+import { readRunInheritedUnitsIn } from '../src/graph/fill-state.js';
 /**
  * What a repeat fill owes an unchanged repository (madarch-aljjs): the partitions a deterministic producer enumerated are
  * the same work, so a later fill inherits them instead of reading every file again, and the run's own count of written
@@ -71,7 +72,9 @@ test('a repeat fill over an unchanged repository inherits the partitioned reposi
     // And with no commit at all the same key stands as it stood.
     const third = await run('File', 'partition-3');
     expect(third).toMatchObject({ ok: true, state: 'succeeded' });
-    expect((await readProgress(owner, 'partition-3')).filter((event) => event.kind === 'unit-inherited').map((event) => event.unitId)).toContain('plugin-turns/scenarios:File');
+    // Proven no-op (ALX-4580): inherits coverage via the run baseline without writing per-unit `unit-inherited` progress rows.
+    expect((await readProgress(owner, 'partition-3')).filter((event) => event.kind === 'unit-inherited')).toEqual([]);
+    expect((await owner.transaction('snapshot', tx => readRunInheritedUnitsIn(tx, 'partition-3'))).map((unit) => unit.unitId)).toContain('plugin-turns/scenarios:File');
     expect(await readRunEntityCounts(owner, 'partition-3')).toEqual({ producers: [], totals: [] });
   } finally { await owner.close(); }
 }, 180_000);
