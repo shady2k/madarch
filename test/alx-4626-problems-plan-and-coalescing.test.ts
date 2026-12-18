@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepareGraphSchema } from "../src/adapters/schemas/graph.js";
 import { KnowledgeProduct } from "../src/knowledge/product.js";
 import type { DatabaseOwner } from "../src/adapters/database-owner.js";
 import { graphContractOf } from "../src/fill/stages/plugin-contract.js";
@@ -301,20 +300,6 @@ describe("ALX-4626: evidence SQL query plan and /api/problems in-flight coalesci
     if (root !== "") rmSync(root, { recursive: true, force: true });
   });
 
-  test("prepareGraphSchema adds edge_entity_to index on existing store without reset", async () => {
-    const db = owner!;
-    await db.transaction("write", async (tx) => {
-      await tx.query("DROP INDEX IF EXISTS edge_entity_to");
-      await tx.query("UPDATE madarch_meta.schema_stamp SET stamp = 'pre-edge-entity-to' WHERE name = 'one-graph'");
-    });
-    const contract = withManifestContract(graphContractOf(manifest));
-    const upgraded = await prepareGraphSchema(db, contract, { preserveExisting: true });
-    expect(upgraded.reset).toBe(false);
-    const { rows } = await db.transaction("snapshot", (tx) =>
-      tx.query<{ indexname: string }>("SELECT indexname FROM pg_indexes WHERE tablename = 'edge' AND indexname = 'edge_entity_to'"),
-    );
-    expect(rows.map((r) => r.indexname)).toEqual(["edge_entity_to"]);
-  }, 60_000);
 
   test("evidence targets and summary CTE execute without Seq Scan on large tables or excessive read volume", async () => {
     const db = owner!;
@@ -359,7 +344,7 @@ describe("ALX-4626: evidence SQL query plan and /api/problems in-flight coalesci
       const targetNodes = collectPlanNodes(targetExp.rows[0]!["QUERY PLAN"][0]!.Plan);
       const badTargetSeqScans = targetNodes.filter((n) => n["Node Type"] === "Seq Scan" && LARGE_TABLES.has(n["Relation Name"] ?? "") && (n["Actual Loops"] ?? 0) > 0);
       expect(badTargetSeqScans).toEqual([]);
-      expect(targetNodes.some((n) => n["Index Name"] === "edge_entity_to" && (n["Actual Loops"] ?? 0) > 0)).toBe(true);
+      expect(targetNodes.some((n) => n["Index Name"] === "edge_to" && (n["Actual Loops"] ?? 0) > 0)).toBe(true);
       // Loose index scan reads ~2 rows per distinct target (~120 for 60 targets), never all 500 evidence edges.
       expect(totalRelationRowsRead(targetNodes, "edge")).toBeLessThan(300);
 

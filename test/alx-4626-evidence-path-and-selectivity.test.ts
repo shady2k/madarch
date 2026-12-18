@@ -153,7 +153,7 @@ describe("ALX-4626: selective candidate read volume and unavailable path-dispatc
         // Candidate evidence edges (~110) + candidate subject lookups (~385) stay well below 700,
         // whereas an unfiltered scan (or forced OFFSET 0 at >50 candidates) reads all >= 710 evidence edges (+ subject lookups >= 1,095).
         const evEntityRows = nodes
-          .filter((n) => n["Index Name"] === "edge_entity_to" && (n["Actual Loops"] ?? 0) > 0)
+          .filter((n) => n["Index Name"] === "edge_to" && (n["Actual Loops"] ?? 0) > 0)
           .reduce((acc, n) => acc + (n["Actual Rows"] ?? 0) * (n["Actual Loops"] ?? 1), 0);
         expect(evEntityRows).toBeGreaterThanOrEqual(110);
         expect(evEntityRows).toBeLessThan(700);
