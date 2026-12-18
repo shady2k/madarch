@@ -31,7 +31,7 @@ import { SchemaRefusal } from '../graphql/names.js';
 import { writeProductEntity } from './start-entity.js';
 import { MANIFEST_FILE, productEntityOf, productFromManifestText } from '../product/manifest.js';
 import { readPublicationFingerprint } from './startup-read.js';
-import { storeMemoryIn } from './store-identity.js';
+import { transactionMemoryIn } from './store-identity.js';
 import { productPageTemplate } from '../knowledge/page-template-kind.js';
 import { homeKind } from '../product/manifest/kinds.js';
 import { publicationContractOf, publicationReadSelector } from './publication-contract.js';
@@ -54,7 +54,25 @@ export interface ValidatedManifests {
 export type ManifestValidation = { readonly ok: true; readonly value: ValidatedManifests | undefined } | { readonly ok: false; readonly findings: readonly Finding[]; readonly templatePaths: readonly string[] };
 
 /** What the installation of one producer resolved to in one store, while that store stands. */
-interface InstalledBinding { readonly productId: number; readonly productUid: string; readonly sourceUid: string }
+interface InstallationStamp {
+  readonly productOk: boolean;
+  readonly sourceOk: boolean;
+  readonly kindCount: string;
+  readonly kindMaxId: string;
+  readonly installationMaxSeq: string;
+  readonly subjectMaxSeq: string;
+}
+interface InstalledBinding {
+  readonly productId: number;
+  readonly productUid: string;
+  readonly sourceId: number;
+  readonly sourceUid: string;
+  readonly installation: string;
+  readonly version: string;
+  readonly label: string;
+  readonly authorExistence: ReturnType<typeof startupAuthorExistence>;
+  readonly stamp: InstallationStamp;
+}
 interface InstallationIdentity extends Record<string, unknown> { readonly id: number; readonly uid: string; readonly key: Record<string, unknown> }
 /**
  * The installation a producer wrote once: its product and plugin identities were discovered from
@@ -69,6 +87,78 @@ interface InstallationIdentity extends Record<string, unknown> { readonly id: nu
  */
 const installedBindings = new WeakMap<DatabaseOwner, { readonly token: string; readonly value: Map<string, InstalledBinding> }>();
 const pendingBindings = new WeakMap<SqlExecutor, Promise<void>>();
+
+async function readInstallationStamp(
+  tx: SqlExecutor, productId: number, productUid: string, sourceId: number, sourceUid: string,
+): Promise<InstallationStamp> {
+  return await withSpan('graph.manifest-publication.installationStamp', { 'db.system': 'postgres' }, async () => {
+  const row = (await tx.query<{
+    product_ok: boolean; source_ok: boolean;
+    kind_count: string; kind_max_id: string;
+    installation_max_seq: string; subject_max_seq: string;
+  }>(`WITH
+    subject_kind AS MATERIALIZED (SELECT id FROM entity WHERE name='system.assertion-subject' AND sort='edge'),
+    watched_kinds AS MATERIALIZED (SELECT id FROM entity WHERE sort='node' AND name IN ('system.product','plugin','system.merge')),
+    nodes_ok AS (
+      SELECT
+        EXISTS (SELECT 1 FROM node WHERE id=$1::bigint AND uid=$2::uuid) AS product_ok,
+        EXISTS (SELECT 1 FROM node WHERE id=$3::bigint AND uid=$4::uuid) AS source_ok
+    ),
+    kind_stats AS (
+      SELECT count(*)::text AS kind_count, coalesce(max(n.id),0)::text AS kind_max_id
+      FROM node n
+      WHERE n.entity_id IN (SELECT id FROM watched_kinds)
+    ),
+    installation_stats AS (
+      SELECT coalesce(max(a.recorded_sequence),0)::text AS installation_max_seq
+      FROM "${assertionValueTableName('plugin', 'vertex', 'installation')}" v
+      JOIN assertion a ON a.assertion_id=v.assertion_id
+    ),
+    subject_stats AS (
+      SELECT coalesce(max(a.recorded_sequence),0)::text AS subject_max_seq
+      FROM unnest(ARRAY[$1::bigint,$3::bigint]) AS target(id)
+      CROSS JOIN LATERAL (
+        SELECT attachment.id
+        FROM edge attachment
+        WHERE attachment.to_node=target.id AND attachment.entity_id=(SELECT id FROM subject_kind)
+        OFFSET 0
+      ) att
+      CROSS JOIN LATERAL (
+        SELECT avs.assertion_id
+        FROM assertion_vertex_subject avs
+        WHERE avs.subject_edge_id=att.id
+        OFFSET 0
+      ) av
+      CROSS JOIN LATERAL (
+        SELECT assertion.recorded_sequence
+        FROM assertion
+        WHERE assertion.assertion_id=av.assertion_id
+        OFFSET 0
+      ) a
+    )
+    SELECT nodes_ok.product_ok,nodes_ok.source_ok,kind_stats.kind_count,kind_stats.kind_max_id,
+      installation_stats.installation_max_seq,subject_stats.subject_max_seq
+    FROM nodes_ok,kind_stats,installation_stats,subject_stats`,
+    [String(productId), productUid, String(sourceId), sourceUid])).rows[0]!;
+  return {
+    productOk: row.product_ok,
+    sourceOk: row.source_ok,
+    kindCount: String(row.kind_count),
+    kindMaxId: String(row.kind_max_id),
+    installationMaxSeq: String(row.installation_max_seq),
+    subjectMaxSeq: String(row.subject_max_seq),
+  };
+  });
+}
+
+function sameInstallationStamp(left: InstallationStamp, right: InstallationStamp): boolean {
+  return right.productOk
+    && right.sourceOk
+    && left.kindCount === right.kindCount
+    && left.kindMaxId === right.kindMaxId
+    && left.installationMaxSeq === right.installationMaxSeq
+    && left.subjectMaxSeq === right.subjectMaxSeq;
+}
 
 async function readStartupInstallations(tx: SqlExecutor, contract: GraphContract, products: readonly InstallationIdentity[], producer: string, installation: string): Promise<{ product: AssertionRecord | undefined; plugin: AssertionRecord | undefined }> {
   // A historical value only identifies candidates. The batch resolves their current existence and key.
@@ -127,16 +217,34 @@ async function installStartupBinding(tx: SqlExecutor, declared: GraphContract, p
     const servedCapability = permissions === undefined && producer === MANIFEST_CAPABILITY ? MANIFEST_CAPABILITY : undefined;
     await acquireGraphWriteLock(tx);
     const hostPermissions: WriteCapability['permissions'] = [...contract.vertex, ...contract.edge].map(kind => ({ kind: kind.name, properties: ['*'], assert: true, retractOwn: true }));
-    const remembered = await storeMemoryIn(tx, installedBindings, () => new Map<string, InstalledBinding>());
+    const remembered = await transactionMemoryIn(tx, installedBindings, () => new Map<string, InstalledBinding>());
     const key = JSON.stringify([producer, prepared.version, permissions ?? null]);
     const installed = remembered?.get(key);
     const metadata = { installation: JSON.stringify(['system-engine', producer]), version: runningVersion(), label: producer };
     if (installed !== undefined) {
-      // What is remembered is what this process installed; what it may not skip is whether that installation
-      // still stands as it wrote it — the product, the plugin and the plugin's own metadata, read as one batch.
-      const { product, plugin } = await readStartupInstallations(tx, contract, [{ id: installed.productId, uid: installed.productUid, key: {} }], producer, metadata.installation);
-      const stands = product !== undefined && product.activeSources.length > 0 && plugin?.uid === installed.sourceUid && plugin.activeSources.includes(installed.sourceUid)
-        && Object.entries({ ...metadata, scope: installed.productUid }).every(([property, value]) => plugin.selectedAssertions.some(assertion => assertion.property === property && assertion.source === installed.sourceUid && assertion.value === value));
+      // What is remembered is what this process installed; verify in one O(1) stamp query under the graph write lock
+      // that neither the watched kinds (product/plugin/merge), the installation value table, nor the product/plugin
+      // assertion streams moved since discovery. Any mismatch falls through to full verification.
+      const metadataMatches = installed.installation === metadata.installation
+        && installed.version === metadata.version
+        && installed.label === metadata.label
+        && installed.authorExistence?.validTo == null;
+      let authorExistence = installed.authorExistence;
+      let stands = false;
+      if (metadataMatches) {
+        const currentStamp = await readInstallationStamp(tx, installed.productId, installed.productUid, installed.sourceId, installed.sourceUid);
+        stands = sameInstallationStamp(installed.stamp, currentStamp);
+      }
+      if (!stands) {
+        const { product, plugin } = await readStartupInstallations(tx, contract, [{ id: installed.productId, uid: installed.productUid, key: {} }], producer, metadata.installation);
+        stands = product !== undefined && product.activeSources.length > 0 && plugin?.uid === installed.sourceUid && plugin.activeSources.includes(installed.sourceUid)
+          && Object.entries({ ...metadata, scope: installed.productUid }).every(([property, value]) => plugin.selectedAssertions.some(assertion => assertion.property === property && assertion.source === installed.sourceUid && assertion.value === value));
+        if (stands) {
+          authorExistence = startupAuthorExistence(plugin);
+          const refreshedStamp = await readInstallationStamp(tx, installed.productId, installed.productUid, installed.sourceId, installed.sourceUid);
+          remembered!.set(key, { ...installed, ...metadata, authorExistence, stamp: refreshedStamp });
+        }
+      }
       if (stands) {
         const binding: WriteCapability = { productUid: installed.productUid, sourceUid: installed.sourceUid, principalUid: installed.sourceUid, operationUid: operationUid ?? newUid(), context: 1, scope: installed.productUid, contractVersion: prepared.version, ...(servedCapability === undefined ? {} : { capability: servedCapability }), permissions: permissions ?? hostPermissions };
         // The first write can share the operation's admission when both use the same grant.
@@ -144,13 +252,13 @@ async function installStartupBinding(tx: SqlExecutor, declared: GraphContract, p
         if (operationUid === undefined) {
           // The operation is the engine's own lineage: it is written under the host's rights, never a caller's narrower grant.
           bindWriteCapability(tx, { ...binding, permissions: hostPermissions });
-          await publishStartupOperation(tx, contract, startupAuthorExistence(plugin), combined);
+          await publishStartupOperation(tx, contract, authorExistence, combined);
         }
         bindWriteCapability(tx, binding);
         if (firstAdmission !== undefined && combined === undefined) await publishGraphDrafts(tx, contract, firstAdmission);
         return { contract, binding };
       }
-      remembered!.delete(key);
+      remembered!.forget(key);
     }
     await tx.query('SELECT pg_advisory_xact_lock($1::bigint)', [739141]);
     const products = (await tx.query<InstallationIdentity>(
@@ -183,7 +291,12 @@ async function installStartupBinding(tx: SqlExecutor, declared: GraphContract, p
       .filter(([property, value]) => !plugin?.selectedAssertions.some(assertion => assertion.property === property && assertion.source === sourceUid && assertion.value === value));
     if (changedMetadata.length) await writeAssertions(tx, contract, changedMetadata.map(([property, value]) => ({sort:'vertex',kind:'plugin',subjectId:ids.get(sourceUid)!,property,operation:'assert',value})));
     bindWriteCapability(tx, binding);
-    remembered?.set(key, { productId: Number(ids.get(productUid)!), productUid, sourceUid });
+    if (remembered !== undefined) {
+      const productId = Number(ids.get(productUid)!);
+      const sourceId = Number(ids.get(sourceUid)!);
+      const stamp = await readInstallationStamp(tx, productId, productUid, sourceId, sourceUid);
+      remembered.set(key, { productId, productUid, sourceId, sourceUid, ...metadata, authorExistence: startupAuthorExistence(plugin), stamp });
+    }
     if (firstAdmission !== undefined) await publishGraphDrafts(tx, contract, firstAdmission);
     return { contract, binding };
   });

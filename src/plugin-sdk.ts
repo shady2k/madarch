@@ -425,8 +425,21 @@ function* reconciliationPacking(writes: readonly ReconciliationWrite[], contract
       join(index, witness);
     });
   }
+  const addedEdgeByEndpoints = new Map<string, number>();
+  writes.forEach((write, index) => {
+    if (write.operation !== 'add' || write.edge === undefined) return;
+    const fromId = identity(write.edge.from);
+    const toId = identity(write.edge.to);
+    addedEdgeByEndpoints.set(canonical([fromId, toId]), index);
+    addedEdgeByEndpoints.set(canonical([toId, fromId]), index);
+  });
   const constrained = new Map<string, number>();
   writes.forEach((write, index) => {
+    const evidence = write.vertex?.evidence ?? write.edge?.evidence;
+    if (write.operation === 'add' && evidence?.source !== undefined) {
+      const supportIndex = addedEdgeByEndpoints.get(canonical([identity(evidence.target), identity(evidence.source)]));
+      if (supportIndex !== undefined) join(index, supportIndex);
+    }
     if (write.vertex !== undefined) {
       const vertices = write.operation === 'remove' ? removals : additions;
       for (const parent of Object.values(write.vertex.keyEdges ?? {})) {

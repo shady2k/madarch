@@ -332,17 +332,55 @@ async function subjectStreamRevisions(tx:OuterTransaction,uids:readonly string[]
  if(uids.length===0)return new Map();
  return await withSpan('graph.operation.subject-revisions',{},async()=>{
  const array=sourceUid===undefined?'$1':'$2';
- const subjectRows=`SELECT n.uid AS subject_uid,s.assertion_id FROM assertion_vertex_subject s JOIN edge attachment ON attachment.id=s.subject_edge_id JOIN node n ON n.id=attachment.to_node WHERE n.uid=ANY(${array}::uuid[])
-    UNION ALL
-    SELECT e.uid AS subject_uid,s.assertion_id FROM assertion_edge_subject s JOIN edge e ON e.id=s.edge_id WHERE e.uid=ANY(${array}::uuid[])`;
- const scoped=`JOIN edge source ON source.from_node=a.assertion_id
-      JOIN entity source_kind ON source_kind.id=source.entity_id AND source_kind.name='system.assertion-source' AND source_kind.sort='edge'
-      JOIN node source_node ON source_node.id=source.to_node
-    WHERE source_node.uid::text=$1`;
- const rows=(await tx.query<{uid:string;revision:string}>(`WITH subject_rows AS (${subjectRows})
+ const sourceCtes=sourceUid===undefined?'':`,
+    source_kind AS MATERIALIZED (SELECT id FROM entity WHERE name='system.assertion-source' AND sort='edge'),
+    source_target AS MATERIALIZED (SELECT id FROM node WHERE uid=$1::uuid)`;
+ const sourceFilter=sourceUid===undefined?'':`
+    CROSS JOIN LATERAL (
+      SELECT 1 AS ok
+      FROM edge source
+      WHERE source.entity_id=(SELECT id FROM source_kind)
+        AND source.from_node=subject_rows.assertion_id
+        AND source.to_node=(SELECT id FROM source_target)
+      LIMIT 1
+    ) matched`;
+ const rows=(await tx.query<{uid:string;revision:string}>(`WITH
+    subject_kind AS MATERIALIZED (SELECT id FROM entity WHERE name='system.assertion-subject' AND sort='edge')${sourceCtes},
+    subject_rows AS MATERIALIZED (
+      SELECT n.uid AS subject_uid,av.assertion_id
+      FROM node n
+      CROSS JOIN LATERAL (
+        SELECT attachment.id
+        FROM edge attachment
+        WHERE attachment.to_node=n.id AND attachment.entity_id=(SELECT id FROM subject_kind)
+        OFFSET 0
+      ) att
+      CROSS JOIN LATERAL (
+        SELECT avs.assertion_id
+        FROM assertion_vertex_subject avs
+        WHERE avs.subject_edge_id=att.id
+        OFFSET 0
+      ) av
+      WHERE n.uid=ANY(${array}::uuid[])
+      UNION ALL
+      SELECT e.uid AS subject_uid,aes.assertion_id
+      FROM edge e
+      CROSS JOIN LATERAL (
+        SELECT s.assertion_id
+        FROM assertion_edge_subject s
+        WHERE s.edge_id=e.id
+        OFFSET 0
+      ) aes
+      WHERE e.uid=ANY(${array}::uuid[])
+    )
     SELECT subject_rows.subject_uid::text AS uid,${sourceUid===undefined?'coalesce(max(a.recorded_sequence),0)':'max(a.recorded_sequence)'}::text AS revision
-    FROM subject_rows JOIN assertion a ON a.assertion_id=subject_rows.assertion_id
-    ${sourceUid===undefined?'':scoped}
+    FROM subject_rows${sourceFilter}
+    CROSS JOIN LATERAL (
+      SELECT assertion.recorded_sequence
+      FROM assertion
+      WHERE assertion.assertion_id=subject_rows.assertion_id
+      OFFSET 0
+    ) a
     GROUP BY subject_rows.subject_uid`,sourceUid===undefined?[uids]:[sourceUid,uids])).rows;
  return new Map(rows.map(row=>[row.uid,String(row.revision)]));
  });

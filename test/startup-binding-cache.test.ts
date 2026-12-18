@@ -9,6 +9,7 @@ import { expect, test } from 'bun:test';
 import { EMPTY_CONTRACT, type GraphContract } from '../src/graph/contract.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
+import { writeAssertion } from '../src/graph/write.js';
 import { createTestDatabaseOwner, prepareTestStore, type TestDatabaseOwner } from './test-database.js';
 
 const contract = withAssertionContract(EMPTY_CONTRACT);
@@ -16,20 +17,22 @@ const contract = withAssertionContract(EMPTY_CONTRACT);
 const INSTALLATION_LOCK = 739141;
 
 /** The owner, with every statement the bindings make counted by what it is. */
-function countedOwner(owner: TestDatabaseOwner): { readonly owner: TestDatabaseOwner; readonly discovery: () => number; readonly locks: () => number; readonly reset: () => void } {
+function countedOwner(owner: TestDatabaseOwner): { readonly owner: TestDatabaseOwner; readonly discovery: () => number; readonly locks: () => number; readonly candidates: () => number; readonly reset: () => void } {
   let discovery = 0;
   let locks = 0;
+  let candidates = 0;
   const counting = Object.create(owner) as TestDatabaseOwner;
   counting.transaction = async (kind, work) => await owner.transaction(kind, async tx => {
     const query = tx.query.bind(tx);
     tx.query = async <Row extends object = Record<string, unknown>>(sql: string, values?: readonly unknown[]) => {
       if (sql.includes("k.name='system.product' AND n.context_id=1")) discovery += 1;
+      if (sql.includes('SELECT DISTINCT n.id,n.uid::text,n.key')) candidates += 1;
       if (values?.[0] === INSTALLATION_LOCK) locks += 1;
       return await query<Row>(sql, values);
     };
     return await work(tx);
   });
-  return { owner: counting, discovery: () => discovery, locks: () => locks, reset: () => { discovery = 0; locks = 0; } };
+  return { owner: counting, discovery: () => discovery, locks: () => locks, candidates: () => candidates, reset: () => { discovery = 0; locks = 0; candidates = 0; } };
 }
 
 const bind = async (database: TestDatabaseOwner, declared: GraphContract = contract, producer = 'probe') =>
@@ -88,5 +91,41 @@ test('a publication of other declarations binds its own installation under the s
     // One producer publishes one plugin: the declarations changed, the installation did not.
     expect(changed.binding.sourceUid).toBe(whole.binding.sourceUid);
     expect(changed.binding.productUid).toBe(whole.binding.productUid);
+  } finally { await counted.owner.close(); }
+}, 60_000);
+
+test('repeated startupBinding calls skip full installation reads while stamp holds, and re-read on mutation', async () => {
+  const counted = countedOwner(await createTestDatabaseOwner());
+  try {
+    const first = await bind(counted.owner);
+    expect(counted.discovery()).toBe(1);
+    expect(counted.candidates()).toBe(1);
+    counted.reset();
+    // Repeated bindings across separate transactions (which advance recorded_sequence via startup operations)
+    // must not re-run readStartupInstallations / installationCandidates.
+    for (let i = 0; i < 6; i++) {
+      const next = await bind(counted.owner);
+      expect(next.binding.productUid).toBe(first.binding.productUid);
+      expect(next.binding.sourceUid).toBe(first.binding.sourceUid);
+    }
+    expect(counted.discovery()).toBe(0);
+    expect(counted.candidates()).toBe(0);
+
+    // Mutate plugin metadata externally: the stamp advances, forcing a full verification and repair.
+    await counted.owner.transaction('write', async tx => {
+      const bound = await startupBinding(tx, contract, 'probe');
+      const subject = (await tx.query<{ id: string }>('SELECT id::text FROM node WHERE uid=$1::uuid', [bound.binding.sourceUid])).rows[0]!;
+      await writeAssertion(tx, bound.contract, {
+        sort: 'vertex', kind: 'plugin', subjectId: subject.id, property: 'label', operation: 'assert', value: 'tampered',
+      });
+    });
+    counted.reset();
+    await bind(counted.owner);
+    expect(counted.candidates()).toBeGreaterThanOrEqual(1);
+    counted.reset();
+    // After repair, subsequent calls return to zero full installation reads.
+    await bind(counted.owner);
+    await bind(counted.owner);
+    expect(counted.candidates()).toBe(0);
   } finally { await counted.owner.close(); }
 }, 60_000);

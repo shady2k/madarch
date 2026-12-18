@@ -253,3 +253,39 @@ test('the merged group keeps the fact bound, so 600 facts still travel in two re
   const result = [...reconciliationGroupBatches(Array.from({ length: 600 }, (_, index) => add(String(index).padStart(3, '0'))), contract(), unit)];
   expect(result.map(batch => (batch[0]!.operation.vertices ?? []).length)).toEqual([500, 100]);
 });
+
+test('evidence.source support edge stays with its citing vertex across batch boundaries', () => {
+  const writes: ReconciliationWrite[] = [];
+  for (let i = 0; i < 300; i++) {
+    const file = { kind: 'code.file', key: { path: `src/file_${String(i).padStart(4, '0')}.ts` } };
+    const blob = { kind: 'code.blob', key: { digest: String(i).padStart(64, 'a') } };
+    writes.push({ operation: 'add', vertex: { ...blob, values: { content: 'x'.repeat(200) } } });
+    writes.push({ operation: 'add', vertex: { ...file, values: { lines: 10 }, evidence: { target: blob, source: file } } });
+    writes.push({ operation: 'add', edge: { kind: 'code.blob-about', from: blob, to: file } });
+  }
+  const seenAbout = new Set<string>();
+  let totalFiles = 0;
+  const supportContract = {
+    vertices: [
+      { kind: 'code.file', meaning: 'file', key: ['path'], fields: [{ name: 'lines', type: 'integer' as const, meaning: 'line count', example: 1, required: true }] },
+      { kind: 'code.blob', meaning: 'blob', key: ['digest'], fields: [{ name: 'content', type: 'text' as const, meaning: 'blob content', example: 'x', required: true }] },
+    ],
+    edges: [
+      { kind: 'code.blob-about', meaning: 'blob about file', from: ['code.blob'], to: ['code.file'], cardinality: { from: 'many' as const, to: 'many' as const }, labels: { en: { out: 'about', in: 'supported by' }, ru: { out: 'о', in: 'подтверждается' } }, fields: [] },
+    ],
+  };
+  const batches = [...reconciliationBatches(writes, supportContract, { unitId: 'disk:code.file', kind: 'code.file', key: {}, inputs: {} })];
+  expect(batches.length).toBeGreaterThan(1);
+  for (const batch of batches) {
+    for (const edge of batch.edges ?? []) {
+      if (edge.kind === 'code.blob-about') seenAbout.add(String(edge.to.key['path']));
+    }
+    for (const vertex of batch.vertices ?? []) {
+      if (vertex.kind === 'code.file') {
+        totalFiles++;
+        expect(seenAbout.has(String(vertex.key['path']))).toBe(true);
+      }
+    }
+  }
+  expect(totalFiles).toBe(300);
+});
