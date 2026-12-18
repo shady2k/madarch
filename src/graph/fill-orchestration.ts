@@ -9,7 +9,7 @@ import { byCodePoint } from '../model/order.js';
 import { raise, here, withLocation } from '../fill/fsm-core.js';
 import { withSpan } from '../obs/trace.js';
 import { FACT_RANK_FIELDS } from '../fill/facts.js';
-import { advanceRun, advanceRunIn, edgeRowsIn, fillStateSelection, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readRunNodeIn, readUnitGraphUidIn, readUnitsNamedIn, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
+import { advanceRun, advanceRunIn, edgeRowsIn, fillStateSelection, readRecordsIn, readRun, readRunGraphUidIn, readRunIn, readRunNodeIn, readUnitGraphUidIn, readUnitsNamedIn, trackedReadDependencyKey, type FillStateDatabase, type FillStateSnapshotDatabase } from './fill-state.js';
 import { isFinalUnitState, UNIT_STATES } from '../fill/fsm.js';
 import type { RunJobState } from '../fill/queue.js';
 import { readKindAssertions as readSelectedKindAssertions, type AssertionRecord } from './records.js';
@@ -314,7 +314,7 @@ export async function recordUnitReadBatchIn(tx:SqlExecutor,reads:readonly Parame
  for(const options of reads){
   const digest=queryDigest(options.query),membership=options.membership??readMembership(options.rows);
   const selectedSeq=++seq;
-  const retained=await child(tx,'system.tracked-read','system.tracked-read-unit','system.unit',uid,{query_digest:digest,query:options.query,membership,members:options.rows.length,seq:selectedSeq,at:options.at},identities.get(digest));
+  const retained=await child(tx,'system.tracked-read','system.tracked-read-unit','system.unit',uid,{query_digest:digest,query:options.query,membership,members:options.rows.length,seq:selectedSeq,at:options.at,dependency_key:trackedReadDependencyKey(options.query,options.rows.length)},identities.get(digest));
   identities.set(digest,retained);
   out.push({unitId:options.unitId,generation:options.generation,queryDigest:digest,query:options.query,membership,members:options.rows.length,seq:selectedSeq,at:options.at});
  }
@@ -1836,4 +1836,26 @@ export async function recordInheritedUnitIn(tx:SqlExecutor,options:{readonly run
   if((await read(tx,'system.unit',unitUid))?.values.state!=='published')raise(`cannot inherit unpublished unit ${options.unitId}/${options.generation}`);
   const {contract,binding}=await orchestrationBinding(tx);
   await publishGraphDrafts(tx,contract,{vertices:[],removals:[],edges:[{kind:'system.run-inherited-unit',discriminator:unitUid,from:{kind:'system.run',uid:runUid,key:{}},to:{kind:'system.unit',uid:unitUid,key:{}},producer:binding.sourceUid,producerVersion:binding.contractVersion}]});
+}
+
+/** Records the succeeded run whose full coverage a proven no-op run inherits without per-unit writes. */
+export async function recordRunBaselineIn(tx:SqlExecutor,options:{readonly runId:string;readonly baselineRunId:string}):Promise<void>{
+  await locked(tx);
+  const uid=await requiredRun(tx,options.runId);
+  await child(tx,"system.run-target","system.run-target-run","system.run",uid,{role:"baseline-run",name:options.baselineRunId,position:0});
+}
+
+/** Records multiple inherited published generations for one run in a single publication call. */
+export async function recordInheritedUnitsBatchIn(tx:SqlExecutor,options:{readonly runId:string;readonly units:readonly {readonly unitId:string;readonly generation:number}[]}):Promise<void>{
+  if(options.units.length===0)return;
+  await locked(tx);
+  const runUid=await requiredRun(tx,options.runId);
+  const {contract,binding}=await orchestrationBinding(tx);
+  const edges=[];
+  for(const item of options.units){
+    const unitUid=await requiredUnit(tx,item.unitId,item.generation);
+    if((await read(tx,"system.unit",unitUid))?.values.state!=="published")raise(`cannot inherit unpublished unit ${item.unitId}/${item.generation}`);
+    edges.push({kind:"system.run-inherited-unit",discriminator:unitUid,from:{kind:"system.run",uid:runUid,key:{}},to:{kind:"system.unit",uid:unitUid,key:{}},producer:binding.sourceUid,producerVersion:binding.contractVersion});
+  }
+  await publishGraphDrafts(tx,contract,{vertices:[],removals:[],edges});
 }

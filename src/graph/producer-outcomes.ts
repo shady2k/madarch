@@ -1,7 +1,7 @@
 import type { SqlExecutor } from '../sql-driver.js';
 import type { FillStateSnapshotDatabase } from './fill-state.js';
 import { producerSucceeded, type ProducerEnd, type ProducerOutcome, type ProducerRunOutcome } from '../fill/producer-outcomes.js';
-import { edgeRowsIn, readNodeIdIn, readRecordsIn, readRunGraphUidIn, readSubjectsByValueIn, readUnitsIn, readOutcomeUnitsIn } from './fill-state.js';
+import { edgeRowsIn, readNodeIdIn, readRecordsIn, readRunGraphUidIn, readSubjectsByValueIn, readUnitsIn, readOutcomeUnitsIn, runBaselineIdIn } from './fill-state.js';
 import type { AssertionRecord } from './records.js';
 import { withSpan } from '../obs/trace.js';
 
@@ -29,30 +29,84 @@ async function producerRunLinks(executor: SqlExecutor, ids: readonly number[], e
   return rows.map(row => ({ from: Number(row.from_node), to: Number(row.to_node), inherited: row.inherited }));
 }
 
+/**
+ * Resolve outcome units for a proven no-op run whose coverage is recorded via `baseline-run`
+ * instead of per-unit `system.run-inherited-unit` edges. Matches `readRunInheritedUnitsIn`:
+ * keeps all inherited units and all published own units of the baseline run, taking the highest
+ * generation per unit name if the baseline run replaced an own generation within the same run.
+ */
+async function baselineOutcomeUnitsIn(executor: SqlExecutor, runNodeId: number, runId: string): Promise<OutcomeUnit[]> {
+  const visited = new Set<string>([runId]);
+  let cursorNodeId = runNodeId;
+  for (;;) {
+    const baselineRunId = await runBaselineIdIn(executor, cursorNodeId);
+    if (baselineRunId === undefined || visited.has(baselineRunId)) return [];
+    visited.add(baselineRunId);
+    const baseUid = await readRunGraphUidIn(executor, baselineRunId);
+    if (baseUid === undefined) return [];
+    const baseNodeId = await readNodeIdIn(executor, baseUid);
+    if (baseNodeId === undefined) return [];
+    const links = await producerRunLinks(executor, [baseNodeId], 'run');
+    if (links.length > 0) {
+      const ownIds = new Set<number>();
+      const inheritedIds = new Set<number>();
+      for (const link of links) {
+        if (link.inherited) inheritedIds.add(link.to);
+        else ownIds.add(link.from);
+      }
+      const loaded = await readOutcomeUnitsIn(executor, [...new Set([...ownIds, ...inheritedIds])]);
+      const byUnit = new Map<string, OutcomeUnit>();
+      for (const unit of loaded) {
+        const isInherited = inheritedIds.has(unit.id);
+        const isPublishedOwn = ownIds.has(unit.id) && unit.values['published_at'] !== undefined && unit.values['published_at'] !== null;
+        if (!isInherited && !isPublishedOwn) continue;
+        const unitName = String(unit.values['unit_name']);
+        const generation = Number(unit.values['generation']);
+        const held = byUnit.get(unitName);
+        if (held === undefined || generation > Number(held.values['generation'])) byUnit.set(unitName, unit);
+      }
+      return [...byUnit.values()];
+    }
+    cursorNodeId = baseNodeId;
+  }
+}
+
 /** The units a request is about: the run's own, the named unit's, or — for no subject — every unit. */
-async function producerUnits(executor: SqlExecutor, options: { readonly runId?: string; readonly unitId?: string; readonly generation?: number }, supplied?: { readonly runNodeId: number; readonly units: readonly AssertionRecord[] }): Promise<OutcomeUnit[]> {
+async function producerUnits(
+  executor: SqlExecutor,
+  options: { readonly runId?: string; readonly unitId?: string; readonly generation?: number },
+  supplied?: { readonly runNodeId: number; readonly units: readonly AssertionRecord[] },
+): Promise<{ readonly units: OutcomeUnit[]; readonly baselineAliasRunId?: string }> {
   if (supplied !== undefined) {
     const inherited = await edgeRowsIn(executor, 'system.run-inherited-unit', 'from', [supplied.runNodeId]);
+    if (supplied.units.length === 0 && inherited.length === 0 && options.runId !== undefined) {
+      const baselineUnits = await baselineOutcomeUnitsIn(executor, supplied.runNodeId, options.runId);
+      return baselineUnits.length > 0 ? { units: baselineUnits, baselineAliasRunId: options.runId } : { units: [] };
+    }
     const ownIds = new Set(supplied.units.map(unit => unit.id));
-    return [...supplied.units, ...await readOutcomeUnitsIn(executor, [...new Set(inherited.map(edge => edge.to))].filter(id => !ownIds.has(id)))];
+    return { units: [...supplied.units, ...await readOutcomeUnitsIn(executor, [...new Set(inherited.map(edge => edge.to))].filter(id => !ownIds.has(id)))] };
   }
   if (options.runId !== undefined) {
     const uid = await readRunGraphUidIn(executor, options.runId);
-    if (uid === undefined) return [];
+    if (uid === undefined) return { units: [] };
     const run = await readNodeIdIn(executor, uid);
-    if (run === undefined) return [];
+    if (run === undefined) return { units: [] };
     // The run's own units and the published units it inherited: both answer for this run.
     const links = await producerRunLinks(executor, [run], 'run');
+    if (links.length === 0) {
+      const baselineUnits = await baselineOutcomeUnitsIn(executor, run, options.runId);
+      return baselineUnits.length > 0 ? { units: baselineUnits, baselineAliasRunId: options.runId } : { units: [] };
+    }
     const ids = links.map(edge => edge.inherited ? edge.to : edge.from);
-    return await readOutcomeUnitsIn(executor, [...new Set(ids)]);
+    return { units: await readOutcomeUnitsIn(executor, [...new Set(ids)]) };
   }
   if (options.unitId !== undefined) {
     const subjects = await readSubjectsByValueIn(executor, 'system.unit', 'unit_name', options.unitId);
     const units = await readUnitsIn(executor, subjects.map((subject) => subject.id));
-    return units.filter((unit) => options.generation === undefined || unit.values['generation'] === options.generation);
+    return { units: units.filter((unit) => options.generation === undefined || unit.values['generation'] === options.generation) };
   }
   // No subject is named: every unit is what the request is about.
-  return await readUnitsIn(executor);
+  return { units: await readUnitsIn(executor) };
 }
 
 /**
@@ -61,7 +115,12 @@ async function producerUnits(executor: SqlExecutor, options: { readonly runId?: 
  * for those units instead of for the whole run (`readRunUnitsIn`) and never rescans the link arrays once
  * per unit when a run holds many completed partitions.
  */
-async function producerOutcomesOfIn(executor: SqlExecutor, selected: readonly OutcomeUnit[], options: { readonly runId?: string; readonly unitId?: string; readonly generation?: number } = {}): Promise<ProducerRunOutcome[]> {
+async function producerOutcomesOfIn(
+  executor: SqlExecutor,
+  selected: readonly OutcomeUnit[],
+  options: { readonly runId?: string; readonly unitId?: string; readonly generation?: number } = {},
+  baselineAliasRunId?: string,
+): Promise<ProducerRunOutcome[]> {
   const units = selected.filter((unit) => unit.values.outcome !== undefined);
   if (units.length === 0) return [];
   // Each unit's run is its own edge, and the units it was inherited into are its own incoming edges.
@@ -101,14 +160,22 @@ async function producerOutcomesOfIn(executor: SqlExecutor, selected: readonly Ou
       // (ALX-3959).
       return { ...outcome, runId: String(inheritingRun.values['run_name']), producedIn: outcome.runId, sourceOutcome: outcome.outcome, ...(producerSucceeded(outcome.outcome) ? { outcome: 'unchanged' as const } : {}) };
     });
-    return [outcome, ...aliases].filter(result => options.runId === undefined || result.runId === options.runId);
+    const baselineAlias: ProducerRunOutcome[] = baselineAliasRunId === undefined ? [] : [{
+      ...outcome,
+      runId: baselineAliasRunId,
+      producedIn: outcome.runId,
+      sourceOutcome: outcome.outcome,
+      ...(producerSucceeded(outcome.outcome) ? { outcome: 'unchanged' as const } : {}),
+    }];
+    return [outcome, ...aliases, ...baselineAlias].filter(result => options.runId === undefined || result.runId === options.runId);
   });
   return outcomes.sort((a, b) => a.unitId < b.unitId ? -1 : a.unitId > b.unitId ? 1 : a.generation - b.generation || (a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0));
 }
 
 /** Producer completion is an ordinary unit assertion, never a private draft read. */
 export async function readProducerOutcomesIn(executor: SqlExecutor, options: { readonly runId?: string; readonly unitId?: string; readonly generation?: number }, supplied?: { readonly runNodeId: number; readonly units: readonly AssertionRecord[] }): Promise<ProducerRunOutcome[]> {
-  return await producerOutcomesOfIn(executor, await producerUnits(executor, options, supplied), options);
+  const { units, baselineAliasRunId } = await producerUnits(executor, options, supplied);
+  return await producerOutcomesOfIn(executor, units, options, baselineAliasRunId);
 }
 
 export async function readProducerOutcomes(database: FillStateSnapshotDatabase, options: { readonly runId?: string; readonly unitId?: string; readonly generation?: number }): Promise<ProducerRunOutcome[]> {

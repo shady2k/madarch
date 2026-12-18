@@ -676,6 +676,10 @@
     "test/milestone-overview-traversal.test.ts": 21231,
     "test/milestone-overview-custom.test.ts": 21387,
     "test/milestone-overview-upgrade.test.ts": 23565,
-    "test/alx-4529-shared-blob-repro.test.ts": 11999
+    "test/alx-4529-shared-blob-repro.test.ts": 11999,
+    "test/fill-incremental-path.test.ts": 23280,
+    "test/fill-incremental-propagation.test.ts": 18193,
+    "test/fill-incremental-scaling.test.ts": 27935,
+    "test/fill-incremental-regressions.test.ts": 20543
   }
 }

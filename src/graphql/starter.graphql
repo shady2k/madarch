@@ -11853,6 +11853,8 @@ type KindSystemTrackedRead implements Entity {
   seqAssertions: [Assertion!]!
   at: BigInt
   atAssertions: [Assertion!]!
+  dependencyKey: String
+  dependencyKeyAssertions: [Assertion!]!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -11966,6 +11968,8 @@ type KindSystemUnit implements Entity {
   committedOperationsAssertions: [Assertion!]!
   lastProgress: String
   lastProgressAssertions: [Assertion!]!
+  untrackedReads: String
+  untrackedReadsAssertions: [Assertion!]!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
   grounds(first: Int, after: String): GroundsConnection!
   groundsOf(first: Int, after: String): GroundsConnection!
@@ -25660,6 +25664,20 @@ input KindSystemTrackedReadAtFilter {
   _is_null: Boolean
 }
 
+input KindSystemTrackedReadDependencyKeyFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
 input KindSystemTrackedReadMembersFilter {
   _eq: Int
   _neq: Int
@@ -25739,6 +25757,7 @@ input KindSystemTrackedReadWhere {
   members: KindSystemTrackedReadMembersFilter
   seq: KindSystemTrackedReadSeqFilter
   at: KindSystemTrackedReadAtFilter
+  dependencyKey: KindSystemTrackedReadDependencyKeyFilter
 }
 
 input KindSystemUnitAttemptFilter {
@@ -26234,6 +26253,20 @@ input KindSystemUnitUnitNameFilter {
   _is_null: Boolean
 }
 
+input KindSystemUnitUntrackedReadsFilter {
+  _eq: String
+  _neq: String
+  _in: [String!]
+  _nin: [String!]
+  _contains: String
+  _like: String
+  _lt: String
+  _lte: String
+  _gt: String
+  _gte: String
+  _is_null: Boolean
+}
+
 input KindSystemUnitUpdatedAtFilter {
   _eq: BigInt
   _neq: BigInt
@@ -26282,6 +26315,7 @@ input KindSystemUnitWhere {
   state: KindSystemUnitStateFilter
   committedOperations: KindSystemUnitCommittedOperationsFilter
   lastProgress: KindSystemUnitLastProgressFilter
+  untrackedReads: KindSystemUnitUntrackedReadsFilter
 }
 
 input KindSystemUnreadOrder {
@@ -28475,6 +28509,7 @@ enum KindSystemTrackedReadOrderField {
   members
   seq
   at
+  dependencyKey
 }
 
 enum KindSystemUnitCacheVersionOrderField {
@@ -28518,6 +28553,7 @@ enum KindSystemUnitOrderField {
   state
   committedOperations
   lastProgress
+  untrackedReads
 }
 
 enum KindSystemUnreadOrderField {
