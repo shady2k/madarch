@@ -254,7 +254,7 @@ test("ProblemsSection closes shared publication gate on 503 pending without self
           { status: 503, headers: { "content-type": "application/json", "retry-after": "1" } },
         );
       }
-      return new Response(JSON.stringify(listingOf(true)), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify(summaryOf(true)), { status: 200, headers: { "content-type": "application/json" } });
     }
     return new Response(JSON.stringify({}), { status: 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
@@ -366,7 +366,7 @@ test("ProblemsSection preserves offline state and previous content on 504 with b
     if (url.pathname.endsWith("/api/problems")) {
       problemsCalls += 1;
       if (phase === "initial") {
-        return new Response(JSON.stringify(listingOf(true)), { status: 200, headers: { "content-type": "application/json" } });
+        return new Response(JSON.stringify(summaryOf(true)), { status: 200, headers: { "content-type": "application/json" } });
       }
       if (phase === "timeout") {
         return new Response(
@@ -374,7 +374,7 @@ test("ProblemsSection preserves offline state and previous content on 504 with b
           { status: 504, headers: { "content-type": "application/json" } },
         );
       }
-      return new Response(JSON.stringify(listingOf(false)), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify(summaryOf(false)), { status: 200, headers: { "content-type": "application/json" } });
     }
     return new Response(JSON.stringify({}), { status: 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;

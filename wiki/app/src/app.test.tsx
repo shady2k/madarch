@@ -2184,16 +2184,10 @@ test("catalogue publication pending on an open page waits for Retry-After via st
   let disposed = false;
   const pendingFetches: { url: string; release: () => void; abort: () => void }[] = [];
 
-  const makeListing = (open: number) => ({
-    open, closed: 0, dismissed: 0,
+  const makeSummary = (open: number) => ({
+    revision: "rev-1", open, closed: 0, dismissed: 0,
     sections: { code: open, documents: 0, wiki: 0 },
     categories: [{ rule: "large-file", kind: "warning", sonar: "code-smell", severity: "minor", section: "code", action: "fix", open, closed: 0, label: { en: "Large file", ru: "Большой файл" } }],
-    problems: Array.from({ length: open }, (_, i) => ({
-      id: "large-file\u0000f-" + i, identity: "f-" + i, section: "code", rule: "large-file", kind: "warning", sonar: "code-smell", severity: "minor",
-      place: { label: "src/f" + i + ".ts", href: null, key: null }, entity: null,
-      sentence: "Issue " + i, message: "Issue " + i, text: { code: "consistencyFinding", args: { cause: "Issue " + i } },
-      evidence: [], file: "src/f" + i + ".ts", line: 1, by: null, at: null, closed: false,
-    })),
     notes: [],
   });
 
@@ -2239,7 +2233,7 @@ test("catalogue publication pending on an open page waits for Retry-After via st
     if (url.includes("/api/problems")) {
       if (url.includes("count=1")) problemsCount200 += 1;
       else problemsListing200 += 1;
-      return Response.json(url.includes("count=1") ? { open: openCount, closed: 0, dismissed: 0, sections: { code: openCount, documents: 0, wiki: 0 } } : makeListing(openCount));
+      return Response.json(makeSummary(openCount));
     }
     return await (originalFetch as typeof fetch)(input, init);
   }) as typeof fetch;
@@ -2295,7 +2289,7 @@ test("catalogue publication pending on an open page waits for Retry-After via st
     expect(page.container.querySelector("[data-publication]")).toBeNull();
     expect(page.container.querySelector("[data-testid=\"nav-problems-count\"]")?.textContent).toBe("7");
     expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("7");
-    expect(problemsCount200).toBe(1);
+    expect(problemsCount200).toBe(0);
     expect(problemsListing200).toBe(2);
   } finally {
     disposed = true;
