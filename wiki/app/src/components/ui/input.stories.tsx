@@ -15,7 +15,7 @@ const meta = {
     defaultValue: { control: 'text' },
     disabled: { control: 'boolean' },
     readOnly: { control: 'boolean' },
-    aria-invalid: { control: 'boolean' },
+    'aria-invalid': { control: 'boolean' },
   },
 } satisfies Meta<typeof Input>;
 

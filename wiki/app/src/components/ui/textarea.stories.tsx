@@ -9,7 +9,7 @@ const meta = {
     defaultValue: { control: 'text' },
     disabled: { control: 'boolean' },
     readOnly: { control: 'boolean' },
-    aria-invalid: { control: 'boolean' },
+    'aria-invalid': { control: 'boolean' },
     rows: { control: 'select', options:[2, 3, 5, 8] },
   },
 } satisfies Meta<typeof Textarea>;

@@ -18,7 +18,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   args: { value: 'table', disabled: false, orientation: 'horizontal', 'aria-label': 'View' },
   render: ({ value, ...args }) => (
-    <RadioGroup key={value} defaultValue={value} {...args}>
+    <RadioGroup key={value} defaultValue={value ?? undefined} {...args}>
       <label style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><RadioGroupItem value="table" /> Table</label>
       <label style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><RadioGroupItem value="source" /> Source</label>
       <label style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><RadioGroupItem value="both" disabled /> Both (unavailable)</label>
