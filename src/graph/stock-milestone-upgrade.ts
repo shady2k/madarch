@@ -33,8 +33,10 @@ function stockPageTemplates(): Map<string, { readonly file: TemplateFile; readon
   return result;
 }
 
+const STOCK_TEMPLATES = stockPageTemplates();
+
 function stockHierarchyCandidates(): StockHierarchyTemplate[] {
-  const all = stockPageTemplates();
+  const all = STOCK_TEMPLATES;
   const candidates: StockHierarchyTemplate[] = [];
   for (const { file, body } of all.values()) {
     if (file.records.length === 0) continue;
@@ -43,6 +45,9 @@ function stockHierarchyCandidates(): StockHierarchyTemplate[] {
   }
   return candidates.sort((left, right) => byCodePoint(left.template.name, right.template.name));
 }
+
+const STOCK_CANDIDATES = stockHierarchyCandidates();
+const adaptedByManifest = new WeakMap<KindsManifest, Map<string, string>>();
 
 function canonicalJson(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalJson);
@@ -153,13 +158,25 @@ export function adaptStockHierarchyTemplates(
   manifest: KindsManifest,
 ): void {
   const byName = new Set(files.map((file) => file.name));
-  const stockAll = stockPageTemplates();
+  const stockAll = STOCK_TEMPLATES;
+  let adapted = adaptedByManifest.get(manifest);
+  if (adapted === undefined) {
+    adapted = new Map();
+    adaptedByManifest.set(manifest, adapted);
+  }
   let compiledSchema: GraphQLSchema | undefined;
   const schemaOfManifest = (): GraphQLSchema => {
     compiledSchema ??= buildSchema(graphqlSchemaOf(publishedManifestOf(manifest)));
     return compiledSchema;
   };
-  for (const candidate of stockHierarchyCandidates()) {
+  const adapt = (body: string): string => {
+    const cached = adapted.get(body);
+    if (cached !== undefined) return cached;
+    const result = adaptedStockTemplateBody(body, manifest, schemaOfManifest());
+    adapted.set(body, result);
+    return result;
+  };
+  for (const candidate of STOCK_CANDIDATES) {
     const { template, body: rawBody } = candidate;
     if (byName.has(template.name)) continue;
     if (template.extends !== undefined && !byName.has(template.extends)) continue;
@@ -191,7 +208,7 @@ export function adaptStockHierarchyTemplates(
       bodies.set(existing.name, nextBody);
       if (reread.template !== undefined) files[i] = reread.template;
     }
-    const adaptedBody = adaptedStockTemplateBody(rawBody, manifest, schemaOfManifest());
+    const adaptedBody = adapt(rawBody);
     const read = readTemplate(adaptedBody, { name: template.name, file: template.file });
     findings.push(...read.findings);
     bodies.set(template.name, adaptedBody);
@@ -206,7 +223,7 @@ export function adaptStockHierarchyTemplates(
     const stockDef = stockAll.get(existing.name);
     let nextBody = body;
     if (stockDef !== undefined && matchesUnmodifiedStockTemplate(existing, stockDef.file, [])) {
-      nextBody = adaptedStockTemplateBody(nextBody, manifest, schemaOfManifest());
+      nextBody = adapt(nextBody);
     } else if (hierarchySteps.length > 0) {
       nextBody = injectCatalogHierarchySteps(nextBody, hierarchySteps);
     }

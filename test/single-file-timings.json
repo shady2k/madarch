@@ -628,7 +628,7 @@
     "test/graph-mention-dictionary.test.ts": 9058,
     "test/i18n-coverage.test.ts": 14928,
     "test/problems-open-question.test.ts": 3225,
-    "test/catalogue-update.test.ts": 16425,
+    "test/catalogue-update.test.ts": 37806,
     "test/entity-id.test.ts": 7790,
     "test/person-request.test.ts": 15278,
     "test/work-rules.test.ts": 26811,
