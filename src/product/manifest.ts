@@ -37,6 +37,7 @@ import { workingTreeFiles } from '../plugin/product-files.js';
 import { kindDeclarationAtPath } from './manifest/paths.js';
 import { readKindsFrom } from './manifest/kinds.js';
 import { byCodePoint } from '../model/order.js';
+import { lineOf, lineOfIndex, manifestLines as LINES } from '../model/yaml-position.js';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
@@ -129,24 +130,7 @@ export type ProductRead =
  * on: a refusal names the line, so the reader records it as it parses. Kept
  * outside the value itself, so a caller sees plain objects and arrays.
  */
-const LINES = new WeakMap<object, unknown>();
-
-/**
- * The line a mapping's field was written on, or 1 when nothing recorded it.
- * The recording is looked for, never assumed: a refusal's line is a courtesy,
- * and a reader that threw where it meant to say "line unknown" would refuse
- * nothing at all.
- */
-export function lineOf(value: unknown, key: string): number {
-  const map = value !== null && typeof value === 'object' ? LINES.get(value) : undefined;
-  return (map instanceof Map ? map.get(key) : undefined) ?? 1;
-}
-
-/** The line a sequence's item was written on, or 1 when nothing recorded it. */
-export function lineOfIndex(value: unknown, index: number): number {
-  const lines = Array.isArray(value) ? LINES.get(value) : undefined;
-  return (Array.isArray(lines) ? lines[index] : undefined) ?? 1;
-}
+export { lineOf } from '../model/yaml-position.js';
 
 /** A refusal in the subset's own shape, for the parse below and its callers. */
 const refusal = (file: string, line: number, message: string): ManifestRefusal =>
