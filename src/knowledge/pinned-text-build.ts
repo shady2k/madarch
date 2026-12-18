@@ -254,6 +254,14 @@ async function currentSnapshotIn(
   return { revision: pinnedTextSourceRevision(job.pins, held.policy.text, files), pinsMatch: currentPins === job.pinsText, incomplete: false, files };
 }
 
+/** True when the graph has moved past the job's revision, pins, or completeness. */
+async function isStaleJob(
+  owner: PinnedTextStore, corpus: PinnedTextCorpusSource, job: PinnedTextBuildJob,
+): Promise<boolean> {
+  const current = await pinnedTextIndex.snapshot(owner, async transaction => await currentSnapshotIn(transaction, corpus, job));
+  return current.incomplete || !current.pinsMatch || current.revision !== job.revision;
+}
+
 /** What one build answered: published, dropped, overtaken, or staged and asking for a continuation pass. */
 export type PinnedTextBuildOutcome = 'sealed' | 'superseded' | 'stale' | 'continued';
 export async function buildPinnedTextRevision(
@@ -290,10 +298,14 @@ export async function buildPinnedTextRevision(
         payload = await readPinnedTextBlob(job, file, options);
       } catch (error) {
         // The queue's own last attempt is the bounded retry: a blob still unreadable then is a terminal omission, so the
-        // revision can seal and its coverage can say what it lost. Before that the job is failed and retried.
+        // revision can seal and its coverage can say what it lost. Before that the job is failed and retried, unless
+        // the graph already moved past it (a stale job stops instead of retrying reads for an obsolete revision).
         const message = describeReadFailure(error);
         options.log?.(`madarch pinned text: ${file.repository}/${file.path} could not be read: ${message}`);
-        if (options.terminalOnFailure !== true) throw error instanceof Error ? error : new Error(`${WHERE}:1: ${message}`);
+        if (options.terminalOnFailure !== true) {
+          if (await isStaleJob(owner, corpus, job)) return 'stale';
+          throw error instanceof Error ? error : new Error(`${WHERE}:1: ${message}`);
+        }
         failures.set(payloadKeyOf(key), 'PINNED_TEXT_SOURCE_UNAVAILABLE');
         continue;
       }
@@ -306,10 +318,7 @@ export async function buildPinnedTextRevision(
       break;
     }
   }
-  if (!continued) {
-    const beforeStage = await pinnedTextIndex.snapshot(owner, async transaction => await currentSnapshotIn(transaction, corpus, job));
-    if (beforeStage.incomplete || !beforeStage.pinsMatch || beforeStage.revision !== job.revision) return 'stale';
-  }
+  if (!continued && await isStaleJob(owner, corpus, job)) return 'stale';
   // What this pass knows is staged now, so a continuation resumes from the payloads the cache holds.
   const members = stagedMembers(job, await pinnedTextIndex.payloadOutcomes(owner, [...keys.values()]), !continued, failures);
   // An empty applicable scope is published too: it seals a revision of no members rather than staying `lagging` forever.

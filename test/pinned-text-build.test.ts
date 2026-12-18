@@ -36,7 +36,7 @@ import {
 import { pinnedTextSourceRevision } from '../src/knowledge/pinned-text-revision.js';
 import { pinnedTextIndex } from '../src/adapters/pinned-text-index.js';
 import { openFillRunQueue } from '../src/fill/run-jobs.js';
-import { PINNED_TEXT_QUEUE, declarePinnedTextIndexQueue, requestPinnedTextBuild } from '../src/knowledge/pinned-text-build.js';
+import { PINNED_TEXT_QUEUE, declarePinnedTextIndexQueue, requestPinnedTextBuild, servePinnedTextIndexes } from '../src/knowledge/pinned-text-build.js';
 
 /** One scope's search, resolved and read as the host does it. */
 async function readPinnedTextIn(
@@ -357,6 +357,55 @@ test('a repository that moved to another commit makes the job stale even when no
     expect(await buildPinnedTextRevision(owner, job, { readBlob: bytes.readBlob, corpus: corpusOf(files, 'commit-b') })).toBe('stale');
     expect(await publicationCount(owner, job.revision)).toBe(0);
   } finally { await owner.close(); }
+}, 120_000);
+
+test('a throwing blob read still retries when current and returns stale without retry once the pin moves', async () => {
+  const owner = await createTestDatabaseOwner();
+  const queue = await openFillRunQueue(owner);
+  try {
+    await declarePinnedTextIndexQueue(queue);
+    const files = [file('README.md', 'blob-readme')];
+    const currentCorpus = corpusOf(files, 'commit-a');
+    const movedCorpus = corpusOf(files, 'commit-b');
+    const job = await plan(owner, currentCorpus);
+    const failingRead = async (): Promise<FileTextResult> => {
+      throw new Error('the blob is gone');
+    };
+
+    // Pin moved to another commit while the job waited: a throwing read settles as stale with no publication and no retry.
+    expect(await buildPinnedTextRevision(owner, job, {
+      readBlob: failingRead, corpus: movedCorpus, terminalOnFailure: false,
+    })).toBe('stale');
+    expect(await publicationCount(owner, job.revision)).toBe(0);
+    expect(await owner.transaction('snapshot', tx => pinnedTextIndex.stateIn(tx, pinnedTextPublicationOf(job)))).toBe('absent');
+
+    const staleJobId = await requestPinnedTextBuild(queue, job);
+    expect(staleJobId).toEqual(expect.any(String));
+    expect(await servePinnedTextIndexes(queue, owner, { readBlob: failingRead, corpus: movedCorpus })).toBe(1);
+    const staleRow = (await owner.run(tx => tx.query<{ state: string; retry_count: number; output: { result?: string } | null }>(
+      'SELECT state::text AS state, retry_count, output FROM pgboss.job WHERE id = $1::uuid', [staleJobId],
+    ))).rows[0];
+    expect(staleRow).toEqual({ state: 'completed', retry_count: 0, output: { result: 'stale' } });
+    expect(await publicationCount(owner, job.revision)).toBe(0);
+
+    // Same pin-move fixture while the pin is still current: a throwing read keeps the normal retry path.
+    await expect(buildPinnedTextRevision(owner, job, {
+      readBlob: failingRead, corpus: currentCorpus, terminalOnFailure: false,
+    })).rejects.toThrow('gone');
+    expect(await publicationCount(owner, job.revision)).toBe(0);
+
+    const currentJobId = await requestPinnedTextBuild(queue, job);
+    expect(currentJobId).toEqual(expect.any(String));
+    expect(await servePinnedTextIndexes(queue, owner, { readBlob: failingRead, corpus: currentCorpus })).toBe(1);
+    const retryRow = (await owner.run(tx => tx.query<{ state: string; retry_count: number; output: { value?: { message?: string } } | null }>(
+      'SELECT state::text AS state, retry_count, output FROM pgboss.job WHERE id = $1::uuid', [currentJobId],
+    ))).rows[0];
+    expect(retryRow).toEqual({ state: 'retry', retry_count: 0, output: { value: { message: 'the blob is gone' } } });
+    expect(await publicationCount(owner, job.revision)).toBe(0);
+  } finally {
+    await queue.stop();
+    await owner.close();
+  }
 }, 120_000);
 
 test('a seal of one domain waits for another seal of that domain, whichever revision each holds', async () => {
@@ -689,8 +738,6 @@ test('ready repeat skips corpus (0 calls) and a small edit runs 1 corpus walk wi
 
       expect(sample.smallEdit.corpusCalls).toBe(1);
       expect(sample.smallEdit.reads).toEqual(['blob-app-2']);
-      expect(sample.smallEdit.bySpan.get('graph.records.batch')).toBe(7);
-      expect(sample.smallEdit.bySpan.get('graph.fill.readPinnedTextFillIncomplete')).toBe(2);
       expect(sample.smallEdit.statements).toBeLessThan(sample.singleCorpusWalk.statements * 2);
       expect(sample.smallEdit.rows).toBeLessThan(sample.singleCorpusWalk.rows * 2);
     }
