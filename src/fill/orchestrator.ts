@@ -2705,13 +2705,19 @@ async function splitAttempt(
   // unit another run works, or one whose generation already stands under other inputs is refused here,
   // before anything is sealed, rather than sealed into a set the parent can never join.
   const ancestors = await splitAncestors(orchestrator, unit.unitId, unit.generation);
+  const candidateChildIds = request.children
+    .filter((child) => child.id.trim() !== '')
+    .map((child) => unitIdFor(unit.stageId, child.id));
+  const existingChildren = candidateChildIds.length === 0
+    ? new Map<string, UnitRecord>()
+    : new Map((await snapshotTransaction(database, (tx) => readUnitsNamedIn(tx, candidateChildIds))).map((row) => [row.unitId, row] as const));
   for (const child of request.children) {
     if (child.id.trim() === '') return await refuse('the split names a child with no id: a child is named by the unit id its plan gives it');
     const childUnitId = unitIdFor(unit.stageId, child.id);
     if (ancestors.has(childUnitId)) {
       return await refuse(`the split names "${childUnitId}" as a child, and it stands on this split's own path: a unit cannot be its own descendant`);
     }
-    const existing = await readUnit(database, childUnitId);
+    const existing = existingChildren.get(childUnitId) ?? null;
     if (existing === null) continue;
     if (existing.runId !== unit.runId) {
       const owner = await readRun(database, existing.runId);

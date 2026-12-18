@@ -643,7 +643,8 @@ export async function advanceRun(database:FillStateDatabase,options:{readonly ru
 export interface UnitCreateOptions { readonly unitId:string;readonly product:string;readonly runId:string;readonly stageId:string;readonly scopeKey:string;readonly inputsDigest:string;readonly retries:number;readonly at:number; }
 export async function createUnitIn(tx:SqlExecutor,options:UnitCreateOptions):Promise<UnitRecord>{
   await acquireGraphWriteLock(tx);
-  const existing=(await rows(tx,'unit')).filter(r=>r.values['product_name']===options.product&&r.values['stage_name']===options.stageId&&r.values['scope']===options.scopeKey).sort((a,b)=>number(b.values['generation'])-number(a.values['generation']))[0];
+  // Indexed lookup by `unit_name` (value table `<unit_name>_lookup`) instead of scanning every `system.unit` in the store.
+  const existing=(await readNamedRecords(tx,'system.unit','unit_name',options.unitId)).filter(r=>r.values['unit_name']===options.unitId&&r.values['product_name']===options.product&&r.values['stage_name']===options.stageId&&r.values['scope']===options.scopeKey).sort((a,b)=>number(b.values['generation'])-number(a.values['generation']))[0];
   if(existing)return await unitRecord(tx,existing);
   const owner=await runNode(tx,options.runId);if(!owner)raise(`graph system.run: no run ${options.runId}`);
   const record:UnitRecord={unitId:options.unitId,product:options.product,runId:options.runId,stageId:options.stageId,scopeKey:options.scopeKey,generation:1,state:'planned',inputsDigest:options.inputsDigest,context:newUnitContext({generation:1,retries:options.retries}),publishedAt:null,staleAt:null,updatedAt:options.at};
