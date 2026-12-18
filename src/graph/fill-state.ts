@@ -673,10 +673,34 @@ export async function readRunUnitsIn(tx:SqlExecutor,runId:string,currentOnly=tru
  * run's own units are its `system.unit-run` edges only, so a reader that must tell a generation this run
  * planned from one it inherited reads both — and never matches an arbitrary published unit by name.
  */
+async function runBaselineIdIn(tx: SqlExecutor, runNodeId: number): Promise<string | undefined> {
+  const targetIds = (await edgeRowsIn(tx, "system.run-target-run", "to", [runNodeId])).map(edge => edge.from);
+  if (targetIds.length === 0) return undefined;
+  const rows = await readRecordsIn(tx, "vertex", "system.run-target", ["role", "name"], targetIds);
+  const baseline = rows.find(row => row.values["role"] === "baseline-run");
+  return baseline === undefined ? undefined : text(baseline.values["name"]);
+}
+
 export async function readRunInheritedUnitsIn(tx:SqlExecutor,runId:string):Promise<readonly UnitRecord[]>{
   const run = await runNode(tx, runId); if (run === undefined) return [];
-  const inherited = (await edgeRowsIn(tx,'system.run-inherited-unit','from',[run.id])).map(edge=>edge.to);
-  return await recordsOfUnits(tx, inherited, false);
+  const direct = (await edgeRowsIn(tx,"system.run-inherited-unit","from",[run.id])).map(edge=>edge.to);
+  if (direct.length > 0) return await recordsOfUnits(tx, direct, false);
+  const visited = new Set<string>([runId]);
+  let cursor = run;
+  for (;;) {
+    const baselineRunId = await runBaselineIdIn(tx, cursor.id);
+    if (baselineRunId === undefined || visited.has(baselineRunId)) return [];
+    visited.add(baselineRunId);
+    const baseNode = await runNode(tx, baselineRunId);
+    if (baseNode === undefined) return [];
+    const ownIds = (await edgeRowsIn(tx, "system.unit-run", "to", [baseNode.id])).map(edge => edge.from);
+    const inheritedIds = (await edgeRowsIn(tx, "system.run-inherited-unit", "from", [baseNode.id])).map(edge => edge.to);
+    const combined = [...new Set([...ownIds, ...inheritedIds])];
+    if (combined.length > 0) {
+      return (await recordsOfUnits(tx, combined, false)).filter(unit => unit.state === "published");
+    }
+    cursor = baseNode;
+  }
 }
 /**
  * The generation in force of each named unit, read in one pass over the names' own lookup values: a
@@ -979,4 +1003,343 @@ export async function readPinnedTextFillIncompleteIn(
   }
   return false;
  });
+}
+
+/** The most recent run of one product other than `excludeRunId`, or null when none stands. */
+export async function readLatestPriorRun(
+  database: FillStateSnapshotDatabase,
+  product: string,
+  excludeRunId: string,
+): Promise<RunRecord | null> {
+  return await snapshotRun(here(), database, `readLatestPriorRun(${product})`, async tx => {
+    const runs = (await productRuns(tx, product)).sort(newest);
+    return runs.find(run => run.runId !== excludeRunId) ?? null;
+  });
+}
+
+/** The earliest recorded_sequence of assertions attached to one run node, or "0" when none stands. */
+export async function readRunStartSequence(
+  database: FillStateSnapshotDatabase,
+  runId: string,
+): Promise<string> {
+  return await snapshotRun(here(), database, `readRunStartSequence(${runId})`, async tx => {
+    const node = await runNode(tx, runId);
+    if (node === undefined) return "0";
+    const row = await withSpan("graph.fill.sequence", {}, async () =>
+      (await tx.query<{ seq: string }>(
+        `SELECT coalesce(min(a.recorded_sequence), 0)::text AS seq
+         FROM assertion_vertex_subject avs
+         JOIN edge e ON e.id = avs.subject_edge_id
+         JOIN assertion a ON a.assertion_id = avs.assertion_id
+         WHERE e.to_node = $1::bigint`,
+        [node.id],
+      )).rows[0],
+    );
+    return row?.seq ?? "0";
+  });
+}
+
+/**
+ * Whether any graph assertion outside the current run opening control records was written after
+ * `previousRunId` reached its latest state. Conservative: returns true whenever any doubt exists.
+ */
+export async function hasGraphMutationSinceRun(
+  database: FillStateSnapshotDatabase,
+  options: { readonly previousRunId: string; readonly currentRunId: string; readonly product: string },
+): Promise<boolean> {
+  return await snapshotRun(here(), database, `hasGraphMutationSinceRun(${options.previousRunId})`, async tx => {
+    const prevNode = await runNode(tx, options.previousRunId);
+    const currNode = await runNode(tx, options.currentRunId);
+    if (prevNode === undefined || currNode === undefined) return true;
+    const prevSeqRow = await withSpan("graph.fill.sequence", {}, async () =>
+      (await tx.query<{ seq: string }>(
+        `SELECT coalesce(max(a.recorded_sequence), 0)::text AS seq
+         FROM assertion_vertex_subject avs
+         JOIN edge e ON e.id = avs.subject_edge_id
+         JOIN assertion a ON a.assertion_id = avs.assertion_id
+         WHERE e.to_node = $1::bigint`,
+        [prevNode.id],
+      )).rows[0],
+    );
+    const prevSeq = prevSeqRow?.seq ?? "0";
+    if (prevSeq === "0") return true;
+    const chain = await readChainIn(tx, options.product);
+    const chainId = chain?.node.id ?? -1;
+    const mutated = await withSpan("graph.fill.mutationCheck", {}, async () =>
+      (await tx.query<{ hit: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1
+           FROM assertion a
+           JOIN assertion_vertex_subject avs ON avs.assertion_id = a.assertion_id
+           JOIN edge se ON se.id = avs.subject_edge_id
+           JOIN node n ON n.id = se.to_node
+           JOIN entity k ON k.id = n.entity_id
+           WHERE a.recorded_sequence > $1::bigint
+             AND NOT (
+               (k.name = $4 AND n.id = $3::bigint)
+               OR (k.name = $5 AND n.id = $2::bigint)
+               OR k.name = ANY($6::text[])
+             )
+         ) OR EXISTS (
+           SELECT 1
+           FROM assertion a
+           JOIN assertion_edge_subject aes ON aes.assertion_id = a.assertion_id
+           JOIN edge e ON e.id = aes.edge_id
+           JOIN entity k ON k.id = e.entity_id
+           WHERE a.recorded_sequence > $1::bigint
+             AND NOT (k.name = ANY($7::text[]))
+         ) AS hit`,
+        [
+          prevSeq,
+          currNode.id,
+          chainId,
+          "system.chain",
+          "system.run",
+          ["system.run-target", "system.progress", "system.fill-transition", "system.operation"],
+          [
+            "system.run-target-run",
+            "system.progress-run",
+            "system.fill-transition-subject",
+            "system.operation-author",
+            "system.operation-unit",
+            "system.chain-run",
+            "system.chain-active-run",
+            "system.run-selection-run",
+          ],
+        ],
+      )).rows[0]?.hit ?? true,
+    );
+    return Boolean(mutated);
+  });
+}
+
+/** Non-system graph facts touched (asserted or retracted) after a recorded_sequence watermark. */
+export interface GraphDelta {
+  readonly hasDomainWrites: boolean;
+  readonly vertexTargets: readonly { readonly kind: string; readonly key: Record<string, unknown> }[];
+  readonly changedPaths: readonly string[];
+}
+
+/** Reads the exact non-system vertex keys and file paths touched since `sinceSequence`. */
+export async function readGraphDeltaSince(
+  database: FillStateSnapshotDatabase,
+  sinceSequence: string,
+): Promise<GraphDelta> {
+  const seq = sinceSequence === "-" ? "0" : sinceSequence;
+  return await snapshotRun(here(), database, `readGraphDeltaSince(${seq})`, async tx => {
+    const rows = await withSpan("graph.fill.delta", {}, async () =>
+      (await tx.query<{ kind: string; key: Record<string, unknown> }>(
+        `WITH recent AS (
+           SELECT assertion_id FROM assertion WHERE recorded_sequence > $1::bigint
+         ),
+         direct_vertices AS (
+           SELECT n.id, k.name AS kind, n.key
+           FROM recent r
+           JOIN assertion_vertex_subject avs ON avs.assertion_id = r.assertion_id
+           JOIN edge se ON se.id = avs.subject_edge_id
+           JOIN node n ON n.id = se.to_node
+           JOIN entity k ON k.id = n.entity_id
+           WHERE k.name NOT LIKE $2 AND k.name NOT LIKE $3
+         ),
+         edge_endpoints AS (
+           SELECT n.id, nk.name AS kind, n.key
+           FROM recent r
+           JOIN assertion_edge_subject aes ON aes.assertion_id = r.assertion_id
+           JOIN edge e ON e.id = aes.edge_id
+           JOIN entity ek ON ek.id = e.entity_id
+           JOIN node n ON n.id IN (e.from_node, e.to_node)
+           JOIN entity nk ON nk.id = n.entity_id
+           WHERE ek.name NOT LIKE $2 AND ek.name NOT LIKE $3
+             AND nk.name NOT LIKE $2 AND nk.name NOT LIKE $3
+         )
+         SELECT DISTINCT kind, key FROM (
+           SELECT kind, key FROM direct_vertices
+           UNION ALL
+           SELECT kind, key FROM edge_endpoints
+         ) touched`,
+        [seq, "system.%", "manifest.%"],
+      )).rows,
+    );
+    const paths = new Set<string>();
+    for (const row of rows) {
+      const pathValue = row.key?.["path"];
+      if (typeof pathValue === "string" && pathValue.length > 0) paths.add(pathValue);
+    }
+    return {
+      hasDomainWrites: rows.length > 0,
+      vertexTargets: rows,
+      changedPaths: [...paths].sort(byCodePoint),
+    };
+  });
+}
+
+/**
+ * Published generations of `stages` for `product` that can be reached by `delta`:
+ * excludes only units whose recorded reads are all non-empty point reads (`span`, `plugin.value`,
+ * `plugin.valueWithAssertion`, `plugin.values`) disjoint from `delta`. Conservatively keeps units
+ * with zero recorded reads, any empty read (`members = 0`), or any broad/unrestrictable read.
+ */
+export async function readAffectedProductUnits(
+  database: FillStateSnapshotDatabase,
+  options: { readonly product: string; readonly state: UnitState; readonly stages: readonly string[]; readonly delta: GraphDelta; readonly spanReadKind: string },
+): Promise<readonly UnitRecord[]> {
+  const stageList = [...new Set(options.stages)];
+  if (stageList.length === 0) return [];
+  return await snapshotRun(here(), database, `readAffectedProductUnits(${options.product})`, async tx => {
+    const productTable = assertionValueTableName("system.unit", "vertex", "product_name");
+    const stateTable = assertionValueTableName("system.unit", "vertex", "state");
+    const stageTable = assertionValueTableName("system.unit", "vertex", "stage_name");
+    const queryTable = assertionValueTableName("system.tracked-read", "vertex", "query");
+    const membersTable = assertionValueTableName("system.tracked-read", "vertex", "members");
+    const targetsJson = JSON.stringify(options.delta.vertexTargets);
+    const changedPaths = [...options.delta.changedPaths];
+    const held = await withSpan("graph.fill.lookup", { "graph.kind": "system.unit" }, async () =>
+      await tx.query<{ id: string; uid: string; key: Record<string, unknown> }>(
+        `WITH delta_targets AS (
+           SELECT elem->>$6 AS kind, elem->$7 AS key
+           FROM jsonb_array_elements($4::jsonb) elem
+         ),
+         candidates AS (
+           SELECT DISTINCT n.id, n.uid, n.key
+           FROM "${stageTable}" sv
+           JOIN assertion_vertex_subject ss ON ss.assertion_id = sv.assertion_id
+           JOIN edge se ON se.id = ss.subject_edge_id
+           JOIN node n ON n.id = se.to_node
+           WHERE sv.value = ANY($3::text[])
+             AND EXISTS (
+               SELECT 1
+               FROM "${productTable}" pv
+               JOIN assertion_vertex_subject ps ON ps.assertion_id = pv.assertion_id
+               JOIN edge pe ON pe.id = ps.subject_edge_id
+               WHERE pe.to_node = n.id AND pv.value = $1
+             )
+             AND EXISTS (
+               SELECT 1
+               FROM "${stateTable}" stv
+               JOIN assertion_vertex_subject sts ON sts.assertion_id = stv.assertion_id
+               JOIN edge ste ON ste.id = sts.subject_edge_id
+               WHERE ste.to_node = n.id AND stv.value = $2
+             )
+             AND NOT EXISTS (
+               SELECT 1
+               FROM edge rep
+               WHERE rep.from_node = n.id
+                 AND rep.entity_id = (SELECT id FROM entity WHERE name = $8)
+             )
+         ),
+         unit_reads AS (
+           SELECT
+             c.id AS unit_id,
+             re.from_node AS read_id,
+             (
+               SELECT qv.value
+               FROM "${queryTable}" qv
+               JOIN assertion_vertex_subject qvs ON qvs.assertion_id = qv.assertion_id
+               JOIN edge qe ON qe.id = qvs.subject_edge_id
+               WHERE qe.to_node = re.from_node
+               ORDER BY qv.assertion_id DESC
+               LIMIT 1
+             ) AS query_text,
+             (
+               SELECT mv.value
+               FROM "${membersTable}" mv
+               JOIN assertion_vertex_subject mvs ON mvs.assertion_id = mv.assertion_id
+               JOIN edge me ON me.id = mvs.subject_edge_id
+               WHERE me.to_node = re.from_node
+               ORDER BY mv.assertion_id DESC
+               LIMIT 1
+             ) AS members_count
+           FROM candidates c
+           JOIN edge re ON re.to_node = c.id
+             AND re.entity_id = (SELECT id FROM entity WHERE name = $9)
+         ),
+         classified AS (
+           SELECT
+             unit_id,
+             members_count,
+             CASE
+               WHEN query_text IS NOT NULL AND left(query_text, 1) = $10 AND pg_input_is_valid(query_text, $11)
+               THEN query_text::jsonb
+               ELSE NULL
+             END AS qj
+           FROM unit_reads
+         )
+         SELECT c.id::text AS id, c.uid::text AS uid, c.key
+         FROM candidates c
+         WHERE NOT EXISTS (SELECT 1 FROM classified cl WHERE cl.unit_id = c.id)
+            OR EXISTS (
+              SELECT 1 FROM classified cl
+              WHERE cl.unit_id = c.id
+                AND (
+                  cl.members_count IS NULL OR cl.members_count = 0
+                  OR cl.qj IS NULL
+                  OR (
+                    CASE
+                      WHEN cl.qj->>$12 = $13 AND jsonb_typeof(cl.qj->$14) = $15 THEN
+                        (cl.qj->>$14) = ANY($5::text[])
+                      WHEN cl.qj->>$12 = $16
+                           AND cl.qj->>$17 = ANY($18::text[])
+                           AND jsonb_typeof(cl.qj->$19) = $20
+                           AND jsonb_typeof(cl.qj->$19->0) = $15
+                           AND jsonb_typeof(cl.qj->$19->1) = $21 THEN
+                        EXISTS (
+                          SELECT 1 FROM delta_targets dt
+                          WHERE dt.kind = cl.qj->$19->>0 AND dt.key = cl.qj->$19->1
+                        )
+                      WHEN cl.qj->>$12 = $16
+                           AND cl.qj->>$17 = $22
+                           AND jsonb_typeof(cl.qj->$19) = $20
+                           AND jsonb_typeof(cl.qj->$19->0) = $20 THEN
+                        EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements(cl.qj->$19->0) item
+                          WHERE jsonb_typeof(item) <> $21
+                             OR EXISTS (
+                               SELECT 1 FROM delta_targets dt
+                               WHERE dt.kind = item->>$6 AND dt.key = item->$7
+                             )
+                        )
+                      ELSE true
+                    END
+                  )
+                )
+            )`,
+        [
+          options.product,
+          options.state,
+          stageList,
+          targetsJson,
+          changedPaths,
+          "kind",
+          "key",
+          "system.unit-replacement",
+          "system.tracked-read-unit",
+          "{",
+          "jsonb",
+          "read",
+          options.spanReadKind,
+          "file",
+          "string",
+          "plugin",
+          "method",
+          ["value", "valueWithAssertion"],
+          "args",
+          "array",
+          "object",
+          "values",
+        ],
+      ),
+    );
+    const current: Identity[] = held.rows.map(row => ({ id: Number(row.id), uid: row.uid, key: row.key }));
+    if (current.length === 0) return [];
+    const stageSet = new Set(stageList);
+    const matching = (await readAssertions(tx, "vertex", "system.unit", fields.unit, { ...fillStateSelection, identities: current }))
+      .filter(row =>
+        row.values["product_name"] === options.product
+        && row.values["state"] === options.state
+        && stageSet.has(text(row.values["stage_name"])),
+      );
+    return (await unitRecords(tx, matching))
+      .sort((a, b) => byCodePoint(a.unitId, b.unitId) || a.generation - b.generation);
+  });
 }

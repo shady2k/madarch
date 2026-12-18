@@ -11,6 +11,8 @@ import { sha256Hex } from '../graph/digest.js';
 export class GraphReadRefusal extends Error {}
 
 /** The text one read is recorded under: a span without the commit it was read at, every other read as asked. */
+export const SPAN_READ_KIND = 'span';
+
 export function readText(request: { readonly read: string; readonly [field: string]: unknown }): string {
   if (request.read === 'span') {
     return JSON.stringify({ read: 'span', repository: request.repository, file: request.file, startLine: request.startLine, endLine: request.endLine });

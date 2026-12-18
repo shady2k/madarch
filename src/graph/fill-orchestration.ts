@@ -1837,3 +1837,25 @@ export async function recordInheritedUnitIn(tx:SqlExecutor,options:{readonly run
   const {contract,binding}=await orchestrationBinding(tx);
   await publishGraphDrafts(tx,contract,{vertices:[],removals:[],edges:[{kind:'system.run-inherited-unit',discriminator:unitUid,from:{kind:'system.run',uid:runUid,key:{}},to:{kind:'system.unit',uid:unitUid,key:{}},producer:binding.sourceUid,producerVersion:binding.contractVersion}]});
 }
+
+/** Records the succeeded run whose full coverage a proven no-op run inherits without per-unit writes. */
+export async function recordRunBaselineIn(tx:SqlExecutor,options:{readonly runId:string;readonly baselineRunId:string}):Promise<void>{
+  await locked(tx);
+  const uid=await requiredRun(tx,options.runId);
+  await child(tx,"system.run-target","system.run-target-run","system.run",uid,{role:"baseline-run",name:options.baselineRunId,position:0});
+}
+
+/** Records multiple inherited published generations for one run in a single publication call. */
+export async function recordInheritedUnitsBatchIn(tx:SqlExecutor,options:{readonly runId:string;readonly units:readonly {readonly unitId:string;readonly generation:number}[]}):Promise<void>{
+  if(options.units.length===0)return;
+  await locked(tx);
+  const runUid=await requiredRun(tx,options.runId);
+  const {contract,binding}=await orchestrationBinding(tx);
+  const edges=[];
+  for(const item of options.units){
+    const unitUid=await requiredUnit(tx,item.unitId,item.generation);
+    if((await read(tx,"system.unit",unitUid))?.values.state!=="published")raise(`cannot inherit unpublished unit ${item.unitId}/${item.generation}`);
+    edges.push({kind:"system.run-inherited-unit",discriminator:unitUid,from:{kind:"system.run",uid:runUid,key:{}},to:{kind:"system.unit",uid:unitUid,key:{}},producer:binding.sourceUid,producerVersion:binding.contractVersion});
+  }
+  await publishGraphDrafts(tx,contract,{vertices:[],removals:[],edges});
+}
