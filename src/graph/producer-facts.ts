@@ -3,7 +3,11 @@ import { SQL_TRANSACTION_KINDS } from '../sql-driver.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import type { GraphContract } from './contract.js';
-import type { PluginVertexResult, PluginEdgeResult, PluginEdgeRange, PluginEvidence, PluginKeyValues, PluginSubjectRevision, PluginReconciliationCoverage } from '../plugin/protocol.js';
+import type { KindsManifest } from '../product/manifest/kinds.js';
+import type { PluginEntityRef, PluginVertexResult, PluginEdgeResult, PluginEdgeRange, PluginEvidence, PluginKeyValues, PluginSubjectRevision, PluginReconciliationCoverage } from '../plugin/protocol.js';
+import { evidenceSupportRoles } from './evidence-support.js';
+import { readEvidenceStates } from './evidence-read.js';
+import { withAssertionContract } from './system-contract.js';
 import { canonicalKey, edgeInPartitionRange, edgePositionDiscriminator } from '../plugin/results.js';
 import { canonicalAssertionValue } from './assertion-selection.js';
 import { withSpan } from '../obs/trace.js';
@@ -67,6 +71,56 @@ export function reconciliationEndpoint<T extends { readonly kind: string }>(kind
 }
 
 /** The argument is the host-issued source uid, never a producer display name. */
+/**
+ * Identify which external immutable evidence targets cited by a producer's prior facts no longer have active
+ * support in the graph (for example, a retired repository snapshot left behind when transitioning an older graph).
+ */
+export async function unsupportedEvidenceTargets(
+  owner: DatabaseOwner,
+  contract: GraphContract,
+  bindings: KindsManifest['semanticBindings'],
+  targets: readonly PluginEntityRef[],
+): Promise<PluginEntityRef[]> {
+  if (targets.length === 0) return [];
+  const supportRoles = evidenceSupportRoles(bindings);
+  if (supportRoles === undefined) return [];
+  const unique = new Map<string, PluginEntityRef>();
+  for (const target of targets) {
+    unique.set(canonicalAssertionValue({ kind: target.kind, key: target.key, keyEdges: target.keyEdges ?? {} }), {
+      kind: target.kind, key: target.key, ...(target.keyEdges === undefined ? {} : { keyEdges: target.keyEdges }),
+    });
+  }
+  return await withSpan('graph.producer-facts.unsupported-evidence', {}, async () => await owner.transaction('snapshot', async tx => {
+    const now = new Date((await tx.query<{ now: string | Date }>('SELECT transaction_timestamp() AS now')).rows[0]!.now).toISOString();
+    const selector = { validAt: now, recordedAt: now, contexts: [1] };
+    const entries = [...unique.values()];
+    const { rows } = await tx.query<{ uid: string; kind: string; key: Record<string, unknown> }>(`
+      WITH wanted AS (
+        SELECT DISTINCT x.kind, x.key FROM jsonb_to_recordset($1::jsonb) x(kind text, key jsonb)
+      )
+      SELECT n.uid::text AS uid, k.name AS kind, n.key
+      FROM wanted w
+      JOIN entity k ON k.name = w.kind AND k.sort = 'vertex'
+      JOIN node n ON n.entity_id = k.id AND n.key = w.key
+    `, [JSON.stringify(entries.map(target => ({ kind: target.kind, key: target.key })))]);
+    const evidenceContract = withAssertionContract(contract);
+    const states = rows.length === 0 ? [] : await readEvidenceStates(
+      tx,
+      evidenceContract,
+      rows.map(row => ({ targetUid: row.uid, locator: null, assertion: { operation: 'assert', validTo: null } })),
+      selector,
+      supportRoles,
+    );
+    const supported = new Set<string>();
+    for (const [index, row] of rows.entries()) {
+      if (states[index]?.currentApplicability === 'current') {
+        supported.add(canonicalAssertionValue({ kind: row.kind, key: row.key }));
+      }
+    }
+    return entries.filter(target => !supported.has(canonicalAssertionValue({ kind: target.kind, key: target.key })));
+  }));
+}
+
 export async function producerFacts(owner: DatabaseOwner, contract: GraphContract, sourceUid: string, kinds: readonly string[], edgeKinds: readonly string[], scope?: {
   readonly kind: string;
   readonly ownedEdges?: readonly OwnedEdgePair[];

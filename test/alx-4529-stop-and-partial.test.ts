@@ -19,7 +19,7 @@ import { Type } from 'typebox';
 import { DEFAULT_STAGE_DEFAULTS, type FillStage } from '../src/fill/stage.js';
 import { DEFAULT_ORCHESTRATOR_LIMITS, cancelRun, createOrchestrator, driveRun, planRun, startRun, stopHeartbeat } from '../src/fill/orchestrator.js';
 import { createOrchestratorSchema, writeFillEnd } from '../src/graph/fill-orchestration.js';
-import { createRun, advanceRun, advanceUnitIn, createUnitIn, readRun, readRunUnits } from '../src/graph/fill-state.js';
+import { createRun, advanceRun, advanceUnitIn, createUnitIn, readPinnedTextFillIncompleteIn, readRun, readRunUnits, replaceStaleGenerationIn, retryGenerationIn } from '../src/graph/fill-state.js';
 import { fixtureOperations } from './fill-operation-fixture.js';
 import { KnowledgeProduct } from '../src/knowledge/product.js';
 import { resolvePinnedText } from '../src/knowledge/pinned-text-read.js';
@@ -230,10 +230,112 @@ test('stopped incomplete fill marks incomplete=true, blocks pinnedText readiness
       expect(status.fill.runPhase).toBe('stopped');
       expect(status.incomplete).toBe(true);
 
-      const resolved = await owner.transaction('snapshot', tx =>
+      const resolveNow = () => owner.transaction('snapshot', tx =>
         resolvePinnedText(tx, { domain: `product:${product}`, product, roots: { repo }, repositories: ['repo'] }));
+      const resolved = await resolveNow();
       expect(resolved.state).toBe('unavailable');
       expect(resolved.stamp).toBe('unavailable:incomplete');
+
+      const productName = manifest.productIdentity!.name;
+      // Another group succeeding afterwards without code.repository/code.file must NOT clear incomplete.
+      await createRun(owner, { runId: 'run-3-other', product: productName, at: 2000 });
+      await advanceRun(owner, { runId: 'run-3-other', event: { type: 'plan', at: 2010, configuration: 'cfg' } });
+      await advanceRun(owner, { runId: 'run-3-other', event: { type: 'start', at: 2020, stages: 1 } });
+      await owner.transaction('write', async tx => {
+        await createUnitIn(tx, { unitId: 'plugin-turns/docs:product.doc', product: productName, runId: 'run-3-other', stageId: 'plugin-turns', scopeKey: 'product.doc', inputsDigest: 'd3', retries: 0, at: 2030 });
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/docs:product.doc', event: { type: 'admit', at: 2031, generation: 1 } });
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/docs:product.doc', event: { type: 'start', at: 2032, generation: 1, fence: 1, attempt: 1 } });
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/docs:product.doc', event: { type: 'complete', at: 2033, generation: 1, fence: 1 } });
+      });
+      expect((await advanceRun(owner, { runId: 'run-3-other', event: { type: 'complete', at: 2040, evidence: { runnable: 0, inFlight: 0, waiting: 0, coverageMet: true } } })).ok).toBe(true);
+      await writeFillEnd(owner, { runId: 'run-3-other', state: 'succeeded', message: 'other group succeeded' });
+      expect((await resolveNow()).stamp).toBe('unavailable:incomplete');
+
+      // A single-vertex code.file run succeeding still does not cover the full repository pin.
+      await createRun(owner, { runId: 'run-3b-vertex', product: productName, at: 2500 });
+      await advanceRun(owner, { runId: 'run-3b-vertex', event: { type: 'plan', at: 2510, configuration: 'cfg' } });
+      await advanceRun(owner, { runId: 'run-3b-vertex', event: { type: 'start', at: 2520, stages: 1 } });
+      await owner.transaction('write', async tx => {
+        await createUnitIn(tx, { unitId: 'plugin-turns/disk:code.file@code.file:src/graph/uid.ts', product: productName, runId: 'run-3b-vertex', stageId: 'plugin-turns', scopeKey: 'code.file@code.file:src/graph/uid.ts', inputsDigest: 'd3v', retries: 0, at: 2530 });
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/disk:code.file@code.file:src/graph/uid.ts', event: { type: 'admit', at: 2531, generation: 1 } });
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/disk:code.file@code.file:src/graph/uid.ts', event: { type: 'start', at: 2532, generation: 1, fence: 1, attempt: 1 } });
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/disk:code.file@code.file:src/graph/uid.ts', event: { type: 'complete', at: 2533, generation: 1, fence: 1 } });
+      });
+      expect((await advanceRun(owner, { runId: 'run-3b-vertex', event: { type: 'complete', at: 2540, evidence: { runnable: 0, inFlight: 0, waiting: 0, coverageMet: true } } })).ok).toBe(true);
+      await writeFillEnd(owner, { runId: 'run-3b-vertex', state: 'succeeded', message: 'vertex repair succeeded' });
+      expect((await resolveNow()).stamp).toBe('unavailable:incomplete');
+
+      // A whole-pin code.file completion clears incomplete; subsequent failed runs of other groups must read units in O(1) queries.
+      await createRun(owner, { runId: 'run-4-files', product: productName, at: 3000 });
+      await advanceRun(owner, { runId: 'run-4-files', event: { type: 'plan', at: 3010, configuration: 'cfg' } });
+      await advanceRun(owner, { runId: 'run-4-files', event: { type: 'start', at: 3020, stages: 1 } });
+      await owner.transaction('write', async tx => {
+        const retried = await retryGenerationIn(tx, { unitId: 'plugin-turns/disk:code.file', runId: 'run-4-files', inputsDigest: 'd4', retries: 0, at: 3030 });
+        expect(retried.ok).toBe(true);
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/disk:code.file', event: { type: 'admit', at: 3031, generation: 2 } });
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/disk:code.file', event: { type: 'start', at: 3032, generation: 2, fence: 1, attempt: 1 } });
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/disk:code.file', event: { type: 'complete', at: 3033, generation: 2, fence: 1 } });
+      });
+      expect((await advanceRun(owner, { runId: 'run-4-files', event: { type: 'complete', at: 3040, evidence: { runnable: 0, inFlight: 0, waiting: 0, coverageMet: true } } })).ok).toBe(true);
+      await writeFillEnd(owner, { runId: 'run-4-files', state: 'succeeded', message: 'files covered' });
+      expect((await resolveNow()).stamp).not.toBe('unavailable:incomplete');
+
+      const measureQueries = async (): Promise<number> => await owner.transaction('snapshot', async tx => {
+        let queries = 0;
+        const counted = new Proxy(tx, {
+          get(target, prop) {
+            if (prop === 'query') return async (sql: string, params?: readonly unknown[]) => { queries += 1; return await target.query(sql, params); };
+            return Reflect.get(target, prop);
+          },
+        });
+        const incomplete = await readPinnedTextFillIncompleteIn(counted, productName, 'code.file', 'code.repository');
+        expect(incomplete).toBe(false);
+        return queries;
+      });
+      const baselineQueries = await measureQueries();
+      for (let i = 0; i < 12; i += 1) {
+        const at = 4000 + i * 100;
+        const failRun = `run-fail-other-${i}`;
+        await createRun(owner, { runId: failRun, product: productName, at });
+        await advanceRun(owner, { runId: failRun, event: { type: 'plan', at: at + 10, configuration: 'cfg' } });
+        await advanceRun(owner, { runId: failRun, event: { type: 'start', at: at + 20, stages: 1 } });
+        expect((await advanceRun(owner, { runId: failRun, event: { type: 'fail', at: at + 30, cause: 'budget-exhausted', detail: 'other group failed' } })).ok).toBe(true);
+        await writeFillEnd(owner, { runId: failRun, state: 'failed', message: 'other group failed' });
+      }
+      // Must stay O(1) batched across 12 failed other-group runs, never issuing an extra query per run.
+      expect(await measureQueries()).toBe(baselineQueries);
+
+      // Updating code.repository pin again without running code.file re-opens incomplete even after another group succeeds.
+      await createRun(owner, { runId: 'run-5-repo-pin', product: productName, at: 6000 });
+      await advanceRun(owner, { runId: 'run-5-repo-pin', event: { type: 'plan', at: 6010, configuration: 'cfg' } });
+      await advanceRun(owner, { runId: 'run-5-repo-pin', event: { type: 'start', at: 6020, stages: 1 } });
+      await owner.transaction('write', async tx => {
+        const staleRepo = await advanceUnitIn(tx, { unitId: 'plugin-turns/git:code.repository', actingRunId: 'run-5-repo-pin', event: { type: 'invalidate', at: 6025, replacement: 2, cause: 'pin moved' } });
+        expect(staleRepo.ok).toBe(true);
+        const nextRepo = await replaceStaleGenerationIn(tx, { unitId: 'plugin-turns/git:code.repository', runId: 'run-5-repo-pin', inputsDigest: 'd5-new-pin', retries: 0, at: 6030 });
+        expect(nextRepo.ok).toBe(true);
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/git:code.repository', event: { type: 'admit', at: 6031, generation: 2 } });
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/git:code.repository', event: { type: 'start', at: 6032, generation: 2, fence: 1, attempt: 1 } });
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/git:code.repository', event: { type: 'complete', at: 6033, generation: 2, fence: 1 } });
+      });
+      expect((await advanceRun(owner, { runId: 'run-5-repo-pin', event: { type: 'complete', at: 6040, evidence: { runnable: 0, inFlight: 0, waiting: 0, coverageMet: true } } })).ok).toBe(true);
+      await writeFillEnd(owner, { runId: 'run-5-repo-pin', state: 'succeeded', message: 'repo pin moved' });
+
+      await createRun(owner, { runId: 'run-6-other', product: productName, at: 6100 });
+      await advanceRun(owner, { runId: 'run-6-other', event: { type: 'plan', at: 6110, configuration: 'cfg' } });
+      await advanceRun(owner, { runId: 'run-6-other', event: { type: 'start', at: 6120, stages: 1 } });
+      await owner.transaction('write', async tx => {
+        const staleOther = await advanceUnitIn(tx, { unitId: 'plugin-turns/docs:product.doc', actingRunId: 'run-6-other', event: { type: 'invalidate', at: 6125, replacement: 2, cause: 'refresh doc' } });
+        expect(staleOther.ok).toBe(true);
+        const nextOther = await replaceStaleGenerationIn(tx, { unitId: 'plugin-turns/docs:product.doc', runId: 'run-6-other', inputsDigest: 'd6', retries: 0, at: 6130 });
+        expect(nextOther.ok).toBe(true);
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/docs:product.doc', event: { type: 'admit', at: 6131, generation: 2 } });
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/docs:product.doc', event: { type: 'start', at: 6132, generation: 2, fence: 1, attempt: 1 } });
+        await advanceUnitIn(tx, { unitId: 'plugin-turns/docs:product.doc', event: { type: 'complete', at: 6133, generation: 2, fence: 1 } });
+      });
+      expect((await advanceRun(owner, { runId: 'run-6-other', event: { type: 'complete', at: 6140, evidence: { runnable: 0, inFlight: 0, waiting: 0, coverageMet: true } } })).ok).toBe(true);
+      await writeFillEnd(owner, { runId: 'run-6-other', state: 'succeeded', message: 'other succeeded' });
+      expect((await resolveNow()).stamp).toBe('unavailable:incomplete');
 
       const publishedManifest = await owner.transaction('snapshot', tx => readPublishedManifest(tx));
       const readGood = await readBlobThroughPlugin(

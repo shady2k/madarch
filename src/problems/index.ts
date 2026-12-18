@@ -104,6 +104,22 @@ async function readEvidenceProblems(input: CollectInput): Promise<{ drafts: Prob
         : digest !== undefined ? `${finding.evidence.target.kind}#${digest}` : finding.evidence.target.kind;
       return { path, line, subjectLabel, placeLabel, evidenceLabel };
     };
+    const unavailableTextCode = (finding: StaleEvidence): 'evidenceContentMissing' | 'evidenceTargetInvalid' | 'evidenceSupportMissing' | 'evidenceSupportContested' | 'evidenceUnavailable' => {
+      const detail = finding.reason.toLowerCase();
+      if (finding.state.historicalValidity === 'invalid' || detail.includes('mismatch') || detail.includes('exceeds') || detail.includes('locator')) {
+        return 'evidenceTargetInvalid';
+      }
+      if (finding.state.availability === 'unavailable' || detail.includes('retained content') || detail.includes('target identity')) {
+        return 'evidenceContentMissing';
+      }
+      if (detail.includes('contested') || detail.includes('several selected immutable support targets')) {
+        return 'evidenceSupportContested';
+      }
+      if (detail.includes('source support') || detail.includes('support relation') || detail.includes('withdrawn in this context')) {
+        return 'evidenceSupportMissing';
+      }
+      return 'evidenceUnavailable';
+    };
     const staleGroups = new Map<string, StaleEvidence[]>();
     for (const finding of evidence.rows) {
       if (finding.applicability === 'stale') {
@@ -118,7 +134,7 @@ async function readEvidenceProblems(input: CollectInput): Promise<{ drafts: Prob
       drafts.push({
         identity, section: 'wiki', rule, kind: 'evidence-applicability',
         sonar: 'code-smell', severity: evidenceRule?.severity ?? 'major',
-        closed: false, text: { code: 'evidenceUnavailable', args: { subject: subjectLabel, evidence: evidenceLabel, reason: finding.reason } },
+        closed: false, text: { code: unavailableTextCode(finding), args: { subject: subjectLabel, evidence: evidenceLabel } },
         file: path, line, page: null, pageTitle: null, statement: null, sentence: null, target: null,
         place: { label: placeLabel, href: null, key: null },
         entity: { label: subjectLabel, href: null, key: JSON.stringify(finding.key) },
@@ -159,8 +175,6 @@ export async function collectProblems(input: CollectInput): Promise<ProblemListi
   } catch (error) {
     notes.push({ message: `the code section could not be judged: ${(error as Error).message}`, textKey: 'codeUnjudged', textArgs: { error: (error as Error).message } });
   }
-  // Document predicates still have a fixture evaluator, but production must not read retired Markdown entities.
-  notes.push({ message: 'the documents section is not judged: Markdown questions are retired; generic authored entities do not declare document predicates', textKey: 'documentsRetired' });
   // What a producer stated about the graph's own consistency: the product's findings kinds hold one entity a finding
   // (madarch-stm0.7.1). The engine reads the kind's declared fields, and a kind that declares nothing is no findings kind.
   try {

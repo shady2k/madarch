@@ -74,9 +74,17 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
     const folders = new Set<string>();
     // The reader narrowed the tree by the fill's paths and the product's own exclusions (madarch-64o5.83): every file it
     // answered is one the product publishes, and the long pass over them hands the loop back as it goes.
+    const needsFileFacts = unit.kind === 'code.file'
+      || edgeOutputs.has(JSON.stringify(['code.contains', 'code.directory', 'code.file']))
+      || edgeOutputs.has(JSON.stringify(['code.contains', 'code.repository', 'code.file']))
+      || edgeOutputs.has(JSON.stringify(['code.file-directory', 'code.file', 'code.directory']));
     let lastYield = Date.now();
     for (const file of tree.files) {
       if (Date.now() - lastYield >= LOOP_YIELD_MS) { await yieldToLoop(); lastYield = Date.now(); }
+      let folder = file.path.slice(0, file.path.lastIndexOf('/'));
+      if (!file.path.includes('/')) folder = '';
+      while (folder !== '') { folders.add(folder); const at = folder.lastIndexOf('/'); folder = at < 0 ? '' : folder.slice(0, at); }
+      if (!needsFileFacts) continue;
       const entity = { kind: 'code.file', key: { path: file.path }, keyEdges: { 'code.file-repository': repository } };
       const parent = file.path.includes('/') ? { kind: 'code.directory', key: { path: file.path.slice(0, file.path.lastIndexOf('/')) }, keyEdges: { 'code.directory-repository': repository } } : repository;
       const fileClass = classify(file.path);
@@ -122,9 +130,6 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
       const facts = factsOf(target);
       vertices.push(facts.vertex);
       edges.push(...facts.edges);
-      let folder = file.path.slice(0, file.path.lastIndexOf('/'));
-      if (!file.path.includes('/')) folder = '';
-      while (folder !== '') { folders.add(folder); const at = folder.lastIndexOf('/'); folder = at < 0 ? '' : folder.slice(0, at); }
     }
     const gitlinkContains: { folder: string; entity: EntityRef; linkEvidence: { target: EntityRef; commit: string; path: string } | undefined }[] = [];
     for (const link of tree.gitlinks) {
@@ -138,15 +143,19 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
       gitlinkContains.push({ folder, entity, linkEvidence });
       while (folder !== '') { folders.add(folder); const at = folder.lastIndexOf('/'); folder = at < 0 ? '' : folder.slice(0, at); }
     }
+    const needsDirFacts = unit.kind === 'code.directory'
+      || edgeOutputs.has(JSON.stringify(['code.contains', 'code.directory', 'code.directory']))
+      || edgeOutputs.has(JSON.stringify(['code.contains', 'code.repository', 'code.directory']))
+      || (tree.gitlinks.length > 0 && edgeOutputs.has(JSON.stringify(['code.contains', 'code.directory', 'code.gitlink'])));
     const dirEvidenceMap = new Map<string, { target: EntityRef; commit: string; path: string }>();
-    if (dirHasAbout && folders.size > 0) {
-      const directFiles = new Map<string, [string, string][]>();
+    if (dirHasAbout && needsDirFacts && folders.size > 0) {
+      const directFiles = new Map<string, [string, string, string][]>();
       for (const f of tree.files) {
         const at = f.path.lastIndexOf('/');
         if (at < 0) continue;
         const dir = f.path.slice(0, at);
         const list = directFiles.get(dir) ?? [];
-        list.push([f.path.slice(at + 1), f.blob]);
+        list.push([f.path.slice(at + 1), f.mode, f.blob]);
         directFiles.set(dir, list);
       }
       const directLinks = new Map<string, [string, string][]>();
@@ -174,15 +183,15 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
       const dirDigests = new Map<string, string>();
       for (const path of byDepth) {
         const dirEntity = { kind: 'code.directory', key: { path }, keyEdges: { 'code.directory-repository': repository } };
-        const entries: [string, string, string][] = [
-          ...(directFiles.get(path) ?? []).map(([name, blob]): [string, string, string] => ['blob', name, blob]),
+        const entries: ([string, string, string] | [string, string, string, string])[] = [
+          ...(directFiles.get(path) ?? []).map(([name, mode, blob]): [string, string, string, string] => ['blob', name, mode, blob]),
           ...(directLinks.get(path) ?? []).map(([name, commit]): [string, string, string] => ['commit', name, commit]),
           ...(directSubdirs.get(path) ?? []).map((sub): [string, string, string] => ['tree', sub.slice(sub.lastIndexOf('/') + 1), dirDigests.get(sub)!]),
         ].sort((a, b) => a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
-        let dirContent = JSON.stringify(entries);
+        let dirContent = JSON.stringify({ repository: pin.repository, path, entries });
         let dirDigest = createHash('sha256').update(dirContent).digest('hex');
         if (Buffer.byteLength(dirContent) > 400_000) {
-          dirContent = JSON.stringify({ path, merkle: dirDigest });
+          dirContent = JSON.stringify({ repository: pin.repository, path, merkle: dirDigest });
           dirDigest = createHash('sha256').update(dirContent).digest('hex');
         }
         dirDigests.set(path, dirDigest);
@@ -210,8 +219,19 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
   const selectedEdges = edges.filter(edge => edgeOutputs.has(JSON.stringify([edge.kind, edge.from.kind, edge.to.kind])));
   // A narrowed product declares only the kinds it holds: support (an immutable blob and its about edges) is published
   // only where the selected contract and edge outputs declare it, never because the plugin's own contract knows it.
+  const wantedDigests = new Set<string>();
+  if (blobs) {
+    for (const vertex of selectedVertices) {
+      const digest = vertex.evidence?.target.key['digest'];
+      if (typeof digest === 'string') wantedDigests.add(digest);
+    }
+    for (const edge of selectedEdges) {
+      const digest = edge.evidence?.target.key['digest'];
+      if (typeof digest === 'string') wantedDigests.add(digest);
+    }
+  }
   const support = blobs
-    ? snapshots.filter(snapshot => selectedVertices.some(vertex => vertex.evidence?.target.key['digest'] === snapshot.digest) || selectedEdges.some(edge => edge.evidence?.target.key['digest'] === snapshot.digest))
+    ? snapshots.filter(snapshot => wantedDigests.has(snapshot.digest))
     : [];
   const supportEdges = hasAbout
     ? support.flatMap(snapshot => snapshot.about.map(to => ({ kind: 'code.blob-about', from: { kind: 'code.blob', key: { digest: snapshot.digest } }, to })))

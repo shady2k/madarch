@@ -52,7 +52,7 @@ const PROBLEMS = {
     { rule: 'wiki.broken-link', kind: 'broken-link', section: 'wiki', sonar: 'bug', severity: 'major', count: 1, open: 1, closed: 0, label: { en: 'Broken link', ru: 'Битая ссылка' } },
   ],
   sections: { code: 2, documents: 0, wiki: 1 }, open: 3, closed: 0, dismissed: 0,
-  notes: [{ message: 'the documents section is not judged: Markdown questions are retired; generic authored entities do not declare document predicates', textKey: 'documentsRetired' }],
+  notes: [],
 };
 
 const SOURCES = {
@@ -191,7 +191,7 @@ test('the Problems page groups the open findings and presses the retained action
   try {
     const text = page.container.textContent ?? '';
     expect(text).toContain('Большой файл');
-    expect(text).toContain('Документы не проверяются');
+    expect(text).not.toContain('Документы не проверяются');
     expect(text).not.toContain('Markdown questions are retired');
     expect(text).not.toContain('large-file');
     expect(text).toContain('Битая ссылка');

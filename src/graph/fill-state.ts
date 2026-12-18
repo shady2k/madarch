@@ -532,20 +532,23 @@ export async function readRunStatus(database: FillStateSnapshotDatabase, product
  * a history of many fills is never a burst of selection reads at once (ALX-2160) — and a caller that needs no run's plan
  * reads none of their selections.
  */
-async function productRuns(tx: SqlExecutor, product: string, chainNode?: AssertionRecord | null, selections = true): Promise<RunRecord[]> {
+async function productRunEntries(tx: SqlExecutor, product: string, chainNode?: AssertionRecord | null, selections = true): Promise<{ row: AssertionRecord; record: RunRecord }[]> {
   const chain = chainNode === undefined ? (await readNamedRecords(tx, 'system.chain', 'product_name', product)).find(row => row.values['product_name'] === product) : chainNode;
   if (chain == null) return [];
   const edges = await edgeRowsIn(tx, 'system.chain-run', 'from', [chain.id]);
   const runs = await readRecordsIn(tx, 'vertex', 'system.run', fields.run, edges.map(edge => edge.to));
   const remembered = await identitiesIn(tx);
-  const records: RunRecord[] = [];
+  const entries: { row: AssertionRecord; record: RunRecord }[] = [];
   for (const row of runs.filter(row => row.values['product_name'] === product)) {
     const record = await runRecord(tx, row, selections);
     const name = runName(record.runId);
     if (remembered?.get(name) === undefined) remembered?.set(name, { id: row.id, uid: row.uid });
-    records.push(record);
+    entries.push({ row, record });
   }
-  return records;
+  return entries;
+}
+async function productRuns(tx: SqlExecutor, product: string, chainNode?: AssertionRecord | null, selections = true): Promise<RunRecord[]> {
+  return (await productRunEntries(tx, product, chainNode, selections)).map(entry => entry.record);
 }
 const newest=(a:RunRecord,b:RunRecord):number=>b.createdAt-a.createdAt||byCodePoint(b.runId,a.runId);
 /** The fill records and their invalidation stamp belong to one committed graph snapshot. */
@@ -823,31 +826,88 @@ export async function readPinnedTextFillIncompleteIn(
   const hasRun = (await tx.query<{ ok: boolean }>("SELECT exists(SELECT 1 FROM entity WHERE sort='node' AND name='system.run') AS ok")).rows[0]?.ok === true;
   if (!hasRun) return false;
   const chain = await readChainIn(tx, product);
-  const runs = (await productRuns(tx, product, chain?.node ?? null, false)).sort(newest);
-  if (runs.length === 0) return false;
-  const latest = runs[0]!;
-  const isFileUnit = (unit: UnitRecord): boolean =>
-    unit.scopeKey === fileKind || unit.unitId.endsWith(`:${fileKind}`) || unit.unitId.includes(`:${fileKind}#`);
-  const isRepoUnit = (unit: UnitRecord): boolean =>
-    repositoryKind !== undefined && (unit.scopeKey === repositoryKind || unit.unitId.endsWith(`:${repositoryKind}`) || unit.unitId.includes(`:${repositoryKind}#`));
-  const latestUnits = await readRunUnitsIn(tx, latest.runId);
-  const latestFileUnits = latestUnits.filter(isFileUnit);
+  const entries = (await productRunEntries(tx, product, chain?.node ?? null, false))
+    .sort((left, right) => newest(left.record, right.record));
+  if (entries.length === 0) return false;
+
+  const isFileUnit = (unit: Pick<UnitRecord, 'unitId' | 'scopeKey'>): boolean =>
+    unit.scopeKey === fileKind || unit.unitId.endsWith(`:${fileKind}`) || unit.unitId.includes(`:${fileKind}#`) || unit.unitId.includes(`:${fileKind}@`);
+  const isRepoUnit = (unit: Pick<UnitRecord, 'unitId' | 'scopeKey'>): boolean =>
+    repositoryKind !== undefined && (unit.scopeKey === repositoryKind || unit.unitId.endsWith(`:${repositoryKind}`) || unit.unitId.includes(`:${repositoryKind}#`) || unit.unitId.includes(`:${repositoryKind}@`));
   const isUnitComplete = (unit: UnitRecord, all: readonly UnitRecord[]): boolean =>
-    unit.state === "published" ||
-    (unit.state === "stale" && all.some(other => other.unitId === unit.unitId && other.generation > unit.generation));
-  if (latestFileUnits.some(unit => !isUnitComplete(unit, latestFileUnits))) return true;
-  if (latestFileUnits.length > 0 && latest.state !== "succeeded") return true;
-  const latestRepoPublished = repositoryKind !== undefined && latestUnits.some(unit => isRepoUnit(unit) && unit.state === "published");
-  if (latestRepoPublished && latestFileUnits.length === 0) return true;
-  if (latest.state !== "succeeded") {
-    for (const run of runs) {
-      const units = run.runId === latest.runId ? latestUnits : await readRunUnitsIn(tx, run.runId);
-      const repoPub = repositoryKind !== undefined && units.some(unit => isRepoUnit(unit) && unit.state === "published");
-      const fileUnits = units.filter(isFileUnit);
-      const fileDone = fileUnits.length > 0 && fileUnits.every(unit => isUnitComplete(unit, fileUnits)) && run.state === "succeeded";
-      if (fileDone) return false;
-      if (repoPub || fileUnits.length > 0) return true;
-    }
+    unit.state === 'published' ||
+    (unit.state === 'stale' && all.some(other => other.unitId === unit.unitId && other.generation > unit.generation));
+
+  // Batch-load only file/repository units across the product's run history in constant SQL statements (never one query per run).
+  const runIds = entries.map(entry => entry.row.id);
+  const scopes = [...new Set([fileKind, ...(repositoryKind === undefined ? [] : [repositoryKind])])];
+  const scopeTable = assertionValueTableName('system.unit', 'vertex', 'scope');
+  const nameTable = assertionValueTableName('system.unit', 'vertex', 'unit_name');
+  const matchedLinks = (await tx.query<{ unit_id: string; run_id: string }>(`
+    WITH links AS (
+      SELECT from_node AS unit_id, to_node AS run_id
+      FROM edge
+      WHERE to_node = ANY($1::bigint[])
+        AND entity_id = (SELECT id FROM entity WHERE name = 'system.unit-run' AND sort = 'edge')
+    )
+    SELECT DISTINCT l.unit_id::text AS unit_id, l.run_id::text AS run_id
+    FROM links l
+    WHERE EXISTS (
+      SELECT 1 FROM "${scopeTable}" v
+      JOIN assertion_vertex_subject s ON s.assertion_id = v.assertion_id
+      JOIN edge se ON se.id = s.subject_edge_id
+      WHERE se.to_node = l.unit_id AND v.value = ANY($2::text[])
+    ) OR EXISTS (
+      SELECT 1 FROM "${nameTable}" v
+      JOIN assertion_vertex_subject s ON s.assertion_id = v.assertion_id
+      JOIN edge se ON se.id = s.subject_edge_id
+      CROSS JOIN unnest($2::text[]) wanted(k)
+      WHERE se.to_node = l.unit_id AND (
+        v.value = wanted.k
+        OR right(v.value, length(wanted.k) + 1) = ':' || wanted.k
+        OR strpos(v.value, ':' || wanted.k || '#') > 0
+        OR strpos(v.value, ':' || wanted.k || '@') > 0
+      )
+    )
+  `, [runIds, scopes])).rows;
+
+  const uniqueUnitIds = [...new Set(matchedLinks.map(link => Number(link.unit_id)))];
+  if (uniqueUnitIds.length === 0) return false;
+  const runById = new Map(entries.map(entry => [entry.row.id, entry.row]));
+  const rawUnits = await readRecordsIn(tx, 'vertex', 'system.unit', fields.unit, uniqueUnitIds);
+  const replaced = rawUnits.length === 0
+    ? new Set<number>()
+    : new Set((await edgeRowsIn(tx, 'system.unit-replacement', 'from', rawUnits.map(row => row.id))).map(edge => edge.from));
+  const unitRunMap = new Map<number, number>();
+  for (const link of matchedLinks) {
+    const unitId = Number(link.unit_id);
+    if (!unitRunMap.has(unitId)) unitRunMap.set(unitId, Number(link.run_id));
+  }
+  const unitsByRun = new Map<number, UnitRecord[]>();
+  for (const row of rawUnits) {
+    if (replaced.has(row.id)) continue;
+    const ownerId = unitRunMap.get(row.id);
+    if (ownerId === undefined) continue;
+    const decoded = decodeUnitRecord(row, runById.get(ownerId));
+    const list = unitsByRun.get(ownerId) ?? [];
+    list.push(decoded);
+    unitsByRun.set(ownerId, list);
+  }
+
+  for (const entry of entries) {
+    const run = entry.record;
+    const units = unitsByRun.get(entry.row.id) ?? [];
+    const fileUnits = units.filter(isFileUnit);
+    const repoPub = repositoryKind !== undefined && units.some(unit => isRepoUnit(unit) && unit.state === 'published');
+    if (fileUnits.length === 0 && !repoPub) continue;
+    if (fileUnits.some(unit => !isUnitComplete(unit, fileUnits))) return true;
+    if (fileUnits.length > 0 && run.state !== 'succeeded') return true;
+    if (repoPub && fileUnits.length === 0) return true;
+    // A single-vertex repair of code.file does not establish whole-pin file coverage.
+    const vertexScoped = fileUnits.some(unit => unit.unitId.includes('@'))
+      || (entry.row.values['has_selection'] === true && (await selection(tx, entry.row))?.vertex !== undefined);
+    if (vertexScoped) continue;
+    if (fileUnits.length > 0 && run.state === 'succeeded') return false;
   }
   return false;
  });

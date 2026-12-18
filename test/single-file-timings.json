@@ -402,7 +402,7 @@
     "test/problem-fingerprint.test.ts": 1852,
     "test/problem-task.test.ts": 64100,
     "test/problems-dismissal.test.ts": 6600,
-    "test/problems-findings.test.ts": 6600,
+    "test/problems-findings.test.ts": 3267,
     "test/problems-manifest.test.ts": 9400,
     "test/problems-read-timeout.test.ts": 18176,
     "test/problems-rules.test.ts": 6600,
@@ -592,7 +592,7 @@
     "test/erd-projection.test.ts": 2551,
     "test/drawing-names-guard.test.ts": 12389,
     "test/db-schema-unread.test.ts": 17201,
-    "test/disk-large-file.test.ts": 27203,
+    "test/disk-large-file.test.ts": 10980,
     "test/erd-mermaid.test.ts": 3488,
     "test/db-schema-schema.test.ts": 3564,
     "test/catalogue-template-upgrade.test.ts": 7312,
@@ -617,7 +617,7 @@
     "test/pinned-text-index.test.ts": 18428,
     "test/e2e/slow-matrix.test.ts": 7637,
     "test/fill-command-scope.test.ts": 9457,
-    "test/pinned-text-build.test.ts": 18764,
+    "test/pinned-text-build.test.ts": 7763,
     "test/pinned-text-acceptance.test.ts": 11660,
     "test/shared-search-union.test.ts": 8879,
     "test/fill-role-isolation.test.ts": 11786,
@@ -665,6 +665,8 @@
     "test/fill-adapter-profiles.test.ts": 208803,
     "test/wiki-live-refresh-e2e.test.ts": 11073,
     "test/bun-version-gate.test.ts": 3336,
-    "test/build-smoke-phase.test.ts": 19822
+    "test/build-smoke-phase.test.ts": 19822,
+    "test/alx-4529-revision-evidence.test.ts": 8380,
+    "test/alx-4529-stop-and-partial.test.ts": 20076
   }
 }

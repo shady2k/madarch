@@ -43,15 +43,20 @@ function groupBy<T, K>(items: readonly T[], keyOf: (item: T) => K): Map<K, T[]> 
   return groups;
 }
 
-async function readSupports(tx: SqlExecutor, contract: GraphContract, targets: readonly { id: string }[], selector: EvidenceSelector, roles: EvidenceSupportRoles): Promise<Map<string, EvidenceSupport>> {
+type TargetSupportResolver = (locator: Readonly<Record<string, unknown>> | null, includeMixedSupportTargets?: boolean) => EvidenceSupport;
+
+async function readSupports(tx: SqlExecutor, contract: GraphContract, targets: readonly { id: string }[], selector: EvidenceSelector, roles: EvidenceSupportRoles): Promise<Map<string, TargetSupportResolver>> {
   return await withSpan('graph.evidence.support', {}, async () => {
-    const result = new Map<string, EvidenceSupport>();
-    if (!contract.edge.some(edge => edge.name === roles.edgeKind)) return new Map(targets.map(target => [target.id, { currentApplicability: 'unknown', issues: [`${import.meta.path}:37: evidence support relation is not declared`] }]));
+    const result = new Map<string, TargetSupportResolver>();
+    if (!contract.edge.some(edge => edge.name === roles.edgeKind)) {
+      const undeclared: EvidenceSupport = { currentApplicability: 'unknown', issues: [`${import.meta.path}:37: evidence support relation is not declared`] };
+      return new Map(targets.map(target => [target.id, () => undeclared]));
+    }
     if (targets.length === 0) return result;
     const here = roles.direction === 'from' ? 'from_node' : 'to_node';
     const there = roles.direction === 'from' ? 'to_node' : 'from_node';
-    const rows = (await tx.query<{ target_id: string; edge_id: string; source_id: string; kind: string }>(
-      `SELECT e.${here}::text AS target_id,e.id::text AS edge_id,n.id::text AS source_id,k.name AS kind FROM edge e JOIN entity ek ON ek.id=e.entity_id JOIN node n ON n.id=e.${there} JOIN entity k ON k.id=n.entity_id WHERE e.${here}=ANY($1::bigint[]) AND ek.name=$2`,
+    const rows = (await tx.query<{ target_id: string; edge_id: string; source_id: string; kind: string; source_key: Record<string, unknown> }>(
+      `SELECT e.${here}::text AS target_id,e.id::text AS edge_id,n.id::text AS source_id,k.name AS kind,n.key AS source_key FROM edge e JOIN entity ek ON ek.id=e.entity_id JOIN node n ON n.id=e.${there} JOIN entity k ON k.id=n.entity_id WHERE e.${here}=ANY($1::bigint[]) AND ek.name=$2`,
       [targets.map(target => target.id), roles.edgeKind])).rows;
     const sources = new Map<string, boolean>();
     for (const [kind, links] of groupBy(rows, row => row.kind)) {
@@ -70,13 +75,12 @@ async function readSupports(tx: SqlExecutor, contract: GraphContract, targets: r
     const edgeStates = new Map(siblings.map(edge => [edge.id, selectAssertions(assertions.get(Number(edge.id)) ?? [], selector)]));
     const sourceEdges = groupBy(siblings, edge => edge.source_id);
     const targetEdges = groupBy(rows, row => row.target_id);
-    for (const target of targets) {
-      const own = targetEdges.get(target.id) ?? [];
-      if (own.length === 0) { result.set(target.id, { currentApplicability: 'unknown', issues: [`${import.meta.path}:42: evidence has no declared source support`] }); continue; }
+    const summarize = (subset: readonly typeof rows[number][]): { active: number; retired: number; unavailableSource: boolean; failure?: string } => {
       let active = 0, retired = 0;
+      let unavailableSource = false;
       let failure: string | undefined;
-      for (const row of own) {
-        if (sources.get(row.source_id) !== true) continue;
+      for (const row of subset) {
+        if (sources.get(row.source_id) !== true) { unavailableSource = true; continue; }
         const state = edgeStates.get(row.edge_id)!;
         if (state.contested) { failure = 'evidence support is contested'; break; }
         if (state.selected?.value !== true) { retired += 1; continue; }
@@ -85,9 +89,38 @@ async function readSupports(tx: SqlExecutor, contract: GraphContract, targets: r
         if (family.filter(selection => selection.selected?.value === true).length !== 1) { failure = 'source has several selected immutable support targets'; break; }
         active += 1;
       }
-      result.set(target.id, failure !== undefined ? { currentApplicability: 'unknown', issues: [`${import.meta.path}:57: ${failure}`] }
-        : active > 0 ? { currentApplicability: 'current' } : retired > 0 ? { currentApplicability: 'stale' }
-        : { currentApplicability: 'unknown', issues: [`${import.meta.path}:62: source support is unavailable in this context`] });
+      return failure === undefined ? { active, retired, unavailableSource } : { active, retired, unavailableSource, failure };
+    };
+    const answerFrom = (counts: { active: number; retired: number; failure?: string }): EvidenceSupport =>
+      counts.failure !== undefined ? { currentApplicability: 'unknown', issues: [`${import.meta.path}:57: ${counts.failure}`] }
+      : counts.active > 0 ? { currentApplicability: 'current' }
+      : counts.retired > 0 ? { currentApplicability: 'stale' }
+      : { currentApplicability: 'unknown', issues: [`${import.meta.path}:62: source support is unavailable in this context`] };
+    for (const target of targets) {
+      const own = targetEdges.get(target.id) ?? [];
+      if (own.length === 0) {
+        const missing: EvidenceSupport = { currentApplicability: 'unknown', issues: [`${import.meta.path}:42: evidence has no declared source support`] };
+        result.set(target.id, () => missing);
+        continue;
+      }
+      const overallCounts = summarize(own);
+      const overall = answerFrom(overallCounts);
+      const hasPathSources = own.some(row => typeof row.source_key?.['path'] === 'string');
+      const hasMixedLoss = overallCounts.active > 0 && (overallCounts.retired > 0 || (hasPathSources && overallCounts.unavailableSource));
+      result.set(target.id, (locator, includeMixedSupportTargets) => {
+        if (includeMixedSupportTargets === true && locator === null && overallCounts.failure === undefined && hasMixedLoss) {
+          return { currentApplicability: 'stale' };
+        }
+        const citedPath = locator !== null && typeof locator['path'] === 'string' ? locator['path'] : undefined;
+        if (citedPath !== undefined && hasPathSources && overallCounts.active > 0) {
+          const matching = own.filter(row => row.source_key?.['path'] === citedPath);
+          if (matching.length > 0) return answerFrom(summarize(matching));
+          const nonPath = own.filter(row => typeof row.source_key?.['path'] !== 'string');
+          if (nonPath.length > 0) return answerFrom(summarize(nonPath));
+          return { currentApplicability: 'unknown', issues: [`${import.meta.path}:62: source support is unavailable in this context`] };
+        }
+        return overall;
+      });
     }
     return result;
   });
@@ -186,6 +219,7 @@ export interface EvidenceRequest {
 export async function readEvidenceStates(
   tx: SqlExecutor, contract: GraphContract, requests: readonly EvidenceRequest[],
   selector: EvidenceSelector, support?: EvidenceSupport | EvidenceSupportRoles,
+  options?: { readonly includeMixedSupportTargets?: boolean },
 ): Promise<EvidenceState[]> {
   return await withSpan('graph.evidence.states', {}, async () => {
     if (requests.length === 0) return [];
@@ -222,12 +256,15 @@ export async function readEvidenceStates(
     const contentTargets = targets.filter(target => !identitySupports.has(target.id));
     const supports = support !== undefined && 'edgeKind' in support
       ? await readSupports(tx, contract, contentTargets, selector, support)
-      : new Map(contentTargets.map(target => [target.id, support]));
+      : new Map<string, TargetSupportResolver>(contentTargets.map(target => [target.id, () => support as EvidenceSupport]));
     return requests.map(request => {
       const target = byUid.get(request.targetUid);
       const metadata = target === undefined ? undefined : declarations.get(target.kind)?.evidence;
       const own = values.get(request.targetUid) ?? {};
-      const selectedSupport = target === undefined ? undefined : identitySupports.get(target.id) ?? supports.get(target.id);
+      const resolver = target === undefined ? undefined : supports.get(target.id);
+      const selectedSupport = target === undefined ? undefined
+        : identitySupports.get(target.id)
+          ?? (support === undefined ? undefined : resolver?.(request.locator, options?.includeMixedSupportTargets));
       return evaluateEvidenceState({ immutable: metadata?.immutable === true, ...(metadata?.digestAlgorithm === undefined ? {} : { digestAlgorithm: metadata.digestAlgorithm }),
         content: metadata?.contentField === undefined ? undefined : own[metadata.contentField],
         digest: metadata?.digestField === undefined ? undefined : own[metadata.digestField],

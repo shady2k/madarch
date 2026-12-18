@@ -1983,7 +1983,11 @@
     "problemAnswered": "Your answer is saved: the question no longer waits",
     "problemText": {
       "evidenceStale": "The source {{subject}} changed: the previous snapshot ({{evidence}}) no longer backs the current state ({{count}} fact(s) need rechecking, not a code edit).",
-      "evidenceUnavailable": "Could not verify {{subject}}: the retained snapshot ({{evidence}}) or its support is unavailable ({{reason}}).",
+      "evidenceContentMissing": "Could not verify {{subject}}: the retained snapshot ({{evidence}}) content is unavailable.",
+      "evidenceTargetInvalid": "Could not verify {{subject}}: the retained snapshot ({{evidence}}) does not match its digest or locator.",
+      "evidenceSupportMissing": "Could not verify {{subject}}: active source support for the snapshot ({{evidence}}) is unavailable.",
+      "evidenceSupportContested": "Could not verify {{subject}}: source support for the snapshot ({{evidence}}) is contested or ambiguous.",
+      "evidenceUnavailable": "Could not verify {{subject}}: the retained snapshot ({{evidence}}) or its support is unavailable.",
       "agentQuestion": "The agent's question above is in its own words, untranslated. The entity it asks about is named beside it: answer the question here, in the answer field.",
       "cycleFiles": "{{names}} import one another in a cycle of files: every change to one reaches the others.",
       "cycleModules": "{{names}} import one another in a cycle of modules: every change to one reaches the others.",

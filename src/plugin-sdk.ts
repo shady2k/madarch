@@ -148,6 +148,8 @@ export interface OwnFacts {
    * only for a subject the answer named a position for.
    */
   readonly coverage?: ReconciliationCoverage;
+  /** Immutable evidence targets referenced by prior facts whose upstream support was already withdrawn in the graph. */
+  readonly withdrawnEvidenceTargets?: readonly EntityRef[];
 }
 
 /** One subject a graph read and a batch name: a vertex by kind and key, an edge by kind and ends (0035, item 3). */
@@ -285,7 +287,11 @@ export function reconcileFacts(source: UnitResult, current: OwnFacts, scope: Rec
     }
     return indexed;
   };
-  const withdrawnTargets = new Set<string>();
+  const withdrawnTargets = new Set<string>(
+    source.end.state === 'complete' && (source.problems?.length ?? 0) === 0
+      ? (current.withdrawnEvidenceTargets ?? []).filter((target) => immutable === undefined || immutable.has(target.kind)).map(canonical)
+      : [],
+  );
   if (source.end.state === 'complete' && (source.problems?.length ?? 0) === 0 && immutable !== undefined && immutable.size > 0) {
     const edgeId = (edge: EdgeResult): string => canonical([edge.kind, edge.from, edge.to, edge.discriminator ?? '']);
     for (const fact of source.edges ?? []) if (!covered(fact)) throw new Error(`${import.meta.filename}:1: source edge is outside the reconciliation parent scope`);
