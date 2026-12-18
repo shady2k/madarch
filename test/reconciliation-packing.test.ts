@@ -253,3 +253,74 @@ test('the merged group keeps the fact bound, so 600 facts still travel in two re
   const result = [...reconciliationGroupBatches(Array.from({ length: 600 }, (_, index) => add(String(index).padStart(3, '0'))), contract(), unit)];
   expect(result.map(batch => (batch[0]!.operation.vertices ?? []).length)).toEqual([500, 100]);
 });
+
+test('evidence.source support edge stays in the same batch as its citing vertex even with competing edges', () => {
+  const supportContract = {
+    vertices: [
+      { kind: 'code.file', meaning: 'file', key: ['path'], fields: [{ name: 'lines', type: 'integer' as const, meaning: 'line count', example: 1, required: true }] },
+      { kind: 'code.blob', meaning: 'blob', key: ['digest'], fields: [{ name: 'content', type: 'text' as const, meaning: 'blob content', example: 'x', required: true }] },
+    ],
+    edges: [
+      { kind: 'code.blob-about', meaning: 'blob about file', from: ['code.blob'], to: ['code.file'], cardinality: { from: 'many' as const, to: 'many' as const }, labels: { en: { out: 'about', in: 'supported by' }, ru: { out: 'о', in: 'подтверждается' } }, fields: [] },
+      { kind: 'code.other-link', meaning: 'unrelated same-direction edge', from: ['code.blob'], to: ['code.file'], cardinality: { from: 'many' as const, to: 'many' as const }, labels: { en: { out: 'other', in: 'other' }, ru: { out: 'другое', in: 'другое' } }, fields: [] },
+      { kind: 'code.reverse-link', meaning: 'unrelated reverse-direction edge', from: ['code.file'], to: ['code.blob'], cardinality: { from: 'many' as const, to: 'many' as const }, labels: { en: { out: 'rev', in: 'rev' }, ru: { out: 'обр', in: 'обр' } }, fields: [] },
+    ],
+  };
+  const writes: ReconciliationWrite[] = [];
+  for (let i = 0; i < 300; i++) {
+    const file = { kind: 'code.file', key: { path: `src/file_${String(i).padStart(4, '0')}.ts` } };
+    const blob = { kind: 'code.blob', key: { digest: String(i).padStart(64, 'a') } };
+    writes.push({ operation: 'add', vertex: { ...blob, values: { content: 'x'.repeat(200) } } });
+    writes.push({ operation: 'add', vertex: { ...file, values: { lines: 10 }, evidence: { target: blob, source: file } } });
+    // Emit support edge first, followed by competing same-direction and reverse edges between the exact same endpoints.
+    writes.push({ operation: 'add', edge: { kind: 'code.blob-about', from: blob, to: file } });
+    writes.push({ operation: 'add', edge: { kind: 'code.other-link', from: blob, to: file } });
+    writes.push({ operation: 'add', edge: { kind: 'code.reverse-link', from: file, to: blob } });
+  }
+  let totalFiles = 0;
+  const batches = [...reconciliationBatches(
+    writes,
+    supportContract,
+    { unitId: 'disk:code.file', kind: 'code.file', key: {}, inputs: {} },
+    undefined,
+    { kind: 'code.blob', edgeKind: 'code.blob-about', direction: 'from' },
+  )];
+  expect(batches.length).toBeGreaterThan(1);
+  for (const batch of batches) {
+    const sameBatchAbout = new Set<string>();
+    for (const edge of batch.edges ?? []) {
+      if (edge.kind === 'code.blob-about') sameBatchAbout.add(String(edge.to.key['path']));
+    }
+    for (const vertex of batch.vertices ?? []) {
+      if (vertex.kind === 'code.file') {
+        totalFiles++;
+        expect(sameBatchAbout.has(String(vertex.key['path']))).toBe(true);
+      }
+    }
+  }
+  expect(totalFiles).toBe(300);
+
+  // Also verify direction: 'to' (support edge points from source to target) ignores reverse competing edges.
+  const reverseBatches = [...reconciliationBatches(
+    writes,
+    supportContract,
+    { unitId: 'disk:code.file', kind: 'code.file', key: {}, inputs: {} },
+    undefined,
+    { kind: 'code.blob', edgeKind: 'code.reverse-link', direction: 'to' },
+  )];
+  expect(reverseBatches.length).toBeGreaterThan(1);
+  let reverseFiles = 0;
+  for (const batch of reverseBatches) {
+    const sameBatchReverse = new Set<string>();
+    for (const edge of batch.edges ?? []) {
+      if (edge.kind === 'code.reverse-link') sameBatchReverse.add(String(edge.from.key['path']));
+    }
+    for (const vertex of batch.vertices ?? []) {
+      if (vertex.kind === 'code.file') {
+        reverseFiles++;
+        expect(sameBatchReverse.has(String(vertex.key['path']))).toBe(true);
+      }
+    }
+  }
+  expect(reverseFiles).toBe(300);
+});

@@ -62,10 +62,23 @@ export class TransactionMemory<Key, Value> {
  * publishes through `afterCommit`. A transaction that rolls back keeps its staged writes to itself,
  * so what a rolled-back transaction made is not answered as standing by the next one.
  */
+const transactionMemories = new WeakMap<SqlExecutor, WeakMap<object, Promise<TransactionMemory<unknown, unknown> | undefined>>>();
 export async function transactionMemoryIn<Key, Value>(tx: SqlExecutor, memories: WeakMap<DatabaseOwner, { readonly token: string; readonly value: Map<Key, Value> }>, create: () => Map<Key, Value>): Promise<TransactionMemory<Key, Value> | undefined> {
-  const committed = await storeMemoryIn(tx, memories, create);
-  if (committed === undefined) return undefined;
-  const memory = new TransactionMemory(committed);
-  tx.afterCommit?.(() => memory.publish());
-  return memory;
+  let perTx = transactionMemories.get(tx);
+  if (perTx === undefined) {
+    perTx = new WeakMap();
+    transactionMemories.set(tx, perTx);
+  }
+  let held = perTx.get(memories);
+  if (held === undefined) {
+    held = (async () => {
+      const committed = await storeMemoryIn(tx, memories, create);
+      if (committed === undefined) return undefined;
+      const memory = new TransactionMemory(committed);
+      tx.afterCommit?.(() => memory.publish());
+      return memory;
+    })();
+    perTx.set(memories, held);
+  }
+  return await held as TransactionMemory<Key, Value> | undefined;
 }

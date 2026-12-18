@@ -168,3 +168,57 @@ test('a stale first group is reported before a malformed later group', async () 
     await terms.check(malformed);
   })).rejects.toThrow('MALFORMED_PRECONDITION');
 }, 60_000);
+
+test('subjectStreamRevisions avoids sequential scans on edge and assertion and isolates source streams', async () => {
+  const target = { sort: 'vertex' as const, kind: 'system.content-snapshot', key: { digest: '341a7f98abc32e9c3faa5497047cd956631dad0b0ddbdd9b6a6762bc5b1dcf04' } };
+  // Write from a second source on the same subject: own-source precondition (expected undefined) must still pass,
+  // while whole-stream uid precondition must reflect the recorded sequence.
+  const other = await fixture.owner.transaction('write', tx => startupBinding(tx, EMPTY_CONTRACT, 'fixture.other-source'));
+  const targetUid = await fixture.owner.transaction('write', async tx => {
+    await startupBinding(tx, EMPTY_CONTRACT, 'fixture.other-source', undefined, other.binding.operationUid);
+    await publishGraphDrafts(tx, other.contract, {
+      vertices: [{ kind: 'system.content-snapshot', key: target.key, values: { content: 'from-other-source' }, producer: other.binding.sourceUid, producerVersion: '1' }],
+      removals: [],
+    }, 1);
+    return (await tx.query<{ uid: string }>("SELECT n.uid::text AS uid FROM node n JOIN entity e ON e.id=n.entity_id WHERE e.name='system.content-snapshot' AND n.key->>'digest'=$1", [target.key.digest])).rows[0]!.uid;
+  });
+  const captured: { sql: string; values: readonly unknown[] | undefined }[] = [];
+  const origTx = fixture.owner.transaction.bind(fixture.owner);
+  fixture.owner.transaction = async (kind, work) => await origTx(kind, async tx => {
+    const origQuery = tx.query.bind(tx);
+    tx.query = async <Row extends object = Record<string, unknown>>(sql: string, values?: readonly unknown[]) => {
+      if (sql.includes('subject_rows AS MATERIALIZED')) captured.push({ sql, values });
+      return await origQuery<Row>(sql, values);
+    };
+    return await work(tx);
+  });
+  const seq = await fixture.revisionOf(targetUid);
+  expect(BigInt(seq) > 0n).toBe(true);
+  try {
+    await fixture.host.execute({ key: 'indexed-check', request: {} }, async (_tx, context) => {
+      await context.checkPreconditions([
+        { uid: targetUid, recordedSequence: seq },
+        { subject: target },
+      ]);
+      return null;
+    });
+  } finally {
+    fixture.owner.transaction = origTx;
+  }
+  expect(captured.length).toBe(2);
+  // Verify PostgreSQL uses indexed plans (no Seq Scan on edge or assertion, expected Index Conds) for both queries.
+  interface PlanNode { readonly "Node Type": string; readonly "Relation Name"?: string; readonly "Index Name"?: string; readonly "Index Cond"?: string; readonly Plans?: readonly PlanNode[]; }
+  const walkPlan = (node: PlanNode, out: PlanNode[] = []): PlanNode[] => {
+    out.push(node);
+    for (const child of node.Plans ?? []) walkPlan(child, out);
+    return out;
+  };
+  for (const query of captured) {
+    const planJson = await fixture.owner.transaction('snapshot', async tx =>
+      (await tx.query<{ 'QUERY PLAN': { Plan: PlanNode }[] }>('EXPLAIN (FORMAT JSON) ' + query.sql, query.values)).rows[0]!['QUERY PLAN']);
+    const nodes = walkPlan(planJson[0]!.Plan);
+    expect(nodes.filter(node => node['Node Type'] === 'Seq Scan' && (node['Relation Name'] === 'edge' || node['Relation Name'] === 'assertion'))).toEqual([]);
+    expect(nodes.some(node => node['Relation Name'] === 'edge' && node['Index Name'] === 'edge_to' && (node['Index Cond'] ?? '').includes('to_node'))).toBe(true);
+    expect(nodes.some(node => node['Relation Name'] === 'assertion' && node['Index Name'] === 'assertion_pkey' && (node['Index Cond'] ?? '').includes('assertion_id'))).toBe(true);
+  }
+}, 60_000);
