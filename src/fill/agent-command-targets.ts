@@ -72,9 +72,10 @@ export function agentCommandTargets(
       return resolved;
     },
     verifyLocator: async (evidence: PluginEvidence) => {
-      const { path, commit, digest } = evidence;
-      if (commit === undefined && (path === undefined || digest === undefined)) return true;
-      if (path === undefined || !withinPaths(path)) return false;
+      const { path, commit, digest, source } = evidence;
+      if (source === undefined && commit === undefined && (path === undefined || digest === undefined)) return true;
+      const effectivePath = path ?? (typeof source?.key?.['path'] === 'string' ? source.key['path'] : undefined);
+      if (effectivePath === undefined || !withinPaths(effectivePath)) return false;
       const matches = await sharedReadSnapshot(owner, folder, manifests, async ({ at, atTime, manifest }) => {
         const read = atTime(at);
         const roles = resolveFileText(manifest);
@@ -83,15 +84,17 @@ export function agentCommandTargets(
         for (const pin of pins) {
           if (commit !== undefined && commit !== pin.commit) continue;
           for (const [kind, field] of roles.repositories) {
-            const entity = await read.taskEntity({
-              kind: roles.kind, key: { [roles.path]: path },
+            const sourceRef = {
+              kind: roles.kind, key: { [roles.path]: effectivePath },
               keyEdges: { [roles.parent.role]: { kind, key: { [field]: pin.id } } },
-            });
+            };
+            const entity = await read.taskEntity(sourceRef);
             if (entity === undefined || typeof entity === 'string') continue;
             const file = await read.taskFile(entity, false);
-            if (file === undefined || file.repository !== pin.id || file.path !== path) continue;
-            const support = await evidenceSupport(read, manifest, entity, { ...file, commit: pin.commit });
+            if (file === undefined || file.repository !== pin.id || file.path !== effectivePath) continue;
+            const support = await evidenceSupport(read, manifest, entity, { ...file, commit: pin.commit }, sourceRef);
             if (support === undefined || (digest !== undefined && support.digest !== digest)) continue;
+            if (source !== undefined && (support.source === undefined || canonicalEntity(source) !== canonicalEntity(support.source as PluginEntityRef))) continue;
             const target = await agentEntityIdentity(read, support.target as ReadRef);
             if (target !== undefined && canonicalEntity(target.ref) === canonicalEntity(evidence.target)) proven.set(entity.uid, file);
           }

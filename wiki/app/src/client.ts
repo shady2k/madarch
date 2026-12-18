@@ -5,8 +5,8 @@
 import type { FillStepChangePage } from '../../../src/model/fill-step-view.js';
 import { browserCsrfHeader } from './lib/browser-authorization.js';
 import type { Bootstrap } from '../../../src/page-contract/index.js';
-import { reportOffline, reportOnline } from './connection.js';
-import { CommandError, offlineWords, type FillPlanView, type FillRunSummary } from './components/command.js';
+import { connectionState, currentPublicationEpoch, reportOffline, reportOnline, reportPublication, type PublicationState } from './connection.js';
+import { CommandError, offlineWords, publicationError, publicationOf, retryAfterMsOf, type FillPlanView, type FillRunSummary } from './components/command.js';
 import { withSpan } from './trace.js';
 import { graphRefusalMessage } from './graph-refusal.js';
 
@@ -108,23 +108,7 @@ export interface GraphqlAnswer<T> {
 }
 
 /** Why the graph answered nothing yet: the catalogue is `pending`, or it could not be published at all. */
-export interface PublicationState {
-  readonly status: 'pending' | 'failed';
-  /** The server's own words for a failure; null for a publication still under way. */
-  readonly message: string | null;
-}
-
-/** The publication a 503 names, when it is the server's own answer rather than a proxy's. */
-async function publicationOf(response: Response): Promise<PublicationState | undefined> {
-  try {
-    const body = (await response.json()) as { publication?: unknown; message?: unknown };
-    if (body.publication !== 'pending' && body.publication !== 'failed') return undefined;
-    return { status: body.publication, message: typeof body.message === 'string' ? body.message : null };
-  } catch {
-    // A proxy in front of a server that is not there answers a 503 with no JSON of the server's.
-    return undefined;
-  }
-}
+export type { PublicationState };
 
 /** The base path the app is served under: a products home serves each product's wiki below `/products/<name>`. */
 export function basePathOf(pathname: string): string {
@@ -134,6 +118,9 @@ export function basePathOf(pathname: string): string {
 
 /** One operation through the product's one read API. */
 export async function postQuery<T>(base: string, query: string, variables: Record<string, unknown>, signal?: AbortSignal): Promise<GraphqlAnswer<T>> {
+  const currentPub = connectionState().publication;
+  if (currentPub !== null) return { errors: [], publication: currentPub };
+  const startedEpoch = currentPublicationEpoch();
   let response: Response;
   try {
     response = await withSpan('net.fetch', { 'http.method': 'POST', 'http.url': `${base}/graphql` }, async (span) => {
@@ -159,7 +146,7 @@ export async function postQuery<T>(base: string, query: string, variables: Recor
     const publication = await publicationOf(response);
     if (signal?.aborted) return { errors: [], offline: true };
     if (publication !== undefined) {
-      reportOnline();
+      reportPublication(publication, retryAfterMsOf(response), startedEpoch);
       return { errors: [], publication };
     }
     reportOffline('starting');
@@ -173,6 +160,10 @@ export async function postQuery<T>(base: string, query: string, variables: Recor
     let body: { error?: unknown; errors?: GraphqlError[] } | undefined;
     try { body = await response.json() as typeof body; } catch { /* A proxy may answer without JSON. */ }
     if (signal?.aborted) return { errors: [], offline: true };
+    if (startedEpoch !== currentPublicationEpoch()) {
+      const heldPub = connectionState().publication;
+      return heldPub !== null ? { errors: [], publication: heldPub } : { errors: [], offline: true };
+    }
     reportOnline();
     if (Array.isArray(body?.errors)) {
       return { errors: body.errors.map(error => ({ ...error, message: graphRefusalMessage(error.extensions) ?? error.message })) };
@@ -191,6 +182,10 @@ export async function postQuery<T>(base: string, query: string, variables: Recor
     return { errors: [], offline: true };
   }
   if (signal?.aborted) return { errors: [], offline: true };
+  if (startedEpoch !== currentPublicationEpoch()) {
+    const heldPub = connectionState().publication;
+    return heldPub !== null ? { errors: [], publication: heldPub } : { errors: [], offline: true };
+  }
   reportOnline();
   return { data: body.data, errors: (body.errors ?? []).map(error => ({ ...error, message: graphRefusalMessage(error.extensions) ?? error.message })) };
 }
@@ -221,6 +216,7 @@ export interface ProductsAnswer {
 async function serviceField<T>(base: string, query: string, variables: Record<string, unknown>, key: string, signal?: AbortSignal): Promise<T> {
   const answer = await postQuery<Record<string, T | null>>(base, query, variables, signal);
   if (answer.offline === true) throw new CommandError(offlineWords(), 'offline');
+  if (answer.publication !== undefined) throw publicationError(answer.publication);
   if (answer.errors.length > 0) throw new CommandError(answer.errors.map((error) => error.message).join('; '), answer.errors[0]?.extensions?.code ?? 'failed');
   const held = answer.data?.[key];
   if (held === null || held === undefined) throw new CommandError(`the graph answered no ${key}`, 'failed');

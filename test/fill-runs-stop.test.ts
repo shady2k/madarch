@@ -196,6 +196,19 @@ test('the run page and the status answer hold one live index of the active trace
   }
 }, 30_000);
 
+test('a status poll updates the phase of an already observed running fill', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'madarch-fill-status-stop-'));
+  try {
+    await startedFill('status-shop', 'status-run', 1000);
+    const { product } = productOver(work, 'status-shop', { reader: { owner, seq: 0 } });
+    await pollStoreFill(product);
+    expect(fillOf(product)).toMatchObject({ state: 'running', runPhase: 'running' });
+    await advanceRun(owner, { runId: 'status-run', event: { type: 'cancel', at: Date.now(), cause: 'fixture stop' } });
+    await pollStoreFill(product);
+    expect(fillOf(product)).toMatchObject({ state: 'running', runPhase: 'cancelling' });
+  } finally { rmSync(work, { recursive: true, force: true }); }
+});
+
 test('a confirmed stop ends the paused run a status poll read back', async () => {
   const work = mkdtempSync(join(tmpdir(), 'madarch-fill-runs-paused-'));
   try {

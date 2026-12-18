@@ -445,6 +445,7 @@
       "status": {
         "queued": "Идёт",
         "running": "Идёт",
+        "cancelling": "Останавливается",
         "paused": "Пауза",
         "succeeded": "Завершён",
         "partial": "Частично",
@@ -1998,6 +1999,26 @@
       "documents": "Нужна правка документов",
       "wiki": "Нужна правка вики"
     },
+    "needsRule": {
+      "evidence-applicability": "Нужна перепроверка фактов"
+    },
+    "evidenceKind": {
+      "unavailable": "Утрата или спорная опора",
+      "stale": "Требует перепроверки"
+    },
+    "needsEvidence": {
+      "unavailable": "Проверить опору",
+      "stale": "Нужна перепроверка"
+    },
+    "evidenceBreakdown": "утрачено/спорно: {{unavailable}} · требуют перепроверки: {{stale}}",
+    "evidenceBreakdownUnavailable": "утрачено/спорно: {{unavailable}}",
+    "evidenceBreakdownStale": "требуют перепроверки: {{stale}}",
+    "evidenceFilter": {
+      "label": "Тип подтверждений",
+      "all": "Все",
+      "unavailable": "Утрачено / спорно",
+      "stale": "Требуют перепроверки"
+    },
     "answerPrompt": "Ваш ответ",
     "answerEmpty": "Напишите ответ",
     "answerSaving": "Сохраняем",
@@ -2008,6 +2029,7 @@
       "evidenceStale": "Источник «{{subject}}» обновился: прежний снимок ({{evidence}}) больше не покрывает текущее состояние (затронуто фактов: {{count}}). Нужна перепроверка, а не правка кода.",
       "evidenceContentMissing": "Не удалось подтвердить «{{subject}}»: содержимое сохранённого снимка ({{evidence}}) недоступно.",
       "evidenceTargetInvalid": "Не удалось подтвердить «{{subject}}»: сохранённый снимок ({{evidence}}) не совпадает с хешем или позицией.",
+      "evidenceSupportAmbiguous": "Не удалось определить, из какого источника взято основание для «{{subject}}» ({{evidence}}): кандидаты расходятся, нужна перепроверка.",
       "evidenceSupportMissing": "Не удалось подтвердить «{{subject}}»: актуальная опора источника для снимка ({{evidence}}) недоступна.",
       "evidenceSupportContested": "Не удалось подтвердить «{{subject}}»: опора источника для снимка ({{evidence}}) спорна или неоднозначна.",
       "evidenceUnavailable": "Не удалось подтвердить «{{subject}}»: сохранённый снимок ({{evidence}}) или опора на источник недоступны.",

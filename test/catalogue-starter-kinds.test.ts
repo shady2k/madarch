@@ -94,9 +94,9 @@ test('a starter product publishes its catalogue and distinguishes starter eviden
     // have called it «в продукте» (ALX-3059).
     expect(manifest.kinds.has('screen')).toBe(true);
     expect(byKey.get('screen')).toMatchObject({ key: 'screen', inProduct: false, templatePolicy: 'none', entryId: null });
-    // The numbers come from the declarations: 120 kinds in the product and 383 available to connect.
-    expect(catalogue.kinds.filter((one) => one.inProduct)).toHaveLength(120);
-    expect(catalogue.kinds.filter((one) => one.templatePolicy === 'none')).toHaveLength(383);
+    // The numbers come from the declarations: 122 kinds in the product and 385 available to connect.
+    expect(catalogue.kinds.filter((one) => one.inProduct)).toHaveLength(122);
+    expect(catalogue.kinds.filter((one) => one.templatePolicy === 'none')).toHaveLength(385);
     // The groups are the same snapshot's, with their labels and parents.
     expect(catalogue.groups.map((one) => one.name)).toEqual([...manifest.groups.keys()]);
     for (const group of manifest.groups.values()) {
@@ -218,23 +218,34 @@ test('the Problems API reads a cold listing and count on the populated starter c
           await schema.text();
           const started = performance.now();
           const response = await browserFetch(`${server.url}${path}`);
-          const body = await response.json() as { open: number; problems?: { rule: string }[] };
+          const body = await response.json() as { open: number; categories?: { rule: string }[]; problems?: { rule: string }[] };
           readings.push({ path, milliseconds: Math.round(performance.now() - started), open: body.open });
           expect(response.status, JSON.stringify({ body, errors })).toBe(200);
-          if (path === '/api/problems') expect(body.problems?.some(row => row.rule === 'evidence-applicability')).toBe(true);
-          else expect(body.problems).toBeUndefined();
+          expect(body.problems).toBeUndefined();
+          if (path === '/api/problems') expect(body.categories?.some(row => row.rule === 'evidence-applicability')).toBe(true);
         } finally { await server.stop(); }
         const spans = new TraceSpanReader().read(traceFiles(knowledgeRoot)[0]!.file);
         const evidence = spans.filter(span => span.name === 'graph.vanishedCurrentEvidence');
         expect(evidence).toHaveLength(1);
         const transaction = spans.find(span => span.parentSpanId === evidence[0]!.spanId && span.name === 'db.transaction');
         expect(transaction).toBeDefined();
-        const reads = spans.filter(span => span.parentSpanId === transaction!.spanId);
-        expect(reads.filter(span => span.name === 'graph.currentEvidence.links').map(span => span.attributes['graph.evidence.links'])).toEqual([4]);
-        const batches = new Set(reads.filter(span => span.name === 'graph.records.batch').map(span => span.spanId));
-        expect(spans.filter(span => span.parentSpanId !== undefined && batches.has(span.parentSpanId) && span.name === 'graph.assertions.read')
-          .map(span => [span.attributes['graph.kinds'], span.attributes['graph.subject.counts']])).toEqual([['["idea"]', '[1]']]);
-        expect(spans.filter(span => span.traceId === evidence[0]!.traceId && span.name === 'manifest.readPublished')).toHaveLength(1);
+        const inside = new Set<string>([transaction!.spanId]);
+        for (let added = true; added;) {
+          added = false;
+          for (const span of spans) {
+            if (span.parentSpanId !== undefined && span.spanId !== undefined && inside.has(span.parentSpanId) && !inside.has(span.spanId)) {
+              inside.add(span.spanId);
+              added = true;
+            }
+          }
+        }
+        const reads = spans.filter(span => span.spanId !== undefined && span.spanId !== transaction!.spanId && inside.has(span.spanId));
+        // Summary aggregates directly in SQL: no JS link-batch scan or per-batch assertion reads.
+        expect(reads.filter(span => span.name === 'graph.currentEvidence.links')).toHaveLength(0);
+        expect(reads.filter(span => span.name === 'graph.records.batch')).toHaveLength(0);
+        expect(reads.filter(span => span.name === 'graph.evidence.profiles')).toHaveLength(1);
+        // A cold server reads the published manifest once for the manifest memo and once while opening the reader's pins.
+        expect(spans.filter(span => span.traceId === evidence[0]!.traceId && span.name === 'manifest.readPublished')).toHaveLength(2);
       }
       expect(readings[0]!.open).toBeGreaterThan(0);
       expect(readings[1]!.open).toBe(readings[0]!.open);

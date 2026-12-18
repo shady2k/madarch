@@ -47,8 +47,9 @@ function select(result: UnitResult, kind: string, keys: ReadonlySet<string>): Un
   const included = new Set(primary.map(refOf));
   const needed = new Set<string>();
   const evidenceOf = (fact: { readonly evidence?: unknown }) => {
-    const evidence = fact.evidence as { target?: Ref } | undefined;
+    const evidence = fact.evidence as { target?: Ref; source?: Ref } | undefined;
     if (evidence?.target !== undefined) needed.add(refOf(evidence.target));
+    if (evidence?.source !== undefined) needed.add(refOf(evidence.source));
   };
   for (const edge of primaryEdges) for (const endpoint of [edge.from, edge.to]) {
     if (endpoint.kind === kind) needed.add(refOf(endpoint));

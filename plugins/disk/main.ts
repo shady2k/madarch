@@ -25,17 +25,53 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
   const edgeOutputs = new Set(inputs.edgeOutputs.map(edge => JSON.stringify([edge.kind, edge.from, edge.to])));
   const dirHasAbout = hasAbout && edgeOutputs.has(JSON.stringify(['code.blob-about', 'code.blob', 'code.directory']));
   const heldAbout: EdgeResult[] = [];
+  const fileKey = ({ kind, key, keyEdges }: EntityRef): string => JSON.stringify([
+    kind, key['path'], keyEdges?.['code.file-repository']?.key['name'],
+  ]);
   const aboutKey = ({ from, to }: EdgeResult): string => JSON.stringify([
     to.key['path'], to.keyEdges?.['code.file-repository']?.key['name'], from.key['digest'],
   ]);
-  let priorAbout: Promise<Map<string, EdgeResult>> | undefined;
-  const retainedAbout = async (edge: EdgeResult): Promise<EdgeResult | undefined> => {
+  let priorSnapshot: Promise<{
+    readonly about: Map<string, EdgeResult>;
+    readonly files: Map<string, VertexResult>;
+    readonly withdrawnUnboundDigests: Set<string>;
+    readonly withdrawnBoundDigests: Set<string>;
+  }> | undefined;
+  const retainedAbout = async (edge: EdgeResult): Promise<{ readonly edge: EdgeResult; readonly keepLegacyProof: boolean } | undefined> => {
     // Planning reads the pinned tree only. The keyed extraction can also see the support already published for its keys.
     if (!hasAbout || inputs.keys === undefined || context.graph?.ownFacts === undefined) return undefined;
-    priorAbout ??= context.graph.ownFacts({}).then(current => new Map(current.edges.filter(edge =>
-      edge.kind === 'code.blob-about' && edge.from.kind === 'code.blob' && edge.to.kind === 'code.file',
-    ).map(edge => [aboutKey(edge), edge])));
-    return (await priorAbout).get(aboutKey({ ...edge, to: pruned(edge.to) }));
+    priorSnapshot ??= context.graph.ownFacts({}).then(current => {
+      const withdrawnUnboundDigests = new Set<string>();
+      const withdrawnBoundDigests = new Set<string>();
+      for (const entry of current.withdrawnEvidenceTargets ?? []) {
+        const target = 'target' in entry ? entry.target : entry;
+        if (target.kind !== 'code.blob' || typeof target.key['digest'] !== 'string') continue;
+        const digest = String(target.key['digest']);
+        const boundSource = 'target' in entry ? entry.source : undefined;
+        if (boundSource === undefined) withdrawnUnboundDigests.add(digest);
+        else withdrawnBoundDigests.add(JSON.stringify([digest, fileKey(boundSource)]));
+      }
+      return {
+        about: new Map(current.edges.filter(item =>
+          item.kind === 'code.blob-about' && item.from.kind === 'code.blob' && item.to.kind === 'code.file',
+        ).map(item => [aboutKey(item), item])),
+        files: new Map(current.vertices.filter(item => item.kind === 'code.file').map(item => [fileKey(item), item])),
+        withdrawnUnboundDigests,
+        withdrawnBoundDigests,
+      };
+    });
+    const snapshot = await priorSnapshot;
+    const standing = snapshot.about.get(aboutKey({ ...edge, to: pruned(edge.to) }));
+    if (standing === undefined) return undefined;
+    const priorFile = snapshot.files.get(fileKey(pruned(edge.to)));
+    const targetDigest = String(edge.from.key['digest'] ?? '');
+    const targetWithdrawn = snapshot.withdrawnUnboundDigests.has(targetDigest)
+      || snapshot.withdrawnBoundDigests.has(JSON.stringify([targetDigest, fileKey(pruned(edge.to))]));
+    const keepLegacyProof = priorFile?.evidence?.target.kind === 'code.blob'
+      && priorFile.evidence.target.key['digest'] === targetDigest
+      && priorFile.evidence.source === undefined
+      && !targetWithdrawn;
+    return { edge: standing, keepLegacyProof };
   };
   const classify = classMatcher(inputs.classRules ?? []);
   for (const pin of inputs.repositories) {
@@ -63,8 +99,9 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
     const inventoryDigest = published ?? (inventoryContent === undefined ? undefined : createHash('sha256').update(inventoryContent).digest('hex'));
     const treeSnapshot = tree.gaps.length === 0 && inputs.keys === undefined && inputs.paths === undefined ? inventoryDigest : undefined;
     const inventoryTarget = inventoryDigest === undefined ? undefined : { kind: 'code.blob', key: { digest: inventoryDigest } };
+    const inventoryBacked = hasAbout && (unit.kind === 'code.repository' || published !== undefined);
     if (unit.kind === 'code.repository' && inventoryDigest !== undefined && inventoryContent !== undefined) snapshots.push({ digest: inventoryDigest, content: inventoryContent, about: [repository] });
-    const evidence = inventoryTarget === undefined ? undefined : { target: inventoryTarget, commit: pin.commit };
+    const evidence = inventoryTarget === undefined ? undefined : { target: inventoryTarget, ...(inventoryBacked ? { source: repository } : {}), commit: pin.commit };
     vertices.push({ ...repository, values: { url: tree.repository.url, default_branch: pin.defaultBranch ?? null, ...(treeSnapshot === undefined ? {} : { tree_snapshot: treeSnapshot }) }, evidence });
     // The product that pinned this repository refers to it (0039, item 1): the host names the product's own vertex, and
     // the edge carries the same inventory evidence as the vertex it ends at. A product with no home kind is named here
@@ -90,8 +127,8 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
       const fileClass = classify(file.path);
       // The facts one file publishes: its vertex and the edges that place it, each naming the evidence target the caller
       // chose. A file's text and its Git tree row both answer for the same pinned bytes, so the choice moves no fact.
-      const factsOf = (target: EntityRef): { vertex: VertexResult; edges: EdgeResult[] } => {
-        const fileEvidence = { target, commit: pin.commit, path: file.path };
+      const factsOf = (target: EntityRef, fileSource?: EntityRef): { vertex: VertexResult; edges: EdgeResult[] } => {
+        const fileEvidence = { target, ...(fileSource === undefined ? {} : { source: fileSource }), commit: pin.commit, path: file.path };
         const vertex: VertexResult = { ...entity, values: { mode: file.mode, blob: file.blob, bytes: file.bytes, form: file.form, lines: file.lines, language: file.language, languages: file.candidates, ...(fileClass === undefined ? {} : { class: fileClass }) }, evidence: fileEvidence };
         const placed: EdgeResult[] = [{ kind: 'code.contains', from: parent, to: entity, evidence: fileEvidence }];
         if (parent.kind === 'code.directory') placed.push({ kind: 'code.file-directory', from: entity, to: parent, evidence: fileEvidence });
@@ -103,11 +140,12 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
       const rowTarget = { kind: 'code.blob', key: { digest: rowDigest } };
       const text = file.content;
       let target = rowTarget;
+      let fileSource: EntityRef | undefined = hasAbout ? entity : undefined;
       if (text !== null) {
         const digest = createHash('sha256').update(text).digest('hex');
         const textTarget = { kind: 'code.blob', key: { digest } };
         const blob = { ...textTarget, values: { content: text } };
-        const withText = factsOf(textTarget);
+        const withText = factsOf(textTarget, fileSource);
         const about = { kind: 'code.blob-about', from: textTarget, to: entity };
         if (retainedFileFits(blob, withText.vertex, withText.edges, about)) {
           target = textTarget;
@@ -116,9 +154,10 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
           const standing = await retainedAbout(about);
           if (standing !== undefined) {
             // Equal file values keep their existing evidence in SDK reconciliation. Keep the matching about edge
-            // too, so the old proof stays current. The immutable text already stands and need not cross the wire.
+            // too, so the old proof stays current, and keep an unambiguous legacy proof without rewriting it.
             target = textTarget;
-            heldAbout.push(standing);
+            fileSource = standing.keepLegacyProof ? undefined : standing.edge.to;
+            heldAbout.push(standing.edge);
           } else {
             target = rowTarget;
             snapshots.push({ digest: rowDigest, content: row, about: [entity] });
@@ -127,11 +166,11 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
       } else {
         snapshots.push({ digest: rowDigest, content: row, about: [entity] });
       }
-      const facts = factsOf(target);
+      const facts = factsOf(target, fileSource);
       vertices.push(facts.vertex);
       edges.push(...facts.edges);
     }
-    const gitlinkContains: { folder: string; entity: EntityRef; linkEvidence: { target: EntityRef; commit: string; path: string } | undefined }[] = [];
+    const gitlinkContains: { folder: string; entity: EntityRef; linkEvidence: { target: EntityRef; source?: EntityRef; commit: string; path: string } | undefined }[] = [];
     for (const link of tree.gitlinks) {
       const entity = { kind: 'code.gitlink', key: { path: link.path }, keyEdges: { 'code.gitlink-repository': repository } };
       const linkEvidence = evidence === undefined ? undefined : { ...evidence, path: link.path };
@@ -147,7 +186,7 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
       || edgeOutputs.has(JSON.stringify(['code.contains', 'code.directory', 'code.directory']))
       || edgeOutputs.has(JSON.stringify(['code.contains', 'code.repository', 'code.directory']))
       || (tree.gitlinks.length > 0 && edgeOutputs.has(JSON.stringify(['code.contains', 'code.directory', 'code.gitlink'])));
-    const dirEvidenceMap = new Map<string, { target: EntityRef; commit: string; path: string }>();
+    const dirEvidenceMap = new Map<string, { target: EntityRef; source: EntityRef; commit: string; path: string }>();
     if (dirHasAbout && needsDirFacts && folders.size > 0) {
       const directFiles = new Map<string, [string, string, string][]>();
       for (const f of tree.files) {
@@ -196,7 +235,7 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
         }
         dirDigests.set(path, dirDigest);
         snapshots.push({ digest: dirDigest, content: dirContent, about: [dirEntity] });
-        dirEvidenceMap.set(path, { target: { kind: 'code.blob', key: { digest: dirDigest } }, commit: pin.commit, path });
+        dirEvidenceMap.set(path, { target: { kind: 'code.blob', key: { digest: dirDigest } }, source: dirEntity, commit: pin.commit, path });
       }
     }
     for (const item of gitlinkContains) {
@@ -253,12 +292,18 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
   }
   const fact = <T>(held: T): T => {
     const record = held as Record<string, unknown>;
-    const evidence = record['evidence'] as { target?: Keyed } | undefined;
+    const evidence = record['evidence'] as { target?: Keyed; source?: Keyed } | undefined;
     return {
       ...record,
       ...(record['from'] === undefined ? {} : { from: pruned(record['from'] as Keyed) }),
       ...(record['to'] === undefined ? {} : { to: pruned(record['to'] as Keyed) }),
-      ...(evidence?.target === undefined ? {} : { evidence: { ...evidence, target: pruned(evidence.target) } }),
+      ...(evidence === undefined ? {} : {
+        evidence: {
+          ...evidence,
+          ...(evidence.target === undefined ? {} : { target: pruned(evidence.target) }),
+          ...(evidence.source === undefined ? {} : { source: pruned(evidence.source) }),
+        },
+      }),
     } as T;
   };
   return {

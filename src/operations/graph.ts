@@ -106,7 +106,7 @@ export const graphText = operation({
     ref, kind: z.string(), field: z.string(), label: z.string(), text: z.string(), lines: counts,
     range: z.strictObject({ lineStart: z.number(), lineEnd: z.number(), startsMidLine: z.boolean().optional(), endsMidLine: z.boolean().optional() }),
     source: z.strictObject({ repository: z.string(), path: z.string() }).optional(),
-    evidenceBase: z.strictObject({ target: z.record(z.string(), z.json()), path: z.string(), digest: z.string(), commit: z.string().optional() }).optional(),
+    evidenceBase: z.strictObject({ target: z.record(z.string(), z.json()), source: z.record(z.string(), z.json()).optional(), path: z.string(), digest: z.string(), commit: z.string().optional() }).optional(),
     evidenceUnavailable: z.strictObject({ code: z.literal('EVIDENCE_UNRESOLVED'), fixHint: z.string() }).optional(),
   })),
 });

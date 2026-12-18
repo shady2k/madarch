@@ -8,7 +8,8 @@ import { referenceOf, sdkReference } from '../src/graph/plugin-turns.js';
 
 import { sha256Hex } from '../src/graph/digest.js';
 import { generatedTableName, type GraphContract, type VertexDraft } from '../src/graph/contract.js';
-import { producerFacts } from '../src/graph/producer-facts.js';
+import { producerFacts, unsupportedEvidenceTargets } from '../src/graph/producer-facts.js';
+import type { SemanticBinding } from '../src/product/manifest/kinds.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
 import { canonicalJson } from '../src/model/canonical.js';
 import { batchPreconditions, reconcileFacts } from '../src/plugin-sdk.js';
@@ -497,5 +498,95 @@ test('a path-limited read names the position of every subject it returns, the pa
     expect(read.revisions.map(revision => revision.subject.sort === 'vertex' ? revision.subject.key['name'] : '')).toEqual(['inside']);
     // A path-limited read cannot enumerate the keys it covered, so it vouches for no absent subject.
     expect(read.coverage).toEqual({ vertices: { kind: 'fixture.item', keys: [] }, edges: [] });
+  } finally { await owner.close(); }
+}, 30_000);
+
+test('unsupportedEvidenceTargets resolves sources in constant batched SQL queries and preserves source identity', async () => {
+  const owner = await createTestDatabaseOwner({ graphContract: partitionContract });
+  try {
+    const bindings = new Map<string, SemanticBinding>([
+      ['evidence-support', { kind: 'fixture.snapshot', fields: {}, edges: { about: { kind: 'fixture.snapshot-about', direction: 'from', line: 1 } }, line: 1 }],
+    ]);
+    const repoA = { kind: 'code.repository', key: { name: 'A' } };
+    const repoB = { kind: 'code.repository', key: { name: 'B' } };
+    const fileIn = (repo: typeof repoA, path: string) => ({ kind: 'code.file', key: { path }, keyEdges: { repository: repo } });
+    const sharedBody = 'shared-readme-content';
+    const sharedDigest = sha256Hex(Buffer.from(sharedBody));
+    const sharedSnap = { kind: 'fixture.snapshot', key: { digest: sharedDigest } };
+    const extraCount = 40;
+    const extraSnaps = Array.from({ length: extraCount }, (_, i) => {
+      const content = `extra-file-${i}`;
+      return { path: `src/extra-${i}.ts`, content, digest: sha256Hex(Buffer.from(content)) };
+    });
+    const newBody = 'updated-readme-A';
+    const newDigest = sha256Hex(Buffer.from(newBody));
+
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, partitionContract);
+      await publishGraphDrafts(tx, partitionContract, {
+        vertices: [
+          { ...sharedSnap, values: { content: sharedBody }, producer: 'reader', producerVersion: '1' },
+          { kind: 'fixture.snapshot', key: { digest: newDigest }, values: { content: newBody }, producer: 'reader', producerVersion: '1' },
+          ...extraSnaps.map(item => ({ kind: 'fixture.snapshot', key: { digest: item.digest }, values: { content: item.content }, producer: 'reader', producerVersion: '1' })),
+          { ...repoA, values: {}, producer: 'reader', producerVersion: '1' },
+          { ...repoB, values: {}, producer: 'reader', producerVersion: '1' },
+          { ...fileIn(repoA, 'README.md'), values: { text: sharedBody }, producer: 'reader', producerVersion: '1' },
+          { ...fileIn(repoB, 'README.md'), values: { text: sharedBody }, producer: 'reader', producerVersion: '1' },
+          ...extraSnaps.map(item => ({ ...fileIn(repoB, item.path), values: { text: item.content }, producer: 'reader', producerVersion: '1' })),
+        ],
+        edges: [
+          { kind: 'code.file-repository', from: fileIn(repoA, 'README.md'), to: repoA, producer: 'reader', producerVersion: '1' },
+          { kind: 'code.file-repository', from: fileIn(repoB, 'README.md'), to: repoB, producer: 'reader', producerVersion: '1' },
+          ...extraSnaps.map(item => ({ kind: 'code.file-repository', from: fileIn(repoB, item.path), to: repoB, producer: 'reader', producerVersion: '1' })),
+          { kind: 'fixture.snapshot-about', from: sharedSnap, to: fileIn(repoA, 'README.md'), producer: 'reader', producerVersion: '1' },
+          { kind: 'fixture.snapshot-about', from: sharedSnap, to: fileIn(repoB, 'README.md'), producer: 'reader', producerVersion: '1' },
+          ...extraSnaps.map(item => ({ kind: 'fixture.snapshot-about', from: { kind: 'fixture.snapshot', key: { digest: item.digest } }, to: fileIn(repoB, item.path), producer: 'reader', producerVersion: '1' })),
+        ],
+        removals: [],
+      }, 1);
+    });
+
+    // A updates README.md (retracts A support for sharedSnap), while B still supports sharedSnap and all extra files.
+    await owner.transaction('write', async tx => {
+      await bindTestWriteCapability(tx, partitionContract);
+      await publishGraphDrafts(tx, partitionContract, {
+        vertices: [],
+        edges: [
+          { kind: 'fixture.snapshot-about', from: { kind: 'fixture.snapshot', key: { digest: newDigest } }, to: fileIn(repoA, 'README.md'), producer: 'reader', producerVersion: '1' },
+        ],
+        edgeRemovals: [
+          { kind: 'fixture.snapshot-about', from: sharedSnap, to: fileIn(repoA, 'README.md'), producer: 'reader' },
+        ],
+        removals: [],
+      }, 1);
+    });
+
+    const smallMeasured = recordingOwner(owner);
+    const smallResult = await unsupportedEvidenceTargets(smallMeasured.owner, partitionContract, bindings, [
+      { target: sharedSnap, source: fileIn(repoA, 'README.md') },
+      { target: sharedSnap, source: fileIn(repoB, 'README.md') },
+    ]);
+    expect(smallResult).toEqual([{ target: sharedSnap, source: fileIn(repoA, 'README.md') }]);
+    expect(await unsupportedEvidenceTargets(owner, partitionContract, bindings, [
+      { target: sharedSnap, source: fileIn(repoB, 'README.md') },
+    ])).toEqual([]);
+
+    const largeMeasured = recordingOwner(owner);
+    const largeResult = await unsupportedEvidenceTargets(largeMeasured.owner, partitionContract, bindings, [
+      { target: sharedSnap, source: fileIn(repoA, 'README.md') },
+      { target: sharedSnap, source: fileIn(repoB, 'README.md') },
+      ...extraSnaps.map(item => ({ target: { kind: 'fixture.snapshot', key: { digest: item.digest } }, source: fileIn(repoB, item.path) })),
+    ]);
+    expect(largeResult).toEqual([{ target: sharedSnap, source: fileIn(repoA, 'README.md') }]);
+    // Query count must remain constant regardless of how many files/sources are checked.
+    expect(largeMeasured.queries.length).toBe(smallMeasured.queries.length);
+    expect(smallMeasured.queries.length).toBeLessThanOrEqual(12);
+
+    // Unbound legacy sharedSnap is ambiguous (A retired, B active) so it requires re-verification; sole active extraSnap does not.
+    const legacy = await unsupportedEvidenceTargets(owner, partitionContract, bindings, [
+      sharedSnap,
+      { kind: 'fixture.snapshot', key: { digest: extraSnaps[0]!.digest } },
+    ]);
+    expect(legacy).toEqual([sharedSnap]);
   } finally { await owner.close(); }
 }, 30_000);

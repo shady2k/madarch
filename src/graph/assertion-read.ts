@@ -33,6 +33,8 @@ export interface AssertionSqlSelector {
   readonly selectedOnly?: boolean;
   /** A value or activity read can omit the assertions' evidence attachments. */
   readonly includeEvidence?: boolean;
+  /** Only join the $exists typed value table; skip heavy non-$exists value tables when only assertion activity is read. */
+  readonly existenceValuesOnly?: boolean;
   /** The narrowed rows carry the unit filter themselves, so the selection reads one flag instead of a subplan. */
   readonly rawUnitFlag?: boolean;
   readonly unitUids?: readonly string[];
@@ -279,7 +281,7 @@ export interface StoredAssertion extends AssertionRow {
   readonly operationUid: string;
   readonly evidence: readonly string[];
   readonly evidenceAttachments: readonly { readonly targetUid: string; readonly locator: string; readonly key: Record<string, unknown> }[];
-  readonly firstEvidenceLink?: { readonly id: string; readonly uid: string; readonly kind: string; readonly key: Record<string, unknown>; readonly discriminator: string };
+  readonly firstEvidenceLink?: { readonly id: string; readonly uid: string; readonly kind: string; readonly key: Record<string, unknown>; readonly discriminator: string; readonly supportSourceId?: string; readonly supportSourceKind?: string };
   readonly repositoryTargets: readonly { readonly uid: string; readonly key: Record<string, unknown> }[];
 }
 
@@ -335,6 +337,7 @@ export async function loadAssertionsBatch(executor: SqlExecutor, requests: reado
     for (const [requestIndex, { sort, kind, properties, subjectIds, originalSubjectIds, subjectLookups = [], repositoryKinds = [], keyProperties = [] }] of requests.entries()) {
       if (properties.length === 0 || subjectIds?.length === 0 || originalSubjectIds?.length === 0 || subjectLookups.some(lookup => lookup.values.length === 0)) continue;
       for (const property of properties) {
+        if (selector?.existenceValuesOnly === true && property !== '$exists') continue;
         const table = assertionValueTableName(kind, sort, property);
         valueBranches.push(`SELECT CASE WHEN pg_typeof(value)::text='bigint' THEN to_jsonb(value::text) ELSE to_jsonb(value) END AS value,pg_typeof(value)::text AS value_type FROM "${table}" WHERE assertion_id=batches.assertion_id AND batches.property=${quote(property)} AND batches.request_index=${requestIndex}`);
       }
@@ -465,9 +468,15 @@ SELECT batches.*${selector?.currentInstallation ? ',batches.valid_from::text AS 
            coalesce(jsonb_agg(jsonb_build_object('targetUid',target.uid::text,'locator',lineage.discriminator,'key',target.key) ORDER BY target.uid,lineage.discriminator) FILTER (WHERE k.name='system.assertion-evidence'),'[]'::jsonb) AS evidence_attachments`
              : `ARRAY[]::text[] AS evidence,'[]'::jsonb AS evidence_attachments`}${firstEvidenceLink ? `,
            (array_agg(jsonb_build_object('id',target.id::text,'uid',target.uid::text,'kind',target_kind.name,'key',target.key,
-                                        'discriminator',lineage.discriminator) ORDER BY lineage.discriminator,lineage.uid)
+                                        'discriminator',lineage.discriminator)
+                      || CASE WHEN support_source.id IS NULL THEN '{}'::jsonb
+                         ELSE jsonb_build_object('supportSourceId',support_source.id::text,'supportSourceKind',support_source_kind.name) END
+                      ORDER BY lineage.discriminator,lineage.uid)
              FILTER (WHERE k.name='system.assertion-evidence'))[1] AS first_evidence_link` : ''}
-    FROM edge lineage JOIN entity k ON k.id=lineage.entity_id JOIN node target ON target.id=lineage.to_node${firstEvidenceLink ? ' JOIN entity target_kind ON target_kind.id=target.entity_id' : ''}
+    FROM edge lineage JOIN entity k ON k.id=lineage.entity_id JOIN node target ON target.id=lineage.to_node${firstEvidenceLink ? ` JOIN entity target_kind ON target_kind.id=target.entity_id
+      LEFT JOIN edge support_edge ON support_edge.id=lineage.support_edge_id
+      LEFT JOIN node support_source ON support_source.id=CASE WHEN support_edge.from_node=target.id THEN support_edge.to_node ELSE support_edge.from_node END
+      LEFT JOIN entity support_source_kind ON support_source_kind.id=support_source.entity_id` : ''}
     WHERE lineage.from_node=batches.assertion_id
       AND k.name IN ('system.assertion-author','system.assertion-unit','system.assertion-operation'${includeEvidence || firstEvidenceLink ? ",'system.assertion-evidence'" : ''})
   ) lineage ON TRUE`}${valueBranches.length === 0 ? '' : `

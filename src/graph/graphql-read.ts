@@ -1182,11 +1182,11 @@ export class ReadContext {
   async taskEvidenceWindow(assertions: readonly StoredAssertion[], skip: number, limit: number) {
     if (assertions.length === 0) return [];
     const { rows } = await withSpan('graph.task.evidence', {}, () => this.tx.query<{
-      position: string; uid: string; discriminator: string;
+      position: string; uid: string; discriminator: string; support_edge_id: string | null;
     }>(`SELECT requested.position, linked.* FROM unnest($1::uuid[]) WITH ORDINALITY AS requested(uid, position)
       JOIN node assertion ON assertion.uid=requested.uid
       CROSS JOIN LATERAL (
-        SELECT target.uid::text AS uid, lineage.discriminator, lineage.uid AS edge
+        SELECT target.uid::text AS uid, lineage.discriminator, lineage.uid AS edge, lineage.support_edge_id::text AS support_edge_id
         FROM edge lineage
         JOIN entity kind ON kind.id=lineage.entity_id AND kind.name='system.assertion-evidence'
         JOIN node target ON target.id=lineage.to_node
@@ -1199,10 +1199,10 @@ export class ReadContext {
       // The position the caller asked by is this window's own: the discriminator's index is the write's evidence
       // entry number, and spreading it here let a second entry answer for a candidate the window never held.
       const { relation, locator } = JSON.parse(row.discriminator) as { relation: string; locator: Record<string, unknown> };
-      return { index: Number(row.position) - 1, uid: row.uid, relation, locator };
+      return { index: Number(row.position) - 1, uid: row.uid, relation, locator, supportEdgeId: row.support_edge_id };
     });
     const states = await readEvidenceStates(this.tx, this.readContract, evidence.map(link => ({
-      targetUid: link.uid, locator: link.locator, assertion: assertions[link.index]!,
+      targetUid: link.uid, locator: link.locator, assertion: assertions[link.index]!, supportEdgeId: link.supportEdgeId,
     })), { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough },
     evidenceSupportRoles(this.manifest.semanticBindings));
     const present = await this.taskKinds();
@@ -1644,14 +1644,14 @@ export class ReadContext {
         const rows = new Map(this.evidenceQueue);
         this.evidenceQueue.clear();
         this.evidenceFlush = undefined;
-        const links = await withSpan('graph.assertion.evidence', {}, async () => await this.tx.query<{ assertion_uid: string; uid: string; discriminator: string }>(
-          `SELECT assertion.uid::text AS assertion_uid,target.uid::text AS uid,lineage.discriminator FROM edge lineage
+        const links = await withSpan('graph.assertion.evidence', {}, async () => await this.tx.query<{ assertion_uid: string; uid: string; discriminator: string; support_edge_id: string | null }>(
+          `SELECT assertion.uid::text AS assertion_uid,target.uid::text AS uid,lineage.discriminator,lineage.support_edge_id::text AS support_edge_id FROM edge lineage
            JOIN entity kind ON kind.id=lineage.entity_id AND kind.name='system.assertion-evidence'
            JOIN node assertion ON assertion.id=lineage.from_node JOIN node target ON target.id=lineage.to_node
            WHERE assertion.uid=ANY($1::uuid[]) ORDER BY lineage.discriminator COLLATE "C"`, [[...rows.keys()]]));
         const evidence = links.rows.map(link => ({ ...link, ...JSON.parse(link.discriminator) as { relation: string; locator: Record<string, unknown> } }));
         const states = await readEvidenceStates(this.tx, this.readContract,
-          evidence.map(link => ({ targetUid: link.uid, locator: link.locator, assertion: rows.get(link.assertion_uid)! })),
+          evidence.map(link => ({ targetUid: link.uid, locator: link.locator, assertion: rows.get(link.assertion_uid)!, supportEdgeId: link.support_edge_id })),
           { validAt: this.validAt, recordedAt: this.recordedAt, contexts: this.contexts, contextRecordedThrough: this.contextRecordedThrough }, evidenceSupportRoles(this.manifest.semanticBindings));
         for (const id of rows.keys()) this.evidenceCache.set(id, []);
         evidence.forEach((link, index) => this.evidenceCache.get(link.assertion_uid)!.push({ uid: link.uid, relation: link.relation, locator: link.locator, state: states[index]! }));

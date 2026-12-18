@@ -656,11 +656,6 @@
   },
   {
     "rule": "no-product-data",
-    "file": "wiki/app/src/app.tsx",
-    "symbol": "product"
-  },
-  {
-    "rule": "no-product-data",
     "file": "wiki/app/src/components/command.ts",
     "symbol": "change"
   },
@@ -668,11 +663,6 @@
     "rule": "no-product-data",
     "file": "wiki/app/src/components/diagram-panes/likec4-pane.tsx",
     "symbol": "style"
-  },
-  {
-    "rule": "no-product-data",
-    "file": "wiki/app/src/components/prepare.tsx",
-    "symbol": "product"
   },
   {
     "rule": "no-product-data",

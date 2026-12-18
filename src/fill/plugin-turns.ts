@@ -1103,17 +1103,25 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         for (const edge of edges) {
           if (edge.kind !== aboutBinding.kind) continue;
           const holder = aboutBinding.direction === 'from' ? edge.from : edge.to;
-          inOwnEdges.add(canonicalEntity(holder));
+          const sourceEnd = aboutBinding.direction === 'from' ? edge.to : edge.from;
+          inOwnEdges.add(`${canonicalEntity(holder)}::${canonicalEntity(sourceEnd)}`);
         }
       }
-      const externalTargets = new Map<string, import('../plugin/protocol.js').PluginEntityRef>();
+      const externalTargets = new Map<string, { readonly target: import('../plugin/protocol.js').PluginEntityRef; readonly source?: import('../plugin/protocol.js').PluginEntityRef }>();
       if (aboutBinding !== undefined && immutableTargets.size > 0) {
         for (const fact of [...scopedVertices, ...edges]) {
           const target = fact.evidence?.target;
           if (target === undefined || !immutableTargets.has(target.kind)) continue;
-          const idKey = canonicalEntity(target);
+          const source = fact.evidence?.source;
+          const targetRef: import('../plugin/protocol.js').PluginEntityRef = {
+            kind: target.kind, key: target.key, ...(target.keyEdges === undefined ? {} : { keyEdges: target.keyEdges }),
+          };
+          const sourceRef: import('../plugin/protocol.js').PluginEntityRef | undefined = source === undefined ? undefined : {
+            kind: source.kind, key: source.key, ...(source.keyEdges === undefined ? {} : { keyEdges: source.keyEdges }),
+          };
+          const idKey = sourceRef === undefined ? canonicalEntity(target) : `${canonicalEntity(target)}::${canonicalEntity(sourceRef)}`;
           if (!inOwnEdges.has(idKey) && !externalTargets.has(idKey)) {
-            externalTargets.set(idKey, { kind: target.kind, key: target.key, ...(target.keyEdges === undefined ? {} : { keyEdges: target.keyEdges }) });
+            externalTargets.set(idKey, { target: targetRef, ...(sourceRef === undefined ? {} : { source: sourceRef }) });
           }
         }
       }

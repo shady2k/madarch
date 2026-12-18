@@ -106,9 +106,9 @@ import { pinnedProductSources, sourceRange, sourceTextOf, visibleSourcePath } fr
 import type { RepositoryPin as PinnedRepositoryPin } from '../plugin/repository-snapshot.js';
 import type { FileTextResult } from './file-text-shape.js';
 import { planRefresh, type RefreshPlan } from '../loop/plan.js';
-import { type ProblemListing } from '../loop/views.js';
-import { collectProblems, linkProblemTasks } from '../problems/index.js';
-import { defaultSettings } from '../problems/types.js';
+import { type Problem, type ProblemGroupPage, type ProblemListing, type ProblemSummary } from '../loop/views.js';
+import { collectNonEvidenceProblems, collectProblems, collectProblemSummary, findEvidenceProblemById, linkProblemsSlice, linkProblemTasks, readEvidenceProblemPage } from '../problems/index.js';
+import { defaultSettings, type ProblemSection } from '../problems/types.js';
 import { WikiReadError } from './read-error.js';
 import { sourcesListing, type SourceRepository, type SourcesListing } from './sources.js';
 import { productStoreFolder, storeDatabasePath } from '../product/store.js';
@@ -612,13 +612,15 @@ export class KnowledgeProduct {
    * it; a page's badge reads it; the Problems page, the first reader of a product and a background refresh collect it.
    */
   private readonly problemsCache = new Map<'count' | 'listing', { key: string; sequence: number; listing: ProblemListing }>();
+  private problemsSummaryCache: { key: string; sequence: number; summary: ProblemSummary; otherProblems: readonly Problem[]; dismissed: ReadonlySet<string> } | undefined;
   /**
    * The listing being collected for a key: a reader that asks while it runs waits for the same work, never a second walk.
    * Its readers are counted, so one of them leaving cancels that reader's wait and not the listing of the others (ALX-2100).
    */
   private readonly problemsFlight = new Map<'count' | 'listing', { key: string; read: SharedRead<ProblemListing> }>();
+  private problemsSummaryFlight: { key: string; read: SharedRead<{ summary: ProblemSummary; otherProblems: readonly Problem[]; dismissed: ReadonlySet<string> }> } | undefined;
   /** Every listing that has not answered yet, a superseded key's included: a reset or a close waits for all of them. */
-  private readonly problemsReads = new Set<SharedRead<ProblemListing>>();
+  private readonly problemsReads = new Set<SharedRead<unknown>>();
   /** The product's own two connections, shared by every listing: a changed key adds a walk, never two more connections. */
   private readonly problemsConnections = connectionShare(PROBLEMS_CONNECTIONS);
   /** Orders collections, so a listing for older inputs that lands late never replaces a newer one. */
@@ -1387,6 +1389,7 @@ export class KnowledgeProduct {
       this.generation += 1;
       this.kindCountsCache.clear();
       this.problemsCache.clear();
+      this.problemsSummaryCache = undefined;
       this.reader = { owner, seq: this.generation };
       // What the repositories were filled to is read with the graph: a source is read at the commit the graph it is
       // shown beside was filled from.
@@ -3133,6 +3136,7 @@ export class KnowledgeProduct {
       this.manifestMemo = undefined;
       this.kindCountsCache.clear();
       this.problemsCache.clear();
+      this.problemsSummaryCache = undefined;
       this.pins.clear();
       this.fill = { state: 'idle' };
       this.fillRun = undefined;
@@ -3603,6 +3607,8 @@ export class KnowledgeProduct {
       if (this.fill.state !== 'running' || this.fillRunId !== live.runId) {
         this.fillRunId = live.runId;
         this.fill = { state: 'running', runPhase: runPhaseOf(live.state), runId: live.runId, startedAt: new Date(live.createdAt).toISOString(), commit: 0, commits: 0, gaps: 0 };
+      } else if (this.fill.runPhase !== runPhaseOf(live.state)) {
+        this.fill = { ...this.fill, runPhase: runPhaseOf(live.state) };
       }
       return;
     }
@@ -3977,7 +3983,6 @@ export class KnowledgeProduct {
         if (!isFinalRunState(finalState)) return { ok: false as const, status: 409, message: `${here()}: run ${runId} could not be stopped and still stands ${finalState}` };
       }
       if (decided === 'unavailable') return { ok: false as const, status: 503, message: `${here()}: stop was recorded, but the fill queue could not be checked; try again` };
-      if (decided === 'asked') return { ok: false as const, status: 409, message: `${here()}: stop for run ${runId} is in progress` };
       return { ok: true as const, runId };
     } finally {
       await ownership?.close();
@@ -4160,6 +4165,121 @@ export class KnowledgeProduct {
     return await this.problemListing(signal, countOnly);
   }
 
+  /** Lightweight exact summary for menu, overview and the Problems page (no problems[] array). */
+  async problemsSummary(signal?: AbortSignal): Promise<ProblemSummary> {
+    const started = performance.now();
+    const product = this.product();
+    if ('message' in product) throw new WikiReadError(product.message);
+    const file = join(product.folder, KINDS_FILE);
+    const read = await this.manifestRead(product.folder);
+    if (!read.present) {
+      return {
+        revision: 'no-manifest',
+        categories: [],
+        sections: { code: 0, documents: 0, wiki: 0 },
+        open: 0,
+        closed: 0,
+        dismissed: 0,
+        notes: [{ message: `the product has no ${file} in the graph yet: start a fill to read the product repository` }],
+      };
+    }
+    const owner: DatabaseOwner = await this.open();
+    try {
+      const entry = await this.problemsSummaryFor({ manifest: read.manifest, owner, key: await this.problemsKey(undefined, owner), started }, signal);
+      return entry.summary;
+    } catch (error) {
+      if (signal?.aborted === true || !isReadBound(error)) throw error;
+      throw new LoopRefusal(504, `the problems did not finish within ${String(this.readDeadlineMs)} ms; open the page again to read them`);
+    }
+  }
+
+  /** One deterministic page of an open group, with task linking only for the returned slice. */
+  async problemsGroupPage(
+    query: {
+      readonly rule: string;
+      readonly offset: number;
+      readonly limit: number;
+      readonly section?: ProblemSection;
+      readonly kind?: 'unavailable' | 'stale';
+    },
+    signal?: AbortSignal,
+  ): Promise<ProblemGroupPage> {
+    const started = performance.now();
+    const product = this.product();
+    if ('message' in product) throw new WikiReadError(product.message);
+    const read = await this.manifestRead(product.folder);
+    if (!read.present) {
+      return { revision: 'no-manifest', rule: query.rule, section: query.section ?? null, total: 0, offset: query.offset, limit: query.limit, hasMore: false, problems: [] };
+    }
+    const owner: DatabaseOwner = await this.open();
+    const key = await this.problemsKey(undefined, owner);
+    try {
+      if (query.rule === 'evidence-applicability') {
+        if (query.section !== undefined && query.section !== 'wiki') {
+          return { revision: key, rule: query.rule, section: query.section, total: 0, offset: query.offset, limit: query.limit, hasMore: false, problems: [] };
+        }
+        let currentKey = key;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const entry = await this.problemsSummaryFor({ manifest: read.manifest, owner, key: currentKey, started }, signal);
+          const budget = this.problemReadBudget(started);
+          const bound = boundedReadOwner(owner, { deadlineMs: budget, connections: PROBLEMS_CONNECTIONS, share: this.problemsConnections, signal });
+          try {
+            const kinds = graphKindsOf(read.manifest);
+            const graph = new GraphReader(bound.owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(read.manifest), read.manifest);
+            // Reuse the exact dismissed set captured for entry.summary.revision so page slices never drift under one revision.
+            const page = await readEvidenceProblemPage({
+              owner: bound.owner,
+              manifest: read.manifest,
+              settings: read.manifest.problems ?? defaultSettings(),
+              dismissed: entry.dismissed,
+              offset: query.offset,
+              limit: query.limit,
+              ...(query.kind === undefined ? {} : { kind: query.kind }),
+            });
+            const afterKey = await this.problemsKey(undefined, owner);
+            if (afterKey !== currentKey && attempt === 0) {
+              currentKey = afterKey;
+              continue;
+            }
+            const problems = await linkProblemsSlice(page.problems, graph, read.manifest);
+            return { revision: entry.summary.revision, rule: query.rule, section: 'wiki', total: page.total, offset: page.offset, limit: page.limit, hasMore: page.hasMore, problems };
+          } finally {
+            await bound.close();
+          }
+        }
+      }
+      const entry = await this.problemsSummaryFor({ manifest: read.manifest, owner, key, started }, signal);
+      const filtered = entry.otherProblems.filter((problem) => !problem.closed && problem.rule === query.rule && (query.section === undefined || problem.section === query.section));
+      const slice = filtered.slice(query.offset, query.offset + query.limit);
+      let problems: readonly Problem[] = slice;
+      if (slice.length > 0) {
+        const budget = this.problemReadBudget(started);
+        const bound = boundedReadOwner(owner, { deadlineMs: budget, connections: PROBLEMS_CONNECTIONS, share: this.problemsConnections, signal });
+        try {
+          const kinds = graphKindsOf(read.manifest);
+          const graph = new GraphReader(bound.owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(read.manifest), read.manifest);
+          problems = await linkProblemsSlice(slice, graph, read.manifest);
+        } finally {
+          await bound.close();
+        }
+      }
+      const section = query.section ?? filtered[0]?.section ?? null;
+      return {
+        revision: entry.summary.revision,
+        rule: query.rule,
+        section,
+        total: filtered.length,
+        offset: query.offset,
+        limit: query.limit,
+        hasMore: query.offset + slice.length < filtered.length,
+        problems,
+      };
+    } catch (error) {
+      if (signal?.aborted === true || !isReadBound(error)) throw error;
+      throw new LoopRefusal(504, `the problems did not finish within ${String(this.readDeadlineMs)} ms; open the page again to read them`);
+    }
+  }
+
   /** Prepare the exact badge for a committed catalogue, alongside other reads. */
   async prepareProblemCount(signal: AbortSignal): Promise<void> {
     if (!existsSync(storeDatabasePath(this.storeFolder()))) return;
@@ -4167,7 +4287,7 @@ export class KnowledgeProduct {
     const owner = await this.open(false, true);
     const manifest = (await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx, {}, this.publishedManifests)))?.manifest;
     if (manifest === undefined) return;
-    await this.problemsFor({ manifest, owner, key: await this.problemsKey(undefined, owner), started }, signal, true);
+    await this.problemsSummaryFor({ manifest, owner, key: await this.problemsKey(undefined, owner), started }, signal);
   }
 
   /**
@@ -4336,17 +4456,154 @@ export class KnowledgeProduct {
     });
   }
 
+  private problemsSummaryFor(input: ProblemRead, signal: AbortSignal | undefined): Promise<{ summary: ProblemSummary; otherProblems: readonly Problem[]; dismissed: ReadonlySet<string> }> {
+    const { key } = input;
+    if (this.problemsSummaryCache?.key === key) {
+      return Promise.resolve({ summary: this.problemsSummaryCache.summary, otherProblems: this.problemsSummaryCache.otherProblems, dismissed: this.problemsSummaryCache.dismissed });
+    }
+    signal?.throwIfAborted();
+    const flight = this.problemsSummaryFlight;
+    if (flight?.key === key && flight.read.acceptsReaders) return flight.read.join(signal);
+    const sequence = (this.problemsSequence += 1);
+    const read = sharedRead<{ summary: ProblemSummary; otherProblems: readonly Problem[]; dismissed: ReadonlySet<string> }>(async (leaving) => {
+      const budget = this.problemReadBudget(input.started);
+      const bound = boundedReadOwner(input.owner, { deadlineMs: budget, connections: PROBLEMS_CONNECTIONS, share: this.problemsConnections, signal: leaving });
+      try {
+        const kinds = graphKindsOf(input.manifest);
+        const graph = new GraphReader(bound.owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(input.manifest), input.manifest);
+        const repository = this.singleRepository(input.manifest);
+        const question = questionProjection(input.manifest);
+        const dismissals = await graphProblemDismissals(graph);
+        const dismissed = new Set(dismissals.map((item) => item.id));
+        let resolver: Promise<Resolver> | undefined;
+        const openResolver = async (): Promise<Resolver> => {
+          const [markdownRead, documents] = await allOrFirst([
+            graphMarkdownEntities(graph, pageOpinionKinds(input.manifest, kinds.generated)), documentOpinions(graph, input.manifest),
+          ] as const);
+          return new Resolver({ graph, documents, markdown: new Map(markdownRead.entities.map(entity => [entity.id, entity])),
+            declared: kind => input.manifest.kinds.has(kind), repositories: () => [...this.pins.keys()].sort(byCodePoint), locate: () => undefined });
+        };
+        const collected = await collectProblemSummary({
+          productFolder: this.options.productFolder, owner: bound.owner, manifest: input.manifest,
+          graph,
+          findingKinds: [...input.manifest.kinds.values()].filter((kind) => kind.findings === true).map((kind) => kind.name).sort(),
+          settings: input.manifest.problems ?? defaultSettings(),
+          ...(repository === undefined ? {} : { repository }),
+          resolve: async url => (await (resolver ??= openResolver())).resolve(url), findings: input.manifest.findings,
+          ...(this.writer.plan === undefined ? {} : { unplaced: this.writer.plan.unplaced }),
+          dismissed,
+          ...(question === undefined ? {} : { agentQuestions: await bound.owner.transaction('snapshot', async executor => await readWaitingQuestions(executor, question, { contract: graphContractOf(input.manifest), limit: WAITING_QUESTIONS_SHOWN })) }),
+        });
+        leaving.throwIfAborted();
+        this.problemReadBudget(input.started);
+        const summary: ProblemSummary = { revision: key, ...collected.summary };
+        const result = { summary, otherProblems: collected.otherProblems, dismissed };
+        if ((this.problemsSummaryCache?.sequence ?? 0) < sequence) {
+          this.problemsSummaryCache = { key, sequence, ...result };
+        }
+        return result;
+      } finally {
+        await bound.close();
+      }
+    });
+    const nextFlight = { key, read };
+    this.problemsReads.add(read);
+    this.problemsSummaryFlight = nextFlight;
+    void read.promise.then(() => undefined, () => undefined).then(() => {
+      this.problemsReads.delete(read);
+      if (this.problemsSummaryFlight === nextFlight) this.problemsSummaryFlight = undefined;
+    });
+    return read.join(signal);
+  }
+
+  /** Targeted lookup of a single problem by id (`<rule>\0<identity>`) without collecting all rules or linking all rows. */
+  private async findProblemById(id: string, withTaskLink: boolean): Promise<{ problem: Problem; label?: Readonly<Record<string, string>> } | undefined> {
+    const [rule, ...rest] = id.split('\u0000');
+    const identity = rest.join('\u0000');
+    if (rule === undefined || identity === '') return undefined;
+    const product = this.product();
+    if ('message' in product) throw new WikiReadError(product.message);
+    const read = await this.manifestRead(product.folder);
+    if (!read.present) return undefined;
+    const owner: DatabaseOwner = await this.open();
+    const started = performance.now();
+    const settings = read.manifest.problems ?? defaultSettings();
+    const ruleLabel = settings.rules[rule]?.label;
+    try {
+      const budget = this.problemReadBudget(started);
+      const bound = boundedReadOwner(owner, { deadlineMs: budget, connections: PROBLEMS_CONNECTIONS, share: this.problemsConnections });
+      try {
+        const kinds = graphKindsOf(read.manifest);
+        const graph = new GraphReader(bound.owner, () => this.validAt(), undefined, undefined, kinds.declared, kinds.generated, kinds.edges, graphContractOf(read.manifest), read.manifest);
+        if (rule === 'evidence-applicability') {
+          // Targeted O(1) lookup by rule and id: works on cold cache without triggering full summary.
+          const dismissals = await graphProblemDismissals(graph);
+          const dismissed = new Set(dismissals.map((item) => item.id));
+          const found = await findEvidenceProblemById({ owner: bound.owner, manifest: read.manifest, settings, dismissed, id });
+          if (found === undefined) return undefined;
+          const problem = withTaskLink ? (await linkProblemsSlice([found], graph, read.manifest))[0]! : found;
+          return { problem, ...(ruleLabel === undefined ? {} : { label: { ...ruleLabel } }) };
+        }
+        // For non-evidence rules: use warm cache if available, otherwise collect ONLY non-evidence rules (never evidence-applicability).
+        const key = await this.problemsKey(undefined, bound.owner);
+        let found: Problem | undefined;
+        let categoryLabel: Readonly<Record<string, string>> | undefined = ruleLabel;
+        if (this.problemsSummaryCache?.key === key) {
+          found = this.problemsSummaryCache.otherProblems.find((candidate) => candidate.id === id);
+          if (found !== undefined) {
+            categoryLabel = this.problemsSummaryCache.summary.categories.find((category) => category.rule === found!.rule)?.label ?? ruleLabel;
+          }
+        } else {
+          const repository = this.singleRepository(read.manifest);
+          const question = questionProjection(read.manifest);
+          const dismissals = await graphProblemDismissals(graph);
+          const dismissed = new Set(dismissals.map((item) => item.id));
+          let resolver: Promise<Resolver> | undefined;
+          const openResolver = async (): Promise<Resolver> => {
+            const [markdownRead, documents] = await allOrFirst([
+              graphMarkdownEntities(graph, pageOpinionKinds(read.manifest, kinds.generated)), documentOpinions(graph, read.manifest),
+            ] as const);
+            return new Resolver({ graph, documents, markdown: new Map(markdownRead.entities.map(entity => [entity.id, entity])),
+              declared: kind => read.manifest.kinds.has(kind), repositories: () => [...this.pins.keys()].sort(byCodePoint), locate: () => undefined });
+          };
+          const collected = await collectNonEvidenceProblems({
+            productFolder: this.options.productFolder, owner: bound.owner, manifest: read.manifest, graph,
+            findingKinds: [...read.manifest.kinds.values()].filter((kind) => kind.findings === true).map((kind) => kind.name).sort(),
+            settings,
+            ...(repository === undefined ? {} : { repository }),
+            resolve: async url => (await (resolver ??= openResolver())).resolve(url), findings: read.manifest.findings,
+            ...(this.writer.plan === undefined ? {} : { unplaced: this.writer.plan.unplaced }),
+            dismissed,
+            ...(question === undefined ? {} : { agentQuestions: await bound.owner.transaction('snapshot', async executor => await readWaitingQuestions(executor, question, { contract: graphContractOf(read.manifest), limit: WAITING_QUESTIONS_SHOWN })) }),
+          });
+          found = collected.problems.find((candidate) => candidate.id === id);
+          if (found !== undefined) {
+            categoryLabel = collected.categories.find((category) => category.rule === found!.rule)?.label ?? ruleLabel;
+          }
+        }
+        if (found === undefined) return undefined;
+        const problem = withTaskLink ? (await linkProblemsSlice([found], graph, read.manifest))[0]! : found;
+        return { problem, ...(categoryLabel === undefined ? {} : { label: categoryLabel }) };
+      } finally {
+        await bound.close();
+      }
+    } catch (error) {
+      if (!isReadBound(error)) throw error;
+      throw new LoopRefusal(504, `the problems did not finish within ${String(this.readDeadlineMs)} ms; open the page again to read them`);
+    }
+  }
+
   /**
    * «Не проблема»: the person's reason becomes a file in the product repository, committed as the person, and the
    * problem is left out of the page from now on. A problem the page no longer lists is refused with its id.
    */
   async dismissProblem(id: string, reason: string): Promise<{ file: string; committed: boolean; note?: string; commit?: string }> {
-    const listing = await this.problems();
-    const problem = listing.problems.find((candidate) => candidate.id === id);
-    if (problem === undefined) throw new LoopRefusal(404, `${join(this.folder, 'docs/problems')}:1: there is no problem ${JSON.stringify(id)} in the current listing: its rule, place or inputs changed, so the page offers no such problem`);
     const [rule, ...rest] = id.split('\u0000');
     const identity = rest.join('\u0000');
     if (rule === undefined || identity === '') throw new LoopRefusal(400, `${join(this.folder, 'docs/problems')}:1: the problem id ${JSON.stringify(id)} is not <rule>\\0<identity>`);
+    const found = await this.findProblemById(id, false);
+    if (found === undefined) throw new LoopRefusal(404, `${join(this.folder, 'docs/problems')}:1: there is no problem ${JSON.stringify(id)} in the current listing: its rule, place or inputs changed, so the page offers no such problem`);
+    const problem = found.problem;
     const by = await localIdentity(this.options.productFolder, { ...process.env, ...(this.options.env ?? {}) } as NodeJS.ProcessEnv);
     const at = (this.options.now?.() ?? new Date()).toISOString();
     let written: ReturnType<typeof writeProblemDismissal>;
@@ -4357,6 +4614,7 @@ export class KnowledgeProduct {
     }
     const committed = await commitFiles(this.options.productFolder, [written.file], `Record that a problem is not one\n\nTask: madarch-m38l.19`, by, { ...process.env, ...(this.options.env ?? {}) } as NodeJS.ProcessEnv);
     this.problemsCache.clear();
+    this.problemsSummaryCache = undefined;
     this.notify();
     return { file: written.file, ...committed };
   }
@@ -4370,9 +4628,9 @@ export class KnowledgeProduct {
   async createProblemTask(id: string): Promise<{ task: ProblemLink; state: 'created' | 'existing' }> {
     const read = await this.manifestRead(this.folder);
     const language = problemTaskLanguage(read.present ? read.manifest.language : undefined);
-    const listing = await this.problems();
-    const problem = listing.problems.find((candidate) => candidate.id === id);
-    if (problem === undefined) throw new LoopRefusal(404, problemTaskRefusal(language, 'not-listed'));
+    const found = await this.findProblemById(id, true);
+    if (found === undefined) throw new LoopRefusal(404, problemTaskRefusal(language, 'not-listed'));
+    const problem = found.problem;
     if (problem.task !== undefined) return { task: problem.task, state: 'existing' };
     let by: Author;
     try {
@@ -4380,8 +4638,7 @@ export class KnowledgeProduct {
     } catch {
       throw new LoopRefusal(409, problemTaskRefusal(language, 'no-identity'));
     }
-    const rule = listing.categories.find((category) => category.rule === problem.rule);
-    const record = problemTaskRecord(problem, { language, ...(rule?.label === undefined ? {} : { label: rule.label }) });
+    const record = problemTaskRecord(problem, { language, ...(found.label === undefined ? {} : { label: found.label }) });
     let written: Awaited<ReturnType<KnowledgeProduct['putEntity']>>;
     const binding = read.present ? read.manifest.semanticBindings?.get('problem-task') : undefined;
     if (!binding || !read.present) throw new LoopRefusal(409, problemTaskRefusal(language, 'write-refused'));
@@ -4410,7 +4667,7 @@ export class KnowledgeProduct {
     if (written.uid === undefined) throw new LoopRefusal(409, problemTaskRefusal(language, 'write-refused'));
     // Nothing written means the task stood exactly as this press states it: another press made it, and this one found it.
     const state = written.written === 0 ? 'existing' as const : 'created' as const;
-    if (state === 'created') { this.problemsCache.clear(); this.notify(); }
+    if (state === 'created') { this.problemsCache.clear(); this.problemsSummaryCache = undefined; this.notify(); }
     return { task: { label: record.title, href: entityPageAddress(binding.kind, written.uid), key: `${binding.kind}:${written.uid}` }, state };
   }
 

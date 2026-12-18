@@ -4,10 +4,25 @@ import { Alert, AlertDescription, AlertTitle } from './alert.js';
 const meta = {
   title: 'v4/Alert',
   component: Alert,
+  argTypes: {
+    variant: { control: 'select', options:['default', 'warning', 'problem'] },
+  },
 } satisfies Meta<typeof Alert>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  args: {
+    variant: 'default',
+    children: (
+      <>
+        <AlertTitle>Source is read from the graph</AlertTitle>
+        <AlertDescription>The excerpt is pinned to a recorded revision.</AlertDescription>
+      </>
+    ),
+  },
+};
 
 export const Info: Story = {
   render: () => (

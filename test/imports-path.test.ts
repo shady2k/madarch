@@ -117,7 +117,8 @@ describe.skipIf(sandboxProblem !== undefined)('the imports plugin on a source th
     const packages = await session.runUnit({ unitId: 'imports-code.package', kind: 'code.package', key: {}, inputs: {} });
     if (packages.state !== 'extracted') throw new Error(packages.cause.message);
     const digest = createHash('sha256').update(FILES['src/graph/write.ts']!).digest('hex');
-    const evidence = { target: { kind: 'code.blob', key: { digest } }, path: 'src/graph/write.ts', lineStart: 4, lineEnd: 4, digest };
+    const source = { kind: 'code.file', key: { path: 'src/graph/write.ts' }, keyEdges: { 'code.file-repository': { kind: 'code.repository', key: { name: 'app' } } } };
+    const evidence = { target: { kind: 'code.blob', key: { digest } }, source, path: 'src/graph/write.ts', lineStart: 4, lineEnd: 4, digest };
     expect(operations.flatMap(operation => operation.vertices ?? [])).toEqual([
       { kind: 'code.package', key: { ecosystem: 'node', name: 'pg' }, evidence },
     ]);

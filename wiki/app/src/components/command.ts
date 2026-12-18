@@ -7,7 +7,11 @@ import type { FillStep } from '../../../../src/model/fill-step-view.js';
  */
 import { browserCsrfHeader } from '../lib/browser-authorization.js';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { connectionGeneration, connectionState, reportOffline, reportOnline, useConnection } from '../connection.js';
+import {
+  confirmPublicationPublished, connectionGeneration, connectionState, currentPublicationEpoch, isCatalogueGateOpen,
+  onPublicationGateClosed, reportOffline, reportOnline, reportPublication, resetPublicationWhenIdle, useConnection,
+  type PublicationState,
+} from '../connection.js';
 import { i18n } from '../i18n.js';
 import { withSpan } from '../trace.js';
 import { graphRefusalMessage } from '../graph-refusal.js';
@@ -340,7 +344,31 @@ export interface ProblemCategory {
   readonly count: number;
   readonly open: number;
   readonly closed: number;
+  readonly breakdown?: { readonly unavailable: number; readonly stale: number };
   readonly label?: Readonly<Record<string, string>>;
+}
+
+/** `GET /api/problems?view=summary`: lightweight exact summary without `problems[]`. */
+export interface ProblemSummary {
+  readonly revision: string;
+  readonly categories: readonly ProblemCategory[];
+  readonly sections: Readonly<Record<string, number>>;
+  readonly open: number;
+  readonly closed: number;
+  readonly dismissed: number;
+  readonly notes: readonly { readonly message: string; readonly textKey?: string; readonly textArgs?: Record<string, string | number> }[];
+}
+
+/** `GET /api/problems?rule=...&offset=...&limit=...`: one page of an open group. */
+export interface ProblemGroupPage {
+  readonly revision: string;
+  readonly rule: string;
+  readonly section: string | null;
+  readonly total: number;
+  readonly offset: number;
+  readonly limit: number;
+  readonly hasMore: boolean;
+  readonly problems: readonly Problem[];
 }
 
 /** `GET /api/problems`: the open problems, grouped by rule. */
@@ -356,6 +384,7 @@ export interface ProblemListing {
 
 /** The sidebar's count, from `/api/problems?count=1`. */
 export interface ProblemsCount {
+  readonly revision?: string;
   readonly open: number;
   readonly closed: number;
   readonly dismissed: number;
@@ -670,9 +699,67 @@ export class CommandError extends Error {
   }
 }
 
+export const PUBLICATION_PENDING_CODE = 'publication-pending';
+export const PUBLICATION_FAILED_CODE = 'publication-failed';
+const STALE_STATUS_CODE = 'stale-status';
+const STALE_READ_CODE = 'stale-read';
+
 /** Whether a failed read or press could not reach the server at all, rather than being refused by it. */
 export function isOffline(error: unknown): boolean {
   return error instanceof CommandError && error.code === 'offline';
+}
+
+/** Whether a failed request was blocked by an ongoing catalogue publication. */
+export function isPublicationPending(error: unknown): boolean {
+  return error instanceof CommandError && error.code === PUBLICATION_PENDING_CODE;
+}
+
+/** Whether a failed request was blocked by a failed catalogue publication. */
+export function isPublicationFailed(error: unknown): boolean {
+  return error instanceof CommandError && error.code === PUBLICATION_FAILED_CODE;
+}
+
+function isStaleRead(error: unknown): boolean {
+  return error instanceof CommandError && (error.code === STALE_STATUS_CODE || error.code === STALE_READ_CODE);
+}
+
+/** Parses `{ publication: 'pending' | 'failed', message }` from a 503 response body, if present. */
+export async function publicationOf(response: Response): Promise<PublicationState | undefined> {
+  try {
+    const body = (await response.json()) as { publication?: unknown; message?: unknown };
+    if (body.publication !== 'pending' && body.publication !== 'failed') return undefined;
+    return { status: body.publication, message: typeof body.message === 'string' ? body.message : null };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Parses `Retry-After` (seconds or HTTP-date) in milliseconds when the header is present. */
+function isAsciiDigits(text: string): boolean {
+  if (text.length === 0) return false;
+  for (let at = 0; at < text.length; at += 1) {
+    const code = text.charCodeAt(at);
+    if (code < 48 || code > 57) return false;
+  }
+  return true;
+}
+
+export function retryAfterMsOf(response: Response): number | undefined {
+  const raw = response.headers?.get('retry-after')?.trim();
+  if (raw === undefined || raw === '') return undefined;
+  if (isAsciiDigits(raw)) return Math.max(0, Number(raw) * 1000);
+  const at = Date.parse(raw);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
+}
+
+/** Builds a structured CommandError for a 503 publication refusal. */
+export function publicationError(publication: PublicationState): CommandError {
+  const fallback = i18n.t(publication.status === 'pending' ? 'knowledge.publishing' : 'knowledge.publishingFailed', { message: '' });
+  return new CommandError(
+    publication.message ?? fallback,
+    publication.status === 'pending' ? PUBLICATION_PENDING_CODE : PUBLICATION_FAILED_CODE,
+    503,
+  );
 }
 
 /** The reader's one calm line for a server that cannot be reached; a press that fails shows it instead of a request's words. */
@@ -705,7 +792,22 @@ function errorOf(body: unknown, status: number): CommandError {
 /** How many changes the tab's stream has seen; a read is fresh only at the count it answered under. */
 let changes = 0;
 
-export async function command<T>(base: string, path: string, init: RequestInit = {}): Promise<T> {
+const statusExemptPath = (path: string): boolean =>
+  path === '/api/product' || path.startsWith('/api/product?') || path === '/api/status' || path.startsWith('/api/status?');
+
+export async function command<T>(
+  base: string,
+  path: string,
+  init: RequestInit = {},
+  options?: { readonly deferOnline?: boolean },
+): Promise<T> {
+  const exempt = statusExemptPath(path);
+  const reading = init.method === undefined || init.method === 'GET';
+  const currentPub = connectionState().publication;
+  if (!exempt && reading && currentPub !== null) {
+    throw publicationError(currentPub);
+  }
+  const startedEpoch = currentPublicationEpoch();
   let response: Response;
   try {
     response = await withSpan('net.fetch', { 'http.method': init.method ?? 'GET', 'http.url': `${base}${path}` }, async (span) => {
@@ -725,6 +827,12 @@ export async function command<T>(base: string, path: string, init: RequestInit =
   }
   init.signal?.throwIfAborted();
   if (response.status === 503) {
+    const publication = await publicationOf(response);
+    init.signal?.throwIfAborted();
+    if (publication !== undefined) {
+      reportPublication(publication, retryAfterMsOf(response), startedEpoch);
+      throw publicationError(publication);
+    }
     reportOffline('starting');
     throw new CommandError(offlineWords(), 'offline');
   }
@@ -745,7 +853,10 @@ export async function command<T>(base: string, path: string, init: RequestInit =
     }
   }
   init.signal?.throwIfAborted();
-  reportOnline();
+  if (!exempt && reading && startedEpoch !== currentPublicationEpoch()) {
+    throw new CommandError('stale response from an earlier catalogue epoch', STALE_READ_CODE);
+  }
+  if (options?.deferOnline !== true) reportOnline();
   if (!response.ok) throw errorOf(body, response.status);
   return body as T;
 }
@@ -830,11 +941,33 @@ export const saveReaderRole = (base: string, role: string): Promise<ReaderSettin
 /** Keeps this machine's answer about running plugins without isolation. */
 export const saveReaderIsolation = (base: string, unconfined: boolean): Promise<ReaderSettingsAnswer> => command(base, '/api/settings', { method: 'POST', body: JSON.stringify({ pluginsUnconfined: unconfined }) });
 
-/** `GET /api/problems`: the open problems, grouped by rule. */
-export const readProblems = (base: string, signal?: AbortSignal): Promise<ProblemListing> => command(base, '/api/problems', signal === undefined ? {} : { signal });
+/** `GET /api/problems?view=summary` or `GET /api/problems?rule=...&offset=...&limit=...`. */
+export function readProblems(base: string, signal?: AbortSignal): Promise<ProblemSummary>;
+export function readProblems(
+  base: string,
+  query: { readonly rule: string; readonly offset: number; readonly limit: number; readonly section?: string; readonly kind?: 'unavailable' | 'stale' },
+  signal?: AbortSignal,
+): Promise<ProblemGroupPage>;
+export function readProblems(
+  base: string,
+  queryOrSignal?: AbortSignal | { readonly rule: string; readonly offset: number; readonly limit: number; readonly section?: string; readonly kind?: 'unavailable' | 'stale' },
+  maybeSignal?: AbortSignal,
+): Promise<ProblemSummary | ProblemGroupPage> {
+  if (queryOrSignal === undefined || queryOrSignal instanceof AbortSignal) {
+    return command<ProblemSummary>(base, '/api/problems?view=summary', queryOrSignal === undefined ? {} : { signal: queryOrSignal });
+  }
+  return command<ProblemGroupPage>(base, `/api/problems${searchString({
+    rule: queryOrSignal.rule,
+    offset: String(queryOrSignal.offset),
+    limit: String(queryOrSignal.limit),
+    section: queryOrSignal.section,
+    kind: queryOrSignal.kind,
+  })}`, maybeSignal === undefined ? {} : { signal: maybeSignal });
+}
 
-/** The sidebar's count: the same listing's open total, without its rows. */
-export const readProblemsCount = (base: string, signal?: AbortSignal): Promise<ProblemsCount> => command(base, '/api/problems?count=1', signal === undefined ? {} : { signal });
+/** Shared lightweight summary for sidebar badge and overview (`GET /api/problems?view=summary`). */
+export const readProblemsCount = (base: string, signal?: AbortSignal): Promise<ProblemSummary> =>
+  command<ProblemSummary>(base, '/api/problems?view=summary', signal === undefined ? {} : { signal });
 
 /** Records that a problem is not one, in the product's repository. */
 export const dismissProblem = (base: string, id: string, reason: string): Promise<unknown> => command(base, '/api/problem-dismiss', { method: 'POST', body: JSON.stringify({ id, reason }) });
@@ -846,7 +979,19 @@ export const makeProblemTask = (base: string, id: string): Promise<ProblemTaskAn
 export const readSources = (base: string, signal?: AbortSignal): Promise<SourcesAnswer> => command(base, '/api/sources', signal === undefined ? {} : { signal });
 
 /** The product's own fill state, for the page's lock and the top bar's button. */
-export const readFillStatus = (base: string, signal?: AbortSignal): Promise<FillStatusAnswer> => command<FillStatusAnswer>(base, '/api/status', { cache: 'no-store', ...(signal === undefined ? {} : { signal }) });
+export async function readFillStatus(base: string, signal?: AbortSignal): Promise<FillStatusAnswer> {
+  const startedEpoch = currentPublicationEpoch();
+  const answer = await command<FillStatusAnswer>(base, '/api/status', { cache: 'no-store', ...(signal === undefined ? {} : { signal }) }, { deferOnline: true });
+  if (answer.publication === 'pending' || answer.publication === 'failed') {
+    reportPublication({ status: answer.publication, message: answer.publicationMessage ?? null }, undefined, startedEpoch);
+  } else if (answer.publication === 'published') {
+    if (!confirmPublicationPublished(startedEpoch)) {
+      throw new CommandError('stale status response', STALE_STATUS_CODE);
+    }
+  }
+  reportOnline();
+  return answer;
+}
 
 /** The past runs, newest first. */
 export const readFillRuns = (base: string, signal?: AbortSignal): Promise<{ runs: readonly FillRunSummary[] }> => command(base, '/api/fill-runs', signal === undefined ? {} : { signal });
@@ -936,8 +1081,10 @@ export interface CommandRead<T> {
  * that asks.
  */
 interface ReadEntry {
+  readonly key: string;
   data: unknown;
   error: string | null;
+  publicationFailed: boolean;
   busy: boolean;
   /** Whether `data` is an answer (true) or the entry still holds nothing. */
   hasAnswer: boolean;
@@ -954,9 +1101,18 @@ interface ReadEntry {
   controller: AbortController | null;
 }
 
+const STATUS_EXEMPT_KEYS = new Set(['frame-identity', 'fill-status']);
 const readEntries = new Map<string, ReadEntry>();
 const queuedReloads = new Set<ReadEntry>();
 const refreshListeners = new Set<() => void>();
+
+/** Shared frame readiness gate for catalogue-dependent reads inside `PageView`. */
+export const CommandReadGateContext = createContext(true);
+
+function canStartEntry(entry: ReadEntry): boolean {
+  if (STATUS_EXEMPT_KEYS.has(entry.key)) return !connectionState().offline;
+  return isCatalogueGateOpen();
+}
 
 function subscribeRefreshFailure(listener: () => void): () => void {
   refreshListeners.add(listener);
@@ -965,7 +1121,7 @@ function subscribeRefreshFailure(listener: () => void): () => void {
 
 function hasRefreshFailure(): boolean {
   for (const entry of readEntries.values()) {
-    if (entry.listeners.size > 0 && entry.hasAnswer && entry.error !== null) return true;
+    if (entry.listeners.size > 0 && entry.hasAnswer && entry.error !== null && !entry.publicationFailed) return true;
   }
   return false;
 }
@@ -978,7 +1134,7 @@ export function useCommandRefreshFailure(): boolean {
 function entryFor(key: string): ReadEntry {
   let entry = readEntries.get(key);
   if (entry === undefined) {
-    entry = { data: null, error: null, busy: false, hasAnswer: false, changeCount: -1, generation: connectionGeneration(), stale: true, dirty: false, listeners: new Set(), loader: null, controller: null };
+    entry = { key, data: null, error: null, publicationFailed: false, busy: false, hasAnswer: false, changeCount: -1, generation: connectionGeneration(), stale: true, dirty: false, listeners: new Set(), loader: null, controller: null };
     readEntries.set(key, entry);
   }
   return entry;
@@ -991,6 +1147,55 @@ function announceRefreshFailure(): void {
 function announce(entry: ReadEntry): void {
   for (const listener of entry.listeners) listener();
   announceRefreshFailure();
+}
+
+onPublicationGateClosed(() => {
+  for (const entry of readEntries.values()) {
+    if (STATUS_EXEMPT_KEYS.has(entry.key)) continue;
+    queuedReloads.delete(entry);
+    entry.dirty = false;
+    entry.stale = true;
+    entry.controller?.abort();
+  }
+});
+
+/** Refreshes the shared `fill-status` entry during offline recovery before releasing catalogue reads. */
+export async function refreshFillStatus(base: string): Promise<void> {
+  const entry = entryFor('fill-status');
+  if (entry.controller !== null) {
+    entry.controller.abort();
+    entry.controller = null;
+  }
+  const controller = new AbortController();
+  entry.controller = controller;
+  entry.busy = true;
+  entry.dirty = false;
+  announce(entry);
+  try {
+    const answer = await readFillStatus(base, controller.signal);
+    if (entry.controller !== controller) return;
+    entry.controller = null;
+    entry.data = answer;
+    entry.hasAnswer = true;
+    entry.changeCount = changes;
+    entry.generation = connectionGeneration();
+    entry.stale = false;
+    entry.error = null;
+    entry.publicationFailed = false;
+    entry.busy = false;
+    announce(entry);
+  } catch (failure) {
+    if (entry.controller !== controller) return;
+    entry.controller = null;
+    entry.busy = false;
+    if (!controller.signal.aborted) {
+      entry.stale = true;
+      entry.error = isOffline(failure) || isStaleRead(failure) ? null : failure instanceof Error ? failure.message : String(failure);
+      entry.publicationFailed = false;
+      announce(entry);
+    }
+    throw failure;
+  }
 }
 
 const PROBLEMS_KEY = 'problems';
@@ -1014,12 +1219,17 @@ function syncProblemsCountFromListing(countEntry: ReadEntry, listingEntry: ReadE
   countEntry.generation = listingEntry.generation;
   countEntry.stale = false;
   countEntry.error = null;
+  countEntry.publicationFailed = false;
   countEntry.busy = false;
   announce(countEntry);
   return true;
 }
 
 function start(entry: ReadEntry): void {
+  if (!canStartEntry(entry)) {
+    if (!STATUS_EXEMPT_KEYS.has(entry.key)) entry.stale = true;
+    return;
+  }
   if (entry === readEntries.get(PROBLEMS_COUNT_KEY)) {
     const problemsEntry = readEntries.get(PROBLEMS_KEY);
     if (problemsEntry !== undefined && problemsEntry.listeners.size > 0) {
@@ -1033,7 +1243,7 @@ function start(entry: ReadEntry): void {
           && syncProblemsCountFromListing(entry, problemsEntry, problemsEntry.data, problemsEntry.changeCount)) {
           return;
         }
-        if (problemsEntry.loader !== null && !connectionState().offline) {
+        if (problemsEntry.loader !== null && canStartEntry(problemsEntry)) {
           start(problemsEntry);
           return;
         }
@@ -1067,12 +1277,14 @@ function start(entry: ReadEntry): void {
   announce(entry);
   const loader = entry.loader;
   const answeredAt = changes;
+  const startedGateEpoch = currentPublicationEpoch();
+  const isExempt = STATUS_EXEMPT_KEYS.has(entry.key);
   /** The read ends: a repeat that was asked for while it stood starts now, once. */
   const settled = (): void => {
     entry.controller = null;
     announce(entry);
     if (entry.dirty && entry.listeners.size > 0) {
-      if (!connectionState().offline) { start(entry); return; }
+      if (canStartEntry(entry)) { start(entry); return; }
       entry.stale = true;
     }
     entry.dirty = false;
@@ -1080,12 +1292,27 @@ function start(entry: ReadEntry): void {
   loader(controller.signal).then(
     (answer) => {
       if (entry.controller !== controller) return;
+      if (!isExempt && startedGateEpoch !== currentPublicationEpoch()) {
+        entry.busy = false;
+        entry.stale = true;
+        if (entry === readEntries.get(PROBLEMS_KEY)) {
+          const countEntry = readEntries.get(PROBLEMS_COUNT_KEY);
+          if (countEntry !== undefined && countEntry.controller === null) {
+            countEntry.busy = false;
+            countEntry.stale = true;
+            announce(countEntry);
+          }
+        }
+        settled();
+        return;
+      }
       entry.data = answer;
       entry.hasAnswer = true;
       entry.changeCount = answeredAt;
       entry.generation = connectionGeneration();
       entry.stale = false;
       entry.error = null;
+      entry.publicationFailed = false;
       entry.busy = false;
       if (entry === readEntries.get(PROBLEMS_KEY)) {
         const countEntry = readEntries.get(PROBLEMS_COUNT_KEY);
@@ -1096,7 +1323,7 @@ function start(entry: ReadEntry): void {
     (failure: unknown) => {
       if (entry.controller !== controller) return;
       entry.busy = false;
-      if (controller.signal.aborted) {
+      if (controller.signal.aborted && !isPublicationFailed(failure)) {
         entry.dirty = false;
         if (entry === readEntries.get(PROBLEMS_KEY)) {
           const countEntry = readEntries.get(PROBLEMS_COUNT_KEY);
@@ -1105,14 +1332,18 @@ function start(entry: ReadEntry): void {
         settled();
         return;
       }
-      // The frame already says the server cannot be reached: a page does not repeat it in a request's words.
+      // The frame already says the server cannot be reached or publication is pending: a page does not repeat it in a request's words.
       entry.stale = true;
-      entry.error = isOffline(failure) ? null : failure instanceof Error ? failure.message : String(failure);
+      entry.publicationFailed = isPublicationFailed(failure);
+      entry.error = isOffline(failure) || isPublicationPending(failure) || isStaleRead(failure)
+        ? null
+        : failure instanceof Error ? failure.message : String(failure);
       if (entry === readEntries.get(PROBLEMS_KEY)) {
         const countEntry = readEntries.get(PROBLEMS_COUNT_KEY);
         if (countEntry !== undefined && countEntry.controller === null) {
           countEntry.busy = false;
           countEntry.stale = true;
+          countEntry.publicationFailed = entry.publicationFailed;
           if (!countEntry.hasAnswer) countEntry.error = entry.error;
           announce(countEntry);
         }
@@ -1130,7 +1361,10 @@ function requestReload(entry: ReadEntry): void {
   queuedReloads.add(target);
   queueMicrotask(() => {
     queuedReloads.delete(target);
-    if (target.listeners.size > 0 && !connectionState().offline) start(target);
+    if (target.listeners.size > 0) {
+      if (canStartEntry(target)) start(target);
+      else if (!STATUS_EXEMPT_KEYS.has(target.key)) target.stale = true;
+    }
   });
 }
 
@@ -1139,12 +1373,19 @@ function requestReload(entry: ReadEntry): void {
  * answer, or when the server has returned since; otherwise it shows the answer already held. `reload` reads again, and
  * components that press it together make one request.
  */
-export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Promise<T>, enabled = true): CommandRead<T> {
+export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Promise<T>, enabled = true, allowed = true): CommandRead<T> {
   const [state, setState] = useState<{ data: T | null; error: string | null; busy: boolean }>({ data: null, error: null, busy: enabled });
   const loader = useRef(load);
   loader.current = load;
   const held = useRef<ReadEntry | null>(null);
   const connection = useConnection();
+  const contextAllowed = useContext(CommandReadGateContext);
+  const isExempt = STATUS_EXEMPT_KEYS.has(key);
+  const gateOpen = isExempt
+    ? !connection.offline
+    : (!connection.offline && connection.publication === null && !connection.statusStale && allowed && contextAllowed);
+  const gateOpenRef = useRef(gateOpen);
+  gateOpenRef.current = gateOpen;
   useEffect(() => {
     if (!enabled) {
       held.current = null;
@@ -1158,10 +1399,6 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
     entry.listeners.add(update);
     update();
     announceRefreshFailure();
-    const returned = connection.generation !== entry.generation;
-    entry.generation = connection.generation;
-    const fresh = entry.hasAnswer && !entry.stale && entry.changeCount === changes && !returned;
-    if (!connection.offline && (returned || (!entry.busy && !fresh))) start(entry);
     return () => {
       if (held.current === entry) held.current = null;
       entry.listeners.delete(update);
@@ -1175,7 +1412,7 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
           const countEntry = readEntries.get(PROBLEMS_COUNT_KEY);
           if (countEntry !== undefined && countEntry.listeners.size > 0 && countEntry.controller === null) {
             countEntry.busy = false;
-            if ((countEntry.stale || !countEntry.hasAnswer) && !connectionState().offline) start(countEntry);
+            if ((countEntry.stale || !countEntry.hasAnswer) && canStartEntry(countEntry)) start(countEntry);
             else announce(countEntry);
           }
         }
@@ -1183,14 +1420,24 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
         announceRefreshFailure();
       }
     };
-  }, [key, enabled, connection.generation]);
+  }, [key, enabled]);
+  useEffect(() => {
+    if (!enabled || !gateOpen) return;
+    const entry = held.current;
+    if (entry === null) return;
+    const returned = connection.generation !== entry.generation;
+    entry.generation = connection.generation;
+    const fresh = entry.hasAnswer && !entry.stale && entry.changeCount === changes && !returned;
+    if (returned || (!entry.busy && !fresh)) start(entry);
+  }, [key, enabled, gateOpen, connection.generation]);
   const lastRecovery = useRef(connection.recovery);
   useEffect(() => {
+    if (!enabled || !gateOpen) return;
     if (lastRecovery.current === connection.recovery) return;
     lastRecovery.current = connection.recovery;
     const entry = held.current;
     if (entry !== null && !entry.busy && entry.stale) requestReload(entry);
-  }, [connection.recovery]);
+  }, [enabled, gateOpen, connection.recovery]);
   // A read that starts later — a change notice, or a reload a page asks for — asks with the loader of the last render, so a
   // reader whose loader closes over what the page now shows re-reads with what the person sees and not with what stood
   // there when the key last changed (ALX-4105).
@@ -1199,7 +1446,9 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
   });
   const reload = useCallback(() => {
     const entry = held.current;
-    if (entry !== null && !connectionState().offline) requestReload(entry);
+    if (entry === null) return;
+    if (gateOpenRef.current && canStartEntry(entry)) requestReload(entry);
+    else if (!STATUS_EXEMPT_KEYS.has(entry.key)) entry.stale = true;
   }, []);
   return { data: state.data, error: state.error, busy: state.busy, reload };
 }
@@ -1357,4 +1606,5 @@ function forgetReadsWhenIdle(): void {
   readEntries.clear();
   queuedReloads.clear();
   changes = 0;
+  resetPublicationWhenIdle();
 }

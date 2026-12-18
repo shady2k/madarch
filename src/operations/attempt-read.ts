@@ -11,7 +11,7 @@ const oneLine = (value: string) => !value.includes('\r') && !value.includes('\n'
 const file = z.strictObject({
   path, first: line, last: line,
   evidenceBase: z.strictObject({
-    target: z.record(z.string(), z.json()), path, commit: text.optional(), digest: text,
+    target: z.record(z.string(), z.json()), source: z.record(z.string(), z.json()).optional(), path, commit: text.optional(), digest: text,
   }).optional(),
 });
 const result = z.strictObject({

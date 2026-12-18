@@ -384,9 +384,18 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
       const claim = request.claim;
       const eligible = claim === undefined ? undefined : (tx: OuterTransaction) => claim.queueService.fence(claim.job, tx);
       let needsFailureSettlement = false;
+      const finishStop = async (): Promise<FillRunResult | RefusedFillRun | undefined> => {
+        const run = await readRun(orchestrator.database, request.runId);
+        if (run?.state !== 'cancelling' && run?.state !== 'cancelled') return undefined;
+        const result = await cancelRun(orchestrator, { runId: request.runId, cause: 'the person stopped the run', ...(eligible === undefined ? {} : { eligible }) });
+        needsFailureSettlement = false;
+        if (result.lapsed) return { ok: false, code: 'fill-orchestrator/claim-lapsed', reason: 'the run claim lapsed while stopping' };
+        const status = await runStatus(orchestrator, request.runId);
+        return { ok: true, runId: request.runId, state: result.run.state, settled: result.run.state === 'cancelled', passes: 0, work: 0, retryWaitMs: 0, units: (status?.units ?? []).map(unit => ({ unitId: unit.unitId, stageId: unit.stageId, state: unit.state, generation: unit.generation, attempts: unit.attempts })), reused: [], foundNothing: [] };
+      };
       const failRun = async (detail: string) => {
         needsFailureSettlement = false;
-        await failAndSettleRun(orchestrator, {
+        return await failAndSettleRun(orchestrator, {
           runId: request.runId, detail, ...(eligible === undefined ? {} : { eligible }),
         });
       };
@@ -423,7 +432,10 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
           return held;
         });
         if (planned.outcome === 'refused') {
-          await failRun(`${planned.code}: ${planned.reason}`);
+          const stopped = await finishStop();
+          if (stopped !== undefined) return stopped;
+          const failed = await failRun(`${planned.code}: ${planned.reason}`);
+          if (failed.run?.state === 'cancelling') return (await finishStop())!;
           return { ok: false, code: planned.code, reason: planned.reason };
         }
         const driven = await withSpan('fill.drive', { 'madarch.run': request.runId, 'madarch.workers': request.workers ?? options.workers ?? 1 }, async () => await driveFor(orchestrator, {
@@ -435,7 +447,12 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
         const status = await runStatus(orchestrator, request.runId);
         const refusal = driven.refused[0];
         if (!driven.settled && refusal !== undefined) {
-          if (refusal.code !== 'fill-orchestrator/claim-lapsed') await failRun(`${refusal.code}: ${refusal.reason}`);
+          if (refusal.code !== 'fill-orchestrator/claim-lapsed') {
+            const stopped = await finishStop();
+            if (stopped !== undefined) return stopped;
+            const failed = await failRun(`${refusal.code}: ${refusal.reason}`);
+            if (failed.run?.state === 'cancelling') return (await finishStop())!;
+          }
           return { ok: false, code: refusal.code, reason: refusal.reason };
         }
         const reused = [...new Set([...(planned.outcome === 'planned' ? planned.reused : []), ...driven.reused])].sort(byCodePoint);
@@ -451,8 +468,12 @@ export function createFillOrchestratorService(options: FillOrchestratorServiceOp
         if (runControlClaimLapsed(error) !== undefined) return { ok: false, code: 'fill-orchestrator/claim-lapsed', reason: String(error) };
         if (needsFailureSettlement) {
           const detail = errorText(error).trim() || 'the fill threw without an error message';
-          try { await failRun(detail); }
-          catch (cleanupError) { throw new AggregateError([error, cleanupError], detail, { cause: error }); }
+          try {
+            const stopped = await finishStop();
+            if (stopped !== undefined) return stopped;
+            const failed = await failRun(detail);
+            if (failed.run?.state === 'cancelling') return (await finishStop())!;
+          } catch (cleanupError) { throw new AggregateError([error, cleanupError], detail, { cause: error }); }
         }
         throw error;
       } finally {

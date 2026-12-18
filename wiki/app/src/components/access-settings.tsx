@@ -48,10 +48,10 @@ export function AccessSettings({ base }: { readonly base: string }) {
   );
   const reloadPending = pending.reload;
   useEffect(() => {
-    if (connection.offline) return;
+    if (connection.offline || connection.publication !== null || connection.statusStale) return;
     const timer = setInterval(reloadPending, 3000);
     return () => clearInterval(timer);
-  }, [connection.offline, reloadPending]);
+  }, [connection.offline, connection.publication, connection.statusStale, reloadPending]);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);

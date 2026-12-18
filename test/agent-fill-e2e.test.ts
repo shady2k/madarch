@@ -1022,8 +1022,9 @@ writeFileSync(${JSON.stringify(ready)}, server.url);
       const stop = await browserFetch(`${replacement.url}/api/fill-runs/${encodeURIComponent(body.runId)}/stop`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }),
       });
-      expect(stop.status).toBe(409);
-      expect(await stop.json()).toMatchObject({ error: { code: 'FILL_CONFLICT', message: `stop for run ${body.runId} is in progress` } });
+      expect(stop.status).toBe(200);
+      expect(await stop.json()).toMatchObject({ runId: body.runId });
+      expect(['cancelling', 'cancelled']).toContain((await run()).state);
       // The peer stays blocked in its original prompt. Its cancellation proves the replacement API saved Stop for it.
       await waitFor('the original worker to cancel the reattached run', async () => (await run()).state === 'cancelled' ? true : undefined);
       const notice = await waitFor('session/cancel from the original worker', () => observer.observations('cancelled')[0]);

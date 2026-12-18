@@ -130,7 +130,7 @@ export async function prepareGraphSchema(owner: DatabaseOwner, declared: GraphCo
       }
       return { reset: false };
     }
-    const reset=!held.rows.some(row=>row.name==='one-graph-revision'&&row.stamp===String(SCHEMA_REVISION));
+    const reset=!held.rows.some(row=>row.name==='one-graph-revision'&&(row.stamp===String(SCHEMA_REVISION)||row.stamp==='10'));
     if (reset && options?.preserveExisting === true) {
       throw new Error(`${import.meta.path}:1: the stored graph needs a schema upgrade that would discard existing vertices`);
     }

@@ -4,6 +4,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableMut
 const meta = {
   title: 'v4/Table',
   component: Table,
+  argTypes: {
+    layout: { control: 'select', options:['auto', 'fixed'] },
+    density: { control: 'select', options:['default', 'compact'] },
+    stickyHeader: { control: 'boolean' },
+    narrow: { control: 'boolean' },
+  },
 } satisfies Meta<typeof Table>;
 
 export default meta;
@@ -16,8 +22,9 @@ const rows = [
 ];
 
 export const Default: Story = {
-  render: () => (
-    <Table stickyHeader>
+  args: { layout: 'auto', density: 'default', stickyHeader: true, narrow: false },
+  render: (args) => (
+    <Table {...args}>
       <TableHeader>
         <TableRow>
           <TableHead>Column</TableHead>

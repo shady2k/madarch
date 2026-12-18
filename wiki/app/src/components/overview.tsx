@@ -17,7 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from './ui/card.js';
 import { InlineGroup, Paragraph, Stack, TextLink } from './ui/typography.js';
 import {
   planKindsOf, readProblemsCount, useScopedChange, useCommandRead,
-  type FillPlanView, type ProblemsCount,
+  type FillPlanView, type ProblemSummary,
 } from './command.js';
 import { fetchFillPlan, fetchFillRuns } from '../client.js';
 import { durationWords, momentWords } from './format.js';
@@ -37,7 +37,7 @@ const dismissedRun = (): string | null => {
 export function ProductOverviewSection({ context }: { readonly context: SectionContext }): ReactElement {
   const { t, i18n } = useTranslation();
   const language = context.language !== undefined && context.language !== '' ? context.language : (i18n.resolvedLanguage ?? 'en').startsWith('ru') ? 'ru' : 'en';
-  const problems = useCommandRead<ProblemsCount>('problems-count', (signal) => readProblemsCount(context.base, signal));
+  const problems = useCommandRead<ProblemSummary>('problems-summary', (signal) => readProblemsCount(context.base, signal));
   const runs = useCommandRead('fill-runs', (signal) => fetchFillRuns(context.base, signal));
   const last = runs.data?.runs[0];
   // The live run is the frame's own read of it (`useLiveRun`): the top bar's indicator and this card share one entry, so
@@ -79,7 +79,7 @@ export function ProductOverviewSection({ context }: { readonly context: SectionC
           : partial
             ? { variant: 'key' as const, word: t('overview.fillPartial') }
             : running !== undefined
-              ? { variant: 'proc' as const, word: t('overview.fillRunning') }
+              ? { variant: 'proc' as const, word: t(running.phase === 'cancelling' ? 'knowledge.fillRun.status.cancelling' : 'overview.fillRunning') }
               : { variant: 'code' as const, word: t('overview.fillLabel') };
   return (
     <Stack data-testid="product-overview">
@@ -123,7 +123,7 @@ export function ProductOverviewSection({ context }: { readonly context: SectionC
               )}
               {running === undefined ? null : (
                 <Stack data-testid="overview-fill-running">
-                  <Paragraph data-testid="overview-fill-counts">{t(running.phase === 'paused' ? 'navigation.runPaused' : 'navigation.runGoing', {
+                  <Paragraph data-testid="overview-fill-counts">{t(running.phase === 'cancelling' ? 'knowledge.fillRun.status.cancelling' : running.phase === 'paused' ? 'navigation.runPaused' : 'navigation.runGoing', {
                     done: running.publishedUnits, total: 'units' in running ? running.units.length : running.totalUnits,
                   })}</Paragraph>
                   {lastWords === undefined ? null : <Paragraph data-testid="overview-fill-last">{lastWords}</Paragraph>}
