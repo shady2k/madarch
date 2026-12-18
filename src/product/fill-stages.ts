@@ -160,16 +160,39 @@ export async function createStagesFill(options: StagesFillOptions): Promise<Stag
   return await wireStagesFill(options);
 }
 
+/** Repository identity and pins read once for both forecast memoization keys and reuse prediction. */
+export interface FillPreviewInputs {
+  readonly identityRead: ReturnType<typeof fillFolderIdentity>;
+  readonly pinnedRead: PinnedRepositories;
+  readonly pinsKey: string;
+}
+
+/** Reads the exact repository inputs (HEAD, origin URL, shallow history boundary) that reuse prediction depends on. */
+export function readFillPreviewInputs(folder: string, manifest: KindsManifest, admission: FillAdmission): FillPreviewInputs {
+  const resolved = resolve(folder);
+  const identityRead = withSpanSync('fill.identity', { 'madarch.product': resolved }, () => fillFolderIdentity(resolved, manifest.productIdentity));
+  const pinnedRead = pinsOf(identityRead.identity, identityRead.product);
+  const ownId = productRepositoryId(identityRead.identity);
+  const effectivePins = pinnedRead.pins.map(pin => pin.id === ownId && admission.commit !== undefined ? { ...pin, commit: admission.commit } : pin);
+  return { identityRead, pinnedRead, pinsKey: pinsDigest(effectivePins) };
+}
+
 /** Previews declared roots through the same cache inputs and graph reader, without preparing a store for writes. */
 export async function previewStagesFill(
   product: string, database: FillDatabase, admission: FillAdmission, steps: readonly FillStep[], adapterRevision?: string,
-  manifest?: KindsManifest,
+  manifest?: KindsManifest, previewInputs?: FillPreviewInputs,
 ): Promise<FillStep[]> {
-  const fill = await wireStagesFill({ product, database, admission, targets: admission.targets }, { adapterRevision, ...(manifest === undefined ? {} : { manifest }) });
+  const fill = await wireStagesFill(
+    { product, database, admission, targets: admission.targets },
+    { adapterRevision, ...(manifest === undefined ? {} : { manifest }), ...(previewInputs === undefined ? {} : { inputs: previewInputs }) },
+  );
   return await fill.previewSteps(steps);
 }
 
-async function wireStagesFill(options: StagesFillOptions, preview?: { readonly adapterRevision?: string; readonly manifest?: KindsManifest }): Promise<StagesFill> {
+async function wireStagesFill(
+  options: StagesFillOptions,
+  preview?: { readonly adapterRevision?: string; readonly manifest?: KindsManifest; readonly inputs?: FillPreviewInputs },
+): Promise<StagesFill> {
   const folder = resolve(options.product);
   const admission = options.admission;
   const verifyAdmission = admission !== undefined && options.verifyAdmission !== false && preview === undefined;
@@ -177,7 +200,7 @@ async function wireStagesFill(options: StagesFillOptions, preview?: { readonly a
     ? await readRunConfiguration(options.database, options.runId)
     : null;
   const manifest = preview?.manifest ?? await readPublishedManifest(options.database, options.manifestPoint ?? admission?.manifestPoint);
-  const read = await withSpan('fill.identity', { 'madarch.product': folder }, async () => fillFolderIdentity(folder, manifest?.productIdentity));
+  const read = preview?.inputs?.identityRead ?? await withSpan('fill.identity', { 'madarch.product': folder }, async () => fillFolderIdentity(folder, manifest?.productIdentity));
   const identity = read.identity;
   const product: FillProduct = { name: identity.name, folder };
   // The pins one run stands on: read when the run plans (`snapshot`, which the
@@ -189,7 +212,7 @@ async function wireStagesFill(options: StagesFillOptions, preview?: { readonly a
   const ownId = productRepositoryId(identity);
   let ownPin: RepositoryPin | undefined;
   const readPins = (): readonly RepositoryPin[] => {
-    const pinnedRead = pinsOf(identity, read.product);
+    const pinnedRead = preview?.inputs?.pinnedRead ?? pinsOf(identity, read.product);
     unread = pinnedRead.unread;
     return (pinned = pinnedRead.pins.map(pin => {
       if (pin.id !== ownId) return pin;

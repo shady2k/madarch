@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { reportedNewTokens } from '../fill/agent-meter.js';
 /** A named run's durable projection; trace usage never supplies lifecycle or identity. */
 import { type FillStateSnapshotDatabase, readRun, readRunUnitHistory, type RunRecord } from '../graph/fill-state.js';
-import { readProgress, readRunEntityCounts, readRunBounds, readRunListFacts, readRunPauseSetting, readRunPlans, readRunPublicationTotals, readRunStepHistory, stepChangeUnitKey, traceStepChangeUnits, type RunPauseSetting, type UnitPlanRecord } from '../graph/fill-orchestration.js';
+import { readProgress, readRunEntityCounts, readRunBounds, readRunListFacts, readRunPauseSetting, readRunPlans, readRunPublicationTotals, readRunStepHistory, stepChangeUnitKey, traceStepChangeUnits, type RunPauseSetting, type RunStepChange, type StepChangeHistory, type UnitPlanRecord } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import type { AgentUsageAccuracy, AgentUsageReport, AgentUsageRecord } from '../graph/agent-usage.js';
 import { runUsageOf, type RunObservedUsage } from '../adapters/agent-usage.js';
@@ -54,6 +54,10 @@ export interface FillRunDetailOptions {
   readonly question?: QuestionProjection;
   /** The graph contract the product's manifest makes: a product kind's own properties are read against it (ALX-3472). */
   readonly contract?: GraphContract;
+  /** Previously classified step-history changes at a committed store stamp, so incremental reads scan only newer assertions. */
+  readonly previousStepHistory?: { readonly stamp: string; readonly changes: readonly RunStepChange[] };
+  /** Callback receiving the full step-history result from this snapshot so callers can retain it for incremental reads. */
+  readonly onStepHistory?: (history: StepChangeHistory) => void;
 }
 
 function accuracyOf(rows: readonly AgentUsageRecord[]): AgentUsageAccuracy {
@@ -189,7 +193,7 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
     // spend it pauses after next, so a reader is not left with a paused run and no bound to add to (owner's decision,
     // 2026-11-30).
     readRunPauseSetting(owner, runId),
-    options.detail === true ? Promise.all([readProgress(owner, runId), readProducerOutcomes(owner, { runId }), readRunEntityCounts(owner, runId), readRunBounds(owner, runId), readRunStepHistory(owner, runId)]) : undefined,
+    options.detail === true ? Promise.all([readProgress(owner, runId), readProducerOutcomes(owner, { runId }), readRunEntityCounts(owner, runId), readRunBounds(owner, runId), readRunStepHistory(owner, runId, undefined, options.previousStepHistory)]) : undefined,
   ]);
   const { summary, ...totals } = projectFillRun(run, options, facts, pause);
   if (detail === undefined) return { ...summary, ...totals };
@@ -198,6 +202,7 @@ export async function readFillRunDetail(owner: FillStateSnapshotDatabase, runId:
   const questions = question === undefined ? undefined : await owner.transaction('snapshot', async executor => await readRunQuestions(executor, runId, question, options.contract));
 
   const [events, outcomes, counts, bounds, changes] = detail;
+  options.onStepHistory?.(changes);
   // The journal uses the same display paths as the Logs page.
   const shown = engineDisplay(options.product);
   const blockedBecause = new Map<string, string>();

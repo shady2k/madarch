@@ -8,7 +8,7 @@ import { follow } from './relations.js';
  * server's durable state (`/api/fill-runs/<id>`); the page follows it through `/api/events` and a one-second tick
  * while the run is live.
  */
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { CheckIcon, MinusIcon } from 'lucide-react';
@@ -614,9 +614,23 @@ export function RunSection({ context }: { readonly context: SectionContext }): R
   const run = read.data?.run ?? null;
   const orderKey = planKindsOf(run).join(',');
   const plan = useCommandRead<{ plan: FillPlanView }>(`run-plan-labels:${orderKey}`, (signal) => fetchFillPlan(context.base, planKindsOf(run), false, signal), run !== null && orderKey !== '');
+  const awaitingTrace = run?.final === true && run.traceSealed === false;
   useChangeStream(context.base, notice => {
-    if (noticeMoves(notice, 'catalogue') || (run?.final !== true && noticeMoves(notice, 'run', 'fact'))) read.reload();
+    if (noticeMoves(notice, 'catalogue') || ((run?.final !== true || awaitingTrace) && noticeMoves(notice, 'run', 'fact'))) read.reload();
   });
+  const traceRetries = useRef(0);
+  useEffect(() => {
+    if (!awaitingTrace) {
+      traceRetries.current = 0;
+      return;
+    }
+    if (traceRetries.current >= 10) return;
+    const timer = setTimeout(() => {
+      traceRetries.current += 1;
+      read.reload();
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [awaitingTrace, read.data]);
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);

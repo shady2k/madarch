@@ -1392,7 +1392,7 @@ interface StepChangeCandidate {
   readonly properties: readonly string[];
 }
 
-interface RunStepChange {
+export interface RunStepChange {
   readonly type: 'created' | 'updated' | 'retired';
   readonly change: {
     readonly kind: string;
@@ -1406,7 +1406,7 @@ interface StepChangeUnit {
   readonly generation: number;
 }
 
-interface StepChangeHistory {
+export interface StepChangeHistory {
   readonly changes: readonly RunStepChange[];
   readonly units: readonly (StepChangeUnit & {
     readonly complete: boolean;
@@ -1444,7 +1444,12 @@ export function traceStepChangeUnits(history: ReadonlyMap<string, StepChangeHist
 }
 
 /** Read the completion evidence and public vertex changes from the same committed snapshot. */
-export async function readRunStepHistory(database: FillStateSnapshotDatabase, runId: string, root?: StepChangeUnit): Promise<StepChangeHistory> {
+export async function readRunStepHistory(
+  database: FillStateSnapshotDatabase,
+  runId: string,
+  root?: StepChangeUnit,
+  previous?: { readonly stamp: string; readonly changes: readonly RunStepChange[] },
+): Promise<StepChangeHistory> {
   return snapshotTransaction(database, async tx => {
     const run = await readRunNodeIn(tx, runId);
     if (run === undefined) return { units: [], changes: [] };
@@ -1477,6 +1482,10 @@ export async function readRunStepHistory(database: FillStateSnapshotDatabase, ru
     const selectedUnits = keys === undefined ? units
       : units.filter(unit => keys.has(stepChangeUnitKey({ unitId: unit.name, generation: unit.generation })));
     if (selectedUnits.length === 0) return { units: history, changes: [] };
+    const incremental = root === undefined && previous !== undefined && previous.stamp !== '-';
+    const baseChanges = incremental ? previous.changes : [];
+    const params: unknown[] = [JSON.stringify(selectedUnits), bookkeepingKindNames().filter(kind => kind !== SYSTEM_QUESTION)];
+    if (incremental) params.push(previous.stamp);
     const { rows } = await withSpan('graph.orchestration.step-changes', {}, () => tx.query<StepChangeCandidate>(`WITH held AS (
       SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(uid uuid,name text,generation int)
     ), written AS (
@@ -1496,6 +1505,7 @@ export async function readRunStepHistory(database: FillStateSnapshotDatabase, ru
       JOIN node target ON target.id=subject.to_node
       JOIN entity kind ON kind.id=target.entity_id
       WHERE a.context_id=1 AND kind.name NOT LIKE 'system.%' AND NOT (kind.name=ANY($2::text[]))
+        ${incremental ? 'AND a.recorded_sequence>$3::bigint' : ''}
         AND NOT EXISTS (SELECT 1 FROM edge earlier WHERE earlier.from_node=a.assertion_id
           AND earlier.entity_id=lineage.entity_id AND earlier.id<lineage.id)
     )
@@ -1505,8 +1515,8 @@ export async function readRunStepHistory(database: FillStateSnapshotDatabase, ru
       (array_agg(assertion_uid ORDER BY recorded_sequence DESC) FILTER (WHERE property='$exists' AND operation='retract'))[1] AS "retirementUid",
       array_agg(DISTINCT property) AS properties
     FROM written GROUP BY kind,subject,vertex_uid,name,generation,operation_uid
-    ORDER BY min(recorded_sequence), name COLLATE "C", generation, operation_uid, subject`, [JSON.stringify(selectedUnits), bookkeepingKindNames().filter(kind => kind !== SYSTEM_QUESTION)]));
-    if (rows.length === 0) return { units: history, changes: [] };
+    ORDER BY min(recorded_sequence), name COLLATE "C", generation, operation_uid, subject`, params));
+    if (rows.length === 0) return { units: history, changes: [...baseChanges] };
 
     // Load only `$exists` first so created and retired vertices never pull full property payloads (blobs, text) into memory.
     const existenceScope = new Map<string, Set<number>>();
@@ -1592,7 +1602,7 @@ export async function readRunStepHistory(database: FillStateSnapshotDatabase, ru
           assertionUid: type === 'retired' ? row.retirementUid! : row.assertionUid },
       } });
     }
-    return { units: history, changes };
+    return { units: history, changes: incremental ? [...baseChanges, ...changes] : changes };
   });
 }
 

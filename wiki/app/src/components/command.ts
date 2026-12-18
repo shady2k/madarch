@@ -641,6 +641,8 @@ export interface FillRunDetail extends FillRunHeader, FillStepProjection {
     readonly wallMs: number;
     readonly steps: readonly { readonly step: string; readonly wallMs: number }[];
   };
+  /** Whether the run's trace file has been sealed with its closing summary (false while the worker is still flushing it). */
+  readonly traceSealed?: boolean;
   /**
    * The questions the run's own agent attempts opened (ALX-3472): the agent's own words, the question's kind and id —
    * which together address its page — and the person's answer once one stands.

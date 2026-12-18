@@ -64,7 +64,7 @@ import { prepareFillRunListEntry, readFillRunDetail, readFillRunStepChanges, usa
 import { questionProjection } from './question-projection.js';
 import { readWaitingQuestions } from '../graph/questions.js';
 import { FINAL_RUN_STATES, isFinalRunState, isFinalUnitState, runPhaseOf, type RunState } from '../fill/fsm.js';
-import { askRunControl, askRunStop, readFillEnd, readProgressNotices, readRunBounds, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, recordRunPauseSettingIn, type RunBounds, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent, writeOrchestration } from '../graph/fill-orchestration.js';
+import { askRunControl, askRunStop, readFillEnd, readProgressNotices, readRunBounds, readRunConfiguration, readRunPauseSetting, readRunPublicationCount, recordRunPauseSetting, recordRunPauseSettingIn, type RunBounds, type RunStepChange, type StepChangeHistory, writeCancelledEndIfUnfinished, writeFillEndIfAbsent, writeFillEndIfPausedOrAbsent, writeOrchestration } from '../graph/fill-orchestration.js';
 import { readProducerOutcomes } from '../graph/producer-outcomes.js';
 import { createRun, createRunIn, readActiveRunId, readProductFillState, readRuns, hasSuccessfulFill, readRun, readRunIn, readRunStatus, readLiveRun, liveRunOf, readRunUnits, readRunUnitsIn, readStoreFillRun, readStoreStamp, storeFillRunOf, type RunRecord } from '../graph/fill-state.js';
 import type { OuterTransaction } from '../history-types.js';
@@ -81,7 +81,7 @@ import { traceContext, withSpan, withTraceContext } from '../obs/trace.js';
 import { assertPluginTurnsEnabled } from '../product/manifest/fill-config.js';
 import { engineFirstFillStages } from '../product/manifest/workflows.js';
 import { agentNeedMessage, planManifestFill } from '../plugin/fill-declarations.js';
-import { previewStagesFill } from '../product/fill-stages.js';
+import { previewStagesFill, readFillPreviewInputs } from '../product/fill-stages.js';
 import { describeFillPlan, fillPlanView, prepareFillAdmission, type ConfirmableFillPlan, type FillPlanView } from './fill-plan.js';
 import { fillStepKey } from './fill-steps.js';
 import { readFillTargets } from './fill-targets.js';
@@ -424,7 +424,6 @@ export class KnowledgeProduct {
     owner: DatabaseOwner;
     product: string;
     stamp: string;
-    inFlight: boolean;
     pending: Promise<{
       stamp: string;
       run: RunRecord;
@@ -432,13 +431,19 @@ export class KnowledgeProduct {
       usage: AgentUsageReport;
       configuration: Awaited<ReturnType<typeof readRunConfiguration>>;
       base: Awaited<ReturnType<KnowledgeProduct['readFillRunDetailRecord']>>;
+      sealedView?: Awaited<ReturnType<KnowledgeProduct['readFillRunDetailRecord']>> & ReturnType<KnowledgeProduct['readRunTraceFiles']> & { readonly traceSealed: true };
     } | null>;
+  }> | undefined;
+  private fillRunStepHistoryMemo: Map<string, {
+    owner: DatabaseOwner;
+    product: string;
+    stamp: string;
+    changes: readonly RunStepChange[];
   }> | undefined;
   private fillPlanForecastMemo: Map<string, {
     owner: DatabaseOwner;
     stamp: string;
     pinsKey: string;
-    inFlight: boolean;
     pending: Promise<Awaited<ReturnType<KnowledgeProduct['prepareFillPlan']>>>;
   }> | undefined;
   private fillStateMemo: {
@@ -1310,6 +1315,7 @@ export class KnowledgeProduct {
     this.fillStateMemo = undefined;
     this.fillRunListMemo = undefined;
     this.fillRunDetailMemo?.clear();
+    this.fillRunStepHistoryMemo?.clear();
     this.fillPlanForecastMemo?.clear();
     this.opening = undefined;
     // The observation and the reader it reads through are one lifetime: a listener left behind a closed reader would
@@ -1831,29 +1837,22 @@ export class KnowledgeProduct {
     return (await this.forecastFillPlan(prepared)).view;
   }
 
-  private planPinsKey(manifest: KindsManifest): string {
-    const own = headCommitOf(this.folder)?.commit ?? '';
-    const repos = this.repositories(manifest.productIdentity)
-      .map(repo => `${repo.name}:${headCommitOf(join(this.folder, 'repos', repo.name))?.commit ?? ''}`)
-      .sort(byCodePoint);
-    return JSON.stringify([own, ...repos]);
-  }
-
   private async forecastFillPlan(prepared: Awaited<ReturnType<KnowledgeProduct['prepareFillPlan']>>): Promise<Awaited<ReturnType<KnowledgeProduct['prepareFillPlan']>>> {
     const { admission, view, manifest } = prepared;
     if (view.steps.length === 0) return prepared;
     const database = await this.open(true);
     const adapterRevision = admission.executor.agent === null ? undefined : fillAdapterRevision(admission.executor.agent, this.env);
     const stamp = await readStoreStamp(database);
-    const pinsKey = this.planPinsKey(manifest);
+    const previewInputs = readFillPreviewInputs(this.folder, manifest, admission);
+    const { pinsKey } = previewInputs;
     const cacheKey = `${admission.planDigest}:${adapterRevision ?? ''}`;
     const cache = (this.fillPlanForecastMemo ??= new Map());
     const cached = cache.get(cacheKey);
-    if (cached?.owner === database && cached.pinsKey === pinsKey && (cached.inFlight || cached.stamp === stamp)) {
+    if (cached?.owner === database && cached.pinsKey === pinsKey && stampAtLeast(cached.stamp, stamp)) {
       return await cached.pending;
     }
     const pending = (async () => {
-      const steps = await previewStagesFill(this.folder, database, admission, view.steps, adapterRevision, manifest);
+      const steps = await previewStagesFill(this.folder, database, admission, view.steps, adapterRevision, manifest, previewInputs);
       // Record the admission-time forecast alongside the roots. The plan digest still describes the execution inputs.
       const forecasts = new Map(steps.map(step => [step.stepKey, step.forecast]));
       const definitions = admission.steps.map(step => {
@@ -1862,18 +1861,18 @@ export class KnowledgeProduct {
       });
       return { ...prepared, view: { ...view, steps }, admission: { ...admission, steps: definitions } };
     })();
-    const memo = { owner: database, stamp, pinsKey, inFlight: true, pending };
-    if (cache.size >= 8 && !cache.has(cacheKey)) {
-      const oldest = cache.keys().next().value;
-      if (oldest !== undefined) cache.delete(oldest);
+    const memo = { owner: database, stamp, pinsKey, pending };
+    const existing = cache.get(cacheKey);
+    if (existing === undefined || existing.owner !== database || existing.pinsKey !== pinsKey || !stampAtLeast(existing.stamp, stamp)) {
+      if (cache.size >= 8 && !cache.has(cacheKey)) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+      }
+      cache.set(cacheKey, memo);
     }
-    cache.set(cacheKey, memo);
     try {
-      const result = await pending;
-      memo.inFlight = false;
-      return result;
+      return await pending;
     } catch (error) {
-      memo.inFlight = false;
       if (cache.get(cacheKey) === memo) cache.delete(cacheKey);
       throw error;
     }
@@ -3652,7 +3651,7 @@ export class KnowledgeProduct {
    * page, and the one live index this process holds beside a running fill stays that run's. A caller that has read the
    * run's record, or the store's named run, hands both in: the projection then reads no run's record a second time.
    */
-  private async runViewOf(runId?: string, current?: KnowledgeProduct['fillStateMemo'], options: { readonly traces?: boolean; readonly record?: RunRecord | null; readonly storeRun?: RunRecord | null; readonly usage?: AgentUsageReport; readonly configuration?: Awaited<ReturnType<typeof readRunConfiguration>> } = {}): Promise<FillRunView | null> {
+  private async runViewOf(runId?: string, current?: KnowledgeProduct['fillStateMemo'], options: { readonly traces?: boolean; readonly record?: RunRecord | null; readonly storeRun?: RunRecord | null; readonly usage?: AgentUsageReport; readonly configuration?: Awaited<ReturnType<typeof readRunConfiguration>>; readonly onTraceState?: (state: { readonly sealed: boolean }) => void } = {}): Promise<FillRunView | null> {
     if (!existsSync(storeDatabasePath(this.storeFolder()))) return null;
     const product = this.product();
     if ('message' in product) throw new WikiReadError(product.message);
@@ -3672,11 +3671,15 @@ export class KnowledgeProduct {
       const storeRun = options.storeRun === undefined ? await this.storeRunOf(owner, product.name, memo) : options.storeRun;
       const hot = !this.closed && !this.resetting && record.state !== 'paused' && !FINAL_RUN_STATES.includes(record.state)
         && storeRun?.runId === record.runId;
+      let traceSealed = true;
       try {
         run = await readTraceRunSummary({ store: this.storeFolder(), runId: record.runId, live: hot }, KnowledgeProduct.traceReader);
+        traceSealed = run.sealed === true;
       } catch (error) {
-        if (!(error instanceof TraceChangedError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        if (error instanceof TraceChangedError) traceSealed = false;
+        else if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
+      options.onTraceState?.({ sealed: traceSealed });
     }
     return this.runSummaryOf(record, configuration, usage, run);
   }
@@ -3764,6 +3767,8 @@ export class KnowledgeProduct {
     pluginExecutors: ReadonlyMap<string, 'agent' | 'plugin'> | undefined,
     end: Awaited<ReturnType<typeof readFillEnd>>,
     database: Pick<DatabaseOwner, 'location' | 'transaction'>,
+    previousStepHistory?: { readonly stamp: string; readonly changes: readonly RunStepChange[] },
+    onStepHistory?: (history: StepChangeHistory) => void,
   ) {
     const question = manifest.present ? questionProjection(manifest.manifest) : undefined;
     const contract = manifest.present ? graphContractOf(manifest.manifest) : undefined;
@@ -3774,10 +3779,11 @@ export class KnowledgeProduct {
       ...(question === undefined ? {} : { question }),
       ...(contract === undefined ? {} : { contract }),
       ...(pluginExecutors === undefined ? {} : { pluginExecutors }),
+      ...(previousStepHistory === undefined ? {} : { previousStepHistory }),
+      ...(onStepHistory === undefined ? {} : { onStepHistory }),
     }))!;
     const shown = engineDisplay(this.options.productFolder);
-    const { agentExchanges, agentRefusals } = this.readRunTraceFiles(runId);
-    return { ...detail, ...(end?.message === undefined ? {} : { message: shown(end.message) }), agentExchanges, agentRefusals };
+    return { ...detail, ...(end?.message === undefined ? {} : { message: shown(end.message) }) };
   }
 
   private async fillRunDetail(owner: DatabaseOwner, product: { readonly name: string; readonly folder: string }, runId: string, now: number) {
@@ -3785,24 +3791,41 @@ export class KnowledgeProduct {
     const cache = (this.fillRunDetailMemo ??= new Map());
     const cached = cache.get(runId);
     const project = async (snapshot: NonNullable<Awaited<NonNullable<typeof cached>['pending']>>) => {
+      if (snapshot.sealedView !== undefined) return snapshot.sealedView;
       const { run, storeRun, usage, configuration, base } = snapshot;
-      if (base.final) return base;
-      const summary = (await this.runViewOf(runId, undefined, { record: run, storeRun, usage, configuration }))!;
+      let traceSealed = true;
+      const summary = (await this.runViewOf(runId, undefined, {
+        record: run, storeRun, usage, configuration,
+        onTraceState: state => { traceSealed = state.sealed; },
+      }))!;
       const traceFiles = this.readRunTraceFiles(runId);
-      if (run.state === 'paused') return { ...base, summary, ...traceFiles };
+      if (base.final) {
+        const view = { ...base, summary, ...traceFiles, traceSealed };
+        if (traceSealed) snapshot.sealedView = { ...view, traceSealed: true };
+        return view;
+      }
+      if (run.state === 'paused') return { ...base, summary, ...traceFiles, traceSealed };
       const completed = 'units' in base ? base.units.filter((unit: { readonly status: string }) => unit.status === 'published').length : 0;
       const totalUnits = 'units' in base ? base.units.length : base.totalUnits;
       const elapsedMs = Math.max(0, now - run.createdAt);
       const remainingMs = run.state === 'running' && run.context.planningClosed && completed > 0 && completed < totalUnits
         ? Math.round(elapsedMs * (totalUnits - completed) / completed) : null;
-      return { ...base, summary, ...traceFiles, elapsedMs, remainingMs };
+      return { ...base, summary, ...traceFiles, traceSealed, elapsedMs, remainingMs };
     };
-    if (cached?.owner === owner && cached.product === product.name && (cached.inFlight || cached.stamp === stamp)) {
+    if (cached?.owner === owner && cached.product === product.name && stampAtLeast(cached.stamp, stamp)) {
       const hit = await cached.pending;
-      return hit === null ? null : await project(hit);
+      if (hit === null || stampAtLeast(hit.stamp, stamp)) {
+        return hit === null ? null : await project(hit);
+      }
     }
+    const historyCache = (this.fillRunStepHistoryMemo ??= new Map());
+    const prevHistory = historyCache.get(runId);
+    const reusableHistory = prevHistory?.owner === owner && prevHistory.product === product.name && prevHistory.stamp !== '-'
+      ? { stamp: prevHistory.stamp, changes: prevHistory.changes }
+      : undefined;
     const pending = (async () => {
       const manifest = await this.manifestRead(product.folder);
+      let latestStepHistory: StepChangeHistory | undefined;
       const snapshotData = await owner.transaction('snapshot', async tx => {
         const database: Pick<DatabaseOwner, 'location' | 'transaction'> = {
           location: owner.location, transaction: async (_kind, work) => await work(tx),
@@ -3821,27 +3844,41 @@ export class KnowledgeProduct {
           ] as const]));
         const end = run.state === 'failed' ? await readFillEnd(database, runId) : null;
         const baseSummary = this.runSummaryOf(run, configuration, usage);
-        const base = await this.readFillRunDetailRecord(runId, manifest, run, baseSummary, configuration, pluginExecutors, end, database);
+        const base = await this.readFillRunDetailRecord(
+          runId, manifest, run, baseSummary, configuration, pluginExecutors, end, database,
+          reusableHistory !== undefined && stampAtLeast(readStamp, reusableHistory.stamp) ? reusableHistory : undefined,
+          history => { latestStepHistory = history; },
+        );
         return { found: true as const, readStamp, run, storeRun, usage, configuration, base };
       });
       if (!snapshotData.found) return null;
       const { readStamp, run, storeRun, usage, configuration, base } = snapshotData;
-      const summary = base.final ? (await this.runViewOf(runId, undefined, { record: run, storeRun, usage, configuration }))! : base.summary;
-      return { stamp: readStamp, run, storeRun, usage, configuration, base: summary === undefined ? base : { ...base, summary } };
+      if (latestStepHistory !== undefined && readStamp !== '-') {
+        const heldHistory = historyCache.get(runId);
+        if (heldHistory === undefined || heldHistory.owner !== owner || heldHistory.product !== product.name || stampAtLeast(readStamp, heldHistory.stamp)) {
+          if (historyCache.size >= 4 && !historyCache.has(runId)) {
+            const oldest = historyCache.keys().next().value;
+            if (oldest !== undefined) historyCache.delete(oldest);
+          }
+          historyCache.set(runId, { owner, product: product.name, stamp: readStamp, changes: latestStepHistory.changes });
+        }
+      }
+      return { stamp: readStamp, run, storeRun, usage, configuration, base };
     })();
-    const memo = { owner, product: product.name, stamp, inFlight: true, pending };
-    if (cache.size >= 4 && !cache.has(runId)) {
-      const oldest = cache.keys().next().value;
-      if (oldest !== undefined) cache.delete(oldest);
+    const memo = { owner, product: product.name, stamp, pending };
+    const existing = cache.get(runId);
+    if (existing === undefined || existing.owner !== owner || existing.product !== product.name || !stampAtLeast(existing.stamp, stamp)) {
+      if (cache.size >= 4 && !cache.has(runId)) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+      }
+      cache.set(runId, memo);
     }
-    cache.set(runId, memo);
     try {
       const result = await pending;
-      memo.inFlight = false;
-      if (result !== null) memo.stamp = result.stamp;
+      if (result !== null && stampAtLeast(result.stamp, memo.stamp)) memo.stamp = result.stamp;
       return result === null ? null : await project(result);
     } catch (error) {
-      memo.inFlight = false;
       if (cache.get(runId) === memo) cache.delete(runId);
       throw error;
     }
@@ -3850,7 +3887,10 @@ export class KnowledgeProduct {
   private async fillRunList(owner: DatabaseOwner, product: string) {
     const stamp = await readStoreStamp(owner);
     const cached = this.fillRunListMemo;
-    if (cached?.owner === owner && cached.product === product && cached.stamp === stamp) return (await cached.pending).entries;
+    if (cached?.owner === owner && cached.product === product && stampAtLeast(cached.stamp, stamp)) {
+      const hit = await cached.pending;
+      if (stampAtLeast(hit.stamp, stamp)) return hit.entries;
+    }
     const pending = owner.transaction('snapshot', async tx => {
       const database: Pick<DatabaseOwner, 'location' | 'transaction'> = {
         location: owner.location, transaction: async (_kind, work) => await work(tx),
@@ -3867,10 +3907,13 @@ export class KnowledgeProduct {
       return { stamp: readStamp, entries };
     });
     const memo = { owner, product, stamp, pending };
-    this.fillRunListMemo = memo;
+    const existing = this.fillRunListMemo;
+    if (existing === undefined || existing.owner !== owner || existing.product !== product || !stampAtLeast(existing.stamp, stamp)) {
+      this.fillRunListMemo = memo;
+    }
     try {
       const result = await pending;
-      memo.stamp = result.stamp;
+      if (stampAtLeast(result.stamp, memo.stamp)) memo.stamp = result.stamp;
       return result.entries;
     } catch (error) {
       if (this.fillRunListMemo === memo) this.fillRunListMemo = undefined;
@@ -4427,6 +4470,7 @@ export class KnowledgeProduct {
     this.fillStateMemo = undefined;
     this.fillRunListMemo = undefined;
     this.fillRunDetailMemo?.clear();
+    this.fillRunStepHistoryMemo?.clear();
     this.fillPlanForecastMemo?.clear();
     this.opening = undefined;
   }
@@ -4476,4 +4520,10 @@ export class KnowledgeHost {
     this.products.clear();
     for (const result of results) if (result.status === 'rejected') throw result.reason;
   }
+}
+
+function stampAtLeast(candidate: string, required: string): boolean {
+  if (required === '-') return true;
+  if (candidate === '-') return false;
+  return BigInt(candidate) >= BigInt(required);
 }

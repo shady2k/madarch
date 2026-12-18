@@ -157,9 +157,24 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   }, [readKey, sendsAgent, pressKey]);
   // What the page draws is the last plan it was given, and what a press may start is only the answer prepared for this very
   // press: an answer that belongs to an earlier press is drawn as it is and never confirmed (ALX-4105).
-  useScopedChange(base, () => { kindsRead.reload(); }, 'catalogue');
-  useScopedChange(base, () => { read.reload(); }, 'catalogue', 'fact', 'run');
-  useScopedChange(base, () => { product.reload(); settings.reload(); agents.reload(); }, 'catalogue');
+  // Background SSE updates keep status lightweight and never re-run POST /api/fill-plans on every fact/run notice; full
+  // preparation runs on catalogue changes, user input changes, run completion, or FILL_PLAN_CHANGED on press.
+  useScopedChange(base, () => {
+    if (sendsAgent) kindsRead.reload();
+    read.reload();
+    product.reload();
+    settings.reload();
+    agents.reload();
+  }, 'catalogue');
+  useScopedChange(base, () => { status.reload(); }, 'run');
+  const previousRunLive = useRef(false);
+  const currentRunState = status.data?.fill.state;
+  const currentRunLive = currentRunState === 'running' || currentRunState === 'queued' || currentRunState === 'paused' || currentRunState === 'cancelling';
+  useEffect(() => {
+    const wasLive = previousRunLive.current;
+    previousRunLive.current = currentRunLive;
+    if (wasLive && !currentRunLive && requested.length > 0) read.reload();
+  }, [currentRunLive, status.data?.fill.runId]);
   const plan = pressRead.data?.plan ?? kindsRead.data?.plan;
   const confirmable = pressRead.data !== null && pressRead.data.press === pressKey ? pressRead.data.plan
     : kindsRead.data !== null && kindsRead.data.press === pressKey ? kindsRead.data.plan : undefined;
