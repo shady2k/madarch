@@ -5,11 +5,12 @@
  * `coverage.sourceText: 'unavailable'` with `PINNED_TEXT_INDEX_LAGGING` — and an unchanged blob is never read twice.
  *
  * The job carries the snapshot it was asked for, so the worker does not have to recompute the membership the reader
- * already resolved: pins, the exact pin set, the revision and every canonical file tuple. Before anything is written the
- * worker resolves the corpus again, in its own snapshot, and refuses a job whose revision no longer matches what the
- * graph now states — a search after that change asks for its own revision. Before sealing, a revision whose domain has
- * since gained a newer ready publication is dropped rather than sealed, so a stale job cannot replace what a reader can
- * already resolve.
+ * already resolved: pins, the exact pin set, the revision and every canonical file tuple. A revision already sealed as
+ * ready returns immediately without walking the corpus; otherwise missing payloads are read and cached by immutable
+ * `(repository, blob)` and, before staging or sealing a completed pass, the worker resolves the corpus once in its own
+ * snapshot and refuses a job whose pins, completeness or revision no longer match what the graph now states. Before
+ * sealing, a revision whose domain has since gained a newer ready publication is dropped rather than sealed, so a stale
+ * job cannot replace what a reader can already resolve.
  *
  * One job is one revision, and the queue's singleton key is that revision, so a hundred searches of the same unbuilt
  * snapshot make one job. The blobs are read in batches and each payload is stored as it arrives; the membership is
@@ -253,20 +254,25 @@ async function currentSnapshotIn(
   return { revision: pinnedTextSourceRevision(job.pins, held.policy.text, files), pinsMatch: currentPins === job.pinsText, incomplete: false, files };
 }
 
+/** True when the graph has moved past the job's revision, pins, or completeness. */
+async function isStaleJob(
+  owner: PinnedTextStore, corpus: PinnedTextCorpusSource, job: PinnedTextBuildJob,
+): Promise<boolean> {
+  const current = await pinnedTextIndex.snapshot(owner, async transaction => await currentSnapshotIn(transaction, corpus, job));
+  return current.incomplete || !current.pinsMatch || current.revision !== job.revision;
+}
+
 /** What one build answered: published, dropped, overtaken, or staged and asking for a continuation pass. */
 export type PinnedTextBuildOutcome = 'sealed' | 'superseded' | 'stale' | 'continued';
 export async function buildPinnedTextRevision(
   owner: PinnedTextStore, job: PinnedTextBuildJob, options: PinnedTextBuildOptions,
 ): Promise<PinnedTextBuildOutcome> {
   const publication = pinnedTextPublicationOf(job);
-  const corpus = options.corpus ?? graphPinnedTextCorpus;
-  const initial = await pinnedTextIndex.snapshot(owner, async transaction => ({
-    current: await currentSnapshotIn(transaction, corpus, job),
-    ready: await pinnedTextIndex.stateIn(transaction, publication) === 'ready',
-  }));
-  if (initial.current.incomplete || !initial.current.pinsMatch || initial.current.revision !== job.revision) return 'stale';
   // A revision is content-addressed: a build asked again for one already sealed has nothing to read or write.
-  if (initial.ready) return 'sealed';
+  const ready = await pinnedTextIndex.snapshot(owner, async transaction =>
+    await pinnedTextIndex.stateIn(transaction, publication) === 'ready');
+  if (ready) return 'sealed';
+  const corpus = options.corpus ?? graphPinnedTextCorpus;
 
   const files = job.files.filter((file): file is Extract<PinnedTextJobFile, { readonly blob: string }> => 'blob' in file);
   // One map from a payload key to its file: a cold build looks each blob's file up once, never by scanning the plan.
@@ -292,10 +298,14 @@ export async function buildPinnedTextRevision(
         payload = await readPinnedTextBlob(job, file, options);
       } catch (error) {
         // The queue's own last attempt is the bounded retry: a blob still unreadable then is a terminal omission, so the
-        // revision can seal and its coverage can say what it lost. Before that the job is failed and retried.
+        // revision can seal and its coverage can say what it lost. Before that the job is failed and retried, unless
+        // the graph already moved past it (a stale job stops instead of retrying reads for an obsolete revision).
         const message = describeReadFailure(error);
         options.log?.(`madarch pinned text: ${file.repository}/${file.path} could not be read: ${message}`);
-        if (options.terminalOnFailure !== true) throw error instanceof Error ? error : new Error(`${WHERE}:1: ${message}`);
+        if (options.terminalOnFailure !== true) {
+          if (await isStaleJob(owner, corpus, job)) return 'stale';
+          throw error instanceof Error ? error : new Error(`${WHERE}:1: ${message}`);
+        }
         failures.set(payloadKeyOf(key), 'PINNED_TEXT_SOURCE_UNAVAILABLE');
         continue;
       }
@@ -308,10 +318,7 @@ export async function buildPinnedTextRevision(
       break;
     }
   }
-  if (!continued) {
-    const beforeStage = await pinnedTextIndex.snapshot(owner, async transaction => await currentSnapshotIn(transaction, corpus, job));
-    if (beforeStage.incomplete || !beforeStage.pinsMatch || beforeStage.revision !== job.revision) return 'stale';
-  }
+  if (!continued && await isStaleJob(owner, corpus, job)) return 'stale';
   // What this pass knows is staged now, so a continuation resumes from the payloads the cache holds.
   const members = stagedMembers(job, await pinnedTextIndex.payloadOutcomes(owner, [...keys.values()]), !continued, failures);
   // An empty applicable scope is published too: it seals a revision of no members rather than staying `lagging` forever.
