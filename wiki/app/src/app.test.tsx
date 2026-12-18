@@ -22,7 +22,9 @@ GlobalRegistrator.register({ url: 'http://localhost/', settings: { fetch: { inte
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { App } = await import('./app.js');
-const { reportOffline, reportOnline } = await import('./connection.js');
+const { connectionState, reportOffline, reportOnline, retryNow } = await import('./connection.js');
+const { readProblems, refreshFillStatus } = await import('./components/command.js');
+const { postQuery } = await import('./client.js');
 const { i18n, languageStorageKey } = await import('./i18n.js');
 
 afterAll(() => { GlobalRegistrator.unregister(); });
@@ -1278,7 +1280,7 @@ test('a change notice never re-asks the page the reader left while the page in f
     // A fact notice lands between the request and its answer: the page in front is the one whose answer walks, so the
     // notice has nothing to re-ask and must not re-ask the page the reader left — that request would drop this answer
     // and its own address lies elsewhere, leaving the page on its shapes for good (ALX-2621, finding 1).
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', facts: 1 })); });
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', facts: 1 })); });
     await settle();
     expect(pageOperations()).toBe(2);
     // The page the reader looks at stands while the next answer walks (ALX-3148, item 1): no shapes, no «Загрузка…».
@@ -1458,8 +1460,9 @@ class CaseSource {
   private readonly listeners: ((event: MessageEvent<string>) => void)[] = [];
   constructor() { CaseSource.all.push(this); }
   addEventListener(type: string, listener: (event: MessageEvent<string>) => void): void { if (type === 'change') this.listeners.push(listener); }
-  close(): void { /* closed by the app */ }
-  emit(data: string): void { for (const listener of this.listeners) listener({ data } as MessageEvent<string>); }
+  private closed = false;
+  close(): void { this.closed = true; }
+  emit(data: string): void { if (!this.closed) for (const listener of this.listeners) listener({ data } as MessageEvent<string>); }
 }
 
 test('a fact notice reads the page whatever kinds it names', async () => {
@@ -1486,12 +1489,12 @@ test('a fact notice reads the page whatever kinds it names', async () => {
   try {
     expect(pageOperations()).toBe(1);
     // The opening notice names the revisions the page reads on its own mount: it is not a change.
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '1', catalogue: 'c1', fact: 'f1', run: 'r1' })); });
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '1', catalogue: 'c1', fact: 'f1', run: 'r1' })); });
     await settle();
     expect(pageOperations()).toBe(1);
     // The kinds are what the frame highlights, never what the whole scope stands for (the review of ALX-2200, finding 5):
     // commits coalesced into one notice may have written kinds nobody named, so the page reads again.
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['other.kind'], facts: 1 })); });
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['other.kind'], facts: 1 })); });
     await settle();
     expect(pageOperations()).toBe(2);
   } finally {
@@ -1595,8 +1598,8 @@ sections:
     // The run's page is drawn from its own command reads: the frame sends no operation for it.
     expect(pageReads()).toHaveLength(0);
     expect(runs).toBeGreaterThan(0);
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '1', catalogue: 'c1', fact: 'f1', run: 'r1' })); });
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f1', run: 'r2' })); });
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '1', catalogue: 'c1', fact: 'f1', run: 'r1' })); });
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f1', run: 'r2' })); });
     await settle();
     // A run notice does not ask the graph an empty operation (the review of ALX-2200, finding 4): the page's own section
     // reads the run again, and no request stands beside it.
@@ -1609,7 +1612,7 @@ sections:
 
 /** The opening notice names the revisions the page already read: it is not a change, and the next one is. */
 async function openStream(notice: Record<string, unknown> = { revision: '1', catalogue: 'c1', fact: 'f1', run: 'r1' }): Promise<void> {
-  await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify(notice)); });
+  await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify(notice)); });
   await settle();
 }
 
@@ -1640,7 +1643,7 @@ test('a notice that reads the frame again keeps the files table\'s own filter (A
     expect(pageReads().at(-1)?.variables['records_where']).toEqual({ language: { _eq: 'typescript' } });
     await openStream();
     // The catalogue moved: the frame reads its bootstrap and the page is composed again, with the page's own filter.
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', structure: true })); });
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '2', structure: true })); });
     await settle();
     expect(pageReads().at(-1)?.variables['records_where']).toEqual({ language: { _eq: 'typescript' } });
     expect(page.container.querySelector('[data-testid="table-facet-language"]')?.textContent).toContain('typescript');
@@ -1683,11 +1686,11 @@ test('a diagram redraws for a kind its section names, even when the page holds n
     const diagram = page.container.querySelector('[data-testid="projected-diagram"]');
     expect(diagram).not.toBeNull();
     await openStream();
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['quill.file'], facts: 3 })); });
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['quill.file'], facts: 3 })); });
     await settle();
     expect(diagramReads).toHaveLength(2);
     expect(page.container.querySelector('[data-testid="projected-diagram"]') === diagram).toBe(true);
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '3', catalogue: 'c1', fact: 'f3', run: 'r1', kinds: ['quill.other'], facts: 5 })); });
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '3', catalogue: 'c1', fact: 'f3', run: 'r1', kinds: ['quill.other'], facts: 5 })); });
     await settle();
     expect(diagramReads).toHaveLength(2);
   } finally {
@@ -1727,7 +1730,7 @@ test('a kind named only in an excluded relation redraws no diagram (ALX-3478)', 
   try {
     expect(diagramReads).toHaveLength(1);
     await openStream();
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['quill.sheet'], facts: 4 })); });
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['quill.sheet'], facts: 4 })); });
     await settle();
     expect(diagramReads).toHaveLength(1);
   } finally {
@@ -1771,7 +1774,7 @@ test('a notice whose kinds are not the whole movement redraws the diagram (ALX-3
     // revision, so nothing proves the list whole.
     const before = reads;
     header = 'Table A with its column';
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', kinds: ['quill.file'], facts: 3 })); });
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '2', kinds: ['quill.file'], facts: 3 })); });
     await settle();
     // The page's own data is read again, and the picture is drawn with it: a list that does not account for the movement
     // leaves nothing proven, so the picture is never left on the older graph.
@@ -1811,11 +1814,11 @@ test('a notice of a kind the page does not show redraws no diagram (ALX-3461)', 
     expect(diagramReads).toHaveLength(1);
     await openStream();
     // A file moved: the page holds no such kind, so the picture it draws did not change.
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['other.kind'], facts: 4 })); });
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '2', catalogue: 'c1', fact: 'f2', run: 'r1', kinds: ['other.kind'], facts: 4 })); });
     await settle();
     expect(diagramReads).toHaveLength(1);
     // A table of this very page moved: the picture is drawn again.
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '3', catalogue: 'c1', fact: 'f3', run: 'r1', kinds: ['a.b'], facts: 2 })); });
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '3', catalogue: 'c1', fact: 'f3', run: 'r1', kinds: ['a.b'], facts: 2 })); });
     await settle();
     expect(diagramReads).toHaveLength(2);
   } finally {
@@ -2079,8 +2082,8 @@ test('problems SSE notice reloads nav-problems-count', async () => {
   try {
     expect(page.container.querySelector('[data-testid="nav-problems-count"]')?.textContent).toBe('3');
     openCount = 7;
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '1' })); });
-    await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '2', kinds: ['problems'] })); });
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '1' })); });
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '2', kinds: ['problems'] })); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
     await settle();
     expect(page.container.querySelector('[data-testid="nav-problems-count"]')?.textContent).toBe('7');
@@ -2165,3 +2168,549 @@ test('sidebar and /p/problems share one /api/problems?view=summary read without 
     await page.close();
   }
 }, 10_000);
+
+
+test("catalogue publication pending on an open page waits for Retry-After via status without a 503 storm", async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  const problemsTemplate = readFileSync(new URL("../../../catalog/templates/pages/problems.yaml", import.meta.url), "utf8");
+  let pubState: "published" | "pending" = "published";
+  let openCount = 3;
+  let problems503 = 0;
+  let problemsCount200 = 0;
+  let problemsListing200 = 0;
+  let graphql503 = 0;
+  let statusCalls = 0;
+  let disposed = false;
+  const pendingFetches: { url: string; release: () => void; abort: () => void }[] = [];
+
+  const makeListing = (open: number) => ({
+    open, closed: 0, dismissed: 0,
+    sections: { code: open, documents: 0, wiki: 0 },
+    categories: [{ rule: "large-file", kind: "warning", sonar: "code-smell", severity: "minor", section: "code", action: "fix", open, closed: 0, label: { en: "Large file", ru: "Большой файл" } }],
+    problems: Array.from({ length: open }, (_, i) => ({
+      id: "large-file\u0000f-" + i, identity: "f-" + i, section: "code", rule: "large-file", kind: "warning", sonar: "code-smell", severity: "minor",
+      place: { label: "src/f" + i + ".ts", href: null, key: null }, entity: null,
+      sentence: "Issue " + i, message: "Issue " + i, text: { code: "consistencyFinding", args: { cause: "Issue " + i } },
+      evidence: [], file: "src/f" + i + ".ts", line: 1, by: null, at: null, closed: false,
+    })),
+    notes: [],
+  });
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("/api/product") && !url.includes("/api/product-")) {
+      return Response.json({ id: "p1", name: "Madarch", folder: "/tmp/shop" });
+    }
+    if (url.includes("/api/status")) {
+      statusCalls += 1;
+      return Response.json({ publication: pubState, fill: { state: "idle" } });
+    }
+    if (pubState === "pending" && (url.includes("/api/problems") || url.includes("/api/settings") || url.endsWith("/graphql"))) {
+      await new Promise<void>((resolve, reject) => {
+        if (disposed || init?.signal?.aborted) { reject(new DOMException("Aborted", "AbortError")); return; }
+        const cleanup = (): void => {
+          init?.signal?.removeEventListener("abort", onAbort);
+          const at = pendingFetches.findIndex((item) => item.release === release);
+          if (at >= 0) pendingFetches.splice(at, 1);
+        };
+        const onAbort = (): void => { cleanup(); reject(new DOMException("Aborted", "AbortError")); };
+        const release = (): void => { cleanup(); resolve(); };
+        const abort = (): void => { cleanup(); reject(new DOMException("Aborted", "AbortError")); };
+        init?.signal?.addEventListener("abort", onAbort, { once: true });
+        pendingFetches.push({ url, release, abort });
+      });
+      if (url.includes("/api/problems")) problems503 += 1;
+      if (url.endsWith("/graphql")) graphql503 += 1;
+      return Response.json(
+        { publication: "pending", message: "The catalogue is being published. Please wait; no catalogue is available yet." },
+        { status: 503, headers: { "retry-after": "1", "cache-control": "no-store" } },
+      );
+    }
+    if (url.endsWith("/graphql") && typeof init?.body === "string" && init.body.includes("bootstrap")) {
+      return Response.json({
+        data: {
+          bootstrap: { ...bootstrap, templates: [...bootstrap.templates, { name: "problems", body: problemsTemplate }] },
+          navigation,
+        },
+      });
+    }
+    if (url.includes("/api/problems")) {
+      if (url.includes("count=1")) problemsCount200 += 1;
+      else problemsListing200 += 1;
+      return Response.json(url.includes("count=1") ? { open: openCount, closed: 0, dismissed: 0, sections: { code: openCount, documents: 0, wiki: 0 } } : makeListing(openCount));
+    }
+    return await (originalFetch as typeof fetch)(input, init);
+  }) as typeof fetch;
+
+  window.history.pushState({}, "", "/p/problems");
+  const page = await render();
+  try {
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("3");
+    expect(page.container.querySelector("[data-testid=\"nav-problems-count\"]")?.textContent).toBe("3");
+
+    pubState = "pending";
+    openCount = 7;
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: "2", kinds: ["problems"] })); });
+    await settle();
+
+    // Release the pre-gate in-flight batch once; unpatched code triggers follow-up requests into pendingFetches.
+    const firstBatch = pendingFetches.splice(0);
+    expect(firstBatch.length).toBeGreaterThan(0);
+    await act(async () => { for (const item of firstBatch) item.release(); });
+    await settle();
+
+    const statusAtGateClose = statusCalls;
+    // Retry-After is 1 s: status scheduler must not poll early before 1 s.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await settle();
+    expect(statusCalls).toBe(statusAtGateClose);
+
+    // Wait outside act() past Retry-After (1 s) so timers fire once without spinning act() microtasks.
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    await settle();
+    expect(statusCalls).toBe(statusAtGateClose + 1);
+
+    const stormBatch = pendingFetches.splice(0);
+    if (stormBatch.length > 0) {
+      await act(async () => { for (const item of stormBatch) item.release(); });
+      await settle();
+    }
+
+    expect(stormBatch).toHaveLength(0);
+    expect(problems503).toBeLessThanOrEqual(1);
+    expect(graphql503).toBeLessThanOrEqual(1);
+    expect(page.container.querySelector("[data-publication=\"pending\"]")).not.toBeNull();
+    expect(page.container.querySelector("[data-testid=\"connection-banner\"]")).toBeNull();
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("3");
+
+    const statusBeforePublish = statusCalls;
+    pubState = "published";
+    await new Promise((resolve) => setTimeout(resolve, 1150));
+    await settle();
+    await openStream({ revision: "3", catalogue: "c1", fact: "f2", run: "r1" });
+
+    expect(statusCalls).toBeGreaterThan(statusBeforePublish);
+    expect(page.container.querySelector("[data-publication]")).toBeNull();
+    expect(page.container.querySelector("[data-testid=\"nav-problems-count\"]")?.textContent).toBe("7");
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("7");
+    expect(problemsCount200).toBe(1);
+    expect(problemsListing200).toBe(2);
+  } finally {
+    disposed = true;
+    for (const item of pendingFetches.splice(0)) item.abort();
+    globalThis.fetch = originalFetch;
+    reportOnline();
+    await page.close();
+  }
+}, 15_000);
+
+test("reconnecting after offline while catalogue publication is pending triggers zero 503 reads on /api/problems and /graphql", async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  const problemsTemplate = readFileSync(new URL("../../../catalog/templates/pages/problems.yaml", import.meta.url), "utf8");
+  let pubState: "published" | "pending" = "published";
+  let openCount = 3;
+  let problems503 = 0;
+  let graphql503 = 0;
+  let disposed = false;
+  const pendingFetches: { url: string; release: () => void; abort: () => void }[] = [];
+
+  const makeListing = (open: number) => ({
+    open, closed: 0, dismissed: 0,
+    sections: { code: open, documents: 0, wiki: 0 },
+    categories: [{ rule: "large-file", kind: "warning", sonar: "code-smell", severity: "minor", section: "code", action: "fix", open, closed: 0, label: { en: "Large file", ru: "Большой файл" } }],
+    problems: [],
+    notes: [],
+  });
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("/api/product") && !url.includes("/api/product-")) {
+      return Response.json({ id: "p1", name: "Madarch", folder: "/tmp/shop" });
+    }
+    if (url.includes("/api/status")) {
+      return Response.json({ publication: pubState, fill: { state: "idle" } });
+    }
+    if (pubState === "pending" && (url.includes("/api/problems") || url.includes("/api/settings") || url.endsWith("/graphql"))) {
+      await new Promise<void>((resolve, reject) => {
+        if (disposed || init?.signal?.aborted) { reject(new DOMException("Aborted", "AbortError")); return; }
+        const cleanup = (): void => {
+          init?.signal?.removeEventListener("abort", onAbort);
+          const at = pendingFetches.findIndex((item) => item.release === release);
+          if (at >= 0) pendingFetches.splice(at, 1);
+        };
+        const onAbort = (): void => { cleanup(); reject(new DOMException("Aborted", "AbortError")); };
+        const release = (): void => { cleanup(); resolve(); };
+        const abort = (): void => { cleanup(); reject(new DOMException("Aborted", "AbortError")); };
+        init?.signal?.addEventListener("abort", onAbort, { once: true });
+        pendingFetches.push({ url, release, abort });
+      });
+      if (url.includes("/api/problems")) problems503 += 1;
+      if (url.endsWith("/graphql")) graphql503 += 1;
+      return Response.json(
+        { publication: "pending", message: "The catalogue is being published. Please wait; no catalogue is available yet." },
+        { status: 503, headers: { "retry-after": "1", "cache-control": "no-store" } },
+      );
+    }
+    if (url.endsWith("/graphql") && typeof init?.body === "string" && init.body.includes("bootstrap")) {
+      return Response.json({
+        data: {
+          bootstrap: { ...bootstrap, templates: [...bootstrap.templates, { name: "problems", body: problemsTemplate }] },
+          navigation,
+        },
+      });
+    }
+    if (url.includes("/api/problems")) {
+      return Response.json(url.includes("count=1") ? { open: openCount, closed: 0, dismissed: 0, sections: { code: openCount, documents: 0, wiki: 0 } } : makeListing(openCount));
+    }
+    return await (originalFetch as typeof fetch)(input, init);
+  }) as typeof fetch;
+
+  window.history.pushState({}, "", "/p/problems");
+  const page = await render();
+  try {
+    expect(page.container.querySelector("[data-testid=\"nav-problems-count\"]")?.textContent).toBe("3");
+
+    pubState = "pending";
+    openCount = 5;
+    await act(async () => { reportOffline("offline", { stream: true }); });
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    await settle();
+    const stormBatch = pendingFetches.splice(0);
+    if (stormBatch.length > 0) {
+      await act(async () => { for (const item of stormBatch) item.release(); });
+      await settle();
+    }
+
+    expect(stormBatch).toHaveLength(0);
+    expect(problems503).toBe(0);
+    expect(graphql503).toBe(0);
+    expect(page.container.querySelector("[data-publication=\"pending\"]")).not.toBeNull();
+
+    pubState = "published";
+    await new Promise((resolve) => setTimeout(resolve, 1150));
+    await settle();
+    await openStream({ revision: "2", catalogue: "c1", fact: "f2", run: "r1" });
+
+    expect(page.container.querySelector("[data-publication]")).toBeNull();
+    expect(page.container.querySelector("[data-testid=\"nav-problems-count\"]")?.textContent).toBe("5");
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("5");
+  } finally {
+    disposed = true;
+    for (const item of pendingFetches.splice(0)) item.abort();
+    globalThis.fetch = originalFetch;
+    reportOnline();
+    await page.close();
+  }
+}, 15_000);
+
+test("HTTP 504 offline recovery checks /api/status after /api/product before reading problems", async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  const problemsTemplate = readFileSync(new URL("../../../catalog/templates/pages/problems.yaml", import.meta.url), "utf8");
+  let pubState: "published" | "pending" = "published";
+  let problemsBehavior: "ok" | "504" | "pending" = "ok";
+  let openCount = 3;
+  let productCalls = 0;
+  let statusCalls = 0;
+  let problems503 = 0;
+  let graphql503 = 0;
+
+  const makeListing = (open: number) => ({
+    open, closed: 0, dismissed: 0,
+    sections: { code: open, documents: 0, wiki: 0 },
+    categories: [{ rule: "large-file", kind: "warning", sonar: "code-smell", severity: "minor", section: "code", action: "fix", open, closed: 0, label: { en: "Large file", ru: "Большой файл" } }],
+    problems: Array.from({ length: open }, (_, i) => ({
+      id: "large-file\u0000f-" + i, identity: "f-" + i, section: "code", rule: "large-file", kind: "warning", sonar: "code-smell", severity: "minor",
+      place: { label: "src/f" + i + ".ts", href: null, key: null }, entity: null,
+      sentence: "Issue " + i, message: "Issue " + i, text: { code: "consistencyFinding", args: { cause: "Issue " + i } },
+      evidence: [], file: "src/f" + i + ".ts", line: 1, by: null, at: null, closed: false,
+    })),
+    notes: [],
+  });
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("/api/product") && !url.includes("/api/product-")) {
+      productCalls += 1;
+      return Response.json({ id: "p1", name: "Madarch", folder: "/tmp/shop" });
+    }
+    if (url.includes("/api/status")) {
+      statusCalls += 1;
+      return Response.json({ publication: pubState, fill: { state: "idle" } });
+    }
+    if (problemsBehavior === "504" && url.includes("/api/problems")) {
+      return Response.json({ error: { message: "timed out" } }, { status: 504 });
+    }
+    if (pubState === "pending" && (url.includes("/api/problems") || url.includes("/api/settings") || url.endsWith("/graphql"))) {
+      if (url.includes("/api/problems")) problems503 += 1;
+      if (url.endsWith("/graphql")) graphql503 += 1;
+      return Response.json(
+        { publication: "pending", message: "The catalogue is being published." },
+        { status: 503, headers: { "retry-after": "1", "cache-control": "no-store" } },
+      );
+    }
+    if (url.endsWith("/graphql") && typeof init?.body === "string" && init.body.includes("bootstrap")) {
+      return Response.json({
+        data: {
+          bootstrap: { ...bootstrap, templates: [...bootstrap.templates, { name: "problems", body: problemsTemplate }] },
+          navigation,
+        },
+      });
+    }
+    if (url.includes("/api/problems")) {
+      return Response.json(url.includes("count=1") ? { open: openCount, closed: 0, dismissed: 0, sections: { code: openCount, documents: 0, wiki: 0 } } : makeListing(openCount));
+    }
+    return await (originalFetch as typeof fetch)(input, init);
+  }) as typeof fetch;
+
+  window.history.pushState({}, "", "/p/problems");
+  const page = await render();
+  try {
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("3");
+
+    problemsBehavior = "504";
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: "2", catalogue: "c2" })); });
+    await settle();
+    expect(connectionState().offline).toBe(true);
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("3");
+
+    pubState = "pending";
+    problemsBehavior = "pending";
+    openCount = 7;
+    const productsBefore = productCalls;
+    const statusBefore = statusCalls;
+    await act(async () => { retryNow(); });
+    await settle();
+    expect(productCalls).toBeGreaterThan(productsBefore);
+    expect(statusCalls).toBeGreaterThan(statusBefore);
+    expect(connectionState().offline).toBe(false);
+    expect(problems503).toBe(0);
+    expect(graphql503).toBe(0);
+    expect(page.container.querySelector("[data-publication=\"pending\"]")).not.toBeNull();
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("3");
+
+    pubState = "published";
+    problemsBehavior = "ok";
+    await new Promise((resolve) => setTimeout(resolve, 1150));
+    await settle();
+    await openStream({ revision: "3", catalogue: "c3", fact: "f3", run: "r1" });
+    expect(page.container.querySelector("[data-publication]")).toBeNull();
+    expect(page.container.querySelector("[data-testid=\"nav-problems-count\"]")?.textContent).toBe("7");
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("7");
+  } finally {
+    globalThis.fetch = originalFetch;
+    reportOnline();
+    await page.close();
+  }
+}, 15_000);
+
+test("catalogue publication failed surfaces explicit message without spinning catalogue reads", async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  const problemsTemplate = readFileSync(new URL("../../../catalog/templates/pages/problems.yaml", import.meta.url), "utf8");
+  let pubState: "published" | "failed" = "published";
+  let problemsCalls = 0;
+  let graphqlQueryCalls = 0;
+
+  const makeListing = (open: number) => ({
+    open, closed: 0, dismissed: 0,
+    sections: { code: open, documents: 0, wiki: 0 },
+    categories: [{ rule: "large-file", kind: "warning", sonar: "code-smell", severity: "minor", section: "code", action: "fix", open, closed: 0, label: { en: "Large file", ru: "Большой файл" } }],
+    problems: Array.from({ length: open }, (_, i) => ({
+      id: "large-file\u0000f-" + i, identity: "f-" + i, section: "code", rule: "large-file", kind: "warning", sonar: "code-smell", severity: "minor",
+      place: { label: "src/f" + i + ".ts", href: null, key: null }, entity: null,
+      sentence: "Issue " + i, message: "Issue " + i, text: { code: "consistencyFinding", args: { cause: "Issue " + i } },
+      evidence: [], file: "src/f" + i + ".ts", line: 1, by: null, at: null, closed: false,
+    })),
+    notes: [],
+  });
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("/api/product") && !url.includes("/api/product-")) {
+      return Response.json({ id: "p1", name: "Madarch", folder: "/tmp/shop" });
+    }
+    if (url.includes("/api/status")) {
+      return Response.json({ publication: pubState, fill: { state: "idle" }, ...(pubState === "failed" ? { message: "term.yaml broken" } : {}) });
+    }
+    if (url.includes("/api/problems")) {
+      problemsCalls += 1;
+      if (pubState === "failed") {
+        return Response.json({ publication: "failed", message: "term.yaml broken" }, { status: 503 });
+      }
+      return Response.json(url.includes("count=1") ? { open: 3, closed: 0, dismissed: 0, sections: { code: 3, documents: 0, wiki: 0 } } : makeListing(3));
+    }
+    if (url.endsWith("/graphql")) {
+      if (pubState === "failed") {
+        graphqlQueryCalls += 1;
+        return Response.json({ publication: "failed", message: "term.yaml broken" }, { status: 503 });
+      }
+      if (typeof init?.body === "string" && init.body.includes("bootstrap")) {
+        return Response.json({
+          data: {
+            bootstrap: { ...bootstrap, templates: [...bootstrap.templates, { name: "problems", body: problemsTemplate }] },
+            navigation,
+          },
+        });
+      }
+    }
+    return await (originalFetch as typeof fetch)(input, init);
+  }) as typeof fetch;
+
+  window.history.pushState({}, "", "/p/problems");
+  const page = await render();
+  try {
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("3");
+    pubState = "failed";
+    const problemsBefore = problemsCalls;
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: "2", catalogue: "c2" })); });
+    await settle();
+    const problemsAfterNotice = problemsCalls;
+    const graphqlAfterNotice = graphqlQueryCalls;
+    expect(problemsAfterNotice - problemsBefore).toBeLessThanOrEqual(1);
+
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await settle();
+    expect(problemsCalls).toBe(problemsAfterNotice);
+    expect(graphqlQueryCalls).toBe(graphqlAfterNotice);
+    expect(connectionState().offline).toBe(false);
+    expect(page.container.querySelector("[data-publication=\"failed\"]")).not.toBeNull();
+    expect(page.container.querySelector("[data-testid=\"connection-banner\"]")).toBeNull();
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("3");
+  } finally {
+    globalThis.fetch = originalFetch;
+    reportOnline();
+    await page.close();
+  }
+}, 15_000);
+
+test("late pre-gate status and problems responses do not reopen the gate or overwrite newer rows", async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  const problemsTemplate = readFileSync(new URL("../../../catalog/templates/pages/problems.yaml", import.meta.url), "utf8");
+  let pubState: "published" | "pending" = "published";
+  let openCount = 3;
+  let holdStatus = false;
+  let holdSlowProblems = false;
+  const held = {
+    status: undefined as (() => void) | undefined,
+    problems: undefined as (() => void) | undefined,
+  };
+
+  const makeListing = (open: number) => ({
+    open, closed: 0, dismissed: 0,
+    sections: { code: open, documents: 0, wiki: 0 },
+    categories: [{ rule: "large-file", kind: "warning", sonar: "code-smell", severity: "minor", section: "code", action: "fix", open, closed: 0, label: { en: "Large file", ru: "Большой файл" } }],
+    problems: Array.from({ length: open }, (_, i) => ({
+      id: "large-file\u0000f-" + i, identity: "f-" + i, section: "code", rule: "large-file", kind: "warning", sonar: "code-smell", severity: "minor",
+      place: { label: "src/f" + i + ".ts", href: null, key: null }, entity: null,
+      sentence: "Issue " + i, message: "Issue " + i, text: { code: "consistencyFinding", args: { cause: "Issue " + i } },
+      evidence: [], file: "src/f" + i + ".ts", line: 1, by: null, at: null, closed: false,
+    })),
+    notes: [],
+  });
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("/api/product") && !url.includes("/api/product-")) {
+      return Response.json({ id: "p1", name: "Madarch", folder: "/tmp/shop" });
+    }
+    if (url.includes("/api/status")) {
+      if (holdStatus) {
+        holdStatus = false;
+        await new Promise<void>((resolve) => { held.status = resolve; });
+        return Response.json({ publication: "published", fill: { state: "idle" } });
+      }
+      return Response.json({ publication: pubState, fill: { state: "idle" } });
+    }
+    if (url.endsWith("/graphql")) {
+      if (pubState === "pending" && typeof init?.body === "string" && init.body.includes("GateCheck")) {
+        return Response.json({ publication: "pending", message: "Publishing catalogue." }, { status: 503, headers: { "retry-after": "1" } });
+      }
+      if (typeof init?.body === "string" && init.body.includes("bootstrap")) {
+        return Response.json({
+          data: {
+            bootstrap: { ...bootstrap, templates: [...bootstrap.templates, { name: "problems", body: problemsTemplate }] },
+            navigation,
+          },
+        });
+      }
+    }
+    if (url.includes("/api/problems")) {
+      if (holdSlowProblems && !url.includes("count=1")) {
+        holdSlowProblems = false;
+        await new Promise<void>((resolve) => { held.problems = resolve; });
+        return Response.json(makeListing(1));
+      }
+      if (pubState === "pending") {
+        return Response.json({ publication: "pending", message: "Publishing catalogue." }, { status: 503, headers: { "retry-after": "1" } });
+      }
+      return Response.json(url.includes("count=1") ? { open: openCount, closed: 0, dismissed: 0, sections: { code: openCount, documents: 0, wiki: 0 } } : makeListing(openCount));
+    }
+    return await (originalFetch as typeof fetch)(input, init);
+  }) as typeof fetch;
+
+  window.history.pushState({}, "", "/p/problems");
+  const page = await render();
+  try {
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("3");
+
+    holdStatus = true;
+    holdSlowProblems = true;
+    const staleStatusPromise = refreshFillStatus("").then(
+      () => "ok",
+      (err: unknown) => err instanceof Error ? err.message : String(err),
+    );
+    const staleProblemsPromise = readProblems("").then(
+      () => "ok",
+      (err: unknown) => err instanceof Error ? err.message : String(err),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(held.status).toBeDefined();
+    expect(held.problems).toBeDefined();
+
+    // Close gate via GraphQL 503 publication pending while pre-gate status & problems are still in flight.
+    pubState = "pending";
+    openCount = 7;
+    const gqlResult = await postQuery("", "query GateCheck { navigation { product } }", {});
+    expect(gqlResult.publication?.status).toBe("pending");
+    expect(connectionState().publication?.status).toBe("pending");
+
+    // Pre-gate status resolving "published" later must be rejected as stale and MUST NOT reopen the gate.
+    let staleStatusOutcome = "";
+    await act(async () => { held.status?.(); staleStatusOutcome = await staleStatusPromise; });
+    await settle();
+    expect(staleStatusOutcome).toBe("stale status response");
+    expect(connectionState().publication?.status).toBe("pending");
+    expect(page.container.querySelector("[data-publication=\"pending\"]")).not.toBeNull();
+
+    // Pre-gate problems resolving 200 (open: 1) later must be rejected as stale and never overwrite held rows.
+    let staleProblemsOutcome = "";
+    await act(async () => { held.problems?.(); staleProblemsOutcome = await staleProblemsPromise; });
+    await settle();
+    expect(staleProblemsOutcome).toContain("stale response");
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("3");
+
+    // Finally publish cleanly and confirm openCount=7 takes effect without stale pre-gate data overwriting it.
+    pubState = "published";
+    await act(async () => { await refreshFillStatus(""); });
+    await settle();
+    await openStream({ revision: "2", catalogue: "c2", fact: "f2", run: "r1" });
+    expect(connectionState().publication).toBeNull();
+    expect(page.container.querySelector("[data-publication]")).toBeNull();
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("7");
+  } finally {
+    held.status?.();
+    held.problems?.();
+    globalThis.fetch = originalFetch;
+    reportOnline();
+    await page.close();
+  }
+}, 15_000);

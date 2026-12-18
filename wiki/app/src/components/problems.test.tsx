@@ -18,6 +18,8 @@ const { createRoot } = await import('react-dom/client');
 const { PageView } = await import('../page.js');
 const { TooltipProvider } = await import('./ui/tooltip.js');
 const { setWikiLanguage } = await import('../i18n.js');
+const { connectionState, reportOnline, retryNow, setConnectionProbe } = await import('../connection.js');
+const { refreshFillStatus } = await import('./command.js');
 
 afterAll(() => { GlobalRegistrator.unregister(); });
 
@@ -230,3 +232,189 @@ test('collapsed categories fetch 0 details, expanded groups paginate lazily, sho
     container.remove();
   }
 }, 60_000);
+
+
+test("ProblemsSection closes shared publication gate on 503 pending without self-retrying and recovers after status published", async () => {
+  await setWikiLanguage("ru");
+  const originalFetch = globalThis.fetch;
+  let problemsCalls = 0;
+  let statusCalls = 0;
+  let pubState: "pending" | "published" = "pending";
+  (globalThis as { fetch: typeof fetch }).fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input), "http://localhost");
+    if (url.pathname.endsWith("/api/status")) {
+      statusCalls += 1;
+      return new Response(JSON.stringify({ publication: pubState, fill: { state: "idle" } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.endsWith("/api/problems")) {
+      problemsCalls += 1;
+      if (pubState === "pending") {
+        return new Response(
+          JSON.stringify({ publication: "pending", message: "The catalogue is being published." }),
+          { status: 503, headers: { "content-type": "application/json", "retry-after": "1" } },
+        );
+      }
+      return new Response(JSON.stringify(listingOf(true)), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({}), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+
+  const page = await render();
+  try {
+    expect(problemsCalls).toBe(1);
+    expect(page.container.querySelector("[data-testid=\"problems-error\"]")).toBeNull();
+    expect(connectionState().offline).toBe(false);
+    expect(connectionState().publication).toEqual({ status: "pending", message: "The catalogue is being published." });
+    expect(connectionState().publicationRetryAfterMs).toBe(1000);
+
+    // Waiting past Retry-After must not spin component-owned retries; polling status while still pending keeps the gate closed.
+    await new Promise((resolve) => setTimeout(resolve, 1150));
+    await act(async () => { await refreshFillStatus(""); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(statusCalls).toBe(1);
+    expect(connectionState().publication?.status).toBe("pending");
+    expect(problemsCalls).toBe(1);
+
+    pubState = "published";
+    await act(async () => { await refreshFillStatus(""); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(statusCalls).toBe(2);
+    expect(connectionState().publication).toBeNull();
+    expect(problemsCalls).toBe(2);
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("1");
+  } finally {
+    await page.close();
+    reportOnline({ revalidate: false });
+    globalThis.fetch = originalFetch;
+  }
+}, 15_000);
+
+test("ProblemsSection shows explicit 503 publication failed message without offline or retry loop", async () => {
+  await setWikiLanguage("ru");
+  const originalFetch = globalThis.fetch;
+  let problemsCalls = 0;
+  (globalThis as { fetch: typeof fetch }).fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input), "http://localhost");
+    if (url.pathname.endsWith("/api/problems")) {
+      problemsCalls += 1;
+      return new Response(
+        JSON.stringify({ publication: "failed", message: "Catalogue build failed on term.yaml." }),
+        { status: 503, headers: { "content-type": "application/json" } },
+      );
+    }
+    return new Response(JSON.stringify({}), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+
+  const page = await render();
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    expect(problemsCalls).toBe(1);
+    expect(connectionState().offline).toBe(false);
+    expect(connectionState().publication).toEqual({ status: "failed", message: "Catalogue build failed on term.yaml." });
+    expect(page.container.querySelector("[data-testid=\"problems-error\"]")?.textContent).toContain("Catalogue build failed on term.yaml.");
+  } finally {
+    await page.close();
+    reportOnline({ revalidate: false });
+    globalThis.fetch = originalFetch;
+  }
+}, 15_000);
+
+test("ProblemsSection preserves offline state and previous content on 504 with bounded recovery", async () => {
+  await setWikiLanguage("ru");
+  const originalFetch = globalThis.fetch;
+  const sources: { emit: (data: string) => void; close: () => void }[] = [];
+  class MockEventSource {
+    readyState = 0;
+    private readonly listeners = new Map<string, Set<(event: Event) => void>>();
+    constructor(_url: string) {
+      sources.push({
+        emit: (data: string) => {
+          const event = new MessageEvent("change", { data });
+          for (const listener of this.listeners.get("change") ?? []) listener(event);
+        },
+        close: () => { this.readyState = 2; },
+      });
+      queueMicrotask(() => {
+        if (this.readyState !== 0) return;
+        this.readyState = 1;
+        for (const listener of this.listeners.get("open") ?? []) listener(new Event("open"));
+        const init = new MessageEvent("change", { data: JSON.stringify({ revision: "1", catalogue: "c1" }) });
+        for (const listener of this.listeners.get("change") ?? []) listener(init);
+      });
+    }
+    addEventListener(type: string, listener: (event: Event) => void): void {
+      let bucket = this.listeners.get(type);
+      if (bucket === undefined) { bucket = new Set(); this.listeners.set(type, bucket); }
+      bucket.add(listener);
+    }
+    removeEventListener(type: string, listener: (event: Event) => void): void { this.listeners.get(type)?.delete(listener); }
+    close(): void { this.readyState = 2; }
+  }
+  (globalThis as { EventSource?: unknown }).EventSource = MockEventSource;
+
+  let problemsCalls = 0;
+  let probeCalls = 0;
+  let phase: "initial" | "timeout" | "recovered" = "initial";
+  (globalThis as { fetch: typeof fetch }).fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input), "http://localhost");
+    if (url.pathname.endsWith("/api/status")) {
+      if (phase === "timeout") {
+        return new Response(JSON.stringify({ error: { message: "gateway timeout" } }), { status: 504, headers: { "content-type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ publication: "published", fill: { state: "idle" } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (url.pathname.endsWith("/api/problems")) {
+      problemsCalls += 1;
+      if (phase === "initial") {
+        return new Response(JSON.stringify(listingOf(true)), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (phase === "timeout") {
+        return new Response(
+          JSON.stringify({ error: { message: "the problems did not finish within 30000 ms; open the page again to read them" } }),
+          { status: 504, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify(listingOf(false)), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({}), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+
+  const stopProbe = setConnectionProbe(async () => {
+    probeCalls += 1;
+    await refreshFillStatus("");
+  });
+  const page = await render();
+  try {
+    expect(problemsCalls).toBe(1);
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("1");
+
+    phase = "timeout";
+    await act(async () => {
+      for (const source of [...sources]) source.emit(JSON.stringify({ revision: "2", catalogue: "c2" }));
+    });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(problemsCalls).toBe(2);
+    expect(connectionState().offline).toBe(true);
+    expect(page.container.querySelector("[data-testid=\"problems-error\"]")).toBeNull();
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("1");
+
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(probeCalls).toBe(1);
+    expect(problemsCalls).toBe(2);
+    expect(connectionState().offline).toBe(true);
+
+    phase = "recovered";
+    await act(async () => { retryNow(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(probeCalls).toBe(2);
+    expect(connectionState().offline).toBe(false);
+    expect(problemsCalls).toBe(3);
+    expect(page.container.querySelector("[data-testid=\"problems-total\"]")?.textContent).toContain("0");
+  } finally {
+    stopProbe();
+    await page.close();
+    reportOnline({ revalidate: false });
+    globalThis.fetch = originalFetch;
+    (globalThis as { EventSource?: unknown }).EventSource = undefined;
+  }
+}, 15_000);

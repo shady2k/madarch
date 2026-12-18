@@ -76,7 +76,7 @@ export function PrepareSection({ context, inline = false }: { readonly context: 
   const who = picked ?? (context.variables['pluginsOnly'] === '1' ? PLUGINS_ONLY : savedWho ?? PLUGINS_ONLY);
   const pluginsOnly = who === PLUGINS_ONLY;
   const agent = pluginsOnly ? null : who;
-  const product = useCommandRead<{ readonly id: string; readonly name: string; readonly folder?: string }>('product', (signal) => readProduct(base, signal));
+  const product = useCommandRead<{ readonly id: string; readonly name: string; readonly folder?: string }>('frame-identity', (signal) => readProduct(base, signal));
   const status = useCommandRead<FillStatusAnswer>('fill-status', (signal) => readFillStatus(base, signal));
   const settings = useCommandRead<ProductSettingsAnswer>('product-settings', (signal) => readProductSettings(base, signal));
   // A fill takes no cap of its own (owner's decision, 2026-11-30): the optional pause after a spend is the product's

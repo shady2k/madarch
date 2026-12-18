@@ -20,7 +20,7 @@ import { SegmentedChoice } from './ui/segmented-choice.js';
 import { Textarea } from './ui/textarea.js';
 import { FieldLabel, ListItem, Paragraph, PlainList, Stack, Text, TextLink } from './ui/typography.js';
 import {
-  dismissProblem, isOffline, makeProblemTask, readProblems,
+  dismissProblem, isOffline, isPublicationPending, makeProblemTask, readProblems,
   useScopedChange, useCommandRead, writeAuthored,
   type Problem, type ProblemCategory, type ProblemLink, type ProblemSummary,
 } from './command.js';
@@ -28,7 +28,7 @@ import { postQuery } from '../client.js';
 import { offlineWords } from './command.js';
 import type { SectionContext } from './types.js';
 
-const message = (failure: unknown): string | null => isOffline(failure) ? null : failure instanceof Error ? failure.message : String(failure);
+const message = (failure: unknown): string | null => isOffline(failure) || isPublicationPending(failure) ? null : failure instanceof Error ? failure.message : String(failure);
 
 /** A place or entity the wiki can open; a source file's `/src` address is not a page of the new app, so its label stands. */
 function Place({ link, base, open }: { readonly link: ProblemLink; readonly base: string; readonly open: (path: string) => void }): ReactElement {
