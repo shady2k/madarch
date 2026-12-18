@@ -168,7 +168,7 @@ export async function readOutcomeUnitsIn(tx: SqlExecutor, ids: readonly number[]
       OFFSET $1 LIMIT 1
     ) AS fits`, [2 * ids.length])).rows[0]!.fits;
   const selected = selectedVertexValuesSql('system.unit', [
-    '$exists', 'unit_name', 'generation', ...fields.unit.slice(16),
+    '$exists', 'unit_name', 'generation', 'published_at', ...fields.unit.slice(16),
   ], dense ? { ids: '$1::bigint[]' } : 'SELECT DISTINCT unnest($1::bigint[]) AS id', param, fillStateSelection);
   const result = await withSpan('graph.fill.outcomes', {}, () => tx.query<{id: string; uid: string; values: Record<string, unknown>}>(`
     SELECT unit.id::text, unit.uid::text, selected.properties AS values
@@ -679,7 +679,7 @@ export async function readRunUnitsIn(tx:SqlExecutor,runId:string,currentOnly=tru
  * run's own units are its `system.unit-run` edges only, so a reader that must tell a generation this run
  * planned from one it inherited reads both — and never matches an arbitrary published unit by name.
  */
-async function runBaselineIdIn(tx: SqlExecutor, runNodeId: number): Promise<string | undefined> {
+export async function runBaselineIdIn(tx: SqlExecutor, runNodeId: number): Promise<string | undefined> {
   const targetIds = (await edgeRowsIn(tx, "system.run-target-run", "to", [runNodeId])).map(edge => edge.from);
   if (targetIds.length === 0) return undefined;
   const rows = await readRecordsIn(tx, "vertex", "system.run-target", ["role", "name"], targetIds);

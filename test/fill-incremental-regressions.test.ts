@@ -15,7 +15,8 @@ import { createPgBossQueue } from '../src/adapters/pg-boss-queue.js';
 import { prepareGraphSchema } from '../src/adapters/schemas/graph.js';
 import type { EdgeDraft, VertexDraft } from '../src/graph/contract.js';
 import { createOrchestratorSchema, queryDigest, readMembership, readProgress, writeOrchestration } from '../src/graph/fill-orchestration.js';
-import { fillEdge, readRunBaselineIdIn, readRunGraphUidIn, readRunInheritedUnitsIn, readUnit, withFillStateIn } from '../src/graph/fill-state.js';
+import { fillEdge, readRunBaselineIdIn, readRunGraphUidIn, readRunInheritedUnitsIn, readRunStatusSnapshot, readUnit, withFillStateIn } from '../src/graph/fill-state.js';
+import { readProducerOutcomes } from '../src/graph/producer-outcomes.js';
 import { FILL_DEP_INDEX_LEGACY, FILL_DEP_INDEX_STAMP } from '../src/graph/system-contract.js';
 import { newUid } from '../src/graph/uid.js';
 import { publishGraphDrafts } from '../src/graph/write.js';
@@ -158,12 +159,22 @@ describe('ALX-4580 incremental fill regressions', () => {
         expect((await driveRun(orchestrator, { runId })).run.state).toBe('succeeded');
       }
 
-      const [base2, base3] = await owner.transaction('snapshot', async tx => [
-        await readRunBaselineIdIn(tx, 'run-2'),
-        await readRunBaselineIdIn(tx, 'run-3'),
+      const [base2, base3, outcomes2Before, outcomes3Before, status2Before] = await Promise.all([
+        owner.transaction('snapshot', tx => readRunBaselineIdIn(tx, 'run-2')),
+        owner.transaction('snapshot', tx => readRunBaselineIdIn(tx, 'run-3')),
+        readProducerOutcomes(owner, { runId: 'run-2' }),
+        readProducerOutcomes(owner, { runId: 'run-3' }),
+        readRunStatusSnapshot(owner, 'run-2', 'p-noop-chain'),
       ]);
       expect(base2).toBe('run-1');
       expect(base3).toBe('run-1');
+      expect(outcomes2Before).toEqual([
+        expect.objectContaining({ runId: 'run-2', unitId: 'work/a', generation: 1, outcome: 'unchanged', producedIn: 'run-1', sourceOutcome: 'completed', produced: 1 }),
+      ]);
+      expect(outcomes3Before).toEqual([
+        expect.objectContaining({ runId: 'run-3', unitId: 'work/a', generation: 1, outcome: 'unchanged', producedIn: 'run-1', sourceOutcome: 'completed', produced: 1 }),
+      ]);
+      expect(status2Before?.producerOutcomes).toEqual(outcomes2Before);
 
       commit = 'c2';
       expect((await startRun(orchestrator, { runId: 'run-4' })).ok).toBe(true);
@@ -177,6 +188,17 @@ describe('ALX-4580 incremental fill regressions', () => {
       ]);
       expect(cov2.map(u => `${u.unitId}@${u.generation}`)).toEqual(['work/a@1']);
       expect(cov3.map(u => `${u.unitId}@${u.generation}`)).toEqual(['work/a@1']);
+
+      const [outcomes2After, outcomes3After, outcomes4] = await Promise.all([
+        readProducerOutcomes(owner, { runId: 'run-2' }),
+        readProducerOutcomes(owner, { runId: 'run-3' }),
+        readProducerOutcomes(owner, { runId: 'run-4' }),
+      ]);
+      expect(outcomes2After).toEqual(outcomes2Before);
+      expect(outcomes3After).toEqual(outcomes3Before);
+      expect(outcomes4).toEqual([
+        expect.objectContaining({ runId: 'run-4', unitId: 'work/a', generation: 2, outcome: 'completed', produced: 1 }),
+      ]);
     } finally {
       stopHeartbeat(orchestrator);
       await queue.stop();
