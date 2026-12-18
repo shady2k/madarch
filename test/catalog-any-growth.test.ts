@@ -72,11 +72,11 @@ test('adding one kind to the full starter publishes only its own field, relation
       }
     }
     // The starter has 243 dependencies from manifest kinds and 574 from catalogue-only kinds.
-    // The 404 concrete edge pairs comprise 221 other pairs, four 6 × 6 relations (parent, blocks,
+    // The 405 concrete edge pairs comprise 222 other pairs, four 6 × 6 relations (parent, blocks,
     // work.depends-on and work.discovered-from), 26 queue pairs (6 roots, 1 holder, 6 members,
     // 6 exception tasks, 1 author and 6 executors), 6 appliesTo pairs and 7 external-reference pairs.
     // The manifest also names one directed relation.
-    expect(expectedPairs.size).toBe(243 + 574 + (221 + 4 * 36 + 26 + 6 + 7) + 1);
+    expect(expectedPairs.size).toBe(243 + 574 + (222 + 4 * 36 + 26 + 6 + 7) + 1);
     expect(new Set(before.edges.map(one => JSON.stringify([one.kind, one.from.key['name'], one.to.key['name'], one.discriminator ?? ''])))).toEqual(expectedPairs);
     expect(before.edges).toHaveLength(expectedPairs.size);
 

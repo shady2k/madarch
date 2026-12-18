@@ -937,8 +937,12 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
   // Only the edge kinds the product's own catalogue declares reach the unit: a plugin's contract is wider than any one
   // product's declaration, and an edge the product does not hold has no table to be written to or read from.
   const declaredEdges = new Map(wiring.contract.edge.map((edge) => [edge.name, edge]));
-  const endpointListed = (declared: string | readonly string[], candidate: string): boolean =>
-    typeof declared === 'string' ? declared === candidate : declared.includes(candidate);
+  const endpointListed = (declared: string | readonly string[] | undefined, candidate: string): boolean =>
+    declared === undefined
+      ? true
+      : typeof declared === 'string'
+        ? declared === 'any' || declared === candidate
+        : declared.includes('any') || declared.includes(candidate);
   const edgeOutputs = (unit.plugin.contract?.edges ?? []).flatMap((edge) => {
     const declared = declaredEdges.get(edge.kind);
     if (declared === undefined) return [];

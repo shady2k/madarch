@@ -3386,8 +3386,8 @@ export async function cancelRun(orchestrator: RunControlContext, options: { read
       events.push(await appendProgressIn(tx, { runId: run.runId, at, stage: '', unitId: '', generation: null, kind: 'run-cancelling', summary: `the run is cancelling: ${options.cause}` }));
     });
     if (alreadyCancelled !== undefined) {
-      const evidence = await runEvidence(orchestrator, options.runId);
-      return { run: alreadyCancelled, cancelledUnits, refused, settlement: { run: alreadyCancelled, outcome: 'unchanged', evidence }, lapsed: false };
+      const settlement = await settleRun(orchestrator, options);
+      return { run: settlement.run, cancelledUnits, refused, settlement, lapsed: false };
     }
     // The run's live generations are read once, and each is re-read by its own id under the write it takes: a run of many
     // units costs one read of its units, not a whole read per unit under the fill's lock (ALX-2172).

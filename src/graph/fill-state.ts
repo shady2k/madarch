@@ -902,13 +902,13 @@ export async function readPinnedTextFillIncompleteIn(
     const repoPub = repositoryKind !== undefined && units.some(unit => isRepoUnit(unit) && unit.state === 'published');
     if (fileUnits.length === 0 && !repoPub) continue;
     if (fileUnits.some(unit => !isUnitComplete(unit, fileUnits))) return true;
-    if (fileUnits.length > 0 && run.state !== 'succeeded') return true;
+    if (fileUnits.length > 0 && run.state !== 'succeeded' && run.state !== 'running') return true;
     if (repoPub && fileUnits.length === 0) return true;
     // A single-vertex repair of code.file does not establish whole-pin file coverage.
     const vertexScoped = fileUnits.some(unit => unit.unitId.includes('@'))
       || (entry.row.values['has_selection'] === true && (await selection(tx, entry.row))?.vertex !== undefined);
     if (vertexScoped) continue;
-    if (fileUnits.length > 0 && run.state === 'succeeded') return false;
+    if (fileUnits.length > 0 && (run.state === 'succeeded' || run.state === 'running')) return false;
   }
   return false;
  });

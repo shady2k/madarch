@@ -122,6 +122,8 @@ async function fixture(work: (held: {
       });
     };
     const retained = async () => {
+      const repositories = await owner.run(tx => readKindAssertions(tx, 'vertex', 'code.repository', ['name'], { contract }));
+      const directories = await owner.run(tx => readKindAssertions(tx, 'vertex', 'code.directory', ['path'], { contract }));
       const files = await owner.run(tx => readKindAssertions(tx, 'vertex', 'code.file', ['path'], { contract }));
       const gitlinks = await owner.run(tx => readKindAssertions(tx, 'vertex', 'code.gitlink', [], { contract }));
       const about = await owner.run(tx => readKindAssertions(tx, 'edge', 'code.blob-about', [], { contract }));
@@ -138,16 +140,29 @@ async function fixture(work: (held: {
         }
         return held;
       });
+      const repositoryIds = new Set(repositories.map(repo => repo.id));
+      const directoryIds = new Set(directories.map(dir => dir.id));
       const fileIds = new Set(files.map(file => file.id));
       const blobIds = new Set(blobs.map(blob => blob.id));
-      const repositoryAbout = about.filter(edge => !fileIds.has(edge.to!));
+      const repositoryAbout = about.filter(edge => repositoryIds.has(edge.to!));
+      const directoryAbout = about.filter(edge => directoryIds.has(edge.to!));
       const fileAbout = about.filter(edge => fileIds.has(edge.to!));
-      console.log('disk support retained', JSON.stringify({ files: files.length, fileBlobAbout: fileAbout.length, gitlinks: gitlinks.length }));
+      console.log('disk support retained', JSON.stringify({ repositories: repositories.length, directories: directories.length, directoryBlobAbout: directoryAbout.length, files: files.length, fileBlobAbout: fileAbout.length, gitlinks: gitlinks.length }));
       return () => {
         // One inventory blob per pinned repository, and the product's own checkout is pinned to read its manifests, not
         // as code (ALX-1937): the run reads the linked repository alone, so exactly one inventory belongs to a repository.
+        expect(repositories).toHaveLength(1);
         expect(repositoryAbout).toHaveLength(1);
         expect(new Set(repositoryAbout.map(edge => edge.to)).size).toBe(1);
+        expect(blobIds.has(repositoryAbout[0]!.from!)).toBe(true);
+        expect(directories.map(dir => String(dir.key['path']))).toEqual(['src']);
+        expect(directoryAbout).toHaveLength(directories.length);
+        for (const dir of directories) {
+          const supports = directoryAbout.filter(edge => edge.to === dir.id);
+          expect(supports).toHaveLength(1);
+          expect(blobIds.has(supports[0]!.from!)).toBe(true);
+        }
+        expect(about).toHaveLength(repositoryAbout.length + directoryAbout.length + fileAbout.length);
         expect(gitlinks).toHaveLength(0);
         // The product that connected the repository stands as the source of its reference (0039, item 1), and its own
         // checkout reaches no plugin at all, so one edge names the linked repository.
@@ -261,7 +276,13 @@ test('an edited committed file retracts exactly its old file and repository inve
     expect(repositoryEdges[0]!.fromKind).toBe('code.blob');
     expect(repositoryEdges[0]!.toKind).toBe('code.repository');
     expect(before).toContainEqual(repositoryEdges[0]!);
-    for (const row of counts.filter(row => row.kind === 'code.directory' || row.kind === 'code.gitlink')) expect(row.retractions).toBe(0);
+    const directories = counts.filter(row => row.kind === 'code.directory');
+    expect(directories.reduce((sum, row) => sum + row.retractions, 0)).toBe(1);
+    expect(directories.reduce((sum, row) => sum + row.edgeRetractions, 0)).toBe(1);
+    expect(directories.flatMap(row => row.edges)).toEqual([
+      before.find(edge => edge.toKind === 'code.directory' && edge.toKey['path'] === 'src')!,
+    ]);
+    for (const row of counts.filter(row => row.kind === 'code.gitlink')) expect(row.retractions).toBe(0);
     const activeRepositoryEdges = (await held.about()).filter(edge => edge.toKind === 'code.repository');
     // The product's own checkout is no code repository of the graph (ALX-1937): the linked repository is the one held.
     expect(activeRepositoryEdges).toHaveLength(1);
