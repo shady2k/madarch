@@ -6,6 +6,10 @@ import { generatedTableName, type FieldContract, type GraphContract, type Vertex
 export const AGENT_USAGE = 'agent-usage';
 export const CHANGE_HISTORY_VERSION = 1;
 export const CHANGE_HISTORY_START = `change-history-v${CHANGE_HISTORY_VERSION}`;
+/** Schema stamp recording whether tracked-read dependency keys and zero-read unit markers cover all stored units. */
+export const FILL_DEP_INDEX_STAMP = 'fill-dep-index-state';
+export const FILL_DEP_INDEX_READY = 'indexed';
+export const FILL_DEP_INDEX_LEGACY = 'legacy';
 export const AGENT_USAGE_RUN = 'system.agent-usage-run';
 export const AGENT_USAGE_UNIT = 'system.agent-usage-unit';
 const usageText = (name: string, options: Pick<FieldContract, 'nullable' | 'lookup'> = {}): FieldContract =>

@@ -7,7 +7,12 @@ import type { ProducerRunOutcome } from '../fill/producer-outcomes.js';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import { EMPTY_CONTRACT, assertionValueTableName, type EdgeDraft, type EntityRefDraft, type GraphContract } from './contract.js';
-import { CHANGE_HISTORY_START, withAssertionContract } from './system-contract.js';
+import {
+  CHANGE_HISTORY_START,
+  FILL_DEP_INDEX_READY,
+  FILL_DEP_INDEX_STAMP,
+  withAssertionContract,
+} from './system-contract.js';
 import { withManifestContract } from './manifest-contract.js';
 import { startupBinding } from './manifest-publication.js';
 import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, boundWriteCapability, unbindWriteCapability, type GraphDrafts, type WriteCapability } from './write.js';
@@ -1302,8 +1307,9 @@ function buildAffectedProductUnitsSql(options: {
  * starts from the indexed `dependency_key` lookup (exact delta targets plus `"*"` for empty, span,
  * and broad reads) unioned with the indexed `untracked_reads` lookup (zero-read units), so PostgreSQL
  * processes rows proportional to the delta and unrestricted reads rather than total unaffected consumers.
- * Conservatively falls back to `readProductUnits` on pre-index stores that have tracked reads without
- * indexed `dependency_key` entries.
+ * Conservatively falls back to `readProductUnits` whenever the store's `fill-dep-index-state` stamp
+ * is not `'indexed'` (legacy or partially indexed upgraded stores), with a single primary-key lookup
+ * and no full table scan on the hot path.
  */
 export async function readAffectedProductUnits(
   database: FillStateSnapshotDatabase,
@@ -1311,24 +1317,15 @@ export async function readAffectedProductUnits(
 ): Promise<readonly UnitRecord[]> {
   const stageList = [...new Set(options.stages)];
   if (stageList.length === 0) return [];
-  const depKeyTable = assertionValueTableName("system.tracked-read", "vertex", "dependency_key");
-  const legacyUnindexed = await snapshotRun(here(), database, `checkDepKeyIndex(${options.product})`, async tx => {
-    const row = await withSpan("graph.fill.lookup", { "graph.kind": "system.tracked-read" }, async () =>
-      (await tx.query<{ fallback: boolean }>(
-        `SELECT (
-           NOT EXISTS (SELECT 1 FROM "${depKeyTable}" LIMIT 1)
-           AND EXISTS (SELECT 1 FROM edge WHERE entity_id = (SELECT id FROM entity WHERE name = $1) LIMIT 1)
-         ) AS fallback`,
-        ["system.tracked-read-unit"],
+  const { sql, params } = buildAffectedProductUnitsSql({ ...options, stages: stageList });
+  const indexed = await snapshotRun(here(), database, `readAffectedProductUnits(${options.product})`, async tx => {
+    const stampRow = await withSpan("graph.fill.lookup", { "graph.kind": "system.tracked-read" }, async () =>
+      (await tx.query<{ stamp: string }>(
+        `SELECT stamp FROM madarch_meta.schema_stamp WHERE name = $1`,
+        [FILL_DEP_INDEX_STAMP],
       )).rows[0],
     );
-    return row?.fallback === true;
-  });
-  if (legacyUnindexed) {
-    return await readProductUnits(database, { product: options.product, state: options.state, stages: stageList });
-  }
-  const { sql, params } = buildAffectedProductUnitsSql({ ...options, stages: stageList });
-  return await snapshotRun(here(), database, `readAffectedProductUnits(${options.product})`, async tx => {
+    if (stampRow?.stamp !== FILL_DEP_INDEX_READY) return null;
     const held = await withSpan("graph.fill.lookup", { "graph.kind": "system.unit" }, async () =>
       await tx.query<{ id: string; uid: string; key: Record<string, unknown> }>(sql, params),
     );
@@ -1344,4 +1341,8 @@ export async function readAffectedProductUnits(
     return (await unitRecords(tx, matching))
       .sort((a, b) => byCodePoint(a.unitId, b.unitId) || a.generation - b.generation);
   });
+  if (indexed === null) {
+    return await readProductUnits(database, { product: options.product, state: options.state, stages: stageList });
+  }
+  return indexed;
 }
