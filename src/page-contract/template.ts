@@ -8,7 +8,7 @@
  * composes a page) order a page's sections by one rule.
  */
 import { extname } from 'node:path';
-import { Kind, parse, type DefinitionNode, type SelectionSetNode } from 'graphql';
+import { Kind, parse, visit, type DefinitionNode, type FieldNode, type InlineFragmentNode, type SelectionSetNode } from 'graphql';
 import { isMap, isScalar, isSeq, parseDocument, type Node, type Pair } from 'yaml';
 import { byCodePoint } from '../model/order.js';
 import { COMPONENT_SCHEMAS, TEMPLATE_SCHEMA, parametersSchema, type ComponentName } from './schema.js';
@@ -599,6 +599,84 @@ export function upgradeLegacyDiagram(body: string, name: string, upgradeQuery: (
     old.set('params', { renderer: 'archify', variant: 'erd' });
   }
   return doc.toString();
+}
+
+/**
+ * Remove a set of record kind bindings from an in-memory stock template copy when the template does not carry custom
+ * hierarchy sections of its own (ALX-4533). Keeps the original YAML formatting intact.
+ */
+export function stripTemplateRecords(body: string, name: string, kinds: ReadonlySet<string>): string {
+  if (kinds.size === 0 || body.includes('relatedHierarchy')) return body;
+  const doc = parseDocument(body, { keepSourceTokens: true });
+  if (doc.errors.length > 0 || !isMap(doc.contents) || doc.get('template') !== name) return body;
+  const records = doc.get('records', true);
+  if (!isSeq(records)) return body;
+  let removed = false;
+  for (let i = records.items.length - 1; i >= 0; i -= 1) {
+    const item = records.items[i];
+    if (isScalar(item) && typeof item.value === 'string' && kinds.has(item.value)) {
+      records.items.splice(i, 1);
+      removed = true;
+    }
+  }
+  return removed ? doc.toString() : body;
+}
+
+/**
+ * Drop optional sections from a synthesized stock template whose `related(...)` edge/kind filter or inline GraphQL
+ * fragment requires schema types or edges that a minimal product manifest does not declare.
+ */
+export function pruneUnsupportedStockSections(
+  body: string,
+  supportedKinds: ReadonlySet<string>,
+  supportedTypeNames: ReadonlySet<string>,
+  supportedEdges: ReadonlySet<string>,
+): string {
+  const doc = parseDocument(body, { keepSourceTokens: true });
+  if (doc.errors.length > 0 || !isMap(doc.contents)) return body;
+  const sections = doc.get('sections', true);
+  if (!isSeq(sections)) return body;
+  let changed = false;
+  for (let i = sections.items.length - 1; i >= 0; i -= 1) {
+    const section = sections.items[i];
+    if (!isMap(section)) continue;
+    const query = section.get('query');
+    if (typeof query !== 'string' || query.trim() === '') continue;
+    let supported = true;
+    try {
+      const parsed = parse(`query Check { ${query} }`);
+      visit(parsed, {
+        InlineFragment(node: InlineFragmentNode) {
+          const typeName = node.typeCondition?.name.value;
+          if (typeName !== undefined && typeName !== 'Entity' && !supportedTypeNames.has(typeName)) {
+            supported = false;
+          }
+        },
+        Field(node: FieldNode) {
+          if (node.name.value !== 'related') return;
+          const edgeArg = node.arguments?.find((arg) => arg.name.value === 'edge')?.value;
+          if (edgeArg?.kind === 'StringValue' && !supportedEdges.has(edgeArg.value)) {
+            supported = false;
+          }
+          const kindsArg = node.arguments?.find((arg) => arg.name.value === 'kinds')?.value;
+          if (kindsArg?.kind === 'ListValue') {
+            for (const entry of kindsArg.values) {
+              if (entry.kind === 'StringValue' && !supportedKinds.has(entry.value)) {
+                supported = false;
+              }
+            }
+          }
+        },
+      });
+    } catch {
+      supported = true;
+    }
+    if (!supported) {
+      sections.items.splice(i, 1);
+      changed = true;
+    }
+  }
+  return changed ? doc.toString() : body;
 }
 
 /**

@@ -21,6 +21,7 @@ import { byCodePoint } from '../model/order.js';
 import type { TemplateFinding } from '../page-contract/validate.js';
 import { upgradeStockErd } from './stock-erd-upgrade.js';
 import { upgradeStockCatalogue } from './stock-catalogue-upgrade.js';
+import { adaptStockHierarchyTemplates } from './stock-milestone-upgrade.js';
 
 /** The template a catalogue entity's page opens when the product holds no template of its own for it. */
 export const FALLBACK_TEMPLATE = 'entity';
@@ -125,6 +126,7 @@ export async function readPublishedTemplates(executor: SqlExecutor, manifest: Ki
     bodies.set(row.name, body);
     if (read.template !== undefined) files.push(read.template);
   }
+  adaptStockHierarchyTemplates(files, bodies, findings, manifest);
   return { templates: templatesOf(files, bodies, findings), files, findings };
 }
 

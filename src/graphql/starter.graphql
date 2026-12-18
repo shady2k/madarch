@@ -228,6 +228,8 @@ type CatalogueEntity implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String!
@@ -2251,6 +2253,8 @@ interface Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -2276,6 +2280,15 @@ type EntityEdge {
   cursor: String!
   node: Entity!
   edgeId: ID
+}
+
+type EntityProblem {
+  id: ID!
+  rule: String!
+  fingerprint: String!
+  reason: String!
+  locator: String
+  relation: String!
 }
 
 type EpicContainsConnection {
@@ -2552,6 +2565,8 @@ type KindAccounting implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -2597,6 +2612,8 @@ type KindActivity implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -2644,6 +2661,8 @@ type KindActivityNode implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -2696,6 +2715,8 @@ type KindAgent implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   installation: String
@@ -2745,6 +2766,8 @@ type KindAgentSession implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   installation: String
@@ -2794,6 +2817,8 @@ type KindAgentUsage implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
@@ -2891,6 +2916,8 @@ type KindBusinessProcess implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -2942,6 +2969,8 @@ type KindC4Component implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -2991,6 +3020,8 @@ type KindChaosExperiment implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3040,6 +3071,8 @@ type KindClassDiagram implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3087,6 +3120,8 @@ type KindCodeAuthor implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3133,6 +3168,8 @@ type KindCodeBlob implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   digest: String
@@ -3177,6 +3214,8 @@ type KindCodeBroker implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3225,6 +3264,8 @@ type KindCodeChannel implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   address: String
@@ -3274,6 +3315,8 @@ type KindCodeCiJob implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3324,6 +3367,8 @@ type KindCodeCiWorkflow implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -3373,6 +3418,8 @@ type KindCodeColumn implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3433,6 +3480,8 @@ type KindCodeCommit implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   hash: String
@@ -3500,6 +3549,8 @@ type KindCodeComposeService implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3554,6 +3605,8 @@ type KindCodeContract implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -3608,6 +3661,8 @@ type KindCodeConvention implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3659,6 +3714,8 @@ type KindCodeCycle implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   level: String
@@ -3705,6 +3762,8 @@ type KindCodeDatabase implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -3757,6 +3816,8 @@ type KindCodeDebt implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -3807,6 +3868,8 @@ type KindCodeDirectory implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -3858,6 +3921,8 @@ type KindCodeDockerfile implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   baseImage: String
@@ -3906,6 +3971,8 @@ type KindCodeDocumentSection implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   anchor: String
@@ -3960,6 +4027,8 @@ type KindCodeEntryPoint implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   language: String
@@ -4007,6 +4076,8 @@ type KindCodeEnvDefinition implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   place: String
@@ -4055,6 +4126,8 @@ type KindCodeEnvVar implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -4104,6 +4177,8 @@ type KindCodeField implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -4158,6 +4233,8 @@ type KindCodeFile implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -4247,6 +4324,8 @@ type KindCodeGitlink implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -4295,6 +4374,8 @@ type KindCodeHealthEndpoint implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -4345,6 +4426,8 @@ type KindCodeImage implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   registry: String
@@ -4394,6 +4477,8 @@ type KindCodeIndex implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -4450,6 +4535,8 @@ type KindCodeInput implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -4496,6 +4583,8 @@ type KindCodeK8sDeployment implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   namespace: String
@@ -4551,6 +4640,8 @@ type KindCodeK8sService implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   namespace: String
@@ -4600,6 +4691,8 @@ type KindCodeLockfile implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -4651,6 +4744,8 @@ type KindCodeLogger implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   library: String
@@ -4700,6 +4795,8 @@ type KindCodeMakeTarget implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -4748,6 +4845,8 @@ type KindCodeManifest implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -4801,6 +4900,8 @@ type KindCodeMessage implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -4848,6 +4949,8 @@ type KindCodeMetric implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -4900,6 +5003,8 @@ type KindCodeMetricsEndpoint implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -4952,6 +5057,8 @@ type KindCodeMigration implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -4998,6 +5105,8 @@ type KindCodeModule implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5052,6 +5161,8 @@ type KindCodeNewcomerCommand implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   command: String
@@ -5100,6 +5211,8 @@ type KindCodeOperation implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5155,6 +5268,8 @@ type KindCodePackage implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   ecosystem: String
@@ -5204,6 +5319,8 @@ type KindCodePort implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   port: Int
@@ -5250,6 +5367,8 @@ type KindCodeProcess implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5300,6 +5419,8 @@ type KindCodeRepository implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5375,6 +5496,8 @@ type KindCodeRoute implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   method: String
@@ -5427,6 +5550,8 @@ type KindCodeService implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5497,6 +5622,8 @@ type KindCodeSnapshot implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   codeSnapshotCommit(first: Int, after: String): CodeSnapshotCommitConnection!
@@ -5540,6 +5667,8 @@ type KindCodeSqlBuild implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -5586,6 +5715,8 @@ type KindCodeSqlSink implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -5632,6 +5763,8 @@ type KindCodeSymbol implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5701,6 +5834,8 @@ type KindCodeTable implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5757,6 +5892,8 @@ type KindCodeTestCase implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5818,6 +5955,8 @@ type KindCodeTestQuarantine implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
@@ -5872,6 +6011,8 @@ type KindCodeTrigger implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -5924,6 +6065,8 @@ type KindComment implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   body: String
@@ -5976,6 +6119,8 @@ type KindConstitution implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   body: String
@@ -6024,6 +6169,8 @@ type KindContainerHealthCheck implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   platform: String
@@ -6083,6 +6230,8 @@ type KindCorrection implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   statement: String
@@ -6143,6 +6292,8 @@ type KindDataJob implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   namespace: String
@@ -6191,6 +6342,8 @@ type KindDataJobRun implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   startedAt: DateTime
@@ -6239,6 +6392,8 @@ type KindDataset implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   namespace: String
@@ -6286,6 +6441,8 @@ type KindDefect implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -6345,6 +6502,8 @@ type KindDocDecision implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
@@ -6407,6 +6566,8 @@ type KindDocRequirement implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
@@ -6458,6 +6619,8 @@ type KindDocRule implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -6505,6 +6668,8 @@ type KindDocTerm implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
@@ -6559,6 +6724,8 @@ type KindDocUseCase implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
@@ -6612,6 +6779,8 @@ type KindDocument implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   content: String
@@ -6667,6 +6836,8 @@ type KindDomain implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -6721,6 +6892,8 @@ type KindDomainEntity implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -6767,6 +6940,8 @@ type KindDrill implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -6816,6 +6991,8 @@ type KindEpic implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -6887,6 +7064,8 @@ type KindEvent implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
@@ -6930,6 +7109,8 @@ type KindEvidence implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   check: String
@@ -6979,6 +7160,8 @@ type KindExternalReference implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   system: String
@@ -7027,6 +7210,8 @@ type KindFeature implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -7098,6 +7283,8 @@ type KindFieldSet implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -7143,6 +7330,8 @@ type KindGuide implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -7190,6 +7379,8 @@ type KindHandoff implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   branch: String
@@ -7241,6 +7432,8 @@ type KindIamRole implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -7288,6 +7481,8 @@ type KindIdea implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   identifier: String
@@ -7339,6 +7534,8 @@ type KindIncident implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -7396,6 +7593,8 @@ type KindJobRun implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   startedAt: DateTime
@@ -7448,6 +7647,8 @@ type KindK8sAutoscaler implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7489,6 +7690,8 @@ type KindK8sConfigmap implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7530,6 +7733,8 @@ type KindK8sCronjob implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7571,6 +7776,8 @@ type KindK8sDaemonset implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7612,6 +7819,8 @@ type KindK8sIngress implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7653,6 +7862,8 @@ type KindK8sJob implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7694,6 +7905,8 @@ type KindK8sNamespace implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7735,6 +7948,8 @@ type KindK8sPod implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7776,6 +7991,8 @@ type KindK8sSecret implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7817,6 +8034,8 @@ type KindK8sStatefulset implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -7858,6 +8077,8 @@ type KindKind implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -7910,6 +8131,8 @@ type KindKnownIssue implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -7959,6 +8182,8 @@ type KindKubernetesCluster implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -8000,6 +8225,8 @@ type KindKubernetesNode implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -8041,6 +8268,8 @@ type KindLinkBehaviour implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8090,6 +8319,8 @@ type KindLinkType implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8141,6 +8372,8 @@ type KindLogicalDataModel implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8187,6 +8420,8 @@ type KindManifestCatalogue implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8234,6 +8469,8 @@ type KindManifestDependency implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8279,6 +8516,8 @@ type KindManifestField implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8324,6 +8563,8 @@ type KindManifestRelation implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8369,6 +8610,8 @@ type KindManifestWorkflow implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8414,6 +8657,8 @@ type KindManifestWorkflowStage implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8461,6 +8706,8 @@ type KindMerge implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   source: String
@@ -8512,6 +8759,8 @@ type KindMilestone implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8577,6 +8826,8 @@ type KindMlModel implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -8618,6 +8869,8 @@ type KindNativeTask implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   title: String
@@ -8703,6 +8956,8 @@ type KindNodePool implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -8744,6 +8999,8 @@ type KindOperation implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
@@ -8787,6 +9044,8 @@ type KindPageTemplate implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8832,6 +9091,8 @@ type KindPermission implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8879,6 +9140,8 @@ type KindPerson implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -8942,6 +9205,8 @@ type KindPlugin implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   installation: String
@@ -8991,6 +9256,8 @@ type KindPractice implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9042,6 +9309,8 @@ type KindPrinciple implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9093,6 +9362,8 @@ type KindProblem implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
@@ -9136,6 +9407,8 @@ type KindProcessEvent implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9186,6 +9459,8 @@ type KindProcessGateway implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9236,6 +9511,8 @@ type KindProcessStep implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9286,6 +9563,8 @@ type KindProduct implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9338,6 +9617,8 @@ type KindProductProfile implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   deployment: JSON
@@ -9396,6 +9677,8 @@ type KindProposedKind implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9453,6 +9736,8 @@ type KindQuestion implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   question: String
@@ -9518,6 +9803,8 @@ type KindQuestionSide implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   position: Int
@@ -9564,6 +9851,8 @@ type KindResponsibility implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   executorType: String
@@ -9609,6 +9898,8 @@ type KindReviewFinding implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   severity: String
@@ -9659,6 +9950,8 @@ type KindRole implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9714,6 +10007,8 @@ type KindRun implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
@@ -9757,6 +10052,8 @@ type KindRuntimeScenario implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9805,6 +10102,8 @@ type KindScenarioStep implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   order: Int
@@ -9857,6 +10156,8 @@ type KindScheduledJob implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -9907,6 +10208,8 @@ type KindScreen implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -9948,6 +10251,8 @@ type KindSetting implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
@@ -9991,6 +10296,8 @@ type KindSkill implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -10042,6 +10349,8 @@ type KindSource implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   installation: String
@@ -10091,6 +10400,8 @@ type KindStage implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -10156,6 +10467,8 @@ type KindState implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -10208,6 +10521,8 @@ type KindStateEvent implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -10254,6 +10569,8 @@ type KindStateMachine implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -10305,6 +10622,8 @@ type KindSuppression implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   rule: String
@@ -10357,6 +10676,8 @@ type KindSystemAgentJournalAttempt implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   unitName: String
@@ -10410,6 +10731,8 @@ type KindSystemAgentJournalEntry implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   position: Int
@@ -10461,6 +10784,8 @@ type KindSystemAssertion implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -10502,6 +10827,8 @@ type KindSystemAuthoredImport implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   sourcePath: String
@@ -10547,6 +10874,8 @@ type KindSystemChain implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   productName: String
@@ -10594,6 +10923,8 @@ type KindSystemContentSnapshot implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   digest: String
@@ -10639,6 +10970,8 @@ type KindSystemDisputePin implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   canonicalValue: String
@@ -10688,6 +11021,8 @@ type KindSystemDisputeQuestion implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   property: String
@@ -10739,6 +11074,8 @@ type KindSystemDisputeResolution implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   rationale: String
@@ -10786,6 +11123,8 @@ type KindSystemFillTransition implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   step: String
@@ -10845,6 +11184,8 @@ type KindSystemKindApplicability implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   state: String
@@ -10890,6 +11231,8 @@ type KindSystemMerge implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   state: String
@@ -10923,6 +11266,8 @@ type KindSystemMergeAllocation implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   direction: String
@@ -10978,6 +11323,8 @@ type KindSystemMergeQuestion implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   state: String
@@ -11023,6 +11370,8 @@ type KindSystemOperation implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   words: String
@@ -11076,6 +11425,8 @@ type KindSystemProblem implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   rule: String
@@ -11126,6 +11477,8 @@ type KindSystemProduct implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   correctionAboutOf(first: Int, after: String): CorrectionAboutConnection!
@@ -11168,6 +11521,8 @@ type KindSystemProgress implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   seq: Int
@@ -11223,6 +11578,8 @@ type KindSystemRun implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   maxUnits: BigInt
@@ -11324,6 +11681,8 @@ type KindSystemRunSelection implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   role: String
@@ -11377,6 +11736,8 @@ type KindSystemRunStage implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   stageName: String
@@ -11426,6 +11787,8 @@ type KindSystemRunTarget implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   role: String
@@ -11473,6 +11836,8 @@ type KindSystemTrackedRead implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   queryDigest: String
@@ -11526,6 +11891,8 @@ type KindSystemUnit implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   planStageName: String
@@ -11584,8 +11951,8 @@ type KindSystemUnit implements Entity {
   producerVersionAssertions: [Assertion!]!
   endState: String
   endStateAssertions: [Assertion!]!
-  problems: Int
-  problemsAssertions: [Assertion!]!
+  problemsField: Int
+  problemsFieldAssertions: [Assertion!]!
   confirmedRoots: String
   confirmedRootsAssertions: [Assertion!]!
   confirmedDeferred: String
@@ -11625,6 +11992,8 @@ type KindSystemUnitCacheVersion implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -11682,6 +12051,8 @@ type KindSystemUnread implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   repository: String
@@ -11729,6 +12100,8 @@ type KindTask implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   tracker: String
@@ -11811,6 +12184,8 @@ type KindTechnicalDebt implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   priority: String
@@ -11856,6 +12231,8 @@ type KindTechnology implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -11903,6 +12280,8 @@ type KindTestResult implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   outcome: String
@@ -11952,6 +12331,8 @@ type KindTransition implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   guard: String
@@ -11999,6 +12380,8 @@ type KindUnit implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   labelField: String
@@ -12042,6 +12425,8 @@ type KindUseCaseStep implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   order: Int
@@ -12092,6 +12477,8 @@ type KindValueSet implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -12146,6 +12533,8 @@ type KindValueSetEntry implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   value: String
@@ -12198,6 +12587,8 @@ type KindWorkOrderException implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   reason: String
@@ -12243,6 +12634,8 @@ type KindWorkReservation implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   title: String
@@ -12289,6 +12682,8 @@ type KindWorkSpan implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   step: String
@@ -12347,6 +12742,8 @@ type KindWorkflow implements Entity {
   relationCountAggregate(members: RelationProjectionStep!, fieldOwner: RelationProjectionStep!): Int!
   originalRequest: JSON
   clarifications: JSON!
+  statusWorkflow: StatusWorkflow
+  problems: [EntityProblem!]!
   backlinks(first: Int, after: String, excludeEdges: [String!]): BacklinkConnection!
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   name: String
@@ -12557,6 +12954,7 @@ type NavigationKind {
   entryId: ID
   purpose: String
   audience: [String!]
+  statusWorkflow: StatusWorkflow
 }
 
 type NavigationPurpose {
@@ -12932,6 +13330,22 @@ type RecordTemplate {
   template: String!
 }
 
+type RelatedHierarchyConnection {
+  edges: [RelatedHierarchyEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  relationLabel: String
+}
+
+type RelatedHierarchyEdge {
+  cursor: String!
+  node: Entity!
+  depth: Int!
+  viaEdge: String!
+  parentId: ID
+  group: Entity
+}
+
 type RelationProjectionConnection {
   edges: [RelationProjectionEdge!]!
   pageInfo: PageInfo!
@@ -13213,6 +13627,12 @@ type StateMachineSubjectEdge {
   discriminator: String!
   assertions: [Assertion!]!
   node: Entity!
+}
+
+type StatusWorkflow {
+  field: String!
+  statuses: [String!]!
+  satisfies: [String!]
 }
 
 type SuppressionByConnection {
@@ -14091,6 +14511,7 @@ type Query {
   fillStepChanges(run: String!, step: String!, cursor: String, context: Int, validAt: DateTime, recordedAt: DateTime): JSON
   fillPlan(selected: [String!], pluginsOnly: Boolean, context: Int, validAt: DateTime, recordedAt: DateTime): JSON
   related(id: ID!, edge: String!, inverse: Boolean = false, depth: Int = 1, kinds: [String!], where: JSON, orderBy: [RelatedOrder!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): EntityConnection!
+  relatedHierarchy(id: ID!, steps: [RelatedHierarchyStep!]!, groupKinds: [String!], includeKinds: [String!], excludeKinds: [String!], maxDepth: Int, first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): RelatedHierarchyConnection!
   relationProjection(id: ID!, mode: RelationProjectionMode!, fieldOwner: RelationProjectionStep!, members: RelationProjectionStep, link: String, linkFields: [String!], first: Int, after: String, lang: String, context: Int, validAt: DateTime, recordedAt: DateTime): RelationProjectionConnection!
 }
 
@@ -25587,7 +26008,7 @@ input KindSystemUnitPlannedAtFilter {
   _is_null: Boolean
 }
 
-input KindSystemUnitProblemsFilter {
+input KindSystemUnitProblemsFieldFilter {
   _eq: Int
   _neq: Int
   _in: [Int!]
@@ -25852,7 +26273,7 @@ input KindSystemUnitWhere {
   reason: KindSystemUnitReasonFilter
   producerVersion: KindSystemUnitProducerVersionFilter
   endState: KindSystemUnitEndStateFilter
-  problems: KindSystemUnitProblemsFilter
+  problemsField: KindSystemUnitProblemsFieldFilter
   confirmedRoots: KindSystemUnitConfirmedRootsFilter
   confirmedDeferred: KindSystemUnitConfirmedDeferredFilter
   scope: KindSystemUnitScopeFilter
@@ -26773,6 +27194,12 @@ input PackageDependsOnEdgeWhere {
   version: PackageDependsOnEdgeVersionFilter
   scope: PackageDependsOnEdgeScopeFilter
   exact: PackageDependsOnEdgeExactFilter
+}
+
+input RelatedHierarchyStep {
+  edge: String!
+  direction: RelationProjectionDirection!
+  optional: Boolean
 }
 
 input RelatedOrder {
@@ -28082,7 +28509,7 @@ enum KindSystemUnitOrderField {
   reason
   producerVersion
   endState
-  problems
+  problemsField
   confirmedRoots
   confirmedDeferred
   scope
