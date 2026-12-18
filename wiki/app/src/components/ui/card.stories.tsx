@@ -4,19 +4,26 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './car
 const meta = {
   title: 'v4/Card',
   component: Card,
+  argTypes: {
+    floating: { control: 'boolean' },
+    children: { control: 'text' },
+  },
 } satisfies Meta<typeof Card>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
-  render: () => (
-    <Card>
-      <CardHeader>
-        <CardTitle>Table: users</CardTitle>
-        <CardDescription>Columns, constraints and indexes of the entity.</CardDescription>
-      </CardHeader>
-      <CardContent>Column bodies and evidence live inside the card.</CardContent>
-    </Card>
+  args: { floating: false, children: 'Column bodies and evidence live inside the card.' },
+  render: ({ children, ...args }) => (
+    <div className="relative">
+      <Card {...args}>
+        <CardHeader>
+          <CardTitle>Table: users</CardTitle>
+          <CardDescription>Columns, constraints and indexes of the entity.</CardDescription>
+        </CardHeader>
+        <CardContent>{children}</CardContent>
+      </Card>
+    </div>
   ),
 };

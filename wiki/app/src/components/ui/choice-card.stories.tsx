@@ -5,10 +5,23 @@ import { Checkbox } from './checkbox.js';
 const meta = {
   title: 'v4/Choice Card',
   component: ChoiceCard,
+  argTypes: {
+    children: { control: 'text' },
+  },
 } satisfies Meta<typeof ChoiceCard>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  args: { children: 'Table view' },
+  render: ({ children, ...args }) => (
+    <ChoiceCard {...args}>
+      <Checkbox defaultChecked />
+      <span>{children}<ChoiceDescription>Columns, keys and indexes on one page.</ChoiceDescription></span>
+    </ChoiceCard>
+  ),
+};
 
 export const CheckedAndIdle: Story = {
   render: () => (

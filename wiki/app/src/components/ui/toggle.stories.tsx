@@ -4,10 +4,20 @@ import { Toggle } from './toggle.js';
 const meta = {
   title: 'v4/Toggle',
   component: Toggle,
+  argTypes: {
+    children: { control: 'text' },
+    pressed: { control: 'boolean' },
+    disabled: { control: 'boolean' },
+  },
 } satisfies Meta<typeof Toggle>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  args: { children: 'Wrap', pressed: false, disabled: false, 'aria-label': 'Soft wrap' },
+  render: ({ pressed, ...args }) => <Toggle key={String(pressed)} defaultPressed={pressed} {...args} />,
+};
 
 export const PressedAndIdle: Story = {
   render: () => (

@@ -4,10 +4,20 @@ import { Checkbox } from './checkbox.js';
 const meta = {
   title: 'v4/Checkbox',
   component: Checkbox,
+  argTypes: {
+    checked: { control: 'select', options:[false, true, 'indeterminate'] },
+    disabled: { control: 'boolean' },
+    required: { control: 'boolean' },
+  },
 } satisfies Meta<typeof Checkbox>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  args: { checked: false, disabled: false, 'aria-label': 'Include source files' },
+  render: ({ checked, ...args }) => <Checkbox key={String(checked)} defaultChecked={checked} {...args} />,
+};
 
 export const States: Story = {
   render: () => (

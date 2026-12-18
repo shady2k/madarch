@@ -5,12 +5,27 @@ import { Button } from './button.js';
 const meta = {
   title: 'v4/Filter Bar',
   component: FilterBar,
+  argTypes: {
+    compact: { control: 'boolean' },
+  },
 } satisfies Meta<typeof FilterBar>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
+  args: {
+    compact: false,
+    children: (
+      <>
+        <FilterField>Search<FilterSearchInput placeholder="Find a column…" /></FilterField>
+        <FilterCount>12 columns</FilterCount>
+      </>
+    ),
+  },
+};
+
+export const WithPagination: Story = {
   render: () => (
     <div style={{ maxWidth: 760 }}>
       <FilterBar>
