@@ -140,8 +140,8 @@ const meta = {
     summary: '5 shown of 5 scanned',
     height: 300,
     locale: 'en',
-    onFilters: () => undefined,
-    onLive: () => undefined,
+    onFilters: (_filters: LogViewerFilters) => undefined,
+    onLive: (_live: boolean) => undefined,
   },
   argTypes: {
     live: { control: 'boolean' },
@@ -166,7 +166,10 @@ export const Default: Story = {
       if (filters.level !== '' && entry.level !== filters.level) return false;
       if (filters.run !== '' && entry.run !== filters.run) return false;
       const needle = filters.query.trim().toLowerCase();
-      if (needle !== '' && !entry.message.toLowerCase().includes(needle)) return false;
+      if (needle !== '') {
+        const haystack = `${entry.message}\n${entry.raw ?? ''}\n${entry.detail ?? ''}`.toLowerCase();
+        if (!haystack.includes(needle)) return false;
+      }
       return true;
     }), [args.entries, filters]);
     return (
@@ -185,7 +188,7 @@ export const Default: Story = {
 export const SelectedError: Story = {
   ...Default,
   args: {
-    filters: { ...DEFAULT_FILTERS, level: 'error', query: 'pinned' },
+    filters: { ...DEFAULT_FILTERS, level: 'error', query: 'refused' },
     initialSelectedId: 'sample-3',
     summary: '1 shown of 5 scanned',
   },

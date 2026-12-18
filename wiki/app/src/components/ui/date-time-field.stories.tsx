@@ -24,7 +24,7 @@ const meta = {
     locale: 'en',
     labels: DATE_TIME_LABELS,
     testId: 'story-date-time-field',
-    onChange: () => undefined,
+    onChange: (_value: string) => undefined,
   },
   argTypes: {
     label: { control: 'text' },

@@ -19,7 +19,7 @@ const meta = {
     labelled: false,
     open: false,
     testId: 'story-choice-menu',
-    onChange: () => undefined,
+    onChange: (_value: string) => undefined,
   },
   argTypes: {
     label: { control: 'text' },

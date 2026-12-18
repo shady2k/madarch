@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { KitNarrow } from './kit-preview.js';
 import { ResponsiveContents, TableOfContents, type ContentsItem } from './table-of-contents.js';
-import { ContentsSidebar, PageSection, Paragraph, SectionTitle, Stack } from './typography.js';
+import { PageSection, Paragraph, SectionTitle, Stack } from './typography.js';
 
 const ITEMS: readonly ContentsItem[] = [
   { id: 'overview', label: 'Overview' },
@@ -77,9 +77,7 @@ export const Responsive: Story = {
           <Paragraph>Architectural decisions linked to this schema.</Paragraph>
         </PageSection>
       </Stack>
-      <ContentsSidebar>
-        <ResponsiveContents title={args.title} items={args.items} />
-      </ContentsSidebar>
+      <ResponsiveContents title={args.title} items={args.items} />
     </Stack>
   ),
 };

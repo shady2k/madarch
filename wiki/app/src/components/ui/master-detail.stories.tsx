@@ -31,7 +31,7 @@ const meta = {
     label: 'Knowledge areas',
     panel: null,
     children: null,
-    onSelect: () => undefined,
+    onSelect: (_id: string) => undefined,
   },
   argTypes: {
     selected: { control: 'select', options: ['', 'arch', 'code', 'proc'] },

@@ -22,7 +22,7 @@ const meta = {
     value: '2026-11-15T12:22:19.850Z',
     locale: 'en',
     labels: DATE_TIME_LABELS,
-    onCommit: () => undefined,
+    onCommit: (_value: string) => undefined,
     onClear: () => undefined,
   },
   argTypes: {
