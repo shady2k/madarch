@@ -995,3 +995,389 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
     return { rows, ...(candidates.length > pageLimit ? { next: page.at(-1)!.link.cursor } : {}) };
   }));
 }
+
+export interface EvidenceProblemsSummary {
+  readonly unavailable: number;
+  readonly stale: number;
+  readonly dismissed: number;
+}
+
+export type EvidenceFindingEntry =
+  | { readonly kind: 'unavailable'; readonly identity: string; readonly finding: StaleEvidence }
+  | { readonly kind: 'stale'; readonly identity: string; readonly count: number; readonly finding: StaleEvidence };
+
+export interface EvidenceFindingsPage {
+  readonly total: number;
+  readonly offset: number;
+  readonly limit: number;
+  readonly hasMore: boolean;
+  readonly items: readonly EvidenceFindingEntry[];
+}
+
+interface ClassifiedCandidate {
+  readonly link: CurrentEvidenceLink;
+  readonly key: Record<string, unknown>;
+  readonly assertion: StoredAssertion;
+  readonly locator: Record<string, unknown>;
+  readonly relation: string;
+  readonly applicability: 'stale' | 'unavailable';
+  readonly state?: import('./evidence-read.js').EvidenceState;
+}
+
+function unavailableIdentityOf(candidate: Pick<ClassifiedCandidate, 'link' | 'key' | 'assertion' | 'locator' | 'relation'>): string {
+  const evidence = {
+    target: { kind: candidate.link.target_kind, uid: candidate.link.target, key: candidate.link.target_key },
+    locator: candidate.locator,
+    relation: candidate.relation,
+  };
+  return `${candidate.link.kind}:${JSON.stringify(candidate.key)}:opinion:${candidate.assertion.id}:${JSON.stringify(evidence)}`;
+}
+
+function staleGroupKeyOf(candidate: Pick<ClassifiedCandidate, 'link' | 'key'>): string {
+  return `${candidate.link.kind}:${JSON.stringify(candidate.key)}`;
+}
+
+async function collectClassifiedEvidence(
+  tx: SqlExecutor,
+  contract: GraphContract,
+  manifest: Pick<KindsManifest, 'semanticBindings'> | undefined,
+): Promise<{
+  readonly now: string;
+  readonly selector: { readonly validAt: string; readonly recordedAt: string; readonly contexts: number[] };
+  readonly evidenceContract: GraphContract;
+  readonly support: Awaited<ReturnType<typeof import('./evidence-support.js').evidenceSupportRoles>>;
+  readonly unavailable: readonly { readonly identity: string; readonly candidate: ClassifiedCandidate }[];
+  readonly staleGroups: readonly { readonly identity: string; readonly groupKey: string; readonly count: number; readonly first: ClassifiedCandidate }[];
+}> {
+  return await withSpan('graph.evidence.classify', {}, async () => {
+  const { readPublishedManifest } = await import('./manifest-publication.js');
+  const { evidenceSupportRoles } = await import('./evidence-support.js');
+  const { readEvidenceStates } = await import('./evidence-read.js');
+  const now = new Date((await tx.query<{ now: string | Date }>('SELECT transaction_timestamp() AS now')).rows[0]!.now).toISOString();
+  const selector = { validAt: now, recordedAt: now, contexts: [1] };
+  const resolvedManifest = manifest ?? await readPublishedManifest(tx);
+  const support = evidenceSupportRoles(resolvedManifest?.semanticBindings);
+  const evidenceContract = withAssertionContract(contract);
+  const targets = await currentEvidenceTargets(tx, now);
+  if (targets.length === 0) return { now, selector, evidenceContract, support, unavailable: [], staleGroups: [] };
+  const targetStates = await readEvidenceStates(tx, evidenceContract, targets.map(target => ({
+    targetUid: target.uid, locator: null, assertion: { operation: 'assert', validTo: null },
+  })), selector, support, { includeMixedSupportTargets: true });
+  const targetInfo = new Map<string, { target: { id: string; uid: string; kind: string }; applicability: 'stale' | 'unavailable'; state: import('./evidence-read.js').EvidenceState; mixed: boolean }>();
+  const staleTargets: { id: string; uid: string; kind: string }[] = [];
+  for (const [index, target] of targets.entries()) {
+    const state = targetStates[index]!;
+    const applicability = evidenceApplicability(state, target.kind, support?.kind);
+    if (applicability === undefined) continue;
+    targetInfo.set(target.id, { target, applicability, state, mixed: false });
+    if (applicability === 'stale') staleTargets.push(target);
+  }
+  if (targetInfo.size === 0) return { now, selector, evidenceContract, support, unavailable: [], staleGroups: [] };
+  if (staleTargets.length > 0) {
+    const plainStates = await readEvidenceStates(tx, evidenceContract, staleTargets.map(target => ({
+      targetUid: target.uid, locator: null, assertion: { operation: 'assert', validTo: null },
+    })), selector, support, { includeMixedSupportTargets: false });
+    for (const [index, target] of staleTargets.entries()) {
+      if (evidenceApplicability(plainStates[index]!, target.kind, support?.kind) === undefined) {
+        targetInfo.get(target.id)!.mixed = true;
+      }
+    }
+  }
+  const possibleTargets = [...targetInfo.keys()];
+  const declarations = {
+    vertex: new Map(contract.vertex.map(kind => [kind.name, new Set(['$exists', ...kind.fields.map(field => field.name).filter(field => !kind.key.includes(field))])])),
+    edge: new Map(contract.edge.map(kind => [kind.name, new Set(['$exists', ...kind.fields.map(field => field.name)])])),
+  };
+  const rawCandidates: { link: CurrentEvidenceLink; key: Record<string, unknown>; assertion: StoredAssertion; locator: Record<string, unknown>; relation: string }[] = [];
+  const batchSize = 5_000;
+  let after: EvidencePosition | undefined;
+  while (true) {
+    const links = await currentEvidenceLinks(tx, after, batchSize, now, possibleTargets);
+    const possible = links.filter(link => declarations[link.sort].get(link.kind)?.has(link.property));
+    const requested = new Map<string, { sort: CurrentEvidenceLink['sort']; kind: string; fields: Set<string>; subjectIds: Set<number> }>();
+    for (const link of possible) {
+      const requestKey = `${link.sort}:${link.kind}`;
+      let request = requested.get(requestKey);
+      if (request === undefined) {
+        request = { sort: link.sort, kind: link.kind, fields: new Set(), subjectIds: new Set() };
+        requested.set(requestKey, request);
+      }
+      request.fields.add(link.property);
+      request.subjectIds.add(link.subject_id);
+    }
+    const requests = [...requested.values()].map(request => ({ ...request, fields: [...request.fields], subjectIds: [...request.subjectIds] }));
+    const batches = requests.length === 0 ? [] : await readKindsAssertions(tx, requests, {
+      contract, ...selector, currentValues: true, includeEvidence: false,
+    });
+    const active = new Map<string, { key: Record<string, unknown>; assertion: StoredAssertion }>();
+    for (const [index, records] of batches.entries()) for (const record of records) {
+      const key = requests[index]!.sort === 'vertex' ? record.key : { from: record.from, to: record.to, discriminator: record.discriminator };
+      for (const assertion of record.assertions) {
+        if (assertion.active && record.activeSources.includes(assertion.source)) active.set(assertion.id, { key, assertion });
+      }
+    }
+    for (const link of possible) {
+      const entry = active.get(link.assertion_uid);
+      if (entry === undefined) continue;
+      const parsed = JSON.parse(link.discriminator) as { locator: Record<string, unknown>; relation: string };
+      rawCandidates.push({ link, ...entry, locator: parsed.locator, relation: parsed.relation });
+    }
+    if (links.length < batchSize) break;
+    after = links.at(-1);
+  }
+  if (rawCandidates.length === 0) return { now, selector, evidenceContract, support, unavailable: [], staleGroups: [] };
+
+  const mixedCandidates: typeof rawCandidates = [];
+  const classified: ClassifiedCandidate[] = [];
+  for (const candidate of rawCandidates) {
+    const info = targetInfo.get(String(candidate.link.to_node));
+    if (info === undefined) continue;
+    if (info.mixed) {
+      mixedCandidates.push(candidate);
+    } else {
+      classified.push({ ...candidate, applicability: info.applicability, state: info.state });
+    }
+  }
+  if (mixedCandidates.length > 0) {
+    const mixedStates = await readEvidenceStates(tx, evidenceContract, mixedCandidates.map(candidate => ({
+      targetUid: candidate.link.target, locator: candidate.locator, assertion: candidate.assertion,
+    })), selector, support);
+    for (const [index, candidate] of mixedCandidates.entries()) {
+      const state = mixedStates[index]!;
+      const applicability = evidenceApplicability(state, candidate.link.target_kind, support?.kind);
+      if (applicability !== undefined) classified.push({ ...candidate, applicability, state });
+    }
+  }
+
+  const staleAssertions = [...new Set(classified.flatMap(candidate => {
+    const state = candidate.state;
+    return candidate.applicability === 'stale' && state?.historicalValidity !== 'invalid' && state?.availability === 'available'
+      ? [candidate.assertion.id] : [];
+  }))];
+  const supersededByCurrent = new Set<string>();
+  if (staleAssertions.length > 0 && support !== undefined && 'edgeKind' in support) {
+    const here = support.direction === 'from' ? 'from_node' : 'to_node';
+    const there = support.direction === 'from' ? 'to_node' : 'from_node';
+    const parentSpecs: { edge: string; parent_is_from: boolean }[] = [];
+    const seenSpec = new Set<string>();
+    const addSpec = (edge: string, parent_is_from: boolean): void => {
+      const specKey = `${edge}:${String(parent_is_from)}`;
+      if (!seenSpec.has(specKey)) { seenSpec.add(specKey); parentSpecs.push({ edge, parent_is_from }); }
+    };
+    for (const vertex of evidenceContract.vertex) {
+      for (const keyEdge of vertex.keyEdges ?? []) addSpec(keyEdge.edge, keyEdge.direction === 'to');
+    }
+    for (const binding of resolvedManifest?.semanticBindings?.values() ?? []) {
+      for (const [edgeRole, edgeDecl] of Object.entries(binding.edges ?? {})) {
+        if (edgeRole === 'repository' || edgeRole === 'directory' || edgeRole === 'parent') {
+          addSpec(edgeDecl.kind, edgeDecl.direction === 'to');
+        } else if (edgeRole === 'contains') {
+          addSpec(edgeDecl.kind, edgeDecl.direction === 'from');
+        }
+      }
+    }
+    const { rows: siblings } = await tx.query<{ assertion_uid: string; link_target: string; sibling_target_uid: string }>(`
+      WITH RECURSIVE parent_spec AS (
+        SELECT e.id AS entity_id, x.parent_is_from
+        FROM jsonb_to_recordset($3::jsonb) x(edge text, parent_is_from boolean)
+        JOIN entity e ON e.name = x.edge AND e.sort = 'edge'
+      ),
+      multi_evidence AS MATERIALIZED (
+        SELECT DISTINCT a.uid::text AS assertion_uid, stale_e.to_node AS stale_target, other_e.to_node AS other_target
+        FROM unnest($1::uuid[]) wanted(uid)
+        JOIN node a ON a.uid = wanted.uid
+        JOIN edge stale_e ON stale_e.from_node = a.id AND stale_e.entity_id = (SELECT id FROM entity WHERE name = 'system.assertion-evidence')
+        JOIN edge other_e ON other_e.from_node = a.id AND other_e.entity_id = stale_e.entity_id AND other_e.to_node <> stale_e.to_node
+        WHERE stale_e.discriminator NOT LIKE '{%' OR other_e.discriminator NOT LIKE '{%'
+           OR (coalesce((stale_e.discriminator::jsonb)->'index', '0'::jsonb) = coalesce((other_e.discriminator::jsonb)->'index', '0'::jsonb)
+           AND coalesce(stale_e.discriminator::jsonb->>'relation', 'supports') = coalesce(other_e.discriminator::jsonb->>'relation', 'supports'))
+      ),
+      pairs AS (
+        SELECT DISTINCT me.assertion_uid, me.stale_target::text AS link_target, other_n.uid::text AS sibling_target_uid,
+          old_sup.${there} AS old_source, new_sup.${there} AS new_source
+        FROM multi_evidence me
+        JOIN node other_n ON other_n.id = me.other_target
+        JOIN entity sup_k ON sup_k.name = $2 AND sup_k.sort = 'edge'
+        JOIN edge old_sup ON old_sup.entity_id = sup_k.id AND old_sup.${here} = me.stale_target
+        JOIN edge new_sup ON new_sup.entity_id = sup_k.id AND new_sup.${here} = me.other_target
+      ),
+      ancestors(root_id, ancestor_id, depth, path) AS (
+        SELECT DISTINCT new_source, new_source, 0, ARRAY[new_source] FROM pairs
+        UNION ALL
+        SELECT anc.root_id,
+          CASE WHEN ps.parent_is_from THEN pe.from_node ELSE pe.to_node END,
+          anc.depth + 1,
+          anc.path || CASE WHEN ps.parent_is_from THEN pe.from_node ELSE pe.to_node END
+        FROM ancestors anc
+        JOIN parent_spec ps ON TRUE
+        JOIN edge pe ON pe.entity_id = ps.entity_id
+          AND ((ps.parent_is_from AND pe.to_node = anc.ancestor_id) OR (NOT ps.parent_is_from AND pe.from_node = anc.ancestor_id))
+        WHERE anc.depth < 8
+          AND NOT (CASE WHEN ps.parent_is_from THEN pe.from_node ELSE pe.to_node END = ANY(anc.path))
+      )
+      SELECT DISTINCT p.assertion_uid, p.link_target, p.sibling_target_uid
+      FROM pairs p
+      JOIN ancestors anc ON anc.root_id = p.new_source AND anc.ancestor_id = p.old_source
+    `, [staleAssertions, support.edgeKind, JSON.stringify(parentSpecs)]);
+    if (siblings.length > 0) {
+      const uniqueTargets = [...new Set(siblings.map(row => row.sibling_target_uid))];
+      const siblingStates = await readEvidenceStates(tx, evidenceContract, uniqueTargets.map(targetUid => ({
+        targetUid, locator: null, assertion: { operation: 'assert', validTo: null },
+      })), selector, support);
+      const currentTargets = new Set(uniqueTargets.filter((_, index) => {
+        const st = siblingStates[index]!;
+        return st.currentApplicability === 'current' && st.availability === 'available';
+      }));
+      for (const row of siblings) {
+        if (currentTargets.has(row.sibling_target_uid)) {
+          supersededByCurrent.add(`${row.assertion_uid}:${row.link_target}`);
+        }
+      }
+    }
+  }
+
+  const unavailable: { identity: string; candidate: ClassifiedCandidate }[] = [];
+  const staleMap = new Map<string, { identity: string; groupKey: string; count: number; first: ClassifiedCandidate }>();
+  for (const candidate of classified) {
+    if (candidate.applicability === 'stale') {
+      if (supersededByCurrent.has(`${candidate.assertion.id}:${String(candidate.link.to_node)}`)) continue;
+      const groupKey = staleGroupKeyOf(candidate);
+      const existing = staleMap.get(groupKey);
+      if (existing === undefined) {
+        staleMap.set(groupKey, { identity: `${groupKey}:stale`, groupKey, count: 1, first: candidate });
+      } else {
+        existing.count += 1;
+      }
+      continue;
+    }
+    unavailable.push({ identity: unavailableIdentityOf(candidate), candidate });
+  }
+  return { now, selector, evidenceContract, support, unavailable, staleGroups: [...staleMap.values()] };
+  });
+}
+
+/** Exact summary counts for evidence-applicability without materializing per-link proofs or Problem rows. */
+export async function summarizeEvidenceFindings(
+  owner: DatabaseOwner,
+  contract: GraphContract,
+  options: {
+    readonly manifest?: Pick<KindsManifest, 'semanticBindings'>;
+    readonly dismissed?: ReadonlySet<string>;
+    readonly ruleId?: string;
+  } = {},
+): Promise<EvidenceProblemsSummary> {
+  const ruleId = options.ruleId ?? 'evidence-applicability';
+  const dismissed = options.dismissed ?? new Set<string>();
+  return await withSpan('graph.vanishedCurrentEvidence', {}, async () => await owner.transaction('snapshot', async tx => {
+    const collected = await collectClassifiedEvidence(tx, contract, options.manifest);
+    let unavailable = 0;
+    let stale = 0;
+    let dismissedCount = 0;
+    for (const item of collected.unavailable) {
+      if (dismissed.has(`${ruleId}\u0000${item.identity}`)) dismissedCount += 1;
+      else unavailable += 1;
+    }
+    for (const group of collected.staleGroups) {
+      if (dismissed.has(`${ruleId}\u0000${group.identity}`)) dismissedCount += 1;
+      else stale += 1;
+    }
+    return { unavailable, stale, dismissed: dismissedCount };
+  }));
+}
+
+/** Deterministic paged read of evidence-applicability rows: unavailable first, then stale, full proof only on the slice. */
+export async function pageEvidenceFindings(
+  owner: DatabaseOwner,
+  contract: GraphContract,
+  options: {
+    readonly manifest?: Pick<KindsManifest, 'semanticBindings'>;
+    readonly dismissed?: ReadonlySet<string>;
+    readonly ruleId?: string;
+    readonly offset: number;
+    readonly limit: number;
+    readonly kind?: 'unavailable' | 'stale';
+  },
+): Promise<EvidenceFindingsPage> {
+  const ruleId = options.ruleId ?? 'evidence-applicability';
+  const dismissed = options.dismissed ?? new Set<string>();
+  return await withSpan('graph.vanishedCurrentEvidence', {}, async () => await owner.transaction('snapshot', async tx => {
+    const { readEvidenceStates } = await import('./evidence-read.js');
+    const collected = await collectClassifiedEvidence(tx, contract, options.manifest);
+    type Slot =
+      | { readonly kind: 'unavailable'; readonly identity: string; readonly candidate: ClassifiedCandidate }
+      | { readonly kind: 'stale'; readonly identity: string; readonly count: number; readonly candidate: ClassifiedCandidate };
+    const unavailableSlots: Slot[] = options.kind === 'stale' ? [] : collected.unavailable
+      .filter(item => !dismissed.has(`${ruleId}\u0000${item.identity}`))
+      .sort((a, b) => byCodePoint(a.identity, b.identity))
+      .map(item => ({ kind: 'unavailable', identity: item.identity, candidate: item.candidate }));
+    const staleSlots: Slot[] = options.kind === 'unavailable' ? [] : collected.staleGroups
+      .filter(group => !dismissed.has(`${ruleId}\u0000${group.identity}`))
+      .sort((a, b) => byCodePoint(a.identity, b.identity))
+      .map(group => ({ kind: 'stale', identity: group.identity, count: group.count, candidate: group.first }));
+    const ordered = [...unavailableSlots, ...staleSlots];
+    const total = ordered.length;
+    const slice = ordered.slice(options.offset, options.offset + options.limit);
+    if (slice.length === 0) {
+      return { total, offset: options.offset, limit: options.limit, hasMore: false, items: [] };
+    }
+    const states = await readEvidenceStates(tx, collected.evidenceContract, slice.map(slot => ({
+      targetUid: slot.candidate.link.target,
+      locator: slot.candidate.locator,
+      assertion: slot.candidate.assertion,
+    })), collected.selector, collected.support);
+    const items: EvidenceFindingEntry[] = slice.map((slot, index) => {
+      const state = states[index]!;
+      const { link, key, assertion, locator, relation } = slot.candidate;
+      const finding: StaleEvidence = {
+        kind: link.kind, key, opinion: assertion.id, producer: assertion.source,
+        evidence: { target: { kind: link.target_kind, uid: link.target, key: link.target_key }, locator, relation },
+        reason: slot.kind === 'stale' ? 'the immutable evidence no longer supports the current source' : state.issues.join('; ') || 'current evidence support is unavailable',
+        applicability: slot.kind, state,
+      };
+      return slot.kind === 'stale'
+        ? { kind: 'stale', identity: slot.identity, count: slot.count, finding }
+        : { kind: 'unavailable', identity: slot.identity, finding };
+    });
+    return { total, offset: options.offset, limit: options.limit, hasMore: options.offset + slice.length < total, items };
+  }));
+}
+
+/** Targeted lookup of a single evidence-applicability finding by its identity (for dismiss / create-task). */
+export async function findEvidenceFindingByIdentity(
+  owner: DatabaseOwner,
+  contract: GraphContract,
+  options: {
+    readonly manifest?: Pick<KindsManifest, 'semanticBindings'>;
+    readonly identity: string;
+  },
+): Promise<EvidenceFindingEntry | undefined> {
+  return await withSpan('graph.vanishedCurrentEvidence', {}, async () => await owner.transaction('snapshot', async tx => {
+    const { readEvidenceStates } = await import('./evidence-read.js');
+    const collected = await collectClassifiedEvidence(tx, contract, options.manifest);
+    const matched = options.identity.endsWith(':stale')
+      ? (() => {
+          const group = collected.staleGroups.find(item => item.identity === options.identity);
+          return group === undefined ? undefined : { kind: 'stale' as const, identity: group.identity, count: group.count, candidate: group.first };
+        })()
+      : (() => {
+          const item = collected.unavailable.find(entry => entry.identity === options.identity);
+          return item === undefined ? undefined : { kind: 'unavailable' as const, identity: item.identity, candidate: item.candidate };
+        })();
+    if (matched === undefined) return undefined;
+    const [state] = await readEvidenceStates(tx, collected.evidenceContract, [{
+      targetUid: matched.candidate.link.target,
+      locator: matched.candidate.locator,
+      assertion: matched.candidate.assertion,
+    }], collected.selector, collected.support);
+    const { link, key, assertion, locator, relation } = matched.candidate;
+    const finding: StaleEvidence = {
+      kind: link.kind, key, opinion: assertion.id, producer: assertion.source,
+      evidence: { target: { kind: link.target_kind, uid: link.target, key: link.target_key }, locator, relation },
+      reason: matched.kind === 'stale' ? 'the immutable evidence no longer supports the current source' : state!.issues.join('; ') || 'current evidence support is unavailable',
+      applicability: matched.kind, state: state!,
+    };
+    return matched.kind === 'stale'
+      ? { kind: 'stale', identity: matched.identity, count: matched.count, finding }
+      : { kind: 'unavailable', identity: matched.identity, finding };
+  }));
+}

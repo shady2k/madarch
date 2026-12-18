@@ -11,7 +11,7 @@ import { EVERY_ROLE, composePage, diagramInputsOf, splitResponse, type Bootstrap
 import { basePathOf, codesOf, fetchProducts, postQuery, readBootstrap, readNavigation, type Navigation, type ProductsAnswer, type PublicationState } from './client.js';
 import { reportOffline, reportOnline, setConnectionProbe, useConnection } from './connection.js';
 import { ConnectionBanner } from './components/connection-banner.js';
-import { readProblemsCount, readProduct, readReaderSettings, saveReaderRole, kindsOnPage, useChangeStream, useCommandRead, ChangeStreamEnabled, noticeMoves, type ChangeNotice, type ProblemsCount, type ReaderSettingsAnswer } from './components/command.js';
+import { readProblemsCount, readProduct, readReaderSettings, saveReaderRole, kindsOnPage, useChangeStream, useCommandRead, ChangeStreamEnabled, noticeMoves, type ChangeNotice, type ProblemSummary, type ReaderSettingsAnswer } from './components/command.js';
 import { MissingManifest } from './components/missing-manifest.js';
 import { adoptProductLanguage, normalizeLanguage, setWikiLanguage } from './i18n.js';
 import { frameWord, FrameNavigation, FrameToolbar, PhoneNavigation } from './frame.js';
@@ -159,7 +159,7 @@ export function App(): ReactElement {
   // The run page polls its own run; the problems listing reads the whole product and would stand in its way while a
   // fill writes. Its count is read on every other page.
   const onRunPage = path.split('?')[0] === '/p/run';
-  const problems = useCommandRead<ProblemsCount>('problems-count', (signal) => readProblemsCount(base, signal), ready && streamOpened && !onRunPage);
+  const problems = useCommandRead<ProblemSummary>('problems-summary', (signal) => readProblemsCount(base, signal), ready && streamOpened && !onRunPage);
   const identity = useCommandRead<{ readonly id: string; readonly name: string }>('product', (signal) => readProduct(base, signal));
   // The products this server serves, for the top bar's switcher and the «?» of madarch's own docs.
   const products = useCommandRead<ProductsAnswer>('products', (signal) => fetchProducts(base, signal), ready);

@@ -1998,6 +1998,26 @@
       "documents": "Нужна правка документов",
       "wiki": "Нужна правка вики"
     },
+    "needsRule": {
+      "evidence-applicability": "Нужна перепроверка фактов"
+    },
+    "evidenceKind": {
+      "unavailable": "Утрата или спорная опора",
+      "stale": "Требует перепроверки"
+    },
+    "needsEvidence": {
+      "unavailable": "Проверить опору",
+      "stale": "Нужна перепроверка"
+    },
+    "evidenceBreakdown": "утрачено/спорно: {{unavailable}} · требуют перепроверки: {{stale}}",
+    "evidenceBreakdownUnavailable": "утрачено/спорно: {{unavailable}}",
+    "evidenceBreakdownStale": "требуют перепроверки: {{stale}}",
+    "evidenceFilter": {
+      "label": "Тип подтверждений",
+      "all": "Все",
+      "unavailable": "Утрачено / спорно",
+      "stale": "Требуют перепроверки"
+    },
     "answerPrompt": "Ваш ответ",
     "answerEmpty": "Напишите ответ",
     "answerSaving": "Сохраняем",

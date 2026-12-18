@@ -218,11 +218,11 @@ test('the Problems API reads a cold listing and count on the populated starter c
           await schema.text();
           const started = performance.now();
           const response = await browserFetch(`${server.url}${path}`);
-          const body = await response.json() as { open: number; problems?: { rule: string }[] };
+          const body = await response.json() as { open: number; categories?: { rule: string }[]; problems?: { rule: string }[] };
           readings.push({ path, milliseconds: Math.round(performance.now() - started), open: body.open });
           expect(response.status, JSON.stringify({ body, errors })).toBe(200);
-          if (path === '/api/problems') expect(body.problems?.some(row => row.rule === 'evidence-applicability')).toBe(true);
-          else expect(body.problems).toBeUndefined();
+          expect(body.problems).toBeUndefined();
+          if (path === '/api/problems') expect(body.categories?.some(row => row.rule === 'evidence-applicability')).toBe(true);
         } finally { await server.stop(); }
         const spans = new TraceSpanReader().read(traceFiles(knowledgeRoot)[0]!.file);
         const evidence = spans.filter(span => span.name === 'graph.vanishedCurrentEvidence');

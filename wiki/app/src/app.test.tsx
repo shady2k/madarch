@@ -2089,25 +2089,19 @@ test('problems SSE notice reloads nav-problems-count', async () => {
   }
 }, 10_000);
 
-test('late ?count=1 response from an older revision never overwrites nav-problems-count after /api/problems resolves', async () => {
+test('sidebar and /p/problems share one /api/problems?view=summary read without ?count=1 races and reload together on SSE', async () => {
   CaseSource.all.length = 0;
   globalThis.EventSource = CaseSource as unknown as typeof EventSource;
   const problemsTemplate = readFileSync(new URL('../../../catalog/templates/pages/problems.yaml', import.meta.url), 'utf8');
-  let releaseDelayedCount: ((res: Response) => void) | undefined;
   let phase = 1;
   let countRequests = 0;
-  let listingRequests = 0;
-  const problemRow = (n: number) => ({
-    id: `p-${n}`, kind: 'warning', rule: 'large-file', sonar: 'code-smell', severity: 'minor', section: 'code', action: 'fix',
-    place: { label: `src/f${n}.ts`, kind: 'demo.thing', key: `demo.thing:src/f${n}.ts`, target: { template: 'entity', kind: 'demo.thing', key: `src/f${n}.ts`, repository: null, keyEdges: null } },
-    sentence: `Issue ${n}`, message: `Issue ${n}`, text: { code: 'consistencyFinding', args: { cause: `Issue ${n}` } },
-    evidence: [], file: `src/f${n}.ts`, line: 1, by: null, at: null, closed: false,
-  });
-  const makeListing = (open: number) => ({
+  let summaryRequests = 0;
+  let detailRequests = 0;
+  const makeSummary = (open: number, revision: string) => ({
+    revision,
     open, closed: 0, dismissed: 0,
     sections: { code: open, documents: 0, wiki: 0 },
-    categories: [{ rule: 'large-file', kind: 'warning', sonar: 'code-smell', severity: 'minor', section: 'code', action: 'fix', open, closed: 0, label: { en: 'Large file', ru: 'Большой файл' } }],
-    problems: Array.from({ length: open }, (_, i) => problemRow(i + 1)),
+    categories: [{ rule: 'large-file', kind: 'warning', sonar: 'code-smell', severity: 'minor', section: 'code', count: open, open, closed: 0, label: { en: 'Large file', ru: 'Большой файл' } }],
     notes: [],
   });
   const originalFetch = globalThis.fetch;
@@ -2123,56 +2117,47 @@ test('late ?count=1 response from an older revision never overwrites nav-problem
     }
     if (url.includes('/api/problems?count=1')) {
       countRequests += 1;
-      if (phase === 1) {
-        return await new Promise<Response>((resolve) => { releaseDelayedCount = resolve; });
-      }
-      return new Response(JSON.stringify({ open: 7, closed: 0, dismissed: 0, sections: { code: 7, documents: 0, wiki: 0 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({ revision: `rev-${phase}`, open: 3, closed: 0, dismissed: 0, sections: { code: 3, documents: 0, wiki: 0 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (url.includes('/api/problems') && url.includes('rule=')) {
+      detailRequests += 1;
+      return new Response(JSON.stringify({ revision: `rev-${phase}`, rule: 'large-file', section: 'code', total: 0, offset: 0, limit: 50, hasMore: false, problems: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     if (url.includes('/api/problems')) {
-      listingRequests += 1;
-      const open = phase === 1 ? 3 : phase === 2 ? 7 : 9;
-      return new Response(JSON.stringify(makeListing(open)), { status: 200, headers: { 'content-type': 'application/json' } });
+      summaryRequests += 1;
+      const open = phase === 1 ? 7 : 9;
+      return new Response(JSON.stringify(makeSummary(open, `rev-${phase}`)), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     return await (originalFetch as typeof fetch)(input, init);
   }) as typeof fetch;
 
-  // 1. Start on root route so /api/problems?count=1 (old revision, open=3) is in flight and intentionally delayed.
   window.history.pushState({}, '', '/');
   const page = await render();
   try {
-    expect(countRequests).toBe(1);
-    expect(releaseDelayedCount).toBeDefined();
+    expect(countRequests).toBe(0);
+    expect(summaryRequests).toBe(1);
+    expect(page.container.querySelector('[data-testid="nav-problems-count"]')?.textContent).toBe('7');
 
-    // 2. Navigate to /p/problems on the newer revision (open=7): /api/problems resolves BEFORE the delayed ?count=1!
-    phase = 2;
     await act(async () => {
       const navLink = page.container.querySelector<HTMLAnchorElement>('[data-testid="nav-problems"]');
       expect(navLink).not.toBeNull();
       navLink!.click();
     });
     await settle();
-    expect(listingRequests).toBe(1);
+    // Navigating to /p/problems reuses the shared summary without a second request and loads 0 group details while collapsed.
+    expect(countRequests).toBe(0);
+    expect(summaryRequests).toBe(1);
+    expect(detailRequests).toBe(0);
     expect(page.container.querySelector('[data-testid="problems-total"]')?.textContent).toContain('7');
     expect(page.container.querySelector('[data-testid="nav-problems-count"]')?.textContent).toBe('7');
 
-    // 3. Now resolve the delayed ?count=1 response from phase 1 with stale open=3 (ignoring AbortSignal).
-    await act(async () => {
-      releaseDelayedCount!(new Response(JSON.stringify({ open: 3, closed: 0, dismissed: 0, sections: { code: 3, documents: 0, wiki: 0 } }), { status: 200, headers: { 'content-type': 'application/json' } }));
-      await Promise.resolve();
-    });
-    await settle();
-
-    // Both sidebar count and page total must remain synchronized at 7/7!
-    expect(page.container.querySelector('[data-testid="nav-problems-count"]')?.textContent).toBe('7');
-    expect(page.container.querySelector('[data-testid="problems-total"]')?.textContent).toContain('7');
-
-    // 4. An SSE fact update while viewing /p/problems reloads via /api/problems alone without starting ?count=1.
-    phase = 3;
+    // An SSE fact update reloads via one summary request and updates both sidebar and page together.
+    phase = 2;
     await act(async () => { for (const source of CaseSource.all) source.emit(JSON.stringify({ revision: '3', kinds: ['problems'] })); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
     await settle();
-    expect(countRequests).toBe(1);
-    expect(listingRequests).toBe(2);
+    expect(countRequests).toBe(0);
+    expect(summaryRequests).toBe(2);
     expect(page.container.querySelector('[data-testid="nav-problems-count"]')?.textContent).toBe('9');
     expect(page.container.querySelector('[data-testid="problems-total"]')?.textContent).toContain('9');
   } finally {

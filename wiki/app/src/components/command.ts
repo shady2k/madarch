@@ -340,7 +340,31 @@ export interface ProblemCategory {
   readonly count: number;
   readonly open: number;
   readonly closed: number;
+  readonly breakdown?: { readonly unavailable: number; readonly stale: number };
   readonly label?: Readonly<Record<string, string>>;
+}
+
+/** `GET /api/problems?view=summary`: lightweight exact summary without `problems[]`. */
+export interface ProblemSummary {
+  readonly revision: string;
+  readonly categories: readonly ProblemCategory[];
+  readonly sections: Readonly<Record<string, number>>;
+  readonly open: number;
+  readonly closed: number;
+  readonly dismissed: number;
+  readonly notes: readonly { readonly message: string; readonly textKey?: string; readonly textArgs?: Record<string, string | number> }[];
+}
+
+/** `GET /api/problems?rule=...&offset=...&limit=...`: one page of an open group. */
+export interface ProblemGroupPage {
+  readonly revision: string;
+  readonly rule: string;
+  readonly section: string | null;
+  readonly total: number;
+  readonly offset: number;
+  readonly limit: number;
+  readonly hasMore: boolean;
+  readonly problems: readonly Problem[];
 }
 
 /** `GET /api/problems`: the open problems, grouped by rule. */
@@ -356,6 +380,7 @@ export interface ProblemListing {
 
 /** The sidebar's count, from `/api/problems?count=1`. */
 export interface ProblemsCount {
+  readonly revision?: string;
   readonly open: number;
   readonly closed: number;
   readonly dismissed: number;
@@ -828,11 +853,33 @@ export const saveReaderRole = (base: string, role: string): Promise<ReaderSettin
 /** Keeps this machine's answer about running plugins without isolation. */
 export const saveReaderIsolation = (base: string, unconfined: boolean): Promise<ReaderSettingsAnswer> => command(base, '/api/settings', { method: 'POST', body: JSON.stringify({ pluginsUnconfined: unconfined }) });
 
-/** `GET /api/problems`: the open problems, grouped by rule. */
-export const readProblems = (base: string, signal?: AbortSignal): Promise<ProblemListing> => command(base, '/api/problems', signal === undefined ? {} : { signal });
+/** `GET /api/problems?view=summary` or `GET /api/problems?rule=...&offset=...&limit=...`. */
+export function readProblems(base: string, signal?: AbortSignal): Promise<ProblemSummary>;
+export function readProblems(
+  base: string,
+  query: { readonly rule: string; readonly offset: number; readonly limit: number; readonly section?: string; readonly kind?: 'unavailable' | 'stale' },
+  signal?: AbortSignal,
+): Promise<ProblemGroupPage>;
+export function readProblems(
+  base: string,
+  queryOrSignal?: AbortSignal | { readonly rule: string; readonly offset: number; readonly limit: number; readonly section?: string; readonly kind?: 'unavailable' | 'stale' },
+  maybeSignal?: AbortSignal,
+): Promise<ProblemSummary | ProblemGroupPage> {
+  if (queryOrSignal === undefined || queryOrSignal instanceof AbortSignal) {
+    return command<ProblemSummary>(base, '/api/problems?view=summary', queryOrSignal === undefined ? {} : { signal: queryOrSignal });
+  }
+  return command<ProblemGroupPage>(base, `/api/problems${searchString({
+    rule: queryOrSignal.rule,
+    offset: String(queryOrSignal.offset),
+    limit: String(queryOrSignal.limit),
+    section: queryOrSignal.section,
+    kind: queryOrSignal.kind,
+  })}`, maybeSignal === undefined ? {} : { signal: maybeSignal });
+}
 
-/** The sidebar's count: the same listing's open total, without its rows. */
-export const readProblemsCount = (base: string, signal?: AbortSignal): Promise<ProblemsCount> => command(base, '/api/problems?count=1', signal === undefined ? {} : { signal });
+/** Shared lightweight summary for sidebar badge and overview (`GET /api/problems?view=summary`). */
+export const readProblemsCount = (base: string, signal?: AbortSignal): Promise<ProblemSummary> =>
+  command<ProblemSummary>(base, '/api/problems?view=summary', signal === undefined ? {} : { signal });
 
 /** Records that a problem is not one, in the product's repository. */
 export const dismissProblem = (base: string, id: string, reason: string): Promise<unknown> => command(base, '/api/problem-dismiss', { method: 'POST', body: JSON.stringify({ id, reason }) });
