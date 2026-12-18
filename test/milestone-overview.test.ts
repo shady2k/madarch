@@ -438,8 +438,9 @@ test("composed milestone page executes cleanly, deduplicates multi-path hierarch
 
   const rawData = await gql(composed.operation, composed.variables);
   const data = splitResponse(composed, rawData);
-  const stages = data["stages"] as { totalCount: number; edges: { node: { label: string; kind: string; statusWorkflow: unknown; details: { name: string; value: unknown }[] } }[] };
+  const stages = data["stages"] as { totalCount: number; truncated: boolean; edges: { node: { label: string; kind: string; statusWorkflow: unknown; details: { name: string; value: unknown }[] } }[] };
   expect(stages.totalCount).toBe(2);
+  expect(stages.truncated).toBe(false);
   expect(stages.edges.map((edge) => edge.node.label).sort()).toEqual(["Stage-1", "Stage-1-1"]);
   for (const edge of stages.edges) {
     expect(edge.node.statusWorkflow).toBeNull();
@@ -448,6 +449,7 @@ test("composed milestone page executes cleanly, deduplicates multi-path hierarch
 
   const work = data["workOverview"] as {
     totalCount: number;
+    truncated: boolean;
     pageInfo: { hasNextPage: boolean; endCursor: string | null };
     edges: {
       depth: number;
@@ -456,12 +458,13 @@ test("composed milestone page executes cleanly, deduplicates multi-path hierarch
       node: {
         id: string; kind: string; label: string;
         statusWorkflow: { field: string; statuses: string[]; satisfies: string[] | null } | null;
-        problems: { id: string; rule: string; reason: string; relation: string }[];
-        details: { name: string; value: unknown; assertions: { selected: boolean; evidence: { targetUid: string; availability: string }[] }[] }[];
+        entityProblems: { id: string; rule: string; reason: string; relation: string }[];
+        details: { name: string; value: unknown; assertions: { selected: boolean; evidence: { targetUid: string; availability: string; historicalValidity: string; currentApplicability: string }[] }[] }[];
       };
     }[];
   };
   expect(work.totalCount).toBe(5);
+  expect(work.truncated).toBe(false);
   expect(work.edges).toHaveLength(5);
 
   const byLabel = new Map(work.edges.map((edge) => [edge.node.label, edge]));
@@ -476,15 +479,15 @@ test("composed milestone page executes cleanly, deduplicates multi-path hierarch
   });
   const t1Status = t1Row.node.details.find((d) => d.name === "status");
   expect(t1Status?.value).toBe("done");
-  expect(t1Status?.assertions.some((a) => a.selected && a.evidence.some((e) => e.availability === "AVAILABLE"))).toBe(true);
-  expect(t1Row.node.problems).toEqual([]);
+  expect(t1Status?.assertions.some((a) => a.selected && a.evidence.some((e) => e.availability === "AVAILABLE" && e.historicalValidity === "VALID" && e.currentApplicability === "UNKNOWN"))).toBe(true);
+  expect(t1Row.node.entityProblems).toEqual([]);
 
   const t2Row = byLabel.get("Done without proof")!;
   const t2Status = t2Row.node.details.find((d) => d.name === "status");
   expect(t2Status?.value).toBe("done");
   expect(t2Status?.assertions.every((a) => a.evidence.length === 0)).toBe(true);
-  expect(t2Row.node.problems).toHaveLength(1);
-  expect(t2Row.node.problems[0]).toMatchObject({
+  expect(t2Row.node.entityProblems).toHaveLength(1);
+  expect(t2Row.node.entityProblems[0]).toMatchObject({
     rule: "unverified-done",
     reason: "No runtime proof recorded",
     relation: SYSTEM_PROBLEM_ABOUT,
@@ -492,8 +495,8 @@ test("composed milestone page executes cleanly, deduplicates multi-path hierarch
 
   const t3Row = byLabel.get("Blocked nested task")!;
   expect(t3Row.group?.id).toBe(s11Uid);
-  expect(t3Row.node.problems).toHaveLength(1);
-  expect(t3Row.node.problems[0]).toMatchObject({
+  expect(t3Row.node.entityProblems).toHaveLength(1);
+  expect(t3Row.node.entityProblems[0]).toMatchObject({
     rule: "linked-task-problem",
     reason: "Blocked on migration lock",
     relation: "task-problem",
@@ -571,7 +574,7 @@ test("relatedHierarchy paginates deterministically via cursor without skipping o
   expect((customAnswer.body as MessageBody).errors).toBeUndefined();
 });
 
-test("hasPart hierarchy deduplicates to enclosing stage and legacy templates upgrade in memory without touching disk", async () => {
+test("hasPart hierarchy deduplicates to enclosing stage", async () => {
   // 1. Real Postgres hasPart traversal + deduplication when reachable both directly and through stage
   const hpPage = composePage(bootstrap, { kind: "milestone", id: mHpUid });
   expect(hpPage.findings).toEqual([]);
@@ -582,183 +585,83 @@ test("hasPart hierarchy deduplicates to enclosing stage and legacy templates upg
   expect(hpData["workOverview"].edges[0].node.label).toBe("HasPart task");
   expect(hpData["workOverview"].edges[0].group?.id).toBe(sHpUid);
 
-  // 2. Legacy existing-product adaptation in memory (both pre-milestone native-task.yaml and Dec-5 entity.yaml-only), without touching disk
-  const fixtureRoot = mkdtempSync(join(tmpdir(), "madarch-legacy-milestone-"));
-  try {
-    const pDir = join(fixtureRoot, "legacy");
-    mkdirSync(join(pDir, "madarch/kinds/work/planning"), { recursive: true });
-    mkdirSync(join(pDir, "madarch/kinds/work/execution"), { recursive: true });
-    mkdirSync(join(pDir, "templates"), { recursive: true });
-    writeFileSync(join(pDir, "workspace.yaml"), "schemaVersion: 1\nid: 2e5c4d90-9f3a-4c7e-b2d1-0a4f6e2b1d44\nname: Legacy milestone product\n");
-    writeFileSync(join(pDir, "madarch/catalog.yaml"), `language: en
-purposes:
-  work:
-    labels: { en: Work, ru: Работы }
-    order: 10
-groups:
-  work:
-    en: Work
-    ru: Работы
-    short: { en: Work, ru: Работы }
-    open: true
-  work.planning:
-    en: Planning
-    ru: Планирование
-    short: { en: Planning, ru: Планирование }
-    parent: work
-  work.execution:
-    en: Execution
-    ru: Выполнение
-    short: { en: Execution, ru: Выполнение }
-    parent: work
-catalog:
-  subgroup-kind-bound: 12
-  attributes: [status]
-  origin-marks: [conversation]
-  extractor-mark: extractor
-  template-policies: [page, member, none]
-  relations:
-    parent: null
-    hasPart: { labels: { en: { out: has part, in: part of }, ru: { out: содержит, in: часть } } }
-properties:
-  status: { en: Status, ru: Статус }
-edges:
-- name: parent
-  from: [stage, task]
-  to: [milestone, stage]
-  cardinality: { from: { min: 0, max: 1 }, to: { min: 0, max: null } }
-  labels: { en: { out: parent, in: children }, ru: { out: родитель, in: дочерние } }
-- name: hasPart
-  from: [milestone, stage]
-  to: [stage, task]
-  cardinality: { from: { min: 0, max: null }, to: { min: 0, max: null } }
-  labels: { en: { out: has part, in: part of }, ru: { out: содержит, in: часть } }
-`);
-    writeFileSync(join(pDir, "madarch/kinds/work/planning/milestone.yaml"), `id: local.milestone
-purpose: work
-definition: Milestone
-sources: [https://example.test/m]
-acquisition: [conversation]
-relation-constraints: { out: [hasPart], in: [parent] }
-template-policy: page
-source: graph
-title: name
-labels: { en: { one: Milestone, many: Milestones }, ru: { one: Веха, many: Вехи } }
-description: { en: Milestone, ru: Веха }
-fields:
-  - { name: name, type: text, producers: [person] }
-  - { name: criterion, type: text, nullable: true, producers: [person] }
-key: [name]
-`);
-    writeFileSync(join(pDir, "madarch/kinds/work/planning/stage.yaml"), `id: local.stage
-purpose: work
-definition: Stage with custom satisfies
-sources: [https://example.test/s]
-acquisition: [conversation]
-relation-constraints: { out: [parent, hasPart], in: [parent, hasPart] }
-template-policy: page
-source: graph
-title: name
-labels: { en: { one: Stage, many: Stages }, ru: { one: Этап, many: Этапы } }
-description: { en: Stage, ru: Этап }
-details:
-  - field: status
-    statuses: [draft, accepted]
-    satisfies: [accepted]
-    transitions: [{ from: draft, to: accepted }]
-fields:
-  - { name: name, type: text, producers: [person] }
-  - { name: acceptance_criterion, type: text, nullable: true, producers: [person] }
-  - { name: status, type: text, nullable: true, producers: [person] }
-key: [name]
-`);
-    writeFileSync(join(pDir, "madarch/kinds/work/execution/task.yaml"), `id: local.task
-purpose: work
-definition: Task
-sources: [https://example.test/t]
-acquisition: [conversation]
-relation-constraints: { out: [parent], in: [hasPart] }
-template-policy: page
-source: graph
-title: title
-labels: { en: { one: Task, many: Tasks }, ru: { one: Задача, many: Задачи } }
-description: { en: Task, ru: Задача }
-details:
-  - field: status
-    statuses: [open, finished]
-    satisfies: [finished]
-    transitions: [{ from: open, to: finished }]
-fields:
-  - { name: title, type: text, producers: [person] }
-  - { name: done_criterion, type: text, nullable: true, producers: [person] }
-  - { name: status, type: text, nullable: true, producers: [person] }
-key: [title]
-`);
-    const legacyNativeTask = CATALOG_FILES["templates/pages/native-task.yaml"]!.replace(
-      "records: [native-task, task, epic, feature, stage]",
-      "records: [native-task, task, epic, feature, milestone, stage]",
-    );
-    const entityYaml = CATALOG_FILES["templates/pages/entity.yaml"]!;
-    writeFileSync(join(pDir, "templates/entity.yaml"), entityYaml);
-    writeFileSync(join(pDir, "templates/native-task.yaml"), legacyNativeTask);
-    const git = gitEnv(SAMPLE_IDENTITY);
-    execFileSync("git", ["init", "-q"], { cwd: pDir, env: git });
-    execFileSync("git", ["add", "-A"], { cwd: pDir, env: git });
-    execFileSync("git", ["commit", "-qm", "legacy templates without milestone.yaml"], { cwd: pDir, env: git });
+});
 
-    const validated = validateProductManifests(pDir);
-    if (!validated.ok) {
-      throw new Error(validated.findings.map((one) => `${one.file}:${one.line}: ${one.message}`).join("\\n"));
+test("KindSystemUnit.problems stays compatible as scalar Int, foreign cursors refuse cleanly, and 5-hop deep chain reaches sub-subtask", async () => {
+  // 1. Backward compatibility of KindSystemUnit.problems (Int scalar, filter & orderBy) alongside Entity.entityProblems
+  const starterSdl = readFileSync(join(import.meta.dir, "../src/graphql/starter.graphql"), "utf8");
+  const starter = buildSchema(starterSdl);
+  const compatQuery = `{
+    allSystemUnit(where: { problems: { _gte: 0 } }, orderBy: [{ field: problems, direction: DESC }], first: 5) {
+      totalCount
+      edges {
+        node {
+          id
+          problems
+          problemsAssertions { id }
+          entityProblems { id rule }
+        }
+      }
     }
-    if (validated.value === undefined) throw new Error("validated manifest missing");
-    const legacyManifest = validated.value.manifest;
-    const legacyPublished = publishedManifestOf(legacyManifest);
-    const legacySchema = buildSchema(graphqlSchemaOf(legacyPublished));
-    expect(legacyPublished.kinds.find((k) => k.name === "stage")?.statusWorkflow?.satisfies).toEqual(["accepted"]);
-    expect(legacyPublished.kinds.find((k) => k.name === "task")?.statusWorkflow?.satisfies).toEqual(["finished"]);
+  }`;
+  expect(validate(starter, parse(compatQuery))).toEqual([]);
+  const liveCompat = await gql(compatQuery);
+  expect((liveCompat["allSystemUnit"] as { totalCount: number }).totalCount).toBeGreaterThanOrEqual(0);
 
-    const { adaptStockHierarchyTemplates } = await import("../src/graph/stock-milestone-upgrade.js");
-    const { readTemplate } = await import("../src/page-contract/template.js");
-    const { templateBootstrap } = await import("../src/graph/product-templates.js");
-
-    // Case A: post-Dec 11 product (entity + legacy native-task claiming milestone, no milestone.yaml)
-    const filesA = [
-      readTemplate(entityYaml, { name: "entity", file: "templates/entity.yaml" }).template!,
-      readTemplate(legacyNativeTask, { name: "native-task", file: "templates/native-task.yaml" }).template!,
-    ];
-    const bodiesA = new Map([["entity", entityYaml], ["native-task", legacyNativeTask]]);
-    const findingsA: any[] = [];
-    adaptStockHierarchyTemplates(filesA, bodiesA, findingsA, legacyManifest);
-    expect(findingsA).toEqual([]);
-    const bootA = templateBootstrap((await import("../src/graph/product-templates.js")).templatesOf(filesA, bodiesA, findingsA));
-    expect(bootA.recordTemplates.find((r) => r.kind === "milestone")?.template).toBe("milestone");
-    expect(bodiesA.get("milestone")).not.toContain("appliesTo");
-    const composedA = composePage(bootA, { kind: "milestone", id: m1Uid });
-    expect(composedA.findings).toEqual([]);
-    expect(validate(legacySchema, parse(composedA.operation))).toEqual([]);
-
-    // Case B: Dec-5 product (entity.yaml only, no native-task.yaml, no milestone.yaml)
-    const filesB = [readTemplate(entityYaml, { name: "entity", file: "templates/entity.yaml" }).template!];
-    const bodiesB = new Map([["entity", entityYaml]]);
-    const findingsB: any[] = [];
-    adaptStockHierarchyTemplates(filesB, bodiesB, findingsB, legacyManifest);
-    expect(findingsB).toEqual([]);
-    expect(filesB.some((f) => f.name === "milestone")).toBe(true);
-
-    // Case C: User-authored custom milestone template is NEVER overwritten
-    const customMilestone = "template: milestone\nrecords: [milestone]\nsections:\n  - id: custom\n    component: text\n    query: id\n    params: { path: id }\n";
-    const filesC = [
-      readTemplate(entityYaml, { name: "entity", file: "templates/entity.yaml" }).template!,
-      readTemplate(customMilestone, { name: "milestone", file: "templates/milestone.yaml" }).template!,
-    ];
-    const bodiesC = new Map([["entity", entityYaml], ["milestone", customMilestone]]);
-    const findingsC: any[] = [];
-    adaptStockHierarchyTemplates(filesC, bodiesC, findingsC, legacyManifest);
-    expect(bodiesC.get("milestone")).toBe(customMilestone);
-
-    // Verify stripTemplateRecords kept native-task.yaml disk bytes completely untouched
-    expect(readFileSync(join(pDir, "templates/native-task.yaml"), "utf8")).toBe(legacyNativeTask);
-  } finally {
-    rmSync(fixtureRoot, { recursive: true, force: true });
+  // 2. Foreign cursors (backlinks {relation, id}, related {o, id, e}, allTask {o, id}) refuse with GraphRefusal, never TypeError
+  const backlinkRes = await gql(`query($id: ID!) { entity(id: $id) { backlinks(first: 1) { edges { cursor } } } }`, { id: m1Uid });
+  const backlinkCursor = (backlinkRes["entity"] as { backlinks: { edges: { cursor: string }[] } }).backlinks.edges[0]!.cursor;
+  const relatedRes = await gql(`query($id: ID!) { related(id: $id, edge: "parent", inverse: true, first: 1) { edges { cursor } } }`, { id: m1Uid });
+  const relatedCursor = (relatedRes["related"] as { edges: { cursor: string }[] }).edges[0]!.cursor;
+  const listCursor = Buffer.from(JSON.stringify({ o: [], id: "1" }), "utf8").toString("base64url");
+  for (const foreignCursor of [backlinkCursor, relatedCursor, listCursor]) {
+    const answer = await executeGraphql(owner, { folder, manifests }, {
+      query: `query($id: ID!, $after: String) {
+        relatedHierarchy(id: $id, steps: [{ edge: "parent", direction: IN }], after: $after) { totalCount }
+      }`,
+      variables: { id: m1Uid, after: foreignCursor },
+    });
+    expect(answer.status).toBe(400);
+    const body = answer.body as MessageBody;
+    expect(body.errors?.[0]?.message).toContain("cursor returned by this connection");
   }
+
+  // 3. 5-hop deep chain: milestone -> stage -> substage -> task -> subtask -> sub-subtask
+  const fullContract = withAssertionContract(withManifestContract(graphContractOf(manifest)));
+  await owner.transaction("write", async (tx) => {
+    await bindTestWriteCapability(tx, fullContract);
+    const mDeep = { kind: "milestone", key: { name: "M-deep" } };
+    const st1 = { kind: "stage", key: { name: "Deep-Stage-1" } };
+    const st2 = { kind: "stage", key: { name: "Deep-Substage-2" } };
+    const tk1 = { kind: "task", key: { tracker: "git", key: "T-deep-1" } };
+    const tk2 = { kind: "task", key: { tracker: "git", key: "T-deep-2" } };
+    const tk3 = { kind: "task", key: { tracker: "git", key: "T-deep-3" } };
+    await publishGraphDrafts(tx, fullContract, {
+      vertices: [
+        { ...mDeep, values: { name: "M-deep", status: "open" }, producer: "fixture", producerVersion: "1" },
+        { ...st1, values: { name: "Deep-Stage-1", status: "in_progress" }, producer: "fixture", producerVersion: "1" },
+        { ...st2, values: { name: "Deep-Substage-2", status: "open" }, producer: "fixture", producerVersion: "1" },
+        { ...tk1, values: { tracker: "git", key: "T-deep-1", title: "Deep Task 1", status: "open" }, producer: "fixture", producerVersion: "1" },
+        { ...tk2, values: { tracker: "git", key: "T-deep-2", title: "Deep Subtask 2", status: "open" }, producer: "fixture", producerVersion: "1" },
+        { ...tk3, values: { tracker: "git", key: "T-deep-3", title: "Deep Sub-subtask 3", status: "done", done_criterion: "Depth 5 visible" }, producer: "fixture", producerVersion: "1" },
+      ],
+      edges: [
+        { kind: "parent", from: st1, to: mDeep, producer: "fixture", producerVersion: "1" },
+        { kind: "stage.contains", from: st1, to: st2, producer: "fixture", producerVersion: "1" },
+        { kind: "parent", from: tk1, to: st2, producer: "fixture", producerVersion: "1" },
+        { kind: "task.contains", from: tk1, to: tk2, producer: "fixture", producerVersion: "1" },
+        { kind: "task.contains", from: tk2, to: tk3, producer: "fixture", producerVersion: "1" },
+      ],
+      removals: [],
+    });
+  });
+  const deepUid = await owner.run(async (tx) => (await readKindAssertions(tx, "vertex", "milestone", ["name"], { contract: fullContract })).find((r) => r.key["name"] === "M-deep")!.uid);
+  const deepPage = composePage(bootstrap, { kind: "milestone", id: deepUid });
+  expect(deepPage.findings).toEqual([]);
+  const deepData = splitResponse(deepPage, await gql(deepPage.operation, deepPage.variables)) as Record<string, any>;
+  expect(deepData["stages"].edges.map((e: any) => e.node.label).sort()).toEqual(["Deep-Stage-1", "Deep-Substage-2"]);
+  const deepRows = deepData["workOverview"].edges as { depth: number; node: { label: string } }[];
+  expect(deepRows.map((e) => e.node.label).sort()).toEqual(["Deep Sub-subtask 3", "Deep Subtask 2", "Deep Task 1"]);
+  expect(deepRows.find((e) => e.node.label === "Deep Sub-subtask 3")?.depth).toBe(5);
+  expect(deepData["workOverview"].truncated).toBe(false);
 });

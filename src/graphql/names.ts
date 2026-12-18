@@ -19,7 +19,7 @@ export const SCALAR_NAMES: Readonly<Record<'text' | 'integer' | 'bigint' | 'bool
 };
 
 /** Field names the mechanism owns on every entity, and the suffixes it owns for its own fields. */
-export const RESERVED_FIELD_NAMES: readonly string[] = ['id', 'kind', 'label', 'template', 'revision', 'assertions', 'contested', 'backlinks', 'statusWorkflow', 'problems'];
+export const RESERVED_FIELD_NAMES: readonly string[] = ['id', 'kind', 'label', 'template', 'revision', 'assertions', 'contested', 'backlinks', 'statusWorkflow', 'entityProblems'];
 // Aggregate is already reserved for declarations; generated per-entity relation and assertion fields end in Of or
 // Assertions. The root's kind aggregates and CatalogueEntity.instancesAggregate use different names.
 export const RELATION_COUNT_FIELD = 'relationCountAggregate';

@@ -162,7 +162,7 @@ function entityFields(): FieldDef[] {
     { name: 'originalRequest', type: 'JSON' },
     { name: 'clarifications', type: 'JSON!' },
     { name: 'statusWorkflow', type: 'StatusWorkflow' },
-    { name: 'problems', type: '[EntityProblem!]!' },
+    { name: 'entityProblems', type: '[EntityProblem!]!' },
     { name: 'backlinks', type: 'BacklinkConnection!', args: [{ name: 'first', type: 'Int' }, { name: 'after', type: 'String' }, { name: 'excludeEdges', type: '[String!]' }] },
     { name: 'outgoing', type: 'OutgoingConnection!', args: [{ name: 'first', type: 'Int' }, { name: 'after', type: 'String' }, { name: 'excludeEdges', type: '[String!]' }] },
   ];
@@ -317,7 +317,7 @@ class Builder {
       { name: 'parentId', type: 'ID' },
       { name: 'group', type: 'Entity' },
     ]);
-    this.type('RelatedHierarchyConnection', connectionFields('RelatedHierarchyEdge'));
+    this.type('RelatedHierarchyConnection', [...connectionFields('RelatedHierarchyEdge'), { name: 'truncated', type: 'Boolean!' }]);
     this.enumeration('RelationProjectionMode', ['MEMBERS', 'NEIGHBORS']);
     this.enumeration('RelationProjectionDirection', ['IN', 'OUT']);
     this.enumeration('RelationProjectionRowType', ['BOX', 'FIELD', 'LINK']);
@@ -769,7 +769,7 @@ function renderEnum(enumeration: EnumDef): string {
  * generator never answers with a schema the running code no longer derives. Raise it whenever the SDL this module
  * derives from one catalogue changes.
  */
-export const SCHEMA_GENERATOR_VERSION = 8;
+export const SCHEMA_GENERATOR_VERSION = 9;
 
 /** The SDL of one published manifest; a name it cannot derive throws `SchemaRefusal` naming both declarations. */
 export function graphqlSchemaOf(manifest: PublishedManifest): string {

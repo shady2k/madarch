@@ -254,13 +254,13 @@ function isUsableEvidence(entry: EvidenceEntryView): boolean {
   const availability = String(entry.availability ?? '').toUpperCase();
   const historical = String(entry.historicalValidity ?? '').toUpperCase();
   const current = String(entry.currentApplicability ?? '').toUpperCase();
-  return availability !== 'UNAVAILABLE' && historical !== 'INVALID' && current !== 'STALE' && current !== 'ENDED';
+  return availability === 'AVAILABLE' && historical === 'VALID' && current === 'CURRENT';
 }
 
 function confirmationEvidenceOfRow(column: Column, row: Readonly<Record<string, unknown>>, workflow: StatusWorkflowView | null): readonly EvidenceEntryView[] {
   const candidateFields = [
-    ...(column.detailField === undefined ? [] : [column.detailField]),
     ...(workflow === null ? [] : [workflow.field]),
+    ...(column.detailField === undefined ? [] : [column.detailField]),
     ...(Array.isArray(column.detailFields) ? column.detailFields : []),
     'status',
   ];
@@ -284,7 +284,11 @@ function confirmationEvidenceOfRow(column: Column, row: Readonly<Record<string, 
   return collected;
 }
 
-function columnValue(column: Column, row: Readonly<Record<string, unknown>>): unknown {
+function columnValue(column: Column, row: Readonly<Record<string, unknown>>, context?: SectionContext): unknown {
+  if (column.detailField === 'status' && column.format === 'badge' && context !== undefined) {
+    const workflow = statusWorkflowOfRow(row, context);
+    if (workflow !== null) return detailOf(row, workflow.field)?.value;
+  }
   if (column.detailField !== undefined) return detailOf(row, column.detailField)?.value;
   if (Array.isArray(column.detailFields)) {
     for (const name of column.detailFields) {
@@ -389,14 +393,17 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const source = rowsFromSource(data, rowSource);
   const total = totalOf(connection ?? source.connection);
   const rows = connection == null ? source.rows : edgesOf(connection);
-  const next = nextOf(connection ?? source.connection);
+  const activeConnection = connection ?? source.connection;
+  const next = nextOf(activeConnection);
+  const isTruncated = typeof activeConnection === 'object' && activeConnection !== null && !Array.isArray(activeConnection)
+    && (activeConnection as Record<string, unknown>)['truncated'] === true;
   const rawDeclared = (Array.isArray(section.params['columns']) ? section.params['columns'] : []) as Column[];
   const declared = section.params['autoColumns'] === true ? deriveAutoColumns(rawDeclared, rows, language) : rawDeclared;
   const [qualified, setQualified] = useState<Record<string, string>>({});
   // The rows each visited page held: a template may ask `first: 20` while the component's own default is 50, so the
   // summary counts what the connection answered rather than what a parameter guessed.
   const [sizes, setSizes] = useState<number[]>([]);
-  const targetIds = [...new Set(declared.filter(column => column.qualifyByTrail === true).flatMap(column => rows.flatMap(row => edgesOf(columnValue(column, row)).flatMap(edge => {
+  const targetIds = [...new Set(declared.filter(column => column.qualifyByTrail === true).flatMap(column => rows.flatMap(row => edgesOf(columnValue(column, row, context)).flatMap(edge => {
     const node = (edge['node'] ?? edge) as Record<string, unknown>;
     const target = (node['node'] ?? node) as Record<string, unknown>;
     return typeof target['id'] === 'string' ? [target['id']] : [];
@@ -427,7 +434,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
     // whose CHECK stands while its type is empty stays (ALX-3037).
     return rows.some(row => column.format === 'badges'
       ? badgeLabels(column, row, language).length > 0
-      : (column.format === 'links' || column.format === 'chips' ? edgesOf(columnValue(column, row)).length > 0 || nextOf(columnValue(column, row)).hasNext || totalOf(columnValue(column, row)) > 0 : hasValue(columnValue(column, row)))
+      : (column.format === 'links' || column.format === 'chips' ? edgesOf(columnValue(column, row, context)).length > 0 || nextOf(columnValue(column, row, context)).hasNext || totalOf(columnValue(column, row, context)) > 0 : hasValue(columnValue(column, row, context)))
         || (column.parts ?? []).some(part => hasValue(at(row, part.path)))
         || (column.entityPath !== undefined && hasValue(at(row, column.entityPath))));
   });
@@ -532,7 +539,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   const body: ReactNode[][] = rows.map((row) => {
     const href = hrefOf(row) ?? (rowSource === undefined ? undefined : source.links.get(row[rowSource.key]));
     return columns.map((column, index) => {
-      const value = columnValue(column, row);
+      const value = columnValue(column, row, context);
       if (column.format === 'source-link' && column.sourceRepository !== undefined) {
         return <AssertionSourceLink context={context} assertions={value} trail={at(data, column.sourceRepository.trailPath)} repositoryKind={column.sourceRepository.kind} />;
       }
@@ -605,7 +612,9 @@ export function TableSection({ context }: { readonly context: SectionContext }):
                 ? <Badge variant="key">{t('knowledge.evidence.stale')}</Badge>
                 : curr === 'ENDED'
                   ? <Badge variant="key">{t('knowledge.evidence.ended')}</Badge>
-                  : null;
+                  : (avail !== 'AVAILABLE' || hist !== 'VALID' || curr !== 'CURRENT')
+                    ? <Badge variant="key">{t('knowledge.evidence.unknown')}</Badge>
+                    : null;
           const node = addr !== undefined
             ? <TextLink href={context.base + addr} {...follow(context.open, context.base + addr)}>{label}</TextLink>
             : (locText !== undefined && column.sourceRepositoryKind !== undefined
@@ -723,7 +732,7 @@ export function TableSection({ context }: { readonly context: SectionContext }):
   // The range on screen is bounded by what the graph says the list holds, whatever a page's own rows suggest (ALX-3114).
   const upTo = total > before ? Math.min(before + rows.length, total) : before + rows.length;
   // The connection's own paging state decides: a page before this one or a next page makes a pager.
-  const paged = canPage && (page > 0 || next.hasNext);
+  const paged = canPage && (page > 0 || next.hasNext || isTruncated);
   const searchProps = {
     value: filterText,
     type: 'search' as const,
@@ -939,13 +948,14 @@ export function TableSection({ context }: { readonly context: SectionContext }):
           <Paragraph data-testid="table-empty">{localized(section.params['emptyText'], language) ?? t('knowledge.tableEmpty')}</Paragraph>
         )
       ) : null}
+      {isTruncated ? <Paragraph small tone="muted" data-testid="table-truncated">{t('knowledge.tableTruncated', { shown: total })}</Paragraph> : null}
       {rows.length === 0 || !paged ? null : (
         <PaginationBar>
-          <PaginationSummary data-testid="pagination-summary">{`${String(before + 1)}–${String(upTo)} / ${new Intl.NumberFormat(language).format(total)}`}</PaginationSummary>
+          <PaginationSummary data-testid="pagination-summary">{`${String(before + 1)}–${String(upTo)} / ${new Intl.NumberFormat(language).format(total)}${isTruncated ? '+' : ''}`}</PaginationSummary>
           {canPage ? (
             <>
               <Button size="icon-sm" aria-label={t('knowledge.previousPage')} disabled={page === 0 || context.busy} disabledReason={context.busy ? t('common.loading') : t('common.firstPage')} onClick={() => { askPage(cursors[page - 1], page - 1); }}>{t('common.previousSymbol')}</Button>
-              <Button size="icon-sm" aria-label={t('knowledge.nextPage')} disabled={!next.hasNext || context.busy} disabledReason={context.busy ? t('common.loading') : t('common.lastPage')} onClick={() => { askPage(next.cursor, page + 1); }}>{t('common.nextSymbol')}</Button>
+              <Button size="icon-sm" aria-label={t('knowledge.nextPage')} disabled={!next.hasNext || context.busy} disabledReason={context.busy ? t('common.loading') : (isTruncated ? t('knowledge.tableTruncatedLastPage') : t('common.lastPage'))} onClick={() => { askPage(next.cursor, page + 1); }}>{t('common.nextSymbol')}</Button>
             </>
           ) : null}
         </PaginationBar>

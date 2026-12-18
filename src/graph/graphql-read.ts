@@ -24,7 +24,7 @@ import { activeExistenceSql, activeSubjectsSql, assertionRevision, assertionSele
 import type { DevelopmentLinkProof } from './door-contract.js';
 import { listDisputeSlots, loadResolutionAssertion, scopedDisputeAnchorsSql, type DisputeSlot, type DisputeSlotScope } from './dispute-read.js';
 import { contextLayers } from './context.js';
-import { mergedEdgeCandidatesSql } from './merge-candidates.js';
+import { mergedEdgeCandidatesForKindsSql, mergedEdgeCandidatesSql } from './merge-candidates.js';
 import { evidenceSupportRoles } from './evidence-support.js';
 import { readEvidenceStates, type EvidenceState } from './evidence-read.js';
 import { identityDisplayFields, OWNER_DISPLAY_LABEL_VERSION, OWNER_RUSSIAN_GENITIVE, PERSON_DISPLAY_LABEL_VERSION, SYSTEM_PROBLEM, SYSTEM_PROBLEM_ABOUT, SYSTEM_QUESTION, withAssertionContract, vertexKindPresentSql, edgeKindPresentSql } from './system-contract.js';
@@ -202,6 +202,36 @@ interface RelatedQuestion {
   readonly orderBy?: readonly Readonly<Record<string, unknown>>[];
   readonly first: number;
   readonly after?: string | null;
+}
+
+interface TraversalStepSpec {
+  readonly edge: string;
+  readonly direction: 'IN' | 'OUT';
+  readonly viaOrder: number;
+  readonly edgeDecl: PublishedEdge;
+}
+
+interface TraversedNodeRow {
+  readonly nodeId: string;
+  readonly uid: string;
+  readonly key: unknown;
+  readonly entity: string;
+  readonly depth: number;
+  readonly viaEdge: string;
+  readonly viaOrder: number;
+  readonly edgeId: string;
+  readonly parentId: string | null;
+  readonly parentUid: string | null;
+  readonly groupId: string | null;
+  readonly groupUid: string | null;
+  readonly groupKey: unknown;
+  readonly groupEntity: string | null;
+}
+
+interface TraversalBatchResult {
+  readonly originFound: boolean;
+  readonly nodes: readonly TraversedNodeRow[];
+  readonly truncated: boolean;
 }
 
 /** A parameterised statement under construction. */
@@ -426,6 +456,7 @@ export class ReadContext {
 
   /** The rows of one `related` question per entity, and the questions waiting for the shared statement (madarch-47vw.18). */
   private readonly relatedCache = new Map<string, Map<string, { links: RelatedLink[]; total: number }>>();
+  private readonly hierarchyWalkCache = new Map<string, Promise<TraversalBatchResult>>();
   private relatedQueue: Map<string, { question: RelatedQuestion; uids: Set<string>; lang?: string }> | undefined;
   private relatedFlush: Promise<void> | undefined;
 
@@ -630,7 +661,7 @@ export class ReadContext {
     if (name === 'trail') return this.trailOf(entity);
     if (name === 'origin') return this.originOf(entity);
     if (name === 'statusWorkflow') return this.statusWorkflowOf(entity.kind);
-    if (name === 'problems') return this.problemsOf(entity);
+    if (name === 'entityProblems') return this.problemsOf(entity);
     if (name === 'backlinks') return this.backlinks(entity, args);
     if (name === 'outgoing') return this.outgoing(entity, args);
     if (name === 'related') return this.related({ ...args, id: entity.uid }, entity.lang);
@@ -2195,23 +2226,19 @@ export class ReadContext {
       const activeProblem = this.active('vertex', 'p', new Set([SYSTEM_PROBLEM]));
       const branches: string[] = [];
       if (this.problemSurfacePresent.about) {
-        branches.push(`SELECT e.to_node AS target_id, en.name AS relation, p.id::text AS problem_id, p.uid::text AS problem_uid
-          FROM ${this.effectiveEdges()} e
-          JOIN entity en ON en.id = e.entity_id
+        const aboutEdges = this.adjacentEdgesSql(sql, `SELECT unnest(${targets}) AS id`, targets, 'to_node', [SYSTEM_PROBLEM_ABOUT]);
+        branches.push(`SELECT e.to_node AS target_id, e.edge_name AS relation, p.id::text AS problem_id, p.uid::text AS problem_uid
+          FROM (${aboutEdges}) e
           JOIN node p ON p.id = ${this.canonicalNode('e.from_node')}
-          WHERE e.to_node = ANY(${targets})
-            AND en.name = ${sql.param(SYSTEM_PROBLEM_ABOUT, '::text')}
-            AND ${this.active('edge', 'e', new Set([SYSTEM_PROBLEM_ABOUT]))}
+          WHERE ${this.active('edge', 'e', new Set([SYSTEM_PROBLEM_ABOUT]))}
             AND ${activeProblem}`);
       }
       if (outboundEdges.length > 0) {
-        branches.push(`SELECT e.from_node AS target_id, en.name AS relation, p.id::text AS problem_id, p.uid::text AS problem_uid
-          FROM ${this.effectiveEdges()} e
-          JOIN entity en ON en.id = e.entity_id
+        const outboundSql = this.adjacentEdgesSql(sql, `SELECT unnest(${targets}) AS id`, targets, 'from_node', outboundEdges);
+        branches.push(`SELECT e.from_node AS target_id, e.edge_name AS relation, p.id::text AS problem_id, p.uid::text AS problem_uid
+          FROM (${outboundSql}) e
           JOIN node p ON p.id = ${this.canonicalNode('e.to_node')}
-          WHERE e.from_node = ANY(${targets})
-            AND en.name = ANY(${sql.param(outboundEdges, '::text[]')})
-            AND ${this.active('edge', 'e', new Set(outboundEdges))}
+          WHERE ${this.active('edge', 'e', new Set(outboundEdges))}
             AND ${activeProblem}`);
       }
       if (branches.length === 0) {
@@ -3537,20 +3564,339 @@ export class ReadContext {
    * edges that leave those nodes, so a loop back to a reached node — the entity's own loop included — is a row of its own.
    */
   /**
+   * Merge-aware neighbor edge lookup over a bounded set of node IDs (`seedsExpr`). When merges exist, probes only
+   * candidate edges of the frontier nodes and their merge peers via `mergedEdgeCandidatesForKindsSql` instead of
+   * scanning `graph_effective_edges` across the whole product.
+   */
+  private adjacentEdgesSql(
+    sql: Sql,
+    seedsExpr: string,
+    seedArrayParam: string,
+    side: 'from_node' | 'to_node',
+    edgeNames: readonly string[],
+  ): string {
+    const keyEdges = new Set(this.declaredContract.vertex.flatMap((kind) => (kind.keyEdges ?? []).map((role) => role.edge)));
+    const keepsEndpoints = (edge: string) => !this.hasMerges || keyEdges.has(edge)
+      || this.declaredContract.edge.some((kind) => kind.name === edge && kind.capability === 'system');
+    const directEdges = edgeNames.filter(keepsEndpoints);
+    const mergedEdges = edgeNames.filter((edge) => !keepsEndpoints(edge));
+    const kindCond = (names: readonly string[]): string => {
+      if (names.length === 1) return `e.entity_id = (SELECT id FROM entity WHERE name = ${sql.param(names[0]!, '::text')})`;
+      return `e.entity_id = ANY(ARRAY(SELECT id FROM entity WHERE name = ANY(${sql.param([...names], '::text[]')})))`;
+    };
+    const branches: string[] = [];
+    if (directEdges.length > 0) {
+      branches.push(`SELECT e.id, e.entity_id, en.name AS edge_name, e.from_node, e.to_node
+        FROM (${seedsExpr}) seed
+        CROSS JOIN LATERAL (
+          SELECT e.id, e.entity_id, e.from_node, e.to_node
+          FROM edge e
+          WHERE e.${side} = seed.id AND ${kindCond(directEdges)}
+          OFFSET 0
+        ) e
+        JOIN entity en ON en.id = e.entity_id`);
+    }
+    if (mergedEdges.length > 0) {
+      const selectors = `${sql.param(this.contexts[0], '::bigint')},${sql.param(this.validAt, '::timestamptz')},${sql.param(this.recordedAt, '::timestamptz')}`;
+      branches.push(`SELECT effective.id, effective.entity_id, en.name AS edge_name, effective.from_node, effective.to_node
+        FROM (
+          SELECT e.id, e.entity_id,
+            graph_edge_endpoint(e.id, e.from_node, 'from', ${selectors}) AS from_node,
+            graph_edge_endpoint(e.id, e.to_node, 'to', ${selectors}) AS to_node
+          FROM (${mergedEdgeCandidatesForKindsSql(seedsExpr, side, kindCond(mergedEdges))}) e OFFSET 0
+        ) effective
+        JOIN entity en ON en.id = effective.entity_id
+        WHERE effective.${side} = ANY(${seedArrayParam})`);
+    }
+    return branches.join(' UNION ALL ');
+  }
+
+  /**
+   * Shared bounded breadth-first neighbor traversal used by both `related` (depth > 1) and `relatedHierarchy`.
+   * Deduplicates at every depth level via `adjacentEdgesSql` so duplicate paths never exhaust node budgets and
+   * merged graphs always probe via endpoint indexes.
+   */
+  private async traverseNeighbors(options: {
+    readonly originUids: readonly string[];
+    readonly steps: readonly TraversalStepSpec[];
+    readonly maxDepth: number;
+    readonly groupKinds: ReadonlySet<string>;
+    readonly maxNodesPerOrigin?: number;
+    readonly includeSelfLoops?: boolean;
+    readonly detectTruncation?: boolean;
+    readonly allowedTargetKinds?: ReadonlySet<string>;
+  }): Promise<Map<string, TraversalBatchResult>> {
+    return await withSpan('graph.traverseNeighbors.read', {}, async () => {
+    const results = new Map<string, TraversalBatchResult>();
+    for (const uid of options.originUids) {
+      results.set(uid, { originFound: false, nodes: [], truncated: false });
+    }
+    if (options.originUids.length === 0 || options.steps.length === 0) return results;
+
+    const originSql = new Sql();
+    const originRows = (await this.tx.query<{ origin_uid: string; node_id: string }>(
+      `SELECT requested.uid::text AS origin_uid, n.id::text AS node_id
+       FROM node requested
+       JOIN node n ON n.id = ${this.canonicalNode('requested.id')}
+       WHERE requested.uid = ANY(${originSql.param([...options.originUids], '::uuid[]')})
+         AND ${this.active('vertex', 'n')}`,
+      originSql.params,
+    )).rows;
+
+    if (originRows.length === 0) return results;
+
+    const outSteps = options.steps.filter((step) => step.direction === 'OUT');
+    const inSteps = options.steps.filter((step) => step.direction === 'IN');
+    const outOrderByEdge = new Map(outSteps.map((step) => [step.edge, step.viaOrder]));
+    const inOrderByEdge = new Map(inSteps.map((step) => [step.edge, step.viaOrder]));
+    const allEdgeNames = [...new Set(options.steps.map((step) => step.edge))];
+    const activeReached = this.active('vertex', 'reached', options.allowedTargetKinds);
+
+    interface GroupRef {
+      readonly id: string;
+      readonly uid: string;
+      readonly key: unknown;
+      readonly entity: string;
+    }
+    interface OriginState {
+      readonly originUid: string;
+      readonly originNodeId: string;
+      readonly bestByNode: Map<string, TraversedNodeRow>;
+      readonly expandedUngrouped: Set<string>;
+      readonly expandedGrouped: Set<string>;
+      frontier: { readonly seedId: string; readonly carryGroup: GroupRef | null }[];
+      truncated: boolean;
+      hitNodeCap: boolean;
+    }
+
+    const states: OriginState[] = originRows.map((row) => ({
+      originUid: String(row.origin_uid),
+      originNodeId: String(row.node_id),
+      bestByNode: new Map(),
+      expandedUngrouped: new Set(),
+      expandedGrouped: new Set(),
+      frontier: [{ seedId: String(row.node_id), carryGroup: null }],
+      truncated: false,
+      hitNodeCap: false,
+    }));
+
+    const buildHopQuery = (seedIds: readonly string[], excludeVisitedIds?: readonly string[], limitOne = false) => {
+      const sql = new Sql();
+      const seedParam = sql.param([...seedIds], '::bigint[]');
+      const seedsExpr = `SELECT unnest(${seedParam}) AS id`;
+      const branches: string[] = [];
+      if (outSteps.length > 0) {
+        const outEdges = outSteps.map((step) => step.edge);
+        branches.push(`SELECT 'OUT'::text AS direction, e.from_node AS seed_id, e.id, e.entity_id, e.edge_name,
+            e.from_node, e.to_node, e.to_node AS next_id
+          FROM (${this.adjacentEdgesSql(sql, seedsExpr, seedParam, 'from_node', outEdges)}) e`);
+      }
+      if (inSteps.length > 0) {
+        const inEdges = inSteps.map((step) => step.edge);
+        branches.push(`SELECT 'IN'::text AS direction, e.to_node AS seed_id, e.id, e.entity_id, e.edge_name,
+            e.from_node, e.to_node, e.from_node AS next_id
+          FROM (${this.adjacentEdgesSql(sql, seedsExpr, seedParam, 'to_node', inEdges)}) e`);
+      }
+      const excludeClause = excludeVisitedIds === undefined || excludeVisitedIds.length === 0
+        ? ''
+        : ` AND NOT reached.id = ANY(${sql.param([...excludeVisitedIds], '::bigint[]')})`;
+      const limitClause = limitOne ? ' LIMIT 1' : '';
+      const statementSql = `WITH step_edges AS (${branches.join(' UNION ALL ')})
+        SELECT se.direction, se.seed_id::text AS seed_id, se.id::text AS edge_id, se.edge_name,
+               se.from_node::text AS from_node, se.to_node::text AS to_node,
+               reached.id::text AS next_id, reached.uid::text AS next_uid, reached.key AS next_key,
+               ren.name AS next_entity, parent.uid::text AS parent_uid
+        FROM step_edges se
+        JOIN node reached ON reached.id = se.next_id AND ${activeReached}
+        JOIN entity ren ON ren.id = reached.entity_id
+        JOIN node parent ON parent.id = se.seed_id
+        WHERE ${this.active('edge', 'se', new Set(allEdgeNames))}${excludeClause}${limitClause}`;
+      return { sql, statementSql };
+    };
+
+    const isBetter = (next: TraversedNodeRow, curr: TraversedNodeRow): boolean => {
+      if (options.includeSelfLoops) {
+        return BigInt(next.edgeId) < BigInt(curr.edgeId);
+      }
+      const nextGrouped = next.groupId !== null ? 0 : 1;
+      const currGrouped = curr.groupId !== null ? 0 : 1;
+      if (nextGrouped !== currGrouped) return nextGrouped < currGrouped;
+      if (next.depth !== curr.depth) return next.depth < curr.depth;
+      const nextGroup = BigInt(next.groupId ?? '0');
+      const currGroup = BigInt(curr.groupId ?? '0');
+      if (nextGroup !== currGroup) return nextGroup < currGroup;
+      const nextParent = BigInt(next.parentId ?? '0');
+      const currParent = BigInt(curr.parentId ?? '0');
+      if (nextParent !== currParent) return nextParent < currParent;
+      if (next.viaOrder !== curr.viaOrder) return next.viaOrder < curr.viaOrder;
+      return BigInt(next.edgeId) < BigInt(curr.edgeId);
+    };
+
+    for (let depth = 1; depth <= options.maxDepth; depth += 1) {
+      const allSeeds = [...new Set(states.flatMap((state) => state.frontier.map((item) => item.seedId)))];
+      if (allSeeds.length === 0) break;
+      const hop = buildHopQuery(allSeeds);
+      const rows = (await this.tx.query<{
+        direction: 'IN' | 'OUT';
+        seed_id: string;
+        edge_id: string;
+        edge_name: string;
+        from_node: string;
+        to_node: string;
+        next_id: string;
+        next_uid: string;
+        next_key: unknown;
+        next_entity: string;
+        parent_uid: string;
+      }>(hop.statementSql, hop.sql.params)).rows;
+
+      const bySeed = new Map<string, typeof rows>();
+      for (const row of rows) {
+        const list = bySeed.get(row.seed_id);
+        if (list === undefined) bySeed.set(row.seed_id, [row]);
+        else list.push(row);
+      }
+
+      for (const state of states) {
+        if (state.frontier.length === 0) continue;
+        const newlyDiscovered = new Map<string, TraversedNodeRow>();
+        const expandUngrouped = new Set<string>();
+        const expandGrouped = new Map<string, { readonly row: TraversedNodeRow; readonly carryGroup: GroupRef }>();
+
+        for (const item of state.frontier) {
+          for (const edge of bySeed.get(item.seedId) ?? []) {
+            const nextId = edge.next_id;
+            const isSelfLoop = edge.from_node === edge.to_node;
+            if (nextId === state.originNodeId && !(options.includeSelfLoops === true && isSelfLoop)) continue;
+            const viaOrder = (edge.direction === 'OUT' ? outOrderByEdge.get(edge.edge_name) : inOrderByEdge.get(edge.edge_name)) ?? 0;
+            const candidate: TraversedNodeRow = {
+              nodeId: nextId,
+              uid: edge.next_uid,
+              key: edge.next_key,
+              entity: edge.next_entity,
+              depth,
+              viaEdge: edge.edge_name,
+              viaOrder,
+              edgeId: edge.edge_id,
+              parentId: item.seedId,
+              parentUid: edge.parent_uid,
+              groupId: item.carryGroup?.id ?? null,
+              groupUid: item.carryGroup?.uid ?? null,
+              groupKey: item.carryGroup?.key ?? null,
+              groupEntity: item.carryGroup?.entity ?? null,
+            };
+            const existing = state.bestByNode.get(nextId);
+            if (existing !== undefined) {
+              if (isBetter(candidate, existing)) state.bestByNode.set(nextId, candidate);
+            } else {
+              const heldNew = newlyDiscovered.get(nextId);
+              if (heldNew === undefined || isBetter(candidate, heldNew)) {
+                newlyDiscovered.set(nextId, candidate);
+              }
+            }
+
+            if (nextId === state.originNodeId) continue;
+            const nextIsGroup = options.groupKinds.has(edge.next_entity);
+            const nextCarry: GroupRef | null = nextIsGroup
+              ? { id: nextId, uid: edge.next_uid, key: edge.next_key, entity: edge.next_entity }
+              : item.carryGroup;
+            if (nextCarry === null) {
+              if (!state.expandedUngrouped.has(nextId) && !state.expandedGrouped.has(nextId)) {
+                expandUngrouped.add(nextId);
+              }
+            } else if (!state.expandedGrouped.has(nextId)) {
+              const prevGrouped = expandGrouped.get(nextId);
+              if (prevGrouped === undefined || isBetter(candidate, prevGrouped.row)) {
+                expandGrouped.set(nextId, { row: candidate, carryGroup: nextCarry });
+              }
+            }
+          }
+        }
+
+        const acceptedNew = new Set<string>();
+        if (options.maxNodesPerOrigin !== undefined && state.bestByNode.size + newlyDiscovered.size > options.maxNodesPerOrigin) {
+          const sortedNew = [...newlyDiscovered.values()].sort((left, right) => {
+            const leftGroupKind = options.groupKinds.has(left.entity) ? 0 : 1;
+            const rightGroupKind = options.groupKinds.has(right.entity) ? 0 : 1;
+            if (leftGroupKind !== rightGroupKind) return leftGroupKind - rightGroupKind;
+            const leftGrouped = left.groupId !== null ? 0 : 1;
+            const rightGrouped = right.groupId !== null ? 0 : 1;
+            if (leftGrouped !== rightGrouped) return leftGrouped - rightGrouped;
+            const gDiff = BigInt(left.groupId ?? '0') - BigInt(right.groupId ?? '0');
+            if (gDiff !== 0n) return gDiff < 0n ? -1 : 1;
+            if (left.viaOrder !== right.viaOrder) return left.viaOrder - right.viaOrder;
+            const nDiff = BigInt(left.nodeId) - BigInt(right.nodeId);
+            return nDiff < 0n ? -1 : nDiff > 0n ? 1 : 0;
+          });
+          const remaining = Math.max(0, options.maxNodesPerOrigin - state.bestByNode.size);
+          for (const one of sortedNew.slice(0, remaining)) {
+            state.bestByNode.set(one.nodeId, one);
+            acceptedNew.add(one.nodeId);
+          }
+          state.truncated = true;
+          state.hitNodeCap = true;
+        } else {
+          for (const [nodeId, one] of newlyDiscovered) {
+            state.bestByNode.set(nodeId, one);
+            acceptedNew.add(nodeId);
+          }
+        }
+
+        if (state.hitNodeCap) {
+          state.frontier = [];
+          continue;
+        }
+
+        const nextFrontier: { readonly seedId: string; readonly carryGroup: GroupRef | null }[] = [];
+        for (const [nodeId, grouped] of expandGrouped) {
+          if (!state.bestByNode.has(nodeId) && !acceptedNew.has(nodeId)) continue;
+          state.expandedGrouped.add(nodeId);
+          nextFrontier.push({ seedId: nodeId, carryGroup: grouped.carryGroup });
+        }
+        for (const nodeId of expandUngrouped) {
+          if (state.expandedGrouped.has(nodeId) || state.expandedUngrouped.has(nodeId)) continue;
+          if (!state.bestByNode.has(nodeId) && !acceptedNew.has(nodeId)) continue;
+          state.expandedUngrouped.add(nodeId);
+          nextFrontier.push({ seedId: nodeId, carryGroup: null });
+        }
+        state.frontier = nextFrontier;
+      }
+    }
+
+    // Check whether reaching maxDepth left unvisited neighbors on the frontier so truncated results never look complete.
+    for (const state of states) {
+      if (options.detectTruncation === true && !state.truncated && state.frontier.length > 0) {
+        const probeSeeds = [...new Set(state.frontier.map((item) => item.seedId))];
+        const visitedIds = [state.originNodeId, ...state.bestByNode.keys()];
+        const hop = buildHopQuery(probeSeeds, visitedIds, true);
+        const probeRows = (await this.tx.query<{ next_id: string }>(hop.statementSql, hop.sql.params)).rows;
+        if (probeRows.length > 0) state.truncated = true;
+      }
+      results.set(state.originUid, {
+        originFound: true,
+        nodes: [...state.bestByNode.values()],
+        truncated: state.truncated,
+      });
+    }
+    return results;
+    });
+  }
+
+  /**
    * Deduplicated bounded multi-step hierarchy traversal from an origin entity, optionally attributing reached nodes
-   * to the nearest enclosing group entity matching `groupKinds`. Bounded by `maxDepth` (1..6), cycle guards and
-   * a hard traversal row limit so unrelated parts of large graphs are never scanned.
+   * to the nearest enclosing group entity matching `groupKinds`. Uses the shared `traverseNeighbors` engine and
+   * coalesces identical traversals (such as milestone `stages` + `workOverview`) within the same read snapshot.
    */
   private async relatedHierarchy(args: Record<string, unknown>, lang: string | undefined): Promise<unknown> {
     return await withSpan('graph.relatedHierarchy.read', {}, async (span) => {
       const uid = typeof args['id'] === 'string' ? args['id'] : '';
-      if (uid === '') return { edges: [], pageInfo: { endCursor: null, hasNextPage: false }, totalCount: 0 };
+      if (uid === '') return { edges: [], pageInfo: { endCursor: null, hasNextPage: false }, totalCount: 0, truncated: false };
       const rawSteps = args['steps'];
       if (!Array.isArray(rawSteps) || rawSteps.length === 0 || rawSteps.length > 16) {
         throw new GraphRefusal('/steps', '1 to 16 traversal steps', rawSteps);
       }
       const stepSeen = new Set<string>();
-      const activeSteps: { readonly edge: string; readonly direction: 'IN' | 'OUT'; readonly viaOrder: number; readonly edgeDecl: PublishedEdge }[] = [];
+      const activeSteps: TraversalStepSpec[] = [];
       for (const [index, raw] of rawSteps.entries()) {
         if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
           throw new GraphRefusal(`/steps/${index}`, 'traversal step object', raw);
@@ -3575,9 +3921,6 @@ export class ReadContext {
         stepSeen.add(dedupeKey);
         activeSteps.push({ edge: edgeName, direction, viaOrder: activeSteps.length, edgeDecl });
       }
-      if (activeSteps.length === 0) {
-        return { edges: [], pageInfo: { endCursor: null, hasNextPage: false }, totalCount: 0 };
-      }
       const stringList = (value: unknown, path: string): readonly string[] => {
         if (value === null || value === undefined) return [];
         if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || item.trim() === '')) {
@@ -3588,49 +3931,30 @@ export class ReadContext {
       const groupKinds = stringList(args['groupKinds'], '/groupKinds');
       const includeKinds = stringList(args['includeKinds'], '/includeKinds');
       const excludeKinds = stringList(args['excludeKinds'], '/excludeKinds');
-      const maxDepth = boundedInteger(args['maxDepth'], 4, 1, 6, '/maxDepth');
+      const maxDepth = boundedInteger(args['maxDepth'], 6, 1, 12, '/maxDepth');
+      const maxNodes = 2000;
       const first = clampFirst(args['first'] as number | null | undefined);
       let afterCursor: { readonly nullFlag: number; readonly groupId: string; readonly depth: number; readonly viaOrder: number; readonly nodeId: string } | undefined;
       if (args['after'] !== null && args['after'] !== undefined) {
-        const held = decodeCursor(args['after'] as string, 'edge') as { o: unknown[]; id: string };
-        const [nullFlag, groupId, depth, viaOrder] = held.o;
-        const valid = held.o.length === 4
+        const held = decodeCursor(args['after'] as string) as { o?: unknown; id: string };
+        if (!Array.isArray(held.o) || held.o.length !== 5) {
+          throw new GraphRefusal('/after', 'cursor returned by this connection', args['after']);
+        }
+        const [tag, nullFlag, groupId, depth, viaOrder] = held.o;
+        const valid = tag === 'relatedHierarchy'
           && (nullFlag === 0 || nullFlag === 1)
           && typeof groupId === 'string'
           && (groupId === '0' || isRowId(groupId))
-          && typeof depth === 'number' && Number.isInteger(depth) && depth >= 1 && depth <= 6
+          && typeof depth === 'number' && Number.isInteger(depth) && depth >= 1 && depth <= 12
           && typeof viaOrder === 'number' && Number.isInteger(viaOrder) && viaOrder >= 0;
         if (!valid) throw new GraphRefusal('/after', 'cursor returned by this connection', args['after']);
         afterCursor = { nullFlag, groupId, depth, viaOrder, nodeId: held.id };
       }
 
-      const sql = new Sql();
-      const originParam = sql.param(uid, '::uuid');
-      const outSteps = activeSteps.filter((step) => step.direction === 'OUT');
-      const inSteps = activeSteps.filter((step) => step.direction === 'IN');
-      const branches: string[] = [];
-      if (outSteps.length > 0) {
-        const outEdgeSet = new Set(outSteps.map((step) => step.edge));
-        branches.push(`SELECT e.to_node AS next_id, e.from_node AS via_parent_id, e.id AS via_edge_id,
-            en.name AS via_edge, s.via_order
-          FROM ${this.effectiveEdges()} e
-          JOIN entity en ON en.id = e.entity_id
-          JOIN unnest(${sql.param(outSteps.map((step) => step.edge), '::text[]')}, ${sql.param(outSteps.map((step) => step.viaOrder), '::int[]')}) AS s(edge_name, via_order)
-            ON s.edge_name = en.name
-          WHERE e.from_node = r.node_id
-            AND ${this.active('edge', 'e', outEdgeSet)}`);
+      if (activeSteps.length === 0) {
+        return { edges: [], pageInfo: { endCursor: null, hasNextPage: false }, totalCount: 0, truncated: false };
       }
-      if (inSteps.length > 0) {
-        const inEdgeSet = new Set(inSteps.map((step) => step.edge));
-        branches.push(`SELECT e.from_node AS next_id, e.to_node AS via_parent_id, e.id AS via_edge_id,
-            en.name AS via_edge, s.via_order
-          FROM ${this.effectiveEdges()} e
-          JOIN entity en ON en.id = e.entity_id
-          JOIN unnest(${sql.param(inSteps.map((step) => step.edge), '::text[]')}, ${sql.param(inSteps.map((step) => step.viaOrder), '::int[]')}) AS s(edge_name, via_order)
-            ON s.edge_name = en.name
-          WHERE e.to_node = r.node_id
-            AND ${this.active('edge', 'e', inEdgeSet)}`);
-      }
+
       const allowedKinds = new Set<string>();
       let unrestricted = false;
       for (const step of activeSteps) {
@@ -3638,117 +3962,78 @@ export class ReadContext {
         if (ends.includes('any')) { unrestricted = true; break; }
         for (const end of ends) allowedKinds.add(end);
       }
-      const activeReached = this.active('vertex', 'reached', unrestricted ? undefined : allowedKinds);
-      const groupCarryExpr = groupKinds.length === 0
-        ? 'NULL::bigint'
-        : `CASE WHEN ren.name = ANY(${sql.param(groupKinds, '::text[]')}) THEN reached.id ELSE r.carry_group_id END`;
-      const maxDepthParam = sql.param(maxDepth, '::int');
-      const filterClauses: string[] = [];
-      if (includeKinds.length > 0) filterClauses.push(`d.kind_name = ANY(${sql.param(includeKinds, '::text[]')})`);
-      if (excludeKinds.length > 0) filterClauses.push(`NOT (d.kind_name = ANY(${sql.param(excludeKinds, '::text[]')}))`);
-      const afterClause = afterCursor === undefined ? '' : `WHERE ((row_group_id IS NULL)::int, COALESCE(row_group_id, 0)::bigint, depth::int, via_order::int, node_id::bigint) > (${sql.param(afterCursor.nullFlag, '::int')}, ${sql.param(afterCursor.groupId, '::bigint')}, ${sql.param(afterCursor.depth, '::int')}, ${sql.param(afterCursor.viaOrder, '::int')}, ${sql.param(afterCursor.nodeId, '::bigint')})`;
-      const limitParam = sql.param(first + 1, '::int');
 
-      const statementSql = `WITH RECURSIVE origin AS (
-        SELECT n.id
-        FROM node requested
-        JOIN node n ON n.id = ${this.canonicalNode('requested.id')}
-        WHERE requested.uid = ${originParam}
-          AND ${this.active('vertex', 'n')}
-      ),
-      reach(node_id, kind_name, depth, via_edge, via_order, edge_id, parent_id, row_group_id, carry_group_id, visited) AS (
-        SELECT id, ''::text, 0, ''::text, 0, 0::bigint, NULL::bigint, NULL::bigint, NULL::bigint, ARRAY[id]
-        FROM origin
-        UNION ALL
-        SELECT reached.id,
-               ren.name,
-               r.depth + 1,
-               step.via_edge,
-               step.via_order,
-               step.via_edge_id,
-               step.via_parent_id,
-               r.carry_group_id,
-               ${groupCarryExpr},
-               r.visited || reached.id
-        FROM reach r
-        CROSS JOIN LATERAL (${branches.join(' UNION ALL ')}) step
-        JOIN node reached ON reached.id = step.next_id AND ${activeReached}
-        JOIN entity ren ON ren.id = reached.entity_id
-        WHERE r.depth < ${maxDepthParam}
-          AND NOT reached.id = ANY(r.visited)
-      ),
-      bounded AS (
-        SELECT * FROM reach WHERE depth > 0 LIMIT 2000
-      ),
-      deduped AS (
-        SELECT DISTINCT ON (node_id)
-          node_id, kind_name, depth, via_edge, via_order, edge_id, parent_id, row_group_id
-        FROM bounded
-        ORDER BY node_id,
-                 (row_group_id IS NOT NULL) DESC,
-                 depth ASC,
-                 row_group_id ASC NULLS LAST,
-                 parent_id ASC NULLS LAST,
-                 via_order ASC,
-                 edge_id ASC
-      ),
-      filtered AS (
-        SELECT d.*
-        FROM deduped d
-        ${filterClauses.length === 0 ? '' : `WHERE ${filterClauses.join(' AND ')}`}
-      ),
-      page AS (
-        SELECT *
-        FROM filtered
-        ${afterClause}
-        ORDER BY (row_group_id IS NULL) ASC, COALESCE(row_group_id, 0) ASC, depth ASC, via_order ASC, node_id ASC
-        LIMIT ${limitParam}
-      )
-      SELECT page.node_id::text AS node_id,
-             n.uid::text AS uid,
-             n.key,
-             page.kind_name AS entity,
-             page.depth,
-             page.via_edge,
-             page.via_order,
-             p.uid::text AS parent_uid,
-             page.row_group_id::text AS group_id,
-             g.uid::text AS group_uid,
-             g.key AS group_key,
-             gen.name AS group_entity,
-             total.n AS total
-      FROM (SELECT count(*)::int AS n FROM filtered) total
-      LEFT JOIN page ON TRUE
-      LEFT JOIN node n ON n.id = page.node_id
-      LEFT JOIN node p ON p.id = page.parent_id
-      LEFT JOIN node g ON g.id = page.row_group_id
-      LEFT JOIN entity gen ON gen.id = g.entity_id
-      ORDER BY (page.row_group_id IS NULL) ASC, COALESCE(page.row_group_id, 0) ASC, page.depth ASC, page.via_order ASC, page.node_id ASC`;
-      span.setAttribute('db.sql.bytes', Buffer.byteLength(statementSql));
-      const answer = await this.tx.query<Record<string, unknown>>(statementSql, sql.params);
-      span.setAttribute('db.rows', answer.rows.length);
-      const total = Number(answer.rows[0]?.['total'] ?? 0);
-      const rawRows = answer.rows.filter((row) => row['node_id'] !== null);
-      if (rawRows.some((row) => row['entity'] === 'manifest.kind' || row['group_entity'] === 'manifest.kind')) {
+      const walkKey = JSON.stringify([uid, activeSteps.map((s) => [s.edge, s.direction]), groupKinds, maxDepth, maxNodes]);
+      let walkPending = this.hierarchyWalkCache.get(walkKey);
+      if (walkPending === undefined) {
+        walkPending = this.traverseNeighbors({
+          originUids: [uid],
+          steps: activeSteps,
+          maxDepth,
+          groupKinds: new Set(groupKinds),
+          maxNodesPerOrigin: maxNodes,
+          includeSelfLoops: false,
+          detectTruncation: true,
+          ...(unrestricted ? {} : { allowedTargetKinds: allowedKinds }),
+        }).then((byOrigin) => byOrigin.get(uid) ?? { originFound: false, nodes: [], truncated: false });
+        this.hierarchyWalkCache.set(walkKey, walkPending);
+      }
+      const walk = await walkPending;
+      span.setAttribute('db.rows', walk.nodes.length);
+
+      const includeSet = includeKinds.length > 0 ? new Set(includeKinds) : undefined;
+      const excludeSet = excludeKinds.length > 0 ? new Set(excludeKinds) : undefined;
+      const filtered = walk.nodes
+        .filter((row) => (includeSet === undefined || includeSet.has(row.entity)) && (excludeSet === undefined || !excludeSet.has(row.entity)))
+        .sort((left, right) => {
+          const leftNull = left.groupId === null ? 1 : 0;
+          const rightNull = right.groupId === null ? 1 : 0;
+          if (leftNull !== rightNull) return leftNull - rightNull;
+          const leftGroup = BigInt(left.groupId ?? '0');
+          const rightGroup = BigInt(right.groupId ?? '0');
+          if (leftGroup !== rightGroup) return leftGroup < rightGroup ? -1 : 1;
+          if (left.depth !== right.depth) return left.depth - right.depth;
+          if (left.viaOrder !== right.viaOrder) return left.viaOrder - right.viaOrder;
+          const leftNode = BigInt(left.nodeId);
+          const rightNode = BigInt(right.nodeId);
+          return leftNode < rightNode ? -1 : leftNode > rightNode ? 1 : 0;
+        });
+
+      const total = filtered.length;
+      const afterFiltered = afterCursor === undefined
+        ? filtered
+        : filtered.filter((row) => {
+            const nullFlag = row.groupId === null ? 1 : 0;
+            if (nullFlag !== afterCursor.nullFlag) return nullFlag > afterCursor.nullFlag;
+            const rowGroup = BigInt(row.groupId ?? '0');
+            const curGroup = BigInt(afterCursor.groupId);
+            if (rowGroup !== curGroup) return rowGroup > curGroup;
+            if (row.depth !== afterCursor.depth) return row.depth > afterCursor.depth;
+            if (row.viaOrder !== afterCursor.viaOrder) return row.viaOrder > afterCursor.viaOrder;
+            return BigInt(row.nodeId) > BigInt(afterCursor.nodeId);
+          });
+
+      const sliced = afterFiltered.slice(0, first + 1);
+      const pageRows = sliced.slice(0, first);
+      if (pageRows.some((row) => row.entity === 'manifest.kind' || row.groupEntity === 'manifest.kind')) {
         await this.catalogueData();
       }
-      const pageRows = rawRows.slice(0, first);
       const edges = pageRows.flatMap((row) => {
-        const node = this.entityFromRow(row, lang);
+        const node = this.entityFromRow({ node_id: row.nodeId, uid: row.uid, key: row.key, entity: row.entity }, lang);
         if (node === undefined) return [];
-        const groupId = row['group_id'] === null || row['group_id'] === undefined ? null : String(row['group_id']);
-        const group = groupId === null || row['group_uid'] == null || row['group_entity'] == null
+        const group = row.groupId === null || row.groupUid === null || row.groupEntity === null
           ? null
-          : this.entityFromRow({ node_id: groupId, uid: row['group_uid'], key: row['group_key'], entity: row['group_entity'] }, lang) ?? null;
-        const depth = Number(row['depth']);
-        const viaOrder = Number(row['via_order']);
-        const cursor = encodeCursor({ o: [groupId === null ? 1 : 0, groupId ?? '0', depth, viaOrder], id: node.nodeId });
+          : this.entityFromRow({ node_id: row.groupId, uid: row.groupUid, key: row.groupKey, entity: row.groupEntity }, lang) ?? null;
+        const cursor = encodeCursor({
+          o: ['relatedHierarchy', row.groupId === null ? 1 : 0, row.groupId ?? '0', row.depth, row.viaOrder],
+          id: node.nodeId,
+        });
         return [{
           cursor,
           node,
-          depth,
-          viaEdge: String(row['via_edge'] ?? ''),
-          parentId: row['parent_uid'] == null ? null : String(row['parent_uid']),
+          depth: row.depth,
+          viaEdge: row.viaEdge,
+          parentId: row.parentUid,
           group,
         }];
       });
@@ -3756,9 +4041,10 @@ export class ReadContext {
         edges,
         pageInfo: {
           endCursor: edges.length === 0 ? null : edges[edges.length - 1]!.cursor,
-          hasNextPage: rawRows.length > first,
+          hasNextPage: sliced.length > first,
         },
         totalCount: total,
+        truncated: walk.truncated,
       };
     });
   }
@@ -3775,6 +4061,7 @@ export class ReadContext {
       const kinds = question.kinds ?? (question.inverse ? edge?.from : edge?.to) ?? [];
       const kind = kinds.length === 1 ? this.published.kinds.find((one) => one.name === kinds[0]) : undefined;
       const sql = new Sql();
+      const nearSide = question.inverse ? 'to_node' : 'from_node';
       const nearColumn = question.inverse ? 'e.to_node' : 'e.from_node';
       const otherColumn = question.inverse ? 'e.from_node' : 'e.to_node';
       const order = kind === undefined ? { keys: [] as { at: number; expr: string; direction: 'ASC' | 'DESC'; nulls: 'FIRST' | 'LAST'; type: FieldType }[] }
@@ -3784,42 +4071,67 @@ export class ReadContext {
       const after = this.afterClause(afterKeys, question.after, sql, 'other_id::bigint', 'edge_id');
       const rankOrder = order.keys.length === 0 ? 'rows.other_id::bigint' : order.keys.map((one) => `rows."order_${String(one.at)}" ${one.direction} NULLS ${one.nulls}`).join(', ');
       const where = kind === undefined ? '' : this.vertexWhere(kind, question.where, sql, 'n2', lang);
-      // The page's own columns, named so the count's row stands beside a page that holds no row at all.
       const pageColumns = ['edge_id', 'node_id', 'uid', 'key', 'entity', ...order.keys.map((one) => `order_${String(one.at)}`), 'rn'];
       const selectedPage = pageColumns.map((column) => `page."${column}"`).join(', ');
+
+      const byParent = new Map<string, { links: RelatedLink[]; total: number }>();
+      for (const uid of uids) byParent.set(uid, { links: [], total: 0 });
+
+      let foundCte: string;
+      if (question.depth === 1) {
+        const originParam = sql.param([...uids], '::uuid[]');
+        const adjacent = this.adjacentEdgesSql(sql, 'SELECT id FROM origin', 'ARRAY(SELECT id FROM origin)', nearSide, [question.edgeName]);
+        foundCte = `WITH origin AS (
+            SELECT requested.uid::text AS parent, n.id FROM node requested JOIN node n ON n.id=${this.canonicalNode('requested.id')}
+            WHERE requested.uid = ANY(${originParam}) AND ${this.active('vertex', 'n')}
+          ),
+          adjacent AS (${adjacent}),
+          chosen AS (
+            SELECT o.parent AS parent, e.id AS edge_id, n2.id::text AS other_id, n2.id::text AS node_id, n2.uid::text AS uid, n2.key, en2.name AS entity${selectOrder === '' ? '' : `, ${selectOrder}`}
+            FROM origin o
+            JOIN adjacent e ON ${nearColumn} = o.id AND ${this.active('edge', 'e', new Set([question.edgeName]))}
+            JOIN node n2 ON n2.id = ${otherColumn} AND ${this.active('vertex', 'n2')}
+            JOIN entity en2 ON en2.id = n2.entity_id
+            WHERE (n2.id <> o.id OR e.from_node = e.to_node)
+              ${kinds.length === 0 ? '' : `AND en2.name = ANY(${sql.param(kinds, '::text[]')})`}
+              ${where === '' ? '' : `AND (${where})`}
+          )`;
+      } else {
+        if (edge === undefined || !this.visibleRelations.includes(question.edgeName)) {
+          this.relatedCache.set(key, byParent);
+          continue;
+        }
+        const walked = await this.traverseNeighbors({
+          originUids: [...uids],
+          steps: [{ edge: question.edgeName, direction: question.inverse ? 'IN' : 'OUT', viaOrder: 0, edgeDecl: edge }],
+          maxDepth: question.depth,
+          groupKinds: new Set(),
+          includeSelfLoops: true,
+        });
+        const candidateRows: { parent: string; edge_id: string; node_id: string }[] = [];
+        for (const [originUid, batch] of walked) {
+          for (const node of batch.nodes) {
+            candidateRows.push({ parent: originUid, edge_id: node.edgeId, node_id: node.nodeId });
+          }
+        }
+        if (candidateRows.length === 0) {
+          this.relatedCache.set(key, byParent);
+          continue;
+        }
+        const candidateParam = sql.param(JSON.stringify(candidateRows), '::jsonb');
+        foundCte = `WITH chosen AS (
+            SELECT c.parent, c.edge_id, n2.id::text AS other_id, n2.id::text AS node_id, n2.uid::text AS uid, n2.key, en2.name AS entity${selectOrder === '' ? '' : `, ${selectOrder}`}
+            FROM jsonb_to_recordset(${candidateParam}) AS c(parent text, edge_id bigint, node_id bigint)
+            JOIN node n2 ON n2.id = c.node_id AND ${this.active('vertex', 'n2')}
+            JOIN entity en2 ON en2.id = n2.entity_id
+            WHERE TRUE
+              ${kinds.length === 0 ? '' : `AND en2.name = ANY(${sql.param(kinds, '::text[]')})`}
+              ${where === '' ? '' : `AND (${where})`}
+          )`;
+      }
+
       const answer = await withSpan('graph.related.batch', {}, async (span) => {
-        const statementSql = `WITH RECURSIVE origin AS (
-           SELECT requested.uid::text AS parent, n.id FROM node requested JOIN node n ON n.id=${this.canonicalNode('requested.id')}
-           WHERE requested.uid = ANY(${sql.param([...uids], '::uuid[]')}) AND ${this.active('vertex', 'n')}
-         ), reach(parent, id, level, visited) AS (
-           SELECT parent, id, 0, ARRAY[id] FROM origin
-           UNION ALL
-           SELECT r.parent, ${otherColumn}, r.level + 1, r.visited || ${otherColumn}
-           FROM reach r JOIN ${this.effectiveEdges()} e ON ${nearColumn} = r.id AND ${this.active('edge', 'e')}
-           JOIN entity en ON en.id = e.entity_id AND en.name = ${sql.param(question.edgeName, '::text')}
-           JOIN node reached ON reached.id = ${otherColumn} AND ${this.active('vertex', 'reached')}
-           WHERE r.level < ${sql.param(question.depth, '::int')} AND NOT ${otherColumn} = ANY(r.visited)
-         ), frontier AS (
-           SELECT DISTINCT parent, id FROM reach WHERE level < ${sql.param(question.depth, '::int')}
-         ), found AS (
-           SELECT DISTINCT f.parent AS parent, e.id AS edge_id, n2.id::text AS other_id, n2.id::text AS node_id, n2.uid::text AS uid, n2.key, en2.name AS entity${selectOrder === '' ? '' : `, ${selectOrder}`}
-           FROM frontier f JOIN origin o ON o.parent = f.parent
-           JOIN ${this.effectiveEdges()} e ON ${nearColumn} = f.id AND ${this.active('edge', 'e')}
-           JOIN entity en ON en.id = e.entity_id AND en.name = ${sql.param(question.edgeName, '::text')}
-           JOIN node n2 ON n2.id = ${otherColumn} AND ${this.active('vertex', 'n2')}
-           JOIN entity en2 ON en2.id = n2.entity_id
-           -- A link from the entity to itself has its other end at the entity, so it is a row; a walk that comes back to
-           -- the entity it started at is no row of this question — the answer is what stands at the other end.
-           WHERE (n2.id <> o.id OR e.from_node = e.to_node)
-             ${kinds.length === 0 ? '' : `AND en2.name = ANY(${sql.param(kinds, '::text[]')})`}
-             ${where === '' ? '' : `AND (${where})`}
-         ), chosen AS (
-           -- One hop answers a link per row, so two constraints between the same entities stay apart. A deeper walk answers
-           -- the entities it reaches, once each: a second path to one entity is the same entity at the other end.
-           ${question.depth === 1
-             ? 'SELECT * FROM found'
-             : 'SELECT DISTINCT ON (parent, other_id) * FROM found ORDER BY parent, other_id, edge_id'}
-         ), totals AS (
+        const statementSql = `${foundCte}, totals AS (
            -- What the connection holds, counted before the page is cut, so a page past the last link still states it.
            SELECT parent, count(*) AS total FROM chosen GROUP BY parent
          ), rows AS (SELECT * FROM chosen${after === '' ? '' : ` WHERE ${after}`}), ranked AS (
@@ -3833,20 +4145,14 @@ export class ReadContext {
         span.setAttribute('db.rows', answer.rows.length);
         return answer;
       });
-      const byParent = new Map<string, { links: RelatedLink[]; total: number }>();
-      for (const uid of uids) byParent.set(uid, { links: [], total: 0 });
       for (const row of answer.rows) {
         const batch = byParent.get(String(row['parent']));
         if (batch === undefined) continue;
-        // What the statement counted is the whole answer, whether or not every row names an entity this reader knows.
         batch.total = Number(row['total']);
-        // The row past the last link is the count alone: the answer holds no page there, and the count is not a link.
         if (row['node_id'] === null || row['node_id'] === undefined) continue;
         const node = this.entityFromRow(row, lang);
         if (node === undefined) continue;
         const values = order.keys.map((one) => row[`order_${String(one.at)}`] ?? null);
-        // The cursor names the edge as well: the next page begins after this link, not after every link that reaches
-        // the same entity (madarch-47vw.18).
         batch.links.push({ edgeId: String(row['edge_id']), node, cursor: encodeCursor({ o: values, id: node.nodeId, e: String(row['edge_id']) }) });
       }
       this.relatedCache.set(key, byParent);
@@ -4105,7 +4411,7 @@ export class ReadContext {
     if (name === 'contested') return [];
     if (name === 'related') return this.related({ ...args, id: value.uid }, lang);
     if (name === 'statusWorkflow') return this.statusWorkflowOf(value.name);
-    if (name === 'problems') return this.problemsOf(this.catalogueEntityValue(value, lang));
+    if (name === 'entityProblems') return this.problemsOf(this.catalogueEntityValue(value, lang));
     if (name === 'backlinks') return this.backlinks(this.catalogueEntityValue(value, lang), args);
     if (name === 'outgoing') return this.outgoing(this.catalogueEntityValue(value, lang), args);
     if (name === 'name') return value.name;
