@@ -6,6 +6,8 @@ const phaseFacets: Readonly<Record<string, BadgeVariant>> = {
   paused: 'key',
   succeeded: 'code',
   partial: 'key',
+  stopped: 'key',
+  cancelled: 'key',
   failed: 'attention',
 };
 

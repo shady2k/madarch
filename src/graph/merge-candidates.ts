@@ -27,14 +27,19 @@ export function mergeAllocationAssertionsSql(seeds: string): string {
     ) allocation`;
 }
 
-/** Probe the stored endpoint and its merge candidates via the same endpoint indexes. */
-export function mergedEdgeCandidatesSql(seeds: string, column: 'from_node' | 'to_node', kind: string, range = 'TRUE'): string {
+/** Probe the stored endpoint and its merge candidates via the same endpoint indexes for any edge kind predicate. */
+export function mergedEdgeCandidatesForKindsSql(seeds: string, column: 'from_node' | 'to_node', kindPredicate: string, range = 'TRUE'): string {
   return `WITH endpoint_ids AS (${mergePeersSql(seeds)})
     SELECT e.* FROM endpoint_ids near CROSS JOIN LATERAL (
-      SELECT * FROM edge e WHERE e.${column}=near.id AND e.entity_id=${kind} AND ${range} OFFSET 0
+      SELECT * FROM edge e WHERE e.${column}=near.id AND ${kindPredicate} AND ${range} OFFSET 0
     ) e
     UNION
     SELECT e.* FROM (${mergeAllocationAssertionsSql('endpoint_ids')}) allocation
     CROSS JOIN LATERAL (SELECT edge_id FROM assertion_edge_subject WHERE assertion_id=allocation.assertion_id OFFSET 0) subject
-    CROSS JOIN LATERAL (SELECT * FROM edge e WHERE e.id=subject.edge_id AND e.entity_id=${kind} AND ${range} OFFSET 0) e`;
+    CROSS JOIN LATERAL (SELECT * FROM edge e WHERE e.id=subject.edge_id AND ${kindPredicate} AND ${range} OFFSET 0) e`;
+}
+
+/** Probe the stored endpoint and its merge candidates via the same endpoint indexes. */
+export function mergedEdgeCandidatesSql(seeds: string, column: 'from_node' | 'to_node', kind: string, range = 'TRUE'): string {
+  return mergedEdgeCandidatesForKindsSql(seeds, column, `e.entity_id=${kind}`, range);
 }

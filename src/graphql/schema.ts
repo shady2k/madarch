@@ -161,6 +161,8 @@ function entityFields(): FieldDef[] {
     // request stands beside the declared fields it was interpreted into, and the clarifications are later operations' words.
     { name: 'originalRequest', type: 'JSON' },
     { name: 'clarifications', type: 'JSON!' },
+    { name: 'statusWorkflow', type: 'StatusWorkflow' },
+    { name: 'entityProblems', type: '[EntityProblem!]!' },
     { name: 'backlinks', type: 'BacklinkConnection!', args: [{ name: 'first', type: 'Int' }, { name: 'after', type: 'String' }, { name: 'excludeEdges', type: '[String!]' }] },
     { name: 'outgoing', type: 'OutgoingConnection!', args: [{ name: 'first', type: 'Int' }, { name: 'after', type: 'String' }, { name: 'excludeEdges', type: '[String!]' }] },
   ];
@@ -216,7 +218,9 @@ class Builder {
       'EntityEdge', 'EntityConnection', 'Outgoing', 'OutgoingEdge', 'OutgoingConnection', 'CatalogueEntity', 'CatalogueField',
       'CatalogueEntityEdge', 'CatalogueEntityConnection', 'PageTemplate', 'Bootstrap', 'BootstrapHome', 'RecordTemplate', 'OwnTemplate', 'RoleLead',
       'TemplateFinding', 'Navigation', 'NavigationGroup', 'NavigationKind', 'NavigationPurpose', 'Aggregate', 'Group', 'Bucket', 'Ranked', 'Cochange',
-      'SourceText', 'SourceTextNext', 'RelationProjectionMode', 'RelationProjectionDirection', 'RelationProjectionStep',
+      'SourceText', 'SourceTextNext', 'StatusWorkflow', 'EntityProblem',
+      'RelatedHierarchyStep', 'RelatedHierarchyEdge', 'RelatedHierarchyConnection',
+      'RelationProjectionMode', 'RelationProjectionDirection', 'RelationProjectionStep',
       'RelationProjectionRowType', 'RelationProjectionRow', 'RelationProjectionEdge', 'RelationProjectionConnection', 'RelationProjectionEvidence',
       'String', 'Int', 'Boolean', 'ID', 'Float', 'BigInt', 'DateTime', 'JSON']) {
       this.registry.claimGeneratedType(name, `the schema's own type "${name}"`);
@@ -285,8 +289,35 @@ class Builder {
     this.type('OutgoingConnection', connectionFields('OutgoingEdge'));
     // A `related` row names the edge the walk crossed, so a picture keeps two constraints between the same entities
     // apart and draws an entity's own loop (madarch-47vw.18); a list that answers no edge leaves it empty.
+    this.type('StatusWorkflow', [
+      { name: 'field', type: 'String!' },
+      { name: 'statuses', type: '[String!]!' },
+      { name: 'satisfies', type: '[String!]' },
+    ]);
+    this.type('EntityProblem', [
+      { name: 'id', type: 'ID!' },
+      { name: 'rule', type: 'String!' },
+      { name: 'fingerprint', type: 'String!' },
+      { name: 'reason', type: 'String!' },
+      { name: 'locator', type: 'String' },
+      { name: 'relation', type: 'String!' },
+    ]);
     this.type('EntityEdge', [{ name: 'cursor', type: 'String!' }, { name: 'node', type: 'Entity!' }, { name: 'edgeId', type: 'ID' }]);
     this.type('EntityConnection', connectionFields('EntityEdge'));
+    this.input('RelatedHierarchyStep', [
+      { name: 'edge', type: 'String!' },
+      { name: 'direction', type: 'RelationProjectionDirection!' },
+      { name: 'optional', type: 'Boolean' },
+    ]);
+    this.type('RelatedHierarchyEdge', [
+      { name: 'cursor', type: 'String!' },
+      { name: 'node', type: 'Entity!' },
+      { name: 'depth', type: 'Int!' },
+      { name: 'viaEdge', type: 'String!' },
+      { name: 'parentId', type: 'ID' },
+      { name: 'group', type: 'Entity' },
+    ]);
+    this.type('RelatedHierarchyConnection', [...connectionFields('RelatedHierarchyEdge'), { name: 'truncated', type: 'Boolean!' }]);
     this.enumeration('RelationProjectionMode', ['MEMBERS', 'NEIGHBORS']);
     this.enumeration('RelationProjectionDirection', ['IN', 'OUT']);
     this.enumeration('RelationProjectionRowType', ['BOX', 'FIELD', 'LINK']);
@@ -341,6 +372,7 @@ class Builder {
       // (`audience:`): the sidebar draws the reader's purposes and leaves out a kind the reader's role does not read.
       { name: 'purpose', type: 'String' },
       { name: 'audience', type: '[String!]' },
+      { name: 'statusWorkflow', type: 'StatusWorkflow' },
     ]);
     this.type('NavigationGroup', [
       { name: 'name', type: 'String!' },
@@ -617,6 +649,7 @@ class Builder {
     this.registry.claimField('Query', 'cochange', 'the entities changed together through an edge');
     this.registry.claimField('Query', 'contributors', 'the entities one more relation beyond an entity');
     this.registry.claimField('Query', 'related', 'the rows of one relation of one entity');
+    this.registry.claimField('Query', 'relatedHierarchy', 'deduplicated bounded hierarchy rows reachable from an entity');
     this.registry.claimField('Query', 'relationProjection', 'the boxes, fields and links of a bounded relation projection');
     this.registry.claimField('Query', 'entityByKey', 'an entity by its declared kind and stable key');
     this.registry.claimField('Query', 'catalogueDependencies', 'the catalogue graph of kinds');
@@ -663,6 +696,17 @@ class Builder {
       ] },
       { name: 'fillPlan', type: 'JSON', args: [{ name: 'selected', type: '[String!]' }, { name: 'pluginsOnly', type: 'Boolean' }] },
       { name: 'related', type: 'EntityConnection!', args: [{ name: 'id', type: 'ID!' }, ...relatedArgs(), { name: 'lang', type: 'String' }] },
+      { name: 'relatedHierarchy', type: 'RelatedHierarchyConnection!', args: [
+        { name: 'id', type: 'ID!' },
+        { name: 'steps', type: '[RelatedHierarchyStep!]!' },
+        { name: 'groupKinds', type: '[String!]' },
+        { name: 'includeKinds', type: '[String!]' },
+        { name: 'excludeKinds', type: '[String!]' },
+        { name: 'maxDepth', type: 'Int' },
+        { name: 'first', type: 'Int' },
+        { name: 'after', type: 'String' },
+        { name: 'lang', type: 'String' },
+      ] },
       { name: 'relationProjection', type: 'RelationProjectionConnection!', args: [
         { name: 'id', type: 'ID!' }, { name: 'mode', type: 'RelationProjectionMode!' },
         { name: 'fieldOwner', type: 'RelationProjectionStep!' }, { name: 'members', type: 'RelationProjectionStep' },
@@ -725,7 +769,7 @@ function renderEnum(enumeration: EnumDef): string {
  * generator never answers with a schema the running code no longer derives. Raise it whenever the SDL this module
  * derives from one catalogue changes.
  */
-export const SCHEMA_GENERATOR_VERSION = 7;
+export const SCHEMA_GENERATOR_VERSION = 9;
 
 /** The SDL of one published manifest; a name it cannot derive throws `SchemaRefusal` naming both declarations. */
 export function graphqlSchemaOf(manifest: PublishedManifest): string {

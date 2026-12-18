@@ -67,6 +67,7 @@ export interface PinnedTextResolution {
   readonly files: readonly PinnedTextSnapshotFile[];
   readonly build?: PinnedTextBuildJob;
   readonly stamp: string;
+  readonly incomplete?: boolean;
 }
 
 /** How the coverage code names an unresolved revision. */
@@ -84,6 +85,7 @@ export async function resolvePinnedText(
 ): Promise<PinnedTextResolution> {
   const held = await corpus(transaction, scope.repositories);
   if (held.pins.some(pin => pin.commit === null)) return { state: 'unavailable', files: [], stamp: 'unavailable' };
+  if (held.incomplete === true) return { state: 'unavailable', files: [], stamp: 'unavailable:incomplete', incomplete: true };
   const pins: PinnedTextPin[] = held.pins.map(pin => ({ repository: pin.repository, commit: pin.commit! }));
   const files = pins.flatMap(pin => pinnedTextRepositorySnapshot(pin, held.files.get(pin.repository) ?? [], held.policy.exclusions));
   const pinsText = pinnedTextPinsText(pins);

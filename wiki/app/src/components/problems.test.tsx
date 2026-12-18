@@ -79,6 +79,10 @@ test('the answer form writes the person\'s words through the authored path, and 
 
   const page = await render();
   try {
+    expect(page.container.querySelectorAll('[data-testid="problem-row"]')).toHaveLength(0);
+    const catSummary = page.container.querySelector('[data-testid="problem-category"] summary') as HTMLElement;
+    expect(catSummary).not.toBeNull();
+    await act(async () => { catSummary.click(); await new Promise((resolve) => setTimeout(resolve, 10)); });
     const row = page.container.querySelector('[data-testid="problem-row"]');
     expect(row?.textContent).toContain('I opened a question on the product entity');
     expect(page.container.querySelector('[data-testid="problems-total"]')?.textContent).toContain('1');
@@ -100,4 +104,106 @@ test('the answer form writes the person\'s words through the authored path, and 
     expect(page.container.querySelector('[data-testid="problem-row"]')).toBeNull();
     expect(page.container.querySelector('[data-testid="problems-total"]')?.textContent).toContain('0');
   } finally { await page.close(); }
+}, 60_000);
+
+test('collapsed categories mount zero rows and expanded large lists paginate 50 at a time', async () => {
+  await setWikiLanguage('ru');
+  const { ProblemsSection } = await import('./problems.js');
+  const rows = Array.from({ length: 120 }, (_, i) => ({
+    id: `evidence-applicability\u0000id-${i}`,
+    identity: `id-${i}`,
+    section: 'wiki' as const,
+    rule: 'evidence-applicability',
+    kind: 'evidence-applicability',
+    sonar: 'code-smell' as const,
+    severity: 'minor' as const,
+    closed: false,
+    place: { label: `src/file-${i}.ts`, href: null, key: null },
+    entity: { label: `src/file-${i}.ts`, href: null, key: null },
+    evidence: [{ label: `src/file-${i}.ts`, href: null, key: null }],
+    page: null, pageTitle: null, statement: null, sentence: null, target: null,
+    text: { code: 'evidenceStale', args: { subject: `src/file-${i}.ts`, evidence: `src/file-${i}.ts`, count: 1 } },
+    file: `src/file-${i}.ts`, line: 1, by: null, at: null,
+  }));
+  (globalThis as { fetch: typeof fetch }).fetch = (async () => new Response(JSON.stringify({
+    problems: rows,
+    categories: [{ rule: 'evidence-applicability', kind: 'evidence-applicability', section: 'wiki', sonar: 'code-smell', severity: 'minor', count: 120, open: 120, closed: 0 }],
+    sections: { code: 0, documents: 0, wiki: 120 },
+    open: 120, closed: 0, dismissed: 0, notes: [],
+  }), { status: 200, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(createElement(TooltipProvider, null, createElement(ProblemsSection, {
+      context: { base: '/large', language: 'ru', busy: false, variables: {}, open: () => undefined, reload: () => undefined, section: { id: 'p', component: 'problem-actions', on: 'subject', replace: false, params: {}, line: 1, alias: 'p' }, data: undefined, renderSection: () => null, product: 'large' } as never,
+    })));
+  });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  try {
+    expect(container.querySelector('[data-testid="problem-category-count"]')?.textContent).toBe('120');
+    expect(container.querySelectorAll('[data-testid="problem-row"]')).toHaveLength(0);
+    await act(async () => { (container.querySelector('[data-testid="problem-category"] summary') as HTMLElement).click(); await new Promise((resolve) => setTimeout(resolve, 10)); });
+    expect(container.querySelectorAll('[data-testid="problem-row"]')).toHaveLength(50);
+    expect(container.querySelector('[data-testid="problem-category-shown"]')?.textContent).toContain('50 из 120');
+    await act(async () => { (container.querySelector('[data-testid="problem-category-more"]') as HTMLElement).click(); await new Promise((resolve) => setTimeout(resolve, 10)); });
+    expect(container.querySelectorAll('[data-testid="problem-row"]')).toHaveLength(100);
+    expect(container.textContent).toContain('Актуальность подтверждений');
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+}, 60_000);
+
+test('collapsed categories mount 0 rows even with 2000 findings quickly and paginate on expand', async () => {
+  await setWikiLanguage('ru');
+  const { ProblemsSection } = await import('./problems.js');
+  const rows = Array.from({ length: 2000 }, (_, i) => ({
+    id: `evidence-applicability bulk-${i}`,
+    identity: `bulk-${i}`,
+    section: 'wiki' as const,
+    rule: 'evidence-applicability',
+    kind: 'evidence-applicability',
+    sonar: 'code-smell' as const,
+    severity: 'minor' as const,
+    closed: false,
+    place: { label: `src/bulk-${i}.ts`, href: null, key: null },
+    entity: { label: `src/bulk-${i}.ts`, href: null, key: null },
+    evidence: [{ label: `src/bulk-${i}.ts`, href: null, key: null }],
+    page: null, pageTitle: null, statement: null, sentence: null, target: null,
+    text: { code: 'evidenceStale', args: { subject: `src/bulk-${i}.ts`, evidence: `src/bulk-${i}.ts`, count: 1 } },
+    file: `src/bulk-${i}.ts`, line: 1, by: null, at: null,
+  }));
+  (globalThis as { fetch: typeof fetch }).fetch = (async () => new Response(JSON.stringify({
+    problems: rows,
+    categories: [{ rule: 'evidence-applicability', kind: 'evidence-applicability', section: 'wiki', sonar: 'code-smell', severity: 'minor', count: 2000, open: 2000, closed: 0 }],
+    sections: { code: 0, documents: 0, wiki: 2000 },
+    open: 2000, closed: 0, dismissed: 0, notes: [],
+  }), { status: 200, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const started = performance.now();
+  await act(async () => {
+    root.render(createElement(TooltipProvider, null, createElement(ProblemsSection, {
+      context: { base: '/bulk', language: 'ru', busy: false, variables: {}, open: () => undefined, reload: () => undefined, section: { id: 'p', component: 'problem-actions', on: 'subject', replace: false, params: {}, line: 1, alias: 'p' }, data: undefined, renderSection: () => null, product: 'bulk' } as never,
+    })));
+  });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  const collapsedMs = Math.round(performance.now() - started);
+  try {
+    expect(container.querySelectorAll('[data-testid="problem-row"]')).toHaveLength(0);
+    expect(collapsedMs).toBeLessThan(2000);
+    const expandStart = performance.now();
+    await act(async () => { (container.querySelector('[data-testid="problem-category"] summary') as HTMLElement).click(); await new Promise((resolve) => setTimeout(resolve, 10)); });
+    const expandMs = Math.round(performance.now() - expandStart);
+    expect(container.querySelectorAll('[data-testid="problem-row"]')).toHaveLength(50);
+    expect(expandMs).toBeLessThan(2000);
+    console.info(JSON.stringify({ alx4529Problems2000: { collapsedMs, expandMs } }));
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
 }, 60_000);

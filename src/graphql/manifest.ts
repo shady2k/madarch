@@ -19,11 +19,19 @@ export interface PublishedField {
   readonly nullable?: boolean;
 }
 
+/** Status workflow declared on a kind in its catalog definition, if any. */
+export interface PublishedStatusWorkflow {
+  readonly field: string;
+  readonly statuses: readonly string[];
+  readonly satisfies?: readonly string[];
+}
+
 /** One kind the product takes: its name, its fields and its natural key. */
 export interface PublishedKind {
   readonly name: string;
   readonly fields: readonly PublishedField[];
   readonly key: readonly string[];
+  readonly statusWorkflow?: PublishedStatusWorkflow;
 }
 
 /** One edge kind the product takes: its ends, its repeat rule, its discriminator and its attributes. */
@@ -93,7 +101,21 @@ export function publishedManifestOf(manifest: KindsManifest): PublishedManifest 
   const { fallback } = productPageTemplate(manifest);
   const inherited = withAssertionContract(withManifestContract({ vertex: fallback === undefined ? [] : [fallback], edge: [], dictionary: [] }));
   return {
-    kinds: [...[...manifest.kinds.values()].map((kind) => ({ name: kind.name, fields: fieldsOf(kind, manifest), key: keyOf(kind, manifest) })), ...inherited.vertex.filter((kind) => !manifest.kinds.has(kind.name)).map((kind) => ({ name: kind.name, fields: kind.fields, key: kind.key }))],
+    kinds: [
+      ...[...manifest.kinds.values()].map((kind) => ({
+        name: kind.name,
+        fields: fieldsOf(kind, manifest),
+        key: keyOf(kind, manifest),
+        ...(kind.statusWorkflow === undefined ? {} : {
+          statusWorkflow: {
+            field: kind.statusWorkflow.field,
+            statuses: [...kind.statusWorkflow.statuses],
+            ...(kind.statusWorkflow.satisfies === undefined ? {} : { satisfies: [...kind.statusWorkflow.satisfies] }),
+          },
+        }),
+      })),
+      ...inherited.vertex.filter((kind) => !manifest.kinds.has(kind.name)).map((kind) => ({ name: kind.name, fields: kind.fields, key: kind.key })),
+    ],
     edges: [...(manifest.edges?.values() ?? [])].filter((edge) => !deferred.has(edge)).map((edge) => ({
       name: edge.name,
       from: edge.from,

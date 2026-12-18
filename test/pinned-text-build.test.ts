@@ -432,3 +432,30 @@ test('the revision is the same input, and a changed policy or pin is a different
   expect(pinnedTextSourceRevision([{ repository: 'shop', commit: 'commit-b' }], POLICY.text, pinnedFiles('commit-b')))
     .not.toBe(pinnedTextSourceRevision([{ repository: 'shop', commit: 'commit-a' }], POLICY.text, pinnedFiles('commit-a')));
 });
+
+
+test('buildPinnedTextRevision refuses to seal an incomplete corpus initially or mid-build', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    const complete = corpusOf([file('README.md', 'blob-one')]);
+    const job = await plan(owner, complete);
+
+    // Case 1: corpus already incomplete when build begins -> stale, reads 0 blobs, seals nothing.
+    const incompleteCorpus: PinnedTextCorpusSource = async (tx, repos) => ({ ...(await complete(tx, repos)), incomplete: true });
+    const first = reader({ 'blob-one': 'alpha\n' });
+    expect(await buildPinnedTextRevision(owner, job, { readBlob: first.readBlob, corpus: incompleteCorpus })).toBe('stale');
+    expect(first.reads).toEqual([]);
+
+    // Case 2: corpus becomes incomplete while blobs are being read -> stale before seal, publication stays unready.
+    let checks = 0;
+    const flippingCorpus: PinnedTextCorpusSource = async (tx, repos) => {
+      checks += 1;
+      const base = await complete(tx, repos);
+      return checks >= 2 ? { ...base, incomplete: true } : base;
+    };
+    const second = reader({ 'blob-one': 'alpha\n' });
+    expect(await buildPinnedTextRevision(owner, job, { readBlob: second.readBlob, corpus: flippingCorpus })).toBe('stale');
+    expect(second.reads).toEqual(['blob-one']);
+    expect(await owner.transaction('snapshot', tx => pinnedTextIndex.stateIn(tx, pinnedTextPublicationOf(job)))).toBe('absent');
+  } finally { await owner.close(); }
+}, 120_000);

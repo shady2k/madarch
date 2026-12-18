@@ -1,0 +1,385 @@
+{
+  "id": "disk",
+  "version": "1.0.0",
+  "outputs": {
+    "vertices": [
+      {
+        "kind": "code.repository",
+        "key": [
+          "name"
+        ],
+        "fields": [
+          {
+            "name": "name",
+            "type": "text",
+            "meaning": "The name read from the pinned repository.",
+            "example": "example",
+            "required": true
+          },
+          {
+            "name": "url",
+            "type": "text",
+            "meaning": "The url read from the pinned repository.",
+            "example": "example",
+            "required": false
+          },
+          {
+            "name": "default_branch",
+            "type": "text",
+            "meaning": "The default branch read from the pinned repository.",
+            "example": "example",
+            "required": false
+          },
+          {
+            "name": "tree_snapshot",
+            "type": "text",
+            "meaning": "SHA256 of the complete repository inventory as sorted path and content digest pairs.",
+            "example": "abc123",
+            "required": false
+          }
+        ]
+      },
+      {
+        "kind": "code.directory",
+        "key": [
+          "path"
+        ],
+        "fields": [
+          {
+            "name": "path",
+            "type": "text",
+            "meaning": "The path read from the pinned repository.",
+            "example": "example",
+            "required": true
+          }
+        ],
+        "keyEdges": [
+          {
+            "role": "code.directory-repository",
+            "edge": "code.directory-repository",
+            "direction": "from",
+            "onDelete": "restrict"
+          }
+        ]
+      },
+      {
+        "kind": "code.file",
+        "key": [
+          "path"
+        ],
+        "fields": [
+          {
+            "name": "path",
+            "type": "text",
+            "meaning": "The path read from the pinned repository.",
+            "example": "example",
+            "required": true
+          },
+          {
+            "name": "mode",
+            "type": "text",
+            "meaning": "The mode read from the pinned repository.",
+            "example": "example",
+            "required": false
+          },
+          {
+            "name": "blob",
+            "type": "text",
+            "meaning": "The blob read from the pinned repository.",
+            "example": "example",
+            "required": false
+          },
+          {
+            "name": "bytes",
+            "type": "bigint",
+            "meaning": "The bytes read from the pinned repository.",
+            "example": 1,
+            "required": false
+          },
+          {
+            "name": "form",
+            "type": "text",
+            "meaning": "The form read from the pinned repository.",
+            "example": "example",
+            "required": false
+          },
+          {
+            "name": "lines",
+            "type": "bigint",
+            "meaning": "The lines read from the pinned repository.",
+            "example": 1,
+            "required": false
+          },
+          {
+            "name": "language",
+            "type": "text",
+            "meaning": "The language read from the pinned repository.",
+            "example": "example",
+            "required": false
+          },
+          {
+            "name": "languages",
+            "type": "json",
+            "meaning": "The languages read from the pinned repository.",
+            "example": [],
+            "required": false,
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "class",
+            "type": "text",
+            "meaning": "The class the catalogue's rules give the file: code, test, documentation, dependency or generated.",
+            "example": "code",
+            "required": false
+          }
+        ],
+        "keyEdges": [
+          {
+            "role": "code.file-repository",
+            "edge": "code.file-repository",
+            "direction": "from",
+            "onDelete": "restrict"
+          }
+        ]
+      },
+      {
+        "kind": "code.gitlink",
+        "key": [
+          "path"
+        ],
+        "fields": [
+          {
+            "name": "path",
+            "type": "text",
+            "meaning": "The path read from the pinned repository.",
+            "example": "example",
+            "required": true
+          },
+          {
+            "name": "commit_hash",
+            "type": "text",
+            "meaning": "The commit hash read from the pinned repository.",
+            "example": "example",
+            "required": false
+          }
+        ],
+        "keyEdges": [
+          {
+            "role": "code.gitlink-repository",
+            "edge": "code.gitlink-repository",
+            "direction": "from",
+            "onDelete": "restrict"
+          }
+        ]
+      },
+      {
+        "kind": "code.blob",
+        "key": [
+          "digest"
+        ],
+        "fields": [
+          {
+            "name": "digest",
+            "type": "text",
+            "meaning": "SHA-256 of the exact UTF-8 content.",
+            "example": "0000000000000000000000000000000000000000000000000000000000000000",
+            "required": true
+          },
+          {
+            "name": "content",
+            "type": "text",
+            "meaning": "The immutable source text.",
+            "example": "source",
+            "required": true
+          }
+        ],
+        "evidence": {
+          "immutable": true,
+          "digestField": "digest",
+          "contentField": "content",
+          "digestAlgorithm": "sha256"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "kind": "code.contains",
+        "from": [
+          "code.repository",
+          "code.directory"
+        ],
+        "to": [
+          "code.directory",
+          "code.file",
+          "code.gitlink"
+        ],
+        "cardinality": {
+          "from": "many",
+          "to": "many"
+        },
+        "labels": {
+          "en": {
+            "out": "code.contains",
+            "in": "code.contains"
+          },
+          "ru": {
+            "out": "code.contains",
+            "in": "code.contains"
+          }
+        }
+      },
+      {
+        "kind": "code.file-repository",
+        "from": "code.file",
+        "to": "code.repository",
+        "cardinality": {
+          "from": "many",
+          "to": "one"
+        },
+        "labels": {
+          "en": {
+            "out": "belongs to",
+            "in": "contains"
+          },
+          "ru": {
+            "out": "принадлежит",
+            "in": "содержит"
+          }
+        }
+      },
+      {
+        "kind": "code.directory-repository",
+        "from": "code.directory",
+        "to": "code.repository",
+        "cardinality": {
+          "from": "many",
+          "to": "one"
+        },
+        "labels": {
+          "en": {
+            "out": "belongs to",
+            "in": "contains"
+          },
+          "ru": {
+            "out": "принадлежит",
+            "in": "содержит"
+          }
+        }
+      },
+      {
+        "kind": "code.gitlink-repository",
+        "from": "code.gitlink",
+        "to": "code.repository",
+        "cardinality": {
+          "from": "many",
+          "to": "one"
+        },
+        "labels": {
+          "en": {
+            "out": "belongs to",
+            "in": "contains"
+          },
+          "ru": {
+            "out": "принадлежит",
+            "in": "содержит"
+          }
+        }
+      },
+      {
+        "kind": "code.file-directory",
+        "from": "code.file",
+        "to": "code.directory",
+        "cardinality": {
+          "from": "many",
+          "to": "optional"
+        },
+        "labels": {
+          "en": {
+            "out": "belongs to",
+            "in": "contains"
+          },
+          "ru": {
+            "out": "принадлежит",
+            "in": "содержит"
+          }
+        }
+      },
+      {
+        "kind": "code.gitlink-other-repository",
+        "from": "code.gitlink",
+        "to": "code.repository",
+        "cardinality": {
+          "from": "many",
+          "to": "one"
+        },
+        "labels": {
+          "en": {
+            "out": "belongs to",
+            "in": "contains"
+          },
+          "ru": {
+            "out": "принадлежит",
+            "in": "содержит"
+          }
+        }
+      },
+      {
+        "kind": "product.uses-repository",
+        "from": "product",
+        "to": "code.repository",
+        "cardinality": {
+          "from": "many",
+          "to": "many"
+        },
+        "labels": {
+          "en": {
+            "out": "uses repository",
+            "in": "used by product"
+          },
+          "ru": {
+            "out": "использует репозиторий",
+            "in": "используется продуктом"
+          }
+        },
+        "fields": []
+      },
+      {
+        "kind": "code.blob-about",
+        "from": "code.blob",
+        "to": [
+          "code.file",
+          "code.repository"
+        ],
+        "cardinality": {
+          "from": "many",
+          "to": "many"
+        },
+        "labels": {
+          "en": {
+            "out": "captures",
+            "in": "captured by"
+          },
+          "ru": {
+            "out": "снимок",
+            "in": "снят в"
+          }
+        },
+        "fields": []
+      }
+    ]
+  },
+  "rights": {
+    "network": "none",
+    "filesystem": true,
+    "graph": true,
+    "graphReads": [
+      "ownFacts"
+    ]
+  }
+}

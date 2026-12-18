@@ -83,10 +83,11 @@ test('disk publishes repository parents and directory edges, never relation fiel
 }, 60_000);
 
 test('partitioned files cite the repository inventory without reading or sending it again', async () => {
-  await fixture(async ({ root, commit }) => {
+  await fixture(async ({ root, commit, git }) => {
+    const readmeText = 'A second entry in the repository inventory\n';
     mkdirSync(join(root, 'docs'));
     writeFileSync(join(root, 'icon.bin'), Buffer.from([0, 1, 2]));
-    writeFileSync(join(root, 'docs/readme.md'), 'A second entry in the repository inventory\n');
+    writeFileSync(join(root, 'docs/readme.md'), readmeText);
     const pin = commit('Add binary and text files', '2026-01-01T00:00:00Z');
     const asked = unit(root, pin, diskContract.outputs);
     const recorder = recordingGit(root, process.env['MADARCH_TOOL_GIT']!);
@@ -99,12 +100,17 @@ test('partitioned files cite the repository inventory without reading or sending
       expect(repository.vertices?.find(vertex => vertex.kind === inventory.kind && vertex.key['digest'] === inventory.key['digest'])?.values?.['content']).toBeString();
       const leaves = await Promise.all(['icon.bin', 'docs/readme.md'].map(path =>
         diskExtract({ ...asked, inputs: { ...asked.inputs as object, inventoryDigests, keys: [{ path }] } }, context())));
+      const iconRow = JSON.stringify([['icon.bin', git('rev-parse', `${pin}:icon.bin`)]]);
+      const iconDigest = createHash('sha256').update(iconRow).digest('hex');
+      const readmeDigest = createHash('sha256').update(readmeText).digest('hex');
       const binary = leaves[0]?.vertices?.find(vertex => vertex.kind === 'code.file');
       expect(binary?.values?.['form']).toBe('binary');
-      expect(binary?.evidence?.target).toEqual(inventory);
+      expect(binary?.evidence?.target).toEqual({ kind: 'code.blob', key: { digest: iconDigest } });
+      expect(leaves[0]?.vertices?.find(vertex => vertex.kind === 'code.blob' && vertex.key['digest'] === iconDigest)?.values?.['content']).toBe(iconRow);
       const containment = leaves[1]?.edges?.find(edge => edge.kind === 'code.file-directory');
       expect(containment?.from.key).toEqual({ path: 'docs/readme.md' });
-      expect(containment?.evidence?.target).toEqual(inventory);
+      expect(containment?.evidence?.target).toEqual({ kind: 'code.blob', key: { digest: readmeDigest } });
+      expect(leaves[1]?.vertices?.find(vertex => vertex.kind === 'code.blob' && vertex.key['digest'] === readmeDigest)?.values?.['content']).toBe(readmeText);
       for (const leaf of leaves) expect(leaf.vertices?.some(vertex => vertex.kind === inventory.kind && vertex.key['digest'] === inventory.key['digest'])).toBe(false);
       expect(recorder.commands().split('\n').filter(line => line.startsWith('ls-tree ')).sort()).toEqual([
         `ls-tree -r -l -z ${pin}`,
@@ -219,12 +225,12 @@ test('disk publishes the whole pinned inventory under a fill scope, and the keys
     const scoped = await diskExtract(withInputs({ paths: ['src'] }), context());
     expect(published(scoped)).toEqual(['src/a.bin']);
     expect(inventoryOf(scoped)).toBeUndefined();
-    expect(targetOf(scoped, 'src/a.bin')).toBe(inventoryDigest);
+    expect(targetOf(scoped, 'src/a.bin')).toBe(fileDigest);
     // Keys are the rows that narrow the inventory; a narrower scope does not take a key's row away.
     const keyed = await diskExtract(withInputs({ paths: ['src'], keys: [{ path: 'README.md' }, { path: 'src/a.bin' }] }), context());
     expect(published(keyed)).toEqual(['README.md', 'src/a.bin']);
     expect(inventoryOf(keyed)).toBeUndefined();
-    expect(targetOf(keyed, 'src/a.bin')).toBe(inventoryDigest);
+    expect(targetOf(keyed, 'src/a.bin')).toBe(fileDigest);
     // A strict subset outside the scope must keep only its own inventory row and still publish the key.
     const subset = await diskExtract(withInputs({ paths: ['src'], keys: [{ path: 'README.md' }] }), context());
     const subsetRows = [rows[0]];
@@ -372,7 +378,9 @@ for (const [label, count, stem] of [
         expect(files?.map(vertex => [vertex.values?.['form'], vertex.values?.['lines'], vertex.values?.['bytes']])).toEqual([
           ['binary', null, 3], ['text', 2, 38],
         ]);
-        expect(files?.[0]?.evidence?.target.key['digest']).toBe(digest);
+        const binaryRow = rows.find(([path]) => path === 'src/binary.bin')!;
+        const binaryDigest = createHash('sha256').update(JSON.stringify([binaryRow])).digest('hex');
+        expect(files?.[0]?.evidence?.target.key['digest']).toBe(binaryDigest);
         expect(blob(result)).toBeUndefined();
         expect(recorder.batches()).not.toContain(git('rev-parse', `${pin}:0-${stem}.omit`));
         expect(recorder.batches()).toContain(git('rev-parse', `${pin}:src/kept.ts`));

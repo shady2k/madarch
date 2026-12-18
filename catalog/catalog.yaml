@@ -4482,7 +4482,7 @@ edges:
 
 - name: code.blob-about
   from: [code.blob]
-  to: [code.file, code.repository]
+  to: [code.file, code.directory, code.repository]
   capability: disk
   cardinality:
     from: { min: 0, max: null }
