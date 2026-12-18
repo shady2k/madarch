@@ -444,8 +444,6 @@ describe('updating a product catalogue', () => {
     expect(roles()).not.toContain('work-queue');
     expect(roles()).not.toContain('work-comment');
     expect(updateProductCatalogue({ productFolder: product }).exit).toBe(0);
-    expect(roles()).toContain('work-queue');
-    expect(roles()).toContain('work-comment');
     const home = dirname(product);
     const prepare = await prepareTestProduct(product, home);
     const owner = await createDatabaseOwner({ store: storeDatabasePath(productStoreFolder(product, knowledgeRootOf(home))), connectOnly: true });
@@ -476,10 +474,38 @@ describe('updating a product catalogue', () => {
       const all = await cli();
       expect(all.map(row => row.uid)).toEqual(expect.arrayContaining([milestone, first, second]));
       expect((await cli('--kind', 'task', '--parent', milestone)).map(row => row.uid)).toEqual([first]);
-      expect((await cli('--ready')).some(row => row.uid === second)).toBe(false);
-      expect((await cli('--kind', 'task')).map(row => row.uid)).toEqual(expect.arrayContaining([first, second]));
+      const ready = await cli('--ready');
+      expect(ready.some(row => row.uid === first)).toBe(true);
+      expect(ready.some(row => row.uid === second)).toBe(false);
+      const tasks = await cli('--kind', 'task');
+      expect(tasks.map(row => row.uid)).toEqual(expect.arrayContaining([first, second]));
+      expect(tasks.some(row => row.uid === milestone)).toBe(false);
+      expect(roles()).toContain('work-queue');
+      expect(roles()).toContain('work-comment');
     } finally { await server.stop(); await prepare(); }
   }, 120_000);
+
+  test('does not add a binding when a customized edge excludes its kind', () => {
+    const product = createDec5PlanningProduct(PLANNING_KINDS, true);
+    const catalog = join(product, 'madarch/catalog.yaml');
+    const doc = parseDocument(readFileSync(catalog, 'utf8'));
+    const edges = doc.get('edges', true);
+    if (!isSeq(edges)) throw new Error('Expected edges');
+    const starter = parseDocument(STARTER).get('edges', true);
+    if (!isSeq(starter)) throw new Error('Expected starter edges');
+    const blocks = starter.items.find(item => isMap(item) && item.get('name') === 'blocks');
+    if (!isMap(blocks)) throw new Error('Expected blocks edge');
+    const custom = doc.createNode(blocks.toJSON());
+    if (!isMap(custom)) throw new Error('Expected edge mapping');
+    custom.set(doc.createNode('from'), doc.createNode(['task', 'feature']));
+    custom.set(doc.createNode('to'), doc.createNode(['feature']));
+    edges.items.push(custom);
+    writeFileSync(catalog, doc.toString({ lineWidth: 0 }));
+    expect(updateProductCatalogue({ productFolder: product }).exit).toBe(0);
+    expect(parseDocument(readFileSync(catalog, 'utf8')).hasIn(['semantic-bindings', 'work-queue'])).toBe(false);
+    const validated = validateProductManifests(product);
+    expect(validated.ok, JSON.stringify(validated)).toBe(true);
+  });
 
   test('upgrades all four Dec 5 planning kinds, reconciles missing relations and filtered edges under --kinds-only, and passes validation', () => {
     const product = createDec5PlanningProduct();
