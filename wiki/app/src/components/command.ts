@@ -765,6 +765,31 @@ export function publicationError(publication: PublicationState): CommandError {
 /** The reader's one calm line for a server that cannot be reached; a press that fails shows it instead of a request's words. */
 export const offlineWords = (): string => i18n.t('connection.offline');
 
+/**
+ * Whether a body is madarch's own refusal of one read that met its deadline (HTTP 504 with code TIMEOUT), not a proxy's
+ * 502/504 when the server behind it is gone. The server answers with its JSON envelope and this code; a proxy answers
+ * without it, so the link is what failed there (ALX-4528).
+ */
+export function isReadTimeoutRefusal(body: unknown): boolean {
+  if (body === null || typeof body !== 'object') return false;
+  const held = body as { code?: unknown; error?: { code?: unknown } };
+  return held.code === 'TIMEOUT' || held.error?.code === 'TIMEOUT';
+}
+
+/** The structured error for madarch's own read-timeout refusal, or undefined for a response that carries none. */
+export function timeoutErrorOf(body: unknown, status: number): CommandError | undefined {
+  return isReadTimeoutRefusal(body) ? errorOf(body, status) : undefined;
+}
+
+/** Reads a 502/504 response's body for madarch's read-timeout refusal; a proxy's body without it answers undefined. */
+export async function timeoutRefusalOf(response: Response): Promise<CommandError | undefined> {
+  try {
+    return timeoutErrorOf(await response.json(), response.status);
+  } catch {
+    return undefined;
+  }
+}
+
 function errorOf(body: unknown, status: number): CommandError {
   if (body !== null && typeof body === 'object') {
     const { message, error } = body as { message?: unknown; error?: { message?: unknown; code?: unknown; path?: unknown; field?: unknown; conflict?: Partial<AuthoredConflict> } };
@@ -837,8 +862,22 @@ export async function command<T>(
     throw new CommandError(offlineWords(), 'offline');
   }
   if (response.status === 502 || response.status === 504) {
-    reportOffline();
-    throw new CommandError(offlineWords(), 'offline');
+    let timeout: CommandError | undefined;
+    try {
+      timeout = timeoutErrorOf(await response.json(), response.status);
+    } catch (failure) {
+      if (init.signal?.aborted) throw failure;
+    }
+    init.signal?.throwIfAborted();
+    if (timeout === undefined) {
+      reportOffline();
+      throw new CommandError(offlineWords(), 'offline');
+    }
+    if (!exempt && reading && startedEpoch !== currentPublicationEpoch()) {
+      throw new CommandError('stale response from an earlier catalogue epoch', STALE_READ_CODE);
+    }
+    if (options?.deferOnline !== true) reportOnline();
+    throw timeout;
   }
   let body: unknown;
   if (response.status !== 204) {
@@ -1119,9 +1158,12 @@ function subscribeRefreshFailure(listener: () => void): () => void {
   return () => { refreshListeners.delete(listener); };
 }
 
+/** A problems read that timed out stays beside its own badge and section, never as the frame's refresh banner. */
+const LOCAL_FAILURE_KEYS = new Set(['problems-summary']);
+
 function hasRefreshFailure(): boolean {
   for (const entry of readEntries.values()) {
-    if (entry.listeners.size > 0 && entry.hasAnswer && entry.error !== null && !entry.publicationFailed) return true;
+    if (entry.listeners.size > 0 && entry.hasAnswer && entry.error !== null && !entry.publicationFailed && !LOCAL_FAILURE_KEYS.has(entry.key)) return true;
   }
   return false;
 }

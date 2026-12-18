@@ -176,7 +176,7 @@ export function createKnowledgePart(
       if (error instanceof GraphRefusal) return { response: json(400, { error: error.toJSON() }) };
       if (error instanceof AuthoredRefusal && error.refusal !== undefined) return { response: json(error.status, { error: error.refusal }) };
       if (error instanceof AuthoredRefusal) return refused(error.status, { message: stripEngineLocation(error.message), logMessage: error.message, ...(error.field === undefined ? {} : { field: error.field }), ...(error.conflict === undefined ? {} : { conflict: error.conflict }) });
-      if (error instanceof LoopRefusal) return refused(error.status, { message: error.message });
+      if (error instanceof LoopRefusal) return refused(error.status, { message: error.message, ...(error.status === 504 ? { code: 'TIMEOUT' } : {}) });
       if (error instanceof WikiReadError) {
         errorLog(`the knowledge wiki could not ${what}: ${error.message}`);
         return refused(500, { message: error.message });
@@ -465,7 +465,7 @@ export function createKnowledgePart(
       try {
         return { response: json(201, await product.dismissProblem(value.id, value.reason)) };
       } catch (error) {
-        if (error instanceof LoopRefusal) return refused(error.status, { field: error.status === 404 ? 'id' : 'reason', message: error.message });
+        if (error instanceof LoopRefusal) return refused(error.status, { field: error.status === 404 ? 'id' : 'reason', message: error.message, ...(error.status === 504 ? { code: 'TIMEOUT' } : {}) });
         throw error;
       }
     }),
@@ -478,7 +478,7 @@ export function createKnowledgePart(
       try {
         return { response: json(201, await product.createProblemTask(id)) };
       } catch (error) {
-        if (error instanceof LoopRefusal) return refused(error.status, { field: 'id', message: error.message });
+        if (error instanceof LoopRefusal) return refused(error.status, { field: 'id', message: error.message, ...(error.status === 504 ? { code: 'TIMEOUT' } : {}) });
         throw error;
       }
     }),

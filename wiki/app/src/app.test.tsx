@@ -22,7 +22,7 @@ GlobalRegistrator.register({ url: 'http://localhost/', settings: { fetch: { inte
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { App } = await import('./app.js');
-const { connectionState, reportOffline, reportOnline, retryNow } = await import('./connection.js');
+const { connectionGeneration, connectionState, reportOffline, reportOnline, retryNow } = await import('./connection.js');
 const { readProblems, refreshFillStatus } = await import('./components/command.js');
 const { postQuery } = await import('./client.js');
 const { i18n, languageStorageKey } = await import('./i18n.js');
@@ -2169,6 +2169,91 @@ test('sidebar and /p/problems share one /api/problems?view=summary read without 
   }
 }, 10_000);
 
+
+test('a madarch JSON timeout 504 on the problems summary stays local and never reloads the whole tab', async () => {
+  CaseSource.all.length = 0;
+  globalThis.EventSource = CaseSource as unknown as typeof EventSource;
+  const problemsTemplate = readFileSync(new URL('../../../catalog/templates/pages/problems.yaml', import.meta.url), 'utf8');
+  let timedOut = false;
+  let productCalls = 0;
+  let statusCalls = 0;
+  let bootstrapCalls = 0;
+  let problemsCalls = 0;
+  const makeSummary = (open: number) => ({
+    revision: 'rev-1',
+    open, closed: 0, dismissed: 0,
+    sections: { code: open, documents: 0, wiki: 0 },
+    categories: [],
+    notes: [],
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes('/api/product') && !url.includes('/api/product-')) {
+      productCalls += 1;
+      return Response.json({ id: 'p1', name: 'Madarch', folder: '/tmp/shop' });
+    }
+    if (url.includes('/api/status')) {
+      statusCalls += 1;
+      return Response.json({ publication: 'published', fill: { state: 'idle' } });
+    }
+    if (url.endsWith('/graphql') && typeof init?.body === 'string' && init.body.includes('bootstrap')) {
+      bootstrapCalls += 1;
+      return Response.json({
+        data: {
+          bootstrap: { ...bootstrap, templates: [...bootstrap.templates, { name: 'problems', body: problemsTemplate }] },
+          navigation,
+        },
+      });
+    }
+    if (url.includes('/api/problems')) {
+      problemsCalls += 1;
+      if (timedOut) {
+        return Response.json({
+          message: 'the problems did not finish within 30000 ms; open the page again to read them',
+          error: { message: 'the problems did not finish within 30000 ms; open the page again to read them', code: 'TIMEOUT' },
+        }, { status: 504 });
+      }
+      return Response.json(makeSummary(3));
+    }
+    return await (originalFetch as typeof fetch)(input, init);
+  }) as typeof fetch;
+
+  window.history.pushState({}, '', '/p/problems');
+  const page = await render();
+  try {
+    expect(page.container.querySelector('[data-testid="problems-total"]')?.textContent).toContain('3');
+    expect(page.container.querySelector('[data-testid="nav-problems-count"]')?.textContent).toBe('3');
+    const generation = connectionGeneration();
+    const productBefore = productCalls;
+    const statusBefore = statusCalls;
+    const bootstrapBefore = bootstrapCalls;
+    const problemsBefore = problemsCalls;
+
+    timedOut = true;
+    await act(async () => { for (const source of [...CaseSource.all]) source.emit(JSON.stringify({ revision: '2', kinds: ['problems'] })); });
+    await settle();
+    expect(problemsCalls).toBe(problemsBefore + 1);
+    expect(connectionState().offline).toBe(false);
+    expect(connectionGeneration()).toBe(generation);
+    expect(page.container.querySelector('[data-testid="connection-banner"]')).toBeNull();
+    expect(page.container.querySelector('[data-testid="problems-total"]')?.textContent).toContain('3');
+
+    // Past the 500 ms probe interval: no probe, no recovery epoch bump, no immediate retry of the timed-out read.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 700)); });
+    await settle();
+    expect(productCalls).toBe(productBefore);
+    expect(statusCalls).toBe(statusBefore);
+    expect(bootstrapCalls).toBe(bootstrapBefore);
+    expect(problemsCalls).toBe(problemsBefore + 1);
+    expect(connectionState().offline).toBe(false);
+    expect(connectionGeneration()).toBe(generation);
+  } finally {
+    globalThis.fetch = originalFetch;
+    reportOnline();
+    await page.close();
+  }
+}, 10_000);
 
 test("catalogue publication pending on an open page waits for Retry-After via status without a 503 storm", async () => {
   CaseSource.all.length = 0;
