@@ -19,6 +19,7 @@ import { declaredEdgeFields, declaredKindFields, deferredEdgesOf, type FieldDecl
 import { productPageTemplate } from '../../knowledge/page-template-kind.js';
 import { fillKindsOf, planFillDeclarations } from '../../plugin/fill-declarations.js';
 import { inheritProtectedContract } from '../../graph/system-contract.js';
+import { evidenceSupportRoles } from '../../graph/evidence-support.js';
 
 /**
  * One field's storage contract: its type, the value contract it rests on and whether a column admits null. A field a
@@ -55,7 +56,8 @@ export function manifestContractOf(manifest: KindsManifest): GraphContract {
   }
   const { fallback } = productPageTemplate(manifest);
   if (fallback !== undefined && !vertex.some(kind => kind.name === fallback.name)) vertex.push(fallback);
-  return inheritProtectedContract({ vertex, edge: edgeContractsOf(manifest), dictionary: [], ...(manifest.valueTypes === undefined ? {} : { valueTypes: manifest.valueTypes }) }, {
+  const support = evidenceSupportRoles(manifest.semanticBindings);
+  return inheritProtectedContract({ vertex, edge: edgeContractsOf(manifest), dictionary: [], ...(support === undefined ? {} : { evidenceSupport: support }), ...(manifest.valueTypes === undefined ? {} : { valueTypes: manifest.valueTypes }) }, {
     vertex: [...manifest.kinds.values()].flatMap(kind => kind.systemBase === undefined ? [] : [kind.systemBase]),
     edge: [], dictionary: [],
   });

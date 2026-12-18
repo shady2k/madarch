@@ -486,6 +486,9 @@ test('evidence names its actual entity target including recursive key edges, nev
   expect(Value.Check(PluginEvidence, { target, digest: 'sha256:value', path: 'src/a.ts', lineStart: 1, lineEnd: 2 })).toBe(true);
   expect(Value.Check(PluginEvidence, { repository: 'sample', digest: 'sha256:value' })).toBe(false);
   expect(Value.Check(PluginEvidence, { target, repository: 'sample', digest: 'sha256:value' })).toBe(false);
+  expect(Value.Check(PluginEvidence, { target, source: target, digest: 'sha256:value', path: 'src/a.ts' })).toBe(true);
+  expect(Value.Check(PluginEvidence, { target, source: 'sample', digest: 'sha256:value' })).toBe(false);
+  expect(Value.Check(PluginEvidence, { target, source: target, repository: 'sample', digest: 'sha256:value' })).toBe(false);
   expect(Value.Check(PluginEvidence, { target })).toBe(true);
   expect(Value.Check(PluginEvidence, { target, commit: 'commit', digest: 'digest' })).toBe(true);
 });

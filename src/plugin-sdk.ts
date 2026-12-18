@@ -58,6 +58,7 @@ export interface EntityRef {
 /** Where one value was read. */
 export interface Evidence {
   readonly target: EntityRef;
+  readonly source?: EntityRef;
   readonly commit?: string;
   readonly digest?: string;
   readonly path?: string;
@@ -308,8 +309,10 @@ export function reconcileFacts(source: UnitResult, current: OwnFacts, scope: Rec
       const fact = after.get(key)!;
       const previous = before.get(key);
       if (previous !== undefined && support(fact)) continue;
-      const evidenceRetracted = previous?.evidence?.target !== undefined && withdrawnTargets.has(canonical(previous.evidence.target)) && fact.evidence?.target !== undefined && canonical(previous.evidence.target) !== canonical(fact.evidence.target);
-      if (previous !== undefined && canonical(presentValues(previous.values)) === canonical(presentValues(fact.values)) && !evidenceRetracted) continue;
+      const sourceChanged = fact.evidence?.source !== undefined
+        && (previous?.evidence?.source === undefined || canonical(previous.evidence.source) !== canonical(fact.evidence.source));
+      const evidenceRetracted = previous?.evidence?.target !== undefined && withdrawnTargets.has(canonical(previous.evidence.target)) && fact.evidence?.target !== undefined && (canonical(previous.evidence.target) !== canonical(fact.evidence.target) || sourceChanged);
+      if (previous !== undefined && canonical(presentValues(previous.values)) === canonical(presentValues(fact.values)) && !evidenceRetracted && !sourceChanged) continue;
       writes.push({ operation: previous === undefined ? 'add' : 'update', [type]: fact, ...(fact.evidence === undefined ? {} : { evidence: fact.evidence }) });
     }
     if (source.end.state !== 'complete' || (source.problems?.length ?? 0) > 0) return;

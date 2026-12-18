@@ -161,7 +161,7 @@ export const PROBLEM_TEXT_CODES = [
   'checkFinding', 'configDeclaredSecret', 'configDevValue', 'configSecret', 'consistencyFinding',
   'cycleFiles', 'cycleModules', 'deadExport', 'debt', 'dependencyDeclaredUnused', 'dependencyUsedUndeclared',
   'documentAmbiguous', 'documentContradiction', 'documentStale', 'documentUndocumented', 'documentUndocumentedWhy',
-  'evidenceStale', 'evidenceUnavailable', 'evidenceContentMissing', 'evidenceTargetInvalid', 'evidenceSupportMissing', 'evidenceSupportContested',
+  'evidenceStale', 'evidenceUnavailable', 'evidenceContentMissing', 'evidenceTargetInvalid', 'evidenceSupportAmbiguous', 'evidenceSupportMissing', 'evidenceSupportContested',
   'groundRemoved', 'hotspot', 'largeFile', 'operationWithoutRoute', 'routeOutsideAuthContract', 'routeOutsideAuthGroup',
   'routeWithoutOperation', 'sqlInput', 'unplacedCorrection', 'unplacedQuestion',
 ] as const;

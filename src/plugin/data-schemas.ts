@@ -12,6 +12,7 @@ export const PluginKeyEdges = Type.Record(Type.String({ minLength: 1 }), PluginE
 export const PluginEvidence = Type.Object(
   {
     target: PluginEntityRef,
+    source: Type.Optional(PluginEntityRef),
     commit: Type.Optional(Type.String({ minLength: 1, description: 'The commit the value was read at.' })),
     digest: Type.Optional(Type.String({ minLength: 1, description: 'The content digest the value was read at.' })),
     path: Type.Optional(Type.String({ minLength: 1, description: 'The path inside that repository, when the value has one.' })),

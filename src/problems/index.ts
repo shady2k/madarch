@@ -104,7 +104,7 @@ async function readEvidenceProblems(input: CollectInput): Promise<{ drafts: Prob
         : digest !== undefined ? `${finding.evidence.target.kind}#${digest}` : finding.evidence.target.kind;
       return { path, line, subjectLabel, placeLabel, evidenceLabel };
     };
-    const unavailableTextCode = (finding: StaleEvidence): 'evidenceContentMissing' | 'evidenceTargetInvalid' | 'evidenceSupportMissing' | 'evidenceSupportContested' | 'evidenceUnavailable' => {
+    const unavailableTextCode = (finding: StaleEvidence): 'evidenceContentMissing' | 'evidenceTargetInvalid' | 'evidenceSupportAmbiguous' | 'evidenceSupportMissing' | 'evidenceSupportContested' | 'evidenceUnavailable' => {
       const detail = finding.reason.toLowerCase();
       if (finding.state.historicalValidity === 'invalid' || detail.includes('mismatch') || detail.includes('exceeds') || detail.includes('locator')) {
         return 'evidenceTargetInvalid';
@@ -112,10 +112,13 @@ async function readEvidenceProblems(input: CollectInput): Promise<{ drafts: Prob
       if (finding.state.availability === 'unavailable' || detail.includes('retained content') || detail.includes('target identity')) {
         return 'evidenceContentMissing';
       }
+      if (detail.includes('indistinguishable') || detail.includes('re-verification') || detail.includes('ambiguous')) {
+        return 'evidenceSupportAmbiguous';
+      }
       if (detail.includes('contested') || detail.includes('several selected immutable support targets')) {
         return 'evidenceSupportContested';
       }
-      if (detail.includes('source support') || detail.includes('support relation') || detail.includes('withdrawn in this context')) {
+      if (detail.includes('source support') || detail.includes('support relation') || detail.includes('support edge') || detail.includes('withdrawn in this context')) {
         return 'evidenceSupportMissing';
       }
       return 'evidenceUnavailable';

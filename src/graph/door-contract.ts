@@ -22,7 +22,8 @@ const locator = z.strictObject({
   const held = value as Record<string, number | string | undefined>;
   return typeof held[a!] !== 'number' || typeof held[b!] !== 'number' || (held[a!] as number) <= (held[b!] as number);
 }), 'ordered locator interval');
-export const evidence = z.array(z.strictObject({ target: reference, relation: z.string().optional(), locator: locator.optional() })).min(1);
+const evidenceEntry = { target: reference, source: reference.optional(), relation: z.string().optional(), locator: locator.optional() };
+export const evidence = z.array(z.strictObject(evidenceEntry)).min(1);
 export const operationOptions = {
   preconditions: z.array(z.strictObject({ uid: z.uuid(), recordedSequence: z.string().min(1).refine(value => [...value].every(point => point >= '0' && point <= '9'), 'decimal sequence').meta({ pattern: '^[0-9]+$' }) })).optional(),
   contractVersion: text.optional(),
@@ -207,6 +208,35 @@ export function catalogueRequests(contract: GraphContract) {
     endSchemas.set(key, schema);
     return schema;
   };
+  const support = contract.evidenceSupport;
+  const supportEdge = support === undefined ? undefined : contract.edge.find(kind => kind.name === support.edgeKind);
+  const supportSourceEnd = support !== undefined && supportEdge !== undefined
+    ? end(support.direction === 'from' ? supportEdge.to : supportEdge.from, true)
+    : undefined;
+  const declaredSourceEnd = contract.vertex.length > 0 ? end(contract.vertex.map(kind => kind.name), true) : reference;
+  const contractEvidence = support === undefined && contract.vertex.length === 0 ? evidence : z.array(z.strictObject({
+    ...evidenceEntry,
+    ...(supportSourceEnd === undefined ? {} : { source: supportSourceEnd.optional() }),
+  })).min(1).superRefine((rawEntries, ctx) => {
+    const entries = rawEntries as readonly { target: { kind: string }; source?: unknown }[];
+    for (const [index, entry] of entries.entries()) {
+      if (entry.source === undefined) continue;
+      if (support !== undefined && supportEdge === undefined) {
+        ctx.addIssue({ code: 'custom', path: [index, 'source'], message: `evidence support relation ${support.edgeKind} is not declared` });
+      }
+      if (support !== undefined && entry.target.kind !== support.kind) {
+        ctx.addIssue({ code: 'custom', path: [index, 'target', 'kind'], message: `evidence.source requires target kind ${support.kind}` });
+      }
+      if (support === undefined && contract.vertex.length > 0) {
+        const checked = declaredSourceEnd.safeParse(entry.source);
+        if (!checked.success) {
+          for (const issue of checked.error.issues) {
+            ctx.addIssue({ code: 'custom', path: [index, 'source', ...issue.path], message: issue.message });
+          }
+        }
+      }
+    }
+  });
   const attachedEdge = alternatives(contract.edge.map(kind => z.strictObject({
     kind: z.literal(kind.name), from: end(kind.from, true), to: end(kind.to, true),
     ...(kind.repeats ? { discriminator: text } : {}), values: fields(kind.fields, false).optional(),
@@ -226,7 +256,7 @@ export function catalogueRequests(contract: GraphContract) {
     const identity = { kind: z.literal(kind.name), key: keyOf(kind).optional(), keyEdges: keyEdgesByKind.get(kind.name)!.optional(), id: uid.optional() };
     const identified = (value: { key?: unknown; keyEdges?: unknown; id?: unknown }) => value.id !== undefined || (((kind.key.length === 0 && (kind.keyEdges?.length ?? 0) === 0) || value.key !== undefined) && ((kind.keyEdges?.length ?? 0) === 0 || value.keyEdges !== undefined));
     return {
-      put: z.strictObject({ ...identity, edges: attachedEdges, values: kind.key.length > 0 || (kind.keyEdges?.length ?? 0) > 0 ? fields(attributes, false) : fields(attributes, false).refine(value => Object.keys(value as object).length > 0, 'at least one declared field').meta({ minProperties: 1 }), evidence, words, ...operationOptions }).refine(identified, { path: ['key'], message: 'key or id' }).meta(kind.key.length === 0 ? {} : { anyOf: [{ required: ['key'] }, { required: ['id'] }] }),
+      put: z.strictObject({ ...identity, edges: attachedEdges, values: kind.key.length > 0 || (kind.keyEdges?.length ?? 0) > 0 ? fields(attributes, false) : fields(attributes, false).refine(value => Object.keys(value as object).length > 0, 'at least one declared field').meta({ minProperties: 1 }), evidence: contractEvidence, words, ...operationOptions }).refine(identified, { path: ['key'], message: 'key or id' }).meta(kind.key.length === 0 ? {} : { anyOf: [{ required: ['key'] }, { required: ['id'] }] }),
       retract: z.strictObject({ ...identity, fields: z.array(z.enum(attributes.map(field => field.name))).min(1).optional() }).refine(identified, { path: ['key'], message: 'key or id' }).meta(kind.key.length === 0 ? {} : { anyOf: [{ required: ['key'] }, { required: ['id'] }] }),
       authored: (action: string, declared = kind.fields) => {
         const creating = action === 'create';
@@ -245,14 +275,14 @@ export function catalogueRequests(contract: GraphContract) {
   });
   const edges = contract.edge.map(kind => {
     const shape = { kind: z.literal(kind.name), from: end(kind.from), to: end(kind.to), ...(kind.repeats ? { discriminator: text } : {}) };
-    return { put: z.strictObject({ ...shape, values: fields(kind.fields, false).optional(), evidence, words, ...operationOptions }), retract: z.strictObject(shape) };
+    return { put: z.strictObject({ ...shape, values: fields(kind.fields, false).optional(), evidence: contractEvidence, words, ...operationOptions }), retract: z.strictObject(shape) };
   });
   return {
     put_entity: alternatives(vertices.map(kind => kind.put)),
     put_edge: alternatives(edges.map(kind => kind.put)),
     retract: z.union([
-      z.strictObject({ entity: alternatives(vertices.map(kind => kind.retract)), evidence, words, ...operationOptions }),
-      z.strictObject({ edge: alternatives(edges.map(kind => kind.retract)), evidence, words, ...operationOptions }),
+      z.strictObject({ entity: alternatives(vertices.map(kind => kind.retract)), evidence: contractEvidence, words, ...operationOptions }),
+      z.strictObject({ edge: alternatives(edges.map(kind => kind.retract)), evidence: contractEvidence, words, ...operationOptions }),
     ]),
     authored(kind: string, action: string, fields?: readonly FieldContract[]): z.ZodType {
       const held = vertices.find(vertex => vertex.kind === kind);

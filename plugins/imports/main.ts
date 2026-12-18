@@ -205,9 +205,19 @@ async function extract(unit: Unit, context: ExtractContext): Promise<UnitResult>
       context.progress(Math.min(offset + batch.length, evidenceSources.length), evidenceSources.length, `checking import evidence in ${repository}`);
       await new Promise<void>(resolve => setImmediate(resolve));
     }
+    const refOf = (vertex: GraphVertex): { kind: string; key: GraphVertex['key']; keyEdges?: GraphVertex['keyEdges'] } => ({
+      kind: vertex.kind,
+      key: vertex.key,
+      ...(vertex.keyEdges === undefined ? {} : { keyEdges: vertex.keyEdges }),
+    });
     const evidenceOf = (path: string, lineStart: number, lineEnd: number): Evidence | undefined => {
       const digest = digests.get(path);
-      return digest === undefined ? undefined : { target: { kind: 'code.blob', key: { digest } }, digest, path, lineStart, lineEnd };
+      const sourceVertex = known.get(path);
+      return digest === undefined ? undefined : {
+        target: { kind: 'code.blob', key: { digest } },
+        ...(sourceVertex === undefined ? {} : { source: refOf(sourceVertex) }),
+        digest, path, lineStart, lineEnd,
+      };
     };
     for (const { key, evidence: place } of wantedPackages) {
       const evidence = evidenceOf(place.path, place.lineStart, place.lineEnd);

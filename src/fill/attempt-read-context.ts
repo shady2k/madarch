@@ -29,11 +29,12 @@ export function attemptReadContext(source: {
       const file = resolveFileText(manifest);
       if (file.parent === undefined) return undefined;
       for (const [kind, key] of file.repositories) {
-        const entity = await read.taskEntity({ kind: file.kind, key: { [file.path]: entry.path }, keyEdges: {
+        const sourceRef = { kind: file.kind, key: { [file.path]: entry.path }, keyEdges: {
           [file.parent.role]: { kind, key: { [key]: reader.repository } },
-        } });
+        } };
+        const entity = await read.taskEntity(sourceRef);
         if (entity === undefined || typeof entity === 'string') continue;
-        const citation = await evidenceSupport(read, manifest, entity, { path: entry.path, blob: entry.id, commit: reader.commit });
+        const citation = await evidenceSupport(read, manifest, entity, { path: entry.path, blob: entry.id, commit: reader.commit }, sourceRef);
         return { uid: entity.uid, kind: file.kind, field: sourceSelector(manifest, file.kind) ?? file.blob, citation };
       }
       return undefined;

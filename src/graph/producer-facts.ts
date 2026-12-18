@@ -75,20 +75,66 @@ export function reconciliationEndpoint<T extends { readonly kind: string }>(kind
  * Identify which external immutable evidence targets cited by a producer's prior facts no longer have active
  * support in the graph (for example, a retired repository snapshot left behind when transitioning an older graph).
  */
+async function resolveStoredNodeId(
+  tx: SqlExecutor,
+  contract: GraphContract,
+  ref: PluginEntityRef,
+  cache: Map<string, number>,
+): Promise<number | undefined> {
+  const cacheKey = canonicalAssertionValue({ kind: ref.kind, key: ref.key, keyEdges: ref.keyEdges ?? {} });
+  if (cache.has(cacheKey)) return cache.get(cacheKey);
+  const vertex = contract.vertex.find(item => item.name === ref.kind);
+  if (vertex === undefined) return undefined;
+  const roles = vertex.keyEdges ?? [];
+  const joins: string[] = [];
+  const params: unknown[] = [ref.kind, JSON.stringify(ref.key)];
+  for (const role of roles) {
+    const parent = ref.keyEdges?.[role.role];
+    if (parent === undefined) return undefined;
+    const parentId = await resolveStoredNodeId(tx, contract, parent, cache);
+    if (parentId === undefined) return undefined;
+    const edgeIdx = params.push(role.edge);
+    const parentIdx = params.push(parentId);
+    const joinIdx = joins.length + 1;
+    joins.push(role.direction === 'from'
+      ? `JOIN entity ek${joinIdx} ON ek${joinIdx}.name=$${edgeIdx} AND ek${joinIdx}.sort='edge' JOIN edge e${joinIdx} ON e${joinIdx}.entity_id=ek${joinIdx}.id AND e${joinIdx}.from_node=n.id AND e${joinIdx}.to_node=$${parentIdx}::bigint`
+      : `JOIN entity ek${joinIdx} ON ek${joinIdx}.name=$${edgeIdx} AND ek${joinIdx}.sort='edge' JOIN edge e${joinIdx} ON e${joinIdx}.entity_id=ek${joinIdx}.id AND e${joinIdx}.to_node=n.id AND e${joinIdx}.from_node=$${parentIdx}::bigint`);
+  }
+  const { rows } = await withSpan('graph.producer-facts.resolve-node', {}, async () => await tx.query<{ id: number }>(
+    `SELECT n.id FROM node n JOIN entity k ON k.id=n.entity_id ${joins.join(' ')} WHERE k.name=$1 AND n.key=$2::jsonb LIMIT 1`,
+    params,
+  ));
+  const id = rows[0] === undefined ? undefined : Number(rows[0].id);
+  if (id !== undefined) cache.set(cacheKey, id);
+  return id;
+}
+
+export type EvidenceSupportCandidate = PluginEntityRef | { readonly target: PluginEntityRef; readonly source?: PluginEntityRef };
+
 export async function unsupportedEvidenceTargets(
   owner: DatabaseOwner,
   contract: GraphContract,
   bindings: KindsManifest['semanticBindings'],
-  targets: readonly PluginEntityRef[],
+  targets: readonly EvidenceSupportCandidate[],
 ): Promise<PluginEntityRef[]> {
   if (targets.length === 0) return [];
   const supportRoles = evidenceSupportRoles(bindings);
   if (supportRoles === undefined) return [];
-  const unique = new Map<string, PluginEntityRef>();
-  for (const target of targets) {
-    unique.set(canonicalAssertionValue({ kind: target.kind, key: target.key, keyEdges: target.keyEdges ?? {} }), {
-      kind: target.kind, key: target.key, ...(target.keyEdges === undefined ? {} : { keyEdges: target.keyEdges }),
-    });
+  const normalized = targets.map(entry => 'target' in entry ? entry : { target: entry });
+  const unique = new Map<string, { readonly target: PluginEntityRef; readonly source?: PluginEntityRef }>();
+  for (const item of normalized) {
+    const target: PluginEntityRef = {
+      kind: item.target.kind,
+      key: item.target.key,
+      ...(item.target.keyEdges === undefined ? {} : { keyEdges: item.target.keyEdges }),
+    };
+    const source = item.source === undefined ? undefined : {
+      kind: item.source.kind,
+      key: item.source.key,
+      ...(item.source.keyEdges === undefined ? {} : { keyEdges: item.source.keyEdges }),
+    };
+    const key = canonicalAssertionValue({ target, ...(source === undefined ? {} : { source }) });
+    unique.set(key, { target, ...(source === undefined ? {} : { source }) });
   }
   return await withSpan('graph.producer-facts.unsupported-evidence', {}, async () => await owner.transaction('snapshot', async tx => {
     const now = new Date((await tx.query<{ now: string | Date }>('SELECT transaction_timestamp() AS now')).rows[0]!.now).toISOString();
@@ -102,22 +148,73 @@ export async function unsupportedEvidenceTargets(
       FROM wanted w
       JOIN entity k ON k.name = w.kind AND k.sort = 'vertex'
       JOIN node n ON n.entity_id = k.id AND n.key = w.key
-    `, [JSON.stringify(entries.map(target => ({ kind: target.kind, key: target.key })))]);
+    `, [JSON.stringify(entries.map(item => ({ kind: item.target.kind, key: item.target.key })))]);
+    const targetUidByIdentity = new Map(rows.map(row => [canonicalAssertionValue({ kind: row.kind, key: row.key }), row.uid]));
+    const withSource = entries.filter((item): item is { readonly target: PluginEntityRef; readonly source: PluginEntityRef } => item.source !== undefined);
+    const supportEdgeByPair = new Map<string, string>();
+    if (withSource.length > 0) {
+      const here = supportRoles.direction === 'from' ? 'from_node' : 'to_node';
+      const there = supportRoles.direction === 'from' ? 'to_node' : 'from_node';
+      const sourceCache = new Map<string, number>();
+      const pairInputs: { pair_index: number; target_uid: string; source_id: string }[] = [];
+      for (const [index, item] of withSource.entries()) {
+        const targetUid = targetUidByIdentity.get(canonicalAssertionValue({ kind: item.target.kind, key: item.target.key }));
+        if (targetUid === undefined) continue;
+        const sourceId = await resolveStoredNodeId(tx, contract, item.source, sourceCache);
+        if (sourceId === undefined) continue;
+        pairInputs.push({ pair_index: index, target_uid: targetUid, source_id: String(sourceId) });
+      }
+      if (pairInputs.length > 0) {
+        const edgeRows = (await tx.query<{ pair_index: number; edge_id: string }>(`
+          WITH wanted AS (
+            SELECT x.pair_index, x.target_uid, x.source_id
+            FROM jsonb_to_recordset($1::jsonb) x(pair_index int, target_uid uuid, source_id bigint)
+          )
+          SELECT w.pair_index, e.id::text AS edge_id
+          FROM wanted w
+          JOIN node tn ON tn.uid = w.target_uid
+          JOIN entity ek ON ek.name = $2 AND ek.sort = 'edge'
+          JOIN edge e ON e.entity_id = ek.id AND e.${here} = tn.id AND e.${there} = w.source_id
+        `, [JSON.stringify(pairInputs), supportRoles.edgeKind])).rows;
+        for (const row of edgeRows) {
+          const item = withSource[row.pair_index]!;
+          const pairKey = canonicalAssertionValue({ target: item.target, source: item.source });
+          supportEdgeByPair.set(pairKey, row.edge_id);
+        }
+      }
+    }
     const evidenceContract = withAssertionContract(contract);
-    const states = rows.length === 0 ? [] : await readEvidenceStates(
+    const checkList: { entryIndex: number; targetUid: string; supportEdgeId?: string }[] = [];
+    for (const [entryIndex, item] of entries.entries()) {
+      const targetUid = targetUidByIdentity.get(canonicalAssertionValue({ kind: item.target.kind, key: item.target.key }));
+      if (targetUid === undefined) continue;
+      if (item.source !== undefined) {
+        const pairKey = canonicalAssertionValue({ target: item.target, source: item.source });
+        const supportEdgeId = supportEdgeByPair.get(pairKey);
+        if (supportEdgeId === undefined) continue;
+        checkList.push({ entryIndex, targetUid, supportEdgeId });
+      } else {
+        checkList.push({ entryIndex, targetUid });
+      }
+    }
+    const states = checkList.length === 0 ? [] : await readEvidenceStates(
       tx,
       evidenceContract,
-      rows.map(row => ({ targetUid: row.uid, locator: null, assertion: { operation: 'assert', validTo: null } })),
+      checkList.map(item => ({ targetUid: item.targetUid, locator: null, assertion: { operation: 'assert', validTo: null }, ...(item.supportEdgeId === undefined ? {} : { supportEdgeId: item.supportEdgeId }) })),
       selector,
       supportRoles,
     );
-    const supported = new Set<string>();
-    for (const [index, row] of rows.entries()) {
-      if (states[index]?.currentApplicability === 'current') {
-        supported.add(canonicalAssertionValue({ kind: row.kind, key: row.key }));
-      }
+    const supportedEntries = new Set<number>();
+    for (const [index, item] of checkList.entries()) {
+      if (states[index]?.currentApplicability === 'current') supportedEntries.add(item.entryIndex);
     }
-    return entries.filter(target => !supported.has(canonicalAssertionValue({ kind: target.kind, key: target.key })));
+    const unsupported = new Map<string, PluginEntityRef>();
+    for (const [entryIndex, item] of entries.entries()) {
+      if (supportedEntries.has(entryIndex)) continue;
+      const targetKey = canonicalAssertionValue({ kind: item.target.kind, key: item.target.key, keyEdges: item.target.keyEdges ?? {} });
+      if (!unsupported.has(targetKey)) unsupported.set(targetKey, item.target);
+    }
+    return [...unsupported.values()];
   }));
 }
 
@@ -328,6 +425,11 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
       const row = identityOf('edge', sequence);
       for (const id of [Number(row.from_node), Number(row.to_node)]) needStored(byEnd.get(id)!.kind, id);
     }
+    for (const item of selected) {
+      if (item.link?.supportSourceKind !== undefined && item.link.supportSourceId !== undefined) {
+        needStored(item.link.supportSourceKind, Number(item.link.supportSourceId));
+      }
+    }
     const stored = scope?.edgeOnly === true;
     if (stored) for (const [kind, ids] of idsByKind) for (const id of ids) needStored(kind, id);
     const storedRefs = await referencesByKind(tx, contract, storedIdsByKind, selector, { stored: true });
@@ -354,7 +456,11 @@ export async function producerFacts(owner: DatabaseOwner, contract: GraphContrac
       let evidence: PluginEvidence | undefined;
       if (item.link !== undefined) {
         const { locator } = JSON.parse(item.link.discriminator) as { locator: Record<string, unknown> };
+        const source = item.link.supportSourceKind !== undefined && item.link.supportSourceId !== undefined
+          ? storedReference(item.link.supportSourceKind, Number(item.link.supportSourceId))
+          : undefined;
         evidence = { target: reference(item.link.kind, Number(item.link.id)),
+          ...(source === undefined ? {} : { source }),
           ...(typeof locator['path'] === 'string' ? { path: locator['path'] } : {}),
           ...(typeof locator['commit'] === 'string' ? { commit: locator['commit'] } : {}),
           ...(typeof locator.digest === 'string' ? { digest: locator.digest } : {}),

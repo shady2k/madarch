@@ -51,7 +51,7 @@ export async function prepareGraphSchema(owner: DatabaseOwner, declared: GraphCo
       if (retiredStamp) await tx.query("DELETE FROM madarch_meta.schema_stamp WHERE name='agent-usage'");
       return { reset: false };
     }
-    const reset=!held.rows.some(row=>row.name==='one-graph-revision'&&row.stamp===String(SCHEMA_REVISION));
+    const reset=!held.rows.some(row=>row.name==='one-graph-revision'&&(row.stamp===String(SCHEMA_REVISION)||row.stamp==='10'));
     if (reset && options?.preserveExisting === true) {
       throw new Error(`${import.meta.path}:1: the stored graph needs a schema upgrade that would discard existing vertices`);
     }

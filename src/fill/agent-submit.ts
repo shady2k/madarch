@@ -235,8 +235,9 @@ function namesBareReference(entry: unknown): boolean {
   const evidence = (entry as { readonly evidence?: unknown }).evidence;
   if (evidence === null || typeof evidence !== 'object' || Array.isArray(evidence)) return false;
   const target = (evidence as { readonly target?: unknown }).target;
+  const source = (evidence as { readonly source?: unknown }).source;
   const bare = (value: unknown) => typeof value === 'string' || (value !== null && typeof value === 'object' && !Array.isArray(value) && 'uid' in value && !('kind' in value));
-  return bare(target);
+  return bare(target) || bare(source);
 }
 
 /** The words the left-out entries are named in, as the answer and the run's record carry them. */
@@ -384,7 +385,7 @@ export function createAgentSubmission(host: AgentSubmissionHost) {
     if (descriptor.digestField !== undefined && target.key[descriptor.digestField] !== cached.digest) return 'its immutable evidence digest does not match the graph content';
     if (evidence.digest !== undefined && evidence.digest !== cached.digest) return 'its stated digest does not match the graph content';
     if (host.verifyEvidenceLocator !== undefined) {
-      const locator = JSON.stringify([entity, evidence.path, evidence.commit, evidence.digest]);
+      const locator = JSON.stringify([entity, evidence.source === undefined ? null : canonicalEntity(evidence.source), evidence.path, evidence.commit, evidence.digest]);
       if (!verifiedLocators.has(locator)) {
         if (!await host.verifyEvidenceLocator(evidence)) return 'its locator does not match the authorized pinned source';
         verifiedLocators.add(locator);

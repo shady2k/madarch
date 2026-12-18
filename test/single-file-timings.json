@@ -212,7 +212,7 @@
     "test/graph-dirty-statement.test.ts": 10439,
     "test/graph-disputes.test.ts": 8607,
     "test/graph-edge-endpoints.test.ts": 4860,
-    "test/graph-evidence-schema.test.ts": 2170,
+    "test/graph-evidence-schema.test.ts": 3750,
     "test/graph-file-facts.test.ts": 20905,
     "test/graph-generated-page.test.ts": 24400,
     "test/graph-immutable-evidence.test.ts": 4313,
@@ -379,7 +379,7 @@
     "test/plugin-output-plan.test.ts": 19000,
     "test/plugin-partial-problems.test.ts": 8100,
     "test/plugin-partition-permission.test.ts": 6936,
-    "test/plugin-protocol.test.ts": 3811,
+    "test/plugin-protocol.test.ts": 5128,
     "test/plugin-read.test.ts": 67500,
     "test/plugin-reconciliation-conformance.test.ts": 4925,
     "test/plugin-reconciliation-host.test.ts": 2586,
@@ -613,7 +613,7 @@
     "test/log-contract.test.ts": 3487,
     "test/trace-otlp-export.test.ts": 5920,
     "test/wait-cause.test.ts": 8022,
-    "test/shared-read-evidence.test.ts": 23430,
+    "test/shared-read-evidence.test.ts": 10206,
     "test/e2e/script-arguments.test.ts": 17676,
     "test/pinned-text-index.test.ts": 18428,
     "test/e2e/slow-matrix.test.ts": 7637,
@@ -675,6 +675,7 @@
     "test/milestone-overview-cap.test.ts": 28092,
     "test/milestone-overview-traversal.test.ts": 21231,
     "test/milestone-overview-custom.test.ts": 21387,
-    "test/milestone-overview-upgrade.test.ts": 23565
+    "test/milestone-overview-upgrade.test.ts": 23565,
+    "test/alx-4529-shared-blob-repro.test.ts": 21566
   }
 }
