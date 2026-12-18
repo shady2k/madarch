@@ -840,14 +840,14 @@
     },
     {
       "path": "test/catalogue-update.test.ts",
-      "cases": 21,
+      "cases": 36,
       "seconds": 37.806,
       "reason": "green-slow",
       "result": "green",
       "owner": "madarch-alx4533",
       "defect": "All 21 cases pass, but GitHub job 154877633371 on 1880d8313 measured 31.720 s in shard and 37.806 s alone; PR 725 measured 36.334 s in shard and 31.787 s alone. The common slowdown also occurs without the milestone template changes. Alternating Linux box measurements of baseline and PR did not establish a PR-specific regression.",
-      "replacement": "Run all 21 cases in the required slow-files matrix, with the batch runner checking the case count and failures. The 30-second threshold remains unchanged.",
-      "exit": "Return the file to the required shards after two green complete-file runner samples at or below 30 seconds and verify all 21 cases run in the shard."
+      "replacement": "Run all 36 cases in the required slow-files matrix, with the batch runner checking the case count and failures. The 30-second threshold remains unchanged.",
+      "exit": "Return the file to the required shards after two green complete-file runner samples at or below 30 seconds and verify all 36 cases run in the shard."
     }
   ]
 }
