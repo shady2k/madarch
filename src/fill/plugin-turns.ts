@@ -1104,7 +1104,6 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           if (edge.kind !== aboutBinding.kind) continue;
           const holder = aboutBinding.direction === 'from' ? edge.from : edge.to;
           const sourceEnd = aboutBinding.direction === 'from' ? edge.to : edge.from;
-          inOwnEdges.add(canonicalEntity(holder));
           inOwnEdges.add(`${canonicalEntity(holder)}::${canonicalEntity(sourceEnd)}`);
         }
       }

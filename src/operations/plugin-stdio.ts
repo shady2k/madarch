@@ -40,7 +40,7 @@ export const ownFactsOutput = z.strictObject({
   edges: z.array(sharedPluginSchema(PluginEdgeResult)),
   revisions: z.array(sharedPluginSchema(PluginSubjectRevision)).optional(),
   coverage: sharedPluginSchema(PluginReconciliationCoverage).optional(),
-  withdrawnEvidenceTargets: z.array(entity).optional(),
+  withdrawnEvidenceTargets: z.array(z.union([entity, z.strictObject({ target: entity, source: entity.optional() })])).optional(),
 });
 export type PluginGraphOwnFactsRequest = z.output<typeof ownFactsInput> & { unitId: string };
 export type PluginGraphOwnFactsResult = z.output<typeof ownFactsOutput>;

@@ -301,7 +301,30 @@ test('Option C P1: bound support isolates A and B across shared README.md, disk 
       { target: blobRef(sharedDigest), source: fileRef('A', 'README.md') },
       { target: blobRef(sharedDigest), source: fileRef('B', 'README.md') },
     ]);
-    expect(unsupported).toEqual([blobRef(sharedDigest)]);
+    expect(unsupported).toEqual([{ target: blobRef(sharedDigest), source: fileRef('A', 'README.md') }]);
+
+    const newBlob = blobRef(sha256Hex(Buffer.from('rebound B')));
+    const fullRefill = reconcileFacts(
+      {
+        vertices: [
+          { kind: 'idea', key: { identifier: 'idea-from-A' }, values: { title: 'Idea from A README' }, evidence: { target: newBlob, source: fileRef('A', 'README.md') } },
+          { kind: 'idea', key: { identifier: 'idea-from-B' }, values: { title: 'Idea from B README' }, evidence: { target: newBlob, source: fileRef('B', 'README.md') } },
+        ],
+        end: { state: 'complete' },
+      },
+      {
+        vertices: [
+          { kind: 'idea', key: { identifier: 'idea-from-A' }, values: { title: 'Idea from A README' }, evidence: { target: blobRef(sharedDigest), source: fileRef('A', 'README.md') } },
+          { kind: 'idea', key: { identifier: 'idea-from-B' }, values: { title: 'Idea from B README' }, evidence: { target: blobRef(sharedDigest), source: fileRef('B', 'README.md') } },
+        ],
+        edges: [],
+        withdrawnEvidenceTargets: unsupported,
+      },
+      {},
+      undefined,
+      new Set(['code.blob']),
+    );
+    expect(fullRefill.map(w => w.vertex?.key['identifier'])).toEqual(['idea-from-A']);
   } finally {
     if (prevGitTool === undefined) delete process.env['MADARCH_TOOL_GIT'];
     else process.env['MADARCH_TOOL_GIT'] = prevGitTool;

@@ -479,6 +479,10 @@ test('an own-facts answer states the coverage it speaks for, and a key list is i
   expect(ownFactsOutput.safeParse({ vertices: [], edges: [] }).success).toBe(true);
   expect(ownFactsOutput.safeParse({ vertices: [], edges: [], coverage: { ...coverage, vertices: { kind: 'code.file', keys: 'every' } } }).success).toBe(false);
   expect(ownFactsOutput.safeParse({ vertices: [], edges: [], coverage: { ...coverage, edges: 'code.file-link' } }).success).toBe(false);
+  const blob = { kind: 'code.blob', key: { digest: 'd' } };
+  const source = { kind: 'code.file', key: { path: 'src/a.ts' }, keyEdges: { repository: { kind: 'code.repository', key: { name: 'sample' } } } };
+  expect(ownFactsOutput.safeParse({ vertices: [], edges: [], withdrawnEvidenceTargets: [blob, { target: blob, source }] }).success).toBe(true);
+  expect(ownFactsOutput.safeParse({ vertices: [], edges: [], withdrawnEvidenceTargets: [{ target: blob, repository: 'sample' }] }).success).toBe(false);
 });
 
 test('evidence names its actual entity target including recursive key edges, never a repository alias', () => {

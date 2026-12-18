@@ -3,7 +3,7 @@ import { withSpan } from '../obs/trace.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import type { GraphContract, VertexContract } from './contract.js';
 import { loadAssertions } from './assertion-read.js';
-import { selectAssertions } from './assertion-selection.js';
+import { assertionStreamKey, selectAssertions, type AssertionRow } from './assertion-selection.js';
 import { validateEvidenceLocator } from './evidence-locator.js';
 import { sha256Hex } from './digest.js';
 
@@ -49,6 +49,28 @@ type TargetSupportResolver = (
   supportEdgeId?: string | null,
 ) => EvidenceSupport;
 
+function edgeKnownInSlice(rows: readonly AssertionRow[], selector: EvidenceSelector): boolean {
+  const validAt = Date.parse(selector.validAt);
+  const recordedAt = Date.parse(selector.recordedAt);
+  const streams = new Map<string, AssertionRow[]>();
+  for (const row of rows) {
+    if (!selector.contexts.includes(row.context) || Date.parse(row.recordedAt) > recordedAt) continue;
+    const through = selector.contextRecordedThrough?.[row.context];
+    if (through != null && row.recordedSequence > BigInt(through)) continue;
+    const key = assertionStreamKey(row);
+    const stream = streams.get(key);
+    if (stream === undefined) streams.set(key, [row]);
+    else stream.push(row);
+  }
+  for (const stream of streams.values()) {
+    const nearest = Math.min(...stream.map(row => selector.contexts.indexOf(row.context)));
+    if (stream.some(row => selector.contexts.indexOf(row.context) === nearest && Date.parse(row.validFrom) <= validAt)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 async function readSupports(
   tx: SqlExecutor, contract: GraphContract, targets: readonly { id: string }[],
   selector: EvidenceSelector, roles: EvidenceSupportRoles, boundEdgeIds: readonly string[] = [],
@@ -71,23 +93,26 @@ async function readSupports(
       [targets.map(target => target.id), roles.edgeKind, boundIds])).rows;
     const rowByEdgeId = new Map(rows.map(row => [row.edge_id, row]));
     const matchingKindRows = rows.filter(row => row.edge_kind === roles.edgeKind && targetIds.has(row.target_id));
-    const sources = new Map<string, boolean>();
-    for (const [kind, links] of groupBy(matchingKindRows, row => row.kind)) {
-      const ids = [...new Set(links.map(row => Number(row.source_id)))];
-      const assertions = groupBy(await loadAssertions(tx, 'vertex', kind, ['$exists'], ids, undefined, 'values'), row => row.subjectId);
-      for (const id of ids) {
-        const selection = selectAssertions(assertions.get(id) ?? [], selector);
-        sources.set(String(id), !selection.contested && selection.selected?.value === true);
-      }
-    }
     const sourceIds = [...new Set(matchingKindRows.map(row => row.source_id))];
     const siblings = sourceIds.length === 0 ? [] : (await tx.query<{ id: string; source_id: string }>(
       `SELECT e.id::text AS id,e.${there}::text AS source_id FROM edge e JOIN entity k ON k.id=e.entity_id WHERE e.${there}=ANY($1::bigint[]) AND k.name=$2`,
       [sourceIds, roles.edgeKind])).rows;
     const assertions = groupBy(await loadAssertions(tx, 'edge', roles.edgeKind, ['$exists'], siblings.map(row => Number(row.id)), undefined, 'values'), row => row.subjectId);
-    const edgeStates = new Map(siblings.map(edge => [edge.id, selectAssertions(assertions.get(Number(edge.id)) ?? [], selector)]));
-    const sourceEdges = groupBy(siblings, edge => edge.source_id);
-    const targetEdges = groupBy(matchingKindRows, row => row.target_id);
+    // An edge introduced after the selected slice has no slice-visible assertions yet and must not appear retired.
+    const knownSiblings = siblings.filter(edge => edgeKnownInSlice(assertions.get(Number(edge.id)) ?? [], selector));
+    const edgeStates = new Map(knownSiblings.map(edge => [edge.id, selectAssertions(assertions.get(Number(edge.id)) ?? [], selector)]));
+    const sourceEdges = groupBy(knownSiblings, edge => edge.source_id);
+    const knownMatchingRows = matchingKindRows.filter(row => edgeStates.has(row.edge_id));
+    const targetEdges = groupBy(knownMatchingRows, row => row.target_id);
+    const sources = new Map<string, boolean>();
+    for (const [kind, links] of groupBy(knownMatchingRows, row => row.kind)) {
+      const ids = [...new Set(links.map(row => Number(row.source_id)))];
+      const sourceAssertions = groupBy(await loadAssertions(tx, 'vertex', kind, ['$exists'], ids, undefined, 'values'), row => row.subjectId);
+      for (const id of ids) {
+        const selection = selectAssertions(sourceAssertions.get(id) ?? [], selector);
+        sources.set(String(id), !selection.contested && selection.selected?.value === true);
+      }
+    }
     type RowResult =
       | { readonly kind: 'active' }
       | { readonly kind: 'retired' }

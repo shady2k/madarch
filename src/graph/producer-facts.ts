@@ -75,38 +75,166 @@ export function reconciliationEndpoint<T extends { readonly kind: string }>(kind
  * Identify which external immutable evidence targets cited by a producer's prior facts no longer have active
  * support in the graph (for example, a retired repository snapshot left behind when transitioning an older graph).
  */
-async function resolveStoredNodeId(
+interface StoredNodeIdentity {
+  readonly id: string;
+  readonly uid: string;
+}
+
+function entityRefKey(ref: PluginEntityRef): string {
+  return canonicalAssertionValue({ kind: ref.kind, key: ref.key, keyEdges: ref.keyEdges ?? {} });
+}
+
+async function resolveStoredNodeIdentities(
   tx: SqlExecutor,
   contract: GraphContract,
-  ref: PluginEntityRef,
-  cache: Map<string, number>,
-): Promise<number | undefined> {
-  const cacheKey = canonicalAssertionValue({ kind: ref.kind, key: ref.key, keyEdges: ref.keyEdges ?? {} });
-  if (cache.has(cacheKey)) return cache.get(cacheKey);
-  const vertex = contract.vertex.find(item => item.name === ref.kind);
-  if (vertex === undefined) return undefined;
-  const roles = vertex.keyEdges ?? [];
-  const joins: string[] = [];
-  const params: unknown[] = [ref.kind, JSON.stringify(ref.key)];
-  for (const role of roles) {
-    const parent = ref.keyEdges?.[role.role];
-    if (parent === undefined) return undefined;
-    const parentId = await resolveStoredNodeId(tx, contract, parent, cache);
-    if (parentId === undefined) return undefined;
-    const edgeIdx = params.push(role.edge);
-    const parentIdx = params.push(parentId);
-    const joinIdx = joins.length + 1;
-    joins.push(role.direction === 'from'
-      ? `JOIN entity ek${joinIdx} ON ek${joinIdx}.name=$${edgeIdx} AND ek${joinIdx}.sort='edge' JOIN edge e${joinIdx} ON e${joinIdx}.entity_id=ek${joinIdx}.id AND e${joinIdx}.from_node=n.id AND e${joinIdx}.to_node=$${parentIdx}::bigint`
-      : `JOIN entity ek${joinIdx} ON ek${joinIdx}.name=$${edgeIdx} AND ek${joinIdx}.sort='edge' JOIN edge e${joinIdx} ON e${joinIdx}.entity_id=ek${joinIdx}.id AND e${joinIdx}.to_node=n.id AND e${joinIdx}.from_node=$${parentIdx}::bigint`);
+  refs: readonly PluginEntityRef[],
+): Promise<Map<string, StoredNodeIdentity>> {
+  const resolved = new Map<string, StoredNodeIdentity>();
+  if (refs.length === 0) return resolved;
+
+  type RefNode = {
+    readonly cacheKey: string;
+    readonly ref: PluginEntityRef;
+    readonly roles: readonly { readonly role: string; readonly edge: string; readonly direction: 'from' | 'to' }[];
+    readonly depth: number;
+  };
+
+  const nodes = new Map<string, RefNode>();
+  const visiting = new Set<string>();
+  const vertexByName = new Map(contract.vertex.map(vertex => [vertex.name, vertex]));
+
+  const register = (ref: PluginEntityRef): number => {
+    const cacheKey = entityRefKey(ref);
+    const existing = nodes.get(cacheKey);
+    if (existing !== undefined) return existing.depth;
+    if (visiting.has(cacheKey)) return -1;
+    const vertex = vertexByName.get(ref.kind);
+    if (vertex === undefined) return -1;
+    const roles = vertex.keyEdges ?? [];
+    const providedRoles = Object.keys(ref.keyEdges ?? {});
+    if (providedRoles.some(role => !roles.some(item => item.role === role))) return -1;
+    visiting.add(cacheKey);
+    let maxParentDepth = -1;
+    let valid = true;
+    for (const role of roles) {
+      const parent = ref.keyEdges?.[role.role];
+      if (parent === undefined) { valid = false; break; }
+      const parentDepth = register(parent);
+      if (parentDepth < 0) { valid = false; break; }
+      if (parentDepth > maxParentDepth) maxParentDepth = parentDepth;
+    }
+    visiting.delete(cacheKey);
+    const depth = !valid ? -1 : roles.length === 0 ? 0 : maxParentDepth + 1;
+    nodes.set(cacheKey, { cacheKey, ref, roles, depth });
+    return depth;
+  };
+
+  for (const ref of refs) register(ref);
+
+  const byDepth = new Map<number, RefNode[]>();
+  let maxDepth = -1;
+  for (const entry of nodes.values()) {
+    if (entry.depth < 0) continue;
+    const group = byDepth.get(entry.depth);
+    if (group === undefined) byDepth.set(entry.depth, [entry]);
+    else group.push(entry);
+    if (entry.depth > maxDepth) maxDepth = entry.depth;
   }
-  const { rows } = await withSpan('graph.producer-facts.resolve-node', {}, async () => await tx.query<{ id: number }>(
-    `SELECT n.id FROM node n JOIN entity k ON k.id=n.entity_id ${joins.join(' ')} WHERE k.name=$1 AND n.key=$2::jsonb LIMIT 1`,
-    params,
-  ));
-  const id = rows[0] === undefined ? undefined : Number(rows[0].id);
-  if (id !== undefined) cache.set(cacheKey, id);
-  return id;
+
+  const zeroLevel = byDepth.get(0) ?? [];
+  if (zeroLevel.length > 0) {
+    const rows = await withSpan('graph.producer-facts.resolve-nodes', { depth: 0 }, async () => (await tx.query<{
+      ref_index: number;
+      id: string;
+      uid: string;
+    }>(`
+      WITH wanted AS (
+        SELECT x.ref_index, x.kind, x.key
+        FROM jsonb_to_recordset($1::jsonb) x(ref_index int, kind text, key jsonb)
+      )
+      SELECT w.ref_index, n.id::text AS id, n.uid::text AS uid
+      FROM wanted w
+      JOIN entity k ON k.name = w.kind AND k.sort = 'node'
+      JOIN node n ON n.entity_id = k.id
+        AND jsonb_hash_extended(n.key, 0) = jsonb_hash_extended(w.key, 0)
+        AND n.key = w.key
+    `, [JSON.stringify(zeroLevel.map((entry, refIndex) => ({
+      ref_index: refIndex,
+      kind: entry.ref.kind,
+      key: entry.ref.key,
+    })))])).rows);
+    for (const row of rows) {
+      const entry = zeroLevel[row.ref_index]!;
+      if (!resolved.has(entry.cacheKey)) resolved.set(entry.cacheKey, { id: row.id, uid: row.uid });
+    }
+  }
+
+  for (let depth = 1; depth <= maxDepth; depth += 1) {
+    const level = (byDepth.get(depth) ?? []).filter(entry =>
+      entry.roles.every(role => resolved.has(entityRefKey(entry.ref.keyEdges![role.role]!))),
+    );
+    if (level.length === 0) break;
+    const refInputs = level.map((entry, refIndex) => ({
+      ref_index: refIndex,
+      kind: entry.ref.kind,
+      key: entry.ref.key,
+      role_count: entry.roles.length,
+    }));
+    const linkInputs = level.flatMap((entry, refIndex) =>
+      entry.roles.map((role, linkIndex) => ({
+        ref_index: refIndex,
+        link_index: linkIndex,
+        edge: role.edge,
+        direction: role.direction,
+        parent_id: resolved.get(entityRefKey(entry.ref.keyEdges![role.role]!))!.id,
+      })),
+    );
+    const rows = await withSpan('graph.producer-facts.resolve-nodes', { depth }, async () => (await tx.query<{
+      ref_index: number;
+      id: string;
+      uid: string;
+    }>(`
+      WITH wanted AS (
+        SELECT x.ref_index, x.kind, x.key, x.role_count
+        FROM jsonb_to_recordset($1::jsonb) x(ref_index int, kind text, key jsonb, role_count int)
+      ),
+      wanted_links AS (
+        SELECT x.ref_index, x.link_index, x.edge, x.direction, x.parent_id
+        FROM jsonb_to_recordset($2::jsonb) x(ref_index int, link_index int, edge text, direction text, parent_id bigint)
+      ),
+      candidates AS (
+        SELECT w.ref_index, w.role_count, n.id, n.uid
+        FROM wanted w
+        JOIN entity k ON k.name = w.kind AND k.sort = 'node'
+        JOIN node n ON n.entity_id = k.id
+          AND jsonb_hash_extended(n.key, 0) = jsonb_hash_extended(w.key, 0)
+          AND n.key = w.key
+      ),
+      matched_links AS (
+        SELECT c.ref_index, c.id, c.uid, c.role_count, wl.link_index
+        FROM candidates c
+        JOIN wanted_links wl ON wl.ref_index = c.ref_index AND wl.direction = 'from'
+        JOIN entity ek ON ek.name = wl.edge AND ek.sort = 'edge'
+        WHERE EXISTS (SELECT 1 FROM edge e WHERE e.entity_id = ek.id AND e.from_node = c.id AND e.to_node = wl.parent_id)
+        UNION ALL
+        SELECT c.ref_index, c.id, c.uid, c.role_count, wl.link_index
+        FROM candidates c
+        JOIN wanted_links wl ON wl.ref_index = c.ref_index AND wl.direction = 'to'
+        JOIN entity ek ON ek.name = wl.edge AND ek.sort = 'edge'
+        WHERE EXISTS (SELECT 1 FROM edge e WHERE e.entity_id = ek.id AND e.to_node = c.id AND e.from_node = wl.parent_id)
+      )
+      SELECT m.ref_index, m.id::text AS id, m.uid::text AS uid
+      FROM matched_links m
+      GROUP BY m.ref_index, m.id, m.uid, m.role_count
+      HAVING count(DISTINCT m.link_index) = m.role_count
+    `, [JSON.stringify(refInputs), JSON.stringify(linkInputs)])).rows);
+    for (const row of rows) {
+      const entry = level[row.ref_index]!;
+      if (!resolved.has(entry.cacheKey)) resolved.set(entry.cacheKey, { id: row.id, uid: row.uid });
+    }
+  }
+
+  return resolved;
 }
 
 export type EvidenceSupportCandidate = PluginEntityRef | { readonly target: PluginEntityRef; readonly source?: PluginEntityRef };
@@ -116,7 +244,7 @@ export async function unsupportedEvidenceTargets(
   contract: GraphContract,
   bindings: KindsManifest['semanticBindings'],
   targets: readonly EvidenceSupportCandidate[],
-): Promise<PluginEntityRef[]> {
+): Promise<EvidenceSupportCandidate[]> {
   if (targets.length === 0) return [];
   const supportRoles = evidenceSupportRoles(bindings);
   if (supportRoles === undefined) return [];
@@ -140,41 +268,32 @@ export async function unsupportedEvidenceTargets(
     const now = new Date((await tx.query<{ now: string | Date }>('SELECT transaction_timestamp() AS now')).rows[0]!.now).toISOString();
     const selector = { validAt: now, recordedAt: now, contexts: [1] };
     const entries = [...unique.values()];
-    const { rows } = await tx.query<{ uid: string; kind: string; key: Record<string, unknown> }>(`
-      WITH wanted AS (
-        SELECT DISTINCT x.kind, x.key FROM jsonb_to_recordset($1::jsonb) x(kind text, key jsonb)
-      )
-      SELECT n.uid::text AS uid, k.name AS kind, n.key
-      FROM wanted w
-      JOIN entity k ON k.name = w.kind AND k.sort = 'vertex'
-      JOIN node n ON n.entity_id = k.id AND n.key = w.key
-    `, [JSON.stringify(entries.map(item => ({ kind: item.target.kind, key: item.target.key })))]);
-    const targetUidByIdentity = new Map(rows.map(row => [canonicalAssertionValue({ kind: row.kind, key: row.key }), row.uid]));
+    const resolvedNodes = await resolveStoredNodeIdentities(tx, contract, [
+      ...entries.map(item => item.target),
+      ...entries.flatMap(item => item.source === undefined ? [] : [item.source]),
+    ]);
     const withSource = entries.filter((item): item is { readonly target: PluginEntityRef; readonly source: PluginEntityRef } => item.source !== undefined);
     const supportEdgeByPair = new Map<string, string>();
     if (withSource.length > 0) {
       const here = supportRoles.direction === 'from' ? 'from_node' : 'to_node';
       const there = supportRoles.direction === 'from' ? 'to_node' : 'from_node';
-      const sourceCache = new Map<string, number>();
-      const pairInputs: { pair_index: number; target_uid: string; source_id: string }[] = [];
+      const pairInputs: { pair_index: number; target_id: string; source_id: string }[] = [];
       for (const [index, item] of withSource.entries()) {
-        const targetUid = targetUidByIdentity.get(canonicalAssertionValue({ kind: item.target.kind, key: item.target.key }));
-        if (targetUid === undefined) continue;
-        const sourceId = await resolveStoredNodeId(tx, contract, item.source, sourceCache);
-        if (sourceId === undefined) continue;
-        pairInputs.push({ pair_index: index, target_uid: targetUid, source_id: String(sourceId) });
+        const targetNode = resolvedNodes.get(entityRefKey(item.target));
+        const sourceNode = resolvedNodes.get(entityRefKey(item.source));
+        if (targetNode === undefined || sourceNode === undefined) continue;
+        pairInputs.push({ pair_index: index, target_id: targetNode.id, source_id: sourceNode.id });
       }
       if (pairInputs.length > 0) {
         const edgeRows = (await tx.query<{ pair_index: number; edge_id: string }>(`
           WITH wanted AS (
-            SELECT x.pair_index, x.target_uid, x.source_id
-            FROM jsonb_to_recordset($1::jsonb) x(pair_index int, target_uid uuid, source_id bigint)
+            SELECT x.pair_index, x.target_id, x.source_id
+            FROM jsonb_to_recordset($1::jsonb) x(pair_index int, target_id bigint, source_id bigint)
           )
           SELECT w.pair_index, e.id::text AS edge_id
           FROM wanted w
-          JOIN node tn ON tn.uid = w.target_uid
           JOIN entity ek ON ek.name = $2 AND ek.sort = 'edge'
-          JOIN edge e ON e.entity_id = ek.id AND e.${here} = tn.id AND e.${there} = w.source_id
+          JOIN edge e ON e.entity_id = ek.id AND e.${here} = w.target_id AND e.${there} = w.source_id
         `, [JSON.stringify(pairInputs), supportRoles.edgeKind])).rows;
         for (const row of edgeRows) {
           const item = withSource[row.pair_index]!;
@@ -186,15 +305,15 @@ export async function unsupportedEvidenceTargets(
     const evidenceContract = withAssertionContract(contract);
     const checkList: { entryIndex: number; targetUid: string; supportEdgeId?: string }[] = [];
     for (const [entryIndex, item] of entries.entries()) {
-      const targetUid = targetUidByIdentity.get(canonicalAssertionValue({ kind: item.target.kind, key: item.target.key }));
-      if (targetUid === undefined) continue;
+      const targetNode = resolvedNodes.get(entityRefKey(item.target));
+      if (targetNode === undefined) continue;
       if (item.source !== undefined) {
         const pairKey = canonicalAssertionValue({ target: item.target, source: item.source });
         const supportEdgeId = supportEdgeByPair.get(pairKey);
         if (supportEdgeId === undefined) continue;
-        checkList.push({ entryIndex, targetUid, supportEdgeId });
+        checkList.push({ entryIndex, targetUid: targetNode.uid, supportEdgeId });
       } else {
-        checkList.push({ entryIndex, targetUid });
+        checkList.push({ entryIndex, targetUid: targetNode.uid });
       }
     }
     const states = checkList.length === 0 ? [] : await readEvidenceStates(
@@ -208,13 +327,12 @@ export async function unsupportedEvidenceTargets(
     for (const [index, item] of checkList.entries()) {
       if (states[index]?.currentApplicability === 'current') supportedEntries.add(item.entryIndex);
     }
-    const unsupported = new Map<string, PluginEntityRef>();
+    const unsupported: EvidenceSupportCandidate[] = [];
     for (const [entryIndex, item] of entries.entries()) {
       if (supportedEntries.has(entryIndex)) continue;
-      const targetKey = canonicalAssertionValue({ kind: item.target.kind, key: item.target.key, keyEdges: item.target.keyEdges ?? {} });
-      if (!unsupported.has(targetKey)) unsupported.set(targetKey, item.target);
+      unsupported.push(item.source === undefined ? item.target : { target: item.target, source: item.source });
     }
-    return [...unsupported.values()];
+    return unsupported;
   }));
 }
 

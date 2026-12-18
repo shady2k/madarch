@@ -34,29 +34,43 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
   let priorSnapshot: Promise<{
     readonly about: Map<string, EdgeResult>;
     readonly files: Map<string, VertexResult>;
-    readonly withdrawnDigests: Set<string>;
+    readonly withdrawnUnboundDigests: Set<string>;
+    readonly withdrawnBoundDigests: Set<string>;
   }> | undefined;
   const retainedAbout = async (edge: EdgeResult): Promise<{ readonly edge: EdgeResult; readonly keepLegacyProof: boolean } | undefined> => {
     // Planning reads the pinned tree only. The keyed extraction can also see the support already published for its keys.
     if (!hasAbout || inputs.keys === undefined || context.graph?.ownFacts === undefined) return undefined;
-    priorSnapshot ??= context.graph.ownFacts({}).then(current => ({
-      about: new Map(current.edges.filter(item =>
-        item.kind === 'code.blob-about' && item.from.kind === 'code.blob' && item.to.kind === 'code.file',
-      ).map(item => [aboutKey(item), item])),
-      files: new Map(current.vertices.filter(item => item.kind === 'code.file').map(item => [fileKey(item), item])),
-      withdrawnDigests: new Set((current.withdrawnEvidenceTargets ?? [])
-        .filter(target => target.kind === 'code.blob' && typeof target.key['digest'] === 'string')
-        .map(target => String(target.key['digest']))),
-    }));
+    priorSnapshot ??= context.graph.ownFacts({}).then(current => {
+      const withdrawnUnboundDigests = new Set<string>();
+      const withdrawnBoundDigests = new Set<string>();
+      for (const entry of current.withdrawnEvidenceTargets ?? []) {
+        const target = 'target' in entry ? entry.target : entry;
+        if (target.kind !== 'code.blob' || typeof target.key['digest'] !== 'string') continue;
+        const digest = String(target.key['digest']);
+        const boundSource = 'target' in entry ? entry.source : undefined;
+        if (boundSource === undefined) withdrawnUnboundDigests.add(digest);
+        else withdrawnBoundDigests.add(JSON.stringify([digest, fileKey(boundSource)]));
+      }
+      return {
+        about: new Map(current.edges.filter(item =>
+          item.kind === 'code.blob-about' && item.from.kind === 'code.blob' && item.to.kind === 'code.file',
+        ).map(item => [aboutKey(item), item])),
+        files: new Map(current.vertices.filter(item => item.kind === 'code.file').map(item => [fileKey(item), item])),
+        withdrawnUnboundDigests,
+        withdrawnBoundDigests,
+      };
+    });
     const snapshot = await priorSnapshot;
     const standing = snapshot.about.get(aboutKey({ ...edge, to: pruned(edge.to) }));
     if (standing === undefined) return undefined;
     const priorFile = snapshot.files.get(fileKey(pruned(edge.to)));
     const targetDigest = String(edge.from.key['digest'] ?? '');
+    const targetWithdrawn = snapshot.withdrawnUnboundDigests.has(targetDigest)
+      || snapshot.withdrawnBoundDigests.has(JSON.stringify([targetDigest, fileKey(pruned(edge.to))]));
     const keepLegacyProof = priorFile?.evidence?.target.kind === 'code.blob'
       && priorFile.evidence.target.key['digest'] === targetDigest
       && priorFile.evidence.source === undefined
-      && !snapshot.withdrawnDigests.has(targetDigest);
+      && !targetWithdrawn;
     return { edge: standing, keepLegacyProof };
   };
   const classify = classMatcher(inputs.classRules ?? []);

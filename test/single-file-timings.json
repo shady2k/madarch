@@ -115,7 +115,7 @@
     "test/entity-cli.test.ts": 3010,
     "test/entity-endpoint-parity.test.ts": 2818,
     "test/error-text.test.ts": 1377,
-    "test/evidence-read.test.ts": 2021,
+    "test/evidence-read.test.ts": 8144,
     "test/evidence-targets.test.ts": 2394,
     "test/explicit-writer-binding.test.ts": 1342,
     "test/extract-truth-kinds.test.ts": 7800,
@@ -379,11 +379,11 @@
     "test/plugin-output-plan.test.ts": 19000,
     "test/plugin-partial-problems.test.ts": 8100,
     "test/plugin-partition-permission.test.ts": 6936,
-    "test/plugin-protocol.test.ts": 5128,
+    "test/plugin-protocol.test.ts": 5560,
     "test/plugin-read.test.ts": 67500,
     "test/plugin-reconciliation-conformance.test.ts": 4925,
     "test/plugin-reconciliation-host.test.ts": 2586,
-    "test/plugin-reconciliation.test.ts": 1908,
+    "test/plugin-reconciliation.test.ts": 3494,
     "test/plugin-release-upgrade.test.ts": 3774,
     "test/plugin-result-chunks.test.ts": 8500,
     "test/plugin-retraction-identities.test.ts": 6007,
@@ -412,7 +412,7 @@
     "test/producer-applicability.test.ts": 9184,
     "test/producer-binding.test.ts": 2851,
     "test/producer-facts-identities.test.ts": 12130,
-    "test/producer-facts.test.ts": 3690,
+    "test/producer-facts.test.ts": 17622,
     "test/producer-lifecycle.test.ts": 35765,
     "test/producer-outcomes.test.ts": 4883,
     "test/producer-read.test.ts": 5082,
@@ -676,6 +676,6 @@
     "test/milestone-overview-traversal.test.ts": 21231,
     "test/milestone-overview-custom.test.ts": 21387,
     "test/milestone-overview-upgrade.test.ts": 23565,
-    "test/alx-4529-shared-blob-repro.test.ts": 21566
+    "test/alx-4529-shared-blob-repro.test.ts": 11999
   }
 }

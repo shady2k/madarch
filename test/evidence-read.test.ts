@@ -229,3 +229,119 @@ test('SQL reader selects typed assertions and key digest without requiring activ
     expect(missing).toMatchObject({ historicalValidity: 'unknown', availability: 'unavailable' });
   } finally { await owner.close(); }
 }, 20000);
+
+test('readEvidenceStates ignores support edges introduced after the selected historical slice while keeping slice-visible retractions', async () => {
+  const { createDatabaseOwner } = await import('../src/adapters/database-owner.js');
+  const { prepareGraphSchema } = await import('../src/adapters/schemas/graph.js');
+  const { bindWriteCapability, publishGraphDrafts } = await import('../src/graph/write.js');
+  const { startupBinding } = await import('../src/graph/manifest-publication.js');
+  const { testStoreServer } = await import('./test-database.js');
+  const { evidenceSupportRoles } = await import('../src/graph/evidence-support.js');
+
+  const sliceContract: GraphContract = {
+    vertex: [
+      { name: 'retained', table: generatedTableName('retained', 'vertex'), key: ['digest'], fields: [{ name: 'digest', type: 'text' }, { name: 'body', type: 'text' }], capability: 'fixture', evidence: { immutable: true, digestField: 'digest', contentField: 'body', digestAlgorithm: 'sha256' } },
+      { name: 'repo', table: generatedTableName('repo', 'vertex'), key: ['name'], fields: [{ name: 'name', type: 'text' }], capability: 'fixture' },
+      { name: 'fixture-source', table: generatedTableName('fixture-source', 'vertex'), key: ['path'], keyEdges: [{ role: 'repo', edge: 'source-repo', direction: 'from', onDelete: 'restrict' }], fields: [{ name: 'path', type: 'text' }], capability: 'fixture' },
+    ],
+    edge: [
+      { name: 'source-repo', table: generatedTableName('source-repo', 'edge'), from: ['fixture-source'], to: ['repo'], fields: [], repeats: false, capability: 'fixture', cardinality: { from: 'many', to: 'one' }, labels: { en: { out: 'in', in: 'has' }, ru: { out: 'в', in: 'файл' } } },
+      { name: 'supports', table: generatedTableName('supports', 'edge'), from: ['retained'], to: ['fixture-source'], fields: [], repeats: false, capability: 'fixture', cardinality: { from: 'many', to: 'many' }, labels: { en: { out: 'supports', in: 'supported by' }, ru: { out: 'supports', in: 'supported by' } } },
+    ],
+    dictionary: [],
+  };
+  const owner = await createDatabaseOwner({ cluster: await testStoreServer(), database: `evidence_slice_${Date.now()}` });
+  try {
+    await owner.ready;
+    await prepareGraphSchema(owner, sliceContract);
+    const { binding } = await owner.transaction('write', tx => startupBinding(tx, sliceContract, 'evidence-fixture',
+      ['retained', 'repo', 'fixture-source', 'source-repo', 'supports'].map(kind => ({ kind, properties: ['*'], assert: true, retractOwn: true }))));
+    const bindings = evidenceSupportRoles(new Map<string, SemanticBinding>([
+      ['evidence-support', { kind: 'retained', fields: {}, edges: { about: { kind: 'supports', direction: 'from' as const, line: 1 } }, line: 1 }],
+    ]));
+    const repoRef = (name: string) => ({ kind: 'repo', key: { name } });
+    const srcRef = (repo: string, path: string) => ({ kind: 'fixture-source', key: { path }, keyEdges: { repo: repoRef(repo) } });
+
+    // Revision 1: only repository A exists and supports the shared blob at README.md.
+    await owner.transaction('write', async tx => {
+      bindWriteCapability(tx, binding);
+      await publishGraphDrafts(tx, sliceContract, {
+        vertices: [
+          { kind: 'retained', key: { digest }, values: { body: content }, producer: 'fixture', producerVersion: '1' },
+          { kind: 'repo', key: { name: 'A' }, values: {}, producer: 'fixture', producerVersion: '1' },
+          { ...srcRef('A', 'README.md'), values: {}, producer: 'fixture', producerVersion: '1' },
+        ],
+        edges: [
+          { kind: 'source-repo', from: srcRef('A', 'README.md'), to: repoRef('A'), producer: 'fixture', producerVersion: '1' },
+          { kind: 'supports', from: { kind: 'retained', key: { digest } }, to: srcRef('A', 'README.md'), producer: 'fixture', producerVersion: '1' },
+        ],
+        removals: [],
+      });
+    });
+
+    const rev1Meta = await owner.transaction('snapshot', async tx => {
+      const uid = (await tx.query<{ uid: string }>(`SELECT n.uid::text AS uid FROM node n JOIN entity k ON k.id=n.entity_id WHERE k.name='retained' AND n.key->>'digest'=$1`, [digest])).rows[0]!.uid;
+      const meta = (await tx.query<{ seq: string; now: string | Date }>('SELECT max(recorded_sequence)::text AS seq, clock_timestamp() AS now FROM assertion')).rows[0]!;
+      return { uid, seq1: meta.seq, t1: new Date(meta.now).toISOString() };
+    });
+    const slice1ByTime = { validAt: rev1Meta.t1, recordedAt: rev1Meta.t1, contexts: [1] };
+    const slice1BySeq = { validAt: new Date(Date.now() + 60_000).toISOString(), recordedAt: new Date(Date.now() + 60_000).toISOString(), contexts: [1], contextRecordedThrough: { 1: rev1Meta.seq1 } };
+    const req = { targetUid: rev1Meta.uid, locator: { path: 'README.md', digest }, assertion: { operation: 'assert' as const, validTo: null } };
+
+    const beforeB = await owner.transaction('snapshot', async tx => (await readEvidenceStates(tx, sliceContract, [req], slice1ByTime, bindings))[0]!);
+    expect(beforeB).toMatchObject({ historicalValidity: 'valid', currentApplicability: 'current', availability: 'available' });
+
+    // Revision 2: repository B is added later with the same shared blob and README.md path.
+    await new Promise(resolve => setTimeout(resolve, 15));
+    await owner.transaction('write', async tx => {
+      bindWriteCapability(tx, binding);
+      await publishGraphDrafts(tx, sliceContract, {
+        vertices: [
+          { kind: 'repo', key: { name: 'B' }, values: {}, producer: 'fixture', producerVersion: '1' },
+          { ...srcRef('B', 'README.md'), values: {}, producer: 'fixture', producerVersion: '1' },
+        ],
+        edges: [
+          { kind: 'source-repo', from: srcRef('B', 'README.md'), to: repoRef('B'), producer: 'fixture', producerVersion: '1' },
+          { kind: 'supports', from: { kind: 'retained', key: { digest } }, to: srcRef('B', 'README.md'), producer: 'fixture', producerVersion: '1' },
+        ],
+        removals: [],
+      });
+    });
+
+    const edgeBId = await owner.transaction('snapshot', async tx => (await tx.query<{ id: string }>(
+      `SELECT e.id::text AS id FROM edge e JOIN entity k ON k.id=e.entity_id AND k.name='supports'
+       JOIN node sn ON sn.id=e.to_node JOIN edge sr ON sr.from_node=sn.id
+       JOIN entity rk ON rk.id=sr.entity_id AND rk.name='source-repo' JOIN node rn ON rn.id=sr.to_node
+       WHERE rn.key->>'name'='B'`,
+    )).rows[0]!.id);
+
+    // Re-reading Revision 1 after B appeared must still return 'current' (not 'unknown') for both time and sequence selectors.
+    const afterBByTime = await owner.transaction('snapshot', async tx => (await readEvidenceStates(tx, sliceContract, [req], slice1ByTime, bindings))[0]!);
+    const afterBBySeq = await owner.transaction('snapshot', async tx => (await readEvidenceStates(tx, sliceContract, [req], slice1BySeq, bindings))[0]!);
+    expect(afterBByTime).toMatchObject({ historicalValidity: 'valid', currentApplicability: 'current', availability: 'available' });
+    expect(afterBBySeq).toMatchObject({ historicalValidity: 'valid', currentApplicability: 'current', availability: 'available' });
+
+    // A bound reference to B's edge read in Revision 1 (before B existed) is unavailable ('unknown'), not falsely 'stale'.
+    const boundBeforeBirth = await owner.transaction('snapshot', async tx => (await readEvidenceStates(tx, sliceContract, [{ ...req, supportEdgeId: edgeBId }], slice1ByTime, bindings))[0]!);
+    expect(boundBeforeBirth).toMatchObject({ historicalValidity: 'valid', currentApplicability: 'unknown', availability: 'available' });
+
+    // Revision 3: retract A's support edge; slice 1 stays 'current', while current slice sees A retracted.
+    await new Promise(resolve => setTimeout(resolve, 15));
+    await owner.transaction('write', async tx => {
+      bindWriteCapability(tx, binding);
+      await publishGraphDrafts(tx, sliceContract, {
+        vertices: [],
+        edgeRemovals: [{ kind: 'supports', from: { kind: 'retained', key: { digest } }, to: srcRef('A', 'README.md'), producer: 'fixture' }],
+        removals: [],
+      });
+    });
+    const rev3Time = new Date(Date.now() + 60_000).toISOString();
+    const slice3 = { validAt: rev3Time, recordedAt: rev3Time, contexts: [1] };
+    const slice1StillCurrent = await owner.transaction('snapshot', async tx => (await readEvidenceStates(tx, sliceContract, [req], slice1ByTime, bindings))[0]!);
+    expect(slice1StillCurrent).toMatchObject({ currentApplicability: 'current' });
+    const slice3Ambiguous = await owner.transaction('snapshot', async tx => (await readEvidenceStates(tx, sliceContract, [req], slice3, bindings))[0]!);
+    expect(slice3Ambiguous).toMatchObject({ currentApplicability: 'unknown' });
+    const slice3BoundB = await owner.transaction('snapshot', async tx => (await readEvidenceStates(tx, sliceContract, [{ ...req, supportEdgeId: edgeBId }], slice3, bindings))[0]!);
+    expect(slice3BoundB).toMatchObject({ currentApplicability: 'current' });
+  } finally { await owner.close(); }
+}, 20000);
