@@ -20,7 +20,7 @@ export const Default: Story = {
     title: 'Table evidence',
     description: 'Where this table came from in the recorded revision.',
     children: 'src/db/schema.sql, lines 12–38.',
-    footer: <Button>Open source</Button>,
+    footer: <Button variant="default" size="default">Open source</Button>,
   },
 };
 

@@ -57,21 +57,21 @@ const meta = {
     active: { control: 'boolean' },
     empty: { control: 'boolean' },
     depth: { control: 'select', options: [0, 1, 2] },
-    initiallyOpen: { control: 'boolean' },
   },
 } satisfies Meta<NavigationArgs>;
 
 export default meta;
 type Story = StoryObj<NavigationArgs>;
 
-export const Default: Story = {
+export const Default: StoryObj<typeof meta> = {
   args: { icon: CodeIcon, children: 'Databases', active: true, empty: false, depth: 0 },
-  render: ({ children, initiallyOpen: _initiallyOpen, ...args }) => (
+  render: ({ children, ...args }) => (
     <NavigationLink {...args}><NavigationLabel>{children}</NavigationLabel></NavigationLink>
   ),
 };
 
 export const Expanded: Story = {
+  argTypes: { initiallyOpen: { control: 'boolean' } },
   args: { icon: CodeIcon, initiallyOpen: true },
   render: ({ initiallyOpen }) => <NavigationExample key={String(initiallyOpen)} initiallyOpen={initiallyOpen} />,
 };

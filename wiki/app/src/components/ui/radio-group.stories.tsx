@@ -7,6 +7,7 @@ const meta = {
   argTypes: {
     disabled: { control: 'boolean' },
     required: { control: 'boolean' },
+    'aria-invalid': { control: 'boolean' },
     orientation: { control: 'select', options:['horizontal', 'vertical'] },
     value: { control: 'select', options:['table', 'source'] },
   },
@@ -16,7 +17,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
-  args: { value: 'table', disabled: false, orientation: 'horizontal', 'aria-label': 'View' },
+  args: { value: 'table', disabled: false, orientation: 'horizontal', 'aria-label': 'View', 'aria-invalid': false },
   render: ({ value, ...args }) => (
     <RadioGroup key={value} defaultValue={value ?? undefined} {...args}>
       <label style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><RadioGroupItem value="table" /> Table</label>

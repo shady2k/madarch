@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { LinkChip, MetadataLine, StatsStrip } from './metadata-line.js';
 
@@ -7,18 +8,35 @@ const items = [
   { label: 'Language', value: 'SQL' },
 ];
 
+const itemOptions = {
+  'All fields': items,
+  'Repository and path': items.slice(0, 2),
+  Language: items.slice(2),
+};
+
+type MetadataLineArgs = {
+  items: ComponentProps<typeof MetadataLine>['items'] | keyof typeof itemOptions;
+};
+
 const meta = {
   title: 'v4/Metadata Line',
   component: MetadataLine,
   argTypes: {
-    items: { control: { type: 'select' }, options: ['Repository and path', 'Language'], mapping: { 'Repository and path': items.slice(0, 2), Language: items.slice(2) } },
+    items: {
+      control: 'select',
+      options: Object.keys(itemOptions),
+      mapping: itemOptions,
+    },
   },
 } satisfies Meta<typeof MetadataLine>;
 
 export default meta;
-type Story = StoryObj<typeof meta>;
+type Story = StoryObj<MetadataLineArgs>;
 
-export const Default: Story = { args: { items } };
+export const Default: Story = {
+  args: { items: 'All fields' },
+  render: ({ items }) => <MetadataLine items={typeof items === 'string' ? itemOptions[items] : items} />,
+};
 
 export const Line: Story = {
   args: { items },
