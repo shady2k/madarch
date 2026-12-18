@@ -65,16 +65,22 @@ export function ProductOverviewSection({ context }: { readonly context: SectionC
   const fillState: 'known' | 'none' | 'unknown' = runs.error !== null || runs.data === null ? 'unknown' : last === undefined ? 'none' : 'known';
   const lastWords = frameRun.run === null ? undefined : latestEventWords(frameRun.run, labelOf, pluginName, t);
   const failed = last !== undefined && last.phase === 'failed';
-  const incomplete = status.data?.filled === true && status.data.incomplete === true && !live && !failed;
+  const stopped = !live && !failed && (last?.phase === 'stopped' || status.data?.fill?.state === 'stopped' || status.data?.fill?.runPhase === 'stopped');
+  const partial = !live && !failed && !stopped && (last?.phase === 'partial' || status.data?.fill?.runPhase === 'partial');
+  const incomplete = ((status.data?.filled === true && status.data.incomplete === true) || partial) && !live && !failed && !stopped;
   const fillBadge = fillState === 'unknown'
     ? { variant: 'outline' as const, word: t('overview.fillUnknownLabel') }
     : fillState === 'none'
       ? { variant: 'outline' as const, word: t('overview.fillNone') }
       : failed
         ? { variant: 'attention' as const, word: t('overview.fillFailed') }
-        : running !== undefined
-          ? { variant: 'proc' as const, word: t('overview.fillRunning') }
-          : { variant: 'code' as const, word: t('overview.fillLabel') };
+        : stopped
+          ? { variant: 'key' as const, word: t('overview.fillStopped') }
+          : partial
+            ? { variant: 'key' as const, word: t('overview.fillPartial') }
+            : running !== undefined
+              ? { variant: 'proc' as const, word: t('overview.fillRunning') }
+              : { variant: 'code' as const, word: t('overview.fillLabel') };
   return (
     <Stack data-testid="product-overview">
       <Card>
@@ -96,6 +102,7 @@ export function ProductOverviewSection({ context }: { readonly context: SectionC
             <TextLink href={context.base + '/p/problems'} onClick={(event) => { event.preventDefault(); context.open('/p/problems'); }} data-testid="overview-problems">
               {problemsText}
             </TextLink>
+            {problems.busy && problems.data !== null ? <Paragraph small tone="muted" data-testid="overview-problems-updating">{t('loop.problemsUpdating')}</Paragraph> : null}
           </CardContent>
         </Card>
         <Card data-testid="overview-fill-card">
@@ -139,11 +146,20 @@ export function ProductOverviewSection({ context }: { readonly context: SectionC
           </AlertDescription>
         </Alert>
       )}
+      {!stopped ? null : (
+        <Card data-testid="overview-fill-stopped">
+          <CardHeader><CardTitle>{t('knowledge.stoppedTitle')}</CardTitle></CardHeader>
+          <CardContent>
+            <Paragraph>{t('knowledge.stoppedDescription')}</Paragraph>
+            <Button variant="default" size="default" onClick={() => context.open(catalogueSelectionAddress([]))} data-testid="overview-fill-continue">{t('knowledge.fillPage.open')}</Button>
+          </CardContent>
+        </Card>
+      )}
       {!incomplete ? null : (
         <Card data-testid="overview-fill-incomplete">
-          <CardHeader><CardTitle>{t('knowledge.incompleteTitle')}</CardTitle></CardHeader>
+          <CardHeader><CardTitle>{t(partial ? 'knowledge.partialTitle' : 'knowledge.incompleteTitle')}</CardTitle></CardHeader>
           <CardContent>
-            <Paragraph>{t('knowledge.incomplete')}</Paragraph>
+            <Paragraph>{t(partial ? 'knowledge.partialDescription' : 'knowledge.incomplete')}</Paragraph>
             <Button variant="default" size="default" onClick={() => context.open(catalogueSelectionAddress([]))} data-testid="overview-fill-continue">{t('knowledge.fillPage.open')}</Button>
           </CardContent>
         </Card>

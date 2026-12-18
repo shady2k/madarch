@@ -1357,6 +1357,7 @@ export class KnowledgeProduct {
       const owner: DatabaseOwner = await this.open();
       this.generation += 1;
       this.kindCountsCache.clear();
+      this.problemsCache.clear();
       this.reader = { owner, seq: this.generation };
       // What the repositories were filled to is read with the graph: a source is read at the commit the graph it is
       // shown beside was filled from.
@@ -3184,11 +3185,11 @@ export class KnowledgeProduct {
   // ---- reads -----------------------------------------------------------------------------
 
   /** The graph revision the answers stand on: the store's publication stamp, or '' before the store is open. */
-  private async graphRevision(): Promise<string> {
-    const owner = this.reader?.owner;
-    if (owner === undefined) return '';
+  private async graphRevision(owner?: DatabaseOwner): Promise<string> {
+    const target = owner ?? this.reader?.owner;
+    if (target === undefined) return '';
     try {
-      return await readStoreStamp(owner);
+      return await readStoreStamp(target);
     } catch {
       return '';
     }
@@ -3272,7 +3273,7 @@ export class KnowledgeProduct {
       groups: read.present ? groupViews(read.manifest) : [],
       repositories: this.repositories(read.present ? read.manifest.productIdentity : undefined).map((repo) => ({ name: repo.name, filled: (this.pins.get(repo.name)?.filledCommits ?? 0) > 0 })),
       filled: runSnapshot?.snapshot.runs.some(run => run.state === 'succeeded') ?? false,
-      incomplete: [...this.pins.values()].some((pin) => pin.filledCommits < pin.commits || pin.commits === 0),
+      incomplete: [...this.pins.values()].some((pin) => pin.filledCommits < pin.commits || pin.commits === 0) || fill.state === 'stopped' || fill.runPhase === 'stopped' || fill.runPhase === 'partial' || run?.state === 'cancelled' || run?.state === 'completed_partial',
       fill,
       writer: this.writerOf(),
       bounds: { ...WRITER_BOUNDS, editorialRequestsPerPage: this.editorialRequestsPerPage() },
@@ -3368,7 +3369,7 @@ export class KnowledgeProduct {
       ...run,
     };
     const ended: WikiStatus['fill'] = { ...this.fill, ...extras };
-    const incomplete = [...this.pins.values()].some((pin) => pin.filledCommits < pin.commits || pin.commits === 0);
+    const incomplete = [...this.pins.values()].some((pin) => pin.filledCommits < pin.commits || pin.commits === 0) || this.fill.state === 'stopped' || this.fill.runPhase === 'stopped' || this.fill.runPhase === 'partial' || fields.run?.state === 'cancelled' || fields.run?.state === 'completed_partial';
     if (this.fill.state !== 'idle' || this.pins.size === 0 || incomplete) return ended;
     const last = this.lastFill();
     const changed = this.lastChangedPages();
@@ -3574,7 +3575,7 @@ export class KnowledgeProduct {
           state: 'done', runPhase: 'succeeded', startedAt: this.fill.startedAt, finishedAt, gaps: 0,
           changed: this.lastChangedPages() ?? [], ...(unread.length === 0 ? {} : { unread }),
         }
-        : { state: 'failed', runPhase: end.state === 'completed_partial' ? 'partial' : end.state === 'cancelled' ? 'stopped' : 'failed', startedAt: this.fill.startedAt, finishedAt, message: end.message ?? `the fill ended ${end.state}`, code: 'fill' };
+        : { state: end.state === 'cancelled' ? 'stopped' : 'failed', runPhase: end.state === 'completed_partial' ? 'partial' : end.state === 'cancelled' ? 'stopped' : 'failed', startedAt: this.fill.startedAt, finishedAt, message: end.message ?? `the fill ended ${end.state}`, code: 'fill' };
       if (!restoring) this.notifyRun();
     }
   }
@@ -3994,7 +3995,7 @@ export class KnowledgeProduct {
     const owner = await this.open(false, true);
     const manifest = (await owner.transaction('snapshot', tx => readPublishedManifestWithRevision(tx, {}, this.publishedManifests)))?.manifest;
     if (manifest === undefined) return;
-    await this.problemsFor({ manifest, owner, key: await this.problemsKey(), started }, signal, true);
+    await this.problemsFor({ manifest, owner, key: await this.problemsKey(undefined, owner), started }, signal, true);
   }
 
   /**
@@ -4037,7 +4038,7 @@ export class KnowledgeProduct {
     if (!read.present) return { problems: [], categories: [], sections: { code: 0, documents: 0, wiki: 0 }, open: 0, closed: 0, dismissed: 0, notes: [{ message: `the product has no ${file} in the graph yet: start a fill to read the product repository` }] };
     const owner: DatabaseOwner = await this.open();
     try {
-      return await this.problemsFor({ manifest: read.manifest, owner, key: await this.problemsKey(), started }, signal, countOnly);
+      return await this.problemsFor({ manifest: read.manifest, owner, key: await this.problemsKey(undefined, owner), started }, signal, countOnly);
     } catch (error) {
       // A read its reader left is that reader's own outcome; a read that met its deadline is said as the timeout it is.
       // An empty listing would tell the reader there are no problems, show a `0` count and answer a problem that exists
@@ -4053,14 +4054,14 @@ export class KnowledgeProduct {
    * stream moves with is not part of it: a fill that reads a commit moves that revision without changing a problem
    * (madarch-m38l.19). A read of a page never stamps the checkout (madarch-hsqs stage C).
    */
-  private async problemsKey(revision?: string): Promise<string> {
-    return `${await this.problemInputsKey(revision)}|${this.storeKey()}`;
+  private async problemsKey(revision?: string, owner?: DatabaseOwner): Promise<string> {
+    return `${await this.problemInputsKey(revision, owner)}|${this.storeKey()}`;
   }
 
   /** What the Problems listing reads besides the store: the graph revision and the writer's plan. */
-  private async problemInputsKey(revision?: string): Promise<string> {
+  private async problemInputsKey(revision?: string, owner?: DatabaseOwner): Promise<string> {
     const plan = this.writer.plan === undefined ? '' : this.writer.plan.unplaced.map((entry) => `${entry.kind}:${entry.slug}`).join(',');
-    return `${plan}|${revision ?? await this.graphRevision()}`;
+    return `${plan}|${revision ?? await this.graphRevision(owner)}`;
   }
 
   /** Repository pins beside the graph publication stamp; local reader generations do not change graph facts. */
@@ -4183,6 +4184,7 @@ export class KnowledgeProduct {
       throw new LoopRefusal(400, (error as Error).message);
     }
     const committed = await commitFiles(this.options.productFolder, [written.file], `Record that a problem is not one\n\nTask: madarch-m38l.19`, by, { ...process.env, ...(this.options.env ?? {}) } as NodeJS.ProcessEnv);
+    this.problemsCache.clear();
     this.notify();
     return { file: written.file, ...committed };
   }
@@ -4236,7 +4238,7 @@ export class KnowledgeProduct {
     if (written.uid === undefined) throw new LoopRefusal(409, problemTaskRefusal(language, 'write-refused'));
     // Nothing written means the task stood exactly as this press states it: another press made it, and this one found it.
     const state = written.written === 0 ? 'existing' as const : 'created' as const;
-    if (state === 'created') this.notify();
+    if (state === 'created') { this.problemsCache.clear(); this.notify(); }
     return { task: { label: record.title, href: entityPageAddress(binding.kind, written.uid), key: `${binding.kind}:${written.uid}` }, state };
   }
 

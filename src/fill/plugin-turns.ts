@@ -30,7 +30,7 @@ import { removedEdgeEnds, unevidencedAssertions, type EvidenceDeclaration } from
 import { readKindsAssertions, type AssertionRecordRequest } from '../graph/records.js';
 import { generatedTableName, graphContractVersion } from '../graph/contract.js';
 import { admitRetirements, applyPluginFacts, blockedRetirementsByGroup, recordedOperationDrafts, subjectUid, wireEvidence, type RecordedOperationSource, type WriteSubject } from '../graph/graph-writes.js';
-import { matchingEdgePair, producerFacts, reconciliationEndpoint, type OwnedEdgePair } from '../graph/producer-facts.js';
+import { matchingEdgePair, producerFacts, reconciliationEndpoint, unsupportedEvidenceTargets, type OwnedEdgePair } from '../graph/producer-facts.js';
 import { pluginManifestLine, pluginRightsOf } from '../plugin/closure.js';
 import { declarationOf, environmentOf } from '../plugin/capabilities.js';
 import { lockedClosureOf } from '../plugin/dependency-store.js';
@@ -936,10 +936,18 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
     outputOrder.filter((kind) => kind === from || kind === to).at(-1) ?? outputOrder.at(-1);
   // Only the edge kinds the product's own catalogue declares reach the unit: a plugin's contract is wider than any one
   // product's declaration, and an edge the product does not hold has no table to be written to or read from.
-  const declaredEdgeKinds = new Set(wiring.contract.edge.map((edge) => edge.name));
-  const edgeOutputs = (unit.plugin.contract?.edges ?? []).filter((edge) => declaredEdgeKinds.has(edge.kind)).flatMap((edge) => {
-    const fromKinds = typeof edge.from === 'string' ? [edge.from] : edge.from;
-    const toKinds = typeof edge.to === 'string' ? [edge.to] : edge.to;
+  const declaredEdges = new Map(wiring.contract.edge.map((edge) => [edge.name, edge]));
+  const endpointListed = (declared: string | readonly string[] | undefined, candidate: string): boolean =>
+    declared === undefined
+      ? true
+      : typeof declared === 'string'
+        ? declared === 'any' || declared === candidate
+        : declared.includes('any') || declared.includes(candidate);
+  const edgeOutputs = (unit.plugin.contract?.edges ?? []).flatMap((edge) => {
+    const declared = declaredEdges.get(edge.kind);
+    if (declared === undefined) return [];
+    const fromKinds = (typeof edge.from === 'string' ? [edge.from] : edge.from).filter((kind) => endpointListed(declared.from, kind));
+    const toKinds = (typeof edge.to === 'string' ? [edge.to] : edge.to).filter((kind) => endpointListed(declared.to, kind));
     return fromKinds.flatMap((from) => toKinds.filter((to) => support.edges.has(edge.kind) || edgeOwner(edge.kind, from, to) === unit.kind.name)
       .map((to) => ({ kind: edge.kind, from, to })));
   });
@@ -1086,8 +1094,34 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           if (edge.from.kind === unit.kind.name && edge.to.kind === unit.kind.name && partitionKeys.has(canonicalKey(edge.from.key))) supportKeys.add(canonicalEntity(edge.to));
         }
       }
+      const scopedVertices = facts.vertices.filter((vertex) => inScope(vertex, vertex.evidence, vertex.kind === unit.kind.name && supportKeys.has(canonicalEntity(vertex))));
+      const supportBinding = wiring.manifest.semanticBindings?.get('evidence-support');
+      const aboutBinding = supportBinding?.edges?.['about'];
+      const immutableTargets = new Set(wiring.contract.vertex.filter(kind => kind.evidence?.immutable === true).map(kind => kind.name));
+      const inOwnEdges = new Set<string>();
+      if (aboutBinding !== undefined) {
+        for (const edge of edges) {
+          if (edge.kind !== aboutBinding.kind) continue;
+          const holder = aboutBinding.direction === 'from' ? edge.from : edge.to;
+          inOwnEdges.add(canonicalEntity(holder));
+        }
+      }
+      const externalTargets = new Map<string, import('../plugin/protocol.js').PluginEntityRef>();
+      if (aboutBinding !== undefined && immutableTargets.size > 0) {
+        for (const fact of [...scopedVertices, ...edges]) {
+          const target = fact.evidence?.target;
+          if (target === undefined || !immutableTargets.has(target.kind)) continue;
+          const idKey = canonicalEntity(target);
+          if (!inOwnEdges.has(idKey) && !externalTargets.has(idKey)) {
+            externalTargets.set(idKey, { kind: target.kind, key: target.key, ...(target.keyEdges === undefined ? {} : { keyEdges: target.keyEdges }) });
+          }
+        }
+      }
+      const withdrawnEvidenceTargets = externalTargets.size === 0 ? [] : await unsupportedEvidenceTargets(
+        wiring.owner, wiring.contract, wiring.manifest.semanticBindings, [...externalTargets.values()],
+      );
       const scoped = {
-        vertices: facts.vertices.filter((vertex) => inScope(vertex, vertex.evidence, vertex.kind === unit.kind.name && supportKeys.has(canonicalEntity(vertex)))),
+        vertices: scopedVertices,
         edges,
         // Every subject the read covered keeps its stream position, whether the fact stands or was retracted, and the
         // answer states which subjects those are: the reconcile batch a later read decides claims absence only for them
@@ -1096,6 +1130,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
         revisions: edgeOnly ? facts.revisions.filter(({ subject }) =>
           subject.sort === 'edge' && selectedEdge(subject) && inScope(anchor(subject))) : facts.revisions,
         coverage: facts.coverage,
+        ...(withdrawnEvidenceTargets.length === 0 ? {} : { withdrawnEvidenceTargets }),
       };
       priorFactCount = scoped.vertices.length + scoped.edges.length;
       return scoped;

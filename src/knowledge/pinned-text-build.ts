@@ -24,6 +24,7 @@ import type { ClaimedJob, QueueService } from '../fill/queue.js';
 import { readPublishedManifest } from '../graph/manifest-publication.js';
 import { resolveFileText } from './file-text-kind.js';
 import { pinnedTextCorpusIn, type PinnedFileFact } from '../graph/records.js';
+import { readPinnedTextFillIncompleteIn } from '../graph/fill-state.js';
 import { describeReadFailure } from '../plugin/wire.js';
 import {
   PINNED_TEXT_INDEX_FORMAT, PINNED_TEXT_MAX_BYTES, PINNED_TEXT_OBJECT_FORMAT,
@@ -91,6 +92,7 @@ export interface PinnedTextCorpusSource {
     readonly files: ReadonlyMap<string, readonly PinnedFileFact[]>;
     /** The source policy of the catalogue that answered: its text and the paths it declares unreadable. */
     readonly policy: { readonly text: string; readonly exclusions: readonly string[] };
+    readonly incomplete?: boolean;
   }>;
 }
 
@@ -102,7 +104,12 @@ export async function graphPinnedTextCorpus(
   if (manifest === undefined) throw new Error(`${WHERE}:1: the store holds no published catalogue, so no pinned text can be resolved`);
   const held = await pinnedTextCorpusIn(transaction, repositories, manifest);
   const role = resolveFileText(manifest);
-  return { ...held, policy: { text: pinnedTextPolicy(role), exclusions: role.exclusions } };
+  const productName = manifest.productIdentity?.name;
+  const repoRole = manifest.semanticBindings?.get('repository');
+  const incomplete = productName !== undefined
+    ? await readPinnedTextFillIncompleteIn(transaction, productName, role.kind, repoRole?.kind)
+    : false;
+  return { ...held, policy: { text: pinnedTextPolicy(role), exclusions: role.exclusions }, ...(incomplete ? { incomplete: true } : {}) };
 }
 
 export interface PinnedTextBuildOptions {
@@ -236,11 +243,14 @@ function stagedMembers(
  */
 async function currentSnapshotIn(
   transaction: OuterTransaction, corpus: PinnedTextCorpusSource, job: PinnedTextBuildJob,
-): Promise<{ revision: string; pinsMatch: boolean; files: readonly PinnedTextJobFile[] }> {
+): Promise<{ revision: string; pinsMatch: boolean; incomplete: boolean; files: readonly PinnedTextJobFile[] }> {
   const held = await corpus(transaction, [...new Set(job.pins.map(pin => pin.repository))]);
+  if (held.incomplete === true || held.pins.some(pin => pin.commit === null)) {
+    return { revision: '', pinsMatch: false, incomplete: held.incomplete === true, files: [] };
+  }
   const files = job.pins.flatMap(pin => pinnedTextRepositorySnapshot(pin, held.files.get(pin.repository) ?? [], held.policy.exclusions));
-  const currentPins = pinnedTextPinsText(held.pins.filter(pin => pin.commit !== null).map(pin => ({ repository: pin.repository, commit: pin.commit! })));
-  return { revision: pinnedTextSourceRevision(job.pins, held.policy.text, files), pinsMatch: currentPins === job.pinsText, files };
+  const currentPins = pinnedTextPinsText(held.pins.map(pin => ({ repository: pin.repository, commit: pin.commit! })));
+  return { revision: pinnedTextSourceRevision(job.pins, held.policy.text, files), pinsMatch: currentPins === job.pinsText, incomplete: false, files };
 }
 
 /** What one build answered: published, dropped, overtaken, or staged and asking for a continuation pass. */
@@ -249,11 +259,14 @@ export async function buildPinnedTextRevision(
   owner: PinnedTextStore, job: PinnedTextBuildJob, options: PinnedTextBuildOptions,
 ): Promise<PinnedTextBuildOutcome> {
   const publication = pinnedTextPublicationOf(job);
-  // A revision is content-addressed: a build asked again for one already sealed has nothing to read or write.
-  if (await pinnedTextIndex.snapshot(owner, async transaction => await pinnedTextIndex.stateIn(transaction, publication)) === 'ready') return 'sealed';
   const corpus = options.corpus ?? graphPinnedTextCorpus;
-  const current = await pinnedTextIndex.snapshot(owner, async transaction => await currentSnapshotIn(transaction, corpus, job));
-  if (!current.pinsMatch || current.revision !== job.revision) return 'stale';
+  const initial = await pinnedTextIndex.snapshot(owner, async transaction => ({
+    current: await currentSnapshotIn(transaction, corpus, job),
+    ready: await pinnedTextIndex.stateIn(transaction, publication) === 'ready',
+  }));
+  if (initial.current.incomplete || !initial.current.pinsMatch || initial.current.revision !== job.revision) return 'stale';
+  // A revision is content-addressed: a build asked again for one already sealed has nothing to read or write.
+  if (initial.ready) return 'sealed';
 
   const files = job.files.filter((file): file is Extract<PinnedTextJobFile, { readonly blob: string }> => 'blob' in file);
   // One map from a payload key to its file: a cold build looks each blob's file up once, never by scanning the plan.
@@ -294,6 +307,10 @@ export async function buildPinnedTextRevision(
       continued = true;
       break;
     }
+  }
+  if (!continued) {
+    const beforeStage = await pinnedTextIndex.snapshot(owner, async transaction => await currentSnapshotIn(transaction, corpus, job));
+    if (beforeStage.incomplete || !beforeStage.pinsMatch || beforeStage.revision !== job.revision) return 'stale';
   }
   // What this pass knows is staged now, so a continuation resumes from the payloads the cache holds.
   const members = stagedMembers(job, await pinnedTextIndex.payloadOutcomes(owner, [...keys.values()]), !continued, failures);

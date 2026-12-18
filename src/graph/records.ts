@@ -443,7 +443,7 @@ export async function pinnedTextCorpusIn(
       }).map(row => ({
         uid: String(row.uid), path: String(row.values['path']), blob: text(row.values['blob']),
         mode: text(row.values['mode']), form: row.values['form'] === 'text' || row.values['form'] === 'binary' ? row.values['form'] : null,
-        bytes: number(row.values['bytes']), removed: row.values['removedAt'] != null,
+        bytes: number(row.values['bytes']), removed: row.values['removedAt'] != null || text(row.values['blob']) === null,
       })));
     }
     return { pins, files };
@@ -829,7 +829,12 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
     const { readEvidenceStates } = await import('./evidence-read.js');
     const now = new Date((await tx.query<{ now: string | Date }>('SELECT transaction_timestamp() AS now')).rows[0]!.now).toISOString();
     const selector = { validAt: now, recordedAt: now, contexts: [1] };
-    const readSupport = async () => evidenceSupportRoles((query.manifest ?? await readPublishedManifest(tx))?.semanticBindings);
+    let resolvedManifest: Pick<KindsManifest, 'semanticBindings'> | undefined = query.manifest;
+    const readManifest = async () => {
+      if (resolvedManifest === undefined) resolvedManifest = await readPublishedManifest(tx);
+      return resolvedManifest;
+    };
+    const readSupport = async () => evidenceSupportRoles((await readManifest())?.semanticBindings);
     const support = allFindings ? await readSupport() : undefined;
     const evidenceContract = withAssertionContract(contract);
     let possibleTargets: string[] | undefined;
@@ -839,7 +844,7 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
       // assertion depend only on its target. Historical proof and locator validation still run for reported rows.
       const states = await readEvidenceStates(tx, evidenceContract, targets.map(target => ({
         targetUid: target.uid, locator: null, assertion: { operation: 'assert', validTo: null },
-      })), selector, support);
+      })), selector, support, { includeMixedSupportTargets: true });
       possibleTargets = targets.flatMap((target, index) =>
         evidenceApplicability(states[index]!, target.kind, support?.kind) === undefined ? [] : [target.id]);
       if (possibleTargets.length === 0) return { rows: [] };
@@ -893,12 +898,96 @@ export async function vanishedCurrentEvidence(owner: DatabaseOwner, contract: Gr
       ...JSON.parse(candidate.link.discriminator) as { locator: Record<string, unknown>; relation: string },
     }));
     const states = await readEvidenceStates(tx, evidenceContract, page.map(candidate => ({ targetUid: candidate.link.target, locator: candidate.locator, assertion: candidate.assertion })), selector, selectedSupport);
+    const staleAssertions = [...new Set(page.flatMap((candidate, index) => {
+      const state = states[index]!;
+      return state.historicalValidity !== 'invalid' && state.availability === 'available'
+        && evidenceApplicability(state, candidate.link.target_kind, selectedSupport?.kind) === 'stale'
+        ? [candidate.assertion.id] : [];
+    }))];
+    const supersededByCurrent = new Set<string>();
+    if (staleAssertions.length > 0 && selectedSupport !== undefined && 'edgeKind' in selectedSupport) {
+      const here = selectedSupport.direction === 'from' ? 'from_node' : 'to_node';
+      const there = selectedSupport.direction === 'from' ? 'to_node' : 'from_node';
+      const parentSpecs: { edge: string; parent_is_from: boolean }[] = [];
+      const seenSpec = new Set<string>();
+      const addSpec = (edge: string, parent_is_from: boolean): void => {
+        const specKey = `${edge}:${String(parent_is_from)}`;
+        if (!seenSpec.has(specKey)) { seenSpec.add(specKey); parentSpecs.push({ edge, parent_is_from }); }
+      };
+      for (const vertex of evidenceContract.vertex) {
+        for (const keyEdge of vertex.keyEdges ?? []) addSpec(keyEdge.edge, keyEdge.direction === 'to');
+      }
+      for (const binding of (await readManifest())?.semanticBindings?.values() ?? []) {
+        for (const [edgeRole, edgeDecl] of Object.entries(binding.edges ?? {})) {
+          if (edgeRole === 'repository' || edgeRole === 'directory' || edgeRole === 'parent') {
+            addSpec(edgeDecl.kind, edgeDecl.direction === 'to');
+          } else if (edgeRole === 'contains') {
+            addSpec(edgeDecl.kind, edgeDecl.direction === 'from');
+          }
+        }
+      }
+      const { rows: siblings } = await tx.query<{ assertion_uid: string; link_target: string; sibling_target_uid: string }>(`
+        WITH RECURSIVE parent_spec AS (
+          SELECT e.id AS entity_id, x.parent_is_from
+          FROM jsonb_to_recordset($3::jsonb) x(edge text, parent_is_from boolean)
+          JOIN entity e ON e.name = x.edge AND e.sort = 'edge'
+        ),
+        pairs AS (
+          SELECT DISTINCT a.uid::text AS assertion_uid, stale_e.to_node::text AS link_target, other_n.uid::text AS sibling_target_uid,
+            old_sup.${there} AS old_source, new_sup.${there} AS new_source
+          FROM unnest($1::uuid[]) wanted(uid)
+          JOIN node a ON a.uid = wanted.uid
+          JOIN edge stale_e ON stale_e.from_node = a.id AND stale_e.entity_id = (SELECT id FROM entity WHERE name = 'system.assertion-evidence')
+          JOIN edge other_e ON other_e.from_node = a.id AND other_e.entity_id = stale_e.entity_id AND other_e.to_node <> stale_e.to_node
+          JOIN node other_n ON other_n.id = other_e.to_node
+          JOIN entity sup_k ON sup_k.name = $2 AND sup_k.sort = 'edge'
+          JOIN edge old_sup ON old_sup.entity_id = sup_k.id AND old_sup.${here} = stale_e.to_node
+          JOIN edge new_sup ON new_sup.entity_id = sup_k.id AND new_sup.${here} = other_e.to_node
+          WHERE stale_e.discriminator NOT LIKE '{%' OR other_e.discriminator NOT LIKE '{%'
+             OR (coalesce((stale_e.discriminator::jsonb)->'index', '0'::jsonb) = coalesce((other_e.discriminator::jsonb)->'index', '0'::jsonb)
+             AND coalesce(stale_e.discriminator::jsonb->>'relation', 'supports') = coalesce(other_e.discriminator::jsonb->>'relation', 'supports'))
+        ),
+        ancestors(root_id, ancestor_id, depth, path) AS (
+          SELECT DISTINCT new_source, new_source, 0, ARRAY[new_source] FROM pairs
+          UNION ALL
+          SELECT anc.root_id,
+            CASE WHEN ps.parent_is_from THEN pe.from_node ELSE pe.to_node END,
+            anc.depth + 1,
+            anc.path || CASE WHEN ps.parent_is_from THEN pe.from_node ELSE pe.to_node END
+          FROM ancestors anc
+          JOIN parent_spec ps ON TRUE
+          JOIN edge pe ON pe.entity_id = ps.entity_id
+            AND ((ps.parent_is_from AND pe.to_node = anc.ancestor_id) OR (NOT ps.parent_is_from AND pe.from_node = anc.ancestor_id))
+          WHERE anc.depth < 8
+            AND NOT (CASE WHEN ps.parent_is_from THEN pe.from_node ELSE pe.to_node END = ANY(anc.path))
+        )
+        SELECT DISTINCT p.assertion_uid, p.link_target, p.sibling_target_uid
+        FROM pairs p
+        JOIN ancestors anc ON anc.root_id = p.new_source AND anc.ancestor_id = p.old_source
+      `, [staleAssertions, selectedSupport.edgeKind, JSON.stringify(parentSpecs)]);
+      if (siblings.length > 0) {
+        const uniqueTargets = [...new Set(siblings.map(row => row.sibling_target_uid))];
+        const siblingStates = await readEvidenceStates(tx, evidenceContract, uniqueTargets.map(targetUid => ({
+          targetUid, locator: null, assertion: { operation: 'assert', validTo: null },
+        })), selector, selectedSupport);
+        const currentTargets = new Set(uniqueTargets.filter((_, index) => {
+          const st = siblingStates[index]!;
+          return st.currentApplicability === 'current' && st.availability === 'available';
+        }));
+        for (const row of siblings) {
+          if (currentTargets.has(row.sibling_target_uid)) {
+            supersededByCurrent.add(`${row.assertion_uid}:${row.link_target}`);
+          }
+        }
+      }
+    }
     const rows: StaleEvidence[] = [];
     for (const [index, candidate] of page.entries()) {
       const state = states[index]!;
       const { link } = candidate;
       const applicability = evidenceApplicability(state, link.target_kind, selectedSupport?.kind);
       if (applicability === undefined) continue;
+      if (applicability === 'stale' && supersededByCurrent.has(`${candidate.assertion.id}:${String(link.to_node)}`)) continue;
       rows.push({ kind: link.kind, key: candidate.key, opinion: candidate.assertion.id, producer: candidate.assertion.source,
         evidence: { target: { kind: link.target_kind, uid: link.target, key: link.target_key }, locator: candidate.locator, relation: candidate.relation },
         reason: applicability === 'stale' ? 'the immutable evidence no longer supports the current source' : state.issues.join('; ') || 'current evidence support is unavailable', applicability, state });

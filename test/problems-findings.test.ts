@@ -75,8 +75,8 @@ describe('a findings kind of the manifest is read as problems, and no other kind
         { code: 'consistencyFinding', args: { cause: 'the edge ends at a removed vertex' } },
         { code: 'consistencyFinding', args: { cause: 'the edge names a key no vertex holds' } },
       ]);
-      // Retirement leaves the generic findings and their stable dismissals usable, not a failed Markdown read.
-      expect(listing.notes.some((note) => note.message.includes('Markdown questions are retired'))).toBe(true);
+      // Retirement leaves the generic findings and their stable dismissals usable without emitting a documentsRetired note.
+      expect(listing.notes.some((note) => note.message.includes('Markdown questions are retired') || note.textKey === 'documentsRetired')).toBe(false);
       expect(listing.notes.some((note) => note.message.includes('documents section could not be judged'))).toBe(false);
       expect(listing.notes.some((note) => note.message.includes('the evidence applicability check could not be read'))).toBe(false);
       const dismissed = await read(['probe.finding'], new Set([shown[0]!.id]));

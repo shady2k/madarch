@@ -47,6 +47,14 @@ export const SUPERSEDED_CLOSURE_HASHES: readonly string[] = [
   '3ae7b25deb8b38bde5eaa4eba97eb9bd2eb3069fcfa3a6d421fdfc6f6c90a824',
   'a4188d08fdce6ba813177bd0dd71195799b151b2af4ed026ef528154000efc7a',
   'e3a54f7bcb0e9b2f35dc41faf29c3303fd0588bf01652b6bd4a0f3b8624a59f8',
+  // Bundled closures before ALX-4528/ALX-4529 disk snapshot and SDK rebinding fixes.
+  '9f7a8335d24516f57d4d866981bfe238a4795c78a1364390fe54bd0c84582e7e',
+  '899f43feab26b59641ed01b16539434c77bbefd3a93fcb06c0b1bacb2d5c26a4',
+  'c2c83adb9e7debae39c60322504d20c5f9e012ef5ce8dbc67d727a5662b712d5',
+  '472ea9376e11f70d13234318cdf9175fad8a1a7b1e8d127d9d89283c8ed753e5',
+  '0f75461812d10dc20a638705aa9d12d3fe86a2b69bec32fa3b00d8cf7bc5d4e8',
+  '7640084f4c7356e16652865e18e9bd93db001fef7f92b5b5baf3c7d01646b453',
+  '10e9aa29ccf12732462f10eb071e3df03c491f3e3a8036b420fe7a49f154ba15',
 ];
 
 /** Every closure this release trusts: its own, and the closures of the release it supersedes. */

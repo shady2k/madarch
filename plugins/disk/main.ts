@@ -22,6 +22,8 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
   // contract says whether it is installed. Evidence itself always stands on that snapshot (0039, item 31).
   const blobs = inputs.contract.vertices.some(vertex => vertex.kind === 'code.blob');
   const hasAbout = blobs && inputs.contract.edges.some(edge => edge.kind === 'code.blob-about');
+  const edgeOutputs = new Set(inputs.edgeOutputs.map(edge => JSON.stringify([edge.kind, edge.from, edge.to])));
+  const dirHasAbout = hasAbout && edgeOutputs.has(JSON.stringify(['code.blob-about', 'code.blob', 'code.directory']));
   const heldAbout: EdgeResult[] = [];
   const aboutKey = ({ from, to }: EdgeResult): string => JSON.stringify([
     to.key['path'], to.keyEdges?.['code.file-repository']?.key['name'], from.key['digest'],
@@ -72,9 +74,17 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
     const folders = new Set<string>();
     // The reader narrowed the tree by the fill's paths and the product's own exclusions (madarch-64o5.83): every file it
     // answered is one the product publishes, and the long pass over them hands the loop back as it goes.
+    const needsFileFacts = unit.kind === 'code.file'
+      || edgeOutputs.has(JSON.stringify(['code.contains', 'code.directory', 'code.file']))
+      || edgeOutputs.has(JSON.stringify(['code.contains', 'code.repository', 'code.file']))
+      || edgeOutputs.has(JSON.stringify(['code.file-directory', 'code.file', 'code.directory']));
     let lastYield = Date.now();
     for (const file of tree.files) {
       if (Date.now() - lastYield >= LOOP_YIELD_MS) { await yieldToLoop(); lastYield = Date.now(); }
+      let folder = file.path.slice(0, file.path.lastIndexOf('/'));
+      if (!file.path.includes('/')) folder = '';
+      while (folder !== '') { folders.add(folder); const at = folder.lastIndexOf('/'); folder = at < 0 ? '' : folder.slice(0, at); }
+      if (!needsFileFacts) continue;
       const entity = { kind: 'code.file', key: { path: file.path }, keyEdges: { 'code.file-repository': repository } };
       const parent = file.path.includes('/') ? { kind: 'code.directory', key: { path: file.path.slice(0, file.path.lastIndexOf('/')) }, keyEdges: { 'code.directory-repository': repository } } : repository;
       const fileClass = classify(file.path);
@@ -83,16 +93,16 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
       const factsOf = (target: EntityRef): { vertex: VertexResult; edges: EdgeResult[] } => {
         const fileEvidence = { target, commit: pin.commit, path: file.path };
         const vertex: VertexResult = { ...entity, values: { mode: file.mode, blob: file.blob, bytes: file.bytes, form: file.form, lines: file.lines, language: file.language, languages: file.candidates, ...(fileClass === undefined ? {} : { class: fileClass }) }, evidence: fileEvidence };
-        const placed: EdgeResult[] = [{ kind: 'code.contains', from: parent, to: entity, evidence: evidence ?? fileEvidence }];
-        if (parent.kind === 'code.directory') placed.push({ kind: 'code.file-directory', from: entity, to: parent, evidence: evidence ?? fileEvidence });
+        const placed: EdgeResult[] = [{ kind: 'code.contains', from: parent, to: entity, evidence: fileEvidence }];
+        if (parent.kind === 'code.directory') placed.push({ kind: 'code.file-directory', from: entity, to: parent, evidence: fileEvidence });
         return { vertex, edges: placed };
       };
-      // Oversized text cites the file's own stable tree row. The pinned text still reads by blob id (decision 0037).
+      // Every file cites its own text or stable tree row, never the whole-repository inventory.
       const row = JSON.stringify([[file.path, file.blob]]);
       const rowDigest = createHash('sha256').update(row).digest('hex');
       const rowTarget = { kind: 'code.blob', key: { digest: rowDigest } };
       const text = file.content;
-      let target = inventoryTarget ?? rowTarget;
+      let target = rowTarget;
       if (text !== null) {
         const digest = createHash('sha256').update(text).digest('hex');
         const textTarget = { kind: 'code.blob', key: { digest } };
@@ -114,16 +124,14 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
             snapshots.push({ digest: rowDigest, content: row, about: [entity] });
           }
         }
-      } else if (inventoryTarget === undefined) {
+      } else {
         snapshots.push({ digest: rowDigest, content: row, about: [entity] });
       }
       const facts = factsOf(target);
       vertices.push(facts.vertex);
       edges.push(...facts.edges);
-      let folder = file.path.slice(0, file.path.lastIndexOf('/'));
-      if (!file.path.includes('/')) folder = '';
-      while (folder !== '') { folders.add(folder); const at = folder.lastIndexOf('/'); folder = at < 0 ? '' : folder.slice(0, at); }
     }
+    const gitlinkContains: { folder: string; entity: EntityRef; linkEvidence: { target: EntityRef; commit: string; path: string } | undefined }[] = [];
     for (const link of tree.gitlinks) {
       const entity = { kind: 'code.gitlink', key: { path: link.path }, keyEdges: { 'code.gitlink-repository': repository } };
       const linkEvidence = evidence === undefined ? undefined : { ...evidence, path: link.path };
@@ -132,14 +140,75 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
       if (target === undefined) problems.push(`${pin.repository}/${link.path}:1: submodule origin ${link.otherRepository} has no declared repository endpoint`);
       else edges.push({ kind: 'code.gitlink-other-repository', from: entity, to: { kind: 'code.repository', key: { name: target.repository } }, evidence: linkEvidence });
       let folder = link.path.includes('/') ? link.path.slice(0, link.path.lastIndexOf('/')) : '';
-      edges.push({ kind: 'code.contains', from: folder === '' ? repository : { kind: 'code.directory', key: { path: folder }, keyEdges: { 'code.directory-repository': repository } }, to: entity, evidence });
+      gitlinkContains.push({ folder, entity, linkEvidence });
       while (folder !== '') { folders.add(folder); const at = folder.lastIndexOf('/'); folder = at < 0 ? '' : folder.slice(0, at); }
+    }
+    const needsDirFacts = unit.kind === 'code.directory'
+      || edgeOutputs.has(JSON.stringify(['code.contains', 'code.directory', 'code.directory']))
+      || edgeOutputs.has(JSON.stringify(['code.contains', 'code.repository', 'code.directory']))
+      || (tree.gitlinks.length > 0 && edgeOutputs.has(JSON.stringify(['code.contains', 'code.directory', 'code.gitlink'])));
+    const dirEvidenceMap = new Map<string, { target: EntityRef; commit: string; path: string }>();
+    if (dirHasAbout && needsDirFacts && folders.size > 0) {
+      const directFiles = new Map<string, [string, string, string][]>();
+      for (const f of tree.files) {
+        const at = f.path.lastIndexOf('/');
+        if (at < 0) continue;
+        const dir = f.path.slice(0, at);
+        const list = directFiles.get(dir) ?? [];
+        list.push([f.path.slice(at + 1), f.mode, f.blob]);
+        directFiles.set(dir, list);
+      }
+      const directLinks = new Map<string, [string, string][]>();
+      for (const l of tree.gitlinks) {
+        const at = l.path.lastIndexOf('/');
+        if (at < 0) continue;
+        const dir = l.path.slice(0, at);
+        const list = directLinks.get(dir) ?? [];
+        list.push([l.path.slice(at + 1), l.commit]);
+        directLinks.set(dir, list);
+      }
+      const directSubdirs = new Map<string, string[]>();
+      for (const path of folders) {
+        const at = path.lastIndexOf('/');
+        if (at < 0) continue;
+        const parent = path.slice(0, at);
+        const list = directSubdirs.get(parent) ?? [];
+        list.push(path);
+        directSubdirs.set(parent, list);
+      }
+      const byDepth = [...folders].sort((a, b) => {
+        const da = a.split('/').length, db = b.split('/').length;
+        return da !== db ? db - da : a < b ? -1 : a > b ? 1 : 0;
+      });
+      const dirDigests = new Map<string, string>();
+      for (const path of byDepth) {
+        const dirEntity = { kind: 'code.directory', key: { path }, keyEdges: { 'code.directory-repository': repository } };
+        const entries: ([string, string, string] | [string, string, string, string])[] = [
+          ...(directFiles.get(path) ?? []).map(([name, mode, blob]): [string, string, string, string] => ['blob', name, mode, blob]),
+          ...(directLinks.get(path) ?? []).map(([name, commit]): [string, string, string] => ['commit', name, commit]),
+          ...(directSubdirs.get(path) ?? []).map((sub): [string, string, string] => ['tree', sub.slice(sub.lastIndexOf('/') + 1), dirDigests.get(sub)!]),
+        ].sort((a, b) => a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+        let dirContent = JSON.stringify({ repository: pin.repository, path, entries });
+        let dirDigest = createHash('sha256').update(dirContent).digest('hex');
+        if (Buffer.byteLength(dirContent) > 400_000) {
+          dirContent = JSON.stringify({ repository: pin.repository, path, merkle: dirDigest });
+          dirDigest = createHash('sha256').update(dirContent).digest('hex');
+        }
+        dirDigests.set(path, dirDigest);
+        snapshots.push({ digest: dirDigest, content: dirContent, about: [dirEntity] });
+        dirEvidenceMap.set(path, { target: { kind: 'code.blob', key: { digest: dirDigest } }, commit: pin.commit, path });
+      }
+    }
+    for (const item of gitlinkContains) {
+      const from = item.folder === '' ? repository : { kind: 'code.directory', key: { path: item.folder }, keyEdges: { 'code.directory-repository': repository } };
+      edges.push({ kind: 'code.contains', from, to: item.entity, evidence: (item.folder !== '' ? dirEvidenceMap.get(item.folder) : undefined) ?? evidence });
     }
     for (const path of [...folders].sort()) {
       const entity = { kind: 'code.directory', key: { path }, keyEdges: { 'code.directory-repository': repository } };
-      vertices.push({ ...entity, evidence: evidence === undefined ? undefined : { ...evidence, path } });
+      const dirEvidence = dirEvidenceMap.get(path) ?? (evidence === undefined ? undefined : { ...evidence, path });
+      vertices.push({ ...entity, evidence: dirEvidence });
       const parent = path.includes('/') ? { kind: 'code.directory', key: { path: path.slice(0, path.lastIndexOf('/')) }, keyEdges: { 'code.directory-repository': repository } } : repository;
-      edges.push({ kind: 'code.contains', from: parent, to: entity, evidence });
+      edges.push({ kind: 'code.contains', from: parent, to: entity, evidence: dirEvidence });
     }
     context.progress(vertices.length, undefined, pin.repository);
   }
@@ -147,12 +216,22 @@ export async function extract(unit: Unit, context: ExtractContext): Promise<Unit
   if (output === undefined) throw new Error(`no selected output contract for ${unit.kind}`);
   const fields = new Set(output.fields.map(field => field.name));
   const selectedVertices = vertices.filter(vertex => vertex.kind === unit.kind).map(vertex => ({ ...vertex, ...(vertex.values === undefined ? {} : { values: Object.fromEntries(Object.entries(vertex.values).filter(([field]) => fields.has(field))) }) }));
-  const edgeOutputs = new Set(inputs.edgeOutputs.map(edge => JSON.stringify([edge.kind, edge.from, edge.to])));
   const selectedEdges = edges.filter(edge => edgeOutputs.has(JSON.stringify([edge.kind, edge.from.kind, edge.to.kind])));
   // A narrowed product declares only the kinds it holds: support (an immutable blob and its about edges) is published
   // only where the selected contract and edge outputs declare it, never because the plugin's own contract knows it.
+  const wantedDigests = new Set<string>();
+  if (blobs) {
+    for (const vertex of selectedVertices) {
+      const digest = vertex.evidence?.target.key['digest'];
+      if (typeof digest === 'string') wantedDigests.add(digest);
+    }
+    for (const edge of selectedEdges) {
+      const digest = edge.evidence?.target.key['digest'];
+      if (typeof digest === 'string') wantedDigests.add(digest);
+    }
+  }
   const support = blobs
-    ? snapshots.filter(snapshot => selectedVertices.some(vertex => vertex.evidence?.target.key['digest'] === snapshot.digest) || selectedEdges.some(edge => edge.evidence?.target.key['digest'] === snapshot.digest))
+    ? snapshots.filter(snapshot => wantedDigests.has(snapshot.digest))
     : [];
   const supportEdges = hasAbout
     ? support.flatMap(snapshot => snapshot.about.map(to => ({ kind: 'code.blob-about', from: { kind: 'code.blob', key: { digest: snapshot.digest } }, to })))

@@ -3874,6 +3874,7 @@ type KindCodeDirectory implements Entity {
   outgoing(first: Int, after: String, excludeEdges: [String!]): OutgoingConnection!
   path: String
   pathAssertions: [Assertion!]!
+  codeBlobAboutOf(first: Int, after: String): CodeBlobAboutConnection!
   codeContains(first: Int, after: String): CodeContainsConnection!
   codeContainsOf(first: Int, after: String): CodeContainsConnection!
   codeDirectoryContains(first: Int, after: String): CodeDirectoryContainsConnection!

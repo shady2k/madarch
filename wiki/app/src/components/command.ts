@@ -991,11 +991,72 @@ function announce(entry: ReadEntry): void {
   announceRefreshFailure();
 }
 
+const PROBLEMS_KEY = 'problems';
+const PROBLEMS_COUNT_KEY = 'problems-count';
+
+function syncProblemsCountFromListing(countEntry: ReadEntry, listingEntry: ReadEntry, answer: unknown, answeredAt: number): boolean {
+  if (answer === null || typeof answer !== 'object') return false;
+  const listing = answer as Partial<ProblemListing>;
+  if (typeof listing.open !== 'number' || typeof listing.closed !== 'number' || typeof listing.dismissed !== 'number' || listing.sections === undefined) {
+    return false;
+  }
+  // Abort and detach any earlier ?count=1 request so a late response cannot overwrite the newer full listing summary.
+  if (countEntry.controller !== null) {
+    countEntry.controller.abort();
+    countEntry.controller = null;
+  }
+  countEntry.dirty = false;
+  countEntry.data = { open: listing.open, closed: listing.closed, dismissed: listing.dismissed, sections: listing.sections } satisfies ProblemsCount;
+  countEntry.hasAnswer = true;
+  countEntry.changeCount = answeredAt;
+  countEntry.generation = listingEntry.generation;
+  countEntry.stale = false;
+  countEntry.error = null;
+  countEntry.busy = false;
+  announce(countEntry);
+  return true;
+}
+
 function start(entry: ReadEntry): void {
+  if (entry === readEntries.get(PROBLEMS_COUNT_KEY)) {
+    const problemsEntry = readEntries.get(PROBLEMS_KEY);
+    if (problemsEntry !== undefined && problemsEntry.listeners.size > 0) {
+      if (entry.controller !== null) {
+        entry.controller.abort();
+        entry.controller = null;
+      }
+      entry.dirty = false;
+      if (problemsEntry.controller === null) {
+        if (problemsEntry.hasAnswer && !problemsEntry.stale && problemsEntry.changeCount === changes && problemsEntry.error === null
+          && syncProblemsCountFromListing(entry, problemsEntry, problemsEntry.data, problemsEntry.changeCount)) {
+          return;
+        }
+        if (problemsEntry.loader !== null && !connectionState().offline) {
+          start(problemsEntry);
+          return;
+        }
+      }
+      entry.busy = problemsEntry.busy || problemsEntry.controller !== null;
+      announce(entry);
+      return;
+    }
+  }
   if (entry.loader === null) return;
   // One read at a time per key (ALX-2181): a read asked for while one stands is one repeat behind it, never a second
   // request beside it and never a request the older answer can overtake.
   if (entry.controller !== null) { entry.dirty = true; return; }
+  if (entry === readEntries.get(PROBLEMS_KEY)) {
+    const countEntry = readEntries.get(PROBLEMS_COUNT_KEY);
+    if (countEntry !== undefined) {
+      if (countEntry.controller !== null) {
+        countEntry.controller.abort();
+        countEntry.controller = null;
+      }
+      countEntry.dirty = false;
+      countEntry.busy = true;
+      announce(countEntry);
+    }
+  }
   entry.dirty = false;
   const controller = new AbortController();
   entry.controller = controller;
@@ -1024,15 +1085,36 @@ function start(entry: ReadEntry): void {
       entry.stale = false;
       entry.error = null;
       entry.busy = false;
+      if (entry === readEntries.get(PROBLEMS_KEY)) {
+        const countEntry = readEntries.get(PROBLEMS_COUNT_KEY);
+        if (countEntry !== undefined) syncProblemsCountFromListing(countEntry, entry, answer, answeredAt);
+      }
       settled();
     },
     (failure: unknown) => {
       if (entry.controller !== controller) return;
       entry.busy = false;
-      if (controller.signal.aborted) { entry.dirty = false; settled(); return; }
+      if (controller.signal.aborted) {
+        entry.dirty = false;
+        if (entry === readEntries.get(PROBLEMS_KEY)) {
+          const countEntry = readEntries.get(PROBLEMS_COUNT_KEY);
+          if (countEntry !== undefined && countEntry.controller === null) { countEntry.busy = false; announce(countEntry); }
+        }
+        settled();
+        return;
+      }
       // The frame already says the server cannot be reached: a page does not repeat it in a request's words.
       entry.stale = true;
       entry.error = isOffline(failure) ? null : failure instanceof Error ? failure.message : String(failure);
+      if (entry === readEntries.get(PROBLEMS_KEY)) {
+        const countEntry = readEntries.get(PROBLEMS_COUNT_KEY);
+        if (countEntry !== undefined && countEntry.controller === null) {
+          countEntry.busy = false;
+          countEntry.stale = true;
+          if (!countEntry.hasAnswer) countEntry.error = entry.error;
+          announce(countEntry);
+        }
+      }
       settled();
     },
   );
@@ -1040,11 +1122,13 @@ function start(entry: ReadEntry): void {
 
 /** One reload for every component that pressed in the same turn: they share the request, not one each. */
 function requestReload(entry: ReadEntry): void {
-  if (queuedReloads.has(entry)) return;
-  queuedReloads.add(entry);
+  const problemsEntry = entry === readEntries.get(PROBLEMS_COUNT_KEY) ? readEntries.get(PROBLEMS_KEY) : undefined;
+  const target = problemsEntry !== undefined && problemsEntry.listeners.size > 0 ? problemsEntry : entry;
+  if (queuedReloads.has(target)) return;
+  queuedReloads.add(target);
   queueMicrotask(() => {
-    queuedReloads.delete(entry);
-    if (entry.listeners.size > 0 && !connectionState().offline) start(entry);
+    queuedReloads.delete(target);
+    if (target.listeners.size > 0 && !connectionState().offline) start(target);
   });
 }
 
@@ -1085,6 +1169,14 @@ export function useCommandRead<T>(key: string, load: (signal: AbortSignal) => Pr
         entry.dirty = false;
         entry.busy = false;
         entry.stale = true;
+        if (entry === readEntries.get(PROBLEMS_KEY)) {
+          const countEntry = readEntries.get(PROBLEMS_COUNT_KEY);
+          if (countEntry !== undefined && countEntry.listeners.size > 0 && countEntry.controller === null) {
+            countEntry.busy = false;
+            if ((countEntry.stale || !countEntry.hasAnswer) && !connectionState().offline) start(countEntry);
+            else announce(countEntry);
+          }
+        }
         forgetReadsWhenIdle();
         announceRefreshFailure();
       }
