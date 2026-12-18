@@ -1,6 +1,21 @@
 import type { LineCounter } from 'yaml';
 import { isAlias, isMap, isSeq } from 'yaml';
 
+/** Lines recorded against the plain values produced by the product manifest reader. */
+export const manifestLines = new WeakMap<object, unknown>();
+
+/** The recorded line of a mapping field, or the first line when unknown. */
+export function lineOf(value: unknown, key: string): number {
+  const map = value !== null && typeof value === 'object' ? manifestLines.get(value) : undefined;
+  return (map instanceof Map ? map.get(key) : undefined) ?? 1;
+}
+
+/** The recorded line of a sequence item, or the first line when unknown. */
+export function lineOfIndex(value: unknown, index: number): number {
+  const lines = Array.isArray(value) ? manifestLines.get(value) : undefined;
+  return (Array.isArray(lines) ? lines[index] : undefined) ?? 1;
+}
+
 /** A path segment: an object key or an array index. */
 export type PathSegment = string | number;
 
