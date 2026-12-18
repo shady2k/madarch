@@ -7,7 +7,12 @@ import type { ProducerRunOutcome } from '../fill/producer-outcomes.js';
 import type { DatabaseOwner } from '../adapters/database-owner.js';
 import type { SqlExecutor } from '../sql-driver.js';
 import { EMPTY_CONTRACT, assertionValueTableName, type EdgeDraft, type EntityRefDraft, type GraphContract } from './contract.js';
-import { CHANGE_HISTORY_START, withAssertionContract } from './system-contract.js';
+import {
+  CHANGE_HISTORY_START,
+  FILL_DEP_INDEX_READY,
+  FILL_DEP_INDEX_STAMP,
+  withAssertionContract,
+} from './system-contract.js';
 import { withManifestContract } from './manifest-contract.js';
 import { startupBinding } from './manifest-publication.js';
 import { publishGraphDrafts, acquireGraphWriteLock, bindWriteCapability, boundWriteCapability, unbindWriteCapability, type GraphDrafts, type WriteCapability } from './write.js';
@@ -16,6 +21,7 @@ import { readKindAssertions as readAssertions, readKindSubjectsByValue, type Ass
 import { activeFillSubjectsSql, selectedVertexValuesSql } from './assertion-read.js';
 import { transactionMemoryIn, type TransactionMemory } from './store-identity.js';
 import { byCodePoint } from '../model/order.js';
+import { canonicalJson } from '../model/canonical.js';
 import { here, raise, withLocation, type Refusal } from '../fill/fsm-core.js';
 import { CHAIN_STATES, RUN_STATES, UNIT_STATES, chainMachine, newChainContext, newRunContext, newUnitContext, runMachine, runPhaseOf, isFinalRunPhase, unitMachine } from '../fill/fsm.js';
 import type { ChainContext, ChainEvent, ChainState, RunContext, RunEvent, RunState, UnitAdvanceEvent, UnitContext, UnitEvent, UnitState, RunSelection } from '../fill/fsm.js';
@@ -162,7 +168,7 @@ export async function readOutcomeUnitsIn(tx: SqlExecutor, ids: readonly number[]
       OFFSET $1 LIMIT 1
     ) AS fits`, [2 * ids.length])).rows[0]!.fits;
   const selected = selectedVertexValuesSql('system.unit', [
-    '$exists', 'unit_name', 'generation', ...fields.unit.slice(16),
+    '$exists', 'unit_name', 'generation', 'published_at', ...fields.unit.slice(16),
   ], dense ? { ids: '$1::bigint[]' } : 'SELECT DISTINCT unnest($1::bigint[]) AS id', param, fillStateSelection);
   const result = await withSpan('graph.fill.outcomes', {}, () => tx.query<{id: string; uid: string; values: Record<string, unknown>}>(`
     SELECT unit.id::text, unit.uid::text, selected.properties AS values
@@ -673,10 +679,56 @@ export async function readRunUnitsIn(tx:SqlExecutor,runId:string,currentOnly=tru
  * run's own units are its `system.unit-run` edges only, so a reader that must tell a generation this run
  * planned from one it inherited reads both — and never matches an arbitrary published unit by name.
  */
+export async function runBaselineIdIn(tx: SqlExecutor, runNodeId: number): Promise<string | undefined> {
+  const targetIds = (await edgeRowsIn(tx, "system.run-target-run", "to", [runNodeId])).map(edge => edge.from);
+  if (targetIds.length === 0) return undefined;
+  const rows = await readRecordsIn(tx, "vertex", "system.run-target", ["role", "name"], targetIds);
+  const baseline = rows.find(row => row.values["role"] === "baseline-run");
+  return baseline === undefined ? undefined : text(baseline.values["name"]);
+}
+
+export async function readRunBaselineIdIn(tx: SqlExecutor, runId: string): Promise<string | undefined> {
+  const run = await runNode(tx, runId);
+  if (run === undefined) return undefined;
+  return await runBaselineIdIn(tx, run.id);
+}
+
 export async function readRunInheritedUnitsIn(tx:SqlExecutor,runId:string):Promise<readonly UnitRecord[]>{
   const run = await runNode(tx, runId); if (run === undefined) return [];
-  const inherited = (await edgeRowsIn(tx,'system.run-inherited-unit','from',[run.id])).map(edge=>edge.to);
-  return await recordsOfUnits(tx, inherited, false);
+  const direct = (await edgeRowsIn(tx,"system.run-inherited-unit","from",[run.id])).map(edge=>edge.to);
+  if (direct.length > 0) return await recordsOfUnits(tx, direct, false);
+  const visited = new Set<string>([runId]);
+  let cursor = run;
+  for (;;) {
+    const baselineRunId = await runBaselineIdIn(tx, cursor.id);
+    if (baselineRunId === undefined || visited.has(baselineRunId)) return [];
+    visited.add(baselineRunId);
+    const baseNode = await runNode(tx, baselineRunId);
+    if (baseNode === undefined) return [];
+    const ownIds = (await edgeRowsIn(tx, "system.unit-run", "to", [baseNode.id])).map(edge => edge.from);
+    const inheritedIds = (await edgeRowsIn(tx, "system.run-inherited-unit", "from", [baseNode.id])).map(edge => edge.to);
+    if (ownIds.length > 0 || inheritedIds.length > 0) {
+      const [ownUnits, inheritedUnits] = await Promise.all([
+        ownIds.length > 0 ? recordsOfUnits(tx, ownIds, false) : Promise.resolve([]),
+        inheritedIds.length > 0 ? recordsOfUnits(tx, inheritedIds, false) : Promise.resolve([]),
+      ]);
+      // Preserve recorded generation identity across subsequent replacements (matching direct inheritance):
+      // own units that were published (publishedAt !== null) and all inherited units stay part of completed history;
+      // if the baseline run itself replaced an own generation within the same run, keep the highest generation per unit.
+      const byUnit = new Map<string, UnitRecord>();
+      for (const unit of inheritedUnits) {
+        const held = byUnit.get(unit.unitId);
+        if (held === undefined || unit.generation > held.generation) byUnit.set(unit.unitId, unit);
+      }
+      for (const unit of ownUnits) {
+        if (unit.publishedAt === null) continue;
+        const held = byUnit.get(unit.unitId);
+        if (held === undefined || unit.generation > held.generation) byUnit.set(unit.unitId, unit);
+      }
+      return [...byUnit.values()].sort((a, b) => byCodePoint(a.unitId, b.unitId) || a.generation - b.generation);
+    }
+    cursor = baseNode;
+  }
 }
 /**
  * The generation in force of each named unit, read in one pass over the names' own lookup values: a
@@ -834,7 +886,7 @@ export async function readProductUnits(
       .sort((a, b) => byCodePoint(a.unitId, b.unitId) || a.generation - b.generation);
   });
 }
-export async function advanceUnitIn(tx:SqlExecutor,options:{readonly unitId:string;readonly event:UnitAdvanceEvent;readonly actingRunId?:string;readonly trackChangeHistory?:true},context?:GraphWriteContext):Promise<StoreStep<UnitRecord,UnitState>>{
+export async function advanceUnitIn(tx:SqlExecutor,options:{readonly unitId:string;readonly event:UnitAdvanceEvent;readonly actingRunId?:string;readonly trackChangeHistory?:true;readonly hasTrackedReads?:boolean},context?:GraphWriteContext):Promise<StoreStep<UnitRecord,UnitState>>{
   await acquireGraphWriteLock(tx);
   const node=await unitNode(tx,options.unitId);if(!node)raise(`graph system.unit: no unit ${options.unitId}`);
   const current=await unitRecord(tx,node),event=options.event as UnitEvent;
@@ -858,7 +910,17 @@ export async function advanceUnitIn(tx:SqlExecutor,options:{readonly unitId:stri
   const step=unitMachine.step(current,event);if(!step.ok)return {ok:false,record:current,refusal:step.refusal};
   const record:UnitRecord={...current,state:step.state,context:step.context,publishedAt:step.state==='published'?event.at:current.publishedAt,staleAt:step.state==='stale'?event.at:current.staleAt,updatedAt:event.at};
   const occurrence=event.type==='start'&&options.trackChangeHistory ? { type: event.type, cause: CHANGE_HISTORY_START } : event.type;
-  await putTransitionIn(tx,'unit',node.uid,changedValues(unitValues(current),unitValues(record)),[],step.transition,current.state,step.state,occurrence,event.at,step.context.fence,context);
+  const changes = changedValues(unitValues(current), unitValues(record));
+  if (step.state === 'published') {
+    const hasReads = options.hasTrackedReads ?? (await withSpan('graph.fill.lookup', { 'graph.kind': 'system.tracked-read' }, async () =>
+      (await tx.query<{ ok: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM edge WHERE to_node = $1::bigint AND entity_id = (SELECT id FROM entity WHERE name = $2)) AS ok`,
+        [node.id, 'system.tracked-read-unit'],
+      )).rows[0]?.ok === true,
+    ));
+    if (!hasReads) changes['untracked_reads'] = untrackedReadsKey(current.product, current.stageId);
+  }
+  await putTransitionIn(tx,'unit',node.uid,changes,[],step.transition,current.state,step.state,occurrence,event.at,step.context.fence,context);
   return {ok:true,record,transition:step.transition,effects:step.effects};
 }
 interface ReplacementOptions {readonly unitId:string;readonly runId:string;readonly inputsDigest:string;readonly retries:number;readonly at:number;}
@@ -979,4 +1041,308 @@ export async function readPinnedTextFillIncompleteIn(
   }
   return false;
  });
+}
+
+/** The most recent run of one product other than `excludeRunId`, or null when none stands. */
+export async function readLatestPriorRun(
+  database: FillStateSnapshotDatabase,
+  product: string,
+  excludeRunId: string,
+): Promise<RunRecord | null> {
+  return await snapshotRun(here(), database, `readLatestPriorRun(${product})`, async tx => {
+    const runs = (await productRuns(tx, product)).sort(newest);
+    return runs.find(run => run.runId !== excludeRunId) ?? null;
+  });
+}
+
+/** The earliest recorded_sequence of assertions attached to one run node, or "0" when none stands. */
+export async function readRunStartSequence(
+  database: FillStateSnapshotDatabase,
+  runId: string,
+): Promise<string> {
+  return await snapshotRun(here(), database, `readRunStartSequence(${runId})`, async tx => {
+    const node = await runNode(tx, runId);
+    if (node === undefined) return "0";
+    const row = await withSpan("graph.fill.sequence", {}, async () =>
+      (await tx.query<{ seq: string }>(
+        `SELECT coalesce(min(a.recorded_sequence), 0)::text AS seq
+         FROM assertion_vertex_subject avs
+         JOIN edge e ON e.id = avs.subject_edge_id
+         JOIN assertion a ON a.assertion_id = avs.assertion_id
+         WHERE e.to_node = $1::bigint`,
+        [node.id],
+      )).rows[0],
+    );
+    return row?.seq ?? "0";
+  });
+}
+
+/**
+ * Whether any graph assertion outside the current run opening control records was written after
+ * `previousRunId` reached its latest state. Conservative: returns true whenever any doubt exists.
+ */
+export async function hasGraphMutationSinceRunIn(
+  tx: SqlExecutor,
+  options: { readonly previousRunId: string; readonly currentRunId: string; readonly product: string },
+): Promise<boolean> {
+  const prevNode = await runNode(tx, options.previousRunId);
+  const currNode = await runNode(tx, options.currentRunId);
+  if (prevNode === undefined || currNode === undefined) return true;
+  const prevSeqRow = await withSpan("graph.fill.sequence", {}, async () =>
+    (await tx.query<{ seq: string }>(
+      `SELECT coalesce(max(a.recorded_sequence), 0)::text AS seq
+       FROM assertion_vertex_subject avs
+       JOIN edge e ON e.id = avs.subject_edge_id
+       JOIN assertion a ON a.assertion_id = avs.assertion_id
+       WHERE e.to_node = $1::bigint`,
+      [prevNode.id],
+    )).rows[0],
+  );
+  const prevSeq = prevSeqRow?.seq ?? "0";
+  if (prevSeq === "0") return true;
+  const chain = await readChainIn(tx, options.product);
+  const chainId = chain?.node.id ?? -1;
+  const mutated = await withSpan("graph.fill.mutationCheck", {}, async () =>
+    (await tx.query<{ hit: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1
+         FROM assertion a
+         JOIN assertion_vertex_subject avs ON avs.assertion_id = a.assertion_id
+         JOIN edge se ON se.id = avs.subject_edge_id
+         JOIN node n ON n.id = se.to_node
+         JOIN entity k ON k.id = n.entity_id
+         WHERE a.recorded_sequence > $1::bigint
+           AND NOT (
+             (k.name = $4 AND n.id = $3::bigint)
+             OR (k.name = $5 AND n.id = $2::bigint)
+             OR k.name = ANY($6::text[])
+           )
+       ) OR EXISTS (
+         SELECT 1
+         FROM assertion a
+         JOIN assertion_edge_subject aes ON aes.assertion_id = a.assertion_id
+         JOIN edge e ON e.id = aes.edge_id
+         JOIN entity k ON k.id = e.entity_id
+         WHERE a.recorded_sequence > $1::bigint
+           AND NOT (k.name = ANY($7::text[]))
+       ) AS hit`,
+      [
+        prevSeq,
+        currNode.id,
+        chainId,
+        "system.chain",
+        "system.run",
+        ["system.run-target", "system.progress", "system.fill-transition", "system.operation"],
+        [
+          "system.run-target-run",
+          "system.progress-run",
+          "system.fill-transition-subject",
+          "system.operation-author",
+          "system.operation-unit",
+          "system.chain-run",
+          "system.chain-active-run",
+          "system.run-selection-run",
+        ],
+      ],
+    )).rows[0]?.hit ?? true,
+  );
+  return Boolean(mutated);
+}
+
+const UNRESTRICTED_DEPENDENCY_KEY = "*";
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Canonical inverted-index key for one non-empty point read on `(kind, key)`. */
+function dependencyTargetKey(kind: string, key: Record<string, unknown>): string {
+  return `target:${kind}:${canonicalJson(key)}`;
+}
+
+/** Canonical lookup key for a published unit that recorded zero tracked reads. */
+function untrackedReadsKey(product: string, stageId: string): string {
+  return canonicalJson([product, stageId]);
+}
+
+/**
+ * Computes the indexed dependency key for a recorded read.
+ * Empty reads (`members === 0`), pinned-file `span` reads, multi-target `plugin.values`, and
+ * all broad/unparseable reads map to `"*"` so they are always replayed conservatively.
+ */
+export function trackedReadDependencyKey(query: string, members: number): string {
+  if (members === 0) return UNRESTRICTED_DEPENDENCY_KEY;
+  if (!query.startsWith("{")) return UNRESTRICTED_DEPENDENCY_KEY;
+  let parsed: unknown;
+  try { parsed = JSON.parse(query); } catch { return UNRESTRICTED_DEPENDENCY_KEY; }
+  if (!isPlainObject(parsed) || parsed["read"] !== "plugin") return UNRESTRICTED_DEPENDENCY_KEY;
+  const method = parsed["method"];
+  const args = parsed["args"];
+  if (!Array.isArray(args)) return UNRESTRICTED_DEPENDENCY_KEY;
+  if ((method === "value" || method === "valueWithAssertion") && typeof args[0] === "string" && isPlainObject(args[1])) {
+    return dependencyTargetKey(args[0], args[1]);
+  }
+  if (method === "values" && Array.isArray(args[0]) && args[0].length === 1) {
+    const item = args[0][0];
+    if (isPlainObject(item) && typeof item["kind"] === "string" && isPlainObject(item["key"])) {
+      return dependencyTargetKey(item["kind"], item["key"]);
+    }
+  }
+  return UNRESTRICTED_DEPENDENCY_KEY;
+}
+
+/** Non-system graph facts touched (asserted or retracted) after a recorded_sequence watermark. */
+export interface GraphDelta {
+  readonly hasDomainWrites: boolean;
+  readonly vertexTargets: readonly { readonly kind: string; readonly key: Record<string, unknown> }[];
+}
+
+/** Reads the exact non-system vertex keys touched since `sinceSequence`. */
+export async function readGraphDeltaSince(
+  database: FillStateSnapshotDatabase,
+  sinceSequence: string,
+): Promise<GraphDelta> {
+  const seq = sinceSequence === "-" ? "0" : sinceSequence;
+  return await snapshotRun(here(), database, `readGraphDeltaSince(${seq})`, async tx => {
+    const rows = await withSpan("graph.fill.delta", {}, async () =>
+      (await tx.query<{ kind: string; key: Record<string, unknown> }>(
+        `WITH recent AS (
+           SELECT assertion_id FROM assertion WHERE recorded_sequence > $1::bigint
+         ),
+         direct_vertices AS (
+           SELECT n.id, k.name AS kind, n.key
+           FROM recent r
+           JOIN assertion_vertex_subject avs ON avs.assertion_id = r.assertion_id
+           JOIN edge se ON se.id = avs.subject_edge_id
+           JOIN node n ON n.id = se.to_node
+           JOIN entity k ON k.id = n.entity_id
+           WHERE k.name NOT LIKE $2 AND k.name NOT LIKE $3
+         ),
+         edge_endpoints AS (
+           SELECT n.id, nk.name AS kind, n.key
+           FROM recent r
+           JOIN assertion_edge_subject aes ON aes.assertion_id = r.assertion_id
+           JOIN edge e ON e.id = aes.edge_id
+           JOIN entity ek ON ek.id = e.entity_id
+           JOIN node n ON n.id IN (e.from_node, e.to_node)
+           JOIN entity nk ON nk.id = n.entity_id
+           WHERE ek.name NOT LIKE $2 AND ek.name NOT LIKE $3
+             AND nk.name NOT LIKE $2 AND nk.name NOT LIKE $3
+         )
+         SELECT DISTINCT kind, key FROM (
+           SELECT kind, key FROM direct_vertices
+           UNION ALL
+           SELECT kind, key FROM edge_endpoints
+         ) touched`,
+        [seq, "system.%", "manifest.%"],
+      )).rows,
+    );
+    return {
+      hasDomainWrites: rows.length > 0,
+      vertexTargets: rows,
+    };
+  });
+}
+
+function buildAffectedProductUnitsSql(options: {
+  readonly product: string;
+  readonly stages: readonly string[];
+  readonly delta: GraphDelta;
+}): { readonly sql: string; readonly params: readonly unknown[] } {
+  const depKeyTable = assertionValueTableName("system.tracked-read", "vertex", "dependency_key");
+  const untrackedTable = assertionValueTableName("system.unit", "vertex", "untracked_reads");
+  const wantedDepKeys = [
+    UNRESTRICTED_DEPENDENCY_KEY,
+    ...new Set(options.delta.vertexTargets.map(target => dependencyTargetKey(target.kind, target.key))),
+  ];
+  const untrackedKeys = options.stages.map(stageId => untrackedReadsKey(options.product, stageId));
+  const sql = `WITH tracked_edge_kind AS MATERIALIZED (
+         SELECT id FROM entity WHERE name = $2
+       ),
+       replacement_edge_kind AS MATERIALIZED (
+         SELECT id FROM entity WHERE name = $4
+       ),
+       matched_read_units AS (
+         SELECT DISTINCT re.to_node AS id
+         FROM unnest($1::text[]) AS wanted(val)
+         JOIN "${depKeyTable}" dv ON dv.value = wanted.val
+         JOIN assertion_vertex_subject dvs ON dvs.assertion_id = dv.assertion_id
+         JOIN edge de ON de.id = dvs.subject_edge_id
+         JOIN edge re ON re.from_node = de.to_node
+           AND re.entity_id = (SELECT id FROM tracked_edge_kind)
+       ),
+       untracked_units AS (
+         SELECT DISTINCT ue.to_node AS id
+         FROM unnest($3::text[]) AS uw(val)
+         JOIN "${untrackedTable}" uv ON uv.value = uw.val
+         JOIN assertion_vertex_subject uvs ON uvs.assertion_id = uv.assertion_id
+         JOIN edge ue ON ue.id = uvs.subject_edge_id
+       ),
+       candidate_ids AS MATERIALIZED (
+         SELECT id FROM matched_read_units
+         UNION
+         SELECT id FROM untracked_units
+       )
+       SELECT n.id::text AS id, n.uid::text AS uid, n.key
+       FROM candidate_ids c
+       JOIN node n ON n.id = c.id
+       WHERE NOT EXISTS (
+         SELECT 1 FROM edge rep
+         WHERE rep.from_node = n.id
+           AND rep.entity_id = (SELECT id FROM replacement_edge_kind)
+       )`;
+  return {
+    sql,
+    params: [
+      wantedDepKeys,
+      "system.tracked-read-unit",
+      untrackedKeys,
+      "system.unit-replacement",
+    ],
+  };
+}
+
+/**
+ * Published generations of `stages` for `product` that can be reached by `delta`:
+ * starts from the indexed `dependency_key` lookup (exact delta targets plus `"*"` for empty, span,
+ * and broad reads) unioned with the indexed `untracked_reads` lookup (zero-read units), so PostgreSQL
+ * processes rows proportional to the delta and unrestricted reads rather than total unaffected consumers.
+ * Conservatively falls back to `readProductUnits` whenever the store's `fill-dep-index-state` stamp
+ * is not `'indexed'` (legacy or partially indexed upgraded stores), with a single primary-key lookup
+ * and no full table scan on the hot path.
+ */
+export async function readAffectedProductUnits(
+  database: FillStateSnapshotDatabase,
+  options: { readonly product: string; readonly state: UnitState; readonly stages: readonly string[]; readonly delta: GraphDelta },
+): Promise<readonly UnitRecord[]> {
+  const stageList = [...new Set(options.stages)];
+  if (stageList.length === 0) return [];
+  const { sql, params } = buildAffectedProductUnitsSql({ ...options, stages: stageList });
+  const indexed = await snapshotRun(here(), database, `readAffectedProductUnits(${options.product})`, async tx => {
+    const stampRow = await withSpan("graph.fill.lookup", { "graph.kind": "system.tracked-read" }, async () =>
+      (await tx.query<{ stamp: string }>(
+        `SELECT stamp FROM madarch_meta.schema_stamp WHERE name = $1`,
+        [FILL_DEP_INDEX_STAMP],
+      )).rows[0],
+    );
+    if (stampRow?.stamp !== FILL_DEP_INDEX_READY) return null;
+    const held = await withSpan("graph.fill.lookup", { "graph.kind": "system.unit" }, async () =>
+      await tx.query<{ id: string; uid: string; key: Record<string, unknown> }>(sql, params),
+    );
+    const current: Identity[] = held.rows.map(row => ({ id: Number(row.id), uid: row.uid, key: row.key }));
+    if (current.length === 0) return [];
+    const stageSet = new Set(stageList);
+    const matching = (await readAssertions(tx, "vertex", "system.unit", fields.unit, { ...fillStateSelection, identities: current }))
+      .filter(row =>
+        row.values["product_name"] === options.product
+        && row.values["state"] === options.state
+        && stageSet.has(text(row.values["stage_name"])),
+      );
+    return (await unitRecords(tx, matching))
+      .sort((a, b) => byCodePoint(a.unitId, b.unitId) || a.generation - b.generation);
+  });
+  if (indexed === null) {
+    return await readProductUnits(database, { product: options.product, state: options.state, stages: stageList });
+  }
+  return indexed;
 }
