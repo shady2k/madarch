@@ -10,14 +10,35 @@ import { daemonFills } from '../src/product/daemon-fills.js';
 import { daemonUpdateWatch } from '../src/product/daemon.js';
 import { readSeenHeads, seenKey } from '../src/product/fill-updates.js';
 import { validateProductManifests } from '../src/graph/manifest-publication.js';
-import { cataloguePageTemplate } from '../src/knowledge/page-template-kind.js';
+import { repositoryFactsAll } from '../src/graph/index.js';
 
 import { retainTestStorePreparationOwner } from './prepared-server.js';
 import { knowledgeRootOf, productStoreFolder, storeDatabasePath } from '../src/product/store.js';
-import { createTestDatabaseOwner } from './test-database.js';
+import { createTestDatabaseOwner, type TestDatabaseOwner } from './test-database.js';
 import { gitEnv } from './git-env.js';
 
 const identity = { GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' };
+
+interface KindCount {
+  readonly name: string;
+  readonly count: number;
+}
+
+const NODE_COUNTS_BY_KIND_SQL =
+  'SELECT k.name AS name, count(*)::int AS count FROM node n JOIN entity k ON k.id = n.entity_id GROUP BY k.name ORDER BY k.name COLLATE "C"';
+
+const CONNECTED_CODE_NODE_COUNTS_SQL =
+  "SELECT k.name AS name, count(*)::int AS count FROM node n JOIN entity k ON k.id = n.entity_id WHERE k.name LIKE 'code.%' OR k.name LIKE 'repository%' OR k.name IN ('remote', 'document', 'doc.term') GROUP BY k.name ORDER BY k.name COLLATE \"C\"";
+
+async function readNodeKindCounts(owner: TestDatabaseOwner): Promise<readonly KindCount[]> {
+  const result = await owner.run((tx) => tx.query<KindCount>(NODE_COUNTS_BY_KIND_SQL));
+  return result.rows;
+}
+
+async function readConnectedCodeNodeCounts(owner: TestDatabaseOwner): Promise<readonly KindCount[]> {
+  const result = await owner.run((tx) => tx.query<KindCount>(CONNECTED_CODE_NODE_COUNTS_SQL));
+  return result.rows;
+}
 
 test('repo add with the server running advances only the baseline before the first Fill', async () => {
   const root = mkdtempSync(join(tmpdir(), 'madarch-before-fill-'));
@@ -32,6 +53,16 @@ test('repo add with the server running advances only the baseline before the fir
     const validated = validateProductManifests(draft.folder);
     if (!validated.ok || validated.value === undefined) throw new Error(JSON.stringify(validated));
     await fills.publishManifests(validated.value);
+    const store = storeDatabasePath(productStoreFolder(draft.folder, knowledgeRootOf(home)));
+    let baseline: readonly KindCount[];
+    const baselineOwner = await createTestDatabaseOwner({ store, btreeGist: true });
+    try {
+      baseline = await readNodeKindCounts(baselineOwner);
+      expect(baseline.length).toBeGreaterThan(0);
+      expect(await readConnectedCodeNodeCounts(baselineOwner)).toEqual([]);
+    } finally {
+      await baselineOwner.close();
+    }
     const app = join(root, 'app');
     mkdirSync(app);
     writeFileSync(join(app, 'index.html'), '<!doctype html><title>Wiki</title>');
@@ -63,14 +94,24 @@ test('repo add with the server running advances only the baseline before the fir
     const page = await browserFetch(`${server.url}/api/page?id=repository:shop`);
     expect(page.status).toBe(404);
     expect(await page.text()).not.toContain('structured template opinion');
-    const owner = await createTestDatabaseOwner({ store: storeDatabasePath(productStoreFolder(draft.folder, knowledgeRootOf(home))), btreeGist: true });
+    const owner = await createTestDatabaseOwner({ store, btreeGist: true });
     try {
-      const rows = await owner.run((tx) => tx.query<{ name: string }>("SELECT DISTINCT k.name FROM node n JOIN entity k ON k.id = n.entity_id ORDER BY k.name"));
-      expect(rows.rows.length).toBeGreaterThan(0);
-      // Startup publishes declarations, role-mapped starter values, the product home and its page templates (2026-11-15),
-      // not repository facts.
-      expect(rows.rows.every((row) => row.name.startsWith('manifest.') || row.name === 'product' || row.name === 'value-set' || row.name === 'value-set-entry' || row.name === cataloguePageTemplate().name)).toBe(true);
-    } finally { await owner.close(); }
+      // Independent check before the first Fill: repo add writes no connected-repository or code facts.
+      expect(await readConnectedCodeNodeCounts(owner)).toEqual([]);
+      const codeEdgeRows = await owner.run((tx) =>
+        tx.query<KindCount>(
+          "SELECT k.name AS name, count(*)::int AS count FROM edge e JOIN entity k ON k.id = e.entity_id WHERE k.name = 'product.uses-repository' OR k.name LIKE 'code.%' OR k.name LIKE 'document-%' GROUP BY k.name ORDER BY k.name COLLATE \"C\"",
+        ),
+      );
+      expect(codeEdgeRows.rows).toEqual([]);
+      expect(await repositoryFactsAll(owner)).toEqual([]);
+
+      // Node kinds and counts must remain identical to the actual startup baseline published by publishManifests;
+      // a new kind or changed count fails this exact comparison with its name and count.
+      expect(await readNodeKindCounts(owner)).toEqual(baseline);
+    } finally {
+      await owner.close();
+    }
     watch.stop();
     watch = daemonUpdateWatch(home, fills, { debounceMs: 0, intervalMs: 0, enabled: () => true, log: () => undefined });
     expect((await watch.outset()).asked).toEqual([]);
