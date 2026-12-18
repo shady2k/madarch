@@ -206,12 +206,19 @@ test('subjectStreamRevisions avoids sequential scans on edge and assertion and i
     fixture.owner.transaction = origTx;
   }
   expect(captured.length).toBe(2);
-  // Verify PostgreSQL uses indexed plans (no Seq Scan on edge or assertion) for both whole-stream and source-scoped queries.
+  // Verify PostgreSQL uses indexed plans (no Seq Scan on edge or assertion, expected Index Conds) for both queries.
+  interface PlanNode { readonly "Node Type": string; readonly "Relation Name"?: string; readonly "Index Name"?: string; readonly "Index Cond"?: string; readonly Plans?: readonly PlanNode[]; }
+  const walkPlan = (node: PlanNode, out: PlanNode[] = []): PlanNode[] => {
+    out.push(node);
+    for (const child of node.Plans ?? []) walkPlan(child, out);
+    return out;
+  };
   for (const query of captured) {
     const planJson = await fixture.owner.transaction('snapshot', async tx =>
-      (await tx.query<{ 'QUERY PLAN': unknown }>('EXPLAIN (FORMAT JSON) ' + query.sql, query.values)).rows[0]!['QUERY PLAN']);
-    const text = JSON.stringify(planJson);
-    expect(text).not.toContain('"Node Type":"Seq Scan","Relation Name":"edge"');
-    expect(text).not.toContain('"Node Type":"Seq Scan","Relation Name":"assertion"');
+      (await tx.query<{ 'QUERY PLAN': { Plan: PlanNode }[] }>('EXPLAIN (FORMAT JSON) ' + query.sql, query.values)).rows[0]!['QUERY PLAN']);
+    const nodes = walkPlan(planJson[0]!.Plan);
+    expect(nodes.filter(node => node['Node Type'] === 'Seq Scan' && (node['Relation Name'] === 'edge' || node['Relation Name'] === 'assertion'))).toEqual([]);
+    expect(nodes.some(node => node['Relation Name'] === 'edge' && node['Index Name'] === 'edge_to' && (node['Index Cond'] ?? '').includes('to_node'))).toBe(true);
+    expect(nodes.some(node => node['Relation Name'] === 'assertion' && node['Index Name'] === 'assertion_pkey' && (node['Index Cond'] ?? '').includes('assertion_id'))).toBe(true);
   }
 }, 60_000);

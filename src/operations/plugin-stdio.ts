@@ -41,6 +41,7 @@ export const ownFactsOutput = z.strictObject({
   revisions: z.array(sharedPluginSchema(PluginSubjectRevision)).optional(),
   coverage: sharedPluginSchema(PluginReconciliationCoverage).optional(),
   withdrawnEvidenceTargets: z.array(z.union([entity, z.strictObject({ target: entity, source: entity.optional() })])).optional(),
+  evidenceSupport: z.strictObject({ kind: name, edgeKind: name, direction: z.enum(['from', 'to']) }).optional(),
 });
 export type PluginGraphOwnFactsRequest = z.output<typeof ownFactsInput> & { unitId: string };
 export type PluginGraphOwnFactsResult = z.output<typeof ownFactsOutput>;

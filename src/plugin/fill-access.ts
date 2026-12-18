@@ -49,7 +49,8 @@ export function pluginInvocationAccess(graph: GraphAnswerer, scope: {
         ...(facts.revisions === undefined ? {} : { revisions: facts.revisions.filter((revision) => revision.subject.sort === 'vertex' ? scope.edgeOnly !== true && revision.subject.kind === scope.output : scope.edges.includes(revision.subject.kind)) }),
         // The answer states what it covered, narrowed to the same output kind and edge kinds the invocation may read.
         ...(facts.coverage === undefined ? {} : { coverage: { ...(scope.edgeOnly === true || facts.coverage.vertices === undefined ? {} : { vertices: facts.coverage.vertices }), edges: facts.coverage.edges.filter((kind) => scope.edges.includes(kind)) } }),
-        ...(facts.withdrawnEvidenceTargets === undefined ? {} : { withdrawnEvidenceTargets: facts.withdrawnEvidenceTargets }) };
+        ...(facts.withdrawnEvidenceTargets === undefined ? {} : { withdrawnEvidenceTargets: facts.withdrawnEvidenceTargets }),
+        ...(facts.evidenceSupport === undefined ? {} : { evidenceSupport: facts.evidenceSupport }) };
     } }),
     // The host authorizes writer consistency records by graphReads, not catalogue content prerequisites.
     ...(graph.removedEnds === undefined ? {} : { removedEnds: (...args: Parameters<NonNullable<GraphAnswerer['removedEnds']>>) => graph.removedEnds!(...args) }),

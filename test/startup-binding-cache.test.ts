@@ -9,7 +9,8 @@ import { expect, test } from 'bun:test';
 import { EMPTY_CONTRACT, type GraphContract } from '../src/graph/contract.js';
 import { startupBinding } from '../src/graph/manifest-publication.js';
 import { withAssertionContract } from '../src/graph/system-contract.js';
-import { writeAssertion } from '../src/graph/write.js';
+import { bootstrapWriteIdentity, writeAssertion } from '../src/graph/write.js';
+import { newUid } from '../src/graph/uid.js';
 import { createTestDatabaseOwner, prepareTestStore, type TestDatabaseOwner } from './test-database.js';
 
 const contract = withAssertionContract(EMPTY_CONTRACT);
@@ -128,4 +129,134 @@ test('repeated startupBinding calls skip full installation reads while stamp hol
     await bind(counted.owner);
     expect(counted.candidates()).toBe(0);
   } finally { await counted.owner.close(); }
+}, 60_000);
+
+interface PlanNode {
+  readonly "Node Type": string;
+  readonly "Relation Name"?: string;
+  readonly "Actual Rows"?: number;
+  readonly "Actual Loops"?: number;
+  readonly Plans?: readonly PlanNode[];
+}
+
+function collectPlanNodes(node: PlanNode, out: PlanNode[] = []): PlanNode[] {
+  out.push(node);
+  for (const child of node.Plans ?? []) collectPlanNodes(child, out);
+  return out;
+}
+
+test('expired validTo on scope or installation invalidates the remembered binding even when $exists is unbounded', async () => {
+  for (const property of ['scope', 'installation'] as const) {
+    const counted = countedOwner(await createTestDatabaseOwner());
+    try {
+      const producer = `timed-${property}`;
+      const first = await bind(counted.owner, contract, producer);
+      const validTo = new Date(Date.now() + 250).toISOString();
+      await counted.owner.transaction('write', async tx => {
+        const bound = await startupBinding(tx, contract, producer);
+        const subject = (await tx.query<{ id: string }>('SELECT id::text FROM node WHERE uid=$1::uuid', [bound.binding.sourceUid])).rows[0]!;
+        const value = property === 'scope' ? bound.binding.productUid : JSON.stringify(['system-engine', producer]);
+        // Retract the initial unbounded assertion first so only the finite-validTo assertion holds after this point.
+        await writeAssertion(tx, bound.contract, {
+          sort: 'vertex', kind: 'plugin', subjectId: subject.id, property, operation: 'retract',
+        });
+        await writeAssertion(tx, bound.contract, {
+          sort: 'vertex', kind: 'plugin', subjectId: subject.id, property, operation: 'assert', value, validTo,
+        });
+      });
+      // Refresh cache before expiry; a second call still before expiry hits the fast path.
+      const beforeExpiry = await bind(counted.owner, contract, producer);
+      expect(beforeExpiry.binding.sourceUid).toBe(first.binding.sourceUid);
+      counted.reset();
+      const fastBeforeExpiry = await bind(counted.owner, contract, producer);
+      expect(fastBeforeExpiry.binding.sourceUid).toBe(first.binding.sourceUid);
+      expect(counted.candidates()).toBe(0);
+
+      // Wait past validTo: no DB write occurred, yet the fast path must miss and full lookup must not reuse the expired plugin.
+      await Bun.sleep(320);
+      counted.reset();
+      const afterExpiry = await bind(counted.owner, contract, producer);
+      expect(counted.candidates()).toBeGreaterThanOrEqual(1);
+      expect(afterExpiry.binding.sourceUid).not.toBe(first.binding.sourceUid);
+    } finally { await counted.owner.close(); }
+  }
+}, 60_000);
+
+test('changing scope of a second already-known candidate plugin invalidates the stamp and surfaces ambiguity', async () => {
+  const counted = countedOwner(await createTestDatabaseOwner());
+  try {
+    const first = await bind(counted.owner, contract, 'probe');
+    const secondUid = newUid();
+    let secondId = '';
+    await counted.owner.transaction('write', async tx => {
+      const bound = await startupBinding(tx, contract, 'probe');
+      await bootstrapWriteIdentity(tx, 'plugin', secondUid, bound.binding.productUid);
+      secondId = (await tx.query<{ id: string }>('SELECT id::text FROM node WHERE uid=$1::uuid', [secondUid])).rows[0]!.id;
+      await writeAssertion(tx, bound.contract, { sort: 'vertex', kind: 'plugin', subjectId: secondId, property: '$exists', operation: 'assert', value: true });
+      await writeAssertion(tx, bound.contract, { sort: 'vertex', kind: 'plugin', subjectId: secondId, property: 'installation', operation: 'assert', value: JSON.stringify(['system-engine', 'probe']) });
+      await writeAssertion(tx, bound.contract, { sort: 'vertex', kind: 'plugin', subjectId: secondId, property: 'scope', operation: 'assert', value: newUid() });
+    });
+    // Refresh cache with the second candidate already known (different scope).
+    const warmed = await bind(counted.owner, contract, 'probe');
+    expect(warmed.binding.sourceUid).toBe(first.binding.sourceUid);
+    counted.reset();
+    await bind(counted.owner, contract, 'probe');
+    expect(counted.candidates()).toBe(0);
+
+    // Now change ONLY the second candidate's scope to this product (no new node, no new installation assertion).
+    await counted.owner.transaction('write', async tx => {
+      const bound = await startupBinding(tx, contract, 'probe');
+      await writeAssertion(tx, bound.contract, { sort: 'vertex', kind: 'plugin', subjectId: secondId, property: 'scope', operation: 'assert', value: bound.binding.productUid });
+    });
+    counted.reset();
+    await expect(bind(counted.owner, contract, 'probe')).rejects.toThrow('ambiguous installed engine plugin');
+    expect(counted.candidates()).toBeGreaterThanOrEqual(1);
+  } finally { await counted.owner.close(); }
+}, 60_000);
+
+test('installationStamp reads O(1) rows without Seq Scan even as historical plugin.installation rows grow', async () => {
+  const owner = await createTestDatabaseOwner();
+  try {
+    await bind(owner, contract, 'probe');
+    const measureStamp = async () => {
+      let captured: { sql: string; values: readonly unknown[] | undefined } | undefined;
+      await owner.transaction('write', async tx => {
+        const orig = tx.query.bind(tx);
+        tx.query = async <Row extends object = Record<string, unknown>>(sql: string, values?: readonly unknown[]) => {
+          if (sql.includes('valid_window_ok')) captured = { sql, values };
+          return await orig<Row>(sql, values);
+        };
+        await startupBinding(tx, contract, 'probe');
+      });
+      expect(captured).toBeDefined();
+      const planRows = await owner.run(async tx => (await tx.query<{ 'QUERY PLAN': { Plan: PlanNode }[] }>('EXPLAIN (ANALYZE, FORMAT JSON) ' + captured!.sql, captured!.values)).rows[0]!['QUERY PLAN']);
+      const nodes = collectPlanNodes(planRows[0]!.Plan);
+      const seqScans = nodes.filter(node => node['Node Type'] === 'Seq Scan' && node['Relation Name'] !== 'entity');
+      expect(seqScans).toEqual([]);
+      return nodes.reduce((sum, node) => sum + (node['Actual Rows'] ?? 0) * (node['Actual Loops'] ?? 1), 0);
+    };
+
+    const rowsBefore = await measureStamp();
+
+    // Grow immutable history: 400 historical installation assertions on another plugin + 40 extra plugin nodes.
+    await owner.transaction('write', async tx => {
+      const other = await startupBinding(tx, contract, 'other-history');
+      const otherId = (await tx.query<{ id: string }>('SELECT id::text FROM node WHERE uid=$1::uuid', [other.binding.sourceUid])).rows[0]!.id;
+      for (let i = 0; i < 400; i++) {
+        await writeAssertion(tx, other.contract, {
+          sort: 'vertex', kind: 'plugin', subjectId: otherId, property: 'installation', operation: 'assert', value: JSON.stringify(['historical', i]),
+        });
+      }
+      for (let i = 0; i < 40; i++) {
+        await bootstrapWriteIdentity(tx, 'plugin', newUid(), other.binding.productUid);
+      }
+    });
+    // One call refreshes the stamp after the unrelated writes; the next call is a cache hit.
+    await bind(owner, contract, 'probe');
+    const rowsAfter = await measureStamp();
+
+    // Rows read by the stamp query must not grow with the 440 added historical rows/nodes.
+    expect(rowsAfter).toBe(rowsBefore);
+    expect(rowsAfter).toBeLessThanOrEqual(40);
+  } finally { await owner.close(); }
 }, 60_000);

@@ -462,7 +462,13 @@ async function producerOwnFacts(wiring: Pick<PluginTurnWiring, 'owner' | 'manife
   const keyEdges = new Set(wiring.contract.vertex.flatMap((vertex) => (vertex.keyEdges ?? []).map((role) => role.edge)));
   const edges = [...new Set((scope?.ownedEdges ?? []).map(edge => edge.kind))].filter(kind => !keyEdges.has(kind));
   if (wiring.sourceUid === undefined) throw new Error(`${import.meta.path}:1: authenticated producer source is unavailable`);
-  return await producerFacts(wiring.owner, wiring.contract, wiring.sourceUid, scope?.edgeOnly === true ? [] : [kindName], edges, scope);
+  const facts = await producerFacts(wiring.owner, wiring.contract, wiring.sourceUid, scope?.edgeOnly === true ? [] : [kindName], edges, scope);
+  const supportBinding = wiring.manifest.semanticBindings?.get('evidence-support');
+  const aboutBinding = supportBinding?.edges?.['about'];
+  return {
+    ...facts,
+    ...(supportBinding !== undefined && aboutBinding !== undefined ? { evidenceSupport: { kind: supportBinding.kind, edgeKind: aboutBinding.kind, direction: aboutBinding.direction } } : {}),
+  };
 }
 
 /**
@@ -1139,6 +1145,7 @@ export async function runPluginTurn(wiring: PluginTurnWiring, id: string, comple
           subject.sort === 'edge' && selectedEdge(subject) && inScope(anchor(subject))) : facts.revisions,
         coverage: facts.coverage,
         ...(withdrawnEvidenceTargets.length === 0 ? {} : { withdrawnEvidenceTargets }),
+        ...(supportBinding !== undefined && aboutBinding !== undefined ? { evidenceSupport: { kind: supportBinding.kind, edgeKind: aboutBinding.kind, direction: aboutBinding.direction } } : {}),
       };
       priorFactCount = scoped.vertices.length + scoped.edges.length;
       return scoped;

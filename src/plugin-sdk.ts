@@ -151,6 +151,15 @@ export interface OwnFacts {
   readonly coverage?: ReconciliationCoverage;
   /** Immutable evidence targets (with optional bound source) referenced by prior facts whose upstream support was already withdrawn in the graph. */
   readonly withdrawnEvidenceTargets?: readonly (EntityRef | { readonly target: EntityRef; readonly source?: EntityRef })[];
+  /** Declared evidence-support relation (target kind, support edge kind, and direction from target). */
+  readonly evidenceSupport?: EvidenceSupportDeclaration;
+}
+
+/** Declared evidence-support binding used by writer and reconciliation packer. */
+export interface EvidenceSupportDeclaration {
+  readonly kind: string;
+  readonly edgeKind: string;
+  readonly direction: 'from' | 'to';
 }
 
 /** One subject a graph read and a batch name: a vertex by kind and key, an edge by kind and ends (0035, item 3). */
@@ -374,8 +383,8 @@ export interface DecidedReconciliationGroup extends ReconciliationGroup {
  * caller attaches to every operation it receives: they travel in the request beside the body, so a pack is measured with
  * them and two groups that each fit alone are never glued into one request their terms push past the bound (ALX-2170).
  */
-export function* reconciliationBatches(writes: readonly ReconciliationWrite[], contract: ContractDeclaration, unit: Unit, terms?: (operation: FactsOperation) => readonly Precondition[]): Generator<FactsOperation> {
-  for (const packed of reconciliationPacking(writes, contract, unit, false, undefined, terms)) yield packed as FactsOperation;
+export function* reconciliationBatches(writes: readonly ReconciliationWrite[], contract: ContractDeclaration, unit: Unit, terms?: (operation: FactsOperation) => readonly Precondition[], evidenceSupport?: EvidenceSupportDeclaration): Generator<FactsOperation> {
+  for (const packed of reconciliationPacking(writes, contract, unit, false, undefined, terms, evidenceSupport)) yield packed as FactsOperation;
 }
 
 /**
@@ -383,11 +392,11 @@ export function* reconciliationBatches(writes: readonly ReconciliationWrite[], c
  * writer applies or defers a group and never splits one. The established packing keeps its bounds — 512 KiB and 500
  * facts — measured with the group metadata the request carries.
  */
-export function* reconciliationGroupBatches(writes: readonly ReconciliationWrite[], contract: ContractDeclaration, unit: Unit, decide?: (group: ReconciliationGroup) => DecidedReconciliationGroup): Generator<readonly DecidedReconciliationGroup[]> {
-  for (const packed of reconciliationPacking(writes, contract, unit, true, decide)) yield packed as readonly DecidedReconciliationGroup[];
+export function* reconciliationGroupBatches(writes: readonly ReconciliationWrite[], contract: ContractDeclaration, unit: Unit, decide?: (group: ReconciliationGroup) => DecidedReconciliationGroup, evidenceSupport?: EvidenceSupportDeclaration): Generator<readonly DecidedReconciliationGroup[]> {
+  for (const packed of reconciliationPacking(writes, contract, unit, true, decide, undefined, evidenceSupport)) yield packed as readonly DecidedReconciliationGroup[];
 }
 
-function* reconciliationPacking(writes: readonly ReconciliationWrite[], contract: ContractDeclaration, unit: Unit, whole: boolean, decide?: (group: ReconciliationGroup) => DecidedReconciliationGroup, terms?: (operation: FactsOperation) => readonly Precondition[]): Generator<FactsOperation | readonly DecidedReconciliationGroup[]> {
+function* reconciliationPacking(writes: readonly ReconciliationWrite[], contract: ContractDeclaration, unit: Unit, whole: boolean, decide?: (group: ReconciliationGroup) => DecidedReconciliationGroup, terms?: (operation: FactsOperation) => readonly Precondition[], evidenceSupport?: EvidenceSupportDeclaration): Generator<FactsOperation | readonly DecidedReconciliationGroup[]> {
   const identity = (ref: EntityRef): string => canonical([ref.kind, ref.key, ref.keyEdges ?? {}]);
   const phases = ['vertices', 'edges', 'edgeRemovals', 'removals'] as const;
   type Phase = (typeof phases)[number];
@@ -425,20 +434,36 @@ function* reconciliationPacking(writes: readonly ReconciliationWrite[], contract
       join(index, witness);
     });
   }
-  const addedEdgeByEndpoints = new Map<string, number>();
+  const supportEdgesByPair = new Map<string, number[]>();
+  const recordSupportEdge = (pairKey: string, index: number): void => {
+    const list = supportEdgesByPair.get(pairKey);
+    if (list === undefined) supportEdgesByPair.set(pairKey, [index]);
+    else list.push(index);
+  };
   writes.forEach((write, index) => {
     if (write.operation !== 'add' || write.edge === undefined) return;
     const fromId = identity(write.edge.from);
     const toId = identity(write.edge.to);
-    addedEdgeByEndpoints.set(canonical([fromId, toId]), index);
-    addedEdgeByEndpoints.set(canonical([toId, fromId]), index);
+    if (evidenceSupport !== undefined) {
+      if (write.edge.kind !== evidenceSupport.edgeKind) return;
+      const pairKey = evidenceSupport.direction === 'from'
+        ? canonical([fromId, toId])
+        : canonical([toId, fromId]);
+      recordSupportEdge(pairKey, index);
+    } else {
+      recordSupportEdge(canonical([fromId, toId]), index);
+      recordSupportEdge(canonical([toId, fromId]), index);
+    }
   });
   const constrained = new Map<string, number>();
   writes.forEach((write, index) => {
     const evidence = write.vertex?.evidence ?? write.edge?.evidence;
-    if (write.operation === 'add' && evidence?.source !== undefined) {
-      const supportIndex = addedEdgeByEndpoints.get(canonical([identity(evidence.target), identity(evidence.source)]));
-      if (supportIndex !== undefined) join(index, supportIndex);
+    if (write.operation === 'add' && evidence?.source !== undefined
+      && (evidenceSupport === undefined || evidence.target.kind === evidenceSupport.kind)) {
+      const supportIndices = supportEdgesByPair.get(canonical([identity(evidence.target), identity(evidence.source)]));
+      if (supportIndices !== undefined) {
+        for (const supportIndex of supportIndices) join(index, supportIndex);
+      }
     }
     if (write.vertex !== undefined) {
       const vertices = write.operation === 'remove' ? removals : additions;
@@ -1244,7 +1269,7 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
                 };
                 // Every request of the pass is weighed before the first is written: a group the host could not read whole
                 // fails the unit with its own request named, and never after an earlier pack of it was published.
-                const prepared = [...reconciliationGroupBatches(planned, definition.contract, unit, decideGroup)].map((decided) => {
+                const prepared = [...reconciliationGroupBatches(planned, definition.contract, unit, decideGroup, current.evidenceSupport)].map((decided) => {
                   const request = { key: `reconcile-final-${createHash('sha256').update(canonical(decided)).digest('hex')}`, reconciliation: 'final' as const, groups: decided };
                   const facts = decided.reduce((sum, one) => sum + factsOf(one.operation), 0);
                   return { request, asked: operationQuestion('facts.apply', unit.unitId, request, `reconciliation unit ${unit.unitId} ${unit.kind} ${describeKey(canonical(unit.key))} group ${describeKey(decided.map(one => one.key).join(', '))} of ${String(facts)} facts`) };
@@ -1271,7 +1296,7 @@ export async function definePlugin(definition: PluginDefinition): Promise<void> 
               // are also part of the packing bound, so the packs the caller receives are measured with them (ALX-2170),
               // and every request is weighed before the first is written.
               const prepared: { operation: FactsOperation; asked: ReturnType<typeof question> }[] = [];
-              for (const operation of reconciliationBatches(planned, definition.contract, unit, terms)) {
+              for (const operation of reconciliationBatches(planned, definition.contract, unit, terms, current.evidenceSupport)) {
                 controller.signal.throwIfAborted();
                 await new Promise<void>(resolve => setImmediate(resolve));
                 const preconditions = terms(operation);
