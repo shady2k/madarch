@@ -34,7 +34,9 @@
     "plugins/platform/fill": 580,
     "plugins/fill/repo": 740,
     "plugins/fill/markdown": 520,
-    "plugins/fill/db-schema": 460
+    "plugins/fill/db-schema": 460,
+    "plugins/renderer/registry": 100,
+    "plugins/storage/graph-memory": 180
   },
   "kernelFileLimits": {
     "bootstrap.ts": 80,
@@ -119,6 +121,8 @@
     "plugins/platform/fill": [],
     "plugins/fill/repo": [],
     "plugins/fill/markdown": [],
-    "plugins/fill/db-schema": []
+    "plugins/fill/db-schema": [],
+    "plugins/renderer/registry": [],
+    "plugins/storage/graph-memory": []
   }
 }

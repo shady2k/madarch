@@ -5,20 +5,16 @@ import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import type { OperationProvider } from "../packages/contracts/operations/src/index.ts";
 import {
-  archifyRenderer,
-  createRendererRegistry,
-  likec4Renderer,
-  mermaidRenderer,
   renderer,
   type ErdDocument,
   type GraphEdgeData,
   type GraphNodeData,
-  type RendererRegistry,
 } from "../packages/contracts/renderer/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createArchify } from "../plugins/renderer/archify/src/index.ts";
 import { createLikeC4 } from "../plugins/renderer/likec4/src/index.ts";
 import { createMermaid } from "../plugins/renderer/mermaid/src/index.ts";
+import { createRendererRegistryPlugin } from "../plugins/renderer/registry/src/index.ts";
 
 const NODES: readonly GraphNodeData[] = [
   { id: "api", kind: "service", label: "API Gateway" },
@@ -98,32 +94,18 @@ function makeGraphOpsProvider(): { plugin: Plugin; token: ServiceToken<Operation
   return { plugin, token };
 }
 
-async function resolveService<T>(
-  kernel: ReturnType<typeof makeKernel>,
-  token: ServiceToken<T>,
-): Promise<T | undefined> {
-  try {
-    return await kernel.use(token, (svc) => svc);
-  } catch {
-    return undefined;
-  }
+function makeRendererKernel(plugins: readonly Plugin[]) {
+  return makeKernel([...plugins, createRendererRegistryPlugin()]);
 }
 
-async function buildRegistry(kernel: ReturnType<typeof makeKernel>): Promise<RendererRegistry> {
-  const services = await Promise.all([
-    resolveService(kernel, mermaidRenderer),
-    resolveService(kernel, likec4Renderer),
-    resolveService(kernel, archifyRenderer),
-  ]);
-  return createRendererRegistry(services);
-}
+const getRegistry = (kernel: ReturnType<typeof makeKernel>) => kernel.use(renderer, (reg) => reg);
 
 void test("mermaid plugin renders flowchart, ERD, and preserves source on syntax error", async () => {
   assert.equal(renderer.name, "renderer.v1");
-  const kernel = makeKernel([createMermaid()]);
+  const kernel = makeRendererKernel([createMermaid()]);
   await kernel.start();
   try {
-    const reg = await buildRegistry(kernel);
+    const reg = await getRegistry(kernel);
     assert.deepEqual(reg.list(), [{ id: "mermaid", category: "renderer", format: "mermaid", engine: "mermaid" }]);
     const flow = await reg.render({ format: "mermaid", surface: "markdown", nodes: NODES, edges: EDGES });
     assert.equal(flow.status, "ok");
@@ -143,10 +125,10 @@ void test("mermaid plugin renders flowchart, ERD, and preserves source on syntax
 });
 
 void test("likec4 plugin layouts raw DSL, graph nodes with self-edge warning, and preserves source on error", async () => {
-  const kernel = makeKernel([createLikeC4()]);
+  const kernel = makeRendererKernel([createLikeC4()]);
   await kernel.start();
   try {
-    const reg = await buildRegistry(kernel);
+    const reg = await getRegistry(kernel);
     const raw = await reg.render({ format: "likec4", surface: "card", source: C4_SOURCE });
     assert.equal(raw.status, "ok");
     assert.ok((raw.model as { views?: Record<string, unknown> }).views?.["index"]);
@@ -168,10 +150,10 @@ void test("likec4 plugin layouts raw DSL, graph nodes with self-edge warning, an
 });
 
 void test("archify plugin renders architecture and ERD via upstream vendor/archify and reads graph.v1", async () => {
-  const kernel = makeKernel([makeGraphPlugin(), createArchify()]);
+  const kernel = makeRendererKernel([makeGraphPlugin(), createArchify()]);
   await kernel.start();
   try {
-    const reg = await buildRegistry(kernel);
+    const reg = await getRegistry(kernel);
     const arch = await reg.render({
       format: "archify",
       surface: "card",
@@ -196,11 +178,11 @@ void test("archify plugin reads graph over operations.v1 without pg or direct pl
     host: makeHost(),
     providers: [{ token: provider.token, owner: "graph", prefix: "graph" }],
   });
-  const kernel = makeKernel([provider.plugin, ops, createArchify()]);
+  const kernel = makeRendererKernel([provider.plugin, ops, createArchify()]);
   await kernel.start();
   try {
     assert.deepEqual(await kernel.use(operations, (o) => o.list()), ["graph.read"]);
-    const reg = await buildRegistry(kernel);
+    const reg = await getRegistry(kernel);
     const res = await reg.render({
       format: "archify",
       graph: { graphId: "g1", subject: "u1", revision: "r1", operationName: "graph.read" },
@@ -214,10 +196,10 @@ void test("archify plugin reads graph over operations.v1 without pg or direct pl
 });
 
 void test("disabling one renderer keeps remaining renderers working and preserves raw source", async () => {
-  const kernel = makeKernel([createMermaid(), createArchify()]);
+  const kernel = makeRendererKernel([createMermaid(), createArchify()]);
   await kernel.start();
   try {
-    const reg = await buildRegistry(kernel);
+    const reg = await getRegistry(kernel);
     assert.equal(reg.has("mermaid"), true);
     assert.equal(reg.has("archify"), true);
     assert.equal(reg.has("likec4"), false);

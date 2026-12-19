@@ -13,7 +13,8 @@ import { createFillMarkdown, fillMarkdown } from "../plugins/fill/markdown/src/i
 import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { createMemoryGraphStorage } from "../apps/madarch/src/memory-graph.ts";
+import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
 interface ItemRow {
   readonly kind: "node" | "edge";
@@ -71,13 +72,11 @@ function makeHost() {
   return { current: () => access, subscribe: () => () => {} };
 }
 
-function makeKernel(
-  storage: ReturnType<typeof createMemoryGraphStorage>,
-  opts: { readonly disableMarkdown?: boolean; readonly extra?: readonly FillProducer[] } = {},
-) {
+function makeKernel(opts: { readonly disableMarkdown?: boolean; readonly extra?: readonly FillProducer[] } = {}) {
   const tokens = opts.disableMarkdown ? [fillRepo, fillDbSchema] : [fillRepo, fillMarkdown, fillDbSchema];
   const plugins = [
-    createGraph(storage),
+    createMemoryGraphStorage(),
+    createGraph(),
     createFillRepo(),
     ...(opts.disableMarkdown ? [] : [createFillMarkdown()]),
     createFillDbSchema(),
@@ -85,7 +84,8 @@ function makeKernel(
     createOperations({ host: makeHost(), providers: [{ token: fillOperations, owner: "fill", prefix: "fill" }] }),
   ];
   const grants = {
-    "system.graph": { read: [], provide: ["graph.v1"] },
+    "graph-storage-memory": { read: [], provide: [graphStorage.name] },
+    "system.graph": { read: [graphStorage.name], provide: [graph.name] },
     "fill.repo": { read: [], provide: [fillRepo.name] },
     ...(opts.disableMarkdown ? {} : { "fill.markdown": { read: [], provide: [fillMarkdown.name] } }),
     "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
@@ -95,9 +95,15 @@ function makeKernel(
   return createKernel({ plugins, grants });
 }
 
-async function readItems(storage: ReturnType<typeof createMemoryGraphStorage>): Promise<ItemRow[]> {
-  const rows = await storage.read({ graphId: "g-fill", subject: "alice", revision: "1" }, new AbortController().signal);
-  return rows.map((row) => row.fact as ItemRow);
+async function readItems(kernel: ReturnType<typeof createKernel>): Promise<ItemRow[]> {
+  return kernel.use(graph, async (svc) => {
+    const page = await svc.read(
+      { graphId: "g-fill", subject: "alice", revision: "1" },
+      { includeJustifications: true },
+      new AbortController().signal,
+    );
+    return (page.items as readonly { readonly fact: unknown }[]).map((row) => row.fact as ItemRow);
+  });
 }
 
 const strField = (obj: Record<string, unknown>, key: string): string => (typeof obj[key] === "string" ? obj[key] : "");
@@ -147,7 +153,7 @@ void test("fill.plan orders deterministic before gaps and skips missing producer
     produces: "*",
     run: () => Promise.resolve({ producerId: "agent", commitSha: "abc", facts: [] }),
   };
-  const kernel = makeKernel(createMemoryGraphStorage(), { extra: [agent] });
+  const kernel = makeKernel({ extra: [agent] });
   await kernel.start();
   try {
     const plan = (await kernel.use(operations, (ops) =>
@@ -165,8 +171,7 @@ void test("fill.plan orders deterministic before gaps and skips missing producer
 
 void test("fill.run populates fixture repo with evidence and is idempotent on rerun", async () => {
   const fixture = makeFixtureRepo();
-  const storage = createMemoryGraphStorage();
-  const kernel = makeKernel(storage);
+  const kernel = makeKernel();
   await kernel.start();
   try {
     const first = (await kernel.use(operations, (ops) =>
@@ -175,13 +180,13 @@ void test("fill.run populates fixture repo with evidence and is idempotent on re
     assert.equal(first.outcome, "committed");
     assert.equal(first.value.status, "completed");
     assert.equal(first.value.commitSha, fixture.sha);
-    const items1 = await readItems(storage);
+    const items1 = await readItems(kernel);
     assertFixtureGraph(items1, fixture.sha);
     const second = (await kernel.use(operations, (ops) =>
       ops.invoke("fill.run", { source: { kind: "git-repo", path: fixture.dir }, requestId: "run-2" }),
     )) as RunEnvelope;
     assert.equal(second.outcome, "committed");
-    assert.equal((await readItems(storage)).length, items1.length);
+    assert.equal((await readItems(kernel)).length, items1.length);
     const status = (await kernel.use(operations, (ops) => ops.invoke("fill.status", {}))) as {
       runs: number;
       running: boolean;

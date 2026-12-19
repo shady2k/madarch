@@ -1,8 +1,5 @@
-import type { createGraph } from "@madarch/plugin-graph";
-
-type GraphStorage = Extract<Parameters<typeof createGraph>[0], { transaction: unknown }>;
-type GraphTransaction = Parameters<Parameters<GraphStorage["transaction"]>[2]>[0];
-type Justification = Awaited<ReturnType<GraphStorage["read"]>>[number];
+import type { Plugin } from "@madarch/plugin-api";
+import { graphStorage, type GraphStorage, type GraphTransaction, type Justification } from "@madarch/contract-graph";
 
 export interface MemoryGraphSeed {
   readonly graphId: string;
@@ -62,7 +59,7 @@ function makeTx(
   };
 }
 
-export function createMemoryGraphStorage(seed?: MemoryGraphSeed): GraphStorage {
+function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
   const acquire = createGraphLock();
   const rows = new Map<string, Map<string, Justification>>();
   const receipts = new Map<string, Map<string, string>>();
@@ -85,5 +82,15 @@ export function createMemoryGraphStorage(seed?: MemoryGraphSeed): GraphStorage {
       }
     },
     read: (scope) => Promise.resolve([...(rows.get(scope.graphId)?.values() ?? [])]),
+  };
+}
+
+export function createMemoryGraphStorage(seed?: MemoryGraphSeed): Plugin {
+  const store = createMemoryStorage(seed);
+  return {
+    manifest: { id: "graph-storage-memory", requires: [], provides: [graphStorage.name] },
+    setup(ctx) {
+      ctx.provide(graphStorage, store);
+    },
   };
 }

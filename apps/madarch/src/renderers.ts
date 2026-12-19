@@ -1,37 +1,12 @@
 import type { Plugin } from "@madarch/plugin-api";
-import {
-  archifyRenderer,
-  createRendererRegistry,
-  likec4Renderer,
-  mermaidRenderer,
-  renderer,
-  type RendererRegistry,
-} from "@madarch/contract-renderer";
+import { archifyRenderer, likec4Renderer, mermaidRenderer, renderer } from "@madarch/contract-renderer";
 import { createArchify } from "@madarch/plugin-archify";
 import { createLikeC4 } from "@madarch/plugin-likec4";
 import { createMermaid } from "@madarch/plugin-mermaid";
-
-function createRendererHost(): Plugin {
-  return {
-    manifest: {
-      id: "renderer-registry",
-      requires: [],
-      optional: [mermaidRenderer.name, likec4Renderer.name, archifyRenderer.name],
-      provides: [renderer.name],
-    },
-    setup(ctx) {
-      const registry: RendererRegistry = createRendererRegistry([
-        ctx.get(mermaidRenderer),
-        ctx.get(likec4Renderer),
-        ctx.get(archifyRenderer),
-      ]);
-      ctx.provide(renderer, registry);
-    },
-  };
-}
+import { createRendererRegistryPlugin } from "@madarch/plugin-renderer-registry";
 
 export function rendererPlugins(): readonly Plugin[] {
-  return [createMermaid(), createLikeC4(), createArchify(), createRendererHost()];
+  return [createMermaid(), createLikeC4(), createArchify(), createRendererRegistryPlugin()];
 }
 
 export const rendererGrants = {
