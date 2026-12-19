@@ -6,6 +6,14 @@
   "maxDepth": 3,
   "kernelMaxLines": 750,
   "pluginApiMaxLines": 250,
+  "packageMaxLines": {
+    "packages/contracts/storage": 80,
+    "packages/contracts/graph": 180,
+    "packages/contracts/operations": 100,
+    "plugins/postgres": 450,
+    "plugins/typegraph": 1150,
+    "plugins/operations": 400
+  },
   "kernelFileLimits": {
     "bootstrap.ts": 60,
     "supervisor.ts": 110,
@@ -21,18 +29,24 @@
   "depWhitelist": {
     "packages/plugin-api": [],
     "packages/contracts/*": [],
-    "packages/kernel": ["@deepseek-ai/cordis"],
+    "packages/contracts/storage": [],
+    "packages/contracts/graph": [],
+    "packages/contracts/operations": [],
+    "packages/kernel": ["@deepseek-ai/cordis@4.2.1"],
     "plugins/*": [],
+    "plugins/postgres": ["pg@8.23.1", "drizzle-orm@0.45.4"],
+    "plugins/typegraph": ["@nicia-ai/typegraph@0.76.0", "drizzle-orm@0.45.4", "zod@4.6.7"],
+    "plugins/operations": ["zod@4.6.7"],
     "apps/madarch": [],
     "rootDev": [
-      "@eslint/js",
-      "@types/node",
-      "dependency-cruiser",
-      "eslint",
-      "knip",
-      "prettier",
-      "typescript",
-      "typescript-eslint"
+      "@eslint/js@9.39.2",
+      "@types/node@22.15.3",
+      "dependency-cruiser@17.3.2",
+      "eslint@9.39.2",
+      "knip@5.85.0",
+      "prettier@3.8.1",
+      "typescript@5.9.3",
+      "typescript-eslint@8.55.0"
     ]
   }
 }

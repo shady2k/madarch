@@ -28,7 +28,7 @@ export function checkSuppressions(root: string): Violation[] {
   return out;
 }
 const same = (a: string, b: string): boolean =>
-  fs.existsSync(b) && fs.readFileSync(a, "utf8") === fs.readFileSync(b, "utf8");
+  fs.existsSync(a) && fs.existsSync(b) && fs.readFileSync(a, "utf8") === fs.readFileSync(b, "utf8");
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 function compareEntry(key: string, bv: unknown, hv: unknown, out: Violation[]): void {
   if (typeof bv === "number") {
@@ -65,13 +65,17 @@ function checkRootPkg(baseDir: string, headDir: string, out: Violation[]): void 
     if (JSON.stringify(bj[k]) !== JSON.stringify(hj[k])) S.add(out, "G5/ci-weakened", "package.json", 1, k);
   }
 }
+function trackedRule(f: string): string | null {
+  if (f.startsWith(".github/workflows/")) return f === ".github/workflows/check.yml" ? null : "G5/ci-weakened";
+  if (f.startsWith("gates/") && f !== "gates/limits.json") return "G5/trust-contour";
+  if (f.startsWith("tests/") && !/\.test\.(ts|mts|cts)$/.test(f)) return "G5/fixture-weakened";
+  return null;
+}
 function checkTrackedDirs(baseDir: string, headDir: string, out: Violation[]): void {
-  for (const f of S.walkFiles(baseDir)) {
-    const isTest = f.startsWith("tests/") && !/\.test\.(ts|mts|cts)$/.test(f);
-    const isGate = f.startsWith("gates/") && f !== "gates/limits.json";
-    if ((isTest || isGate) && !same(path.join(baseDir, f), path.join(headDir, f))) {
-      S.add(out, isTest ? "G5/fixture-weakened" : "G5/trust-contour", f, 1, f);
-    }
+  const files = new Set([...S.walkFiles(baseDir), ...S.walkFiles(headDir)]);
+  for (const f of [...files].sort()) {
+    const rule = trackedRule(f);
+    if (rule && !same(path.join(baseDir, f), path.join(headDir, f))) S.add(out, rule, f, 1, f);
   }
 }
 export function checkG5Integrity(baseDir: string, headDir: string, baseSha?: string): Violation[] {

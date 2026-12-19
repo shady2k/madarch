@@ -89,14 +89,18 @@ export function isExternalAllowed(pol: PackagePolicy, file: string, pkg: string)
   const onlyFile = own(pol.externalFileOnly, pkg);
   return onlyFile === undefined || file === onlyFile;
 }
+export function isAllowedInternalDep(dir: string, dep: string, ver: unknown): boolean {
+  const pol = POLICY_BY_DIR.get(dir);
+  const tgt = POLICY_BY_NAME.get(dep);
+  return Boolean(pol && tgt && pol.internal.has(tgt.dir) && ver === "workspace:*");
+}
 const BAD_DEP_FIELDS = ["devDependencies", "peerDependencies", "optionalDependencies"] as const;
 function isAllowedDep(pol: PackagePolicy, dep: string, ver: unknown): boolean {
   if (!dep.startsWith("@madarch/")) {
     const want = own(pol.external, dep);
     return want !== undefined && ver === want;
   }
-  const tgt = POLICY_BY_NAME.get(dep);
-  return Boolean(tgt && pol.internal.has(tgt.dir) && ver === "workspace:*");
+  return isAllowedInternalDep(pol.dir, dep, ver);
 }
 function checkManifestDeps(pkg: Record<string, unknown>, pol: PackagePolicy, errs: Array<[string, string]>): void {
   for (const field of BAD_DEP_FIELDS) {
