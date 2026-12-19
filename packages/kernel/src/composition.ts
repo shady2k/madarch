@@ -1,6 +1,6 @@
 import { Context } from "@deepseek-ai/cordis";
-import type { Plugin, PluginContext, ServiceToken, Disposable } from "@madarch/plugin-api";
-import { requireCapability } from "./capabilities.ts";
+import type { PluginContext, ServiceToken, Disposable } from "@madarch/plugin-api";
+import { requireCapability, type AdmittedPlugin, type FrozenCaps } from "./capabilities.ts";
 type Fiber = ReturnType<Context["plugin"]>;
 interface Entry {
   fiber: Fiber;
@@ -21,14 +21,14 @@ function tracked(ctx: Context, setup: Parameters<PluginContext["effect"]>[0]): D
   });
   return () => (requested ??= Promise.resolve(dispose()).then(() => cleanup));
 }
-function contextFor(ctx: Context, plugin: Plugin): PluginContext {
+function contextFor(ctx: Context, caps: FrozenCaps): PluginContext {
   return {
     get: <T>(token: ServiceToken<T>): T | undefined => {
-      requireCapability(plugin.manifest, token.name, "read");
+      requireCapability(caps, token.name, "read");
       return ctx.get(token.name) as T | undefined;
     },
     provide: <T>(token: ServiceToken<T>, value: T): Disposable => {
-      requireCapability(plugin.manifest, token.name, "provide");
+      requireCapability(caps, token.name, "provide");
       return tracked(ctx, () => ctx.provide(token.name, value));
     },
     effect: (setup): Disposable => tracked(ctx, setup),
@@ -43,8 +43,8 @@ export class Composition {
     entry.cleanup ??= Promise.resolve(entry.fiber.dispose());
     return entry.cleanup;
   }
-  start(plugin: Plugin): Promise<void> {
-    const id = plugin.manifest.id;
+  start({ plugin, caps }: AdmittedPlugin): Promise<void> {
+    const id = caps.id;
     const previous = this.operations.get(id) ?? Promise.resolve();
     const operation = previous
       .catch(() => {})
@@ -53,9 +53,9 @@ export class Composition {
         if (this.fibers.has(id)) throw new Error("Duplicate plugin ID");
         let active = false;
         const fiber = this.root.plugin({
-          inject: [...plugin.manifest.requires],
+          inject: [...caps.requires],
           apply: async (ctx: Context) => {
-            await plugin.setup(contextFor(ctx, plugin));
+            await plugin.setup(contextFor(ctx, caps));
             ctx.effect(() => () => {
               active = false;
             });
@@ -64,7 +64,7 @@ export class Composition {
         });
         this.fibers.set(id, {
           fiber,
-          provides: plugin.manifest.provides,
+          provides: [...caps.provide],
           get active() {
             return active;
           },

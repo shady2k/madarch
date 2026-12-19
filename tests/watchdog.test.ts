@@ -20,6 +20,7 @@ void test("watchdog registers once and re-arms after each successful recovery", 
   let replacements = 0;
   const kernel = createKernel({
     plugins: [plugin(() => {})],
+    grants: { one: {} },
     watchdog: {
       failure: () => {
         const index = count++;
@@ -45,7 +46,7 @@ void test("watchdog registers once and re-arms after each successful recovery", 
   signals[2]?.resolve();
 });
 void test("a fresh recovery has its own budget, including limits above five", async () => {
-  const kernel = createKernel({ plugins: [plugin(() => {})] });
+  const kernel = createKernel({ plugins: [plugin(() => {})], grants: { one: {} } });
   await kernel.start();
   const broken = plugin(() => {
     throw new Error("failed");
@@ -71,7 +72,7 @@ void test("stop during backoff prevents replacement and additional backoff", asy
   const release = deferred();
   let waits = 0;
   let replacements = 0;
-  const kernel = createKernel({ plugins: [plugin(() => {})] });
+  const kernel = createKernel({ plugins: [plugin(() => {})], grants: { one: {} } });
   await kernel.start();
   const run = kernel.recover(
     plugin(() => {

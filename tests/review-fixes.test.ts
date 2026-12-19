@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { Lifecycle } from "../packages/kernel/src/lifecycle.ts";
+import { Lifecycle, admitPlugins, freezeGrants } from "../packages/kernel/src/lifecycle.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
@@ -20,6 +20,7 @@ void test("stop while recovery waits for start does not run candidate", async ()
     waiting = deferred();
   let candidate = 0;
   const kernel = createKernel({
+    grants: { p: {} },
     plugins: [
       plugin(async () => {
         entered.resolve();
@@ -72,7 +73,7 @@ void test("halt during migration keeps lifecycle inactive", async () => {
     ],
   };
   const lifecycle = new Lifecycle();
-  const starting = lifecycle.start([p]);
+  const starting = lifecycle.start(admitPlugins([p], freezeGrants({ p: {} })));
   await entered.promise;
   lifecycle.halt();
   release.resolve();
@@ -85,6 +86,7 @@ function watched(signal: ReturnType<typeof deferred>, armed: ReturnType<typeof d
   let subscriptions = 0;
   return createKernel({
     plugins: [plugin(() => {})],
+    grants: { p: {} },
     watchdog: {
       failure: () => {
         if (++subscriptions === 1) return signal.promise;

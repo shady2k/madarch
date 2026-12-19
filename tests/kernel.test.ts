@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, PluginContext, Disposable } from "../packages/plugin-api/src/index.ts";
 import { Composition } from "../packages/kernel/src/composition.ts";
+import { admitPlugin, freezeGrants } from "../packages/kernel/src/lifecycle.ts";
 
 function plugin(id: string, setup: Plugin["setup"]): Plugin {
   return { manifest: { id, requires: [], provides: [] }, setup };
@@ -30,8 +31,22 @@ void test("pending dependency does not report ready or start setup", async () =>
 
 void test("composition rejects duplicate plugin IDs", async () => {
   const composition = new Composition();
-  await composition.start(plugin("one", () => {}));
-  await assert.rejects(composition.start(plugin("one", () => {})), /Duplicate plugin ID/);
+  const g = freezeGrants({ one: {} });
+  await composition.start(
+    admitPlugin(
+      plugin("one", () => {}),
+      g,
+    ),
+  );
+  await assert.rejects(
+    composition.start(
+      admitPlugin(
+        plugin("one", () => {}),
+        g,
+      ),
+    ),
+    /Duplicate plugin ID/,
+  );
   await composition.stop();
 });
 
@@ -51,8 +66,9 @@ void test("effect registration fails during dependency unload", async () => {
     });
   });
   consumer.manifest.requires = ["service"];
-  await composition.start(provider);
-  await composition.start(consumer);
+  const g = freezeGrants({ provider: { provide: ["service"] }, consumer: { read: ["service"] } });
+  await composition.start(admitPlugin(provider, g));
+  await composition.start(admitPlugin(consumer, g));
   assert.ok(remove);
   assert.ok(context);
   const active = context;

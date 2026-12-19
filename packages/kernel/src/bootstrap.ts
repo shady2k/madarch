@@ -3,13 +3,14 @@ import { health } from "./health.ts";
 import { observability } from "./observability.ts";
 import { Activation } from "./activation.ts";
 import { Supervisor } from "./supervisor.ts";
-
+import { freezeGrants, type HostGrants } from "./lifecycle.ts";
 interface KernelHealth {
   live: boolean;
   ready: boolean;
 }
 interface KernelOptions {
   plugins?: readonly Plugin[];
+  grants?: HostGrants;
   watchdog?: { failure: () => Promise<unknown>; plugin: Plugin; wait: (delay: number) => Promise<void>; limit: number };
 }
 interface Kernel {
@@ -23,14 +24,15 @@ interface Kernel {
   observability: ReturnType<typeof observability>;
 }
 export function createKernel(options: KernelOptions = {}): Kernel {
-  const plugins = options.plugins ?? [];
+  const plugins = [...(options.plugins ?? [])];
   const telemetry = observability();
   const activation = new Activation(() => {
     telemetry.increment("activation.cleanup_failure");
-  });
+  }, freezeGrants(options.grants));
   let live = true;
   const supervisor = new Supervisor(
-    (plugin) => activation.replace(plugin, true),
+    (plugin) => activation.admit(plugin),
+    (admitted) => activation.recoverReplace(admitted),
     () => live,
   );
   let started = false;
@@ -44,10 +46,8 @@ export function createKernel(options: KernelOptions = {}): Kernel {
       await activation.start(plugins);
       if (!live || started) return;
       started = true;
-      if (options.watchdog) {
-        const { failure, plugin, wait, limit } = options.watchdog;
-        supervisor.watch(failure, plugin, wait, limit);
-      }
+      const w = options.watchdog;
+      if (w) supervisor.watch(w.failure, w.plugin, w.wait, w.limit);
     },
     async stop() {
       live = false;
