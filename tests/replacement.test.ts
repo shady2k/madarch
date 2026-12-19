@@ -13,10 +13,10 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 function product(prefix: string) {
   const source = { name: `${prefix}.source` };
   const output = { name: `${prefix}.output` };
-  let active = 0;
-  let cleaned = 0;
+  let active = 0,
+    cleaned = 0;
   const listeners = new Set<() => void>();
-  const provider = (version: number, setup?: Plugin["setup"]): Plugin => ({
+  const provider = (version: number, setup: Plugin["setup"] = () => {}): Plugin => ({
     manifest: { id: "provider", requires: [], provides: [source.name] },
     setup(ctx) {
       ctx.provide(source, version);
@@ -27,7 +27,7 @@ function product(prefix: string) {
           cleaned++;
         };
       });
-      return setup?.(ctx);
+      return setup(ctx);
     },
   });
   const consumer: Plugin = {
@@ -46,9 +46,9 @@ function product(prefix: string) {
   return { provider, consumer, output, counts: () => ({ active, cleaned }), subscriptions: () => listeners.size };
 }
 function requests(kernel: ReturnType<typeof createKernel>, output: { name: string }) {
-  const sent: number[] = [];
+  const sent: number[] = [],
+    completed: number[] = [];
   const seen = new Map<number, number>();
-  const completed: number[] = [];
   const request = async (id: number, operation: (value: number) => number | Promise<number>): Promise<number> => {
     sent.push(id);
     const result = await kernel.use<number, number>(output, (value) => {
@@ -75,10 +75,12 @@ async function exercise(prefix: string): Promise<void> {
   const { request, verify } = requests(kernel, p.output);
   await kernel.start();
   for (let version = 1; version <= 25; version++) {
-    const oldEntered = deferred();
-    const oldRelease = deferred();
-    const candidateEntered = deferred();
-    const candidateRelease = deferred();
+    const [oldEntered, oldRelease, candidateEntered, candidateRelease] = [
+      deferred(),
+      deferred(),
+      deferred(),
+      deferred(),
+    ];
     const old = request(version * 3, async (value) => {
       oldEntered.resolve();
       await oldRelease.promise;
@@ -114,8 +116,7 @@ void test("failed candidate is cleaned while old generation serves", async () =>
   const p = product("failure");
   const kernel = createKernel({ plugins: [p.provider(1), p.consumer] });
   await kernel.start();
-  const entered = deferred();
-  const release = deferred();
+  const [entered, release] = [deferred(), deferred()];
   const subscriptions = new Set<() => void>();
   const next = kernel.replace(
     p.provider(2, async (ctx) => {
@@ -146,8 +147,7 @@ void test("stop prevents a candidate from being published", async () => {
   const p = product("stop");
   const kernel = createKernel({ plugins: [p.provider(1), p.consumer] });
   await kernel.start();
-  const entered = deferred();
-  const release = deferred();
+  const [entered, release] = [deferred(), deferred()];
   const next = kernel.replace(
     p.provider(2, async () => {
       entered.resolve();

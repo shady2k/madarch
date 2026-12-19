@@ -6,62 +6,51 @@ import type { Plugin } from "../packages/plugin-api/src/index.ts";
 function plugin(setup: Plugin["setup"]): Plugin {
   return { manifest: { id: "one", requires: [], provides: [] }, setup };
 }
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 void test("watchdog recovers automatically on a failure signal", async () => {
-  let fail = () => {};
-  const failure = new Promise<void>((resolve) => {
-    fail = resolve;
-  });
-  let waitEntered = () => {};
-  const entered = new Promise<void>((resolve) => {
-    waitEntered = resolve;
-  });
-  let resume = () => {};
-  const barrier = new Promise<void>((resolve) => {
-    resume = resolve;
-  });
-  let restarted = () => {};
-  const done = new Promise<void>((resolve) => {
-    restarted = resolve;
-  });
+  const [failure, entered, barrier, done] = [deferred(), deferred(), deferred(), deferred()];
   const kernel = createKernel({
     plugins: [plugin(() => {})],
     watchdog: {
-      failure,
+      failure: failure.promise,
       plugin: plugin(() => {
-        restarted();
+        done.resolve();
       }),
       wait: () => {
-        waitEntered();
-        return barrier;
+        entered.resolve();
+        return barrier.promise;
       },
       limit: 2,
     },
   });
   await kernel.start();
-  fail();
-  await entered;
+  failure.resolve();
+  await entered.promise;
   assert.equal(kernel.recovery().recovering, true);
-  resume();
-  await done;
+  barrier.resolve();
+  await done.promise;
   await kernel.stop();
 });
 void test("recovery reports active state and succeeds within budget", async () => {
   const kernel = createKernel({ plugins: [plugin(() => {})] });
   await kernel.start();
-  let release = () => {};
-  const barrier = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const barrier = deferred();
   let attempts = 0;
   const recovery = kernel.recover(
     plugin(() => {
       if (++attempts === 1) throw new Error("failed");
     }),
-    () => barrier,
+    () => barrier.promise,
     2,
   );
   assert.equal(kernel.recovery().recovering, true);
-  release();
+  barrier.resolve();
   await recovery;
   assert.equal(attempts, 2);
   assert.deepEqual(kernel.recovery(), { recovering: false, failures: 0 });
