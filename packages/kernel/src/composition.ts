@@ -6,8 +6,8 @@ interface Entry {
   fiber: Fiber;
   cleanup?: Promise<void>;
   active: boolean;
+  provides: readonly string[];
 }
-
 function tracked(ctx: Context, setup: Parameters<PluginContext["effect"]>[0]): Disposable {
   let cleanup: Promise<void> | undefined;
   let requested: Promise<void> | undefined;
@@ -34,18 +34,15 @@ function contextFor(ctx: Context, plugin: Plugin): PluginContext {
     effect: (setup): Disposable => tracked(ctx, setup),
   };
 }
-
 export class Composition {
   private readonly root = new Context();
   private readonly fibers = new Map<string, Entry>();
   private readonly operations = new Map<string, Promise<void>>();
   private stopped = false;
-
   private dispose(entry: Entry): Promise<void> {
     entry.cleanup ??= Promise.resolve(entry.fiber.dispose());
     return entry.cleanup;
   }
-
   start(plugin: Plugin): Promise<void> {
     const id = plugin.manifest.id;
     const previous = this.operations.get(id) ?? Promise.resolve();
@@ -67,6 +64,7 @@ export class Composition {
         });
         this.fibers.set(id, {
           fiber,
+          provides: plugin.manifest.provides,
           get active() {
             return active;
           },
@@ -84,7 +82,6 @@ export class Composition {
     );
     return operation;
   }
-
   private async failed(id: string, fiber: Entry["fiber"], error: unknown): Promise<never> {
     try {
       await fiber.dispose();
@@ -93,32 +90,29 @@ export class Composition {
     }
     throw error;
   }
-
   private forget(id: string, operation: Promise<void>): void {
     if (this.operations.get(id) === operation) this.operations.delete(id);
   }
-
   get<T>(token: ServiceToken<T>): T {
     const value = this.root.get(token.name) as T | undefined;
     if (value === undefined) throw new Error(`Missing service: ${token.name}`);
     return value;
   }
-
   async settle(): Promise<void> {
     do {
       for (const { fiber } of this.fibers.values()) await fiber.await();
     } while ([...this.fibers.values()].some(({ fiber }) => Boolean(fiber.inertia)));
   }
-
   ready(): boolean {
     return (
       !this.stopped &&
       !this.operations.size &&
       this.fibers.size > 0 &&
-      [...this.fibers.values()].every(({ active }) => active)
+      [...this.fibers.values()].every(
+        ({ active, provides }) => active && provides.every((name) => this.root.get(name) !== undefined),
+      )
     );
   }
-
   async stop(): Promise<void> {
     this.stopped = true;
     await Promise.allSettled(this.operations.values());

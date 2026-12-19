@@ -181,8 +181,9 @@ void test("stop during candidate startup skips later plugins and cleans effects"
   let setups = 0,
     cleaned = 0;
   const second = consumer();
-  second.setup = () => {
+  second.setup = (ctx) => {
     setups++;
+    ctx.provide(token, ctx.get<number>({ name: "source" }));
   };
   const kernel = createKernel({ plugins: [provider(1), second] });
   await kernel.start();

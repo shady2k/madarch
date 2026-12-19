@@ -2,19 +2,24 @@ import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { Composition } from "./composition.ts";
 import { validateGraph } from "./capabilities.ts";
 
-function withMigrations(plugin: Plugin): Plugin {
+function withMigrations(plugin: Plugin, applied: Set<string>, stopped: () => boolean): Plugin {
   let attempt: Promise<void> | undefined;
   const migrate = async (context: PluginContext): Promise<void> => {
     const migrations = plugin.migrations ?? [];
     const ids = migrations.map(({ id }) => id);
     if (ids.some((id) => !id.trim()) || new Set(ids).size !== ids.length) throw new Error("Invalid migration IDs");
-    for (const migration of migrations) await migration.apply({ get: (token) => context.get(token) });
+    for (const migration of migrations) {
+      if (stopped()) return;
+      if (applied.has(migration.id)) continue;
+      await migration.apply({ get: (token) => context.get(token) });
+      applied.add(migration.id);
+    }
   };
   return {
     ...plugin,
     async setup(context) {
       await (attempt ??= migrate(context));
-      await plugin.setup(context);
+      if (!stopped()) await plugin.setup(context);
     },
   };
 }
@@ -25,19 +30,21 @@ export class Lifecycle {
   private stopping: Promise<void> | undefined;
   private stopped = false;
 
-  start(plugins: readonly Plugin[], migrated = false): Promise<void> {
-    this.starting ??= this.load(plugins, migrated);
+  start(plugins: readonly Plugin[], applied = new Map<string, Set<string>>()): Promise<void> {
+    this.starting ??= this.load(plugins, applied);
     return this.starting;
   }
 
-  private async load(plugins: readonly Plugin[], migrated: boolean): Promise<void> {
+  private async load(plugins: readonly Plugin[], applied: Map<string, Set<string>>): Promise<void> {
     try {
       validateGraph(plugins);
       for (const plugin of plugins) {
         if (this.stopped) break;
-        await this.composition.start(migrated ? plugin : withMigrations(plugin));
+        const ids = applied.get(plugin.manifest.id) ?? new Set<string>();
+        applied.set(plugin.manifest.id, ids);
+        await this.composition.start(withMigrations(plugin, ids, () => this.stopped));
       }
-      await this.composition.settle();
+      if (!this.stopped) await this.composition.settle();
     } catch (error) {
       await this.composition.stop();
       throw error;

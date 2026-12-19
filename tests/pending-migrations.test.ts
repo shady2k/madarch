@@ -1,0 +1,56 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
+
+function plugins(calls: string[]): Plugin[] {
+  const provider: Plugin = {
+    manifest: { id: "p", requires: [], provides: ["source"] },
+    migrations: [
+      {
+        id: "a",
+        apply() {
+          calls.push("a");
+        },
+      },
+    ],
+    setup() {},
+  };
+  const consumer: Plugin = {
+    manifest: { id: "c", requires: ["source"], provides: [] },
+    migrations: [
+      {
+        id: "b",
+        apply() {
+          calls.push("b");
+        },
+      },
+    ],
+    setup() {},
+  };
+  return [provider, consumer];
+}
+void test("recovery applies migrations that were blocked on an absent service", async () => {
+  const token = { name: "source" };
+  const calls: string[] = [];
+  const [provider, consumer] = plugins(calls);
+  assert.ok(provider);
+  assert.ok(consumer);
+  const kernel = createKernel({ plugins: [provider, consumer] });
+  await kernel.start();
+  assert.equal(kernel.health().ready, false);
+  assert.deepEqual(calls, ["a"]);
+  await kernel.recover(
+    {
+      ...provider,
+      setup(ctx) {
+        ctx.provide(token, true);
+      },
+    },
+    async () => {},
+    1,
+  );
+  assert.equal(kernel.health().ready, true);
+  assert.deepEqual(calls, ["a", "b"]);
+  await kernel.stop();
+});
