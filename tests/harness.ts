@@ -42,7 +42,8 @@ export const assertRule = (vs: Violation[], rule: string, file: string, line: nu
   return true;
 };
 export function runBin(bin: string, args: string[], cwd: string): BinResult {
-  const r = spawnSync(path.join(ROOT, "node_modules/.bin", bin), args, { cwd, encoding: "utf8" });
+  const cmd = path.isAbsolute(bin) ? bin : path.join(ROOT, "node_modules/.bin", bin);
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
   if (r.error) throw new Error(`${bin} spawn failed: ${r.error.message}`);
   if (r.signal !== null || r.status === null) {
     throw new Error(`${bin} exited abnormally (${String(r.signal)}/${String(r.status)}): ${r.stderr}`);

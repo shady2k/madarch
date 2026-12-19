@@ -33,23 +33,23 @@ function runG5Pairs(): number {
   const base = H.copyBase({ "gates/g5.ts": "// b\n", "tests/run-fixtures.ts": "// f\n" });
   const rep = (k: string, x: string, y: string): Record<string, string> => ({ [k]: (base[k] ?? "").replace(x, y) });
   const kh = `${K}/health.ts`;
-  const attacks: Array<[Record<string, string>, Record<string, string>, string, string]> = [
-    [{}, { [CI]: "name: x\n" }, "G5/ci-weakened", CI],
-    [rep(L, "180", "170"), rep(L, "180", "200"), "G5/limit-raised", L],
-    [{}, rep(L, '"plugins/*": [],', '"plugins/*": [], "plugins/x": ["pg"],'), "G5/limit-raised", L],
-    [{}, rep(ES, "node_modules/**", 'node_modules/**", "packages/**'), "G5/scope-excluded", ES],
-    [{}, rep(DC, 'err("no-circular", {}, { circular: true }),', ""), "G5/rule-weakened", DC],
-    [{}, { "tests/run-fixtures.ts": "// w\n" }, "G5/fixture-weakened", "tests/run-fixtures.ts"],
+  const attacks: Array<[Record<string, string>, string, string, Record<string, string>?]> = [
+    [{ [CI]: "name: x\n" }, "G5/ci-weakened", CI],
+    [rep(L, "180", "200"), "G5/limit-raised", L, rep(L, "180", "170")],
+    [rep(L, '"plugins/*": [],', '"plugins/*": [], "plugins/x": ["pg"],'), "G5/limit-raised", L],
+    [rep(ES, "node_modules/**", 'node_modules/**", "packages/**'), "G5/scope-excluded", ES],
+    [rep(DC, 'err("no-circular", {}, { circular: true }),', ""), "G5/rule-weakened", DC],
+    [{ "tests/run-fixtures.ts": "// w\n" }, "G5/fixture-weakened", "tests/run-fixtures.ts"],
     [
-      { [kh]: "// clean comment\nexport const x = 1;\n" },
       { [kh]: "// eslint-disable-next-line\nexport const x = 1;\n" },
       "G5/no-suppression-comment",
       kh,
+      { [kh]: "// clean\nexport const x = 1;\n" },
     ],
   ];
   let pairs = 0;
   H.withTempDir(base, (bd) => {
-    for (const [pf, ff, r, file] of attacks) {
+    for (const [ff, r, file, pf] of attacks) {
       pairs += H.runPair(
         () => H.withTempDir({ ...base, ...pf }, (h) => H.assertPass(checkG5Integrity(bd, h), `${r} pass`)),
         () => H.withTempDir({ ...base, ...ff }, (h) => H.assertRule(checkG5Integrity(bd, h), r, file, 1, `${r} fail`)),
@@ -136,10 +136,23 @@ function eslintPair(passCode: string, failCode: string, ruleId: string, line: nu
       ),
   );
 }
-function runParseErrorGuard(): number {
+function runEslintFixtures(): H.FixtureCounts {
+  const fn = (n: number): string =>
+    `export function f(x: number): number {\n${"  x += 1;\n".repeat(n)}  return x;\n}\n`;
+  const cx = (n: number): string =>
+    `export function f(x: number): number {\n${Array.from({ length: n }, (_, i) => `  if (x === ${String(i)}) return ${String(i)};`).join("\n")}\n  return 0;\n}\n`;
+  const dp = (n: number): string =>
+    `export function f(a: boolean[]): number {\n  ${Array.from({ length: n }, (_, i) => `if (a[${String(i)}]) { `).join("")}return 1;${" }".repeat(n)}\n  return 0;\n}\n`;
+  const pairs =
+    eslintPair(fn(37), fn(38), "max-lines-per-function", 1) +
+    eslintPair(cx(7), cx(8), "complexity", 1) +
+    eslintPair(dp(3), dp(4), "max-depth", 2);
+  return { pairs, guards: runParseErrorGuard() };
+}
+export function runParseErrorGuard(overrides: Record<string, string> = {}): number {
   const rel = `${API}/bad.ts`;
   let guards = 0;
-  H.withTempDir(H.copyBase({ [rel]: "export function broken( {\n" }), (d) => {
+  H.withTempDir(H.copyBase({ [rel]: "export function broken( {\n", ...overrides }), (d) => {
     const res = H.runBin("eslint", [rel, "--format", "json"], d);
     if (res.status !== 1) throw new Error(`Parse error fixture expected exit 1, got ${String(res.status)}`);
     type M = { fatal?: boolean; ruleId: string | null };
@@ -158,19 +171,6 @@ function runParseErrorGuard(): number {
     guards += 1;
   });
   return guards;
-}
-function runEslintFixtures(): H.FixtureCounts {
-  const fn = (n: number): string =>
-    `export function f(x: number): number {\n${"  x += 1;\n".repeat(n)}  return x;\n}\n`;
-  const cx = (n: number): string =>
-    `export function f(x: number): number {\n${Array.from({ length: n }, (_, i) => `  if (x === ${String(i)}) return ${String(i)};`).join("\n")}\n  return 0;\n}\n`;
-  const dp = (n: number): string =>
-    `export function f(a: boolean[]): number {\n  ${Array.from({ length: n }, (_, i) => `if (a[${String(i)}]) { `).join("")}return 1;${" }".repeat(n)}\n  return 0;\n}\n`;
-  const pairs =
-    eslintPair(fn(37), fn(38), "max-lines-per-function", 1) +
-    eslintPair(cx(7), cx(8), "complexity", 1) +
-    eslintPair(dp(3), dp(4), "max-depth", 2);
-  return { pairs, guards: runParseErrorGuard() };
 }
 function runKnipFixtures(): number {
   const kp = H.copyBase({

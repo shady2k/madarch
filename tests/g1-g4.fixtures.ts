@@ -49,7 +49,21 @@ function runRows(run: (d: string) => Violation[], rows: Row[]): number {
   }
   return pairs;
 }
-function runAliasPair(dc: string[]): number {
+const DC = ["--config", ".dependency-cruiser.cjs", "--output-type", "json", "packages"];
+function runDepcruisePairs(): number {
+  const [pa, pb] = ["packages/plugin-api/src/a.ts", "packages/plugin-api/src/b.ts"];
+  const ok = {
+    [pa]: "export type A = { id: string };\n",
+    [pb]: 'import type { A } from "./a.ts";\nexport type B = { a: A };\n',
+  };
+  const cyc = {
+    [pa]: 'import type { B } from "./b.ts";\nexport type A = { b?: B };\n',
+    [pb]: 'import type { A } from "./a.ts";\nexport type B = { a?: A };\n',
+  };
+  const cycle = H.runPair(
+    () => H.withTempDir(H.copyBase(ok), (d) => H.assertDepcruisePass(H.runBin("depcruise", DC, d), "cycle pass")),
+    () => H.withTempDir(H.copyBase(cyc), (d) => H.assertDepcruise(H.runBin("depcruise", DC, d), "no-circular", pa, pb)),
+  );
   const tsCfg =
     '{"compilerOptions":{"moduleResolution":"Bundler","baseUrl":".","paths":{"#k/*":["packages/kernel/src/*"]}}}';
   const ap = {
@@ -62,35 +76,19 @@ function runAliasPair(dc: string[]): number {
     [`${K}/composition.ts`]: "export const c = 1;\n",
     [B]: 'import { c } from "#k/composition.ts";\nexport const createKernel = () => c;\n',
   };
-  return H.runPair(
+  const alias = H.runPair(
     () =>
       H.withTempDir(H.copyBase(ap), (d) => {
         H.assertPass(runG1G2(d), "alias G1/kernel-dag pass");
-        H.assertDepcruisePass(H.runBin("depcruise", dc, d), "alias depcruise pass");
+        H.assertDepcruisePass(H.runBin("depcruise", DC, d), "alias depcruise pass");
       }),
     () =>
       H.withTempDir(H.copyBase(af), (d) => {
         H.assertRule(runG1G2(d), "G1/kernel-dag", B, 1, "alias G1/kernel-dag fail");
-        H.assertDepcruise(H.runBin("depcruise", dc, d), "kernel-dag-bootstrap", B, `${K}/composition.ts`);
+        H.assertDepcruise(H.runBin("depcruise", DC, d), "kernel-dag-bootstrap", B, `${K}/composition.ts`);
       }),
   );
-}
-function runDepcruisePairs(): number {
-  const dc = ["--config", ".dependency-cruiser.cjs", "--output-type", "json", "packages"];
-  const [pa, pb] = ["packages/plugin-api/src/a.ts", "packages/plugin-api/src/b.ts"];
-  const ok = {
-    [pa]: "export type A = { id: string };\n",
-    [pb]: 'import type { A } from "./a.ts";\nexport type B = { a: A };\n',
-  };
-  const cyc = {
-    [pa]: 'import type { B } from "./b.ts";\nexport type A = { b?: B };\n',
-    [pb]: 'import type { A } from "./a.ts";\nexport type B = { a?: A };\n',
-  };
-  const cyclePair = H.runPair(
-    () => H.withTempDir(H.copyBase(ok), (d) => H.assertDepcruisePass(H.runBin("depcruise", dc, d), "cycle pass")),
-    () => H.withTempDir(H.copyBase(cyc), (d) => H.assertDepcruise(H.runBin("depcruise", dc, d), "no-circular", pa, pb)),
-  );
-  return cyclePair + runAliasPair(dc);
+  return cycle + alias;
 }
 export function runG1ToG4Fixtures(): number {
   return runRows(runG1G2, G12) + runRows(runG3G4, G34) + runDepcruisePairs();
