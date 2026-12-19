@@ -10,10 +10,14 @@
     "packages/contracts/storage": 80,
     "packages/contracts/graph": 180,
     "packages/contracts/operations": 100,
+    "packages/contracts/renderer": 180,
     "plugins/storage/postgres": 450,
     "plugins/data/graph": 1150,
     "plugins/platform/operations": 400,
-    "plugins/interface/cli": 300
+    "plugins/interface/cli": 300,
+    "plugins/renderer/mermaid": 400,
+    "plugins/renderer/likec4": 350,
+    "plugins/renderer/archify": 500
   },
   "kernelFileLimits": {
     "bootstrap.ts": 80,
@@ -42,12 +46,16 @@
     "packages/contracts/storage": [],
     "packages/contracts/graph": [],
     "packages/contracts/operations": [],
+    "packages/contracts/renderer": [],
     "packages/kernel": ["@deepseek-ai/cordis@4.2.1"],
     "plugins/*/*": [],
     "plugins/storage/postgres": ["pg@8.23.1", "drizzle-orm@0.45.4"],
     "plugins/data/graph": ["@nicia-ai/typegraph@0.76.0", "drizzle-orm@0.45.4", "zod@4.6.7"],
     "plugins/platform/operations": [],
     "plugins/interface/cli": ["commander@14.0.2"],
+    "plugins/renderer/mermaid": ["@happy-dom/global-registrator@20.14.5", "mermaid@12.0.0"],
+    "plugins/renderer/likec4": ["likec4@1.59.4"],
+    "plugins/renderer/archify": [],
     "apps/madarch": [],
     "rootDev": [
       "@eslint/js@9.39.2",

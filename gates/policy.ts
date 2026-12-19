@@ -15,9 +15,15 @@ type Spec = [string, string, string, string, Record<string, string>?, Partial<Pa
 const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
 const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
 const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
-const [CG, CO, APP] = ["packages/contracts/graph", "packages/contracts/operations", "apps/madarch"];
+const [CG, CO, CR, APP] = [
+  "packages/contracts/graph",
+  "packages/contracts/operations",
+  "packages/contracts/renderer",
+  "apps/madarch",
+];
 const [PG, TG, OP] = ["plugins/storage/postgres", "plugins/data/graph", "plugins/platform/operations"];
 const CLI = "plugins/interface/cli";
+const [RM, RL, RA] = ["plugins/renderer/mermaid", "plugins/renderer/likec4", "plugins/renderer/archify"];
 const K_EX = {
   entry: `${K}/src/bootstrap.ts`,
   exports: { ".": "./src/bootstrap.ts" },
@@ -26,9 +32,13 @@ const K_EX = {
 const TO = { typeOnlyInternal: true };
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
 const K_S = "createKernel,Kernel,KernelOptions,KernelHealth";
+const CR_S =
+  "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,GraphDiagramQuery,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer,createRendererRegistry";
 const K_NPM = { "@deepseek-ai/cordis": "4.2.1" };
 const PG_NPM = { pg: "8.23.1", "drizzle-orm": "0.45.4" };
 const TG_NPM = { "@nicia-ai/typegraph": "0.76.0", "drizzle-orm": "0.45.4", zod: "4.6.7" };
+const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", mermaid: "12.0.0" };
+const RL_NPM = { likec4: "1.59.4" };
 const APP_EX = { entry: `${APP}/src/main.ts`, exports: undefined };
 const SPECS: readonly Spec[] = [
   [API, "@madarch/plugin-api", API_S, ""],
@@ -43,11 +53,15 @@ const SPECS: readonly Spec[] = [
     {},
     TO,
   ],
+  [CR, "@madarch/contract-renderer", CR_S, API, {}, TO],
   [PG, "@madarch/plugin-postgres", "createPostgres", `${API},${CS}`, PG_NPM],
   [TG, "@madarch/plugin-typegraph", "createTypeGraph", `${API},${CS},${CG}`, TG_NPM],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
   [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
-  [APP, "@madarch/app", "", `${K},${API},${PG},${TG},${OP},${CLI}`, {}, APP_EX],
+  [RM, "@madarch/plugin-mermaid", "createMermaid", `${API},${CR}`, RM_NPM],
+  [RL, "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, RL_NPM],
+  [RA, "@madarch/plugin-archify", "createArchify", `${API},${CR},${CO}`, {}],
+  [APP, "@madarch/app", "", `${K},${API},${CR},${PG},${TG},${OP},${CLI},${RM},${RL},${RA}`, {}, APP_EX],
 ];
 const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, external = {}, extra = {}]) => ({
   dir,

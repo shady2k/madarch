@@ -1,7 +1,19 @@
 import { createKernel } from "@madarch/kernel";
+import type { Plugin } from "@madarch/plugin-api";
+import {
+  archifyRenderer,
+  createRendererRegistry,
+  likec4Renderer,
+  mermaidRenderer,
+  renderer,
+  type RendererRegistry,
+} from "@madarch/contract-renderer";
 import { cli, createCli, runCli } from "@madarch/plugin-cli";
 import { createOperations } from "@madarch/plugin-operations";
 import { createPostgres } from "@madarch/plugin-postgres";
+import { createArchify } from "@madarch/plugin-archify";
+import { createLikeC4 } from "@madarch/plugin-likec4";
+import { createMermaid } from "@madarch/plugin-mermaid";
 
 type AppKernel = ReturnType<typeof createKernel>;
 type ObsListener = Parameters<AppKernel["observability"]["logs"]["subscribe"]>[0];
@@ -31,6 +43,25 @@ function lazyObservability(getKernel: () => AppKernel) {
   };
 }
 
+function createRendererHost(): Plugin {
+  return {
+    manifest: {
+      id: "renderer-registry",
+      requires: [],
+      optional: [mermaidRenderer.name, likec4Renderer.name, archifyRenderer.name],
+      provides: [renderer.name],
+    },
+    setup(ctx) {
+      const registry: RendererRegistry = createRendererRegistry([
+        ctx.get(mermaidRenderer),
+        ctx.get(likec4Renderer),
+        ctx.get(archifyRenderer),
+      ]);
+      ctx.provide(renderer, registry);
+    },
+  };
+}
+
 function compose(host: Host, pgUrl: string | undefined): AppKernel {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => {
@@ -41,11 +72,22 @@ function compose(host: Host, pgUrl: string | undefined): AppKernel {
     plugins: [
       createOperations({ host, providers: [] }),
       createCli({ health: () => getKernel().health(), observability: lazyObservability(getKernel) }),
+      createMermaid(),
+      createLikeC4(),
+      createArchify(),
+      createRendererHost(),
       ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
     ],
     grants: {
       operations: { read: [], provide: ["operations.v1"] },
       cli: { read: ["operations.v1"], provide: [cli.name] },
+      mermaid: { read: [], provide: [mermaidRenderer.name] },
+      likec4: { read: [], provide: [likec4Renderer.name] },
+      archify: { read: ["operations.v1", "graph.v1"], provide: [archifyRenderer.name] },
+      "renderer-registry": {
+        read: [mermaidRenderer.name, likec4Renderer.name, archifyRenderer.name],
+        provide: [renderer.name],
+      },
       ...(pgUrl ? { postgres: { read: [], provide: ["storage.v1"] } } : {}),
     },
   });
