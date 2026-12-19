@@ -218,3 +218,16 @@ void test("mutating grants or plugin.manifest after creation, start, or failed r
   assert.equal(await kernel.use(opsToken, (svc) => svc), "pg:tg:v1");
   await kernel.stop();
 });
+
+void test("non-empty plugins without grants fail closed while empty kernel starts cleanly", async () => {
+  const empty = createKernel();
+  await empty.start();
+  assert.deepEqual(empty.health(), { live: true, ready: false });
+  await empty.stop();
+  const counts: Counters = { apply: 0, setup: 0 };
+  const kernel = createKernel({ plugins: [makePlugin("postgres", { provides: [storageToken.name] }, counts)] });
+  await assert.rejects(kernel.start(), /Missing host grants/);
+  assert.deepEqual(counts, { apply: 0, setup: 0 });
+  assert.deepEqual(kernel.health(), { live: true, ready: false });
+  await kernel.stop();
+});

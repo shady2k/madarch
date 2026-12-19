@@ -29,8 +29,12 @@ function consumer(): Plugin {
     },
   };
 }
+const grants = {
+  provider: { read: ["output", "missing"], provide: ["source"] },
+  consumer: { read: ["source"], provide: ["output"] },
+};
 void test("concurrent replacements are serialized", async () => {
-  const kernel = createKernel({ plugins: [provider(1), consumer()] });
+  const kernel = createKernel({ plugins: [provider(1), consumer()], grants });
   await kernel.start();
   const entered = deferred();
   const release = deferred();
@@ -64,7 +68,7 @@ void test("unchanged migration plans do not rerun apply", async () => {
   };
   const first = provider(1);
   first.migrations = [migration];
-  const kernel = createKernel({ plugins: [first, consumer()] });
+  const kernel = createKernel({ plugins: [first, consumer()], grants });
   await kernel.start();
   const second = provider(2);
   second.migrations = [migration];
@@ -74,7 +78,7 @@ void test("unchanged migration plans do not rerun apply", async () => {
   await kernel.stop();
 });
 void test("cycles and unavailable dependencies cannot publish candidates", async () => {
-  const kernel = createKernel({ plugins: [provider(1), consumer()] });
+  const kernel = createKernel({ plugins: [provider(1), consumer()], grants });
   await kernel.start();
   const cycle = provider(2);
   cycle.manifest.requires = ["output"];
@@ -110,6 +114,7 @@ function publication(): { promise: Promise<void>; restore: () => void } {
 void test("replacement drains a pinned request while publishing the new generation", async () => {
   let cleaned = 0;
   const kernel = createKernel({
+    grants,
     plugins: [
       countedProvider(() => {
         cleaned++;
@@ -168,7 +173,7 @@ void test("stop during startup skips remaining setup and migrations", async () =
   second.setup = () => {
     setup++;
   };
-  const kernel = createKernel({ plugins: [first, second] });
+  const kernel = createKernel({ plugins: [first, second], grants });
   const starting = kernel.start();
   await entered.promise;
   const stopping = kernel.stop();
@@ -185,7 +190,7 @@ void test("stop during candidate startup skips later plugins and cleans effects"
     setups++;
     ctx.provide(token, ctx.get<number>({ name: "source" }));
   };
-  const kernel = createKernel({ plugins: [provider(1), second] });
+  const kernel = createKernel({ plugins: [provider(1), second], grants });
   await kernel.start();
   const replacing = kernel.replace(
     provider(2, async (ctx) => {
@@ -206,7 +211,7 @@ void test("stop during candidate startup skips later plugins and cleans effects"
 });
 void test("incompatible migration rejects before candidate setup", async () => {
   let setup = 0;
-  const kernel = createKernel({ plugins: [provider(1), consumer()] });
+  const kernel = createKernel({ plugins: [provider(1), consumer()], grants });
   await kernel.start();
   const next = provider(2, () => {
     setup++;
