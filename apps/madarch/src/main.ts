@@ -6,7 +6,8 @@ import { createKernel } from "@madarch/kernel";
 import { cli, createCli, runCli } from "@madarch/plugin-cli";
 import { createGraph } from "@madarch/plugin-graph";
 import { createGraphOperations, graphOperations } from "@madarch/plugin-graph-operations";
-import { postgresGraphStorage } from "@madarch/plugin-graph-storage";
+import { createPostgresGraphStorage } from "@madarch/plugin-graph-storage";
+import { createMemoryGraphStorage } from "@madarch/plugin-graph-memory";
 import { createMcp, mcp } from "@madarch/plugin-mcp";
 import { waitForShutdown } from "./shutdown.ts";
 import { runMcpApp } from "./mcp.ts";
@@ -16,7 +17,6 @@ import { createWorkspaceStore } from "@madarch/plugin-workspace";
 import { buildEntityWiring, buildSeedRows } from "./entities.ts";
 import { buildFillWiring } from "./fill.ts";
 import { readHost, type Host } from "./host.ts";
-import { createMemoryGraphStorage } from "./memory-graph.ts";
 import {
   buildStartWiring,
   isServeInvocation,
@@ -53,19 +53,22 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres") {
   const seed = buildSeedRows(host, process.env.MADARCH_SEED);
   const entities = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
   const fill = buildFillWiring(process.env.MADARCH_FILL_DISABLED);
-  const graphOps = createGraphOperations({ resolveScope, onAccessChange });
-  const graphPlugin =
-    mode === "postgres" ? createGraph(postgresGraphStorage) : createGraph(createMemoryGraphStorage(seed));
-  const graphReads = mode === "postgres" ? ["storage.v1"] : [];
+  const isPg = mode === "postgres";
+  const store = isPg ? createPostgresGraphStorage() : createMemoryGraphStorage(seed);
+  const gOps = createGraphOperations({ resolveScope, onAccessChange });
+  const storageGrant = isPg
+    ? { "graph-storage-postgres": { read: ["storage.v1"], provide: ["graph.storage.v1"] } }
+    : { "graph-storage-memory": { read: [], provide: ["graph.storage.v1"] } };
   return {
-    plugins: [graphPlugin, graphOps, ...entities.plugins, ...fill.plugins],
+    plugins: [store, createGraph(), gOps, ...entities.plugins, ...fill.plugins],
     providers: [
       { token: graphOperations, owner: "graph-operations", prefix: "graph" },
       ...entities.providers,
       ...fill.providers,
     ],
     grants: {
-      "system.graph": { read: graphReads, provide: ["graph.v1"] },
+      ...storageGrant,
+      "system.graph": { read: ["graph.storage.v1"], provide: ["graph.v1"] },
       "graph-operations": { read: ["graph.v1"], provide: [graphOperations.name] },
       ...entities.grants,
       ...fill.grants,

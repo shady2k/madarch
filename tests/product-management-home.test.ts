@@ -8,7 +8,7 @@ import { createSidebar, sidebarUi } from "../plugins/nav/sidebar/src/index.ts";
 import { createHome, homeUi } from "../plugins/view/home/src/index.ts";
 import { createCollection, collectionUi } from "../plugins/view/collection/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
-import { createMemoryGraphStorage } from "../apps/madarch/src/memory-graph.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import renderHome from "../plugins/view/home/src/browser.ts";
 import renderSidebar from "../plugins/nav/sidebar/src/browser.ts";
 import { createProductManagementRuntime } from "./product-management-template.test.ts";

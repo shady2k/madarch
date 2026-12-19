@@ -11,7 +11,8 @@ import { createFillDbSchema, fillDbSchema } from "../plugins/fill/db-schema/src/
 import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { createMemoryGraphStorage } from "../apps/madarch/src/memory-graph.ts";
+import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
 interface ItemRow {
   readonly kind: "node" | "edge";
@@ -34,7 +35,7 @@ const BROKEN: FillProducer = {
   run: () => Promise.reject(new Error("boom")),
 };
 
-function makeKernel(storage: ReturnType<typeof createMemoryGraphStorage>) {
+function makeKernel() {
   const access = {
     principal: { id: "alice" },
     workspaceId: "g-iso",
@@ -46,14 +47,16 @@ function makeKernel(storage: ReturnType<typeof createMemoryGraphStorage>) {
   const host = { current: () => access, subscribe: () => () => {} };
   return createKernel({
     plugins: [
-      createGraph(storage),
+      createMemoryGraphStorage(),
+      createGraph(),
       createFillRepo(),
       createFillDbSchema(),
       createFill({ producerTokens: [fillRepo, fillDbSchema], producers: [BROKEN] }),
       createOperations({ host, providers: [{ token: fillOperations, owner: "fill", prefix: "fill" }] }),
     ],
     grants: {
-      "system.graph": { read: [], provide: ["graph.v1"] },
+      "graph-storage-memory": { read: [], provide: [graphStorage.name] },
+      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
       "fill.repo": { read: [], provide: [fillRepo.name] },
       "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
       "platform.fill": {
@@ -67,16 +70,21 @@ function makeKernel(storage: ReturnType<typeof createMemoryGraphStorage>) {
 
 const strField = (obj: Record<string, unknown>, key: string): string => (typeof obj[key] === "string" ? obj[key] : "");
 
-async function readItems(storage: ReturnType<typeof createMemoryGraphStorage>): Promise<ItemRow[]> {
-  const rows = await storage.read({ graphId: "g-iso", subject: "alice", revision: "1" }, new AbortController().signal);
-  return rows.map((row) => row.fact as ItemRow);
+async function readItems(kernel: ReturnType<typeof createKernel>): Promise<ItemRow[]> {
+  return kernel.use(graph, async (svc) => {
+    const page = await svc.read(
+      { graphId: "g-iso", subject: "alice", revision: "1" },
+      { includeJustifications: true },
+      new AbortController().signal,
+    );
+    return (page.items as readonly { readonly fact: unknown }[]).map((row) => row.fact as ItemRow);
+  });
 }
 
 void test("fill.run isolates disabled/failing producers, handles abort, and extracts real madarch tables", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-fill-iso-"));
   fs.writeFileSync(path.join(dir, "index.ts"), "export const answer = 42;\n", "utf8");
-  const storage = createMemoryGraphStorage();
-  const kernel = makeKernel(storage);
+  const kernel = makeKernel();
   await kernel.start();
   try {
     const res = (await kernel.use(operations, (ops) =>
@@ -92,7 +100,7 @@ void test("fill.run isolates disabled/failing producers, handles abort, and extr
       }),
     )) as RunEnvelope;
     assert.equal(real.outcome, "committed");
-    const tables = (await readItems(storage)).filter((i) => i.kind === "node" && i.value.entityType === "table");
+    const tables = (await readItems(kernel)).filter((i) => i.kind === "node" && i.value.entityType === "table");
     const names = new Set(tables.map((t) => strField(t.value, "name")));
     assert.ok(names.has("madarch_graph_justifications") && names.has("madarch_graph_receipts"));
     const ac = new AbortController();

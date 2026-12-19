@@ -1,23 +1,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import { graph, type Graph, type Scope } from "../../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, type Graph, type Scope } from "../../packages/contracts/graph/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
-import { postgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
+import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
 import { NO_ABORT, PG_URL, startCommitProxy, withStorage } from "./pg-helpers.ts";
 
 const GRANTS = {
   postgres: { read: [], provide: [storage.name] },
-  "system.graph": { read: [storage.name], provide: [graph.name] },
+  "graph-storage-postgres": { read: [storage.name], provide: [graphStorage.name] },
+  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
 } as const;
 
 async function withGraph<T>(appName: string, max: number, fn: (g: Graph) => Promise<T>, url = PG_URL): Promise<T> {
   const kernel = createKernel({
     plugins: [
       createPostgres({ connectionString: url, max, applicationName: appName }),
-      createGraph(postgresGraphStorage),
+      createPostgresGraphStorage(),
+      createGraph(),
     ],
     grants: GRANTS,
   });
@@ -110,7 +112,7 @@ void test("postgresGraphStorage fails startup cleanly on migration checksum mism
     assert.equal(res.outcome, "committed");
   });
   const kernel = createKernel({
-    plugins: [createPostgres({ connectionString: PG_URL, max: 1 }), createGraph(postgresGraphStorage)],
+    plugins: [createPostgres({ connectionString: PG_URL, max: 1 }), createPostgresGraphStorage(), createGraph()],
     grants: GRANTS,
   });
   try {

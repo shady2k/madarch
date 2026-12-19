@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
@@ -12,7 +13,7 @@ import { createEntityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityDiagram } from "../plugins/entity/diagram/src/index.ts";
 import { createEntityComponent } from "../plugins/entity/component/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET, createProductManagement } from "../plugins/preset/product-management/src/index.ts";
-import { createMemoryGraphStorage } from "../apps/madarch/src/memory-graph.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
 const scopeOf = (ctx: OperationContext) => ({
   graphId: ctx.workspaceId,
@@ -32,6 +33,16 @@ const hostOf = (permissions: readonly string[]) => ({
   subscribe: () => () => {},
 });
 
+const PM_GRANTS = {
+  "graph-storage-memory": { read: [], provide: [graphStorage.name] },
+  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+  ...PRODUCT_MANAGEMENT_PRESET.grants,
+  operations: {
+    read: PRODUCT_MANAGEMENT_PRESET.providerBindings.map(({ token }) => token.name),
+    provide: ["operations.v1"],
+  },
+};
+
 export function createProductManagementRuntime(
   storage: ReturnType<typeof createMemoryGraphStorage>,
   permissions: readonly string[],
@@ -40,7 +51,8 @@ export function createProductManagementRuntime(
   const opts = { resolveScope: scopeOf, now };
   const kernel = createKernel({
     plugins: [
-      createGraph(storage),
+      storage,
+      createGraph(),
       createEntityTask(opts),
       createEntityRequirement(opts),
       createEntityUseCase(opts),
@@ -51,14 +63,7 @@ export function createProductManagementRuntime(
       createProductManagement(opts),
       createOperations({ host: hostOf(permissions), providers: PRODUCT_MANAGEMENT_PRESET.providerBindings }),
     ],
-    grants: {
-      "system.graph": { read: [], provide: ["graph.v1"] },
-      ...PRODUCT_MANAGEMENT_PRESET.grants,
-      operations: {
-        read: PRODUCT_MANAGEMENT_PRESET.providerBindings.map(({ token }) => token.name),
-        provide: ["operations.v1"],
-      },
-    },
+    grants: PM_GRANTS,
   });
   const call = <T>(name: string, input: unknown = {}) =>
     kernel.use(operations, (ops: Operations) => ops.invoke(name, input)) as Promise<T>;
