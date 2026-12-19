@@ -1,0 +1,64 @@
+import type { Plugin } from "@madarch/plugin-api";
+
+export class Supervisor {
+  private failures = 0;
+  private recovering = false;
+  private recoveryError: unknown;
+  constructor(
+    private readonly replace: (plugin: Plugin) => Promise<void>,
+    private readonly isLive: () => boolean,
+  ) {}
+
+  watch(signal: () => Promise<unknown>, plugin: Plugin, wait: (delay: number) => Promise<void>, limit: number): void {
+    const watch = async (): Promise<void> => {
+      while (this.isLive()) {
+        await signal().catch(() => {});
+        if (!this.isLive()) return;
+        await this.recover(plugin, wait, limit);
+      }
+    };
+    void watch().catch((error: unknown) => {
+      if (this.isLive()) this.recoveryError = error;
+    });
+  }
+
+  state(): { recovering: boolean; failures: number; error?: unknown } {
+    return {
+      recovering: this.recovering,
+      failures: this.failures,
+      ...(this.recoveryError !== undefined ? { error: this.recoveryError } : {}),
+    };
+  }
+
+  private async attempt(plugin: Plugin): Promise<boolean> {
+    try {
+      await this.replace(plugin);
+      this.failures = 0;
+      this.recoveryError = undefined;
+      return true;
+    } catch (error) {
+      if (!this.isLive()) throw error;
+      this.failures++;
+      return false;
+    }
+  }
+
+  async recover(plugin: Plugin, wait: (delay: number) => Promise<void>, limit: number): Promise<void> {
+    if (this.recovering) throw new Error("Recovery already running");
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("Invalid recovery limit");
+    this.recovering = true;
+    this.failures = 0;
+    this.recoveryError = undefined;
+    try {
+      while (this.failures < limit) {
+        if (!this.isLive()) throw new Error("Kernel is stopped");
+        await wait(2 ** this.failures);
+        if (!this.isLive()) throw new Error("Kernel is stopped");
+        if (await this.attempt(plugin)) return;
+      }
+      throw new Error("Recovery attempts exhausted");
+    } finally {
+      this.recovering = false;
+    }
+  }
+}
