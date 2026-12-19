@@ -68,9 +68,13 @@ function requests(kernel: ReturnType<typeof createKernel>, output: { name: strin
   };
   return { request, verify };
 }
+const grantsOf = (prefix: string) => ({
+  provider: { provide: [`${prefix}.source`] },
+  consumer: { read: [`${prefix}.source`], provide: [`${prefix}.output`] },
+});
 function session(prefix: string, offset: number) {
   const p = product(prefix, offset);
-  const kernel = createKernel({ plugins: [p.provider(0), p.consumer] });
+  const kernel = createKernel({ plugins: [p.provider(0), p.consumer], grants: grantsOf(prefix) });
   const { request, verify } = requests(kernel, p.output);
   return { p, kernel, request, verify, value: (version: number) => offset + version };
 }
@@ -149,7 +153,7 @@ void test("25 replacements preserve requests for two products", async () => {
 });
 void test("failed candidate is cleaned while old generation serves", async () => {
   const p = product("failure");
-  const kernel = createKernel({ plugins: [p.provider(1), p.consumer] });
+  const kernel = createKernel({ plugins: [p.provider(1), p.consumer], grants: grantsOf("failure") });
   await kernel.start();
   const [entered, release] = [deferred(), deferred()];
   const subscriptions = new Set<() => void>();
@@ -180,7 +184,7 @@ void test("failed candidate is cleaned while old generation serves", async () =>
 });
 void test("stop prevents a candidate from being published", async () => {
   const p = product("stop");
-  const kernel = createKernel({ plugins: [p.provider(1), p.consumer] });
+  const kernel = createKernel({ plugins: [p.provider(1), p.consumer], grants: grantsOf("stop") });
   await kernel.start();
   const [entered, release] = [deferred(), deferred()];
   const next = kernel.replace(

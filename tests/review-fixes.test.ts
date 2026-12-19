@@ -20,6 +20,7 @@ void test("stop while recovery waits for start does not run candidate", async ()
     waiting = deferred();
   let candidate = 0;
   const kernel = createKernel({
+    grants: { p: {} },
     plugins: [
       plugin(async () => {
         entered.resolve();
@@ -85,6 +86,7 @@ function watched(signal: ReturnType<typeof deferred>, armed: ReturnType<typeof d
   let subscriptions = 0;
   return createKernel({
     plugins: [plugin(() => {})],
+    grants: { p: {} },
     watchdog: {
       failure: () => {
         if (++subscriptions === 1) return signal.promise;

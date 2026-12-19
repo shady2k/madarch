@@ -19,6 +19,7 @@ function watcher(signals: ReturnType<typeof deferred>[], armed: ReturnType<typeo
   let subscriptions = 0;
   return createKernel({
     plugins: [plugin(() => {})],
+    grants: { p: {} },
     watchdog: {
       failure: () => {
         const index = subscriptions++;
@@ -113,7 +114,10 @@ void test("old and candidate generations share in-flight migration", async () =>
     },
   );
   assert.ok(provider && consumer);
-  const kernel = createKernel({ plugins: [provider, consumer] });
+  const kernel = createKernel({
+    plugins: [provider, consumer],
+    grants: { provider: { provide: ["source"] }, consumer: { read: ["source"] } },
+  });
   await kernel.start();
   const run = kernel.recover(
     {

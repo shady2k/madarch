@@ -36,7 +36,10 @@ void test("recovery applies migrations that were blocked on an absent service", 
   const [provider, consumer] = plugins(calls);
   assert.ok(provider);
   assert.ok(consumer);
-  const kernel = createKernel({ plugins: [provider, consumer] });
+  const kernel = createKernel({
+    plugins: [provider, consumer],
+    grants: { p: { provide: ["source"] }, c: { read: ["source"] } },
+  });
   await kernel.start();
   assert.equal(kernel.health().ready, false);
   assert.deepEqual(calls, ["a"]);

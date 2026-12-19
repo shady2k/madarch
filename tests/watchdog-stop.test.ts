@@ -17,7 +17,7 @@ void test("stopping during replacement does not count a failure or wait again", 
   const entered = deferred();
   const release = deferred();
   let waits = 0;
-  const kernel = createKernel({ plugins: [plugin(() => {})] });
+  const kernel = createKernel({ plugins: [plugin(() => {})], grants: { one: {} } });
   await kernel.start();
   const recovery = kernel.recover(
     plugin(async () => {
@@ -44,6 +44,7 @@ void test("stop during startup never subscribes watchdog", async () => {
   const release = deferred();
   let watches = 0;
   const kernel = createKernel({
+    grants: { one: {} },
     plugins: [
       plugin(async () => {
         entered.resolve();

@@ -17,6 +17,7 @@ void test("watchdog recovers automatically on a failure signal", async () => {
   let subscriptions = 0;
   const kernel = createKernel({
     plugins: [plugin(() => {})],
+    grants: { one: {} },
     watchdog: {
       failure: () => (++subscriptions === 1 ? failure.promise : next.promise),
       plugin: plugin(() => {
@@ -38,7 +39,7 @@ void test("watchdog recovers automatically on a failure signal", async () => {
   await kernel.stop();
 });
 void test("recovery reports active state and succeeds within budget", async () => {
-  const kernel = createKernel({ plugins: [plugin(() => {})] });
+  const kernel = createKernel({ plugins: [plugin(() => {})], grants: { one: {} } });
   await kernel.start();
   const barrier = deferred();
   let attempts = 0;
@@ -57,7 +58,7 @@ void test("recovery reports active state and succeeds within budget", async () =
   await kernel.stop();
 });
 void test("recovery limits retries and exposes backoff", async () => {
-  const kernel = createKernel({ plugins: [plugin(() => {})] });
+  const kernel = createKernel({ plugins: [plugin(() => {})], grants: { one: {} } });
   await kernel.start();
   const delays: number[] = [];
   let tries = 0;
