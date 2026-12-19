@@ -1,6 +1,7 @@
 import { runG1G2 } from "../gates/g1-g2.ts";
 import { runG3G4 } from "../gates/g3-g4.ts";
 import type { Violation } from "../gates/scan.ts";
+import { runMatrixFixtures } from "./g1-g2-matrix.fixtures.ts";
 import * as H from "./harness.ts";
 
 const K = "packages/kernel/src";
@@ -9,7 +10,7 @@ const [PLG, APP, KP] = ["plugins/demo/src/index.ts", "apps/madarch/src/main.ts",
 const [K_TSX, PLG_TSX, PLG_JSX, APP_TSX] = [
   `${K}/view.tsx`,
   "plugins/demo/src/view.tsx",
-  "plugins/demo/src/view.jsx",
+  "plugins/postgres/src/view.jsx",
   "apps/madarch/src/view.tsx",
 ];
 const BK = "export function createKernel(): void {}";
@@ -29,9 +30,9 @@ const G12: Row[] = [
   [B, BK, B, 'export * from "./health.ts";', "G2/public-surface"],
   [
     KP,
-    '{"exports":{".":"./src/bootstrap.ts"}}',
+    '{"name":"@madarch/kernel","exports":{".":"./src/bootstrap.ts"}}',
     KP,
-    '{"exports":{".":"./src/bootstrap.ts","./h":"./src/health.ts"}}',
+    '{"name":"@madarch/kernel","exports":{".":"./src/bootstrap.ts","./h":"./src/health.ts"}}',
     "G2/closed-exports",
   ],
   [
@@ -113,7 +114,7 @@ function runRows(run: (d: string) => Violation[], rows: Row[]): number {
   return pairs;
 }
 const DC = ["--config", ".dependency-cruiser.cjs", "--output-type", "json", "packages"];
-function runDepcruisePairs(): number {
+function runCyclePair(): number {
   const [pa, pb] = ["packages/plugin-api/src/a.ts", "packages/plugin-api/src/b.ts"];
   const ok = {
     [pa]: "export type A = { id: string };\n",
@@ -124,9 +125,20 @@ function runDepcruisePairs(): number {
     [pb]: 'import type { A } from "./a.ts";\nexport type B = { a?: A };\n',
   };
   const cycle = H.runPair(
-    () => H.withTempDir(H.copyBase(ok), (d) => H.assertDepcruisePass(H.runBin("depcruise", DC, d), "cycle pass")),
-    () => H.withTempDir(H.copyBase(cyc), (d) => H.assertDepcruise(H.runBin("depcruise", DC, d), "no-circular", pa, pb)),
+    () =>
+      H.withTempDir(H.copyBase(ok), (d) => {
+        H.assertPass(runG1G2(d), "cycle G1 pass");
+        H.assertDepcruisePass(H.runBin("depcruise", DC, d), "cycle pass");
+      }),
+    () =>
+      H.withTempDir(H.copyBase(cyc), (d) => {
+        H.assertRule(runG1G2(d), "G1/no-cycle", pb, 1, "cycle G1 fail");
+        H.assertDepcruise(H.runBin("depcruise", DC, d), "no-circular", pa, pb);
+      }),
   );
+  return cycle;
+}
+function runDepcruisePairs(): number {
   const tsCfg =
     '{"compilerOptions":{"moduleResolution":"Bundler","baseUrl":".","paths":{"#k/*":["packages/kernel/src/*"]}}}';
   const ap = {
@@ -151,7 +163,7 @@ function runDepcruisePairs(): number {
         H.assertDepcruise(H.runBin("depcruise", DC, d), "kernel-dag-bootstrap", B, `${K}/composition.ts`);
       }),
   );
-  return cycle + alias;
+  return runCyclePair() + alias;
 }
 function runBoundaryExtPairs(): number {
   const [hx, bx] = [`${K}/health.tsx`, `${K}/bootstrap.tsx`];
@@ -164,11 +176,11 @@ function runBoundaryExtPairs(): number {
     [hx]: 'import { B } from "./bootstrap.tsx";\nexport const H = () => <B />;\n',
   };
   const dcPlg = ["--config", ".dependency-cruiser.cjs", "--output-type", "json", "plugins"];
-  const [ma, mb] = ["plugins/a/src/a.mjs", "plugins/b/src/b.mjs"];
+  const [ma, mb] = ["plugins/postgres/src/a.mjs", "plugins/typegraph/src/b.mjs"];
   const mjsOk = { [API]: "export {};\n", [ma]: "export const a = 1;\n", [mb]: "export const b = 2;\n" };
   const mjsBad = {
     [API]: "export {};\n",
-    [ma]: 'import { b } from "../../b/src/b.mjs";\nexport const a = b;\n',
+    [ma]: 'import { b } from "../../typegraph/src/b.mjs";\nexport const a = b;\n',
     [mb]: "export const b = 2;\n",
   };
   return (
@@ -190,5 +202,7 @@ function runBoundaryExtPairs(): number {
   );
 }
 export function runG1ToG4Fixtures(): number {
-  return runRows(runG1G2, G12) + runRows(runG3G4, G34) + runDepcruisePairs() + runBoundaryExtPairs();
+  return (
+    runRows(runG1G2, G12) + runRows(runG3G4, G34) + runDepcruisePairs() + runBoundaryExtPairs() + runMatrixFixtures()
+  );
 }

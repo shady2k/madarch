@@ -113,15 +113,28 @@ void test("startup error releases already registered effects", async () => {
   await assert.rejects(kernel.start(), /failure/);
   assert.equal(cleaned, 1);
 });
-void test("undeclared service is rejected", async () => {
-  const kernel = createKernel({
-    plugins: [
-      plugin("a", (ctx) => {
-        ctx.get({ name: "missing" });
-      }),
-    ],
+void test("declared service token succeeds while undeclared or missing token is rejected", async () => {
+  const okTok = { name: "ok" };
+  let seen = 0;
+  const prov = plugin("p", (ctx) => {
+    ctx.provide(okTok, 42);
   });
-  await assert.rejects(kernel.start(), /Undeclared read service/);
+  prov.manifest.provides = ["ok"];
+  const cons = plugin("c", (ctx) => {
+    seen = ctx.get<number>(okTok) ?? 0;
+  });
+  cons.manifest.requires = ["ok"];
+  const good = createKernel({ plugins: [prov, cons] });
+  await good.start();
+  assert.equal(seen, 42);
+  assert.equal(await good.use<number, number>(okTok, (v) => v), 42);
+  await assert.rejects(
+    good.use({ name: "wrong" }, (v) => v),
+    /Missing service: wrong/,
+  );
+  await good.stop();
+  const bad = createKernel({ plugins: [plugin("a", (ctx) => void ctx.get({ name: "wrong" }))] });
+  await assert.rejects(bad.start(), /Undeclared read service: wrong/);
 });
 
 void test("concurrent disposal waits for one asynchronous cleanup", async () => {

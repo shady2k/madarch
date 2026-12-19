@@ -1,9 +1,12 @@
 import path from "node:path";
 import ts from "typescript";
+import * as P from "./policy.ts";
+import type { PackagePolicy } from "./policy.ts";
 import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
 
-type Ctx = { root: string; opts: ts.CompilerOptions; out: Violation[] };
+type Edge = { to: string; line: number };
+type Ctx = { root: string; opts: ts.CompilerOptions; out: Violation[]; edges: Map<string, Edge[]> };
 const set = (s: string): ReadonlySet<string> => new Set(s ? s.split(",").map((x) => `${x}.ts`) : []);
 const DAG: Record<string, ReadonlySet<string>> = {
   "bootstrap.ts": set("supervisor,activation,lifecycle,health,observability"),
@@ -14,16 +17,6 @@ const DAG: Record<string, ReadonlySet<string>> = {
   "capabilities.ts": set(""),
   "health.ts": set(""),
   "observability.ts": set(""),
-};
-const PKG_EXPORTS: Record<string, Record<string, string>> = {
-  "packages/kernel/package.json": { ".": "./src/bootstrap.ts" },
-  "packages/plugin-api/package.json": { ".": "./src/index.ts" },
-};
-const SYMBOLS: Record<string, ReadonlySet<string>> = {
-  "packages/kernel/src/bootstrap.ts": new Set("createKernel,Kernel,KernelOptions,KernelHealth".split(",")),
-  "packages/plugin-api/src/index.ts": new Set(
-    "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable".split(","),
-  ),
 };
 function checkDynamic(sf: ts.SourceFile, out: Violation[]): void {
   const visit = (n: ts.Node): void => {
@@ -37,7 +30,7 @@ function checkDynamic(sf: ts.SourceFile, out: Violation[]): void {
 function kernelTarget(spec: string, res: string | null): string | null {
   if (res?.startsWith("packages/kernel/src/")) return path.basename(res);
   return spec.startsWith(".") || spec.startsWith("@madarch/kernel")
-    ? `${path.basename(spec).replace(/\.(ts|mts|cts)$/, "")}.ts`
+    ? `${path.basename(spec).replace(/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/, "")}.ts`
     : null;
 }
 function checkDag(file: string, spec: string, res: string | null, line: number, out: Violation[]): void {
@@ -46,39 +39,52 @@ function checkDag(file: string, spec: string, res: string | null, line: number, 
   const ok = DAG[path.basename(file)];
   if (ok && tgt && tgt in DAG && !ok.has(tgt)) S.add(out, "G1/kernel-dag", file, line, tgt);
 }
-function isDeep(file: string, spec: string, res: string | null): boolean {
-  const pkg = `${file.split("/").slice(0, 2).join("/")}/`;
-  const deepRes = res !== null && /^packages\/(kernel|plugin-api)\/src\//.test(res) && !res.startsWith(pkg);
-  const deepSpec = /^@madarch\/[^/]+\/.+/.test(spec) || /packages\/(kernel|plugin-api)\/src\//.test(spec);
-  return (deepRes && !(res in SYMBOLS)) || (deepSpec && !spec.includes(pkg));
+function checkExternal(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, res: string | null, ln: number): void {
+  if (P.isSdkOrContract(pol.dir) && `${spec} ${res ?? ""}`.includes("cordis")) {
+    S.add(ctx.out, "G2/no-cordis-leak", f, ln, "cordis");
+    return;
+  }
+  const pkg = P.nodeModulesPkg(res) ?? P.npmNameOf(spec);
+  if (!P.isExternalAllowed(pol, f, pkg)) S.add(ctx.out, "G1/external-dep", f, ln, pkg);
 }
-function checkContracts(
+function checkCrossPkg(
+  ctx: Ctx,
   f: string,
+  pol: PackagePolicy,
   spec: string,
   res: string | null,
   ln: number,
   typeOnly: boolean,
-  out: Violation[],
+  tgtDir: string,
 ): void {
-  if (!f.startsWith("packages/contracts/") || typeOnly) return;
-  if (spec.includes("plugin-api") || Boolean(res?.startsWith("packages/plugin-api/"))) {
-    S.add(out, "G1/contracts-type-only", f, ln, "type");
+  if (!P.POLICY_BY_DIR.has(tgtDir)) {
+    S.add(ctx.out, "G1/unknown-package", f, ln, spec);
+    return;
   }
+  if (P.isDeepImport(pol.dir, spec, res, tgtDir)) S.add(ctx.out, "G2/no-deep-import", f, ln, spec);
+  if (!pol.internal.has(tgtDir)) S.add(ctx.out, "G1/package-boundary", f, ln, `${pol.dir}->${tgtDir}`);
+  else if (pol.typeOnlyInternal && !typeOnly) S.add(ctx.out, "G1/contracts-type-only", f, ln, spec);
 }
-function checkSpec(ctx: Ctx, file: string, spec: string, line: number, typeOnly: boolean): void {
-  const res = S.resolveSpec(ctx.root, file, spec, ctx.opts);
-  if (isDeep(file, spec, res)) S.add(ctx.out, "G2/no-deep-import", file, line, spec);
-  checkContracts(file, spec, res, line, typeOnly, ctx.out);
-  const sdk = file.startsWith("packages/plugin-api/") || file.startsWith("packages/contracts/");
-  if (sdk && `${spec} ${res ?? ""}`.includes("cordis")) S.add(ctx.out, "G2/no-cordis-leak", file, line, "cordis");
-  checkDag(file, spec, res, line, ctx.out);
+function checkSpec(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, ln: number, typeOnly: boolean): void {
+  const res = S.resolveSpec(ctx.root, f, spec, ctx.opts);
+  if (res && P.isProductPath(res)) (ctx.edges.get(f) ?? ctx.edges.set(f, []).get(f))?.push({ to: res, line: ln });
+  const tgtDir = P.resolveTargetDir(f, spec, res);
+  if (tgtDir === null) {
+    checkExternal(ctx, f, pol, spec, res, ln);
+    return;
+  }
+  if (tgtDir === pol.dir) {
+    if (/^@madarch\/[^/]+\/.+/.test(spec)) S.add(ctx.out, "G2/no-deep-import", f, ln, spec);
+    checkDag(f, spec, res, ln, ctx.out);
+    return;
+  }
+  checkCrossPkg(ctx, f, pol, spec, res, ln, typeOnly, tgtDir);
 }
-function exportedDeclNames(st: ts.Statement): string[] {
+function declNames(st: ts.Statement): string[] {
   if (ts.isVariableStatement(st)) {
     return st.declarationList.declarations.flatMap((d) => (ts.isIdentifier(d.name) ? [d.name.text] : []));
   }
-  if ("name" in st && st.name && ts.isIdentifier(st.name as ts.Node)) return [(st.name as ts.Identifier).text];
-  return [];
+  return "name" in st && st.name && ts.isIdentifier(st.name as ts.Node) ? [(st.name as ts.Identifier).text] : [];
 }
 function exportedNames(st: ts.Statement): string[] {
   if (ts.isExportDeclaration(st)) {
@@ -88,7 +94,7 @@ function exportedNames(st: ts.Statement): string[] {
   }
   const mods = ts.canHaveModifiers(st) ? ts.getModifiers(st) : undefined;
   if (!mods?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) return [];
-  return mods.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword) ? ["default"] : exportedDeclNames(st);
+  return mods.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword) ? ["default"] : declNames(st);
 }
 function checkSurface(
   file: string,
@@ -101,44 +107,72 @@ function checkSurface(
     if (!allowed.has(n) || /__forTest|ForTest|TestOnly|__test/i.test(n)) S.add(out, "G2/public-surface", file, ln, n);
   }
 }
-function checkWildcard(exp: unknown, file: string, out: Violation[]): void {
-  if (typeof exp !== "object" || exp === null) return;
-  for (const [k, v] of Object.entries(exp as Record<string, unknown>)) {
-    if (k.includes("*") || (typeof v === "string" && v.includes("*"))) S.add(out, "G2/closed-exports", file, 1, k);
-  }
+const allTypeOnly = (els: readonly { isTypeOnly: boolean }[]): boolean =>
+  els.length > 0 && els.every((e) => e.isTypeOnly);
+function importTypeOnly(ic?: ts.ImportClause): boolean {
+  if (ic?.phaseModifier === ts.SyntaxKind.TypeKeyword) return true;
+  if (!ic || ic.name || !ic.namedBindings || !ts.isNamedImports(ic.namedBindings)) return false;
+  return allTypeOnly(ic.namedBindings.elements);
 }
-function checkPkgExports(ctx: Ctx, file: string): void {
-  const exp = S.readJson(path.join(ctx.root, file)).exports;
-  const expected = PKG_EXPORTS[file];
-  if (!expected) checkWildcard(exp, file, ctx.out);
-  else if (JSON.stringify(exp) !== JSON.stringify(expected)) S.add(ctx.out, "G2/closed-exports", file, 1, file);
+function exportTypeOnly(st: ts.ExportDeclaration): boolean {
+  if (st.isTypeOnly) return true;
+  return Boolean(st.exportClause && ts.isNamedExports(st.exportClause) && allTypeOnly(st.exportClause.elements));
 }
 function specOf(st: ts.Statement): { spec: string; typeOnly: boolean } | null {
   if (ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier)) {
-    return { spec: st.moduleSpecifier.text, typeOnly: st.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword };
+    return { spec: st.moduleSpecifier.text, typeOnly: importTypeOnly(st.importClause) };
   }
   if (ts.isExportDeclaration(st) && st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier)) {
-    return { spec: st.moduleSpecifier.text, typeOnly: st.isTypeOnly };
+    return { spec: st.moduleSpecifier.text, typeOnly: exportTypeOnly(st) };
   }
   return null;
+}
+function checkStatements(ctx: Ctx, f: string, sf: ts.SourceFile, pol: PackagePolicy): void {
+  const allowed = P.POLICY_BY_ENTRY.get(f)?.symbols;
+  for (const st of sf.statements) {
+    const ln = S.lineOf(sf, st.getStart(sf));
+    const sp = specOf(st);
+    if (sp) checkSpec(ctx, f, pol, sp.spec, ln, sp.typeOnly);
+    if (allowed) checkSurface(f, st, allowed, ln, ctx.out);
+  }
 }
 function checkTsFile(ctx: Ctx, f: string): void {
   const sf = S.parseTs(ctx.root, f);
   checkDynamic(sf, ctx.out);
-  const allowed = SYMBOLS[f];
-  for (const st of sf.statements) {
-    const ln = S.lineOf(sf, st.getStart(sf));
-    const sp = specOf(st);
-    if (sp) checkSpec(ctx, f, sp.spec, ln, sp.typeOnly);
-    if (allowed) checkSurface(f, st, allowed, ln, ctx.out);
-  }
+  if (!P.isProductPath(f)) return;
+  const dir = P.packageDirOf(f);
+  const pol = dir ? P.POLICY_BY_DIR.get(dir) : undefined;
+  if (!pol) S.add(ctx.out, "G1/unknown-package", f, 1, dir ?? f);
+  else checkStatements(ctx, f, sf, pol);
+}
+function checkCycles(edges: Map<string, Edge[]>, out: Violation[]): void {
+  const state = new Map<string, 1 | 2>();
+  const dfs = (u: string): void => {
+    state.set(u, 1);
+    for (const { to, line } of edges.get(u) ?? []) {
+      const s = state.get(to);
+      if (s === 1) S.add(out, "G1/no-cycle", u, line, `${u}->${to}`);
+      else if (s === undefined) dfs(to);
+    }
+    state.set(u, 2);
+  };
+  for (const f of [...edges.keys()].sort()) if (state.get(f) === undefined) dfs(f);
+}
+function checkPkgJson(ctx: Ctx, f: string): void {
+  const dir = path.dirname(f);
+  const pol = P.POLICY_BY_DIR.get(dir);
+  if (!pol) S.add(ctx.out, "G1/unknown-package", f, 1, dir);
+  else
+    for (const [rule, msg] of P.checkManifest(f, S.readJson(path.join(ctx.root, f)), pol))
+      S.add(ctx.out, rule, f, 1, msg);
 }
 export function runG1G2(root: string): Violation[] {
-  const ctx: Ctx = { root, opts: S.loadTsOptions(root), out: [] };
+  const ctx: Ctx = { root, opts: S.loadTsOptions(root), out: [], edges: new Map() };
   for (const f of S.walkFiles(root, S.TS_EXTS))
     if (!f.startsWith("tests/") && !f.startsWith("gates/")) checkTsFile(ctx, f);
+  checkCycles(ctx.edges, ctx.out);
   for (const f of S.walkFiles(root, new Set([".json"]))) {
-    if (path.basename(f) === "package.json" && f !== "package.json") checkPkgExports(ctx, f);
+    if (path.basename(f) === "package.json" && f !== "package.json") checkPkgJson(ctx, f);
   }
   return ctx.out;
 }
