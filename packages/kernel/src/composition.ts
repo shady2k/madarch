@@ -59,7 +59,7 @@ export class Composition {
             ctx.effect(() => () => {
               active = false;
             });
-            active = true;
+            active = !this.stopped;
           },
         });
         this.fibers.set(id, {
@@ -113,8 +113,11 @@ export class Composition {
       )
     );
   }
-  async stop(): Promise<void> {
+  halt(): void {
     this.stopped = true;
+  }
+  async stop(): Promise<void> {
+    this.halt();
     await Promise.allSettled(this.operations.values());
     const fibers = [...this.fibers.values()].reverse();
     const results = await Promise.allSettled(fibers.map(async (entry) => this.dispose(entry)));

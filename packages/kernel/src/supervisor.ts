@@ -15,13 +15,17 @@ export class Supervisor {
       while (this.isLive()) {
         await signal().catch(() => {});
         if (!this.isLive()) return;
-        if (this.ongoing) await this.ongoing.catch(() => {});
+        if (this.ongoing) await this.ongoing.catch(async () => this.retry(plugin, wait, limit));
         else await this.recover(plugin, wait, limit);
       }
     };
     void watch().catch((error: unknown) => {
       if (this.isLive()) this.recoveryError = error;
     });
+  }
+
+  private async retry(plugin: Plugin, wait: (delay: number) => Promise<void>, limit: number): Promise<void> {
+    if (this.isLive()) await this.recover(plugin, wait, limit);
   }
 
   state(): { recovering: boolean; failures: number; error?: unknown } {

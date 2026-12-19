@@ -69,6 +69,7 @@ export class Activation {
     if (!old || this.closed) throw new Error("Kernel is not ready");
     this.checkReady(old, recovery);
     await this.starting;
+    if (this.isClosed()) throw new Error("Kernel is not ready");
     if (!old.plans.has(plugin.manifest.id)) throw new Error("Unknown plugin");
     const plugins = old.plugins.map((item) => (item.manifest.id === plugin.manifest.id ? plugin : item));
     const nextPlans = plans(plugins);

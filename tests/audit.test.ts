@@ -54,19 +54,17 @@ function watchOverlap(p: Plugin, signals: ReturnType<typeof deferred>[], subscri
   });
 }
 async function overlap(): Promise<void> {
-  const first = deferred(),
-    second = deferred(),
-    third = deferred(),
-    entered = deferred(),
-    release = deferred();
-  let subscriptions = 0,
-    setups = 0;
+  const [first, second, third] = [deferred(), deferred(), deferred()];
+  const [entered, release, armed2, armed3] = [deferred(), deferred(), deferred(), deferred()];
+  let setups = 0;
+  const armed = [deferred(), armed2, armed3];
+  let subscriptions = 0;
   const p = provider("ok");
   const kernel = watchOverlap(
     p,
     [first, second, third],
     () => {
-      subscriptions++;
+      armed[subscriptions++]?.resolve();
     },
     () => {
       setups++;
@@ -85,9 +83,9 @@ async function overlap(): Promise<void> {
   first.resolve();
   release.resolve();
   await manual;
-  while (subscriptions < 2) await Promise.resolve();
+  await armed2.promise;
   second.resolve();
-  while (subscriptions < 3) await Promise.resolve();
+  await armed3.promise;
   assert.equal(setups, 1);
   await kernel.stop();
 }
@@ -118,9 +116,7 @@ function readyProvider(p: Plugin, done: () => void): Plugin {
   };
 }
 async function lostService(): Promise<void> {
-  const signal = deferred(),
-    next = deferred(),
-    completed = deferred();
+  const [signal, next, completed, armed] = [deferred(), deferred(), deferred(), deferred()];
   let remove: Disposable = () => {},
     subscriptions = 0,
     a = 0,
@@ -136,12 +132,15 @@ async function lostService(): Promise<void> {
   const consumer = migratingConsumer(() => {
     b++;
   });
-  const replacement = readyProvider(p, completed.resolve);
   const kernel = createKernel({
     plugins: [p, consumer],
     watchdog: {
-      failure: () => (++subscriptions === 1 ? signal.promise : next.promise),
-      plugin: replacement,
+      failure: () => {
+        if (++subscriptions === 1) return signal.promise;
+        armed.resolve();
+        return next.promise;
+      },
+      plugin: readyProvider(p, completed.resolve),
       wait: async () => {},
       limit: 1,
     },
@@ -151,7 +150,7 @@ async function lostService(): Promise<void> {
   assert.equal(kernel.health().ready, false);
   signal.resolve();
   await completed.promise;
-  while (subscriptions < 2) await Promise.resolve();
+  await armed.promise;
   assert.equal(kernel.health().ready, true);
   assert.deepEqual([a, b], [1, 1]);
   await kernel.stop();
