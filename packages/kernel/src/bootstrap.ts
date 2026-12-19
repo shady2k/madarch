@@ -1,5 +1,6 @@
 import type { Plugin } from "@madarch/plugin-api";
 import { health } from "./health.ts";
+import { observability } from "./observability.ts";
 import { Lifecycle } from "./lifecycle.ts";
 
 interface KernelHealth {
@@ -13,6 +14,7 @@ interface Kernel {
   start(): Promise<void>;
   stop(): Promise<void>;
   health(): KernelHealth;
+  observability: ReturnType<typeof observability>;
 }
 export function createKernel(options: KernelOptions = {}): Kernel {
   const plugins = options.plugins ?? [];
@@ -20,6 +22,7 @@ export function createKernel(options: KernelOptions = {}): Kernel {
   let live = true;
   let started = false;
   return {
+    observability: observability(),
     async start() {
       await lifecycle.start(plugins);
       started = true;
