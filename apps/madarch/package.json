@@ -2,11 +2,16 @@
   "name": "@madarch/app",
   "private": true,
   "type": "module",
+  "bin": {
+    "madarch": "./src/main.ts"
+  },
   "dependencies": {
     "@madarch/kernel": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
     "@madarch/contract-renderer": "workspace:*",
     "@madarch/plugin-operations": "workspace:*",
+    "@madarch/plugin-workspace": "workspace:*",
+    "@madarch/plugin-marketplace": "workspace:*",
     "@madarch/plugin-cli": "workspace:*",
     "@madarch/plugin-postgres": "workspace:*",
     "@madarch/plugin-graph-storage": "workspace:*",
@@ -25,6 +30,7 @@
     "@madarch/plugin-collection": "workspace:*",
     "@madarch/plugin-object-page": "workspace:*",
     "@madarch/plugin-relations": "workspace:*",
+    "@madarch/plugin-onboarding": "workspace:*",
     "@madarch/plugin-markdown": "workspace:*",
     "@madarch/plugin-task": "workspace:*",
     "@madarch/plugin-requirement": "workspace:*",

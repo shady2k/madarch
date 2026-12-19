@@ -1,5 +1,6 @@
 import path from "node:path";
-import { entityPluginSpecs } from "./entity-policy.ts";
+import { entityPluginSpecs, startPluginSpecs } from "./entity-policy.ts";
+
 export interface PackagePolicy {
   readonly dir: string;
   readonly name: string;
@@ -26,7 +27,7 @@ const [GR, GOP] = ["plugins/data/graph", "plugins/data/graph-operations"];
 const [OP, CLI, WEB] = ["plugins/platform/operations", "plugins/interface/cli", "plugins/interface/web"];
 const UI = "packages/contracts/ui";
 const UI_S =
-  "alert,element,link,mount,record,route,text,Renderer,HomePage,CollectionPage,ObjectPage,RelationPanel,RelationReference,UiDataBinding,UiComponentNode,UiPageDefinition,UiComponentContext,UiComponentRender,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
+  "alert,element,link,mount,record,route,text,Renderer,HomePage,CollectionPage,ObjectPage,OnboardingPage,RelationPanel,RelationReference,UiDataBinding,UiComponentNode,UiPageDefinition,UiComponentContext,UiComponentRender,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
 const MARKDOWN = "plugins/renderer/markdown";
 const RM = "plugins/renderer/mermaid";
 const K_EX = {
@@ -43,14 +44,14 @@ const GOP_NPM = { zod: "4.6.7" };
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
 const RL_NPM = { likec4: "1.59.4" };
 const [MCP, DW, PM] = ["plugins/interface/mcp", "plugins/preset/dev-workspace", "plugins/preset/product-management"];
-const APP_INT = `${K},${API},${CR},${PG},${GS},${GR},${GOP},${OP},${CLI},${WEB},plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,${DW},plugins/preset/product-management`;
+const APP_INT = `${K},${API},${CR},${PG},${GS},${GR},${GOP},${OP},plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/view/onboarding,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,${DW},plugins/preset/product-management`;
 const ER_S = "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,Edge,Node,Snapshot";
 const DW_S =
   "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";
 const PM_S = "PRODUCT_MANAGEMENT_PRESET,productManagement,createProductManagement";
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
 const OP_S =
-  "operations,Operations,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationSchema,OperationSpec,CollectionPresentation";
+  "operations,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationSchema,OperationSpec,CollectionPresentation";
 const CG_S =
   "graph,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage";
 const APP_EX = { entry: `${APP}/src/main.ts`, exports: undefined };
@@ -71,6 +72,7 @@ const SPECS: readonly Spec[] = [
   [WEB, "@madarch/plugin-web", "createWeb", `${API},${CO},${UI}`],
   [ER, "@madarch/entity-runtime", ER_S, EI],
   ...entityPluginSpecs(EI, ER),
+  ...startPluginSpecs(API, CO, UI),
   [MCP, "@madarch/plugin-mcp", "JsonRpcResponse,McpAdapter,mcp,createMcp", `${API},${CO}`],
   [DW, "@madarch/plugin-dev-workspace", DW_S, EI],
   [PM, "@madarch/plugin-product-management", PM_S, EI],
@@ -175,6 +177,4 @@ export function isStorageRef(spec: string, res: string | null): boolean {
   const rp = raw?.startsWith("@types/") ? raw.slice(7) : raw;
   return STORAGE_PKGS.has(npmNameOf(spec)) || (rp !== null && STORAGE_PKGS.has(rp));
 }
-export function isStorageSpecAllowed(pkgDir: string | null, spec: string): boolean {
-  return pkgDir === PG && spec === "pg";
-}
+export const isStorageSpecAllowed = (pkgDir: string | null, spec: string): boolean => pkgDir === PG && spec === "pg";

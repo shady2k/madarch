@@ -23,7 +23,7 @@ void test("empty start without DSN is live, not ready, and stops cleanly", async
 void test("app entrypoint keeps empty start without MADARCH_PG_URL and ignores DATABASE_URL", () => {
   const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: "postgres://invalid:invalid@127.0.0.1:1/none" };
   delete env.MADARCH_PG_URL;
-  const out = execFileSync(process.execPath, ["apps/madarch/src/main.ts"], { env, encoding: "utf8" });
+  const out = execFileSync(process.execPath, ["apps/madarch/src/main.ts", "status"], { env, encoding: "utf8" });
   const health = JSON.parse(out.trim()) as { live: boolean; ready: boolean };
   assert.equal(health.live, true);
   assert.equal(health.ready, true);

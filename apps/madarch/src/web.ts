@@ -8,6 +8,7 @@ import { createProvenanceBadge, provenanceBadgeUi } from "@madarch/plugin-proven
 import { createCollection, collectionUi } from "@madarch/plugin-collection";
 import { createObjectPage, objectPageUi } from "@madarch/plugin-object-page";
 import { createRelations, relationsUi } from "@madarch/plugin-relations";
+import { createOnboarding, onboardingUi } from "@madarch/plugin-onboarding";
 import { createMarkdown, markdownUi } from "@madarch/plugin-markdown";
 import { createMermaidUi, mermaidUi } from "@madarch/plugin-mermaid";
 
@@ -32,6 +33,7 @@ export function workspaceWeb(host: Pick<Host, "health" | "plugins">) {
     collectionUi,
     objectPageUi,
     relationsUi,
+    onboardingUi,
     markdownUi,
     mermaidUi,
   ];
@@ -45,6 +47,7 @@ export function workspaceWeb(host: Pick<Host, "health" | "plugins">) {
     createCollection(),
     createObjectPage(),
     createRelations(),
+    createOnboarding(),
     createMarkdown(),
     createMermaidUi(),
     createWeb(

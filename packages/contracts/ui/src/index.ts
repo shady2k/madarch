@@ -22,6 +22,11 @@ export interface ObjectPage extends CollectionPage {
   readonly renderBlock: Renderer;
   readonly relations?: UiSlots["relations"];
 }
+export interface OnboardingPage {
+  readonly invoke: Invoke;
+  readonly signal: AbortSignal;
+  readonly onReady: () => void;
+}
 export interface RelationPanel {
   readonly outgoing: unknown;
   readonly incoming: unknown;
@@ -74,6 +79,7 @@ export interface UiSlots {
   readonly collection: (page: CollectionPage) => Promise<HTMLElement>;
   readonly object: (page: ObjectPage) => Promise<HTMLElement>;
   readonly relations: (panel: RelationPanel) => HTMLElement;
+  readonly onboarding: (page: OnboardingPage) => Promise<HTMLElement>;
   readonly "renderer.v1": (format: string, source: string, renderBlock: Renderer) => HTMLElement;
   readonly "component.v1": UiComponentRender;
   readonly "page.v1": (
@@ -81,7 +87,7 @@ export interface UiSlots {
     renderComponent: UiComponentContext["renderComponent"],
   ) => HTMLElement | Promise<HTMLElement>;
 }
-type LegacySlot = "home" | "navigation" | "tabs" | "collection" | "object" | "relations";
+type LegacySlot = "home" | "navigation" | "tabs" | "collection" | "object" | "relations" | "onboarding";
 type UiSlot = keyof UiSlots;
 export type UiModule =
   | { [K in LegacySlot]: { readonly slot: K; readonly entry: string } }[LegacySlot]

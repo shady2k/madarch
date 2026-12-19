@@ -1,8 +1,8 @@
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import { alert, element, link, mount, route, text } from "@madarch/contract-ui";
 import { loadSlots, mountWorkspaceTabs, routeComposedPage } from "./slots.ts";
+import { maybeRenderOnboarding, mountChrome } from "./onboarding.ts";
 import { describe, invoke, json } from "./operations-client.ts";
-
 interface PluginInfo {
   readonly id: string;
   readonly description?: string;
@@ -11,7 +11,6 @@ interface PluginInfo {
   readonly requires: readonly string[];
   readonly optional?: readonly string[];
 }
-
 function operationsView(operations: readonly OperationDescriptor[]): HTMLElement {
   const node = element("div");
   node.append(element("h1", "Operations"));
@@ -21,7 +20,6 @@ function operationsView(operations: readonly OperationDescriptor[]): HTMLElement
   }
   return node;
 }
-
 function operationForm(operation: OperationDescriptor, signal: AbortSignal): HTMLElement {
   const form = element("form");
   const label = element("label", "JSON input");
@@ -39,7 +37,6 @@ function operationForm(operation: OperationDescriptor, signal: AbortSignal): HTM
   });
   return form;
 }
-
 async function submitOperation(
   operation: OperationDescriptor,
   input: string,
@@ -58,7 +55,6 @@ async function submitOperation(
     button.disabled = false;
   }
 }
-
 async function pluginsView(signal: AbortSignal): Promise<HTMLElement> {
   const [plugins, health] = await Promise.all([
     json<PluginInfo[]>("/api/plugins", { signal }),
@@ -73,7 +69,6 @@ async function pluginsView(signal: AbortSignal): Promise<HTMLElement> {
   for (const plugin of plugins) node.append(pluginView(plugin));
   return node;
 }
-
 function pluginView(plugin: PluginInfo): HTMLElement {
   const item = element("section", undefined, "record-section");
   item.append(element("h2", plugin.id), element("p", plugin.status));
@@ -83,9 +78,7 @@ function pluginView(plugin: PluginInfo): HTMLElement {
   );
   return item;
 }
-
 const RECORD_VIEWS: ReadonlySet<string | undefined> = new Set(["collection", "operation"]);
-
 function page(
   operations: readonly OperationDescriptor[],
   signal: AbortSignal,
@@ -105,7 +98,6 @@ function page(
   if (!operation) return alert("This operation is unavailable.");
   return view === "collection" ? collectionPage(operation, id, signal, slots) : operationPage(operation, signal);
 }
-
 function collectionPage(
   { name, collection }: OperationDescriptor,
   id: string | undefined,
@@ -121,14 +113,12 @@ function collectionPage(
     alert("Object view is unavailable.")
   );
 }
-
 function operationPage(operation: OperationDescriptor, signal: AbortSignal): HTMLElement {
   const node = element("div");
   node.append(link("Operations", "operations"), element("h1", operation.name), element("p", operation.description));
   node.append(operationForm(operation, signal));
   return node;
 }
-
 function markCurrent(hasHome: boolean): void {
   const [view, name] = route();
   const active =
@@ -140,34 +130,47 @@ function markCurrent(hasHome: boolean): void {
     else item.removeAttribute("aria-current");
   }
 }
+async function renderNext(
+  workspace: Element,
+  operations: readonly OperationDescriptor[],
+  slots: ReturnType<typeof loadSlots>,
+  signal: AbortSignal,
+  onReload: () => void,
+): Promise<void> {
+  const onboard = await maybeRenderOnboarding(operations, slots, signal, onReload);
+  if (!onboard) markCurrent(Boolean(slots.views.home) || slots.pages.has("home"));
+  const next = onboard ?? (await page(operations, signal, slots));
+  if (!signal.aborted) workspace.replaceChildren(next);
+}
 
 async function start(contributions: Parameters<typeof loadSlots>[0]): Promise<void> {
   const workspace = mount("#workspace");
   workspace.replaceChildren(element("p", "Loading workspace…"));
-  const operations = await describe();
   const slots = loadSlots(contributions);
-  const navigation = slots.views.navigation?.(operations);
-  if (navigation && navigation.childElementCount > 0) mount("#navigation").replaceChildren(navigation);
-  else if (navigation) mount("#navigation").append(navigation);
-  await mountWorkspaceTabs(slots, operations, invoke);
+  let operations: readonly OperationDescriptor[] = [];
   let pending: AbortController | undefined;
-  const render = async () => {
+  const render = async (reloadOps = false): Promise<void> => {
     pending?.abort();
     const { signal } = (pending = new AbortController());
     workspace.replaceChildren(element("p", "Loading…"));
     try {
-      markCurrent(Boolean(slots.views.home) || slots.pages.has("home"));
-      const next = await page(operations, signal, slots);
-      if (!signal.aborted) workspace.replaceChildren(next);
+      if (reloadOps) {
+        operations = await describe();
+        mountChrome(operations, slots);
+        await mountWorkspaceTabs(slots, operations, invoke);
+      }
+      await renderNext(workspace, operations, slots, signal, () => {
+        void render(true);
+      });
     } catch (failure) {
       if (!signal.aborted)
         workspace.replaceChildren(alert(failure instanceof Error ? failure.message : "Loading failed."));
     }
   };
   window.addEventListener("hashchange", () => {
-    void render();
+    void render(false);
   });
-  await render();
+  await render(true);
 }
 
 export function boot(contributions: Parameters<typeof loadSlots>[0]): void {

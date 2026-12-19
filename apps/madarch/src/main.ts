@@ -1,3 +1,5 @@
+#!/usr/bin/env bun
+import path from "node:path";
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
 import { workspaceWeb } from "./web.ts";
 import { createKernel } from "@madarch/kernel";
@@ -7,21 +9,27 @@ import { createGraphOperations, graphOperations } from "@madarch/plugin-graph-op
 import { postgresGraphStorage } from "@madarch/plugin-graph-storage";
 import { createOperations } from "@madarch/plugin-operations";
 import { createPostgres } from "@madarch/plugin-postgres";
+import { createWorkspaceStore } from "@madarch/plugin-workspace";
 import { buildEntityWiring, buildSeedRows } from "./entities.ts";
 import { readHost, type Host } from "./host.ts";
 import { createMemoryGraphStorage } from "./memory-graph.ts";
-
+import {
+  buildStartWiring,
+  isServeInvocation,
+  openBrowser,
+  parseServeArgs,
+  resolveServerUrl,
+  resolveStateDir,
+} from "./start-flow.ts";
 type AppKernel = ReturnType<typeof createKernel>;
 type ObsListener = Parameters<AppKernel["observability"]["logs"]["subscribe"]>[0];
 type GraphMode = "none" | "memory" | "postgres";
-
 function resolveGraphMode(pgUrl: string | undefined, graphEnv: string | undefined): GraphMode {
   const wantMemory = graphEnv === "memory";
   if (pgUrl && wantMemory) throw new Error("Cannot combine MADARCH_PG_URL with MADARCH_GRAPH=memory");
   if (pgUrl) return "postgres";
   return wantMemory ? "memory" : "none";
 }
-
 function lazyObservability(getKernel: () => AppKernel) {
   return {
     logger: (traceId: string, spanId: string) => getKernel().observability.logger(traceId, spanId),
@@ -29,7 +37,6 @@ function lazyObservability(getKernel: () => AppKernel) {
     metric: (name: string) => getKernel().observability.metric(name),
   };
 }
-
 function buildGraphWiring(host: Host, mode: "memory" | "postgres") {
   const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
     graphId: ctx.workspaceId,
@@ -56,9 +63,7 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres") {
     opReads: [graphOperations.name, ...entities.opReads],
   };
 }
-
 const EMPTY_WIRING = { plugins: [], providers: [], grants: {}, opReads: [] as string[] };
-
 function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode): AppKernel {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => {
@@ -66,9 +71,11 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     return holder.kernel;
   };
   const g = graphMode === "none" ? EMPTY_WIRING : buildGraphWiring(host, graphMode);
+  const start = buildStartWiring(host, process.env);
   const plugins = [
     ...g.plugins,
-    createOperations({ host, providers: g.providers }),
+    ...start.plugins,
+    createOperations({ host, providers: [...g.providers, ...start.providers] }),
     createCli({ health: () => getKernel().health(), observability: lazyObservability(getKernel) }),
     ...rendererPlugins(),
     ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
@@ -84,9 +91,10 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     plugins,
     grants: {
       ...g.grants,
+      ...start.grants,
       ...web?.grants,
       ...rendererGrants,
-      operations: { read: g.opReads, provide: ["operations.v1"] },
+      operations: { read: [...g.opReads, ...start.opReads], provide: ["operations.v1"] },
       cli: { read: ["operations.v1"], provide: [cli.name] },
       ...(pgUrl ? { postgres: { read: [], provide: ["storage.v1"] } } : {}),
     },
@@ -101,15 +109,21 @@ function formatOutput(result: { readonly format?: "text"; readonly output: unkno
 }
 
 async function serveApp(args: readonly string[], pgUrl: string | undefined, graphMode: GraphMode): Promise<void> {
-  if (args.length > 1) {
-    console.log("Usage: madarch serve (MADARCH_WEB_PORT, MADARCH_WEB_HOST, MADARCH_WEB_ORIGIN)");
-    process.exitCode = args.length === 2 && args[1] === "--help" ? 0 : 1;
+  const parsed = parseServeArgs(args);
+  if (parsed.help || parsed.invalid) {
+    console.log("Usage: madarch [serve] [--no-open] (MADARCH_WEB_PORT, MADARCH_WEB_HOST, MADARCH_WEB_ORIGIN)");
+    process.exitCode = parsed.help ? 0 : 1;
     return;
   }
-  const kernel = compose(readHost(process.env), pgUrl, true, graphMode);
+  const store = createWorkspaceStore(path.join(resolveStateDir(process.env), "workspaces.json"));
+  const host = readHost(process.env, true, store.lastWorkspaceId() ?? "");
+  const kernel = compose(host, pgUrl, true, graphMode);
   try {
     await kernel.start();
     if (!kernel.health().ready) throw new Error("Web host failed to start");
+    const url = resolveServerUrl(process.env);
+    console.log(`madarch listening at ${url}`);
+    if (parsed.open) openBrowser(url);
     await waitForShutdown();
   } finally {
     await kernel.stop();
@@ -147,7 +161,7 @@ async function runApp(args: readonly string[]): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  if (args[0] === "serve") return serveApp(args, pgUrl, graphMode);
+  if (isServeInvocation(args)) return serveApp(args, pgUrl, graphMode);
   return runCliApp(args, pgUrl, graphMode);
 }
 

@@ -206,7 +206,7 @@ void test("migrate applies once atomically with narrow tx wrapper and rejects ch
 });
 
 void test("app entrypoint starts ready with MADARCH_PG_URL and closes cleanly", () => {
-  const out = execFileSync(process.execPath, ["apps/madarch/src/main.ts"], {
+  const out = execFileSync(process.execPath, ["apps/madarch/src/main.ts", "status"], {
     env: { ...process.env, MADARCH_PG_URL: PG_URL },
     encoding: "utf8",
   });

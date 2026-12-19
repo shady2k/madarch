@@ -9,8 +9,28 @@ export interface HostAccess {
 
 export interface Host {
   current(): HostAccess;
-  subscribe(listener: () => void): () => void;
+  subscribe(listener: (change?: { readonly workspaceId?: string; readonly principalId?: string }) => void): () => void;
+  setWorkspace(workspaceId: string): void;
 }
+
+const LOCAL_PERMISSIONS = Object.freeze([
+  "workspace.read",
+  "workspace.write",
+  "marketplace.read",
+  "marketplace.write",
+  "graph.read",
+  "graph.apply",
+  "task.read",
+  "task.write",
+  "adr.read",
+  "adr.write",
+  "diagram.read",
+  "diagram.write",
+  "component.read",
+  "component.write",
+  "dev.read",
+  "dev.write",
+]);
 
 const isNonEmpty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -26,6 +46,11 @@ function parsePermissions(value: unknown): readonly string[] | undefined {
   return Object.freeze(out);
 }
 
+function parseWorkspaceId(value: unknown): string | undefined {
+  if (value === undefined || value === "") return "";
+  return typeof value === "string" ? value.trim() : undefined;
+}
+
 function parseAccess(raw: string, signal: AbortSignal): HostAccess | undefined {
   let parsed: unknown;
   try {
@@ -35,12 +60,13 @@ function parseAccess(raw: string, signal: AbortSignal): HostAccess | undefined {
   }
   if (!isRecord(parsed) || !isRecord(parsed.principal)) return undefined;
   const principalId = parsed.principal.id;
+  const workspaceId = parseWorkspaceId(parsed.workspaceId);
   const permissions = parsePermissions(parsed.permissions);
-  if (!isNonEmpty(principalId) || !isNonEmpty(parsed.workspaceId) || !isNonEmpty(parsed.revision) || !permissions)
+  if (!isNonEmpty(principalId) || workspaceId === undefined || !isNonEmpty(parsed.revision) || !permissions)
     return undefined;
   return Object.freeze({
     principal: Object.freeze({ id: principalId.trim() }),
-    workspaceId: parsed.workspaceId.trim(),
+    workspaceId,
     revision: parsed.revision.trim(),
     permissions,
     opaque: undefined,
@@ -48,17 +74,46 @@ function parseAccess(raw: string, signal: AbortSignal): HostAccess | undefined {
   });
 }
 
-export function readHost(env: NodeJS.ProcessEnv): Host {
-  const signal = new AbortController().signal;
-  const empty: HostAccess = Object.freeze({
-    principal: Object.freeze({ id: "" }),
-    workspaceId: "",
-    revision: "",
-    permissions: Object.freeze([]),
+function defaultAccess(interactive: boolean, initialWorkspaceId: string, signal: AbortSignal): HostAccess {
+  if (!interactive) {
+    return Object.freeze({
+      principal: Object.freeze({ id: "" }),
+      workspaceId: "",
+      revision: "",
+      permissions: Object.freeze([]),
+      opaque: undefined,
+      signal,
+    });
+  }
+  return Object.freeze({
+    principal: Object.freeze({ id: "local" }),
+    workspaceId: initialWorkspaceId,
+    revision: "1",
+    permissions: LOCAL_PERMISSIONS,
     opaque: undefined,
     signal,
   });
+}
+
+export function readHost(env: NodeJS.ProcessEnv, interactive = false, initialWorkspaceId = ""): Host {
+  const signal = new AbortController().signal;
   const raw = env.MADARCH_HOST_ACCESS?.trim();
-  const access = raw ? (parseAccess(raw, signal) ?? empty) : empty;
-  return { current: () => access, subscribe: () => () => {} };
+  const fallback = defaultAccess(interactive, initialWorkspaceId, signal);
+  let current = raw ? (parseAccess(raw, signal) ?? defaultAccess(false, "", signal)) : fallback;
+  const listeners = new Set<(change?: { readonly workspaceId?: string; readonly principalId?: string }) => void>();
+  return {
+    current: () => current,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    setWorkspace(workspaceId) {
+      const prev = current.workspaceId;
+      if (prev === workspaceId) return;
+      current = Object.freeze({ ...current, workspaceId });
+      for (const listener of listeners) listener({ workspaceId: prev });
+    },
+  };
 }

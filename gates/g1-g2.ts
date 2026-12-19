@@ -1,5 +1,6 @@
 import path from "node:path";
 import ts from "typescript";
+import { NODE_BUILTINS, NODE_BUILTIN_DIRS } from "./entity-policy.ts";
 import * as P from "./policy.ts";
 import type { PackagePolicy } from "./policy.ts";
 import * as S from "./scan.ts";
@@ -45,10 +46,9 @@ function externalPkg(spec: string, res: string | null): string {
   const specPkg = P.npmNameOf(spec);
   return raw === `@types/${specPkg}` ? specPkg : (raw ?? specPkg);
 }
-const ARCHIFY_BUILTINS = new Set(["node:fs", "node:path", "node:os", "node:child_process", "node:url"]);
 const isAllowedNodeBuiltin = (pol: PackagePolicy, f: string, spec: string): boolean =>
   (spec === "node:async_hooks" && f === "packages/kernel/src/tracing.ts") ||
-  (pol.dir === "plugins/renderer/archify" && ARCHIFY_BUILTINS.has(spec));
+  (NODE_BUILTIN_DIRS.has(pol.dir) && NODE_BUILTINS.has(spec));
 function checkExternal(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, res: string | null, ln: number): void {
   if (isAllowedNodeBuiltin(pol, f, spec)) return;
   if (P.isSdkOrContract(pol.dir) && `${spec} ${res ?? ""}`.includes("cordis")) {

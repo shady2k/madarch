@@ -67,6 +67,16 @@ module.exports = {
       `^(${own("plugins/platform/operations")}|${API}|packages/contracts/operations/src/index\\.ts$)`,
     ),
     b(
+      "plugin-workspace-boundary",
+      "^plugins/platform/workspace/",
+      `^(${own("plugins/platform/workspace")}|${API}|packages/contracts/operations/src/index\\.ts$|(?:node:)?(fs|path)$)`,
+    ),
+    b(
+      "plugin-marketplace-boundary",
+      "^plugins/platform/marketplace/",
+      `^(${own("plugins/platform/marketplace")}|${API}|packages/contracts/operations/src/index\\.ts$|(?:node:)?(fs|path|url)$)`,
+    ),
+    b(
       "plugin-cli-boundary",
       "^plugins/interface/cli/",
       `^(${own("plugins/interface/cli")}|${API}|packages/contracts/operations/src/index\\.ts$|${NM}commander($|/))`,
@@ -119,7 +129,7 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph)|data/graph|data/graph-operations|platform/operations|interface/(cli|web)|nav/sidebar|ui/(space-switcher|search|tabs|provenance-badge)|view/(home|collection|object-page|relations)|renderer/(markdown|mermaid|likec4|archify)|entity/(task|requirement|use-case|milestone|adr|diagram|component)|preset/(dev-workspace|product-management))/src/index\\.ts$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph)|data/graph|data/graph-operations|platform/(operations|workspace|marketplace)|interface/(cli|web)|nav/sidebar|ui/(space-switcher|search|tabs|provenance-badge)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify)|entity/(task|requirement|use-case|milestone|adr|diagram|component)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path)$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(
