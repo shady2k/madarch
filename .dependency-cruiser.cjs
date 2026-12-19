@@ -54,9 +54,14 @@ module.exports = {
       `^(${own("plugins/graph-operations")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$|${NM}zod($|/))`,
     ),
     b(
+      "plugin-cli-boundary",
+      "^plugins/cli/",
+      `^(${own("plugins/cli")}|${API}|packages/contracts/operations/src/index\\.ts$)`,
+    ),
+    b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|plugins/(postgres|typegraph|operations)/src/index\\.ts$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|plugins/(postgres|typegraph|operations|graph-operations|cli)/src/index\\.ts$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/postgres/", "pg"),
     err(

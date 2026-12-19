@@ -11,6 +11,7 @@ const [OP, OPI, GOP] = [
   "plugins/graph-operations/src/internal.ts",
 ];
 const [GOPI, PGI] = ["plugins/graph-operations/src/index.ts", "plugins/postgres/src/index.ts"];
+const [CLI, CLII] = ["plugins/cli/src/internal.ts", "plugins/cli/src/index.ts"];
 const [APP, API, PGP] = [
   "apps/madarch/src/main.ts",
   "packages/plugin-api/src/index.ts",
@@ -30,6 +31,7 @@ const IGR = 'import type { Graph } from "@madarch/contract-graph"; export type T
 const IOP = 'import type { Operations } from "@madarch/contract-operations"; export type T = Operations;';
 const IGOP = 'import { createGraphOperations } from "@madarch/plugin-graph-operations"; void createGraphOperations;';
 const IOPS = 'import { createOperations } from "@madarch/plugin-operations"; void createOperations;';
+const ICLI = 'import { createCli } from "@madarch/plugin-cli"; void createCli;';
 const IPG = 'import { createPostgres } from "@madarch/plugin-postgres"; void createPostgres;';
 const IK = 'import { createKernel } from "@madarch/kernel"; void createKernel;';
 const TAPI = 'import type { ServiceToken } from "@madarch/plugin-api"; export type Storage = ServiceToken<string>;';
@@ -57,6 +59,11 @@ const MATRIX: Array<[string, string, string, string, string]> = [
   [GOP, IGR, GOP, IST, PB],
   [GOP, IOP, GOP, IPG, PB],
   [GOP, IGR, GOP, IOPS, PB],
+  [CLI, IOP, CLI, IGR, PB],
+  [CLI, IOP, CLI, IST, PB],
+  [CLI, IOP, CLI, IOPS, PB],
+  [CLI, IOP, CLI, IGOP, PB],
+  [CLII, "export function createCli(): void {}", CLII, "export function createCliForTest(): void {}", PS],
   [API, "export type Disposable = () => void;", API, ABAD, PB],
   [APP, IK, APP, "export const leaked = 1;", PS],
   [PGI, "export function createPostgres(): void {}", PGI, "export function createPostgresForTest(): void {}", PS],
@@ -103,6 +110,14 @@ const DEP_CASES: DepCase[] = [
   [{ [OP]: `${IOP}\n` }, { [OP]: `${IGOP}\n` }, "plugins", [PB, "plugins-isolated", OP, GOPI]],
   [{ [GOP]: `${IGR}\n` }, { [GOP]: `${IOPS}\n` }, "plugins", [PB, "plugins-isolated", GOP, OPI]],
   nmCase("graph-operations", "zod", "operations", "zod", "plugin-operations-boundary"),
+  [{ [CLI]: `${IOP}\n` }, { [CLI]: `${IGR}\n` }, "plugins", [PB, "plugin-cli-boundary", CLI, GR]],
+  [{ [CLI]: `${IOP}\n` }, { [CLI]: `${IST}\n` }, "plugins", [PB, "plugin-cli-boundary", CLI, ST]],
+  [{ [CLI]: `${IOP}\n` }, { [CLI]: `${IOPS}\n` }, "plugins", [PB, "plugins-isolated", CLI, OPI]],
+  [{ [CLI]: `${IOP}\n` }, { [CLI]: `${IGOP}\n` }, "plugins", [PB, "plugins-isolated", CLI, GOPI]],
+  nmCase("postgres", "pg", "cli", "pg", "no-storage-deps-pg"),
+  nmCase("graph-operations", "zod", "cli", "zod", "plugin-cli-boundary"),
+  [{ [APP]: `${ICLI}\n` }, { [APP]: `${IST}\n` }, "apps", [PB, "apps-madarch-boundary", APP, ST]],
+  [{ [APP]: `${IGOP}\n` }, { [APP]: `${IGR}\n` }, "apps", [PB, "apps-madarch-boundary", APP, GR]],
 ];
 function depPair([pf, ff, dir, [gRule, dcRule, from, to]]: DepCase): number {
   return H.runPair(

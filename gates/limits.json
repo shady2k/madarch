@@ -13,7 +13,8 @@
     "plugins/postgres": 450,
     "plugins/typegraph": 1150,
     "plugins/operations": 400,
-    "plugins/graph-operations": 400
+    "plugins/graph-operations": 400,
+    "plugins/cli": 300
   },
   "kernelFileLimits": {
     "bootstrap.ts": 60,
@@ -39,6 +40,7 @@
     "plugins/typegraph": ["@nicia-ai/typegraph@0.76.0", "drizzle-orm@0.45.4", "zod@4.6.7"],
     "plugins/operations": [],
     "plugins/graph-operations": ["zod@4.6.7"],
+    "plugins/cli": [],
     "apps/madarch": [],
     "rootDev": [
       "@eslint/js@9.39.2",

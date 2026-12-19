@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@madarch/kernel": "workspace:*"
+    "@madarch/kernel": "workspace:*",
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/plugin-operations": "workspace:*",
+    "@madarch/plugin-graph-operations": "workspace:*",
+    "@madarch/plugin-cli": "workspace:*"
   }
 }

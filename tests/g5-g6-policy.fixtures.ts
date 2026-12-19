@@ -32,6 +32,7 @@ function runPackageLimitPairs(): number {
     ["plugins/typegraph", 1150, ".ts"],
     ["plugins/operations", 400, ".ts"],
     ["plugins/graph-operations", 400, ".ts"],
+    ["plugins/cli", 300, ".ts"],
   ];
   const cs = "packages/contracts/storage";
   const n = pkgs.reduce(
@@ -51,9 +52,9 @@ function runPackageLimitPairs(): number {
   );
 }
 function runClosedDepPairs(): number {
-  const [pgP, tgP, opP, gopP, evP] = "postgres,typegraph,operations,graph-operations,evil"
+  const [pgP, tgP, opP, gopP, cliP, evP] = "postgres,typegraph,operations,graph-operations,cli,evil"
     .split(",")
-    .map((p) => `plugins/${p}/package.json`) as [string, string, string, string, string];
+    .map((p) => `plugins/${p}/package.json`) as [string, string, string, string, string, string];
   const rootPkg = H.copyBase({})["package.json"] ?? "{}";
   const rows: Array<[string, string, string]> = [
     [pgP, dep({ "@madarch/contract-storage": "workspace:*" }), dep({ "@madarch/kernel": "workspace:*" })],
@@ -64,6 +65,9 @@ function runClosedDepPairs(): number {
     [opP, dep({ "@madarch/contract-operations": "workspace:*" }), dep({ "@madarch/contract-graph": "workspace:*" })],
     [opP, dep({}), dep({ zod: "4.6.7" })],
     [gopP, dep({ zod: "4.6.7" }), dep({ zod: "4.6.8" })],
+    [cliP, dep({ "@madarch/contract-operations": "workspace:*" }), dep({ "@madarch/contract-graph": "workspace:*" })],
+    [cliP, dep({ "@madarch/contract-operations": "workspace:*" }), dep({ "@madarch/contract-storage": "workspace:*" })],
+    [cliP, dep({}), dep({ zod: "4.6.7" })],
     ["package.json", rootPkg, rootPkg.replace("9.39.2", "^9.39.2")],
   ];
   return rows.reduce(
