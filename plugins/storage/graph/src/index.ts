@@ -6,7 +6,7 @@ import {
   type Justification,
   type Scope,
 } from "@madarch/contract-graph";
-import { storage, type Storage } from "@madarch/contract-storage";
+import { MigrationChecksumMismatchError, storage, type Storage } from "@madarch/contract-storage";
 import type { Plugin } from "@madarch/plugin-api";
 import * as SQL from "./statements.ts";
 
@@ -90,10 +90,8 @@ export function createPostgresGraphStorage(): Plugin {
           await tx.query(SQL.CREATE_RECEIPTS_DDL);
         });
       } catch (error) {
-        if (error instanceof Error && error.message.startsWith("Migration checksum mismatch:")) {
-          throw new Error(error.message);
-        }
-        throw new Error("Graph storage migration failed");
+        if (error instanceof MigrationChecksumMismatchError) throw error;
+        throw new Error("Graph storage migration failed", { cause: error });
       }
       ctx.provide(graphStorage, createPgGraphStorage(svc));
     },

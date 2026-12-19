@@ -1,3 +1,4 @@
+import { runTokenBoundaryFixtures } from "./token-boundary.fixtures.ts";
 import { runAppsBoundaryFixtures } from "./apps-boundary.fixtures.ts";
 import { runG1ToG4Fixtures } from "./g1-g4.fixtures.ts";
 import { runG5AndG6Fixtures } from "./g5-g6.fixtures.ts";
@@ -9,3 +10,4 @@ if (totalPairs === 0 || g5AndG6.guards === 0) throw new Error("Fixtures did not 
 console.log(`All ${String(totalPairs)} paired G1-G6 fixtures passed (${String(g5AndG6.guards)} parse-error guard)`);
 
 runAppsBoundaryFixtures();
+runTokenBoundaryFixtures();

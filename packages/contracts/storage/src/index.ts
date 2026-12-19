@@ -19,4 +19,12 @@ export interface Storage {
   migrate(id: string, checksum: string, work: (tx: StorageTransaction) => Promise<void>): Promise<void>;
 }
 
+export class MigrationChecksumMismatchError extends Error {
+  readonly code = "MIGRATION_CHECKSUM_MISMATCH";
+
+  constructor(readonly migrationId: string) {
+    super(`Migration checksum mismatch: ${migrationId}`);
+  }
+}
+
 export const storage: ServiceToken<Storage> = { name: "storage.v1" };
