@@ -4,5 +4,9 @@
   "type": "module",
   "exports": {
     ".": "./src/bootstrap.ts"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "4.2.1",
+    "@madarch/plugin-api": "workspace:*"
   }
 }

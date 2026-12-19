@@ -1,0 +1,123 @@
+import { Context } from "@deepseek-ai/cordis";
+import type { Plugin, PluginContext, ServiceToken, Disposable } from "@madarch/plugin-api";
+import { requireCapability } from "./capabilities.ts";
+
+type Fiber = ReturnType<Context["plugin"]>;
+interface Entry {
+  fiber: Fiber;
+  cleanup?: Promise<void>;
+  active: boolean;
+}
+
+function tracked(ctx: Context, setup: Parameters<PluginContext["effect"]>[0]): Disposable {
+  let cleanup: Promise<void> | undefined;
+  let requested: Promise<void> | undefined;
+  const wrap =
+    (release: Disposable): Disposable =>
+    () =>
+      (cleanup ??= Promise.resolve(release()));
+  const dispose = ctx.effect(() => {
+    const result = setup();
+    return result instanceof Promise ? result.then(wrap) : wrap(result);
+  });
+  return () => (requested ??= Promise.resolve(dispose()).then(() => cleanup));
+}
+
+function contextFor(ctx: Context, plugin: Plugin): PluginContext {
+  return {
+    get: <T>(token: ServiceToken<T>): T | undefined => {
+      requireCapability(plugin.manifest, token.name, "read");
+      return ctx.get(token.name) as T | undefined;
+    },
+    provide: <T>(token: ServiceToken<T>, value: T): Disposable => {
+      requireCapability(plugin.manifest, token.name, "provide");
+      return tracked(ctx, () => ctx.provide(token.name, value));
+    },
+    effect: (setup): Disposable => tracked(ctx, setup),
+  };
+}
+
+export class Composition {
+  private readonly root = new Context();
+  private readonly fibers = new Map<string, Entry>();
+  private readonly operations = new Map<string, Promise<void>>();
+  private stopped = false;
+
+  private dispose(entry: Entry): Promise<void> {
+    entry.cleanup ??= Promise.resolve(entry.fiber.dispose());
+    return entry.cleanup;
+  }
+
+  start(plugin: Plugin): Promise<void> {
+    const id = plugin.manifest.id;
+    const previous = this.operations.get(id) ?? Promise.resolve();
+    const operation = previous
+      .catch(() => {})
+      .then(async () => {
+        if (this.stopped) return;
+        const old = this.fibers.get(id);
+        if (old) await this.dispose(old);
+        if (this.isStopped()) return;
+        let active = false;
+        const fiber = this.root.plugin({
+          inject: [...plugin.manifest.requires],
+          apply: async (ctx: Context) => {
+            await plugin.setup(contextFor(ctx, plugin));
+            ctx.effect(() => () => {
+              active = false;
+            });
+            active = true;
+          },
+        });
+        this.fibers.set(id, {
+          fiber,
+          get active() {
+            return active;
+          },
+        });
+        await fiber.await();
+      });
+    this.operations.set(id, operation);
+    void operation.then(
+      () => {
+        this.forget(id, operation);
+      },
+      () => {
+        this.forget(id, operation);
+      },
+    );
+    return operation;
+  }
+
+  private forget(id: string, operation: Promise<void>): void {
+    if (this.operations.get(id) === operation) this.operations.delete(id);
+  }
+
+  private isStopped(): boolean {
+    return this.stopped;
+  }
+
+  async settle(): Promise<void> {
+    do {
+      for (const { fiber } of this.fibers.values()) await fiber.await();
+    } while ([...this.fibers.values()].some(({ fiber }) => Boolean(fiber.inertia)));
+  }
+
+  ready(): boolean {
+    return (
+      !this.stopped &&
+      !this.operations.size &&
+      this.fibers.size > 0 &&
+      [...this.fibers.values()].every(({ active }) => active)
+    );
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    await Promise.allSettled(this.operations.values());
+    const fibers = [...this.fibers.values()].reverse();
+    const results = await Promise.allSettled(fibers.map(async (entry) => this.dispose(entry)));
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed?.status === "rejected") throw failed.reason as unknown;
+  }
+}

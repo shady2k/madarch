@@ -1,5 +1,8 @@
 {
   "name": "@madarch/app",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@madarch/kernel": "workspace:*"
+  }
 }
