@@ -1,5 +1,5 @@
-import type { Plugin, PluginContext } from "@madarch/plugin-api";
-import { graph } from "@madarch/contract-graph";
+import type { Plugin } from "@madarch/plugin-api";
+import { graph, graphStorage } from "@madarch/contract-graph";
 import type {
   Change,
   Graph,
@@ -151,16 +151,13 @@ function createBackend(storage: GraphStorage): Graph {
   };
 }
 
-type GraphStorageSource =
-  | GraphStorage
-  | { readonly requires: readonly string[]; open(ctx: PluginContext): Promise<GraphStorage> };
-
-export function createGraph(source: GraphStorageSource): Plugin {
-  const isOpen = "open" in source;
+export function createGraph(): Plugin {
   return {
-    manifest: { id: "system.graph", requires: isOpen ? [...source.requires] : [], provides: [graph.name] },
-    async setup(ctx) {
-      ctx.provide(graph, createBackend(isOpen ? await source.open(ctx) : source));
+    manifest: { id: "system.graph", requires: [graphStorage.name], provides: [graph.name] },
+    setup(ctx) {
+      const store = ctx.get(graphStorage);
+      if (!store) throw new Error("Graph storage service unavailable");
+      ctx.provide(graph, createBackend(store));
     },
   };
 }

@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import {
   graph,
+  graphStorage,
   type ApplyOutcome,
   type GraphStorage,
   type GraphTransaction,
@@ -21,19 +23,15 @@ interface Hooks {
 
 function deferred() {
   let release = () => {};
-  const promise = new Promise<void>((r) => {
-    release = r;
-  });
+  const promise = new Promise<void>((r) => (release = r));
   return { promise, release };
 }
-
 function mergeMap<V>(target: Map<string, Map<string, V>>, id: string, pending: Map<string, V>): void {
   if (pending.size === 0) return;
   const inner = target.get(id) ?? new Map<string, V>();
   target.set(id, inner);
   for (const [k, v] of pending) inner.set(k, v);
 }
-
 function makeTx(
   cRows: Map<string, Justification> | undefined,
   cRecs: Map<string, string> | undefined,
@@ -59,26 +57,27 @@ function makeTx(
     },
   };
 }
-
 const resolveScope = (c: OperationContext): Scope => ({
   graphId: c.workspaceId,
   subject: c.principal.id,
   revision: c.revision,
 });
-
 function hostFixture() {
   const s = { graphId: "a", subject: "alice", rev: "1", perms: ["graph.read", "graph.apply"], expired: false };
-  const ctrl = new AbortController();
-  const listeners = new Set<() => void>();
+  const [ctrl, listeners] = [new AbortController(), new Set<() => void>()];
   const notify = () => {
     for (const l of [...listeners]) l();
   };
-  const subscribe = (l: () => void) => (
-    listeners.add(l),
-    () => {
+  const subscribe = (l: () => void) => {
+    listeners.add(l);
+    return () => {
       listeners.delete(l);
-    }
-  );
+    };
+  };
+  const update = (patch: Partial<typeof s>) => {
+    Object.assign(s, patch);
+    notify();
+  };
   const current = () => ({
     principal: { id: s.subject },
     workspaceId: s.graphId,
@@ -91,20 +90,16 @@ function hostFixture() {
     host: { current, subscribe },
     onAccessChange: subscribe,
     setGraph: (id: string) => {
-      s.graphId = id;
-      notify();
+      update({ graphId: id });
     },
     setExpired: (expired: boolean) => {
-      s.expired = expired;
-      notify();
+      update({ expired });
     },
   };
 }
-
 function createMemoryStorage(hooks: Hooks = {}): GraphStorage {
   const queues = new Map<string, Promise<void>>();
-  const rows = new Map<string, Map<string, Justification>>();
-  const receipts = new Map<string, Map<string, string>>();
+  const [rows, receipts] = [new Map<string, Map<string, Justification>>(), new Map<string, Map<string, string>>()];
   return {
     async transaction(scope, signal, work): Promise<ApplyOutcome> {
       const prev = queues.get(scope.graphId) ?? Promise.resolve();
@@ -112,8 +107,7 @@ function createMemoryStorage(hooks: Hooks = {}): GraphStorage {
       queues.set(scope.graphId, next.promise);
       await prev;
       try {
-        const pRows = new Map<string, Justification>();
-        const pRecs = new Map<string, string>();
+        const [pRows, pRecs] = [new Map<string, Justification>(), new Map<string, string>()];
         await work(makeTx(rows.get(scope.graphId), receipts.get(scope.graphId), pRows, pRecs));
         if (hooks.onBeforeCommit) await hooks.onBeforeCommit();
         if (signal.aborted) return { outcome: "rolled_back" };
@@ -132,11 +126,17 @@ function createMemoryStorage(hooks: Hooks = {}): GraphStorage {
     },
   };
 }
-
 function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks) {
+  const store: Plugin = {
+    manifest: { id: "graph-storage-test", requires: [], provides: [graphStorage.name] },
+    setup: (ctx) => {
+      ctx.provide(graphStorage, createMemoryStorage(hooks));
+    },
+  };
   return createKernel({
     plugins: [
-      createGraph(createMemoryStorage(hooks)),
+      store,
+      createGraph(),
       createGraphOperations({ resolveScope, onAccessChange: f.onAccessChange }),
       createOperations({
         host: f.host,
@@ -144,13 +144,13 @@ function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks) {
       }),
     ],
     grants: {
-      "system.graph": { provide: [graph.name] },
+      "graph-storage-test": { read: [], provide: [graphStorage.name] },
+      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
       "graph-operations": { read: [graph.name], provide: [graphOperations.name] },
       operations: { read: [graphOperations.name], provide: [operations.name] },
     },
   });
 }
-
 const sup = (id: string, fact: unknown, validFrom: string) => ({ kind: "support", value: { id, fact, validFrom } });
 const rev = (id: string, revokedAt: string) => ({ kind: "revoke", value: { id, revokedAt } });
 const T0 = "2026-01-01T00:00:00Z";
@@ -169,7 +169,6 @@ const BAD_CALLS: Array<[string, Record<string, unknown>]> = [
   ],
   ["graph.apply", { requestId: "1", changes: [{ kind: "revoke", value: { id: "j1", validFrom: T0 } }] }],
 ];
-
 void test("graph operations enforce strict input, graph isolation, asOf history, and targeted revoke", async () => {
   const f = hostFixture();
   const kernel = makeStack(f);

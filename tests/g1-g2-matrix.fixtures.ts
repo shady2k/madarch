@@ -4,10 +4,12 @@ import * as H from "./harness.ts";
 
 const [ST, GR] = ["packages/contracts/storage/src/index.ts", "packages/contracts/graph/src/index.ts"];
 const [SEC, STP] = ["packages/contracts/storage/src/secret.ts", "packages/contracts/storage/package.json"];
-const [PG, GS, GSI, G, GOP] = [
+const [PG, GS, GSI, GM, GMI, G, GOP] = [
   "plugins/storage/postgres/src/internal.ts",
   "plugins/storage/graph/src/internal.ts",
   "plugins/storage/graph/src/index.ts",
+  "plugins/storage/graph-memory/src/internal.ts",
+  "plugins/storage/graph-memory/src/index.ts",
   "plugins/data/graph/src/internal.ts",
   "plugins/data/graph-operations/src/internal.ts",
 ];
@@ -17,6 +19,7 @@ const [OP, OPI, PGI] = [
   "plugins/storage/postgres/src/index.ts",
 ];
 const [CLI, CLII] = ["plugins/interface/cli/src/internal.ts", "plugins/interface/cli/src/index.ts"];
+const [RR, RRI] = ["plugins/renderer/registry/src/internal.ts", "plugins/renderer/registry/src/index.ts"];
 const [APP, API, PGP] = [
   "apps/madarch/src/main.ts",
   "packages/plugin-api/src/index.ts",
@@ -37,7 +40,11 @@ const IOP = 'import type { Operations } from "@madarch/contract-operations"; exp
 const IOPS = 'import { createOperations } from "@madarch/plugin-operations"; void createOperations;';
 const ICLI = 'import { createCli } from "@madarch/plugin-cli"; void createCli;';
 const IPG = 'import { createPostgres } from "@madarch/plugin-postgres"; void createPostgres;';
-const IGS = 'import { postgresGraphStorage } from "@madarch/plugin-graph-storage"; void postgresGraphStorage;';
+const IGS =
+  'import { createPostgresGraphStorage } from "@madarch/plugin-graph-storage"; void createPostgresGraphStorage;';
+const IGM = 'import { createMemoryGraphStorage } from "@madarch/plugin-graph-memory"; void createMemoryGraphStorage;';
+const IRR =
+  'import { createRendererRegistryPlugin } from "@madarch/plugin-renderer-registry"; void createRendererRegistryPlugin;';
 const IK = 'import { createKernel } from "@madarch/kernel"; void createKernel;';
 const TAPI = 'import type { ServiceToken } from "@madarch/plugin-api"; export type Storage = ServiceToken<string>;';
 const VAPI = 'import { Plugin } from "@madarch/plugin-api"; export type Storage = Plugin;';
@@ -69,7 +76,31 @@ const MATRIX: Array<[string, string, string, string, string]> = [
   [APP, IK, APP, "export const leaked = 1;", PS],
   [PGI, "export function createPostgres(): void {}", PGI, "export function createPostgresForTest(): void {}", PS],
   [PGI, D_OK, PGI, D_BAD, PS],
-  [GSI, "export const postgresGraphStorage = 1;", GSI, "export const postgresGraphStorage = 1, extra = 2;", PS],
+  [
+    GSI,
+    "export function createPostgresGraphStorage(): void {}",
+    GSI,
+    "export function createPostgresGraphStorageForTest(): void {}",
+    PS,
+  ],
+  [
+    GMI,
+    "export function createMemoryGraphStorage(): void {}",
+    GMI,
+    "export function createMemoryGraphStorageForTest(): void {}",
+    PS,
+  ],
+  [GM, IGR, GM, IST, PB],
+  [APP, IGM, APP, IGR, PB],
+  [
+    RRI,
+    "export function createRendererRegistryPlugin(): void {}",
+    RRI,
+    "export function createRendererRegistry(): void {}",
+    PS,
+  ],
+  [RR, 'import type { Renderer } from "@madarch/contract-renderer"; export type T = Renderer;', RR, IST, PB],
+  [APP, IRR, APP, IST, PB],
   [GS, IST, PG, IGR, PB],
   [GS, IGR, GS, IPG, PB],
   [GS, IST, GS, 'import "pg";', ED],

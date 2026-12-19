@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   graph,
+  graphStorage,
   type ApplyOutcome,
   type Graph,
   type GraphStorage,
@@ -10,7 +11,8 @@ import {
   type Scope,
 } from "../packages/contracts/graph/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
-import type { PluginContext } from "../packages/plugin-api/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 
 const scope: Scope = { graphId: "g", subject: "s", revision: "1" };
 const signal = new AbortController().signal;
@@ -123,16 +125,21 @@ function createStorage() {
 }
 
 async function setup(storage: GraphStorage): Promise<Graph> {
-  let service: Graph | undefined;
-  const context = {
-    provide(token, value) {
-      if (token.name === graph.name) service = value as Graph;
-      return () => {};
+  const storagePlugin: Plugin = {
+    manifest: { id: "test-graph-storage", requires: [], provides: [graphStorage.name] },
+    setup(ctx) {
+      ctx.provide(graphStorage, storage);
     },
-  } as PluginContext;
-  await createGraph(storage).setup(context);
-  assert.ok(service);
-  return service;
+  };
+  const kernel = createKernel({
+    plugins: [storagePlugin, createGraph()],
+    grants: {
+      "test-graph-storage": { read: [], provide: [graphStorage.name] },
+      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+    },
+  });
+  await kernel.start();
+  return kernel.use(graph, (svc) => svc);
 }
 
 void test("history, targeted retraction and retry use the storage contract", async () => {

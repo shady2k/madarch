@@ -18,7 +18,7 @@ import { createEntityTask, entityTask } from "@madarch/plugin-task";
 import { createEntityUseCase, entityUseCase } from "@madarch/plugin-use-case";
 import { buildCodeWiring } from "./code-entities.ts";
 import type { Host } from "./host.ts";
-import type { MemoryGraphSeed } from "./memory-graph.ts";
+import type { MemoryGraphSeed } from "@madarch/plugin-graph-memory";
 
 interface ScopeInput {
   readonly workspaceId: string;

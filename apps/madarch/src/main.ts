@@ -6,7 +6,8 @@ import { createKernel } from "@madarch/kernel";
 import { cli, createCli, runCli } from "@madarch/plugin-cli";
 import { createGraph } from "@madarch/plugin-graph";
 import { createGraphOperations, graphOperations } from "@madarch/plugin-graph-operations";
-import { postgresGraphStorage } from "@madarch/plugin-graph-storage";
+import { createPostgresGraphStorage } from "@madarch/plugin-graph-storage";
+import { createMemoryGraphStorage } from "@madarch/plugin-graph-memory";
 import { createMcp, mcp } from "@madarch/plugin-mcp";
 import { waitForShutdown } from "./shutdown.ts";
 import { runMcpApp } from "./mcp.ts";
@@ -15,7 +16,6 @@ import { createPostgres } from "@madarch/plugin-postgres";
 import { createWorkspaceStore } from "@madarch/plugin-workspace";
 import { buildEntityWiring, buildSeedRows } from "./entities.ts";
 import { readHost, type Host } from "./host.ts";
-import { createMemoryGraphStorage } from "./memory-graph.ts";
 import {
   buildStartWiring,
   isServeInvocation,
@@ -48,20 +48,21 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres") {
     subject: ctx.principal.id,
     revision: ctx.revision,
   });
-  const onAccessChange = (listener: () => void) =>
-    host.subscribe(() => {
-      listener();
-    });
+  const onAccessChange = (listener: () => void) => host.subscribe(listener);
   const seed = buildSeedRows(host, process.env.MADARCH_SEED);
   const entities = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
-  const graphPlugin =
-    mode === "postgres" ? createGraph(postgresGraphStorage) : createGraph(createMemoryGraphStorage(seed));
-  const graphReads = mode === "postgres" ? ["storage.v1"] : [];
+  const isPg = mode === "postgres";
+  const store = isPg ? createPostgresGraphStorage() : createMemoryGraphStorage(seed);
+  const gOps = createGraphOperations({ resolveScope, onAccessChange });
+  const storageGrant = isPg
+    ? { "graph-storage-postgres": { read: ["storage.v1"], provide: ["graph.storage.v1"] } }
+    : { "graph-storage-memory": { read: [], provide: ["graph.storage.v1"] } };
   return {
-    plugins: [graphPlugin, createGraphOperations({ resolveScope, onAccessChange }), ...entities.plugins],
+    plugins: [store, createGraph(), gOps, ...entities.plugins],
     providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...entities.providers],
     grants: {
-      "system.graph": { read: graphReads, provide: ["graph.v1"] },
+      ...storageGrant,
+      "system.graph": { read: ["graph.storage.v1"], provide: ["graph.v1"] },
       "graph-operations": { read: ["graph.v1"], provide: [graphOperations.name] },
       ...entities.grants,
     },
@@ -110,10 +111,8 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   return kernel;
 }
 
-function formatOutput(result: { readonly format?: "text"; readonly output: unknown }): string {
-  if (result.format === "text") return String(result.output);
-  return JSON.stringify(result.output === undefined ? null : result.output);
-}
+const formatOutput = (r: { readonly format?: "text"; readonly output: unknown }): string =>
+  r.format === "text" ? String(r.output) : JSON.stringify(r.output === undefined ? null : r.output);
 
 async function serveApp(args: readonly string[], pgUrl: string | undefined, graphMode: GraphMode): Promise<void> {
   const parsed = parseServeArgs(args);

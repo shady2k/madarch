@@ -37,6 +37,7 @@
         "@madarch/plugin-directory": "workspace:*",
         "@madarch/plugin-file": "workspace:*",
         "@madarch/plugin-graph": "workspace:*",
+        "@madarch/plugin-graph-memory": "workspace:*",
         "@madarch/plugin-graph-operations": "workspace:*",
         "@madarch/plugin-graph-storage": "workspace:*",
         "@madarch/plugin-home": "workspace:*",
@@ -54,6 +55,7 @@
         "@madarch/plugin-product-management": "workspace:*",
         "@madarch/plugin-provenance-badge": "workspace:*",
         "@madarch/plugin-relations": "workspace:*",
+        "@madarch/plugin-renderer-registry": "workspace:*",
         "@madarch/plugin-repository": "workspace:*",
         "@madarch/plugin-requirement": "workspace:*",
         "@madarch/plugin-search": "workspace:*",
@@ -379,11 +381,25 @@
         "mermaid": "12.0.0",
       },
     },
+    "plugins/renderer/registry": {
+      "name": "@madarch/plugin-renderer-registry",
+      "dependencies": {
+        "@madarch/contract-renderer": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/storage/graph": {
       "name": "@madarch/plugin-graph-storage",
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-storage": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/storage/graph-memory": {
+      "name": "@madarch/plugin-graph-memory",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -617,11 +633,14 @@
 
     "@madarch/plugin-graph": ["@madarch/plugin-graph@workspace:plugins/data/graph"],
 
+    "@madarch/plugin-graph-memory": ["@madarch/plugin-graph-memory@workspace:plugins/storage/graph-memory"],
+
     "@madarch/plugin-graph-operations": ["@madarch/plugin-graph-operations@workspace:plugins/data/graph-operations"],
 
     "@madarch/plugin-graph-storage": ["@madarch/plugin-graph-storage@workspace:plugins/storage/graph"],
 
     "@madarch/plugin-home": ["@madarch/plugin-home@workspace:plugins/view/home"],
+
     "@madarch/plugin-host": ["@madarch/plugin-host@workspace:plugins/entity/host"],
 
     "@madarch/plugin-likec4": ["@madarch/plugin-likec4@workspace:plugins/renderer/likec4"],
@@ -653,6 +672,8 @@
     "@madarch/plugin-provenance-badge": ["@madarch/plugin-provenance-badge@workspace:plugins/ui/provenance-badge"],
 
     "@madarch/plugin-relations": ["@madarch/plugin-relations@workspace:plugins/view/relations"],
+
+    "@madarch/plugin-renderer-registry": ["@madarch/plugin-renderer-registry@workspace:plugins/renderer/registry"],
 
     "@madarch/plugin-repository": ["@madarch/plugin-repository@workspace:plugins/entity/repository"],
 

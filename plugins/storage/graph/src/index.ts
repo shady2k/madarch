@@ -1,6 +1,13 @@
-import type { ApplyOutcome, GraphStorage, GraphTransaction, Justification, Scope } from "@madarch/contract-graph";
+import {
+  graphStorage,
+  type ApplyOutcome,
+  type GraphStorage,
+  type GraphTransaction,
+  type Justification,
+  type Scope,
+} from "@madarch/contract-graph";
 import { storage, type Storage } from "@madarch/contract-storage";
-import type { PluginContext } from "@madarch/plugin-api";
+import type { Plugin } from "@madarch/plugin-api";
 import * as SQL from "./statements.ts";
 
 type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
@@ -71,27 +78,24 @@ function createPgGraphStorage(svc: Storage): GraphStorage {
   };
 }
 
-async function open(ctx: PluginContext): Promise<GraphStorage> {
-  const svc = ctx.get(storage);
-  if (!svc) throw new Error("Storage service unavailable");
-  try {
-    await svc.migrate(SQL.MIGRATION_ID, SQL.MIGRATION_CHECKSUM, async (tx) => {
-      await tx.query(SQL.CREATE_JUSTIFICATIONS_DDL);
-      await tx.query(SQL.CREATE_RECEIPTS_DDL);
-    });
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith("Migration checksum mismatch:")) {
-      throw new Error(error.message);
-    }
-    throw new Error("Graph storage migration failed");
-  }
-  return createPgGraphStorage(svc);
+export function createPostgresGraphStorage(): Plugin {
+  return {
+    manifest: { id: "graph-storage-postgres", requires: [storage.name], provides: [graphStorage.name] },
+    async setup(ctx) {
+      const svc = ctx.get(storage);
+      if (!svc) throw new Error("Storage service unavailable");
+      try {
+        await svc.migrate(SQL.MIGRATION_ID, SQL.MIGRATION_CHECKSUM, async (tx) => {
+          await tx.query(SQL.CREATE_JUSTIFICATIONS_DDL);
+          await tx.query(SQL.CREATE_RECEIPTS_DDL);
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("Migration checksum mismatch:")) {
+          throw new Error(error.message);
+        }
+        throw new Error("Graph storage migration failed");
+      }
+      ctx.provide(graphStorage, createPgGraphStorage(svc));
+    },
+  };
 }
-
-export const postgresGraphStorage: {
-  readonly requires: readonly string[];
-  open(ctx: PluginContext): Promise<GraphStorage>;
-} = {
-  requires: [storage.name],
-  open,
-};
