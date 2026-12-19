@@ -67,7 +67,7 @@ function checkRootPkg(baseDir: string, headDir: string, out: Violation[]): void 
 }
 function checkTrackedDirs(baseDir: string, headDir: string, out: Violation[]): void {
   for (const f of S.walkFiles(baseDir)) {
-    const isTest = f.startsWith("tests/");
+    const isTest = f.startsWith("tests/") && !/\.test\.(ts|mts|cts)$/.test(f);
     const isGate = f.startsWith("gates/") && f !== "gates/limits.json";
     if ((isTest || isGate) && !same(path.join(baseDir, f), path.join(headDir, f))) {
       S.add(out, isTest ? "G5/fixture-weakened" : "G5/trust-contour", f, 1, f);

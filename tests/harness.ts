@@ -32,14 +32,10 @@ export const assertRule = (vs: Violation[], rule: string, file: string, line: nu
   }
   return true;
 };
-export const runBin = (
-  bin: string,
-  args: string[],
-  cwd: string,
-): { status: number; stdout: string; stderr: string } => {
+export function runBin(bin: string, args: string[], cwd: string): { status: number; stdout: string; stderr: string } {
   const r = spawnSync(path.join(ROOT, "node_modules/.bin", bin), args, { cwd, encoding: "utf8" });
   return { status: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
-};
+}
 export function assertEslint(r: { status: number; stdout: string }, rel: string, rule: string, line: number): boolean {
   type M = { ruleId: string | null; line: number; fatal?: boolean };
   const rep = JSON.parse(r.stdout) as Array<{ filePath: string; messages: M[] }>;
@@ -78,7 +74,11 @@ export function initGitBase(dir: string, headFiles: Record<string, string>): str
   git("commit", "-q", "-m", "h");
   return baseSha;
 }
+const readBase = (r: string): string => {
+  const s = fs.readFileSync(path.join(ROOT, r), "utf8");
+  return r.includes("/package.json") ? JSON.stringify({ ...(JSON.parse(s) as object), dependencies: undefined }) : s;
+};
 export const copyBase = (files: Record<string, string>): Record<string, string> => ({
-  ...Object.fromEntries(BASE.map((rel) => [rel, fs.readFileSync(path.join(ROOT, rel), "utf8")])),
+  ...Object.fromEntries(BASE.map((rel) => [rel, readBase(rel)])),
   ...files,
 });
