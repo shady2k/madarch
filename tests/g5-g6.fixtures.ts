@@ -1,5 +1,6 @@
 import { BOOTSTRAP_ROOT, checkG5Integrity } from "../gates/g5.ts";
 import { runG6 } from "../gates/g6.ts";
+import { runG5G6PolicyFixtures } from "./g5-g6-policy.fixtures.ts";
 import * as H from "./harness.ts";
 
 const ml = (n: number): string =>
@@ -230,5 +231,5 @@ function runKnipFixtures(): number {
 export function runG5AndG6Fixtures(): H.FixtureCounts {
   const es = runEslintFixtures();
   const g6 = runG6SizeAndDepPairs() + runG6GitDiffPairs() + runG6JsxBudgetPairs();
-  return { pairs: runG5Pairs() + g6 + es.pairs + runKnipFixtures(), guards: es.guards };
+  return { pairs: runG5Pairs() + g6 + runG5G6PolicyFixtures() + es.pairs + runKnipFixtures(), guards: es.guards };
 }
