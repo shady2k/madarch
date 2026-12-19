@@ -29,6 +29,7 @@ function runPackageLimitPairs(): number {
     ["packages/contracts/graph", 180, ".ts"],
     ["packages/contracts/operations", 100, ".ts"],
     ["plugins/storage/postgres", 450, ".sql"],
+    ["plugins/storage/graph", 300, ".ts"],
     ["plugins/data/graph", 180, ".ts"],
     ["plugins/data/graph-operations", 340, ".ts"],
     ["plugins/platform/operations", 400, ".ts"],
@@ -45,15 +46,16 @@ function runPackageLimitPairs(): number {
     man +
     g6Pair(
       { "plugins/storage/postgres/src/m.sql": sql(2) },
-      { "plugins/data/graph/src/m.sql": sql(2) },
+      { "plugins/storage/graph/src/m.sql": sql(2) },
       "G6/unsupported-format",
-      "plugins/data/graph/src/m.sql",
+      "plugins/storage/graph/src/m.sql",
     )
   );
 }
 function runClosedDepPairs(): number {
-  const [pgP, grP, gopP, opP, cliP, evP] = [
+  const [pgP, gsP, grP, gopP, opP, cliP, evP] = [
     "plugins/storage/postgres/package.json",
+    "plugins/storage/graph/package.json",
     "plugins/data/graph/package.json",
     "plugins/data/graph-operations/package.json",
     "plugins/platform/operations/package.json",
@@ -65,7 +67,13 @@ function runClosedDepPairs(): number {
     [pgP, dep({ "@madarch/contract-storage": "workspace:*" }), dep({ "@madarch/kernel": "workspace:*" })],
     [pgP, dep({ "@madarch/plugin-api": "workspace:*" }), dep({ "@madarch/plugin-api": "^0.1.0" })],
     [evP, dep({}), dep({ "@madarch/plugin-api": "workspace:*" })],
-    [pgP, dep({ pg: "8.23.1", "drizzle-orm": "0.45.4" }), dep({ pg: "^8.23.1" })],
+    [pgP, dep({ pg: "8.23.1" }), dep({ pg: "^8.23.1" })],
+    [pgP, dep({ pg: "8.23.1" }), dep({ "drizzle-orm": "0.45.4" })],
+    [
+      gsP,
+      dep({ "@madarch/contract-storage": "workspace:*", "@madarch/contract-graph": "workspace:*" }),
+      dep({ pg: "8.23.1" }),
+    ],
     [grP, dep({}), dep({ "drizzle-orm": "0.45.4" })],
     [gopP, dep({ zod: "4.6.7" }), dep({ pg: "8.23.1" })],
     [opP, dep({}), dep({ zod: "4.6.7" })],

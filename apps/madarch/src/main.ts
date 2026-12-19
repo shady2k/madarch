@@ -4,6 +4,7 @@ import { createKernel } from "@madarch/kernel";
 import { cli, createCli, runCli } from "@madarch/plugin-cli";
 import { createGraph } from "@madarch/plugin-graph";
 import { createGraphOperations, graphOperations } from "@madarch/plugin-graph-operations";
+import { postgresGraphStorage } from "@madarch/plugin-graph-storage";
 import { createOperations } from "@madarch/plugin-operations";
 import { createPostgres } from "@madarch/plugin-postgres";
 import { readHost, type Host } from "./host.ts";
@@ -11,6 +12,14 @@ import { createMemoryGraphStorage } from "./memory-graph.ts";
 
 type AppKernel = ReturnType<typeof createKernel>;
 type ObsListener = Parameters<AppKernel["observability"]["logs"]["subscribe"]>[0];
+type GraphMode = "none" | "memory" | "postgres";
+
+function resolveGraphMode(pgUrl: string | undefined, graphEnv: string | undefined): GraphMode {
+  const wantMemory = graphEnv === "memory";
+  if (pgUrl && wantMemory) throw new Error("Cannot combine MADARCH_PG_URL with MADARCH_GRAPH=memory");
+  if (pgUrl) return "postgres";
+  return wantMemory ? "memory" : "none";
+}
 
 function lazyObservability(getKernel: () => AppKernel) {
   return {
@@ -20,7 +29,7 @@ function lazyObservability(getKernel: () => AppKernel) {
   };
 }
 
-function buildGraphWiring(host: Host) {
+function buildGraphWiring(host: Host, mode: "memory" | "postgres") {
   const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
     graphId: ctx.workspaceId,
     subject: ctx.principal.id,
@@ -30,11 +39,13 @@ function buildGraphWiring(host: Host) {
     host.subscribe(() => {
       listener();
     });
+  const graphPlugin = mode === "postgres" ? createGraph(postgresGraphStorage) : createGraph(createMemoryGraphStorage());
+  const graphReads = mode === "postgres" ? ["storage.v1"] : [];
   return {
-    plugins: [createGraph(createMemoryGraphStorage()), createGraphOperations({ resolveScope, onAccessChange })],
+    plugins: [graphPlugin, createGraphOperations({ resolveScope, onAccessChange })],
     providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
     grants: {
-      "system.graph": { read: [], provide: ["graph.v1"] },
+      "system.graph": { read: graphReads, provide: ["graph.v1"] },
       "graph-operations": { read: ["graph.v1"], provide: [graphOperations.name] },
     },
     opReads: [graphOperations.name],
@@ -43,13 +54,13 @@ function buildGraphWiring(host: Host) {
 
 const EMPTY_WIRING = { plugins: [], providers: [], grants: {}, opReads: [] as string[] };
 
-function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMemory: boolean): AppKernel {
+function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode): AppKernel {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => {
     if (!holder.kernel) throw new Error("Kernel not initialized");
     return holder.kernel;
   };
-  const g = graphMemory ? buildGraphWiring(host) : EMPTY_WIRING;
+  const g = graphMode === "none" ? EMPTY_WIRING : buildGraphWiring(host, graphMode);
   const plugins = [
     ...g.plugins,
     createOperations({ host, providers: g.providers }),
@@ -84,13 +95,13 @@ function formatOutput(result: { readonly format?: "text"; readonly output: unkno
   return JSON.stringify(result.output === undefined ? null : result.output);
 }
 
-async function serveApp(args: readonly string[], pgUrl: string | undefined, graphMemory: boolean): Promise<void> {
+async function serveApp(args: readonly string[], pgUrl: string | undefined, graphMode: GraphMode): Promise<void> {
   if (args.length > 1) {
     console.log("Usage: madarch serve (MADARCH_WEB_PORT, MADARCH_WEB_HOST, MADARCH_WEB_ORIGIN)");
     process.exitCode = args.length === 2 && args[1] === "--help" ? 0 : 1;
     return;
   }
-  const kernel = compose(readHost(process.env), pgUrl, true, graphMemory);
+  const kernel = compose(readHost(process.env), pgUrl, true, graphMode);
   try {
     await kernel.start();
     if (!kernel.health().ready) throw new Error("Web host failed to start");
@@ -100,11 +111,8 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
   }
 }
 
-async function runApp(args: readonly string[]): Promise<void> {
-  const pgUrl = process.env.MADARCH_PG_URL?.trim() || undefined;
-  const graphMemory = process.env.MADARCH_GRAPH?.trim() === "memory";
-  if (args[0] === "serve") return serveApp(args, pgUrl, graphMemory);
-  const kernel = compose(readHost(process.env), pgUrl, false, graphMemory);
+async function runCliApp(args: readonly string[], pgUrl: string | undefined, graphMode: GraphMode): Promise<void> {
+  const kernel = compose(readHost(process.env), pgUrl, false, graphMode);
   let startFailed = false;
   try {
     try {
@@ -122,6 +130,20 @@ async function runApp(args: readonly string[]): Promise<void> {
   } finally {
     await kernel.stop();
   }
+}
+
+async function runApp(args: readonly string[]): Promise<void> {
+  const pgUrl = process.env.MADARCH_PG_URL?.trim() || undefined;
+  let graphMode: GraphMode;
+  try {
+    graphMode = resolveGraphMode(pgUrl, process.env.MADARCH_GRAPH?.trim());
+  } catch (error) {
+    console.log(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+    process.exitCode = 1;
+    return;
+  }
+  if (args[0] === "serve") return serveApp(args, pgUrl, graphMode);
+  return runCliApp(args, pgUrl, graphMode);
 }
 
 function waitForShutdown(): Promise<void> {

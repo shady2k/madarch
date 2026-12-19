@@ -44,7 +44,12 @@ module.exports = {
     b(
       "plugin-postgres-boundary",
       "^plugins/storage/postgres/",
-      `^(${own("plugins/storage/postgres")}|${API}|packages/contracts/storage/src/index\\.ts$|${NM}(pg|drizzle-orm)($|/))`,
+      `^(${own("plugins/storage/postgres")}|${API}|packages/contracts/storage/src/index\\.ts$|${NM}pg($|/))`,
+    ),
+    b(
+      "plugin-graph-storage-boundary",
+      "^plugins/storage/graph/",
+      `^(${own("plugins/storage/graph")}|${API}|packages/contracts/(storage|graph)/src/index\\.ts$)`,
     ),
     b(
       "plugin-graph-boundary",
@@ -114,7 +119,7 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/postgres|data/graph|data/graph-operations|platform/operations|interface/(cli|web)|nav/sidebar|view/(collection|object-page|relations)|renderer/(markdown|mermaid|likec4|archify))/src/index\\.ts$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph)|data/graph|data/graph-operations|platform/operations|interface/(cli|web)|nav/sidebar|view/(collection|object-page|relations)|renderer/(markdown|mermaid|likec4|archify))/src/index\\.ts$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(
@@ -122,7 +127,7 @@ module.exports = {
       { path: "^(packages|plugins|apps)/" },
       { path: `${NM}(postgres|better-sqlite3|sqlite|typegraph|@nicia-ai/typegraph)($|/)` },
     ),
-    noDep("no-storage-deps-drizzle", "^plugins/storage/postgres/", "drizzle-orm"),
+    err("no-storage-deps-drizzle", { path: "^(packages|plugins|apps)/" }, { path: `${NM}drizzle-orm($|/)` }),
   ],
   options: {
     tsPreCompilationDeps: true,

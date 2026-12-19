@@ -1,4 +1,4 @@
-import type { Plugin } from "@madarch/plugin-api";
+import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { graph } from "@madarch/contract-graph";
 import type { Change, Graph, GraphStorage, Justification, Page, Scope, SupportChange } from "@madarch/contract-graph";
 
@@ -113,11 +113,26 @@ function createBackend(storage: GraphStorage): Graph {
   };
 }
 
-export function createGraph(storage: GraphStorage): Plugin {
+type GraphStorageSource =
+  | GraphStorage
+  | {
+      readonly requires: readonly string[];
+      open(ctx: PluginContext): Promise<GraphStorage>;
+    };
+
+export function createGraph(source: GraphStorageSource): Plugin {
+  if ("open" in source) {
+    return {
+      manifest: { id: "system.graph", requires: [...source.requires], provides: [graph.name] },
+      async setup(ctx) {
+        ctx.provide(graph, createBackend(await source.open(ctx)));
+      },
+    };
+  }
   return {
     manifest: { id: "system.graph", requires: [], provides: [graph.name] },
     setup(ctx) {
-      ctx.provide(graph, createBackend(storage));
+      ctx.provide(graph, createBackend(source));
     },
   };
 }

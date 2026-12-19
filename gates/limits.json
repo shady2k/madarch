@@ -25,7 +25,8 @@
     "plugins/preset/dev-workspace": 650,
     "plugins/renderer/mermaid": 460,
     "plugins/renderer/likec4": 350,
-    "plugins/renderer/archify": 500
+    "plugins/renderer/archify": 500,
+    "plugins/storage/graph": 300
   },
   "kernelFileLimits": {
     "bootstrap.ts": 80,
@@ -57,7 +58,7 @@
     "packages/contracts/renderer": [],
     "packages/kernel": ["@deepseek-ai/cordis@4.2.1"],
     "plugins/*/*": [],
-    "plugins/storage/postgres": ["pg@8.23.1", "drizzle-orm@0.45.4"],
+    "plugins/storage/postgres": ["pg@8.23.1"],
     "plugins/data/graph": [],
     "plugins/data/graph-operations": ["zod@4.6.7"],
     "plugins/platform/operations": [],
@@ -84,6 +85,7 @@
     "plugins/entity/diagram": [],
     "plugins/entity/task": [],
     "plugins/interface/mcp": [],
-    "plugins/preset/dev-workspace": []
+    "plugins/preset/dev-workspace": [],
+    "plugins/storage/graph": []
   }
 }

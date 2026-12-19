@@ -1,6 +1,6 @@
 import type { createGraph } from "@madarch/plugin-graph";
 
-type GraphStorage = Parameters<typeof createGraph>[0];
+type GraphStorage = Extract<Parameters<typeof createGraph>[0], { transaction: unknown }>;
 type GraphTransaction = Parameters<Parameters<GraphStorage["transaction"]>[2]>[0];
 type Justification = Awaited<ReturnType<GraphStorage["read"]>>[number];
 

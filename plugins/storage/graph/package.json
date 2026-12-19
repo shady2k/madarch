@@ -1,0 +1,13 @@
+{
+  "name": "@madarch/plugin-graph-storage",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-graph": "workspace:*",
+    "@madarch/contract-storage": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  }
+}
