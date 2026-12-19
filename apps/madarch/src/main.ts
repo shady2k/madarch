@@ -53,15 +53,27 @@ function compose(host: Host, pgUrl: string | undefined): AppKernel {
   return kernel;
 }
 
+function formatOutput(result: { readonly format?: "text"; readonly output: unknown }): string {
+  if (result.format === "text") return String(result.output);
+  return JSON.stringify(result.output === undefined ? null : result.output);
+}
+
 async function runApp(args: readonly string[]): Promise<void> {
   const pgUrl = process.env.MADARCH_PG_URL?.trim() || undefined;
   const kernel = compose(defaultHost(), pgUrl);
-  await kernel.start();
+  let startFailed = false;
   try {
-    const result = kernel.health().ready
-      ? await kernel.use(cli, (service) => service.run(args))
-      : await runCli(args, { health: () => kernel.health(), observability: kernel.observability });
-    console.log(typeof result.output === "string" ? result.output : JSON.stringify(result.output));
+    try {
+      await kernel.start();
+    } catch {
+      startFailed = true;
+    }
+    const diag = { health: () => kernel.health(), observability: kernel.observability };
+    const result =
+      !startFailed && kernel.health().ready
+        ? await kernel.use(cli, (service) => service.run(args))
+        : await runCli(args, diag);
+    console.log(formatOutput(result));
     process.exitCode = result.exitCode;
   } finally {
     await kernel.stop();

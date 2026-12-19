@@ -25,6 +25,10 @@ export interface OperationSpec {
   readonly description: string;
   readonly permission: string;
   readonly inputSchema: OperationSchema;
+  /** Optional safe description of expected input shape for describe() discovery. */
+  readonly inputDescription?: string;
+  /** Optional safe JSON-serializable example input for list -> describe -> invoke discovery. */
+  readonly inputExample?: unknown;
   /**
    * For mode "write", handlers return { outcome: "rolled_back" } after confirmed rollback,
    * { outcome: "committed", value? } after confirmed commit, or { outcome: "unknown" } when
@@ -41,6 +45,8 @@ export interface OperationDescriptor {
   readonly name: string;
   readonly owner: string;
   readonly description: string;
+  readonly inputDescription?: string;
+  readonly inputExample?: unknown;
 }
 
 /** Provider contract contributing operations to one immutable registry generation. */
