@@ -36,9 +36,15 @@ export const assertPass = (vs: Violation[], lbl: string): boolean => {
   return true;
 };
 export const assertRule = (vs: Violation[], rule: string, file: string, line: number, lbl: string): boolean => {
-  if (!vs.some((v) => v.rule === rule && v.file === file && v.line === line)) {
+  if (!vs.some((v) => v.severity !== "warn" && v.rule === rule && v.file === file && v.line === line)) {
     throw new Error(`${rule} ${file}:${String(line)} (${lbl}): ${JSON.stringify(vs)}`);
   }
+  return true;
+};
+export const assertWarn = (vs: Violation[], rule: string, file: string, line: number, lbl: string): boolean => {
+  const hit = vs.some((v) => v.severity === "warn" && v.rule === rule && v.file === file && v.line === line);
+  const hasErr = vs.some((v) => v.severity !== "warn");
+  if (!hit || hasErr) throw new Error(`WARN ${rule} ${file}:${String(line)} (${lbl}): ${JSON.stringify(vs)}`);
   return true;
 };
 export function runBin(bin: string, args: string[], cwd: string): BinResult {

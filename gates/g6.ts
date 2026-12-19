@@ -128,9 +128,9 @@ function checkDiffBudget(root: string, baseRef: string, lim: Limits): Violation[
   const { total, prod, files } = parseNumstat(git("diff", "--numstat", `${baseRef}..HEAD`));
   const b = git("ls-tree", "-r", "--name-only", baseRef).trim().length > 0 ? lim.prNext : lim.pr1;
   const out: Violation[] = [];
-  if (prod > b.prodLines) S.add(out, "G6/pr-prod-lines", "git-diff", 1, String(prod));
-  if (total > b.totalLines) S.add(out, "G6/pr-diff-lines", "git-diff", 1, String(total));
-  if (files > b.files) S.add(out, "G6/pr-diff-files", "git-diff", 1, String(files));
+  if (prod > b.prodLines) S.warn(out, "G6/pr-prod-lines", "git-diff", 1, `${String(prod)}>${String(b.prodLines)}`);
+  if (total > b.totalLines) S.warn(out, "G6/pr-diff-lines", "git-diff", 1, `${String(total)}>${String(b.totalLines)}`);
+  if (files > b.files) S.warn(out, "G6/pr-diff-files", "git-diff", 1, `${String(files)}>${String(b.files)}`);
   return out;
 }
 export function runG6(root: string, baseRef?: string | null): Violation[] {

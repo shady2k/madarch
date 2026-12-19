@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 
-export type Violation = { rule: string; file: string; line: number; message: string };
+export type Violation = { rule: string; file: string; line: number; message: string; severity?: "error" | "warn" };
 export const STRICT_EXTS = new Set([".ts", ".tsx", ".mts", ".cts"]);
 export const CODE_EXTS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".cjs", ".mjs"]);
 export const TS_EXTS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".cjs", ".mjs"]);
@@ -20,6 +20,10 @@ const SKIP = new Set(["node_modules", ".git", ".tmp"]);
 export const add = (o: Violation[], rule: string, file: string, line: number, message: string): void => {
   o.push({ rule, file, line, message });
 };
+export const warn = (o: Violation[], rule: string, file: string, line: number, message: string): void => {
+  o.push({ rule, file, line, message, severity: "warn" });
+};
+export const isWarning = (v: Violation): boolean => v.severity === "warn";
 export function walkFiles(root: string, exts?: Set<string>): string[] {
   const realRoot = fs.realpathSync(root);
   const out: string[] = [];

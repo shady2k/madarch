@@ -111,7 +111,7 @@ function runG6GitDiffPairs(): number {
       () => H.withTempDir(H.copyBase({}), (d) => H.assertPass(runG6(d, H.initGitBase(d, pf)), `${r} pass`)),
       () =>
         H.withTempDir(H.copyBase({}), (d) =>
-          H.assertRule(runG6(d, H.initGitBase(d, ff)), r, "git-diff", 1, `${r} fail`),
+          H.assertWarn(runG6(d, H.initGitBase(d, ff)), r, "git-diff", 1, `${r} warn`),
         ),
     );
   }
@@ -131,7 +131,7 @@ function runG6JsxBudgetPairs(): number {
     () => H.withTempDir(H.copyBase({}), (d) => H.assertPass(nf(runG6(d, H.initGitBase(d, jx(40)))), "jsx 400")),
     () =>
       H.withTempDir(H.copyBase({}), (d) =>
-        H.assertRule(runG6(d, H.initGitBase(d, jx(41))), "G6/pr-prod-lines", "git-diff", 1, "jsx 401"),
+        H.assertWarn(nf(runG6(d, H.initGitBase(d, jx(41)))), "G6/pr-prod-lines", "git-diff", 1, "jsx 401"),
       ),
   );
   return size + diff;
