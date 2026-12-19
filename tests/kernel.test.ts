@@ -5,6 +5,10 @@ import type { Plugin, PluginContext, Disposable } from "../packages/plugin-api/s
 import { Composition } from "../packages/kernel/src/composition.ts";
 import { admitPlugin, freezeGrants } from "../packages/kernel/src/lifecycle.ts";
 
+const allow = (ps: readonly Plugin[]) =>
+  Object.fromEntries(
+    ps.map(({ manifest: m }) => [m.id, { read: [...m.requires, ...(m.optional ?? [])], provide: m.provides }]),
+  );
 function plugin(id: string, setup: Plugin["setup"]): Plugin {
   return { manifest: { id, requires: [], provides: [] }, setup };
 }
@@ -22,7 +26,7 @@ void test("pending dependency does not report ready or start setup", async () =>
     runs++;
   });
   waiting.manifest.requires = ["missing"];
-  const kernel = createKernel({ plugins: [waiting] });
+  const kernel = createKernel({ plugins: [waiting], grants: allow([waiting]) });
   await kernel.start();
   assert.equal(kernel.health().ready, false);
   await kernel.stop();
@@ -32,21 +36,13 @@ void test("pending dependency does not report ready or start setup", async () =>
 void test("composition rejects duplicate plugin IDs", async () => {
   const composition = new Composition();
   const g = freezeGrants({ one: {} });
-  await composition.start(
+  const one = () =>
     admitPlugin(
       plugin("one", () => {}),
       g,
-    ),
-  );
-  await assert.rejects(
-    composition.start(
-      admitPlugin(
-        plugin("one", () => {}),
-        g,
-      ),
-    ),
-    /Duplicate plugin ID/,
-  );
+    );
+  await composition.start(one());
+  await assert.rejects(composition.start(one()), /Duplicate plugin ID/);
   await composition.stop();
 });
 
@@ -91,6 +87,7 @@ void test("stop during setup waits for cleanup", async () => {
   let cleaned = 0;
   const entered = deferred();
   const kernel = createKernel({
+    grants: { a: {} },
     plugins: [
       plugin("a", async (ctx) => {
         entered.resolve();
@@ -117,6 +114,7 @@ void test("stop during setup waits for cleanup", async () => {
 void test("startup error releases already registered effects", async () => {
   let cleaned = 0;
   const kernel = createKernel({
+    grants: { a: {} },
     plugins: [
       plugin("a", (ctx) => {
         ctx.effect(() => () => {
@@ -140,7 +138,7 @@ void test("declared service token succeeds while undeclared or missing token is 
     seen = ctx.get<number>(okTok) ?? 0;
   });
   cons.manifest.requires = ["ok"];
-  const good = createKernel({ plugins: [prov, cons] });
+  const good = createKernel({ plugins: [prov, cons], grants: allow([prov, cons]) });
   await good.start();
   assert.equal(seen, 42);
   assert.equal(await good.use<number, number>(okTok, (v) => v), 42);
@@ -149,7 +147,7 @@ void test("declared service token succeeds while undeclared or missing token is 
     /Missing service: wrong/,
   );
   await good.stop();
-  const bad = createKernel({ plugins: [plugin("a", (ctx) => void ctx.get({ name: "wrong" }))] });
+  const bad = createKernel({ plugins: [plugin("a", (ctx) => void ctx.get({ name: "wrong" }))], grants: { a: {} } });
   await assert.rejects(bad.start(), /Undeclared read service: wrong/);
 });
 
@@ -158,6 +156,7 @@ void test("concurrent disposal waits for one asynchronous cleanup", async () => 
   let calls = 0;
   let dispose: (() => void | Promise<void>) | undefined;
   const kernel = createKernel({
+    grants: { a: {} },
     plugins: [
       plugin("a", (ctx) => {
         dispose = ctx.effect(() => async () => {
@@ -189,6 +188,7 @@ void test("disposal during effect setup waits for its cleanup", async () => {
   let cleaned = 0;
   let dispose: Disposable | undefined;
   const kernel = createKernel({
+    grants: { a: {} },
     plugins: [
       plugin("a", (ctx) => {
         dispose = ctx.effect(async () => {
@@ -219,6 +219,7 @@ void test("disposal during effect setup waits for its cleanup", async () => {
 void test("cleanup failure does not skip other resources", async () => {
   let cleaned = 0;
   const kernel = createKernel({
+    grants: { a: {} },
     plugins: [
       plugin("a", (ctx) => {
         ctx.effect(() => () => {

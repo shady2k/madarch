@@ -5,6 +5,10 @@ import { Composition } from "../packages/kernel/src/composition.ts";
 import { admitPlugin, freezeGrants } from "../packages/kernel/src/lifecycle.ts";
 import type { Plugin, PluginContext, Disposable } from "../packages/plugin-api/src/index.ts";
 
+const allow = (ps: readonly Plugin[]) =>
+  Object.fromEntries(
+    ps.map(({ manifest: m }) => [m.id, { read: [...m.requires, ...(m.optional ?? [])], provide: m.provides }]),
+  );
 function plugin(id: string, setup: Plugin["setup"]): Plugin {
   return { manifest: { id, requires: [], provides: [] }, setup };
 }
@@ -47,7 +51,7 @@ void test("dependent startup settles and propagates errors", async () => {
   provider.manifest.provides = ["service"];
   const consumer = plugin("consumer", () => {});
   consumer.manifest.requires = ["service"];
-  const kernel = createKernel({ plugins: [consumer, provider] });
+  const kernel = createKernel({ plugins: [consumer, provider], grants: allow([consumer, provider]) });
   await kernel.start();
   assert.equal(kernel.health().ready, true);
   const stopping = kernel.stop();
@@ -57,7 +61,7 @@ void test("dependent startup settles and propagates errors", async () => {
     throw Error("consumer failure");
   });
   bad.manifest.requires = ["service"];
-  const failed = createKernel({ plugins: [bad, provider] });
+  const failed = createKernel({ plugins: [bad, provider], grants: allow([bad, provider]) });
   await assert.rejects(failed.start(), /consumer failure/);
   await failed.stop();
 });
@@ -68,6 +72,7 @@ void test("owner initiated cleanup is awaited externally", async () => {
   let remove: Disposable | undefined;
   let calls = 0;
   const kernel = createKernel({
+    grants: { a: { provide: ["service"] }, b: { read: ["service"] } },
     plugins: [
       plugin("a", (ctx) => {
         remove = ctx.effect(() => async () => {
@@ -108,7 +113,7 @@ void test("repeated service disposal waits for dependent cleanup", async () => {
     });
   });
   consumer.manifest.requires = ["service"];
-  const kernel = createKernel({ plugins: [provider, consumer] });
+  const kernel = createKernel({ plugins: [provider, consumer], grants: allow([provider, consumer]) });
   await kernel.start();
   assert.ok(remove);
   const first = remove();
@@ -126,6 +131,7 @@ void test("repeated service disposal waits for dependent cleanup", async () => {
 
 void test("undeclared provision is rejected", async () => {
   const kernel = createKernel({
+    grants: { a: { provide: ["service"] }, b: { read: ["service"] } },
     plugins: [
       plugin("a", (ctx) => {
         ctx.provide({ name: "x" }, true);
@@ -156,7 +162,7 @@ function reverseChain(cSetup: (ctx: PluginContext) => void | Promise<void>) {
     await cSetup(ctx);
   });
   c.manifest.requires = ["svcB"];
-  return { kernel: createKernel({ plugins: [c, b, a] }), entered, gate };
+  return { kernel: createKernel({ plugins: [c, b, a], grants: allow([c, b, a]) }), entered, gate };
 }
 void test("async reverse dependency chain settles before start", async () => {
   let cRan = false;
