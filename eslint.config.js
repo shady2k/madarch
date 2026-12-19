@@ -42,6 +42,34 @@ export default [
     rules: { ...shared, ...strictTs },
   },
   {
+    files: ["plugins/{fill,platform/fill}/**/*.{js,jsx,cjs,mjs,ts,tsx,mts,cts}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@madarch/contract-graph", "@madarch/contract-graph/**", "**/packages/contracts/graph/**"],
+              message: "Use operations.v1 from fill.",
+            },
+            {
+              group: ["@madarch/entity-runtime", "@madarch/entity-runtime/**", "**/packages/entity-runtime/**"],
+              message: "Use the public entity plugin contract from fill.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "ObjectExpression > Property:matches([key.name='kind'], [key.value='kind']):matches([value.value='node'], [value.value='edge'])",
+          message: "Submit an entity operation instead of a raw graph fact.",
+        },
+      ],
+    },
+  },
+  {
     files: ["tests/**/*.{ts,tsx,mts,cts}", "**/*.test.{ts,tsx,mts,cts}"],
     rules: { "max-lines": ml(lim.testFileMaxLines) },
   },
