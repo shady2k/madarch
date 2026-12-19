@@ -19,9 +19,7 @@
       "name": "@madarch/app",
       "dependencies": {
         "@madarch/kernel": "workspace:*",
-        "@madarch/plugin-api": "workspace:*",
         "@madarch/plugin-cli": "workspace:*",
-        "@madarch/plugin-graph-operations": "workspace:*",
         "@madarch/plugin-operations": "workspace:*",
       },
     },
@@ -52,6 +50,7 @@
       "dependencies": {
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+        "commander": "14.0.2",
       },
     },
     "plugins/graph-operations": {

@@ -112,7 +112,7 @@ function makeStack(f: ReturnType<typeof hostFixture>) {
     apply: async (scope, _r, changes, signal) => {
       signal.throwIfAborted();
       applyChanges(record(graphs, scope.graphId), changes);
-      await Promise.resolve();
+      return Promise.resolve({ outcome: "committed" as const });
     },
     read: async (scope, query, signal) => {
       signal.throwIfAborted();

@@ -56,7 +56,7 @@ module.exports = {
     b(
       "plugin-cli-boundary",
       "^plugins/cli/",
-      `^(${own("plugins/cli")}|${API}|packages/contracts/operations/src/index\\.ts$)`,
+      `^(${own("plugins/cli")}|${API}|packages/contracts/operations/src/index\\.ts$|${NM}commander($|/))`,
     ),
     b(
       "apps-madarch-boundary",

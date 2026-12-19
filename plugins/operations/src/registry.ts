@@ -102,17 +102,20 @@ export function buildTable(
   return Object.freeze(table);
 }
 
-function writeOutcome(result: unknown): "committed" | "unknown" | undefined {
+type WriteOutcome = "rolled_back" | "committed" | "unknown";
+const WRITE_OUTCOMES = new Set<string>(["rolled_back", "committed", "unknown"]);
+
+function writeOutcome(result: unknown): WriteOutcome | undefined {
   if (typeof result !== "object" || result === null || Array.isArray(result)) return undefined;
   if (!Object.hasOwn(result, "outcome")) return undefined;
   const { outcome } = result as Record<string, unknown>;
-  return outcome === "committed" || outcome === "unknown" ? outcome : undefined;
+  return typeof outcome === "string" && WRITE_OUTCOMES.has(outcome) ? (outcome as WriteOutcome) : undefined;
 }
 
 export function settleWrite(result: unknown, verify: () => void): unknown {
   const outcome = writeOutcome(result);
   if (outcome === "unknown") return Object.freeze({ outcome: "unknown" as const });
-  if (outcome !== "committed") {
+  if (outcome === undefined) {
     verify();
     return result;
   }
@@ -120,6 +123,6 @@ export function settleWrite(result: unknown, verify: () => void): unknown {
     verify();
     return result;
   } catch {
-    return Object.freeze({ outcome: "committed" as const });
+    return Object.freeze({ outcome });
   }
 }

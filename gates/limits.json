@@ -40,7 +40,7 @@
     "plugins/typegraph": ["@nicia-ai/typegraph@0.76.0", "drizzle-orm@0.45.4", "zod@4.6.7"],
     "plugins/operations": [],
     "plugins/graph-operations": ["zod@4.6.7"],
-    "plugins/cli": [],
+    "plugins/cli": ["commander@14.0.2"],
     "apps/madarch": [],
     "rootDev": [
       "@eslint/js@9.39.2",

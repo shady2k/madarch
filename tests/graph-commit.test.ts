@@ -1,14 +1,29 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { graph, type Graph, type Scope } from "../packages/contracts/graph/src/index.ts";
+import { graph, type ApplyOutcome, type Graph, type Scope } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/operations/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/graph-operations/src/index.ts";
 import { CursorStore } from "../plugins/graph-operations/src/cursors.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 
-type Mode = "pre-commit" | "post-commit" | "lost-confirm";
+type Mode =
+  | "pre-commit"
+  | "post-commit"
+  | "lost-confirm"
+  | "lost-confirm-reject"
+  | "structured-reject"
+  | "invalid-resolve";
+
+const EXPECTED: Readonly<Record<Mode, { outcome: ApplyOutcome["outcome"]; writes: number }>> = {
+  "pre-commit": { outcome: "rolled_back", writes: 0 },
+  "post-commit": { outcome: "committed", writes: 1 },
+  "lost-confirm": { outcome: "unknown", writes: 1 },
+  "lost-confirm-reject": { outcome: "unknown", writes: 1 },
+  "structured-reject": { outcome: "rolled_back", writes: 0 },
+  "invalid-resolve": { outcome: "unknown", writes: 1 },
+};
 
 function deferred() {
   let release = () => {};
@@ -51,6 +66,15 @@ const scopeFromCtx = (ctx: OperationContext): Scope => ({
   revision: ctx.revision,
 });
 
+function settleMode(mode: Mode, signal: AbortSignal): ApplyOutcome {
+  if (mode === "pre-commit") return signal.aborted ? { outcome: "rolled_back" } : { outcome: "committed" };
+  if (mode === "structured-reject") throw Object.assign(new Error("Rolled back"), { outcome: "rolled_back" });
+  if (mode === "lost-confirm") return { outcome: "unknown" };
+  if (mode === "lost-confirm-reject") throw new Error("Commit confirmation lost");
+  if (mode === "invalid-resolve") return undefined as unknown as ApplyOutcome;
+  return { outcome: "committed" };
+}
+
 function makeCommitCase(mode: Mode) {
   const { host, revoke } = makeSimpleHost();
   const entered = deferred();
@@ -58,15 +82,11 @@ function makeCommitCase(mode: Mode) {
   let writes = 0;
   const backend: Graph = {
     async apply(_scope, _reqId, changes, signal) {
-      if (mode === "pre-commit") {
-        entered.release();
-        await resume.promise;
-        signal.throwIfAborted();
-      }
-      writes += changes.length;
+      const preCommit = mode === "pre-commit" || mode === "structured-reject";
+      if (!preCommit) writes += changes.length;
       entered.release();
       await resume.promise;
-      if (mode === "lost-confirm") throw new Error("Commit confirmation lost");
+      return settleMode(mode, signal);
     },
     read: async () => Promise.resolve({ items: [] }),
   };
@@ -76,11 +96,10 @@ function makeCommitCase(mode: Mode) {
       ctx.provide(graph, backend);
     },
   };
-  const resolveScope = scopeFromCtx;
   const kernel = createKernel({
     plugins: [
       gPlugin,
-      createGraphOperations({ resolveScope, onAccessChange: host.subscribe }),
+      createGraphOperations({ resolveScope: scopeFromCtx, onAccessChange: host.subscribe }),
       createOperations({ host, providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }] }),
     ],
     grants: {
@@ -94,27 +113,26 @@ function makeCommitCase(mode: Mode) {
 
 async function runMode(mode: Mode) {
   const c = makeCommitCase(mode);
+  const want = EXPECTED[mode];
   await c.kernel.start();
   await c.kernel.use(operations, async (ops) => {
     const p = ops.invoke("graph.apply", { requestId: "1", changes: [{ kind: "node", value: { id: "1" } }] });
     await c.entered.promise;
     c.revoke();
     c.resume.release();
-    if (mode === "pre-commit") {
-      await assert.rejects(p);
-      assert.equal(c.writes(), 0);
-    } else if (mode === "post-commit") {
-      assert.deepEqual(await p, { outcome: "committed" });
-      assert.equal(c.writes(), 1);
-    } else await assert.rejects(p, /Commit confirmation lost/);
+    assert.deepEqual(await p, { outcome: want.outcome });
+    assert.equal(c.writes(), want.writes);
   });
   await c.kernel.stop();
 }
 
-void test("commit boundary preserves rollback, confirmed success, and unknown outcome", async () => {
+void test("commit boundary distinguishes rolled_back, committed, and unknown outcomes", async () => {
   await runMode("pre-commit");
   await runMode("post-commit");
   await runMode("lost-confirm");
+  await runMode("lost-confirm-reject");
+  await runMode("structured-reject");
+  await runMode("invalid-resolve");
 });
 
 void test("bounded cursor store evicts oldest and refuses save after stop", () => {
@@ -155,7 +173,7 @@ void test("graph-operations requires onAccessChange and runs without operations.
     createGraphOperations({ resolveScope: scopeFromCtx } as unknown as Parameters<typeof createGraphOperations>[0]),
   );
   const k = await startStandalone({
-    apply: async () => Promise.resolve(),
+    apply: async () => Promise.resolve({ outcome: "committed" }),
     read: async () => Promise.resolve({ items: [] }),
   });
   await k.use(graphOperations, (p) => {
@@ -170,7 +188,7 @@ void test("stopped graph-operations refuses retained apply and read handlers", a
   const k = await startStandalone({
     apply: async () => {
       calls += 1;
-      await Promise.resolve();
+      return Promise.resolve({ outcome: "committed" });
     },
     read: async () => {
       calls += 1;

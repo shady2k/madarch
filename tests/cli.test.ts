@@ -43,19 +43,17 @@ function makeHost(perms: string[] = ["echo.read"]) {
   return { host: { current, subscribe }, revoke };
 }
 
-function makeDiag(getKernel: () => ReturnType<typeof createKernel>) {
-  return {
-    health: () => getKernel().health(),
-    observability: {
-      logger: (t: string, s: string) => getKernel().observability.logger(t, s),
-      logs: {
-        subscribe: (l: (e: { message: string; fields: Readonly<Record<string, unknown>> }) => void) =>
-          getKernel().observability.logs.subscribe(l),
-      },
-      metric: (name: string) => getKernel().observability.metric(name),
+const makeDiag = (getKernel: () => ReturnType<typeof createKernel>) => ({
+  health: () => getKernel().health(),
+  observability: {
+    logger: (t: string, s: string) => getKernel().observability.logger(t, s),
+    logs: {
+      subscribe: (l: (e: { message: string; fields: Readonly<Record<string, unknown>> }) => void) =>
+        getKernel().observability.logs.subscribe(l),
     },
-  };
-}
+    metric: (name: string) => getKernel().observability.metric(name),
+  },
+});
 
 function buildKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"], bindings: readonly Binding[]) {
   const holder: { kernel?: ReturnType<typeof createKernel> } = {};
@@ -78,13 +76,13 @@ function buildKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"
   return kernel;
 }
 
-function mapChange(c?: AccessChange) {
-  if (!c) return undefined;
-  return {
-    ...(c.workspaceId !== undefined ? { graphId: c.workspaceId } : {}),
-    ...(c.principalId !== undefined ? { subject: c.principalId } : {}),
-  };
-}
+const mapChange = (c?: AccessChange) =>
+  c
+    ? {
+        ...(c.workspaceId !== undefined ? { graphId: c.workspaceId } : {}),
+        ...(c.principalId !== undefined ? { subject: c.principalId } : {}),
+      }
+    : undefined;
 
 function echoPlugin(): Plugin {
   const provider: OperationProvider = {
@@ -109,9 +107,7 @@ function echoPlugin(): Plugin {
   };
   return {
     manifest: { id: "echo", requires: [], provides: [echoToken.name] },
-    setup: (ctx) => {
-      ctx.provide(echoToken, provider);
-    },
+    setup: (ctx) => void ctx.provide(echoToken, provider),
   };
 }
 
@@ -130,6 +126,7 @@ void test("empty registry and CLI are ready without graph or db and log diagnost
     assert.equal((await svc.run(["invoke", "graph.read", "{}"])).exitCode, 1);
     assert.equal((await svc.run(["unknown"])).exitCode, 1);
     assert.equal((await svc.run(["status", "extra"])).exitCode, 1);
+    assert.equal((await svc.run(["--help"])).exitCode, 0);
   });
   const first = logs[0];
   assert.ok(first);
@@ -147,6 +144,7 @@ void test("diagnostics stay usable when a mandatory service is missing", async (
   const st = await runCli(["status"], diag);
   assert.equal(st.exitCode, 0);
   assert.deepEqual(st.output, { live: true, ready: false, metrics: { "activation.cleanup_failure": 0 } });
+  assert.equal((await runCli(["--help"], diag)).exitCode, 0);
   assert.equal((await runCli(["list"], diag)).exitCode, 1);
   assert.equal((await runCli(["describe", "echo.read"], diag)).exitCode, 1);
   assert.equal((await runCli(["invoke", "echo.read", "{}"], diag)).exitCode, 1);
@@ -180,14 +178,12 @@ void test("CLI runs arbitrary provider strictly through operations.v1 and handle
 void test("CLI has no direct graph.v1 or storage.v1 grant and uses graph-operations via operations.v1", async () => {
   const h = makeHost(["graph.read", "graph.apply"]);
   const backend: Graph = {
-    apply: async () => Promise.resolve(),
+    apply: async () => Promise.resolve({ outcome: "committed" }),
     read: async () => Promise.resolve({ items: [{ id: "n1" }] }),
   };
   const gPlugin: Plugin = {
     manifest: { id: "graph", requires: [], provides: [graph.name] },
-    setup: (ctx) => {
-      ctx.provide(graph, backend);
-    },
+    setup: (ctx) => void ctx.provide(graph, backend),
   };
   const gp = createGraphOperations({
     resolveScope: (ctx) => ({ graphId: ctx.workspaceId, subject: ctx.principal.id, revision: ctx.revision }),
@@ -215,14 +211,29 @@ void test("CLI has no direct graph.v1 or storage.v1 grant and uses graph-operati
   await assert.rejects(refused.start(), /Unauthorized read service: graph\.v1/);
 });
 
-void test("apps/madarch entrypoint serves status, empty list, and missing describe", () => {
+void test("help works before touching kernel or operations in ready and unready modes", async () => {
+  const no = () => {
+    throw new Error("must not run");
+  };
+  const boom = { health: no, observability: { logger: no, logs: { subscribe: no }, metric: no } };
+  const top = await runCli(["--help"], boom);
+  assert.equal(top.exitCode, 0);
+  assert.match(String(top.output), /list -> describe -> invoke[\s\S]*JSON/);
+  const sub = await runCli(["invoke", "--help"], boom);
+  assert.equal(sub.exitCode, 0);
+  assert.match(String(sub.output), /json/i);
+});
+
+void test("apps/madarch entrypoint serves help, status, empty list, and missing describe", () => {
   const run = (args: string[]) => spawnSync("bun", ["apps/madarch/src/main.ts", ...args], { encoding: "utf8" });
+  const help = run(["--help"]);
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /list -> describe -> invoke/);
+  assert.match(help.stdout, /JSON/);
   const st = run(["status"]);
   assert.equal(st.status, 0, st.stderr);
   assert.deepEqual(JSON.parse(st.stdout), { live: true, ready: true, metrics: { "activation.cleanup_failure": 0 } });
-  const ls = run(["list"]);
-  assert.equal(ls.status, 0, ls.stderr);
-  assert.deepEqual(JSON.parse(ls.stdout), []);
+  assert.deepEqual(JSON.parse(run(["list"]).stdout), []);
   const desc = run(["describe", "graph.read"]);
   assert.equal(desc.status, 1);
   assert.deepEqual(JSON.parse(desc.stdout), { error: "Operation not found" });

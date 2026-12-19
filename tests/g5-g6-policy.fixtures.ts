@@ -68,6 +68,8 @@ function runClosedDepPairs(): number {
     [cliP, dep({ "@madarch/contract-operations": "workspace:*" }), dep({ "@madarch/contract-graph": "workspace:*" })],
     [cliP, dep({ "@madarch/contract-operations": "workspace:*" }), dep({ "@madarch/contract-storage": "workspace:*" })],
     [cliP, dep({}), dep({ zod: "4.6.7" })],
+    [cliP, dep({ commander: "14.0.2" }), dep({ commander: "14.0.3" })],
+    [cliP, dep({ commander: "14.0.2" }), dep({ commander: "^14.0.2" })],
     ["package.json", rootPkg, rootPkg.replace("9.39.2", "^9.39.2")],
   ];
   return rows.reduce(

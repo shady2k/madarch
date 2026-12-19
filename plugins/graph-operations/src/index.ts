@@ -1,6 +1,6 @@
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { graph } from "@madarch/contract-graph";
-import type { Change, Graph, Query, Scope } from "@madarch/contract-graph";
+import type { ApplyOutcome, Change, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
@@ -24,6 +24,29 @@ interface OpRuntime {
 
 const DEFAULT_KINDS = ["node", "edge"] as const;
 const DEFAULT_MAX_CURSORS = 1024;
+const APPLY_OUTCOMES = new Set<string>(["rolled_back", "committed", "unknown"]);
+
+function extractOutcome(value: unknown): ApplyOutcome | undefined {
+  if (typeof value !== "object" || value === null || !Object.hasOwn(value, "outcome")) return undefined;
+  const { outcome } = value as { outcome?: unknown };
+  return typeof outcome === "string" && APPLY_OUTCOMES.has(outcome)
+    ? Object.freeze({ outcome: outcome as ApplyOutcome["outcome"] })
+    : undefined;
+}
+
+async function invokeApply(
+  backend: Graph,
+  scope: Scope,
+  id: string,
+  cs: readonly Change[],
+  sig: AbortSignal,
+): Promise<ApplyOutcome> {
+  try {
+    return extractOutcome(await backend.apply(scope, id, cs, sig)) ?? Object.freeze({ outcome: "unknown" as const });
+  } catch (error) {
+    return extractOutcome(error) ?? Object.freeze({ outcome: "unknown" as const });
+  }
+}
 
 const readSchema = z
   .object({
@@ -103,8 +126,7 @@ function buildApplyOp(runtime: OpRuntime, applySchema: ReturnType<typeof makeApp
       const scope = checkedScope(runtime.resolveScope, context);
       signal.throwIfAborted();
       const changes: readonly Change[] = parsed.changes.map((c) => ({ kind: c.kind, value: c.value }));
-      await runtime.backend.apply(scope, parsed.requestId, changes, signal);
-      return Object.freeze({ outcome: "committed" as const });
+      return invokeApply(runtime.backend, scope, parsed.requestId, changes, signal);
     },
   });
 }

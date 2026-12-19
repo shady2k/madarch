@@ -116,6 +116,8 @@ const DEP_CASES: DepCase[] = [
   [{ [CLI]: `${IOP}\n` }, { [CLI]: `${IGOP}\n` }, "plugins", [PB, "plugins-isolated", CLI, GOPI]],
   nmCase("postgres", "pg", "cli", "pg", "no-storage-deps-pg"),
   nmCase("graph-operations", "zod", "cli", "zod", "plugin-cli-boundary"),
+  nmCase("cli", "commander", "operations", "commander", "plugin-operations-boundary"),
+  nmCase("cli", "commander", "graph-operations", "commander", "plugin-graph-operations-boundary"),
   [{ [APP]: `${ICLI}\n` }, { [APP]: `${IST}\n` }, "apps", [PB, "apps-madarch-boundary", APP, ST]],
   [{ [APP]: `${IGOP}\n` }, { [APP]: `${IGR}\n` }, "apps", [PB, "apps-madarch-boundary", APP, GR]],
 ];

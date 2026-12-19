@@ -26,10 +26,11 @@ export interface OperationSpec {
   readonly permission: string;
   readonly inputSchema: OperationSchema;
   /**
-   * For mode "write", handlers return { outcome: "committed", value? } after confirmed commit
-   * or { outcome: "unknown" } when commit confirmation is lost. On access loss after commit,
-   * the registry strips value and returns only { outcome: "committed" }. Any other return
-   * (including undefined) does not prove commit and still requires post-invoke access check.
+   * For mode "write", handlers return { outcome: "rolled_back" } after confirmed rollback,
+   * { outcome: "committed", value? } after confirmed commit, or { outcome: "unknown" } when
+   * commit confirmation is lost. On access loss after the write call, the registry strips
+   * extra fields and returns only { outcome }. Any other return (including undefined) does
+   * not prove write settlement and still requires post-invoke access check.
    */
   readonly mode?: "read" | "write";
   readonly handler: (input: unknown, context: OperationContext) => Promise<unknown>;

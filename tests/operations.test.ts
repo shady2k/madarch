@@ -176,6 +176,7 @@ void test("post-invoke checks access and handles explicit write outcomes", async
   await runCase("echo.write", undefined, ["ws-a", "alice"], undefined, true);
   await runCase("echo.write", { outcome: "committed", value: "secret" }, ["ws-a", "alice"], { outcome: "committed" });
   await runCase("echo.write", { outcome: "committed", value: "ok" }, null, { outcome: "committed", value: "ok" });
+  await runCase("echo.write", { outcome: "rolled_back", detail: "x" }, ["ws-a", "alice"], { outcome: "rolled_back" });
   await runCase("echo.write", { outcome: "unknown", detail: "x" }, ["ws-a", "alice"], { outcome: "unknown" });
 });
 

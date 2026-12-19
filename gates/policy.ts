@@ -34,7 +34,7 @@ const SPECS: readonly Spec[] = [
   [API, "@madarch/plugin-api", API_S, ""],
   [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
   [CS, "@madarch/contract-storage", "storage,Storage", API, {}, TO],
-  [CG, "@madarch/contract-graph", "graph,Graph,Scope,Change,Query,Page", API, {}, TO],
+  [CG, "@madarch/contract-graph", "graph,Graph,Scope,Change,Query,Page,ApplyOutcome", API, {}, TO],
   [
     CO,
     "@madarch/contract-operations",
@@ -53,7 +53,7 @@ const SPECS: readonly Spec[] = [
     `${API},${CG},${CO}`,
     { zod: "4.6.7" },
   ],
-  [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, {}],
+  [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
   [APP, "@madarch/app", "", `${K},${API},${PG},${TG},${OP},${GOP},${CLI}`, {}, APP_EX],
 ];
 const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, external = {}, extra = {}]) => ({
