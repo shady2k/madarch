@@ -1,0 +1,10 @@
+/.github/workflows/** @shady2k
+/.github/CODEOWNERS @shady2k
+/gates/** @shady2k
+/tests/** @shady2k
+/eslint.config.js @shady2k
+/.dependency-cruiser.cjs @shady2k
+/knip.json @shady2k
+/tsconfig.json @shady2k
+/package.json @shady2k
+/bun.lock @shady2k

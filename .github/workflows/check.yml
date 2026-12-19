@@ -1,0 +1,44 @@
+name: kernel-v2-check
+on:
+  push: { branches: [kernel-v2] }
+  pull_request: { branches: [kernel-v2] }
+permissions: { contents: read }
+jobs:
+  g5:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - name: G5 isolated trusted base check
+        env:
+          EV: ${{ github.event_name }}
+          PR_B: ${{ github.event.pull_request.base.sha }}
+          PR_H: ${{ github.event.pull_request.head.sha }}
+          PB: ${{ github.event.before }}
+          PH: ${{ github.sha }}
+        run: |
+          if [ "$EV" = "pull_request" ]; then B="$PR_B"; H="$PR_H"
+          else H="$PH"; B="$PB"; [ "$B" = "0000000000000000000000000000000000000000" ] && B="$(git rev-parse "${H}^")"; fi
+          BD="$(mktemp -d)"; HD="$(mktemp -d)"; trap 'rm -rf "$BD" "$HD"' EXIT
+          git archive "$B" | tar -x -C "$BD" 2>/dev/null || true
+          git archive "$H" | tar -x -C "$HD"
+          if [ -f "$BD/gates/g5.ts" ]; then
+            (cd "$BD" && bun install --frozen-lockfile --registry https://registry.npmjs.org)
+            bun "$BD/gates/g5.ts" --base "$BD" --head "$HD" --base-sha "$B"
+          else
+            (cd "$HD" && bun install --frozen-lockfile --registry https://registry.npmjs.org)
+            bun "$HD/gates/g5.ts" --base "$BD" --head "$HD" --base-sha "$B" --bootstrap-check
+          fi
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - run: bun install --frozen-lockfile --registry https://registry.npmjs.org
+      - env:
+          MADARCH_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: bun run check
