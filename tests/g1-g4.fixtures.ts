@@ -39,14 +39,18 @@ const G34: Row[] = [
   [API, "export const registry = 1;", API, "export const tracker = 1;", "G4/no-domain-term"],
   [HL, 'export const f = (k: string) => k === "a";', HL, SW, "G4/no-domain-branch"],
 ];
-function runRows(run: (d: string) => Violation[], rows: Row[]): void {
+function runRows(run: (d: string) => Violation[], rows: Row[]): number {
+  let pairs = 0;
   for (const [pf, pc, ff, fc, r] of rows) {
-    H.withTempDir(H.copyBase({ [pf]: `${pc}\n` }), (d) => H.assertPass(run(d), `${r} pass`));
-    H.withTempDir(H.copyBase({ [ff]: `${fc}\n` }), (d) => H.assertRule(run(d), r, ff, 1, `${r} fail`));
+    pairs += H.runPair(
+      () => H.withTempDir(H.copyBase({ [pf]: `${pc}\n` }), (d) => H.assertPass(run(d), `${r} pass`)),
+      () => H.withTempDir(H.copyBase({ [ff]: `${fc}\n` }), (d) => H.assertRule(run(d), r, ff, 1, `${r} fail`)),
+    );
   }
+  return pairs;
 }
+const DC = ["--config", ".dependency-cruiser.cjs", "--output-type", "json", "packages"];
 function runDepcruisePairs(): number {
-  const dc = ["--config", ".dependency-cruiser.cjs", "--output-type", "json", "packages"];
   const [pa, pb] = ["packages/plugin-api/src/a.ts", "packages/plugin-api/src/b.ts"];
   const ok = {
     [pa]: "export type A = { id: string };\n",
@@ -56,26 +60,36 @@ function runDepcruisePairs(): number {
     [pa]: 'import type { B } from "./b.ts";\nexport type A = { b?: B };\n',
     [pb]: 'import type { A } from "./a.ts";\nexport type B = { a?: A };\n',
   };
-  H.withTempDir(H.copyBase(ok), (d) => {
-    const r = H.runBin("depcruise", dc, d);
-    if (r.status !== 0) throw new Error(`cycle pass: ${r.stdout}${r.stderr}`);
-  });
-  H.withTempDir(H.copyBase(cyc), (d) => H.assertDepcruise(H.runBin("depcruise", dc, d), "no-circular", pa, pb));
+  const cycle = H.runPair(
+    () => H.withTempDir(H.copyBase(ok), (d) => H.assertDepcruisePass(H.runBin("depcruise", DC, d), "cycle pass")),
+    () => H.withTempDir(H.copyBase(cyc), (d) => H.assertDepcruise(H.runBin("depcruise", DC, d), "no-circular", pa, pb)),
+  );
   const tsCfg =
     '{"compilerOptions":{"moduleResolution":"Bundler","baseUrl":".","paths":{"#k/*":["packages/kernel/src/*"]}}}';
+  const ap = {
+    "tsconfig.json": tsCfg,
+    [HL]: "export const h = 1;\n",
+    [B]: 'import { h } from "#k/health.ts";\nexport const createKernel = () => h;\n',
+  };
   const af = {
     "tsconfig.json": tsCfg,
     [`${K}/composition.ts`]: "export const c = 1;\n",
     [B]: 'import { c } from "#k/composition.ts";\nexport const createKernel = () => c;\n',
   };
-  H.withTempDir(H.copyBase(af), (d) => {
-    H.assertRule(runG1G2(d), "G1/kernel-dag", B, 1, "alias");
-    H.assertDepcruise(H.runBin("depcruise", dc, d), "kernel-dag-bootstrap", B, `${K}/composition.ts`);
-  });
-  return 2;
+  const alias = H.runPair(
+    () =>
+      H.withTempDir(H.copyBase(ap), (d) => {
+        H.assertPass(runG1G2(d), "alias G1/kernel-dag pass");
+        H.assertDepcruisePass(H.runBin("depcruise", DC, d), "alias depcruise pass");
+      }),
+    () =>
+      H.withTempDir(H.copyBase(af), (d) => {
+        H.assertRule(runG1G2(d), "G1/kernel-dag", B, 1, "alias G1/kernel-dag fail");
+        H.assertDepcruise(H.runBin("depcruise", DC, d), "kernel-dag-bootstrap", B, `${K}/composition.ts`);
+      }),
+  );
+  return cycle + alias;
 }
 export function runG1ToG4Fixtures(): number {
-  runRows(runG1G2, G12);
-  runRows(runG3G4, G34);
-  return G12.length + G34.length + runDepcruisePairs();
+  return runRows(runG1G2, G12) + runRows(runG3G4, G34) + runDepcruisePairs();
 }
