@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import { Lifecycle } from "../packages/kernel/src/lifecycle.ts";
 
 const token = { name: "output" };
 function deferred(): { promise: Promise<void>; resolve: () => void } {
@@ -84,28 +85,123 @@ void test("cycles and unavailable dependencies cannot publish candidates", async
   assert.equal(await kernel.use<number, number>(token, (value) => value), 1);
   await kernel.stop();
 });
+function countedProvider(clean: () => void): Plugin {
+  return provider(1, (ctx) => {
+    ctx.effect(() => clean);
+  });
+}
+function publication(): { promise: Promise<void>; restore: () => void } {
+  const signal = deferred();
+  const ready = Object.getOwnPropertyDescriptor(Lifecycle.prototype, "ready");
+  if (!ready) throw new Error("Missing ready method");
+  const original = ready.value as (this: Lifecycle) => boolean;
+  Lifecycle.prototype.ready = function () {
+    const result = original.call(this);
+    if (result && this.get<number>(token) === 2) queueMicrotask(signal.resolve);
+    return result;
+  };
+  return {
+    promise: signal.promise,
+    restore: () => {
+      Object.defineProperty(Lifecycle.prototype, "ready", ready);
+    },
+  };
+}
 void test("replacement drains a pinned request while publishing the new generation", async () => {
-  const kernel = createKernel({ plugins: [provider(1), consumer()] });
+  let cleaned = 0;
+  const kernel = createKernel({
+    plugins: [
+      countedProvider(() => {
+        cleaned++;
+      }),
+      consumer(),
+    ],
+  });
   await kernel.start();
   const entered = deferred();
   const release = deferred();
+  const published = publication();
   const old = kernel.use<number, number>(token, async (value) => {
     entered.resolve();
     await release.promise;
     return value;
   });
   await entered.promise;
-  const replacement = kernel.replace(provider(2));
-  let current = 1;
-  for (let turn = 0; turn < 100 && current === 1; turn++) {
-    current = await kernel.use<number, number>(token, (value) => value);
-  }
-  assert.equal(current, 2);
+  let finished = false;
+  const replacement = kernel.replace(provider(2)).then(() => {
+    finished = true;
+  });
+  await published.promise;
+  published.restore();
+  assert.equal(await kernel.use<number, number>(token, (value) => value), 2);
+  assert.equal(cleaned, 0);
+  assert.equal(finished, false);
   release.resolve();
   assert.equal(await old, 1);
   await replacement;
+  assert.equal(cleaned, 1);
+  assert.equal(finished, true);
   assert.equal(await kernel.use<number, number>(token, (value) => value), 2);
   await kernel.stop();
+});
+void test("stop during startup skips remaining setup and migrations", async () => {
+  const [entered, release] = [deferred(), deferred()];
+  let setup = 0,
+    applied = 0,
+    cleaned = 0;
+  const first = provider(1, async (ctx) => {
+    ctx.effect(() => () => {
+      cleaned++;
+    });
+    entered.resolve();
+    await release.promise;
+  });
+  const second = consumer();
+  second.migrations = [
+    {
+      id: "one",
+      apply: () => {
+        applied++;
+      },
+    },
+  ];
+  second.setup = () => {
+    setup++;
+  };
+  const kernel = createKernel({ plugins: [first, second] });
+  const starting = kernel.start();
+  await entered.promise;
+  const stopping = kernel.stop();
+  release.resolve();
+  await Promise.all([starting, stopping]);
+  assert.deepEqual({ setup, applied, cleaned }, { setup: 0, applied: 0, cleaned: 1 });
+});
+void test("stop during candidate startup skips later plugins and cleans effects", async () => {
+  const [entered, release] = [deferred(), deferred()];
+  let setups = 0,
+    cleaned = 0;
+  const second = consumer();
+  second.setup = () => {
+    setups++;
+  };
+  const kernel = createKernel({ plugins: [provider(1), second] });
+  await kernel.start();
+  const replacing = kernel.replace(
+    provider(2, async (ctx) => {
+      ctx.effect(() => () => {
+        cleaned++;
+      });
+      entered.resolve();
+      await release.promise;
+    }),
+  );
+  await entered.promise;
+  const stopping = kernel.stop();
+  release.resolve();
+  await assert.rejects(replacing, /Candidate is not ready/);
+  await stopping;
+  assert.equal(setups, 1);
+  assert.equal(cleaned, 1);
 });
 void test("incompatible migration rejects before candidate setup", async () => {
   let setup = 0;

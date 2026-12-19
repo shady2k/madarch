@@ -52,8 +52,12 @@ export class Lifecycle {
     return this.composition.ready();
   }
 
-  stop(): Promise<void> {
+  halt(): void {
     this.stopped = true;
+  }
+
+  stop(): Promise<void> {
+    this.halt();
     this.stopping ??= this.finish();
     return this.stopping;
   }

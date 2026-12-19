@@ -1,7 +1,6 @@
 import { Context } from "@deepseek-ai/cordis";
 import type { Plugin, PluginContext, ServiceToken, Disposable } from "@madarch/plugin-api";
 import { requireCapability } from "./capabilities.ts";
-
 type Fiber = ReturnType<Context["plugin"]>;
 interface Entry {
   fiber: Fiber;
@@ -22,7 +21,6 @@ function tracked(ctx: Context, setup: Parameters<PluginContext["effect"]>[0]): D
   });
   return () => (requested ??= Promise.resolve(dispose()).then(() => cleanup));
 }
-
 function contextFor(ctx: Context, plugin: Plugin): PluginContext {
   return {
     get: <T>(token: ServiceToken<T>): T | undefined => {
@@ -88,8 +86,11 @@ export class Composition {
   }
 
   private async failed(id: string, fiber: Entry["fiber"], error: unknown): Promise<never> {
-    await fiber.dispose();
-    this.fibers.delete(id);
+    try {
+      await fiber.dispose();
+    } finally {
+      this.fibers.delete(id);
+    }
     throw error;
   }
 

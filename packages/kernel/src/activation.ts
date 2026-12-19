@@ -22,6 +22,7 @@ function plans(plugins: readonly Plugin[]): Map<string, string[]> {
 
 export class Activation {
   private current: Generation | undefined;
+  private candidate: Generation | undefined;
   private pending: Promise<void> = Promise.resolve();
   private closed = false;
   private stopping: Promise<void> | undefined;
@@ -70,12 +71,15 @@ export class Activation {
     const nextPlans = plans(plugins);
     this.validatePlans(old.plans, nextPlans);
     const candidate: Generation = { lifecycle: new Lifecycle(), plugins, plans: nextPlans, users: 0 };
+    this.candidate = candidate;
     try {
       await candidate.lifecycle.start(plugins, true);
       if (!candidate.lifecycle.ready() || this.isClosed()) throw new Error("Candidate is not ready");
     } catch (error) {
       await candidate.lifecycle.stop();
       throw error;
+    } finally {
+      this.candidate = undefined;
     }
     this.current = candidate;
     await this.drain(old).catch(this.cleanupFailed);
@@ -101,6 +105,8 @@ export class Activation {
 
   stop(): Promise<void> {
     this.closed = true;
+    this.current?.lifecycle.halt();
+    this.candidate?.lifecycle.halt();
     this.stopping ??= this.finish();
     return this.stopping;
   }
