@@ -42,8 +42,8 @@ const PG_NPM = { pg: "8.23.1", "drizzle-orm": "0.45.4" };
 const GOP_NPM = { zod: "4.6.7" };
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
 const RL_NPM = { likec4: "1.59.4" };
-const APP_INT = `${K},${API},${CR},${PG},${GR},${GOP},${OP},${CLI},${WEB},plugins/nav/sidebar,plugins/view/collection,plugins/view/object-page,plugins/view/relations,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify`;
 const [MCP, DW] = ["plugins/interface/mcp", "plugins/preset/dev-workspace"];
+const APP_INT = `${K},${API},${CR},${PG},${GR},${GOP},${OP},${CLI},${WEB},plugins/nav/sidebar,plugins/view/collection,plugins/view/object-page,plugins/view/relations,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,plugins/entity/task,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,${DW}`;
 const ER_S = "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,Edge,Node,Snapshot";
 const DW_S =
   "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";

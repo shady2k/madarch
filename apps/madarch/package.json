@@ -19,6 +19,11 @@
     "@madarch/plugin-collection": "workspace:*",
     "@madarch/plugin-object-page": "workspace:*",
     "@madarch/plugin-relations": "workspace:*",
-    "@madarch/plugin-markdown": "workspace:*"
+    "@madarch/plugin-markdown": "workspace:*",
+    "@madarch/plugin-task": "workspace:*",
+    "@madarch/plugin-adr": "workspace:*",
+    "@madarch/plugin-diagram": "workspace:*",
+    "@madarch/plugin-component": "workspace:*",
+    "@madarch/plugin-dev-workspace": "workspace:*"
   }
 }

@@ -2,9 +2,27 @@ import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+const ENTITY_ACCESS = JSON.stringify({
+  principal: { id: "alice" },
+  workspaceId: "madarch-dogfooding",
+  revision: "1",
+  permissions: [
+    "task.read",
+    "task.write",
+    "adr.read",
+    "adr.write",
+    "diagram.read",
+    "diagram.write",
+    "component.read",
+    "component.write",
+    "dev.read",
+  ],
+});
+
 function runApp(args: string[], extra: Record<string, string>) {
   const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
   delete env.MADARCH_PG_URL;
+  delete env.MADARCH_SEED;
   if (!("MADARCH_GRAPH" in extra)) delete env.MADARCH_GRAPH;
   if (!("MADARCH_HOST_ACCESS" in extra)) delete env.MADARCH_HOST_ACCESS;
   const res = spawnSync(process.execPath, ["apps/madarch/src/main.ts", ...args], { env, encoding: "utf8" });
@@ -21,6 +39,13 @@ void test("app memory graph mode keeps default empty start and fails closed with
   assert.deepEqual(runApp(["list"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: "{invalid" }), {
     status: 0,
     output: [],
+  });
+});
+
+void test("app memory graph mode enforces per-permission visibility on graph and entity operations", () => {
+  assert.deepEqual(runApp(["describe", "task.list"], { MADARCH_GRAPH: "memory" }), {
+    status: 1,
+    output: { error: "Operation not found" },
   });
   const readOnly = JSON.stringify({
     principal: { id: "alice" },
@@ -56,4 +81,28 @@ void test("app memory graph mode runs list, describe, and invoke with explicit h
     changes: [{ kind: "support", value: { id: "j1", fact: "f1", validFrom: "2026-01-01T00:00:00Z" } }],
   });
   assert.deepEqual(runApp(["invoke", "graph.apply", payload], env), { status: 0, output: { outcome: "committed" } });
+});
+
+void test("app memory graph mode exposes entity and dev-workspace operations with seeded data", () => {
+  const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: ENTITY_ACCESS };
+  const listed = runApp(["list"], env);
+  assert.equal(listed.status, 0);
+  const ops = listed.output as string[];
+  for (const name of ["task.list", "task.create", "adr.list", "diagram.list", "component.list", "dev.preset"]) {
+    assert.ok(ops.includes(name), `expected ${name} in operations list`);
+  }
+  assert.ok(!ops.includes("dev.seed"), "dev.seed must require dev.write");
+  assert.ok(!ops.includes("graph.read"), "graph.read must require graph.read");
+  const tasks = runApp(["invoke", "task.list", "{}"], env);
+  assert.equal(tasks.status, 0);
+  assert.ok((tasks.output as { items: Array<{ id: string }> }).items.some((item) => item.id === "tsk-web-stand"));
+  const adrs = runApp(["invoke", "adr.list", "{}"], env);
+  assert.equal(adrs.status, 0);
+  assert.ok((adrs.output as { items: Array<{ id: string }> }).items.some((item) => item.id === "adr-0001"));
+  const diagrams = runApp(["invoke", "diagram.list", "{}"], env);
+  assert.equal(diagrams.status, 0);
+  assert.ok((diagrams.output as { items: unknown[] }).items.length >= 2);
+  const components = runApp(["invoke", "component.list", "{}"], env);
+  assert.equal(components.status, 0);
+  assert.ok((components.output as { items: unknown[] }).items.length >= 1);
 });

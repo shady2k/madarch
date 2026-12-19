@@ -4,6 +4,11 @@ type GraphStorage = Parameters<typeof createGraph>[0];
 type GraphTransaction = Parameters<Parameters<GraphStorage["transaction"]>[2]>[0];
 type Justification = Awaited<ReturnType<GraphStorage["read"]>>[number];
 
+export interface MemoryGraphSeed {
+  readonly graphId: string;
+  readonly items: readonly Justification[];
+}
+
 function createGraphLock() {
   const queues = new Map<string, Promise<void>>();
   return async (id: string): Promise<() => void> => {
@@ -57,10 +62,13 @@ function makeTx(
   };
 }
 
-export function createMemoryGraphStorage(): GraphStorage {
+export function createMemoryGraphStorage(seed?: MemoryGraphSeed): GraphStorage {
   const acquire = createGraphLock();
   const rows = new Map<string, Map<string, Justification>>();
   const receipts = new Map<string, Map<string, string>>();
+  if (seed && seed.items.length > 0) {
+    rows.set(seed.graphId, new Map(seed.items.map((item) => [item.id, item])));
+  }
   return {
     async transaction(scope, signal, work) {
       const release = await acquire(scope.graphId);

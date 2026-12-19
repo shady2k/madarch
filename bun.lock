@@ -22,10 +22,16 @@
       "dependencies": {
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/kernel": "workspace:*",
+        "@madarch/plugin-adr": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "@madarch/plugin-archify": "workspace:*",
         "@madarch/plugin-cli": "workspace:*",
         "@madarch/plugin-collection": "workspace:*",
+        "@madarch/plugin-component": "workspace:*",
+        "@madarch/plugin-dev-workspace": "workspace:*",
+        "@madarch/plugin-diagram": "workspace:*",
+        "@madarch/plugin-graph": "workspace:*",
+        "@madarch/plugin-graph-operations": "workspace:*",
         "@madarch/plugin-likec4": "workspace:*",
         "@madarch/plugin-markdown": "workspace:*",
         "@madarch/plugin-mermaid": "workspace:*",
@@ -34,6 +40,7 @@
         "@madarch/plugin-postgres": "workspace:*",
         "@madarch/plugin-relations": "workspace:*",
         "@madarch/plugin-sidebar": "workspace:*",
+        "@madarch/plugin-task": "workspace:*",
         "@madarch/plugin-web": "workspace:*",
       },
     },
@@ -466,7 +473,6 @@
     "@madarch/plugin-graph": ["@madarch/plugin-graph@workspace:plugins/data/graph"],
 
     "@madarch/plugin-graph-operations": ["@madarch/plugin-graph-operations@workspace:plugins/data/graph-operations"],
-
 
     "@madarch/plugin-likec4": ["@madarch/plugin-likec4@workspace:plugins/renderer/likec4"],
 

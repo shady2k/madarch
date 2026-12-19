@@ -114,7 +114,7 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/postgres|data/graph|data/graph-operations|platform/operations|interface/(cli|web)|nav/sidebar|view/(collection|object-page|relations)|renderer/(markdown|mermaid|likec4|archify))/src/index\\.ts$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/postgres|data/graph|data/graph-operations|platform/operations|interface/(cli|web)|nav/sidebar|view/(collection|object-page|relations)|renderer/(markdown|mermaid|likec4|archify)|entity/(task|adr|diagram|component)|preset/dev-workspace)/src/index\\.ts$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(

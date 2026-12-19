@@ -6,6 +6,7 @@ import { createGraph } from "@madarch/plugin-graph";
 import { createGraphOperations, graphOperations } from "@madarch/plugin-graph-operations";
 import { createOperations } from "@madarch/plugin-operations";
 import { createPostgres } from "@madarch/plugin-postgres";
+import { buildEntityWiring, buildSeedRows } from "./entities.ts";
 import { readHost, type Host } from "./host.ts";
 import { createMemoryGraphStorage } from "./memory-graph.ts";
 
@@ -30,14 +31,21 @@ function buildGraphWiring(host: Host) {
     host.subscribe(() => {
       listener();
     });
+  const seed = buildSeedRows(host, process.env.MADARCH_SEED);
+  const entities = buildEntityWiring(resolveScope);
   return {
-    plugins: [createGraph(createMemoryGraphStorage()), createGraphOperations({ resolveScope, onAccessChange })],
-    providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
+    plugins: [
+      createGraph(createMemoryGraphStorage(seed)),
+      createGraphOperations({ resolveScope, onAccessChange }),
+      ...entities.plugins,
+    ],
+    providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...entities.providers],
     grants: {
       "system.graph": { read: [], provide: ["graph.v1"] },
       "graph-operations": { read: ["graph.v1"], provide: [graphOperations.name] },
+      ...entities.grants,
     },
-    opReads: [graphOperations.name],
+    opReads: [graphOperations.name, ...entities.opReads],
   };
 }
 
