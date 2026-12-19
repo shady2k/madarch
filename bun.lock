@@ -38,8 +38,12 @@
         "@madarch/plugin-object-page": "workspace:*",
         "@madarch/plugin-operations": "workspace:*",
         "@madarch/plugin-postgres": "workspace:*",
+        "@madarch/plugin-provenance-badge": "workspace:*",
         "@madarch/plugin-relations": "workspace:*",
+        "@madarch/plugin-search": "workspace:*",
         "@madarch/plugin-sidebar": "workspace:*",
+        "@madarch/plugin-space-switcher": "workspace:*",
+        "@madarch/plugin-tabs": "workspace:*",
         "@madarch/plugin-task": "workspace:*",
         "@madarch/plugin-web": "workspace:*",
       },
@@ -296,6 +300,30 @@
         "pg": "8.23.1",
       },
     },
+    "plugins/ui/provenance-badge": {
+      "name": "@madarch/plugin-provenance-badge",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+      },
+    },
+    "plugins/ui/search": {
+      "name": "@madarch/plugin-search",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+      },
+    },
+    "plugins/ui/space-switcher": {
+      "name": "@madarch/plugin-space-switcher",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+      },
+    },
+    "plugins/ui/tabs": {
+      "name": "@madarch/plugin-tabs",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+      },
+    },
     "plugins/view/collection": {
       "name": "@madarch/plugin-collection",
       "dependencies": {
@@ -492,19 +520,27 @@
 
     "@madarch/plugin-postgres": ["@madarch/plugin-postgres@workspace:plugins/storage/postgres"],
 
+    "@madarch/plugin-provenance-badge": ["@madarch/plugin-provenance-badge@workspace:plugins/ui/provenance-badge"],
+
     "@madarch/plugin-relations": ["@madarch/plugin-relations@workspace:plugins/view/relations"],
 
     "@madarch/plugin-repository": ["@madarch/plugin-repository@workspace:plugins/entity/repository"],
 
     "@madarch/plugin-requirement": ["@madarch/plugin-requirement@workspace:plugins/entity/requirement"],
 
+    "@madarch/plugin-search": ["@madarch/plugin-search@workspace:plugins/ui/search"],
+
     "@madarch/plugin-service": ["@madarch/plugin-service@workspace:plugins/entity/service"],
 
     "@madarch/plugin-sidebar": ["@madarch/plugin-sidebar@workspace:plugins/nav/sidebar"],
 
+    "@madarch/plugin-space-switcher": ["@madarch/plugin-space-switcher@workspace:plugins/ui/space-switcher"],
+
     "@madarch/plugin-symbol": ["@madarch/plugin-symbol@workspace:plugins/entity/symbol"],
 
     "@madarch/plugin-table": ["@madarch/plugin-table@workspace:plugins/entity/table"],
+
+    "@madarch/plugin-tabs": ["@madarch/plugin-tabs@workspace:plugins/ui/tabs"],
 
     "@madarch/plugin-task": ["@madarch/plugin-task@workspace:plugins/entity/task"],
 

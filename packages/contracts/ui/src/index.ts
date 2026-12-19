@@ -27,6 +27,40 @@ export interface RelationReference {
   readonly label?: string;
   readonly relation?: string;
 }
+/** Data binding attached to a component instance inside a composed page. */
+export interface UiDataBinding {
+  readonly operation: string;
+  readonly input?: unknown;
+  readonly select?: string;
+}
+/** Declarative node in a page composition tree. Multiple nodes may share componentId with distinct instanceId. */
+export interface UiComponentNode {
+  readonly componentId: string;
+  readonly instanceId: string;
+  readonly props?: Readonly<Record<string, unknown>>;
+  readonly binding?: UiDataBinding;
+  readonly children?: readonly UiComponentNode[];
+}
+/** Declarative page assembled from an arbitrary list or tree of component instances. */
+export interface UiPageDefinition {
+  readonly id: string;
+  readonly title?: string;
+  readonly nodes: readonly UiComponentNode[];
+}
+/** Runtime context supplied to each rendered UI component instance. */
+export interface UiComponentContext {
+  readonly instanceId: string;
+  readonly componentId: string;
+  readonly operations: readonly OperationDescriptor[];
+  readonly invoke: Invoke;
+  readonly signal: AbortSignal;
+  readonly renderBlock: Renderer;
+  readonly renderComponent: (node: UiComponentNode, signal?: AbortSignal) => Promise<HTMLElement>;
+  readonly data?: unknown;
+  readonly props?: Readonly<Record<string, unknown>>;
+  readonly children?: readonly HTMLElement[];
+}
+export type UiComponentRender = (context: UiComponentContext) => HTMLElement | Promise<HTMLElement>;
 export interface UiSlots {
   readonly navigation: (operations: readonly OperationDescriptor[]) => HTMLElement;
   readonly tabs: UiSlots["navigation"];
@@ -34,15 +68,28 @@ export interface UiSlots {
   readonly object: (page: ObjectPage) => Promise<HTMLElement>;
   readonly relations: (panel: RelationPanel) => HTMLElement;
   readonly "renderer.v1": (format: string, source: string, renderBlock: Renderer) => HTMLElement;
+  readonly "component.v1": UiComponentRender;
+  readonly "page.v1": (
+    page: UiPageDefinition,
+    renderComponent: UiComponentContext["renderComponent"],
+  ) => HTMLElement | Promise<HTMLElement>;
 }
+type LegacySlot = "navigation" | "tabs" | "collection" | "object" | "relations";
 type UiSlot = keyof UiSlots;
-export type UiModule = {
-  [K in UiSlot]: { readonly slot: K; readonly entry: string } & (K extends "renderer.v1"
-    ? { readonly formats: readonly string[] }
-    : object);
-}[UiSlot];
+export type UiModule =
+  | { [K in LegacySlot]: { readonly slot: K; readonly entry: string } }[LegacySlot]
+  | { readonly slot: "renderer.v1"; readonly entry: string; readonly formats: readonly string[] }
+  | { readonly slot: "component.v1"; readonly entry: string; readonly componentId: string }
+  | { readonly slot: "page.v1"; readonly pageId: string; readonly page: UiPageDefinition; readonly entry?: string };
 export type UiToken = ServiceToken<UiModule>;
-export type UiContribution = { readonly slot: UiSlot; readonly url: string; readonly formats?: readonly string[] };
+export interface UiContribution {
+  readonly slot: UiSlot;
+  readonly url: string;
+  readonly formats?: readonly string[];
+  readonly componentId?: string;
+  readonly pageId?: string;
+  readonly page?: UiPageDefinition;
+}
 
 export function uiPlugin(token: UiToken, module: UiModule): Plugin {
   return {

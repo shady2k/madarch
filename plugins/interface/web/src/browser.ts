@@ -1,6 +1,6 @@
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import { alert, element, link, mount, route, text } from "@madarch/contract-ui";
-import { loadSlots } from "./slots.ts";
+import { loadSlots, mountWorkspaceTabs, routeComposedPage } from "./slots.ts";
 import { describe, invoke, json } from "./operations-client.ts";
 
 interface PluginInfo {
@@ -91,11 +91,12 @@ function page(
 ): HTMLElement | Promise<HTMLElement> {
   const [view, name, id] = route();
   if (view === "plugins") return pluginsView(signal);
+  const composed = routeComposedPage(view, name, operations, invoke, signal, slots);
+  if (composed) return composed;
   if (view !== "collection" && view !== "operation") return operationsView(operations);
   const operation = operations.find((candidate) => candidate.name === name);
   if (!operation) return alert("This operation is unavailable.");
-  if (view === "collection") return collectionPage(operation, id, signal, slots);
-  return operationPage(operation, signal);
+  return view === "collection" ? collectionPage(operation, id, signal, slots) : operationPage(operation, signal);
 }
 
 function collectionPage(
@@ -123,7 +124,8 @@ function operationPage(operation: OperationDescriptor, signal: AbortSignal): HTM
 
 function markCurrent(): void {
   const [view, name] = route();
-  const active = view === "collection" ? link("", view, name ?? "").hash : link("", view || "operations").hash;
+  const active =
+    view === "collection" || view === "page" ? link("", view, name ?? "").hash : link("", view || "operations").hash;
   for (const item of document.querySelectorAll<HTMLAnchorElement>("#navigation a, #tabs a")) {
     if (item.hash === active) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
@@ -137,7 +139,7 @@ async function start(contributions: Parameters<typeof loadSlots>[0]): Promise<vo
   const slots = loadSlots(contributions);
   const navigation = slots.views.navigation?.(operations);
   if (navigation) mount("#navigation").append(navigation);
-  if (slots.views.tabs) mount("#tabs").replaceChildren(slots.views.tabs(operations));
+  await mountWorkspaceTabs(slots, operations, invoke);
   let pending: AbortController | undefined;
   const render = async () => {
     pending?.abort();
