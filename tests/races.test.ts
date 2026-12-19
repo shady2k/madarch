@@ -1,0 +1,197 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { Lifecycle } from "../packages/kernel/src/lifecycle.ts";
+import { Composition } from "../packages/kernel/src/composition.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+function plugin(setup: Plugin["setup"]): Plugin {
+  return { manifest: { id: "p", requires: [], provides: [] }, setup };
+}
+function watcher(signals: ReturnType<typeof deferred>[], armed: ReturnType<typeof deferred>[], count: () => void) {
+  let subscriptions = 0;
+  return createKernel({
+    plugins: [plugin(() => {})],
+    watchdog: {
+      failure: () => {
+        const index = subscriptions++;
+        armed[index]?.resolve();
+        return signals[index]?.promise ?? new Promise<void>(() => {});
+      },
+      plugin: plugin(count),
+      wait: async () => {},
+      limit: 1,
+    },
+  });
+}
+function blockedWait(entered: ReturnType<typeof deferred>, release: ReturnType<typeof deferred>): () => Promise<void> {
+  return () => {
+    entered.resolve();
+    return release.promise;
+  };
+}
+function failing(): void {
+  throw new Error("fail");
+}
+void test("watch survives a second manual recovery racing the first failure", async () => {
+  const signals = [deferred(), deferred(), deferred()];
+  const armed = [deferred(), deferred(), deferred()];
+  const [waitA, releaseA, enteredB, releaseB] = [deferred(), deferred(), deferred(), deferred()];
+  let calls = 0;
+  const kernel = watcher(signals, armed, () => {
+    calls++;
+  });
+  await kernel.start();
+  const a = kernel.recover(plugin(failing), blockedWait(waitA, releaseA), 1);
+  const b = a.catch(async () =>
+    kernel.recover(
+      plugin(() => {}),
+      blockedWait(enteredB, releaseB),
+      1,
+    ),
+  );
+  await waitA.promise;
+  signals[0]?.resolve();
+  await Promise.resolve();
+  releaseA.resolve();
+  await enteredB.promise;
+  releaseB.resolve();
+  await b;
+  await armed[1]?.promise;
+  signals[1]?.resolve();
+  await armed[2]?.promise;
+  assert.equal(calls, 1);
+  assert.deepEqual(kernel.recovery(), { recovering: false, failures: 0 });
+  await kernel.stop();
+  signals[2]?.resolve();
+});
+function migrationPlugins(entered: () => void, release: Promise<void>, restore: (f: () => void) => void): Plugin[] {
+  const token = { name: "source" };
+  return [
+    {
+      manifest: { id: "provider", requires: [], provides: ["source"] },
+      setup(ctx) {
+        restore(() => {
+          ctx.provide(token, true);
+        });
+      },
+    },
+    {
+      manifest: { id: "consumer", requires: ["source"], provides: [] },
+      migrations: [
+        {
+          id: "b",
+          async apply() {
+            entered();
+            await release;
+          },
+        },
+      ],
+      setup() {},
+    },
+  ];
+}
+void test("old and candidate generations share in-flight migration", async () => {
+  const [entered, release] = [deferred(), deferred()];
+  let restore = () => {},
+    calls = 0;
+  const [provider, consumer] = migrationPlugins(
+    () => {
+      calls++;
+      entered.resolve();
+    },
+    release.promise,
+    (f) => {
+      restore = f;
+    },
+  );
+  assert.ok(provider && consumer);
+  const kernel = createKernel({ plugins: [provider, consumer] });
+  await kernel.start();
+  const run = kernel.recover(
+    {
+      ...provider,
+      setup(ctx) {
+        ctx.provide({ name: "source" }, true);
+      },
+    },
+    async () => {},
+    1,
+  );
+  await entered.promise;
+  restore();
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  assert.equal(calls, 1);
+  release.resolve();
+  await run;
+  assert.equal(calls, 1);
+  await kernel.stop();
+});
+void test("halt prevents settle from visiting later fibers", async () => {
+  const composition = new Composition();
+  await composition.start(plugin(() => {}));
+  await composition.start({ ...plugin(() => {}), manifest: { id: "second", requires: [], provides: [] } });
+  const [first, second] = [...composition["fibers"].values()];
+  assert.ok(first && second);
+  const entered = deferred(),
+    release = deferred();
+  let visits = 0;
+  const awaitFirst = first.fiber.await.bind(first.fiber);
+  const awaitSecond = second.fiber.await.bind(second.fiber);
+  Object.defineProperty(first.fiber, "await", {
+    value: async () => {
+      entered.resolve();
+      await release.promise;
+      return awaitFirst();
+    },
+  });
+  Object.defineProperty(second.fiber, "await", {
+    value: () => {
+      visits++;
+      return awaitSecond();
+    },
+  });
+  const settling = composition.settle();
+  await entered.promise;
+  composition.halt();
+  release.resolve();
+  await settling;
+  assert.equal(visits, 0);
+  await composition.stop();
+});
+void test("failed migration can be retried", async () => {
+  for (const asyncFailure of [false, true]) {
+    let calls = 0;
+    const base: Plugin = {
+      ...plugin(() => {}),
+      migrations: [
+        {
+          id: "a",
+          apply() {
+            calls++;
+            if (calls === 1) {
+              if (asyncFailure) return Promise.reject(new Error("migration failed"));
+              throw new Error("migration failed");
+            }
+            return undefined;
+          },
+        },
+      ],
+    };
+    const applied = new Map<string, Map<string, Promise<void>>>();
+    const first = new Lifecycle();
+    await assert.rejects(first.start([base], applied), /migration failed/);
+    await first.stop();
+    const second = new Lifecycle();
+    await second.start([base], applied);
+    assert.equal(calls, 2);
+    await second.stop();
+  }
+});
