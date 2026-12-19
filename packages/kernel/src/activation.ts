@@ -24,7 +24,7 @@ export class Activation {
   private current: Generation | undefined;
   private candidate: Generation | undefined;
   private pending: Promise<void> = Promise.resolve();
-  private readonly applied = new Map<string, Set<string>>();
+  private readonly applied = new Map<string, Map<string, Promise<void>>>();
   private closed = false;
   private stopping: Promise<void> | undefined;
   private starting: Promise<void> | undefined;

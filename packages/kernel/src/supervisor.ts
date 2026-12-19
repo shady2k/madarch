@@ -15,8 +15,7 @@ export class Supervisor {
       while (this.isLive()) {
         await signal().catch(() => {});
         if (!this.isLive()) return;
-        if (this.ongoing) await this.ongoing.catch(async () => this.retry(plugin, wait, limit));
-        else await this.recover(plugin, wait, limit);
+        await this.retry(plugin, wait, limit);
       }
     };
     void watch().catch((error: unknown) => {
@@ -25,7 +24,16 @@ export class Supervisor {
   }
 
   private async retry(plugin: Plugin, wait: (delay: number) => Promise<void>, limit: number): Promise<void> {
-    if (this.isLive()) await this.recover(plugin, wait, limit);
+    while (this.isLive()) {
+      const ongoing = this.ongoing;
+      if (!ongoing) return this.recover(plugin, wait, limit);
+      try {
+        await ongoing;
+        return;
+      } catch {
+        continue;
+      }
+    }
   }
 
   state(): { recovering: boolean; failures: number; error?: unknown } {
@@ -55,10 +63,10 @@ export class Supervisor {
     this.ongoing = operation;
     void operation.then(
       () => {
-        this.ongoing = undefined;
+        if (this.ongoing === operation) this.ongoing = undefined;
       },
       () => {
-        this.ongoing = undefined;
+        if (this.ongoing === operation) this.ongoing = undefined;
       },
     );
     return operation;

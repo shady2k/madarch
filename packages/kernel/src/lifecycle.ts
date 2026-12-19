@@ -2,7 +2,25 @@ import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { Composition } from "./composition.ts";
 import { validateGraph } from "./capabilities.ts";
 
-function withMigrations(plugin: Plugin, applied: Set<string>, stopped: () => boolean): Plugin {
+async function applyMigration(
+  migration: NonNullable<Plugin["migrations"]>[number],
+  context: PluginContext,
+  applied: Map<string, Promise<void>>,
+): Promise<void> {
+  let run = applied.get(migration.id);
+  if (!run) {
+    run = Promise.resolve().then(async () => migration.apply({ get: (token) => context.get(token) }));
+    applied.set(migration.id, run);
+  }
+  try {
+    await run;
+  } catch (error) {
+    if (applied.get(migration.id) === run) applied.delete(migration.id);
+    throw error;
+  }
+}
+
+function withMigrations(plugin: Plugin, applied: Map<string, Promise<void>>, stopped: () => boolean): Plugin {
   let attempt: Promise<void> | undefined;
   const migrate = async (context: PluginContext): Promise<void> => {
     const migrations = plugin.migrations ?? [];
@@ -10,9 +28,7 @@ function withMigrations(plugin: Plugin, applied: Set<string>, stopped: () => boo
     if (ids.some((id) => !id.trim()) || new Set(ids).size !== ids.length) throw new Error("Invalid migration IDs");
     for (const migration of migrations) {
       if (stopped()) return;
-      if (applied.has(migration.id)) continue;
-      await migration.apply({ get: (token) => context.get(token) });
-      applied.add(migration.id);
+      await applyMigration(migration, context, applied);
     }
   };
   return {
@@ -30,17 +46,17 @@ export class Lifecycle {
   private stopping: Promise<void> | undefined;
   private stopped = false;
 
-  start(plugins: readonly Plugin[], applied = new Map<string, Set<string>>()): Promise<void> {
+  start(plugins: readonly Plugin[], applied = new Map<string, Map<string, Promise<void>>>()): Promise<void> {
     this.starting ??= this.load(plugins, applied);
     return this.starting;
   }
 
-  private async load(plugins: readonly Plugin[], applied: Map<string, Set<string>>): Promise<void> {
+  private async load(plugins: readonly Plugin[], applied: Map<string, Map<string, Promise<void>>>): Promise<void> {
     try {
       validateGraph(plugins);
       for (const plugin of plugins) {
         if (this.stopped) break;
-        const ids = applied.get(plugin.manifest.id) ?? new Set<string>();
+        const ids = applied.get(plugin.manifest.id) ?? new Map<string, Promise<void>>();
         applied.set(plugin.manifest.id, ids);
         await this.composition.start(withMigrations(plugin, ids, () => this.stopped));
       }

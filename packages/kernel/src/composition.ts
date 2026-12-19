@@ -100,8 +100,11 @@ export class Composition {
   }
   async settle(): Promise<void> {
     do {
-      for (const { fiber } of this.fibers.values()) await fiber.await();
-    } while ([...this.fibers.values()].some(({ fiber }) => Boolean(fiber.inertia)));
+      for (const { fiber } of this.fibers.values()) {
+        if (this.stopped) return;
+        await fiber.await();
+      }
+    } while (!this.stopped && [...this.fibers.values()].some(({ fiber }) => Boolean(fiber.inertia)));
   }
   ready(): boolean {
     return (
