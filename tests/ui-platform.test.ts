@@ -2,7 +2,7 @@ import "../plugins/renderer/mermaid/src/dom-init.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { uiPlugin, type UiContribution, type UiToken } from "../packages/contracts/ui/src/index.ts";
-import { PLATFORM_MODULES } from "../plugins/interface/web/src/index.ts";
+import { PLATFORM_MODULES } from "../plugins/interface/web/src/platform.ts";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { createThemeDefault, themeDefaultUi } from "../plugins/ui/theme-default/src/index.ts";
 import { AlphaWidget, BetaWidget, SharedReact, startWebServer, writeTempPlugin } from "./ui-platform-widgets.ts";

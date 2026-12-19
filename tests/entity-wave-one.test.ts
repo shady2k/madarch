@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { loadEntitySchemas } from "../packages/entity-runtime/src/index.ts";
 import { graph } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -16,7 +15,6 @@ import { createEntityService, entityService } from "../plugins/entity/service/sr
 import { createEntitySymbol, entitySymbol } from "../plugins/entity/symbol/src/index.ts";
 import { createEntityTable, entityTable } from "../plugins/entity/table/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
-import { schema as moduleSchema } from "../plugins/entity/module/src/schema.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
@@ -186,10 +184,4 @@ void it("answers O4 with authored evidence and keeps stored links after disablin
   } finally {
     await second.kernel.stop();
   }
-});
-
-void it("loads declarative types once and rejects duplicate catalog identifiers and aliases", () => {
-  assert.equal(loadEntitySchemas([moduleSchema])[0]?.token.name, "entity.module.v1");
-  assert.throws(() => loadEntitySchemas([moduleSchema, { ...moduleSchema, prefix: "other" }]), /Duplicate/);
-  assert.throws(() => loadEntitySchemas([moduleSchema, { ...moduleSchema, catalogId: "other" }]), /Duplicate/);
 });

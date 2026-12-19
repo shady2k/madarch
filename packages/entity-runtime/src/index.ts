@@ -49,17 +49,3 @@ export function defineEntity(schema: EntitySchema, queries: Readonly<Record<stri
     },
   };
 }
-
-export function loadEntitySchemas(schemas: readonly EntitySchema[]) {
-  const prefixes = new Set<string>();
-  const ids = new Set<string>();
-  return schemas.map((schema) => {
-    if (prefixes.has(schema.prefix) || ids.has(schema.catalogId) || ids.has(schema.kind)) {
-      throw new Error(`Duplicate entity schema: ${schema.catalogId}`);
-    }
-    prefixes.add(schema.prefix);
-    ids.add(schema.catalogId);
-    ids.add(schema.kind);
-    return defineEntity(schema);
-  });
-}

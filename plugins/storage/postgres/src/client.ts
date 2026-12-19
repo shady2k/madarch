@@ -8,7 +8,7 @@ export function abortError(signal: AbortSignal): Error {
   return signal.reason instanceof Error ? signal.reason : new Error("Transaction aborted");
 }
 
-export function backendPid(client: PoolClient): number | null {
+function backendPid(client: PoolClient): number | null {
   const raw = (client as { processID?: unknown }).processID;
   return typeof raw === "number" ? raw : null;
 }
@@ -43,7 +43,7 @@ export function connectClient(pool: Pool, signal: AbortSignal): Promise<PoolClie
   });
 }
 
-export async function cancelBackend(connectionString: string, pid: number): Promise<void> {
+async function cancelBackend(connectionString: string, pid: number): Promise<void> {
   const cancelClient = new Client({ connectionString });
   cancelClient.on("error", () => undefined);
   try {

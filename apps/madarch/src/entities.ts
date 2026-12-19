@@ -14,6 +14,12 @@ import {
   productManagement,
 } from "@madarch/plugin-product-management";
 import { createEntityRequirement, entityRequirement } from "@madarch/plugin-requirement";
+import { createEntityDeployment, entityDeployment } from "@madarch/plugin-deployment";
+import { createEntityDocument, entityDocument } from "@madarch/plugin-document";
+import { createEntityEnvironment, entityEnvironment } from "@madarch/plugin-environment";
+import { createEntityGlossaryTerm, entityGlossaryTerm } from "@madarch/plugin-glossary-term";
+import { createEntityHost, entityHost } from "@madarch/plugin-host";
+import { createEntityPerson, entityPerson } from "@madarch/plugin-person";
 import { createEntityTask, entityTask } from "@madarch/plugin-task";
 import { createEntityUseCase, entityUseCase } from "@madarch/plugin-use-case";
 import { buildCodeWiring } from "./code-entities.ts";
@@ -26,7 +32,20 @@ interface ScopeInput {
   readonly revision: string;
 }
 
-type EntityType = "task" | "requirement" | "use-case" | "milestone" | "adr" | "diagram" | "component";
+type EntityType =
+  | "task"
+  | "requirement"
+  | "use-case"
+  | "milestone"
+  | "adr"
+  | "diagram"
+  | "component"
+  | "glossary-term"
+  | "person"
+  | "document"
+  | "environment"
+  | "deployment"
+  | "host";
 type TemplateName = "product-management" | "dev-workspace";
 
 const SEED_EPOCH = "1970-01-01T00:00:00.000Z";
@@ -39,6 +58,12 @@ const ENTITY_REGISTRY = {
   adr: { token: entityAdr, create: createEntityAdr },
   diagram: { token: entityDiagram, create: createEntityDiagram },
   component: { token: entityComponent, create: createEntityComponent },
+  "glossary-term": { token: entityGlossaryTerm, create: createEntityGlossaryTerm },
+  person: { token: entityPerson, create: createEntityPerson },
+  document: { token: entityDocument, create: createEntityDocument },
+  environment: { token: entityEnvironment, create: createEntityEnvironment },
+  deployment: { token: entityDeployment, create: createEntityDeployment },
+  host: { token: entityHost, create: createEntityHost },
 } as const;
 
 export function buildSeedRows(host: Host, seedEnv?: string): MemoryGraphSeed | undefined {

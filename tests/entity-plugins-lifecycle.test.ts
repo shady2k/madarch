@@ -2,8 +2,10 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
-import { createEntityAdr, entityAdr, type AdrEntity } from "../plugins/entity/adr/src/index.ts";
-import { createEntityTask, entityTask, type TaskEntity } from "../plugins/entity/task/src/index.ts";
+import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
+import type { AdrEntity } from "../plugins/entity/adr/src/spec.ts";
+import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
+import type { TaskEntity } from "../plugins/entity/task/src/spec.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 

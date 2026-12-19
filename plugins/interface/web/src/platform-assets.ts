@@ -1,8 +1,5 @@
 import fs from "node:fs";
-import * as React from "react";
-import * as ReactJsxRuntime from "react/jsx-runtime";
-import * as ReactDom from "react-dom";
-import * as ReactDomClient from "react-dom/client";
+import { __modules } from "./platform-runtime.ts";
 import { PLATFORM_IMPORT_MAP, PLATFORM_MODULES, PLATFORM_RUNTIME_PATH, type PlatformModule } from "./platform.ts";
 
 const IDENT_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
@@ -10,10 +7,10 @@ const RESERVED = new Set(["default", "__esModule", "class", "function", "return"
 const transpiler = new Bun.Transpiler({ loader: "ts" });
 
 const STATIC_NPM: Partial<Record<PlatformModule, unknown>> = {
-  react: React,
-  "react/jsx-runtime": ReactJsxRuntime,
-  "react-dom": ReactDom,
-  "react-dom/client": ReactDomClient,
+  react: __modules.react,
+  "react/jsx-runtime": __modules["react/jsx-runtime"],
+  "react-dom": __modules["react-dom"],
+  "react-dom/client": __modules["react-dom/client"],
 };
 
 function scanTsExports(specifier: string): string[] {

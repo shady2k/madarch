@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
-import { loadEntitySchemas } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
@@ -179,11 +178,9 @@ async function assertDisabled(
   }
 }
 
-void it("exposes one glossary term type with doc.term alias and rejects duplicates", () => {
-  assert.equal(loadEntitySchemas(newSchemas).length, 6);
+void it("exposes one glossary term type with doc.term alias", () => {
+  assert.equal(newSchemas.length, 6);
   assert.deepEqual([glossarySchema.catalogId, glossarySchema.kind], ["local.glossary-term", "doc.term"]);
-  assert.throws(() => loadEntitySchemas([glossarySchema, { ...glossarySchema, prefix: "term-dup" }]), /Duplicate/);
-  assert.throws(() => loadEntitySchemas([glossarySchema, { ...glossarySchema, catalogId: "dup" }]), /Duplicate/);
 });
 
 void it("validates enum values, immutable keys, timestamps, and deployment owners", async () => {

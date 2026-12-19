@@ -2,10 +2,7 @@ import { graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildProvider } from "./ops.ts";
-import type { DiagramEntity } from "./spec.ts";
 import type { EntityRuntime } from "./store.ts";
-
-export type { DiagramEntity };
 
 export const entityDiagram: ServiceToken<OperationProvider> = { name: "entity.diagram.v1" };
 

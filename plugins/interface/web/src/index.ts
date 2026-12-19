@@ -6,8 +6,6 @@ import { buildPlatformAssets } from "./platform-assets.ts";
 import { shell } from "./shell.ts";
 import { bundle, uiAssets } from "./ui-assets.ts";
 
-export { PLATFORM_MODULES } from "./platform.ts";
-
 async function buildAssets(): Promise<Assets> {
   const [javascript, platform] = await Promise.all([
     bundle(new URL("./browser.ts", import.meta.url).pathname),

@@ -11,7 +11,8 @@ import { createEntityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityComponent } from "../plugins/entity/component/src/index.ts";
 import { createEntityDiagram } from "../plugins/entity/diagram/src/index.ts";
 import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
-import { createEntityTask, type TaskEntity } from "../plugins/entity/task/src/index.ts";
+import { createEntityTask } from "../plugins/entity/task/src/index.ts";
+import type { TaskEntity } from "../plugins/entity/task/src/spec.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
