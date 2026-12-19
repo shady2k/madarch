@@ -55,9 +55,7 @@ export class Composition {
       .catch(() => {})
       .then(async () => {
         if (this.stopped) return;
-        const old = this.fibers.get(id);
-        if (old) await this.dispose(old);
-        if (this.isStopped()) return;
+        if (this.fibers.has(id)) throw new Error("Duplicate plugin ID");
         let active = false;
         const fiber = this.root.plugin({
           inject: [...plugin.manifest.requires],
@@ -93,8 +91,10 @@ export class Composition {
     if (this.operations.get(id) === operation) this.operations.delete(id);
   }
 
-  private isStopped(): boolean {
-    return this.stopped;
+  get<T>(token: ServiceToken<T>): T {
+    const value = this.root.get(token.name) as T | undefined;
+    if (value === undefined) throw new Error(`Missing service: ${token.name}`);
+    return value;
   }
 
   async settle(): Promise<void> {
