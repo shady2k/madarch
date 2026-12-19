@@ -1,11 +1,11 @@
 import path from "node:path";
 import ts from "typescript";
+import { checkAppsBoundary } from "./apps-boundary.ts";
 import { NODE_BUILTINS, NODE_BUILTIN_DIRS } from "./entity-policy.ts";
 import * as P from "./policy.ts";
 import type { PackagePolicy } from "./policy.ts";
 import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
-
 type Edge = { to: string; line: number };
 type Ctx = { root: string; opts: ts.CompilerOptions; out: Violation[]; edges: Map<string, Edge[]> };
 const set = (s: string): ReadonlySet<string> => new Set(s ? s.split(",").map((x) => `${x}.ts`) : []);
@@ -170,11 +170,11 @@ function checkPkgJson(ctx: Ctx, f: string): void {
 }
 export function runG1G2(root: string): Violation[] {
   const ctx: Ctx = { root, opts: S.loadTsOptions(root), out: [], edges: new Map() };
-  for (const f of S.walkFiles(root, S.TS_EXTS))
-    if (!f.startsWith("tests/") && !f.startsWith("gates/")) checkTsFile(ctx, f);
+  const files = S.walkFiles(root, S.TS_EXTS);
+  for (const f of files) if (!f.startsWith("tests/") && !f.startsWith("gates/")) checkTsFile(ctx, f);
   checkCycles(ctx.edges, ctx.out);
   for (const f of S.walkFiles(root, new Set([".json"]))) {
     if (path.basename(f) === "package.json" && f !== "package.json") checkPkgJson(ctx, f);
   }
-  return ctx.out;
+  return ctx.out.concat(checkAppsBoundary(root, files, ctx.opts));
 }
