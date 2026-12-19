@@ -1,4 +1,5 @@
 import path from "node:path";
+import { entityPluginSpecs } from "./entity-policy.ts";
 
 export interface PackagePolicy {
   readonly dir: string;
@@ -11,36 +12,36 @@ export interface PackagePolicy {
   readonly external: Readonly<Record<string, string>>;
   readonly externalFileOnly?: Readonly<Record<string, string>>;
 }
-type Spec = [string, string, string, string, Record<string, string>?, Partial<PackagePolicy>?];
+type Spec = readonly [string, string, string, string, Record<string, string>?, Partial<PackagePolicy>?];
 const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
 const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
 const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
-const [CG, CO, APP] = ["packages/contracts/graph", "packages/contracts/operations", "apps/madarch"];
+const CG = "packages/contracts/graph";
+const CO = "packages/contracts/operations";
+const CR = "packages/contracts/renderer";
 const [PG, TG, OP] = ["plugins/storage/postgres", "plugins/data/graph", "plugins/platform/operations"];
-const [UI, R, RP] = ["packages/contracts/ui", "packages/contracts/renderer", "plugins/renderer/"];
+const UI = "packages/contracts/ui";
 const UI_S =
   "alert,element,link,mount,record,route,text,Renderer,CollectionPage,ObjectPage,RelationPanel,RelationReference,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
-const [WEB, SIDEBAR, CLI] = ["plugins/interface/web", "plugins/nav/sidebar", "plugins/interface/cli"];
-const [COLL, OBJECT, REL] = ["plugins/view/collection", "plugins/view/object-page", "plugins/view/relations"] as const;
-const [MARKDOWN, MERMAID] = ["plugins/renderer/markdown", "plugins/renderer/mermaid"] as const;
+const [CLI, WEB] = ["plugins/interface/cli", "plugins/interface/web"];
+const MARKDOWN = "plugins/renderer/markdown";
+const RM = "plugins/renderer/mermaid";
 const K_EX = {
   entry: `${K}/src/bootstrap.ts`,
   exports: { ".": "./src/bootstrap.ts" },
   externalFileOnly: { "@deepseek-ai/cordis": `${K}/src/composition.ts` },
 };
-const TO = { typeOnlyInternal: true };
-const EI = `${API},${CG},${CO}`;
-const es = (p: string, t: string): string => `${p}_TYPE_RULE,${t}Entity,entity${t},createEntity${t}`;
+const [TO, ER, EI] = [{ typeOnlyInternal: true }, "packages/entity-runtime", `${API},${CG},${CO}`];
 const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deepseek-ai/cordis": "4.2.1" }];
+const CR_S =
+  "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,GraphDiagramQuery,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer,createRendererRegistry";
 const PG_NPM = { pg: "8.23.1", "drizzle-orm": "0.45.4" };
 const TG_NPM = { "@nicia-ai/typegraph": "0.76.0", "drizzle-orm": "0.45.4", zod: "4.6.7" };
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
-const CR_S =
-  "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,GraphDiagramQuery,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer,createRendererRegistry";
-const APP_EX = { entry: `${APP}/src/main.ts`, exports: undefined };
-const APP_INT = `${K},${API},${PG},${TG},${OP},${CLI},${WEB},${SIDEBAR},${COLL},${OBJECT},${REL},${MARKDOWN},${MERMAID},${R},${RP}likec4,${RP}archify`;
-const [EA, EC, ED, ET] = ["adr", "component", "diagram", "task"].map((x) => `plugins/entity/${x}`);
+const RL_NPM = { likec4: "1.59.4" };
+const APP_INT = `${K},${API},${CR},${PG},${TG},${OP},${CLI},${WEB},plugins/nav/sidebar,plugins/view/collection,plugins/view/object-page,plugins/view/relations,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify`;
 const [MCP, DW] = ["plugins/interface/mcp", "plugins/preset/dev-workspace"];
+const ER_S = "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,Edge,Node,Snapshot";
 const DW_S =
   "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
@@ -52,28 +53,26 @@ const SPECS: readonly Spec[] = [
   [CS, "@madarch/contract-storage", "storage,Storage", API, {}, TO],
   [CG, "@madarch/contract-graph", "graph,Graph,Scope,Change,Query,Page,ApplyOutcome", API, {}, TO],
   [CO, "@madarch/contract-operations", OP_S, API, {}, TO],
-  [R, "@madarch/contract-renderer", CR_S, API, {}, TO],
+  [CR, "@madarch/contract-renderer", CR_S, API, {}, TO],
+  [UI, "@madarch/contract-ui", UI_S, `${API},${CO}`, {}, TO],
   [PG, "@madarch/plugin-postgres", "createPostgres", `${API},${CS}`, PG_NPM],
   [TG, "@madarch/plugin-typegraph", "createTypeGraph", `${API},${CS},${CG}`, TG_NPM],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
   [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
-  [EA ?? "", "@madarch/plugin-adr", es("ADR", "Adr"), EI],
-  [EC ?? "", "@madarch/plugin-component", es("COMPONENT", "Component"), EI],
-  [ED ?? "", "@madarch/plugin-diagram", es("DIAGRAM", "Diagram"), EI],
-  [ET ?? "", "@madarch/plugin-task", es("TASK", "Task"), EI],
+  [WEB, "@madarch/plugin-web", "createWeb", `${API},${CO},${UI}`],
+  [ER, "@madarch/entity-runtime", ER_S, EI],
+  ...entityPluginSpecs(EI, ER),
   [MCP, "@madarch/plugin-mcp", "JsonRpcResponse,McpAdapter,mcp,createMcp", `${API},${CO}`],
   [DW, "@madarch/plugin-dev-workspace", DW_S, EI],
-  [UI, "@madarch/contract-ui", UI_S, `${API},${CO}`, {}, TO],
-  [WEB, "@madarch/plugin-web", "createWeb", `${API},${CO},${UI}`],
-  [SIDEBAR, "@madarch/plugin-sidebar", "createSidebar,sidebarUi", UI],
-  [COLL, "@madarch/plugin-collection", "createCollection,collectionUi", UI],
-  [OBJECT, "@madarch/plugin-object-page", "createObjectPage,objectPageUi", UI],
-  [REL, "@madarch/plugin-relations", "createRelations,relationsUi", UI],
+  ["plugins/nav/sidebar", "@madarch/plugin-sidebar", "createSidebar,sidebarUi", UI],
+  ["plugins/view/collection", "@madarch/plugin-collection", "createCollection,collectionUi", UI],
+  ["plugins/view/object-page", "@madarch/plugin-object-page", "createObjectPage,objectPageUi", UI],
+  ["plugins/view/relations", "@madarch/plugin-relations", "createRelations,relationsUi", UI],
   [MARKDOWN, "@madarch/plugin-markdown", "createMarkdown,markdownUi", UI, { dompurify: "3.3.3", marked: "16.4.1" }],
-  [MERMAID, "@madarch/plugin-mermaid", "createMermaid,createMermaidUi,mermaidUi", `${API},${R},${UI}`, RM_NPM],
-  [`${RP}likec4`, "@madarch/plugin-likec4", "createLikeC4", `${API},${R}`, { likec4: "1.59.4" }],
-  [`${RP}archify`, "@madarch/plugin-archify", "createArchify", `${API},${R},${CO}`, {}],
-  [APP, "@madarch/app", "", APP_INT, {}, APP_EX],
+  [RM, "@madarch/plugin-mermaid", "createMermaid,createMermaidUi,mermaidUi", `${API},${CR},${UI}`, RM_NPM],
+  ["plugins/renderer/likec4", "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, RL_NPM],
+  ["plugins/renderer/archify", "@madarch/plugin-archify", "createArchify", `${API},${CR},${CO}`, {}],
+  ["apps/madarch", "@madarch/app", "", APP_INT, {}, { entry: "apps/madarch/src/main.ts", exports: undefined }],
 ];
 const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, external = {}, extra = {}]) => ({
   dir,

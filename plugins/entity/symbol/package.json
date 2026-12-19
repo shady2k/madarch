@@ -1,0 +1,11 @@
+{
+  "name": "@madarch/plugin-symbol",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*"
+  }
+}

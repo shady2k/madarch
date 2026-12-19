@@ -129,7 +129,10 @@ export function relationOps(
 }
 
 export function countActiveRelations<T extends EntityBase>(snapshot: EntitySnapshot<T>): Record<RelationType, number> {
-  const counts = Object.fromEntries(RELATION_TYPES.map((k) => [k, 0])) as Record<RelationType, number>;
+  const counts = Object.fromEntries([...RELATION_TYPES, "container.contains-component"].map((k) => [k, 0])) as Record<
+    RelationType,
+    number
+  >;
   for (const edge of snapshot.edges.values()) {
     if (edge.active && (snapshot.entities.has(edge.fromId) || snapshot.entities.has(edge.toId))) {
       counts[edge.relationType] += 1;

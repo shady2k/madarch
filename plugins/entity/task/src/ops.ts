@@ -1,14 +1,15 @@
 import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import { assertUniqueExternalKey } from "./external-key.ts";
 import { filterRelations, relationOps } from "./relations.ts";
 import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
+import { buildTaskSummary, filterTasks, searchTasks } from "./query.ts";
 import {
+  TASK_PRIORITIES,
+  TASK_STATUSES,
   TASK_TYPE_RULE,
-  buildTaskSummary,
   createTask,
-  filterTasks,
   listTasksSchema,
   patchTask,
-  searchTasks,
   type TaskEntity,
   type TaskListInput,
 } from "./spec.ts";
@@ -79,7 +80,8 @@ function summaryOp(rt: EntityRuntime): OperationSpec {
     permission: "task.read",
     inputSchema: emptySchema,
     mode: "read",
-    handler: async (_raw, ctx) => buildTaskSummary((await loadSnapshot<TaskEntity>(rt, ctx, "task")).snapshot),
+    handler: async (_raw, ctx) =>
+      buildTaskSummary((await loadSnapshot<TaskEntity>(rt, ctx, "task")).snapshot, TASK_STATUSES, TASK_PRIORITIES),
   };
 }
 
@@ -95,6 +97,7 @@ function createOp(rt: EntityRuntime): OperationSpec {
       const { scope, signal, snapshot } = await loadSnapshot<TaskEntity>(rt, ctx, "task");
       const entity = createTask(input.data, input.id, ctx.principal.id, rt.now());
       if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
+      assertUniqueExternalKey(snapshot, entity);
       const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
       return settle(res.outcome, { entity });
     },
@@ -114,6 +117,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
       const existing = snapshot.entities.get(input.id);
       if (!existing) throw new Error(`Task not found: ${input.id}`);
       const entity = patchTask(existing, input.patch, ctx.principal.id, rt.now());
+      assertUniqueExternalKey(snapshot, entity, existing.id);
       const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
       return settle(res.outcome, { entity });
     },

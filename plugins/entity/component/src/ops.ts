@@ -1,8 +1,10 @@
+import { entityId, keyRelation } from "@madarch/entity-runtime";
 import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { filterRelations, relationOps } from "./relations.ts";
 import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
 import {
   COMPONENT_TYPE_RULE,
+  COMPONENT_SERVICE_KEY,
   buildComponentSummary,
   createComponent,
   filterComponents,
@@ -94,9 +96,25 @@ function createOp(rt: EntityRuntime): OperationSpec {
     handler: async (raw, ctx) => {
       const input = raw as { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
       const { scope, signal, snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component");
-      const entity = createComponent(input.data, input.id, ctx.principal.id, rt.now());
+      const ownerId = input.data["ownerId"];
+      if (typeof ownerId !== "string" || snapshot.nodes.get(ownerId)?.entityType !== "service") {
+        throw new Error("Expected a service owner for c4.component");
+      }
+      const id = await entityId("component", [input.data["name"] ?? input.data["title"], ownerId]);
+      if (input.id !== undefined && input.id !== id) throw new Error("Component id is derived from its key");
+      const entity = createComponent(input.data, id, ctx.principal.id, rt.now());
       if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
-      const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
+      const relation = await keyRelation(COMPONENT_SERVICE_KEY, id, ownerId, entity);
+      const res = await safeApply(
+        rt.backend,
+        scope,
+        input.requestId,
+        [
+          { kind: "node", value: entity },
+          { kind: "edge", value: relation },
+        ],
+        signal,
+      );
       return settle(res.outcome, { entity });
     },
   };

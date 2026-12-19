@@ -9,11 +9,12 @@ import {
   optEnum,
   optInt,
   optString,
+  reqEnum,
   reqString,
   type JsonRecord,
 } from "./validators.ts";
 
-const DIAGRAM_FORMATS = ["mermaid", "text"] as const;
+const DIAGRAM_FORMATS = ["mermaid", "likec4", "archify", "text"] as const;
 export type DiagramFormat = (typeof DIAGRAM_FORMATS)[number];
 
 export interface DiagramEntity extends EntityBase {
@@ -38,6 +39,8 @@ export const DIAGRAM_TYPE_RULE = Object.freeze({
   title: "Diagram",
   owner: "diagram",
   prefix: "diagram",
+  sourceField: "content",
+  formatField: "format",
   fields: FIELDS,
   formats: DIAGRAM_FORMATS,
   relationTypes: RELATION_TYPES,
@@ -71,7 +74,7 @@ export function createDiagram(
   return Object.freeze({
     ...meta,
     entityType: "diagram" as const,
-    format: optEnum(data, "format", DIAGRAM_FORMATS) ?? "mermaid",
+    format: reqEnum(data, "format", DIAGRAM_FORMATS),
     content: reqString(data, "content"),
     description: optString(data, "description", true) ?? "",
   });

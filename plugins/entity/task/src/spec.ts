@@ -1,7 +1,7 @@
 import type { OperationSchema } from "@madarch/contract-operations";
+import { resolveExternalKey } from "./external-key.ts";
 import { makeMeta, patchMeta } from "./meta.ts";
-import { countActiveRelations } from "./relations.ts";
-import { RELATION_TYPES, initCounts, type EntityBase, type EntitySnapshot } from "./store.ts";
+import { RELATION_TYPES, type EntityBase } from "./store.ts";
 import {
   asRecord,
   assertAllowedKeys,
@@ -12,9 +12,19 @@ import {
   type JsonRecord,
 } from "./validators.ts";
 
-const TASK_STATUSES = ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled"] as const;
+export const TASK_STATUSES = [
+  "backlog",
+  "todo",
+  "in_progress",
+  "in_review",
+  "done",
+  "blocked",
+  "cancelled",
+  "deferred",
+  "tombstone",
+] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
-const TASK_PRIORITIES = ["low", "medium", "high", "critical"] as const;
+export const TASK_PRIORITIES = ["low", "medium", "high", "critical"] as const;
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 
 export interface TaskEntity extends EntityBase {
@@ -22,18 +32,35 @@ export interface TaskEntity extends EntityBase {
   readonly status: TaskStatus;
   readonly priority: TaskPriority;
   readonly assignee?: string;
+  readonly tracker?: string;
+  readonly externalKey?: string;
 }
 
 export interface TaskListInput {
   readonly status?: TaskStatus;
   readonly priority?: TaskPriority;
   readonly assignee?: string;
+  readonly tracker?: string;
+  readonly externalKey?: string;
   readonly tag?: string;
   readonly limit: number;
   readonly offset: number;
 }
 
-const FIELDS = ["title", "summary", "body", "tags", "status", "priority", "assignee"] as const;
+const FIELDS = [
+  "title",
+  "summary",
+  "body",
+  "tags",
+  "status",
+  "priority",
+  "assignee",
+  "tracker",
+  "externalKey",
+] as const;
+const UNIQUE_KEYS = Object.freeze([
+  Object.freeze({ fields: Object.freeze(["tracker", "externalKey"] as const), optional: true }),
+]);
 
 export const TASK_TYPE_RULE = Object.freeze({
   pluginId: "system.entity.task",
@@ -41,26 +68,38 @@ export const TASK_TYPE_RULE = Object.freeze({
   title: "Task",
   owner: "task",
   prefix: "task",
+  idField: "id",
   fields: FIELDS,
+  uniqueKeys: UNIQUE_KEYS,
   statuses: TASK_STATUSES,
   priorities: TASK_PRIORITIES,
   relationTypes: RELATION_TYPES,
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 
+function pickStrings<const K extends string>(obj: JsonRecord, keys: readonly K[]): Partial<Record<K, string>> {
+  const out: Partial<Record<K, string>> = {};
+  for (const key of keys) {
+    const val = optString(obj, key);
+    if (val !== undefined) out[key] = val;
+  }
+  return out;
+}
+
 export const listTasksSchema: OperationSchema = {
   parse(input: unknown): TaskListInput {
     const obj = input === undefined ? {} : asRecord(input, "input");
-    assertAllowedKeys(obj, ["status", "priority", "assignee", "tag", "limit", "offset"], "input");
+    assertAllowedKeys(
+      obj,
+      ["status", "priority", "assignee", "tracker", "externalKey", "tag", "limit", "offset"],
+      "input",
+    );
     const status = optEnum(obj, "status", TASK_STATUSES);
     const priority = optEnum(obj, "priority", TASK_PRIORITIES);
-    const assignee = optString(obj, "assignee");
-    const tag = optString(obj, "tag");
     return {
       ...(status !== undefined ? { status } : {}),
       ...(priority !== undefined ? { priority } : {}),
-      ...(assignee !== undefined ? { assignee } : {}),
-      ...(tag !== undefined ? { tag } : {}),
+      ...pickStrings(obj, ["assignee", "tracker", "externalKey", "tag"]),
       limit: optInt(obj, "limit", 100, 1, 500),
       offset: optInt(obj, "offset", 0, 0, 100000),
     };
@@ -69,15 +108,19 @@ export const listTasksSchema: OperationSchema = {
 
 export function createTask(data: JsonRecord, explicitId: string | undefined, actor: string, now: string): TaskEntity {
   assertAllowedKeys(data, [...FIELDS, "id", "requestId"], "task");
-  const id = checkEntityId(explicitId ?? `tsk-${crypto.randomUUID().slice(0, 8)}`);
+  const id = checkEntityId(explicitId ?? `tsk-${crypto.randomUUID()}`);
   const meta = makeMeta(id, "task", data, actor, now);
   const assignee = optString(data, "assignee");
+  const ext = resolveExternalKey(optString(data, "tracker"), optString(data, "externalKey"));
+  const status = optEnum(data, "status", TASK_STATUSES) ?? "todo";
+  const priority = optEnum(data, "priority", TASK_PRIORITIES) ?? "medium";
   return Object.freeze({
     ...meta,
     entityType: "task" as const,
-    status: optEnum(data, "status", TASK_STATUSES) ?? "todo",
-    priority: optEnum(data, "priority", TASK_PRIORITIES) ?? "medium",
+    status,
+    priority,
     ...(assignee !== undefined ? { assignee } : {}),
+    ...ext,
   });
 }
 
@@ -85,53 +128,18 @@ export function patchTask(existing: TaskEntity, patch: JsonRecord, actor: string
   assertAllowedKeys(patch, FIELDS, "task");
   const meta = patchMeta(existing, patch, actor, now);
   const assignee = optString(patch, "assignee") ?? existing.assignee;
+  const ext = resolveExternalKey(
+    optString(patch, "tracker") ?? existing.tracker,
+    optString(patch, "externalKey") ?? existing.externalKey,
+  );
+  const status = optEnum(patch, "status", TASK_STATUSES) ?? existing.status;
+  const priority = optEnum(patch, "priority", TASK_PRIORITIES) ?? existing.priority;
   return Object.freeze({
     ...meta,
     entityType: "task" as const,
-    status: optEnum(patch, "status", TASK_STATUSES) ?? existing.status,
-    priority: optEnum(patch, "priority", TASK_PRIORITIES) ?? existing.priority,
+    status,
+    priority,
     ...(assignee !== undefined ? { assignee } : {}),
+    ...ext,
   });
-}
-
-function matchesTask(task: TaskEntity, input: TaskListInput): boolean {
-  if (input.status !== undefined && task.status !== input.status) return false;
-  if (input.priority !== undefined && task.priority !== input.priority) return false;
-  if (input.assignee !== undefined && task.assignee !== input.assignee) return false;
-  return input.tag === undefined || task.tags.includes(input.tag);
-}
-
-export function filterTasks(snapshot: EntitySnapshot<TaskEntity>, input: TaskListInput) {
-  const matched = [...snapshot.entities.values()]
-    .filter((task) => matchesTask(task, input))
-    .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: matched.slice(input.offset, input.offset + input.limit), total: matched.length };
-}
-
-function taskSearchText(t: TaskEntity): string {
-  return [t.id, t.title, t.summary ?? "", t.body ?? "", ...t.tags, t.status, t.priority, t.assignee ?? ""].join("\n");
-}
-
-export function searchTasks(snapshot: EntitySnapshot<TaskEntity>, query: string, limit: number) {
-  const needle = query.trim().toLowerCase();
-  const matched = [...snapshot.entities.values()]
-    .filter((t) => taskSearchText(t).toLowerCase().includes(needle))
-    .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: matched.slice(0, limit), total: matched.length };
-}
-
-export function buildTaskSummary(snapshot: EntitySnapshot<TaskEntity>) {
-  const byStatus = initCounts(TASK_STATUSES);
-  const byPriority = initCounts(TASK_PRIORITIES);
-  for (const task of snapshot.entities.values()) {
-    byStatus[task.status] += 1;
-    byPriority[task.priority] += 1;
-  }
-  return {
-    entityType: "task",
-    total: snapshot.entities.size,
-    byStatus,
-    byPriority,
-    activeRelationsByType: countActiveRelations(snapshot),
-  };
 }

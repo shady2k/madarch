@@ -23,16 +23,42 @@ export interface AdrEntity extends EntityBase {
   readonly decision: string;
   readonly consequences: string;
   readonly date: string;
+  readonly identifier?: string;
+  readonly outcome?: string;
+  readonly decision_reason?: string;
+  readonly decided_at?: string;
 }
 
 export interface AdrListInput {
   readonly status?: AdrStatus;
+  readonly identifier?: string;
   readonly tag?: string;
   readonly limit: number;
   readonly offset: number;
 }
 
-const FIELDS = ["title", "summary", "body", "tags", "status", "context", "decision", "consequences", "date"] as const;
+const FIELDS = [
+  "title",
+  "summary",
+  "body",
+  "tags",
+  "status",
+  "context",
+  "decision",
+  "consequences",
+  "date",
+  "identifier",
+  "outcome",
+  "decision_reason",
+  "decided_at",
+] as const;
+
+const COMPAT_FIELDS = [
+  ["identifier", false],
+  ["outcome", true],
+  ["decision_reason", true],
+  ["decided_at", false],
+] as const;
 
 export const ADR_TYPE_RULE = Object.freeze({
   pluginId: "system.entity.adr",
@@ -46,14 +72,28 @@ export const ADR_TYPE_RULE = Object.freeze({
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 
+function optCompat(
+  data: JsonRecord,
+  base?: AdrEntity,
+): Pick<AdrEntity, "identifier" | "outcome" | "decision_reason" | "decided_at"> {
+  const out: { identifier?: string; outcome?: string; decision_reason?: string; decided_at?: string } = {};
+  for (const [key, allowEmpty] of COMPAT_FIELDS) {
+    const val = optString(data, key, allowEmpty) ?? base?.[key];
+    if (val !== undefined) out[key] = val;
+  }
+  return out;
+}
+
 export const listAdrsSchema: OperationSchema = {
   parse(input: unknown): AdrListInput {
     const obj = input === undefined ? {} : asRecord(input, "input");
-    assertAllowedKeys(obj, ["status", "tag", "limit", "offset"], "input");
+    assertAllowedKeys(obj, ["status", "identifier", "tag", "limit", "offset"], "input");
     const status = optEnum(obj, "status", ADR_STATUSES);
+    const identifier = optString(obj, "identifier");
     const tag = optString(obj, "tag");
     return {
       ...(status !== undefined ? { status } : {}),
+      ...(identifier !== undefined ? { identifier } : {}),
       ...(tag !== undefined ? { tag } : {}),
       limit: optInt(obj, "limit", 100, 1, 500),
       offset: optInt(obj, "offset", 0, 0, 100000),
@@ -73,6 +113,7 @@ export function createAdr(data: JsonRecord, explicitId: string | undefined, acto
     decision: reqString(data, "decision"),
     consequences: optString(data, "consequences", true) ?? "",
     date: optString(data, "date") ?? now.slice(0, 10),
+    ...optCompat(data),
   });
 }
 
@@ -87,11 +128,13 @@ export function patchAdr(existing: AdrEntity, patch: JsonRecord, actor: string, 
     decision: optString(patch, "decision") ?? existing.decision,
     consequences: optString(patch, "consequences", true) ?? existing.consequences,
     date: optString(patch, "date") ?? existing.date,
+    ...optCompat(patch, existing),
   });
 }
 
 function matchesAdr(adr: AdrEntity, input: AdrListInput): boolean {
   if (input.status !== undefined && adr.status !== input.status) return false;
+  if (input.identifier !== undefined && adr.identifier !== input.identifier) return false;
   return input.tag === undefined || adr.tags.includes(input.tag);
 }
 
@@ -103,17 +146,10 @@ export function filterAdrs(snapshot: EntitySnapshot<AdrEntity>, input: AdrListIn
 }
 
 function adrSearchText(a: AdrEntity): string {
-  return [
-    a.id,
-    a.title,
-    a.summary ?? "",
-    a.body ?? "",
-    ...a.tags,
-    a.status,
-    a.context,
-    a.decision,
-    a.consequences,
-  ].join("\n");
+  const parts = [a.id, a.identifier ?? "", a.title, a.summary ?? "", a.body ?? "", ...a.tags, a.status, a.context];
+  return [...parts, a.decision, a.consequences, a.outcome ?? "", a.decision_reason ?? "", a.decided_at ?? ""].join(
+    "\n",
+  );
 }
 
 export function searchAdrs(snapshot: EntitySnapshot<AdrEntity>, query: string, limit: number) {

@@ -7,6 +7,7 @@
     },
     "packages/kernel": { "entry": ["src/bootstrap.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
     "packages/plugin-api": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
+    "packages/entity-runtime": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
     "packages/contracts/*": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
     "plugins/*/*": {
       "entry": ["src/index.ts!", "src/browser.ts!"],

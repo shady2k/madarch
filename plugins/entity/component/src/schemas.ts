@@ -90,7 +90,7 @@ export const listRelationsSchema: OperationSchema = {
     const obj = input === undefined ? {} : asRecord(input, "input");
     assertAllowedKeys(obj, ["entityId", "relationType", "direction", "includeInactive"], "input");
     const entityId = optString(obj, "entityId");
-    const relationType = optEnum(obj, "relationType", RELATION_TYPES);
+    const relationType = optEnum(obj, "relationType", [...RELATION_TYPES, "container.contains-component"] as const);
     return {
       ...(entityId !== undefined ? { entityId: checkEntityId(entityId) } : {}),
       ...(relationType !== undefined ? { relationType } : {}),

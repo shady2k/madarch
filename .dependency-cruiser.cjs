@@ -64,7 +64,7 @@ module.exports = {
     b(
       "plugin-entity-boundary",
       "^plugins/entity/([^/]+)/",
-      `^(${own("plugins/entity/$1")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$)`,
+      `^(${own("plugins/entity/$1")}|${API}|packages/entity-runtime/src/index\\.ts$|packages/contracts/(graph|operations)/src/index\\.ts$)`,
     ),
     b(
       "plugin-mcp-boundary",

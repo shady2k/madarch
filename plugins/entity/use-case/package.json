@@ -1,0 +1,11 @@
+{
+  "name": "@madarch/plugin-use-case",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*"
+  }
+}

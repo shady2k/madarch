@@ -1,8 +1,9 @@
+import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
 import type { ApplyOutcome, Change, Graph, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 
 export const RELATION_TYPES = ["implements", "blocks", "decides", "describes", "depends_on"] as const;
-export type RelationType = (typeof RELATION_TYPES)[number];
+export type RelationType = (typeof RELATION_TYPES)[number] | "container.contains-component";
 
 export interface EntityBase {
   readonly id: string;
@@ -32,6 +33,7 @@ export interface RelationEdge {
 
 export interface EntitySnapshot<T extends EntityBase> {
   readonly nodeIds: ReadonlySet<string>;
+  readonly nodes: ReadonlyMap<string, Node>;
   readonly entities: ReadonlyMap<string, T>;
   readonly edges: ReadonlyMap<string, RelationEdge>;
 }
@@ -46,52 +48,15 @@ export interface EntityRuntime {
   readonly now: () => string;
 }
 
-interface MutableSnapshot<T extends EntityBase> {
-  readonly nodeIds: Set<string>;
-  readonly entities: Map<string, T>;
-  readonly edges: Map<string, RelationEdge>;
-}
-
 const OUTCOMES = new Set<string>(["rolled_back", "committed", "unknown"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function shouldReplace(current: { readonly version: number } | undefined, next: { readonly version: number }): boolean {
-  return !current || next.version >= current.version;
-}
-
-function isRelationEdge(val: Record<string, unknown>): val is Record<string, unknown> & RelationEdge {
-  const relationType = val["relationType"];
-  return (
-    typeof val["id"] === "string" &&
-    typeof relationType === "string" &&
-    (RELATION_TYPES as readonly string[]).includes(relationType) &&
-    typeof val["fromId"] === "string" &&
-    typeof val["toId"] === "string" &&
-    typeof val["active"] === "boolean" &&
-    typeof val["version"] === "number"
-  );
-}
-
-function foldNode<T extends EntityBase>(state: MutableSnapshot<T>, val: Record<string, unknown>, kind: string): void {
-  const id = val["id"];
-  if (typeof id !== "string") return;
-  state.nodeIds.add(id);
-  const version = val["version"];
-  if (val["entityType"] !== kind || typeof version !== "number") return;
-  const candidate = val as unknown as T;
-  if (shouldReplace(state.entities.get(id), candidate)) state.entities.set(id, candidate);
-}
-
-function foldItem<T extends EntityBase>(state: MutableSnapshot<T>, item: unknown, expectedType: string): void {
-  if (!isRecord(item) || !isRecord(item["value"])) return;
-  const val = item["value"];
-  if (item["kind"] === "node") foldNode(state, val, expectedType);
-  else if (item["kind"] === "edge" && isRelationEdge(val) && shouldReplace(state.edges.get(val.id), val)) {
-    state.edges.set(val.id, val);
-  }
+function isRelationEdge(edge: Edge): edge is Edge & RelationEdge {
+  const types = [...RELATION_TYPES, "container.contains-component"] as readonly string[];
+  return types.includes(edge.relationType) && typeof edge["version"] === "number";
 }
 
 function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Scope; signal: AbortSignal } {
@@ -109,26 +74,18 @@ export async function loadSnapshot<T extends EntityBase>(
   expectedType: string,
 ): Promise<{ readonly scope: Scope; readonly signal: AbortSignal; readonly snapshot: EntitySnapshot<T> }> {
   const { scope, signal } = checkedScope(rt, context);
-  const state: MutableSnapshot<T> = { nodeIds: new Set(), entities: new Map(), edges: new Map() };
-  const seen = new Set<string>();
-  let cursor: string | undefined;
-  for (let i = 0; i < rt.maxPages; i++) {
-    signal.throwIfAborted();
-    const page = await rt.backend.read(
-      scope,
-      { limit: rt.pageSize, ...(cursor !== undefined ? { cursor } : {}) },
-      signal,
-    );
-    signal.throwIfAborted();
-    for (const item of page.items) foldItem(state, item, expectedType);
-    if (page.cursor === undefined || seen.has(page.cursor)) {
-      rt.assertActive();
-      return { scope, signal, snapshot: state };
+  const raw = await readSnapshot(rt.backend, scope, signal, rt.maxPages, rt.pageSize);
+  const entities = new Map<string, T>();
+  for (const node of raw.nodes.values()) {
+    if (node.entityType === expectedType && typeof node["version"] === "number") {
+      entities.set(node.id, node as unknown as T);
     }
-    seen.add(page.cursor);
-    cursor = page.cursor;
   }
-  throw new Error("Graph pagination limit exceeded");
+  const edges = new Map(
+    [...raw.edges].filter((entry): entry is [string, Edge & RelationEdge] => isRelationEdge(entry[1])),
+  );
+  rt.assertActive();
+  return { scope, signal, snapshot: { nodeIds: raw.nodeIds, nodes: raw.nodes, entities, edges } };
 }
 
 function extractOutcome(value: unknown): ApplyOutcome {
