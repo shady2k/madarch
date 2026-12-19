@@ -8,7 +8,9 @@ export interface Principal {
  * list, describe and invoke share one visibility predicate. Unknown operations and
  * storage.v1/graph.v1 requests are rejected. The host provider synchronously notifies
  * every access change (revocation, expiry, restoration); notification cancels pending
- * reads/writes and permanently invalidates previously issued cursors.
+ * reads and writes before COMMIT is passed to the driver, and invalidates issued cursors.
+ * After COMMIT is passed to the driver, the transaction determines the outcome; a lost
+ * confirmation means unknown outcome, and confirmed success must not become cancellation.
  */
 export interface Operations {
   list(): readonly string[];

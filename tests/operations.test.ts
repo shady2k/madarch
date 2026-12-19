@@ -62,6 +62,8 @@ function deferred() {
 }
 function store() {
   const data = new Map<string, unknown[]>();
+  const cursors = new Map<string, string>();
+  const received: (string | undefined)[] = [];
   const entered = deferred();
   const resume = deferred();
   let pause = false;
@@ -77,21 +79,28 @@ function store() {
       await wait(signal);
       data.set(
         scope.graphId,
-        changes.map((change) => change.value),
+        changes.map((change) => (change.kind === "node" && typeof change.value === "string" ? change.value : change)),
       );
     },
     async read(scope, query, signal) {
       await wait(signal);
+      received.push(query.cursor);
+      const key = JSON.stringify(scope);
+      if (query.cursor && cursors.get(query.cursor) !== key) throw new Error("Invalid cursor");
       const items = data.get(scope.graphId) ?? [];
+      const cursor = `${key}:${crypto.randomUUID()}`;
+      if (!query.cursor && items.length > 1) cursors.set(cursor, key);
       return {
         items: query.cursor ? items.slice(1) : items.slice(0, 1),
-        ...(items.length > 1 && !query.cursor ? { cursor: "next" } : {}),
+        ...(items.length > 1 && !query.cursor ? { cursor } : {}),
       };
     },
   };
   return {
     backend,
     data,
+    cursors,
+    received,
     entered,
     resume,
     pause: () => {
@@ -210,31 +219,40 @@ void test("expiry permanently invalidates cursors and visibility", async () => {
   });
   await kernel.stop();
 });
-void test("isolates nodes, edges, paths and counters across graphs", async () => {
+void test("isolates graph structures and validates cursors", async () => {
   const f = fixture();
   const s = store();
   const kernel = setup(s.backend, f.provider);
   await kernel.start();
   await kernel.use(operations, async (ops) => {
-    const change = (id: string) =>
-      ["node", "edge", "path", "counter"].map((kind) => ({ kind, value: `${id}-${kind}` }));
-    await ops.invoke("graph.apply", { requestId: "a", changes: change("a") });
-    const a = (await ops.invoke("graph.read", {})) as { items: string[]; cursor: string };
+    const write = (label: string) =>
+      ops.invoke("graph.apply", {
+        requestId: label,
+        changes: [
+          { kind: "node", value: { id: "1", label } },
+          { kind: "node", value: { id: "2", label } },
+          { kind: "edge", value: { from: "1", to: "2", label } },
+        ],
+      });
+    await write("a");
+    const a = (await ops.invoke("graph.read", {})) as { cursor: string };
+    const issued = [...s.cursors.keys()].at(-1);
+    await ops.invoke("graph.read", { cursor: a.cursor });
+    assert.equal(s.received.at(-1), issued);
+    const calls = s.received.length;
+    await assert.rejects(ops.invoke("graph.read", { cursor: a.cursor + "x" }));
+    assert.equal(s.received.length, calls);
     f.graph("b");
-    await ops.invoke("graph.apply", { requestId: "b", changes: change("b") });
-    const b = (await ops.invoke("graph.read", {})) as { items: string[]; cursor: string };
-    assert.deepEqual(b.items, ["b-node"]);
-
+    await write("b");
     await assert.rejects(ops.invoke("graph.read", { cursor: a.cursor }));
-    assert.deepEqual(s.data.get("a"), ["a-node", "a-edge", "a-path", "a-counter"]);
-    const rest = (await ops.invoke("graph.read", { cursor: b.cursor })) as { items: string[] };
-    assert.equal(rest.items.join(","), "b-edge,b-path,b-counter");
-    f.graph("a");
-    await assert.rejects(ops.invoke("graph.read", { cursor: b.cursor }));
-    const fresh = (await ops.invoke("graph.read", {})) as { items: string[]; cursor: string };
-    assert.deepEqual(fresh.items, ["a-node"]);
-    const remaining = (await ops.invoke("graph.read", { cursor: fresh.cursor })) as { items: string[] };
-    assert.equal(remaining.items.join(","), "a-edge,a-path,a-counter");
+    assert.equal(s.received.length, calls);
+    await assert.rejects(s.backend.read(f.provider.current().scope, { cursor: issued }, new AbortController().signal));
+    assert.deepEqual(s.data.get("a"), [
+      { kind: "node", value: { id: "1", label: "a" } },
+      { kind: "node", value: { id: "2", label: "a" } },
+      { kind: "edge", value: { from: "1", to: "2", label: "a" } },
+    ]);
+    assert.notDeepEqual(s.data.get("a"), s.data.get("b"));
   });
   await kernel.stop();
 });

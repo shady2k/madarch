@@ -10,7 +10,7 @@ export interface Change {
   readonly kind: string;
   readonly value: unknown;
 }
-/** A cursor is valid only within the graphId and scope that issued it. */
+/** A cursor is bound to the issuing graphId, subject and rights revision; reject forged or foreign cursors. */
 export interface Query {
   readonly cursor?: string;
   readonly limit?: number;
@@ -20,7 +20,8 @@ export interface Page {
   readonly cursor?: string;
 }
 export interface Graph {
-  /** Implementations must honor AbortSignal before commit: aborted writes must not commit. */
+  /** Before COMMIT is passed to the driver, cancellation rolls back. Afterwards the transaction
+   * determines the result; if confirmation is lost, the outcome is unknown, not cancelled. */
   apply(scope: Scope, requestId: string, changes: readonly Change[], signal: AbortSignal): Promise<void>;
   /** An aborted read must not return an unfinished result. */
   read(scope: Scope, query: Query, signal: AbortSignal): Promise<Page>;

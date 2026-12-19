@@ -5,7 +5,7 @@ import { operations } from "@madarch/contract-operations";
 import type { Operations } from "@madarch/contract-operations";
 
 type Access = { scope: Scope; permissions: readonly string[]; signal: AbortSignal };
-/** Notify synchronously on every access change, including expiry, before any pending commit. */
+/** Notify synchronously on every access change, including expiry. */
 type Provider = { current(): Access; subscribe(listener: () => void): () => void };
 type Input = Record<string, unknown>;
 type Saved = { cursor: string; scope: Scope; signal: AbortSignal };
@@ -99,7 +99,6 @@ async function invoke(
     const input = object(value);
     if (name === "graph.apply") {
       await apply(backend, access, input, combined);
-      checked(provider, name, access, combined);
       return;
     }
     const page = await backend.read(access.scope, resolveQuery(input, access, cursors), combined);
