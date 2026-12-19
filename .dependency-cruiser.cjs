@@ -1,4 +1,8 @@
 const err = (name, from, to) => ({ name, severity: "error", from, to });
+const K = "^packages/kernel/src/";
+const E = "\\.(ts|mts|cts)$";
+const dag = (n, src, ok) =>
+  err(n, { path: `${K}${src}${E}` }, { path: K, ...(ok ? { pathNot: `${K}${ok}${E}` } : {}) });
 
 module.exports = {
   forbidden: [
@@ -15,31 +19,12 @@ module.exports = {
       { path: "^packages/kernel/" },
       { pathNot: "^(packages/kernel/|packages/plugin-api/|node_modules/@deepseek-ai/cordis)" },
     ),
-    err(
-      "cordis-only-in-composition",
-      { pathNot: "^packages/kernel/src/composition\\.ts$" },
-      { path: "node_modules/@deepseek-ai/cordis" },
-    ),
-    err(
-      "kernel-dag-leaves",
-      { path: "^packages/kernel/src/(capabilities|health|observability)\\.ts$" },
-      { path: "^packages/kernel/src/" },
-    ),
-    err(
-      "kernel-dag-composition",
-      { path: "^packages/kernel/src/composition\\.ts$" },
-      { path: "^packages/kernel/src/", pathNot: "^packages/kernel/src/capabilities\\.ts$" },
-    ),
-    err(
-      "kernel-dag-lifecycle",
-      { path: "^packages/kernel/src/lifecycle\\.ts$" },
-      { path: "^packages/kernel/src/", pathNot: "^packages/kernel/src/(composition|capabilities|observability)\\.ts$" },
-    ),
-    err(
-      "kernel-dag-supervisor-activation",
-      { path: "^packages/kernel/src/(supervisor|activation)\\.ts$" },
-      { path: "^packages/kernel/src/", pathNot: "^packages/kernel/src/(lifecycle|health|observability)\\.ts$" },
-    ),
+    err("cordis-only-in-composition", { pathNot: `${K}composition${E}` }, { path: "node_modules/@deepseek-ai/cordis" }),
+    dag("kernel-dag-bootstrap", "bootstrap", "(supervisor|activation|lifecycle|health|observability)"),
+    dag("kernel-dag-leaves", "(capabilities|health|observability)"),
+    dag("kernel-dag-composition", "composition", "capabilities"),
+    dag("kernel-dag-lifecycle", "lifecycle", "(composition|capabilities|observability)"),
+    dag("kernel-dag-supervisor-activation", "(supervisor|activation)", "(lifecycle|health|observability)"),
     err("plugins-isolated", { path: "^plugins/([^/]+)/" }, { path: "^(packages/kernel/|apps/|plugins/(?!$1/))" }),
     err(
       "no-storage-deps",

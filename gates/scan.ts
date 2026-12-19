@@ -2,19 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 
-export interface Violation {
-  rule: string;
-  file: string;
-  line: number;
-  message: string;
-}
-
+export type Violation = { rule: string; file: string; line: number; message: string };
+export const TS_EXTS = new Set([".ts", ".mts", ".cts"]);
+export const CODE_EXTS = new Set([".ts", ".mts", ".cts", ".js", ".cjs", ".mjs"]);
 const SKIP = new Set(["node_modules", ".git", ".tmp"]);
-
-export function add(out: Violation[], rule: string, file: string, line: number, message: string): void {
-  out.push({ rule, file, line, message });
-}
-
+export const add = (o: Violation[], rule: string, file: string, line: number, message: string): void => {
+  o.push({ rule, file, line, message });
+};
 export function walkFiles(root: string, exts?: Set<string>): string[] {
   const realRoot = fs.realpathSync(root);
   const out: string[] = [];
@@ -27,24 +21,30 @@ export function walkFiles(root: string, exts?: Set<string>): string[] {
       const full = path.join(dir, e.name);
       const real = fs.realpathSync(full);
       if (fs.statSync(real).isDirectory()) stack.push(real);
-      else if (!exts || exts.has(path.extname(e.name))) {
+      else if (!exts || exts.has(path.extname(e.name)))
         out.push(path.relative(realRoot, full).split(path.sep).join("/"));
-      }
     }
   }
   return out.sort();
 }
-
-export function parseTs(root: string, relFile: string): ts.SourceFile {
-  return ts.createSourceFile(relFile, fs.readFileSync(path.join(root, relFile), "utf8"), ts.ScriptTarget.Latest, true);
-}
-
-export function lineOf(sf: ts.SourceFile, pos: number): number {
-  return sf.getLineAndCharacterOfPosition(pos).line + 1;
-}
-
-export function readJson(filePath: string): Record<string, unknown> {
-  const raw: unknown = JSON.parse(fs.readFileSync(filePath, "utf8"));
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error(`Bad JSON: ${filePath}`);
+export const parseTs = (r: string, rel: string): ts.SourceFile =>
+  ts.createSourceFile(rel, fs.readFileSync(path.join(r, rel), "utf8"), ts.ScriptTarget.Latest, true);
+export const lineOf = (sf: ts.SourceFile, pos: number): number => sf.getLineAndCharacterOfPosition(pos).line + 1;
+export function readJson(p: string): Record<string, unknown> {
+  const raw: unknown = JSON.parse(fs.readFileSync(p, "utf8"));
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error(`Bad JSON: ${p}`);
   return raw as Record<string, unknown>;
+}
+export function loadTsOptions(root: string): ts.CompilerOptions {
+  const p = path.join(root, "tsconfig.json");
+  const r = fs.existsSync(p) ? ts.readConfigFile(p, (f) => fs.readFileSync(f, "utf8")) : { error: true, config: {} };
+  return r.error
+    ? { moduleResolution: ts.ModuleResolutionKind.Bundler }
+    : ts.parseJsonConfigFileContent(r.config, ts.sys, root).options;
+}
+export function resolveSpec(root: string, from: string, spec: string, opts: ts.CompilerOptions): string | null {
+  const res = ts.resolveModuleName(spec, path.join(root, from), opts, ts.sys).resolvedModule;
+  if (!res) return null;
+  const tgt = fs.existsSync(res.resolvedFileName) ? fs.realpathSync(res.resolvedFileName) : res.resolvedFileName;
+  return path.relative(fs.realpathSync(root), tgt).split(path.sep).join("/");
 }

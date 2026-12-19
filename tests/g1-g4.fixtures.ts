@@ -1,100 +1,81 @@
 import { runG1G2 } from "../gates/g1-g2.ts";
 import { runG3G4 } from "../gates/g3-g4.ts";
 import type { Violation } from "../gates/scan.ts";
-import { assertPass, assertRule, copyBase, runBin, withTempDir } from "./harness.ts";
+import * as H from "./harness.ts";
 
 const K = "packages/kernel/src";
-const API = "packages/plugin-api/src/index.ts";
-const PLG = "plugins/demo/src/index.ts";
-const APP = "apps/madarch/src/main.ts";
-
-const G12: Array<[string, string, string, string, string]> = [
-  [
-    `${K}/bootstrap.ts`,
-    'import "./health.ts";',
-    `${K}/capabilities.ts`,
-    'import "@madarch/kernel/bootstrap";',
-    "G1/kernel-dag",
-  ],
-  [
-    `${K}/health.ts`,
-    "export const ok = 1;",
-    `${K}/health.ts`,
-    "export const f = (p: string) => import(p);",
-    "G1/no-dynamic-import",
-  ],
+const [B, HL, API] = [`${K}/bootstrap.ts`, `${K}/health.ts`, "packages/plugin-api/src/index.ts"];
+const [PLG, APP, KP] = ["plugins/demo/src/index.ts", "apps/madarch/src/main.ts", "packages/kernel/package.json"];
+const BK = "export function createKernel(): void {}";
+type Row = [string, string, string, string, string];
+const G12: Row[] = [
+  [B, 'import "./health.ts";', `${K}/capabilities.ts`, 'import "@madarch/kernel/bootstrap";', "G1/kernel-dag"],
+  [HL, "export const ok = 1;", HL, "export const f = (p: string) => import(p);", "G1/no-dynamic-import"],
   [APP, 'import "@madarch/kernel";', APP, 'import "@madarch/kernel/src/health";', "G2/no-deep-import"],
-  [API, "export interface P { id: string }", API, 'export type { C } from "@deepseek-ai/cordis";', "G2/no-cordis-leak"],
   [
-    `${K}/bootstrap.ts`,
-    "export function start(): void {}",
-    `${K}/bootstrap.ts`,
-    "export function __forTest(): void {}",
-    "G2/public-surface",
+    API,
+    "export interface Plugin { id: string }",
+    API,
+    'export type { C } from "@deepseek-ai/cordis";',
+    "G2/no-cordis-leak",
   ],
+  [B, BK, B, 'export { helper } from "./health.ts";', "G2/public-surface"],
+  [B, BK, B, 'export * from "./health.ts";', "G2/public-surface"],
   [
-    "packages/kernel/package.json",
+    KP,
     '{"exports":{".":"./src/bootstrap.ts"}}',
-    "packages/kernel/package.json",
-    '{"exports":{"./*":"./src/*"}}',
+    KP,
+    '{"exports":{".":"./src/bootstrap.ts","./h":"./src/health.ts"}}',
     "G2/closed-exports",
   ],
 ];
-
-const G34: Array<[string, string, string, string, string]> = [
-  [`${K}/health.ts`, "export const s = 1;", `${K}/health.ts`, "export const db = Bun.SQL;", "G3/no-bun-sql"],
-  [PLG, "export const id = 1;", PLG, 'import * as db from "pg"; export const x = db;', "G3/no-storage-dep"],
+const SW = 'export const f = (k: string) => { switch (k) { case "commit": return 1; default: return 0; } };';
+const G34: Row[] = [
+  [HL, "export const s = 1;", HL, "export const db = Bun.SQL;", "G3/no-bun-sql"],
+  [PLG, "export const id = 1;", PLG, 'import * as db from "pg/pool"; export const x = db;', "G3/no-storage-dep"],
   [PLG, "export const id = 1;", PLG, 'export { Graph } from "typegraph";', "G3/no-storage-dep"],
-  [PLG, 'export const m = "hi " + "all";', PLG, 'export const q = "SELECT * " + "FROM t";', "G3/no-sql-literal"],
-  [
-    `${K}/health.ts`,
-    "export interface Unit { id: string }",
-    `${K}/health.ts`,
-    "export interface Task { id: string }",
-    "G4/no-domain-term",
-  ],
+  [PLG, 'export const m = "hi " + "all";', PLG, "export const q = `SELECT\n  id\nFROM\n  items`;", "G3/no-sql-literal"],
+  [HL, "export interface Unit { id: string }", HL, "export interface Task { id: string }", "G4/no-domain-term"],
   [API, "export const registry = 1;", API, "export const tracker = 1;", "G4/no-domain-term"],
-  [
-    `${K}/health.ts`,
-    'export const f = (k: string) => k === "plugin";',
-    `${K}/health.ts`,
-    'export const f = (k: string) => k === "commit";',
-    "G4/no-domain-branch",
-  ],
+  [HL, 'export const f = (k: string) => k === "a";', HL, SW, "G4/no-domain-branch"],
 ];
-
-function runRows(run: (d: string) => Violation[], rows: typeof G12): void {
-  for (const [pf, pc, ff, fc, rule] of rows) {
-    withTempDir({ [pf]: `${pc}\n` }, (d) => {
-      assertPass(run(d), `${rule} pass`);
-    });
-    withTempDir({ [ff]: `${fc}\n` }, (d) => {
-      assertRule(run(d), rule, ff.split("/").pop() ?? ff, `${rule} fail`);
-    });
+function runRows(run: (d: string) => Violation[], rows: Row[]): void {
+  for (const [pf, pc, ff, fc, r] of rows) {
+    H.withTempDir(H.copyBase({ [pf]: `${pc}\n` }), (d) => H.assertPass(run(d), `${r} pass`));
+    H.withTempDir(H.copyBase({ [ff]: `${fc}\n` }), (d) => H.assertRule(run(d), r, ff, 1, `${r} fail`));
   }
 }
-
-function runTypeCyclePair(): void {
-  const mk = (a: string, b: string) =>
-    copyBase({ "packages/plugin-api/src/a.ts": a, "packages/plugin-api/src/b.ts": b });
-  const pass = mk("export type A = { id: string };\n", 'import type { A } from "./a.ts";\nexport type B = { a: A };\n');
-  const fail = mk(
-    'import type { B } from "./b.ts";\nexport type A = { b?: B };\n',
-    'import type { A } from "./a.ts";\nexport type B = { a?: A };\n',
-  );
-  withTempDir(pass, (d) => {
-    const r = runBin("depcruise", ["--config", ".dependency-cruiser.cjs", "packages"], d);
-    if (r.status !== 0) throw new Error(`type cycle pass failed: ${r.out}`);
+function runDepcruisePairs(): number {
+  const dc = ["--config", ".dependency-cruiser.cjs", "--output-type", "json", "packages"];
+  const [pa, pb] = ["packages/plugin-api/src/a.ts", "packages/plugin-api/src/b.ts"];
+  const ok = {
+    [pa]: "export type A = { id: string };\n",
+    [pb]: 'import type { A } from "./a.ts";\nexport type B = { a: A };\n',
+  };
+  const cyc = {
+    [pa]: 'import type { B } from "./b.ts";\nexport type A = { b?: B };\n',
+    [pb]: 'import type { A } from "./a.ts";\nexport type B = { a?: A };\n',
+  };
+  H.withTempDir(H.copyBase(ok), (d) => {
+    const r = H.runBin("depcruise", dc, d);
+    if (r.status !== 0) throw new Error(`cycle pass: ${r.stdout}${r.stderr}`);
   });
-  withTempDir(fail, (d) => {
-    const r = runBin("depcruise", ["--config", ".dependency-cruiser.cjs", "packages"], d);
-    if (r.status === 0 || !r.out.includes("no-circular")) throw new Error(`type cycle fail: ${r.out}`);
+  H.withTempDir(H.copyBase(cyc), (d) => H.assertDepcruise(H.runBin("depcruise", dc, d), "no-circular", pa, pb));
+  const tsCfg =
+    '{"compilerOptions":{"moduleResolution":"Bundler","baseUrl":".","paths":{"#k/*":["packages/kernel/src/*"]}}}';
+  const af = {
+    "tsconfig.json": tsCfg,
+    [`${K}/composition.ts`]: "export const c = 1;\n",
+    [B]: 'import { c } from "#k/composition.ts";\nexport const createKernel = () => c;\n',
+  };
+  H.withTempDir(H.copyBase(af), (d) => {
+    H.assertRule(runG1G2(d), "G1/kernel-dag", B, 1, "alias");
+    H.assertDepcruise(H.runBin("depcruise", dc, d), "kernel-dag-bootstrap", B, `${K}/composition.ts`);
   });
+  return 2;
 }
-
 export function runG1ToG4Fixtures(): number {
   runRows(runG1G2, G12);
   runRows(runG3G4, G34);
-  runTypeCyclePair();
-  return G12.length + G34.length + 1;
+  return G12.length + G34.length + runDepcruisePairs();
 }

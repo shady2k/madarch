@@ -1,86 +1,70 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { add, readJson, walkFiles, type Violation } from "./scan.ts";
+import * as S from "./scan.ts";
+import type { Violation } from "./scan.ts";
 
-interface Limits {
+type Budget = { prodLines: number; totalLines: number; files: number };
+type Limits = {
   fileMaxLines: number;
   testFileMaxLines: number;
   kernelMaxLines: number;
   pluginApiMaxLines: number;
   kernelFileLimits: Record<string, number>;
-  pr1: { prodLines: number; totalLines: number; files: number };
-  prNext: { prodLines: number; totalLines: number; files: number };
+  pr1: Budget;
+  prNext: Budget;
   depWhitelist: Record<string, string[]>;
-}
-
-const LINE_EXTS = new Set([".ts", ".js", ".cjs", ".mjs"]);
-
-function countLines(filePath: string): number {
-  const text = fs.readFileSync(filePath, "utf8");
-  return text.length === 0 ? 0 : text.replace(/\n$/, "").split("\n").length;
-}
-
+};
+const TEST_RE = /\.test\.(ts|mts|cts|js|mjs|cjs)$/;
+const PROD_RE = /^(packages|plugins|apps)\/.+\.(ts|mts|cts|js|mjs|cjs)$/;
+const DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
+const countLines = (p: string): number => {
+  const t = fs.readFileSync(p, "utf8");
+  return t.length === 0 ? 0 : t.replace(/\n$/, "").split("\n").length;
+};
 function checkKernelFile(file: string, n: number, lim: Limits, out: Violation[]): void {
-  const kMax = lim.kernelFileLimits[path.basename(file)];
-  if (kMax === undefined) add(out, "G6/kernel-allowed-files", file, 1, `Unexpected: ${path.basename(file)}`);
-  else if (n > kMax) add(out, "G6/kernel-file-lines", file, n, `${String(n)} > ${String(kMax)}`);
+  const kMax = path.dirname(file) === "packages/kernel/src" ? lim.kernelFileLimits[path.basename(file)] : undefined;
+  if (kMax === undefined) S.add(out, "G6/kernel-allowed-files", file, 1, file);
+  else if (n > kMax) S.add(out, "G6/kernel-file-lines", file, n, `${String(n)}>${String(kMax)}`);
 }
-
 function checkSingleFile(root: string, file: string, lim: Limits, out: Violation[]): number {
   const n = countLines(path.join(root, file));
-  const isTest = file.startsWith("tests/") || file.endsWith(".test.ts");
-  if (isTest && file.startsWith("packages/kernel/")) add(out, "G6/no-test-in-kernel", file, 1, "Tests in kernel");
+  const isTest = file.startsWith("tests/") || TEST_RE.test(file);
+  if (isTest && file.startsWith("packages/kernel/")) S.add(out, "G6/no-test-in-kernel", file, 1, "test");
   const max = isTest ? lim.testFileMaxLines : lim.fileMaxLines;
-  if (n > max) add(out, isTest ? "G6/test-file-lines" : "G6/file-lines", file, n, `${String(n)} > ${String(max)}`);
-  if (file.startsWith("packages/kernel/src/")) checkKernelFile(file, n, lim, out);
+  if (n > max) S.add(out, isTest ? "G6/test-file-lines" : "G6/file-lines", file, n, `${String(n)}>${String(max)}`);
+  if (file.startsWith("packages/kernel/")) checkKernelFile(file, n, lim, out);
   return n;
 }
-
 function checkSizes(root: string, lim: Limits, out: Violation[]): void {
-  let kTot = 0;
-  let apiTot = 0;
-  for (const f of walkFiles(root, LINE_EXTS)) {
+  let [kTot, apiTot] = [0, 0];
+  for (const f of S.walkFiles(root, S.CODE_EXTS)) {
     const n = checkSingleFile(root, f, lim, out);
-    if (f.startsWith("packages/kernel/src/")) kTot += n;
-    if (f.startsWith("packages/plugin-api/src/")) apiTot += n;
+    if (f.startsWith("packages/kernel/")) kTot += n;
+    if (f.startsWith("packages/plugin-api/")) apiTot += n;
   }
-  if (kTot > lim.kernelMaxLines)
-    add(out, "G6/kernel-total-lines", "packages/kernel", 1, `${String(kTot)} > ${String(lim.kernelMaxLines)}`);
-  if (apiTot > lim.pluginApiMaxLines)
-    add(
-      out,
-      "G6/plugin-api-total-lines",
-      "packages/plugin-api",
-      1,
-      `${String(apiTot)} > ${String(lim.pluginApiMaxLines)}`,
-    );
+  if (kTot > lim.kernelMaxLines) S.add(out, "G6/kernel-total-lines", "packages/kernel", 1, String(kTot));
+  if (apiTot > lim.pluginApiMaxLines) S.add(out, "G6/plugin-api-total-lines", "packages/plugin-api", 1, String(apiTot));
 }
-
-function allowedFor(file: string, wl: Record<string, string[]>): Set<string> {
-  if (file === "package.json") return new Set(wl.rootDev ?? []);
+function allowedFor(file: string, field: string, wl: Record<string, string[]>): Set<string> {
+  if (file === "package.json") return field === "devDependencies" ? new Set(wl.rootDev ?? []) : new Set();
+  if (field !== "dependencies") return new Set();
   const dir = path.dirname(file);
   return new Set(wl[dir] ?? wl[`${path.dirname(dir)}/*`] ?? []);
 }
-
 function checkPkgDeps(root: string, file: string, wl: Record<string, string[]>, out: Violation[]): void {
-  const pkg = readJson(path.join(root, file));
-  const allowed = allowedFor(file, wl);
-  const deps = Object.keys((pkg.dependencies ?? {}) as Record<string, string>);
-  const devs = file === "package.json" ? Object.keys((pkg.devDependencies ?? {}) as Record<string, string>) : [];
-  for (const dep of [...deps, ...devs]) {
-    if (!dep.startsWith("@madarch/") && !allowed.has(dep)) add(out, "G6/dep-whitelist", file, 1, `Unlisted: ${dep}`);
+  const pkg = S.readJson(path.join(root, file));
+  for (const field of DEP_FIELDS) {
+    const allowed = allowedFor(file, field, wl);
+    for (const dep of Object.keys((pkg[field] ?? {}) as Record<string, string>)) {
+      const okInt = file !== "package.json" && field === "dependencies" && dep.startsWith("@madarch/");
+      if (!okInt && !allowed.has(dep)) S.add(out, "G6/dep-whitelist", file, 1, `${field}:${dep}`);
+    }
   }
 }
-
-function isProdFile(file: string): boolean {
-  return /^(packages|plugins|apps)\/.+\.ts$/.test(file) && !file.endsWith(".test.ts");
-}
-
+const isProd = (f: string): boolean => PROD_RE.test(f) && !TEST_RE.test(f);
 function parseNumstat(raw: string): { total: number; prod: number; files: number } {
-  let total = 0;
-  let prod = 0;
-  let files = 0;
+  let [total, prod, files] = [0, 0, 0];
   for (const row of raw.trim().split("\n").filter(Boolean)) {
     const [a = "0", d = "0", file = ""] = row.split("\t");
     if (file === "bun.lock") continue;
@@ -88,32 +72,28 @@ function parseNumstat(raw: string): { total: number; prod: number; files: number
     const n = Number(a) + Number(d);
     if (Number.isNaN(n)) continue;
     total += n;
-    if (isProdFile(file)) prod += n;
+    if (isProd(file)) prod += n;
   }
   return { total, prod, files };
 }
-
 function checkDiffBudget(root: string, baseRef: string, lim: Limits): Violation[] {
-  const { total, prod, files } = parseNumstat(
-    execFileSync("git", ["-C", root, "diff", "--numstat", `${baseRef}..HEAD`], { encoding: "utf8" }),
-  );
-  const hasBase =
-    execFileSync("git", ["-C", root, "ls-tree", "-r", "--name-only", baseRef], { encoding: "utf8" }).trim().length > 0;
-  const b = hasBase ? lim.prNext : lim.pr1;
+  const git = (...a: string[]): string => execFileSync("git", ["-C", root, ...a], { encoding: "utf8" });
+  const { total, prod, files } = parseNumstat(git("diff", "--numstat", `${baseRef}..HEAD`));
+  const b = git("ls-tree", "-r", "--name-only", baseRef).trim().length > 0 ? lim.prNext : lim.pr1;
   const out: Violation[] = [];
-  if (prod > b.prodLines) add(out, "G6/pr-prod-lines", "git-diff", 1, `${String(prod)} > ${String(b.prodLines)}`);
-  if (total > b.totalLines) add(out, "G6/pr-diff-lines", "git-diff", 1, `${String(total)} > ${String(b.totalLines)}`);
-  if (files > b.files) add(out, "G6/pr-diff-files", "git-diff", 1, `${String(files)} > ${String(b.files)}`);
+  if (prod > b.prodLines) S.add(out, "G6/pr-prod-lines", "git-diff", 1, String(prod));
+  if (total > b.totalLines) S.add(out, "G6/pr-diff-lines", "git-diff", 1, String(total));
+  if (files > b.files) S.add(out, "G6/pr-diff-files", "git-diff", 1, String(files));
   return out;
 }
-
-export function runG6(root: string, baseRef?: string): Violation[] {
-  const lim = readJson(path.join(root, "gates/limits.json")) as unknown as Limits;
+export function runG6(root: string, baseRef?: string | null): Violation[] {
+  const lim = S.readJson(path.join(root, "gates/limits.json")) as unknown as Limits;
   const out: Violation[] = [];
   checkSizes(root, lim, out);
-  for (const f of walkFiles(root, new Set([".json"]))) {
+  for (const f of S.walkFiles(root, new Set([".json"]))) {
     if (path.basename(f) === "package.json") checkPkgDeps(root, f, lim.depWhitelist, out);
   }
-  if (baseRef) out.push(...checkDiffBudget(root, baseRef, lim));
+  if (baseRef === undefined) S.add(out, "G6/missing-base-ref", "git-diff", 1, "Explicit base ref required");
+  else if (baseRef !== null) out.push(...checkDiffBudget(root, baseRef, lim));
   return out;
 }
