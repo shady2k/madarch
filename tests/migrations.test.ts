@@ -3,6 +3,14 @@ import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, PluginContext, Disposable } from "../packages/plugin-api/src/index.ts";
 
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 void test("migration waits for dependency, preserves order and shares start", async () => {
   const state: string[] = [];
   const token = { name: "store" };
@@ -48,8 +56,8 @@ void test("restoring a dependency reactivates without rerunning migrations", asy
   const token = { name: "service" };
   let providerContext: PluginContext | undefined;
   let remove: Disposable | undefined;
-  let migrations = 0;
-  let setups = 0;
+  const counts = { migrations: 0, setups: 0 };
+  const reactivated = deferred();
   const provider: Plugin = {
     manifest: { id: "provider", requires: [], provides: ["service"] },
     setup(ctx) {
@@ -63,23 +71,23 @@ void test("restoring a dependency reactivates without rerunning migrations", asy
       {
         id: "a",
         apply() {
-          migrations++;
+          counts.migrations++;
         },
       },
     ],
     setup() {
-      setups++;
+      counts.setups++;
+      if (counts.setups === 2) reactivated.resolve();
     },
   };
   const kernel = createKernel({ plugins: [provider, consumer] });
   await kernel.start();
-  assert.ok(remove);
-  assert.ok(providerContext);
+  assert.ok(remove && providerContext);
   await remove();
   providerContext.provide(token, true);
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.equal(setups, 2);
-  assert.equal(migrations, 1);
+  await reactivated.promise;
+  assert.equal(counts.setups, 2);
+  assert.equal(counts.migrations, 1);
   await kernel.stop();
 });
 
