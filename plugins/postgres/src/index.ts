@@ -56,7 +56,7 @@ export function createPostgres(config: PostgresConfig): Plugin {
         await closePool();
         throw error;
       }
-      ctx.provide(storage, createStorage(pool));
+      ctx.provide(storage, createStorage(pool, config.connectionString));
     },
   };
 }
