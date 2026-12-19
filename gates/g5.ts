@@ -77,7 +77,7 @@ function checkTrackedDirs(baseDir: string, headDir: string, out: Violation[]): v
 export function checkG5Integrity(baseDir: string, headDir: string, baseSha?: string): Violation[] {
   const out = checkSuppressions(headDir);
   if (!fs.existsSync(path.join(baseDir, "gates/g5.ts"))) {
-    const rule = baseSha && baseSha !== BOOTSTRAP_ROOT ? "G5/untrusted-base" : "bootstrap/unattested-base";
+    const rule = baseSha === BOOTSTRAP_ROOT ? "bootstrap/unattested-base" : "G5/untrusted-base";
     S.add(out, rule, "gates/g5.ts", 1, "Empty/unattested base; fail-closed");
     return out;
   }

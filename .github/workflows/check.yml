@@ -19,17 +19,21 @@ jobs:
           PB: ${{ github.event.before }}
           PH: ${{ github.sha }}
         run: |
+          set -euo pipefail
           if [ "$EV" = "pull_request" ]; then B="$PR_B"; H="$PR_H"
-          else H="$PH"; B="$PB"; [ "$B" = "0000000000000000000000000000000000000000" ] && B="$(git rev-parse "${H}^")"; fi
+          else H="$PH"; B="$PB"; if [ "$B" = "0000000000000000000000000000000000000000" ]; then B="$(git rev-parse "${H}^")"; fi; fi
           BD="$(mktemp -d)"; HD="$(mktemp -d)"; trap 'rm -rf "$BD" "$HD"' EXIT
-          git archive "$B" | tar -x -C "$BD" 2>/dev/null || true
-          git archive "$H" | tar -x -C "$HD"
-          if [ -f "$BD/gates/g5.ts" ]; then
-            (cd "$BD" && bun install --frozen-lockfile --registry https://registry.npmjs.org)
-            bun "$BD/gates/g5.ts" --base "$BD" --head "$HD" --base-sha "$B"
-          else
+          BOOTSTRAP_ROOT=b19333dc2a3685f7c9b9024049ca50d2926dd192
+          git archive "$B" | tar -x -C "$BD"
+          if [ "$B" = "$BOOTSTRAP_ROOT" ]; then
+            git archive "$H" | tar -x -C "$HD"
             (cd "$HD" && bun install --frozen-lockfile --registry https://registry.npmjs.org)
             bun "$HD/gates/g5.ts" --base "$BD" --head "$HD" --base-sha "$B" --bootstrap-check
+          else
+            test -f "$BD/gates/g5.ts"
+            git archive "$H" | tar -x -C "$HD"
+            (cd "$BD" && bun install --frozen-lockfile --registry https://registry.npmjs.org)
+            bun "$BD/gates/g5.ts" --base "$BD" --head "$HD" --base-sha "$B"
           fi
   check:
     runs-on: ubuntu-latest
