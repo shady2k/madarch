@@ -64,15 +64,6 @@ export function nodeModulesPkg(res: string | null): string | null {
   const idx = res ? res.lastIndexOf("node_modules/") : -1;
   return idx >= 0 && res ? npmNameOf(res.slice(idx + 13)) : null;
 }
-export function resolvedSubpath(res: string, rp: string): string | null {
-  const idx = res.lastIndexOf(`node_modules/${rp}/`);
-  if (idx < 0) return null;
-  return res
-    .slice(idx + 14 + rp.length)
-    .replace(/^(?:dist|lib|build|esm|cjs)\//, "")
-    .replace(/(?:^|\/)index(?:\.d)?\.[cm]?[jt]s$/, "")
-    .replace(/(?:\.d)?\.[cm]?[jt]s$/, "");
-}
 export function packageDirOf(rel: string): string | null {
   if (!isProductPath(rel)) return null;
   const p = rel.split("/");

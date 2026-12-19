@@ -1,18 +1,11 @@
 import ts from "typescript";
+import { type BMap, type BeCtx, checkBackendExports, isBeVar, isCallOf, isId, unwrap } from "./g3-be.ts";
 import * as P from "./policy.ts";
 import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
 
 type Tg = { isN: string | null; txN: string | null; beFn: string | null };
-type BMap = Map<ts.Identifier, ts.Node>;
-type BeCtx = { sf: ts.SourceFile; bind: BMap; be: Set<ts.Node>; beFn: string; out: Violation[] };
 
-const isId = (n: ts.Node | undefined, s: string | null): n is ts.Identifier =>
-  Boolean(n && s && ts.isIdentifier(n) && n.text === s);
-const isCallOf = (n: ts.Node, s: string | null): n is ts.CallExpression =>
-  ts.isCallExpression(n) && isId(n.expression, s);
-const hasExp = (n: ts.Node): boolean =>
-  ts.canHaveModifiers(n) && Boolean(ts.getModifiers(n)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword));
 function findLocal(sf: ts.SourceFile, mod: string, exp: string): string | null {
   for (const st of sf.statements.filter(ts.isImportDeclaration)) {
     if (!ts.isStringLiteral(st.moduleSpecifier) || st.moduleSpecifier.text !== mod) continue;
@@ -55,81 +48,51 @@ function buildBindings(sf: ts.SourceFile): BMap {
   walk(sf, new Map());
   return map;
 }
-const unwrap = (e: ts.Expression): ts.Expression =>
-  ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)
-    ? unwrap(e.expression)
-    : e;
-const isBeProp = (p: ts.ObjectLiteralElementLike, c: BeCtx): boolean =>
-  ts.isShorthandPropertyAssignment(p)
-    ? c.be.has(c.bind.get(p.name) ?? p.name)
-    : ts.isPropertyAssignment(p) && isBeExpr(p.initializer, c);
-function isBeExpr(e: ts.Expression, c: BeCtx): boolean {
-  const u = unwrap(e);
-  if (isCallOf(u, c.beFn)) return true;
-  if (ts.isIdentifier(u)) return c.be.has(c.bind.get(u) ?? u);
-  if (ts.isArrayLiteralExpression(u)) return u.elements.some((x) => isBeExpr(x, c));
-  return ts.isObjectLiteralExpression(u) && u.properties.some((p) => isBeProp(p, c));
-}
-const leak = (c: BeCtx, at: ts.Node, msg = c.beFn): void => {
-  S.add(c.out, "G3/no-backend-leak", c.sf.fileName, S.lineOf(c.sf, at.getStart(c.sf)), msg);
+const guardTx = (n: ts.Node, tg: Tg): ts.Identifier | null => {
+  if (!isCallOf(n, tg.isN) || !n.arguments[0] || !isId(n.arguments[1], tg.txN)) return null;
+  const a0 = unwrap(n.arguments[0]);
+  return ts.isIdentifier(a0) ? a0 : null;
 };
-function checkFnRet(fn: ts.FunctionLikeDeclaration, c: BeCtx): void {
-  if (!fn.body) return;
-  if (!ts.isBlock(fn.body)) {
-    if (isBeExpr(fn.body, c)) leak(c, fn.body);
-    return;
-  }
-  const walk = (n: ts.Node): void => {
-    if (ts.isFunctionLike(n)) return;
-    if (ts.isReturnStatement(n) && n.expression && isBeExpr(n.expression, c)) leak(c, n);
-    ts.forEachChild(n, walk);
-  };
-  ts.forEachChild(fn.body, walk);
-}
-function checkNamedExp(st: ts.ExportDeclaration, c: BeCtx, exp: Set<ts.Node>): void {
-  if (!st.exportClause || !ts.isNamedExports(st.exportClause)) return;
-  for (const el of st.exportClause.elements) {
-    const ref = el.propertyName ?? el.name;
-    const b = ts.isIdentifier(ref) ? c.bind.get(ref) : undefined;
-    if (!b) continue;
-    exp.add(b);
-    if (c.be.has(b)) leak(c, el, ref.text);
-  }
-}
-function checkDefExp(st: ts.ExportAssignment, c: BeCtx, exp: Set<ts.Node>): void {
-  const u = unwrap(st.expression);
-  if (isBeExpr(u, c)) leak(c, u);
-  else if (ts.isIdentifier(u) && c.bind.has(u)) exp.add(c.bind.get(u) ?? u);
-  else if (ts.isFunctionLike(u)) checkFnRet(u, c);
-}
-function checkExpDecl(d: ts.VariableDeclaration, isExp: boolean, c: BeCtx, exp: Set<ts.Node>): void {
-  if (!ts.isIdentifier(d.name) || !d.initializer || (!isExp && !exp.has(d.name))) return;
-  if (isExp && isBeExpr(d.initializer, c)) leak(c, d);
-  const u = unwrap(d.initializer);
-  if (ts.isFunctionLike(u)) checkFnRet(u, c);
-}
-const isExpFn = (st: ts.Statement, exp: Set<ts.Node>): st is ts.FunctionDeclaration =>
-  ts.isFunctionDeclaration(st) && (hasExp(st) || Boolean(st.name && exp.has(st.name)));
-function checkBackendExports(c: BeCtx): void {
-  const exp = new Set<ts.Node>();
-  for (const st of c.sf.statements) {
-    if (ts.isExportDeclaration(st)) checkNamedExp(st, c, exp);
-    else if (ts.isExportAssignment(st)) checkDefExp(st, c, exp);
-  }
-  for (const st of c.sf.statements) {
-    if (isExpFn(st, exp)) checkFnRet(st, c);
-    else if (ts.isVariableStatement(st))
-      for (const d of st.declarationList.declarations) checkExpDecl(d, hasExp(st), c, exp);
-  }
-}
-const guardTx = (n: ts.Node, tg: Tg): ts.Identifier | null =>
-  isCallOf(n, tg.isN) && n.arguments[0] && ts.isIdentifier(n.arguments[0]) && isId(n.arguments[1], tg.txN)
-    ? n.arguments[0]
-    : null;
 const typedTx = (n: ts.Node, txN: string | null): ts.Identifier | null => {
   if (!txN || !(ts.isParameter(n) || ts.isVariableDeclaration(n)) || !ts.isIdentifier(n.name)) return null;
   return n.type && ts.isTypeReferenceNode(n.type) && isId(n.type.typeName, txN) ? n.name : null;
 };
+const isPosGuard = (p: ts.Node, cur: ts.Node, tg: Tg, bind: BMap, decl: ts.Node): boolean => {
+  if (!ts.isIfStatement(p) || p.thenStatement !== cur) return false;
+  const g = guardTx(unwrap(p.expression), tg);
+  return Boolean(g && (bind.get(g) ?? g) === decl);
+};
+const isNegGuard = (e: ts.Expression, tg: Tg, bind: BMap, decl: ts.Node): boolean => {
+  const u = unwrap(e);
+  if (!ts.isPrefixUnaryExpression(u) || u.operator !== ts.SyntaxKind.ExclamationToken) return false;
+  const g = guardTx(unwrap(u.operand), tg);
+  return Boolean(g && (bind.get(g) ?? g) === decl);
+};
+const exits = (s: ts.Statement): boolean => {
+  const last = ts.isBlock(s) ? s.statements.at(-1) : undefined;
+  return ts.isReturnStatement(s) || ts.isThrowStatement(s) || Boolean(last && exits(last));
+};
+const hasPriorExitGuard = (blk: ts.Block, cur: ts.Node, tg: Tg, bind: BMap, decl: ts.Node): boolean => {
+  const idx = blk.statements.indexOf(cur as ts.Statement);
+  return (
+    idx > 0 &&
+    blk.statements
+      .slice(0, idx)
+      .some((st) => ts.isIfStatement(st) && isNegGuard(st.expression, tg, bind, decl) && exits(st.thenStatement))
+  );
+};
+const isGuardNode = (p: ts.Node, cur: ts.Node, tg: Tg, bind: BMap, decl: ts.Node): boolean =>
+  isPosGuard(p, cur, tg, bind, decl) || (ts.isBlock(p) && hasPriorExitGuard(p, cur, tg, bind, decl));
+const stopsWalk = (n: ts.Node | undefined): boolean => !n || ts.isFunctionLike(n) || ts.isSourceFile(n);
+function isGuardedCall(call: ts.CallExpression, tg: Tg, bind: BMap): boolean {
+  const a0 = call.arguments[0] ? unwrap(call.arguments[0]) : undefined;
+  if (!a0 || !ts.isIdentifier(a0)) return false;
+  const decl = bind.get(a0) ?? a0;
+  for (let cur: ts.Node = call; !stopsWalk(cur.parent); cur = cur.parent) {
+    if (isGuardNode(cur.parent, cur, tg, bind, decl)) return true;
+  }
+  return false;
+}
 const isAllowedTx = (n: ts.Identifier, tg: Tg): boolean => {
   const p = n.parent;
   const skip =
@@ -140,8 +103,15 @@ const isAllowedTx = (n: ts.Identifier, tg: Tg): boolean => {
     p.name === n;
   return skip || guardTx(p, tg) === n || (isCallOf(p, tg.beFn) && p.arguments[0] === n);
 };
-const isBeVar = (n: ts.Node, c: BeCtx): n is ts.VariableDeclaration & { name: ts.Identifier } =>
-  ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && Boolean(n.initializer && isBeExpr(n.initializer, c));
+function reportTxUse(n: ts.Identifier, sf: ts.SourceFile, out: Violation[]): void {
+  const p = n.parent;
+  const dir = (ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === n;
+  S.add(out, dir ? "G3/no-tx-direct-call" : "G3/no-backend-leak", sf.fileName, S.lineOf(sf, n.getStart(sf)), n.text);
+}
+function checkBeCall(n: ts.Node, tg: Tg, bind: BMap, sf: ts.SourceFile, out: Violation[]): void {
+  if (tg.beFn && isCallOf(n, tg.beFn) && !isGuardedCall(n, tg, bind))
+    S.add(out, "G3/tx-guard-required", sf.fileName, S.lineOf(sf, n.getStart(sf)), tg.beFn);
+}
 export function checkTxBoundary(sf: ts.SourceFile, out: Violation[]): void {
   const tg: Tg = {
     isN: findLocal(sf, "drizzle-orm", "is"),
@@ -155,22 +125,13 @@ export function checkTxBoundary(sf: ts.SourceFile, out: Violation[]): void {
     const id = guardTx(n, tg) ?? typedTx(n, tg.txN);
     if (id) txDecls.add(bind.get(id) ?? id);
     if (beCtx && isBeVar(n, beCtx)) be.add(n.name);
+    checkBeCall(n, tg, bind, sf, out);
     ts.forEachChild(n, collect);
   };
   collect(sf);
   if (beCtx) checkBackendExports(beCtx);
   const walk = (n: ts.Node): void => {
-    if (ts.isIdentifier(n) && !isAllowedTx(n, tg) && txDecls.has(bind.get(n) ?? n)) {
-      const p = n.parent;
-      const dir = (ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === n;
-      S.add(
-        out,
-        dir ? "G3/no-tx-direct-call" : "G3/no-backend-leak",
-        sf.fileName,
-        S.lineOf(sf, n.getStart(sf)),
-        n.text,
-      );
-    }
+    if (ts.isIdentifier(n) && !isAllowedTx(n, tg) && txDecls.has(bind.get(n) ?? n)) reportTxUse(n, sf, out);
     ts.forEachChild(n, walk);
   };
   if (txDecls.size > 0) walk(sf);

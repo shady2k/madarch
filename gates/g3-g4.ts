@@ -21,10 +21,31 @@ const DECL_K = new Set([
   K.FunctionDeclaration,
   K.VariableDeclaration,
 ]);
-type Ctx = { root: string; opts: ts.CompilerOptions; pkgDir: string | null; sf: ts.SourceFile; out: Violation[] };
+type Ctx = {
+  root: string;
+  opts: ts.CompilerOptions;
+  canonOpts: ts.CompilerOptions;
+  pkgDir: string | null;
+  sf: ts.SourceFile;
+  out: Violation[];
+};
 
 const isId = (n: ts.Node | undefined, name: string): n is ts.Identifier =>
   Boolean(n && ts.isIdentifier(n) && n.text === name);
+const unwrap = (n: ts.Expression | undefined): ts.Expression | undefined => {
+  let cur = n;
+  while (
+    cur &&
+    (ts.isParenthesizedExpression(cur) ||
+      ts.isAsExpression(cur) ||
+      ts.isNonNullExpression(cur) ||
+      ts.isSatisfiesExpression(cur))
+  ) {
+    cur = cur.expression;
+  }
+  return cur;
+};
+const isBun = (n: ts.Expression | undefined): boolean => isId(unwrap(n), "Bun");
 const isSqlKey = (k: string | null): boolean => Boolean(k && /^sql$/i.test(k));
 function hasOnlyNamed(n: ts.ImportDeclaration, name: string): boolean {
   const cl = n.importClause;
@@ -32,17 +53,12 @@ function hasOnlyNamed(n: ts.ImportDeclaration, name: string): boolean {
   const els = cl.namedBindings.elements;
   return els.length > 0 && els.every((e) => (e.propertyName ?? e.name).text === name);
 }
-function matchesResolved(spec: string, res: string | null): boolean {
-  if (res === null) return true;
-  const [pkg, rp] = [P.npmNameOf(spec), P.nodeModulesPkg(res)];
-  if (!rp || (rp !== pkg && rp !== `@types/${pkg}`)) return false;
-  const sub = spec.length > pkg.length ? spec.slice(pkg.length + 1) : "";
-  return P.resolvedSubpath(res, rp) === sub;
-}
-function isAllowedStorageImport(pkgDir: string | null, n: ts.Node, spec: string, res: string | null): boolean {
-  if (!ts.isImportDeclaration(n) || !matchesResolved(spec, res)) return false;
-  if (P.isStorageSpecAllowed(pkgDir, spec)) return true;
-  if (pkgDir !== "plugins/typegraph") return false;
+const matchesResolved = (c: Ctx, spec: string, res: string | null): boolean =>
+  res === S.resolveSpec(c.root, c.sf.fileName, spec, c.canonOpts);
+function isAllowedStorageImport(c: Ctx, n: ts.Node, spec: string, res: string | null): boolean {
+  if (!ts.isImportDeclaration(n) || !matchesResolved(c, spec, res)) return false;
+  if (P.isStorageSpecAllowed(c.pkgDir, spec)) return true;
+  if (c.pkgDir !== "plugins/typegraph") return false;
   const want = Object.hasOwn(P.TG_DRIZZLE_NAMED, spec) ? P.TG_DRIZZLE_NAMED[spec] : undefined;
   return want !== undefined && hasOnlyNamed(n, want);
 }
@@ -65,7 +81,7 @@ function checkStorage(c: Ctx, n: ts.Node): void {
   if (!ts.isStringLiteral(n.moduleSpecifier)) return;
   const spec = n.moduleSpecifier.text;
   const res = S.resolveSpec(c.root, c.sf.fileName, spec, c.opts);
-  if (P.isStorageRef(spec, res) && !isAllowedStorageImport(c.pkgDir, n, spec, res))
+  if (P.isStorageRef(spec, res) && !isAllowedStorageImport(c, n, spec, res))
     S.add(c.out, "G3/no-storage-dep", c.sf.fileName, S.lineOf(c.sf, n.getStart(c.sf)), spec);
 }
 const bindKey = (el: ts.BindingElement): string | null =>
@@ -76,17 +92,17 @@ const addBunSql = (sf: ts.SourceFile, at: ts.Node, out: Violation[]): void => {
   S.add(out, "G3/no-bun-sql", sf.fileName, S.lineOf(sf, at.getStart(sf)), "Bun.SQL");
 };
 function checkBunVarDestruct(sf: ts.SourceFile, n: ts.Node, out: Violation[]): void {
-  if (!ts.isVariableDeclaration(n) || !ts.isObjectBindingPattern(n.name) || !isId(n.initializer, "Bun")) return;
+  if (!ts.isVariableDeclaration(n) || !ts.isObjectBindingPattern(n.name) || !isBun(n.initializer)) return;
   for (const el of n.name.elements) if (isSqlKey(bindKey(el))) addBunSql(sf, el, out);
 }
 function checkBunAssignDestruct(sf: ts.SourceFile, n: ts.Node, out: Violation[]): void {
   if (!ts.isBinaryExpression(n) || n.operatorToken.kind !== K.EqualsToken) return;
-  if (!ts.isObjectLiteralExpression(n.left) || !isId(n.right, "Bun")) return;
+  if (!ts.isObjectLiteralExpression(n.left) || !isBun(n.right)) return;
   for (const p of n.left.properties) if (isSqlKey(objKey(p))) addBunSql(sf, p, out);
 }
 function checkBunSql(sf: ts.SourceFile, n: ts.Node, out: Violation[]): void {
-  if (ts.isPropertyAccessExpression(n) && isId(n.expression, "Bun") && isSqlKey(n.name.text)) addBunSql(sf, n, out);
-  if (ts.isElementAccessExpression(n) && isId(n.expression, "Bun") && isSqlKey(flattenStr(n.argumentExpression)))
+  if (ts.isPropertyAccessExpression(n) && isBun(n.expression) && isSqlKey(n.name.text)) addBunSql(sf, n, out);
+  if (ts.isElementAccessExpression(n) && isBun(n.expression) && isSqlKey(flattenStr(n.argumentExpression)))
     addBunSql(sf, n, out);
   checkBunVarDestruct(sf, n, out);
   checkBunAssignDestruct(sf, n, out);
@@ -118,11 +134,15 @@ function checkDomain(sf: ts.SourceFile, n: ts.Node, out: Violation[]): void {
 export function runG3G4(root: string): Violation[] {
   const out: Violation[] = [];
   const opts = S.loadTsOptions(root);
+  const canonOpts: ts.CompilerOptions = { ...opts };
+  delete canonOpts.baseUrl;
+  delete canonOpts.paths;
+  delete canonOpts.rootDirs;
   for (const file of S.walkFiles(root, S.TS_EXTS)) {
     if (file.startsWith("tests/") || file.startsWith("gates/")) continue;
     const sf = S.parseTs(root, file);
     const pkgDir = P.packageDirOf(file);
-    const ctx: Ctx = { root, opts, pkgDir, sf, out };
+    const ctx: Ctx = { root, opts, canonOpts, pkgDir, sf, out };
     const inCore = pkgDir === "packages/kernel" || pkgDir === "packages/plugin-api";
     const visit = (n: ts.Node): void => {
       checkStorage(ctx, n);
