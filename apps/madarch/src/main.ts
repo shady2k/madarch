@@ -1,14 +1,25 @@
-import { rendererGrants, rendererPlugins } from "./renderers.ts";
-import { workspaceWeb } from "./web.ts";
+#!/usr/bin/env bun
+import path from "node:path";
 import { createKernel } from "@madarch/kernel";
 import { cli, createCli, runCli } from "@madarch/plugin-cli";
 import { createGraph } from "@madarch/plugin-graph";
 import { createGraphOperations, graphOperations } from "@madarch/plugin-graph-operations";
 import { createOperations } from "@madarch/plugin-operations";
 import { createPostgres } from "@madarch/plugin-postgres";
+import { createWorkspaceStore } from "@madarch/plugin-workspace";
 import { buildEntityWiring, buildSeedRows } from "./entities.ts";
 import { readHost, type Host } from "./host.ts";
 import { createMemoryGraphStorage } from "./memory-graph.ts";
+import { rendererGrants, rendererPlugins } from "./renderers.ts";
+import {
+  buildStartWiring,
+  isServeInvocation,
+  openBrowser,
+  parseServeArgs,
+  resolveServerUrl,
+  resolveStateDir,
+} from "./start-flow.ts";
+import { workspaceWeb } from "./web.ts";
 
 type AppKernel = ReturnType<typeof createKernel>;
 type ObsListener = Parameters<AppKernel["observability"]["logs"]["subscribe"]>[0];
@@ -58,9 +69,11 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMem
     return holder.kernel;
   };
   const g = graphMemory ? buildGraphWiring(host) : EMPTY_WIRING;
+  const start = buildStartWiring(host, process.env);
   const plugins = [
     ...g.plugins,
-    createOperations({ host, providers: g.providers }),
+    ...start.plugins,
+    createOperations({ host, providers: [...g.providers, ...start.providers] }),
     createCli({ health: () => getKernel().health(), observability: lazyObservability(getKernel) }),
     ...rendererPlugins(),
     ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
@@ -76,9 +89,10 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMem
     plugins,
     grants: {
       ...g.grants,
+      ...start.grants,
       ...web?.grants,
       ...rendererGrants,
-      operations: { read: g.opReads, provide: ["operations.v1"] },
+      operations: { read: [...g.opReads, ...start.opReads], provide: ["operations.v1"] },
       cli: { read: ["operations.v1"], provide: [cli.name] },
       ...(pgUrl ? { postgres: { read: [], provide: ["storage.v1"] } } : {}),
     },
@@ -93,15 +107,21 @@ function formatOutput(result: { readonly format?: "text"; readonly output: unkno
 }
 
 async function serveApp(args: readonly string[], pgUrl: string | undefined, graphMemory: boolean): Promise<void> {
-  if (args.length > 1) {
-    console.log("Usage: madarch serve (MADARCH_WEB_PORT, MADARCH_WEB_HOST, MADARCH_WEB_ORIGIN)");
-    process.exitCode = args.length === 2 && args[1] === "--help" ? 0 : 1;
+  const parsed = parseServeArgs(args);
+  if (parsed.help || parsed.invalid) {
+    console.log("Usage: madarch [serve] [--no-open] (MADARCH_WEB_PORT, MADARCH_WEB_HOST, MADARCH_WEB_ORIGIN)");
+    process.exitCode = parsed.help ? 0 : 1;
     return;
   }
-  const kernel = compose(readHost(process.env), pgUrl, true, graphMemory);
+  const store = createWorkspaceStore(path.join(resolveStateDir(process.env), "workspaces.json"));
+  const host = readHost(process.env, true, store.lastWorkspaceId() ?? "");
+  const kernel = compose(host, pgUrl, true, graphMemory);
   try {
     await kernel.start();
     if (!kernel.health().ready) throw new Error("Web host failed to start");
+    const url = resolveServerUrl(process.env);
+    console.log(`madarch listening at ${url}`);
+    if (parsed.open) openBrowser(url);
     await waitForShutdown();
   } finally {
     await kernel.stop();
@@ -111,7 +131,7 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
 async function runApp(args: readonly string[]): Promise<void> {
   const pgUrl = process.env.MADARCH_PG_URL?.trim() || undefined;
   const graphMemory = process.env.MADARCH_GRAPH?.trim() === "memory";
-  if (args[0] === "serve") return serveApp(args, pgUrl, graphMemory);
+  if (isServeInvocation(args)) return serveApp(args, pgUrl, graphMemory);
   const kernel = compose(readHost(process.env), pgUrl, false, graphMemory);
   let startFailed = false;
   try {

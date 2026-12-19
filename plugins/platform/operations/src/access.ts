@@ -1,4 +1,4 @@
-import type { Principal } from "@madarch/contract-operations";
+import type { OperationScope, Principal } from "@madarch/contract-operations";
 import type { CompiledOperation, OperationTable } from "./registry.ts";
 
 export interface HostAccess {
@@ -29,53 +29,62 @@ export const ERR_FAILED = "Operation failed";
 export function assertActive(state: GenerationState): void {
   if (state.stopped || state.pluginSignal.aborted) throw new Error(ERR_STOPPED);
 }
-const sameAccess = (a: HostAccess, b: HostAccess): boolean =>
-  a.principal.id === b.principal.id && a.workspaceId === b.workspaceId && a.revision === b.revision;
-export function readAuthorized(host: Host, permission: string): HostAccess {
+const sameAccess = (a: HostAccess, b: HostAccess, scope: OperationScope): boolean =>
+  a.principal.id === b.principal.id &&
+  a.revision === b.revision &&
+  (scope === "app" || a.workspaceId === b.workspaceId);
+const hasIdentity = (a: HostAccess, scope: OperationScope): boolean =>
+  Boolean(a.principal.id && a.revision && (scope === "app" || a.workspaceId));
+export function readAuthorized(host: Host, permission: string, scope: OperationScope = "workspace"): HostAccess {
   let access: HostAccess;
   try {
     access = host.current();
   } catch {
     throw new Error(ERR_NOT_FOUND);
   }
-  const missing = !access.principal.id || !access.workspaceId || !access.revision;
-  if (access.signal.aborted || missing || !access.permissions.includes(permission)) throw new Error(ERR_NOT_FOUND);
+  if (access.signal.aborted || !hasIdentity(access, scope) || !access.permissions.includes(permission))
+    throw new Error(ERR_NOT_FOUND);
   return access;
 }
 export function isVisible(host: Host, state: GenerationState, entry: CompiledOperation): boolean {
   assertActive(state);
   try {
-    readAuthorized(host, entry.permission);
+    readAuthorized(host, entry.permission, entry.scope);
     return true;
   } catch {
     return false;
   }
 }
-function matchesChange(access: HostAccess, change?: AccessChange): boolean {
+function matchesChange(access: HostAccess, scope: OperationScope, change?: AccessChange): boolean {
   if (!change) return true;
+  if (scope === "app")
+    return change.principalId !== undefined
+      ? change.principalId === access.principal.id
+      : change.workspaceId === undefined;
   const ws = change.workspaceId === undefined || change.workspaceId === access.workspaceId;
   return ws && (change.principalId === undefined || change.principalId === access.principal.id);
 }
 export function verifyAccess(
   host: Host,
   state: GenerationState,
-  permission: string,
+  perm: string,
+  scope: OperationScope,
   initial: HostAccess,
   watcherSignal: AbortSignal,
   callerSignal?: AbortSignal,
 ): void {
   assertActive(state);
   if (watcherSignal.aborted || initial.signal.aborted) throw new Error(ERR_NOT_FOUND);
-  if (!sameAccess(initial, readAuthorized(host, permission))) throw new Error(ERR_NOT_FOUND);
+  if (!sameAccess(initial, readAuthorized(host, perm, scope), scope)) throw new Error(ERR_NOT_FOUND);
   if (callerSignal?.aborted) throw new Error(ERR_ABORTED);
 }
-export function watch(host: Host, state: GenerationState, perm: string, initial: HostAccess) {
+export function watch(host: Host, state: GenerationState, perm: string, scope: OperationScope, initial: HostAccess) {
   const controller = new AbortController();
   const stop = host.subscribe((change) => {
-    if (matchesChange(initial, change)) controller.abort(new Error(ERR_NOT_FOUND));
+    if (matchesChange(initial, scope, change)) controller.abort(new Error(ERR_NOT_FOUND));
   });
   try {
-    verifyAccess(host, state, perm, initial, controller.signal);
+    verifyAccess(host, state, perm, scope, initial, controller.signal);
   } catch (error) {
     controller.abort(error);
   }

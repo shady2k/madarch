@@ -1,48 +1,28 @@
 import type { Plugin } from "@madarch/plugin-api";
 import { operations, type OperationContext, type Operations } from "@madarch/contract-operations";
-import {
-  ERR_FAILED,
-  ERR_INVALID_INPUT,
-  ERR_NOT_FOUND,
-  ERR_STOPPED,
-  assertActive,
-  awaitWithSignal,
-  isVisible,
-  readAuthorized,
-  verifyAccess,
-  watch,
-  type GenerationState,
-  type Host,
-  type HostAccess,
-} from "./access.ts";
+import * as A from "./access.ts";
 import { buildTable, settleWrite, validateBindings, type ProviderBinding } from "./registry.ts";
 
 interface OperationsOptions {
-  readonly host: Host;
+  readonly host: A.Host;
   readonly providers?: readonly ProviderBinding[];
 }
-function toContext(access: HostAccess, signal: AbortSignal): OperationContext {
-  return Object.freeze({
-    principal: Object.freeze({ id: access.principal.id }),
-    workspaceId: access.workspaceId,
-    revision: access.revision,
-    opaque: access.opaque,
+const toContext = (a: A.HostAccess, signal: AbortSignal): OperationContext =>
+  Object.freeze({
+    principal: Object.freeze({ id: a.principal.id }),
+    workspaceId: a.workspaceId,
+    revision: a.revision,
+    opaque: a.opaque,
     signal,
   });
-}
-async function parseInput(
-  parse: (input: unknown) => unknown,
-  input: unknown,
-  signal: AbortSignal,
-  check: () => void,
-): Promise<unknown> {
+async function parseInput(parse: (i: unknown) => unknown, input: unknown, signal: AbortSignal, check: () => void) {
   try {
-    const parsed = await awaitWithSignal(parse(input), signal);
+    const parsed = await A.awaitWithSignal(parse(input), signal);
     check();
     return parsed;
   } catch {
     check();
-    throw new Error(ERR_INVALID_INPUT);
+    throw new Error(A.ERR_INVALID_INPUT);
   }
 }
 async function invokeHandler(
@@ -57,27 +37,36 @@ async function invokeHandler(
     result = await handler(parsed, context);
   } catch {
     check();
-    throw new Error(ERR_FAILED);
+    throw new Error(A.ERR_FAILED);
   }
   if (mode === "write") return settleWrite(result, check);
   check();
   return result;
 }
 async function execute(
-  host: Host,
-  state: GenerationState,
+  host: A.Host,
+  state: A.GenerationState,
   name: string,
   input: unknown,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  assertActive(state);
+  A.assertActive(state);
   const entry = state.table.get(name);
-  if (!entry) throw new Error(ERR_NOT_FOUND);
-  const access = readAuthorized(host, entry.permission);
-  const watcher = watch(host, state, entry.permission, access);
+  if (!entry) throw new Error(A.ERR_NOT_FOUND);
+  const access = A.readAuthorized(host, entry.permission, entry.scope);
+  const watcher = A.watch(host, state, entry.permission, entry.scope, access);
   const signals = [state.abort.signal, state.pluginSignal, access.signal, watcher.signal, ...(signal ? [signal] : [])];
   const combined = AbortSignal.any(signals);
-  const check = verifyAccess.bind(undefined, host, state, entry.permission, access, watcher.signal, signal);
+  const check = A.verifyAccess.bind(
+    undefined,
+    host,
+    state,
+    entry.permission,
+    entry.scope,
+    access,
+    watcher.signal,
+    signal,
+  );
   try {
     check();
     const parsed = await parseInput(entry.parse, input, combined, check);
@@ -86,36 +75,38 @@ async function execute(
     watcher.stop();
   }
 }
-
-function makeApi(host: Host, state: GenerationState): Operations {
+function makeApi(host: A.Host, state: A.GenerationState): Operations {
   return Object.freeze({
     list: () => {
-      assertActive(state);
-      return [...state.table.values()].filter((e) => isVisible(host, state, e)).map((e) => e.descriptor.name);
+      A.assertActive(state);
+      return [...state.table.values()].filter((e) => A.isVisible(host, state, e)).map((e) => e.descriptor.name);
     },
     describe: (name: string) => {
-      assertActive(state);
+      A.assertActive(state);
       const entry = state.table.get(name);
-      return entry && isVisible(host, state, entry) ? entry.descriptor : undefined;
+      return entry && A.isVisible(host, state, entry) ? entry.descriptor : undefined;
     },
     invoke: (name: string, input: unknown, signal?: AbortSignal) => execute(host, state, name, input, signal),
   });
 }
-
-function retire(state: GenerationState): void {
+function retire(state: A.GenerationState): void {
   state.stopped = true;
-  state.abort.abort(new Error(ERR_STOPPED));
+  state.abort.abort(new Error(A.ERR_STOPPED));
 }
-
 export function createOperations(options: OperationsOptions): Plugin {
   const bindings = validateBindings(options.providers ?? []);
-  const active: { state?: GenerationState | undefined } = {};
+  const active: { state?: A.GenerationState | undefined } = {};
   return {
     manifest: { id: "operations", requires: bindings.map((b) => b.token.name), provides: [operations.name] },
     setup(ctx) {
       const table = buildTable(bindings, (token) => ctx.get(token));
-      if (ctx.signal.aborted) throw new Error(ERR_STOPPED);
-      const state: GenerationState = { stopped: false, abort: new AbortController(), pluginSignal: ctx.signal, table };
+      if (ctx.signal.aborted) throw new Error(A.ERR_STOPPED);
+      const state: A.GenerationState = {
+        stopped: false,
+        abort: new AbortController(),
+        pluginSignal: ctx.signal,
+        table,
+      };
       const previous = active.state;
       active.state = state;
       if (previous) retire(previous);

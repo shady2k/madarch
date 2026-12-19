@@ -16,6 +16,11 @@ export interface ObjectPage extends CollectionPage {
   readonly renderBlock: Renderer;
   readonly relations?: UiSlots["relations"];
 }
+export interface OnboardingPage {
+  readonly invoke: Invoke;
+  readonly signal: AbortSignal;
+  readonly onReady: () => void;
+}
 export interface RelationPanel {
   readonly outgoing: unknown;
   readonly incoming: unknown;
@@ -33,6 +38,7 @@ export interface UiSlots {
   readonly collection: (page: CollectionPage) => Promise<HTMLElement>;
   readonly object: (page: ObjectPage) => Promise<HTMLElement>;
   readonly relations: (panel: RelationPanel) => HTMLElement;
+  readonly onboarding: (page: OnboardingPage) => Promise<HTMLElement>;
   readonly "renderer.v1": (format: string, source: string, renderBlock: Renderer) => HTMLElement;
 }
 type UiSlot = keyof UiSlots;

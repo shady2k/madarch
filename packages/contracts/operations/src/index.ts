@@ -1,5 +1,7 @@
 import type { ServiceToken } from "@madarch/plugin-api";
 
+export type OperationScope = "app" | "workspace";
+
 export interface Principal {
   readonly id: string;
 }
@@ -42,14 +44,9 @@ export interface OperationSpec extends OperationMetadata {
   readonly name: string;
   readonly description: string;
   readonly permission: string;
+  readonly scope?: OperationScope;
   readonly inputSchema: OperationSchema;
-  /**
-   * For mode "write", handlers return { outcome: "rolled_back" } after confirmed rollback,
-   * { outcome: "committed", value? } after confirmed commit, or { outcome: "unknown" } when
-   * commit confirmation is lost. On access loss after the write call, the registry strips
-   * extra fields and returns only { outcome }. Any other return (including undefined) does
-   * not prove write settlement and still requires post-invoke access check.
-   */
+  /** Write handlers return { outcome: "rolled_back" | "committed" | "unknown", value? }. */
   readonly mode?: "read" | "write";
   readonly handler: (input: unknown, context: OperationContext) => Promise<unknown>;
 }

@@ -19,6 +19,9 @@
     },
     "apps/madarch": {
       "name": "@madarch/app",
+      "bin": {
+        "madarch": "./src/main.ts",
+      },
       "dependencies": {
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/kernel": "workspace:*",
@@ -34,14 +37,17 @@
         "@madarch/plugin-graph-operations": "workspace:*",
         "@madarch/plugin-likec4": "workspace:*",
         "@madarch/plugin-markdown": "workspace:*",
+        "@madarch/plugin-marketplace": "workspace:*",
         "@madarch/plugin-mermaid": "workspace:*",
         "@madarch/plugin-object-page": "workspace:*",
+        "@madarch/plugin-onboarding": "workspace:*",
         "@madarch/plugin-operations": "workspace:*",
         "@madarch/plugin-postgres": "workspace:*",
         "@madarch/plugin-relations": "workspace:*",
         "@madarch/plugin-sidebar": "workspace:*",
         "@madarch/plugin-task": "workspace:*",
         "@madarch/plugin-web": "workspace:*",
+        "@madarch/plugin-workspace": "workspace:*",
       },
     },
     "packages/contracts/graph": {
@@ -237,8 +243,22 @@
         "@madarch/contract-ui": "workspace:*",
       },
     },
+    "plugins/platform/marketplace": {
+      "name": "@madarch/plugin-marketplace",
+      "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/platform/operations": {
       "name": "@madarch/plugin-operations",
+      "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/platform/workspace": {
+      "name": "@madarch/plugin-workspace",
       "dependencies": {
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
@@ -304,6 +324,12 @@
     },
     "plugins/view/object-page": {
       "name": "@madarch/plugin-object-page",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+      },
+    },
+    "plugins/view/onboarding": {
+      "name": "@madarch/plugin-onboarding",
       "dependencies": {
         "@madarch/contract-ui": "workspace:*",
       },
@@ -478,6 +504,8 @@
 
     "@madarch/plugin-markdown": ["@madarch/plugin-markdown@workspace:plugins/renderer/markdown"],
 
+    "@madarch/plugin-marketplace": ["@madarch/plugin-marketplace@workspace:plugins/platform/marketplace"],
+
     "@madarch/plugin-mcp": ["@madarch/plugin-mcp@workspace:plugins/interface/mcp"],
 
     "@madarch/plugin-mermaid": ["@madarch/plugin-mermaid@workspace:plugins/renderer/mermaid"],
@@ -487,6 +515,8 @@
     "@madarch/plugin-module": ["@madarch/plugin-module@workspace:plugins/entity/module"],
 
     "@madarch/plugin-object-page": ["@madarch/plugin-object-page@workspace:plugins/view/object-page"],
+
+    "@madarch/plugin-onboarding": ["@madarch/plugin-onboarding@workspace:plugins/view/onboarding"],
 
     "@madarch/plugin-operations": ["@madarch/plugin-operations@workspace:plugins/platform/operations"],
 
@@ -511,6 +541,8 @@
     "@madarch/plugin-use-case": ["@madarch/plugin-use-case@workspace:plugins/entity/use-case"],
 
     "@madarch/plugin-web": ["@madarch/plugin-web@workspace:plugins/interface/web"],
+
+    "@madarch/plugin-workspace": ["@madarch/plugin-workspace@workspace:plugins/platform/workspace"],
 
     "@mermaid-js/parser": ["@mermaid-js/parser@2.0.1", "https://artifacts.inside.shady2k.ru/repository/npm/@mermaid-js/parser/-/parser-2.0.1.tgz", { "dependencies": { "@chevrotain/types": "~13.2.0" } }, "sha512-j37dj/h6p6pots1L7pLPPNuABEEu9WP4OYg9pW1g+nYG331j0+3canE9OagtYdytYvdSAMG+2fKU5cxep6LgjA=="],
 

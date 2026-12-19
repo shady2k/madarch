@@ -30,3 +30,22 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
   });
   return [...existing, ...declared];
 }
+
+export function startPluginSpecs(api: string, co: string, ui: string) {
+  const ws = "createWorkspace,createWorkspaceStore,workspaceOperations";
+  const mp = "createMarketplace,marketplaceOperations";
+  return [
+    ["plugins/platform/workspace", "@madarch/plugin-workspace", ws, `${api},${co}`],
+    ["plugins/platform/marketplace", "@madarch/plugin-marketplace", mp, `${api},${co}`],
+    ["plugins/view/onboarding", "@madarch/plugin-onboarding", "createOnboarding,onboardingUi", ui],
+  ] as const;
+}
+
+export const NODE_BUILTIN_DIRS = new Set([
+  "plugins/renderer/archify",
+  "plugins/platform/workspace",
+  "plugins/platform/marketplace",
+  "apps/madarch",
+]);
+
+export const NODE_BUILTINS = new Set(["node:fs", "node:path", "node:os", "node:child_process", "node:url"]);

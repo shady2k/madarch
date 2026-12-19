@@ -1,5 +1,10 @@
 import type { ServiceToken } from "@madarch/plugin-api";
-import type { OperationDescriptor, OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import type {
+  OperationDescriptor,
+  OperationProvider,
+  OperationScope,
+  OperationSpec,
+} from "@madarch/contract-operations";
 
 export interface ProviderBinding {
   readonly token: ServiceToken<OperationProvider>;
@@ -8,6 +13,7 @@ export interface ProviderBinding {
 }
 export interface CompiledOperation {
   readonly permission: string;
+  readonly scope: OperationScope;
   readonly mode: "read" | "write";
   readonly parse: (input: unknown) => unknown;
   readonly handler: OperationSpec["handler"];
@@ -26,16 +32,12 @@ function compileValidator(name: string, schema: unknown): (input: unknown) => un
 }
 function assertNonEmpty(value: unknown, label: string, name: string, noSpace = false): void {
   const badSpace = noSpace && typeof value === "string" && /\s/.test(value);
-  if (typeof value !== "string" || !value.trim() || badSpace) {
-    throw new Error(`Invalid operation ${label}: ${name}`);
-  }
+  if (typeof value !== "string" || !value.trim() || badSpace) throw new Error(`Invalid operation ${label}: ${name}`);
 }
-function jsonReplacer(_key: string, value: unknown): unknown {
-  if (typeof value === "function" || typeof value === "symbol" || typeof value === "bigint") {
-    throw new Error("Non-JSON value");
-  }
-  return value;
-}
+const jsonReplacer = (_k: string, v: unknown): unknown => {
+  if (typeof v === "function" || typeof v === "symbol" || typeof v === "bigint") throw new Error("Non-JSON value");
+  return v;
+};
 function deepFreeze(value: unknown): unknown {
   if (value === null || typeof value !== "object") return value;
   for (const item of Object.values(value as Record<string, unknown>)) deepFreeze(item);
@@ -66,15 +68,18 @@ function buildDescriptor(binding: ProviderBinding, spec: OperationSpec): Operati
   });
 }
 function compileSpec(binding: ProviderBinding, spec: OperationSpec): CompiledOperation {
-  if (!spec.name.startsWith(`${binding.prefix}.`) || !OP_NAME_RE.test(spec.name)) {
+  if (!spec.name.startsWith(`${binding.prefix}.`) || !OP_NAME_RE.test(spec.name))
     throw new Error(`Invalid operation name: ${spec.name}`);
-  }
   assertNonEmpty(spec.description, "description", spec.name);
   assertNonEmpty(spec.permission, "permission", spec.name, true);
   const parse = compileValidator(spec.name, spec.inputSchema);
   if (typeof spec.handler !== "function") throw new Error(`Invalid operation handler: ${spec.name}`);
+  const rawScope: unknown = spec.scope ?? "workspace";
+  if (rawScope !== "app" && rawScope !== "workspace") throw new Error(`Invalid operation scope: ${spec.name}`);
+  const scope: OperationScope = rawScope;
   return Object.freeze({
     permission: spec.permission,
+    scope,
     mode: spec.mode === "write" ? "write" : "read",
     parse,
     handler: spec.handler,
@@ -86,12 +91,10 @@ export function validateBindings(bindings: readonly ProviderBinding[]): readonly
   const prefixes = new Set<string>();
   const tokens = new Set<string>();
   for (const b of bindings) {
-    if (!IDENT_RE.test(b.owner) || !IDENT_RE.test(b.prefix) || !b.token.name.trim()) {
+    if (!IDENT_RE.test(b.owner) || !IDENT_RE.test(b.prefix) || !b.token.name.trim())
       throw new Error(`Invalid provider binding: ${b.owner}`);
-    }
-    if (owners.has(b.owner) || prefixes.has(b.prefix) || tokens.has(b.token.name)) {
+    if (owners.has(b.owner) || prefixes.has(b.prefix) || tokens.has(b.token.name))
       throw new Error(`Duplicate provider binding: ${b.owner}`);
-    }
     owners.add(b.owner);
     prefixes.add(b.prefix);
     tokens.add(b.token.name);

@@ -1,6 +1,7 @@
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import { alert, element, link, mount, route, text } from "@madarch/contract-ui";
 import { loadSlots } from "./slots.ts";
+import { maybeRenderOnboarding, mountChrome } from "./onboarding.ts";
 import { describe, invoke, json } from "./operations-client.ts";
 
 interface PluginInfo {
@@ -130,22 +131,35 @@ function markCurrent(): void {
   }
 }
 
+async function renderContent(
+  operations: readonly OperationDescriptor[],
+  slots: ReturnType<typeof loadSlots>,
+  signal: AbortSignal,
+  onReady: () => void,
+): Promise<HTMLElement> {
+  const onboard = await maybeRenderOnboarding(operations, slots, signal, onReady);
+  if (onboard) return onboard;
+  markCurrent();
+  return page(operations, signal, slots);
+}
+
 async function start(contributions: Parameters<typeof loadSlots>[0]): Promise<void> {
   const workspace = mount("#workspace");
-  workspace.replaceChildren(element("p", "Loading workspace…"));
-  const operations = await describe();
   const slots = loadSlots(contributions);
-  const navigation = slots.views.navigation?.(operations);
-  if (navigation) mount("#navigation").append(navigation);
-  if (slots.views.tabs) mount("#tabs").replaceChildren(slots.views.tabs(operations));
+  let operations: readonly OperationDescriptor[] = [];
   let pending: AbortController | undefined;
-  const render = async () => {
+  const render = async (reloadOps = false): Promise<void> => {
     pending?.abort();
     const { signal } = (pending = new AbortController());
     workspace.replaceChildren(element("p", "Loading…"));
     try {
-      markCurrent();
-      const next = await page(operations, signal, slots);
+      if (reloadOps) {
+        operations = await describe();
+        mountChrome(operations, slots);
+      }
+      const next = await renderContent(operations, slots, signal, () => {
+        void render(true);
+      });
       if (!signal.aborted) workspace.replaceChildren(next);
     } catch (failure) {
       if (!signal.aborted)
@@ -153,9 +167,9 @@ async function start(contributions: Parameters<typeof loadSlots>[0]): Promise<vo
     }
   };
   window.addEventListener("hashchange", () => {
-    void render();
+    void render(false);
   });
-  await render();
+  await render(true);
 }
 
 export function boot(contributions: Parameters<typeof loadSlots>[0]): void {
