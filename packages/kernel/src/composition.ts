@@ -1,7 +1,6 @@
 import { Context } from "@deepseek-ai/cordis";
 import type { Plugin, PluginContext, ServiceToken, Disposable } from "@madarch/plugin-api";
 import { requireCapability } from "./capabilities.ts";
-
 type Fiber = ReturnType<Context["plugin"]>;
 interface Entry {
   fiber: Fiber;
@@ -22,7 +21,6 @@ function tracked(ctx: Context, setup: Parameters<PluginContext["effect"]>[0]): D
   });
   return () => (requested ??= Promise.resolve(dispose()).then(() => cleanup));
 }
-
 function contextFor(ctx: Context, plugin: Plugin): PluginContext {
   return {
     get: <T>(token: ServiceToken<T>): T | undefined => {
@@ -55,9 +53,7 @@ export class Composition {
       .catch(() => {})
       .then(async () => {
         if (this.stopped) return;
-        const old = this.fibers.get(id);
-        if (old) await this.dispose(old);
-        if (this.isStopped()) return;
+        if (this.fibers.has(id)) throw new Error("Duplicate plugin ID");
         let active = false;
         const fiber = this.root.plugin({
           inject: [...plugin.manifest.requires],
@@ -75,7 +71,7 @@ export class Composition {
             return active;
           },
         });
-        await fiber.await();
+        await fiber.await().catch(async (error: unknown) => this.failed(id, fiber, error));
       });
     this.operations.set(id, operation);
     void operation.then(
@@ -89,12 +85,23 @@ export class Composition {
     return operation;
   }
 
+  private async failed(id: string, fiber: Entry["fiber"], error: unknown): Promise<never> {
+    try {
+      await fiber.dispose();
+    } finally {
+      this.fibers.delete(id);
+    }
+    throw error;
+  }
+
   private forget(id: string, operation: Promise<void>): void {
     if (this.operations.get(id) === operation) this.operations.delete(id);
   }
 
-  private isStopped(): boolean {
-    return this.stopped;
+  get<T>(token: ServiceToken<T>): T {
+    const value = this.root.get(token.name) as T | undefined;
+    if (value === undefined) throw new Error(`Missing service: ${token.name}`);
+    return value;
   }
 
   async settle(): Promise<void> {

@@ -28,29 +28,10 @@ void test("pending dependency does not report ready or start setup", async () =>
   assert.equal(runs, 0);
 });
 
-void test("replacement waits for cleanup before starting a new instance", async () => {
+void test("composition rejects duplicate plugin IDs", async () => {
   const composition = new Composition();
-  const gate = deferred();
-  let starts = 0;
-  await composition.start(
-    plugin("one", (ctx) => {
-      starts++;
-      ctx.effect(() => async () => {
-        await gate.promise;
-      });
-    }),
-  );
-  const next = composition.start(
-    plugin("one", () => {
-      starts++;
-    }),
-  );
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.equal(starts, 1);
-  gate.resolve();
-  await next;
-  assert.equal(starts, 2);
+  await composition.start(plugin("one", () => {}));
+  await assert.rejects(composition.start(plugin("one", () => {})), /Duplicate plugin ID/);
   await composition.stop();
 });
 

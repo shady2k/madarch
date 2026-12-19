@@ -1,5 +1,6 @@
-import type { Plugin, PluginContext } from "@madarch/plugin-api";
+import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { Composition } from "./composition.ts";
+import { validateGraph } from "./capabilities.ts";
 
 function withMigrations(plugin: Plugin): Plugin {
   let attempt: Promise<void> | undefined;
@@ -24,16 +25,17 @@ export class Lifecycle {
   private stopping: Promise<void> | undefined;
   private stopped = false;
 
-  start(plugins: readonly Plugin[]): Promise<void> {
-    this.starting ??= this.load(plugins);
+  start(plugins: readonly Plugin[], migrated = false): Promise<void> {
+    this.starting ??= this.load(plugins, migrated);
     return this.starting;
   }
 
-  private async load(plugins: readonly Plugin[]): Promise<void> {
+  private async load(plugins: readonly Plugin[], migrated: boolean): Promise<void> {
     try {
+      validateGraph(plugins);
       for (const plugin of plugins) {
         if (this.stopped) break;
-        await this.composition.start(withMigrations(plugin));
+        await this.composition.start(migrated ? plugin : withMigrations(plugin));
       }
       await this.composition.settle();
     } catch (error) {
@@ -42,12 +44,20 @@ export class Lifecycle {
     }
   }
 
+  get<T>(token: ServiceToken<T>): T {
+    return this.composition.get(token);
+  }
+
   ready(): boolean {
     return this.composition.ready();
   }
 
-  stop(): Promise<void> {
+  halt(): void {
     this.stopped = true;
+  }
+
+  stop(): Promise<void> {
+    this.halt();
     this.stopping ??= this.finish();
     return this.stopping;
   }
