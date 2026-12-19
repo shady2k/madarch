@@ -195,7 +195,8 @@ function runKnipFixtures(): number {
   const kp = H.copyBase({
     "gates/run.ts": "export {};\n",
     "tests/run-fixtures.ts": "export {};\n",
-    [`${API}/index.ts`]: 'import { u } from "./lib.ts";\nimport { V } from "./view.tsx";\nexport const P = [u, V];\n',
+    [`${API}/index.ts`]:
+      'import type { Pool } from "@types/pg";\nimport { u } from "./lib.ts";\nimport { V } from "./view.tsx";\nexport const P = (x?: Pool): unknown[] => [x, u, V];\n',
     [`${API}/lib.ts`]: "export const u = 1;\n",
     [vx]: tsx,
     "apps/madarch/src/main.ts": `import { P } from "../../../${API}/index.ts";\nconsole.log(P);\n`,

@@ -44,7 +44,9 @@ function checkExternal(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, re
     S.add(ctx.out, "G2/no-cordis-leak", f, ln, "cordis");
     return;
   }
-  const pkg = P.nodeModulesPkg(res) ?? P.npmNameOf(spec);
+  const raw = P.nodeModulesPkg(res);
+  const specPkg = P.npmNameOf(spec);
+  const pkg = raw === `@types/${specPkg}` ? specPkg : (raw ?? specPkg);
   if (!P.isExternalAllowed(pol, f, pkg)) S.add(ctx.out, "G1/external-dep", f, ln, pkg);
 }
 function checkCrossPkg(
