@@ -17,6 +17,7 @@ const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
 const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
 const [CG, CO, APP] = ["packages/contracts/graph", "packages/contracts/operations", "apps/madarch"];
 const [PG, TG, OP] = ["plugins/postgres", "plugins/typegraph", "plugins/operations"];
+const CLI = "plugins/cli";
 const K_EX = {
   entry: `${K}/src/bootstrap.ts`,
   exports: { ".": "./src/bootstrap.ts" },
@@ -34,11 +35,19 @@ const SPECS: readonly Spec[] = [
   [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
   [CS, "@madarch/contract-storage", "storage,Storage", API, {}, TO],
   [CG, "@madarch/contract-graph", "graph,Graph,Scope,Change,Query,Page", API, {}, TO],
-  [CO, "@madarch/contract-operations", "operations,Operations,Principal", API, {}, TO],
+  [
+    CO,
+    "@madarch/contract-operations",
+    "operations,Operations,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationSchema,OperationSpec",
+    API,
+    {},
+    TO,
+  ],
   [PG, "@madarch/plugin-postgres", "createPostgres", `${API},${CS}`, PG_NPM],
   [TG, "@madarch/plugin-typegraph", "createTypeGraph", `${API},${CS},${CG}`, TG_NPM],
-  [OP, "@madarch/plugin-operations", "createOperations", `${API},${CG},${CO}`, { zod: "4.6.7" }],
-  [APP, "@madarch/app", "", `${K},${API},${PG},${TG},${OP}`, {}, APP_EX],
+  [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
+  [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
+  [APP, "@madarch/app", "", `${K},${API},${PG},${TG},${OP},${CLI}`, {}, APP_EX],
 ];
 const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, external = {}, extra = {}]) => ({
   dir,
