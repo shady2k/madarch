@@ -11,6 +11,7 @@
     "@madarch/plugin-postgres": "workspace:*",
     "@madarch/plugin-mermaid": "workspace:*",
     "@madarch/plugin-likec4": "workspace:*",
-    "@madarch/plugin-archify": "workspace:*"
+    "@madarch/plugin-archify": "workspace:*",
+    "@madarch/plugin-web": "workspace:*"
   }
 }

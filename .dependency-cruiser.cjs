@@ -67,6 +67,11 @@ module.exports = {
       `^(${own("plugins/interface/mcp")}|${API}|packages/contracts/operations/src/index\\.ts$)`,
     ),
     b(
+      "plugin-web-boundary",
+      "^plugins/interface/web/",
+      `^(${own("plugins/interface/web")}|${API}|packages/contracts/operations/src/index\\.ts$|${NM}(dompurify|marked|mermaid)($|/))`,
+    ),
+    b(
       "plugin-dev-workspace-boundary",
       "^plugins/preset/dev-workspace/",
       `^(${own("plugins/preset/dev-workspace")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$)`,
@@ -89,7 +94,7 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/postgres|data/graph|platform/operations|interface/cli|renderer/mermaid|renderer/likec4|renderer/archify)/src/index\\.ts$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/postgres|data/graph|platform/operations|interface/cli|interface/web|renderer/mermaid|renderer/likec4|renderer/archify)/src/index\\.ts$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(

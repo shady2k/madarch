@@ -19,6 +19,15 @@ export interface OperationSchema {
   parse(input: unknown): unknown;
 }
 
+/** Optional presentation of a read operation. Each collection returns an array or an object containing items. */
+export interface CollectionPresentation {
+  readonly space: string;
+  readonly label: string;
+  readonly columns: readonly string[];
+  readonly detail?: { readonly operation: string; readonly idField: string; readonly inputField: string };
+  readonly fields?: Readonly<Record<string, "markdown" | "mermaid" | "links" | "backlinks" | "history" | "provenance">>;
+}
+
 /** Single operation contributed by an admitted OperationProvider during generation build. */
 export interface OperationSpec {
   readonly name: string;
@@ -37,6 +46,7 @@ export interface OperationSpec {
    * not prove write settlement and still requires post-invoke access check.
    */
   readonly mode?: "read" | "write";
+  readonly collection?: CollectionPresentation;
   readonly handler: (input: unknown, context: OperationContext) => Promise<unknown>;
 }
 
@@ -47,6 +57,7 @@ export interface OperationDescriptor {
   readonly description: string;
   readonly inputDescription?: string;
   readonly inputExample?: unknown;
+  readonly collection?: CollectionPresentation;
 }
 
 /** Provider contract contributing operations to one immutable registry generation. */

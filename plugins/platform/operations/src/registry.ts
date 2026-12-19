@@ -36,10 +36,10 @@ function jsonReplacer(_key: string, value: unknown): unknown {
   }
   return value;
 }
-function deepFreeze(value: unknown): unknown {
+function deepFreeze<T>(value: T): T {
   if (value === null || typeof value !== "object") return value;
   for (const item of Object.values(value as Record<string, unknown>)) deepFreeze(item);
-  return Object.freeze(value);
+  return Object.freeze(value) as T;
 }
 function cloneExample(name: string, value: unknown): unknown {
   let raw: unknown;
@@ -61,6 +61,9 @@ function buildDescriptor(binding: ProviderBinding, spec: OperationSpec): Operati
     description: spec.description,
     ...(spec.inputDescription !== undefined ? { inputDescription: spec.inputDescription } : {}),
     ...(hasExample ? { inputExample } : {}),
+    ...(spec.collection && spec.mode !== "write"
+      ? { collection: deepFreeze({ ...spec.collection, columns: [...spec.collection.columns] }) }
+      : {}),
   });
 }
 function compileSpec(binding: ProviderBinding, spec: OperationSpec): CompiledOperation {

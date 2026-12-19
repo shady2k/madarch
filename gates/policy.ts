@@ -22,15 +22,14 @@ const [CG, CO, CR, APP] = [
   "apps/madarch",
 ];
 const [PG, TG, OP] = ["plugins/storage/postgres", "plugins/data/graph", "plugins/platform/operations"];
-const CLI = "plugins/interface/cli";
+const [CLI, WEB] = ["plugins/interface/cli", "plugins/interface/web"];
 const [RM, RL, RA] = ["plugins/renderer/mermaid", "plugins/renderer/likec4", "plugins/renderer/archify"];
 const K_EX = {
   entry: `${K}/src/bootstrap.ts`,
   exports: { ".": "./src/bootstrap.ts" },
   externalFileOnly: { "@deepseek-ai/cordis": `${K}/src/composition.ts` },
 };
-const TO = { typeOnlyInternal: true };
-const EI = `${API},${CG},${CO}`;
+const [TO, EI] = [{ typeOnlyInternal: true }, `${API},${CG},${CO}`];
 const es = (p: string, t: string): string => `${p}_TYPE_RULE,${t}Entity,entity${t},createEntity${t}`;
 const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deepseek-ai/cordis": "4.2.1" }];
 const CR_S =
@@ -38,7 +37,7 @@ const CR_S =
 const PG_NPM = { pg: "8.23.1", "drizzle-orm": "0.45.4" };
 const TG_NPM = { "@nicia-ai/typegraph": "0.76.0", "drizzle-orm": "0.45.4", zod: "4.6.7" };
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", mermaid: "12.0.0" };
-const RL_NPM = { likec4: "1.59.4" };
+const [RL_NPM, W_NPM] = [{ likec4: "1.59.4" }, { dompurify: "3.3.3", marked: "16.4.1", mermaid: "12.0.0" }];
 const APP_EX = { entry: `${APP}/src/main.ts`, exports: undefined };
 const [EA, EC, ED, ET] = ["adr", "component", "diagram", "task"].map((x) => `plugins/entity/${x}`);
 const [MCP, DW] = ["plugins/interface/mcp", "plugins/preset/dev-workspace"];
@@ -57,7 +56,7 @@ const E_SPECS: readonly Spec[] = [
 ];
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
 const OP_S =
-  "operations,Operations,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationSchema,OperationSpec";
+  "operations,Operations,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationSchema,OperationSpec,CollectionPresentation";
 const SPECS: readonly Spec[] = [
   [API, "@madarch/plugin-api", API_S, ""],
   [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
@@ -69,11 +68,12 @@ const SPECS: readonly Spec[] = [
   [TG, "@madarch/plugin-typegraph", "createTypeGraph", `${API},${CS},${CG}`, TG_NPM],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
   [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
+  [WEB, "@madarch/plugin-web", "createWeb", `${API},${CO}`, W_NPM],
   ...E_SPECS,
   [RM, "@madarch/plugin-mermaid", "createMermaid", `${API},${CR}`, RM_NPM],
   [RL, "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, RL_NPM],
   [RA, "@madarch/plugin-archify", "createArchify", `${API},${CR},${CO}`, {}],
-  [APP, "@madarch/app", "", `${K},${API},${CR},${PG},${TG},${OP},${CLI},${RM},${RL},${RA}`, {}, APP_EX],
+  [APP, "@madarch/app", "", `${K},${API},${CR},${PG},${TG},${OP},${CLI},${WEB},${RM},${RL},${RA}`, {}, APP_EX],
 ];
 const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, external = {}, extra = {}]) => ({
   dir,
