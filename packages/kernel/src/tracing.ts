@@ -8,15 +8,20 @@ type SpanEnv = { readonly storage: AsyncLocalStorage<SpanContext>; readonly tele
 type RunSpan = <T>(name: string, fn: () => T, meta?: Fields) => T;
 
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
-  return (
-    (typeof value === "object" || typeof value === "function") &&
-    value !== null &&
-    typeof (value as { then?: unknown }).then === "function"
-  );
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return false;
+  return typeof (value as { then?: unknown }).then === "function";
 }
 function isWrappableObject(value: unknown): value is object {
   const skip = value instanceof Date || value instanceof RegExp || value instanceof Promise;
   return typeof value === "object" && value !== null && !Array.isArray(value) && !skip;
+}
+function freezeHost<T extends object>(target: T, descOf: (prop: PropertyKey) => PropertyDescriptor | undefined): T {
+  const host = Object.create(Reflect.getPrototypeOf(target)) as T;
+  for (const key of Reflect.ownKeys(target)) {
+    const desc = descOf(key);
+    if (desc) Object.defineProperty(host, key, desc);
+  }
+  return Object.freeze(host);
 }
 function wrapObject<T extends object>(target: T, plugin: string, service: string, run: RunSpan): T {
   const cache = new Map<PropertyKey, { raw: unknown; wrapped: unknown }>();
@@ -24,24 +29,28 @@ function wrapObject<T extends object>(target: T, plugin: string, service: string
     if (typeof raw !== "function" || prop === "then") return raw;
     const cached = cache.get(prop);
     if (cached?.raw === raw) return cached.wrapped;
-    const fn = raw as (...args: unknown[]) => unknown;
     const method = String(prop);
+    const fn = raw as (...args: unknown[]) => unknown;
     const wrapped = (...args: unknown[]) =>
       run(`${service}.${method}`, () => fn.apply(target, args), { plugin, service, method });
     cache.set(prop, { raw, wrapped });
     return wrapped;
   };
-  return new Proxy({} as T, {
+  const descOf = (prop: PropertyKey): PropertyDescriptor | undefined => {
+    const desc = Reflect.getOwnPropertyDescriptor(target, prop);
+    return desc && "value" in desc ? { ...desc, value: wrapMethod(prop, desc.value) } : desc;
+  };
+  const host = Object.isFrozen(target) ? freezeHost(target, descOf) : ({} as T);
+  return new Proxy(host, {
     get: (_h, prop) => wrapMethod(prop, Reflect.get(target, prop, target)),
     set: (_h, prop, value) => Reflect.set(target, prop, value, target),
     has: (_h, prop) => Reflect.has(target, prop),
     ownKeys: () => Reflect.ownKeys(target),
     getPrototypeOf: () => Reflect.getPrototypeOf(target),
     getOwnPropertyDescriptor(_h, prop) {
-      const desc = Reflect.getOwnPropertyDescriptor(target, prop);
-      if (!desc) return undefined;
-      if ("value" in desc) return { ...desc, value: wrapMethod(prop, desc.value), configurable: true };
-      return { ...desc, configurable: true };
+      if (Object.isFrozen(host)) return Reflect.getOwnPropertyDescriptor(host, prop);
+      const desc = descOf(prop);
+      return desc ? { ...desc, configurable: true } : undefined;
     },
   });
 }
@@ -102,12 +111,7 @@ function executeSpan<T>(env: SpanEnv, name: string, fn: () => T, meta: Fields): 
     throw error;
   }
 }
-
-export function createTracing(telemetry: Observability): {
-  withSpan<T>(name: string, fn: () => T | Promise<T>, meta?: Fields): Promise<T>;
-  wrapService<T>(plugin: string, service: string, value: T): T;
-  loggerFor(plugin: string): Logger;
-} {
+export function createTracing(telemetry: Observability) {
   const env: SpanEnv = { storage: new AsyncLocalStorage<SpanContext>(), telemetry };
   const runSpan: RunSpan = <T>(name: string, fn: () => T, meta: Fields = {}): T => executeSpan(env, name, fn, meta);
   return {

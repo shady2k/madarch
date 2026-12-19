@@ -1,4 +1,4 @@
-import type { Disposable, ExtensionPoint, Logger } from "@madarch/plugin-api";
+import type { Disposable, Logger } from "@madarch/plugin-api";
 
 type Fields = Readonly<Record<string, unknown>>;
 type RecordEntry = { message: string; fields: Fields };
@@ -56,14 +56,7 @@ function subscribe(listeners: Set<LogListener>, listener: LogListener): Disposab
   };
 }
 
-export function observability(): {
-  emit(message: string, fields?: Fields): void;
-  records(): readonly RecordEntry[];
-  logger(traceId: string, spanId: string): Logger;
-  logs: ExtensionPoint<LogListener>;
-  increment(name: string, amount?: number): void;
-  metric(name: string): number;
-} {
+export function observability() {
   const listeners = new Set<LogListener>();
   const metrics = new Map<string, number>();
   const journal: RecordEntry[] = [];
@@ -84,14 +77,14 @@ export function observability(): {
   return {
     emit,
     records: () => journal.map(snapshot),
-    logger: (traceId, spanId) => ({
+    logger: (traceId: string, spanId: string): Logger => ({
       log(message, fields = {}) {
         emit(message, { ...fields, traceId, spanId });
       },
     }),
-    logs: { subscribe: (listener) => subscribe(listeners, listener) },
+    logs: { subscribe: (listener: LogListener) => subscribe(listeners, listener) },
     increment,
-    metric: (name) => metrics.get(name) ?? 0,
+    metric: (name: string) => metrics.get(name) ?? 0,
   };
 }
 export type Observability = ReturnType<typeof observability>;

@@ -97,6 +97,7 @@ void test("frozen service traces calls via own property descriptor", async () =>
   const kernel = createKernel({ plugins: [plugin], grants: { frz: { provide: [tok.name] } } });
   await kernel.start();
   const result = await kernel.use(tok, (svc) => {
+    assert.equal(Object.isFrozen(svc), true);
     const desc = Object.getOwnPropertyDescriptor(svc, "run");
     assert.ok(desc && typeof desc.value === "function");
     assert.equal(desc.value, svc.run);

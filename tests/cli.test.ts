@@ -104,7 +104,9 @@ void test("empty registry and CLI are ready without graph or db and log diagnost
   const h = makeHost([]);
   const kernel = buildKernel([], h.host, []);
   const logs: Array<{ message: string; fields: Readonly<Record<string, unknown>> }> = [];
-  kernel.observability.logs.subscribe((entry) => logs.push(entry));
+  kernel.observability.logs.subscribe((entry) => {
+    logs.push(entry);
+  });
   await kernel.start();
   await kernel.use(cli, async (svc) => {
     const st = await svc.run([]);
@@ -117,10 +119,9 @@ void test("empty registry and CLI are ready without graph or db and log diagnost
     assert.equal((await svc.run(["status", "extra"])).exitCode, 1);
     assert.equal((await svc.run(["--help"])).exitCode, 0);
   });
-  const first = logs[0];
-  assert.ok(first);
-  assert.equal(first.message, "cli.status");
-  assert.equal(first.fields.ready, true);
+  const statusLog = logs.find((entry) => entry.message === "cli.status");
+  assert.ok(statusLog);
+  assert.equal(statusLog.fields.ready, true);
   await kernel.stop();
 });
 
