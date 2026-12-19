@@ -84,3 +84,82 @@ void test("observability isolates journal and subscribers from nested record mut
     when: new Date("2026-12-19T00:00:00.000Z"),
   });
 });
+
+void test("frozen service traces calls via own property descriptor", async () => {
+  const frozen = Object.freeze({ run: () => "frozen-ok", label: "const" });
+  const tok: ServiceToken<typeof frozen> = { name: "frozen.v1" };
+  const plugin: Plugin = {
+    manifest: { id: "frz", requires: [], provides: [tok.name] },
+    setup(ctx) {
+      ctx.provide(tok, frozen);
+    },
+  };
+  const kernel = createKernel({ plugins: [plugin], grants: { frz: { provide: [tok.name] } } });
+  await kernel.start();
+  const result = await kernel.use(tok, (svc) => {
+    const desc = Object.getOwnPropertyDescriptor(svc, "run");
+    assert.ok(desc && typeof desc.value === "function");
+    assert.equal(desc.value, svc.run);
+    return (desc.value as () => string)();
+  });
+  assert.equal(result, "frozen-ok");
+  const ends = kernel.observability
+    .records()
+    .filter((r) => r.message === "span.end" && r.fields.span === "frozen.v1.run");
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0]?.fields.status, "ok");
+  await kernel.stop();
+});
+
+function makeHostileError(): Error {
+  const err = new Error("original-failure");
+  Object.defineProperty(err, "name", {
+    get() {
+      throw new Error("name-getter-boom");
+    },
+  });
+  Object.defineProperty(err, "code", {
+    get() {
+      throw new Error("code-getter-boom");
+    },
+  });
+  return err;
+}
+
+void test("error with throwing getters preserves original exception and emits span.end", async () => {
+  const syncErr = makeHostileError();
+  const asyncErr = makeHostileError();
+  type HostileSvc = { syncFail(): never; asyncFail(): Promise<never> };
+  const tok: ServiceToken<HostileSvc> = { name: "hostile.v1" };
+  const plugin: Plugin = {
+    manifest: { id: "hst", requires: [], provides: [tok.name] },
+    setup(ctx) {
+      ctx.provide(tok, {
+        syncFail: () => {
+          throw syncErr;
+        },
+        asyncFail: () => Promise.reject(asyncErr),
+      });
+    },
+  };
+  const kernel = createKernel({ plugins: [plugin], grants: { hst: { provide: [tok.name] } } });
+  await kernel.start();
+  await assert.rejects(
+    kernel.use(tok, (s) => s.syncFail()),
+    (caught) => caught === syncErr,
+  );
+  await assert.rejects(
+    kernel.use(tok, (s) => s.asyncFail()),
+    (caught) => caught === asyncErr,
+  );
+  const ends = kernel.observability
+    .records()
+    .filter((r) => r.message === "span.end" && String(r.fields.span).startsWith("hostile.v1."));
+  assert.equal(ends.length, 2);
+  for (const end of ends) {
+    assert.equal(end.fields.status, "error");
+    assert.equal(end.fields.errorType, "Error");
+    assert.equal("errorCode" in end.fields, false);
+  }
+  await kernel.stop();
+});

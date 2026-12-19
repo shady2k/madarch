@@ -22,8 +22,8 @@
     "composition.ts": 165,
     "capabilities.ts": 80,
     "health.ts": 50,
-    "observability.ts": 120,
-    "tracing.ts": 120
+    "observability.ts": 110,
+    "tracing.ts": 130
   },
   "pr1": { "prodLines": 0, "totalLines": 1100, "files": 32 },
   "prNext": { "prodLines": 400, "totalLines": 650, "files": 16 },

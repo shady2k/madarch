@@ -20,26 +20,28 @@ function isWrappableObject(value: unknown): value is object {
 }
 function wrapObject<T extends object>(target: T, plugin: string, service: string, run: RunSpan): T {
   const cache = new Map<PropertyKey, { raw: unknown; wrapped: unknown }>();
+  const wrapMethod = (prop: PropertyKey, raw: unknown): unknown => {
+    if (typeof raw !== "function" || prop === "then") return raw;
+    const cached = cache.get(prop);
+    if (cached?.raw === raw) return cached.wrapped;
+    const fn = raw as (...args: unknown[]) => unknown;
+    const method = String(prop);
+    const wrapped = (...args: unknown[]) =>
+      run(`${service}.${method}`, () => fn.apply(target, args), { plugin, service, method });
+    cache.set(prop, { raw, wrapped });
+    return wrapped;
+  };
   return new Proxy({} as T, {
-    get(_h, prop) {
-      const raw: unknown = Reflect.get(target, prop, target);
-      if (typeof raw !== "function" || prop === "then") return raw;
-      const cached = cache.get(prop);
-      if (cached?.raw === raw) return cached.wrapped;
-      const fn = raw as (...args: unknown[]) => unknown;
-      const method = String(prop);
-      const wrapped = (...args: unknown[]) =>
-        run(`${service}.${method}`, () => fn.apply(target, args), { plugin, service, method });
-      cache.set(prop, { raw, wrapped });
-      return wrapped;
-    },
+    get: (_h, prop) => wrapMethod(prop, Reflect.get(target, prop, target)),
     set: (_h, prop, value) => Reflect.set(target, prop, value, target),
     has: (_h, prop) => Reflect.has(target, prop),
     ownKeys: () => Reflect.ownKeys(target),
     getPrototypeOf: () => Reflect.getPrototypeOf(target),
     getOwnPropertyDescriptor(_h, prop) {
       const desc = Reflect.getOwnPropertyDescriptor(target, prop);
-      return desc ? { ...desc, configurable: true } : undefined;
+      if (!desc) return undefined;
+      if ("value" in desc) return { ...desc, value: wrapMethod(prop, desc.value), configurable: true };
+      return { ...desc, configurable: true };
     },
   });
 }
@@ -60,12 +62,19 @@ function makeSpan(parent: SpanContext | undefined, name: string, meta: Fields): 
   };
   return { span, base: { ...meta, span: name, ...span } };
 }
+function safeRead(read: () => unknown): unknown {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
 function errorMeta(error: unknown): Fields {
-  if (!(error instanceof Error)) return { errorType: typeof error };
-  const code = (error as { code?: unknown }).code;
-  return typeof code === "string" || typeof code === "number"
-    ? { errorType: error.name, errorCode: String(code) }
-    : { errorType: error.name };
+  if (safeRead(() => error instanceof Error) !== true) return { errorType: typeof error };
+  const rawName = safeRead(() => (error as { name?: unknown }).name);
+  const errorType = typeof rawName === "string" && rawName.length > 0 ? rawName : "Error";
+  const code = safeRead(() => (error as { code?: unknown }).code);
+  return typeof code === "string" || typeof code === "number" ? { errorType, errorCode: String(code) } : { errorType };
 }
 function executeSpan<T>(env: SpanEnv, name: string, fn: () => T, meta: Fields): T {
   const { span, base } = makeSpan(env.storage.getStore(), name, meta);
