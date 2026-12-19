@@ -1,7 +1,10 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "workspaces": {
-    ".": { "entry": ["gates/run.ts", "tests/run-fixtures.ts"], "project": ["gates/**/*.ts", "tests/**/*.ts"] },
+    ".": {
+      "entry": ["gates/run.ts", "tests/run-fixtures.ts", "tests/**/*.test.{ts,mts,cts}"],
+      "project": ["gates/**/*.ts", "tests/**/*.{ts,mts,cts}"]
+    },
     "packages/kernel": { "entry": ["src/bootstrap.ts!"], "project": ["src/**/*.{ts,mts,cts}!"] },
     "packages/plugin-api": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,mts,cts}!"] },
     "packages/contracts/*": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,mts,cts}!"] },

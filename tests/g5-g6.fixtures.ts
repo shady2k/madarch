@@ -5,12 +5,8 @@ import * as H from "./harness.ts";
 const ml = (n: number): string =>
   Array.from({ length: n }, (_, i) => `export const v${String(i)} = ${String(i)};`).join("\n") + "\n";
 const [API, K, PKG] = ["packages/plugin-api/src", "packages/kernel/src", "packages/plugin-api/package.json"];
-const [CI, DC, ES, L] = [
-  ".github/workflows/check.yml",
-  ".dependency-cruiser.cjs",
-  "eslint.config.js",
-  "gates/limits.json",
-];
+const [CI, DC] = [".github/workflows/check.yml", ".dependency-cruiser.cjs"];
+const [ES, L] = ["eslint.config.js", "gates/limits.json"];
 const K750 =
   "bootstrap:60,supervisor:110,activation:150,lifecycle:100,composition:130,capabilities:80,health:50,observability:70";
 function runG5Pairs(): number {
@@ -20,6 +16,7 @@ function runG5Pairs(): number {
   const attacks: Array<[Record<string, string>, string, string]> = [
     [{ [CI]: "name: x\n" }, "G5/ci-weakened", CI],
     [rep(L, "180", "200"), "G5/limit-raised", L],
+    [rep(L, '"plugins/*": [],', '"plugins/*": [], "plugins/x": ["pg"],'), "G5/limit-raised", L],
     [rep(ES, "node_modules/**", 'node_modules/**", "packages/**'), "G5/scope-excluded", ES],
     [rep(DC, 'err("no-circular", {}, { circular: true }),', ""), "G5/rule-weakened", DC],
     [{ "tests/run-fixtures.ts": "// w\n" }, "G5/fixture-weakened", "tests/run-fixtures.ts"],
@@ -120,17 +117,21 @@ function runKnipFixtures(): number {
     "apps/madarch/src/main.ts": `import { Plugin } from "../../../${API}/index.ts";\nconsole.log(Plugin);\n`,
   });
   const kArgs = ["--include-entry-exports", "--reporter", "json"];
-  H.withTempDir(kp, (d) => {
+  const pass = (d: string): void => {
     const r = H.runBin("knip", kArgs, d);
     if (r.status !== 0) throw new Error(`knip pass: ${r.stdout}${r.stderr}`);
-  });
+  };
+  H.withTempDir(kp, pass);
   H.withTempDir({ ...kp, [`${API}/lib.ts`]: "export const u = 1;\nexport const dead = 2;\n" }, (d) =>
     H.assertKnip(H.runBin("knip", kArgs, d), `${API}/lib.ts`, "dead"),
   );
   const tFile = `import { tOnly } from "../${API}/lib.ts";\nconsole.log(tOnly);\n`;
   H.withTempDir(
     { ...kp, [`${API}/lib.ts`]: "export const u = 1;\nexport const tOnly = 2;\n", "tests/t.test.ts": tFile },
-    (d) => H.assertKnip(H.runBin("knip", ["--production", "--strict", ...kArgs], d), `${API}/lib.ts`, "tOnly"),
+    (d) => {
+      pass(d);
+      H.assertKnip(H.runBin("knip", ["--production", "--strict", ...kArgs], d), `${API}/lib.ts`, "tOnly");
+    },
   );
   return 2;
 }

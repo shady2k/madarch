@@ -38,6 +38,8 @@ function compareEntry(key: string, bv: unknown, hv: unknown, out: Violation[]): 
 }
 function compareLimits(b: Record<string, unknown>, h: Record<string, unknown>, pfx: string, out: Violation[]): void {
   for (const [k, bv] of Object.entries(b)) compareEntry(pfx ? `${pfx}.${k}` : k, bv, h[k], out);
+  for (const k of Object.keys(h))
+    if (!Object.hasOwn(b, k)) S.add(out, "G5/limit-raised", "gates/limits.json", 1, pfx ? `${pfx}.${k}` : k);
 }
 function checkEslint(baseDir: string, headDir: string, out: Violation[]): void {
   const [be, he] = [path.join(baseDir, "eslint.config.js"), path.join(headDir, "eslint.config.js")];
