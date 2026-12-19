@@ -1,8 +1,8 @@
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { Composition } from "./composition.ts";
-import { freezeManifest, validateGraph, type FrozenCaps } from "./capabilities.ts";
+import { validateGraph, type AdmittedPlugin } from "./capabilities.ts";
 export { admitPlugin, admitPlugins, freezeGrants } from "./capabilities.ts";
-export type { FrozenCaps, FrozenGrants, HostGrants } from "./capabilities.ts";
+export type { AdmittedPlugin, FrozenGrants, HostGrants } from "./capabilities.ts";
 type AppliedMap = Map<string, Promise<void>>;
 type AppliedStore = Map<string, AppliedMap>;
 async function applyMigration(
@@ -46,22 +46,18 @@ export class Lifecycle {
   private starting: Promise<void> | undefined;
   private stopping: Promise<void> | undefined;
   private stopped = false;
-  start(plugins: readonly Plugin[], applied: AppliedStore = new Map(), caps?: readonly FrozenCaps[]): Promise<void> {
-    this.starting ??= this.load(plugins, applied, caps ?? plugins.map(freezeManifest));
+  start(plugins: readonly AdmittedPlugin[], applied: AppliedStore = new Map()): Promise<void> {
+    this.starting ??= this.load(plugins, applied);
     return this.starting;
   }
-  private async load(plugins: readonly Plugin[], applied: AppliedStore, caps: readonly FrozenCaps[]): Promise<void> {
+  private async load(plugins: readonly AdmittedPlugin[], applied: AppliedStore): Promise<void> {
     try {
-      validateGraph(caps);
-      for (const [index, plugin] of plugins.entries()) {
+      validateGraph(plugins);
+      for (const { plugin, caps } of plugins) {
         if (this.stopped) break;
-        const cap = caps[index] ?? freezeManifest(plugin);
-        const ids = applied.get(cap.id) ?? new Map<string, Promise<void>>();
-        applied.set(cap.id, ids);
-        await this.composition.start(
-          withMigrations(plugin, ids, () => this.stopped),
-          cap,
-        );
+        const ids = applied.get(caps.id) ?? new Map<string, Promise<void>>();
+        applied.set(caps.id, ids);
+        await this.composition.start({ plugin: withMigrations(plugin, ids, () => this.stopped), caps });
       }
       if (!this.stopped) await this.composition.settle();
     } catch (error) {

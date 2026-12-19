@@ -1,6 +1,6 @@
 import { Context } from "@deepseek-ai/cordis";
-import type { Plugin, PluginContext, ServiceToken, Disposable } from "@madarch/plugin-api";
-import { freezeManifest, requireCapability, type FrozenCaps } from "./capabilities.ts";
+import type { PluginContext, ServiceToken, Disposable } from "@madarch/plugin-api";
+import { requireCapability, type AdmittedPlugin, type FrozenCaps } from "./capabilities.ts";
 type Fiber = ReturnType<Context["plugin"]>;
 interface Entry {
   fiber: Fiber;
@@ -43,7 +43,7 @@ export class Composition {
     entry.cleanup ??= Promise.resolve(entry.fiber.dispose());
     return entry.cleanup;
   }
-  start(plugin: Plugin, caps: FrozenCaps = freezeManifest(plugin)): Promise<void> {
+  start({ plugin, caps }: AdmittedPlugin): Promise<void> {
     const id = caps.id;
     const previous = this.operations.get(id) ?? Promise.resolve();
     const operation = previous

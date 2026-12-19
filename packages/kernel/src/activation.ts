@@ -1,23 +1,21 @@
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
-import { Lifecycle, admitPlugin, admitPlugins, type FrozenCaps, type FrozenGrants } from "./lifecycle.ts";
+import { Lifecycle, admitPlugin, admitPlugins, type AdmittedPlugin, type FrozenGrants } from "./lifecycle.ts";
 
 interface Generation {
   lifecycle: Lifecycle;
-  plugins: readonly Plugin[];
-  caps: readonly FrozenCaps[];
+  plugins: readonly AdmittedPlugin[];
   plans: Map<string, string[]>;
   users: number;
   drained?: () => void;
 }
 
-function plans(plugins: readonly Plugin[], caps: readonly FrozenCaps[]): Map<string, string[]> {
+function plans(plugins: readonly AdmittedPlugin[]): Map<string, string[]> {
   const result = new Map<string, string[]>();
-  for (const [index, plugin] of plugins.entries()) {
-    const id = caps[index]?.id ?? plugin.manifest.id;
-    const ids = (plugin.migrations ?? []).map(({ id: mid }) => mid);
-    if (result.has(id)) throw new Error("Duplicate plugin ID");
+  for (const { plugin, caps } of plugins) {
+    const ids = (plugin.migrations ?? []).map(({ id }) => id);
+    if (result.has(caps.id)) throw new Error("Duplicate plugin ID");
     if (ids.some((mid) => !mid.trim()) || new Set(ids).size !== ids.length) throw new Error("Invalid migration IDs");
-    result.set(id, ids);
+    result.set(caps.id, ids);
   }
   return result;
 }
@@ -42,10 +40,10 @@ export class Activation {
 
   private async load(plugins: readonly Plugin[]): Promise<void> {
     if (this.closed) throw new Error("Kernel is stopped");
-    const caps = admitPlugins(plugins, this.grants);
-    const generation = { lifecycle: new Lifecycle(), plugins, caps, plans: plans(plugins, caps), users: 0 };
+    const admitted = admitPlugins(plugins, this.grants);
+    const generation = { lifecycle: new Lifecycle(), plugins: admitted, plans: plans(admitted), users: 0 };
     this.current = generation;
-    await generation.lifecycle.start(plugins, this.applied, caps);
+    await generation.lifecycle.start(admitted, this.applied);
   }
 
   ready(): boolean {
@@ -64,29 +62,39 @@ export class Activation {
     }
   }
 
-  replace(plugin: Plugin, recovery = false): Promise<void> {
-    const operation = this.pending.then(() => this.switch(plugin, recovery));
+  admit(plugin: Plugin): AdmittedPlugin {
+    return admitPlugin(plugin, this.grants);
+  }
+
+  private enqueue(work: () => Promise<void>): Promise<void> {
+    const operation = this.pending.then(work);
     this.pending = operation.catch(() => {});
     return operation;
   }
 
-  private async switch(plugin: Plugin, recovery: boolean): Promise<void> {
+  replace(plugin: Plugin): Promise<void> {
+    return this.enqueue(() => this.switch(() => this.admit(plugin), false));
+  }
+
+  recoverReplace(incoming: AdmittedPlugin): Promise<void> {
+    return this.enqueue(() => this.switch(() => incoming, true));
+  }
+
+  private async switch(resolve: () => AdmittedPlugin, recovery: boolean): Promise<void> {
     const old = this.current;
     if (!old || this.closed) throw new Error("Kernel is not ready");
     this.checkReady(old, recovery);
     await this.starting;
     if (this.isClosed()) throw new Error("Kernel is not ready");
-    const incoming = admitPlugin(plugin, this.grants);
-    if (!old.plans.has(incoming.id)) throw new Error("Unknown plugin");
-    const idx = old.caps.findIndex((item) => item.id === incoming.id);
-    const plugins = old.plugins.map((item, i) => (i === idx ? plugin : item));
-    const caps = old.caps.map((item, i) => (i === idx ? incoming : item));
-    const nextPlans = plans(plugins, caps);
+    const incoming = resolve();
+    if (!old.plans.has(incoming.caps.id)) throw new Error("Unknown plugin");
+    const plugins = old.plugins.map((item) => (item.caps.id === incoming.caps.id ? incoming : item));
+    const nextPlans = plans(plugins);
     this.validatePlans(old.plans, nextPlans);
-    const candidate: Generation = { lifecycle: new Lifecycle(), plugins, caps, plans: nextPlans, users: 0 };
+    const candidate: Generation = { lifecycle: new Lifecycle(), plugins, plans: nextPlans, users: 0 };
     this.candidate = candidate;
     try {
-      await candidate.lifecycle.start(plugins, this.applied, caps);
+      await candidate.lifecycle.start(plugins, this.applied);
       if (!candidate.lifecycle.ready() || this.isClosed()) throw new Error("Candidate is not ready");
     } catch (error) {
       await candidate.lifecycle.stop();

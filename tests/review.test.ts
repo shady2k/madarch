@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { Composition } from "../packages/kernel/src/composition.ts";
+import { admitPlugin, freezeGrants } from "../packages/kernel/src/lifecycle.ts";
 import type { Plugin, PluginContext, Disposable } from "../packages/plugin-api/src/index.ts";
 
 function plugin(id: string, setup: Plugin["setup"]): Plugin {
@@ -17,15 +18,24 @@ function deferred() {
 
 void test("failed instance can be replaced", async () => {
   const composition = new Composition();
+  const g = freezeGrants({ a: {} });
   await assert.rejects(
     composition.start(
-      plugin("a", () => {
-        throw Error("failure");
-      }),
+      admitPlugin(
+        plugin("a", () => {
+          throw Error("failure");
+        }),
+        g,
+      ),
     ),
     /failure/,
   );
-  await composition.start(plugin("a", () => {}));
+  await composition.start(
+    admitPlugin(
+      plugin("a", () => {}),
+      g,
+    ),
+  );
   assert.equal(composition.ready(), true);
   await composition.stop();
 });

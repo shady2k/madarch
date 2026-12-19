@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { Lifecycle } from "../packages/kernel/src/lifecycle.ts";
+import { Lifecycle, admitPlugin, admitPlugins, freezeGrants } from "../packages/kernel/src/lifecycle.ts";
 import { Composition } from "../packages/kernel/src/composition.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 
@@ -140,8 +140,16 @@ void test("old and candidate generations share in-flight migration", async () =>
 });
 void test("halt prevents settle from visiting later fibers", async () => {
   const composition = new Composition();
-  await composition.start(plugin(() => {}));
-  await composition.start({ ...plugin(() => {}), manifest: { id: "second", requires: [], provides: [] } });
+  const g = freezeGrants({ p: {}, second: {} });
+  await composition.start(
+    admitPlugin(
+      plugin(() => {}),
+      g,
+    ),
+  );
+  await composition.start(
+    admitPlugin({ ...plugin(() => {}), manifest: { id: "second", requires: [], provides: [] } }, g),
+  );
   const [first, second] = [...composition["fibers"].values()];
   assert.ok(first && second);
   const entered = deferred(),
@@ -190,11 +198,12 @@ void test("failed migration can be retried", async () => {
       ],
     };
     const applied = new Map<string, Map<string, Promise<void>>>();
+    const admitted = admitPlugins([base], freezeGrants({ p: {} }));
     const first = new Lifecycle();
-    await assert.rejects(first.start([base], applied), /migration failed/);
+    await assert.rejects(first.start(admitted, applied), /migration failed/);
     await first.stop();
     const second = new Lifecycle();
-    await second.start([base], applied);
+    await second.start(admitted, applied);
     assert.equal(calls, 2);
     await second.stop();
   }

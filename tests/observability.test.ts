@@ -60,7 +60,7 @@ void test("subscriptions follow consumer lifetime and logs redact fields", async
     },
   };
   assert.equal(consumer.manifest.description, "Receives logs");
-  const withConsumer = createKernel({ plugins: [consumer], grants: { consumer: {} } });
+  const withConsumer = createKernel({ plugins: [consumer] });
   await withConsumer.start();
   context.logger("t", "s").log("message", { password: "visible" });
   assert.equal(events, 1);

@@ -1,4 +1,5 @@
 import type { Plugin } from "@madarch/plugin-api";
+import type { AdmittedPlugin } from "./lifecycle.ts";
 
 export class Supervisor {
   private failures = 0;
@@ -6,7 +7,8 @@ export class Supervisor {
   private ongoing: Promise<void> | undefined;
   private recoveryError: unknown;
   constructor(
-    private readonly replace: (plugin: Plugin) => Promise<void>,
+    private readonly admit: (plugin: Plugin) => AdmittedPlugin,
+    private readonly replace: (plugin: AdmittedPlugin) => Promise<void>,
     private readonly isLive: () => boolean,
   ) {}
 
@@ -44,7 +46,7 @@ export class Supervisor {
     };
   }
 
-  private async attempt(plugin: Plugin): Promise<boolean> {
+  private async attempt(plugin: AdmittedPlugin): Promise<boolean> {
     try {
       await this.replace(plugin);
       this.failures = 0;
@@ -78,11 +80,12 @@ export class Supervisor {
     this.failures = 0;
     this.recoveryError = undefined;
     try {
+      if (!this.isLive()) throw new Error("Kernel is stopped");
+      const admitted = this.admit(plugin);
       while (this.failures < limit) {
-        if (!this.isLive()) throw new Error("Kernel is stopped");
         await wait(2 ** this.failures);
         if (!this.isLive()) throw new Error("Kernel is stopped");
-        if (await this.attempt(plugin)) return;
+        if (await this.attempt(admitted)) return;
       }
       throw new Error("Recovery attempts exhausted");
     } finally {

@@ -26,13 +26,13 @@ interface Kernel {
 export function createKernel(options: KernelOptions = {}): Kernel {
   const plugins = [...(options.plugins ?? [])];
   const telemetry = observability();
-  const onCleanup = (): void => {
+  const activation = new Activation(() => {
     telemetry.increment("activation.cleanup_failure");
-  };
-  const activation = new Activation(onCleanup, freezeGrants(options.grants));
+  }, freezeGrants(options.grants));
   let live = true;
   const supervisor = new Supervisor(
-    (plugin) => activation.replace(plugin, true),
+    (plugin) => activation.admit(plugin),
+    (admitted) => activation.recoverReplace(admitted),
     () => live,
   );
   let started = false;
@@ -46,10 +46,8 @@ export function createKernel(options: KernelOptions = {}): Kernel {
       await activation.start(plugins);
       if (!live || started) return;
       started = true;
-      if (options.watchdog) {
-        const { failure, plugin, wait, limit } = options.watchdog;
-        supervisor.watch(failure, plugin, wait, limit);
-      }
+      const w = options.watchdog;
+      if (w) supervisor.watch(w.failure, w.plugin, w.wait, w.limit);
     },
     async stop() {
       live = false;

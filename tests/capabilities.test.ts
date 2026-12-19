@@ -6,12 +6,10 @@ import type { Plugin, PluginContext, ServiceToken } from "../packages/plugin-api
 const storageToken: ServiceToken<string> = { name: "storage.v1" };
 const graphToken: ServiceToken<string> = { name: "graph.v1" };
 const opsToken: ServiceToken<string> = { name: "operations.v1" };
-
 interface Counters {
   apply: number;
   setup: number;
 }
-
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve = () => {};
   const promise = new Promise<void>((done) => {
@@ -19,7 +17,10 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   });
   return { promise, resolve };
 }
-
+async function waitForError(read: () => { error?: unknown }): Promise<unknown> {
+  for (let i = 0; i < 64 && read().error === undefined; i++) await Promise.resolve();
+  return read().error;
+}
 function makePlugin(
   id: string,
   spec: { requires?: string[]; optional?: string[]; provides?: string[] },
@@ -47,7 +48,6 @@ function makePlugin(
     },
   };
 }
-
 function baseStack(opsValue: string) {
   const counts: Counters = { apply: 0, setup: 0 };
   const pg = makePlugin("postgres", { provides: [storageToken.name] }, counts, (ctx) => {
@@ -66,7 +66,6 @@ function baseStack(opsValue: string) {
   };
   return { pg, tg, ops, grants, counts };
 }
-
 void test("start rejects unknown plugin, unauthorized requires/optional/provides, and prototype keys before apply/setup", async () => {
   const cases: Array<{
     id: string;
@@ -98,8 +97,7 @@ void test("start rejects unknown plugin, unauthorized requires/optional/provides
     await kernel.stop();
   }
 });
-
-void test("replace rejects unauthorized plugin before apply/setup while old generation serves", async () => {
+void test("replace rejects unauthorized plugin before apply/setup while old generation continues serving", async () => {
   const { pg, tg, ops, grants } = baseStack("v1");
   const kernel = createKernel({ plugins: [pg, tg, ops], grants });
   await kernel.start();
@@ -130,48 +128,59 @@ void test("replace rejects unauthorized plugin before apply/setup while old gene
   }
   await kernel.stop();
 });
-
-void test("recover and watchdog reject unauthorized plugin before apply/setup while old generation serves", async () => {
+void test("recover and watchdog terminate on unauthorized candidate without retry while old generation serves", async () => {
   const { pg, tg, ops, grants } = baseStack("v1");
   const badCounts: Counters = { apply: 0, setup: 0 };
-  const badOps = makePlugin(
-    "operations",
-    { requires: [graphToken.name, storageToken.name], provides: [opsToken.name] },
-    badCounts,
-  );
-  const [failure, watched] = [deferred(), deferred()];
-  let watchWaits = 0;
+  const reqs = [graphToken.name, storageToken.name];
+  const badOps = makePlugin("operations", { requires: reqs, provides: [opsToken.name] }, badCounts);
+  const failure = deferred();
+  let waits = 0;
+  const mutatingWait = () => {
+    waits++;
+    reqs.splice(1);
+    return Promise.resolve();
+  };
   const kernel = createKernel({
     plugins: [pg, tg, ops],
     grants,
-    watchdog: {
-      failure: () => failure.promise,
-      plugin: badOps,
-      wait: () => {
-        watchWaits++;
-        watched.resolve();
-        return Promise.resolve();
-      },
-      limit: 1,
-    },
+    watchdog: { failure: () => failure.promise, plugin: badOps, wait: mutatingWait, limit: 2 },
   });
   await kernel.start();
-  await assert.rejects(
-    kernel.recover(badOps, () => Promise.resolve(), 1),
-    /Recovery attempts exhausted/,
-  );
-  assert.equal(kernel.recovery().failures, 1);
-  assert.deepEqual(badCounts, { apply: 0, setup: 0 });
-  assert.equal(kernel.health().ready, true);
+  await assert.rejects(kernel.recover(badOps, mutatingWait, 2), /Unauthorized read service: storage\.v1/);
+  assert.deepEqual(kernel.recovery(), { recovering: false, failures: 0 });
   failure.resolve();
-  await watched.promise;
-  assert.equal(watchWaits, 1);
+  const watchErr = await waitForError(() => kernel.recovery());
+  assert.ok(watchErr instanceof Error);
+  assert.match(watchErr.message, /Unauthorized read service: storage\.v1/);
+  assert.equal(waits, 0);
+  assert.equal(kernel.recovery().recovering, false);
   assert.deepEqual(badCounts, { apply: 0, setup: 0 });
   assert.equal(kernel.health().ready, true);
   assert.equal(await kernel.use(opsToken, (svc) => svc), "pg:tg:v1");
   await kernel.stop();
 });
-
+void test("refusal skips unapplied migration in a compatible plan", async () => {
+  const { pg, grants } = baseStack("v1");
+  const [tgCounts, opsCounts, badCounts]: [Counters, Counters, Counters] = [
+    { apply: 0, setup: 0 },
+    { apply: 0, setup: 0 },
+    { apply: 0, setup: 0 },
+  ];
+  const pendingTg = makePlugin("typegraph", { requires: [storageToken.name], provides: [graphToken.name] }, tgCounts);
+  const ops = makePlugin("operations", { requires: [graphToken.name], provides: [opsToken.name] }, opsCounts);
+  const kernel = createKernel({ plugins: [pg, pendingTg, ops], grants });
+  await kernel.start();
+  assert.equal(kernel.health().ready, false);
+  assert.deepEqual(opsCounts, { apply: 0, setup: 0 });
+  const badOps = makePlugin("operations", { requires: [storageToken.name], provides: [opsToken.name] }, badCounts);
+  await assert.rejects(
+    kernel.recover(badOps, () => Promise.resolve(), 2),
+    /Unauthorized read service: storage\.v1/,
+  );
+  assert.deepEqual(badCounts, { apply: 0, setup: 0 });
+  assert.deepEqual(opsCounts, { apply: 0, setup: 0 });
+  await kernel.stop();
+});
 void test("mutating grants or plugin.manifest after creation, start, or failed replace does not widen capabilities", async () => {
   const { pg, tg } = baseStack("v1");
   const mutableGrants: Record<string, { read?: string[]; provide?: string[] }> = {
