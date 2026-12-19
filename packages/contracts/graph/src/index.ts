@@ -6,6 +6,16 @@ export interface Scope {
   readonly subject: string;
   readonly revision: string;
 }
+export interface Justification {
+  readonly id: string;
+  readonly fact: unknown;
+  readonly validFrom: string;
+  readonly revokedAt?: string;
+}
+export interface SupportChange {
+  readonly action: "support" | "revoke";
+  readonly justification: Justification;
+}
 export interface Change {
   readonly kind: string;
   readonly value: unknown;
@@ -14,6 +24,8 @@ export interface Change {
 export interface Query {
   readonly cursor?: string;
   readonly limit?: number;
+  /** ISO timestamp selecting the historical support state. */
+  readonly asOf?: string;
 }
 export interface Page {
   readonly items: readonly unknown[];
