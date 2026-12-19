@@ -5,6 +5,7 @@ import { operations } from "@madarch/contract-operations";
 import type { Operations } from "@madarch/contract-operations";
 
 type Access = { scope: Scope; permissions: readonly string[]; signal: AbortSignal };
+/** Notify synchronously on every access change, including expiry, before any pending commit. */
 type Provider = { current(): Access; subscribe(listener: () => void): () => void };
 type Input = Record<string, unknown>;
 type Saved = { cursor: string; scope: Scope; signal: AbortSignal };
@@ -111,6 +112,15 @@ async function invoke(
 }
 function makeApi(backend: Graph, provider: Provider): Operations {
   const cursors = new Map<string, Saved>();
+  provider.subscribe(() => {
+    for (const [key, saved] of cursors) {
+      try {
+        checked(provider, "graph.read", { ...current(provider, "graph.read"), scope: saved.scope }, saved.signal);
+      } catch {
+        cursors.delete(key);
+      }
+    }
+  });
   return {
     list: () => names.filter((name) => visible(provider, name)),
     describe: (name) => (names.includes(name as (typeof names)[number]) && visible(provider, name) ? name : undefined),

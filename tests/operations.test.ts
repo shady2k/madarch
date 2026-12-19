@@ -9,12 +9,21 @@ import type { Plugin } from "../packages/plugin-api/src/index.ts";
 
 function fixture() {
   let id = "a";
-  let revision = "1";
+  const revision = "1";
   let permissions = ["graph.read", "graph.apply"];
   const controller = new AbortController();
+  let expired = false;
   const listeners = new Set<() => void>();
+  const notify = () =>
+    listeners.forEach((fn) => {
+      fn();
+    });
   const provider = {
-    current: () => ({ scope: { graphId: id, subject: "alice", revision }, permissions, signal: controller.signal }),
+    current: () => ({
+      scope: { graphId: id, subject: "alice", revision },
+      permissions: expired ? [] : permissions,
+      signal: controller.signal,
+    }),
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -26,16 +35,20 @@ function fixture() {
     provider,
     graph: (value: string) => {
       id = value;
-      listeners.forEach((fn) => {
-        fn();
-      });
+      notify();
     },
     revoke: () => {
       permissions = [];
-      revision = "2";
-      listeners.forEach((fn) => {
-        fn();
-      });
+      notify();
+    },
+    expire: () => {
+      expired = true;
+      notify();
+    },
+    restore: () => {
+      expired = false;
+      permissions = ["graph.read", "graph.apply"];
+      notify();
     },
   };
 }
@@ -116,6 +129,14 @@ void test("isolates graphs and cursor scopes", async () => {
     });
     const page = (await ops.invoke("graph.read", {})) as { items: string[]; cursor: string };
     assert.deepEqual(page.items, ["a1"]);
+    f.revoke();
+    assert.deepEqual(ops.list(), []);
+    await assert.rejects(ops.invoke("graph.read", { cursor: page.cursor }));
+    await assert.rejects(ops.invoke("graph.apply", { requestId: "2", changes: [] }));
+    f.restore();
+    await assert.rejects(ops.invoke("graph.read", { cursor: page.cursor }));
+    const fresh = (await ops.invoke("graph.read", {})) as { cursor: string };
+    assert.notEqual(fresh.cursor, page.cursor);
     f.graph("b");
     assert.deepEqual(((await ops.invoke("graph.read", {})) as { items: string[] }).items, []);
     await assert.rejects(ops.invoke("graph.read", { cursor: page.cursor }));
@@ -124,7 +145,7 @@ void test("isolates graphs and cursor scopes", async () => {
   });
   await kernel.stop();
 });
-async function cancellation(name: "graph.read" | "graph.apply", revoke: boolean) {
+async function cancellation(name: "graph.read" | "graph.apply", revoke: boolean, expire = false) {
   const f = fixture();
   const s = store();
   const kernel = setup(s.backend, f.provider);
@@ -134,7 +155,8 @@ async function cancellation(name: "graph.read" | "graph.apply", revoke: boolean)
     s.pause();
     const running = ops.invoke(name, { requestId: "1", changes: [{ kind: "node", value: "bad" }] }, controller.signal);
     await s.entered.promise;
-    if (revoke) f.revoke();
+    if (expire) f.expire();
+    else if (revoke) f.revoke();
     else controller.abort();
     s.resume.release();
     await assert.rejects(running);
@@ -145,6 +167,10 @@ async function cancellation(name: "graph.read" | "graph.apply", revoke: boolean)
 void test("revocation cancels in-flight reads and writes", async () => {
   await cancellation("graph.read", true);
   await cancellation("graph.apply", true);
+});
+void test("expiry cancels in-flight reads and writes", async () => {
+  await cancellation("graph.read", false, true);
+  await cancellation("graph.apply", false, true);
 });
 void test("abort cancels in-flight reads and writes", async () => {
   await cancellation("graph.read", false);
