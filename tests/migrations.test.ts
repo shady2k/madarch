@@ -23,18 +23,8 @@ void test("migration waits for dependency, preserves order and shares start", as
   const consumer: Plugin = {
     manifest: { id: "consumer", requires: ["store"], provides: [] },
     migrations: [
-      {
-        id: "a",
-        apply(ctx) {
-          ctx.get<string[]>(token)?.push("a");
-        },
-      },
-      {
-        id: "b",
-        apply(ctx) {
-          ctx.get<string[]>(token)?.push("b");
-        },
-      },
+      { id: "a", checksum: "sha-a", apply: (ctx) => void ctx.get<string[]>(token)?.push("a") },
+      { id: "b", checksum: "sha-b", apply: (ctx) => void ctx.get<string[]>(token)?.push("b") },
     ],
     setup() {
       assert.deepEqual(state, ["a", "b"]);
@@ -76,6 +66,7 @@ void test("restoring a dependency reactivates without rerunning migrations", asy
     migrations: [
       {
         id: "a",
+        checksum: "sha-a",
         apply() {
           counts.migrations++;
         },
@@ -113,12 +104,14 @@ void test("migration failure rolls back prior effects and does not activate", as
     migrations: [
       {
         id: "a",
+        checksum: "sha-a",
         apply() {
           throw new Error("bad migration");
         },
       },
       {
         id: "b",
+        checksum: "sha-b",
         apply() {
           later++;
         },
@@ -143,12 +136,14 @@ void test("invalid IDs reject before any migration", async () => {
     migrations: [
       {
         id: "x",
+        checksum: "sha-x1",
         apply() {
           count++;
         },
       },
       {
         id: "x",
+        checksum: "sha-x2",
         apply() {
           count++;
         },
@@ -163,6 +158,7 @@ void test("invalid IDs reject before any migration", async () => {
   plugin.migrations = [
     {
       id: "   ",
+      checksum: "sha-blank",
       apply() {
         count++;
       },

@@ -62,6 +62,7 @@ void test("unchanged migration plans do not rerun apply", async () => {
   let applied = 0;
   const migration = {
     id: "first",
+    checksum: "sha-first",
     apply() {
       applied++;
     },
@@ -165,6 +166,7 @@ void test("stop during startup skips remaining setup and migrations", async () =
   second.migrations = [
     {
       id: "one",
+      checksum: "sha-one",
       apply: () => {
         applied++;
       },
@@ -219,6 +221,7 @@ void test("incompatible migration rejects before candidate setup", async () => {
   next.migrations = [
     {
       id: "new",
+      checksum: "sha-new",
       apply() {
         throw new Error("must not apply");
       },

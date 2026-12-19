@@ -9,11 +9,12 @@ type Edge = { to: string; line: number };
 type Ctx = { root: string; opts: ts.CompilerOptions; out: Violation[]; edges: Map<string, Edge[]> };
 const set = (s: string): ReadonlySet<string> => new Set(s ? s.split(",").map((x) => `${x}.ts`) : []);
 const DAG: Record<string, ReadonlySet<string>> = {
-  "bootstrap.ts": set("supervisor,activation,lifecycle,health,observability"),
+  "bootstrap.ts": set("supervisor,activation,lifecycle,health,observability,tracing"),
   "supervisor.ts": set("lifecycle,health,observability"),
-  "activation.ts": set("lifecycle,health,observability"),
-  "lifecycle.ts": set("composition,capabilities,observability"),
-  "composition.ts": set("capabilities"),
+  "activation.ts": set("lifecycle,health,observability,tracing"),
+  "lifecycle.ts": set("composition,capabilities,observability,tracing"),
+  "composition.ts": set("capabilities,observability,tracing"),
+  "tracing.ts": set("observability"),
   "capabilities.ts": set(""),
   "health.ts": set(""),
   "observability.ts": set(""),
@@ -40,6 +41,7 @@ function checkDag(file: string, spec: string, res: string | null, line: number, 
   if (ok && tgt && tgt in DAG && !ok.has(tgt)) S.add(out, "G1/kernel-dag", file, line, tgt);
 }
 function checkExternal(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, res: string | null, ln: number): void {
+  if (spec === "node:async_hooks" && f === "packages/kernel/src/tracing.ts") return;
   if (P.isSdkOrContract(pol.dir) && `${spec} ${res ?? ""}`.includes("cordis")) {
     S.add(ctx.out, "G2/no-cordis-leak", f, ln, "cordis");
     return;

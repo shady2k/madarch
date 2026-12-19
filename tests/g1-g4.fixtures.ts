@@ -144,6 +144,23 @@ function runCyclePair(): number {
   );
   return cycle;
 }
+function runSupervisorTracingPair(): number {
+  const [tr, act, sup] = [`${K}/tracing.ts`, `${K}/activation.ts`, `${K}/supervisor.ts`];
+  const ok = { [tr]: "export const t = 1;\n", [act]: 'import { t } from "./tracing.ts";\nexport const a = t;\n' };
+  const bad = { [tr]: "export const t = 1;\n", [sup]: 'import { t } from "./tracing.ts";\nexport const s = t;\n' };
+  return H.runPair(
+    () =>
+      H.withTempDir(H.copyBase(ok), (d) => {
+        H.assertPass(runG1G2(d), "activation->tracing G1 pass");
+        H.assertDepcruisePass(H.runBin("depcruise", DC, d), "activation->tracing depcruise pass");
+      }),
+    () =>
+      H.withTempDir(H.copyBase(bad), (d) => {
+        H.assertRule(runG1G2(d), "G1/kernel-dag", sup, 1, "supervisor->tracing G1 fail");
+        H.assertDepcruise(H.runBin("depcruise", DC, d), "kernel-dag-supervisor", sup, tr);
+      }),
+  );
+}
 function runDepcruisePairs(): number {
   const tsCfg =
     '{"compilerOptions":{"moduleResolution":"Bundler","baseUrl":".","paths":{"#k/*":["packages/kernel/src/*"]}}}';
@@ -169,7 +186,7 @@ function runDepcruisePairs(): number {
         H.assertDepcruise(H.runBin("depcruise", DC, d), "kernel-dag-bootstrap", B, `${K}/composition.ts`);
       }),
   );
-  return runCyclePair() + alias;
+  return runCyclePair() + alias + runSupervisorTracingPair();
 }
 function runBoundaryExtPairs(): number {
   const [hx, bx] = [`${K}/health.tsx`, `${K}/bootstrap.tsx`];
