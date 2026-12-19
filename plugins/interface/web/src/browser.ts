@@ -1,0 +1,165 @@
+import type { OperationDescriptor } from "@madarch/contract-operations";
+import { alert, element, link, mount, route, text } from "@madarch/contract-ui";
+import { loadSlots } from "./slots.ts";
+import { describe, invoke, json } from "./operations-client.ts";
+
+interface PluginInfo {
+  readonly id: string;
+  readonly description?: string;
+  readonly status: string;
+  readonly provides: readonly string[];
+  readonly requires: readonly string[];
+  readonly optional?: readonly string[];
+}
+
+function operationsView(operations: readonly OperationDescriptor[]): HTMLElement {
+  const node = element("div");
+  node.append(element("h1", "Operations"));
+  if (!operations.length) node.append(element("p", "No operations are available in this workspace."));
+  for (const operation of operations) {
+    node.append(link(operation.name, "operation", operation.name), element("p", operation.description));
+  }
+  return node;
+}
+
+function operationForm(operation: OperationDescriptor, signal: AbortSignal): HTMLElement {
+  const form = element("form");
+  const label = element("label", "JSON input");
+  const input = element("textarea");
+  input.rows = 6;
+  input.value = "{}";
+  label.append(input);
+  const submit = element("button", "Invoke");
+  const output = element("section");
+  output.setAttribute("aria-live", "polite");
+  form.append(label, submit, output);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void submitOperation(operation, input.value, submit, output, signal);
+  });
+  return form;
+}
+
+async function submitOperation(
+  operation: OperationDescriptor,
+  input: string,
+  button: HTMLButtonElement,
+  output: HTMLElement,
+  signal: AbortSignal,
+): Promise<void> {
+  button.disabled = true;
+  output.replaceChildren();
+  try {
+    const parsed: unknown = JSON.parse(input);
+    output.append(element("pre", text(await invoke(operation.name, parsed, signal))));
+  } catch (failure) {
+    output.append(alert(failure instanceof Error ? failure.message : "Operation failed."));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function pluginsView(signal: AbortSignal): Promise<HTMLElement> {
+  const [plugins, health] = await Promise.all([
+    json<PluginInfo[]>("/api/plugins", { signal }),
+    json<{ live: boolean; ready: boolean }>("/health", { signal }),
+  ]);
+  const node = element("div");
+  const state = health.ready ? "Ready" : health.live ? "Starting" : "Stopped";
+  node.append(
+    element("h1", "Plugins"),
+    element("p", `Kernel ${state.toLowerCase()} · ${String(plugins.length)} connected`),
+  );
+  for (const plugin of plugins) node.append(pluginView(plugin));
+  return node;
+}
+
+function pluginView(plugin: PluginInfo): HTMLElement {
+  const item = element("section", undefined, "record-section");
+  item.append(element("h2", plugin.id), element("p", plugin.status));
+  if (plugin.description) item.append(element("p", plugin.description));
+  item.append(
+    element("pre", text({ Provides: plugin.provides, Requires: plugin.requires, Optional: plugin.optional ?? [] })),
+  );
+  return item;
+}
+
+function page(
+  operations: readonly OperationDescriptor[],
+  signal: AbortSignal,
+  slots: ReturnType<typeof loadSlots>,
+): HTMLElement | Promise<HTMLElement> {
+  const [view, name, id] = route();
+  if (view === "plugins") return pluginsView(signal);
+  if (view !== "collection" && view !== "operation") return operationsView(operations);
+  const operation = operations.find((candidate) => candidate.name === name);
+  if (!operation) return alert("This operation is unavailable.");
+  if (view === "collection") return collectionPage(operation, id, signal, slots);
+  return operationPage(operation, signal);
+}
+
+function collectionPage(
+  { name, collection }: OperationDescriptor,
+  id: string | undefined,
+  signal: AbortSignal,
+  { views, renderBlock }: ReturnType<typeof loadSlots>,
+): HTMLElement | Promise<HTMLElement> {
+  if (!collection) return alert("This collection is unavailable.");
+  const page = { operation: name, metadata: collection, signal, invoke };
+  if (id === undefined) return views.collection?.(page) ?? alert("Collection view is unavailable.");
+  const relations = views.relations;
+  return (
+    views.object?.({ ...page, id, renderBlock, ...(relations ? { relations } : {}) }) ??
+    alert("Object view is unavailable.")
+  );
+}
+
+function operationPage(operation: OperationDescriptor, signal: AbortSignal): HTMLElement {
+  const node = element("div");
+  node.append(link("Operations", "operations"), element("h1", operation.name), element("p", operation.description));
+  node.append(operationForm(operation, signal));
+  return node;
+}
+
+function markCurrent(): void {
+  const [view, name] = route();
+  const active = view === "collection" ? link("", view, name ?? "").hash : link("", view || "operations").hash;
+  for (const item of document.querySelectorAll<HTMLAnchorElement>("#navigation a, #tabs a")) {
+    if (item.hash === active) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  }
+}
+
+async function start(contributions: Parameters<typeof loadSlots>[0]): Promise<void> {
+  const workspace = mount("#workspace");
+  workspace.replaceChildren(element("p", "Loading workspace…"));
+  const operations = await describe();
+  const slots = loadSlots(contributions);
+  const navigation = slots.views.navigation?.(operations);
+  if (navigation) mount("#navigation").append(navigation);
+  if (slots.views.tabs) mount("#tabs").replaceChildren(slots.views.tabs(operations));
+  let pending: AbortController | undefined;
+  const render = async () => {
+    pending?.abort();
+    const { signal } = (pending = new AbortController());
+    workspace.replaceChildren(element("p", "Loading…"));
+    try {
+      markCurrent();
+      const next = await page(operations, signal, slots);
+      if (!signal.aborted) workspace.replaceChildren(next);
+    } catch (failure) {
+      if (!signal.aborted)
+        workspace.replaceChildren(alert(failure instanceof Error ? failure.message : "Loading failed."));
+    }
+  };
+  window.addEventListener("hashchange", () => {
+    void render();
+  });
+  await render();
+}
+
+export function boot(contributions: Parameters<typeof loadSlots>[0]): void {
+  void start(contributions).catch(() => {
+    mount("#workspace").replaceChildren(alert("Workspace unavailable. Reload to retry."));
+  });
+}

@@ -1,19 +1,9 @@
+import { rendererGrants, rendererPlugins } from "./renderers.ts";
+import { workspaceWeb } from "./web.ts";
 import { createKernel } from "@madarch/kernel";
-import type { Plugin } from "@madarch/plugin-api";
-import {
-  archifyRenderer,
-  createRendererRegistry,
-  likec4Renderer,
-  mermaidRenderer,
-  renderer,
-  type RendererRegistry,
-} from "@madarch/contract-renderer";
 import { cli, createCli, runCli } from "@madarch/plugin-cli";
 import { createOperations } from "@madarch/plugin-operations";
 import { createPostgres } from "@madarch/plugin-postgres";
-import { createArchify } from "@madarch/plugin-archify";
-import { createLikeC4 } from "@madarch/plugin-likec4";
-import { createMermaid } from "@madarch/plugin-mermaid";
 
 type AppKernel = ReturnType<typeof createKernel>;
 type ObsListener = Parameters<AppKernel["observability"]["logs"]["subscribe"]>[0];
@@ -43,51 +33,32 @@ function lazyObservability(getKernel: () => AppKernel) {
   };
 }
 
-function createRendererHost(): Plugin {
-  return {
-    manifest: {
-      id: "renderer-registry",
-      requires: [],
-      optional: [mermaidRenderer.name, likec4Renderer.name, archifyRenderer.name],
-      provides: [renderer.name],
-    },
-    setup(ctx) {
-      const registry: RendererRegistry = createRendererRegistry([
-        ctx.get(mermaidRenderer),
-        ctx.get(likec4Renderer),
-        ctx.get(archifyRenderer),
-      ]);
-      ctx.provide(renderer, registry);
-    },
-  };
-}
-
-function compose(host: Host, pgUrl: string | undefined): AppKernel {
+function compose(host: Host, pgUrl: string | undefined, serve: boolean): AppKernel {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => {
     if (!holder.kernel) throw new Error("Kernel not initialized");
     return holder.kernel;
   };
+  const plugins = [
+    createOperations({ host, providers: [] }),
+    createCli({ health: () => getKernel().health(), observability: lazyObservability(getKernel) }),
+    ...rendererPlugins(),
+    ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
+  ];
+  const web = serve
+    ? workspaceWeb({
+        health: () => getKernel().health(),
+        plugins: () => plugins.map((plugin) => plugin.manifest),
+      })
+    : undefined;
+  if (web) plugins.push(...web.plugins);
   const kernel = createKernel({
-    plugins: [
-      createOperations({ host, providers: [] }),
-      createCli({ health: () => getKernel().health(), observability: lazyObservability(getKernel) }),
-      createMermaid(),
-      createLikeC4(),
-      createArchify(),
-      createRendererHost(),
-      ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
-    ],
+    plugins,
     grants: {
+      ...web?.grants,
+      ...rendererGrants,
       operations: { read: [], provide: ["operations.v1"] },
       cli: { read: ["operations.v1"], provide: [cli.name] },
-      mermaid: { read: [], provide: [mermaidRenderer.name] },
-      likec4: { read: [], provide: [likec4Renderer.name] },
-      archify: { read: ["operations.v1", "graph.v1"], provide: [archifyRenderer.name] },
-      "renderer-registry": {
-        read: [mermaidRenderer.name, likec4Renderer.name, archifyRenderer.name],
-        provide: [renderer.name],
-      },
       ...(pgUrl ? { postgres: { read: [], provide: ["storage.v1"] } } : {}),
     },
   });
@@ -100,9 +71,26 @@ function formatOutput(result: { readonly format?: "text"; readonly output: unkno
   return JSON.stringify(result.output === undefined ? null : result.output);
 }
 
+async function serveApp(args: readonly string[], pgUrl: string | undefined): Promise<void> {
+  if (args.length > 1) {
+    console.log("Usage: madarch serve (MADARCH_WEB_PORT, MADARCH_WEB_HOST, MADARCH_WEB_ORIGIN)");
+    process.exitCode = args.length === 2 && args[1] === "--help" ? 0 : 1;
+    return;
+  }
+  const kernel = compose(defaultHost(), pgUrl, true);
+  try {
+    await kernel.start();
+    if (!kernel.health().ready) throw new Error("Web host failed to start");
+    await waitForShutdown();
+  } finally {
+    await kernel.stop();
+  }
+}
+
 async function runApp(args: readonly string[]): Promise<void> {
   const pgUrl = process.env.MADARCH_PG_URL?.trim() || undefined;
-  const kernel = compose(defaultHost(), pgUrl);
+  if (args[0] === "serve") return serveApp(args, pgUrl);
+  const kernel = compose(defaultHost(), pgUrl, false);
   let startFailed = false;
   try {
     try {
@@ -120,6 +108,18 @@ async function runApp(args: readonly string[]): Promise<void> {
   } finally {
     await kernel.stop();
   }
+}
+
+function waitForShutdown(): Promise<void> {
+  return new Promise((resolve) => {
+    const stop = () => {
+      process.off("SIGTERM", stop);
+      process.off("SIGINT", stop);
+      resolve();
+    };
+    process.once("SIGTERM", stop);
+    process.once("SIGINT", stop);
+  });
 }
 
 await runApp(process.argv.slice(2));

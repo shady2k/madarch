@@ -1,6 +1,5 @@
 import type { ServiceToken } from "@madarch/plugin-api";
 
-/** Authenticated identity bound by the host, never supplied by request input. */
 export interface Principal {
   readonly id: string;
 }
@@ -14,21 +13,36 @@ export interface OperationContext {
   readonly signal: AbortSignal;
 }
 
-/** Input schema validated by the registry before invoking a provider handler. */
 export interface OperationSchema {
   parse(input: unknown): unknown;
 }
 
+/** Optional presentation of a read operation. Each collection returns an array or an object containing items. */
+export interface CollectionPresentation {
+  readonly space: string;
+  readonly label: string;
+  readonly columns: readonly string[];
+  readonly detail?: {
+    readonly operation: string;
+    readonly idField: string;
+    readonly inputField: string;
+    /** Detail results are records or envelopes containing the entity at this key. */
+    readonly entityField?: string;
+    readonly titleField?: string;
+    /** Keys in the detail result for outgoing and incoming relation references. */
+    readonly outgoingField?: string;
+    readonly incomingField?: string;
+  };
+  /** Entity field names mapped to explicit renderer format identifiers. */
+  readonly fields?: Readonly<Record<string, string>>;
+}
+
 /** Single operation contributed by an admitted OperationProvider during generation build. */
-export interface OperationSpec {
+export interface OperationSpec extends OperationMetadata {
   readonly name: string;
   readonly description: string;
   readonly permission: string;
   readonly inputSchema: OperationSchema;
-  /** Optional safe description of expected input shape for describe() discovery. */
-  readonly inputDescription?: string;
-  /** Optional safe JSON-serializable example input for list -> describe -> invoke discovery. */
-  readonly inputExample?: unknown;
   /**
    * For mode "write", handlers return { outcome: "rolled_back" } after confirmed rollback,
    * { outcome: "committed", value? } after confirmed commit, or { outcome: "unknown" } when
@@ -40,16 +54,20 @@ export interface OperationSpec {
   readonly handler: (input: unknown, context: OperationContext) => Promise<unknown>;
 }
 
-/** Public immutable metadata returned by describe(). Never exposes handlers. */
-export interface OperationDescriptor {
-  readonly name: string;
-  readonly owner: string;
-  readonly description: string;
+interface OperationMetadata {
+  readonly collection?: CollectionPresentation;
   readonly inputDescription?: string;
+  /** Safe JSON-serializable example for list → describe → invoke discovery. */
   readonly inputExample?: unknown;
 }
 
-/** Provider contract contributing operations to one immutable registry generation. */
+/** Public immutable metadata returned by describe(). Never exposes handlers. */
+export interface OperationDescriptor extends OperationMetadata {
+  readonly name: string;
+  readonly owner: string;
+  readonly description: string;
+}
+
 export interface OperationProvider {
   readonly owner: string;
   readonly prefix: string;
@@ -58,11 +76,9 @@ export interface OperationProvider {
 
 /**
  * Client-facing operations registry. Only list, describe and invoke are exposed;
- * clients cannot register actions. list, describe and invoke share one visibility
- * predicate. The host binds principal, workspaceId, permissions, revision and opaque
- * context and notifies synchronously on access changes (revocation, expiry, restoration),
- * cancelling in-flight calls and re-checking access before invoke and before returning
- * results. Write commit semantics and resource-level checks belong to each provider.
+ * clients cannot register actions. All methods share the same host-bound visibility
+ * predicate. Access changes cancel pending calls and access is checked before invocation
+ * and before returning data. Providers own write settlement and resource-level checks.
  */
 export interface Operations {
   list(): readonly string[];

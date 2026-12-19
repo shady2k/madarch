@@ -1,0 +1,11 @@
+{
+  "name": "@madarch/plugin-collection",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*"
+  }
+}

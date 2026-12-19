@@ -20,7 +20,12 @@ module.exports = {
       { pathNot: "^$1/", dependencyTypes: ["local"], dependencyTypesNot: ["aliased"] },
     ),
     b("plugin-api-isolated", "^packages/plugin-api/", `^${own("packages/plugin-api")}`),
-    b("contracts-only-plugin-api", "^packages/contracts/([^/]+)/", `^(${own("packages/contracts/$1")}|${API})`),
+    b("contracts-only-plugin-api", "^packages/contracts/((?!ui/)[^/]+)/", `^(${own("packages/contracts/$1")}|${API})`),
+    b(
+      "ui-contract-boundary",
+      "^packages/contracts/ui/",
+      `^(${own("packages/contracts/ui")}|${API}|packages/contracts/operations/src/index\\.ts$)`,
+    ),
     b(
       "kernel-only-plugin-api-or-cordis",
       "^packages/kernel/",
@@ -72,9 +77,24 @@ module.exports = {
       `^(${own("plugins/preset/dev-workspace")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$)`,
     ),
     b(
-      "plugin-mermaid-boundary",
+      "web-boundary",
+      "^plugins/interface/web/",
+      `^(${own("plugins/interface/web")}|${API}|packages/contracts/(operations|ui)/src/index\\.ts$)`,
+    ),
+    b(
+      "ui-view-boundary",
+      "^plugins/(view/[^/]+|nav/sidebar)/",
+      `^(${own("plugins/$1")}|packages/contracts/ui/src/index\\.ts$)`,
+    ),
+    b(
+      "ui-markdown-boundary",
+      "^plugins/renderer/markdown/",
+      `^(${own("plugins/renderer/markdown")}|packages/contracts/ui/src/index\\.ts$|${NM}(dompurify|marked)($|/))`,
+    ),
+    b(
+      "ui-mermaid-boundary",
       "^plugins/renderer/mermaid/",
-      `^(${own("plugins/renderer/mermaid")}|${API}|packages/contracts/renderer/src/index\\.ts$|${NM}(@happy-dom/global-registrator|mermaid)($|/))`,
+      `^(${own("plugins/renderer/mermaid")}|${API}|packages/contracts/(renderer|ui)/src/index\\.ts$|${NM}(@happy-dom/global-registrator|dompurify|mermaid)($|/))`,
     ),
     b(
       "plugin-likec4-boundary",
@@ -89,7 +109,7 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/postgres|data/graph|platform/operations|interface/cli|renderer/mermaid|renderer/likec4|renderer/archify)/src/index\\.ts$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/postgres|data/graph|platform/operations|interface/(cli|web)|nav/sidebar|view/(collection|object-page|relations)|renderer/(markdown|mermaid|likec4|archify))/src/index\\.ts$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(

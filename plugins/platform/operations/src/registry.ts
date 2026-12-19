@@ -53,14 +53,16 @@ function cloneExample(name: string, value: unknown): unknown {
 }
 function buildDescriptor(binding: ProviderBinding, spec: OperationSpec): OperationDescriptor {
   if (spec.inputDescription !== undefined) assertNonEmpty(spec.inputDescription, "inputDescription", spec.name);
-  const hasExample = spec.inputExample !== undefined;
-  const inputExample = hasExample ? cloneExample(spec.name, spec.inputExample) : undefined;
+  const inputExample = spec.inputExample === undefined ? undefined : cloneExample(spec.name, spec.inputExample);
   return Object.freeze({
     name: spec.name,
     owner: binding.owner,
     description: spec.description,
     ...(spec.inputDescription !== undefined ? { inputDescription: spec.inputDescription } : {}),
-    ...(hasExample ? { inputExample } : {}),
+    ...(inputExample === undefined ? {} : { inputExample }),
+    ...(spec.collection && spec.mode !== "write"
+      ? { collection: cloneExample(spec.name, spec.collection) as NonNullable<OperationSpec["collection"]> }
+      : {}),
   });
 }
 function compileSpec(binding: ProviderBinding, spec: OperationSpec): CompiledOperation {
@@ -71,10 +73,9 @@ function compileSpec(binding: ProviderBinding, spec: OperationSpec): CompiledOpe
   assertNonEmpty(spec.permission, "permission", spec.name, true);
   const parse = compileValidator(spec.name, spec.inputSchema);
   if (typeof spec.handler !== "function") throw new Error(`Invalid operation handler: ${spec.name}`);
-  const mode = spec.mode === "write" ? "write" : "read";
   return Object.freeze({
     permission: spec.permission,
-    mode,
+    mode: spec.mode === "write" ? "write" : "read",
     parse,
     handler: spec.handler,
     descriptor: buildDescriptor(binding, spec),

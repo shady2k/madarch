@@ -1,3 +1,4 @@
+import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 import type { Plugin } from "@madarch/plugin-api";
 import { mermaidRenderer } from "@madarch/contract-renderer";
 import type { RenderInput, RenderOutput, Renderer, RendererMetadata } from "@madarch/contract-renderer";
@@ -84,4 +85,13 @@ export function createMermaid(): Plugin {
       ctx.provide(mermaidRenderer, service);
     },
   };
+}
+
+export const mermaidUi: UiToken = { name: "ui.renderer.mermaid.v1" };
+export function createMermaidUi() {
+  return uiPlugin(mermaidUi, {
+    slot: "renderer.v1",
+    entry: new URL("./browser.ts", import.meta.url).pathname,
+    formats: ["mermaid"],
+  });
 }

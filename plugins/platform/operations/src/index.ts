@@ -1,6 +1,5 @@
 import type { Plugin } from "@madarch/plugin-api";
-import { operations } from "@madarch/contract-operations";
-import type { OperationContext, Operations } from "@madarch/contract-operations";
+import { operations, type OperationContext, type Operations } from "@madarch/contract-operations";
 import {
   ERR_FAILED,
   ERR_INVALID_INPUT,
@@ -82,9 +81,7 @@ async function execute(
   const watcher = watch(host, state, entry.permission, access);
   const signals = [state.abort.signal, state.pluginSignal, access.signal, watcher.signal, ...(signal ? [signal] : [])];
   const combined = AbortSignal.any(signals);
-  const check = () => {
-    verifyAccess(host, state, entry.permission, access, watcher.signal, signal);
-  };
+  const check = verifyAccess.bind(undefined, host, state, entry.permission, access, watcher.signal, signal);
   try {
     check();
     const parsed = await parseInput(entry.parse, input, combined, check);
@@ -109,27 +106,25 @@ function makeApi(host: Host, state: GenerationState): Operations {
   });
 }
 
-function retire(state: GenerationState, reason: string): void {
-  if (state.stopped) return;
+function retire(state: GenerationState): void {
   state.stopped = true;
-  state.abort.abort(new Error(reason));
+  state.abort.abort(new Error(ERR_STOPPED));
 }
 
 export function createOperations(options: OperationsOptions): Plugin {
   const bindings = validateBindings(options.providers ?? []);
-  const requires = bindings.map((b) => b.token.name);
   const active: { state?: GenerationState | undefined } = {};
   return {
-    manifest: { id: "operations", requires, provides: [operations.name] },
+    manifest: { id: "operations", requires: bindings.map((b) => b.token.name), provides: [operations.name] },
     setup(ctx) {
       const table = buildTable(bindings, (token) => ctx.get(token));
       if (ctx.signal.aborted) throw new Error(ERR_STOPPED);
       const state: GenerationState = { stopped: false, abort: new AbortController(), pluginSignal: ctx.signal, table };
       const previous = active.state;
       active.state = state;
-      if (previous && previous !== state) retire(previous, ERR_STOPPED);
+      if (previous) retire(previous);
       ctx.effect(() => () => {
-        retire(state, ERR_STOPPED);
+        retire(state);
         if (active.state === state) active.state = undefined;
       });
       ctx.provide(operations, makeApi(options.host, state));
