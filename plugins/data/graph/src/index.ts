@@ -9,17 +9,26 @@ export interface GraphTransaction {
   receipt(requestId: string): Promise<string | undefined>;
   record(requestId: string, payload: string): Promise<void>;
 }
+/** Each graphId has serializable transactions. State and request receipts commit atomically;
+ * failed work and cancellation before commit roll back. A lost commit confirmation returns unknown.
+ * A read is isolated to the supplied scope and observes only committed data. */
 export interface GraphStorage {
   transaction(scope: Scope, signal: AbortSignal, work: (tx: GraphTransaction) => Promise<void>): Promise<ApplyOutcome>;
   read(scope: Scope, signal: AbortSignal): Promise<readonly Justification[]>;
+}
+
+/** Providers serialize transactions per graphId, and atomically persist all writes and receipts.
+ * Failed or aborted work rolls back; lost commit confirmation is unknown. Reads are scoped. */
+function validateDate(value: string | undefined): void {
+  if (!value || !Number.isFinite(Date.parse(value))) throw new Error("Invalid justification");
 }
 
 function parseChange(change: Change): SupportChange {
   if (change.kind !== "support" && change.kind !== "revoke") throw new Error("Unsupported graph change");
   if (!change.value || typeof change.value !== "object") throw new Error("Invalid justification");
   const value = change.value as Partial<Justification>;
-  if (!value.id || !value.validFrom || !Number.isFinite(Date.parse(value.validFrom)))
-    throw new Error("Invalid justification");
+  if (!value.id) throw new Error("Invalid justification");
+  validateDate(value.validFrom);
   if (change.kind === "support" && value.fact === undefined) throw new Error("Missing fact");
   return { action: change.kind, justification: value as Justification };
 }
@@ -46,8 +55,8 @@ function validateScope(scope: Scope): void {
   if (!scope.graphId || !scope.subject || !scope.revision) throw new Error("Invalid graph scope");
 }
 
-export function createGraph(storage: GraphStorage): Plugin {
-  const backend: Graph = {
+function createBackend(storage: GraphStorage): Graph {
+  return {
     async apply(scope, requestId, changes, signal) {
       validateScope(scope);
       if (!requestId) throw new Error("Invalid graph request");
@@ -82,10 +91,13 @@ export function createGraph(storage: GraphStorage): Plugin {
       };
     },
   };
+}
+
+export function createGraph(storage: GraphStorage): Plugin {
   return {
     manifest: { id: "system.graph", requires: [], provides: [graph.name] },
     setup(ctx) {
-      ctx.provide(graph, backend);
+      ctx.provide(graph, createBackend(storage));
     },
   };
 }
