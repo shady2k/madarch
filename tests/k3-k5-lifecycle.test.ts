@@ -174,3 +174,59 @@ void test("health.ready enforces required host services with exact reason and pr
   assert.deepEqual(full.health(), { live: true, ready: false, reason: "Missing required services: svc.v1" });
   await full.stop();
 });
+
+void test("stop after v2 publication aborts retiring v1 request waiting on ctx.signal", async () => {
+  const [entered, v2Ready] = [deferred(), deferred()];
+  const v2: Plugin = {
+    manifest: { id: "p", requires: [], provides: [svcTok.name] },
+    setup(ctx) {
+      ctx.provide(svcTok, { run: () => Promise.resolve("v2") });
+      v2Ready.resolve();
+    },
+  };
+  const kernel = createKernel({
+    plugins: [abortablePlugin(entered)],
+    grants: { p: { provide: [svcTok.name] } },
+  });
+  await kernel.start();
+  const inFlight = kernel.use(svcTok, (s) => s.run());
+  await entered.promise;
+  const replacing = kernel.replace(v2);
+  await v2Ready.promise;
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+  assert.equal(await kernel.use(svcTok, (s) => s.run()), "v2");
+  const stopping = kernel.stop();
+  await assert.rejects(inFlight, /aborted on stop/);
+  await Promise.all([replacing, stopping]);
+});
+
+void test("replace rejects when another admitted plugin manifest was mutated after admission", async () => {
+  let aSetups = 0;
+  let bSetups = 0;
+  const a: Plugin = {
+    manifest: { id: "a", requires: [], provides: [svcTok.name], description: "clean" },
+    setup(ctx) {
+      aSetups++;
+      ctx.provide(svcTok, { run: () => Promise.resolve("a") });
+    },
+  };
+  const makeB = (tag: string): Plugin => ({
+    manifest: { id: "b", requires: [], provides: [extraTok.name], description: tag },
+    setup(ctx) {
+      bSetups++;
+      ctx.provide(extraTok, { ok: () => true });
+    },
+  });
+  const kernel = createKernel({
+    plugins: [a, makeB("b1")],
+    grants: { a: { provide: [svcTok.name] }, b: { provide: [extraTok.name] } },
+  });
+  await kernel.start();
+  a.manifest.description = "tampered";
+  await assert.rejects(kernel.replace(makeB("b2")), /Manifest checksum mismatch: a/);
+  assert.deepEqual({ aSetups, bSetups }, { aSetups: 1, bSetups: 1 });
+  assert.equal(await kernel.use(svcTok, (s) => s.run()), "a");
+  await kernel.stop();
+});

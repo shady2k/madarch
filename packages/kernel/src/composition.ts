@@ -1,8 +1,7 @@
 import { Context } from "@deepseek-ai/cordis";
 import type { PluginContext, ServiceToken, Disposable } from "@madarch/plugin-api";
 import { requireCapability, type AdmittedPlugin, type FrozenCaps } from "./capabilities.ts";
-import { observability } from "./observability.ts";
-import { createTracing, type Tracer } from "./tracing.ts";
+import type { Tracer } from "./tracing.ts";
 type Fiber = ReturnType<Context["plugin"]>;
 interface Entry {
   fiber: Fiber;
@@ -47,7 +46,7 @@ export class Composition {
   private readonly fibers = new Map<string, Entry>();
   private readonly operations = new Map<string, Promise<void>>();
   private stopped = false;
-  constructor(private readonly tracing: Tracer = createTracing(observability())) {}
+  constructor(private readonly tracing: Tracer) {}
   private dispose(entry: Entry): Promise<void> {
     entry.abort();
     entry.cleanup ??= Promise.resolve(entry.fiber.dispose());

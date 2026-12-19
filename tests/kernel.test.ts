@@ -4,6 +4,8 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, PluginContext, Disposable } from "../packages/plugin-api/src/index.ts";
 import { Composition } from "../packages/kernel/src/composition.ts";
 import { admitPlugin, freezeGrants } from "../packages/kernel/src/lifecycle.ts";
+import { observability } from "../packages/kernel/src/observability.ts";
+import { createTracing } from "../packages/kernel/src/tracing.ts";
 
 const allow = (ps: readonly Plugin[]) =>
   Object.fromEntries(
@@ -34,7 +36,7 @@ void test("pending dependency does not report ready or start setup", async () =>
 });
 
 void test("composition rejects duplicate plugin IDs", async () => {
-  const composition = new Composition();
+  const composition = new Composition(createTracing(observability()));
   const g = freezeGrants({ one: {} });
   const one = () =>
     admitPlugin(
@@ -47,7 +49,7 @@ void test("composition rejects duplicate plugin IDs", async () => {
 });
 
 void test("effect registration fails during dependency unload", async () => {
-  const composition = new Composition();
+  const composition = new Composition(createTracing(observability()));
   const gate = deferred();
   let context: PluginContext | undefined;
   let remove: Disposable | undefined;

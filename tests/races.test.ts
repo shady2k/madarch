@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { Lifecycle, admitPlugin, admitPlugins, freezeGrants } from "../packages/kernel/src/lifecycle.ts";
 import { Composition } from "../packages/kernel/src/composition.ts";
+import { observability } from "../packages/kernel/src/observability.ts";
+import { createTracing } from "../packages/kernel/src/tracing.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
@@ -140,7 +142,7 @@ void test("old and candidate generations share in-flight migration", async () =>
   await kernel.stop();
 });
 void test("halt prevents settle from visiting later fibers", async () => {
-  const composition = new Composition();
+  const composition = new Composition(createTracing(observability()));
   const g = freezeGrants({ p: {}, second: {} });
   await composition.start(
     admitPlugin(
@@ -201,10 +203,11 @@ void test("failed migration can be retried", async () => {
     };
     const applied = new Map<string, Map<string, Promise<void>>>();
     const admitted = admitPlugins([base], freezeGrants({ p: {} }));
-    const first = new Lifecycle();
+    const tracing = createTracing(observability());
+    const first = new Lifecycle(tracing);
     await assert.rejects(first.start(admitted, applied), /migration failed/);
     await first.stop();
-    const second = new Lifecycle();
+    const second = new Lifecycle(tracing);
     await second.start(admitted, applied);
     assert.equal(calls, 2);
     await second.stop();

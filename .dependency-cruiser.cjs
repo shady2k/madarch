@@ -33,7 +33,8 @@ module.exports = {
     dag("kernel-dag-tracing", "tracing", "observability"),
     dag("kernel-dag-composition", "composition", "(capabilities|observability|tracing)"),
     dag("kernel-dag-lifecycle", "lifecycle", "(composition|capabilities|observability|tracing)"),
-    dag("kernel-dag-supervisor-activation", "(supervisor|activation)", "(lifecycle|health|observability|tracing)"),
+    dag("kernel-dag-supervisor", "supervisor", "(lifecycle|health|observability)"),
+    dag("kernel-dag-activation", "activation", "(lifecycle|health|observability|tracing)"),
     err("plugins-isolated", { path: "^plugins/([^/]+)/" }, { path: "^(packages/kernel/|apps/|plugins/(?!$1/))" }),
     b(
       "plugin-postgres-boundary",

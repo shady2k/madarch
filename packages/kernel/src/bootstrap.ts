@@ -35,8 +35,8 @@ export function createKernel(options: KernelOptions = {}): Kernel {
     () => {
       telemetry.increment("activation.cleanup_failure");
     },
-    freezeGrants(options.grants),
     tracing,
+    freezeGrants(options.grants),
   );
   let live = true;
   const supervisor = new Supervisor(

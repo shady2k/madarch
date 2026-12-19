@@ -7,8 +7,7 @@ import {
   type AdmittedPlugin,
   type FrozenGrants,
 } from "./lifecycle.ts";
-import { observability } from "./observability.ts";
-import { createTracing, type Tracer } from "./tracing.ts";
+import type { Tracer } from "./tracing.ts";
 
 type MigrationPlan = readonly [string, string][];
 interface Generation {
@@ -38,19 +37,17 @@ function plans(plugins: readonly AdmittedPlugin[]): Map<string, MigrationPlan> {
 export class Activation {
   private current: Generation | undefined;
   private candidate: Generation | undefined;
+  private retiring: Generation | undefined;
   private pending: Promise<void> = Promise.resolve();
   private readonly applied = new Map<string, Map<string, Promise<void>>>();
   private closed = false;
   private stopping: Promise<void> | undefined;
   private starting: Promise<void> | undefined;
-  private readonly tracing: Tracer;
   constructor(
     private readonly cleanupFailed: () => void,
+    private readonly tracing: Tracer,
     private readonly grants?: FrozenGrants,
-    tracing?: Tracer,
-  ) {
-    this.tracing = tracing ?? createTracing(observability());
-  }
+  ) {}
 
   start(plugins: readonly Plugin[]): Promise<void> {
     this.starting ??= this.load(plugins);
@@ -111,8 +108,8 @@ export class Activation {
     await this.starting;
     if (this.isClosed()) throw new Error("Kernel is not ready");
     const incoming = resolve();
-    this.verifyIncoming(old, incoming);
     const plugins = old.plugins.map((item) => (item.caps.id === incoming.caps.id ? incoming : item));
+    this.verifyPlugins(old, incoming, plugins);
     const nextPlans = plans(plugins);
     this.validatePlans(old.plans, nextPlans);
     const candidate: Generation = { lifecycle: new Lifecycle(this.tracing), plugins, plans: nextPlans, users: 0 };
@@ -127,13 +124,20 @@ export class Activation {
       this.candidate = undefined;
     }
     this.current = candidate;
-    await this.drain(old).catch(this.cleanupFailed);
+    this.retiring = old;
+    try {
+      await this.drain(old).catch(this.cleanupFailed);
+    } finally {
+      this.retiring = undefined;
+    }
   }
 
-  private verifyIncoming(old: Generation, incoming: AdmittedPlugin): void {
+  private verifyPlugins(old: Generation, incoming: AdmittedPlugin, plugins: readonly AdmittedPlugin[]): void {
     if (!old.plans.has(incoming.caps.id)) throw new Error("Unknown plugin");
-    if (manifestChecksum(incoming.plugin.manifest) !== incoming.caps.checksum) {
-      throw new Error(`Manifest checksum mismatch: ${incoming.caps.id}`);
+    for (const item of plugins) {
+      if (manifestChecksum(item.plugin.manifest) !== item.caps.checksum) {
+        throw new Error(`Manifest checksum mismatch: ${item.caps.id}`);
+      }
     }
   }
 
@@ -163,6 +167,7 @@ export class Activation {
     this.closed = true;
     this.current?.lifecycle.halt();
     this.candidate?.lifecycle.halt();
+    this.retiring?.lifecycle.halt();
     this.stopping ??= this.finish();
     return this.stopping;
   }

@@ -12,58 +12,80 @@ const storageTok: ServiceToken<StorageSvc> = { name: "storage.v1" };
 const graphTok: ServiceToken<GraphSvc> = { name: "graph.v1" };
 const opsTok: ServiceToken<OpsSvc> = { name: "operations.v1" };
 
-function storagePlugin(): Plugin {
+function maybeFreeze<T extends object>(value: T, frozen: boolean): T {
+  return frozen ? Object.freeze(value) : value;
+}
+
+function storagePlugin(frozen = false): Plugin {
   return {
     manifest: { id: "storage", requires: [], provides: [storageTok.name] },
     setup(ctx) {
-      ctx.provide(storageTok, {
-        async load(graphId: string) {
-          await Promise.resolve();
-          return `stored:${graphId}`;
-        },
-        ping(graphId: string) {
-          if (graphId === "fail-sync") throw new Error("sync failure");
-          return `pong:${graphId}`;
-        },
-      });
+      ctx.provide(
+        storageTok,
+        maybeFreeze(
+          {
+            async load(graphId: string) {
+              await Promise.resolve();
+              return `stored:${graphId}`;
+            },
+            ping(graphId: string) {
+              if (graphId === "fail-sync") throw new Error("sync failure postgres://u:topsecret@h/db");
+              return `pong:${graphId}`;
+            },
+          },
+          frozen,
+        ),
+      );
     },
   };
 }
 
-function graphPlugin(): Plugin {
+function graphPlugin(frozen = false): Plugin {
   return {
     manifest: { id: "graph", requires: [storageTok.name], provides: [graphTok.name] },
     setup(ctx) {
       const store = ctx.get(storageTok);
       if (!store) throw new Error("missing storage");
-      ctx.provide(graphTok, {
-        async read(graphId: string) {
-          if (graphId === "fail-async") throw new Error("async failure");
-          return `graph(${await store.load(graphId)})`;
-        },
-      });
+      ctx.provide(
+        graphTok,
+        maybeFreeze(
+          {
+            async read(graphId: string) {
+              if (graphId === "fail-async") throw new Error("async failure token=verysecret");
+              return `graph(${await store.load(graphId)})`;
+            },
+          },
+          frozen,
+        ),
+      );
     },
   };
 }
 
-function opsPlugin(): Plugin {
+function opsPlugin(frozen = false): Plugin {
   return {
     manifest: { id: "operations", requires: [graphTok.name], provides: [opsTok.name] },
     setup(ctx) {
       const graph = ctx.get(graphTok);
       if (!graph) throw new Error("missing graph");
-      ctx.provide(opsTok, {
-        async run(graphId: string) {
-          return `ops[${await graph.read(graphId)}]`;
-        },
-      });
+      ctx.provide(
+        opsTok,
+        maybeFreeze(
+          {
+            async run(graphId: string) {
+              return `ops[${await graph.read(graphId)}]`;
+            },
+          },
+          frozen,
+        ),
+      );
     },
   };
 }
 
-function buildSilentStack() {
+function buildSilentStack(frozen = false) {
   return {
-    plugins: [storagePlugin(), graphPlugin(), opsPlugin()],
+    plugins: [storagePlugin(frozen), graphPlugin(frozen), opsPlugin(frozen)],
     grants: {
       storage: { provide: [storageTok.name] },
       graph: { read: [storageTok.name], provide: [graphTok.name] },
@@ -145,6 +167,22 @@ void test("records sync and async errors on wrapped services without altering th
     seen.some((r) => r.message === "span.end" && r.fields.span === span && r.fields.status === "error");
   assert.equal(hasErr("storage.v1.ping"), true);
   assert.equal(hasErr("graph.v1.read"), true);
+  const serialized = JSON.stringify(seen);
+  assert.equal(serialized.includes("topsecret"), false);
+  assert.equal(serialized.includes("verysecret"), false);
+  await kernel.stop();
+});
+
+void test("auto-traces frozen services through saved ctx.get refs without skipping spans", async () => {
+  const kernel = createKernel(buildSilentStack(true));
+  await kernel.start();
+  const seen: Rec[] = [];
+  kernel.observability.logs.subscribe((entry) => {
+    seen.push(entry);
+  });
+  const result = await kernel.use(opsTok, (ops) => ops.run("g-frozen"));
+  assert.equal(result, "ops[graph(stored:g-frozen)]");
+  assertSpanTree(seen, ["use:operations.v1", "operations.v1.run", "graph.v1.read", "storage.v1.load"]);
   await kernel.stop();
 });
 

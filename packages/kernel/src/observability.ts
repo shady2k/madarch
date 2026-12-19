@@ -7,13 +7,21 @@ type LogListener = (entry: RecordEntry) => void | Promise<void>;
 const MAX_RECORDS = 1000;
 const SECRET_KEY = /password|passwd|passphrase|secret|token|authorization|api.?key|cookie|credential|private.?key/i;
 
-function preserve(value: object): boolean {
-  return value instanceof Date || value instanceof RegExp;
+const isLeaf = (value: object): boolean => value instanceof Date || value instanceof RegExp;
+function cloneValue(value: unknown): unknown {
+  if (!value || typeof value !== "object") return value;
+  if (value instanceof Date) return new Date(value.getTime());
+  if (value instanceof RegExp) return new RegExp(value.source, value.flags);
+  if (Array.isArray(value)) return value.map(cloneValue);
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, cloneValue(v)]));
+}
+function snapshot(entry: RecordEntry): RecordEntry {
+  return { message: entry.message, fields: cloneValue(entry.fields) as Fields };
 }
 function redact(value: unknown, active = new WeakSet()): unknown {
   if (!value || typeof value !== "object") return value;
   if (active.has(value)) return "[Circular]";
-  if (preserve(value)) return value;
+  if (isLeaf(value)) return cloneValue(value);
   active.add(value);
   try {
     if (Array.isArray(value)) return value.map((item: unknown) => redact(item, active));
@@ -71,11 +79,11 @@ export function observability(): {
   const emit = (message: string, fields: Fields = {}): void => {
     const entry: RecordEntry = { message, fields: redact(fields) as Fields };
     appendRecord(journal, entry, onDrop);
-    for (const listener of [...listeners]) deliver(listener, entry, onFailure);
+    for (const listener of [...listeners]) deliver(listener, snapshot(entry), onFailure);
   };
   return {
     emit,
-    records: () => [...journal],
+    records: () => journal.map(snapshot),
     logger: (traceId, spanId) => ({
       log(message, fields = {}) {
         emit(message, { ...fields, traceId, spanId });

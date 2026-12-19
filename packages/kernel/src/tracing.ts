@@ -19,22 +19,27 @@ function isWrappableObject(value: unknown): value is object {
   return typeof value === "object" && value !== null && !Array.isArray(value) && !skip;
 }
 function wrapObject<T extends object>(target: T, plugin: string, service: string, run: RunSpan): T {
-  const cache = new Map<PropertyKey, unknown>();
-  return new Proxy(target, {
-    get(obj, prop) {
-      const desc = Reflect.getOwnPropertyDescriptor(obj, prop);
-      if (desc && !desc.configurable && !desc.writable) return Reflect.get(obj, prop, obj) as unknown;
-      const raw: unknown = Reflect.get(obj, prop, obj);
+  const cache = new Map<PropertyKey, { raw: unknown; wrapped: unknown }>();
+  return new Proxy({} as T, {
+    get(_h, prop) {
+      const raw: unknown = Reflect.get(target, prop, target);
       if (typeof raw !== "function" || prop === "then") return raw;
-      let wrapped = cache.get(prop);
-      if (!wrapped) {
-        const fn = raw as (...args: unknown[]) => unknown;
-        const method = String(prop);
-        wrapped = (...args: unknown[]) =>
-          run(`${service}.${method}`, () => fn.apply(obj, args), { plugin, service, method });
-        cache.set(prop, wrapped);
-      }
+      const cached = cache.get(prop);
+      if (cached?.raw === raw) return cached.wrapped;
+      const fn = raw as (...args: unknown[]) => unknown;
+      const method = String(prop);
+      const wrapped = (...args: unknown[]) =>
+        run(`${service}.${method}`, () => fn.apply(target, args), { plugin, service, method });
+      cache.set(prop, { raw, wrapped });
       return wrapped;
+    },
+    set: (_h, prop, value) => Reflect.set(target, prop, value, target),
+    has: (_h, prop) => Reflect.has(target, prop),
+    ownKeys: () => Reflect.ownKeys(target),
+    getPrototypeOf: () => Reflect.getPrototypeOf(target),
+    getOwnPropertyDescriptor(_h, prop) {
+      const desc = Reflect.getOwnPropertyDescriptor(target, prop);
+      return desc ? { ...desc, configurable: true } : undefined;
     },
   });
 }
@@ -48,11 +53,19 @@ function wrapValue<T>(plugin: string, service: string, value: T, run: RunSpan): 
   return isWrappableObject(value) ? wrapObject(value, plugin, service, run) : value;
 }
 function makeSpan(parent: SpanContext | undefined, name: string, meta: Fields): { span: SpanContext; base: Fields } {
-  const traceId = parent?.traceId ?? crypto.randomUUID();
-  const spanId = crypto.randomUUID();
-  const parentSpanId = parent?.spanId;
-  const span: SpanContext = parentSpanId ? { traceId, spanId, parentSpanId } : { traceId, spanId };
-  return { span, base: { ...meta, span: name, traceId, spanId, ...(parentSpanId ? { parentSpanId } : {}) } };
+  const span: SpanContext = {
+    traceId: parent?.traceId ?? crypto.randomUUID(),
+    spanId: crypto.randomUUID(),
+    ...(parent ? { parentSpanId: parent.spanId } : {}),
+  };
+  return { span, base: { ...meta, span: name, ...span } };
+}
+function errorMeta(error: unknown): Fields {
+  if (!(error instanceof Error)) return { errorType: typeof error };
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" || typeof code === "number"
+    ? { errorType: error.name, errorCode: String(code) }
+    : { errorType: error.name };
 }
 function executeSpan<T>(env: SpanEnv, name: string, fn: () => T, meta: Fields): T {
   const { span, base } = makeSpan(env.storage.getStore(), name, meta);
@@ -60,7 +73,7 @@ function executeSpan<T>(env: SpanEnv, name: string, fn: () => T, meta: Fields): 
   env.telemetry.emit("span.start", base);
   const finish = (status: "ok" | "error", error?: unknown): void => {
     const end = { ...base, status, durationMs: performance.now() - start };
-    env.telemetry.emit("span.end", error === undefined ? end : { ...end, error });
+    env.telemetry.emit("span.end", status === "ok" ? end : { ...end, ...errorMeta(error) });
   };
   try {
     const result = env.storage.run(span, fn);
@@ -95,15 +108,8 @@ export function createTracing(telemetry: Observability): {
     wrapService: <T>(plugin: string, service: string, value: T): T => wrapValue(plugin, service, value, runSpan),
     loggerFor: (plugin: string): Logger => ({
       log(message, fields = {}) {
-        const s = env.storage.getStore();
-        const extra = s?.parentSpanId ? { parentSpanId: s.parentSpanId } : {};
-        telemetry.emit(message, {
-          ...fields,
-          plugin,
-          traceId: s?.traceId ?? "none",
-          spanId: s?.spanId ?? "none",
-          ...extra,
-        });
+        const ctx = env.storage.getStore() ?? { traceId: "none", spanId: "none" };
+        telemetry.emit(message, { ...fields, plugin, ...ctx });
       },
     }),
   };
