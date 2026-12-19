@@ -119,3 +119,26 @@ export function checkManifest(f: string, pkg: Record<string, unknown>, pol: Pack
   checkManifestDeps(pkg, pol, errs);
   return errs;
 }
+export const TG_BACKEND_SPEC = "@nicia-ai/typegraph/adapters/drizzle/postgres";
+const STORAGE_PKGS = new Set(
+  "pg,postgres,sqlite,better-sqlite3,drizzle-orm,typegraph,@nicia-ai/typegraph,bun:sqlite,node:sqlite".split(","),
+);
+const PG_SPECS = new Set(["pg", "drizzle-orm/node-postgres"]);
+const TG_SPECS = new Set(
+  ["", "/schema", "/provenance", "/store", "/query", "/interchange", "/adapters/drizzle/postgres"].map(
+    (x) => `@nicia-ai/typegraph${x}`,
+  ),
+);
+export const TG_DRIZZLE_NAMED: Readonly<Record<string, string>> = {
+  "drizzle-orm": "is",
+  "drizzle-orm/pg-core": "PgTransaction",
+};
+export function isStorageRef(spec: string, res: string | null): boolean {
+  const raw = nodeModulesPkg(res);
+  const rp = raw?.startsWith("@types/") ? raw.slice(7) : raw;
+  return STORAGE_PKGS.has(npmNameOf(spec)) || (rp !== null && STORAGE_PKGS.has(rp));
+}
+export function isStorageSpecAllowed(pkgDir: string | null, spec: string): boolean {
+  if (pkgDir === PG) return PG_SPECS.has(spec);
+  return pkgDir === TG && TG_SPECS.has(spec);
+}
