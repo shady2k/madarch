@@ -14,48 +14,31 @@ export interface PackagePolicy {
 type Spec = [string, string, string, string, Record<string, string>?, Partial<PackagePolicy>?];
 const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
 const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
-const [API, K, CS, CG, CO] = [
-  "packages/plugin-api",
-  "packages/kernel",
-  "packages/contracts/storage",
-  "packages/contracts/graph",
-  "packages/contracts/operations",
-];
-const [PG, TG, OP, APP] = ["plugins/postgres", "plugins/typegraph", "plugins/operations", "apps/madarch"];
+const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
+const [CG, CO, APP] = ["packages/contracts/graph", "packages/contracts/operations", "apps/madarch"];
+const [PG, TG, OP] = ["plugins/postgres", "plugins/typegraph", "plugins/operations"];
 const K_EX = {
   entry: `${K}/src/bootstrap.ts`,
   exports: { ".": "./src/bootstrap.ts" },
   externalFileOnly: { "@deepseek-ai/cordis": `${K}/src/composition.ts` },
 };
 const TO = { typeOnlyInternal: true };
+const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
+const K_S = "createKernel,Kernel,KernelOptions,KernelHealth";
+const K_NPM = { "@deepseek-ai/cordis": "4.2.1" };
+const PG_NPM = { pg: "8.23.1", "drizzle-orm": "0.45.4" };
+const TG_NPM = { "@nicia-ai/typegraph": "0.76.0", "drizzle-orm": "0.45.4", zod: "4.6.7" };
+const APP_EX = { entry: `${APP}/src/main.ts`, exports: undefined };
 const SPECS: readonly Spec[] = [
-  [
-    API,
-    "@madarch/plugin-api",
-    "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable",
-    "",
-  ],
-  [
-    K,
-    "@madarch/kernel",
-    "createKernel,Kernel,KernelOptions,KernelHealth",
-    API,
-    { "@deepseek-ai/cordis": "4.2.1" },
-    K_EX,
-  ],
+  [API, "@madarch/plugin-api", API_S, ""],
+  [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
   [CS, "@madarch/contract-storage", "storage,Storage", API, {}, TO],
   [CG, "@madarch/contract-graph", "graph,Graph,Scope,Change,Query,Page", API, {}, TO],
   [CO, "@madarch/contract-operations", "operations,Operations,Principal", API, {}, TO],
-  [PG, "@madarch/plugin-postgres", "createPostgres", `${API},${CS}`, { pg: "8.23.1", "drizzle-orm": "0.45.4" }],
-  [
-    TG,
-    "@madarch/plugin-typegraph",
-    "createTypeGraph",
-    `${API},${CS},${CG}`,
-    { "@nicia-ai/typegraph": "0.76.0", "drizzle-orm": "0.45.4", zod: "4.6.7" },
-  ],
+  [PG, "@madarch/plugin-postgres", "createPostgres", `${API},${CS}`, PG_NPM],
+  [TG, "@madarch/plugin-typegraph", "createTypeGraph", `${API},${CS},${CG}`, TG_NPM],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CG},${CO}`, { zod: "4.6.7" }],
-  [APP, "@madarch/app", "", `${K},${API},${PG},${TG},${OP}`, {}, { entry: `${APP}/src/main.ts`, exports: undefined }],
+  [APP, "@madarch/app", "", `${K},${API},${PG},${TG},${OP}`, {}, APP_EX],
 ];
 const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, external = {}, extra = {}]) => ({
   dir,
@@ -88,27 +71,30 @@ export function packageDirOf(rel: string): string | null {
   return p.length >= 3 ? p.slice(0, 2).join("/") : null;
 }
 const dirOrUnknown = (p: string): string => packageDirOf(p) ?? "__unknown__";
+const own = (r: Readonly<Record<string, string>> | undefined, k: string): string | undefined =>
+  r && Object.hasOwn(r, k) ? r[k] : undefined;
 export function resolveTargetDir(file: string, spec: string, res: string | null): string | null {
-  if (res && isProductPath(res)) return dirOrUnknown(res);
   if (spec.startsWith("@madarch/")) return POLICY_BY_NAME.get(npmNameOf(spec))?.dir ?? "__unknown__";
+  if (res && isProductPath(res)) return dirOrUnknown(res);
   if (spec.startsWith(".")) return dirOrUnknown(path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)));
   return isProductPath(spec) ? dirOrUnknown(spec) : null;
 }
 export function isDeepImport(srcDir: string, spec: string, res: string | null, tgtDir: string): boolean {
-  if (/^@madarch\/[^/]+\/.+/.test(spec)) return true;
-  if (tgtDir === srcDir) return false;
-  const tgtEntry = POLICY_BY_DIR.get(tgtDir)?.entry;
-  if (res && isProductPath(res) && res !== tgtEntry) return true;
-  return spec.startsWith(".") || /(packages|plugins|apps)\//.test(spec);
+  if (tgtDir === srcDir) return /^@madarch\/[^/]+\/.+/.test(spec);
+  const tgt = POLICY_BY_DIR.get(tgtDir);
+  return !tgt || spec !== tgt.name || res !== tgt.entry;
 }
 export function isExternalAllowed(pol: PackagePolicy, file: string, pkg: string): boolean {
-  if (!pol.external[pkg]) return false;
-  const onlyFile = pol.externalFileOnly?.[pkg];
+  if (!own(pol.external, pkg)) return false;
+  const onlyFile = own(pol.externalFileOnly, pkg);
   return onlyFile === undefined || file === onlyFile;
 }
 const BAD_DEP_FIELDS = ["devDependencies", "peerDependencies", "optionalDependencies"] as const;
 function isAllowedDep(pol: PackagePolicy, dep: string, ver: unknown): boolean {
-  if (!dep.startsWith("@madarch/")) return pol.external[dep] === ver;
+  if (!dep.startsWith("@madarch/")) {
+    const want = own(pol.external, dep);
+    return want !== undefined && ver === want;
+  }
   const tgt = POLICY_BY_NAME.get(dep);
   return Boolean(tgt && pol.internal.has(tgt.dir) && ver === "workspace:*");
 }

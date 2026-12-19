@@ -80,10 +80,12 @@ function checkSpec(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, ln: nu
   }
   checkCrossPkg(ctx, f, pol, spec, res, ln, typeOnly, tgtDir);
 }
+function bindingNames(n: ts.BindingName): string[] {
+  if (ts.isIdentifier(n)) return [n.text];
+  return n.elements.flatMap((e) => (ts.isOmittedExpression(e) ? [] : bindingNames(e.name)));
+}
 function declNames(st: ts.Statement): string[] {
-  if (ts.isVariableStatement(st)) {
-    return st.declarationList.declarations.flatMap((d) => (ts.isIdentifier(d.name) ? [d.name.text] : []));
-  }
+  if (ts.isVariableStatement(st)) return st.declarationList.declarations.flatMap((d) => bindingNames(d.name));
   return "name" in st && st.name && ts.isIdentifier(st.name as ts.Node) ? [(st.name as ts.Identifier).text] : [];
 }
 function exportedNames(st: ts.Statement): string[] {
@@ -107,23 +109,12 @@ function checkSurface(
     if (!allowed.has(n) || /__forTest|ForTest|TestOnly|__test/i.test(n)) S.add(out, "G2/public-surface", file, ln, n);
   }
 }
-const allTypeOnly = (els: readonly { isTypeOnly: boolean }[]): boolean =>
-  els.length > 0 && els.every((e) => e.isTypeOnly);
-function importTypeOnly(ic?: ts.ImportClause): boolean {
-  if (ic?.phaseModifier === ts.SyntaxKind.TypeKeyword) return true;
-  if (!ic || ic.name || !ic.namedBindings || !ts.isNamedImports(ic.namedBindings)) return false;
-  return allTypeOnly(ic.namedBindings.elements);
-}
-function exportTypeOnly(st: ts.ExportDeclaration): boolean {
-  if (st.isTypeOnly) return true;
-  return Boolean(st.exportClause && ts.isNamedExports(st.exportClause) && allTypeOnly(st.exportClause.elements));
-}
 function specOf(st: ts.Statement): { spec: string; typeOnly: boolean } | null {
   if (ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier)) {
-    return { spec: st.moduleSpecifier.text, typeOnly: importTypeOnly(st.importClause) };
+    return { spec: st.moduleSpecifier.text, typeOnly: st.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword };
   }
   if (ts.isExportDeclaration(st) && st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier)) {
-    return { spec: st.moduleSpecifier.text, typeOnly: exportTypeOnly(st) };
+    return { spec: st.moduleSpecifier.text, typeOnly: st.isTypeOnly };
   }
   return null;
 }

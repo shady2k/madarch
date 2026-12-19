@@ -98,13 +98,18 @@ const G34: Row[] = [
     "G4/no-domain-branch",
   ],
 ];
-function runRows(run: (d: string) => Violation[], rows: Row[]): number {
+const G12_BASE = {
+  "tsconfig.json":
+    '{"compilerOptions":{"moduleResolution":"Bundler","baseUrl":".","paths":{"@madarch/kernel":["packages/kernel/src/bootstrap.ts"]}}}',
+  [B]: "export {};\n",
+};
+function runRows(run: (d: string) => Violation[], rows: Row[], ex: Record<string, string> = {}): number {
   let pairs = 0;
   for (const [pf, pc, ff, fc, r] of rows) {
     pairs += H.runPair(
-      () => H.withTempDir(H.copyBase({ [pf]: `${pc}\n` }), (d) => H.assertPass(run(d), `${r} pass`)),
+      () => H.withTempDir(H.copyBase({ ...ex, [pf]: `${pc}\n` }), (d) => H.assertPass(run(d), `${r} pass`)),
       () =>
-        H.withTempDir(H.copyBase({ [ff]: `${fc}\n` }), (d) => {
+        H.withTempDir(H.copyBase({ ...ex, [ff]: `${fc}\n` }), (d) => {
           const vs = run(d);
           H.assertRule(vs, r, ff, 1, `${r} fail`);
           if (vs.filter((v) => v.rule === r).length !== 1) throw new Error(`Expected 1 (${r}): ${JSON.stringify(vs)}`);
@@ -203,6 +208,10 @@ function runBoundaryExtPairs(): number {
 }
 export function runG1ToG4Fixtures(): number {
   return (
-    runRows(runG1G2, G12) + runRows(runG3G4, G34) + runDepcruisePairs() + runBoundaryExtPairs() + runMatrixFixtures()
+    runRows(runG1G2, G12, G12_BASE) +
+    runRows(runG3G4, G34) +
+    runDepcruisePairs() +
+    runBoundaryExtPairs() +
+    runMatrixFixtures()
   );
 }
