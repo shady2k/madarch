@@ -45,8 +45,12 @@ function externalPkg(spec: string, res: string | null): string {
   const specPkg = P.npmNameOf(spec);
   return raw === `@types/${specPkg}` ? specPkg : (raw ?? specPkg);
 }
+const ARCHIFY_BUILTINS = new Set(["node:fs", "node:path", "node:os", "node:child_process", "node:url"]);
+const isAllowedNodeBuiltin = (pol: PackagePolicy, f: string, spec: string): boolean =>
+  (spec === "node:async_hooks" && f === "packages/kernel/src/tracing.ts") ||
+  (pol.dir === "plugins/renderer/archify" && ARCHIFY_BUILTINS.has(spec));
 function checkExternal(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, res: string | null, ln: number): void {
-  if (spec === "node:async_hooks" && f === "packages/kernel/src/tracing.ts") return;
+  if (isAllowedNodeBuiltin(pol, f, spec)) return;
   if (P.isSdkOrContract(pol.dir) && `${spec} ${res ?? ""}`.includes("cordis")) {
     S.add(ctx.out, "G2/no-cordis-leak", f, ln, "cordis");
     return;

@@ -16,7 +16,7 @@ const SCRIPT_KIND: Record<string, ts.ScriptKind> = {
   ".cjs": ts.ScriptKind.JS,
   ".jsx": ts.ScriptKind.JSX,
 };
-const SKIP = new Set(["node_modules", ".git", ".tmp"]);
+const SKIP = new Set(["node_modules", ".git", ".tmp", "vendor"]);
 export const add = (o: Violation[], rule: string, file: string, line: number, message: string): void => {
   o.push({ rule, file, line, message });
 };

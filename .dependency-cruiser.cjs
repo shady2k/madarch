@@ -72,9 +72,24 @@ module.exports = {
       `^(${own("plugins/preset/dev-workspace")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$)`,
     ),
     b(
+      "plugin-mermaid-boundary",
+      "^plugins/renderer/mermaid/",
+      `^(${own("plugins/renderer/mermaid")}|${API}|packages/contracts/renderer/src/index\\.ts$|${NM}(@happy-dom/global-registrator|mermaid)($|/))`,
+    ),
+    b(
+      "plugin-likec4-boundary",
+      "^plugins/renderer/likec4/",
+      `^(${own("plugins/renderer/likec4")}|${API}|packages/contracts/renderer/src/index\\.ts$|${NM}likec4($|/))`,
+    ),
+    b(
+      "plugin-archify-boundary",
+      "^plugins/renderer/archify/",
+      `^(${own("plugins/renderer/archify")}|${API}|packages/contracts/(renderer|operations)/src/index\\.ts$|(?:node:)?(fs|path|os|child_process|url)$)`,
+    ),
+    b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|plugins/(storage/postgres|data/graph|platform/operations|interface/cli)/src/index\\.ts$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/postgres|data/graph|platform/operations|interface/cli|renderer/mermaid|renderer/likec4|renderer/archify)/src/index\\.ts$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(
@@ -88,7 +103,7 @@ module.exports = {
   options: {
     tsPreCompilationDeps: true,
     doNotFollow: { path: "node_modules" },
-    exclude: { path: "^(node_modules/|\\.git/)" },
+    exclude: { path: "^(node_modules/|\\.git/|vendor/)" },
     tsConfig: { fileName: "tsconfig.json" },
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types"] },
   },

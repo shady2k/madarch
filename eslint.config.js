@@ -26,7 +26,7 @@ const strictTs = {
   ],
 };
 export default [
-  { ignores: ["node_modules/**"] },
+  { ignores: ["node_modules/**", "vendor/**"] },
   {
     files: ["**/*.{js,jsx,cjs,mjs,ts,tsx,mts,cts}"],
     linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: "error" },
