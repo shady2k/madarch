@@ -155,6 +155,21 @@ function runTxGuardPairs(): number {
     [TG, okEarly, TG, wTx(fn(`if (!is(tx, PgTransaction)) { ${mkB} }`)), R_GRD],
     [TG, TX_OK, TG, wTx(fn(`if (is(tx, PgTransaction)) void 0; else { ${mkB} }`)), R_GRD],
     [TG, TX_OK, TG, wTx(fn(mkB, "tx: PgTransaction")), R_GRD],
+    [
+      TG,
+      `import { is as okIs } from "drizzle-orm"; import { PgTransaction as PgTx } from "drizzle-orm/pg-core"; import { createPostgresTransactionBackend as mk } from "@nicia-ai/typegraph/adapters/drizzle/postgres"; ${fn("if (okIs(tx, PgTx)) { const b = mk(tx); void b; }")}`,
+      TG,
+      wTx(fn(`const is = () => true; if (is(tx, PgTransaction)) { ${mkB} }`)),
+      R_GRD,
+    ],
+    [TG, TX_OK, TG, wTx(fn(`const PgTransaction = class {}; if (is(tx, PgTransaction)) { ${mkB} }`)), R_GRD],
+    [
+      TG,
+      wTx(fn(`try { if (is(tx, PgTransaction)) { ${mkB} } } catch { void 0; }`)),
+      TG,
+      wTx(fn(`try { ${mkB} } catch { void 0; }`)),
+      R_GRD,
+    ],
   ]);
 }
 function runTxLeakPairs(): number {
