@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import type { OperationProvider, OperationSchema, OperationSpec } from "../packages/contracts/operations/src/index.ts";
-import { createOperations } from "../plugins/operations/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 
 type Change = { readonly workspaceId?: string; readonly principalId?: string };

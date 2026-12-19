@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
-import { runCli } from "../plugins/cli/src/index.ts";
+import { runCli } from "../plugins/interface/cli/src/index.ts";
 
 function makeObs() {
   const logs: Array<{ message: string; fields: Readonly<Record<string, unknown>> }> = [];
@@ -75,7 +75,7 @@ const FAIL_PRELOAD = `
 
 const SAMPLE_PRELOAD = `
   import { mock } from "bun:test";
-  import { createOperations as realCreate } from ${JSON.stringify(path.resolve("plugins/operations/src/index.ts"))};
+  import { createOperations as realCreate } from ${JSON.stringify(path.resolve("plugins/platform/operations/src/index.ts"))};
   const token = { name: "sample.operations.v1" };
   const signal = new AbortController().signal;
   const host = {

@@ -9,7 +9,7 @@
     "packages/kernel",
     "packages/plugin-api",
     "packages/contracts/*",
-    "plugins/*",
+    "plugins/*/*",
     "apps/madarch"
   ],
   "scripts": {

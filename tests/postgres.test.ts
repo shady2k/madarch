@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { storage } from "../packages/contracts/storage/src/index.ts";
 import type { Storage } from "../packages/contracts/storage/src/index.ts";
-import { createPostgres } from "../plugins/postgres/src/index.ts";
+import { createPostgres } from "../plugins/storage/postgres/src/index.ts";
 
 void test("empty start without DSN is live, not ready, and stops cleanly", async () => {
   const kernel = createKernel();

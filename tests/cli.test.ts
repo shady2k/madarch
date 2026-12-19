@@ -5,8 +5,8 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import type { OperationProvider } from "../packages/contracts/operations/src/index.ts";
-import { createOperations } from "../plugins/operations/src/index.ts";
-import { cli, createCli, runCli } from "../plugins/cli/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { cli, createCli, runCli } from "../plugins/interface/cli/src/index.ts";
 
 type AccessChange = { readonly workspaceId?: string; readonly principalId?: string };
 type Binding = { readonly token: ServiceToken<OperationProvider>; readonly owner: string; readonly prefix: string };

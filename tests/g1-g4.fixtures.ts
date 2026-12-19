@@ -7,11 +7,11 @@ import * as H from "./harness.ts";
 
 const K = "packages/kernel/src";
 const [B, HL, API] = [`${K}/bootstrap.ts`, `${K}/health.ts`, "packages/plugin-api/src/index.ts"];
-const [PLG, APP, KP] = ["plugins/demo/src/index.ts", "apps/madarch/src/main.ts", "packages/kernel/package.json"];
+const [PLG, APP, KP] = ["plugins/data/demo/src/index.ts", "apps/madarch/src/main.ts", "packages/kernel/package.json"];
 const [K_TSX, PLG_TSX, PLG_JSX, APP_TSX] = [
   `${K}/view.tsx`,
-  "plugins/demo/src/view.tsx",
-  "plugins/postgres/src/view.jsx",
+  "plugins/data/demo/src/view.tsx",
+  "plugins/storage/postgres/src/view.jsx",
   "apps/madarch/src/view.tsx",
 ];
 const BK = "export function createKernel(): void {}";
@@ -199,11 +199,11 @@ function runBoundaryExtPairs(): number {
     [hx]: 'import { B } from "./bootstrap.tsx";\nexport const H = () => <B />;\n',
   };
   const dcPlg = ["--config", ".dependency-cruiser.cjs", "--output-type", "json", "plugins"];
-  const [ma, mb] = ["plugins/postgres/src/a.mjs", "plugins/typegraph/src/b.mjs"];
+  const [ma, mb] = ["plugins/storage/postgres/src/a.mjs", "plugins/data/graph/src/b.mjs"];
   const mjsOk = { [API]: "export {};\n", [ma]: "export const a = 1;\n", [mb]: "export const b = 2;\n" };
   const mjsBad = {
     [API]: "export {};\n",
-    [ma]: 'import { b } from "../../typegraph/src/b.mjs";\nexport const a = b;\n',
+    [ma]: 'import { b } from "../../../data/graph/src/b.mjs";\nexport const a = b;\n',
     [mb]: "export const b = 2;\n",
   };
   return (

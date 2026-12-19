@@ -16,8 +16,8 @@ const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
 const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
 const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
 const [CG, CO, APP] = ["packages/contracts/graph", "packages/contracts/operations", "apps/madarch"];
-const [PG, TG, OP] = ["plugins/postgres", "plugins/typegraph", "plugins/operations"];
-const CLI = "plugins/cli";
+const [PG, TG, OP] = ["plugins/storage/postgres", "plugins/data/graph", "plugins/platform/operations"];
+const CLI = "plugins/interface/cli";
 const K_EX = {
   entry: `${K}/src/bootstrap.ts`,
   exports: { ".": "./src/bootstrap.ts" },
@@ -77,6 +77,7 @@ export function packageDirOf(rel: string): string | null {
   if (!isProductPath(rel)) return null;
   const p = rel.split("/");
   if (p[0] === "packages" && p[1] === "contracts") return p.length >= 4 ? p.slice(0, 3).join("/") : null;
+  if (p[0] === "plugins") return p.length >= 4 ? p.slice(0, 3).join("/") : null;
   return p.length >= 3 ? p.slice(0, 2).join("/") : null;
 }
 const dirOrUnknown = (p: string): string => packageDirOf(p) ?? "__unknown__";

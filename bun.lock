@@ -47,7 +47,7 @@
     "packages/plugin-api": {
       "name": "@madarch/plugin-api",
     },
-    "plugins/cli": {
+    "plugins/interface/cli": {
       "name": "@madarch/plugin-cli",
       "dependencies": {
         "@madarch/contract-operations": "workspace:*",
@@ -55,14 +55,14 @@
         "commander": "14.0.2",
       },
     },
-    "plugins/operations": {
+    "plugins/platform/operations": {
       "name": "@madarch/plugin-operations",
       "dependencies": {
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
-    "plugins/postgres": {
+    "plugins/storage/postgres": {
       "name": "@madarch/plugin-postgres",
       "dependencies": {
         "@madarch/contract-storage": "workspace:*",
@@ -121,11 +121,11 @@
 
     "@madarch/plugin-api": ["@madarch/plugin-api@workspace:packages/plugin-api"],
 
-    "@madarch/plugin-cli": ["@madarch/plugin-cli@workspace:plugins/cli"],
+    "@madarch/plugin-cli": ["@madarch/plugin-cli@workspace:plugins/interface/cli"],
 
-    "@madarch/plugin-operations": ["@madarch/plugin-operations@workspace:plugins/operations"],
+    "@madarch/plugin-operations": ["@madarch/plugin-operations@workspace:plugins/platform/operations"],
 
-    "@madarch/plugin-postgres": ["@madarch/plugin-postgres@workspace:plugins/postgres"],
+    "@madarch/plugin-postgres": ["@madarch/plugin-postgres@workspace:plugins/storage/postgres"],
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.7", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3", "@emnapi/runtime": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3" } }, "sha512-zJccwplOAbgfZju95IUHazLnx9RAPtPN2YGJXI6UbrgeaR9QfPjGrQL6ERkSAtnVCA4Q+83ApGyaX5zdpCaKkQ=="],
 

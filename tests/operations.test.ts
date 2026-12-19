@@ -8,7 +8,7 @@ import type {
   OperationSchema as S,
   OperationSpec,
 } from "../packages/contracts/operations/src/index.ts";
-import { createOperations } from "../plugins/operations/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 
 type Change = { readonly workspaceId?: string; readonly principalId?: string };

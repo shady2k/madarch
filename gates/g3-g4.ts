@@ -4,6 +4,9 @@ import * as P from "./policy.ts";
 import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
 
+const PG = "plugins/storage/postgres";
+const TG = "plugins/data/graph";
+
 const SQL_RE =
   /\b(SELECT\s+[\s\S]+?\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|(?:CREATE|DROP|ALTER)\s+(?:TABLE|INDEX|VIEW)|MERGE\s+INTO|TRUNCATE\s+TABLE|PRAGMA\s+\w+)\b/i;
 const DOMAIN_RE = /\b(task|tracker|issue|commit|wiki|milestone|beads|backlog|sprint|pullrequest)\b/i;
@@ -58,7 +61,7 @@ const matchesResolved = (c: Ctx, spec: string, res: string | null): boolean =>
 function isAllowedStorageImport(c: Ctx, n: ts.Node, spec: string, res: string | null): boolean {
   if (!ts.isImportDeclaration(n) || !matchesResolved(c, spec, res)) return false;
   if (P.isStorageSpecAllowed(c.pkgDir, spec)) return true;
-  if (c.pkgDir !== "plugins/typegraph") return false;
+  if (c.pkgDir !== TG) return false;
   const want = Object.hasOwn(P.TG_DRIZZLE_NAMED, spec) ? P.TG_DRIZZLE_NAMED[spec] : undefined;
   return want !== undefined && hasOnlyNamed(n, want);
 }
@@ -147,12 +150,12 @@ export function runG3G4(root: string): Violation[] {
     const visit = (n: ts.Node): void => {
       checkStorage(ctx, n);
       checkBunSql(sf, n, out);
-      if (pkgDir !== "plugins/postgres") checkSqlLit(sf, n, out);
+      if (pkgDir !== PG) checkSqlLit(sf, n, out);
       if (inCore) checkDomain(sf, n, out);
       ts.forEachChild(n, visit);
     };
     visit(sf);
-    if (pkgDir === "plugins/typegraph") checkTxBoundary(sf, out);
+    if (pkgDir === TG) checkTxBoundary(sf, out);
   }
   return out;
 }

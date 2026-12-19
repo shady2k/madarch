@@ -6,7 +6,7 @@ import * as H from "./harness.ts";
 const ml = (n: number): string =>
   Array.from({ length: n }, (_, i) => `export const v${String(i)} = ${String(i)};`).join("\n") + "\n";
 const jsx = (n: number): string => `export const V = () => <Box />;\n${n > 1 ? ml(n - 1) : ""}`;
-const [API, K, PA] = ["packages/plugin-api/src", "packages/kernel/src", "plugins/a/src"];
+const [API, K, PA] = ["packages/plugin-api/src", "packages/kernel/src", "plugins/data/a/src"];
 const [PKG, CI, DC] = ["packages/plugin-api/package.json", ".github/workflows/check.yml", ".dependency-cruiser.cjs"];
 const [ES, L] = ["eslint.config.js", "gates/limits.json"];
 const K920 =
@@ -43,7 +43,7 @@ function runG5Pairs(): number {
   const attacks: Array<[Record<string, string>, string, string, Record<string, string>?]> = [
     [{ [CI]: "name: x\n" }, "G5/ci-weakened", CI],
     [rep(L, "180", "200"), "G5/limit-raised", L, rep(L, "180", "170")],
-    [rep(L, '"plugins/*": [],', '"plugins/*": [], "plugins/x": ["pg"],'), "G5/limit-raised", L],
+    [rep(L, '"plugins/*/*": [],', '"plugins/*/*": [], "plugins/data/x": ["pg"],'), "G5/limit-raised", L],
     [rep(ES, "node_modules/**", 'node_modules/**", "packages/**'), "G5/scope-excluded", ES],
     [rep(DC, 'err("no-circular", {}, { circular: true }),', ""), "G5/rule-weakened", DC],
     [{ "tests/run-fixtures.ts": "// w\n" }, "G5/fixture-weakened", "tests/run-fixtures.ts"],

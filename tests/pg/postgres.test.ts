@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import type { Storage } from "../../packages/contracts/storage/src/index.ts";
-import { createPostgres } from "../../plugins/postgres/src/index.ts";
+import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 
 const PG_URL = process.env.MADARCH_TEST_PG_URL ?? "";
 if (!PG_URL) throw new Error("MADARCH_TEST_PG_URL is required for PostgreSQL tests");

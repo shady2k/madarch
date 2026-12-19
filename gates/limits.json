@@ -10,10 +10,10 @@
     "packages/contracts/storage": 80,
     "packages/contracts/graph": 180,
     "packages/contracts/operations": 100,
-    "plugins/postgres": 450,
-    "plugins/typegraph": 1150,
-    "plugins/operations": 400,
-    "plugins/cli": 300
+    "plugins/storage/postgres": 450,
+    "plugins/data/graph": 1150,
+    "plugins/platform/operations": 400,
+    "plugins/interface/cli": 300
   },
   "kernelFileLimits": {
     "bootstrap.ts": 80,
@@ -43,11 +43,11 @@
     "packages/contracts/graph": [],
     "packages/contracts/operations": [],
     "packages/kernel": ["@deepseek-ai/cordis@4.2.1"],
-    "plugins/*": [],
-    "plugins/postgres": ["pg@8.23.1", "drizzle-orm@0.45.4"],
-    "plugins/typegraph": ["@nicia-ai/typegraph@0.76.0", "drizzle-orm@0.45.4", "zod@4.6.7"],
-    "plugins/operations": [],
-    "plugins/cli": ["commander@14.0.2"],
+    "plugins/*/*": [],
+    "plugins/storage/postgres": ["pg@8.23.1", "drizzle-orm@0.45.4"],
+    "plugins/data/graph": ["@nicia-ai/typegraph@0.76.0", "drizzle-orm@0.45.4", "zod@4.6.7"],
+    "plugins/platform/operations": [],
+    "plugins/interface/cli": ["commander@14.0.2"],
     "apps/madarch": [],
     "rootDev": [
       "@eslint/js@9.39.2",

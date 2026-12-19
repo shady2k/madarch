@@ -28,10 +28,10 @@ function runPackageLimitPairs(): number {
     ["packages/contracts/storage", 80, ".d.ts"],
     ["packages/contracts/graph", 180, ".ts"],
     ["packages/contracts/operations", 100, ".ts"],
-    ["plugins/postgres", 450, ".sql"],
-    ["plugins/typegraph", 1150, ".ts"],
-    ["plugins/operations", 400, ".ts"],
-    ["plugins/cli", 300, ".ts"],
+    ["plugins/storage/postgres", 450, ".sql"],
+    ["plugins/data/graph", 1150, ".ts"],
+    ["plugins/platform/operations", 400, ".ts"],
+    ["plugins/interface/cli", 300, ".ts"],
   ];
   const cs = "packages/contracts/storage";
   const n = pkgs.reduce(
@@ -43,17 +43,21 @@ function runPackageLimitPairs(): number {
     n +
     man +
     g6Pair(
-      { "plugins/postgres/src/m.sql": sql(2) },
-      { "plugins/typegraph/src/m.sql": sql(2) },
+      { "plugins/storage/postgres/src/m.sql": sql(2) },
+      { "plugins/data/graph/src/m.sql": sql(2) },
       "G6/unsupported-format",
-      "plugins/typegraph/src/m.sql",
+      "plugins/data/graph/src/m.sql",
     )
   );
 }
 function runClosedDepPairs(): number {
-  const [pgP, tgP, opP, cliP, evP] = "postgres,typegraph,operations,cli,evil"
-    .split(",")
-    .map((p) => `plugins/${p}/package.json`) as [string, string, string, string, string];
+  const [pgP, tgP, opP, cliP, evP] = [
+    "plugins/storage/postgres/package.json",
+    "plugins/data/graph/package.json",
+    "plugins/platform/operations/package.json",
+    "plugins/interface/cli/package.json",
+    "plugins/data/evil/package.json",
+  ];
   const rootPkg = H.copyBase({})["package.json"] ?? "{}";
   const rows: Array<[string, string, string]> = [
     [pgP, dep({ "@madarch/contract-storage": "workspace:*" }), dep({ "@madarch/kernel": "workspace:*" })],
