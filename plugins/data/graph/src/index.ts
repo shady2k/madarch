@@ -1,24 +1,7 @@
 import type { Plugin } from "@madarch/plugin-api";
 import { graph } from "@madarch/contract-graph";
-import type { ApplyOutcome, Change, Graph, Justification, Page, Scope, SupportChange } from "@madarch/contract-graph";
+import type { Change, Graph, GraphStorage, Justification, Page, Scope, SupportChange } from "@madarch/contract-graph";
 
-/** A transaction serializes access to one graph and commits state and receipts together. */
-export interface GraphTransaction {
-  load(): Promise<readonly Justification[]>;
-  save(items: readonly Justification[]): Promise<void>;
-  receipt(requestId: string): Promise<string | undefined>;
-  record(requestId: string, payload: string): Promise<void>;
-}
-/** Each graphId has serializable transactions. State and request receipts commit atomically;
- * failed work and cancellation before commit roll back. A lost commit confirmation returns unknown.
- * A read is isolated to the supplied scope and observes only committed data. */
-export interface GraphStorage {
-  transaction(scope: Scope, signal: AbortSignal, work: (tx: GraphTransaction) => Promise<void>): Promise<ApplyOutcome>;
-  read(scope: Scope, signal: AbortSignal): Promise<readonly Justification[]>;
-}
-
-/** Providers serialize transactions per graphId, and atomically persist all writes and receipts.
- * Failed or aborted work rolls back; lost commit confirmation is unknown. Reads are scoped. */
 function validateDate(value: string | undefined): void {
   if (!value || !Number.isFinite(Date.parse(value))) throw new Error("Invalid justification");
 }

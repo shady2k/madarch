@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { graph, type Graph, type Justification, type Scope } from "../packages/contracts/graph/src/index.ts";
-import { createGraph, type GraphStorage } from "../plugins/data/graph/src/index.ts";
+import {
+  graph,
+  type Graph,
+  type Justification,
+  type GraphStorage,
+  type Scope,
+} from "../packages/contracts/graph/src/index.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
 import type { PluginContext } from "../packages/plugin-api/src/index.ts";
 
 const scope: Scope = { graphId: "g", subject: "s", revision: "1" };

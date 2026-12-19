@@ -36,6 +36,20 @@ export interface Page {
 export interface ApplyOutcome {
   readonly outcome: "rolled_back" | "committed" | "unknown";
 }
+/** A serializable transaction for a single graph. */
+export interface GraphTransaction {
+  load(): Promise<readonly Justification[]>;
+  save(items: readonly Justification[]): Promise<void>;
+  receipt(requestId: string): Promise<string | undefined>;
+  record(requestId: string, payload: string): Promise<void>;
+}
+/** Implementations serialize per graph and commit data and receipts atomically.
+ * Cancellation before commit rolls back; loss of commit confirmation returns unknown.
+ * Reads enforce scope and see only committed data. */
+export interface GraphStorage {
+  transaction(scope: Scope, signal: AbortSignal, work: (tx: GraphTransaction) => Promise<void>): Promise<ApplyOutcome>;
+  read(scope: Scope, signal: AbortSignal): Promise<readonly Justification[]>;
+}
 export interface Graph {
   /** Before COMMIT is passed to the driver, cancellation rolls back and returns { outcome: "rolled_back" }.
    * Confirmed commit returns { outcome: "committed" }. If confirmation is lost after COMMIT is sent,
