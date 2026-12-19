@@ -2,59 +2,38 @@ import type { OperationDescriptor } from "@madarch/contract-operations";
 import {
   alert,
   element,
-  record,
   type Renderer,
   type UiComponentContext,
   type UiComponentNode,
   type UiComponentRender,
-  type UiDataBinding,
+  type UiFramework,
   type UiPageDefinition,
+  type UiReactComponent,
+  type UiReactPageComponent,
   type UiSlots,
 } from "@madarch/contract-ui";
+import { resolveBinding } from "./binding.ts";
+import { mountReactComponent, mountReactPage } from "./react-mount.tsx";
 
 const MAX_COMPOSE_DEPTH = 16;
+
+export interface ComponentEntry {
+  readonly render: UiComponentRender | UiReactComponent;
+  readonly framework: UiFramework;
+}
 
 export interface PageEntry {
   readonly page: UiPageDefinition;
   readonly render?: UiSlots["page.v1"];
+  readonly framework?: UiFramework;
 }
 
 interface ComposeEnv {
-  readonly components: ReadonlyMap<string, UiComponentRender>;
+  readonly components: ReadonlyMap<string, ComponentEntry>;
   readonly renderBlock: Renderer;
   readonly operations: readonly OperationDescriptor[];
   readonly invoke: UiComponentContext["invoke"];
   readonly signal: AbortSignal;
-}
-
-const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
-function selectPath(value: unknown, path?: string): unknown {
-  if (!path) return value;
-  let current: unknown = value;
-  for (const part of path.split(".")) {
-    if (!part || UNSAFE_KEYS.has(part)) return undefined;
-    const obj = record(current);
-    if (!obj || !Object.hasOwn(obj, part)) return undefined;
-    current = obj[part];
-  }
-  return current;
-}
-
-async function resolveBinding(
-  binding: UiDataBinding,
-  env: ComposeEnv,
-  signal: AbortSignal,
-): Promise<{ readonly data?: unknown; readonly error?: string }> {
-  if (!env.operations.some((op) => op.name === binding.operation)) {
-    return { error: "Component data unavailable." };
-  }
-  try {
-    const raw = await env.invoke(binding.operation, binding.input ?? {}, signal);
-    return { data: selectPath(raw, binding.select) };
-  } catch {
-    return { error: "Component data unavailable." };
-  }
 }
 
 function wrapAlert(node: UiComponentNode, message: string): HTMLElement {
@@ -94,6 +73,8 @@ function buildContext(
 ): UiComponentContext {
   const next = new Set(active);
   next.add(node.instanceId);
+  const renderComponent: UiComponentContext["renderComponent"] = (child, sig) =>
+    renderNode(child, env, sig ?? signal, depth + 1, next);
   return {
     instanceId: node.instanceId,
     componentId: node.componentId,
@@ -101,7 +82,7 @@ function buildContext(
     invoke: env.invoke,
     signal,
     renderBlock: env.renderBlock,
-    renderComponent: (child, childSignal) => renderNode(child, env, childSignal ?? signal, depth + 1, next),
+    renderComponent,
     ...(resolved.data !== undefined ? { data: resolved.data } : {}),
     ...(node.props !== undefined ? { props: node.props } : {}),
     ...(resolved.children !== undefined ? { children: resolved.children } : {}),
@@ -109,12 +90,16 @@ function buildContext(
 }
 
 async function invokeComponent(
-  render: UiComponentRender,
+  entry: ComponentEntry,
   node: UiComponentNode,
   ctx: UiComponentContext,
 ): Promise<HTMLElement> {
   try {
-    return tagInstance(await render(ctx), node);
+    const el =
+      entry.framework === "react"
+        ? mountReactComponent(entry.render as UiReactComponent, ctx)
+        : await (entry.render as UiComponentRender)(ctx);
+    return tagInstance(el, node);
   } catch {
     return wrapAlert(node, `Component failed: ${node.componentId}`);
   }
@@ -127,7 +112,7 @@ async function prepareResolved(
   depth: number,
   active: ReadonlySet<string>,
 ): Promise<{ readonly data?: unknown; readonly children?: readonly HTMLElement[]; readonly error?: string }> {
-  const bound = node.binding ? await resolveBinding(node.binding, env, signal) : {};
+  const bound = node.binding ? await resolveBinding(node.binding, env.operations, env.invoke, signal) : {};
   if (bound.error) return { error: bound.error };
   const children = await renderChildren(node, env, signal, depth, active);
   return {
@@ -146,24 +131,31 @@ export async function renderNode(
   if (depth > MAX_COMPOSE_DEPTH || active.has(node.instanceId)) {
     return wrapAlert(node, "Component nesting limit reached.");
   }
-  const render = env.components.get(node.componentId);
-  if (!render) return wrapAlert(node, `Component unavailable: ${node.componentId}`);
+  const entry = env.components.get(node.componentId);
+  if (!entry) return wrapAlert(node, `Component unavailable: ${node.componentId}`);
   const resolved = await prepareResolved(node, env, signal, depth, active);
   if (resolved.error) return wrapAlert(node, resolved.error);
-  return invokeComponent(render, node, buildContext(node, env, signal, depth, active, resolved));
+  return invokeComponent(entry, node, buildContext(node, env, signal, depth, active, resolved));
 }
+
+type DomPageRender = (
+  p: UiPageDefinition,
+  r: UiComponentContext["renderComponent"],
+) => HTMLElement | Promise<HTMLElement>;
 
 export async function renderPage(entry: PageEntry, env: ComposeEnv): Promise<HTMLElement> {
   const renderChild: UiComponentContext["renderComponent"] = (node, sig) => renderNode(node, env, sig ?? env.signal);
   if (entry.render) {
-    const custom = await entry.render(entry.page, renderChild);
+    const custom =
+      entry.framework === "react"
+        ? mountReactPage(entry.render as UiReactPageComponent, entry.page, renderChild)
+        : await (entry.render as DomPageRender)(entry.page, renderChild);
     custom.dataset.pageId = entry.page.id;
     return custom;
   }
   const container = element("div", undefined, "ui-page");
   container.dataset.pageId = entry.page.id;
   if (entry.page.title) container.append(element("h1", entry.page.title));
-  const nodes = await Promise.all(entry.page.nodes.map((node) => renderNode(node, env)));
-  container.append(...nodes);
+  container.append(...(await Promise.all(entry.page.nodes.map((node) => renderNode(node, env)))));
   return container;
 }

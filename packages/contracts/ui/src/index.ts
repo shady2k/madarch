@@ -71,6 +71,16 @@ export interface UiComponentContext {
   readonly props?: Readonly<Record<string, unknown>>;
   readonly children?: readonly HTMLElement[];
 }
+export type UiFramework = "dom" | "react";
+export interface UiReactComponentProps {
+  readonly context: UiComponentContext;
+}
+export type UiReactComponent = (props: UiReactComponentProps) => unknown;
+export interface UiReactPageProps {
+  readonly page: UiPageDefinition;
+  readonly renderComponent: UiComponentContext["renderComponent"];
+}
+export type UiReactPageComponent = (props: UiReactPageProps) => unknown;
 export type UiComponentRender = (context: UiComponentContext) => HTMLElement | Promise<HTMLElement>;
 export interface UiSlots {
   readonly home: (page: HomePage) => HTMLElement | Promise<HTMLElement>;
@@ -81,19 +91,40 @@ export interface UiSlots {
   readonly relations: (panel: RelationPanel) => HTMLElement;
   readonly onboarding: (page: OnboardingPage) => Promise<HTMLElement>;
   readonly "renderer.v1": (format: string, source: string, renderBlock: Renderer) => HTMLElement;
-  readonly "component.v1": UiComponentRender;
-  readonly "page.v1": (
-    page: UiPageDefinition,
-    renderComponent: UiComponentContext["renderComponent"],
-  ) => HTMLElement | Promise<HTMLElement>;
+  readonly "component.v1": UiComponentRender | UiReactComponent;
+  readonly "page.v1":
+    | ((
+        page: UiPageDefinition,
+        renderComponent: UiComponentContext["renderComponent"],
+      ) => HTMLElement | Promise<HTMLElement>)
+    | UiReactPageComponent;
+  readonly "theme.v1": () => string;
 }
 type LegacySlot = "home" | "navigation" | "tabs" | "collection" | "object" | "relations" | "onboarding";
 type UiSlot = keyof UiSlots;
 export type UiModule =
   | { [K in LegacySlot]: { readonly slot: K; readonly entry: string } }[LegacySlot]
   | { readonly slot: "renderer.v1"; readonly entry: string; readonly formats: readonly string[] }
-  | { readonly slot: "component.v1"; readonly entry: string; readonly componentId: string }
-  | { readonly slot: "page.v1"; readonly pageId: string; readonly page: UiPageDefinition; readonly entry?: string };
+  | {
+      readonly slot: "component.v1";
+      readonly entry: string;
+      readonly componentId: string;
+      readonly framework?: UiFramework;
+    }
+  | {
+      readonly slot: "page.v1";
+      readonly pageId: string;
+      readonly page: UiPageDefinition;
+      readonly entry?: string;
+      readonly framework?: UiFramework;
+    }
+  | {
+      readonly slot: "theme.v1";
+      readonly themeId: string;
+      readonly cssEntry?: string;
+      readonly css?: string;
+      readonly entry?: string;
+    };
 export type UiToken = ServiceToken<UiModule>;
 export interface UiContribution {
   readonly slot: UiSlot;
@@ -102,6 +133,8 @@ export interface UiContribution {
   readonly componentId?: string;
   readonly pageId?: string;
   readonly page?: UiPageDefinition;
+  readonly framework?: UiFramework;
+  readonly themeId?: string;
 }
 
 export function uiPlugin(token: UiToken, module: UiModule): Plugin {

@@ -1,3 +1,9 @@
+import { PLATFORM_IMPORT_MAP } from "./platform.ts";
+
+const importMapJson = JSON.stringify({ imports: PLATFORM_IMPORT_MAP });
+
+export const importMapHash = new Bun.CryptoHasher("sha256").update(importMapJson).digest("base64");
+
 export const shell = `
 <!doctype html>
 <html lang="en">
@@ -7,6 +13,7 @@ export const shell = `
     <title>madarch Workspace</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/web.css" />
+    <script type="importmap">${importMapJson}</script>
     <script type="module" src="/workspace.js"></script>
   </head>
   <body>

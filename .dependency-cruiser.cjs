@@ -20,6 +20,11 @@ module.exports = {
       { pathNot: "^$1/", dependencyTypes: ["local"], dependencyTypesNot: ["aliased"] },
     ),
     b("plugin-api-isolated", "^packages/plugin-api/", `^${own("packages/plugin-api")}`),
+    b(
+      "ui-primitives-boundary",
+      "^packages/ui-primitives/",
+      `^(${own("packages/ui-primitives")}|${NM}(react|react-dom|@radix-ui/[^/]+|lucide-react)($|/))`,
+    ),
     b("contracts-only-plugin-api", "^packages/contracts/((?!ui/)[^/]+)/", `^(${own("packages/contracts/$1")}|${API})`),
     b(
       "ui-contract-boundary",
@@ -114,7 +119,7 @@ module.exports = {
     b(
       "web-boundary",
       "^plugins/interface/web/",
-      `^(${own("plugins/interface/web")}|${API}|packages/contracts/(operations|ui)/src/index\\.ts$)`,
+      `^(${own("plugins/interface/web")}|${API}|packages/contracts/(operations|ui)/src/index\\.ts$|packages/ui-primitives/src/index\\.ts$|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$)`,
     ),
     b(
       "ui-view-boundary",
@@ -144,7 +149,7 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph)|data/graph|data/graph-operations|platform/(operations|workspace|marketplace|fill)|fill/(repo|markdown|db-schema)|interface/(cli|web|mcp)|nav/sidebar|ui/(space-switcher|search|tabs|provenance-badge)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify)|entity/(task|requirement|use-case|milestone|adr|diagram|component|service|repository|directory|file|module|symbol|database|table)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path)$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph)|data/graph|data/graph-operations|platform/(operations|workspace|marketplace|fill)|fill/(repo|markdown|db-schema)|interface/(cli|web|mcp)|nav/sidebar|ui/(space-switcher|search|tabs|provenance-badge|theme-default)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify)|entity/(task|requirement|use-case|milestone|adr|diagram|component|service|repository|directory|file|module|symbol|database|table)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path)$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(
