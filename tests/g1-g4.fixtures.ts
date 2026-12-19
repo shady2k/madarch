@@ -72,6 +72,13 @@ const G34: Row[] = [
     "G3/no-sql-literal",
   ],
   [
+    PLG,
+    'let label = ""; label = "Update " + section + " settings";',
+    PLG,
+    'let q = ""; q = "UPDATE " + table + " SET a = 1";',
+    "G3/no-sql-literal",
+  ],
+  [
     PLG_TSX,
     'export const V = () => <Box label={"hi " + "all"} />;',
     PLG_TSX,

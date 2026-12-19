@@ -86,6 +86,11 @@ export function assertKnip(r: BinResult, file: string, sym: string): boolean {
   if (r.status !== 1 || !ok) throw new Error(`knip ${sym} in ${file}: ${r.stdout}`);
   return true;
 }
+export function assertKnipFile(r: BinResult, file: string): boolean {
+  const rep = JSON.parse(r.stdout) as { files?: string[] };
+  if (r.status !== 1 || !rep.files?.includes(file)) throw new Error(`knip file ${file}: ${r.stdout}`);
+  return true;
+}
 export function initGitBase(dir: string, headFiles: Record<string, string>): string {
   const git = (...a: string[]): string => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" }).trim();
   git("init", "-q");
