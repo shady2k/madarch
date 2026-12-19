@@ -12,10 +12,9 @@ export interface Justification {
   readonly validFrom: string;
   readonly revokedAt?: string;
 }
-export interface SupportChange {
-  readonly action: "support" | "revoke";
-  readonly justification: Justification;
-}
+export type SupportChange =
+  | { readonly action: "support"; readonly id: string; readonly fact: unknown; readonly validFrom: string }
+  | { readonly action: "revoke"; readonly id: string; readonly revokedAt: string };
 export interface Change {
   readonly kind: string;
   readonly value: unknown;
@@ -36,14 +35,14 @@ export interface Page {
 export interface ApplyOutcome {
   readonly outcome: "rolled_back" | "committed" | "unknown";
 }
-/** A serializable transaction for a single graph. */
+/** A serializable transaction for a single graph with addressable batch I/O. */
 export interface GraphTransaction {
-  load(): Promise<readonly Justification[]>;
-  save(items: readonly Justification[]): Promise<void>;
+  getByIds(ids: readonly string[]): Promise<readonly Justification[]>;
+  upsert(items: readonly Justification[]): Promise<void>;
   receipt(requestId: string): Promise<string | undefined>;
   record(requestId: string, payload: string): Promise<void>;
 }
-/** Implementations serialize per graph and commit data and receipts atomically.
+/** Implementations serialize per graph and commit changed justifications and one receipt atomically.
  * Cancellation before commit rolls back; loss of commit confirmation returns unknown.
  * Reads enforce scope and see only committed data. */
 export interface GraphStorage {

@@ -2,60 +2,96 @@ import type { Plugin } from "@madarch/plugin-api";
 import { graph } from "@madarch/contract-graph";
 import type { Change, Graph, GraphStorage, Justification, Page, Scope, SupportChange } from "@madarch/contract-graph";
 
-function validateDate(value: string | undefined): void {
-  if (!value || !Number.isFinite(Date.parse(value))) throw new Error("Invalid justification");
+const SUPPORT_KEYS = new Set(["id", "fact", "validFrom"]);
+const REVOKE_KEYS = new Set(["id", "revokedAt"]);
+
+const rolledBack = (message: string): Error => Object.assign(new Error(message), { outcome: "rolled_back" as const });
+const cmpKey = ([a]: [string, unknown], [b]: [string, unknown]): number => (a < b ? -1 : a > b ? 1 : 0);
+
+function canonicalize(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((v) => (v === undefined ? "null" : canonicalize(v))).join(",")}]`;
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  const pairs = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(cmpKey)
+    .map(([k, v]) => `${JSON.stringify(k)}:${canonicalize(v)}`);
+  return `{${pairs.join(",")}}`;
+}
+
+function asRecord(value: unknown, allowed: ReadonlySet<string>): Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw rolledBack("Invalid justification");
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) if (!allowed.has(key)) throw rolledBack("Invalid justification");
+  return record;
+}
+
+function requireDate(value: unknown): string {
+  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) throw rolledBack("Invalid justification");
+  return value;
+}
+
+function requireId(value: unknown): string {
+  if (typeof value !== "string" || value.length === 0) throw rolledBack("Invalid justification");
+  return value;
 }
 
 function parseChange(change: Change): SupportChange {
-  if (change.kind !== "support" && change.kind !== "revoke") throw new Error("Unsupported graph change");
-  if (!change.value || typeof change.value !== "object") throw new Error("Invalid justification");
-  const value = change.value as Partial<Justification>;
-  if (!value.id) throw new Error("Invalid justification");
-  validateDate(value.validFrom);
-  if (change.kind === "support" && value.fact === undefined) throw new Error("Missing fact");
-  return { action: change.kind, justification: value as Justification };
+  if (change.kind === "support") {
+    const record = asRecord(change.value, SUPPORT_KEYS);
+    if (record.fact === undefined) throw rolledBack("Missing fact");
+    return { action: "support", id: requireId(record.id), fact: record.fact, validFrom: requireDate(record.validFrom) };
+  }
+  if (change.kind === "revoke") {
+    const record = asRecord(change.value, REVOKE_KEYS);
+    return { action: "revoke", id: requireId(record.id), revokedAt: requireDate(record.revokedAt) };
+  }
+  throw rolledBack("Unsupported graph change");
 }
 
-function applyChanges(items: readonly Justification[], changes: readonly SupportChange[]): Justification[] {
-  const next = [...items];
+function applyChanges(existing: readonly Justification[], changes: readonly SupportChange[]): Justification[] {
+  const state = new Map(existing.map((entry) => [entry.id, entry]));
+  const dirty = new Map<string, Justification>();
   for (const change of changes) {
-    const item = change.justification;
-    const index = next.findIndex((entry) => entry.id === item.id);
     if (change.action === "support") {
-      if (index !== -1) throw new Error("Support already exists");
-      next.push(item);
+      if (state.has(change.id)) throw rolledBack("Support already exists");
+      const next: Justification = { id: change.id, fact: change.fact, validFrom: change.validFrom };
+      state.set(change.id, next);
+      dirty.set(change.id, next);
     } else {
-      const previous = next[index];
-      if (!previous || previous.revokedAt || Date.parse(item.validFrom) < Date.parse(previous.validFrom))
-        throw new Error("Invalid retraction");
-      next[index] = { ...previous, revokedAt: item.validFrom };
+      const prev = state.get(change.id);
+      if (!prev || prev.revokedAt || Date.parse(change.revokedAt) < Date.parse(prev.validFrom))
+        throw rolledBack("Invalid retraction");
+      const next: Justification = { ...prev, revokedAt: change.revokedAt };
+      state.set(change.id, next);
+      dirty.set(change.id, next);
     }
   }
-  return next;
+  return [...dirty.values()];
 }
 
 function validateScope(scope: Scope): void {
-  if (!scope.graphId || !scope.subject || !scope.revision) throw new Error("Invalid graph scope");
+  if (!scope.graphId || !scope.subject || !scope.revision) throw rolledBack("Invalid graph scope");
 }
 
 function createBackend(storage: GraphStorage): Graph {
   return {
     async apply(scope, requestId, changes, signal) {
       validateScope(scope);
-      if (!requestId) throw new Error("Invalid graph request");
+      if (!requestId) throw rolledBack("Invalid graph request");
       if (signal.aborted) return { outcome: "rolled_back" };
       const parsed = changes.map(parseChange);
-      const payload = JSON.stringify(changes);
+      const payload = canonicalize(parsed);
+      const ids = [...new Set(parsed.map((c) => c.id))];
       return storage.transaction(scope, signal, async (tx) => {
         const prior = await tx.receipt(requestId);
         if (prior !== undefined) {
-          if (prior !== payload)
-            throw Object.assign(new Error("request conflict"), { outcome: "rolled_back" as const });
+          if (prior !== payload) throw rolledBack("request conflict");
           return;
         }
-        const next = applyChanges(await tx.load(), parsed);
+        const existing = ids.length > 0 ? await tx.getByIds(ids) : [];
+        const updated = applyChanges(existing, parsed);
         signal.throwIfAborted();
-        await tx.save(next);
+        if (updated.length > 0) await tx.upsert(updated);
         await tx.record(requestId, payload);
       });
     },

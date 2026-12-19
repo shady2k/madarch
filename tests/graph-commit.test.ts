@@ -116,7 +116,10 @@ async function runMode(mode: Mode) {
   const want = EXPECTED[mode];
   await c.kernel.start();
   await c.kernel.use(operations, async (ops) => {
-    const p = ops.invoke("graph.apply", { requestId: "1", changes: [{ kind: "node", value: { id: "1" } }] });
+    const p = ops.invoke("graph.apply", {
+      requestId: "1",
+      changes: [{ kind: "support", value: { id: "1", fact: "x", validFrom: "2026-01-01T00:00:00Z" } }],
+    });
     await c.entered.promise;
     c.revoke();
     c.resume.release();

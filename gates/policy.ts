@@ -92,7 +92,7 @@ const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, ext
   ...extra,
 }));
 export const POLICY_BY_DIR: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.dir, p]));
-export const POLICY_BY_NAME: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.name, p]));
+const POLICY_BY_NAME: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.name, p]));
 export const POLICY_BY_ENTRY: ReadonlyMap<string, PackagePolicy> = new Map(
   PACKAGES.flatMap((p) => (p.entry ? [[p.entry, p] as const] : [])),
 );

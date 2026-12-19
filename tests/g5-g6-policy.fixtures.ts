@@ -29,8 +29,8 @@ function runPackageLimitPairs(): number {
     ["packages/contracts/graph", 180, ".ts"],
     ["packages/contracts/operations", 100, ".ts"],
     ["plugins/storage/postgres", 450, ".sql"],
-    ["plugins/data/graph", 450, ".ts"],
-    ["plugins/data/graph-operations", 350, ".ts"],
+    ["plugins/data/graph", 180, ".ts"],
+    ["plugins/data/graph-operations", 340, ".ts"],
     ["plugins/platform/operations", 400, ".ts"],
     ["plugins/interface/cli", 300, ".ts"],
   ];

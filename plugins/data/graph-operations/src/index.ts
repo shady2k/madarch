@@ -1,8 +1,9 @@
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { graph, type ApplyOutcome, type Change, type Graph, type Query, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
-import { z } from "zod";
+import type { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
+import { DEFAULT_KINDS, makeApplySchema, readSchema } from "./schemas.ts";
 
 export const graphOperations: ServiceToken<OperationProvider> = { name: "graph.operations.v1" };
 
@@ -21,9 +22,9 @@ interface OpRuntime {
   readonly assertActive: () => void;
 }
 
-const DEFAULT_KINDS = ["node", "edge", "support", "revoke"] as const;
 const DEFAULT_MAX_CURSORS = 1024;
 const APPLY_OUTCOMES = new Set<string>(["rolled_back", "committed", "unknown"]);
+
 function extractOutcome(value: unknown): ApplyOutcome | undefined {
   if (typeof value !== "object" || value === null || !Object.hasOwn(value, "outcome")) return undefined;
   const { outcome } = value as { outcome?: unknown };
@@ -44,34 +45,6 @@ async function invokeApply(
   } catch (error) {
     return extractOutcome(error) ?? Object.freeze({ outcome: "unknown" as const });
   }
-}
-
-const readSchema = z
-  .object({
-    cursor: z.string().min(1).optional(),
-    limit: z.number().int().positive().max(1000).optional(),
-    asOf: z.iso.datetime({ offset: true }).optional(),
-  })
-  .strict();
-
-function makeApplySchema(allowedKinds: readonly string[]) {
-  if (!allowedKinds.length || allowedKinds.some((k) => !k.trim())) throw new Error("Invalid allowedKinds");
-  const kindSet = new Set(allowedKinds);
-  const changeSchema = z
-    .object({
-      kind: z
-        .string()
-        .min(1)
-        .refine((k) => kindSet.has(k), "Unknown change kind"),
-      value: z.unknown().refine((v) => v !== undefined, "Change value required"),
-    })
-    .strict();
-  return z
-    .object({
-      requestId: z.string().min(1),
-      changes: z.array(changeSchema),
-    })
-    .strict();
 }
 
 function checkedScope(resolveScope: (context: OperationContext) => Scope, context: OperationContext): Scope {
@@ -105,7 +78,6 @@ function buildReadOp(runtime: OpRuntime): OperationSpec {
       signal.throwIfAborted();
       const page = await runtime.backend.read(scope, query, signal);
       signal.throwIfAborted();
-      runtime.assertActive();
       return runtime.cursors.save(page, scope, signal);
     },
   });
@@ -114,11 +86,11 @@ function buildReadOp(runtime: OpRuntime): OperationSpec {
 function buildApplyOp(runtime: OpRuntime, applySchema: ReturnType<typeof makeApplySchema>): OperationSpec {
   return Object.freeze({
     name: "graph.apply",
-    description: "Apply scoped changes to the bound graph",
+    description: "Apply an idempotent batch of changes to the bound graph",
     permission: "graph.apply",
     inputSchema: applySchema,
     mode: "write" as const,
-    handler: async (raw: unknown, context: OperationContext) => {
+    handler: async (raw: unknown, context: OperationContext): Promise<ApplyOutcome> => {
       runtime.assertActive();
       const signal = AbortSignal.any([runtime.lifecycle, context.signal]);
       signal.throwIfAborted();

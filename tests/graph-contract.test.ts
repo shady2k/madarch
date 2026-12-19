@@ -2,9 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   graph,
+  type ApplyOutcome,
   type Graph,
-  type Justification,
   type GraphStorage,
+  type GraphTransaction,
+  type Justification,
   type Scope,
 } from "../packages/contracts/graph/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -12,6 +14,26 @@ import type { PluginContext } from "../packages/plugin-api/src/index.ts";
 
 const scope: Scope = { graphId: "g", subject: "s", revision: "1" };
 const signal = new AbortController().signal;
+
+interface StorageStats {
+  getByIdsCalls: number;
+  getByIdsTotal: number;
+  upsertCalls: number;
+  upsertTotal: number;
+  receiptCalls: number;
+  recordCalls: number;
+  loseNextConfirmation: boolean;
+}
+
+const emptyStats = (): StorageStats => ({
+  getByIdsCalls: 0,
+  getByIdsTotal: 0,
+  upsertCalls: 0,
+  upsertTotal: 0,
+  receiptCalls: 0,
+  recordCalls: 0,
+  loseNextConfirmation: false,
+});
 
 function createQueue() {
   const queues = new Map<string, Promise<void>>();
@@ -29,40 +51,75 @@ function createQueue() {
   };
 }
 
-function createStorage(): GraphStorage {
-  const lock = createQueue();
-  const rows = new Map<string, readonly Justification[]>();
-  const receipts = new Map<string, Map<string, string>>();
+function mergeMap<V>(target: Map<string, Map<string, V>>, graphId: string, pending: Map<string, V>): void {
+  if (pending.size === 0) return;
+  const inner = target.get(graphId) ?? new Map<string, V>();
+  target.set(graphId, inner);
+  for (const [k, v] of pending) inner.set(k, v);
+}
+
+function makeTx(
+  stats: StorageStats,
+  committedRows: Map<string, Justification> | undefined,
+  committedReceipts: Map<string, string> | undefined,
+  pendingRows: Map<string, Justification>,
+  pendingReceipts: Map<string, string>,
+): GraphTransaction {
   return {
-    async transaction(s, abort, work) {
+    getByIds: (ids) => {
+      stats.getByIdsCalls += 1;
+      stats.getByIdsTotal += ids.length;
+      return Promise.resolve(
+        ids.flatMap((id) => {
+          const entry = pendingRows.get(id) ?? committedRows?.get(id);
+          return entry !== undefined ? [entry] : [];
+        }),
+      );
+    },
+    upsert: (items) => {
+      stats.upsertCalls += 1;
+      stats.upsertTotal += items.length;
+      for (const item of items) pendingRows.set(item.id, item);
+      return Promise.resolve();
+    },
+    receipt: (id) => {
+      stats.receiptCalls += 1;
+      return Promise.resolve(pendingReceipts.get(id) ?? committedReceipts?.get(id));
+    },
+    record: (id, payload) => {
+      stats.recordCalls += 1;
+      pendingReceipts.set(id, payload);
+      return Promise.resolve();
+    },
+  };
+}
+
+function createStorage() {
+  const lock = createQueue();
+  const rows = new Map<string, Map<string, Justification>>();
+  const receipts = new Map<string, Map<string, string>>();
+  const stats = emptyStats();
+  const resetStats = () => Object.assign(stats, emptyStats());
+  const storage: GraphStorage = {
+    async transaction(s, abort, work): Promise<ApplyOutcome> {
       const release = await lock(s.graphId);
       try {
-        let next = rows.get(s.graphId) ?? [];
-        const saved = new Map(receipts.get(s.graphId));
-        await work({
-          load: () => Promise.resolve(next),
-          save: (items) => {
-            next = items;
-            return Promise.resolve();
-          },
-          receipt: (id) => Promise.resolve(saved.get(id)),
-          record: (id, payload) => {
-            saved.set(id, payload);
-            return Promise.resolve();
-          },
-        });
+        const pendingRows = new Map<string, Justification>();
+        const pendingReceipts = new Map<string, string>();
+        await work(makeTx(stats, rows.get(s.graphId), receipts.get(s.graphId), pendingRows, pendingReceipts));
         if (abort.aborted) return { outcome: "rolled_back" };
-        rows.set(s.graphId, next);
-        receipts.set(s.graphId, saved);
-        return { outcome: "committed" };
+        mergeMap(rows, s.graphId, pendingRows);
+        mergeMap(receipts, s.graphId, pendingReceipts);
+        if (!stats.loseNextConfirmation) return { outcome: "committed" };
+        stats.loseNextConfirmation = false;
+        return { outcome: "unknown" };
       } finally {
         release();
       }
     },
-    read(s) {
-      return Promise.resolve(rows.get(s.graphId) ?? []);
-    },
+    read: (s) => Promise.resolve([...(rows.get(s.graphId)?.values() ?? [])]),
   };
+  return { storage, stats, resetStats };
 }
 
 async function setup(storage: GraphStorage): Promise<Graph> {
@@ -79,7 +136,7 @@ async function setup(storage: GraphStorage): Promise<Graph> {
 }
 
 void test("history, targeted retraction and retry use the storage contract", async () => {
-  const service = await setup(createStorage());
+  const service = await setup(createStorage().storage);
   const changes = ["a", "b"].map((id) => ({
     kind: "support",
     value: { id, fact: id, validFrom: "2026-01-01T00:00:00Z" },
@@ -90,15 +147,65 @@ void test("history, targeted retraction and retry use the storage contract", asy
   await service.apply(
     scope,
     "revoke",
-    [{ kind: "revoke", value: { id: "a", validFrom: "2026-02-01T00:00:00Z" } }],
+    [{ kind: "revoke", value: { id: "a", revokedAt: "2026-02-01T00:00:00Z" } }],
     signal,
   );
   assert.equal((await service.read(scope, { asOf: "2026-01-15T00:00:00Z" }, signal)).items.length, 2);
   assert.equal((await service.read(scope, { asOf: "2026-02-15T00:00:00Z" }, signal)).items.length, 1);
 });
 
+void test("targeted revoke reads and writes only the touched justification in a large graph", async () => {
+  const { storage, stats, resetStats } = createStorage();
+  const service = await setup(storage);
+  const batch = Array.from({ length: 1000 }, (_, i) => ({
+    kind: "support",
+    value: { id: `j-${String(i)}`, fact: { idx: i }, validFrom: "2026-01-01T00:00:00Z" },
+  }));
+  assert.deepEqual(await service.apply(scope, "seed-1k", batch, signal), { outcome: "committed" });
+  resetStats();
+  const rev = [{ kind: "revoke", value: { id: "j-42", revokedAt: "2026-02-01T00:00:00Z" } }];
+  assert.deepEqual(await service.apply(scope, "revoke-one", rev, signal), { outcome: "committed" });
+  assert.deepEqual(
+    [
+      stats.getByIdsCalls,
+      stats.getByIdsTotal,
+      stats.upsertCalls,
+      stats.upsertTotal,
+      stats.receiptCalls,
+      stats.recordCalls,
+    ],
+    [1, 1, 1, 1, 1, 1],
+  );
+  assert.equal((await service.read(scope, { asOf: "2026-01-15T00:00:00Z" }, signal)).items.length, 1000);
+  assert.equal((await service.read(scope, { asOf: "2026-02-15T00:00:00Z" }, signal)).items.length, 999);
+});
+
+void test("retry after unknown matches canonical receipt regardless of key order and rejects malformed commands", async () => {
+  const { storage, stats } = createStorage();
+  const service = await setup(storage);
+  stats.loseNextConfirmation = true;
+  const first = [
+    { kind: "support", value: { id: "j1", fact: { z: 1, nested: { b: 2, a: 3 } }, validFrom: "2026-01-01T00:00:00Z" } },
+  ];
+  assert.deepEqual(await service.apply(scope, "canon-1", first, signal), { outcome: "unknown" });
+  const reordered = [
+    { kind: "support", value: { validFrom: "2026-01-01T00:00:00Z", fact: { nested: { a: 3, b: 2 }, z: 1 }, id: "j1" } },
+  ];
+  assert.deepEqual(await service.apply(scope, "canon-1", reordered, signal), { outcome: "committed" });
+  const bad = [
+    {
+      kind: "support",
+      value: { id: "j2", fact: "x", validFrom: "2026-01-01T00:00:00Z", revokedAt: "2026-01-01T00:00:00Z" },
+    },
+  ];
+  await assert.rejects(
+    service.apply(scope, "bad-revoked", bad, signal),
+    (err: unknown) => (err as { outcome?: string }).outcome === "rolled_back",
+  );
+});
+
 void test("concurrent identical requests serialize without duplicate supports", async () => {
-  const service = await setup(createStorage());
+  const service = await setup(createStorage().storage);
   const changes = [{ kind: "support", value: { id: "a", fact: "x", validFrom: "2026-01-01T00:00:00Z" } }];
   const outcomes = await Promise.all([
     service.apply(scope, "same", changes, signal),

@@ -86,6 +86,22 @@
     "packages/plugin-api": {
       "name": "@madarch/plugin-api",
     },
+    "plugins/data/graph": {
+      "name": "@madarch/plugin-graph",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/data/graph-operations": {
+      "name": "@madarch/plugin-graph-operations",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+        "zod": "4.6.7",
+      },
+    },
     "plugins/entity/adr": {
       "name": "@madarch/plugin-adr",
       "dependencies": {
@@ -446,6 +462,11 @@
     "@madarch/plugin-directory": ["@madarch/plugin-directory@workspace:plugins/entity/directory"],
 
     "@madarch/plugin-file": ["@madarch/plugin-file@workspace:plugins/entity/file"],
+
+    "@madarch/plugin-graph": ["@madarch/plugin-graph@workspace:plugins/data/graph"],
+
+    "@madarch/plugin-graph-operations": ["@madarch/plugin-graph-operations@workspace:plugins/data/graph-operations"],
+
 
     "@madarch/plugin-likec4": ["@madarch/plugin-likec4@workspace:plugins/renderer/likec4"],
 
