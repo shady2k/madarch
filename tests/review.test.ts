@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { Composition } from "../packages/kernel/src/composition.ts";
-import type { Plugin, Disposable } from "../packages/plugin-api/src/index.ts";
+import type { Plugin, PluginContext, Disposable } from "../packages/plugin-api/src/index.ts";
 
 function plugin(id: string, setup: Plugin["setup"]): Plugin {
   return { manifest: { id, requires: [], provides: [] }, setup };
@@ -123,5 +123,63 @@ void test("undeclared provision is rejected", async () => {
     ],
   });
   await assert.rejects(kernel.start(), /Undeclared provide service/);
+  await kernel.stop();
+});
+function reverseChain(cSetup: (ctx: PluginContext) => void | Promise<void>) {
+  const entered = { a: deferred(), b: deferred(), c: deferred() };
+  const gate = { a: deferred(), b: deferred() };
+  const a = plugin("a", async (ctx) => {
+    entered.a.resolve();
+    await gate.a.promise;
+    ctx.provide({ name: "svcA" }, true);
+  });
+  a.manifest.provides = ["svcA"];
+  const b = plugin("b", async (ctx) => {
+    entered.b.resolve();
+    await gate.b.promise;
+    ctx.provide({ name: "svcB" }, true);
+  });
+  b.manifest.requires = ["svcA"];
+  b.manifest.provides = ["svcB"];
+  const c = plugin("c", async (ctx) => {
+    entered.c.resolve();
+    await cSetup(ctx);
+  });
+  c.manifest.requires = ["svcB"];
+  return { kernel: createKernel({ plugins: [c, b, a] }), entered, gate };
+}
+void test("async reverse dependency chain settles before start", async () => {
+  let cRan = false;
+  const { kernel, entered, gate } = reverseChain(() => void (cRan = true));
+  const start = kernel.start();
+  await entered.a.promise;
+  gate.a.resolve();
+  await entered.b.promise;
+  gate.b.resolve();
+  await entered.c.promise;
+  await start;
+  assert.equal(cRan, true);
+  assert.equal(kernel.health().ready, true);
+  await kernel.stop();
+});
+void test("async reverse dependency chain propagates setup error and rolls back", async () => {
+  const gateC = deferred();
+  let cleaned = 0;
+  const { kernel, entered, gate } = reverseChain(async (ctx) => {
+    ctx.effect(() => () => {
+      cleaned++;
+    });
+    await gateC.promise;
+    throw new Error("c-boom");
+  });
+  const start = kernel.start();
+  await entered.a.promise;
+  gate.a.resolve();
+  await entered.b.promise;
+  gate.b.resolve();
+  await entered.c.promise;
+  gateC.resolve();
+  await assert.rejects(start, /c-boom/);
+  assert.equal(cleaned, 1);
   await kernel.stop();
 });

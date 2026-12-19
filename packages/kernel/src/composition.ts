@@ -63,10 +63,10 @@ export class Composition {
           inject: [...plugin.manifest.requires],
           apply: async (ctx: Context) => {
             await plugin.setup(contextFor(ctx, plugin));
-            active = true;
             ctx.effect(() => () => {
               active = false;
             });
+            active = true;
           },
         });
         this.fibers.set(id, {
@@ -98,7 +98,9 @@ export class Composition {
   }
 
   async settle(): Promise<void> {
-    for (const { fiber } of this.fibers.values()) await fiber.await();
+    do {
+      for (const { fiber } of this.fibers.values()) await fiber.await();
+    } while ([...this.fibers.values()].some(({ fiber }) => Boolean(fiber.inertia)));
   }
 
   ready(): boolean {
