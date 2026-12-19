@@ -8,6 +8,7 @@ import { postgresGraphStorage } from "@madarch/plugin-graph-storage";
 import { createOperations } from "@madarch/plugin-operations";
 import { createPostgres } from "@madarch/plugin-postgres";
 import { buildEntityWiring, buildSeedRows } from "./entities.ts";
+import { buildFillWiring } from "./fill.ts";
 import { readHost, type Host } from "./host.ts";
 import { createMemoryGraphStorage } from "./memory-graph.ts";
 
@@ -42,18 +43,29 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres") {
     });
   const seed = buildSeedRows(host, process.env.MADARCH_SEED);
   const entities = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
+  const fill = buildFillWiring(process.env.MADARCH_FILL_DISABLED);
   const graphPlugin =
     mode === "postgres" ? createGraph(postgresGraphStorage) : createGraph(createMemoryGraphStorage(seed));
   const graphReads = mode === "postgres" ? ["storage.v1"] : [];
   return {
-    plugins: [graphPlugin, createGraphOperations({ resolveScope, onAccessChange }), ...entities.plugins],
-    providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...entities.providers],
+    plugins: [
+      graphPlugin,
+      createGraphOperations({ resolveScope, onAccessChange }),
+      ...entities.plugins,
+      ...fill.plugins,
+    ],
+    providers: [
+      { token: graphOperations, owner: "graph-operations", prefix: "graph" },
+      ...entities.providers,
+      ...fill.providers,
+    ],
     grants: {
       "system.graph": { read: graphReads, provide: ["graph.v1"] },
       "graph-operations": { read: ["graph.v1"], provide: [graphOperations.name] },
       ...entities.grants,
+      ...fill.grants,
     },
-    opReads: [graphOperations.name, ...entities.opReads],
+    opReads: [graphOperations.name, ...entities.opReads, ...fill.opReads],
   };
 }
 

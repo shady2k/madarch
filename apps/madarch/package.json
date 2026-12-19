@@ -34,6 +34,10 @@
     "@madarch/plugin-diagram": "workspace:*",
     "@madarch/plugin-component": "workspace:*",
     "@madarch/plugin-dev-workspace": "workspace:*",
-    "@madarch/plugin-product-management": "workspace:*"
+    "@madarch/plugin-product-management": "workspace:*",
+    "@madarch/plugin-fill": "workspace:*",
+    "@madarch/plugin-fill-repo": "workspace:*",
+    "@madarch/plugin-fill-markdown": "workspace:*",
+    "@madarch/plugin-fill-db-schema": "workspace:*"
   }
 }

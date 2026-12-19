@@ -30,6 +30,10 @@
         "@madarch/plugin-component": "workspace:*",
         "@madarch/plugin-dev-workspace": "workspace:*",
         "@madarch/plugin-diagram": "workspace:*",
+        "@madarch/plugin-fill": "workspace:*",
+        "@madarch/plugin-fill-db-schema": "workspace:*",
+        "@madarch/plugin-fill-markdown": "workspace:*",
+        "@madarch/plugin-fill-repo": "workspace:*",
         "@madarch/plugin-graph": "workspace:*",
         "@madarch/plugin-graph-operations": "workspace:*",
         "@madarch/plugin-graph-storage": "workspace:*",
@@ -52,6 +56,12 @@
         "@madarch/plugin-task": "workspace:*",
         "@madarch/plugin-use-case": "workspace:*",
         "@madarch/plugin-web": "workspace:*",
+      },
+    },
+    "packages/contracts/fill": {
+      "name": "@madarch/contract-fill",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "packages/contracts/graph": {
@@ -254,6 +264,27 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/fill/db-schema": {
+      "name": "@madarch/plugin-fill-db-schema",
+      "dependencies": {
+        "@madarch/contract-fill": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/fill/markdown": {
+      "name": "@madarch/plugin-fill-markdown",
+      "dependencies": {
+        "@madarch/contract-fill": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/fill/repo": {
+      "name": "@madarch/plugin-fill-repo",
+      "dependencies": {
+        "@madarch/contract-fill": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/interface/cli": {
       "name": "@madarch/plugin-cli",
       "dependencies": {
@@ -281,6 +312,15 @@
       "name": "@madarch/plugin-sidebar",
       "dependencies": {
         "@madarch/contract-ui": "workspace:*",
+      },
+    },
+    "plugins/platform/fill": {
+      "name": "@madarch/plugin-fill",
+      "dependencies": {
+        "@madarch/contract-fill": "workspace:*",
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "plugins/platform/operations": {
@@ -525,6 +565,8 @@
 
     "@madarch/app": ["@madarch/app@workspace:apps/madarch"],
 
+    "@madarch/contract-fill": ["@madarch/contract-fill@workspace:packages/contracts/fill"],
+
     "@madarch/contract-graph": ["@madarch/contract-graph@workspace:packages/contracts/graph"],
 
     "@madarch/contract-operations": ["@madarch/contract-operations@workspace:packages/contracts/operations"],
@@ -567,6 +609,14 @@
 
     "@madarch/plugin-file": ["@madarch/plugin-file@workspace:plugins/entity/file"],
 
+    "@madarch/plugin-fill": ["@madarch/plugin-fill@workspace:plugins/platform/fill"],
+
+    "@madarch/plugin-fill-db-schema": ["@madarch/plugin-fill-db-schema@workspace:plugins/fill/db-schema"],
+
+    "@madarch/plugin-fill-markdown": ["@madarch/plugin-fill-markdown@workspace:plugins/fill/markdown"],
+
+    "@madarch/plugin-fill-repo": ["@madarch/plugin-fill-repo@workspace:plugins/fill/repo"],
+
     "@madarch/plugin-glossary-term": ["@madarch/plugin-glossary-term@workspace:plugins/entity/glossary-term"],
 
     "@madarch/plugin-graph": ["@madarch/plugin-graph@workspace:plugins/data/graph"],
@@ -574,7 +624,9 @@
     "@madarch/plugin-graph-operations": ["@madarch/plugin-graph-operations@workspace:plugins/data/graph-operations"],
 
     "@madarch/plugin-graph-storage": ["@madarch/plugin-graph-storage@workspace:plugins/storage/graph"],
+
     "@madarch/plugin-home": ["@madarch/plugin-home@workspace:plugins/view/home"],
+
     "@madarch/plugin-host": ["@madarch/plugin-host@workspace:plugins/entity/host"],
 
     "@madarch/plugin-likec4": ["@madarch/plugin-likec4@workspace:plugins/renderer/likec4"],

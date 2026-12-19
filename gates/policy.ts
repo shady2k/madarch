@@ -1,5 +1,6 @@
 import path from "node:path";
 import { entityPluginSpecs } from "./entity-policy.ts";
+import { FILL_APP_INT, RENDERER_SPECS, VIEW_SPECS, fillPluginSpecs } from "./fill-policy.ts";
 export interface PackagePolicy {
   readonly dir: string;
   readonly name: string;
@@ -13,37 +14,49 @@ export interface PackagePolicy {
 }
 type Spec = readonly [string, string, string, string, Record<string, string>?, Partial<PackagePolicy>?];
 const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
-const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
-const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
+const [STD, API, K, CS] = [
+  { ".": "./src/index.ts" },
+  "packages/plugin-api",
+  "packages/kernel",
+  "packages/contracts/storage",
+];
 const [CG, CO, CR, APP] = [
   "packages/contracts/graph",
   "packages/contracts/operations",
   "packages/contracts/renderer",
   "apps/madarch",
 ];
-const [PG, GS] = ["plugins/storage/postgres", "plugins/storage/graph"];
-const [GR, GOP] = ["plugins/data/graph", "plugins/data/graph-operations"];
-const [OP, CLI, WEB] = ["plugins/platform/operations", "plugins/interface/cli", "plugins/interface/web"];
-const UI = "packages/contracts/ui";
+const [PG, GS, GR, GOP] = [
+  "plugins/storage/postgres",
+  "plugins/storage/graph",
+  "plugins/data/graph",
+  "plugins/data/graph-operations",
+];
+const [OP, CLI, WEB, UI] = [
+  "plugins/platform/operations",
+  "plugins/interface/cli",
+  "plugins/interface/web",
+  "packages/contracts/ui",
+];
 const UI_S =
   "alert,element,link,mount,record,route,text,Renderer,HomePage,CollectionPage,ObjectPage,RelationPanel,RelationReference,UiDataBinding,UiComponentNode,UiPageDefinition,UiComponentContext,UiComponentRender,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
-const MARKDOWN = "plugins/renderer/markdown";
-const RM = "plugins/renderer/mermaid";
 const K_EX = {
   entry: `${K}/src/bootstrap.ts`,
   exports: { ".": "./src/bootstrap.ts" },
   externalFileOnly: { "@deepseek-ai/cordis": `${K}/src/composition.ts` },
 };
-const [TO, ER, EI] = [{ typeOnlyInternal: true }, "packages/entity-runtime", `${API},${CG},${CO}`];
-const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deepseek-ai/cordis": "4.2.1" }];
+const [TO, ER, EI, K_S, K_NPM] = [
+  { typeOnlyInternal: true },
+  "packages/entity-runtime",
+  `${API},${CG},${CO}`,
+  "createKernel,Kernel,KernelOptions,KernelHealth",
+  { "@deepseek-ai/cordis": "4.2.1" },
+];
 const CR_S =
   "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,GraphDiagramQuery,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer,createRendererRegistry";
-const PG_NPM = { pg: "8.23.1" };
-const GOP_NPM = { zod: "4.6.7" };
-const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
-const RL_NPM = { likec4: "1.59.4" };
+const [PG_NPM, GOP_NPM] = [{ pg: "8.23.1" }, { zod: "4.6.7" }];
 const [MCP, DW, PM] = ["plugins/interface/mcp", "plugins/preset/dev-workspace", "plugins/preset/product-management"];
-const APP_INT = `${K},${API},${CR},${PG},${GS},${GR},${GOP},${OP},${CLI},${WEB},plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,${DW},plugins/preset/product-management`;
+const APP_INT = `${K},${API},${CR},${PG},${GS},${GR},${GOP},${OP},${FILL_APP_INT},${CLI},${WEB},plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/renderer/markdown,plugins/renderer/mermaid,plugins/renderer/likec4,plugins/renderer/archify,plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,${DW},plugins/preset/product-management`;
 const ER_S = "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,Edge,Node,Snapshot";
 const DW_S =
   "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";
@@ -67,6 +80,7 @@ const SPECS: readonly Spec[] = [
   [GR, "@madarch/plugin-graph", "createGraph", `${API},${CG}`, {}],
   [GOP, "@madarch/plugin-graph-operations", "graphOperations,createGraphOperations", `${API},${CG},${CO}`, GOP_NPM],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
+  ...fillPluginSpecs(API, CG, CO, TO),
   [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
   [WEB, "@madarch/plugin-web", "createWeb", `${API},${CO},${UI}`],
   [ER, "@madarch/entity-runtime", ER_S, EI],
@@ -74,19 +88,8 @@ const SPECS: readonly Spec[] = [
   [MCP, "@madarch/plugin-mcp", "JsonRpcResponse,McpAdapter,mcp,createMcp", `${API},${CO}`],
   [DW, "@madarch/plugin-dev-workspace", DW_S, EI],
   [PM, "@madarch/plugin-product-management", PM_S, EI],
-  ["plugins/nav/sidebar", "@madarch/plugin-sidebar", "createSidebar,sidebarUi", UI],
-  ["plugins/ui/space-switcher", "@madarch/plugin-space-switcher", "createSpaceSwitcher,spaceSwitcherUi", UI],
-  ["plugins/ui/search", "@madarch/plugin-search", "createSearch,searchUi", UI],
-  ["plugins/ui/tabs", "@madarch/plugin-tabs", "createTabs,tabsUi", UI],
-  ["plugins/ui/provenance-badge", "@madarch/plugin-provenance-badge", "createProvenanceBadge,provenanceBadgeUi", UI],
-  ["plugins/view/home", "@madarch/plugin-home", "createHome,homeUi", UI],
-  ["plugins/view/collection", "@madarch/plugin-collection", "createCollection,collectionUi", UI],
-  ["plugins/view/object-page", "@madarch/plugin-object-page", "createObjectPage,objectPageUi", UI],
-  ["plugins/view/relations", "@madarch/plugin-relations", "createRelations,relationsUi", UI],
-  [MARKDOWN, "@madarch/plugin-markdown", "createMarkdown,markdownUi", UI, { dompurify: "3.3.3", marked: "16.4.1" }],
-  [RM, "@madarch/plugin-mermaid", "createMermaid,createMermaidUi,mermaidUi", `${API},${CR},${UI}`, RM_NPM],
-  ["plugins/renderer/likec4", "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, RL_NPM],
-  ["plugins/renderer/archify", "@madarch/plugin-archify", "createArchify", `${API},${CR},${CO}`, {}],
+  ...VIEW_SPECS.map(([d, n, s]) => [d, n, s, UI] as const),
+  ...RENDERER_SPECS,
   [APP, "@madarch/app", "", APP_INT, {}, APP_EX],
 ];
 const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, external = {}, extra = {}]) => ({
@@ -99,8 +102,8 @@ const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, ext
   external,
   ...extra,
 }));
-export const POLICY_BY_DIR: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.dir, p]));
-const POLICY_BY_NAME: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.name, p]));
+export const POLICY_BY_DIR = new Map(PACKAGES.map((p) => [p.dir, p]));
+const POLICY_BY_NAME = new Map(PACKAGES.map((p) => [p.name, p]));
 export const POLICY_BY_ENTRY = new Map(PACKAGES.flatMap((p) => (p.entry ? [[p.entry, p] as const] : [])));
 export const isProductPath = (rel: string): boolean =>
   /^(packages|plugins|apps)\//.test(rel) && !rel.includes("/node_modules/");
@@ -143,38 +146,34 @@ export function isAllowedInternalDep(dir: string, dep: string, ver: unknown): bo
   return Boolean(pol && tgt && pol.internal.has(tgt.dir) && ver === "workspace:*");
 }
 const BAD_DEP_FIELDS = ["devDependencies", "peerDependencies", "optionalDependencies"] as const;
-function isAllowedDep(pol: PackagePolicy, dep: string, ver: unknown): boolean {
-  if (!dep.startsWith("@madarch/")) {
-    const want = own(pol.external, dep);
-    return want !== undefined && ver === want;
-  }
-  return isAllowedInternalDep(pol.dir, dep, ver);
-}
+const isAllowedDep = (pol: PackagePolicy, dep: string, ver: unknown): boolean =>
+  dep.startsWith("@madarch/")
+    ? isAllowedInternalDep(pol.dir, dep, ver)
+    : own(pol.external, dep) === ver && ver !== undefined;
 function checkManifestDeps(pkg: Record<string, unknown>, pol: PackagePolicy, errs: Array<[string, string]>): void {
-  for (const field of BAD_DEP_FIELDS) {
-    for (const dep of Object.keys((pkg[field] ?? {}) as Record<string, unknown>)) errs.push(["G1/package-deps", dep]);
-  }
-  for (const [dep, ver] of Object.entries((pkg.dependencies ?? {}) as Record<string, unknown>)) {
-    if (!isAllowedDep(pol, dep, ver)) errs.push(["G1/package-deps", dep]);
-  }
+  for (const f of BAD_DEP_FIELDS)
+    for (const d of Object.keys((pkg[f] ?? {}) as Record<string, unknown>)) errs.push(["G1/package-deps", d]);
+  for (const [d, v] of Object.entries((pkg.dependencies ?? {}) as Record<string, unknown>))
+    if (!isAllowedDep(pol, d, v)) errs.push(["G1/package-deps", d]);
 }
 export function checkManifest(f: string, pkg: Record<string, unknown>, pol: PackagePolicy): Array<[string, string]> {
   const errs: Array<[string, string]> = [];
   if (pkg.name !== pol.name) errs.push(["G2/package-name", typeof pkg.name === "string" ? pkg.name : ""]);
-  const badExp =
-    pol.exports === undefined ? pkg.exports !== undefined : JSON.stringify(pkg.exports) !== JSON.stringify(pol.exports);
-  if (badExp) errs.push(["G2/closed-exports", f]);
+  if (
+    pol.exports === undefined ? pkg.exports !== undefined : JSON.stringify(pkg.exports) !== JSON.stringify(pol.exports)
+  )
+    errs.push(["G2/closed-exports", f]);
   checkManifestDeps(pkg, pol, errs);
   return errs;
 }
 const STORAGE_PKGS = new Set(
   "pg,postgres,sqlite,better-sqlite3,drizzle-orm,typegraph,@nicia-ai/typegraph,bun:sqlite,node:sqlite".split(","),
 );
-export function isStorageRef(spec: string, res: string | null): boolean {
-  const raw = nodeModulesPkg(res);
-  const rp = raw?.startsWith("@types/") ? raw.slice(7) : raw;
+export const isStorageRef = (spec: string, res: string | null): boolean => {
+  const raw = nodeModulesPkg(res),
+    rp = raw?.startsWith("@types/") ? raw.slice(7) : raw;
   return STORAGE_PKGS.has(npmNameOf(spec)) || (rp !== null && STORAGE_PKGS.has(rp));
-}
+};
 export function isStorageSpecAllowed(pkgDir: string | null, spec: string): boolean {
   return pkgDir === PG && spec === "pg";
 }
