@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import type { Plugin, PluginContext, Disposable } from "../packages/plugin-api/src/index.ts";
+import { Composition } from "../packages/kernel/src/composition.ts";
 
 function plugin(id: string, setup: Plugin["setup"]): Plugin {
   return { manifest: { id, requires: [], provides: [] }, setup };
@@ -13,6 +14,73 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   });
   return { promise, resolve };
 }
+
+void test("pending dependency does not report ready or start setup", async () => {
+  let runs = 0;
+  const waiting = plugin("waiting", () => {
+    runs++;
+  });
+  waiting.manifest.requires = ["missing"];
+  const kernel = createKernel({ plugins: [waiting] });
+  await kernel.start();
+  assert.equal(kernel.health().ready, false);
+  await kernel.stop();
+  assert.equal(runs, 0);
+});
+
+void test("replacement waits for cleanup before starting a new instance", async () => {
+  const composition = new Composition();
+  const gate = deferred();
+  let starts = 0;
+  await composition.start(
+    plugin("one", (ctx) => {
+      starts++;
+      ctx.effect(() => async () => {
+        await gate.promise;
+      });
+    }),
+  );
+  const next = composition.start(
+    plugin("one", () => {
+      starts++;
+    }),
+  );
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(starts, 1);
+  gate.resolve();
+  await next;
+  assert.equal(starts, 2);
+  await composition.stop();
+});
+
+void test("effect registration fails during dependency unload", async () => {
+  const composition = new Composition();
+  const gate = deferred();
+  let context: PluginContext | undefined;
+  let remove: Disposable | undefined;
+  const provider = plugin("provider", (ctx) => {
+    remove = ctx.provide({ name: "service" }, true);
+  });
+  provider.manifest.provides = ["service"];
+  const consumer = plugin("consumer", (ctx) => {
+    context = ctx;
+    ctx.effect(() => async () => {
+      await gate.promise;
+    });
+  });
+  consumer.manifest.requires = ["service"];
+  await composition.start(provider);
+  await composition.start(consumer);
+  assert.ok(remove);
+  assert.ok(context);
+  const active = context;
+  const removal = remove();
+  assert.throws(() => active.effect(() => () => {}), /inactive context/);
+  gate.resolve();
+  await removal;
+  await composition.stop();
+});
 
 void test("empty kernel is live but not ready", async () => {
   const kernel = createKernel();
@@ -35,7 +103,14 @@ void test("stop during setup waits for cleanup", async () => {
     ],
   });
   const start = kernel.start();
-  const stop = kernel.stop();
+  await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  let stopped = false;
+  const stop = kernel.stop().then(() => {
+    stopped = true;
+  });
+  await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  assert.equal(stopped, false);
+  assert.equal(cleaned, 0);
   gate.resolve();
   await Promise.all([start, stop]);
   assert.equal(cleaned, 1);
@@ -84,11 +159,49 @@ void test("concurrent disposal waits for one asynchronous cleanup", async () => 
   assert.ok(dispose);
   const first = dispose();
   const second = dispose();
-  const stop = kernel.stop();
+  let stopped = false;
+  const stop = kernel.stop().then(() => {
+    stopped = true;
+  });
+  await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  assert.equal(stopped, false);
   assert.equal(calls, 1);
   gate.resolve();
   await Promise.all([first, second, stop]);
   assert.equal(calls, 1);
+});
+
+void test("disposal during effect setup waits for its cleanup", async () => {
+  const gate = deferred();
+  const entered = deferred();
+  let cleaned = 0;
+  let dispose: Disposable | undefined;
+  const kernel = createKernel({
+    plugins: [
+      plugin("a", (ctx) => {
+        dispose = ctx.effect(async () => {
+          entered.resolve();
+          await gate.promise;
+          return () => {
+            cleaned++;
+          };
+        });
+      }),
+    ],
+  });
+  await kernel.start();
+  await entered.promise;
+  assert.ok(dispose);
+  let finished = false;
+  const disposal = Promise.resolve(dispose()).then(() => {
+    finished = true;
+  });
+  await Promise.resolve();
+  assert.equal(finished, false);
+  gate.resolve();
+  await disposal;
+  await kernel.stop();
+  assert.equal(cleaned, 1);
 });
 
 void test("cleanup failure does not skip other resources", async () => {

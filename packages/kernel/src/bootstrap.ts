@@ -28,6 +28,6 @@ export function createKernel(options: KernelOptions = {}): Kernel {
       live = false;
       await lifecycle.stop();
     },
-    health: () => health(live, started, plugins.length),
+    health: () => health(live, started && lifecycle.ready(), plugins.length),
   };
 }

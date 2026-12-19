@@ -24,6 +24,10 @@ export class Lifecycle {
     }
   }
 
+  ready(): boolean {
+    return this.composition.ready();
+  }
+
   stop(): Promise<void> {
     this.stopped = true;
     this.stopping ??= this.finish();
