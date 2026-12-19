@@ -22,7 +22,8 @@ const [CG, CO, CR, APP] = [
   "packages/contracts/renderer",
   "apps/madarch",
 ];
-const [PG, GR, GOP] = ["plugins/storage/postgres", "plugins/data/graph", "plugins/data/graph-operations"];
+const [PG, GS] = ["plugins/storage/postgres", "plugins/storage/graph"];
+const [GR, GOP] = ["plugins/data/graph", "plugins/data/graph-operations"];
 const [OP, CLI, WEB] = ["plugins/platform/operations", "plugins/interface/cli", "plugins/interface/web"];
 const UI = "packages/contracts/ui";
 const UI_S =
@@ -38,12 +39,12 @@ const [TO, ER, EI] = [{ typeOnlyInternal: true }, "packages/entity-runtime", `${
 const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deepseek-ai/cordis": "4.2.1" }];
 const CR_S =
   "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,GraphDiagramQuery,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer,createRendererRegistry";
-const PG_NPM = { pg: "8.23.1", "drizzle-orm": "0.45.4" };
+const PG_NPM = { pg: "8.23.1" };
 const GOP_NPM = { zod: "4.6.7" };
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
 const RL_NPM = { likec4: "1.59.4" };
 const [MCP, DW] = ["plugins/interface/mcp", "plugins/preset/dev-workspace"];
-const APP_INT = `${K},${API},${CR},${PG},${GR},${GOP},${OP},${CLI},${WEB},plugins/nav/sidebar,plugins/view/collection,plugins/view/object-page,plugins/view/relations,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,plugins/entity/task,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,${DW}`;
+const APP_INT = `${K},${API},${CR},${PG},${GS},${GR},${GOP},${OP},${CLI},${WEB},plugins/nav/sidebar,plugins/view/collection,plugins/view/object-page,plugins/view/relations,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,plugins/entity/task,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,${DW}`;
 const ER_S = "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,Edge,Node,Snapshot";
 const DW_S =
   "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";
@@ -62,6 +63,7 @@ const SPECS: readonly Spec[] = [
   [CR, "@madarch/contract-renderer", CR_S, API, {}, TO],
   [UI, "@madarch/contract-ui", UI_S, `${API},${CO}`, {}, TO],
   [PG, "@madarch/plugin-postgres", "createPostgres", `${API},${CS}`, PG_NPM],
+  [GS, "@madarch/plugin-graph-storage", "postgresGraphStorage", `${API},${CS},${CG}`, {}],
   [GR, "@madarch/plugin-graph", "createGraph", `${API},${CG}`, {}],
   [GOP, "@madarch/plugin-graph-operations", "graphOperations,createGraphOperations", `${API},${CG},${CO}`, GOP_NPM],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
@@ -164,7 +166,7 @@ export function checkManifest(f: string, pkg: Record<string, unknown>, pol: Pack
 const STORAGE_PKGS = new Set(
   "pg,postgres,sqlite,better-sqlite3,drizzle-orm,typegraph,@nicia-ai/typegraph,bun:sqlite,node:sqlite".split(","),
 );
-const PG_SPECS = new Set(["pg", "drizzle-orm/node-postgres"]);
+const PG_SPECS = new Set(["pg"]);
 export function isStorageRef(spec: string, res: string | null): boolean {
   const raw = nodeModulesPkg(res);
   const rp = raw?.startsWith("@types/") ? raw.slice(7) : raw;

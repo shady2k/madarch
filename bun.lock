@@ -32,6 +32,7 @@
         "@madarch/plugin-diagram": "workspace:*",
         "@madarch/plugin-graph": "workspace:*",
         "@madarch/plugin-graph-operations": "workspace:*",
+        "@madarch/plugin-graph-storage": "workspace:*",
         "@madarch/plugin-likec4": "workspace:*",
         "@madarch/plugin-markdown": "workspace:*",
         "@madarch/plugin-mermaid": "workspace:*",
@@ -287,12 +288,19 @@
         "mermaid": "12.0.0",
       },
     },
+    "plugins/storage/graph": {
+      "name": "@madarch/plugin-graph-storage",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-storage": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/storage/postgres": {
       "name": "@madarch/plugin-postgres",
       "dependencies": {
         "@madarch/contract-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
-        "drizzle-orm": "0.45.4",
         "pg": "8.23.1",
       },
     },
@@ -473,6 +481,8 @@
     "@madarch/plugin-graph": ["@madarch/plugin-graph@workspace:plugins/data/graph"],
 
     "@madarch/plugin-graph-operations": ["@madarch/plugin-graph-operations@workspace:plugins/data/graph-operations"],
+
+    "@madarch/plugin-graph-storage": ["@madarch/plugin-graph-storage@workspace:plugins/storage/graph"],
 
     "@madarch/plugin-likec4": ["@madarch/plugin-likec4@workspace:plugins/renderer/likec4"],
 
@@ -841,8 +851,6 @@
     "detect-libc": ["detect-libc@2.1.2", "https://artifacts.inside.shady2k.ru/repository/npm/detect-libc/-/detect-libc-2.1.2.tgz", {}, "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ=="],
 
     "dompurify": ["dompurify@3.3.3", "https://artifacts.inside.shady2k.ru/repository/npm/dompurify/-/dompurify-3.3.3.tgz", { "optionalDependencies": { "@types/trusted-types": "^2.0.7" } }, "sha512-Oj6pzI2+RqBfFG+qOaOLbFXLQ90ARpcGG6UePL82bJLtdsa6CYJD7nmiU8MW9nQNOtCHV3lZ/Bzq1X0QYbBZCA=="],
-
-    "drizzle-orm": ["drizzle-orm@0.45.4", "https://artifacts.inside.shady2k.ru/repository/npm/drizzle-orm/-/drizzle-orm-0.45.4.tgz", { "peerDependencies": { "@aws-sdk/client-rds-data": ">=3", "@cloudflare/workers-types": ">=4", "@electric-sql/pglite": ">=0.2.0", "@libsql/client": ">=0.10.0", "@libsql/client-wasm": ">=0.10.0", "@neondatabase/serverless": ">=0.10.0", "@netlify/db": ">=0.4.0", "@op-engineering/op-sqlite": ">=2", "@opentelemetry/api": "^1.4.1", "@planetscale/database": ">=1.13", "@prisma/client": "*", "@tidbcloud/serverless": "*", "@types/better-sqlite3": "*", "@types/pg": "*", "@types/sql.js": "*", "@upstash/redis": ">=1.34.7", "@vercel/postgres": ">=0.8.0", "@xata.io/client": "*", "better-sqlite3": ">=7", "bun-types": "*", "expo-sqlite": ">=14.0.0", "gel": ">=2", "knex": "*", "kysely": "*", "mysql2": ">=2", "pg": ">=8", "postgres": ">=3", "prisma": "*", "sql.js": ">=1", "sqlite3": ">=5" }, "optionalPeers": ["@aws-sdk/client-rds-data", "@cloudflare/workers-types", "@electric-sql/pglite", "@libsql/client", "@libsql/client-wasm", "@neondatabase/serverless", "@netlify/db", "@op-engineering/op-sqlite", "@opentelemetry/api", "@planetscale/database", "@prisma/client", "@tidbcloud/serverless", "@types/better-sqlite3", "@types/pg", "@types/sql.js", "@upstash/redis", "@vercel/postgres", "@xata.io/client", "better-sqlite3", "bun-types", "expo-sqlite", "gel", "knex", "kysely", "mysql2", "pg", "postgres", "prisma", "sql.js", "sqlite3"] }, "sha512-NiM1YZpJ2UxyeE67DpDDZ+Tsw4YLX3trSlkNT7Tm9eKoUNb1LvaAaQzXgYQsWs+AQ9TUmmwMmBOCXuqqxUWKKQ=="],
 
     "elkjs": ["elkjs@0.9.3", "https://artifacts.inside.shady2k.ru/repository/npm/elkjs/-/elkjs-0.9.3.tgz", {}, "sha512-f/ZeWvW/BCXbhGEf1Ujp29EASo/lk1FDnETgNKwJrsVvGZhUWCZyg3xLJjAsxfOmt8KjswHmI5EwCQcPMpOYhQ=="],
 

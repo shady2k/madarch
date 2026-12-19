@@ -4,6 +4,7 @@ import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
 
 const PG = "plugins/storage/postgres";
+const GS_SQL = "plugins/storage/graph/src/statements.ts";
 
 const SQL_RE =
   /\b(SELECT\s+[\s\S]+?\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|(?:CREATE|DROP|ALTER)\s+(?:TABLE|INDEX|VIEW)|MERGE\s+INTO|TRUNCATE\s+TABLE|PRAGMA\s+\w+)\b/i;
@@ -138,7 +139,7 @@ export function runG3G4(root: string): Violation[] {
     const visit = (n: ts.Node): void => {
       checkStorage(ctx, n);
       checkBunSql(sf, n, out);
-      if (pkgDir !== PG) checkSqlLit(sf, n, out);
+      if (pkgDir !== PG && file !== GS_SQL) checkSqlLit(sf, n, out);
       if (inCore) checkDomain(sf, n, out);
       ts.forEachChild(n, visit);
     };

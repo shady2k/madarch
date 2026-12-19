@@ -4,8 +4,10 @@ import * as H from "./harness.ts";
 
 const [ST, GR] = ["packages/contracts/storage/src/index.ts", "packages/contracts/graph/src/index.ts"];
 const [SEC, STP] = ["packages/contracts/storage/src/secret.ts", "packages/contracts/storage/package.json"];
-const [PG, G, GOP] = [
+const [PG, GS, GSI, G, GOP] = [
   "plugins/storage/postgres/src/internal.ts",
+  "plugins/storage/graph/src/internal.ts",
+  "plugins/storage/graph/src/index.ts",
   "plugins/data/graph/src/internal.ts",
   "plugins/data/graph-operations/src/internal.ts",
 ];
@@ -35,6 +37,7 @@ const IOP = 'import type { Operations } from "@madarch/contract-operations"; exp
 const IOPS = 'import { createOperations } from "@madarch/plugin-operations"; void createOperations;';
 const ICLI = 'import { createCli } from "@madarch/plugin-cli"; void createCli;';
 const IPG = 'import { createPostgres } from "@madarch/plugin-postgres"; void createPostgres;';
+const IGS = 'import { postgresGraphStorage } from "@madarch/plugin-graph-storage"; void postgresGraphStorage;';
 const IK = 'import { createKernel } from "@madarch/kernel"; void createKernel;';
 const TAPI = 'import type { ServiceToken } from "@madarch/plugin-api"; export type Storage = ServiceToken<string>;';
 const VAPI = 'import { Plugin } from "@madarch/plugin-api"; export type Storage = Plugin;';
@@ -66,6 +69,12 @@ const MATRIX: Array<[string, string, string, string, string]> = [
   [APP, IK, APP, "export const leaked = 1;", PS],
   [PGI, "export function createPostgres(): void {}", PGI, "export function createPostgresForTest(): void {}", PS],
   [PGI, D_OK, PGI, D_BAD, PS],
+  [GSI, "export const postgresGraphStorage = 1;", GSI, "export const postgresGraphStorage = 1, extra = 2;", PS],
+  [GS, IST, PG, IGR, PB],
+  [GS, IGR, GS, IPG, PB],
+  [GS, IST, GS, 'import "pg";', ED],
+  [GS, IST, GS, 'import "zod";', ED],
+  [APP, IGS, APP, IST, PB],
   [GR, "export type Graph = string;", GR, "export type Extra = string;", PS],
   [PG, 'import "pg";', PG, 'import "constructor";', ED],
   [GOP, 'import "zod";', G, 'import "zod";', ED],
@@ -105,7 +114,11 @@ const DEP_CASES: DepCase[] = [
   [{ [APP]: `${IPG}\n` }, { [APP]: REL_PG }, "apps", [ND, "no-relative-cross-package", APP, PGI]],
   nmCase("plugins/storage/postgres", "pg", "plugins/platform/operations", "pg", "no-storage-deps-pg"),
   nmCase("plugins/storage/postgres", "pg", "plugins/storage/postgres", "postgres", "plugin-postgres-boundary"),
-  nmCase("plugins/storage/postgres", "drizzle-orm", "plugins/data/graph", "drizzle-orm", "no-storage-deps-drizzle"),
+  nmCase("plugins/storage/postgres", "pg", "plugins/storage/postgres", "drizzle-orm", "no-storage-deps-drizzle"),
+  nmCase("plugins/storage/postgres", "pg", "plugins/storage/graph", "drizzle-orm", "no-storage-deps-drizzle"),
+  nmCase("plugins/storage/postgres", "pg", "plugins/storage/graph", "pg", "no-storage-deps-pg"),
+  [{ [GS]: `${IST}\n` }, { [GS]: SEC_IMP }, "plugins", [ND, "plugin-graph-storage-boundary", GS, SEC]],
+  [{ [APP]: `${IGS}\n` }, { [APP]: `${IGR}\n` }, "apps", [PB, "apps-madarch-boundary", APP, GR]],
   nmCase("plugins/data/graph-operations", "zod", "plugins/data/graph", "zod", "plugin-graph-boundary"),
   [{ [CLI]: `${IOP}\n` }, { [CLI]: `${IST}\n` }, "plugins", [PB, "plugin-cli-boundary", CLI, ST]],
   [{ [CLI]: `${IOP}\n` }, { [CLI]: `${IOPS}\n` }, "plugins", [PB, "plugins-isolated", CLI, OPI]],

@@ -1,4 +1,4 @@
-import type { Plugin } from "@madarch/plugin-api";
+import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { graph } from "@madarch/contract-graph";
 import type {
   Change,
@@ -60,13 +60,8 @@ function parseChange(change: Change): GraphAction {
     return { action: "revoke", id: requireId(rec.id), revokedAt: requireDate(rec.revokedAt) };
   }
   if (change.kind === "node" || change.kind === "edge") {
-    const id = requireId(asRecord(change.value).id);
-    return {
-      action: "upsert",
-      id: `${change.kind}:${id}`,
-      fact: { kind: change.kind, value: change.value },
-      validFrom: RECORD_EPOCH,
-    };
+    const id = `${change.kind}:${requireId(asRecord(change.value).id)}`;
+    return { action: "upsert", id, fact: { kind: change.kind, value: change.value }, validFrom: RECORD_EPOCH };
   }
   throw rolledBack("Unsupported graph change");
 }
@@ -156,9 +151,16 @@ function createBackend(storage: GraphStorage): Graph {
   };
 }
 
-export const createGraph = (storage: GraphStorage): Plugin => ({
-  manifest: { id: "system.graph", requires: [], provides: [graph.name] },
-  setup(ctx) {
-    ctx.provide(graph, createBackend(storage));
-  },
-});
+type GraphStorageSource =
+  | GraphStorage
+  | { readonly requires: readonly string[]; open(ctx: PluginContext): Promise<GraphStorage> };
+
+export function createGraph(source: GraphStorageSource): Plugin {
+  const isOpen = "open" in source;
+  return {
+    manifest: { id: "system.graph", requires: isOpen ? [...source.requires] : [], provides: [graph.name] },
+    async setup(ctx) {
+      ctx.provide(graph, createBackend(isOpen ? await source.open(ctx) : source));
+    },
+  };
+}

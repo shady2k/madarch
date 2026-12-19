@@ -8,7 +8,14 @@ interface StorageTransaction {
 }
 
 export interface Storage {
-  transaction<T>(signal: AbortSignal, work: (tx: StorageTransaction) => Promise<T>): Promise<T>;
+  transaction<T>(
+    signal: AbortSignal,
+    work: (tx: StorageTransaction) => Promise<T>,
+  ): Promise<
+    | { readonly outcome: "committed"; readonly value: T }
+    | { readonly outcome: "rolled_back"; readonly cause: unknown }
+    | { readonly outcome: "unknown"; readonly cause: unknown }
+  >;
   migrate(id: string, checksum: string, work: (tx: StorageTransaction) => Promise<void>): Promise<void>;
 }
 

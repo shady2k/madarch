@@ -9,6 +9,7 @@
     "@madarch/plugin-operations": "workspace:*",
     "@madarch/plugin-cli": "workspace:*",
     "@madarch/plugin-postgres": "workspace:*",
+    "@madarch/plugin-graph-storage": "workspace:*",
     "@madarch/plugin-graph": "workspace:*",
     "@madarch/plugin-graph-operations": "workspace:*",
     "@madarch/plugin-mermaid": "workspace:*",
