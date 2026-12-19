@@ -15,7 +15,6 @@
  *   contributes no rule to any element today and stays pinned for the
  *   editor of madarch-j0a.
  */
-@import "tailwindcss";
 @import "./fonts.css";
 @import "./tokens.css";
 @import "./charts.css";

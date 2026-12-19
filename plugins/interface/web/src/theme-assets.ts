@@ -48,7 +48,8 @@ async function compileThemeCss(source: string, baseDir: string, candidateDirs: r
   if (!source.includes("@import") && !source.includes("@theme") && !source.includes("@layer")) {
     return new Blob([source], { type: "text/css; charset=utf-8" });
   }
-  const compiled = await compile(source, { base: baseDir, loadStylesheet });
+  const input = source.includes('@import "tailwindcss"') ? source : `@import "tailwindcss";\n${source}`;
+  const compiled = await compile(input, { base: baseDir, loadStylesheet });
   const css = compiled.build(collectCandidates(candidateDirs));
   return new Blob([css], { type: "text/css; charset=utf-8" });
 }
