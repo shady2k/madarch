@@ -3,11 +3,9 @@ import type { OperationContext, OperationSchema, OperationSpec } from "@madarch/
 import type { Plugin } from "@madarch/plugin-api";
 import { DEV_WORKSPACE_PRESET, devWorkspace } from "./preset.ts";
 import { seedOp, type PresetRuntime } from "./seed-op.ts";
-import { buildSeedDataset, type SeedDataset } from "./seed.ts";
+import { buildSeedDataset } from "./seed.ts";
 
 export { DEV_WORKSPACE_PRESET, buildSeedDataset, devWorkspace };
-export type { SeedDataset };
-export type { WorkspaceEdge, WorkspaceEntity } from "./seed-data.ts";
 
 interface DevWorkspaceOptions {
   readonly resolveScope: (context: OperationContext) => Scope;

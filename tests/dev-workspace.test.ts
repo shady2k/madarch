@@ -6,12 +6,12 @@ import {
   DEV_WORKSPACE_PRESET,
   buildSeedDataset,
   createDevWorkspace,
-  devWorkspace,
 } from "../plugins/preset/dev-workspace/src/index.ts";
-import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
-import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
-import { createEntityDiagram, entityDiagram } from "../plugins/entity/diagram/src/index.ts";
-import { createEntityTask, entityTask, type TaskEntity } from "../plugins/entity/task/src/index.ts";
+import { createEntityAdr } from "../plugins/entity/adr/src/index.ts";
+import { createEntityComponent } from "../plugins/entity/component/src/index.ts";
+import { createEntityDiagram } from "../plugins/entity/diagram/src/index.ts";
+import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
+import { createEntityTask, type TaskEntity } from "../plugins/entity/task/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
@@ -46,7 +46,11 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
 
 async function setup(permissions: readonly string[] = DEV_WORKSPACE_PRESET.permissions, pageSize = 2) {
   const graphHarness = createMemoryGraph();
-  const host = createTestHost("alice", "graph-a", permissions);
+  const providers = [
+    ...DEV_WORKSPACE_PRESET.providerBindings,
+    { prefix: "service", owner: "service", token: entityService },
+  ];
+  const host = createTestHost("alice", "graph-a", [...permissions, "service.write"]);
   let tick = 0;
   const now = () => `2026-12-19T19:00:${String(tick++).padStart(2, "0")}.000Z`;
   const kernel = createKernel({
@@ -56,14 +60,16 @@ async function setup(permissions: readonly string[] = DEV_WORKSPACE_PRESET.permi
       createEntityAdr({ resolveScope, pageSize, now }),
       createEntityDiagram({ resolveScope, pageSize, now }),
       createEntityComponent({ resolveScope, pageSize, now }),
+      createEntityService({ resolveScope, now }),
       createDevWorkspace({ resolveScope, pageSize, now }),
-      createOperations({ host, providers: DEV_WORKSPACE_PRESET.providerBindings }),
+      createOperations({ host, providers }),
     ],
     grants: {
       "memory-graph": { read: [], provide: ["graph.v1"] },
       ...DEV_WORKSPACE_PRESET.grants,
+      "system.entity.service": { read: ["graph.v1"], provide: [entityService.name] },
       operations: {
-        read: [entityTask.name, entityAdr.name, entityDiagram.name, entityComponent.name, devWorkspace.name],
+        read: providers.map(({ token }) => token.name),
         provide: [operations.name],
       },
     },
@@ -104,14 +110,28 @@ const SAMPLE_CREATES = [
     "diagram.create",
     { requestId: "r-d", id: "dgm-1", title: "Core map", format: "mermaid", content: "flowchart LR\n  A-->B" },
   ],
-  [
-    "component.create",
-    { requestId: "r-c", id: "cmp-1", title: "Operations", componentKind: "plugin", contracts: ["operations.v1"] },
-  ],
 ] as const;
+
+type ComponentFields = { title: string; componentKind: string; contracts?: string[] };
+async function createComponentFixture(call: Caller, fields: ComponentFields) {
+  const owner = await call<WriteResult<{ entity: { id: string } }>>("service.create", {
+    requestId: "svc-fixture",
+    name: "Madarch",
+  });
+  assert.ok(owner.value);
+  const component = await call<WriteResult<{ entity: { id: string } }>>("component.create", {
+    ...fields,
+    requestId: "cmp-fixture",
+    ownerId: owner.value.entity.id,
+  });
+  assert.equal(component.outcome, "committed");
+  assert.ok(component.value);
+  return component.value.entity.id;
+}
 
 async function runCrudCheck(call: Caller): Promise<void> {
   for (const [op, payload] of SAMPLE_CREATES) await call(op, payload);
+  await createComponentFixture(call, { title: "Operations", componentKind: "plugin", contracts: ["operations.v1"] });
   const upd = await call<WriteResult<{ entity: TaskEntity }>>("task.update", {
     requestId: "r-u",
     id: "tsk-1",
@@ -134,8 +154,8 @@ async function runCrudCheck(call: Caller): Promise<void> {
 
 async function runRelationCheck(call: Caller, host: ReturnType<typeof createTestHost>): Promise<void> {
   await call("task.create", { requestId: "e1", id: "t1", title: "Task 1" });
-  await call("component.create", { requestId: "e2", id: "c1", title: "Core", componentKind: "kernel" });
-  await call("task.relation.link", { requestId: "l1", relationType: "implements", fromId: "t1", toId: "c1" });
+  const componentId = await createComponentFixture(call, { title: "Core", componentKind: "kernel" });
+  await call("task.relation.link", { requestId: "l1", relationType: "implements", fromId: "t1", toId: componentId });
   await assert.rejects(
     () => call("task.relation.link", { requestId: "ls", relationType: "blocks", fromId: "t1", toId: "t1" }),
     /Operation failed/,
@@ -148,12 +168,12 @@ async function runRelationCheck(call: Caller, host: ReturnType<typeof createTest
     requestId: "u1",
     relationType: "implements",
     fromId: "t1",
-    toId: "c1",
+    toId: componentId,
   });
   assert.equal(retracted.value?.relation.active, false);
   const inactive = await call<ListView<EdgeView>>("task.relation.list", { entityId: "t1", includeInactive: true });
   assert.equal(inactive.total, 1);
-  await call("task.relation.link", { requestId: "l2", relationType: "implements", fromId: "t1", toId: "c1" });
+  await call("task.relation.link", { requestId: "l2", relationType: "implements", fromId: "t1", toId: componentId });
   const reactivated = await call<EntityView<TaskEntity>>("task.get", { id: "t1" });
   assert.equal(reactivated.outgoing[0]?.version, 3);
   host.set("alice", "graph-b", DEV_WORKSPACE_PRESET.permissions);

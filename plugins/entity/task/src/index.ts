@@ -2,10 +2,9 @@ import { graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildProvider } from "./ops.ts";
-import { TASK_TYPE_RULE, type TaskEntity } from "./spec.ts";
+import type { TaskEntity } from "./spec.ts";
 import type { EntityRuntime } from "./store.ts";
 
-export { TASK_TYPE_RULE };
 export type { TaskEntity };
 
 export const entityTask: ServiceToken<OperationProvider> = { name: "entity.task.v1" };

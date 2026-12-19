@@ -2,10 +2,9 @@ import { graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildProvider } from "./ops.ts";
-import { ADR_TYPE_RULE, type AdrEntity } from "./spec.ts";
+import type { AdrEntity } from "./spec.ts";
 import type { EntityRuntime } from "./store.ts";
 
-export { ADR_TYPE_RULE };
 export type { AdrEntity };
 
 export const entityAdr: ServiceToken<OperationProvider> = { name: "entity.adr.v1" };

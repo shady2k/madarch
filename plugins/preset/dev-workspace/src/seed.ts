@@ -1,6 +1,6 @@
 import { seedComponents, seedEdges, type WorkspaceEdge, type WorkspaceEntity } from "./seed-data.ts";
 
-export interface SeedDataset {
+interface SeedDataset {
   readonly entities: readonly WorkspaceEntity[];
   readonly edges: readonly WorkspaceEdge[];
 }
