@@ -40,13 +40,18 @@ function checkDag(file: string, spec: string, res: string | null, line: number, 
   const ok = DAG[path.basename(file)];
   if (ok && tgt && tgt in DAG && !ok.has(tgt)) S.add(out, "G1/kernel-dag", file, line, tgt);
 }
+function externalPkg(spec: string, res: string | null): string {
+  const raw = P.nodeModulesPkg(res);
+  const specPkg = P.npmNameOf(spec);
+  return raw === `@types/${specPkg}` ? specPkg : (raw ?? specPkg);
+}
 function checkExternal(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, res: string | null, ln: number): void {
   if (spec === "node:async_hooks" && f === "packages/kernel/src/tracing.ts") return;
   if (P.isSdkOrContract(pol.dir) && `${spec} ${res ?? ""}`.includes("cordis")) {
     S.add(ctx.out, "G2/no-cordis-leak", f, ln, "cordis");
     return;
   }
-  const pkg = P.nodeModulesPkg(res) ?? P.npmNameOf(spec);
+  const pkg = externalPkg(spec, res);
   if (!P.isExternalAllowed(pol, f, pkg)) S.add(ctx.out, "G1/external-dep", f, ln, pkg);
 }
 function checkCrossPkg(

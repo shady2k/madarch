@@ -1,6 +1,7 @@
 import { createKernel } from "@madarch/kernel";
 import { cli, createCli, runCli } from "@madarch/plugin-cli";
 import { createOperations } from "@madarch/plugin-operations";
+import { createPostgres } from "@madarch/plugin-postgres";
 
 type AppKernel = ReturnType<typeof createKernel>;
 type ObsListener = Parameters<AppKernel["observability"]["logs"]["subscribe"]>[0];
@@ -30,7 +31,7 @@ function lazyObservability(getKernel: () => AppKernel) {
   };
 }
 
-function compose(host: Host): AppKernel {
+function compose(host: Host, pgUrl: string | undefined): AppKernel {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => {
     if (!holder.kernel) throw new Error("Kernel not initialized");
@@ -40,10 +41,12 @@ function compose(host: Host): AppKernel {
     plugins: [
       createOperations({ host, providers: [] }),
       createCli({ health: () => getKernel().health(), observability: lazyObservability(getKernel) }),
+      ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
     ],
     grants: {
       operations: { read: [], provide: ["operations.v1"] },
       cli: { read: ["operations.v1"], provide: [cli.name] },
+      ...(pgUrl ? { postgres: { read: [], provide: ["storage.v1"] } } : {}),
     },
   });
   holder.kernel = kernel;
@@ -51,7 +54,8 @@ function compose(host: Host): AppKernel {
 }
 
 async function runApp(args: readonly string[]): Promise<void> {
-  const kernel = compose(defaultHost());
+  const pgUrl = process.env.MADARCH_PG_URL?.trim() || undefined;
+  const kernel = compose(defaultHost(), pgUrl);
   await kernel.start();
   try {
     const result = kernel.health().ready

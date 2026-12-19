@@ -5,6 +5,7 @@
   "dependencies": {
     "@madarch/kernel": "workspace:*",
     "@madarch/plugin-operations": "workspace:*",
-    "@madarch/plugin-cli": "workspace:*"
+    "@madarch/plugin-cli": "workspace:*",
+    "@madarch/plugin-postgres": "workspace:*"
   }
 }
