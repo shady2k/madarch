@@ -46,7 +46,12 @@ module.exports = {
     b(
       "plugin-operations-boundary",
       "^plugins/operations/",
-      `^(${own("plugins/operations")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$|${NM}zod($|/))`,
+      `^(${own("plugins/operations")}|${API}|packages/contracts/operations/src/index\\.ts$)`,
+    ),
+    b(
+      "plugin-graph-operations-boundary",
+      "^plugins/graph-operations/",
+      `^(${own("plugins/graph-operations")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$|${NM}zod($|/))`,
     ),
     b(
       "apps-madarch-boundary",

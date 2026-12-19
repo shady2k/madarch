@@ -1,20 +1,60 @@
 import type { ServiceToken } from "@madarch/plugin-api";
 
-/** Principal and graph Scope come only from the trusted host provider passed to the factory, never request bodies. */
+/** Authenticated identity bound by the host, never supplied by request input. */
 export interface Principal {
   readonly id: string;
 }
+
+/** Opaque host-bound execution context passed from the host into admitted providers. */
+export interface OperationContext {
+  readonly principal: Principal;
+  readonly workspaceId: string;
+  readonly revision: string;
+  readonly opaque: unknown;
+  readonly signal: AbortSignal;
+}
+
+/** Input schema validated by the registry before invoking a provider handler. */
+export interface OperationSchema {
+  parse(input: unknown): unknown;
+}
+
+/** Single operation contributed by an admitted OperationProvider during generation build. */
+export interface OperationSpec {
+  readonly name: string;
+  readonly description: string;
+  readonly permission: string;
+  readonly inputSchema: OperationSchema;
+  readonly mode?: "read" | "write";
+  readonly handler: (input: unknown, context: OperationContext) => Promise<unknown>;
+}
+
+/** Public immutable metadata returned by describe(). Never exposes handlers. */
+export interface OperationDescriptor {
+  readonly name: string;
+  readonly owner: string;
+  readonly description: string;
+}
+
+/** Provider contract contributing operations to one immutable registry generation. */
+export interface OperationProvider {
+  readonly owner: string;
+  readonly prefix: string;
+  readonly operations: readonly OperationSpec[];
+}
+
 /**
- * list, describe and invoke share one visibility predicate. Unknown operations and
- * storage.v1/graph.v1 requests are rejected. The host provider synchronously notifies
- * every access change (revocation, expiry, restoration); notification cancels pending
- * reads and writes before COMMIT is passed to the driver, and invalidates issued cursors.
- * After COMMIT is passed to the driver, the transaction determines the outcome; a lost
- * confirmation means unknown outcome, and confirmed success must not become cancellation.
+ * Client-facing operations registry. Only list, describe and invoke are exposed;
+ * clients cannot register actions. list, describe and invoke share one visibility
+ * predicate. The host binds principal, workspaceId, permissions, revision and opaque
+ * context and notifies synchronously on access changes (revocation, expiry, restoration),
+ * cancelling in-flight calls and re-checking access before invoke and before returning
+ * results. Write commit semantics and resource-level checks belong to each provider.
  */
 export interface Operations {
   list(): readonly string[];
-  describe(name: string): string | undefined;
+  describe(name: string): OperationDescriptor | undefined;
   invoke(name: string, input: unknown, signal?: AbortSignal): Promise<unknown>;
 }
+
 export const operations: ServiceToken<Operations> = { name: "operations.v1" };

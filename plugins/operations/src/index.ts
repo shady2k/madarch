@@ -1,140 +1,175 @@
 import type { Plugin } from "@madarch/plugin-api";
-import { graph } from "@madarch/contract-graph";
-import type { Change, Graph, Page, Query, Scope } from "@madarch/contract-graph";
 import { operations } from "@madarch/contract-operations";
-import type { Operations } from "@madarch/contract-operations";
+import type { OperationContext, Operations, Principal } from "@madarch/contract-operations";
+import {
+  buildTable,
+  validateBindings,
+  type CompiledOperation,
+  type OperationTable,
+  type ProviderBinding,
+} from "./registry.ts";
 
-type Access = { scope: Scope; permissions: readonly string[]; signal: AbortSignal };
-/** Notify synchronously on every access change, including expiry. */
-type Provider = { current(): Access; subscribe(listener: () => void): () => void };
-type Input = Record<string, unknown>;
-type Saved = { cursor: string; scope: Scope; signal: AbortSignal };
-const names = ["graph.read", "graph.apply"] as const;
-function object(value: unknown): Input {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid input");
-  return value as Input;
+interface HostAccess {
+  readonly principal: Principal;
+  readonly workspaceId: string;
+  readonly revision: string;
+  readonly permissions: readonly string[];
+  readonly opaque: unknown;
+  readonly signal: AbortSignal;
 }
-function current(provider: Provider, name: string): Access {
-  const access = provider.current();
+
+interface AccessChange {
+  readonly workspaceId?: string;
+  readonly principalId?: string;
+}
+
+interface Host {
+  current(): HostAccess;
+  subscribe(listener: (change?: AccessChange) => void): () => void;
+}
+
+interface OperationsOptions {
+  readonly host: Host;
+  readonly providers?: readonly ProviderBinding[];
+}
+
+interface GenerationState {
+  stopped: boolean;
+  readonly abort: AbortController;
+  readonly table: OperationTable;
+}
+
+function assertActive(state: GenerationState): void {
+  if (state.stopped) throw new Error("Operations registry stopped");
+}
+
+function sameAccess(a: HostAccess, b: HostAccess): boolean {
+  return a.principal.id === b.principal.id && a.workspaceId === b.workspaceId && a.revision === b.revision;
+}
+
+function readAuthorized(host: Host, permission: string): HostAccess {
+  const access = host.current();
   access.signal.throwIfAborted();
-  if (!access.permissions.includes(name) || !access.scope.graphId || !access.scope.subject)
-    throw new Error("Forbidden");
+  if (!access.principal.id || !access.workspaceId || !access.revision) throw new Error("Forbidden");
+  if (!access.permissions.includes(permission)) throw new Error("Forbidden");
   return access;
 }
-function visible(provider: Provider, name: string): boolean {
+
+function isVisible(host: Host, state: GenerationState, entry: CompiledOperation): boolean {
+  assertActive(state);
   try {
-    current(provider, name);
+    readAuthorized(host, entry.spec.permission);
     return true;
   } catch {
     return false;
   }
 }
-function query(input: Input): Query {
-  if (input.cursor !== undefined && typeof input.cursor !== "string") throw new Error("Invalid cursor");
-  if (input.limit !== undefined && (!Number.isInteger(input.limit) || Number(input.limit) <= 0))
-    throw new Error("Invalid limit");
-  return {
-    ...(typeof input.cursor === "string" ? { cursor: input.cursor } : {}),
-    ...(typeof input.limit === "number" ? { limit: input.limit } : {}),
-  };
+
+function matchesChange(access: HostAccess, change?: AccessChange): boolean {
+  if (!change) return true;
+  const wsMatch = change.workspaceId === undefined || change.workspaceId === access.workspaceId;
+  const pMatch = change.principalId === undefined || change.principalId === access.principal.id;
+  return wsMatch && pMatch;
 }
-function same(a: Scope, b: Scope): boolean {
-  return a.graphId === b.graphId && a.subject === b.subject && a.revision === b.revision;
-}
-function checked(provider: Provider, name: string, access: Access, signal: AbortSignal): void {
+
+function verifyAccess(
+  host: Host,
+  state: GenerationState,
+  permission: string,
+  initial: HostAccess,
+  signal: AbortSignal,
+): void {
+  assertActive(state);
   signal.throwIfAborted();
-  if (!same(access.scope, current(provider, name).scope)) throw new Error("Forbidden");
+  if (!sameAccess(initial, readAuthorized(host, permission))) throw new Error("Forbidden");
 }
-function changes(input: Input): readonly Change[] {
-  if (!Array.isArray(input.changes)) throw new Error("Invalid changes");
-  return input.changes.map((value: unknown) => {
-    const item = object(value);
-    if (typeof item.kind !== "string" || !("value" in item)) throw new Error("Invalid change");
-    return { kind: item.kind, value: item.value };
-  });
-}
-async function apply(backend: Graph, access: Access, input: Input, signal: AbortSignal): Promise<void> {
-  if (typeof input.requestId !== "string") throw new Error("Invalid request");
-  await backend.apply(access.scope, input.requestId, changes(input), signal);
-}
-function resolveQuery(input: Input, access: Access, cursors: Map<string, Saved>): Query {
-  const q = query(input);
-  if (!q.cursor) return q;
-  const saved = cursors.get(q.cursor);
-  if (!saved || saved.signal.aborted || !same(access.scope, saved.scope)) throw new Error("Invalid cursor");
-  return { ...q, cursor: saved.cursor };
-}
-function savePage(page: Page, access: Access, cursors: Map<string, Saved>): Page {
-  if (!page.cursor) return page;
-  const cursor = crypto.randomUUID();
-  cursors.set(cursor, { cursor: page.cursor, scope: { ...access.scope }, signal: access.signal });
-  return { ...page, cursor };
-}
-function watch(provider: Provider, name: string, access: Access): { signal: AbortSignal; stop(): void } {
+
+function watch(
+  host: Host,
+  state: GenerationState,
+  permission: string,
+  initial: HostAccess,
+): {
+  signal: AbortSignal;
+  stop(): void;
+} {
   const controller = new AbortController();
-  const stop = provider.subscribe(() => {
-    controller.abort();
+  const stop = host.subscribe((change) => {
+    if (matchesChange(initial, change)) controller.abort(new Error("Access changed"));
   });
   try {
-    checked(provider, name, access, controller.signal);
-  } catch {
-    controller.abort();
+    verifyAccess(host, state, permission, initial, controller.signal);
+  } catch (error) {
+    controller.abort(error);
   }
   return { signal: controller.signal, stop };
 }
-async function invoke(
-  backend: Graph,
-  provider: Provider,
-  cursors: Map<string, Saved>,
+
+function toContext(access: HostAccess, signal: AbortSignal): OperationContext {
+  return Object.freeze({
+    principal: Object.freeze({ id: access.principal.id }),
+    workspaceId: access.workspaceId,
+    revision: access.revision,
+    opaque: access.opaque,
+    signal,
+  });
+}
+
+async function execute(
+  host: Host,
+  state: GenerationState,
   name: string,
-  value: unknown,
+  input: unknown,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  if (!names.includes(name as (typeof names)[number])) throw new Error("Unknown operation");
-  const access = current(provider, name);
-  const watcher = watch(provider, name, access);
-  const combined = AbortSignal.any([access.signal, watcher.signal, ...(signal ? [signal] : [])]);
+  assertActive(state);
+  const entry = state.table.get(name);
+  if (!entry) throw new Error("Unknown operation");
+  const access = readAuthorized(host, entry.spec.permission);
+  const watcher = watch(host, state, entry.spec.permission, access);
+  const combined = AbortSignal.any([state.abort.signal, access.signal, watcher.signal, ...(signal ? [signal] : [])]);
   try {
     combined.throwIfAborted();
-    const input = object(value);
-    if (name === "graph.apply") {
-      await apply(backend, access, input, combined);
-      return;
+    const parsed = entry.spec.inputSchema.parse(input);
+    const result = await entry.spec.handler(parsed, toContext(access, combined));
+    if (entry.spec.mode !== "write" || result !== undefined) {
+      verifyAccess(host, state, entry.spec.permission, access, combined);
     }
-    const page = await backend.read(access.scope, resolveQuery(input, access, cursors), combined);
-    checked(provider, name, access, combined);
-    return savePage(page, access, cursors);
+    return result;
   } finally {
     watcher.stop();
   }
 }
-function makeApi(backend: Graph, provider: Provider, cursors: Map<string, Saved>): Operations {
-  return {
-    list: () => names.filter((name) => visible(provider, name)),
-    describe: (name) => (names.includes(name as (typeof names)[number]) && visible(provider, name) ? name : undefined),
-    invoke: (name, value, signal) => invoke(backend, provider, cursors, name, value, signal),
-  };
-}
-function invalidate(provider: Provider, cursors: Map<string, Saved>): () => void {
-  return provider.subscribe(() => {
-    cursors.clear();
+
+function makeApi(host: Host, state: GenerationState): Operations {
+  return Object.freeze({
+    list: () => {
+      assertActive(state);
+      return [...state.table.values()].filter((e) => isVisible(host, state, e)).map((e) => e.descriptor.name);
+    },
+    describe: (name: string) => {
+      assertActive(state);
+      const entry = state.table.get(name);
+      return entry && isVisible(host, state, entry) ? entry.descriptor : undefined;
+    },
+    invoke: (name: string, input: unknown, signal?: AbortSignal) => execute(host, state, name, input, signal),
   });
 }
-export function createOperations(provider: Provider): Plugin {
+
+export function createOperations(options: OperationsOptions): Plugin {
+  const bindings = validateBindings(options.providers ?? []);
+  const requires = bindings.filter((b) => !b.optional).map((b) => b.token.name);
+  const optional = bindings.filter((b) => b.optional).map((b) => b.token.name);
   return {
-    manifest: { id: "operations", requires: [graph.name], provides: [operations.name] },
+    manifest: { id: "operations", requires, ...(optional.length ? { optional } : {}), provides: [operations.name] },
     setup(ctx) {
-      const backend = ctx.get(graph);
-      if (!backend) throw new Error("Missing graph.v1");
-      const cursors = new Map<string, Saved>();
-      ctx.effect(() => {
-        const unsubscribe = invalidate(provider, cursors);
-        return () => {
-          unsubscribe();
-          cursors.clear();
-        };
+      const table = buildTable(bindings, (token) => ctx.get(token));
+      const state: GenerationState = { stopped: false, abort: new AbortController(), table };
+      ctx.effect(() => () => {
+        state.stopped = true;
+        state.abort.abort(new Error("Operations registry stopped"));
       });
-      ctx.provide(operations, makeApi(backend, provider, cursors));
+      ctx.provide(operations, makeApi(options.host, state));
     },
   };
 }

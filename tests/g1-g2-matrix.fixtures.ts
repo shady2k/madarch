@@ -5,7 +5,12 @@ import * as H from "./harness.ts";
 const [ST, GR] = ["packages/contracts/storage/src/index.ts", "packages/contracts/graph/src/index.ts"];
 const [SEC, STP] = ["packages/contracts/storage/src/secret.ts", "packages/contracts/storage/package.json"];
 const [PG, TG] = ["plugins/postgres/src/internal.ts", "plugins/typegraph/src/internal.ts"];
-const [OP, PGI] = ["plugins/operations/src/internal.ts", "plugins/postgres/src/index.ts"];
+const [OP, OPI, GOP] = [
+  "plugins/operations/src/internal.ts",
+  "plugins/operations/src/index.ts",
+  "plugins/graph-operations/src/internal.ts",
+];
+const [GOPI, PGI] = ["plugins/graph-operations/src/index.ts", "plugins/postgres/src/index.ts"];
 const [APP, API, PGP] = [
   "apps/madarch/src/main.ts",
   "packages/plugin-api/src/index.ts",
@@ -22,6 +27,9 @@ const BASE_PKG: Record<string, string> = {
 };
 const IST = 'import type { Storage } from "@madarch/contract-storage"; export type T = Storage;';
 const IGR = 'import type { Graph } from "@madarch/contract-graph"; export type T = Graph;';
+const IOP = 'import type { Operations } from "@madarch/contract-operations"; export type T = Operations;';
+const IGOP = 'import { createGraphOperations } from "@madarch/plugin-graph-operations"; void createGraphOperations;';
+const IOPS = 'import { createOperations } from "@madarch/plugin-operations"; void createOperations;';
 const IPG = 'import { createPostgres } from "@madarch/plugin-postgres"; void createPostgres;';
 const IK = 'import { createKernel } from "@madarch/kernel"; void createKernel;';
 const TAPI = 'import type { ServiceToken } from "@madarch/plugin-api"; export type Storage = ServiceToken<string>;';
@@ -44,7 +52,11 @@ const MATRIX: Array<[string, string, string, string, string]> = [
   [ST, TAPI, ST, EAPI, CT],
   [ST, RT_OK, ST, RT_BAD, CT],
   [TG, IST, TG, IPG, PB],
-  [OP, IGR, OP, IST, PB],
+  [OP, IOP, OP, IGR, PB],
+  [OP, IOP, OP, IGOP, PB],
+  [GOP, IGR, GOP, IST, PB],
+  [GOP, IOP, GOP, IPG, PB],
+  [GOP, IGR, GOP, IOPS, PB],
   [API, "export type Disposable = () => void;", API, ABAD, PB],
   [APP, IK, APP, "export const leaked = 1;", PS],
   [PGI, "export function createPostgres(): void {}", PGI, "export function createPostgresForTest(): void {}", PS],
@@ -87,7 +99,10 @@ const DEP_CASES: DepCase[] = [
   nmCase("postgres", "pg", "operations", "pg", "no-storage-deps-pg"),
   nmCase("postgres", "pg", "postgres", "postgres", "plugin-postgres-boundary"),
   nmCase("typegraph", "drizzle-orm", "operations", "drizzle-orm", "no-storage-deps-drizzle"),
-  nmCase("operations", "zod", "postgres", "zod", "plugin-postgres-boundary"),
+  [{ [OP]: `${IOP}\n` }, { [OP]: `${IGR}\n` }, "plugins", [PB, "plugin-operations-boundary", OP, GR]],
+  [{ [OP]: `${IOP}\n` }, { [OP]: `${IGOP}\n` }, "plugins", [PB, "plugins-isolated", OP, GOPI]],
+  [{ [GOP]: `${IGR}\n` }, { [GOP]: `${IOPS}\n` }, "plugins", [PB, "plugins-isolated", GOP, OPI]],
+  nmCase("graph-operations", "zod", "operations", "zod", "plugin-operations-boundary"),
 ];
 function depPair([pf, ff, dir, [gRule, dcRule, from, to]]: DepCase): number {
   return H.runPair(
