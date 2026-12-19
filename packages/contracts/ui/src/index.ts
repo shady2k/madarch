@@ -5,6 +5,12 @@ export { alert, element, link, mount, record, route, text } from "./dom.ts";
 
 type Invoke = (operation: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
 export type Renderer = (format: string, source: string) => HTMLElement;
+export interface HomePage {
+  readonly operations: readonly OperationDescriptor[];
+  readonly invoke: Invoke;
+  readonly signal: AbortSignal;
+  readonly renderBlock: Renderer;
+}
 export interface CollectionPage {
   readonly operation: string;
   readonly metadata: CollectionPresentation;
@@ -28,6 +34,7 @@ export interface RelationReference {
   readonly relation?: string;
 }
 export interface UiSlots {
+  readonly home: (page: HomePage) => HTMLElement | Promise<HTMLElement>;
   readonly navigation: (operations: readonly OperationDescriptor[]) => HTMLElement;
   readonly tabs: UiSlots["navigation"];
   readonly collection: (page: CollectionPage) => Promise<HTMLElement>;

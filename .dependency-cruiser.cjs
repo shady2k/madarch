@@ -82,9 +82,9 @@ module.exports = {
       `^(${own("plugins/interface/mcp")}|${API}|packages/contracts/operations/src/index\\.ts$)`,
     ),
     b(
-      "plugin-dev-workspace-boundary",
-      "^plugins/preset/dev-workspace/",
-      `^(${own("plugins/preset/dev-workspace")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$)`,
+      "plugin-preset-boundary",
+      "^plugins/preset/([^/]+)/",
+      `^(${own("plugins/preset/$1")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$)`,
     ),
     b(
       "web-boundary",
@@ -119,7 +119,7 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph)|data/graph|data/graph-operations|platform/operations|interface/(cli|web)|nav/sidebar|view/(collection|object-page|relations)|renderer/(markdown|mermaid|likec4|archify)|entity/(task|adr|diagram|component)|preset/dev-workspace)/src/index\\.ts$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph)|data/graph|data/graph-operations|platform/operations|interface/(cli|web)|nav/sidebar|view/(home|collection|object-page|relations)|renderer/(markdown|mermaid|likec4|archify)|entity/(task|requirement|use-case|milestone|adr|diagram|component)|preset/(dev-workspace|product-management))/src/index\\.ts$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(

@@ -53,6 +53,21 @@ function listOp(rt: EntityRuntime): OperationSpec {
     permission: "adr.read",
     inputSchema: listAdrsSchema,
     mode: "read",
+    collection: {
+      space: "Entities",
+      label: "ADRs",
+      columns: ["title", "status", "date"],
+      detail: {
+        operation: "adr.get",
+        idField: "id",
+        inputField: "id",
+        entityField: "entity",
+        titleField: "title",
+        outgoingField: "outgoing",
+        incomingField: "incoming",
+      },
+      fields: { context: "markdown", decision: "markdown", consequences: "markdown" },
+    },
     handler: async (raw, ctx) =>
       filterAdrs((await loadSnapshot<AdrEntity>(rt, ctx, "adr")).snapshot, raw as AdrListInput),
   };

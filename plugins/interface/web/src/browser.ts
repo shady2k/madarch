@@ -91,7 +91,12 @@ function page(
 ): HTMLElement | Promise<HTMLElement> {
   const [view, name, id] = route();
   if (view === "plugins") return pluginsView(signal);
-  if (view !== "collection" && view !== "operation") return operationsView(operations);
+  if (view === "operations") return operationsView(operations);
+  if (view !== "collection" && view !== "operation") {
+    return slots.views.home
+      ? slots.views.home({ operations, invoke, signal, renderBlock: slots.renderBlock })
+      : operationsView(operations);
+  }
   const operation = operations.find((candidate) => candidate.name === name);
   if (!operation) return alert("This operation is unavailable.");
   if (view === "collection") return collectionPage(operation, id, signal, slots);
@@ -121,9 +126,10 @@ function operationPage(operation: OperationDescriptor, signal: AbortSignal): HTM
   return node;
 }
 
-function markCurrent(): void {
+function markCurrent(hasHome: boolean): void {
   const [view, name] = route();
-  const active = view === "collection" ? link("", view, name ?? "").hash : link("", view || "operations").hash;
+  const active =
+    view === "collection" ? link("", view, name ?? "").hash : link("", view || (hasHome ? "" : "operations")).hash;
   for (const item of document.querySelectorAll<HTMLAnchorElement>("#navigation a, #tabs a")) {
     if (item.hash === active) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
@@ -136,7 +142,8 @@ async function start(contributions: Parameters<typeof loadSlots>[0]): Promise<vo
   const operations = await describe();
   const slots = loadSlots(contributions);
   const navigation = slots.views.navigation?.(operations);
-  if (navigation) mount("#navigation").append(navigation);
+  if (navigation && navigation.childElementCount > 0) mount("#navigation").replaceChildren(navigation);
+  else if (navigation) mount("#navigation").append(navigation);
   if (slots.views.tabs) mount("#tabs").replaceChildren(slots.views.tabs(operations));
   let pending: AbortController | undefined;
   const render = async () => {
@@ -144,7 +151,7 @@ async function start(contributions: Parameters<typeof loadSlots>[0]): Promise<vo
     const { signal } = (pending = new AbortController());
     workspace.replaceChildren(element("p", "Loading…"));
     try {
-      markCurrent();
+      markCurrent(Boolean(slots.views.home));
       const next = await page(operations, signal, slots);
       if (!signal.aborted) workspace.replaceChildren(next);
     } catch (failure) {

@@ -26,7 +26,9 @@
     "plugins/renderer/mermaid": 460,
     "plugins/renderer/likec4": 350,
     "plugins/renderer/archify": 500,
-    "plugins/storage/graph": 300
+    "plugins/storage/graph": 300,
+    "plugins/preset/product-management": 650,
+    "plugins/view/home": 180
   },
   "kernelFileLimits": {
     "bootstrap.ts": 80,
@@ -86,6 +88,8 @@
     "plugins/entity/task": [],
     "plugins/interface/mcp": [],
     "plugins/preset/dev-workspace": [],
-    "plugins/storage/graph": []
+    "plugins/storage/graph": [],
+    "plugins/preset/product-management": [],
+    "plugins/view/home": []
   }
 }

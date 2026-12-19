@@ -40,11 +40,10 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres") {
     host.subscribe(() => {
       listener();
     });
-  const entities = buildEntityWiring(resolveScope);
+  const seed = buildSeedRows(host, process.env.MADARCH_SEED);
+  const entities = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
   const graphPlugin =
-    mode === "postgres"
-      ? createGraph(postgresGraphStorage)
-      : createGraph(createMemoryGraphStorage(buildSeedRows(host, process.env.MADARCH_SEED)));
+    mode === "postgres" ? createGraph(postgresGraphStorage) : createGraph(createMemoryGraphStorage(seed));
   const graphReads = mode === "postgres" ? ["storage.v1"] : [];
   return {
     plugins: [graphPlugin, createGraphOperations({ resolveScope, onAccessChange }), ...entities.plugins],
