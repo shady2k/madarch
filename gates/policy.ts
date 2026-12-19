@@ -24,29 +24,41 @@ const K_EX = {
   externalFileOnly: { "@deepseek-ai/cordis": `${K}/src/composition.ts` },
 };
 const TO = { typeOnlyInternal: true };
-const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
-const K_S = "createKernel,Kernel,KernelOptions,KernelHealth";
-const K_NPM = { "@deepseek-ai/cordis": "4.2.1" };
+const EI = `${API},${CG},${CO}`;
+const es = (p: string, t: string): string => `${p}_TYPE_RULE,${t}Entity,entity${t},createEntity${t}`;
+const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deepseek-ai/cordis": "4.2.1" }];
 const PG_NPM = { pg: "8.23.1", "drizzle-orm": "0.45.4" };
 const TG_NPM = { "@nicia-ai/typegraph": "0.76.0", "drizzle-orm": "0.45.4", zod: "4.6.7" };
 const APP_EX = { entry: `${APP}/src/main.ts`, exports: undefined };
+const [EA, EC, ED, ET] = ["adr", "component", "diagram", "task"].map((x) => `plugins/entity/${x}`);
+const [MCP, DW] = ["plugins/interface/mcp", "plugins/preset/dev-workspace"];
+const E_SPECS: readonly Spec[] = [
+  [EA ?? "", "@madarch/plugin-adr", es("ADR", "Adr"), EI],
+  [EC ?? "", "@madarch/plugin-component", es("COMPONENT", "Component"), EI],
+  [ED ?? "", "@madarch/plugin-diagram", es("DIAGRAM", "Diagram"), EI],
+  [ET ?? "", "@madarch/plugin-task", es("TASK", "Task"), EI],
+  [MCP, "@madarch/plugin-mcp", "JsonRpcResponse,McpAdapter,mcp,createMcp", `${API},${CO}`],
+  [
+    DW,
+    "@madarch/plugin-dev-workspace",
+    "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace",
+    EI,
+  ],
+];
+const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
+const OP_S =
+  "operations,Operations,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationSchema,OperationSpec";
 const SPECS: readonly Spec[] = [
   [API, "@madarch/plugin-api", API_S, ""],
   [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
   [CS, "@madarch/contract-storage", "storage,Storage", API, {}, TO],
-  [CG, "@madarch/contract-graph", "graph,Graph,Scope,Change,Query,Page", API, {}, TO],
-  [
-    CO,
-    "@madarch/contract-operations",
-    "operations,Operations,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationSchema,OperationSpec",
-    API,
-    {},
-    TO,
-  ],
+  [CG, "@madarch/contract-graph", "graph,Graph,Scope,Change,Query,Page,ApplyOutcome", API, {}, TO],
+  [CO, "@madarch/contract-operations", OP_S, API, {}, TO],
   [PG, "@madarch/plugin-postgres", "createPostgres", `${API},${CS}`, PG_NPM],
   [TG, "@madarch/plugin-typegraph", "createTypeGraph", `${API},${CS},${CG}`, TG_NPM],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
   [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
+  ...E_SPECS,
   [APP, "@madarch/app", "", `${K},${API},${PG},${TG},${OP},${CLI}`, {}, APP_EX],
 ];
 const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, external = {}, extra = {}]) => ({

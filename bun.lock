@@ -25,6 +25,12 @@
         "@madarch/plugin-postgres": "workspace:*",
       },
     },
+    "packages/contracts/graph": {
+      "name": "@madarch/contract-graph",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "packages/contracts/operations": {
       "name": "@madarch/contract-operations",
       "dependencies": {
@@ -47,6 +53,38 @@
     "packages/plugin-api": {
       "name": "@madarch/plugin-api",
     },
+    "plugins/entity/adr": {
+      "name": "@madarch/plugin-adr",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/entity/component": {
+      "name": "@madarch/plugin-component",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/entity/diagram": {
+      "name": "@madarch/plugin-diagram",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/entity/task": {
+      "name": "@madarch/plugin-task",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/interface/cli": {
       "name": "@madarch/plugin-cli",
       "dependencies": {
@@ -55,9 +93,24 @@
         "commander": "14.0.2",
       },
     },
+    "plugins/interface/mcp": {
+      "name": "@madarch/plugin-mcp",
+      "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/platform/operations": {
       "name": "@madarch/plugin-operations",
       "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/preset/dev-workspace": {
+      "name": "@madarch/plugin-dev-workspace",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },

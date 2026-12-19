@@ -1,0 +1,139 @@
+import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import { filterRelations, relationOps } from "./relations.ts";
+import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
+import {
+  DIAGRAM_TYPE_RULE,
+  buildDiagramSummary,
+  createDiagram,
+  filterDiagrams,
+  listDiagramsSchema,
+  patchDiagram,
+  searchDiagrams,
+  type DiagramEntity,
+  type DiagramListInput,
+} from "./spec.ts";
+import { loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+
+function schemaOp(): OperationSpec {
+  return {
+    name: "diagram.schema",
+    description: "Return diagram entity type descriptor, allowed fields, enums, and relation rules",
+    permission: "diagram.read",
+    inputSchema: emptySchema,
+    mode: "read",
+    handler: () => Promise.resolve(DIAGRAM_TYPE_RULE),
+  };
+}
+
+function getOp(rt: EntityRuntime): OperationSpec {
+  return {
+    name: "diagram.get",
+    description: "Get one diagram entity with outgoing and incoming graph relations",
+    permission: "diagram.read",
+    inputSchema: idSchema,
+    mode: "read",
+    handler: async (raw, ctx) => {
+      const { id } = raw as { id: string };
+      const { snapshot } = await loadSnapshot<DiagramEntity>(rt, ctx, "diagram");
+      const entity = snapshot.entities.get(id);
+      if (!entity) return null;
+      return {
+        entity,
+        outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
+        incoming: filterRelations(snapshot, { entityId: id, direction: "in", includeInactive: false }),
+      };
+    },
+  };
+}
+
+function listOp(rt: EntityRuntime): OperationSpec {
+  return {
+    name: "diagram.list",
+    description: "List diagrams filtered by type-specific fields or tag",
+    permission: "diagram.read",
+    inputSchema: listDiagramsSchema,
+    mode: "read",
+    handler: async (raw, ctx) =>
+      filterDiagrams((await loadSnapshot<DiagramEntity>(rt, ctx, "diagram")).snapshot, raw as DiagramListInput),
+  };
+}
+
+function searchOp(rt: EntityRuntime): OperationSpec {
+  return {
+    name: "diagram.search",
+    description: "Search diagrams by case-insensitive substring match",
+    permission: "diagram.read",
+    inputSchema: searchSchema,
+    mode: "read",
+    handler: async (raw, ctx) => {
+      const { query, limit } = raw as { query: string; limit: number };
+      return searchDiagrams((await loadSnapshot<DiagramEntity>(rt, ctx, "diagram")).snapshot, query, limit);
+    },
+  };
+}
+
+function summaryOp(rt: EntityRuntime): OperationSpec {
+  return {
+    name: "diagram.summary",
+    description: "Summarize Diagrams counts and active relations touching them",
+    permission: "diagram.read",
+    inputSchema: emptySchema,
+    mode: "read",
+    handler: async (_raw, ctx) => buildDiagramSummary((await loadSnapshot<DiagramEntity>(rt, ctx, "diagram")).snapshot),
+  };
+}
+
+function createOp(rt: EntityRuntime): OperationSpec {
+  return {
+    name: "diagram.create",
+    description: "Create a new diagram entity in the current graph",
+    permission: "diagram.write",
+    inputSchema: createSchema,
+    mode: "write",
+    handler: async (raw, ctx) => {
+      const input = raw as { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
+      const { scope, signal, snapshot } = await loadSnapshot<DiagramEntity>(rt, ctx, "diagram");
+      const entity = createDiagram(input.data, input.id, ctx.principal.id, rt.now());
+      if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
+      const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
+      return settle(res.outcome, { entity });
+    },
+  };
+}
+
+function updateOp(rt: EntityRuntime): OperationSpec {
+  return {
+    name: "diagram.update",
+    description: "Update fields of an existing diagram entity while preserving identity and history",
+    permission: "diagram.write",
+    inputSchema: updateSchema,
+    mode: "write",
+    handler: async (raw, ctx) => {
+      const input = raw as { requestId: string; id: string; patch: Readonly<Record<string, unknown>> };
+      const { scope, signal, snapshot } = await loadSnapshot<DiagramEntity>(rt, ctx, "diagram");
+      const existing = snapshot.entities.get(input.id);
+      if (!existing) throw new Error(`Diagram not found: ${input.id}`);
+      const entity = patchDiagram(existing, input.patch, ctx.principal.id, rt.now());
+      const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
+      return settle(res.outcome, { entity });
+    },
+  };
+}
+
+export function buildProvider(rt: EntityRuntime): OperationProvider {
+  const ops = [
+    schemaOp(),
+    getOp(rt),
+    listOp(rt),
+    searchOp(rt),
+    summaryOp(rt),
+    createOp(rt),
+    updateOp(rt),
+    ...relationOps(rt, "diagram", "diagram", "diagram.read", "diagram.write"),
+  ];
+  return Object.freeze({
+    owner: "diagram",
+    prefix: "diagram",
+    operations: Object.freeze(ops.map((spec) => Object.freeze(spec))),
+  });
+}

@@ -1,0 +1,12 @@
+{
+  "name": "@madarch/plugin-mcp",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  }
+}

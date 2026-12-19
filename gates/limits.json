@@ -13,7 +13,13 @@
     "plugins/storage/postgres": 450,
     "plugins/data/graph": 1150,
     "plugins/platform/operations": 400,
-    "plugins/interface/cli": 300
+    "plugins/interface/cli": 300,
+    "plugins/entity/adr": 900,
+    "plugins/entity/component": 920,
+    "plugins/entity/diagram": 890,
+    "plugins/entity/task": 900,
+    "plugins/interface/mcp": 260,
+    "plugins/preset/dev-workspace": 650
   },
   "kernelFileLimits": {
     "bootstrap.ts": 80,
@@ -59,6 +65,12 @@
       "prettier@3.8.1",
       "typescript@5.9.3",
       "typescript-eslint@8.55.0"
-    ]
+    ],
+    "plugins/entity/adr": [],
+    "plugins/entity/component": [],
+    "plugins/entity/diagram": [],
+    "plugins/entity/task": [],
+    "plugins/interface/mcp": [],
+    "plugins/preset/dev-workspace": []
   }
 }

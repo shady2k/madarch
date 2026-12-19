@@ -57,6 +57,21 @@ module.exports = {
       `^(${own("plugins/interface/cli")}|${API}|packages/contracts/operations/src/index\\.ts$|${NM}commander($|/))`,
     ),
     b(
+      "plugin-entity-boundary",
+      "^plugins/entity/([^/]+)/",
+      `^(${own("plugins/entity/$1")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$)`,
+    ),
+    b(
+      "plugin-mcp-boundary",
+      "^plugins/interface/mcp/",
+      `^(${own("plugins/interface/mcp")}|${API}|packages/contracts/operations/src/index\\.ts$)`,
+    ),
+    b(
+      "plugin-dev-workspace-boundary",
+      "^plugins/preset/dev-workspace/",
+      `^(${own("plugins/preset/dev-workspace")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$)`,
+    ),
+    b(
       "apps-madarch-boundary",
       "^apps/madarch/",
       `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|plugins/(storage/postgres|data/graph|platform/operations|interface/cli)/src/index\\.ts$)`,

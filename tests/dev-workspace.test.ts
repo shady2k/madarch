@@ -1,0 +1,219 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
+import {
+  DEV_WORKSPACE_PRESET,
+  buildSeedDataset,
+  createDevWorkspace,
+  devWorkspace,
+} from "../plugins/preset/dev-workspace/src/index.ts";
+import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
+import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
+import { createEntityDiagram, entityDiagram } from "../plugins/entity/diagram/src/index.ts";
+import { createEntityTask, entityTask, type TaskEntity } from "../plugins/entity/task/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
+
+interface WriteResult<T> {
+  readonly outcome: "rolled_back" | "committed" | "unknown";
+  readonly value?: T;
+}
+
+interface EdgeView {
+  readonly id: string;
+  readonly active: boolean;
+  readonly version: number;
+}
+
+interface EntityView<T> {
+  readonly entity: T;
+  readonly outgoing: readonly EdgeView[];
+}
+
+interface ListView<T> {
+  readonly items: readonly T[];
+  readonly total: number;
+}
+
+type Caller = <T>(name: string, input: unknown) => Promise<T>;
+
+const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
+  graphId: ctx.workspaceId,
+  subject: ctx.principal.id,
+  revision: ctx.revision,
+});
+
+async function setup(permissions: readonly string[] = DEV_WORKSPACE_PRESET.permissions, pageSize = 2) {
+  const graphHarness = createMemoryGraph();
+  const host = createTestHost("alice", "graph-a", permissions);
+  let tick = 0;
+  const now = () => `2026-12-19T19:00:${String(tick++).padStart(2, "0")}.000Z`;
+  const kernel = createKernel({
+    plugins: [
+      graphHarness.plugin,
+      createEntityTask({ resolveScope, pageSize, now }),
+      createEntityAdr({ resolveScope, pageSize, now }),
+      createEntityDiagram({ resolveScope, pageSize, now }),
+      createEntityComponent({ resolveScope, pageSize, now }),
+      createDevWorkspace({ resolveScope, pageSize, now }),
+      createOperations({ host, providers: DEV_WORKSPACE_PRESET.providerBindings }),
+    ],
+    grants: {
+      "memory-graph": { read: [], provide: ["graph.v1"] },
+      ...DEV_WORKSPACE_PRESET.grants,
+      operations: {
+        read: [entityTask.name, entityAdr.name, entityDiagram.name, entityComponent.name, devWorkspace.name],
+        provide: [operations.name],
+      },
+    },
+  });
+  await kernel.start();
+  const call: Caller = (name, input) =>
+    kernel.use(operations, (ops: Operations) => ops.invoke(name, input)) as Promise<never>;
+  const listOps = () => kernel.use(operations, (ops: Operations) => ops.list());
+  return { kernel, host, call, listOps };
+}
+
+const SAMPLE_CREATES = [
+  [
+    "task.create",
+    {
+      requestId: "r-t",
+      id: "tsk-1",
+      title: "Wire preset",
+      status: "todo",
+      priority: "high",
+      assignee: "dev-l1",
+      tags: ["kernel-v2"],
+    },
+  ],
+  [
+    "adr.create",
+    {
+      requestId: "r-a",
+      id: "adr-1",
+      title: "Isolate by graphId",
+      status: "accepted",
+      context: "Universal platform",
+      decision: "Use graphId everywhere",
+      consequences: "Reusable core",
+    },
+  ],
+  [
+    "diagram.create",
+    { requestId: "r-d", id: "dgm-1", title: "Core map", format: "mermaid", content: "flowchart LR\n  A-->B" },
+  ],
+  [
+    "component.create",
+    { requestId: "r-c", id: "cmp-1", title: "Operations", componentKind: "plugin", contracts: ["operations.v1"] },
+  ],
+] as const;
+
+async function runCrudCheck(call: Caller): Promise<void> {
+  for (const [op, payload] of SAMPLE_CREATES) await call(op, payload);
+  const upd = await call<WriteResult<{ entity: TaskEntity }>>("task.update", {
+    requestId: "r-u",
+    id: "tsk-1",
+    patch: { status: "in_review" },
+  });
+  assert.equal(upd.value?.entity.version, 2);
+  const filtered = await call<ListView<TaskEntity>>("task.list", {
+    status: "in_review",
+    priority: "high",
+    assignee: "dev-l1",
+    tag: "kernel-v2",
+  });
+  assert.equal(filtered.total, 1);
+  const found = await call<ListView<{ id: string }>>("diagram.search", { query: "flowchart" });
+  assert.deepEqual(
+    found.items.map((e) => e.id),
+    ["dgm-1"],
+  );
+}
+
+async function runRelationCheck(call: Caller, host: ReturnType<typeof createTestHost>): Promise<void> {
+  await call("task.create", { requestId: "e1", id: "t1", title: "Task 1" });
+  await call("component.create", { requestId: "e2", id: "c1", title: "Core", componentKind: "kernel" });
+  await call("task.relation.link", { requestId: "l1", relationType: "implements", fromId: "t1", toId: "c1" });
+  await assert.rejects(
+    () => call("task.relation.link", { requestId: "ls", relationType: "blocks", fromId: "t1", toId: "t1" }),
+    /Operation failed/,
+  );
+  await assert.rejects(
+    () => call("task.relation.link", { requestId: "lm", relationType: "depends_on", fromId: "t1", toId: "missing" }),
+    /Operation failed/,
+  );
+  const retracted = await call<WriteResult<{ relation: EdgeView }>>("task.relation.unlink", {
+    requestId: "u1",
+    relationType: "implements",
+    fromId: "t1",
+    toId: "c1",
+  });
+  assert.equal(retracted.value?.relation.active, false);
+  const inactive = await call<ListView<EdgeView>>("task.relation.list", { entityId: "t1", includeInactive: true });
+  assert.equal(inactive.total, 1);
+  await call("task.relation.link", { requestId: "l2", relationType: "implements", fromId: "t1", toId: "c1" });
+  const reactivated = await call<EntityView<TaskEntity>>("task.get", { id: "t1" });
+  assert.equal(reactivated.outgoing[0]?.version, 3);
+  host.set("alice", "graph-b", DEV_WORKSPACE_PRESET.permissions);
+  assert.equal((await call<ListView<TaskEntity>>("task.list", {})).total, 0);
+}
+
+async function runSeedAndPresetCheck(call: Caller, listOps: () => Promise<readonly string[]>): Promise<void> {
+  const ops = await listOps();
+  assert.equal(
+    ops.some((name) => name.startsWith("dev.entity.") || name.startsWith("dev.relation.")),
+    false,
+  );
+  const preset = await call<typeof DEV_WORKSPACE_PRESET>("dev.preset", {});
+  assert.deepEqual(
+    preset.plugins.map((p) => p.id),
+    ["system.entity.task", "system.entity.adr", "system.entity.diagram", "system.entity.component"],
+  );
+  const seed = buildSeedDataset();
+  const nodeIds = new Set(seed.entities.map((e) => e.id));
+  assert.ok(seed.edges.every((edge) => nodeIds.has(edge.fromId) && nodeIds.has(edge.toId)));
+  const first = await call<WriteResult<{ createdNodes: number; createdEdges: number }>>("dev.seed", {
+    requestId: "seed-1",
+  });
+  assert.equal(first.value?.createdNodes, seed.entities.length);
+  assert.equal(first.value.createdEdges, seed.edges.length);
+  await call("task.update", { requestId: "edit-1", id: "tsk-web-stand", patch: { status: "done" } });
+  const second = await call<WriteResult<{ createdNodes: number; createdEdges: number }>>("dev.seed", {
+    requestId: "seed-2",
+  });
+  assert.equal(second.value?.createdNodes, 0);
+  assert.equal(second.value.createdEdges, 0);
+  const edited = await call<EntityView<TaskEntity>>("task.get", { id: "tsk-web-stand" });
+  assert.equal(edited.entity.status, "done");
+}
+
+void describe("dev-workspace preset with four independent entity plugins", () => {
+  void it("supports CRUD, filtering, and search across task, adr, diagram, and component plugins", async () => {
+    const { kernel, call } = await setup();
+    try {
+      await runCrudCheck(call);
+    } finally {
+      await kernel.stop();
+    }
+  });
+
+  void it("manages cross-plugin relations, endpoint guards, and graph isolation", async () => {
+    const { kernel, host, call } = await setup();
+    try {
+      await runRelationCheck(call, host);
+    } finally {
+      await kernel.stop();
+    }
+  });
+
+  void it("exposes only preset and seed on dev-workspace and seeds kernel-v2 idempotently", async () => {
+    const { kernel, call, listOps } = await setup();
+    try {
+      await runSeedAndPresetCheck(call, listOps);
+    } finally {
+      await kernel.stop();
+    }
+  });
+});
