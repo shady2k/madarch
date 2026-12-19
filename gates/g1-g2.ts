@@ -1,13 +1,13 @@
 import path from "node:path";
 import ts from "typescript";
+import { checkAppsBoundary } from "./apps-boundary.ts";
 import { NODE_BUILTINS, NODE_BUILTIN_DIRS } from "./entity-policy.ts";
 import { isFillBuiltinAllowed } from "./fill-policy.ts";
 import * as P from "./policy.ts";
 import type { PackagePolicy } from "./policy.ts";
 import * as S from "./scan.ts";
-import type { Violation } from "./scan.ts";
 type Edge = { to: string; line: number };
-type Ctx = { root: string; opts: ts.CompilerOptions; out: Violation[]; edges: Map<string, Edge[]> };
+type Ctx = { root: string; opts: ts.CompilerOptions; out: S.Violation[]; edges: Map<string, Edge[]> };
 const set = (s: string): ReadonlySet<string> => new Set(s ? s.split(",").map((x) => `${x}.ts`) : []);
 const DAG: Record<string, ReadonlySet<string>> = {
   "bootstrap.ts": set("supervisor,activation,lifecycle,health,observability,tracing"),
@@ -20,7 +20,7 @@ const DAG: Record<string, ReadonlySet<string>> = {
   "health.ts": set(""),
   "observability.ts": set(""),
 };
-function checkDynamic(sf: ts.SourceFile, out: Violation[]): void {
+function checkDynamic(sf: ts.SourceFile, out: S.Violation[]): void {
   const visit = (n: ts.Node): void => {
     const dyn = ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword;
     const req = ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "require";
@@ -35,7 +35,7 @@ function kernelTarget(spec: string, res: string | null): string | null {
     ? `${path.basename(spec).replace(/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/, "")}.ts`
     : null;
 }
-function checkDag(file: string, spec: string, res: string | null, line: number, out: Violation[]): void {
+function checkDag(file: string, spec: string, res: string | null, line: number, out: S.Violation[]): void {
   if (!file.startsWith("packages/kernel/src/")) return;
   const tgt = kernelTarget(spec, res);
   const ok = DAG[path.basename(file)];
@@ -114,7 +114,7 @@ function checkSurface(
   st: ts.Statement,
   allowed: ReadonlySet<string>,
   ln: number,
-  out: Violation[],
+  out: S.Violation[],
 ): void {
   for (const n of exportedNames(st)) {
     if (!allowed.has(n) || /__forTest|ForTest|TestOnly|__test/i.test(n)) S.add(out, "G2/public-surface", file, ln, n);
@@ -147,7 +147,7 @@ function checkTsFile(ctx: Ctx, f: string): void {
   if (!pol) S.add(ctx.out, "G1/unknown-package", f, 1, dir ?? f);
   else checkStatements(ctx, f, sf, pol);
 }
-function checkCycles(edges: Map<string, Edge[]>, out: Violation[]): void {
+function checkCycles(edges: Map<string, Edge[]>, out: S.Violation[]): void {
   const state = new Map<string, 1 | 2>();
   const dfs = (u: string): void => {
     state.set(u, 1);
@@ -168,13 +168,13 @@ function checkPkgJson(ctx: Ctx, f: string): void {
     for (const [rule, msg] of P.checkManifest(f, S.readJson(path.join(ctx.root, f)), pol))
       S.add(ctx.out, rule, f, 1, msg);
 }
-export function runG1G2(root: string): Violation[] {
+export function runG1G2(root: string): S.Violation[] {
   const ctx: Ctx = { root, opts: S.loadTsOptions(root), out: [], edges: new Map() };
-  for (const f of S.walkFiles(root, S.TS_EXTS))
-    if (!f.startsWith("tests/") && !f.startsWith("gates/")) checkTsFile(ctx, f);
+  const files = S.walkFiles(root, S.TS_EXTS);
+  for (const f of files) if (!f.startsWith("tests/") && !f.startsWith("gates/")) checkTsFile(ctx, f);
   checkCycles(ctx.edges, ctx.out);
   for (const f of S.walkFiles(root, new Set([".json"]))) {
     if (path.basename(f) === "package.json" && f !== "package.json") checkPkgJson(ctx, f);
   }
-  return ctx.out;
+  return ctx.out.concat(checkAppsBoundary(root, files, ctx.opts));
 }
