@@ -1,0 +1,44 @@
+export const schema = {
+  prefix: "document",
+  catalogId: "local.document",
+  kind: "doc.document",
+  title: "Document",
+  menu: "Documents",
+  titleField: "title",
+  fields: {
+    identifier: {
+      type: "text",
+    },
+    kind: {
+      type: "value-set-value",
+      values: ["overview", "guide", "runbook", "note"],
+    },
+    title: {
+      type: "text",
+    },
+    content: {
+      type: "text",
+    },
+    commands: {
+      type: "text-list",
+      nullable: true,
+    },
+    path: {
+      type: "path",
+      nullable: true,
+    },
+    sourceRef: {
+      type: "text",
+      nullable: true,
+    },
+    verifiedAt: {
+      type: "timestamp",
+      nullable: true,
+    },
+  },
+  key: ["identifier"],
+  relations: {
+    out: ["documents", "describes", "defines", "hasPart", "linksTo", "partOf", "uses", "ownedBy", "authoredBy"],
+    in: ["documents", "describes", "defines", "hasPart", "linksTo", "partOf", "authored", "owns"],
+  },
+} as const;

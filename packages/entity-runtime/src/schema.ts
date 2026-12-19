@@ -14,6 +14,7 @@ type FieldType =
 interface Field {
   readonly type: FieldType;
   readonly nullable?: boolean;
+  readonly values?: readonly string[];
 }
 
 export interface KeyEdge {
@@ -70,6 +71,7 @@ export function integer(value: unknown, fallback: number, min: number, max: numb
 
 function valid(field: Field, value: unknown): boolean {
   if (value === null) return field.nullable === true;
+  if (field.values && (typeof value !== "string" || !field.values.includes(value))) return false;
   return types[field.type](value);
 }
 
@@ -104,6 +106,9 @@ const reserved = new Set([
 
 function checkField(name: string, field: Field): void {
   if (reserved.has(name) || !Object.hasOwn(types, field.type)) throw new Error(`Invalid field declaration: ${name}`);
+  if (field.values && (!field.values.length || field.type !== "value-set-value")) {
+    throw new Error(`Invalid enum declaration: ${name}`);
+  }
 }
 
 export function validateSchema(schema: EntitySchema): EntitySchema {

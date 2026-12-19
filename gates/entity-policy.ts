@@ -10,6 +10,12 @@ const waveOne = [
   "Requirement",
   "UseCase",
   "Milestone",
+  "GlossaryTerm",
+  "Person",
+  "Document",
+  "Environment",
+  "Deployment",
+  "Host",
 ];
 
 export function entityPluginSpecs(contracts: string, runtime: string) {
