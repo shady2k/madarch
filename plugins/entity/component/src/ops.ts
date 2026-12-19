@@ -55,6 +55,20 @@ function listOp(rt: EntityRuntime): OperationSpec {
     permission: "component.read",
     inputSchema: listComponentsSchema,
     mode: "read",
+    collection: {
+      space: "Entities",
+      label: "Components",
+      columns: ["title", "componentKind"],
+      detail: {
+        operation: "component.get",
+        idField: "id",
+        inputField: "id",
+        entityField: "entity",
+        titleField: "title",
+        outgoingField: "outgoing",
+        incomingField: "incoming",
+      },
+    },
     handler: async (raw, ctx) =>
       filterComponents((await loadSnapshot<ComponentEntity>(rt, ctx, "component")).snapshot, raw as ComponentListInput),
   };

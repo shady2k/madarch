@@ -25,7 +25,9 @@
     "plugins/preset/dev-workspace": 650,
     "plugins/renderer/mermaid": 460,
     "plugins/renderer/likec4": 350,
-    "plugins/renderer/archify": 500
+    "plugins/renderer/archify": 500,
+    "plugins/preset/product-management": 650,
+    "plugins/view/home": 180
   },
   "kernelFileLimits": {
     "bootstrap.ts": 80,
@@ -84,6 +86,8 @@
     "plugins/entity/diagram": [],
     "plugins/entity/task": [],
     "plugins/interface/mcp": [],
-    "plugins/preset/dev-workspace": []
+    "plugins/preset/dev-workspace": [],
+    "plugins/preset/product-management": [],
+    "plugins/view/home": []
   }
 }

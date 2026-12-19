@@ -32,7 +32,7 @@ function buildGraphWiring(host: Host) {
       listener();
     });
   const seed = buildSeedRows(host, process.env.MADARCH_SEED);
-  const entities = buildEntityWiring(resolveScope);
+  const entities = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
   return {
     plugins: [
       createGraph(createMemoryGraphStorage(seed)),

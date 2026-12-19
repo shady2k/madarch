@@ -7,7 +7,15 @@ import {
   devWorkspace,
 } from "@madarch/plugin-dev-workspace";
 import { createEntityDiagram, entityDiagram } from "@madarch/plugin-diagram";
+import { createEntityMilestone, entityMilestone } from "@madarch/plugin-milestone";
+import {
+  PRODUCT_MANAGEMENT_PRESET,
+  createProductManagement,
+  productManagement,
+} from "@madarch/plugin-product-management";
+import { createEntityRequirement, entityRequirement } from "@madarch/plugin-requirement";
 import { createEntityTask, entityTask } from "@madarch/plugin-task";
+import { createEntityUseCase, entityUseCase } from "@madarch/plugin-use-case";
 import type { Host } from "./host.ts";
 import type { MemoryGraphSeed } from "./memory-graph.ts";
 
@@ -17,16 +25,25 @@ interface ScopeInput {
   readonly revision: string;
 }
 
-const ENTITY_PERMS = new Set<string>(DEV_WORKSPACE_PRESET.permissions);
+type EntityType = "task" | "requirement" | "use-case" | "milestone" | "adr" | "diagram" | "component";
+type TemplateName = "product-management" | "dev-workspace";
+
 const SEED_EPOCH = "1970-01-01T00:00:00.000Z";
-const DISABLED_SEED = new Set(["none", "false", "0"]);
+
+const ENTITY_REGISTRY = {
+  task: { token: entityTask, create: createEntityTask },
+  requirement: { token: entityRequirement, create: createEntityRequirement },
+  "use-case": { token: entityUseCase, create: createEntityUseCase },
+  milestone: { token: entityMilestone, create: createEntityMilestone },
+  adr: { token: entityAdr, create: createEntityAdr },
+  diagram: { token: entityDiagram, create: createEntityDiagram },
+  component: { token: entityComponent, create: createEntityComponent },
+} as const;
 
 export function buildSeedRows(host: Host, seedEnv?: string): MemoryGraphSeed | undefined {
   const access = host.current();
   const mode = seedEnv?.trim().toLowerCase() ?? "";
-  if (!access.workspaceId || DISABLED_SEED.has(mode)) return undefined;
-  const shouldSeed = mode === "dev-workspace" || access.permissions.some((perm) => ENTITY_PERMS.has(perm));
-  if (!shouldSeed) return undefined;
+  if (!access.workspaceId || mode !== "dev-workspace") return undefined;
   const dataset = buildSeedDataset(access.principal.id || "system");
   const items = [
     ...dataset.entities.map((value) => ({
@@ -43,27 +60,37 @@ export function buildSeedRows(host: Host, seedEnv?: string): MemoryGraphSeed | u
   return { graphId: access.workspaceId, items };
 }
 
+function resolveTemplate(templateEnv?: string, seedEnv?: string): TemplateName {
+  const explicit = templateEnv?.trim().toLowerCase() ?? "";
+  if (explicit === "dev-workspace") return "dev-workspace";
+  if (!explicit && seedEnv?.trim().toLowerCase() === "dev-workspace") return "dev-workspace";
+  return "product-management";
+}
+
 export function buildEntityWiring(
   resolveScope: (ctx: ScopeInput) => { graphId: string; subject: string; revision: string },
+  templateEnv?: string,
+  seedEnv?: string,
 ) {
   const opts = { resolveScope, pageSize: 200, now: () => new Date().toISOString() };
-  const providers = [
-    { token: entityTask, owner: "task", prefix: "task" },
-    { token: entityAdr, owner: "adr", prefix: "adr" },
-    { token: entityDiagram, owner: "diagram", prefix: "diagram" },
-    { token: entityComponent, owner: "component", prefix: "component" },
-    { token: devWorkspace, owner: "dev-workspace", prefix: "dev" },
-  ];
+  const template = resolveTemplate(templateEnv, seedEnv);
+  const preset = template === "dev-workspace" ? DEV_WORKSPACE_PRESET : PRODUCT_MANAGEMENT_PRESET;
+  const entityPlugins = preset.plugins.map((entry) => ENTITY_REGISTRY[entry.entityType as EntityType].create(opts));
+  const entityProviders = preset.plugins.map((entry) => ({
+    token: ENTITY_REGISTRY[entry.entityType as EntityType].token,
+    owner: entry.owner,
+    prefix: entry.prefix,
+  }));
+  const presetPlugin = template === "dev-workspace" ? createDevWorkspace(opts) : createProductManagement(opts);
+  const presetProvider =
+    template === "dev-workspace"
+      ? { token: devWorkspace, owner: "dev-workspace", prefix: "dev" }
+      : { token: productManagement, owner: "product-management", prefix: "template" };
+  const providers = [...entityProviders, presetProvider];
   return {
-    plugins: [
-      createEntityTask(opts),
-      createEntityAdr(opts),
-      createEntityDiagram(opts),
-      createEntityComponent(opts),
-      createDevWorkspace(opts),
-    ],
+    plugins: [...entityPlugins, presetPlugin],
     providers,
-    grants: DEV_WORKSPACE_PRESET.grants,
+    grants: preset.grants,
     opReads: providers.map(({ token }) => token.name),
   };
 }

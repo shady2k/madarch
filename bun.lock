@@ -32,15 +32,20 @@
         "@madarch/plugin-diagram": "workspace:*",
         "@madarch/plugin-graph": "workspace:*",
         "@madarch/plugin-graph-operations": "workspace:*",
+        "@madarch/plugin-home": "workspace:*",
         "@madarch/plugin-likec4": "workspace:*",
         "@madarch/plugin-markdown": "workspace:*",
         "@madarch/plugin-mermaid": "workspace:*",
+        "@madarch/plugin-milestone": "workspace:*",
         "@madarch/plugin-object-page": "workspace:*",
         "@madarch/plugin-operations": "workspace:*",
         "@madarch/plugin-postgres": "workspace:*",
+        "@madarch/plugin-product-management": "workspace:*",
         "@madarch/plugin-relations": "workspace:*",
+        "@madarch/plugin-requirement": "workspace:*",
         "@madarch/plugin-sidebar": "workspace:*",
         "@madarch/plugin-task": "workspace:*",
+        "@madarch/plugin-use-case": "workspace:*",
         "@madarch/plugin-web": "workspace:*",
       },
     },
@@ -252,6 +257,14 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "plugins/preset/product-management": {
+      "name": "@madarch/plugin-product-management",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/renderer/archify": {
       "name": "@madarch/plugin-archify",
       "dependencies": {
@@ -298,6 +311,12 @@
     },
     "plugins/view/collection": {
       "name": "@madarch/plugin-collection",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+      },
+    },
+    "plugins/view/home": {
+      "name": "@madarch/plugin-home",
       "dependencies": {
         "@madarch/contract-ui": "workspace:*",
       },
@@ -474,6 +493,8 @@
 
     "@madarch/plugin-graph-operations": ["@madarch/plugin-graph-operations@workspace:plugins/data/graph-operations"],
 
+    "@madarch/plugin-home": ["@madarch/plugin-home@workspace:plugins/view/home"],
+
     "@madarch/plugin-likec4": ["@madarch/plugin-likec4@workspace:plugins/renderer/likec4"],
 
     "@madarch/plugin-markdown": ["@madarch/plugin-markdown@workspace:plugins/renderer/markdown"],
@@ -491,6 +512,8 @@
     "@madarch/plugin-operations": ["@madarch/plugin-operations@workspace:plugins/platform/operations"],
 
     "@madarch/plugin-postgres": ["@madarch/plugin-postgres@workspace:plugins/storage/postgres"],
+
+    "@madarch/plugin-product-management": ["@madarch/plugin-product-management@workspace:plugins/preset/product-management"],
 
     "@madarch/plugin-relations": ["@madarch/plugin-relations@workspace:plugins/view/relations"],
 

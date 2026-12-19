@@ -45,7 +45,6 @@ function getOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-
 function listOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "diagram.list",
@@ -53,11 +52,25 @@ function listOp(rt: EntityRuntime): OperationSpec {
     permission: "diagram.read",
     inputSchema: listDiagramsSchema,
     mode: "read",
+    collection: {
+      space: "Entities",
+      label: "Diagrams",
+      columns: ["title", "format"],
+      detail: {
+        operation: "diagram.get",
+        idField: "id",
+        inputField: "id",
+        entityField: "entity",
+        titleField: "title",
+        outgoingField: "outgoing",
+        incomingField: "incoming",
+      },
+      fields: { description: "markdown", content: "mermaid" },
+    },
     handler: async (raw, ctx) =>
       filterDiagrams((await loadSnapshot<DiagramEntity>(rt, ctx, "diagram")).snapshot, raw as DiagramListInput),
   };
 }
-
 function searchOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "diagram.search",

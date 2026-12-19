@@ -16,14 +16,19 @@
     "@madarch/plugin-archify": "workspace:*",
     "@madarch/plugin-web": "workspace:*",
     "@madarch/plugin-sidebar": "workspace:*",
+    "@madarch/plugin-home": "workspace:*",
     "@madarch/plugin-collection": "workspace:*",
     "@madarch/plugin-object-page": "workspace:*",
     "@madarch/plugin-relations": "workspace:*",
     "@madarch/plugin-markdown": "workspace:*",
     "@madarch/plugin-task": "workspace:*",
+    "@madarch/plugin-requirement": "workspace:*",
+    "@madarch/plugin-use-case": "workspace:*",
+    "@madarch/plugin-milestone": "workspace:*",
     "@madarch/plugin-adr": "workspace:*",
     "@madarch/plugin-diagram": "workspace:*",
     "@madarch/plugin-component": "workspace:*",
-    "@madarch/plugin-dev-workspace": "workspace:*"
+    "@madarch/plugin-dev-workspace": "workspace:*",
+    "@madarch/plugin-product-management": "workspace:*"
   }
 }

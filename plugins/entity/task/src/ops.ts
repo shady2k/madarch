@@ -54,6 +54,21 @@ function listOp(rt: EntityRuntime): OperationSpec {
     permission: "task.read",
     inputSchema: listTasksSchema,
     mode: "read",
+    collection: {
+      space: "Entities",
+      label: "Tasks",
+      columns: ["title", "status", "priority"],
+      detail: {
+        operation: "task.get",
+        idField: "id",
+        inputField: "id",
+        entityField: "entity",
+        titleField: "title",
+        outgoingField: "outgoing",
+        incomingField: "incoming",
+      },
+      fields: { summary: "markdown" },
+    },
     handler: async (raw, ctx) =>
       filterTasks((await loadSnapshot<TaskEntity>(rt, ctx, "task")).snapshot, raw as TaskListInput),
   };

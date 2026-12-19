@@ -1,5 +1,6 @@
 import { createWeb } from "@madarch/plugin-web";
 import { createSidebar, sidebarUi } from "@madarch/plugin-sidebar";
+import { createHome, homeUi } from "@madarch/plugin-home";
 import { createCollection, collectionUi } from "@madarch/plugin-collection";
 import { createObjectPage, objectPageUi } from "@madarch/plugin-object-page";
 import { createRelations, relationsUi } from "@madarch/plugin-relations";
@@ -9,9 +10,10 @@ import { createMermaidUi, mermaidUi } from "@madarch/plugin-mermaid";
 type Host = Parameters<typeof createWeb>[0];
 
 export function workspaceWeb(host: Pick<Host, "health" | "plugins">) {
-  const slots = [sidebarUi, collectionUi, objectPageUi, relationsUi, markdownUi, mermaidUi];
+  const slots = [sidebarUi, homeUi, collectionUi, objectPageUi, relationsUi, markdownUi, mermaidUi];
   const plugins = [
     createSidebar(),
+    createHome(),
     createCollection(),
     createObjectPage(),
     createRelations(),

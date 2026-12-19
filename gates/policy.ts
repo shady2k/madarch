@@ -26,7 +26,7 @@ const [PG, GR, GOP] = ["plugins/storage/postgres", "plugins/data/graph", "plugin
 const [OP, CLI, WEB] = ["plugins/platform/operations", "plugins/interface/cli", "plugins/interface/web"];
 const UI = "packages/contracts/ui";
 const UI_S =
-  "alert,element,link,mount,record,route,text,Renderer,CollectionPage,ObjectPage,RelationPanel,RelationReference,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
+  "alert,element,link,mount,record,route,text,Renderer,HomePage,CollectionPage,ObjectPage,RelationPanel,RelationReference,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
 const MARKDOWN = "plugins/renderer/markdown";
 const RM = "plugins/renderer/mermaid";
 const K_EX = {
@@ -42,11 +42,12 @@ const PG_NPM = { pg: "8.23.1", "drizzle-orm": "0.45.4" };
 const GOP_NPM = { zod: "4.6.7" };
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
 const RL_NPM = { likec4: "1.59.4" };
-const [MCP, DW] = ["plugins/interface/mcp", "plugins/preset/dev-workspace"];
-const APP_INT = `${K},${API},${CR},${PG},${GR},${GOP},${OP},${CLI},${WEB},plugins/nav/sidebar,plugins/view/collection,plugins/view/object-page,plugins/view/relations,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,plugins/entity/task,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,${DW}`;
+const [MCP, DW, PM] = ["plugins/interface/mcp", "plugins/preset/dev-workspace", "plugins/preset/product-management"];
+const APP_INT = `${K},${API},${CR},${PG},${GR},${GOP},${OP},${CLI},${WEB},plugins/nav/sidebar,plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,${DW},plugins/preset/product-management`;
 const ER_S = "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,Edge,Node,Snapshot";
 const DW_S =
   "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";
+const PM_S = "PRODUCT_MANAGEMENT_PRESET,productManagement,createProductManagement";
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
 const OP_S =
   "operations,Operations,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationSchema,OperationSpec,CollectionPresentation";
@@ -71,7 +72,9 @@ const SPECS: readonly Spec[] = [
   ...entityPluginSpecs(EI, ER),
   [MCP, "@madarch/plugin-mcp", "JsonRpcResponse,McpAdapter,mcp,createMcp", `${API},${CO}`],
   [DW, "@madarch/plugin-dev-workspace", DW_S, EI],
+  [PM, "@madarch/plugin-product-management", PM_S, EI],
   ["plugins/nav/sidebar", "@madarch/plugin-sidebar", "createSidebar,sidebarUi", UI],
+  ["plugins/view/home", "@madarch/plugin-home", "createHome,homeUi", UI],
   ["plugins/view/collection", "@madarch/plugin-collection", "createCollection,collectionUi", UI],
   ["plugins/view/object-page", "@madarch/plugin-object-page", "createObjectPage,objectPageUi", UI],
   ["plugins/view/relations", "@madarch/plugin-relations", "createRelations,relationsUi", UI],
