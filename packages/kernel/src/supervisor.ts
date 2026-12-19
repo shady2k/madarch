@@ -3,6 +3,7 @@ import type { Plugin } from "@madarch/plugin-api";
 export class Supervisor {
   private failures = 0;
   private recovering = false;
+  private ongoing: Promise<void> | undefined;
   private recoveryError: unknown;
   constructor(
     private readonly replace: (plugin: Plugin) => Promise<void>,
@@ -14,12 +15,17 @@ export class Supervisor {
       while (this.isLive()) {
         await signal().catch(() => {});
         if (!this.isLive()) return;
-        await this.recover(plugin, wait, limit);
+        if (this.ongoing) await this.ongoing.catch(async () => this.retry(plugin, wait, limit));
+        else await this.recover(plugin, wait, limit);
       }
     };
     void watch().catch((error: unknown) => {
       if (this.isLive()) this.recoveryError = error;
     });
+  }
+
+  private async retry(plugin: Plugin, wait: (delay: number) => Promise<void>, limit: number): Promise<void> {
+    if (this.isLive()) await this.recover(plugin, wait, limit);
   }
 
   state(): { recovering: boolean; failures: number; error?: unknown } {
@@ -43,8 +49,22 @@ export class Supervisor {
     }
   }
 
-  async recover(plugin: Plugin, wait: (delay: number) => Promise<void>, limit: number): Promise<void> {
-    if (this.recovering) throw new Error("Recovery already running");
+  recover(plugin: Plugin, wait: (delay: number) => Promise<void>, limit: number): Promise<void> {
+    if (this.ongoing) return Promise.reject(new Error("Recovery already running"));
+    const operation = this.run(plugin, wait, limit);
+    this.ongoing = operation;
+    void operation.then(
+      () => {
+        this.ongoing = undefined;
+      },
+      () => {
+        this.ongoing = undefined;
+      },
+    );
+    return operation;
+  }
+
+  private async run(plugin: Plugin, wait: (delay: number) => Promise<void>, limit: number): Promise<void> {
     if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("Invalid recovery limit");
     this.recovering = true;
     this.failures = 0;

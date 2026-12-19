@@ -30,7 +30,7 @@ export function createKernel(options: KernelOptions = {}): Kernel {
   });
   let live = true;
   const supervisor = new Supervisor(
-    (plugin) => activation.replace(plugin),
+    (plugin) => activation.replace(plugin, true),
     () => live,
   );
   let started = false;
