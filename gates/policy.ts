@@ -1,4 +1,5 @@
 import path from "node:path";
+import { entityPluginSpecs } from "./entity-policy.ts";
 
 export interface PackagePolicy {
   readonly dir: string;
@@ -11,7 +12,7 @@ export interface PackagePolicy {
   readonly external: Readonly<Record<string, string>>;
   readonly externalFileOnly?: Readonly<Record<string, string>>;
 }
-type Spec = [string, string, string, string, Record<string, string>?, Partial<PackagePolicy>?];
+type Spec = readonly [string, string, string, string, Record<string, string>?, Partial<PackagePolicy>?];
 const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
 const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
 const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
@@ -29,8 +30,7 @@ const K_EX = {
   exports: { ".": "./src/bootstrap.ts" },
   externalFileOnly: { "@deepseek-ai/cordis": `${K}/src/composition.ts` },
 };
-const [TO, EI] = [{ typeOnlyInternal: true }, `${API},${CG},${CO}`];
-const es = (p: string, t: string): string => `${p}_TYPE_RULE,${t}Entity,entity${t},createEntity${t}`;
+const [TO, ER, EI] = [{ typeOnlyInternal: true }, "packages/entity-runtime", `${API},${CG},${CO}`];
 const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deepseek-ai/cordis": "4.2.1" }];
 const CR_S =
   "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,GraphDiagramQuery,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer,createRendererRegistry";
@@ -39,21 +39,7 @@ const TG_NPM = { "@nicia-ai/typegraph": "0.76.0", "drizzle-orm": "0.45.4", zod: 
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", mermaid: "12.0.0" };
 const [RL_NPM, W_NPM] = [{ likec4: "1.59.4" }, { dompurify: "3.3.3", marked: "16.4.1", mermaid: "12.0.0" }];
 const APP_EX = { entry: `${APP}/src/main.ts`, exports: undefined };
-const [EA, EC, ED, ET] = ["adr", "component", "diagram", "task"].map((x) => `plugins/entity/${x}`);
 const [MCP, DW] = ["plugins/interface/mcp", "plugins/preset/dev-workspace"];
-const E_SPECS: readonly Spec[] = [
-  [EA ?? "", "@madarch/plugin-adr", es("ADR", "Adr"), EI],
-  [EC ?? "", "@madarch/plugin-component", es("COMPONENT", "Component"), EI],
-  [ED ?? "", "@madarch/plugin-diagram", es("DIAGRAM", "Diagram"), EI],
-  [ET ?? "", "@madarch/plugin-task", es("TASK", "Task"), EI],
-  [MCP, "@madarch/plugin-mcp", "JsonRpcResponse,McpAdapter,mcp,createMcp", `${API},${CO}`],
-  [
-    DW,
-    "@madarch/plugin-dev-workspace",
-    "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace",
-    EI,
-  ],
-];
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
 const OP_S =
   "operations,Operations,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationSchema,OperationSpec,CollectionPresentation";
@@ -69,7 +55,20 @@ const SPECS: readonly Spec[] = [
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
   [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
   [WEB, "@madarch/plugin-web", "createWeb", `${API},${CO}`, W_NPM],
-  ...E_SPECS,
+  [
+    ER,
+    "@madarch/entity-runtime",
+    "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,Edge,Node,Snapshot",
+    EI,
+  ],
+  ...entityPluginSpecs(EI, ER),
+  [MCP, "@madarch/plugin-mcp", "JsonRpcResponse,McpAdapter,mcp,createMcp", `${API},${CO}`],
+  [
+    DW,
+    "@madarch/plugin-dev-workspace",
+    "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace",
+    EI,
+  ],
   [RM, "@madarch/plugin-mermaid", "createMermaid", `${API},${CR}`, RM_NPM],
   [RL, "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, RL_NPM],
   [RA, "@madarch/plugin-archify", "createArchify", `${API},${CR},${CO}`, {}],

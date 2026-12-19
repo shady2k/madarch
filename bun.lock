@@ -56,6 +56,14 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "packages/entity-runtime": {
+      "name": "@madarch/entity-runtime",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "packages/kernel": {
       "name": "@madarch/kernel",
       "dependencies": {
@@ -79,7 +87,14 @@
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/entity/database": {
+      "name": "@madarch/plugin-database",
+      "dependencies": {
+        "@madarch/entity-runtime": "workspace:*",
       },
     },
     "plugins/entity/diagram": {
@@ -90,12 +105,72 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "plugins/entity/directory": {
+      "name": "@madarch/plugin-directory",
+      "dependencies": {
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/file": {
+      "name": "@madarch/plugin-file",
+      "dependencies": {
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/milestone": {
+      "name": "@madarch/plugin-milestone",
+      "dependencies": {
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/module": {
+      "name": "@madarch/plugin-module",
+      "dependencies": {
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/repository": {
+      "name": "@madarch/plugin-repository",
+      "dependencies": {
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/requirement": {
+      "name": "@madarch/plugin-requirement",
+      "dependencies": {
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/service": {
+      "name": "@madarch/plugin-service",
+      "dependencies": {
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/symbol": {
+      "name": "@madarch/plugin-symbol",
+      "dependencies": {
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/table": {
+      "name": "@madarch/plugin-table",
+      "dependencies": {
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/task": {
       "name": "@madarch/plugin-task",
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/entity/use-case": {
+      "name": "@madarch/plugin-use-case",
+      "dependencies": {
+        "@madarch/entity-runtime": "workspace:*",
       },
     },
     "plugins/interface/cli": {
@@ -300,6 +375,8 @@
 
     "@madarch/contract-storage": ["@madarch/contract-storage@workspace:packages/contracts/storage"],
 
+    "@madarch/entity-runtime": ["@madarch/entity-runtime@workspace:packages/entity-runtime"],
+
     "@madarch/kernel": ["@madarch/kernel@workspace:packages/kernel"],
 
     "@madarch/plugin-adr": ["@madarch/plugin-adr@workspace:plugins/entity/adr"],
@@ -312,9 +389,15 @@
 
     "@madarch/plugin-component": ["@madarch/plugin-component@workspace:plugins/entity/component"],
 
+    "@madarch/plugin-database": ["@madarch/plugin-database@workspace:plugins/entity/database"],
+
     "@madarch/plugin-dev-workspace": ["@madarch/plugin-dev-workspace@workspace:plugins/preset/dev-workspace"],
 
     "@madarch/plugin-diagram": ["@madarch/plugin-diagram@workspace:plugins/entity/diagram"],
+
+    "@madarch/plugin-directory": ["@madarch/plugin-directory@workspace:plugins/entity/directory"],
+
+    "@madarch/plugin-file": ["@madarch/plugin-file@workspace:plugins/entity/file"],
 
     "@madarch/plugin-likec4": ["@madarch/plugin-likec4@workspace:plugins/renderer/likec4"],
 
@@ -322,11 +405,27 @@
 
     "@madarch/plugin-mermaid": ["@madarch/plugin-mermaid@workspace:plugins/renderer/mermaid"],
 
+    "@madarch/plugin-milestone": ["@madarch/plugin-milestone@workspace:plugins/entity/milestone"],
+
+    "@madarch/plugin-module": ["@madarch/plugin-module@workspace:plugins/entity/module"],
+
     "@madarch/plugin-operations": ["@madarch/plugin-operations@workspace:plugins/platform/operations"],
 
     "@madarch/plugin-postgres": ["@madarch/plugin-postgres@workspace:plugins/storage/postgres"],
 
+    "@madarch/plugin-repository": ["@madarch/plugin-repository@workspace:plugins/entity/repository"],
+
+    "@madarch/plugin-requirement": ["@madarch/plugin-requirement@workspace:plugins/entity/requirement"],
+
+    "@madarch/plugin-service": ["@madarch/plugin-service@workspace:plugins/entity/service"],
+
+    "@madarch/plugin-symbol": ["@madarch/plugin-symbol@workspace:plugins/entity/symbol"],
+
+    "@madarch/plugin-table": ["@madarch/plugin-table@workspace:plugins/entity/table"],
+
     "@madarch/plugin-task": ["@madarch/plugin-task@workspace:plugins/entity/task"],
+
+    "@madarch/plugin-use-case": ["@madarch/plugin-use-case@workspace:plugins/entity/use-case"],
 
     "@madarch/plugin-web": ["@madarch/plugin-web@workspace:plugins/interface/web"],
 

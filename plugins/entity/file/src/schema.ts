@@ -1,0 +1,72 @@
+export const schema = {
+  prefix: "file",
+  catalogId: "spdx.file",
+  kind: "code.file",
+  title: "File",
+  menu: "Files",
+  titleField: "path",
+  fields: {
+    path: {
+      type: "path",
+    },
+    mode: {
+      type: "text",
+      nullable: true,
+    },
+    blob: {
+      type: "text",
+      nullable: true,
+    },
+    bytes: {
+      type: "bigint",
+      nullable: true,
+    },
+    form: {
+      type: "text",
+      nullable: true,
+    },
+    lines: {
+      type: "bigint",
+      nullable: true,
+    },
+    language: {
+      type: "text",
+      nullable: true,
+    },
+    languages: {
+      type: "text-list",
+      nullable: true,
+    },
+    class: {
+      type: "text",
+      nullable: true,
+    },
+    last_change: {
+      type: "timestamp",
+      nullable: true,
+    },
+    commit_count: {
+      type: "integer",
+      nullable: true,
+    },
+    added_at: {
+      type: "timestamp",
+      nullable: true,
+    },
+    removed_at: {
+      type: "timestamp",
+      nullable: true,
+    },
+  },
+  key: ["path"],
+  keyEdge: {
+    role: "code.file-repository",
+    relationType: "code.file-repository",
+    side: "from",
+    target: "repository",
+  },
+  relations: {
+    out: ["contains", "code.writes-table", "code.file-repository"],
+    in: ["partOf", "30", "90", "365", "code.contains", "code.symbol-file"],
+  },
+} as const;

@@ -21,6 +21,7 @@ export type ComponentStatus = (typeof COMPONENT_STATUSES)[number];
 
 export interface ComponentEntity extends EntityBase {
   readonly entityType: "component";
+  readonly name?: string;
   readonly componentKind: ComponentKind;
   readonly status: ComponentStatus;
   readonly description: string;
@@ -37,16 +38,28 @@ export interface ComponentListInput {
 
 const FIELDS = ["title", "summary", "body", "tags", "componentKind", "status", "description", "contracts"] as const;
 
+export const COMPONENT_SERVICE_KEY = {
+  role: "container",
+  relationType: "container.contains-component",
+  side: "to",
+  target: "service",
+} as const;
+
 export const COMPONENT_TYPE_RULE = Object.freeze({
   pluginId: "system.entity.component",
   entityType: "component",
   title: "Component",
   owner: "component",
   prefix: "component",
-  fields: FIELDS,
+  fields: [...FIELDS, "name"],
+  catalogId: "c4.component",
+  key: ["name"],
+  keyEdge: COMPONENT_SERVICE_KEY,
+  content: { field: "body", format: "markdown" },
+  navigation: { label: "Components", collection: "component" },
   componentKinds: COMPONENT_KINDS,
   statuses: COMPONENT_STATUSES,
-  relationTypes: RELATION_TYPES,
+  relationTypes: [...RELATION_TYPES, COMPONENT_SERVICE_KEY.relationType],
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 
@@ -73,13 +86,14 @@ export function createComponent(
   actor: string,
   now: string,
 ): ComponentEntity {
-  assertAllowedKeys(data, [...FIELDS, "id", "requestId"], "component");
+  assertAllowedKeys(data, [...FIELDS, "id", "requestId", "name", "ownerId"], "component");
   const id = checkEntityId(explicitId ?? `cmp-${crypto.randomUUID().slice(0, 8)}`);
   const meta = makeMeta(id, "component", data, actor, now);
   const contracts = optStringArray(data, "contracts");
   return Object.freeze({
     ...meta,
     entityType: "component" as const,
+    name: optString(data, "name") ?? meta.title,
     componentKind: reqEnum(data, "componentKind", COMPONENT_KINDS),
     status: optEnum(data, "status", COMPONENT_STATUSES) ?? "active",
     description: optString(data, "description", true) ?? "",
@@ -99,6 +113,7 @@ export function patchComponent(
   return Object.freeze({
     ...meta,
     entityType: "component" as const,
+    ...(existing.name === undefined ? {} : { name: existing.name }),
     componentKind: optEnum(patch, "componentKind", COMPONENT_KINDS) ?? existing.componentKind,
     status: optEnum(patch, "status", COMPONENT_STATUSES) ?? existing.status,
     description: optString(patch, "description", true) ?? existing.description,
