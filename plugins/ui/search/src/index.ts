@@ -5,6 +5,7 @@ export function createSearch() {
   return uiPlugin(searchUi, {
     slot: "component.v1",
     componentId: "ui.search",
-    entry: new URL("./browser.ts", import.meta.url).pathname,
+    framework: "react",
+    entry: new URL("./browser.tsx", import.meta.url).pathname,
   });
 }

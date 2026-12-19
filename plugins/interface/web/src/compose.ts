@@ -1,18 +1,17 @@
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import {
-  alert,
-  element,
-  type Renderer,
-  type UiComponentContext,
-  type UiComponentNode,
-  type UiComponentRender,
-  type UiFramework,
-  type UiPageDefinition,
-  type UiReactComponent,
-  type UiReactPageComponent,
-  type UiSlots,
+import type {
+  Renderer,
+  UiComponentContext,
+  UiComponentNode,
+  UiComponentRender,
+  UiFramework,
+  UiPageDefinition,
+  UiReactComponent,
+  UiReactPageComponent,
+  UiSlots,
 } from "@madarch/contract-ui";
 import { resolveBinding } from "./binding.ts";
+import { alert, element } from "./dom-host.ts";
 import { mountReactComponent, mountReactPage } from "./react-mount.tsx";
 
 const MAX_COMPOSE_DEPTH = 16;

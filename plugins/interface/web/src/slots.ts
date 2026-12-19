@@ -1,17 +1,31 @@
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import {
-  alert,
-  element,
-  mount,
-  type Renderer,
-  type UiComponentContext,
-  type UiComponentNode,
-  type UiContribution,
-  type UiSlots,
+import type {
+  CollectionPage,
+  HomePage,
+  ObjectPage,
+  OnboardingPage,
+  RelationPanel,
+  Renderer,
+  UiComponentContext,
+  UiComponentNode,
+  UiContribution,
+  UiReactView,
+  UiSlots,
 } from "@madarch/contract-ui";
 import { renderNode, renderPage, type ComponentEntry, type PageEntry } from "./compose.ts";
+import { alert, element, mount } from "./dom-host.ts";
+import { mountReactView } from "./react-mount.tsx";
 
-type ViewSlots = Omit<UiSlots, "renderer.v1" | "component.v1" | "page.v1" | "theme.v1">;
+interface NormalizedViews {
+  home?: (page: HomePage) => HTMLElement | Promise<HTMLElement>;
+  navigation?: (operations: readonly OperationDescriptor[]) => HTMLElement;
+  tabs?: (operations: readonly OperationDescriptor[]) => HTMLElement;
+  collection?: (page: CollectionPage) => Promise<HTMLElement> | HTMLElement;
+  object?: (page: ObjectPage) => Promise<HTMLElement> | HTMLElement;
+  relations?: (panel: RelationPanel) => HTMLElement;
+  onboarding?: (page: OnboardingPage) => Promise<HTMLElement> | HTMLElement;
+}
+
 type BrowserContribution =
   | {
       [K in keyof Omit<UiSlots, "page.v1" | "theme.v1">]: UiContribution & {
@@ -61,10 +75,26 @@ function addComponent(
   }
 }
 
+function wrapView(
+  item: Exclude<BrowserContribution, { slot: "renderer.v1" | "component.v1" | "page.v1" | "theme.v1" }>,
+) {
+  if (item.framework !== "react") return item.render;
+  if (item.slot === "navigation" || item.slot === "tabs") {
+    const view = item.render as UiReactView<{ readonly operations: readonly OperationDescriptor[] }>;
+    return (operations: readonly OperationDescriptor[]) => mountReactView(view, { operations });
+  }
+  if (item.slot === "relations") {
+    const view = item.render as UiReactView<{ readonly panel: RelationPanel }>;
+    return (panel: RelationPanel) => mountReactView(view, { panel });
+  }
+  const view = item.render as UiReactView<{ readonly page: unknown }>;
+  return (page: unknown) => mountReactView(view, { page });
+}
+
 function register(
   item: BrowserContribution,
   renderers: Map<string, UiSlots["renderer.v1"]>,
-  views: { -readonly [K in keyof ViewSlots]?: ViewSlots[K] },
+  views: NormalizedViews,
   components: Map<string, ComponentEntry>,
   pages: Map<string, PageEntry>,
 ): void {
@@ -81,12 +111,12 @@ function register(
     addComponent(components, item);
     return;
   }
-  if (!Object.hasOwn(views, item.slot)) Object.assign(views, { [item.slot]: item.render });
+  if (!Object.hasOwn(views, item.slot)) Object.assign(views, { [item.slot]: wrapView(item) });
 }
 
 export function loadSlots(contributions: readonly BrowserContribution[]) {
   const renderers = new Map<string, UiSlots["renderer.v1"]>();
-  const views: { -readonly [K in keyof ViewSlots]?: ViewSlots[K] } = {};
+  const views: NormalizedViews = {};
   const components = new Map<string, ComponentEntry>();
   const pages = new Map<string, PageEntry>();
   for (const item of contributions) register(item, renderers, views, components, pages);

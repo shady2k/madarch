@@ -5,6 +5,7 @@ export function createSpaceSwitcher() {
   return uiPlugin(spaceSwitcherUi, {
     slot: "component.v1",
     componentId: "ui.space-switcher",
-    entry: new URL("./browser.ts", import.meta.url).pathname,
+    framework: "react",
+    entry: new URL("./browser.tsx", import.meta.url).pathname,
   });
 }

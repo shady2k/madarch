@@ -56,6 +56,15 @@ function pageContribution(
   ];
 }
 
+function legacyContribution(
+  module: Exclude<UiModule, { readonly slot: "theme.v1" | "renderer.v1" | "component.v1" | "page.v1" }>,
+  url: string,
+  seen: Set<string>,
+): UiContribution[] {
+  if (!addOnce(seen, module.slot)) return [];
+  return [{ slot: module.slot, url, ...(module.framework ? { framework: module.framework } : {}) }];
+}
+
 function toContribution(module: UiModule, url: string, seen: Set<string>): UiContribution[] {
   if (module.slot === "theme.v1") {
     return addOnce(seen, "theme.v1") ? [{ slot: module.slot, url: "/web.css", themeId: module.themeId }] : [];
@@ -66,7 +75,7 @@ function toContribution(module: UiModule, url: string, seen: Set<string>): UiCon
   }
   if (module.slot === "component.v1") return componentContribution(module, url, seen);
   if (module.slot === "page.v1") return pageContribution(module, url, seen);
-  return addOnce(seen, module.slot) ? [{ slot: module.slot, url }] : [];
+  return legacyContribution(module, url, seen);
 }
 
 export function uiAssets(read: () => readonly (UiModule | undefined)[]) {

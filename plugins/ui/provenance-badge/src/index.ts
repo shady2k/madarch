@@ -5,6 +5,7 @@ export function createProvenanceBadge() {
   return uiPlugin(provenanceBadgeUi, {
     slot: "component.v1",
     componentId: "ui.provenance-badge",
-    entry: new URL("./browser.ts", import.meta.url).pathname,
+    framework: "react",
+    entry: new URL("./browser.tsx", import.meta.url).pathname,
   });
 }

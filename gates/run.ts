@@ -3,6 +3,7 @@ import { runG1G2 } from "./g1-g2.ts";
 import { runG3G4 } from "./g3-g4.ts";
 import { checkSuppressions } from "./g5.ts";
 import { runG6 } from "./g6.ts";
+import { runUiArchitecture } from "./ui-architecture.ts";
 import { isWarning } from "./scan.ts";
 import type { Violation } from "./scan.ts";
 
@@ -22,6 +23,7 @@ export const runAllGates = (root: string, base?: string): Violation[] => [
   ...runG1G2(root),
   ...runG3G4(root),
   ...checkSuppressions(root),
+  ...runUiArchitecture(root),
   ...runG6(root, resolveBaseRef(root, base)),
 ];
 if (process.argv[1]?.endsWith("run.ts")) {

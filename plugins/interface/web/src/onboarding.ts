@@ -1,5 +1,6 @@
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import { link, mount, record } from "@madarch/contract-ui";
+import { record } from "@madarch/contract-ui";
+import { link, mount } from "./dom-host.ts";
 import { invoke } from "./operations-client.ts";
 import type { loadSlots } from "./slots.ts";
 
@@ -21,5 +22,10 @@ export async function maybeRenderOnboarding(
   if (!renderOnboarding || !operations.some((op) => op.name === "workspace.current")) return undefined;
   const current = await invoke("workspace.current", {}, signal).catch(() => undefined);
   if (record(current)?.workspace) return undefined;
-  return renderOnboarding({ invoke, signal, onReady });
+  return renderOnboarding({
+    invoke,
+    signal,
+    onReady,
+    renderComponent: (node, sig) => slots.renderComponent(node, operations, invoke, sig ?? signal),
+  });
 }

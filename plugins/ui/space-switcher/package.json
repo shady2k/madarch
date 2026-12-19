@@ -1,11 +1,14 @@
 {
   "name": "@madarch/plugin-space-switcher",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@madarch/contract-ui": "workspace:*"
+    "@madarch/contract-ui": "workspace:*",
+    "@madarch/ui-primitives": "workspace:*",
+    "react": "19.3.0"
   }
 }

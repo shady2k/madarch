@@ -1,5 +1,6 @@
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import { alert, element, link, mount, route, text } from "@madarch/contract-ui";
+import { route, text, type UiComponentContext } from "@madarch/contract-ui";
+import { alert, element, link, mount } from "./dom-host.ts";
 import { loadSlots, mountWorkspaceTabs, routeComposedPage } from "./slots.ts";
 import { maybeRenderOnboarding, mountChrome } from "./onboarding.ts";
 import { describe, invoke, json } from "./operations-client.ts";
@@ -15,17 +16,13 @@ function operationsView(operations: readonly OperationDescriptor[]): HTMLElement
   const node = element("div");
   node.append(element("h1", "Operations"));
   if (!operations.length) node.append(element("p", "No operations are available in this workspace."));
-  for (const operation of operations) {
-    node.append(link(operation.name, "operation", operation.name), element("p", operation.description));
-  }
+  for (const op of operations) node.append(link(op.name, "operation", op.name), element("p", op.description));
   return node;
 }
 function operationForm(operation: OperationDescriptor, signal: AbortSignal): HTMLElement {
   const form = element("form");
   const label = element("label", "JSON input");
-  const input = element("textarea");
-  input.rows = 6;
-  input.value = "{}";
+  const input = Object.assign(element("textarea"), { rows: 6, value: "{}" });
   label.append(input);
   const submit = element("button", "Invoke");
   const output = element("section");
@@ -89,23 +86,27 @@ function page(
   if (view === "operations") return operationsView(operations);
   const composed = routeComposedPage(view, name, operations, invoke, signal, slots);
   if (composed) return composed;
-  if (!RECORD_VIEWS.has(view)) {
+  const renderComponent = (node: Parameters<typeof slots.renderComponent>[0], sig?: AbortSignal) =>
+    slots.renderComponent(node, operations, invoke, sig ?? signal);
+  if (!RECORD_VIEWS.has(view))
     return slots.views.home
-      ? slots.views.home({ operations, invoke, signal, renderBlock: slots.renderBlock })
+      ? slots.views.home({ operations, invoke, signal, renderBlock: slots.renderBlock, renderComponent })
       : operationsView(operations);
-  }
   const operation = operations.find((candidate) => candidate.name === name);
   if (!operation) return alert("This operation is unavailable.");
-  return view === "collection" ? collectionPage(operation, id, signal, slots) : operationPage(operation, signal);
+  return view === "collection"
+    ? collectionPage(operation, id, signal, slots, renderComponent)
+    : operationPage(operation, signal);
 }
 function collectionPage(
   { name, collection }: OperationDescriptor,
   id: string | undefined,
   signal: AbortSignal,
   { views, renderBlock }: ReturnType<typeof loadSlots>,
+  renderComponent: UiComponentContext["renderComponent"],
 ): HTMLElement | Promise<HTMLElement> {
   if (!collection) return alert("This collection is unavailable.");
-  const page = { operation: name, metadata: collection, signal, invoke };
+  const page = { operation: name, metadata: collection, signal, invoke, renderComponent };
   if (id === undefined) return views.collection?.(page) ?? alert("Collection view is unavailable.");
   const relations = views.relations;
   return (
@@ -172,9 +173,8 @@ async function start(contributions: Parameters<typeof loadSlots>[0]): Promise<vo
   });
   await render(true);
 }
-
 export function boot(contributions: Parameters<typeof loadSlots>[0]): void {
   void start(contributions).catch(() => {
-    mount("#workspace").replaceChildren(alert("Workspace unavailable. Reload to retry."));
+    mount("#workspace").replaceChildren(alert("Workspace unavailable."));
   });
 }

@@ -6,6 +6,15 @@ import { createSearch, searchUi } from "@madarch/plugin-search";
 import { createTabs, tabsUi } from "@madarch/plugin-tabs";
 import { createProvenanceBadge, provenanceBadgeUi } from "@madarch/plugin-provenance-badge";
 import { createThemeDefault, themeDefaultUi } from "@madarch/plugin-theme-default";
+import { createTable, tableUi } from "@madarch/plugin-ui-table";
+import { createCard, cardUi } from "@madarch/plugin-ui-card";
+import { createFilterBar, filterBarUi } from "@madarch/plugin-ui-filter-bar";
+import { createMasterDetail, masterDetailUi } from "@madarch/plugin-ui-master-detail";
+import { createCharts, chartsUi } from "@madarch/plugin-ui-charts";
+import { createReadingContent, readingContentUi } from "@madarch/plugin-ui-reading-content";
+import { createBreadcrumb, breadcrumbUi } from "@madarch/plugin-ui-breadcrumb";
+import { createFileCard, fileCardUi } from "@madarch/plugin-ui-file-card";
+import { createLogViewer, logViewerUi } from "@madarch/plugin-ui-log-viewer";
 import { createCollection, collectionUi } from "@madarch/plugin-collection";
 import { createObjectPage, objectPageUi } from "@madarch/plugin-object-page";
 import { createRelations, relationsUi } from "@madarch/plugin-relations";
@@ -31,6 +40,15 @@ const UI_SLOTS = [
   tabsUi,
   provenanceBadgeUi,
   themeDefaultUi,
+  tableUi,
+  cardUi,
+  filterBarUi,
+  masterDetailUi,
+  chartsUi,
+  readingContentUi,
+  breadcrumbUi,
+  fileCardUi,
+  logViewerUi,
   collectionUi,
   objectPageUi,
   relationsUi,
@@ -48,6 +66,15 @@ function uiPlugins() {
     createTabs(),
     createProvenanceBadge(),
     createThemeDefault(),
+    createTable(),
+    createCard(),
+    createFilterBar(),
+    createMasterDetail(),
+    createCharts(),
+    createReadingContent(),
+    createBreadcrumb(),
+    createFileCard(),
+    createLogViewer(),
     createCollection(),
     createObjectPage(),
     createRelations(),

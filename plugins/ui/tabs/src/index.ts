@@ -5,6 +5,7 @@ export function createTabs() {
   return uiPlugin(tabsUi, {
     slot: "component.v1",
     componentId: "ui.tabs",
-    entry: new URL("./browser.ts", import.meta.url).pathname,
+    framework: "react",
+    entry: new URL("./browser.tsx", import.meta.url).pathname,
   });
 }

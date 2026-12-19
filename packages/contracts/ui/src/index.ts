@@ -1,7 +1,7 @@
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { CollectionPresentation, OperationDescriptor } from "@madarch/contract-operations";
 
-export { alert, element, link, mount, record, route, text } from "./dom.ts";
+export { hashHref, record, route, text } from "./helpers.ts";
 
 type Invoke = (operation: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
 export type Renderer = (format: string, source: string) => HTMLElement;
@@ -10,12 +10,14 @@ export interface HomePage {
   readonly invoke: Invoke;
   readonly signal: AbortSignal;
   readonly renderBlock: Renderer;
+  readonly renderComponent?: UiComponentContext["renderComponent"];
 }
 export interface CollectionPage {
   readonly operation: string;
   readonly metadata: CollectionPresentation;
   readonly invoke: Invoke;
   readonly signal: AbortSignal;
+  readonly renderComponent?: UiComponentContext["renderComponent"];
 }
 export interface ObjectPage extends CollectionPage {
   readonly id: string;
@@ -26,6 +28,7 @@ export interface OnboardingPage {
   readonly invoke: Invoke;
   readonly signal: AbortSignal;
   readonly onReady: () => void;
+  readonly renderComponent?: UiComponentContext["renderComponent"];
 }
 export interface RelationPanel {
   readonly outgoing: unknown;
@@ -81,15 +84,22 @@ export interface UiReactPageProps {
   readonly renderComponent: UiComponentContext["renderComponent"];
 }
 export type UiReactPageComponent = (props: UiReactPageProps) => unknown;
+export type UiReactView<P> = (props: P) => unknown;
 export type UiComponentRender = (context: UiComponentContext) => HTMLElement | Promise<HTMLElement>;
 export interface UiSlots {
-  readonly home: (page: HomePage) => HTMLElement | Promise<HTMLElement>;
-  readonly navigation: (operations: readonly OperationDescriptor[]) => HTMLElement;
+  readonly home: ((page: HomePage) => HTMLElement | Promise<HTMLElement>) | UiReactView<{ readonly page: HomePage }>;
+  readonly navigation:
+    | ((operations: readonly OperationDescriptor[]) => HTMLElement)
+    | UiReactView<{ readonly operations: readonly OperationDescriptor[] }>;
   readonly tabs: UiSlots["navigation"];
-  readonly collection: (page: CollectionPage) => Promise<HTMLElement>;
-  readonly object: (page: ObjectPage) => Promise<HTMLElement>;
-  readonly relations: (panel: RelationPanel) => HTMLElement;
-  readonly onboarding: (page: OnboardingPage) => Promise<HTMLElement>;
+  readonly collection:
+    | ((page: CollectionPage) => Promise<HTMLElement>)
+    | UiReactView<{ readonly page: CollectionPage }>;
+  readonly object: ((page: ObjectPage) => Promise<HTMLElement>) | UiReactView<{ readonly page: ObjectPage }>;
+  readonly relations: ((panel: RelationPanel) => HTMLElement) | UiReactView<{ readonly panel: RelationPanel }>;
+  readonly onboarding:
+    | ((page: OnboardingPage) => Promise<HTMLElement>)
+    | UiReactView<{ readonly page: OnboardingPage }>;
   readonly "renderer.v1": (format: string, source: string, renderBlock: Renderer) => HTMLElement;
   readonly "component.v1": UiComponentRender | UiReactComponent;
   readonly "page.v1":
@@ -103,7 +113,7 @@ export interface UiSlots {
 type LegacySlot = "home" | "navigation" | "tabs" | "collection" | "object" | "relations" | "onboarding";
 type UiSlot = keyof UiSlots;
 export type UiModule =
-  | { [K in LegacySlot]: { readonly slot: K; readonly entry: string } }[LegacySlot]
+  | { [K in LegacySlot]: { readonly slot: K; readonly entry: string; readonly framework?: UiFramework } }[LegacySlot]
   | { readonly slot: "renderer.v1"; readonly entry: string; readonly formats: readonly string[] }
   | {
       readonly slot: "component.v1";
