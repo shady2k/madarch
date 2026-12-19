@@ -20,7 +20,7 @@
     "unused": "knip --include-entry-exports && knip --production --strict --include-entry-exports",
     "gates": "bun gates/run.ts",
     "fixtures": "bun tests/run-fixtures.ts",
-    "test": "bun test --pass-with-no-tests",
+    "test": "bun test",
     "check": "bun run format && bun run lint && bun run types && bun run dependencies && bun run unused && bun run gates && bun run fixtures && bun run test"
   },
   "devDependencies": {
