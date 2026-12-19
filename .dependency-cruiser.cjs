@@ -1,6 +1,6 @@
 const err = (name, from, to) => ({ name, severity: "error", from, to });
 const K = "^packages/kernel/src/";
-const E = "\\.(ts|mts|cts)$";
+const E = "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$";
 const dag = (n, src, ok) =>
   err(n, { path: `${K}${src}${E}` }, { path: K, ...(ok ? { pathNot: `${K}${ok}${E}` } : {}) });
 
