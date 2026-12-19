@@ -49,7 +49,8 @@ function createBackend(storage: GraphStorage): Graph {
       return storage.transaction(scope, signal, async (tx) => {
         const prior = await tx.receipt(requestId);
         if (prior !== undefined) {
-          if (prior !== payload) throw new Error("request conflict");
+          if (prior !== payload)
+            throw Object.assign(new Error("request conflict"), { outcome: "rolled_back" as const });
           return;
         }
         const next = applyChanges(await tx.load(), parsed);

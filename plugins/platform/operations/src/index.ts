@@ -21,7 +21,6 @@ interface OperationsOptions {
   readonly host: Host;
   readonly providers?: readonly ProviderBinding[];
 }
-
 function toContext(access: HostAccess, signal: AbortSignal): OperationContext {
   return Object.freeze({
     principal: Object.freeze({ id: access.principal.id }),
@@ -31,7 +30,6 @@ function toContext(access: HostAccess, signal: AbortSignal): OperationContext {
     signal,
   });
 }
-
 async function parseInput(
   parse: (input: unknown) => unknown,
   input: unknown,
@@ -47,7 +45,6 @@ async function parseInput(
     throw new Error(ERR_INVALID_INPUT);
   }
 }
-
 async function invokeHandler(
   handler: (input: unknown, context: OperationContext) => Promise<unknown>,
   parsed: unknown,
@@ -66,7 +63,6 @@ async function invokeHandler(
   check();
   return result;
 }
-
 async function execute(
   host: Host,
   state: GenerationState,

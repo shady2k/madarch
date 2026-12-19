@@ -16,14 +16,17 @@ type Spec = readonly [string, string, string, string, Record<string, string>?, P
 const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
 const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
 const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
-const CG = "packages/contracts/graph";
-const CO = "packages/contracts/operations";
-const CR = "packages/contracts/renderer";
-const [PG, TG, OP] = ["plugins/storage/postgres", "plugins/data/graph", "plugins/platform/operations"];
+const [CG, CO, CR, APP] = [
+  "packages/contracts/graph",
+  "packages/contracts/operations",
+  "packages/contracts/renderer",
+  "apps/madarch",
+];
+const [PG, GR, GOP] = ["plugins/storage/postgres", "plugins/data/graph", "plugins/data/graph-operations"];
+const [OP, CLI, WEB] = ["plugins/platform/operations", "plugins/interface/cli", "plugins/interface/web"];
 const UI = "packages/contracts/ui";
 const UI_S =
   "alert,element,link,mount,record,route,text,Renderer,CollectionPage,ObjectPage,RelationPanel,RelationReference,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
-const [CLI, WEB] = ["plugins/interface/cli", "plugins/interface/web"];
 const MARKDOWN = "plugins/renderer/markdown";
 const RM = "plugins/renderer/mermaid";
 const K_EX = {
@@ -36,10 +39,10 @@ const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deep
 const CR_S =
   "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,GraphDiagramQuery,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer,createRendererRegistry";
 const PG_NPM = { pg: "8.23.1", "drizzle-orm": "0.45.4" };
-const TG_NPM = { "@nicia-ai/typegraph": "0.76.0", "drizzle-orm": "0.45.4", zod: "4.6.7" };
+const GOP_NPM = { zod: "4.6.7" };
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
 const RL_NPM = { likec4: "1.59.4" };
-const APP_INT = `${K},${API},${CR},${PG},${TG},${OP},${CLI},${WEB},plugins/nav/sidebar,plugins/view/collection,plugins/view/object-page,plugins/view/relations,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify`;
+const APP_INT = `${K},${API},${CR},${PG},${GR},${GOP},${OP},${CLI},${WEB},plugins/nav/sidebar,plugins/view/collection,plugins/view/object-page,plugins/view/relations,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify`;
 const [MCP, DW] = ["plugins/interface/mcp", "plugins/preset/dev-workspace"];
 const ER_S = "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,Edge,Node,Snapshot";
 const DW_S =
@@ -47,16 +50,20 @@ const DW_S =
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
 const OP_S =
   "operations,Operations,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationSchema,OperationSpec,CollectionPresentation";
+const CG_S =
+  "graph,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage";
+const APP_EX = { entry: `${APP}/src/main.ts`, exports: undefined };
 const SPECS: readonly Spec[] = [
   [API, "@madarch/plugin-api", API_S, ""],
   [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
   [CS, "@madarch/contract-storage", "storage,Storage", API, {}, TO],
-  [CG, "@madarch/contract-graph", "graph,Graph,Scope,Change,Query,Page,ApplyOutcome", API, {}, TO],
+  [CG, "@madarch/contract-graph", CG_S, API, {}, TO],
   [CO, "@madarch/contract-operations", OP_S, API, {}, TO],
   [CR, "@madarch/contract-renderer", CR_S, API, {}, TO],
   [UI, "@madarch/contract-ui", UI_S, `${API},${CO}`, {}, TO],
   [PG, "@madarch/plugin-postgres", "createPostgres", `${API},${CS}`, PG_NPM],
-  [TG, "@madarch/plugin-typegraph", "createTypeGraph", `${API},${CS},${CG}`, TG_NPM],
+  [GR, "@madarch/plugin-graph", "createGraph", `${API},${CG}`, {}],
+  [GOP, "@madarch/plugin-graph-operations", "graphOperations,createGraphOperations", `${API},${CG},${CO}`, GOP_NPM],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
   [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
   [WEB, "@madarch/plugin-web", "createWeb", `${API},${CO},${UI}`],
@@ -72,7 +79,7 @@ const SPECS: readonly Spec[] = [
   [RM, "@madarch/plugin-mermaid", "createMermaid,createMermaidUi,mermaidUi", `${API},${CR},${UI}`, RM_NPM],
   ["plugins/renderer/likec4", "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, RL_NPM],
   ["plugins/renderer/archify", "@madarch/plugin-archify", "createArchify", `${API},${CR},${CO}`, {}],
-  ["apps/madarch", "@madarch/app", "", APP_INT, {}, { entry: "apps/madarch/src/main.ts", exports: undefined }],
+  [APP, "@madarch/app", "", APP_INT, {}, APP_EX],
 ];
 const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, external = {}, extra = {}]) => ({
   dir,
@@ -85,7 +92,7 @@ const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, ext
   ...extra,
 }));
 export const POLICY_BY_DIR: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.dir, p]));
-const POLICY_BY_NAME: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.name, p]));
+export const POLICY_BY_NAME: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.name, p]));
 export const POLICY_BY_ENTRY: ReadonlyMap<string, PackagePolicy> = new Map(
   PACKAGES.flatMap((p) => (p.entry ? [[p.entry, p] as const] : [])),
 );
@@ -154,26 +161,15 @@ export function checkManifest(f: string, pkg: Record<string, unknown>, pol: Pack
   checkManifestDeps(pkg, pol, errs);
   return errs;
 }
-export const TG_BACKEND_SPEC = "@nicia-ai/typegraph/adapters/drizzle/postgres";
 const STORAGE_PKGS = new Set(
   "pg,postgres,sqlite,better-sqlite3,drizzle-orm,typegraph,@nicia-ai/typegraph,bun:sqlite,node:sqlite".split(","),
 );
 const PG_SPECS = new Set(["pg", "drizzle-orm/node-postgres"]);
-const TG_SPECS = new Set(
-  ["", "/schema", "/provenance", "/store", "/query", "/interchange", "/adapters/drizzle/postgres"].map(
-    (x) => `@nicia-ai/typegraph${x}`,
-  ),
-);
-export const TG_DRIZZLE_NAMED: Readonly<Record<string, string>> = {
-  "drizzle-orm": "is",
-  "drizzle-orm/pg-core": "PgTransaction",
-};
 export function isStorageRef(spec: string, res: string | null): boolean {
   const raw = nodeModulesPkg(res);
   const rp = raw?.startsWith("@types/") ? raw.slice(7) : raw;
   return STORAGE_PKGS.has(npmNameOf(spec)) || (rp !== null && STORAGE_PKGS.has(rp));
 }
 export function isStorageSpecAllowed(pkgDir: string | null, spec: string): boolean {
-  if (pkgDir === PG) return PG_SPECS.has(spec);
-  return pkgDir === TG && TG_SPECS.has(spec);
+  return pkgDir === PG && PG_SPECS.has(spec);
 }

@@ -1,45 +1,66 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { graph, type Change, type Graph, type Query, type Scope } from "../packages/contracts/graph/src/index.ts";
+import {
+  graph,
+  type ApplyOutcome,
+  type GraphStorage,
+  type Justification,
+  type Scope,
+} from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
-import type { Plugin } from "../packages/plugin-api/src/index.ts";
 
-interface Filter {
-  readonly workspaceId?: string;
-  readonly principalId?: string;
+interface StorageHooks {
+  loseNextConfirmation?: boolean;
+  onBeforeCommit?: () => Promise<void>;
 }
-interface GraphState {
-  nodes: Map<string, unknown>;
-  edges: Array<{ from: string; to: string; label: string }>;
+
+function deferred() {
+  let release = () => {};
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
 }
-function makeNotifier() {
-  const listeners = new Set<(c?: Filter) => void>();
-  const notify = (c?: Filter) => {
-    for (const l of [...listeners]) l(c);
+
+function createLock() {
+  const queues = new Map<string, Promise<void>>();
+  return async (id: string): Promise<() => void> => {
+    const previous = queues.get(id) ?? Promise.resolve();
+    let release = () => {};
+    queues.set(
+      id,
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    await previous;
+    return release;
   };
-  const subscribe = (l: (c?: Filter) => void) => {
+}
+
+const resolveScope = (c: OperationContext): Scope => ({
+  graphId: c.workspaceId,
+  subject: c.principal.id,
+  revision: c.revision,
+});
+
+function hostFixture() {
+  const s = { graphId: "a", subject: "alice", rev: "1", perms: ["graph.read", "graph.apply"], expired: false };
+  const ctrl = new AbortController();
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const l of [...listeners]) l();
+  };
+  const subscribe = (l: () => void) => {
     listeners.add(l);
     return () => {
       listeners.delete(l);
     };
   };
-  return { notify, subscribe };
-}
-function mapChange(subscribe: ReturnType<typeof makeNotifier>["subscribe"]) {
-  return (l: (c?: { graphId?: string; subject?: string }) => void) =>
-    subscribe((f) => {
-      const ws = f?.workspaceId ? { graphId: f.workspaceId } : {};
-      const sub = f?.principalId ? { subject: f.principalId } : {};
-      l(f ? { ...ws, ...sub } : undefined);
-    });
-}
-function hostFixture() {
-  const s = { graphId: "a", subject: "alice", rev: "1", perms: ["graph.read", "graph.apply"], expired: false };
-  const ctrl = new AbortController();
-  const { notify, subscribe } = makeNotifier();
   const current = () => ({
     principal: { id: s.subject },
     workspaceId: s.graphId,
@@ -48,174 +69,169 @@ function hostFixture() {
     opaque: { graphId: s.graphId },
     signal: ctrl.signal,
   });
-  const onAccessChange = mapChange(subscribe);
-  const resolveScope = (c: OperationContext): Scope => ({
-    graphId: c.workspaceId,
-    subject: c.principal.id,
-    revision: c.revision,
-  });
-  const setGraph = (id: string) => {
-    s.graphId = id;
-    notify();
+  return {
+    host: { current, subscribe },
+    onAccessChange: (l: () => void) => subscribe(l),
+    setGraph: (id: string) => {
+      s.graphId = id;
+      notify();
+    },
+    setExpired: (expired: boolean) => {
+      s.expired = expired;
+      notify();
+    },
   };
-  const revoke = (ws = s.graphId, user = s.subject) => {
-    if (ws === s.graphId && user === s.subject) s.perms = [];
-    notify({ workspaceId: ws, principalId: user });
-  };
-  const expire = () => {
-    s.expired = true;
-    notify({ workspaceId: s.graphId, principalId: s.subject });
-  };
-  const restore = () => {
-    s.expired = false;
-    s.perms = ["graph.read", "graph.apply"];
-    notify({ workspaceId: s.graphId, principalId: s.subject });
-  };
-  return { host: { current, subscribe }, onAccessChange, resolveScope, setGraph, revoke, expire, restore };
 }
-function record(store: Map<string, GraphState>, id: string): GraphState {
-  const existing = store.get(id) ?? { nodes: new Map(), edges: [] };
-  store.set(id, existing);
-  return existing;
-}
-function applyChanges(state: GraphState, changes: readonly Change[]): void {
-  for (const c of changes) {
-    if (c.kind === "node") state.nodes.set((c.value as { id: string }).id, c.value);
-    else if (c.kind === "edge") state.edges.push(c.value as { from: string; to: string; label: string });
-  }
-}
-function cursorOffset(cursors: Map<string, string>, key: string, cursor?: string): number {
-  if (!cursor) return 0;
-  const raw = cursors.get(cursor);
-  if (!raw?.startsWith(`${key}:`)) throw new Error("Invalid cursor");
-  const start = Number(raw.slice(key.length + 1));
-  if (Number.isNaN(start)) throw new Error("Invalid cursor");
-  return start;
-}
-function readPage(graphs: Map<string, GraphState>, cursors: Map<string, string>, scope: Scope, query: Query) {
-  const g = record(graphs, scope.graphId);
-  const paths = g.edges.map((e) => ({ path: `${e.from}->${e.to}:${e.label}`, count: g.edges.length }));
-  const items = [...[...g.nodes.values()].map((node) => ({ node, count: g.nodes.size })), ...paths];
-  const key = `${scope.graphId}|${scope.subject}|${scope.revision}`;
-  const start = cursorOffset(cursors, key, query.cursor);
-  const slice = items.slice(start, start + (query.limit ?? 2));
-  const next = start + slice.length;
-  const cursor = next < items.length ? `raw-${crypto.randomUUID()}` : undefined;
-  if (cursor) cursors.set(cursor, `${key}:${String(next)}`);
-  return { items: slice, ...(cursor ? { cursor } : {}) };
-}
-function makeStack(f: ReturnType<typeof hostFixture>) {
-  const graphs = new Map<string, GraphState>();
-  const cursors = new Map<string, string>();
-  const received: Array<string | undefined> = [];
-  const backend: Graph = {
-    apply: async (scope, _r, changes, signal) => {
+
+function createMemoryStorage(hooks: StorageHooks = {}): GraphStorage {
+  const acquire = createLock();
+  const rows = new Map<string, readonly Justification[]>();
+  const receipts = new Map<string, Map<string, string>>();
+  return {
+    async transaction(scope, signal, work): Promise<ApplyOutcome> {
+      const release = await acquire(scope.graphId);
+      try {
+        let next = rows.get(scope.graphId) ?? [];
+        const saved = new Map(receipts.get(scope.graphId));
+        await work({
+          load: () => Promise.resolve(next),
+          save: (items) => {
+            next = items;
+            return Promise.resolve();
+          },
+          receipt: (id) => Promise.resolve(saved.get(id)),
+          record: (id, payload) => {
+            saved.set(id, payload);
+            return Promise.resolve();
+          },
+        });
+        if (hooks.onBeforeCommit) await hooks.onBeforeCommit();
+        if (signal.aborted) return { outcome: "rolled_back" };
+        rows.set(scope.graphId, next);
+        receipts.set(scope.graphId, saved);
+        if (!hooks.loseNextConfirmation) return { outcome: "committed" };
+        hooks.loseNextConfirmation = false;
+        return { outcome: "unknown" };
+      } finally {
+        release();
+      }
+    },
+    read(scope, signal) {
       signal.throwIfAborted();
-      applyChanges(record(graphs, scope.graphId), changes);
-      return Promise.resolve({ outcome: "committed" as const });
-    },
-    read: async (scope, query, signal) => {
-      signal.throwIfAborted();
-      received.push(query.cursor);
-      return Promise.resolve(readPage(graphs, cursors, scope, query));
+      return Promise.resolve(rows.get(scope.graphId) ?? []);
     },
   };
-  const gPlugin: Plugin = {
-    manifest: { id: "graph", requires: [], provides: [graph.name] },
-    setup: (ctx) => {
-      ctx.provide(graph, backend);
-    },
-  };
-  const gOps = createGraphOperations({ resolveScope: f.resolveScope, onAccessChange: f.onAccessChange, maxCursors: 2 });
-  const ops = createOperations({
-    host: f.host,
-    providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
-  });
-  const kernel = createKernel({
-    plugins: [gPlugin, gOps, ops],
+}
+
+function makeStack(f: ReturnType<typeof hostFixture>, hooks?: StorageHooks) {
+  return createKernel({
+    plugins: [
+      createGraph(createMemoryStorage(hooks)),
+      createGraphOperations({ resolveScope, onAccessChange: f.onAccessChange }),
+      createOperations({
+        host: f.host,
+        providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
+      }),
+    ],
     grants: {
-      graph: { provide: [graph.name] },
+      "system.graph": { provide: [graph.name] },
       "graph-operations": { read: [graph.name], provide: [graphOperations.name] },
       operations: { read: [graphOperations.name], provide: [operations.name] },
     },
   });
-  return { kernel, backend, graphs, cursors, received };
 }
 
+const sup = (id: string, fact: string, validFrom: string) => ({ kind: "support", value: { id, fact, validFrom } });
+const rev = (id: string, validFrom: string) => ({ kind: "revoke", value: { id, validFrom } });
 const BAD_CALLS: Array<[string, Record<string, unknown>]> = [
   ["graph.read", { cursor: "" }],
   ["graph.read", { limit: 0 }],
-  ["graph.read", { limit: 1.5 }],
   ["graph.read", { graphId: "b" }],
+  ["graph.read", { asOf: "not-a-date" }],
   ["graph.apply", { requestId: "", changes: [] }],
-  [
-    "graph.apply",
-    {
-      requestId: "1",
-      changes: [
-        { kind: "", value: 1 },
-        { kind: "bogus", value: 1 },
-      ],
-    },
-  ],
-  ["graph.apply", { requestId: "1", changes: [{ kind: "node" }] }],
+  ["graph.apply", { requestId: "1", changes: [{ kind: "bogus", value: 1 }] }],
 ];
-const n = (id: string, label: string) => ({ kind: "node", value: { id, label } });
-const seed = (l: string) => ({
-  requestId: l,
-  changes: [n("1", l), n("2", l), { kind: "edge", value: { from: "1", to: "2", label: l } }],
-});
 
-void test("validates strict input and isolates graphs, edges, paths, counters, and cursors", async () => {
+void test("graph operations enforce strict input, graph isolation, asOf history, and targeted revoke", async () => {
   const f = hostFixture();
-  const s = makeStack(f);
-  await s.kernel.start();
-  await s.kernel.use(operations, async (ops) => {
+  const kernel = makeStack(f);
+  await kernel.start();
+  await kernel.use(operations, async (ops) => {
     for (const [name, body] of BAD_CALLS) await assert.rejects(ops.invoke(name, body));
-    assert.equal(s.received.length, 0);
-    await ops.invoke("graph.apply", seed("a"));
-    const p1 = (await ops.invoke("graph.read", { limit: 2 })) as { cursor: string };
-    const issued = [...s.cursors.keys()].at(-1);
-    const p2 = (await ops.invoke("graph.read", { cursor: p1.cursor, limit: 2 })) as {
-      items: Array<{ path: string; count: number }>;
-    };
-    assert.equal(s.received.at(-1), issued);
-    assert.deepEqual(p2.items[0], { path: "1->2:a", count: 1 });
-    const afterP2 = s.received.length;
-    await assert.rejects(ops.invoke("graph.read", { cursor: p1.cursor }));
-    await assert.rejects(ops.invoke("graph.read", { cursor: `${p1.cursor}x` }));
-    assert.equal(s.received.length, afterP2);
-    const pa = (await ops.invoke("graph.read", { limit: 1 })) as { cursor: string };
-    const afterPa = s.received.length;
+    const applied = await ops.invoke("graph.apply", {
+      requestId: "seed-a",
+      changes: [sup("j1", "fact-1", "2026-01-01T00:00:00Z"), sup("j2", "fact-2", "2026-01-01T00:00:00Z")],
+    });
+    assert.deepEqual(applied, { outcome: "committed" });
+    await ops.invoke("graph.apply", { requestId: "revoke-j1", changes: [rev("j1", "2026-02-01T00:00:00Z")] });
+    const before = (await ops.invoke("graph.read", { asOf: "2026-01-15T00:00:00Z" })) as { items: Justification[] };
+    const after = (await ops.invoke("graph.read", { asOf: "2026-02-15T00:00:00Z" })) as { items: Justification[] };
+    assert.deepEqual(
+      before.items.map((item) => item.id),
+      ["j1", "j2"],
+    );
+    assert.deepEqual(
+      after.items.map((item) => item.id),
+      ["j2"],
+    );
     f.setGraph("b");
-    await ops.invoke("graph.apply", seed("b"));
-    await assert.rejects(ops.invoke("graph.read", { cursor: pa.cursor }));
-    assert.equal(s.received.length, afterPa);
-    assert.deepEqual(s.graphs.get("a")?.nodes.get("1"), { id: "1", label: "a" });
-    assert.deepEqual(s.graphs.get("b")?.nodes.get("1"), { id: "1", label: "b" });
+    const other = (await ops.invoke("graph.read", { asOf: "2026-01-15T00:00:00Z" })) as { items: Justification[] };
+    assert.deepEqual(other.items, []);
   });
-  await s.kernel.stop();
+  await kernel.stop();
 });
 
-void test("expiry permanently invalidates cursors and scoped revoke spares other graph", async () => {
+void test("graph operations handle requestId conflict and safe retry after unknown outcome", async () => {
   const f = hostFixture();
-  const s = makeStack(f);
-  await s.kernel.start();
-  await s.kernel.use(operations, async (ops) => {
-    await ops.invoke("graph.apply", seed("a"));
-    const old = (await ops.invoke("graph.read", { limit: 1 })) as { cursor: string };
-    f.revoke("b", "bob");
-    const okNext = (await ops.invoke("graph.read", { cursor: old.cursor, limit: 1 })) as {
-      items: Array<{ node: { id: string } }>;
-    };
-    assert.equal(okNext.items[0]?.node.id, "2");
-    const expiring = (await ops.invoke("graph.read", { limit: 1 })) as { cursor: string };
-    f.expire();
-    assert.deepEqual(ops.list(), []);
-    f.restore();
-    await assert.rejects(ops.invoke("graph.read", { cursor: expiring.cursor }));
-    const fresh = (await ops.invoke("graph.read", { limit: 1 })) as { cursor: string };
-    assert.ok(fresh.cursor);
+  const kernel = makeStack(f, { loseNextConfirmation: true });
+  await kernel.start();
+  await kernel.use(operations, async (ops) => {
+    const changes = [sup("j1", "fact-1", "2026-01-01T00:00:00Z")];
+    assert.deepEqual(await ops.invoke("graph.apply", { requestId: "req-1", changes }), { outcome: "unknown" });
+    assert.deepEqual(await ops.invoke("graph.apply", { requestId: "req-1", changes }), { outcome: "committed" });
+    const conflict = await ops.invoke("graph.apply", {
+      requestId: "req-1",
+      changes: [sup("j2", "other", "2026-01-01T00:00:00Z")],
+    });
+    assert.deepEqual(conflict, { outcome: "rolled_back" });
+    const page = (await ops.invoke("graph.read", { asOf: "2026-02-01T00:00:00Z" })) as { items: Justification[] };
+    assert.deepEqual(
+      page.items.map((item) => item.id),
+      ["j1"],
+    );
   });
-  await s.kernel.stop();
+  await kernel.stop();
+});
+
+void test("graph operations roll back on in-flight AbortSignal and reject pre-aborted calls", async () => {
+  const f = hostFixture();
+  const [entered, resume] = [deferred(), deferred()];
+  const kernel = makeStack(f, {
+    async onBeforeCommit() {
+      entered.release();
+      await resume.promise;
+    },
+  });
+  await kernel.start();
+  await kernel.use(operations, async (ops) => {
+    const aborted = AbortSignal.abort();
+    const pre = { requestId: "pre", changes: [sup("j0", "f0", "2026-01-01T00:00:00Z")] };
+    await assert.rejects(ops.invoke("graph.apply", pre, aborted));
+    await assert.rejects(ops.invoke("graph.read", { asOf: "2026-01-15T00:00:00Z" }, aborted));
+    const ctrl = new AbortController();
+    const pending = ops.invoke(
+      "graph.apply",
+      { requestId: "in-flight", changes: [sup("j1", "f1", "2026-01-01T00:00:00Z")] },
+      ctrl.signal,
+    );
+    await entered.promise;
+    ctrl.abort();
+    resume.release();
+    assert.deepEqual(await pending, { outcome: "rolled_back" });
+    const page = (await ops.invoke("graph.read", { asOf: "2026-02-01T00:00:00Z" })) as { items: Justification[] };
+    assert.deepEqual(page.items, []);
+    f.setExpired(true);
+    assert.deepEqual(ops.list(), []);
+  });
+  await kernel.stop();
 });

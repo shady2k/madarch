@@ -1,11 +1,9 @@
 import ts from "typescript";
-import { checkTxBoundary } from "./g3-tx.ts";
 import * as P from "./policy.ts";
 import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
 
 const PG = "plugins/storage/postgres";
-const TG = "plugins/data/graph";
 
 const SQL_RE =
   /\b(SELECT\s+[\s\S]+?\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|(?:CREATE|DROP|ALTER)\s+(?:TABLE|INDEX|VIEW)|MERGE\s+INTO|TRUNCATE\s+TABLE|PRAGMA\s+\w+)\b/i;
@@ -50,20 +48,10 @@ const unwrap = (n: ts.Expression | undefined): ts.Expression | undefined => {
 };
 const isBun = (n: ts.Expression | undefined): boolean => isId(unwrap(n), "Bun");
 const isSqlKey = (k: string | null): boolean => Boolean(k && /^sql$/i.test(k));
-function hasOnlyNamed(n: ts.ImportDeclaration, name: string): boolean {
-  const cl = n.importClause;
-  if (!cl || cl.name || !cl.namedBindings || !ts.isNamedImports(cl.namedBindings)) return false;
-  const els = cl.namedBindings.elements;
-  return els.length > 0 && els.every((e) => (e.propertyName ?? e.name).text === name);
-}
 const matchesResolved = (c: Ctx, spec: string, res: string | null): boolean =>
   res === S.resolveSpec(c.root, c.sf.fileName, spec, c.canonOpts);
 function isAllowedStorageImport(c: Ctx, n: ts.Node, spec: string, res: string | null): boolean {
-  if (!ts.isImportDeclaration(n) || !matchesResolved(c, spec, res)) return false;
-  if (P.isStorageSpecAllowed(c.pkgDir, spec)) return true;
-  if (c.pkgDir !== TG) return false;
-  const want = Object.hasOwn(P.TG_DRIZZLE_NAMED, spec) ? P.TG_DRIZZLE_NAMED[spec] : undefined;
-  return want !== undefined && hasOnlyNamed(n, want);
+  return ts.isImportDeclaration(n) && matchesResolved(c, spec, res) && P.isStorageSpecAllowed(c.pkgDir, spec);
 }
 function flattenPlus(n: ts.BinaryExpression): string | null {
   const [l, r] = [flattenStr(n.left), flattenStr(n.right)];
@@ -155,7 +143,6 @@ export function runG3G4(root: string): Violation[] {
       ts.forEachChild(n, visit);
     };
     visit(sf);
-    if (pkgDir === TG) checkTxBoundary(sf, out);
   }
   return out;
 }

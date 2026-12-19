@@ -47,9 +47,14 @@ module.exports = {
       `^(${own("plugins/storage/postgres")}|${API}|packages/contracts/storage/src/index\\.ts$|${NM}(pg|drizzle-orm)($|/))`,
     ),
     b(
-      "plugin-typegraph-boundary",
+      "plugin-graph-boundary",
       "^plugins/data/graph/",
-      `^(${own("plugins/data/graph")}|${API}|packages/contracts/(storage|graph)/src/index\\.ts$|${NM}(@nicia-ai/typegraph|drizzle-orm|zod)($|/))`,
+      `^(${own("plugins/data/graph")}|${API}|packages/contracts/graph/src/index\\.ts$)`,
+    ),
+    b(
+      "plugin-graph-operations-boundary",
+      "^plugins/data/graph-operations/",
+      `^(${own("plugins/data/graph-operations")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$|${NM}zod($|/))`,
     ),
     b(
       "plugin-operations-boundary",
@@ -109,16 +114,15 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/postgres|data/graph|platform/operations|interface/(cli|web)|nav/sidebar|view/(collection|object-page|relations)|renderer/(markdown|mermaid|likec4|archify))/src/index\\.ts$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/postgres|data/graph|data/graph-operations|platform/operations|interface/(cli|web)|nav/sidebar|view/(collection|object-page|relations)|renderer/(markdown|mermaid|likec4|archify))/src/index\\.ts$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(
       "no-storage-deps-other",
       { path: "^(packages|plugins|apps)/" },
-      { path: `${NM}(postgres|better-sqlite3|sqlite|typegraph)($|/)` },
+      { path: `${NM}(postgres|better-sqlite3|sqlite|typegraph|@nicia-ai/typegraph)($|/)` },
     ),
-    noDep("no-storage-deps-drizzle", "^plugins/(storage/postgres|data/graph)/", "drizzle-orm"),
-    noDep("no-storage-deps-typegraph", "^plugins/data/graph/", "@nicia-ai/typegraph"),
+    noDep("no-storage-deps-drizzle", "^plugins/storage/postgres/", "drizzle-orm"),
   ],
   options: {
     tsPreCompilationDeps: true,

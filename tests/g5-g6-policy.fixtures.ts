@@ -25,11 +25,12 @@ function splitFiles(dir: string, total: number, lastExt = ".ts", pkgLines = 2): 
 }
 function runPackageLimitPairs(): number {
   const pkgs: Array<[string, number, string]> = [
-    ["packages/contracts/storage", 80, ".d.ts"],
+    ["packages/contracts/storage", 80, ".ts"],
     ["packages/contracts/graph", 180, ".ts"],
     ["packages/contracts/operations", 100, ".ts"],
     ["plugins/storage/postgres", 450, ".sql"],
-    ["plugins/data/graph", 1150, ".ts"],
+    ["plugins/data/graph", 450, ".ts"],
+    ["plugins/data/graph-operations", 350, ".ts"],
     ["plugins/platform/operations", 400, ".ts"],
     ["plugins/interface/cli", 300, ".ts"],
   ];
@@ -51,9 +52,10 @@ function runPackageLimitPairs(): number {
   );
 }
 function runClosedDepPairs(): number {
-  const [pgP, tgP, opP, cliP, evP] = [
+  const [pgP, grP, gopP, opP, cliP, evP] = [
     "plugins/storage/postgres/package.json",
     "plugins/data/graph/package.json",
+    "plugins/data/graph-operations/package.json",
     "plugins/platform/operations/package.json",
     "plugins/interface/cli/package.json",
     "plugins/data/evil/package.json",
@@ -64,7 +66,8 @@ function runClosedDepPairs(): number {
     [pgP, dep({ "@madarch/plugin-api": "workspace:*" }), dep({ "@madarch/plugin-api": "^0.1.0" })],
     [evP, dep({}), dep({ "@madarch/plugin-api": "workspace:*" })],
     [pgP, dep({ pg: "8.23.1", "drizzle-orm": "0.45.4" }), dep({ pg: "^8.23.1" })],
-    [tgP, dep({ "@nicia-ai/typegraph": "0.76.0", "drizzle-orm": "0.45.4", zod: "4.6.7" }), dep({ pg: "8.23.1" })],
+    [grP, dep({}), dep({ "drizzle-orm": "0.45.4" })],
+    [gopP, dep({ zod: "4.6.7" }), dep({ pg: "8.23.1" })],
     [opP, dep({}), dep({ zod: "4.6.7" })],
     [cliP, dep({ "@madarch/contract-operations": "workspace:*" }), dep({ "@madarch/contract-storage": "workspace:*" })],
     [cliP, dep({}), dep({ zod: "4.6.7" })],

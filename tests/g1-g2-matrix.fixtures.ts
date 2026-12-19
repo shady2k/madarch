@@ -4,7 +4,11 @@ import * as H from "./harness.ts";
 
 const [ST, GR] = ["packages/contracts/storage/src/index.ts", "packages/contracts/graph/src/index.ts"];
 const [SEC, STP] = ["packages/contracts/storage/src/secret.ts", "packages/contracts/storage/package.json"];
-const [PG, TG] = ["plugins/storage/postgres/src/internal.ts", "plugins/data/graph/src/internal.ts"];
+const [PG, G, GOP] = [
+  "plugins/storage/postgres/src/internal.ts",
+  "plugins/data/graph/src/internal.ts",
+  "plugins/data/graph-operations/src/internal.ts",
+];
 const [OP, OPI, PGI] = [
   "plugins/platform/operations/src/internal.ts",
   "plugins/platform/operations/src/index.ts",
@@ -26,6 +30,7 @@ const BASE_PKG: Record<string, string> = {
   [SEC]: "export type Secret = string;\n",
 };
 const IST = 'import type { Storage } from "@madarch/contract-storage"; export type T = Storage;';
+const IGR = 'import type { Graph } from "@madarch/contract-graph"; export type T = Graph;';
 const IOP = 'import type { Operations } from "@madarch/contract-operations"; export type T = Operations;';
 const IOPS = 'import { createOperations } from "@madarch/plugin-operations"; void createOperations;';
 const ICLI = 'import { createCli } from "@madarch/plugin-cli"; void createCli;';
@@ -50,7 +55,9 @@ const MATRIX: Array<[string, string, string, string, string]> = [
   [ST, TAPI, ST, VAPI, CT],
   [ST, TAPI, ST, EAPI, CT],
   [ST, RT_OK, ST, RT_BAD, CT],
-  [TG, IST, TG, IPG, PB],
+  [G, IGR, G, IST, PB],
+  [G, IGR, G, IPG, PB],
+  [GOP, IOP, GOP, IST, PB],
   [OP, IOP, OP, IST, PB],
   [CLI, IOP, CLI, IST, PB],
   [CLI, IOP, CLI, IOPS, PB],
@@ -61,7 +68,8 @@ const MATRIX: Array<[string, string, string, string, string]> = [
   [PGI, D_OK, PGI, D_BAD, PS],
   [GR, "export type Graph = string;", GR, "export type Extra = string;", PS],
   [PG, 'import "pg";', PG, 'import "constructor";', ED],
-  [TG, 'import "@nicia-ai/typegraph";', PG, 'import "@nicia-ai/typegraph";', ED],
+  [GOP, 'import "zod";', G, 'import "zod";', ED],
+  [G, "export const ok = 1;", G, 'import "@nicia-ai/typegraph";', ED],
   [KC, 'import "@deepseek-ai/cordis";', KH, 'import "@deepseek-ai/cordis";', ED],
   [APP, IK, APP, 'import "zod";', ED],
   [PG, "export const ok = 1;", PG, 'export const x = require("pg");', "G1/no-dynamic-import"],
@@ -97,7 +105,8 @@ const DEP_CASES: DepCase[] = [
   [{ [APP]: `${IPG}\n` }, { [APP]: REL_PG }, "apps", [ND, "no-relative-cross-package", APP, PGI]],
   nmCase("plugins/storage/postgres", "pg", "plugins/platform/operations", "pg", "no-storage-deps-pg"),
   nmCase("plugins/storage/postgres", "pg", "plugins/storage/postgres", "postgres", "plugin-postgres-boundary"),
-  nmCase("plugins/data/graph", "drizzle-orm", "plugins/platform/operations", "drizzle-orm", "no-storage-deps-drizzle"),
+  nmCase("plugins/storage/postgres", "drizzle-orm", "plugins/data/graph", "drizzle-orm", "no-storage-deps-drizzle"),
+  nmCase("plugins/data/graph-operations", "zod", "plugins/data/graph", "zod", "plugin-graph-boundary"),
   [{ [CLI]: `${IOP}\n` }, { [CLI]: `${IST}\n` }, "plugins", [PB, "plugin-cli-boundary", CLI, ST]],
   [{ [CLI]: `${IOP}\n` }, { [CLI]: `${IOPS}\n` }, "plugins", [PB, "plugins-isolated", CLI, OPI]],
   nmCase("plugins/storage/postgres", "pg", "plugins/interface/cli", "pg", "no-storage-deps-pg"),
