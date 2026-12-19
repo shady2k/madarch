@@ -6,18 +6,21 @@ import {
   type Renderer,
   type UiComponentContext,
   type UiComponentNode,
-  type UiComponentRender,
   type UiContribution,
   type UiSlots,
 } from "@madarch/contract-ui";
-import { renderNode, renderPage, type PageEntry } from "./compose.ts";
+import { renderNode, renderPage, type ComponentEntry, type PageEntry } from "./compose.ts";
 
-type ViewSlots = Omit<UiSlots, "renderer.v1" | "component.v1" | "page.v1">;
+type ViewSlots = Omit<UiSlots, "renderer.v1" | "component.v1" | "page.v1" | "theme.v1">;
 type BrowserContribution =
   | {
-      [K in keyof Omit<UiSlots, "page.v1">]: UiContribution & { readonly slot: K; readonly render: UiSlots[K] };
-    }[keyof Omit<UiSlots, "page.v1">]
-  | (UiContribution & { readonly slot: "page.v1"; readonly render?: UiSlots["page.v1"] });
+      [K in keyof Omit<UiSlots, "page.v1" | "theme.v1">]: UiContribution & {
+        readonly slot: K;
+        readonly render: UiSlots[K];
+      };
+    }[keyof Omit<UiSlots, "page.v1" | "theme.v1">]
+  | (UiContribution & { readonly slot: "page.v1"; readonly render?: UiSlots["page.v1"] })
+  | (UiContribution & { readonly slot: "theme.v1"; readonly render?: UiSlots["theme.v1"] });
 
 function makeRenderBlock(renderers: ReadonlyMap<string, UiSlots["renderer.v1"]>): Renderer {
   const dispatch: Renderer = (format, source) => {
@@ -42,16 +45,30 @@ function addRenderer(
 
 function addPage(pages: Map<string, PageEntry>, item: Extract<BrowserContribution, { slot: "page.v1" }>): void {
   if (!item.pageId || !item.page || pages.has(item.pageId)) return;
-  pages.set(item.pageId, { page: item.page, ...(item.render ? { render: item.render } : {}) });
+  pages.set(item.pageId, {
+    page: item.page,
+    ...(item.render ? { render: item.render } : {}),
+    ...(item.framework ? { framework: item.framework } : {}),
+  });
+}
+
+function addComponent(
+  components: Map<string, ComponentEntry>,
+  item: Extract<BrowserContribution, { slot: "component.v1" }>,
+): void {
+  if (item.componentId && !components.has(item.componentId)) {
+    components.set(item.componentId, { render: item.render, framework: item.framework ?? "dom" });
+  }
 }
 
 function register(
   item: BrowserContribution,
   renderers: Map<string, UiSlots["renderer.v1"]>,
   views: { -readonly [K in keyof ViewSlots]?: ViewSlots[K] },
-  components: Map<string, UiComponentRender>,
+  components: Map<string, ComponentEntry>,
   pages: Map<string, PageEntry>,
 ): void {
+  if (item.slot === "theme.v1") return;
   if (item.slot === "renderer.v1") {
     addRenderer(renderers, item);
     return;
@@ -61,7 +78,7 @@ function register(
     return;
   }
   if (item.slot === "component.v1") {
-    if (item.componentId && !components.has(item.componentId)) components.set(item.componentId, item.render);
+    addComponent(components, item);
     return;
   }
   if (!Object.hasOwn(views, item.slot)) Object.assign(views, { [item.slot]: item.render });
@@ -70,7 +87,7 @@ function register(
 export function loadSlots(contributions: readonly BrowserContribution[]) {
   const renderers = new Map<string, UiSlots["renderer.v1"]>();
   const views: { -readonly [K in keyof ViewSlots]?: ViewSlots[K] } = {};
-  const components = new Map<string, UiComponentRender>();
+  const components = new Map<string, ComponentEntry>();
   const pages = new Map<string, PageEntry>();
   for (const item of contributions) register(item, renderers, views, components, pages);
   const renderBlock = makeRenderBlock(renderers);

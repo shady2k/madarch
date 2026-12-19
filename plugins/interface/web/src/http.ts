@@ -1,6 +1,7 @@
 import type { uiAssets } from "./ui-assets.ts";
 import type { Operations } from "@madarch/contract-operations";
 import type { PluginManifest } from "@madarch/plugin-api";
+import { importMapHash } from "./shell.ts";
 
 interface Health {
   readonly live: boolean;
@@ -19,14 +20,13 @@ export interface WebHost {
 export interface Assets {
   readonly javascript: Blob;
   readonly html: Blob;
-  readonly css: Blob;
+  readonly platform: ReadonlyMap<string, Blob>;
 }
 
 const headers = {
   "cache-control": "no-store",
   "x-content-type-options": "nosniff",
-  "content-security-policy":
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  "content-security-policy": `default-src 'none'; script-src 'self' 'sha256-${importMapHash}'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
 };
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers });
 const error = (message: string, status: number) => json({ error: message }, status);
@@ -73,11 +73,7 @@ export function handler(
   ui: ReturnType<typeof uiAssets>,
 ) {
   const expectedHost = new URL(origin).host;
-  const files = new Map([
-    ["/", assets.html],
-    ["/web.js", assets.javascript],
-    ["/web.css", assets.css],
-  ]);
+  const files = new Map<string, Blob>([["/", assets.html], ["/web.js", assets.javascript], ...assets.platform]);
   return (request: Request) => {
     const url = new URL(request.url);
     const source = request.headers.get("origin");
@@ -97,6 +93,7 @@ function read(
   files: ReadonlyMap<string, Blob>,
   ui: ReturnType<typeof uiAssets>,
 ): Response | Promise<Response> {
+  if (url.pathname === "/web.css") return themeAsset(ui);
   if (url.pathname.startsWith("/ui/")) return uiAsset(ui, url.pathname);
   if (url.pathname === "/workspace.js") return workspaceModule(ui);
   if (url.pathname === "/api/ui") return json(ui.list());
@@ -127,6 +124,14 @@ function describe(url: URL, ops: Operations): Response {
   return descriptor ? json(descriptor) : error("Operation not found", 404);
 }
 
+async function themeAsset(ui: ReturnType<typeof uiAssets>): Promise<Response> {
+  try {
+    return new Response(await ui.css(), { headers });
+  } catch {
+    return error("Theme CSS unavailable", 503);
+  }
+}
+
 async function uiAsset(ui: ReturnType<typeof uiAssets>, path: string): Promise<Response> {
   try {
     const asset = await ui.asset(path);
@@ -137,8 +142,9 @@ async function uiAsset(ui: ReturnType<typeof uiAssets>, path: string): Promise<R
 }
 
 async function workspaceModule(ui: ReturnType<typeof uiAssets>): Promise<Response> {
+  const jsItems = ui.list().filter((item) => item.slot !== "theme.v1");
   const available = await Promise.all(
-    ui.list().map(async (item) => ((await ui.asset(item.url).catch(() => undefined)) ? item : undefined)),
+    jsItems.map(async (item) => ((await ui.asset(item.url).catch(() => undefined)) ? item : undefined)),
   );
   const items = available.filter((item) => item !== undefined);
   const imports = items.map(({ url }, index) => `import module${String(index)} from ${JSON.stringify(url)};`);

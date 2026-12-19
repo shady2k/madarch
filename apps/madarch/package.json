@@ -27,6 +27,7 @@
     "@madarch/plugin-search": "workspace:*",
     "@madarch/plugin-tabs": "workspace:*",
     "@madarch/plugin-provenance-badge": "workspace:*",
+    "@madarch/plugin-theme-default": "workspace:*",
     "@madarch/plugin-collection": "workspace:*",
     "@madarch/plugin-object-page": "workspace:*",
     "@madarch/plugin-relations": "workspace:*",

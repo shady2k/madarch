@@ -1,7 +1,15 @@
 import type { UiContribution, UiModule } from "@madarch/contract-ui";
+import { PLATFORM_MODULES } from "./platform.ts";
+import { createThemeCssProvider } from "./theme-assets.ts";
 
 export async function bundle(entry: string): Promise<Blob> {
-  const { outputs } = await Bun.build({ entrypoints: [entry], target: "browser", minify: true, throw: true });
+  const { outputs } = await Bun.build({
+    entrypoints: [entry],
+    target: "browser",
+    minify: true,
+    throw: true,
+    external: [...PLATFORM_MODULES],
+  });
   const javascript = outputs[0];
   if (!javascript) throw new Error("Web bundle is missing");
   return javascript;
@@ -15,35 +23,65 @@ function addOnce(seen: Set<string>, key: string): boolean {
   return true;
 }
 
+function componentContribution(
+  module: Extract<UiModule, { readonly slot: "component.v1" }>,
+  url: string,
+  seen: Set<string>,
+): UiContribution[] {
+  if (!addOnce(seen, `component:${module.componentId}`)) return [];
+  return [
+    {
+      slot: module.slot,
+      url,
+      componentId: module.componentId,
+      ...(module.framework ? { framework: module.framework } : {}),
+    },
+  ];
+}
+
+function pageContribution(
+  module: Extract<UiModule, { readonly slot: "page.v1" }>,
+  url: string,
+  seen: Set<string>,
+): UiContribution[] {
+  if (!addOnce(seen, `page:${module.pageId}`)) return [];
+  return [
+    {
+      slot: module.slot,
+      url,
+      pageId: module.pageId,
+      page: module.page,
+      ...(module.framework ? { framework: module.framework } : {}),
+    },
+  ];
+}
+
 function toContribution(module: UiModule, url: string, seen: Set<string>): UiContribution[] {
+  if (module.slot === "theme.v1") {
+    return addOnce(seen, "theme.v1") ? [{ slot: module.slot, url: "/web.css", themeId: module.themeId }] : [];
+  }
   if (module.slot === "renderer.v1") {
     const formats = module.formats.filter((format) => addOnce(seen, `format:${format}`));
     return formats.length ? [{ slot: module.slot, url, formats }] : [];
   }
-  if (module.slot === "component.v1") {
-    return addOnce(seen, `component:${module.componentId}`)
-      ? [{ slot: module.slot, url, componentId: module.componentId }]
-      : [];
-  }
-  if (module.slot === "page.v1") {
-    return addOnce(seen, `page:${module.pageId}`)
-      ? [{ slot: module.slot, url, pageId: module.pageId, page: module.page }]
-      : [];
-  }
+  if (module.slot === "component.v1") return componentContribution(module, url, seen);
+  if (module.slot === "page.v1") return pageContribution(module, url, seen);
   return addOnce(seen, module.slot) ? [{ slot: module.slot, url }] : [];
 }
 
 export function uiAssets(read: () => readonly (UiModule | undefined)[]) {
   const cache = new Map<string, Promise<Blob>>();
+  const themeCss = createThemeCssProvider(read);
   const entries = () => read().flatMap((module, index) => (module ? [{ module, url: `/ui/${String(index)}.js` }] : []));
   return {
     list(): UiContribution[] {
       const seen = new Set<string>();
       return entries().flatMap(({ module, url }) => toContribution(module, url, seen));
     },
+    css: themeCss,
     async asset(path: string): Promise<Blob | undefined> {
       const found = entries().find(({ url }) => path === url)?.module;
-      if (!found) return undefined;
+      if (!found || found.slot === "theme.v1") return undefined;
       if (!found.entry) return new Blob([EMPTY_PAGE_MODULE], { type: "text/javascript; charset=utf-8" });
       let built = cache.get(found.entry);
       if (!built) {

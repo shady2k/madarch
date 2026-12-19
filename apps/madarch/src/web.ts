@@ -5,6 +5,7 @@ import { createSpaceSwitcher, spaceSwitcherUi } from "@madarch/plugin-space-swit
 import { createSearch, searchUi } from "@madarch/plugin-search";
 import { createTabs, tabsUi } from "@madarch/plugin-tabs";
 import { createProvenanceBadge, provenanceBadgeUi } from "@madarch/plugin-provenance-badge";
+import { createThemeDefault, themeDefaultUi } from "@madarch/plugin-theme-default";
 import { createCollection, collectionUi } from "@madarch/plugin-collection";
 import { createObjectPage, objectPageUi } from "@madarch/plugin-object-page";
 import { createRelations, relationsUi } from "@madarch/plugin-relations";
@@ -22,43 +23,49 @@ function webGrants(slots: readonly Slot[]) {
   };
 }
 
-export function workspaceWeb(host: Pick<Host, "health" | "plugins">) {
-  const slots = [
-    sidebarUi,
-    homeUi,
-    spaceSwitcherUi,
-    searchUi,
-    tabsUi,
-    provenanceBadgeUi,
-    collectionUi,
-    objectPageUi,
-    relationsUi,
-    onboardingUi,
-    markdownUi,
-    mermaidUi,
-  ];
-  const plugins = [
+const UI_SLOTS = [
+  sidebarUi,
+  homeUi,
+  spaceSwitcherUi,
+  searchUi,
+  tabsUi,
+  provenanceBadgeUi,
+  themeDefaultUi,
+  collectionUi,
+  objectPageUi,
+  relationsUi,
+  onboardingUi,
+  markdownUi,
+  mermaidUi,
+];
+
+function uiPlugins() {
+  return [
     createSidebar(),
     createHome(),
     createSpaceSwitcher(),
     createSearch(),
     createTabs(),
     createProvenanceBadge(),
+    createThemeDefault(),
     createCollection(),
     createObjectPage(),
     createRelations(),
     createOnboarding(),
     createMarkdown(),
     createMermaidUi(),
-    createWeb(
-      {
-        ...host,
-        port: Number(process.env.MADARCH_WEB_PORT ?? 7823),
-        hostname: process.env.MADARCH_WEB_HOST ?? "127.0.0.1",
-        ...(process.env.MADARCH_WEB_ORIGIN ? { origin: process.env.MADARCH_WEB_ORIGIN } : {}),
-      },
-      slots,
-    ),
   ];
-  return { plugins, grants: webGrants(slots) };
+}
+
+export function workspaceWeb(host: Pick<Host, "health" | "plugins">) {
+  const webPlugin = createWeb(
+    {
+      ...host,
+      port: Number(process.env.MADARCH_WEB_PORT ?? 7823),
+      hostname: process.env.MADARCH_WEB_HOST ?? "127.0.0.1",
+      ...(process.env.MADARCH_WEB_ORIGIN ? { origin: process.env.MADARCH_WEB_ORIGIN } : {}),
+    },
+    UI_SLOTS,
+  );
+  return { plugins: [...uiPlugins(), webPlugin], grants: webGrants(UI_SLOTS) };
 }

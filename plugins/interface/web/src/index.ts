@@ -2,17 +2,21 @@ import type { UiToken } from "@madarch/contract-ui";
 import type { Plugin } from "@madarch/plugin-api";
 import { operations } from "@madarch/contract-operations";
 import { handler, type Assets, type WebHost } from "./http.ts";
+import { buildPlatformAssets } from "./platform-assets.ts";
 import { shell } from "./shell.ts";
-import { shellCss } from "./shell-css.ts";
-import { themeCss } from "./theme-css.ts";
 import { bundle, uiAssets } from "./ui-assets.ts";
 
+export { PLATFORM_MODULES } from "./platform.ts";
+
 async function buildAssets(): Promise<Assets> {
-  const javascript = await bundle(new URL("./browser.ts", import.meta.url).pathname);
+  const [javascript, platform] = await Promise.all([
+    bundle(new URL("./browser.ts", import.meta.url).pathname),
+    buildPlatformAssets(),
+  ]);
   return {
     javascript,
     html: new Blob([shell], { type: "text/html; charset=utf-8" }),
-    css: new Blob([shellCss, themeCss], { type: "text/css; charset=utf-8" }),
+    platform,
   };
 }
 
