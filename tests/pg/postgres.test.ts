@@ -10,23 +10,21 @@ import { createPostgres } from "../../plugins/postgres/src/index.ts";
 const PG_URL = process.env.MADARCH_TEST_PG_URL ?? "";
 if (!PG_URL) throw new Error("MADARCH_TEST_PG_URL is required for PostgreSQL tests");
 
-interface DrizzleTx {
-  execute(query: string): Promise<{ rows: Array<Record<string, unknown>> }>;
-}
+type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
 const PG_GRANTS = { postgres: { read: [], provide: [storage.name] } } as const;
 const NO_ABORT = () => new AbortController().signal;
-
-function asTx(value: unknown): DrizzleTx {
-  assert.ok(typeof value === "object" && value !== null && "execute" in value);
-  assert.equal(typeof (value as { execute: unknown }).execute, "function");
-  return value as DrizzleTx;
-}
 
 function ctorName(value: unknown): string {
   const proto: unknown = typeof value === "object" && value !== null ? Object.getPrototypeOf(value) : null;
   const ctor: unknown =
     typeof proto === "object" && proto !== null && "constructor" in proto ? proto.constructor : null;
   return typeof ctor === "function" ? ctor.name : "";
+}
+
+function assertNarrowTx(tx: StorageTx): void {
+  assert.deepEqual(Object.keys(tx), ["query"]);
+  assert.equal(ctorName(tx), "Object");
+  for (const forbidden of ["execute", "session", "release"]) assert.equal(forbidden in tx, false);
 }
 
 function gate(): { promise: Promise<void>; resolve: () => void } {
@@ -47,22 +45,23 @@ async function withStorage<T>(appName: string, max: number, fn: (svc: Storage) =
   }
 }
 
-const queryCount = (sql: string): Promise<number> =>
+const queryCount = (sql: string, params?: readonly unknown[]): Promise<number> =>
   withStorage("madarch_a6_obs", 1, (svc) =>
-    svc.transaction(NO_ABORT(), async (raw) => {
-      const cnt = (await asTx(raw).execute(sql)).rows[0]?.cnt;
+    svc.transaction(NO_ABORT(), async (tx) => {
+      const cnt = (await tx.query(sql, params)).rows[0]?.cnt;
       return typeof cnt === "number" ? cnt : -1;
     }),
   );
 
 const countConnections = (appName: string): Promise<number> =>
-  queryCount(`SELECT count(*)::int AS cnt FROM pg_stat_activity WHERE application_name = '${appName}'`);
+  queryCount("SELECT count(*)::int AS cnt FROM pg_stat_activity WHERE application_name = $1", [appName]);
 
 async function waitForActiveQuery(appName: string): Promise<void> {
   const deadline = Date.now() + 5000;
-  const sql = `SELECT count(*)::int AS cnt FROM pg_stat_activity WHERE application_name = '${appName}' AND state = 'active' AND query LIKE '%pg_sleep%'`;
+  const sql =
+    "SELECT count(*)::int AS cnt FROM pg_stat_activity WHERE application_name = $1 AND state = $2 AND query LIKE $3";
   while (Date.now() < deadline) {
-    if ((await queryCount(sql)) >= 1) return;
+    if ((await queryCount(sql, [appName, "active", "%pg_sleep%"])) >= 1) return;
     await new Promise((r) => setTimeout(r, 25));
   }
   throw new Error("Timed out waiting for active pg_sleep query");
@@ -95,41 +94,41 @@ async function startProbeFailProxy(): Promise<{ url: string; close: () => Promis
   assert.ok(addr && typeof addr === "object");
   target.hostname = "127.0.0.1";
   target.port = String(addr.port);
-  return {
-    url: target.toString(),
-    close: () =>
-      new Promise<void>((res) => {
-        for (const s of sockets) s.destroy();
-        server.close(() => {
-          res();
-        });
-      }),
-  };
+  const close = (): Promise<void> =>
+    new Promise<void>((res) => {
+      for (const s of sockets) s.destroy();
+      server.close(() => {
+        res();
+      });
+    });
+  return { url: target.toString(), close };
 }
 
-void test("postgres opens pool, commits READ COMMITTED tx, rolls back error, and closes cleanly", async () => {
+void test("postgres commits READ COMMITTED tx with narrow tx wrapper, rolls back error, closes cleanly", async () => {
   const [appName, tbl] = [`madarch_a6_basic_${String(Date.now())}`, `a6_basic_${String(Date.now())}`];
   await withStorage(appName, 2, async (svc) => {
-    const iso = await svc.transaction(NO_ABORT(), async (raw) => {
-      const tx = asTx(raw);
-      assert.equal(ctorName(raw), "NodePgTransaction");
-      await tx.execute(`CREATE TABLE ${tbl} (id INT PRIMARY KEY, val TEXT NOT NULL)`);
-      await tx.execute(`INSERT INTO ${tbl} (id, val) VALUES (1, 'committed')`);
-      const val = (await tx.execute("SHOW transaction_isolation")).rows[0]?.transaction_isolation;
+    let leakedTx: StorageTx | undefined;
+    const iso = await svc.transaction(NO_ABORT(), async (tx) => {
+      assertNarrowTx(tx);
+      leakedTx = tx;
+      await tx.query(`CREATE TABLE ${tbl} (id INT PRIMARY KEY, val TEXT NOT NULL)`);
+      await tx.query(`INSERT INTO ${tbl} (id, val) VALUES ($1, $2)`, [1, "committed"]);
+      const val = (await tx.query("SHOW transaction_isolation")).rows[0]?.transaction_isolation;
       return typeof val === "string" ? val : "";
     });
     assert.equal(iso, "read committed");
+    assert.ok(leakedTx);
+    await assert.rejects(leakedTx.query("SELECT 1"), /Transaction is closed/);
     await assert.rejects(
-      svc.transaction(NO_ABORT(), async (raw) => {
-        await asTx(raw).execute(`INSERT INTO ${tbl} (id, val) VALUES (2, 'rolled-back')`);
+      svc.transaction(NO_ABORT(), async (tx) => {
+        await tx.query(`INSERT INTO ${tbl} (id, val) VALUES ($1, $2)`, [2, "rolled-back"]);
         throw new Error("boom");
       }),
       /boom/,
     );
-    const rows = await svc.transaction(NO_ABORT(), async (raw) => {
-      const tx = asTx(raw);
-      const res = await tx.execute(`SELECT id, val FROM ${tbl} ORDER BY id`);
-      await tx.execute(`DROP TABLE ${tbl}`);
+    const rows = await svc.transaction(NO_ABORT(), async (tx) => {
+      const res = await tx.query(`SELECT id, val FROM ${tbl} ORDER BY id`);
+      await tx.query(`DROP TABLE ${tbl}`);
       return res.rows;
     });
     assert.deepEqual(rows, [{ id: 1, val: "committed" }]);
@@ -140,13 +139,13 @@ void test("postgres opens pool, commits READ COMMITTED tx, rolls back error, and
 async function runQueueAbort(svc: Storage, tbl: string): Promise<void> {
   const queued = new AbortController();
   const [held, entered] = [gate(), gate()];
-  const holder = svc.transaction(NO_ABORT(), async (raw) => {
-    await asTx(raw).execute("SELECT 1");
+  const holder = svc.transaction(NO_ABORT(), async (tx) => {
+    await tx.query("SELECT 1");
     entered.resolve();
     await held.promise;
   });
   await entered.promise;
-  const queuedTx = svc.transaction(queued.signal, (raw) => asTx(raw).execute(`INSERT INTO ${tbl} (id) VALUES (20)`));
+  const queuedTx = svc.transaction(queued.signal, (tx) => tx.query(`INSERT INTO ${tbl} (id) VALUES ($1)`, [20]));
   queued.abort(new Error("cancel-in-queue"));
   await assert.rejects(queuedTx, /cancel-in-queue/);
   held.resolve();
@@ -156,11 +155,11 @@ async function runQueueAbort(svc: Storage, tbl: string): Promise<void> {
 void test("AbortSignal cancels active query at full pool, before commit, and in queue", async () => {
   const [appName, tbl] = [`madarch_a6_abort_${String(Date.now())}`, `a6_abort_${String(Date.now())}`];
   await withStorage(appName, 1, async (svc) => {
-    await svc.transaction(NO_ABORT(), (r) => asTx(r).execute(`CREATE TABLE ${tbl} (id INT PRIMARY KEY)`));
+    await svc.transaction(NO_ABORT(), (tx) => tx.query(`CREATE TABLE ${tbl} (id INT PRIMARY KEY)`));
     const active = new AbortController();
-    const activeTx = svc.transaction(active.signal, async (raw) => {
-      await asTx(raw).execute(`INSERT INTO ${tbl} (id) VALUES (30)`);
-      await asTx(raw).execute("SELECT pg_sleep(10)");
+    const activeTx = svc.transaction(active.signal, async (tx) => {
+      await tx.query(`INSERT INTO ${tbl} (id) VALUES ($1)`, [30]);
+      await tx.query("SELECT pg_sleep(10)");
     });
     await waitForActiveQuery(appName);
     const t0 = Date.now();
@@ -169,18 +168,17 @@ void test("AbortSignal cancels active query at full pool, before commit, and in 
     assert.ok(Date.now() - t0 < 3000, "active query cancel exceeded bounded time");
     const preCommit = new AbortController();
     await assert.rejects(
-      svc.transaction(preCommit.signal, async (raw) => {
-        await asTx(raw).execute(`INSERT INTO ${tbl} (id) VALUES (10)`);
+      svc.transaction(preCommit.signal, async (tx) => {
+        await tx.query(`INSERT INTO ${tbl} (id) VALUES ($1)`, [10]);
         preCommit.abort(new Error("cancel-before-commit"));
       }),
       /cancel-before-commit/,
     );
     await runQueueAbort(svc, tbl);
-    const nextRows = await svc.transaction(NO_ABORT(), async (raw) => {
-      const tx = asTx(raw);
-      await tx.execute(`INSERT INTO ${tbl} (id) VALUES (31)`);
-      const res = await tx.execute(`SELECT id FROM ${tbl} ORDER BY id`);
-      await tx.execute(`DROP TABLE ${tbl}`);
+    const nextRows = await svc.transaction(NO_ABORT(), async (tx) => {
+      await tx.query(`INSERT INTO ${tbl} (id) VALUES ($1)`, [31]);
+      const res = await tx.query(`SELECT id FROM ${tbl} ORDER BY id`);
+      await tx.query(`DROP TABLE ${tbl}`);
       return res.rows;
     });
     assert.deepEqual(nextRows, [{ id: 31 }]);
@@ -208,13 +206,14 @@ void test("startup probe failure after connect closes pool with 0 PG connections
   }
 });
 
-void test("migrate applies once atomically, allows identical repeat, rejects checksum mismatch", async () => {
+void test("migrate applies once atomically with narrow tx wrapper and rejects checksum mismatch", async () => {
   const [migId, tbl] = [`a6_mig_${String(Date.now())}`, `a6_mig_tbl_${String(Date.now())}`];
   await withStorage("madarch_a6_mig", 1, async (svc) => {
     let runs = 0;
-    await svc.migrate(migId, "sha256:v1", async (raw) => {
+    await svc.migrate(migId, "sha256:v1", async (tx) => {
+      assertNarrowTx(tx);
       runs++;
-      await asTx(raw).execute(`CREATE TABLE ${tbl} (id INT PRIMARY KEY)`);
+      await tx.query(`CREATE TABLE ${tbl} (id INT PRIMARY KEY)`);
     });
     await svc.migrate(migId, "sha256:v1", () => Promise.resolve(void runs++));
     assert.equal(runs, 1);
@@ -222,9 +221,9 @@ void test("migrate applies once atomically, allows identical repeat, rejects che
       svc.migrate(migId, "sha256:tampered", () => Promise.resolve()),
       /Migration checksum mismatch/,
     );
-    await svc.transaction(NO_ABORT(), async (raw) => {
-      await asTx(raw).execute(`DROP TABLE ${tbl}`);
-      await asTx(raw).execute(`DELETE FROM madarch_migrations WHERE id = '${migId}'`);
+    await svc.transaction(NO_ABORT(), async (tx) => {
+      await tx.query(`DROP TABLE ${tbl}`);
+      await tx.query("DELETE FROM madarch_migrations WHERE id = $1", [migId]);
     });
   });
 });

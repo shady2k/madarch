@@ -3,6 +3,8 @@ import { Client } from "pg";
 import type { Pool, PoolClient } from "pg";
 import type { Storage } from "@madarch/contract-storage";
 
+type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
+
 const MIGRATIONS_DDL =
   "CREATE TABLE IF NOT EXISTS madarch_migrations (id TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())";
 
@@ -58,11 +60,29 @@ async function cancelBackend(connectionString: string, pid: number): Promise<voi
   }
 }
 
+function makeTx(client: PoolClient, signal: AbortSignal | undefined): { tx: StorageTx; close: () => void } {
+  let open = true;
+  const query: StorageTx["query"] = async (statement, params) => {
+    if (!open) throw new Error("Transaction is closed");
+    if (signal?.aborted) throw abortError(signal);
+    const res = params
+      ? await client.query<Record<string, unknown>>(statement, [...params])
+      : await client.query<Record<string, unknown>>(statement);
+    return { rows: res.rows };
+  };
+  return {
+    tx: Object.freeze({ query }),
+    close: () => {
+      open = false;
+    },
+  };
+}
+
 async function executeTx<T>(
   client: PoolClient,
   connectionString: string,
   signal: AbortSignal | undefined,
-  work: (client: PoolClient, tx: unknown) => Promise<T>,
+  work: (client: PoolClient, tx: StorageTx) => Promise<T>,
 ): Promise<T> {
   let committing = false;
   let cancelDone: Promise<void> | undefined;
@@ -72,23 +92,27 @@ async function executeTx<T>(
     cancelDone = cancelBackend(connectionString, pid);
   };
   if (signal) signal.addEventListener("abort", onAbort, { once: true });
+  const { tx, close } = makeTx(client, signal);
+  const runBody = async (): Promise<T> => {
+    if (signal?.aborted) throw abortError(signal);
+    try {
+      const result = await work(client, tx);
+      if (signal?.aborted) throw abortError(signal);
+      committing = true;
+      signal?.removeEventListener("abort", onAbort);
+      return result;
+    } finally {
+      close();
+    }
+  };
   try {
-    return await drizzle(client).transaction(
-      async (tx) => {
-        if (signal?.aborted) throw abortError(signal);
-        const result = await work(client, tx);
-        if (signal?.aborted) throw abortError(signal);
-        committing = true;
-        if (signal) signal.removeEventListener("abort", onAbort);
-        return result;
-      },
-      { isolationLevel: "read committed" },
-    );
+    return await drizzle(client).transaction(runBody, { isolationLevel: "read committed" });
   } catch (error) {
     if (signal?.aborted) throw abortError(signal);
     throw error;
   } finally {
-    if (signal) signal.removeEventListener("abort", onAbort);
+    close();
+    signal?.removeEventListener("abort", onAbort);
     if (cancelDone) await cancelDone;
   }
 }
@@ -97,7 +121,7 @@ async function runWithClient<T>(
   pool: Pool,
   connectionString: string,
   signal: AbortSignal | undefined,
-  work: (client: PoolClient, tx: unknown) => Promise<T>,
+  work: (client: PoolClient, tx: StorageTx) => Promise<T>,
 ): Promise<T> {
   const client = signal ? await connectClient(pool, signal) : await pool.connect();
   let destroy = false;
@@ -113,10 +137,10 @@ async function runWithClient<T>(
 
 async function applyMigration(
   client: PoolClient,
-  tx: unknown,
+  tx: StorageTx,
   id: string,
   checksum: string,
-  work: (tx: unknown) => Promise<void>,
+  work: (tx: StorageTx) => Promise<void>,
 ): Promise<void> {
   await client.query(MIGRATIONS_DDL);
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [id]);
@@ -134,10 +158,10 @@ async function applyMigration(
 
 export function createStorage(pool: Pool, connectionString: string): Storage {
   return {
-    transaction<T>(signal: AbortSignal, work: (tx: unknown) => Promise<T>): Promise<T> {
+    transaction<T>(signal: AbortSignal, work: (tx: StorageTx) => Promise<T>): Promise<T> {
       return runWithClient(pool, connectionString, signal, (_client, tx) => work(tx));
     },
-    migrate(id: string, checksum: string, work: (tx: unknown) => Promise<void>): Promise<void> {
+    migrate(id: string, checksum: string, work: (tx: StorageTx) => Promise<void>): Promise<void> {
       return runWithClient(pool, connectionString, undefined, (client, tx) =>
         applyMigration(client, tx, id, checksum, work),
       );

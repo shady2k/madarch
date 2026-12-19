@@ -1,8 +1,11 @@
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { storage } from "../packages/contracts/storage/src/index.ts";
+import type { Storage } from "../packages/contracts/storage/src/index.ts";
 import { createPostgres } from "../plugins/postgres/src/index.ts";
 
 void test("empty start without DSN is live, not ready, and stops cleanly", async () => {
@@ -33,6 +36,17 @@ void test("postgres plugin declares exact manifest without optional dependencies
     provides: ["storage.v1"],
   });
   assert.equal("optional" in plugin.manifest, false);
+});
+
+void test("storage contract exposes typed driver-independent tx without unknown or driver types", () => {
+  const src = fs.readFileSync(path.resolve("packages/contracts/storage/src/index.ts"), "utf8");
+  assert.doesNotMatch(src, /\btx\s*:\s*unknown\b/);
+  assert.doesNotMatch(src, /\b(pg|drizzle|PgTransaction|NodePgTransaction|PoolClient)\b/i);
+  assert.match(src, /\bquery\s*\(/);
+  type TxA = Parameters<Parameters<Storage["transaction"]>[1]>[0];
+  type TxB = Parameters<Parameters<Storage["migrate"]>[2]>[0];
+  const checkSame = (a: TxA): TxB => a;
+  assert.equal(typeof checkSame, "function");
 });
 
 void test("startup connection failure does not publish storage.v1 and leaves kernel clean", async () => {
