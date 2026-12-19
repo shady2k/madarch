@@ -80,7 +80,7 @@ function makeCommitCase(mode: Mode) {
   const kernel = createKernel({
     plugins: [
       gPlugin,
-      createGraphOperations({ resolveScope }),
+      createGraphOperations({ resolveScope, onAccessChange: host.subscribe }),
       createOperations({ host, providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }] }),
     ],
     grants: {
@@ -104,7 +104,7 @@ async function runMode(mode: Mode) {
       await assert.rejects(p);
       assert.equal(c.writes(), 0);
     } else if (mode === "post-commit") {
-      assert.equal(await p, undefined);
+      assert.deepEqual(await p, { outcome: "committed" });
       assert.equal(c.writes(), 1);
     } else await assert.rejects(p, /Commit confirmation lost/);
   });
@@ -132,8 +132,7 @@ void test("bounded cursor store evicts oldest and refuses save after stop", () =
   assert.throws(() => store.resolve({ cursor: c3 }, scope));
 });
 
-void test("graph-operations runs without operations.v1 plugin or grant", async () => {
-  const backend: Graph = { apply: async () => Promise.resolve(), read: async () => Promise.resolve({ items: [] }) };
+async function startStandalone(backend: Graph) {
   const gPlugin: Plugin = {
     manifest: { id: "graph", requires: [], provides: [graph.name] },
     setup: (ctx) => {
@@ -141,16 +140,56 @@ void test("graph-operations runs without operations.v1 plugin or grant", async (
     },
   };
   const k = createKernel({
-    plugins: [gPlugin, createGraphOperations({ resolveScope: scopeFromCtx })],
+    plugins: [gPlugin, createGraphOperations({ resolveScope: scopeFromCtx, onAccessChange: () => () => {} })],
     grants: {
       graph: { provide: [graph.name] },
       "graph-operations": { read: [graph.name], provide: [graphOperations.name] },
     },
   });
   await k.start();
+  return k;
+}
+
+void test("graph-operations requires onAccessChange and runs without operations.v1", async () => {
+  assert.throws(() =>
+    createGraphOperations({ resolveScope: scopeFromCtx } as unknown as Parameters<typeof createGraphOperations>[0]),
+  );
+  const k = await startStandalone({
+    apply: async () => Promise.resolve(),
+    read: async () => Promise.resolve({ items: [] }),
+  });
   await k.use(graphOperations, (p) => {
     assert.equal(p.owner, "graph-operations");
     assert.equal(p.prefix, "graph");
   });
   await k.stop();
+});
+
+void test("stopped graph-operations refuses retained apply and read handlers", async () => {
+  let calls = 0;
+  const k = await startStandalone({
+    apply: async () => {
+      calls += 1;
+      await Promise.resolve();
+    },
+    read: async () => {
+      calls += 1;
+      return Promise.resolve({ items: [] });
+    },
+  });
+  const saved = await k.use(graphOperations, (p) => p);
+  await k.stop();
+  const ctx: OperationContext = {
+    principal: { id: "alice" },
+    workspaceId: "a",
+    revision: "1",
+    opaque: {},
+    signal: new AbortController().signal,
+  };
+  const readOp = saved.operations.find((o) => o.name === "graph.read");
+  const applyOp = saved.operations.find((o) => o.name === "graph.apply");
+  assert.ok(readOp && applyOp);
+  await assert.rejects(applyOp.handler({ requestId: "1", changes: [] }, ctx), /stopped/);
+  await assert.rejects(readOp.handler({}, ctx), /stopped/);
+  assert.equal(calls, 0);
 });

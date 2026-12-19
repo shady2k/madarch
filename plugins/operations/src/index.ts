@@ -3,6 +3,7 @@ import { operations } from "@madarch/contract-operations";
 import type { OperationContext, Operations, Principal } from "@madarch/contract-operations";
 import {
   buildTable,
+  settleWrite,
   validateBindings,
   type CompiledOperation,
   type OperationTable,
@@ -87,18 +88,15 @@ function verifyAccess(
 function watch(
   host: Host,
   state: GenerationState,
-  permission: string,
+  perm: string,
   initial: HostAccess,
-): {
-  signal: AbortSignal;
-  stop(): void;
-} {
+): { signal: AbortSignal; stop(): void } {
   const controller = new AbortController();
   const stop = host.subscribe((change) => {
     if (matchesChange(initial, change)) controller.abort(new Error("Access changed"));
   });
   try {
-    verifyAccess(host, state, permission, initial, controller.signal);
+    verifyAccess(host, state, perm, initial, controller.signal);
   } catch (error) {
     controller.abort(error);
   }
@@ -128,13 +126,16 @@ async function execute(
   const access = readAuthorized(host, entry.spec.permission);
   const watcher = watch(host, state, entry.spec.permission, access);
   const combined = AbortSignal.any([state.abort.signal, access.signal, watcher.signal, ...(signal ? [signal] : [])]);
+  const check = () => {
+    verifyAccess(host, state, entry.spec.permission, access, combined);
+  };
   try {
     combined.throwIfAborted();
     const parsed = entry.spec.inputSchema.parse(input);
+    check();
     const result = await entry.spec.handler(parsed, toContext(access, combined));
-    if (entry.spec.mode !== "write" || result !== undefined) {
-      verifyAccess(host, state, entry.spec.permission, access, combined);
-    }
+    if (entry.spec.mode === "write") return settleWrite(result, check);
+    check();
     return result;
   } finally {
     watcher.stop();

@@ -9,9 +9,17 @@ export const graphOperations: ServiceToken<OperationProvider> = { name: "graph.o
 
 interface GraphOperationsOptions {
   readonly resolveScope: (context: OperationContext) => Scope;
-  readonly onAccessChange?: (listener: (change?: CursorChange) => void) => () => void;
+  readonly onAccessChange: (listener: (change?: CursorChange) => void) => () => void;
   readonly allowedKinds?: readonly string[];
   readonly maxCursors?: number;
+}
+
+interface OpRuntime {
+  readonly backend: Graph;
+  readonly cursors: CursorStore;
+  readonly resolveScope: (context: OperationContext) => Scope;
+  readonly lifecycle: AbortSignal;
+  readonly assertActive: () => void;
 }
 
 const DEFAULT_KINDS = ["node", "edge"] as const;
@@ -57,11 +65,7 @@ function toQuery(parsed: z.infer<typeof readSchema>): Query {
   };
 }
 
-function buildReadOp(
-  backend: Graph,
-  cursors: CursorStore,
-  resolveScope: (context: OperationContext) => Scope,
-): OperationSpec {
+function buildReadOp(runtime: OpRuntime): OperationSpec {
   return Object.freeze({
     name: "graph.read",
     description: "Read a scoped page from the bound graph",
@@ -69,22 +73,22 @@ function buildReadOp(
     inputSchema: readSchema,
     mode: "read" as const,
     handler: async (raw: unknown, context: OperationContext) => {
+      runtime.assertActive();
+      const signal = AbortSignal.any([runtime.lifecycle, context.signal]);
+      signal.throwIfAborted();
       const parsed = raw as z.infer<typeof readSchema>;
-      const scope = checkedScope(resolveScope, context);
-      const query = cursors.resolve(toQuery(parsed), scope);
-      context.signal.throwIfAborted();
-      const page = await backend.read(scope, query, context.signal);
-      context.signal.throwIfAborted();
-      return cursors.save(page, scope, context.signal);
+      const scope = checkedScope(runtime.resolveScope, context);
+      const query = runtime.cursors.resolve(toQuery(parsed), scope);
+      signal.throwIfAborted();
+      const page = await runtime.backend.read(scope, query, signal);
+      signal.throwIfAborted();
+      runtime.assertActive();
+      return runtime.cursors.save(page, scope, signal);
     },
   });
 }
 
-function buildApplyOp(
-  backend: Graph,
-  resolveScope: (context: OperationContext) => Scope,
-  applySchema: ReturnType<typeof makeApplySchema>,
-): OperationSpec {
+function buildApplyOp(runtime: OpRuntime, applySchema: ReturnType<typeof makeApplySchema>): OperationSpec {
   return Object.freeze({
     name: "graph.apply",
     description: "Apply scoped changes to the bound graph",
@@ -92,16 +96,48 @@ function buildApplyOp(
     inputSchema: applySchema,
     mode: "write" as const,
     handler: async (raw: unknown, context: OperationContext) => {
+      runtime.assertActive();
+      const signal = AbortSignal.any([runtime.lifecycle, context.signal]);
+      signal.throwIfAborted();
       const parsed = raw as z.infer<typeof applySchema>;
-      const scope = checkedScope(resolveScope, context);
-      context.signal.throwIfAborted();
+      const scope = checkedScope(runtime.resolveScope, context);
+      signal.throwIfAborted();
       const changes: readonly Change[] = parsed.changes.map((c) => ({ kind: c.kind, value: c.value }));
-      await backend.apply(scope, parsed.requestId, changes, context.signal);
+      await runtime.backend.apply(scope, parsed.requestId, changes, signal);
+      return Object.freeze({ outcome: "committed" as const });
     },
   });
 }
 
+function wireRuntime(
+  backend: Graph,
+  options: GraphOperationsOptions,
+  maxCursors: number,
+): { runtime: OpRuntime; stop: () => void } {
+  const lifecycle = new AbortController();
+  let stopped = false;
+  const cursors = new CursorStore(maxCursors);
+  const unlisten = options.onAccessChange((change) => {
+    cursors.invalidate(change);
+  });
+  if (typeof unlisten !== "function") throw new Error("Invalid onAccessChange unsubscribe");
+  const stop = () => {
+    stopped = true;
+    lifecycle.abort(new Error("Graph operations stopped"));
+    unlisten();
+    cursors.stop();
+  };
+  const assertActive = () => {
+    if (stopped) throw new Error("Graph operations stopped");
+  };
+  return {
+    runtime: { backend, cursors, resolveScope: options.resolveScope, lifecycle: lifecycle.signal, assertActive },
+    stop,
+  };
+}
+
 export function createGraphOperations(options: GraphOperationsOptions): Plugin {
+  if (typeof options.onAccessChange !== "function") throw new Error("Missing onAccessChange subscription");
   const applySchema = makeApplySchema(options.allowedKinds ?? DEFAULT_KINDS);
   const maxCursors = options.maxCursors ?? DEFAULT_MAX_CURSORS;
   return {
@@ -109,21 +145,12 @@ export function createGraphOperations(options: GraphOperationsOptions): Plugin {
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph.v1");
-      const cursors = new CursorStore(maxCursors);
-      const unlisten = options.onAccessChange?.((change) => {
-        cursors.invalidate(change);
-      });
-      ctx.effect(() => () => {
-        unlisten?.();
-        cursors.stop();
-      });
+      const { runtime, stop } = wireRuntime(backend, options, maxCursors);
+      ctx.effect(() => stop);
       const provider: OperationProvider = Object.freeze({
         owner: "graph-operations",
         prefix: "graph",
-        operations: Object.freeze([
-          buildReadOp(backend, cursors, options.resolveScope),
-          buildApplyOp(backend, options.resolveScope, applySchema),
-        ]),
+        operations: Object.freeze([buildReadOp(runtime), buildApplyOp(runtime, applySchema)]),
       });
       ctx.provide(graphOperations, provider);
     },

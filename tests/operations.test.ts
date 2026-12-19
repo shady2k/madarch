@@ -2,19 +2,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
-import type { OperationContext, OperationProvider, OperationSpec } from "../packages/contracts/operations/src/index.ts";
+import type {
+  OperationContext as Ctx,
+  OperationProvider,
+  OperationSchema as S,
+  OperationSpec,
+} from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/operations/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 
-interface Change {
-  readonly workspaceId?: string;
-  readonly principalId?: string;
-}
-interface Binding {
-  readonly token: ServiceToken<OperationProvider>;
-  readonly owner: string;
-  readonly prefix: string;
-}
+type Change = { readonly workspaceId?: string; readonly principalId?: string };
+type Binding = { readonly token: ServiceToken<OperationProvider>; readonly owner: string; readonly prefix: string };
 
 const echoToken: ServiceToken<OperationProvider> = { name: "echo.operations.v1" };
 const auxToken: ServiceToken<OperationProvider> = { name: "aux.operations.v1" };
@@ -68,10 +66,9 @@ function makeHost() {
 
 const textSchema = {
   parse(input: unknown) {
-    if (!input || typeof input !== "object" || typeof (input as { text?: unknown }).text !== "string") {
-      throw new Error("Invalid text");
-    }
-    return { text: (input as { text: string }).text };
+    const t = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;
+    if (typeof t !== "string") throw new Error("Invalid text");
+    return { text: t };
   },
 };
 
@@ -83,14 +80,15 @@ function provPlugin(token: ServiceToken<OperationProvider>, id: string, provider
     },
   };
 }
-function spec(name: string, handler: OperationSpec["handler"] = noop, schema = textSchema): OperationSpec {
-  return { name, description: `Run ${name}`, permission: name, inputSchema: schema, handler };
+function spec(name: string, handler: OperationSpec["handler"] = noop, schema: S = textSchema): OperationSpec {
+  const mode = name.endsWith(".write") ? ("write" as const) : ("read" as const);
+  return { name, description: `Run ${name}`, permission: name, inputSchema: schema, mode, handler };
 }
-function echoPlugin(handler: OperationSpec["handler"]): Plugin {
+function echoPlugin(handler: OperationSpec["handler"], schema: S = textSchema): Plugin {
   return provPlugin(echoToken, "echo-provider", {
     owner: "echo-provider",
     prefix: "echo",
-    operations: [spec("echo.read", handler), spec("echo.write", handler)],
+    operations: [spec("echo.read", handler, schema), spec("echo.write", handler, schema)],
   });
 }
 function makeKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"], bindings: readonly Binding[]) {
@@ -120,11 +118,13 @@ void test("empty registry is ready without graph or db and exposes only client A
 
 void test("arbitrary provider uses host context, validates input, and shares visibility", async () => {
   const h = makeHost();
-  const seen: OperationContext[] = [];
-  const p = echoPlugin(async (input, ctx) => {
-    seen.push(ctx);
-    return Promise.resolve({ text: (input as { text: string }).text, ws: ctx.workspaceId, opaque: ctx.opaque });
-  });
+  const seen: Ctx[] = [];
+  const p = echoPlugin(
+    async (i, c) => (
+      seen.push(c),
+      Promise.resolve({ text: (i as { text: string }).text, ws: c.workspaceId, opaque: c.opaque })
+    ),
+  );
   const kernel = makeKernel([p], h.host, [echoBinding]);
   await kernel.start();
   await kernel.use(operations, async (ops) => {
@@ -147,36 +147,50 @@ void test("arbitrary provider uses host context, validates input, and shares vis
   await kernel.stop();
 });
 
-async function runRevokeCase(targetWs: string, targetUser: string, expectOk: boolean) {
+async function runCase(op: string, ret: unknown, target: [string, string] | null, want: unknown, reject = false) {
   const h = makeHost();
   const entered = deferred();
   const resume = deferred();
-  const k = makeKernel(
-    [
-      echoPlugin(async () => {
-        entered.release();
-        await resume.promise;
-        return "secret";
-      }),
-    ],
-    h.host,
-    [echoBinding],
-  );
+  const p = echoPlugin(async () => {
+    entered.release();
+    await resume.promise;
+    return ret;
+  });
+  const k = makeKernel([p], h.host, [echoBinding]);
   await k.start();
   await k.use(operations, async (ops) => {
-    const running = ops.invoke("echo.read", { text: "a" });
+    const running = ops.invoke(op, { text: "a" });
     await entered.promise;
-    h.revoke(targetWs, targetUser);
+    if (target) h.revoke(target[0], target[1]);
     resume.release();
-    if (expectOk) assert.equal(await running, "secret");
-    else await assert.rejects(running);
+    if (reject) await assert.rejects(running);
+    else assert.deepEqual(await running, want);
   });
   await k.stop();
 }
 
-void test("post-invoke check blocks secret on revoke and spares other workspace", async () => {
-  await runRevokeCase("ws-a", "alice", false);
-  await runRevokeCase("ws-b", "bob", true);
+void test("post-invoke checks access and handles explicit write outcomes", async () => {
+  await runCase("echo.read", "secret", ["ws-a", "alice"], undefined, true);
+  await runCase("echo.read", { outcome: "committed", value: "secret" }, ["ws-a", "alice"], undefined, true);
+  await runCase("echo.read", "secret", ["ws-b", "bob"], "secret");
+  await runCase("echo.write", undefined, ["ws-a", "alice"], undefined, true);
+  await runCase("echo.write", { outcome: "committed", value: "secret" }, ["ws-a", "alice"], { outcome: "committed" });
+  await runCase("echo.write", { outcome: "committed", value: "ok" }, null, { outcome: "committed", value: "ok" });
+  await runCase("echo.write", { outcome: "unknown", detail: "x" }, ["ws-a", "alice"], { outcome: "unknown" });
+});
+
+void test("revoke during schema parse prevents handler from starting", async () => {
+  const h = makeHost();
+  let started = false;
+  const revokingSchema = { parse: (input: unknown) => (h.revoke("ws-a", "alice"), input) };
+  const handler = async () => ((started = true), Promise.resolve("nope"));
+  const k = makeKernel([echoPlugin(handler, revokingSchema)], h.host, [echoBinding]);
+  await k.start();
+  await k.use(operations, async (ops) => {
+    await assert.rejects(ops.invoke("echo.read", { text: "a" }));
+  });
+  assert.equal(started, false);
+  await k.stop();
 });
 
 void test("build validation rejects duplicates, foreign prefix, owner mismatch, and bad schema", async () => {

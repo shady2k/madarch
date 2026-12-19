@@ -25,6 +25,12 @@ export interface OperationSpec {
   readonly description: string;
   readonly permission: string;
   readonly inputSchema: OperationSchema;
+  /**
+   * For mode "write", handlers return { outcome: "committed", value? } after confirmed commit
+   * or { outcome: "unknown" } when commit confirmation is lost. On access loss after commit,
+   * the registry strips value and returns only { outcome: "committed" }. Any other return
+   * (including undefined) does not prove commit and still requires post-invoke access check.
+   */
   readonly mode?: "read" | "write";
   readonly handler: (input: unknown, context: OperationContext) => Promise<unknown>;
 }
