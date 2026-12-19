@@ -1,0 +1,117 @@
+import path from "node:path";
+
+export interface PackagePolicy {
+  readonly dir: string;
+  readonly name: string;
+  readonly entry?: string;
+  readonly exports: Readonly<Record<string, string>> | undefined;
+  readonly symbols: ReadonlySet<string>;
+  readonly internal: ReadonlySet<string>;
+  readonly typeOnlyInternal?: boolean;
+  readonly external: Readonly<Record<string, string>>;
+  readonly externalFileOnly?: Readonly<Record<string, string>>;
+}
+type Spec = [string, string, string, string, Record<string, string>?, Partial<PackagePolicy>?];
+const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
+const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
+const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
+const [CG, CO, APP] = ["packages/contracts/graph", "packages/contracts/operations", "apps/madarch"];
+const [PG, TG, OP] = ["plugins/postgres", "plugins/typegraph", "plugins/operations"];
+const K_EX = {
+  entry: `${K}/src/bootstrap.ts`,
+  exports: { ".": "./src/bootstrap.ts" },
+  externalFileOnly: { "@deepseek-ai/cordis": `${K}/src/composition.ts` },
+};
+const TO = { typeOnlyInternal: true };
+const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
+const K_S = "createKernel,Kernel,KernelOptions,KernelHealth";
+const K_NPM = { "@deepseek-ai/cordis": "4.2.1" };
+const PG_NPM = { pg: "8.23.1", "drizzle-orm": "0.45.4" };
+const TG_NPM = { "@nicia-ai/typegraph": "0.76.0", "drizzle-orm": "0.45.4", zod: "4.6.7" };
+const APP_EX = { entry: `${APP}/src/main.ts`, exports: undefined };
+const SPECS: readonly Spec[] = [
+  [API, "@madarch/plugin-api", API_S, ""],
+  [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
+  [CS, "@madarch/contract-storage", "storage,Storage", API, {}, TO],
+  [CG, "@madarch/contract-graph", "graph,Graph,Scope,Change,Query,Page", API, {}, TO],
+  [CO, "@madarch/contract-operations", "operations,Operations,Principal", API, {}, TO],
+  [PG, "@madarch/plugin-postgres", "createPostgres", `${API},${CS}`, PG_NPM],
+  [TG, "@madarch/plugin-typegraph", "createTypeGraph", `${API},${CS},${CG}`, TG_NPM],
+  [OP, "@madarch/plugin-operations", "createOperations", `${API},${CG},${CO}`, { zod: "4.6.7" }],
+  [APP, "@madarch/app", "", `${K},${API},${PG},${TG},${OP}`, {}, APP_EX],
+];
+const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, external = {}, extra = {}]) => ({
+  dir,
+  name,
+  entry: `${dir}/src/index.ts`,
+  exports: STD,
+  symbols: s(syms),
+  internal: s(int),
+  external,
+  ...extra,
+}));
+export const POLICY_BY_DIR: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.dir, p]));
+const POLICY_BY_NAME: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.name, p]));
+export const POLICY_BY_ENTRY: ReadonlyMap<string, PackagePolicy> = new Map(
+  PACKAGES.flatMap((p) => (p.entry ? [[p.entry, p] as const] : [])),
+);
+export const isProductPath = (rel: string): boolean =>
+  /^(packages|plugins|apps)\//.test(rel) && !rel.includes("/node_modules/");
+export const isSdkOrContract = (dir: string): boolean => dir === API || dir.startsWith("packages/contracts/");
+export const npmNameOf = (spec: string): string =>
+  spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : (spec.split("/")[0] ?? spec);
+export function nodeModulesPkg(res: string | null): string | null {
+  const idx = res ? res.lastIndexOf("node_modules/") : -1;
+  return idx >= 0 && res ? npmNameOf(res.slice(idx + 13)) : null;
+}
+export function packageDirOf(rel: string): string | null {
+  if (!isProductPath(rel)) return null;
+  const p = rel.split("/");
+  if (p[0] === "packages" && p[1] === "contracts") return p.length >= 4 ? p.slice(0, 3).join("/") : null;
+  return p.length >= 3 ? p.slice(0, 2).join("/") : null;
+}
+const dirOrUnknown = (p: string): string => packageDirOf(p) ?? "__unknown__";
+const own = (r: Readonly<Record<string, string>> | undefined, k: string): string | undefined =>
+  r && Object.hasOwn(r, k) ? r[k] : undefined;
+export function resolveTargetDir(file: string, spec: string, res: string | null): string | null {
+  if (spec.startsWith("@madarch/")) return POLICY_BY_NAME.get(npmNameOf(spec))?.dir ?? "__unknown__";
+  if (res && isProductPath(res)) return dirOrUnknown(res);
+  if (spec.startsWith(".")) return dirOrUnknown(path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)));
+  return isProductPath(spec) ? dirOrUnknown(spec) : null;
+}
+export function isDeepImport(srcDir: string, spec: string, res: string | null, tgtDir: string): boolean {
+  if (tgtDir === srcDir) return /^@madarch\/[^/]+\/.+/.test(spec);
+  const tgt = POLICY_BY_DIR.get(tgtDir);
+  return !tgt || spec !== tgt.name || res !== tgt.entry;
+}
+export function isExternalAllowed(pol: PackagePolicy, file: string, pkg: string): boolean {
+  if (!own(pol.external, pkg)) return false;
+  const onlyFile = own(pol.externalFileOnly, pkg);
+  return onlyFile === undefined || file === onlyFile;
+}
+const BAD_DEP_FIELDS = ["devDependencies", "peerDependencies", "optionalDependencies"] as const;
+function isAllowedDep(pol: PackagePolicy, dep: string, ver: unknown): boolean {
+  if (!dep.startsWith("@madarch/")) {
+    const want = own(pol.external, dep);
+    return want !== undefined && ver === want;
+  }
+  const tgt = POLICY_BY_NAME.get(dep);
+  return Boolean(tgt && pol.internal.has(tgt.dir) && ver === "workspace:*");
+}
+function checkManifestDeps(pkg: Record<string, unknown>, pol: PackagePolicy, errs: Array<[string, string]>): void {
+  for (const field of BAD_DEP_FIELDS) {
+    for (const dep of Object.keys((pkg[field] ?? {}) as Record<string, unknown>)) errs.push(["G1/package-deps", dep]);
+  }
+  for (const [dep, ver] of Object.entries((pkg.dependencies ?? {}) as Record<string, unknown>)) {
+    if (!isAllowedDep(pol, dep, ver)) errs.push(["G1/package-deps", dep]);
+  }
+}
+export function checkManifest(f: string, pkg: Record<string, unknown>, pol: PackagePolicy): Array<[string, string]> {
+  const errs: Array<[string, string]> = [];
+  if (pkg.name !== pol.name) errs.push(["G2/package-name", typeof pkg.name === "string" ? pkg.name : ""]);
+  const badExp =
+    pol.exports === undefined ? pkg.exports !== undefined : JSON.stringify(pkg.exports) !== JSON.stringify(pol.exports);
+  if (badExp) errs.push(["G2/closed-exports", f]);
+  checkManifestDeps(pkg, pol, errs);
+  return errs;
+}
