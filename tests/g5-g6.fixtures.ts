@@ -4,8 +4,9 @@ import * as H from "./harness.ts";
 
 const ml = (n: number): string =>
   Array.from({ length: n }, (_, i) => `export const v${String(i)} = ${String(i)};`).join("\n") + "\n";
-const [API, K, PKG] = ["packages/plugin-api/src", "packages/kernel/src", "packages/plugin-api/package.json"];
-const [CI, DC] = [".github/workflows/check.yml", ".dependency-cruiser.cjs"];
+const jsx = (n: number): string => `export const V = () => <Box />;\n${n > 1 ? ml(n - 1) : ""}`;
+const [API, K, PA] = ["packages/plugin-api/src", "packages/kernel/src", "plugins/a/src"];
+const [PKG, CI, DC] = ["packages/plugin-api/package.json", ".github/workflows/check.yml", ".dependency-cruiser.cjs"];
 const [ES, L] = ["eslint.config.js", "gates/limits.json"];
 const K750 =
   "bootstrap:60,supervisor:110,activation:150,lifecycle:100,composition:130,capabilities:80,health:50,observability:70";
@@ -32,7 +33,12 @@ function runG5BasePairs(base: Record<string, string>): number {
 function runG5Pairs(): number {
   const base = H.copyBase({ "gates/g5.ts": "// b\n", "tests/run-fixtures.ts": "// f\n" });
   const rep = (k: string, x: string, y: string): Record<string, string> => ({ [k]: (base[k] ?? "").replace(x, y) });
-  const kh = `${K}/health.ts`;
+  const [kh, kx, sc] = [`${K}/health.ts`, `${K}/view.tsx`, "G5/no-suppression-comment"];
+  const [khBad, khOk] = ["// eslint-disable-next-line\nexport const x = 1;\n", "// clean\nexport const x = 1;\n"];
+  const [kxBad, kxOk] = [
+    "export const V = () => <Box>{/* eslint-disable-next-line */}</Box>;\n",
+    "export const V = () => <Box>{/* clean */}</Box>;\n",
+  ];
   const attacks: Array<[Record<string, string>, string, string, Record<string, string>?]> = [
     [{ [CI]: "name: x\n" }, "G5/ci-weakened", CI],
     [rep(L, "180", "200"), "G5/limit-raised", L, rep(L, "180", "170")],
@@ -40,12 +46,8 @@ function runG5Pairs(): number {
     [rep(ES, "node_modules/**", 'node_modules/**", "packages/**'), "G5/scope-excluded", ES],
     [rep(DC, 'err("no-circular", {}, { circular: true }),', ""), "G5/rule-weakened", DC],
     [{ "tests/run-fixtures.ts": "// w\n" }, "G5/fixture-weakened", "tests/run-fixtures.ts"],
-    [
-      { [kh]: "// eslint-disable-next-line\nexport const x = 1;\n" },
-      "G5/no-suppression-comment",
-      kh,
-      { [kh]: "// clean\nexport const x = 1;\n" },
-    ],
+    [{ [kh]: khBad }, sc, kh, { [kh]: khOk }],
+    [{ [kx]: kxBad }, sc, kx, { [kx]: kxOk }],
   ];
   let pairs = 0;
   H.withTempDir(base, (bd) => {
@@ -68,6 +70,8 @@ function runG6SizeAndDepPairs(): number {
   const dBad = '{"devDependencies":{"lodash":"4.17.21"}}\n';
   const rows: Array<[Record<string, string>, Record<string, string>, string, string, number]> = [
     [{ [`${API}/ok.ts`]: ml(180) }, { [`${API}/big.mts`]: ml(181) }, "G6/file-lines", `${API}/big.mts`, 181],
+    [{ [`${PA}/ok.tsx`]: jsx(180) }, { [`${PA}/big.tsx`]: jsx(181) }, "G6/file-lines", `${PA}/big.tsx`, 181],
+    [{ [`${PA}/ok.tsx`]: jsx(1) }, { [`${PA}/bad.jsx`]: jsx(1) }, "G6/unsupported-format", `${PA}/bad.jsx`, 1],
     [{ "tests/ok.test.ts": ml(240) }, { "tests/big.test.ts": ml(241) }, "G6/test-file-lines", "tests/big.test.ts", 241],
     [{ [`${K}/health.ts`]: ml(50) }, { [`${K}/health.ts`]: ml(51) }, "G6/kernel-file-lines", `${K}/health.ts`, 51],
     [k750, { ...k750, [`${K}/health.ts`]: ml(51) }, "G6/kernel-total-lines", "packages/kernel", 1],
@@ -81,32 +85,22 @@ function runG6SizeAndDepPairs(): number {
       () => H.withTempDir(H.copyBase(ff), (d) => H.assertRule(runG6(d, null), r, f, l, `${r} fail`)),
     );
   }
+  const ok = { "tests/ok.test.ts": "export const x = 1;\n" };
   pairs += H.runPair(
-    () =>
-      H.withTempDir(H.copyBase({}), (d) =>
-        H.assertPass(
-          runG6(d, H.initGitBase(d, { "tests/ok.test.ts": "export const x = 1;\n" })),
-          "G6/missing-base-ref pass",
-        ),
-      ),
-    () =>
-      H.withTempDir(H.copyBase({}), (d) =>
-        H.assertRule(runG6(d), "G6/missing-base-ref", "git-diff", 1, "missing base"),
-      ),
+    () => H.withTempDir(H.copyBase({}), (d) => H.assertPass(runG6(d, H.initGitBase(d, ok)), "G6/missing-base pass")),
+    () => H.withTempDir(H.copyBase({}), (d) => H.assertRule(runG6(d), "G6/missing-base-ref", "git-diff", 1, "base")),
   );
   return pairs;
 }
 function runG6GitDiffPairs(): number {
   const mkN = (n: number): Record<string, string> =>
     Object.fromEntries(Array.from({ length: n }, (_, i) => [`tests/f${String(i)}.test.ts`, "export const x = 1;\n"]));
-  const p = (c: number) => ({
-    "plugins/a/src/a.ts": ml(180),
-    "plugins/a/src/b.ts": ml(180),
-    "plugins/a/src/c.ts": ml(c),
-  });
+  const p = (c: number) => ({ [`${PA}/a.ts`]: ml(180), [`${PA}/b.ts`]: ml(180), [`${PA}/c.ts`]: ml(c) });
+  const tx = (c: number) => ({ [`${PA}/a.tsx`]: jsx(180), [`${PA}/b.tsx`]: jsx(180), [`${PA}/c.tsx`]: jsx(c) });
   const t = (c: number) => ({ "tests/a.test.ts": ml(240), "tests/b.test.ts": ml(240), "tests/c.test.ts": ml(c) });
   const cases: Array<[Record<string, string>, Record<string, string>, string]> = [
     [p(40), p(41), "G6/pr-prod-lines"],
+    [tx(40), tx(41), "G6/pr-prod-lines"],
     [t(170), t(171), "G6/pr-diff-lines"],
     [mkN(16), mkN(17), "G6/pr-diff-files"],
   ];
@@ -122,8 +116,26 @@ function runG6GitDiffPairs(): number {
   }
   return pairs;
 }
-function eslintPair(passCode: string, failCode: string, ruleId: string, line: number): number {
-  const rel = `${API}/f.ts`;
+function runG6JsxBudgetPairs(): number {
+  const jx = (c: number) => ({ [`${PA}/a.jsx`]: jsx(180), [`${PA}/b.jsx`]: jsx(180), [`${PA}/c.jsx`]: jsx(c) });
+  const nf = (vs: ReturnType<typeof runG6>) => vs.filter((v) => v.rule !== "G6/unsupported-format");
+  const size = H.runPair(
+    () => H.withTempDir(H.copyBase({ [`${PA}/ok.jsx`]: jsx(180) }), (d) => H.assertPass(nf(runG6(d, null)), "jsx 180")),
+    () =>
+      H.withTempDir(H.copyBase({ [`${PA}/big.jsx`]: jsx(181) }), (d) =>
+        H.assertRule(runG6(d, null), "G6/file-lines", `${PA}/big.jsx`, 181, "jsx 181"),
+      ),
+  );
+  const diff = H.runPair(
+    () => H.withTempDir(H.copyBase({}), (d) => H.assertPass(nf(runG6(d, H.initGitBase(d, jx(40)))), "jsx 400")),
+    () =>
+      H.withTempDir(H.copyBase({}), (d) =>
+        H.assertRule(runG6(d, H.initGitBase(d, jx(41))), "G6/pr-prod-lines", "git-diff", 1, "jsx 401"),
+      ),
+  );
+  return size + diff;
+}
+function eslintPair(passCode: string, failCode: string, ruleId: string, line: number, rel = `${API}/f.ts`): number {
   const args = [rel, "--format", "json", "--max-warnings", "0"];
   return H.runPair(
     () =>
@@ -143,10 +155,14 @@ function runEslintFixtures(): H.FixtureCounts {
     `export function f(x: number): number {\n${Array.from({ length: n }, (_, i) => `  if (x === ${String(i)}) return ${String(i)};`).join("\n")}\n  return 0;\n}\n`;
   const dp = (n: number): string =>
     `export function f(a: boolean[]): number {\n  ${Array.from({ length: n }, (_, i) => `if (a[${String(i)}]) { `).join("")}return 1;${" }".repeat(n)}\n  return 0;\n}\n`;
+  const b = "const B = (p: { s: string }): string => p.s;\n";
+  const txOk = `${b}export const V = async (f: () => Promise<void>): Promise<unknown> => { await f(); return <B s="a" />; };\n`;
+  const txBad = `${b}export const V = (f: () => Promise<void>): unknown => { f(); return <B s="a" />; };\n`;
   const pairs =
     eslintPair(fn(37), fn(38), "max-lines-per-function", 1) +
     eslintPair(cx(7), cx(8), "complexity", 1) +
-    eslintPair(dp(3), dp(4), "max-depth", 2);
+    eslintPair(dp(3), dp(4), "max-depth", 2) +
+    eslintPair(txOk, txBad, "@typescript-eslint/no-floating-promises", 2, `${API}/v.tsx`);
   return { pairs, guards: runParseErrorGuard() };
 }
 export function runParseErrorGuard(overrides: Record<string, string> = {}): number {
@@ -173,43 +189,46 @@ export function runParseErrorGuard(overrides: Record<string, string> = {}): numb
   return guards;
 }
 function runKnipFixtures(): number {
+  const tsx = 'const B = (p: { s: string }): string => p.s;\nexport const V = (): unknown => <B s="a" />;\n';
+  const [vx, ox] = [`${API}/view.tsx`, `${API}/orphan.tsx`];
   const kp = H.copyBase({
     "gates/run.ts": "export {};\n",
     "tests/run-fixtures.ts": "export {};\n",
-    [`${API}/index.ts`]: 'import { u } from "./lib.ts";\nexport const Plugin = u;\n',
+    [`${API}/index.ts`]: 'import { u } from "./lib.ts";\nimport { V } from "./view.tsx";\nexport const P = [u, V];\n',
     [`${API}/lib.ts`]: "export const u = 1;\n",
-    "apps/madarch/src/main.ts": `import { Plugin } from "../../../${API}/index.ts";\nconsole.log(Plugin);\n`,
+    [vx]: tsx,
+    "apps/madarch/src/main.ts": `import { P } from "../../../${API}/index.ts";\nconsole.log(P);\n`,
   });
   const kArgs = ["--include-entry-exports", "--reporter", "json"];
   const pArgs = ["--production", "--strict", ...kArgs];
-  const tFile = `import { tOnly } from "../${API}/lib.ts";\nconsole.log(tOnly);\n`;
   const prodFail = {
     ...kp,
     [`${API}/lib.ts`]: "export const u = 1;\nexport const tOnly = 2;\n",
-    "tests/t.test.ts": tFile,
+    "tests/t.test.ts": `import { tOnly } from "../${API}/lib.ts";\nconsole.log(tOnly);\n`,
   };
-  let pairs = 0;
-  pairs += H.runPair(
-    () => H.withTempDir(kp, (d) => H.assertBinPass(H.runBin("knip", kArgs, d), "knip pass")),
-    () =>
-      H.withTempDir({ ...kp, [`${API}/lib.ts`]: "export const u = 1;\nexport const dead = 2;\n" }, (d) =>
-        H.assertKnip(H.runBin("knip", kArgs, d), `${API}/lib.ts`, "dead"),
-      ),
+  const run = (f: Record<string, string>, a: string[], fn: (r: ReturnType<typeof H.runBin>) => unknown) =>
+    H.withTempDir(f, (d) => fn(H.runBin("knip", a, d)));
+  return (
+    H.runPair(
+      () => run(kp, kArgs, (r) => H.assertBinPass(r, "knip pass")),
+      () => run({ ...kp, [vx]: `${tsx}export const dead = 2;\n` }, kArgs, (r) => H.assertKnip(r, vx, "dead")),
+    ) +
+    H.runPair(
+      () => run(kp, pArgs, (r) => H.assertBinPass(r, "knip prod pass")),
+      () =>
+        H.withTempDir(prodFail, (d) => {
+          H.assertBinPass(H.runBin("knip", kArgs, d), "knip default allows test-only");
+          H.assertKnip(H.runBin("knip", pArgs, d), `${API}/lib.ts`, "tOnly");
+        }),
+    ) +
+    H.runPair(
+      () => run(kp, pArgs, (r) => H.assertBinPass(r, "knip prod tsx pass")),
+      () => run({ ...kp, [ox]: tsx }, pArgs, (r) => H.assertKnipFile(r, ox)),
+    )
   );
-  pairs += H.runPair(
-    () => H.withTempDir(kp, (d) => H.assertBinPass(H.runBin("knip", pArgs, d), "knip prod pass")),
-    () =>
-      H.withTempDir(prodFail, (d) => {
-        H.assertBinPass(H.runBin("knip", kArgs, d), "knip default allows test-only");
-        H.assertKnip(H.runBin("knip", pArgs, d), `${API}/lib.ts`, "tOnly");
-      }),
-  );
-  return pairs;
 }
 export function runG5AndG6Fixtures(): H.FixtureCounts {
   const es = runEslintFixtures();
-  return {
-    pairs: runG5Pairs() + runG6SizeAndDepPairs() + runG6GitDiffPairs() + es.pairs + runKnipFixtures(),
-    guards: es.guards,
-  };
+  const g6 = runG6SizeAndDepPairs() + runG6GitDiffPairs() + runG6JsxBudgetPairs();
+  return { pairs: runG5Pairs() + g6 + es.pairs + runKnipFixtures(), guards: es.guards };
 }

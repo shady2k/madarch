@@ -15,8 +15,9 @@ type Limits = {
   prNext: Budget;
   depWhitelist: Record<string, string[]>;
 };
-const TEST_RE = /\.test\.(ts|mts|cts|js|mjs|cjs)$/;
-const PROD_RE = /^(packages|plugins|apps)\/.+\.(ts|mts|cts|js|mjs|cjs)$/;
+const TEST_RE = /\.test\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+const PROD_RE = /^(packages|plugins|apps)\/.+\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+const PROD_DIR_RE = /^(packages|plugins|apps)\//;
 const DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
 const countLines = (p: string): number => {
   const t = fs.readFileSync(p, "utf8");
@@ -45,6 +46,13 @@ function checkSizes(root: string, lim: Limits, out: Violation[]): void {
   }
   if (kTot > lim.kernelMaxLines) S.add(out, "G6/kernel-total-lines", "packages/kernel", 1, String(kTot));
   if (apiTot > lim.pluginApiMaxLines) S.add(out, "G6/plugin-api-total-lines", "packages/plugin-api", 1, String(apiTot));
+}
+function checkProductFormats(root: string, out: Violation[]): void {
+  for (const f of S.walkFiles(root)) {
+    if (!PROD_DIR_RE.test(f)) continue;
+    if (path.basename(f) === "package.json" || S.STRICT_EXTS.has(path.extname(f))) continue;
+    S.add(out, "G6/unsupported-format", f, 1, path.extname(f) || path.basename(f));
+  }
 }
 function allowedFor(file: string, field: string, wl: Record<string, string[]>): Set<string> {
   if (file === "package.json") return field === "devDependencies" ? new Set(wl.rootDev ?? []) : new Set();
@@ -90,6 +98,7 @@ export function runG6(root: string, baseRef?: string | null): Violation[] {
   const lim = S.readJson(path.join(root, "gates/limits.json")) as unknown as Limits;
   const out: Violation[] = [];
   checkSizes(root, lim, out);
+  checkProductFormats(root, out);
   for (const f of S.walkFiles(root, new Set([".json"]))) {
     if (path.basename(f) === "package.json") checkPkgDeps(root, f, lim.depWhitelist, out);
   }

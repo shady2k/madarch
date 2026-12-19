@@ -4,7 +4,7 @@ import type { Violation } from "./scan.ts";
 
 const STORAGE = ["pg", "postgres", "sqlite", "better-sqlite3", "drizzle-orm", "typegraph", "bun:sqlite", "node:sqlite"];
 const SQL_RE =
-  /\b(SELECT\s+[\s\S]+?\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|(?:CREATE|DROP|ALTER)\s+(?:TABLE|INDEX|VIEW)|MERGE\s+INTO|TRUNCATE\s+TABLE|PRAGMA\s+\w)/i;
+  /\b(SELECT\s+[\s\S]+?\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|(?:CREATE|DROP|ALTER)\s+(?:TABLE|INDEX|VIEW)|MERGE\s+INTO|TRUNCATE\s+TABLE|PRAGMA\s+\w+)\b/i;
 const DOMAIN_RE = /\b(task|tracker|issue|commit|wiki|milestone|beads|backlog|sprint|pullrequest)\b/i;
 const K = ts.SyntaxKind;
 const EQ = new Set([
@@ -15,13 +15,16 @@ const EQ = new Set([
 ]);
 const isStorage = (spec: string, res: string | null): boolean =>
   STORAGE.some((s) => spec === s || spec.startsWith(`${s}/`) || Boolean(res?.includes(`node_modules/${s}`)));
+function flattenPlus(n: ts.BinaryExpression): string | null {
+  const [l, r] = [flattenStr(n.left), flattenStr(n.right)];
+  if (l === null && r === null) return null;
+  return `${l ?? " X "}${r ?? " X "}`;
+}
 function flattenStr(n: ts.Expression): string | null {
+  if (ts.isParenthesizedExpression(n)) return flattenStr(n.expression);
   if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) return n.text;
   if (ts.isTemplateExpression(n)) return [n.head.text, ...n.templateSpans.map((s) => ` X ${s.literal.text}`)].join("");
-  if (ts.isBinaryExpression(n) && n.operatorToken.kind === K.PlusToken) {
-    const [l, r] = [flattenStr(n.left), flattenStr(n.right)];
-    return l !== null && r !== null ? l + r : null;
-  }
+  if (ts.isBinaryExpression(n) && n.operatorToken.kind === K.PlusToken) return flattenPlus(n);
   return null;
 }
 function checkStorage(root: string, opts: ts.CompilerOptions, sf: ts.SourceFile, n: ts.Node, out: Violation[]): void {
@@ -42,8 +45,10 @@ function checkBunSql(sf: ts.SourceFile, n: ts.Node, out: Violation[]): void {
     S.add(out, "G3/no-bun-sql", sf.fileName, S.lineOf(sf, n.getStart(sf)), "Bun.SQL");
   }
 }
+const isWrappedStr = (p: ts.Node): boolean =>
+  ts.isParenthesizedExpression(p) || (ts.isBinaryExpression(p) && p.operatorToken.kind === K.PlusToken);
 function checkSqlLit(sf: ts.SourceFile, n: ts.Node, out: Violation[]): void {
-  if (!ts.isExpression(n) || ts.isBinaryExpression(n.parent)) return;
+  if (!ts.isExpression(n) || isWrappedStr(n.parent)) return;
   const str = flattenStr(n);
   if (str !== null && SQL_RE.test(str))
     S.add(out, "G3/no-sql-literal", sf.fileName, S.lineOf(sf, n.getStart(sf)), "SQL");

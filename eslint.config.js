@@ -28,17 +28,21 @@ const strictTs = {
 export default [
   { ignores: ["node_modules/**"] },
   {
-    files: ["**/*.{js,cjs,mjs,ts,mts,cts}"],
+    files: ["**/*.{js,jsx,cjs,mjs,ts,tsx,mts,cts}"],
     linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: "error" },
     ...js.configs.recommended,
     rules: { ...js.configs.recommended.rules, ...shared },
   },
+  { files: ["**/*.jsx"], languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } } },
   { files: ["**/*.cjs"], languageOptions: { sourceType: "commonjs", globals: { module: "readonly" } } },
-  ...tseslint.configs.strictTypeChecked.map((c) => ({ ...c, files: ["**/*.{ts,mts,cts}"] })),
+  ...tseslint.configs.strictTypeChecked.map((c) => ({ ...c, files: ["**/*.{ts,tsx,mts,cts}"] })),
   {
-    files: ["**/*.{ts,mts,cts}"],
+    files: ["**/*.{ts,tsx,mts,cts}"],
     languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
     rules: { ...shared, ...strictTs },
   },
-  { files: ["tests/**/*.{ts,mts,cts}", "**/*.test.{ts,mts,cts}"], rules: { "max-lines": ml(lim.testFileMaxLines) } },
+  {
+    files: ["tests/**/*.{ts,tsx,mts,cts}", "**/*.test.{ts,tsx,mts,cts}"],
+    rules: { "max-lines": ml(lim.testFileMaxLines) },
+  },
 ];

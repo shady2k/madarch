@@ -6,6 +6,12 @@ import * as H from "./harness.ts";
 const K = "packages/kernel/src";
 const [B, HL, API] = [`${K}/bootstrap.ts`, `${K}/health.ts`, "packages/plugin-api/src/index.ts"];
 const [PLG, APP, KP] = ["plugins/demo/src/index.ts", "apps/madarch/src/main.ts", "packages/kernel/package.json"];
+const [K_TSX, PLG_TSX, PLG_JSX, APP_TSX] = [
+  `${K}/view.tsx`,
+  "plugins/demo/src/view.tsx",
+  "plugins/demo/src/view.jsx",
+  "apps/madarch/src/view.tsx",
+];
 const BK = "export function createKernel(): void {}";
 type Row = [string, string, string, string, string];
 const G12: Row[] = [
@@ -28,6 +34,20 @@ const G12: Row[] = [
     '{"exports":{".":"./src/bootstrap.ts","./h":"./src/health.ts"}}',
     "G2/closed-exports",
   ],
+  [
+    APP_TSX,
+    'import "@madarch/kernel"; export const V = () => <Box />;',
+    APP_TSX,
+    'import "@madarch/kernel/src/health"; export const V = () => <Box />;',
+    "G2/no-deep-import",
+  ],
+  [
+    PLG_JSX,
+    "export const V = () => <Box />;",
+    PLG_JSX,
+    'export const V = () => <Box onClick={() => import("x")} />;',
+    "G1/no-dynamic-import",
+  ],
 ];
 const SW = 'export const f = (k: string) => { switch (k) { case "commit": return 1; default: return 0; } };';
 const G34: Row[] = [
@@ -35,16 +55,59 @@ const G34: Row[] = [
   [PLG, "export const id = 1;", PLG, 'import * as db from "pg/pool"; export const x = db;', "G3/no-storage-dep"],
   [PLG, "export const id = 1;", PLG, 'export { Graph } from "typegraph";', "G3/no-storage-dep"],
   [PLG, 'export const m = "hi " + "all";', PLG, "export const q = `SELECT\n  id\nFROM\n  items`;", "G3/no-sql-literal"],
+  [PLG, 'let q = ""; q = "hello world";', PLG, 'let q = ""; q = "SELECT id FROM items";', "G3/no-sql-literal"],
+  [
+    PLG,
+    'const o = { q: "" }; o.q = "hello";',
+    PLG,
+    'const o = { q: "" }; o.q = "DELETE FROM items";',
+    "G3/no-sql-literal",
+  ],
+  [PLG, 'let q = ""; q += `hi ${x}`;', PLG, 'let q = ""; q += `SELECT id FROM ${t}`;', "G3/no-sql-literal"],
+  [
+    PLG,
+    'let q = ""; q = ("hi " + ("all " + x));',
+    PLG,
+    'let q = ""; q = ("SELECT " + ("id " + `FROM ${t}`));',
+    "G3/no-sql-literal",
+  ],
+  [
+    PLG,
+    'let label = ""; label = "Update " + section + " settings";',
+    PLG,
+    'let q = ""; q = "UPDATE " + table + " SET a = 1";',
+    "G3/no-sql-literal",
+  ],
+  [
+    PLG_TSX,
+    'export const V = () => <Box label={"hi " + "all"} />;',
+    PLG_TSX,
+    'export const V = () => <Box label={"SELECT id " + "FROM items"} />;',
+    "G3/no-sql-literal",
+  ],
   [HL, "export interface Unit { id: string }", HL, "export interface Task { id: string }", "G4/no-domain-term"],
   [API, "export const registry = 1;", API, "export const tracker = 1;", "G4/no-domain-term"],
   [HL, 'export const f = (k: string) => k === "a";', HL, SW, "G4/no-domain-branch"],
+  [K_TSX, "export const Unit = () => <Box />;", K_TSX, "export const Task = () => <Box />;", "G4/no-domain-term"],
+  [
+    K_TSX,
+    'export const V = (k: string) => <Box ok={k === "a"} />;',
+    K_TSX,
+    'export const V = (k: string) => <Box ok={k === "commit"} />;',
+    "G4/no-domain-branch",
+  ],
 ];
 function runRows(run: (d: string) => Violation[], rows: Row[]): number {
   let pairs = 0;
   for (const [pf, pc, ff, fc, r] of rows) {
     pairs += H.runPair(
       () => H.withTempDir(H.copyBase({ [pf]: `${pc}\n` }), (d) => H.assertPass(run(d), `${r} pass`)),
-      () => H.withTempDir(H.copyBase({ [ff]: `${fc}\n` }), (d) => H.assertRule(run(d), r, ff, 1, `${r} fail`)),
+      () =>
+        H.withTempDir(H.copyBase({ [ff]: `${fc}\n` }), (d) => {
+          const vs = run(d);
+          H.assertRule(vs, r, ff, 1, `${r} fail`);
+          if (vs.filter((v) => v.rule === r).length !== 1) throw new Error(`Expected 1 (${r}): ${JSON.stringify(vs)}`);
+        }),
     );
   }
   return pairs;
@@ -90,6 +153,42 @@ function runDepcruisePairs(): number {
   );
   return cycle + alias;
 }
+function runBoundaryExtPairs(): number {
+  const [hx, bx] = [`${K}/health.tsx`, `${K}/bootstrap.tsx`];
+  const tsxOk = {
+    [hx]: "export const H = () => <Box />;\n",
+    [bx]: 'import { H } from "./health.tsx";\nexport const B = () => <H />;\n',
+  };
+  const tsxBad = {
+    [bx]: "export const B = () => <Box />;\n",
+    [hx]: 'import { B } from "./bootstrap.tsx";\nexport const H = () => <B />;\n',
+  };
+  const dcPlg = ["--config", ".dependency-cruiser.cjs", "--output-type", "json", "plugins"];
+  const [ma, mb] = ["plugins/a/src/a.mjs", "plugins/b/src/b.mjs"];
+  const mjsOk = { [API]: "export {};\n", [ma]: "export const a = 1;\n", [mb]: "export const b = 2;\n" };
+  const mjsBad = {
+    [API]: "export {};\n",
+    [ma]: 'import { b } from "../../b/src/b.mjs";\nexport const a = b;\n',
+    [mb]: "export const b = 2;\n",
+  };
+  return (
+    H.runPair(
+      () =>
+        H.withTempDir(H.copyBase(tsxOk), (d) => H.assertDepcruisePass(H.runBin("depcruise", DC, d), "tsx dag pass")),
+      () =>
+        H.withTempDir(H.copyBase(tsxBad), (d) =>
+          H.assertDepcruise(H.runBin("depcruise", DC, d), "kernel-dag-leaves", hx, bx),
+        ),
+    ) +
+    H.runPair(
+      () => H.withTempDir(H.copyBase(mjsOk), (d) => H.assertDepcruisePass(H.runBin("depcruise", dcPlg, d), "mjs pass")),
+      () =>
+        H.withTempDir(H.copyBase(mjsBad), (d) =>
+          H.assertDepcruise(H.runBin("depcruise", dcPlg, d), "plugins-isolated", ma, mb),
+        ),
+    )
+  );
+}
 export function runG1ToG4Fixtures(): number {
-  return runRows(runG1G2, G12) + runRows(runG3G4, G34) + runDepcruisePairs();
+  return runRows(runG1G2, G12) + runRows(runG3G4, G34) + runDepcruisePairs() + runBoundaryExtPairs();
 }
