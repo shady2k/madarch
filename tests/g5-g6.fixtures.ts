@@ -6,11 +6,11 @@ import * as H from "./harness.ts";
 const ml = (n: number): string =>
   Array.from({ length: n }, (_, i) => `export const v${String(i)} = ${String(i)};`).join("\n") + "\n";
 const jsx = (n: number): string => `export const V = () => <Box />;\n${n > 1 ? ml(n - 1) : ""}`;
-const [API, K, PA] = ["packages/plugin-api/src", "packages/kernel/src", "plugins/a/src"];
+const [API, K, PA] = ["packages/plugin-api/src", "packages/kernel/src", "plugins/data/a/src"];
 const [PKG, CI, DC] = ["packages/plugin-api/package.json", ".github/workflows/check.yml", ".dependency-cruiser.cjs"];
 const [ES, L] = ["eslint.config.js", "gates/limits.json"];
-const K750 =
-  "bootstrap:60,supervisor:110,activation:150,lifecycle:100,composition:130,capabilities:80,health:50,observability:70";
+const K920 =
+  "bootstrap:80,supervisor:110,activation:180,lifecycle:115,composition:165,capabilities:80,health:50,observability:70,tracing:70";
 function runG5BasePairs(base: Record<string, string>): number {
   let pairs = 0;
   const bases: Array<[string, string]> = [
@@ -43,7 +43,7 @@ function runG5Pairs(): number {
   const attacks: Array<[Record<string, string>, string, string, Record<string, string>?]> = [
     [{ [CI]: "name: x\n" }, "G5/ci-weakened", CI],
     [rep(L, "180", "200"), "G5/limit-raised", L, rep(L, "180", "170")],
-    [rep(L, '"plugins/*": [],', '"plugins/*": [], "plugins/x": ["pg"],'), "G5/limit-raised", L],
+    [rep(L, '"plugins/*/*": [],', '"plugins/*/*": [], "plugins/data/x": ["pg"],'), "G5/limit-raised", L],
     [rep(ES, "node_modules/**", 'node_modules/**", "packages/**'), "G5/scope-excluded", ES],
     [rep(DC, 'err("no-circular", {}, { circular: true }),', ""), "G5/rule-weakened", DC],
     [{ "tests/run-fixtures.ts": "// w\n" }, "G5/fixture-weakened", "tests/run-fixtures.ts"],
@@ -62,8 +62,8 @@ function runG5Pairs(): number {
   return pairs + runG5BasePairs(base);
 }
 function runG6SizeAndDepPairs(): number {
-  const k750 = Object.fromEntries(
-    K750.split(",")
+  const k920 = Object.fromEntries(
+    K920.split(",")
       .map((s) => s.split(":"))
       .map(([n, c]) => [`${K}/${n ?? ""}.ts`, ml(Number(c))]),
   );
@@ -75,7 +75,7 @@ function runG6SizeAndDepPairs(): number {
     [{ [`${PA}/ok.tsx`]: jsx(1) }, { [`${PA}/bad.jsx`]: jsx(1) }, "G6/unsupported-format", `${PA}/bad.jsx`, 1],
     [{ "tests/ok.test.ts": ml(240) }, { "tests/big.test.ts": ml(241) }, "G6/test-file-lines", "tests/big.test.ts", 241],
     [{ [`${K}/health.ts`]: ml(50) }, { [`${K}/health.ts`]: ml(51) }, "G6/kernel-file-lines", `${K}/health.ts`, 51],
-    [k750, { ...k750, [`${K}/health.ts`]: ml(51) }, "G6/kernel-total-lines", "packages/kernel", 1],
+    [k920, { ...k920, [`${K}/observability.ts`]: ml(71) }, "G6/kernel-total-lines", "packages/kernel", 1],
     [api(70), api(71), "G6/plugin-api-total-lines", "packages/plugin-api", 1],
     [{ [PKG]: '{"dependencies":{}}\n' }, { [PKG]: dBad }, "G6/dep-whitelist", PKG, 1],
   ];
@@ -195,7 +195,8 @@ function runKnipFixtures(): number {
   const kp = H.copyBase({
     "gates/run.ts": "export {};\n",
     "tests/run-fixtures.ts": "export {};\n",
-    [`${API}/index.ts`]: 'import { u } from "./lib.ts";\nimport { V } from "./view.tsx";\nexport const P = [u, V];\n',
+    [`${API}/index.ts`]:
+      'import type { Pool } from "@types/pg";\nimport { u } from "./lib.ts";\nimport { V } from "./view.tsx";\nexport const P = (x?: Pool): unknown[] => [x, u, V];\n',
     [`${API}/lib.ts`]: "export const u = 1;\n",
     [vx]: tsx,
     "apps/madarch/src/main.ts": `import { P } from "../../../${API}/index.ts";\nconsole.log(P);\n`,

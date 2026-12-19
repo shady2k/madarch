@@ -25,7 +25,7 @@ const countLines = (p: string): number => {
   const t = fs.readFileSync(p, "utf8");
   return t.length === 0 ? 0 : t.replace(/\n$/, "").split("\n").length;
 };
-const isPgSql = (f: string): boolean => path.extname(f) === ".sql" && P.packageDirOf(f) === "plugins/postgres";
+const isPgSql = (f: string): boolean => path.extname(f) === ".sql" && P.packageDirOf(f) === "plugins/storage/postgres";
 function checkKernelFile(file: string, n: number, lim: Limits, out: Violation[]): void {
   const kMax = path.dirname(file) === "packages/kernel/src" ? lim.kernelFileLimits[path.basename(file)] : undefined;
   if (kMax === undefined) S.add(out, "G6/kernel-allowed-files", file, 1, file);
@@ -79,12 +79,13 @@ function parseDepMap(list: string[]): Map<string, string> {
   }
   return m;
 }
+const wildcardFor = (dir: string): string => (dir.startsWith("plugins/") ? "plugins/*/*" : `${path.dirname(dir)}/*`);
 function allowedFor(file: string, field: string, wl: Record<string, string[]>): Map<string, string> {
   if (file === "package.json")
     return field === "devDependencies" ? parseDepMap(wl.rootDev ?? []) : new Map<string, string>();
   if (field !== "dependencies") return new Map<string, string>();
   const dir = path.dirname(file);
-  const wild = `${path.dirname(dir)}/*`;
+  const wild = wildcardFor(dir);
   const list = Object.hasOwn(wl, dir) ? wl[dir] : Object.hasOwn(wl, wild) ? wl[wild] : [];
   return parseDepMap(list ?? []);
 }

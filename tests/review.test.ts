@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { Composition } from "../packages/kernel/src/composition.ts";
 import { admitPlugin, freezeGrants } from "../packages/kernel/src/lifecycle.ts";
+import { observability } from "../packages/kernel/src/observability.ts";
+import { createTracing } from "../packages/kernel/src/tracing.ts";
 import type { Plugin, PluginContext, Disposable } from "../packages/plugin-api/src/index.ts";
 
 const allow = (ps: readonly Plugin[]) =>
@@ -21,7 +23,7 @@ function deferred() {
 }
 
 void test("failed instance can be replaced", async () => {
-  const composition = new Composition();
+  const composition = new Composition(createTracing(observability()));
   const g = freezeGrants({ a: {} });
   await assert.rejects(
     composition.start(

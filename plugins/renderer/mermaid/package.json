@@ -1,0 +1,14 @@
+{
+  "name": "@madarch/plugin-mermaid",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-renderer": "workspace:*",
+    "@happy-dom/global-registrator": "20.14.5",
+    "mermaid": "12.0.0"
+  }
+}

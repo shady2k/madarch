@@ -9,6 +9,7 @@ function plugins(calls: string[]): Plugin[] {
     migrations: [
       {
         id: "a",
+        checksum: "sha-a",
         apply() {
           calls.push("a");
         },
@@ -21,6 +22,7 @@ function plugins(calls: string[]): Plugin[] {
     migrations: [
       {
         id: "b",
+        checksum: "sha-b",
         apply() {
           calls.push("b");
         },

@@ -1,7 +1,11 @@
 import { runG3G4 } from "../gates/g3-g4.ts";
 import * as H from "./harness.ts";
 
-const [PG, TG, OP] = ["plugins/postgres/src/a.ts", "plugins/typegraph/src/a.ts", "plugins/operations/src/a.ts"];
+const [PG, TG, OP] = [
+  "plugins/storage/postgres/src/a.ts",
+  "plugins/data/graph/src/a.ts",
+  "plugins/platform/operations/src/a.ts",
+];
 const [K, CS, APP] = [
   "packages/kernel/src/health.ts",
   "packages/contracts/storage/src/index.ts",

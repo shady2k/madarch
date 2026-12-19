@@ -1,0 +1,139 @@
+import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import { filterRelations, relationOps } from "./relations.ts";
+import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
+import {
+  TASK_TYPE_RULE,
+  buildTaskSummary,
+  createTask,
+  filterTasks,
+  listTasksSchema,
+  patchTask,
+  searchTasks,
+  type TaskEntity,
+  type TaskListInput,
+} from "./spec.ts";
+import { loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+
+function schemaOp(): OperationSpec {
+  return {
+    name: "task.schema",
+    description: "Return task entity type descriptor, allowed fields, enums, and relation rules",
+    permission: "task.read",
+    inputSchema: emptySchema,
+    mode: "read",
+    handler: () => Promise.resolve(TASK_TYPE_RULE),
+  };
+}
+
+function getOp(rt: EntityRuntime): OperationSpec {
+  return {
+    name: "task.get",
+    description: "Get one task entity with outgoing and incoming graph relations",
+    permission: "task.read",
+    inputSchema: idSchema,
+    mode: "read",
+    handler: async (raw, ctx) => {
+      const { id } = raw as { id: string };
+      const { snapshot } = await loadSnapshot<TaskEntity>(rt, ctx, "task");
+      const entity = snapshot.entities.get(id);
+      if (!entity) return null;
+      return {
+        entity,
+        outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
+        incoming: filterRelations(snapshot, { entityId: id, direction: "in", includeInactive: false }),
+      };
+    },
+  };
+}
+
+function listOp(rt: EntityRuntime): OperationSpec {
+  return {
+    name: "task.list",
+    description: "List tasks filtered by type-specific fields or tag",
+    permission: "task.read",
+    inputSchema: listTasksSchema,
+    mode: "read",
+    handler: async (raw, ctx) =>
+      filterTasks((await loadSnapshot<TaskEntity>(rt, ctx, "task")).snapshot, raw as TaskListInput),
+  };
+}
+
+function searchOp(rt: EntityRuntime): OperationSpec {
+  return {
+    name: "task.search",
+    description: "Search tasks by case-insensitive substring match",
+    permission: "task.read",
+    inputSchema: searchSchema,
+    mode: "read",
+    handler: async (raw, ctx) => {
+      const { query, limit } = raw as { query: string; limit: number };
+      return searchTasks((await loadSnapshot<TaskEntity>(rt, ctx, "task")).snapshot, query, limit);
+    },
+  };
+}
+
+function summaryOp(rt: EntityRuntime): OperationSpec {
+  return {
+    name: "task.summary",
+    description: "Summarize Tasks counts and active relations touching them",
+    permission: "task.read",
+    inputSchema: emptySchema,
+    mode: "read",
+    handler: async (_raw, ctx) => buildTaskSummary((await loadSnapshot<TaskEntity>(rt, ctx, "task")).snapshot),
+  };
+}
+
+function createOp(rt: EntityRuntime): OperationSpec {
+  return {
+    name: "task.create",
+    description: "Create a new task entity in the current graph",
+    permission: "task.write",
+    inputSchema: createSchema,
+    mode: "write",
+    handler: async (raw, ctx) => {
+      const input = raw as { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
+      const { scope, signal, snapshot } = await loadSnapshot<TaskEntity>(rt, ctx, "task");
+      const entity = createTask(input.data, input.id, ctx.principal.id, rt.now());
+      if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
+      const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
+      return settle(res.outcome, { entity });
+    },
+  };
+}
+
+function updateOp(rt: EntityRuntime): OperationSpec {
+  return {
+    name: "task.update",
+    description: "Update fields of an existing task entity while preserving identity and history",
+    permission: "task.write",
+    inputSchema: updateSchema,
+    mode: "write",
+    handler: async (raw, ctx) => {
+      const input = raw as { requestId: string; id: string; patch: Readonly<Record<string, unknown>> };
+      const { scope, signal, snapshot } = await loadSnapshot<TaskEntity>(rt, ctx, "task");
+      const existing = snapshot.entities.get(input.id);
+      if (!existing) throw new Error(`Task not found: ${input.id}`);
+      const entity = patchTask(existing, input.patch, ctx.principal.id, rt.now());
+      const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
+      return settle(res.outcome, { entity });
+    },
+  };
+}
+
+export function buildProvider(rt: EntityRuntime): OperationProvider {
+  const ops = [
+    schemaOp(),
+    getOp(rt),
+    listOp(rt),
+    searchOp(rt),
+    summaryOp(rt),
+    createOp(rt),
+    updateOp(rt),
+    ...relationOps(rt, "task", "task", "task.read", "task.write"),
+  ];
+  return Object.freeze({
+    owner: "task",
+    prefix: "task",
+    operations: Object.freeze(ops.map((spec) => Object.freeze(spec))),
+  });
+}

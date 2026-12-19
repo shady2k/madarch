@@ -1,7 +1,8 @@
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { Composition } from "./composition.ts";
 import { validateGraph, type AdmittedPlugin } from "./capabilities.ts";
-export { admitPlugin, admitPlugins, freezeGrants } from "./capabilities.ts";
+import type { Tracer } from "./tracing.ts";
+export { admitPlugin, admitPlugins, freezeGrants, manifestChecksum } from "./capabilities.ts";
 export type { AdmittedPlugin, FrozenGrants, HostGrants } from "./capabilities.ts";
 type AppliedMap = Map<string, Promise<void>>;
 type AppliedStore = Map<string, AppliedMap>;
@@ -12,7 +13,13 @@ async function applyMigration(
 ): Promise<void> {
   let run = applied.get(migration.id);
   if (!run) {
-    run = Promise.resolve().then(async () => migration.apply({ get: (token) => context.get(token) }));
+    const scope: Pick<PluginContext, "get" | "signal" | "log" | "withSpan"> = {
+      get: (token) => context.get(token),
+      signal: context.signal,
+      log: context.log,
+      withSpan: (name, fn) => context.withSpan(name, fn),
+    };
+    run = Promise.resolve().then(async () => migration.apply(scope));
     applied.set(migration.id, run);
   }
   try {
@@ -28,6 +35,7 @@ function withMigrations(plugin: Plugin, applied: AppliedMap, stopped: () => bool
     const migrations = plugin.migrations ?? [];
     const ids = migrations.map(({ id }) => id);
     if (ids.some((id) => !id.trim()) || new Set(ids).size !== ids.length) throw new Error("Invalid migration IDs");
+    if (migrations.some(({ checksum }) => !checksum.trim())) throw new Error("Invalid migration checksum");
     for (const migration of migrations) {
       if (stopped()) return;
       await applyMigration(migration, context, applied);
@@ -42,10 +50,13 @@ function withMigrations(plugin: Plugin, applied: AppliedMap, stopped: () => bool
   };
 }
 export class Lifecycle {
-  private readonly composition = new Composition();
+  private readonly composition: Composition;
   private starting: Promise<void> | undefined;
   private stopping: Promise<void> | undefined;
   private stopped = false;
+  constructor(tracing: Tracer) {
+    this.composition = new Composition(tracing);
+  }
   start(plugins: readonly AdmittedPlugin[], applied: AppliedStore = new Map()): Promise<void> {
     this.starting ??= this.load(plugins, applied);
     return this.starting;
@@ -64,6 +75,9 @@ export class Lifecycle {
       await this.composition.stop();
       throw error;
     }
+  }
+  has(name: string): boolean {
+    return this.composition.has(name);
   }
   get<T>(token: ServiceToken<T>): T {
     return this.composition.get(token);

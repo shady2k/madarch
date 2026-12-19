@@ -1,0 +1,13 @@
+{
+  "name": "@madarch/plugin-cli",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
+    "commander": "14.0.2"
+  }
+}

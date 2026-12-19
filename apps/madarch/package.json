@@ -3,6 +3,14 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@madarch/kernel": "workspace:*"
+    "@madarch/kernel": "workspace:*",
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-renderer": "workspace:*",
+    "@madarch/plugin-operations": "workspace:*",
+    "@madarch/plugin-cli": "workspace:*",
+    "@madarch/plugin-postgres": "workspace:*",
+    "@madarch/plugin-mermaid": "workspace:*",
+    "@madarch/plugin-likec4": "workspace:*",
+    "@madarch/plugin-archify": "workspace:*"
   }
 }
