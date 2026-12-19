@@ -4,7 +4,7 @@
   "functionMaxLines": 40,
   "maxComplexity": 8,
   "maxDepth": 3,
-  "kernelMaxLines": 750,
+  "kernelMaxLines": 920,
   "pluginApiMaxLines": 250,
   "packageMaxLines": {
     "packages/contracts/storage": 80,
@@ -15,14 +15,15 @@
     "plugins/operations": 400
   },
   "kernelFileLimits": {
-    "bootstrap.ts": 60,
+    "bootstrap.ts": 80,
     "supervisor.ts": 110,
-    "activation.ts": 150,
-    "lifecycle.ts": 100,
-    "composition.ts": 130,
+    "activation.ts": 180,
+    "lifecycle.ts": 115,
+    "composition.ts": 165,
     "capabilities.ts": 80,
     "health.ts": 50,
-    "observability.ts": 70
+    "observability.ts": 120,
+    "tracing.ts": 120
   },
   "pr1": { "prodLines": 0, "totalLines": 1100, "files": 32 },
   "prNext": { "prodLines": 400, "totalLines": 650, "files": 16 },

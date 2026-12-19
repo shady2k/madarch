@@ -89,6 +89,7 @@ function migrationPlugins(entered: () => void, release: Promise<void>, restore: 
       migrations: [
         {
           id: "b",
+          checksum: "sha-b",
           async apply() {
             entered();
             await release;
@@ -186,6 +187,7 @@ void test("failed migration can be retried", async () => {
       migrations: [
         {
           id: "a",
+          checksum: "sha-a",
           apply() {
             calls++;
             if (calls === 1) {

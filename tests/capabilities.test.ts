@@ -37,6 +37,7 @@ function makePlugin(
     migrations: [
       {
         id: `${id}-m1`,
+        checksum: `sha-${id}-m1`,
         apply() {
           counts.apply++;
         },

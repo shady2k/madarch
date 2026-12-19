@@ -59,6 +59,7 @@ void test("halt during migration keeps lifecycle inactive", async () => {
     migrations: [
       {
         id: "a",
+        checksum: "sha-a",
         async apply() {
           entered.resolve();
           await release.promise;
@@ -66,6 +67,7 @@ void test("halt during migration keeps lifecycle inactive", async () => {
       },
       {
         id: "b",
+        checksum: "sha-b",
         apply() {
           later++;
         },

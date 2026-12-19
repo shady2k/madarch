@@ -1,16 +1,19 @@
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { health } from "./health.ts";
 import { observability } from "./observability.ts";
+import { createTracing } from "./tracing.ts";
 import { Activation } from "./activation.ts";
 import { Supervisor } from "./supervisor.ts";
 import { freezeGrants, type HostGrants } from "./lifecycle.ts";
 interface KernelHealth {
   live: boolean;
   ready: boolean;
+  reason?: string;
 }
 interface KernelOptions {
   plugins?: readonly Plugin[];
   grants?: HostGrants;
+  requiredServices?: readonly string[];
   watchdog?: { failure: () => Promise<unknown>; plugin: Plugin; wait: (delay: number) => Promise<void>; limit: number };
 }
 interface Kernel {
@@ -25,10 +28,16 @@ interface Kernel {
 }
 export function createKernel(options: KernelOptions = {}): Kernel {
   const plugins = [...(options.plugins ?? [])];
+  const required = [...(options.requiredServices ?? [])];
   const telemetry = observability();
-  const activation = new Activation(() => {
-    telemetry.increment("activation.cleanup_failure");
-  }, freezeGrants(options.grants));
+  const tracing = createTracing(telemetry);
+  const activation = new Activation(
+    () => {
+      telemetry.increment("activation.cleanup_failure");
+    },
+    freezeGrants(options.grants),
+    tracing,
+  );
   let live = true;
   const supervisor = new Supervisor(
     (plugin) => activation.admit(plugin),
@@ -53,6 +62,7 @@ export function createKernel(options: KernelOptions = {}): Kernel {
       live = false;
       await activation.stop();
     },
-    health: () => health(live, started && activation.ready(), plugins.length),
+    health: () =>
+      health(live, started, activation.ready(), plugins.length, required, (name) => activation.hasService(name)),
   };
 }
