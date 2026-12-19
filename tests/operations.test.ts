@@ -7,6 +7,9 @@ import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/operations/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 
+function notifyListeners(listeners: Set<() => void>) {
+  for (const listener of listeners) listener();
+}
 function fixture() {
   let id = "a";
   const revision = "1";
@@ -14,10 +17,9 @@ function fixture() {
   const controller = new AbortController();
   let expired = false;
   const listeners = new Set<() => void>();
-  const notify = () =>
-    listeners.forEach((fn) => {
-      fn();
-    });
+  const notify = () => {
+    notifyListeners(listeners);
+  };
   const provider = {
     current: () => ({
       scope: { graphId: id, subject: "alice", revision },
