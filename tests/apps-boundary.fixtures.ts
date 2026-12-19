@@ -114,6 +114,34 @@ const examples: Example[] = [
     ],
   ],
   [
+    "apps/other/src/provide-aliases.ts",
+    header +
+      `
+export function registerAll(ctx: PluginContext, value: Parameters<typeof ctx.provide>[1]) {
+  const { provide: register } = ctx;
+  register(key, value);
+  const send = ctx.provide;
+  send(key, value);
+}`,
+    [
+      [6, provide],
+      [8, provide],
+    ],
+  ],
+  [
+    "apps/other/src/provide-untyped.jsx",
+    fixture("provide-untyped"),
+    [
+      [2, plugin],
+      [4, provide],
+      [6, provide],
+      [9, provide],
+      [11, plugin],
+      [12, provide],
+    ],
+  ],
+  ["apps/other/src/unrelated-provide.ts", fixture("unrelated-provide"), []],
+  [
     "apps/other/src/wire-b.mts",
     `import type { createGraph as assemble } from "@madarch/plugin-graph";
 type Port = Extract<Parameters<typeof assemble>[0], { transaction: unknown }>;
@@ -166,27 +194,7 @@ export function forward(c: PluginContext) { const register = c.provide; register
       [23, provide],
     ],
   ],
-  [
-    "apps/other/src/compose.ts",
-    `import type { Plugin } from "@madarch/plugin-api";
-import { external, createKernel, createWeb, createEntityFile } from "@wiring";
-type Host = Parameters<typeof createWeb>[0];
-type Options = Parameters<typeof createEntityFile>[0];
-type AppKernel = ReturnType<typeof createKernel>;
-const readHost = (): Host => ({ health: () => true });
-const options: Options = { filename: "example.json" };
-const plugins: Plugin[] = [external(), createWeb(readHost()), createEntityFile(options)];
-const all: readonly Plugin[] = plugins;
-const grants = { host: { read: [], provide: ["x"] } };
-export const manifests = all.map((p) => p.manifest);
-export const start = (): AppKernel => createKernel({ plugins, grants });
-export function lazyObservability() {
-  return { logger: (trace: string) => trace, logs: { subscribe: (callback: () => void) => callback() } };
-}
-export function waitForShutdown() { return new Promise<void>((resolve) => resolve()); }
-`,
-    [],
-  ],
+  ["apps/other/src/compose.ts", fixture("compose"), []],
 ];
 
 function assertExamples(root: string): void {

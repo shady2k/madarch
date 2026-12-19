@@ -1,5 +1,6 @@
 import path from "node:path";
 import ts from "typescript";
+import { callsProvide } from "./apps-provide.ts";
 import { add, lineOf } from "./scan.ts";
 import type { Violation } from "./scan.ts";
 
@@ -107,36 +108,20 @@ function isObjectImplementation(node: ts.Node): node is ts.ObjectLiteralExpressi
   return ts.isClassLike(node) || ts.isObjectLiteralExpression(node);
 }
 
-function isSetupParameter(checker: ts.TypeChecker, receiver: ts.Expression): boolean {
-  const parameter = checker.getSymbolAtLocation(receiver)?.valueDeclaration;
-  if (!parameter || !ts.isParameter(parameter) || parameter.parent.parameters[0] !== parameter) return false;
+function isSetupParameter(checker: ts.TypeChecker, parameter: ts.ParameterDeclaration): boolean {
+  if (parameter.parent.parameters[0] !== parameter) return false;
   const fn = parameter.parent;
   const owner = setupOwner(ts.isMethodDeclaration(fn) ? fn : fn.parent, checker);
-  if (!owner) return false;
-  if (!isObjectImplementation(owner)) return false;
+  if (!owner || !isObjectImplementation(owner)) return false;
   return implementationTypes(checker, owner).some((type) => isPluginShape(type, checker, owner));
 }
-function accessName(checker: ts.TypeChecker, node: ts.PropertyAccessExpression | ts.ElementAccessExpression) {
-  if (ts.isPropertyAccessExpression(node)) return node.name.text;
-  const key = checker.getTypeAtLocation(node.argumentExpression);
-  return key.isStringLiteral() ? key.value : undefined;
-}
-function resolvesTo(checker: ts.TypeChecker, node: ts.CallExpression, method: ts.Symbol): boolean {
-  if (memberFrom(checker.getSymbolAtLocation(node.expression), method)) return true;
-  const declaration = checker.getResolvedSignature(node)?.declaration;
-  return declaration !== undefined && Boolean(method.declarations?.includes(declaration));
-}
-
-function isProvide(boundary: Boundary, node: ts.CallExpression): boolean {
-  const { checker, provide } = boundary;
-  if (!provide) return false;
-  const callee = node.expression;
-  if (resolvesTo(checker, node, provide)) return true;
-  if (!ts.isPropertyAccessExpression(callee) && !ts.isElementAccessExpression(callee)) return false;
-  return accessName(checker, callee) === provide.name && isSetupParameter(checker, callee.expression);
-}
 function reason(boundary: Boundary, node: ts.Node): string | undefined {
-  if (ts.isCallExpression(node)) return isProvide(boundary, node) ? "PluginContext.provide" : undefined;
+  const { checker, provide } = boundary;
+  if (ts.isCallExpression(node) && provide) {
+    return callsProvide(checker, node, provide, (parameter) => isSetupParameter(checker, parameter))
+      ? "PluginContext.provide"
+      : undefined;
+  }
   if (isObjectImplementation(node)) return implementation(boundary, node);
   if (ts.isArrowFunction(node) || ts.isFunctionExpression(node))
     return boundary.checker.getContextualType(node) ? implementation(boundary, node) : undefined;
