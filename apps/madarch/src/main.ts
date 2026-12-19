@@ -7,6 +7,9 @@ import { cli, createCli, runCli } from "@madarch/plugin-cli";
 import { createGraph } from "@madarch/plugin-graph";
 import { createGraphOperations, graphOperations } from "@madarch/plugin-graph-operations";
 import { postgresGraphStorage } from "@madarch/plugin-graph-storage";
+import { createMcp, mcp } from "@madarch/plugin-mcp";
+import { waitForShutdown } from "./shutdown.ts";
+import { runMcpApp } from "./mcp.ts";
 import { createOperations } from "@madarch/plugin-operations";
 import { createPostgres } from "@madarch/plugin-postgres";
 import { createWorkspaceStore } from "@madarch/plugin-workspace";
@@ -22,7 +25,6 @@ import {
   resolveStateDir,
 } from "./start-flow.ts";
 type AppKernel = ReturnType<typeof createKernel>;
-type ObsListener = Parameters<AppKernel["observability"]["logs"]["subscribe"]>[0];
 type GraphMode = "none" | "memory" | "postgres";
 function resolveGraphMode(pgUrl: string | undefined, graphEnv: string | undefined): GraphMode {
   const wantMemory = graphEnv === "memory";
@@ -33,7 +35,10 @@ function resolveGraphMode(pgUrl: string | undefined, graphEnv: string | undefine
 function lazyObservability(getKernel: () => AppKernel) {
   return {
     logger: (traceId: string, spanId: string) => getKernel().observability.logger(traceId, spanId),
-    logs: { subscribe: (listener: ObsListener) => getKernel().observability.logs.subscribe(listener) },
+    logs: {
+      subscribe: (listener: Parameters<AppKernel["observability"]["logs"]["subscribe"]>[0]) =>
+        getKernel().observability.logs.subscribe(listener),
+    },
     metric: (name: string) => getKernel().observability.metric(name),
   };
 }
@@ -77,6 +82,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ...start.plugins,
     createOperations({ host, providers: [...g.providers, ...start.providers] }),
     createCli({ health: () => getKernel().health(), observability: lazyObservability(getKernel) }),
+    createMcp(),
     ...rendererPlugins(),
     ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
   ];
@@ -95,6 +101,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
       ...web?.grants,
       ...rendererGrants,
       operations: { read: [...g.opReads, ...start.opReads], provide: ["operations.v1"] },
+      mcp: { read: ["operations.v1"], provide: [mcp.name] },
       cli: { read: ["operations.v1"], provide: [cli.name] },
       ...(pgUrl ? { postgres: { read: [], provide: ["storage.v1"] } } : {}),
     },
@@ -162,19 +169,8 @@ async function runApp(args: readonly string[]): Promise<void> {
     return;
   }
   if (isServeInvocation(args)) return serveApp(args, pgUrl, graphMode);
+  if (args[0] === "mcp") return runMcpApp(args, compose(readHost(process.env), pgUrl, false, graphMode));
   return runCliApp(args, pgUrl, graphMode);
-}
-
-function waitForShutdown(): Promise<void> {
-  return new Promise((resolve) => {
-    const stop = () => {
-      process.off("SIGTERM", stop);
-      process.off("SIGINT", stop);
-      resolve();
-    };
-    process.once("SIGTERM", stop);
-    process.once("SIGINT", stop);
-  });
 }
 
 await runApp(process.argv.slice(2));

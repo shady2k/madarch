@@ -1,5 +1,7 @@
 import type { Operations } from "@madarch/contract-operations";
 
+import { invokeTool, listTools } from "./tools.ts";
+
 type JsonRpcId = string | number | null;
 
 interface JsonRpcError {
@@ -45,20 +47,19 @@ function rpcOk(id: JsonRpcId, result: unknown): JsonRpcResponse {
   return Object.freeze({ jsonrpc: "2.0" as const, id, result });
 }
 
-function parseId(value: unknown): { valid: boolean; id: JsonRpcId } {
-  if (typeof value === "string" || typeof value === "number" || value === null) return { valid: true, id: value };
-  return { valid: false, id: null };
+function isId(value: unknown): value is JsonRpcId {
+  return value === null || typeof value === "string" || typeof value === "number";
 }
 
 function parseRequest(message: unknown): ParsedRequest | JsonRpcResponse {
   if (!isPlainObject(message)) return rpcError(null, -32600, "Invalid Request");
   const hasId = Object.hasOwn(message, "id");
-  const parsedId = hasId ? parseId(message["id"]) : { valid: true, id: null };
-  if (!parsedId.valid) return rpcError(null, -32600, "Invalid Request");
+  const id = hasId ? message.id : null;
+  if (!isId(id)) return rpcError(null, -32600, "Invalid Request");
   if (message["jsonrpc"] !== "2.0" || typeof message["method"] !== "string" || !message["method"]) {
-    return rpcError(parsedId.id, -32600, "Invalid Request");
+    return rpcError(id, -32600, "Invalid Request");
   }
-  return { hasId, id: parsedId.id, method: message["method"], params: message["params"] };
+  return { hasId, id, method: message["method"], params: message["params"] };
 }
 
 function negotiateVersion(params: unknown): string {
@@ -70,20 +71,6 @@ function negotiateVersion(params: unknown): string {
   return DEFAULT_VERSION;
 }
 
-function listTools(ops: Operations) {
-  const tools = [];
-  for (const name of ops.list()) {
-    const desc = ops.describe(name);
-    if (!desc) continue;
-    tools.push({
-      name: desc.name,
-      description: desc.description,
-      inputSchema: { type: "object", additionalProperties: true },
-    });
-  }
-  return { tools };
-}
-
 function parseToolCall(params: unknown): { name: string; args: Readonly<Record<string, unknown>> } | null {
   if (!isPlainObject(params)) return null;
   const name = params["name"];
@@ -93,22 +80,17 @@ function parseToolCall(params: unknown): { name: string; args: Readonly<Record<s
   return { name, args: args ?? {} };
 }
 
-async function callTool(
-  ops: Operations,
-  params: unknown,
-  signal: AbortSignal,
-): Promise<{ ok: true; value: unknown } | { ok: false; code: number; message: string }> {
-  const parsed = parseToolCall(params);
-  if (!parsed) return { ok: false, code: -32602, message: "Invalid params" };
+async function callTool(ops: Operations, req: ParsedRequest, signal: AbortSignal): Promise<JsonRpcResponse> {
+  const parsed = parseToolCall(req.params);
+  if (!parsed) return rpcError(req.id, -32602, "Invalid params");
   try {
-    const result = await ops.invoke(parsed.name, parsed.args, signal);
-    const value = {
+    const result = await invokeTool(ops, parsed.name, parsed.args, signal);
+    return rpcOk(req.id, {
       content: [{ type: "text", text: JSON.stringify(result ?? null) }],
       ...(isPlainObject(result) ? { structuredContent: result } : {}),
-    };
-    return { ok: true, value };
+    });
   } catch (error) {
-    return { ok: true, value: { content: [{ type: "text", text: errorMessage(error) }], isError: true } };
+    return rpcOk(req.id, { content: [{ type: "text", text: errorMessage(error) }], isError: true });
   }
 }
 
@@ -121,25 +103,21 @@ async function dispatch(
   if (req.method === "notifications/initialized") return undefined;
   if (req.method === "initialize") {
     const version = negotiateVersion(req.params);
-    return rpcOk(req.id, { protocolVersion: version, capabilities: { tools: {} }, serverInfo: meta });
+    return rpcOk(req.id, {
+      protocolVersion: version,
+      capabilities: { tools: {} },
+      serverInfo: meta,
+    });
   }
   if (req.method === "ping") return rpcOk(req.id, {});
   if (req.method === "tools/list") return rpcOk(req.id, listTools(ops));
-  if (req.method === "tools/call") {
-    const res = await callTool(ops, req.params, signal);
-    return res.ok ? rpcOk(req.id, res.value) : rpcError(req.id, res.code, res.message);
-  }
+  if (req.method === "tools/call") return callTool(ops, req, signal);
   return rpcError(req.id, -32601, `Method not found: ${req.method}`);
 }
 
-function checkAbort(parsed: ParsedRequest, lifecycle: AbortSignal, callerSignal?: AbortSignal): JsonRpcResponse | null {
-  if (!lifecycle.aborted && !callerSignal?.aborted) return null;
-  if (!parsed.hasId) return null;
-  return lifecycle.aborted
-    ? rpcError(parsed.id, -32000, "MCP adapter stopped")
-    : rpcError(parsed.id, -32001, "Request aborted");
+function abortError(id: JsonRpcId, lifecycle: AbortSignal): JsonRpcResponse {
+  return lifecycle.aborted ? rpcError(id, -32000, "MCP adapter stopped") : rpcError(id, -32001, "Request aborted");
 }
-
 export async function handleRpcMessage(
   message: unknown,
   ops: Operations,
@@ -149,7 +127,7 @@ export async function handleRpcMessage(
 ): Promise<JsonRpcResponse | undefined> {
   const parsed = parseRequest(message);
   if (!("method" in parsed)) return parsed;
-  if (lifecycle.aborted || callerSignal?.aborted) return checkAbort(parsed, lifecycle, callerSignal) ?? undefined;
+  if (lifecycle.aborted || callerSignal?.aborted) return parsed.hasId ? abortError(parsed.id, lifecycle) : undefined;
   const signal = callerSignal ? AbortSignal.any([lifecycle, callerSignal]) : lifecycle;
   const response = await dispatch(parsed, ops, meta, signal);
   return parsed.hasId ? response : undefined;

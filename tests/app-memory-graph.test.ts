@@ -2,6 +2,8 @@ import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+const GRAPH_READS = ["graph.schema", "graph.search", "graph.show", "graph.text"];
+
 const DEV_ACCESS = JSON.stringify({
   principal: { id: "alice" },
   workspaceId: "madarch-dogfooding",
@@ -80,7 +82,7 @@ void test("app memory graph mode enforces per-permission visibility on graph and
   });
   assert.deepEqual(runApp(["list"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: readOnly }), {
     status: 0,
-    output: ["graph.read"],
+    output: ["graph.read", ...GRAPH_READS],
   });
   assert.deepEqual(runApp(["describe", "graph.apply"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: readOnly }), {
     status: 1,
@@ -96,7 +98,7 @@ void test("app memory graph mode runs list, describe, and invoke with explicit h
     permissions: ["graph.read", "graph.apply"],
   });
   const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: full };
-  assert.deepEqual(runApp(["list"], env), { status: 0, output: ["graph.read", "graph.apply"] });
+  assert.deepEqual(runApp(["list"], env), { status: 0, output: ["graph.read", "graph.apply", ...GRAPH_READS] });
   const described = runApp(["describe", "graph.read"], env);
   assert.equal(described.status, 0);
   assert.equal((described.output as { name: string }).name, "graph.read");
