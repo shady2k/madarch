@@ -18,6 +18,7 @@ export class Lifecycle {
         if (this.stopped) break;
         await this.composition.start(plugin);
       }
+      await this.composition.settle();
     } catch (error) {
       await this.composition.stop();
       throw error;
@@ -35,10 +36,7 @@ export class Lifecycle {
   }
 
   private async finish(): Promise<void> {
-    try {
-      await this.starting;
-    } finally {
-      await this.composition.stop();
-    }
+    await Promise.allSettled([this.starting]);
+    await this.composition.stop();
   }
 }

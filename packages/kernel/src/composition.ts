@@ -6,6 +6,35 @@ type Fiber = ReturnType<Context["plugin"]>;
 interface Entry {
   fiber: Fiber;
   cleanup?: Promise<void>;
+  active: boolean;
+}
+
+function tracked(ctx: Context, setup: Parameters<PluginContext["effect"]>[0]): Disposable {
+  let cleanup: Promise<void> | undefined;
+  let requested: Promise<void> | undefined;
+  const wrap =
+    (release: Disposable): Disposable =>
+    () =>
+      (cleanup ??= Promise.resolve(release()));
+  const dispose = ctx.effect(() => {
+    const result = setup();
+    return result instanceof Promise ? result.then(wrap) : wrap(result);
+  });
+  return () => (requested ??= Promise.resolve(dispose()).then(() => cleanup));
+}
+
+function contextFor(ctx: Context, plugin: Plugin): PluginContext {
+  return {
+    get: <T>(token: ServiceToken<T>): T | undefined => {
+      requireCapability(plugin.manifest, token.name, "read");
+      return ctx.get(token.name) as T | undefined;
+    },
+    provide: <T>(token: ServiceToken<T>, value: T): Disposable => {
+      requireCapability(plugin.manifest, token.name, "provide");
+      return tracked(ctx, () => ctx.provide(token.name, value));
+    },
+    effect: (setup): Disposable => tracked(ctx, setup),
+  };
 }
 
 export class Composition {
@@ -22,45 +51,63 @@ export class Composition {
   start(plugin: Plugin): Promise<void> {
     const id = plugin.manifest.id;
     const previous = this.operations.get(id) ?? Promise.resolve();
-    const operation = previous.then(async () => {
-      if (this.stopped) return;
-      const old = this.fibers.get(id);
-      if (old) await this.dispose(old);
-      if (this.isStopped()) return;
-      const fiber = this.root.plugin({
-        inject: [...plugin.manifest.requires],
-        apply: async (ctx: Context) => {
-          const api: PluginContext = {
-            get: <T>(token: ServiceToken<T>): T | undefined => {
-              requireCapability(plugin.manifest, token.name, "read");
-              return ctx.get(token.name) as T | undefined;
-            },
-            provide: <T>(token: ServiceToken<T>, value: T): Disposable => {
-              requireCapability(plugin.manifest, token.name, "provide");
-              return ctx.provide(token.name, value);
-            },
-            effect: (setup): Disposable => {
-              const dispose = ctx.effect(setup);
-              let cleanup: Promise<void> | undefined;
-              return () => (cleanup ??= Promise.resolve(dispose()));
-            },
-          };
-          await plugin.setup(api);
-        },
+    const operation = previous
+      .catch(() => {})
+      .then(async () => {
+        if (this.stopped) return;
+        const old = this.fibers.get(id);
+        if (old) await this.dispose(old);
+        if (this.isStopped()) return;
+        let active = false;
+        const fiber = this.root.plugin({
+          inject: [...plugin.manifest.requires],
+          apply: async (ctx: Context) => {
+            await plugin.setup(contextFor(ctx, plugin));
+            active = true;
+            ctx.effect(() => () => {
+              active = false;
+            });
+          },
+        });
+        this.fibers.set(id, {
+          fiber,
+          get active() {
+            return active;
+          },
+        });
+        await fiber.await();
       });
-      this.fibers.set(id, { fiber });
-      await fiber.await();
-    });
     this.operations.set(id, operation);
+    void operation.then(
+      () => {
+        this.forget(id, operation);
+      },
+      () => {
+        this.forget(id, operation);
+      },
+    );
     return operation;
+  }
+
+  private forget(id: string, operation: Promise<void>): void {
+    if (this.operations.get(id) === operation) this.operations.delete(id);
   }
 
   private isStopped(): boolean {
     return this.stopped;
   }
 
+  async settle(): Promise<void> {
+    for (const { fiber } of this.fibers.values()) await fiber.await();
+  }
+
   ready(): boolean {
-    return this.fibers.size > 0 && [...this.fibers.values()].every(({ fiber }) => String(fiber.state) === "2");
+    return (
+      !this.stopped &&
+      !this.operations.size &&
+      this.fibers.size > 0 &&
+      [...this.fibers.values()].every(({ active }) => active)
+    );
   }
 
   async stop(): Promise<void> {

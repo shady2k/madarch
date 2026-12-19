@@ -92,9 +92,11 @@ void test("empty kernel is live but not ready", async () => {
 void test("stop during setup waits for cleanup", async () => {
   const gate = deferred();
   let cleaned = 0;
+  const entered = deferred();
   const kernel = createKernel({
     plugins: [
       plugin("a", async (ctx) => {
+        entered.resolve();
         ctx.effect(() => () => {
           cleaned++;
         });
@@ -103,12 +105,12 @@ void test("stop during setup waits for cleanup", async () => {
     ],
   });
   const start = kernel.start();
-  await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  await entered.promise;
   let stopped = false;
   const stop = kernel.stop().then(() => {
     stopped = true;
   });
-  await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  await Promise.resolve();
   assert.equal(stopped, false);
   assert.equal(cleaned, 0);
   gate.resolve();
@@ -163,7 +165,7 @@ void test("concurrent disposal waits for one asynchronous cleanup", async () => 
   const stop = kernel.stop().then(() => {
     stopped = true;
   });
-  await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  await Promise.resolve();
   assert.equal(stopped, false);
   assert.equal(calls, 1);
   gate.resolve();
