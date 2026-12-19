@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import type { Plugin, PluginContext, Disposable } from "../packages/plugin-api/src/index.ts";
 
 void test("migration waits for dependency, preserves order and shares start", async () => {
   const state: string[] = [];
@@ -39,8 +39,47 @@ void test("migration waits for dependency, preserves order and shares start", as
   };
   const kernel = createKernel({ plugins: [provider, consumer] });
   await Promise.all([kernel.start(), kernel.start()]);
-  await kernel.start();
   assert.deepEqual(state, ["a", "b"]);
+  assert.equal(kernel.health().ready, true);
+  await kernel.stop();
+});
+
+void test("restoring a dependency reactivates without rerunning migrations", async () => {
+  const token = { name: "service" };
+  let providerContext: PluginContext | undefined;
+  let remove: Disposable | undefined;
+  let migrations = 0;
+  let setups = 0;
+  const provider: Plugin = {
+    manifest: { id: "provider", requires: [], provides: ["service"] },
+    setup(ctx) {
+      providerContext = ctx;
+      remove = ctx.provide(token, true);
+    },
+  };
+  const consumer: Plugin = {
+    manifest: { id: "consumer", requires: ["service"], provides: [] },
+    migrations: [
+      {
+        id: "a",
+        apply() {
+          migrations++;
+        },
+      },
+    ],
+    setup() {
+      setups++;
+    },
+  };
+  const kernel = createKernel({ plugins: [provider, consumer] });
+  await kernel.start();
+  assert.ok(remove);
+  assert.ok(providerContext);
+  await remove();
+  providerContext.provide(token, true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(setups, 2);
+  assert.equal(migrations, 1);
   await kernel.stop();
 });
 
@@ -105,6 +144,16 @@ void test("invalid IDs reject before any migration", async () => {
       count++;
     },
   };
+  await assert.rejects(createKernel({ plugins: [plugin] }).start(), /Invalid migration IDs/);
+  assert.equal(count, 0);
+  plugin.migrations = [
+    {
+      id: "   ",
+      apply() {
+        count++;
+      },
+    },
+  ];
   await assert.rejects(createKernel({ plugins: [plugin] }).start(), /Invalid migration IDs/);
   assert.equal(count, 0);
 });
