@@ -29,7 +29,12 @@
     "plugins/renderer/archify": 500,
     "plugins/storage/graph": 300,
     "plugins/preset/product-management": 650,
-    "plugins/view/home": 180
+    "plugins/view/home": 180,
+    "packages/contracts/fill": 180,
+    "plugins/platform/fill": 580,
+    "plugins/fill/repo": 740,
+    "plugins/fill/markdown": 520,
+    "plugins/fill/db-schema": 460
   },
   "kernelFileLimits": {
     "bootstrap.ts": 80,
@@ -92,6 +97,11 @@
     "plugins/preset/dev-workspace": [],
     "plugins/storage/graph": [],
     "plugins/preset/product-management": [],
-    "plugins/view/home": []
+    "plugins/view/home": [],
+    "packages/contracts/fill": [],
+    "plugins/platform/fill": [],
+    "plugins/fill/repo": [],
+    "plugins/fill/markdown": [],
+    "plugins/fill/db-schema": []
   }
 }

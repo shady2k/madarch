@@ -1,6 +1,6 @@
 import path from "node:path";
 import { entityPluginSpecs, startPluginSpecs } from "./entity-policy.ts";
-
+import { FILL_APP_INT, fillPluginSpecs } from "./fill-policy.ts";
 export interface PackagePolicy {
   readonly dir: string;
   readonly name: string;
@@ -45,7 +45,7 @@ const GOP_NPM = { zod: "4.6.7" };
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
 const RL_NPM = { likec4: "1.59.4" };
 const [MCP, DW, PM] = ["plugins/interface/mcp", "plugins/preset/dev-workspace", "plugins/preset/product-management"];
-const APP_INT = `${K},${API},${CR},${PG},${GS},${GR},${GOP},${OP},plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/view/onboarding,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,${DW},plugins/preset/product-management`;
+const APP_INT = `${K},${API},${CR},${PG},${GS},${GR},${GOP},${OP},${FILL_APP_INT},plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/view/onboarding,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,${DW},plugins/preset/product-management`;
 const ER_S = "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,Edge,Node,Snapshot";
 const DW_S =
   "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";
@@ -76,6 +76,7 @@ const SPECS: readonly Spec[] = [
   ],
   [GQ, "@madarch/graph-query", "progressiveReads,snapshotOf", `${CG},${CO}`, GOP_NPM],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
+  ...fillPluginSpecs(API, CG, CO, TO),
   [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
   [WEB, "@madarch/plugin-web", "createWeb", `${API},${CO},${UI}`],
   [ER, "@madarch/entity-runtime", ER_S, EI],

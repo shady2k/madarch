@@ -14,6 +14,7 @@ import { createOperations } from "@madarch/plugin-operations";
 import { createPostgres } from "@madarch/plugin-postgres";
 import { createWorkspaceStore } from "@madarch/plugin-workspace";
 import { buildEntityWiring, buildSeedRows } from "./entities.ts";
+import { buildFillWiring } from "./fill.ts";
 import { readHost, type Host } from "./host.ts";
 import { createMemoryGraphStorage } from "./memory-graph.ts";
 import {
@@ -48,24 +49,28 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres") {
     subject: ctx.principal.id,
     revision: ctx.revision,
   });
-  const onAccessChange = (listener: () => void) =>
-    host.subscribe(() => {
-      listener();
-    });
+  const onAccessChange = (listener: () => void) => host.subscribe(listener);
   const seed = buildSeedRows(host, process.env.MADARCH_SEED);
   const entities = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
+  const fill = buildFillWiring(process.env.MADARCH_FILL_DISABLED);
+  const graphOps = createGraphOperations({ resolveScope, onAccessChange });
   const graphPlugin =
     mode === "postgres" ? createGraph(postgresGraphStorage) : createGraph(createMemoryGraphStorage(seed));
   const graphReads = mode === "postgres" ? ["storage.v1"] : [];
   return {
-    plugins: [graphPlugin, createGraphOperations({ resolveScope, onAccessChange }), ...entities.plugins],
-    providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...entities.providers],
+    plugins: [graphPlugin, graphOps, ...entities.plugins, ...fill.plugins],
+    providers: [
+      { token: graphOperations, owner: "graph-operations", prefix: "graph" },
+      ...entities.providers,
+      ...fill.providers,
+    ],
     grants: {
       "system.graph": { read: graphReads, provide: ["graph.v1"] },
       "graph-operations": { read: ["graph.v1"], provide: [graphOperations.name] },
       ...entities.grants,
+      ...fill.grants,
     },
-    opReads: [graphOperations.name, ...entities.opReads],
+    opReads: [graphOperations.name, ...entities.opReads, ...fill.opReads],
   };
 }
 const EMPTY_WIRING = { plugins: [], providers: [], grants: {}, opReads: [] as string[] };
@@ -109,12 +114,10 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   holder.kernel = kernel;
   return kernel;
 }
-
 function formatOutput(result: { readonly format?: "text"; readonly output: unknown }): string {
   if (result.format === "text") return String(result.output);
   return JSON.stringify(result.output === undefined ? null : result.output);
 }
-
 async function serveApp(args: readonly string[], pgUrl: string | undefined, graphMode: GraphMode): Promise<void> {
   const parsed = parseServeArgs(args);
   if (parsed.help || parsed.invalid) {
@@ -136,7 +139,6 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
     await kernel.stop();
   }
 }
-
 async function runCliApp(args: readonly string[], pgUrl: string | undefined, graphMode: GraphMode): Promise<void> {
   const kernel = compose(readHost(process.env), pgUrl, false, graphMode);
   let startFailed = false;
@@ -157,7 +159,6 @@ async function runCliApp(args: readonly string[], pgUrl: string | undefined, gra
     await kernel.stop();
   }
 }
-
 async function runApp(args: readonly string[]): Promise<void> {
   const pgUrl = process.env.MADARCH_PG_URL?.trim() || undefined;
   let graphMode: GraphMode;

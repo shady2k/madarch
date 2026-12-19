@@ -49,6 +49,10 @@
     "@madarch/plugin-module": "workspace:*",
     "@madarch/plugin-symbol": "workspace:*",
     "@madarch/plugin-database": "workspace:*",
-    "@madarch/plugin-table": "workspace:*"
+    "@madarch/plugin-table": "workspace:*",
+    "@madarch/plugin-fill": "workspace:*",
+    "@madarch/plugin-fill-repo": "workspace:*",
+    "@madarch/plugin-fill-markdown": "workspace:*",
+    "@madarch/plugin-fill-db-schema": "workspace:*"
   }
 }
