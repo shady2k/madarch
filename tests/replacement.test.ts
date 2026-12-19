@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
-
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve = () => {};
   const promise = new Promise<void>((done) => {
@@ -75,7 +74,8 @@ async function exercise(prefix: string): Promise<void> {
   const { request, verify } = requests(kernel, p.output);
   await kernel.start();
   for (let version = 1; version <= 25; version++) {
-    const [oldEntered, oldRelease, candidateEntered, candidateRelease] = Array.from({ length: 4 }, deferred);
+    const [oldEntered, oldRelease] = [deferred(), deferred()];
+    const [candidateEntered, candidateRelease] = [deferred(), deferred()];
     const old = request(version * 3, async (value) => {
       oldEntered.resolve();
       await oldRelease.promise;
