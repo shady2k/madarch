@@ -34,12 +34,11 @@ function checkAllowed(requested: ReadonlySet<string>, allowed: ReadonlySet<strin
 }
 export function admitPlugin(plugin: Plugin, grants?: FrozenGrants): AdmittedPlugin {
   const caps = freezeManifest(plugin);
-  if (grants) {
-    const grant = FORBIDDEN_IDS.has(caps.id) ? undefined : grants.get(caps.id);
-    if (!grant) throw new Error(`Unauthorized plugin: ${caps.id}`);
-    checkAllowed(caps.read, grant.read, "read");
-    checkAllowed(caps.provide, grant.provide, "provide");
-  }
+  if (!grants) throw new Error("Missing host grants");
+  const grant = FORBIDDEN_IDS.has(caps.id) ? undefined : grants.get(caps.id);
+  if (!grant) throw new Error(`Unauthorized plugin: ${caps.id}`);
+  checkAllowed(caps.read, grant.read, "read");
+  checkAllowed(caps.provide, grant.provide, "provide");
   return { plugin, caps };
 }
 export function admitPlugins(plugins: readonly Plugin[], grants?: FrozenGrants): AdmittedPlugin[] {

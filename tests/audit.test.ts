@@ -11,6 +11,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 const out = { name: "out" };
+const pcGrants = { p: { provide: ["out"] }, c: { read: ["out"] } };
 function provider(value: string): Plugin {
   return {
     manifest: { id: "p", requires: [], provides: ["out"] },
@@ -21,11 +22,11 @@ function provider(value: string): Plugin {
 }
 void test("missing promised service cannot replace a working generation", async () => {
   const broken: Plugin = { ...provider("v2"), setup() {} };
-  const empty = createKernel({ plugins: [broken] });
+  const empty = createKernel({ plugins: [broken], grants: { p: { provide: ["out"] } } });
   await empty.start();
   assert.equal(empty.health().ready, false);
   await empty.stop();
-  const kernel = createKernel({ plugins: [provider("v1")] });
+  const kernel = createKernel({ plugins: [provider("v1")], grants: { p: { provide: ["out"] } } });
   await kernel.start();
   await assert.rejects(kernel.replace(broken), /Candidate is not ready/);
   assert.equal(await kernel.use(out, (value) => value), "v1");
@@ -36,6 +37,7 @@ function watchOverlap(p: Plugin, signals: ReturnType<typeof deferred>[], subscri
   let index = 0;
   return createKernel({
     plugins: [p],
+    grants: { p: { provide: ["out"] } },
     watchdog: {
       failure: () => {
         subscribed();
@@ -134,6 +136,7 @@ async function lostService(): Promise<void> {
   });
   const kernel = createKernel({
     plugins: [p, consumer],
+    grants: pcGrants,
     watchdog: {
       failure: () => {
         if (++subscriptions === 1) return signal.promise;
@@ -149,8 +152,7 @@ async function lostService(): Promise<void> {
   await remove();
   assert.equal(kernel.health().ready, false);
   signal.resolve();
-  await completed.promise;
-  await armed.promise;
+  await Promise.all([completed.promise, armed.promise]);
   assert.equal(kernel.health().ready, true);
   assert.deepEqual([a, b], [1, 1]);
   await kernel.stop();
@@ -195,7 +197,7 @@ async function stopMigration(): Promise<void> {
   const p = slowMigration(entered, release, () => {
     later++;
   });
-  const kernel = createKernel({ plugins: [base, p] });
+  const kernel = createKernel({ plugins: [base, p], grants: { base: {}, p: {} } });
   const start = kernel.start();
   await entered.promise;
   const stop = kernel.stop();

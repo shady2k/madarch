@@ -11,6 +11,12 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 
+const grants = {
+  provider: { provide: ["store", "service"] },
+  consumer: { read: ["store", "service"] },
+  fail: {},
+  p: {},
+};
 void test("migration waits for dependency, preserves order and shares start", async () => {
   const state: string[] = [];
   const token = { name: "store" };
@@ -34,7 +40,7 @@ void test("migration waits for dependency, preserves order and shares start", as
       assert.deepEqual(state, ["a", "b"]);
     },
   };
-  const missing = createKernel({ plugins: [consumer] });
+  const missing = createKernel({ plugins: [consumer], grants });
   await missing.start();
   assert.deepEqual(state, []);
   assert.equal(missing.health().ready, false);
@@ -45,7 +51,7 @@ void test("migration waits for dependency, preserves order and shares start", as
       ctx.provide(token, state);
     },
   };
-  const kernel = createKernel({ plugins: [provider, consumer] });
+  const kernel = createKernel({ plugins: [provider, consumer], grants });
   await Promise.all([kernel.start(), kernel.start()]);
   assert.deepEqual(state, ["a", "b"]);
   assert.equal(kernel.health().ready, true);
@@ -80,7 +86,7 @@ void test("restoring a dependency reactivates without rerunning migrations", asy
       if (counts.setups === 2) reactivated.resolve();
     },
   };
-  const kernel = createKernel({ plugins: [provider, consumer] });
+  const kernel = createKernel({ plugins: [provider, consumer], grants });
   await kernel.start();
   assert.ok(remove && providerContext);
   await remove();
@@ -122,7 +128,7 @@ void test("migration failure rolls back prior effects and does not activate", as
       later++;
     },
   };
-  const kernel = createKernel({ plugins: [provider, failing] });
+  const kernel = createKernel({ plugins: [provider, failing], grants });
   await assert.rejects(kernel.start(), /bad migration/);
   await assert.rejects(kernel.start(), /bad migration/);
   assert.equal(later, 0);
@@ -152,7 +158,7 @@ void test("invalid IDs reject before any migration", async () => {
       count++;
     },
   };
-  await assert.rejects(createKernel({ plugins: [plugin] }).start(), /Invalid migration IDs/);
+  await assert.rejects(createKernel({ plugins: [plugin], grants }).start(), /Invalid migration IDs/);
   assert.equal(count, 0);
   plugin.migrations = [
     {
@@ -162,6 +168,6 @@ void test("invalid IDs reject before any migration", async () => {
       },
     },
   ];
-  await assert.rejects(createKernel({ plugins: [plugin] }).start(), /Invalid migration IDs/);
+  await assert.rejects(createKernel({ plugins: [plugin], grants }).start(), /Invalid migration IDs/);
   assert.equal(count, 0);
 });
