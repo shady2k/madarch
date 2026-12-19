@@ -1,6 +1,6 @@
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import { alert, element, link, mount, route, text } from "@madarch/contract-ui";
-import { loadSlots } from "./slots.ts";
+import { loadSlots, mountWorkspaceTabs, routeComposedPage } from "./slots.ts";
 import { describe, invoke, json } from "./operations-client.ts";
 
 interface PluginInfo {
@@ -84,6 +84,8 @@ function pluginView(plugin: PluginInfo): HTMLElement {
   return item;
 }
 
+const RECORD_VIEWS: ReadonlySet<string | undefined> = new Set(["collection", "operation"]);
+
 function page(
   operations: readonly OperationDescriptor[],
   signal: AbortSignal,
@@ -92,15 +94,16 @@ function page(
   const [view, name, id] = route();
   if (view === "plugins") return pluginsView(signal);
   if (view === "operations") return operationsView(operations);
-  if (view !== "collection" && view !== "operation") {
+  const composed = routeComposedPage(view, name, operations, invoke, signal, slots);
+  if (composed) return composed;
+  if (!RECORD_VIEWS.has(view)) {
     return slots.views.home
       ? slots.views.home({ operations, invoke, signal, renderBlock: slots.renderBlock })
       : operationsView(operations);
   }
   const operation = operations.find((candidate) => candidate.name === name);
   if (!operation) return alert("This operation is unavailable.");
-  if (view === "collection") return collectionPage(operation, id, signal, slots);
-  return operationPage(operation, signal);
+  return view === "collection" ? collectionPage(operation, id, signal, slots) : operationPage(operation, signal);
 }
 
 function collectionPage(
@@ -129,7 +132,9 @@ function operationPage(operation: OperationDescriptor, signal: AbortSignal): HTM
 function markCurrent(hasHome: boolean): void {
   const [view, name] = route();
   const active =
-    view === "collection" ? link("", view, name ?? "").hash : link("", view || (hasHome ? "" : "operations")).hash;
+    view === "collection" || view === "page"
+      ? link("", view, name ?? "").hash
+      : link("", view || (hasHome ? "" : "operations")).hash;
   for (const item of document.querySelectorAll<HTMLAnchorElement>("#navigation a, #tabs a")) {
     if (item.hash === active) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
@@ -144,14 +149,14 @@ async function start(contributions: Parameters<typeof loadSlots>[0]): Promise<vo
   const navigation = slots.views.navigation?.(operations);
   if (navigation && navigation.childElementCount > 0) mount("#navigation").replaceChildren(navigation);
   else if (navigation) mount("#navigation").append(navigation);
-  if (slots.views.tabs) mount("#tabs").replaceChildren(slots.views.tabs(operations));
+  await mountWorkspaceTabs(slots, operations, invoke);
   let pending: AbortController | undefined;
   const render = async () => {
     pending?.abort();
     const { signal } = (pending = new AbortController());
     workspace.replaceChildren(element("p", "Loading…"));
     try {
-      markCurrent(Boolean(slots.views.home));
+      markCurrent(Boolean(slots.views.home) || slots.pages.has("home"));
       const next = await page(operations, signal, slots);
       if (!signal.aborted) workspace.replaceChildren(next);
     } catch (failure) {

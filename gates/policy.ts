@@ -1,6 +1,5 @@
 import path from "node:path";
 import { entityPluginSpecs } from "./entity-policy.ts";
-
 export interface PackagePolicy {
   readonly dir: string;
   readonly name: string;
@@ -27,7 +26,7 @@ const [GR, GOP] = ["plugins/data/graph", "plugins/data/graph-operations"];
 const [OP, CLI, WEB] = ["plugins/platform/operations", "plugins/interface/cli", "plugins/interface/web"];
 const UI = "packages/contracts/ui";
 const UI_S =
-  "alert,element,link,mount,record,route,text,Renderer,HomePage,CollectionPage,ObjectPage,RelationPanel,RelationReference,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
+  "alert,element,link,mount,record,route,text,Renderer,HomePage,CollectionPage,ObjectPage,RelationPanel,RelationReference,UiDataBinding,UiComponentNode,UiPageDefinition,UiComponentContext,UiComponentRender,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
 const MARKDOWN = "plugins/renderer/markdown";
 const RM = "plugins/renderer/mermaid";
 const K_EX = {
@@ -44,7 +43,7 @@ const GOP_NPM = { zod: "4.6.7" };
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
 const RL_NPM = { likec4: "1.59.4" };
 const [MCP, DW, PM] = ["plugins/interface/mcp", "plugins/preset/dev-workspace", "plugins/preset/product-management"];
-const APP_INT = `${K},${API},${CR},${PG},${GS},${GR},${GOP},${OP},${CLI},${WEB},plugins/nav/sidebar,plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,${DW},plugins/preset/product-management`;
+const APP_INT = `${K},${API},${CR},${PG},${GS},${GR},${GOP},${OP},${CLI},${WEB},plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,${DW},plugins/preset/product-management`;
 const ER_S = "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,Edge,Node,Snapshot";
 const DW_S =
   "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";
@@ -76,6 +75,10 @@ const SPECS: readonly Spec[] = [
   [DW, "@madarch/plugin-dev-workspace", DW_S, EI],
   [PM, "@madarch/plugin-product-management", PM_S, EI],
   ["plugins/nav/sidebar", "@madarch/plugin-sidebar", "createSidebar,sidebarUi", UI],
+  ["plugins/ui/space-switcher", "@madarch/plugin-space-switcher", "createSpaceSwitcher,spaceSwitcherUi", UI],
+  ["plugins/ui/search", "@madarch/plugin-search", "createSearch,searchUi", UI],
+  ["plugins/ui/tabs", "@madarch/plugin-tabs", "createTabs,tabsUi", UI],
+  ["plugins/ui/provenance-badge", "@madarch/plugin-provenance-badge", "createProvenanceBadge,provenanceBadgeUi", UI],
   ["plugins/view/home", "@madarch/plugin-home", "createHome,homeUi", UI],
   ["plugins/view/collection", "@madarch/plugin-collection", "createCollection,collectionUi", UI],
   ["plugins/view/object-page", "@madarch/plugin-object-page", "createObjectPage,objectPageUi", UI],
@@ -98,9 +101,7 @@ const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, ext
 }));
 export const POLICY_BY_DIR: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.dir, p]));
 const POLICY_BY_NAME: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.name, p]));
-export const POLICY_BY_ENTRY: ReadonlyMap<string, PackagePolicy> = new Map(
-  PACKAGES.flatMap((p) => (p.entry ? [[p.entry, p] as const] : [])),
-);
+export const POLICY_BY_ENTRY = new Map(PACKAGES.flatMap((p) => (p.entry ? [[p.entry, p] as const] : [])));
 export const isProductPath = (rel: string): boolean =>
   /^(packages|plugins|apps)\//.test(rel) && !rel.includes("/node_modules/");
 export const isSdkOrContract = (dir: string): boolean => dir === API || dir.startsWith("packages/contracts/");
@@ -169,12 +170,11 @@ export function checkManifest(f: string, pkg: Record<string, unknown>, pol: Pack
 const STORAGE_PKGS = new Set(
   "pg,postgres,sqlite,better-sqlite3,drizzle-orm,typegraph,@nicia-ai/typegraph,bun:sqlite,node:sqlite".split(","),
 );
-const PG_SPECS = new Set(["pg"]);
 export function isStorageRef(spec: string, res: string | null): boolean {
   const raw = nodeModulesPkg(res);
   const rp = raw?.startsWith("@types/") ? raw.slice(7) : raw;
   return STORAGE_PKGS.has(npmNameOf(spec)) || (rp !== null && STORAGE_PKGS.has(rp));
 }
 export function isStorageSpecAllowed(pkgDir: string | null, spec: string): boolean {
-  return pkgDir === PG && PG_SPECS.has(spec);
+  return pkgDir === PG && spec === "pg";
 }

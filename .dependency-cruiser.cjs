@@ -93,7 +93,7 @@ module.exports = {
     ),
     b(
       "ui-view-boundary",
-      "^plugins/(view/[^/]+|nav/sidebar)/",
+      "^plugins/(view/[^/]+|nav/sidebar|ui/[^/]+)/",
       `^(${own("plugins/$1")}|packages/contracts/ui/src/index\\.ts$)`,
     ),
     b(
@@ -119,7 +119,7 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph)|data/graph|data/graph-operations|platform/operations|interface/(cli|web)|nav/sidebar|view/(home|collection|object-page|relations)|renderer/(markdown|mermaid|likec4|archify)|entity/(task|requirement|use-case|milestone|adr|diagram|component)|preset/(dev-workspace|product-management))/src/index\\.ts$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph)|data/graph|data/graph-operations|platform/operations|interface/(cli|web)|nav/sidebar|ui/(space-switcher|search|tabs|provenance-badge)|view/(home|collection|object-page|relations)|renderer/(markdown|mermaid|likec4|archify)|entity/(task|requirement|use-case|milestone|adr|diagram|component)|preset/(dev-workspace|product-management))/src/index\\.ts$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(
