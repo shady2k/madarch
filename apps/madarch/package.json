@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@madarch/kernel": "workspace:*"
+    "@madarch/kernel": "workspace:*",
+    "@madarch/plugin-postgres": "workspace:*"
   }
 }

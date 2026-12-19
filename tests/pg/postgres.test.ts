@@ -167,3 +167,13 @@ void test("migrate applies once atomically, allows identical repeat, rejects che
     });
   });
 });
+
+void test("app entrypoint starts ready with MADARCH_PG_URL and closes cleanly", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const out = execFileSync(process.execPath, ["apps/madarch/src/main.ts"], {
+    env: { ...process.env, MADARCH_PG_URL: PG_URL },
+    encoding: "utf8",
+  });
+  assert.match(out, /live:\s*true/);
+  assert.match(out, /ready:\s*true/);
+});

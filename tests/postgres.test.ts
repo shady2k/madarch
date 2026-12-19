@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -14,6 +15,14 @@ void test("empty start without DSN is live, not ready, and stops cleanly", async
   );
   await kernel.stop();
   assert.deepEqual(kernel.health(), { live: false, ready: false });
+});
+
+void test("app entrypoint keeps empty start without MADARCH_PG_URL and ignores DATABASE_URL", () => {
+  const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: "postgres://invalid:invalid@127.0.0.1:1/none" };
+  delete env.MADARCH_PG_URL;
+  const out = execFileSync(process.execPath, ["apps/madarch/src/main.ts"], { env, encoding: "utf8" });
+  assert.match(out, /live:\s*true/);
+  assert.match(out, /ready:\s*false/);
 });
 
 void test("postgres plugin declares exact manifest without optional dependencies", () => {

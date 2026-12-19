@@ -20,6 +20,7 @@
       "name": "@madarch/app",
       "dependencies": {
         "@madarch/kernel": "workspace:*",
+        "@madarch/plugin-postgres": "workspace:*",
       },
     },
     "packages/contracts/storage": {
