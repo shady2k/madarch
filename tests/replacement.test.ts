@@ -75,12 +75,7 @@ async function exercise(prefix: string): Promise<void> {
   const { request, verify } = requests(kernel, p.output);
   await kernel.start();
   for (let version = 1; version <= 25; version++) {
-    const [oldEntered, oldRelease, candidateEntered, candidateRelease] = [
-      deferred(),
-      deferred(),
-      deferred(),
-      deferred(),
-    ];
+    const [oldEntered, oldRelease, candidateEntered, candidateRelease] = Array.from({ length: 4 }, deferred);
     const old = request(version * 3, async (value) => {
       oldEntered.resolve();
       await oldRelease.promise;

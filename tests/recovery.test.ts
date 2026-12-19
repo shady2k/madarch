@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
-
 function plugin(setup: Plugin["setup"]): Plugin {
   return { manifest: { id: "one", requires: [], provides: [] }, setup };
 }

@@ -73,7 +73,7 @@ export class Composition {
             return active;
           },
         });
-        await fiber.await();
+        await fiber.await().catch(async (error: unknown) => this.failed(id, fiber, error));
       });
     this.operations.set(id, operation);
     void operation.then(
@@ -85,6 +85,12 @@ export class Composition {
       },
     );
     return operation;
+  }
+
+  private async failed(id: string, fiber: Entry["fiber"], error: unknown): Promise<never> {
+    await fiber.dispose();
+    this.fibers.delete(id);
+    throw error;
   }
 
   private forget(id: string, operation: Promise<void>): void {
