@@ -72,15 +72,14 @@ function savePage(page: Page, access: Access, cursors: Map<string, Saved>): Page
 }
 function watch(provider: Provider, name: string, access: Access): { signal: AbortSignal; stop(): void } {
   const controller = new AbortController();
-  const check = () => {
-    try {
-      checked(provider, name, access, controller.signal);
-    } catch {
-      controller.abort();
-    }
-  };
-  const stop = provider.subscribe(check);
-  check();
+  const stop = provider.subscribe(() => {
+    controller.abort();
+  });
+  try {
+    checked(provider, name, access, controller.signal);
+  } catch {
+    controller.abort();
+  }
   return { signal: controller.signal, stop };
 }
 async function invoke(
@@ -110,22 +109,17 @@ async function invoke(
     watcher.stop();
   }
 }
-function makeApi(backend: Graph, provider: Provider): Operations {
-  const cursors = new Map<string, Saved>();
-  provider.subscribe(() => {
-    for (const [key, saved] of cursors) {
-      try {
-        checked(provider, "graph.read", { ...current(provider, "graph.read"), scope: saved.scope }, saved.signal);
-      } catch {
-        cursors.delete(key);
-      }
-    }
-  });
+function makeApi(backend: Graph, provider: Provider, cursors: Map<string, Saved>): Operations {
   return {
     list: () => names.filter((name) => visible(provider, name)),
     describe: (name) => (names.includes(name as (typeof names)[number]) && visible(provider, name) ? name : undefined),
     invoke: (name, value, signal) => invoke(backend, provider, cursors, name, value, signal),
   };
+}
+function invalidate(provider: Provider, cursors: Map<string, Saved>): () => void {
+  return provider.subscribe(() => {
+    cursors.clear();
+  });
 }
 export function createOperations(provider: Provider): Plugin {
   return {
@@ -133,7 +127,15 @@ export function createOperations(provider: Provider): Plugin {
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph.v1");
-      ctx.provide(operations, makeApi(backend, provider));
+      const cursors = new Map<string, Saved>();
+      ctx.effect(() => {
+        const unsubscribe = invalidate(provider, cursors);
+        return () => {
+          unsubscribe();
+          cursors.clear();
+        };
+      });
+      ctx.provide(operations, makeApi(backend, provider, cursors));
     },
   };
 }

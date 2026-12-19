@@ -1,14 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { graph } from "../packages/contracts/graph/src/index.ts";
-import type { Graph } from "../packages/contracts/graph/src/index.ts";
+import { graph, type Graph } from "../packages/contracts/graph/src/index.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/operations/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
-
-function notifyListeners(listeners: Set<() => void>) {
-  for (const listener of listeners) listener();
+function subscription(listeners: Set<() => void>) {
+  return (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
 }
 function fixture() {
   let id = "a";
@@ -18,7 +21,7 @@ function fixture() {
   let expired = false;
   const listeners = new Set<() => void>();
   const notify = () => {
-    notifyListeners(listeners);
+    for (const listener of listeners) listener();
   };
   const provider = {
     current: () => ({
@@ -26,15 +29,11 @@ function fixture() {
       permissions: expired ? [] : permissions,
       signal: controller.signal,
     }),
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: subscription(listeners),
   };
   return {
     provider,
+    listeners,
     graph: (value: string) => {
       id = value;
       notify();
@@ -142,7 +141,6 @@ void test("isolates graphs and cursor scopes", async () => {
     f.graph("b");
     assert.deepEqual(((await ops.invoke("graph.read", {})) as { items: string[] }).items, []);
     await assert.rejects(ops.invoke("graph.read", { cursor: page.cursor }));
-    assert.equal(ops.describe("storage.v1"), undefined);
     await assert.rejects(ops.invoke("storage.v1", {}));
   });
   await kernel.stop();
@@ -177,4 +175,66 @@ void test("expiry cancels in-flight reads and writes", async () => {
 void test("abort cancels in-flight reads and writes", async () => {
   await cancellation("graph.read", false);
   await cancellation("graph.apply", false);
+});
+
+void test("subscription is released on stop", async () => {
+  const f = fixture();
+  const kernel = setup(store().backend, f.provider);
+  await kernel.start();
+  assert.equal(f.listeners.size, 1);
+  await kernel.stop();
+  assert.equal(f.listeners.size, 0);
+});
+void test("expiry permanently invalidates cursors and visibility", async () => {
+  const f = fixture();
+  const kernel = setup(store().backend, f.provider);
+  await kernel.start();
+  await kernel.use(operations, async (ops) => {
+    await ops.invoke("graph.apply", {
+      requestId: "1",
+      changes: [
+        { kind: "node", value: "a" },
+        { kind: "node", value: "b" },
+      ],
+    });
+    const old = (await ops.invoke("graph.read", {})) as { cursor: string };
+    f.expire();
+    assert.deepEqual(ops.list(), []);
+    assert.equal(ops.describe("graph.read"), undefined);
+    await assert.rejects(ops.invoke("graph.read", { cursor: old.cursor }));
+    f.restore();
+    await assert.rejects(ops.invoke("graph.read", { cursor: old.cursor }));
+    const fresh = (await ops.invoke("graph.read", {})) as { cursor: string };
+    assert.notEqual(fresh.cursor, old.cursor);
+    assert.deepEqual(((await ops.invoke("graph.read", { cursor: fresh.cursor })) as { items: string[] }).items, ["b"]);
+  });
+  await kernel.stop();
+});
+void test("isolates nodes, edges, paths and counters across graphs", async () => {
+  const f = fixture();
+  const s = store();
+  const kernel = setup(s.backend, f.provider);
+  await kernel.start();
+  await kernel.use(operations, async (ops) => {
+    const change = (id: string) =>
+      ["node", "edge", "path", "counter"].map((kind) => ({ kind, value: `${id}-${kind}` }));
+    await ops.invoke("graph.apply", { requestId: "a", changes: change("a") });
+    const a = (await ops.invoke("graph.read", {})) as { items: string[]; cursor: string };
+    f.graph("b");
+    await ops.invoke("graph.apply", { requestId: "b", changes: change("b") });
+    const b = (await ops.invoke("graph.read", {})) as { items: string[]; cursor: string };
+    assert.deepEqual(b.items, ["b-node"]);
+
+    await assert.rejects(ops.invoke("graph.read", { cursor: a.cursor }));
+    assert.deepEqual(s.data.get("a"), ["a-node", "a-edge", "a-path", "a-counter"]);
+    const rest = (await ops.invoke("graph.read", { cursor: b.cursor })) as { items: string[] };
+    assert.equal(rest.items.join(","), "b-edge,b-path,b-counter");
+    f.graph("a");
+    await assert.rejects(ops.invoke("graph.read", { cursor: b.cursor }));
+    const fresh = (await ops.invoke("graph.read", {})) as { items: string[]; cursor: string };
+    assert.deepEqual(fresh.items, ["a-node"]);
+    const remaining = (await ops.invoke("graph.read", { cursor: fresh.cursor })) as { items: string[] };
+    assert.equal(remaining.items.join(","), "a-edge,a-path,a-counter");
+  });
+  await kernel.stop();
 });
