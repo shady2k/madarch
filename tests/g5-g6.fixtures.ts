@@ -141,7 +141,13 @@ function runParseErrorGuard(): number {
   let guards = 0;
   H.withTempDir(H.copyBase({ [rel]: "export function broken( {\n" }), (d) => {
     const res = H.runBin("eslint", [rel, "--format", "json"], d);
-    if (res.status === 0) throw new Error("Parse error fixture unexpectedly passed eslint");
+    if (res.status !== 1) throw new Error(`Parse error fixture expected exit 1, got ${String(res.status)}`);
+    type M = { fatal?: boolean; ruleId: string | null };
+    const rep = JSON.parse(res.stdout) as Array<{ filePath: string; messages: M[] }>;
+    const isFatal = (m: M): boolean => m.fatal === true && m.ruleId === null;
+    if (!rep.some((f) => f.filePath.endsWith(rel) && f.messages.some(isFatal))) {
+      throw new Error(`Expected fatal parser diagnostic for ${rel}: ${res.stdout}`);
+    }
     let rejected = false;
     try {
       H.assertEslint(res, rel, "complexity", 1);
