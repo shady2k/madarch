@@ -23,12 +23,6 @@
         "@madarch/plugin-operations": "workspace:*",
       },
     },
-    "packages/contracts/graph": {
-      "name": "@madarch/contract-graph",
-      "dependencies": {
-        "@madarch/plugin-api": "workspace:*",
-      },
-    },
     "packages/contracts/operations": {
       "name": "@madarch/contract-operations",
       "dependencies": {
@@ -51,15 +45,6 @@
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "commander": "14.0.2",
-      },
-    },
-    "plugins/graph-operations": {
-      "name": "@madarch/plugin-graph-operations",
-      "dependencies": {
-        "@madarch/contract-graph": "workspace:*",
-        "@madarch/contract-operations": "workspace:*",
-        "@madarch/plugin-api": "workspace:*",
-        "zod": "4.6.7",
       },
     },
     "plugins/operations": {
@@ -111,8 +96,6 @@
 
     "@madarch/app": ["@madarch/app@workspace:apps/madarch"],
 
-    "@madarch/contract-graph": ["@madarch/contract-graph@workspace:packages/contracts/graph"],
-
     "@madarch/contract-operations": ["@madarch/contract-operations@workspace:packages/contracts/operations"],
 
     "@madarch/kernel": ["@madarch/kernel@workspace:packages/kernel"],
@@ -120,8 +103,6 @@
     "@madarch/plugin-api": ["@madarch/plugin-api@workspace:packages/plugin-api"],
 
     "@madarch/plugin-cli": ["@madarch/plugin-cli@workspace:plugins/cli"],
-
-    "@madarch/plugin-graph-operations": ["@madarch/plugin-graph-operations@workspace:plugins/graph-operations"],
 
     "@madarch/plugin-operations": ["@madarch/plugin-operations@workspace:plugins/operations"],
 

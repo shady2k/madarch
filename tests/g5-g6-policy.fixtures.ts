@@ -31,7 +31,6 @@ function runPackageLimitPairs(): number {
     ["plugins/postgres", 450, ".sql"],
     ["plugins/typegraph", 1150, ".ts"],
     ["plugins/operations", 400, ".ts"],
-    ["plugins/graph-operations", 400, ".ts"],
     ["plugins/cli", 300, ".ts"],
   ];
   const cs = "packages/contracts/storage";
@@ -52,9 +51,9 @@ function runPackageLimitPairs(): number {
   );
 }
 function runClosedDepPairs(): number {
-  const [pgP, tgP, opP, gopP, cliP, evP] = "postgres,typegraph,operations,graph-operations,cli,evil"
+  const [pgP, tgP, opP, cliP, evP] = "postgres,typegraph,operations,cli,evil"
     .split(",")
-    .map((p) => `plugins/${p}/package.json`) as [string, string, string, string, string, string];
+    .map((p) => `plugins/${p}/package.json`) as [string, string, string, string, string];
   const rootPkg = H.copyBase({})["package.json"] ?? "{}";
   const rows: Array<[string, string, string]> = [
     [pgP, dep({ "@madarch/contract-storage": "workspace:*" }), dep({ "@madarch/kernel": "workspace:*" })],
@@ -62,10 +61,7 @@ function runClosedDepPairs(): number {
     [evP, dep({}), dep({ "@madarch/plugin-api": "workspace:*" })],
     [pgP, dep({ pg: "8.23.1", "drizzle-orm": "0.45.4" }), dep({ pg: "^8.23.1" })],
     [tgP, dep({ "@nicia-ai/typegraph": "0.76.0", "drizzle-orm": "0.45.4", zod: "4.6.7" }), dep({ pg: "8.23.1" })],
-    [opP, dep({ "@madarch/contract-operations": "workspace:*" }), dep({ "@madarch/contract-graph": "workspace:*" })],
     [opP, dep({}), dep({ zod: "4.6.7" })],
-    [gopP, dep({ zod: "4.6.7" }), dep({ zod: "4.6.8" })],
-    [cliP, dep({ "@madarch/contract-operations": "workspace:*" }), dep({ "@madarch/contract-graph": "workspace:*" })],
     [cliP, dep({ "@madarch/contract-operations": "workspace:*" }), dep({ "@madarch/contract-storage": "workspace:*" })],
     [cliP, dep({}), dep({ zod: "4.6.7" })],
     [cliP, dep({ commander: "14.0.2" }), dep({ commander: "14.0.3" })],

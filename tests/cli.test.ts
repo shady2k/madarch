@@ -5,10 +5,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import type { OperationProvider } from "../packages/contracts/operations/src/index.ts";
-import { graph } from "../packages/contracts/graph/src/index.ts";
-import type { Graph } from "../packages/contracts/graph/src/index.ts";
 import { createOperations } from "../plugins/operations/src/index.ts";
-import { createGraphOperations, graphOperations } from "../plugins/graph-operations/src/index.ts";
 import { cli, createCli, runCli } from "../plugins/cli/src/index.ts";
 
 type AccessChange = { readonly workspaceId?: string; readonly principalId?: string };
@@ -75,14 +72,6 @@ function buildKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"
   holder.kernel = kernel;
   return kernel;
 }
-
-const mapChange = (c?: AccessChange) =>
-  c
-    ? {
-        ...(c.workspaceId !== undefined ? { graphId: c.workspaceId } : {}),
-        ...(c.principalId !== undefined ? { subject: c.principalId } : {}),
-      }
-    : undefined;
 
 function echoPlugin(): Plugin {
   const provider: OperationProvider = {
@@ -175,40 +164,24 @@ void test("CLI runs arbitrary provider strictly through operations.v1 and handle
   assert.equal((await saved.run(["status"])).exitCode, 1);
 });
 
-void test("CLI has no direct graph.v1 or storage.v1 grant and uses graph-operations via operations.v1", async () => {
-  const h = makeHost(["graph.read", "graph.apply"]);
-  const backend: Graph = {
-    apply: async () => Promise.resolve({ outcome: "committed" }),
-    read: async () => Promise.resolve({ items: [{ id: "n1" }] }),
-  };
-  const gPlugin: Plugin = {
-    manifest: { id: "graph", requires: [], provides: [graph.name] },
-    setup: (ctx) => void ctx.provide(graph, backend),
-  };
-  const gp = createGraphOperations({
-    resolveScope: (ctx) => ({ graphId: ctx.workspaceId, subject: ctx.principal.id, revision: ctx.revision }),
-    onAccessChange: (listener) =>
-      h.host.subscribe((c) => {
-        listener(mapChange(c));
-      }),
-  });
+void test("CLI has no direct graph.v1 or storage.v1 grant", async () => {
   const cliPlugin = createCli({
     health: () => ({ live: true, ready: true }),
     observability: createKernel().observability,
   });
   assert.deepEqual(cliPlugin.manifest, { id: "cli", requires: [operations.name], provides: [cli.name] });
-  const badKernel = buildKernel([gPlugin, gp], h.host, [
-    { token: graphOperations, owner: "graph-operations", prefix: "graph" },
-  ]);
-  await badKernel.start();
-  await badKernel.use(cli, async (svc) => {
-    assert.deepEqual(await svc.run(["list"]), { exitCode: 0, output: ["graph.read", "graph.apply"] });
-    assert.deepEqual(await svc.run(["invoke", "graph.read", "{}"]), { exitCode: 0, output: { items: [{ id: "n1" }] } });
-  });
-  await badKernel.stop();
-  const rogue: Plugin = { manifest: { id: "cli", requires: ["graph.v1"], provides: [cli.name] }, setup: () => {} };
-  const refused = createKernel({ plugins: [rogue], grants: { cli: { read: [operations.name], provide: [cli.name] } } });
-  await assert.rejects(refused.start(), /Unauthorized read service: graph\.v1/);
+  const cases: ReadonlyArray<readonly [string, RegExp]> = [
+    ["graph.v1", /Unauthorized read service: graph\.v1/],
+    ["storage.v1", /Unauthorized read service: storage\.v1/],
+  ];
+  for (const [service, expected] of cases) {
+    const rogue: Plugin = { manifest: { id: "cli", requires: [service], provides: [cli.name] }, setup: () => {} };
+    const refused = createKernel({
+      plugins: [rogue],
+      grants: { cli: { read: [operations.name], provide: [cli.name] } },
+    });
+    await assert.rejects(refused.start(), expected);
+  }
 });
 
 void test("help works before touching kernel or operations in ready and unready modes", async () => {

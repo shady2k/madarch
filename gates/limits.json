@@ -13,7 +13,6 @@
     "plugins/postgres": 450,
     "plugins/typegraph": 1150,
     "plugins/operations": 400,
-    "plugins/graph-operations": 400,
     "plugins/cli": 300
   },
   "kernelFileLimits": {
@@ -39,7 +38,6 @@
     "plugins/postgres": ["pg@8.23.1", "drizzle-orm@0.45.4"],
     "plugins/typegraph": ["@nicia-ai/typegraph@0.76.0", "drizzle-orm@0.45.4", "zod@4.6.7"],
     "plugins/operations": [],
-    "plugins/graph-operations": ["zod@4.6.7"],
     "plugins/cli": ["commander@14.0.2"],
     "apps/madarch": [],
     "rootDev": [
