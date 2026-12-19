@@ -1,10 +1,21 @@
 export type Disposable = () => void | Promise<void>;
 export type ServiceToken<T> = { readonly name: string; readonly type?: T };
+export interface Migration {
+  id: string;
+  apply(context: Pick<PluginContext, "get">): void | Promise<void>;
+}
+export interface Logger {
+  log(message: string, fields?: Readonly<Record<string, unknown>>): void;
+}
+export interface ExtensionPoint<T> {
+  subscribe(listener: T): Disposable;
+}
 export interface PluginManifest {
   id: string;
   requires: readonly string[];
   optional?: readonly string[];
   provides: readonly string[];
+  description?: string;
 }
 export interface PluginContext {
   get<T>(token: ServiceToken<T>): T | undefined;
@@ -13,5 +24,6 @@ export interface PluginContext {
 }
 export interface Plugin {
   manifest: PluginManifest;
+  migrations?: readonly Migration[];
   setup(context: PluginContext): void | Promise<void>;
 }

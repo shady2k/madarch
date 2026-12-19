@@ -1,5 +1,22 @@
-import type { Plugin } from "@madarch/plugin-api";
+import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { Composition } from "./composition.ts";
+
+function withMigrations(plugin: Plugin): Plugin {
+  let attempt: Promise<void> | undefined;
+  const migrate = async (context: PluginContext): Promise<void> => {
+    const migrations = plugin.migrations ?? [];
+    const ids = migrations.map(({ id }) => id);
+    if (ids.some((id) => !id.trim()) || new Set(ids).size !== ids.length) throw new Error("Invalid migration IDs");
+    for (const migration of migrations) await migration.apply({ get: (token) => context.get(token) });
+  };
+  return {
+    ...plugin,
+    async setup(context) {
+      await (attempt ??= migrate(context));
+      await plugin.setup(context);
+    },
+  };
+}
 
 export class Lifecycle {
   private readonly composition = new Composition();
@@ -16,7 +33,7 @@ export class Lifecycle {
     try {
       for (const plugin of plugins) {
         if (this.stopped) break;
-        await this.composition.start(plugin);
+        await this.composition.start(withMigrations(plugin));
       }
       await this.composition.settle();
     } catch (error) {
