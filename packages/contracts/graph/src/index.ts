@@ -25,6 +25,8 @@ export interface Query {
   readonly limit?: number;
   /** ISO timestamp selecting the historical support state. */
   readonly asOf?: string;
+  /** Return visible justification envelopes, including those for node and edge facts. */
+  readonly includeJustifications?: boolean;
 }
 export interface Page {
   readonly items: readonly unknown[];

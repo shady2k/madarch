@@ -28,23 +28,32 @@
         "@madarch/plugin-cli": "workspace:*",
         "@madarch/plugin-collection": "workspace:*",
         "@madarch/plugin-component": "workspace:*",
+        "@madarch/plugin-database": "workspace:*",
         "@madarch/plugin-dev-workspace": "workspace:*",
         "@madarch/plugin-diagram": "workspace:*",
+        "@madarch/plugin-directory": "workspace:*",
+        "@madarch/plugin-file": "workspace:*",
         "@madarch/plugin-graph": "workspace:*",
         "@madarch/plugin-graph-operations": "workspace:*",
         "@madarch/plugin-graph-storage": "workspace:*",
         "@madarch/plugin-home": "workspace:*",
         "@madarch/plugin-likec4": "workspace:*",
         "@madarch/plugin-markdown": "workspace:*",
+        "@madarch/plugin-mcp": "workspace:*",
         "@madarch/plugin-mermaid": "workspace:*",
         "@madarch/plugin-milestone": "workspace:*",
+        "@madarch/plugin-module": "workspace:*",
         "@madarch/plugin-object-page": "workspace:*",
         "@madarch/plugin-operations": "workspace:*",
         "@madarch/plugin-postgres": "workspace:*",
         "@madarch/plugin-product-management": "workspace:*",
         "@madarch/plugin-relations": "workspace:*",
+        "@madarch/plugin-repository": "workspace:*",
         "@madarch/plugin-requirement": "workspace:*",
+        "@madarch/plugin-service": "workspace:*",
         "@madarch/plugin-sidebar": "workspace:*",
+        "@madarch/plugin-symbol": "workspace:*",
+        "@madarch/plugin-table": "workspace:*",
         "@madarch/plugin-task": "workspace:*",
         "@madarch/plugin-use-case": "workspace:*",
         "@madarch/plugin-web": "workspace:*",
@@ -89,6 +98,14 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "packages/graph-query": {
+      "name": "@madarch/graph-query",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "zod": "4.6.7",
+      },
+    },
     "packages/kernel": {
       "name": "@madarch/kernel",
       "dependencies": {
@@ -111,6 +128,7 @@
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/graph-query": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "zod": "4.6.7",
       },
@@ -473,6 +491,8 @@
 
     "@madarch/entity-runtime": ["@madarch/entity-runtime@workspace:packages/entity-runtime"],
 
+    "@madarch/graph-query": ["@madarch/graph-query@workspace:packages/graph-query"],
+
     "@madarch/kernel": ["@madarch/kernel@workspace:packages/kernel"],
 
     "@madarch/plugin-adr": ["@madarch/plugin-adr@workspace:plugins/entity/adr"],
@@ -502,6 +522,7 @@
     "@madarch/plugin-graph-operations": ["@madarch/plugin-graph-operations@workspace:plugins/data/graph-operations"],
 
     "@madarch/plugin-graph-storage": ["@madarch/plugin-graph-storage@workspace:plugins/storage/graph"],
+
     "@madarch/plugin-home": ["@madarch/plugin-home@workspace:plugins/view/home"],
 
     "@madarch/plugin-likec4": ["@madarch/plugin-likec4@workspace:plugins/renderer/likec4"],

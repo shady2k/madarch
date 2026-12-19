@@ -3,6 +3,7 @@ import { graph, type ApplyOutcome, type Change, type Graph, type Query, type Sco
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import type { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
+import { progressiveReads, snapshotOf } from "@madarch/graph-query";
 import { DEFAULT_KINDS, makeApplySchema, readSchema } from "./schemas.ts";
 
 export const graphOperations: ServiceToken<OperationProvider> = { name: "graph.operations.v1" };
@@ -17,6 +18,7 @@ interface GraphOperationsOptions {
 interface OpRuntime {
   readonly backend: Graph;
   readonly cursors: CursorStore;
+  readonly searchCursors: CursorStore;
   readonly resolveScope: (context: OperationContext) => Scope;
   readonly lifecycle: AbortSignal;
   readonly assertActive: () => void;
@@ -109,23 +111,31 @@ function wireRuntime(
   maxCursors: number,
 ): { runtime: OpRuntime; stop: () => void } {
   const lifecycle = new AbortController();
-  let stopped = false;
   const cursors = new CursorStore(maxCursors);
+  const searchCursors = new CursorStore(maxCursors);
   const unlisten = options.onAccessChange((change) => {
     cursors.invalidate(change);
+    searchCursors.invalidate(change);
   });
   if (typeof unlisten !== "function") throw new Error("Invalid onAccessChange unsubscribe");
   const stop = () => {
-    stopped = true;
     lifecycle.abort(new Error("Graph operations stopped"));
     unlisten();
     cursors.stop();
+    searchCursors.stop();
   };
   const assertActive = () => {
-    if (stopped) throw new Error("Graph operations stopped");
+    lifecycle.signal.throwIfAborted();
   };
   return {
-    runtime: { backend, cursors, resolveScope: options.resolveScope, lifecycle: lifecycle.signal, assertActive },
+    runtime: {
+      backend,
+      cursors,
+      searchCursors,
+      resolveScope: options.resolveScope,
+      lifecycle: lifecycle.signal,
+      assertActive,
+    },
     stop,
   };
 }
@@ -141,10 +151,20 @@ export function createGraphOperations(options: GraphOperationsOptions): Plugin {
       if (!backend) throw new Error("Missing graph.v1");
       const { runtime, stop } = wireRuntime(backend, options, maxCursors);
       ctx.effect(() => stop);
+      const reads = progressiveReads(async (context) => {
+        runtime.assertActive();
+        const signal = AbortSignal.any([runtime.lifecycle, context.signal]);
+        signal.throwIfAborted();
+        const scope = checkedScope(runtime.resolveScope, context);
+        const page = await backend.read(scope, { includeJustifications: true }, signal);
+        signal.throwIfAborted();
+        if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
+        return { snapshot: snapshotOf(page.items), scope, signal };
+      }, runtime.searchCursors);
       const provider: OperationProvider = Object.freeze({
         owner: "graph-operations",
         prefix: "graph",
-        operations: Object.freeze([buildReadOp(runtime), buildApplyOp(runtime, applySchema)]),
+        operations: Object.freeze([buildReadOp(runtime), buildApplyOp(runtime, applySchema), ...reads]),
       });
       ctx.provide(graphOperations, provider);
     },

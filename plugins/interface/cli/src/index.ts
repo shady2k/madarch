@@ -1,7 +1,8 @@
 import { Command, CommanderError } from "commander";
 import type { ExtensionPoint, Logger, Plugin, ServiceToken } from "@madarch/plugin-api";
-import { operations } from "@madarch/contract-operations";
-import type { Operations } from "@madarch/contract-operations";
+import { operations, type Operations } from "@madarch/contract-operations";
+import { addGraphCommands, formatGraph } from "./graph.ts";
+import { agentGuide } from "./guide.ts";
 
 interface CliHealth {
   readonly live: boolean;
@@ -38,10 +39,8 @@ interface ParseSink {
 export const cli: ServiceToken<Cli> = { name: "cli.v1" };
 const CLEANUP_FAILURE_METRIC = "activation.cleanup_failure";
 const HELP_FOOTER = [
-  "",
   "Workflow:",
   "  list -> describe -> invoke (invoke accepts JSON as its second positional argument)",
-  "",
   "Examples:",
   "  madarch status",
   "  madarch list",
@@ -57,7 +56,7 @@ const SAFE_ERRORS = new Set([
   "Aborted",
   "CLI plugin stopped",
 ]);
-const KNOWN_COMMANDS = new Set(["status", "list", "describe", "invoke"]);
+const KNOWN_COMMANDS = new Set(["status", "list", "describe", "invoke", "ls", "grep", "show", "cat", "agent-guide"]);
 const ok = (output: unknown): CliResult => ({ exitCode: 0, output });
 const textOk = (output: string): CliResult => ({ exitCode: 0, format: "text", output });
 const fail = (error: string): CliResult => ({ exitCode: 1, output: { error } });
@@ -98,6 +97,18 @@ function configureIo(program: Command, sink: ParseSink): Command {
   const writeErr = (chunk: string) => (sink.err += chunk);
   return program.exitOverride().showHelpAfterError("(run --help for usage)").configureOutput({ writeOut, writeErr });
 }
+function addAgentCommands(program: Command, runtime: CliRuntime, sink: ParseSink, signal?: AbortSignal) {
+  addGraphCommands(program, async (name, input, json) => {
+    const result = await requireOps(runtime).invoke(name, input, signal);
+    sink.result = json ? ok(result) : textOk(formatGraph(result));
+  });
+  program
+    .command("agent-guide")
+    .description("Print the graph reading guide")
+    .action(() => {
+      sink.result = textOk(agentGuide);
+    });
+}
 function buildProgram(runtime: CliRuntime, sink: ParseSink, signal?: AbortSignal): Command {
   const desc = "Inspect host health and call operations via list -> describe -> invoke";
   const program = configureIo(new Command().name("madarch").description(desc).addHelpText("after", HELP_FOOTER), sink);
@@ -128,6 +139,7 @@ function buildProgram(runtime: CliRuntime, sink: ParseSink, signal?: AbortSignal
     .action(async (name: string, rawJson: string) => {
       sink.result = await handleInvoke(name, rawJson, requireOps(runtime), signal);
     });
+  addAgentCommands(program, runtime, sink, signal);
   return program;
 }
 function mapCommanderError(error: CommanderError, sink: ParseSink): CliResult {

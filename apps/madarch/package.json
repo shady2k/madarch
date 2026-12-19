@@ -30,6 +30,15 @@
     "@madarch/plugin-diagram": "workspace:*",
     "@madarch/plugin-component": "workspace:*",
     "@madarch/plugin-dev-workspace": "workspace:*",
-    "@madarch/plugin-product-management": "workspace:*"
+    "@madarch/plugin-product-management": "workspace:*",
+    "@madarch/plugin-mcp": "workspace:*",
+    "@madarch/plugin-service": "workspace:*",
+    "@madarch/plugin-repository": "workspace:*",
+    "@madarch/plugin-directory": "workspace:*",
+    "@madarch/plugin-file": "workspace:*",
+    "@madarch/plugin-module": "workspace:*",
+    "@madarch/plugin-symbol": "workspace:*",
+    "@madarch/plugin-database": "workspace:*",
+    "@madarch/plugin-table": "workspace:*"
   }
 }

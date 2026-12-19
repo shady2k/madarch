@@ -40,6 +40,11 @@ module.exports = {
     dag("kernel-dag-lifecycle", "lifecycle", "(composition|capabilities|observability|tracing)"),
     dag("kernel-dag-supervisor", "supervisor", "(lifecycle|health|observability)"),
     dag("kernel-dag-activation", "activation", "(lifecycle|health|observability|tracing)"),
+    b(
+      "graph-query-boundary",
+      "^packages/graph-query/",
+      `^(${own("packages/graph-query")}|packages/contracts/(graph|operations)/src/index\\.ts$|${NM}zod($|/))`,
+    ),
     err("plugins-isolated", { path: "^plugins/([^/]+/[^/]+)/" }, { path: "^(packages/kernel/|apps/|plugins/(?!$1/))" }),
     b(
       "plugin-postgres-boundary",
@@ -59,7 +64,7 @@ module.exports = {
     b(
       "plugin-graph-operations-boundary",
       "^plugins/data/graph-operations/",
-      `^(${own("plugins/data/graph-operations")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$|${NM}zod($|/))`,
+      `^(${own("plugins/data/graph-operations")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$|packages/graph-query/src/index\\.ts$|${NM}zod($|/))`,
     ),
     b(
       "plugin-operations-boundary",
@@ -119,7 +124,7 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph)|data/graph|data/graph-operations|platform/operations|interface/(cli|web)|nav/sidebar|view/(home|collection|object-page|relations)|renderer/(markdown|mermaid|likec4|archify)|entity/(task|requirement|use-case|milestone|adr|diagram|component)|preset/(dev-workspace|product-management))/src/index\\.ts$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph)|data/graph|data/graph-operations|platform/operations|interface/(cli|web|mcp)|nav/sidebar|view/(home|collection|object-page|relations)|renderer/(markdown|mermaid|likec4|archify)|entity/(task|requirement|use-case|milestone|adr|diagram|component|service|repository|directory|file|module|symbol|database|table)|preset/(dev-workspace|product-management))/src/index\\.ts$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(

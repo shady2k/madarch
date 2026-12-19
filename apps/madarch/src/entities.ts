@@ -16,6 +16,7 @@ import {
 import { createEntityRequirement, entityRequirement } from "@madarch/plugin-requirement";
 import { createEntityTask, entityTask } from "@madarch/plugin-task";
 import { createEntityUseCase, entityUseCase } from "@madarch/plugin-use-case";
+import { buildCodeWiring } from "./code-entities.ts";
 import type { Host } from "./host.ts";
 import type { MemoryGraphSeed } from "./memory-graph.ts";
 
@@ -86,11 +87,12 @@ export function buildEntityWiring(
     template === "dev-workspace"
       ? { token: devWorkspace, owner: "dev-workspace", prefix: "dev" }
       : { token: productManagement, owner: "product-management", prefix: "template" };
-  const providers = [...entityProviders, presetProvider];
+  const code = buildCodeWiring(opts);
+  const providers = [...entityProviders, ...code.providers, presetProvider];
   return {
-    plugins: [...entityPlugins, presetPlugin],
+    plugins: [...entityPlugins, ...code.plugins, presetPlugin],
     providers,
-    grants: preset.grants,
+    grants: { ...preset.grants, ...code.grants },
     opReads: providers.map(({ token }) => token.name),
   };
 }

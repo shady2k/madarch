@@ -66,16 +66,24 @@ async function checkInitializeAndList(withMcp: WithMcp, host: ReturnType<typeof 
   assert.equal(await withMcp((a) => a.handle({ jsonrpc: "2.0", method: "notifications/initialized" })), undefined);
   assert.deepEqual((await rpc(withMcp, 2, "ping"))?.result, {});
   const names = toolNames(await rpc(withMcp, 3, "tools/list"));
-  assert.ok(names.includes("task.list") && names.includes("adr.list") && !names.includes("task.create"));
+  assert.deepEqual(names, ["operations.list", "operations.describe", "operations.invoke"]);
+  const listed = await rpc(withMcp, 4, "tools/call", { name: "operations.list" });
+  assert.deepEqual((listed?.result as { structuredContent: unknown }).structuredContent, {
+    operations: await withMcp((a) => a.list()),
+  });
   host.revokeAll();
-  assert.deepEqual(toolNames(await rpc(withMcp, 4, "tools/list")), []);
+  assert.deepEqual(toolNames(await rpc(withMcp, 5, "tools/list")), names);
+  assert.deepEqual(await withMcp((a) => a.list()), []);
 }
 
 async function checkDelegation(withMcp: WithMcp, host: ReturnType<typeof createTestHost>): Promise<void> {
   assert.ok((await withMcp((a) => a.list())).includes("dev.seed"));
   assert.equal((await withMcp((a) => a.describe("task.list")))?.owner, "task");
   assert.equal((await withMcp((a) => a.describe("adr.list")))?.owner, "adr");
-  const seeded = await rpc(withMcp, "c1", "tools/call", { name: "dev.seed", arguments: { requestId: "s1" } });
+  const seeded = await rpc(withMcp, "c1", "tools/call", {
+    name: "operations.invoke",
+    arguments: { name: "dev.seed", input: { requestId: "s1" } },
+  });
   assert.equal((seeded?.result as { isError?: boolean }).isError, undefined);
   const req = JSON.stringify({
     jsonrpc: "2.0",

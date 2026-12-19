@@ -9,6 +9,7 @@
     "packages/kernel",
     "packages/plugin-api",
     "packages/entity-runtime",
+    "packages/graph-query",
     "packages/contracts/*",
     "plugins/*/*",
     "apps/madarch"

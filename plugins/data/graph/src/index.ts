@@ -145,7 +145,7 @@ function createBackend(storage: GraphStorage): Graph {
       const at = query.asOf === undefined ? Date.now() : Date.parse(query.asOf);
       const visible = items
         .filter((i) => Date.parse(i.validFrom) <= at && (i.revokedAt === undefined || Date.parse(i.revokedAt) > at))
-        .map(unwrapItem);
+        .map((item) => (query.includeJustifications ? item : unwrapItem(item)));
       return paginate(cursors, scope, query, visible);
     },
   };

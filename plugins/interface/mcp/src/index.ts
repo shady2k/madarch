@@ -22,10 +22,6 @@ export const mcp: ServiceToken<McpAdapter> = { name: "mcp.v1" };
 const DEFAULT_SERVER_NAME = "madarch-mcp";
 const DEFAULT_SERVER_VERSION = "0.1.0";
 
-function combineSignal(lifecycle: AbortSignal, signal?: AbortSignal): AbortSignal {
-  return signal ? AbortSignal.any([lifecycle, signal]) : lifecycle;
-}
-
 function makeAdapter(ops: Operations, meta: { name: string; version: string }, lifecycle: AbortSignal): McpAdapter {
   const assertActive = () => {
     if (lifecycle.aborted) throw new Error("MCP adapter stopped");
@@ -42,7 +38,7 @@ function makeAdapter(ops: Operations, meta: { name: string; version: string }, l
     },
     invoke: (name: string, input: unknown, signal?: AbortSignal) => {
       assertActive();
-      const combined = combineSignal(lifecycle, signal);
+      const combined = AbortSignal.any(signal ? [lifecycle, signal] : [lifecycle]);
       combined.throwIfAborted();
       return ops.invoke(name, input, combined);
     },

@@ -1,3 +1,4 @@
+import * as StoragePolicy from "./storage-policy.ts";
 import ts from "typescript";
 import * as P from "./policy.ts";
 import * as S from "./scan.ts";
@@ -52,7 +53,9 @@ const isSqlKey = (k: string | null): boolean => Boolean(k && /^sql$/i.test(k));
 const matchesResolved = (c: Ctx, spec: string, res: string | null): boolean =>
   res === S.resolveSpec(c.root, c.sf.fileName, spec, c.canonOpts);
 function isAllowedStorageImport(c: Ctx, n: ts.Node, spec: string, res: string | null): boolean {
-  return ts.isImportDeclaration(n) && matchesResolved(c, spec, res) && P.isStorageSpecAllowed(c.pkgDir, spec);
+  return (
+    ts.isImportDeclaration(n) && matchesResolved(c, spec, res) && StoragePolicy.isStorageSpecAllowed(c.pkgDir, spec)
+  );
 }
 function flattenPlus(n: ts.BinaryExpression): string | null {
   const [l, r] = [flattenStr(n.left), flattenStr(n.right)];
@@ -73,7 +76,7 @@ function checkStorage(c: Ctx, n: ts.Node): void {
   if (!ts.isStringLiteral(n.moduleSpecifier)) return;
   const spec = n.moduleSpecifier.text;
   const res = S.resolveSpec(c.root, c.sf.fileName, spec, c.opts);
-  if (P.isStorageRef(spec, res) && !isAllowedStorageImport(c, n, spec, res))
+  if (StoragePolicy.isStorageRef(spec, res) && !isAllowedStorageImport(c, n, spec, res))
     S.add(c.out, "G3/no-storage-dep", c.sf.fileName, S.lineOf(c.sf, n.getStart(c.sf)), spec);
 }
 const bindKey = (el: ts.BindingElement): string | null =>
