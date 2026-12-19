@@ -10,6 +10,7 @@ interface KernelHealth {
 }
 interface KernelOptions {
   plugins?: readonly Plugin[];
+  watchdog?: { failure: Promise<unknown>; plugin: Plugin; wait: (delay: number) => Promise<void>; limit: number };
 }
 interface Kernel {
   start(): Promise<void>;
@@ -17,7 +18,7 @@ interface Kernel {
   health(): KernelHealth;
   replace(plugin: Plugin): Promise<void>;
   recover(plugin: Plugin, wait: (delay: number) => Promise<void>, limit: number): Promise<void>;
-  recovery(): { recovering: boolean; failures: number };
+  recovery(): { recovering: boolean; failures: number; error?: unknown };
   use<T, R>(token: ServiceToken<T>, operation: (service: T) => R | Promise<R>): Promise<R>;
   observability: ReturnType<typeof observability>;
 }
@@ -42,6 +43,10 @@ export function createKernel(options: KernelOptions = {}): Kernel {
     async start() {
       await activation.start(plugins);
       started = true;
+      if (options.watchdog) {
+        const { failure, plugin, wait, limit } = options.watchdog;
+        supervisor.watch(failure, plugin, wait, limit);
+      }
     },
     async stop() {
       live = false;

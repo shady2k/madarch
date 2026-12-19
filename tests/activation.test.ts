@@ -96,7 +96,11 @@ void test("replacement drains a pinned request while publishing the new generati
   });
   await entered.promise;
   const replacement = kernel.replace(provider(2));
-  await Promise.resolve();
+  let current = 1;
+  for (let turn = 0; turn < 100 && current === 1; turn++) {
+    current = await kernel.use<number, number>(token, (value) => value);
+  }
+  assert.equal(current, 2);
   release.resolve();
   assert.equal(await old, 1);
   await replacement;

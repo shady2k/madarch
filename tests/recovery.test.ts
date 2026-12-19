@@ -6,6 +6,45 @@ import type { Plugin } from "../packages/plugin-api/src/index.ts";
 function plugin(setup: Plugin["setup"]): Plugin {
   return { manifest: { id: "one", requires: [], provides: [] }, setup };
 }
+void test("watchdog recovers automatically on a failure signal", async () => {
+  let fail = () => {};
+  const failure = new Promise<void>((resolve) => {
+    fail = resolve;
+  });
+  let waitEntered = () => {};
+  const entered = new Promise<void>((resolve) => {
+    waitEntered = resolve;
+  });
+  let resume = () => {};
+  const barrier = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  let restarted = () => {};
+  const done = new Promise<void>((resolve) => {
+    restarted = resolve;
+  });
+  const kernel = createKernel({
+    plugins: [plugin(() => {})],
+    watchdog: {
+      failure,
+      plugin: plugin(() => {
+        restarted();
+      }),
+      wait: () => {
+        waitEntered();
+        return barrier;
+      },
+      limit: 2,
+    },
+  });
+  await kernel.start();
+  fail();
+  await entered;
+  assert.equal(kernel.recovery().recovering, true);
+  resume();
+  await done;
+  await kernel.stop();
+});
 void test("recovery reports active state and succeeds within budget", async () => {
   const kernel = createKernel({ plugins: [plugin(() => {})] });
   await kernel.start();
