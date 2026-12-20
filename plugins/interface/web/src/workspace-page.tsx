@@ -95,7 +95,7 @@ function DeclarativeNode({
 }): ReactElement {
   const bound = useBinding(node, env);
   if (depth > MAX_COMPOSE_DEPTH || active.has(node.instanceId)) {
-    return renderNodeError(node, "Component nesting limit reached.");
+    return renderNodeError(node, t("nesting-limit"));
   }
   return <BoundNodeView node={node} env={env} depth={depth} active={active} bound={bound} />;
 }

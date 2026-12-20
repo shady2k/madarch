@@ -5,7 +5,7 @@ export const i18nPluginSpecs = (UI: string) =>
     [
       I18N,
       "@madarch/contract-i18n",
-      "LanguageCode,Dictionary,Dictionaries,Values,Localization,installLocalization,localization,messages,enumLabel,translateDefault",
+      "LanguageCode,Dictionary,Dictionaries,Values,Localization,installLocalization,localization,messages,enumLabel,translateDefault,isLocaleOverlay",
       "",
     ],
     ["plugins/platform/i18n", "@madarch/plugin-i18n", "localizationEntry", I18N, { i18next: "25.8.18" }],
@@ -13,7 +13,7 @@ export const i18nPluginSpecs = (UI: string) =>
       "plugins/ui/language-switcher",
       "@madarch/plugin-language-switcher",
       "createLanguageSwitcher,languageSwitcherUi",
-      UI + ",packages/ui-primitives",
+      UI,
       { react: "19.3.0" },
     ],
   ] as const;

@@ -1,10 +1,15 @@
 import { t } from "./messages.ts";
-import { useMemo, useState, type ReactElement, type SyntheticEvent } from "react";
-import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
-import { Button, ChoiceMenu, Form, Paragraph, Stack, type ChoiceMenuOption } from "@madarch/ui-primitives";
-
+import { useMemo, useState, type ReactElement } from "react";
+import type {
+  UiButtonProps,
+  UiChoiceMenuOption,
+  UiChoiceMenuProps,
+  UiComponentContext,
+  UiComponentNode,
+  UiFormProps,
+  UiInputProps,
+} from "@madarch/contract-ui";
 import { CardSlot } from "./slot-host.tsx";
-import { WorkspaceNameInput } from "./workspace-name.tsx";
 
 export interface WorkspaceSummary {
   readonly id: string;
@@ -21,28 +26,41 @@ interface CardBase {
   readonly context: UiComponentContext;
 }
 
-function BlankForm({ busy, onRun, context }: CardBase): ReactElement {
-  const [name, setName] = useState(t("my-workspace"));
-  const submit = (event: SyntheticEvent) => {
+function useCreateSubmit(c: UiComponentContext, onRun: CardBase["onRun"], payload: () => Record<string, unknown>) {
+  return (event: { preventDefault: () => void }) => {
     event.preventDefault();
     onRun(async () => {
-      await context.invoke("workspace.create", { name: name.trim() || t("my-workspace") }, context.signal);
-      context.reload?.();
+      await c.invoke("workspace.create", payload(), c.signal);
+      c.reload?.();
     });
   };
+}
+
+function BlankForm({ busy, onRun, context }: CardBase): ReactElement {
+  const [name, setName] = useState(t("my-workspace"));
+  const Form = context.component<UiFormProps>("ui.form");
+  const Input = context.component<UiInputProps>("ui.input");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const submit = useCreateSubmit(context, onRun, () => ({ name: name.trim() || t("my-workspace") }));
   return (
     <Form onSubmit={submit}>
-      <Stack gap={1}>
-        <WorkspaceNameInput name={name} setName={setName} />
+      <div className="flex flex-col gap-1">
+        <Input
+          placeholder={t("workspace-name")}
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+          }}
+        />
         <Button type="submit" variant="default" size="default" fit disabled={busy} disabledReason={t("working")}>
           {t("from-scratch")}
         </Button>
-      </Stack>
+      </div>
     </Form>
   );
 }
 
-export function BlankWorkspaceCard({ busy, onRun, context }: CardBase): ReactElement {
+export function BlankWorkspaceCard(props: CardBase): ReactElement {
   const node = useMemo<UiComponentNode>(
     () => ({
       componentId: "ui.card",
@@ -50,71 +68,7 @@ export function BlankWorkspaceCard({ busy, onRun, context }: CardBase): ReactEle
       props: {
         title: t("from-scratch"),
         description: t("an-empty-workspace-with-no-preset-entities"),
-        content: <BlankForm busy={busy} onRun={onRun} context={context} />,
-      },
-    }),
-    [busy, onRun, context],
-  );
-  return <CardSlot context={context} node={node} />;
-}
-
-function templateOptions(templates: readonly TemplateSummary[]): ChoiceMenuOption[] {
-  return templates.map((t) => ({
-    value: t.id,
-    label: t.description ? `${t.title} — ${t.description}` : t.title,
-  }));
-}
-
-function TemplateForm({
-  templates,
-  busy,
-  onRun,
-  context,
-}: CardBase & { readonly templates: readonly TemplateSummary[] }) {
-  const [templateId, setTemplateId] = useState(() => templates[0]?.id ?? "");
-  const [name, setName] = useState(() => templates[0]?.title ?? t("workspace"));
-  const options = templateOptions(templates);
-  const submit = (event: SyntheticEvent) => {
-    event.preventDefault();
-    onRun(async () => {
-      const payload = { name: name.trim() || t("workspace"), template: templateId };
-      await context.invoke("workspace.create", payload, context.signal);
-      context.reload?.();
-    });
-  };
-  return (
-    <Form onSubmit={submit}>
-      <Stack gap={1}>
-        <ChoiceMenu
-          label={t("template")}
-          value={templateId}
-          options={options}
-          onChange={setTemplateId}
-          className="w-full"
-        />
-        <WorkspaceNameInput name={name} setName={setName} />
-        <Button type="submit" variant="default" size="default" fit disabled={busy} disabledReason={t("working")}>
-          {t("create-from-template")}
-        </Button>
-      </Stack>
-    </Form>
-  );
-}
-
-export function TemplateWorkspaceCard(
-  props: CardBase & { readonly templates: readonly TemplateSummary[] },
-): ReactElement {
-  const node = useMemo<UiComponentNode>(
-    () => ({
-      componentId: "ui.card",
-      instanceId: "onboarding-template",
-      props: {
-        title: t("from-template"),
-        content: props.templates.length ? (
-          <TemplateForm {...props} />
-        ) : (
-          <Paragraph className="text-small text-muted">{t("no-templates-found")}</Paragraph>
-        ),
+        content: <BlankForm {...props} />,
       },
     }),
     [props],
@@ -122,7 +76,72 @@ export function TemplateWorkspaceCard(
   return <CardSlot context={props.context} node={node} />;
 }
 
+const toOpts = (list: readonly TemplateSummary[]): UiChoiceMenuOption[] =>
+  list.map((t) => ({ value: t.id, label: t.description ? `${t.title} — ${t.description}` : t.title }));
+
+type TemplateProps = CardBase & { readonly templates: readonly TemplateSummary[] };
+
+function TemplateForm({ templates, busy, onRun, context }: TemplateProps) {
+  const [templateId, setTemplateId] = useState(() => templates[0]?.id ?? "");
+  const [name, setName] = useState(() => templates[0]?.title ?? t("workspace"));
+  const Form = context.component<UiFormProps>("ui.form");
+  const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  const Input = context.component<UiInputProps>("ui.input");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const submit = useCreateSubmit(context, onRun, () => ({
+    name: name.trim() || t("workspace"),
+    template: templateId,
+  }));
+  return (
+    <Form onSubmit={submit}>
+      <div className="flex flex-col gap-1">
+        <ChoiceMenu
+          label={t("template")}
+          value={templateId}
+          options={toOpts(templates)}
+          onChange={setTemplateId}
+          className="w-full"
+        />
+        <Input
+          placeholder={t("workspace-name")}
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+          }}
+        />
+        <Button type="submit" variant="default" size="default" fit disabled={busy} disabledReason={t("working")}>
+          {t("create-from-template")}
+        </Button>
+      </div>
+    </Form>
+  );
+}
+
+export function TemplateWorkspaceCard(props: TemplateProps): ReactElement {
+  const content = props.templates.length ? (
+    <TemplateForm {...props} />
+  ) : (
+    <p className="m-0 text-small text-muted">{t("no-templates-found")}</p>
+  );
+  const node = useMemo<UiComponentNode>(
+    () => ({
+      componentId: "ui.card",
+      instanceId: "onboarding-template",
+      props: { title: t("from-template"), content },
+    }),
+    [content],
+  );
+  return <CardSlot context={props.context} node={node} />;
+}
+
 function WorkspaceButton({ ws, busy, onRun, context }: CardBase & { readonly ws: WorkspaceSummary }): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const open = () => {
+    onRun(async () => {
+      await context.invoke("workspace.open", { workspaceId: ws.id }, context.signal);
+      context.reload?.();
+    });
+  };
   return (
     <Button
       type="button"
@@ -131,42 +150,29 @@ function WorkspaceButton({ ws, busy, onRun, context }: CardBase & { readonly ws:
       fit
       disabled={busy}
       disabledReason={t("working")}
-      onClick={() => {
-        onRun(async () => {
-          await context.invoke("workspace.open", { workspaceId: ws.id }, context.signal);
-          context.reload?.();
-        });
-      }}
+      onClick={open}
     >
       {t("open-name", { name: ws.name })}
     </Button>
   );
 }
 
-export function ExistingWorkspacesCard({
-  workspaces,
-  busy,
-  onRun,
-  context,
-}: CardBase & { readonly workspaces: readonly WorkspaceSummary[] }): ReactElement {
-  const node = useMemo<UiComponentNode>(
-    () => ({
-      componentId: "ui.card",
-      instanceId: "onboarding-existing",
-      props: {
-        title: t("open-existing-workspace"),
-        content: !workspaces.length ? (
-          <Paragraph className="text-small text-muted">{t("no-saved-workspaces-yet")}</Paragraph>
-        ) : (
-          <Stack gap={1}>
-            {workspaces.map((ws) => (
-              <WorkspaceButton key={ws.id} ws={ws} busy={busy} onRun={onRun} context={context} />
-            ))}
-          </Stack>
-        ),
-      },
-    }),
-    [workspaces, busy, onRun, context],
+export function ExistingWorkspacesCard(
+  props: CardBase & { readonly workspaces: readonly WorkspaceSummary[] },
+): ReactElement {
+  const content = !props.workspaces.length ? (
+    <p className="m-0 text-small text-muted">{t("no-saved-workspaces-yet")}</p>
+  ) : (
+    <div className="flex flex-col gap-1">
+      {props.workspaces.map((ws) => (
+        <WorkspaceButton key={ws.id} ws={ws} busy={props.busy} onRun={props.onRun} context={props.context} />
+      ))}
+    </div>
   );
-  return <CardSlot context={context} node={node} />;
+  const node: UiComponentNode = {
+    componentId: "ui.card",
+    instanceId: "onboarding-existing",
+    props: { title: t("open-existing-workspace"), content },
+  };
+  return <CardSlot context={props.context} node={node} />;
 }

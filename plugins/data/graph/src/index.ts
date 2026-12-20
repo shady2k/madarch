@@ -1,163 +1,163 @@
 import type { Plugin } from "@madarch/plugin-api";
-import { graph, graphStorage } from "@madarch/contract-graph";
-import type {
-  Change,
-  Graph,
-  GraphStorage,
-  Justification,
-  Page,
-  Query,
-  Scope,
-  SupportChange,
-} from "@madarch/contract-graph";
+import { graph, graphStorage, type Graph, type GraphStorage } from "@madarch/contract-graph";
+import type { Change, Justification, Page, Query, Scope, SupportChange } from "@madarch/contract-graph";
 type GraphAction =
   | SupportChange
-  | { readonly action: "upsert"; readonly id: string; readonly fact: unknown; readonly validFrom: string };
+  | (Omit<Extract<SupportChange, { action: "support" }>, "action"> & { action: "upsert" });
 type CursorEntry = { readonly scopeKey: string; readonly offset: number };
-const SUPPORT_KEYS = new Set(["id", "fact", "validFrom"]);
-const REVOKE_KEYS = new Set(["id", "revokedAt"]);
-const RECORD_EPOCH = "1970-01-01T00:00:00.000Z";
+type Fact = { kind?: unknown; value?: Record<string, unknown> } | null;
+type FieldSpec = NonNullable<Query["nodeFields"]>[number];
+const [SUPPORT_KEYS, REVOKE_KEYS] = [new Set(["id", "fact", "validFrom"]), new Set(["id", "revokedAt"])];
+const EPOCH = "1970-01-01T00:00:00.000Z";
 const rolledBack = (msg: string): Error => Object.assign(new Error(msg), { outcome: "rolled_back" as const });
-const cmpKey = ([a]: [string, unknown], [b]: [string, unknown]): number => (a < b ? -1 : a > b ? 1 : 0);
-function canonicalize(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map((v) => (v === undefined ? "null" : canonicalize(v))).join(",")}]`;
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  const pairs = Object.entries(value as Record<string, unknown>)
-    .filter(([, v]) => v !== undefined)
-    .sort(cmpKey)
-    .map(([k, v]) => `${JSON.stringify(k)}:${canonicalize(v)}`);
-  return `{${pairs.join(",")}}`;
+const isStr = (x: unknown): x is string => typeof x === "string";
+const norm = (v: string, ic?: boolean) => (ic ? v.trim().toLowerCase() : v.trim());
+function canonicalize(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map((x) => (x === undefined ? "null" : canonicalize(x))).join(",")}]`;
+  if (v === null || typeof v !== "object") return JSON.stringify(v);
+  const fields = v as Record<string, unknown>;
+  const keys = Object.keys(fields)
+    .sort()
+    .filter((k) => fields[k] !== undefined);
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalize(fields[k])}`).join(",")}}`;
 }
-function asRecord(value: unknown, allowed?: ReadonlySet<string>): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) throw rolledBack("Invalid justification");
-  const record = value as Record<string, unknown>;
-  if (allowed) for (const key of Object.keys(record)) if (!allowed.has(key)) throw rolledBack("Invalid justification");
-  return record;
+function asRecord(v: unknown, allowed?: ReadonlySet<string>): Record<string, unknown> {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) throw rolledBack("Invalid justification");
+  if (allowed && Object.keys(v).some((k) => !allowed.has(k))) throw rolledBack("Invalid justification");
+  return v as Record<string, unknown>;
 }
-const requireDate = (v: unknown): string => {
-  if (typeof v !== "string" || !Number.isFinite(Date.parse(v))) throw rolledBack("Invalid justification");
+function reqString(v: unknown, check: (s: string) => boolean = Boolean): string {
+  if (!isStr(v) || !check(v)) throw rolledBack("Invalid justification");
   return v;
-};
-const requireId = (v: unknown): string => {
-  if (typeof v !== "string" || v.length === 0) throw rolledBack("Invalid justification");
-  return v;
-};
-function parseChange(change: Change): GraphAction {
-  if (change.kind === "support") {
-    const rec = asRecord(change.value, SUPPORT_KEYS);
-    if (rec.fact === undefined) throw rolledBack("Missing fact");
-    return { action: "support", id: requireId(rec.id), fact: rec.fact, validFrom: requireDate(rec.validFrom) };
+}
+const reqDate = (v: unknown) => reqString(v, (s) => Number.isFinite(Date.parse(s)));
+function parseChange(c: Change): GraphAction {
+  if (c.kind === "support") {
+    const r = asRecord(c.value, SUPPORT_KEYS);
+    if (r.fact === undefined) throw rolledBack("Missing fact");
+    return { action: "support", id: reqString(r.id), fact: r.fact, validFrom: reqDate(r.validFrom) };
   }
-  if (change.kind === "revoke") {
-    const rec = asRecord(change.value, REVOKE_KEYS);
-    return { action: "revoke", id: requireId(rec.id), revokedAt: requireDate(rec.revokedAt) };
+  if (c.kind === "revoke") {
+    const r = asRecord(c.value, REVOKE_KEYS);
+    return { action: "revoke", id: reqString(r.id), revokedAt: reqDate(r.revokedAt) };
   }
-  if (change.kind === "node" || change.kind === "edge") {
-    const id = `${change.kind}:${requireId(asRecord(change.value).id)}`;
-    return { action: "upsert", id, fact: { kind: change.kind, value: change.value }, validFrom: RECORD_EPOCH };
+  if (c.kind === "node" || c.kind === "edge") {
+    const id = `${c.kind}:${reqString(asRecord(c.value).id)}`;
+    return { action: "upsert", id, fact: { kind: c.kind, value: c.value }, validFrom: EPOCH };
   }
   throw rolledBack("Unsupported graph change");
 }
-function applyOne(state: Map<string, Justification>, change: GraphAction): Justification {
-  if (change.action === "support" && state.has(change.id)) throw rolledBack("Support already exists");
-  if (change.action !== "revoke") return { id: change.id, fact: change.fact, validFrom: change.validFrom };
-  const prev = state.get(change.id);
-  if (!prev || prev.revokedAt || Date.parse(change.revokedAt) < Date.parse(prev.validFrom))
+function applyOne(state: Map<string, Justification>, c: GraphAction): Justification {
+  if (c.action === "support" && state.has(c.id)) throw rolledBack("Support already exists");
+  if (c.action !== "revoke") return { id: c.id, fact: c.fact, validFrom: c.validFrom };
+  const prev = state.get(c.id);
+  if (!prev || prev.revokedAt || Date.parse(c.revokedAt) < Date.parse(prev.validFrom))
     throw rolledBack("Invalid retraction");
-  return { ...prev, revokedAt: change.revokedAt };
+  return { ...prev, revokedAt: c.revokedAt };
 }
-function applyChanges(existing: readonly Justification[], changes: readonly GraphAction[]): Justification[] {
-  const state = new Map(existing.map((entry) => [entry.id, entry]));
-  const dirty = new Map<string, Justification>();
-  for (const change of changes) {
-    const next = applyOne(state, change);
-    state.set(change.id, next);
-    dirty.set(change.id, next);
-  }
-  return [...dirty.values()];
+function applyChanges(existing: readonly Justification[], cs: readonly GraphAction[]): Justification[] {
+  const state = new Map(existing.map((e) => [e.id, e]));
+  for (const c of cs) state.set(c.id, applyOne(state, c));
+  return [...new Set(cs.map((c) => state.get(c.id)))].filter((row) => row !== undefined);
 }
-const validateScope = (scope: Scope): void => {
-  if (!scope.graphId || !scope.subject || !scope.revision) throw rolledBack("Invalid graph scope");
-};
-const unwrapItem = (i: Justification): unknown => (i.id.startsWith("node:") || i.id.startsWith("edge:") ? i.fact : i);
-function isTypedNode(item: Justification, type: string): boolean {
-  const fact = unwrapItem(item) as { kind?: unknown; value?: { entityType?: unknown } } | null;
-  return fact?.kind === "node" && fact.value?.entityType === type;
+const badField = (p?: FieldSpec) =>
+  !p?.field || !isStr(p.field) || !isStr(p.value) || !(p.ignoreCase === undefined || typeof p.ignoreCase === "boolean");
+const badFields = (fs: unknown) => fs !== undefined && (!Array.isArray(fs) || fs.some(badField));
+function checkScope({ graphId, subject, revision }: Scope): void {
+  if (!(graphId && subject && revision)) throw rolledBack("Invalid graph scope");
 }
-async function readRows(st: GraphStorage, sc: Scope, { ids, nodeType }: Query, sig: AbortSignal) {
-  if (ids === undefined) {
-    if (nodeType !== undefined && st.readNodes) return st.readNodes(sc, nodeType, sig);
-    return st.read(sc, sig);
-  }
-  if (!Array.isArray(ids) || ids.some((id) => !id || typeof id !== "string")) throw new Error("Invalid ids");
+const isVisible = ({ validFrom, revokedAt }: Justification, at: number) =>
+  Date.parse(validFrom) <= at && (revokedAt === undefined || Date.parse(revokedAt) > at);
+const unwrap = (i: Justification): unknown => (i.id.startsWith("node:") || i.id.startsWith("edge:") ? i.fact : i);
+const mNode = (f: Fact, t?: string) => t === undefined || (f?.kind === "node" && f.value?.entityType === t);
+const mEdge = (f: Fact, i?: string) => !i || (f?.kind === "edge" && (f.value?.fromId === i || f.value?.toId === i));
+const mOne = (v: unknown, p: FieldSpec) => isStr(v) && norm(v, p.ignoreCase) === norm(p.value, p.ignoreCase);
+const mFields = (f: Fact, fs?: Query["nodeFields"]) =>
+  !fs || (f?.kind === "node" && fs.every((p) => mOne(f.value?.[p.field], p)));
+function checkQuery(q: Query): void {
+  if (q.asOf !== undefined && !Number.isFinite(Date.parse(q.asOf))) throw new Error("Invalid asOf");
+  if (q.edgeEndpointId !== undefined && (!q.edgeEndpointId || !isStr(q.edgeEndpointId)))
+    throw new Error("Invalid edgeEndpointId");
+  if (badFields(q.nodeFields)) throw new Error("Invalid nodeFields");
+}
+function readByIds(st: GraphStorage, sc: Scope, ids: readonly string[], sig: AbortSignal) {
+  if (!Array.isArray(ids) || ids.some((id) => !id || !isStr(id))) throw new Error("Invalid ids");
   const u = [...new Set(ids)];
-  if (!u.length) return [];
-  return st.getByIds ? st.getByIds(sc, u, sig) : (await st.read(sc, sig)).filter((i) => u.includes(i.id));
+  if (!u.length) return Promise.resolve([]);
+  return st.getByIds ? st.getByIds(sc, u, sig) : st.read(sc, sig).then((rs) => rs.filter((i) => u.includes(i.id)));
 }
-function resolveOffset(cursors: Map<string, CursorEntry>, scopeKey: string, cursor?: string): number {
-  if (cursor === undefined) return 0;
-  const saved = cursors.get(cursor);
-  cursors.delete(cursor);
-  if (!saved || saved.scopeKey !== scopeKey) throw new Error("Invalid cursor");
-  return saved.offset;
+function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
+  if (q.ids !== undefined) return readByIds(st, sc, q.ids, sig);
+  if (q.edgeEndpointId !== undefined && st.readEdges) return st.readEdges(sc, q.edgeEndpointId, sig);
+  if (q.nodeType !== undefined && st.readNodes) return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
+  return st.read(sc, sig);
 }
-function paginate(cursors: Map<string, CursorEntry>, scope: Scope, query: Query, rows: readonly unknown[]): Page {
-  const { limit, cursor } = query;
-  if (limit !== undefined && (!Number.isInteger(limit) || limit <= 0)) throw new Error("Invalid limit");
-  const scopeKey = JSON.stringify([scope.graphId, scope.subject, scope.revision, query.nodeType]);
-  const offset = resolveOffset(cursors, scopeKey, cursor);
-  const end = limit === undefined ? rows.length : offset + limit;
-  const items = offset === 0 && end >= rows.length ? rows : rows.slice(offset, end);
+function resolveOffset(cs: Map<string, CursorEntry>, key: string, cur?: string): number {
+  if (cur === undefined) return 0;
+  const saved = cs.get(cur);
+  cs.delete(cur);
+  if (saved?.scopeKey === key) return saved.offset;
+  throw new Error("Invalid cursor");
+}
+function paginate(cs: Map<string, CursorEntry>, sc: Scope, q: Query, rows: readonly unknown[]): Page {
+  if (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit <= 0)) throw new Error("Invalid limit");
+  const key = JSON.stringify([sc.graphId, sc.subject, sc.revision, q.nodeType, q.edgeEndpointId, q.nodeFields]);
+  const off = resolveOffset(cs, key, q.cursor);
+  const end = q.limit === undefined ? rows.length : off + q.limit;
+  const items = off === 0 && end >= rows.length ? rows : rows.slice(off, end);
   if (end >= rows.length) return { items };
-  const token = crypto.randomUUID();
-  cursors.set(token, { scopeKey, offset: end });
-  return { items, cursor: token };
+  const cursor = crypto.randomUUID();
+  cs.set(cursor, { scopeKey: key, offset: end });
+  return { items, cursor };
 }
-function createBackend(storage: GraphStorage): Graph {
-  const cursors = new Map<string, CursorEntry>();
+const matchAll = (i: Justification, q: Query) => {
+  const f = unwrap(i) as Fact;
+  return mNode(f, q.nodeType) && mEdge(f, q.edgeEndpointId) && mFields(f, q.nodeFields);
+};
+function createBackend(st: GraphStorage): Graph {
+  const cs = new Map<string, CursorEntry>();
   return {
-    async apply(scope, requestId, changes, signal) {
-      validateScope(scope);
-      if (!requestId) throw rolledBack("Invalid graph request");
-      if (signal.aborted) return { outcome: "rolled_back" };
-      const parsed = changes.map(parseChange);
-      const payload = canonicalize(parsed);
-      const ids = [...new Set(parsed.map((c) => c.id))];
-      return storage.transaction(scope, signal, async (tx) => {
-        const prior = await tx.receipt(requestId);
-        if (prior !== undefined) {
-          if (prior !== payload) throw rolledBack("request conflict");
-          return;
-        }
-        const updated = applyChanges(ids.length > 0 ? await tx.getByIds(ids) : [], parsed);
-        signal.throwIfAborted();
-        if (updated.length > 0) await tx.upsert(updated);
-        await tx.record(requestId, payload);
-      });
-    },
-    async read(scope, query, signal): Promise<Page> {
-      signal.throwIfAborted();
-      validateScope(scope);
-      if (query.asOf !== undefined && !Number.isFinite(Date.parse(query.asOf))) throw new Error("Invalid asOf");
-      const items = await readRows(storage, scope, query, signal);
-      signal.throwIfAborted();
-      const at = query.asOf === undefined ? Date.now() : Date.parse(query.asOf);
-      const visible = items
-        .filter((i) => Date.parse(i.validFrom) <= at && (i.revokedAt === undefined || Date.parse(i.revokedAt) > at))
-        .filter((i) => query.nodeType === undefined || isTypedNode(i, query.nodeType))
-        .map((item) => (query.includeJustifications ? item : unwrapItem(item)));
-      const page = paginate(cursors, scope, query, visible);
+    async read(sc, q, sig) {
+      sig.throwIfAborted();
+      checkScope(sc);
+      checkQuery(q);
+      const items = await readRows(st, sc, q, sig);
+      sig.throwIfAborted();
+      const at = q.asOf === undefined ? Date.now() : Date.parse(q.asOf);
+      const vis = items.filter((i) => isVisible(i, at) && matchAll(i, q));
+      const page = paginate(cs, sc, q, q.includeJustifications ? vis : vis.map(unwrap));
       return Object.isFrozen(items) ? structuredClone(page) : page;
     },
-  };
-}
-export function createGraph(): Plugin {
-  return {
-    manifest: { id: "system.graph", requires: [graphStorage.name], provides: [graph.name] },
-    setup(ctx) {
-      const store = ctx.get(graphStorage);
-      if (!store) throw new Error("Graph storage service unavailable");
-      ctx.provide(graph, createBackend(store));
+    async countNodes(sc, types, at, sig) {
+      checkScope(sc);
+      sig.throwIfAborted();
+      const counts = await st.countNodes?.(sc, types, at, sig);
+      sig.throwIfAborted();
+      return counts;
+    },
+    async apply(sc, reqId, changes, sig) {
+      checkScope(sc);
+      if (!reqId) throw rolledBack("Invalid graph request");
+      if (sig.aborted) return { outcome: "rolled_back" };
+      const parsed = changes.map(parseChange);
+      const [payload, ids] = [canonicalize(parsed), [...new Set(parsed.map((c) => c.id))]];
+      return st.transaction(sc, sig, async (tx) => {
+        const prior = await tx.receipt(reqId);
+        if (prior !== undefined && prior !== payload) throw rolledBack("request conflict");
+        if (prior !== undefined) return;
+        const updated = applyChanges(ids.length > 0 ? await tx.getByIds(ids) : [], parsed);
+        sig.throwIfAborted();
+        if (updated.length > 0) await tx.upsert(updated);
+        await tx.record(reqId, payload);
+      });
     },
   };
 }
+export const createGraph = (): Plugin => ({
+  manifest: { id: "system.graph", requires: [graphStorage.name], provides: [graph.name] },
+  setup(ctx) {
+    const store = ctx.get(graphStorage);
+    if (store) ctx.provide(graph, createBackend(store));
+    else throw new Error("Graph storage service unavailable");
+  },
+});

@@ -12,6 +12,7 @@ import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
+import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import ShellPlugin from "../plugins/ui/shell/src/browser.tsx";
 import { createSidebar, sidebarUi } from "../plugins/nav/sidebar/src/index.ts";
 import { createHome, homeUi } from "../plugins/view/home/src/index.ts";
@@ -78,6 +79,7 @@ const lookupComponent = createComponentLookup(
     ["ui.button", { render: ButtonPlugin, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputPlugin, framework: "react" }],
+    ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
     ["ui.search", { render: SearchComponent, framework: "react" }],
     ["ui.space-switcher", { render: SpaceSwitcherComponent, framework: "react" }],
     ["nav.sidebar", { render: SidebarNavigation, framework: "react" }],

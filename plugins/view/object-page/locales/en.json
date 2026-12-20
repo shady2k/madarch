@@ -26,9 +26,12 @@
   "outgoing-count": "Outgoing: {{total}}",
   "outgoing-links": "Outgoing links",
   "overview": "Overview",
+  "relation-add-failed": "Failed to add relation.",
   "relation-type": "Relation type",
   "save-changes": "Save changes",
   "saving": "Saving…",
   "target-object-id": "Target object ID",
+  "unlink-failed": "Failed to unlink.",
+  "update-failed": "Failed to update record.",
   "yes": "Yes"
 }

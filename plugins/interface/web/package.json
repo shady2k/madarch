@@ -9,7 +9,6 @@
     "@madarch/contract-operations": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
-    "@madarch/ui-primitives": "workspace:*",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "tailwindcss": "4.3.3",

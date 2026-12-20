@@ -5,6 +5,7 @@
   "interface-unavailable": "Interface unavailable",
   "loading": "Loading…",
   "loading-failed": "Loading failed.",
+  "nesting-limit": "Component nesting limit reached.",
   "operations-browser-and-http-gateway": "Operations browser and HTTP gateway",
   "page-unavailable": "Page unavailable.",
   "title": "madarch Workspace"

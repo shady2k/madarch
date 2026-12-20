@@ -9,6 +9,7 @@ import { uiAssets } from "../plugins/interface/web/src/ui-assets.ts";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
+import ChoiceMenuPlugin from "../plugins/ui/choice-menu/src/browser.tsx";
 import LanguageSwitcher from "../plugins/ui/language-switcher/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
@@ -69,6 +70,7 @@ function createShellSlots(inputImpl: UiReactComponent, sheetImpl: UiReactCompone
     { ...react, url: "/ui/7.js", componentId: "nav.sidebar", render: SidebarPlugin },
     { ...react, url: "/ui/8.js", componentId: "ui.sheet", render: sheetImpl },
     { ...react, url: "/ui/9.js", componentId: "ui.language-switcher", render: LanguageSwitcher },
+    { ...react, url: "/ui/10.js", componentId: "ui.choice-menu", render: ChoiceMenuPlugin },
   ]);
 }
 

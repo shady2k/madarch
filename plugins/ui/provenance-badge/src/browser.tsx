@@ -1,12 +1,11 @@
 import { t } from "./messages.ts";
-import { useState, type KeyboardEvent, type ReactElement } from "react";
-import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
-import { Badge, Button, InlineGroup, Text } from "@madarch/ui-primitives";
-import { UNKNOWN, extractProvenance, lookupGlossaryTerm, shortCommit } from "./provenance.ts";
+import { useState, type ReactElement } from "react";
+import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import { extractProvenance, lookupGlossaryTerm, shortCommit } from "./provenance.ts";
 
 function useGlossaryState(ctx: UiComponentContext, term: string, initialDef?: string) {
   const [open, setOpen] = useState(false);
-  const [definition, setDefinition] = useState(initialDef || UNKNOWN);
+  const [definition, setDefinition] = useState(initialDef);
   const [loaded, setLoaded] = useState(Boolean(initialDef));
   const glossaryOp = typeof ctx.props?.glossaryOperation === "string" ? ctx.props.glossaryOperation : undefined;
 
@@ -18,7 +17,7 @@ function useGlossaryState(ctx: UiComponentContext, term: string, initialDef?: st
       setDefinition(def);
     });
   };
-  return { open, definition, show };
+  return { open, definition: definition || t("unknown"), show };
 }
 
 function makeGlossaryHandlers(open: boolean, show: (next: boolean) => void) {
@@ -38,7 +37,7 @@ function makeGlossaryHandlers(open: boolean, show: (next: boolean) => void) {
     onBlur: () => {
       show(false);
     },
-    onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+    onKeyDown: (event: { readonly key: string }) => {
       if (event.key === "Escape") show(false);
     },
   };
@@ -55,6 +54,7 @@ function GlossaryControl({
 }): ReactElement {
   const tipId = `glossary-tip-${ctx.instanceId}`;
   const { open, definition, show } = useGlossaryState(ctx, term, initialDef);
+  const Button = ctx.component<UiButtonProps>("ui.button");
   return (
     <span className="relative inline-flex items-center gap-1">
       <Button
@@ -81,8 +81,13 @@ function GlossaryControl({
   );
 }
 
+function provenanceLabel(value: string): string {
+  return value || t("unknown");
+}
+
 export default function ProvenanceBadgeComponent({ context }: UiReactComponentProps): ReactElement {
   const info = extractProvenance(context);
+  const Badge = context.component<UiBadgeProps>("ui.badge");
   return (
     <span
       className="ui-provenance-badge provenance-line inline-flex min-w-0 max-w-full flex-wrap items-baseline gap-1.5 text-meta text-muted"
@@ -90,23 +95,23 @@ export default function ProvenanceBadgeComponent({ context }: UiReactComponentPr
       data-commit={info.commit}
       data-verified-at={info.verifiedAt}
     >
-      <InlineGroup gap={1} className="items-center">
-        <Badge variant="outline" className="ui-provenance-chip" title={info.source}>
-          <Text>
-            {t("source")} {info.source}
-          </Text>
+      <div className="flex flex-wrap items-center gap-1">
+        <Badge variant="outline" className="ui-provenance-chip" title={provenanceLabel(info.source)}>
+          <span>
+            {t("source")} {provenanceLabel(info.source)}
+          </span>
         </Badge>
-        <Badge variant="outline" className="ui-provenance-chip" title={info.commit}>
-          <Text>
-            {t("commit")} {shortCommit(info.commit)}
-          </Text>
+        <Badge variant="outline" className="ui-provenance-chip" title={provenanceLabel(info.commit)}>
+          <span>
+            {t("commit")} {provenanceLabel(shortCommit(info.commit))}
+          </span>
         </Badge>
-        <Badge variant="outline" className="ui-provenance-chip" title={info.verifiedAt}>
-          <Text>
-            {t("verified")} {info.verifiedAt}
-          </Text>
+        <Badge variant="outline" className="ui-provenance-chip" title={provenanceLabel(info.verifiedAt)}>
+          <span>
+            {t("verified")} {provenanceLabel(info.verifiedAt)}
+          </span>
         </Badge>
-      </InlineGroup>
+      </div>
       {info.term ? (
         <GlossaryControl
           ctx={context}

@@ -8,6 +8,10 @@ import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import spaceSwitcher from "../plugins/ui/space-switcher/src/browser.tsx";
 import searchComponent from "../plugins/ui/search/src/browser.tsx";
 import inputComponent from "../plugins/ui/input/src/browser.tsx";
+import buttonComponent from "../plugins/ui/button/src/browser.tsx";
+import badgeComponent from "../plugins/ui/badge/src/browser.tsx";
+import iconComponent from "../plugins/ui/icon/src/browser.tsx";
+import choiceMenuComponent from "../plugins/ui/choice-menu/src/browser.tsx";
 import tabsComponent from "../plugins/ui/tabs/src/browser.tsx";
 import provenanceBadge from "../plugins/ui/provenance-badge/src/browser.tsx";
 import { ALT_SEARCH_MARKER, HOME_PAGE, createAltSearchPlugin, createUiServer } from "./ui-components-fixture.ts";
@@ -71,6 +75,10 @@ function makeSlots(
     { ...reactSlot, url: "/ui/3.js", componentId: "ui.tabs", render: tabsComponent },
     { ...reactSlot, url: "/ui/4.js", componentId: "ui.provenance-badge", render: provenanceBadge },
     { ...reactSlot, url: "/ui/5.js", componentId: "ui.input", render: inputComponent },
+    { ...reactSlot, url: "/ui/6.js", componentId: "ui.button", render: buttonComponent },
+    { ...reactSlot, url: "/ui/7.js", componentId: "ui.badge", render: badgeComponent },
+    { ...reactSlot, url: "/ui/8.js", componentId: "ui.icon", render: iconComponent },
+    { ...reactSlot, url: "/ui/9.js", componentId: "ui.choice-menu", render: choiceMenuComponent },
   ]);
 }
 
@@ -185,20 +193,9 @@ void test("missing component and unauthorized data binding fail closed without b
         ],
       },
     },
-    {
-      ...reactSlot,
-      url: "/ui/1.js",
-      componentId: "ui.search",
-
-      render: searchComponent,
-    },
-    {
-      ...reactSlot,
-      url: "/ui/2.js",
-      componentId: "ui.provenance-badge",
-
-      render: provenanceBadge,
-    },
+    { ...reactSlot, url: "/ui/1.js", componentId: "ui.search", render: searchComponent },
+    { ...reactSlot, url: "/ui/2.js", componentId: "ui.provenance-badge", render: provenanceBadge },
+    { ...reactSlot, url: "/ui/3.js", componentId: "ui.badge", render: badgeComponent },
   ]);
   let rendered: HTMLElement | undefined;
   await SharedReact.act(async () => {

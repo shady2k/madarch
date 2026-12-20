@@ -2,11 +2,12 @@ import { t } from "./messages.ts";
 import { useEffect, useState, type ReactElement } from "react";
 import {
   record,
+  type UiChoiceMenuOption,
+  type UiChoiceMenuProps,
   type UiComponentContext,
   type UiReactComponentProps,
   type UiSpaceSwitcherProps,
 } from "@madarch/contract-ui";
-import { ChoiceMenu, type ChoiceMenuOption } from "@madarch/ui-primitives";
 
 function strProp(raw: UiSpaceSwitcherProps, key: "label" | "allLabel" | "selected", fallback: string): string {
   const value = raw[key];
@@ -47,8 +48,9 @@ export default function SpaceSwitcherComponent({
     if (!controlled && internal && !spaces.includes(internal)) setInternal("");
   }, [controlled, internal, spaces]);
 
-  const options: ChoiceMenuOption[] = [
-    { value: "", label: strProp(raw, "allLabel", t("all-spaces")) },
+  const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  const options: UiChoiceMenuOption[] = [
+    { value: "", label: strProp(raw, "allLabel", "All spaces") },
     ...spaces.map((space) => ({ value: space, label: space })),
   ];
 

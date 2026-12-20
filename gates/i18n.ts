@@ -1,32 +1,59 @@
-import fs from "node:fs";
 import path from "node:path";
+import { isLocaleDictionary, LOCALE_FILE } from "./locale-format.ts";
 import ts from "typescript";
 import { add, CODE_EXTS, lineOf, parseTs, readJson, walkFiles, type Violation } from "./scan.ts";
 
 const scope = /^plugins\/(entity\/[^/]+|preset\/[^/]+|nav\/[^/]+|ui\/[^/]+|view\/[^/]+|interface\/web)\/src\//;
-const attributes = /^(aria-label|placeholder|title|label|description|disabledReason|menu|space)$/;
-const constants = /^(TITLE|DESCRIPTION)$/;
+const attributes = /^(aria-label|placeholder|title|label|description|disabledReason|emptyMessage|menu|space)$/;
+const constants = /^(TITLE|DESCRIPTION|ENTITY_SPECS)$/;
 const samples = new Set(["plugins/preset/dev-workspace/src/seed.ts", "plugins/preset/dev-workspace/src/seed-data.ts"]);
-const pluralKeys = { en: ["one", "other"], ru: ["one", "few", "many", "other"] };
+const requiredLanguages = ["en", "ru"];
+const pluralSuffix = /_(zero|one|two|few|many|other)$/;
+type Dictionaries = Map<string, Readonly<Record<string, unknown>>>;
 
-type Dictionaries = Record<"en" | "ru", Readonly<Record<string, unknown>>>;
-
-function dictionary(root: string, dir: string, language: keyof Dictionaries): Readonly<Record<string, unknown>> {
-  const file = path.join(root, dir, "locales", `${language}.json`);
-  try {
-    return fs.existsSync(file) ? readJson(file) : {};
-  } catch {
-    return {};
+function readDictionaries(root: string, out: Violation[]): Map<string, Dictionaries> {
+  const plugins = new Map<string, Dictionaries>();
+  for (const file of walkFiles(root, new Set([".json"]))) {
+    const tag = LOCALE_FILE.exec(file)?.[1];
+    if (!tag) continue;
+    if (!isLocaleDictionary(root, file, tag)) {
+      add(out, "i18n/invalid-dictionary", file, 1, "Expected a BCP 47 locale and a flat dictionary of strings");
+      continue;
+    }
+    const dir = path.dirname(path.dirname(file));
+    const dictionaries = plugins.get(dir) ?? new Map<string, Readonly<Record<string, unknown>>>();
+    dictionaries.set(tag, readJson(path.join(root, file)));
+    plugins.set(dir, dictionaries);
   }
+  return plugins;
 }
 
 function hasText(value: unknown): boolean {
   return typeof value === "string" && value.trim() !== "";
 }
 
-function hasKey(dictionaries: Dictionaries, key: string, language: keyof Dictionaries, plural: boolean): boolean {
-  const values = dictionaries[language];
-  return plural ? pluralKeys[language].every((form) => hasText(values[`${key}_${form}`])) : hasText(values[key]);
+function hasKey(values: Readonly<Record<string, unknown>>, key: string, language: string, plural: boolean): boolean {
+  if (!plural) return hasText(values[key]);
+  const forms = new Intl.PluralRules(language).resolvedOptions().pluralCategories;
+  return forms.every((form) => hasText(values[`${key}_${form}`]));
+}
+
+function checkParity(dir: string, dictionaries: Dictionaries, out: Violation[]): void {
+  const keys = new Set([...dictionaries.values()].flatMap((values) => Object.keys(values)));
+  const pluralRoots = new Set(
+    [...keys].filter((key) => pluralSuffix.test(key)).map((key) => key.replace(pluralSuffix, "")),
+  );
+  for (const [language, values] of dictionaries) {
+    for (const key of keys) {
+      if (pluralRoots.has(key.replace(pluralSuffix, ""))) continue;
+      if (!hasKey(values, key, language, false))
+        add(out, "i18n/dictionary-parity", `${dir}/locales/${language}.json`, 1, `Missing translation: ${key}`);
+    }
+    for (const key of pluralRoots) {
+      if (!hasKey(values, key, language, true))
+        add(out, "i18n/dictionary-parity", `${dir}/locales/${language}.json`, 1, `Missing plural forms: ${key}`);
+    }
+  }
 }
 
 function isTranslation(node: ts.Node): node is ts.CallExpression {
@@ -53,11 +80,21 @@ function isPresentationValue(node: ts.Node, parent: ts.Node): boolean {
   return false;
 }
 
+function wrapsPresentation(node: ts.Node, parent: ts.Node): boolean {
+  if (ts.isConditionalExpression(parent)) return parent.condition !== node;
+  if (ts.isBinaryExpression(parent)) {
+    const operator = parent.operatorToken.kind;
+    if (operator === ts.SyntaxKind.AmpersandAmpersandToken) return parent.right === node;
+    return [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.PlusToken].includes(operator);
+  }
+  if (ts.isArrayLiteralExpression(parent))
+    return !ts.isArrayLiteralExpression(parent.parent) || parent.elements[0] !== node;
+  return ts.isParenthesizedExpression(parent);
+}
 function nestedPresentation(node: ts.Node, parent: ts.Node): boolean {
   if (ts.isJsxExpression(parent))
     return ts.isJsxElement(parent.parent) || ts.isJsxFragment(parent.parent) || isPresentation(parent);
-  if (ts.isConditionalExpression(parent)) return parent.condition !== node && isPresentation(parent);
-  return false;
+  return wrapsPresentation(node, parent) && isPresentation(parent);
 }
 
 function operationDescription(node: ts.Node): boolean {
@@ -82,6 +119,14 @@ function scanFile(source: ts.SourceFile, dictionaries: Dictionaries, out: Violat
   visit(source);
 }
 
+function hasCount(values: ts.Expression | undefined): boolean {
+  return Boolean(
+    values &&
+    ts.isObjectLiteralExpression(values) &&
+    values.properties.some((property) => property.name?.getText().replace(/^["']|["']$/g, "") === "count"),
+  );
+}
+
 function checkCall(
   node: ts.CallExpression,
   dictionaries: Dictionaries,
@@ -92,13 +137,9 @@ function checkCall(
     report(node, "unreadable-call", "Translation key must be a nonempty string literal");
     return;
   }
-  const plural = Boolean(
-    values &&
-    ts.isObjectLiteralExpression(values) &&
-    values.properties.some((property) => property.name?.getText() === "count"),
-  );
-  for (const language of ["en", "ru"] as const) {
-    if (!hasKey(dictionaries, key.text, language, plural)) {
+  const plural = hasCount(values);
+  for (const language of new Set([...requiredLanguages, ...dictionaries.keys()])) {
+    if (!hasKey(dictionaries.get(language) ?? {}, key.text, language, plural)) {
       report(node, "missing-key", `${language}: ${key.text}`);
     }
   }
@@ -108,11 +149,11 @@ export function runI18n(root: string): Violation[] {
   const out: Violation[] = [];
   const files = walkFiles(root, CODE_EXTS).filter((file) => scope.test(file));
   if (!files.length) add(out, "i18n/empty-scan", ".", 1, "No plugin source files scanned");
-  const cache = new Map<string, Dictionaries>();
+  const plugins = readDictionaries(root, out);
+  for (const [dir, dictionaries] of plugins) checkParity(dir, dictionaries, out);
   for (const file of files) {
     const dir = file.split("/").slice(0, 3).join("/");
-    const dictionaries = cache.get(dir) ?? { en: dictionary(root, dir, "en"), ru: dictionary(root, dir, "ru") };
-    cache.set(dir, dictionaries);
+    const dictionaries = plugins.get(dir) ?? new Map<string, Readonly<Record<string, unknown>>>();
     scanFile(parseTs(root, file), dictionaries, out);
   }
   return out;

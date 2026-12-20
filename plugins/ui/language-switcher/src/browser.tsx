@@ -1,15 +1,16 @@
 import { localization } from "@madarch/contract-i18n";
 import { useSyncExternalStore } from "react";
-import { ChoiceMenu } from "@madarch/ui-primitives";
+import type { UiChoiceMenuProps, UiReactComponentProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 const emptySubscribe = () => () => {};
 const defaultLanguage = () => "en";
 
-export default function LanguageSwitcher() {
+export default function LanguageSwitcher({ context }: UiReactComponentProps) {
   const runtime = localization();
   const language = useSyncExternalStore(runtime?.subscribe ?? emptySubscribe, runtime?.language ?? defaultLanguage);
   if (!runtime) return null;
+  const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
   return (
     <ChoiceMenu
       className="shell-language-slot !w-auto"

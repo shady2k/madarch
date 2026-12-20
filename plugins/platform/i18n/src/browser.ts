@@ -1,5 +1,5 @@
 import { createInstance } from "i18next";
-import { installLocalization, type Dictionaries, type Values } from "@madarch/contract-i18n";
+import { isLocaleOverlay, installLocalization, type Dictionaries, type Values } from "@madarch/contract-i18n";
 
 const storageKey = "madarch.language";
 
@@ -42,7 +42,8 @@ function availableLanguages(overlays: Readonly<Record<string, Dictionaries>>): S
   return new Set(["en", "ru", ...codes.flatMap((code) => canonical(code) ?? [])]);
 }
 
-export async function bootLocalization(overlays: Readonly<Record<string, Dictionaries>>): Promise<void> {
+export async function bootLocalization(input: unknown): Promise<void> {
+  const overlays = isLocaleOverlay(input) ? input : {};
   const available = availableLanguages(overlays);
   const candidates = [savedLanguage() ?? "", ...navigator.languages];
   const engine = createInstance();
@@ -92,6 +93,11 @@ function createTranslator(engine: ReturnType<typeof createInstance>, overlays: R
       }
       loaded.add(namespace);
     }
-    return engine.t(key, { ns: namespace, replace: values, count: Number(values?.count ?? NaN), defaultValue: key });
+    return engine.t(key, {
+      ns: namespace,
+      replace: values,
+      ...(values?.count !== undefined ? { count: Number(values.count) } : {}),
+      defaultValue: key,
+    });
   };
 }

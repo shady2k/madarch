@@ -1,19 +1,6 @@
 import { t } from "./messages.ts";
 import { useEffect, useRef, type ReactElement } from "react";
-import type { UiReactComponentProps } from "@madarch/contract-ui";
-import {
-  Badge,
-  InlineGroup,
-  ListItem,
-  Metadata,
-  Paragraph,
-  PlainList,
-  SectionTitle,
-  Stack,
-  Text,
-  TextLink,
-  cn,
-} from "@madarch/ui-primitives";
+import { cn, type UiBadgeProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { readCardProps, type CardBadgeItem, type CardListItem, type CardProps } from "./card-props.ts";
 
 function ChildHost({ elements }: { readonly elements: readonly HTMLElement[] }): ReactElement | null {
@@ -24,88 +11,103 @@ function ChildHost({ elements }: { readonly elements: readonly HTMLElement[] }):
   return elements.length ? <div ref={ref} className="ui-card-children" /> : null;
 }
 
-function CardHeader({ card }: { readonly card: CardProps }): ReactElement | null {
+function CardHeader({
+  context,
+  card,
+}: {
+  readonly context: UiComponentContext;
+  readonly card: CardProps;
+}): ReactElement | null {
   if (!card.title && !card.badge) return null;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
   return (
-    <InlineGroup gap={2} className="items-baseline justify-between">
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
       {card.title ? (
-        <SectionTitle>
+        <h2 className="m-0 text-section font-semibold text-ink">
           {card.href ? (
-            <TextLink href={card.href} className="no-underline hover:underline">
+            <a href={card.href} className="text-ink no-underline hover:underline">
               {card.title}
-            </TextLink>
+            </a>
           ) : (
             card.title
           )}
-        </SectionTitle>
+        </h2>
       ) : null}
       {card.badge ? <Badge variant="outline">{card.badge}</Badge> : null}
-    </InlineGroup>
+    </div>
   );
 }
 
-function CardBadges({ badges }: { readonly badges: readonly CardBadgeItem[] }): ReactElement | null {
+function CardBadges({
+  context,
+  badges,
+}: {
+  readonly context: UiComponentContext;
+  readonly badges: readonly CardBadgeItem[];
+}): ReactElement | null {
   if (!badges.length) return null;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
   return (
-    <InlineGroup gap={1} className="flex-wrap items-center">
+    <div className="flex flex-wrap items-center gap-1">
       {badges.map((item, idx) =>
         item.href ? (
-          <TextLink key={`${item.label}-${String(idx)}`} href={item.href} className="no-underline">
+          <a key={`${item.label}-${String(idx)}`} href={item.href} className="no-underline">
             <Badge variant={item.variant ?? "outline"}>{item.label}</Badge>
-          </TextLink>
+          </a>
         ) : (
           <Badge key={`${item.label}-${String(idx)}`} variant={item.variant ?? "outline"}>
             {item.label}
           </Badge>
         ),
       )}
-    </InlineGroup>
+    </div>
   );
 }
 
 function CardItems({
+  context,
   items,
   emptyMessage,
 }: {
+  readonly context: UiComponentContext;
   readonly items: readonly CardListItem[];
   readonly emptyMessage?: string;
 }): ReactElement {
   if (!items.length) {
-    return <Paragraph className="text-small text-muted">{emptyMessage ?? t("no-records")}</Paragraph>;
+    return <p className="m-0 text-small text-muted">{emptyMessage ?? t("no-records")}</p>;
   }
+  const Badge = context.component<UiBadgeProps>("ui.badge");
   return (
-    <PlainList className="divide-y divide-line">
+    <ul className="m-0 list-none divide-y divide-line p-0">
       {items.map((item, idx) => (
-        <ListItem key={`${item.label}-${String(idx)}`} className="py-1.5 first:pt-0 last:pb-0">
-          <InlineGroup gap={2} className="items-baseline justify-between">
+        <li key={`${item.label}-${String(idx)}`} className="py-1.5 first:pt-0 last:pb-0">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
             <span className="min-w-0 break-words text-small">
               {item.href ? (
-                <TextLink href={item.href} className="no-underline hover:underline">
+                <a href={item.href} className="text-ink no-underline hover:underline">
                   {item.label}
-                </TextLink>
+                </a>
               ) : (
-                <Text>{item.label}</Text>
+                <span>{item.label}</span>
               )}
-              {item.meta ? <Text className="text-muted">{` ${item.meta}`}</Text> : null}
+              {item.meta ? <span className="text-muted">{` ${item.meta}`}</span> : null}
             </span>
             {item.badge ? <Badge variant="outline">{item.badge}</Badge> : null}
-          </InlineGroup>
-        </ListItem>
+          </div>
+        </li>
       ))}
-    </PlainList>
+    </ul>
   );
 }
 
-function CardMeta({ card }: { readonly card: CardProps }): ReactElement {
+function CardMeta({ context, card }: { readonly context: UiComponentContext; readonly card: CardProps }): ReactElement {
   return (
     <>
       {card.description ? (
-        <Paragraph className="break-words [overflow-wrap:anywhere] text-small text-secondary">
-          {card.description}
-        </Paragraph>
+        <p className="m-0 break-words [overflow-wrap:anywhere] text-small text-secondary">{card.description}</p>
       ) : null}
-      {card.meta ? <Metadata>{card.meta}</Metadata> : null}
-      {card.badges ? <CardBadges badges={card.badges} /> : null}
+      {card.meta ? <span className="text-meta text-muted">{card.meta}</span> : null}
+      {card.badges ? <CardBadges context={context} badges={card.badges} /> : null}
     </>
   );
 }
@@ -121,13 +123,13 @@ export default function CardComponent({ context }: UiReactComponentProps): React
         card.href && "transition-colors hover:bg-[var(--surface-hover)]",
       )}
     >
-      <Stack gap={2}>
-        <CardHeader card={card} />
-        <CardMeta card={card} />
-        {card.items ? <CardItems items={card.items} {...itemProps} /> : null}
+      <div className="flex flex-col gap-2">
+        <CardHeader context={context} card={card} />
+        <CardMeta context={context} card={card} />
+        {card.items ? <CardItems context={context} items={card.items} {...itemProps} /> : null}
         {card.content ?? null}
         {elements.length ? <ChildHost elements={elements} /> : null}
-      </Stack>
+      </div>
     </section>
   );
 }

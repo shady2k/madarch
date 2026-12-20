@@ -23,17 +23,18 @@ function groupByRelation(items: readonly unknown[]): readonly (readonly [string,
 export function EntityOverviewCard({
   context,
   entity,
+  status,
   outgoing,
   incoming,
 }: {
   readonly context: UiComponentContext;
   readonly entity: Readonly<Record<string, unknown>>;
+  readonly status: string | undefined;
   readonly outgoing: unknown;
   readonly incoming: unknown;
 }): ReactElement | null {
   const criterion = nonEmpty(entity.criterion);
   const targetDate = nonEmpty(entity.target_date);
-  const status = nonEmpty(entity.status);
   const outList = asList(outgoing);
   const inList = asList(incoming);
   const hasContent = Boolean(criterion || targetDate || outList.length || inList.length);

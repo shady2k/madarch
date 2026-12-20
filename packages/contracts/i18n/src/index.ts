@@ -12,24 +12,50 @@ export interface Localization {
 }
 
 let runtime: Localization | undefined;
-export function installLocalization(value: Localization): void {
+export function installLocalization(value: Localization | undefined): void {
   runtime = value;
 }
-export function localization(): Localization | undefined {
-  return runtime;
-}
-export function messages(namespace: string, dictionaries: Dictionaries) {
-  return (key: string, values?: Values): string =>
-    runtime?.translate(namespace, dictionaries, key, values) ?? dictionaries.en?.[key] ?? key;
+export const localization = (): Localization | undefined => runtime;
+function fallback(dictionary: Dictionary | undefined, key: string, values?: Values): string {
+  const count = values?.count;
+  const form = count === undefined ? undefined : new Intl.PluralRules("en").select(Number(count));
+  const phrase = (form ? dictionary?.[`${key}_${form}`] : undefined) ?? dictionary?.[key] ?? key;
+  return phrase.replace(/{{\s*([\w-]+)\s*}}/g, (match, name: string) =>
+    values && Object.hasOwn(values, name) ? String(values[name]) : match,
+  );
 }
 
+export function messages(namespace: string, dictionaries: Dictionaries) {
+  return (key: string, values?: Values): string =>
+    runtime?.translate(namespace, dictionaries, key, values) ?? fallback(dictionaries.en, key, values);
+}
 export function enumLabel(owner: string, locales: Dictionaries | undefined, value: string): string {
   const key = `value-${value}`;
   return locales?.en?.[key] ? messages(`entity.${owner}`, locales)(key) : value;
 }
-
 export function translateDefault(metadata: unknown, key: string, value: string): string {
   if (!metadata || typeof metadata !== "object") return value;
   const { namespace, locales } = metadata as { namespace?: unknown; locales?: Dictionaries };
   return typeof namespace === "string" && locales?.en?.[key] === value ? messages(namespace, locales)(key) : value;
 }
+
+function object(value: unknown): value is Readonly<Record<string, unknown>> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function localeTag(value: string): boolean {
+  try {
+    return Intl.getCanonicalLocales(value).length === 1;
+  } catch {
+    return false;
+  }
+}
+export const isLocaleOverlay = (value: unknown): value is Readonly<Record<string, Dictionaries>> =>
+  object(value) &&
+  Object.values(value).every(
+    (dictionary) =>
+      object(dictionary) &&
+      Object.entries(dictionary).every(
+        ([code, entries]) =>
+          localeTag(code) && object(entries) && Object.values(entries).every((text) => typeof text === "string"),
+      ),
+  );

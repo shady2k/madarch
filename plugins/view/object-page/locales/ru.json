@@ -26,9 +26,12 @@
   "outgoing-count": "Исходящие: {{total}}",
   "outgoing-links": "Исходящие связи",
   "overview": "Обзор",
+  "relation-add-failed": "Не удалось добавить связь.",
   "relation-type": "Тип связи",
   "save-changes": "Сохранить изменения",
   "saving": "Сохранение…",
   "target-object-id": "ID целевого объекта",
+  "unlink-failed": "Не удалось удалить связь.",
+  "update-failed": "Не удалось обновить запись.",
   "yes": "Да"
 }

@@ -4,15 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runI18n } from "../gates/i18n.ts";
 
-function scan(source: string, en = { title: "Title" }, ru = { title: "Заголовок" }) {
+function scan(
+  source: string,
+  dictionaries: Record<string, Record<string, string>> = { en: { title: "Title" }, ru: { title: "Заголовок" } },
+) {
   const root = mkdtempSync(join(tmpdir(), "madarch-i18n-"));
   try {
     const dir = join(root, "plugins/preset/example");
     mkdirSync(join(dir, "src"), { recursive: true });
     mkdirSync(join(dir, "locales"));
     writeFileSync(join(dir, "src/browser.tsx"), source);
-    writeFileSync(join(dir, "locales/en.json"), JSON.stringify(en));
-    writeFileSync(join(dir, "locales/ru.json"), JSON.stringify(ru));
+    for (const [language, dictionary] of Object.entries(dictionaries)) {
+      writeFileSync(join(dir, `locales/${language}.json`), JSON.stringify(dictionary));
+    }
     return runI18n(root).map(({ rule }) => rule);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -40,4 +44,34 @@ test("fails when the scan finds no plugin source", () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("requires both shipped languages and parity for keys used indirectly", () => {
+  for (const language of ["en", "ru"]) {
+    expect(scan('t("title")', { [language]: { title: "Title" } })).toContain("i18n/missing-key");
+  }
+  const en = { title: "Title", "value-todo": "To do" };
+  const ru = { title: "Заголовок", "value-todo": "К выполнению" };
+  expect(scan('t("title")', { en, ru })).toEqual([]);
+  expect(scan('t("title")', { en, ru: { title: ru.title } })).toEqual(["i18n/dictionary-parity"]);
+  expect(scan('t("title")', { en: { title: en.title }, ru })).toEqual(["i18n/dictionary-parity"]);
+  expect(scan('t("title")', { en, ru, "fr-CA": { title: "Titre" } })).toEqual(["i18n/dictionary-parity"]);
+});
+
+test("uses each locale's plural categories", () => {
+  const en = { records_one: "Record", records_other: "Records" };
+  const ru = { records_one: "Запись", records_few: "Записи", records_many: "Записей", records_other: "Записи" };
+  const source = 't("records", { count: 3 })';
+  expect(scan(source, { en, ru })).toEqual([]);
+  for (const form of ["records_few", "records_many"] as const) {
+    expect(scan(source, { en, ru: { ...ru, [form]: "" } })).toEqual(["i18n/dictionary-parity", "i18n/missing-key"]);
+  }
+});
+
+test("checks fallback expressions, empty states and preset tuple labels", () => {
+  const translated = 'const ENTITY_SPECS = [["task", t("title")]]; <View emptyMessage={value ?? t("title")} />;';
+  expect(scan(translated)).toEqual([]);
+  const raw =
+    'const ENTITY_SPECS = [["task", "Tasks"]]; <View emptyMessage={value || "Empty"} title={value ?? "Title"} />;';
+  expect(scan(raw)).toEqual(Array<string>(3).fill("i18n/hardcoded"));
 });

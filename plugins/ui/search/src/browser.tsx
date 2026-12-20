@@ -7,7 +7,6 @@ import {
   type UiReactComponentProps,
   type UiSearchProps,
 } from "@madarch/contract-ui";
-import { ListItem, Paragraph, PlainList, SmallTitle, Stack, Text, TextLink } from "@madarch/ui-primitives";
 import { filterHits, hitsFromData, loadHitsFromOperations, type SearchHit } from "./search.ts";
 
 function propString(raw: UiSearchProps, key: "placeholder" | "label" | "query", fallback: string): string {
@@ -38,26 +37,26 @@ function HitGroup({
 }): ReactElement {
   return (
     <section data-search-group={kind === "glossary" ? "glossary" : "entities"}>
-      <SmallTitle className="mb-1 mt-2 px-2 uppercase tracking-wide text-muted first:mt-0">{title}</SmallTitle>
-      <PlainList>
+      <h3 className="mb-1 mt-2 px-2 text-small font-semibold uppercase tracking-wide text-muted first:mt-0">{title}</h3>
+      <ul className="m-0 list-none p-0">
         {items.map((hit, idx) => {
           const href = hitHref(hit);
           return (
-            <ListItem key={`${hit.id ?? hit.title}-${String(idx)}`} data-search-kind={hit.kind}>
+            <li key={`${hit.id ?? hit.title}-${String(idx)}`} data-search-kind={hit.kind}>
               <div className="rounded-[var(--radius-row)] px-2 py-1.5 hover:bg-[var(--surface-hover)]">
                 {href ? (
-                  <TextLink href={href} className="block font-medium no-underline" onClick={onSelect}>
+                  <a href={href} className="block font-medium text-ink no-underline" onClick={onSelect}>
                     {hit.title}
-                  </TextLink>
+                  </a>
                 ) : (
-                  <Text className="block font-medium text-ink">{hit.title}</Text>
+                  <span className="block font-medium text-ink">{hit.title}</span>
                 )}
-                {hit.snippet ? <Paragraph className="text-small text-muted">{hit.snippet}</Paragraph> : null}
+                {hit.snippet ? <p className="m-0 text-small text-muted">{hit.snippet}</p> : null}
               </div>
-            </ListItem>
+            </li>
           );
         })}
-      </PlainList>
+      </ul>
     </section>
   );
 }
@@ -80,17 +79,17 @@ function ResultsPanel({
   if (!matches.length) {
     return (
       <div className={containerClass}>
-        <Paragraph className="px-2 py-1 text-small text-muted">{t("no-results-found")}</Paragraph>
+        <p className="m-0 px-2 py-1 text-small text-muted">{t("no-results-found")}</p>
       </div>
     );
   }
   const entities = matches.filter((hit) => hit.kind === "entity");
   const glossary = matches.filter((hit) => hit.kind === "glossary");
   return (
-    <Stack gap={2} className={containerClass}>
+    <div className={`flex flex-col gap-2 ${containerClass}`}>
       {entities.length ? <HitGroup kind="entity" title={t("entities")} items={entities} onSelect={onSelect} /> : null}
       {glossary.length ? <HitGroup kind="glossary" title={t("glossary")} items={glossary} onSelect={onSelect} /> : null}
-    </Stack>
+    </div>
   );
 }
 

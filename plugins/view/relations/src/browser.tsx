@@ -9,7 +9,6 @@ import {
   type UiComponentNode,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
-import { Stack } from "@madarch/ui-primitives";
 
 function reference(value: unknown): RelationReference | undefined {
   const row = record(value);
@@ -67,7 +66,7 @@ function RelationGroup({
     return {
       componentId: "ui.card",
       instanceId: `relations-${id}`,
-      props: { title: label, items: entries.map(toCardItem), emptyMessage: "No links." },
+      props: { title: label, items: entries.map(toCardItem), emptyMessage: t("no-links") },
     };
   }, [id, label, references]);
   return <CardSlot context={context} node={node} />;
@@ -76,7 +75,7 @@ function RelationGroup({
 export default function RelationsView({ context }: UiReactComponentProps): ReactElement {
   return (
     <aside aria-label={t("relations")} className="ui-relations-view">
-      <Stack gap={3}>
+      <div className="flex flex-col gap-3">
         <RelationGroup
           context={context}
           id="outgoing"
@@ -84,7 +83,7 @@ export default function RelationsView({ context }: UiReactComponentProps): React
           references={context.props?.outgoing}
         />
         <RelationGroup context={context} id="incoming" label={t("backlinks")} references={context.props?.incoming} />
-      </Stack>
+      </div>
     </aside>
   );
 }

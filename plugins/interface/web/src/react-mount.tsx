@@ -17,7 +17,6 @@ import type {
   UiReactPageComponent,
   UiReactPageProps,
 } from "@madarch/contract-ui";
-import { TooltipProvider } from "@madarch/ui-primitives";
 import { UiRuntimeContext } from "./react-registry.tsx";
 
 export function mountReactComponent(render: UiReactComponent, context: UiComponentContext): HTMLElement {
@@ -26,16 +25,12 @@ export function mountReactComponent(render: UiReactComponent, context: UiCompone
   const root = createRoot(host);
   root.render(
     createElement(
-      TooltipProvider,
-      null,
-      createElement(
-        UiRuntimeContext.Provider,
-        { value: context },
-        createElement(Component, {
-          context,
-          ...(context.props !== undefined ? { props: context.props } : {}),
-        }),
-      ),
+      UiRuntimeContext.Provider,
+      { value: context },
+      createElement(Component, {
+        context,
+        ...(context.props !== undefined ? { props: context.props } : {}),
+      }),
     ),
   );
   return host;
@@ -49,7 +44,7 @@ export function mountReactPage(
   const host = document.createElement("div");
   const Component = render as ComponentType<UiReactPageProps>;
   const root = createRoot(host);
-  root.render(createElement(TooltipProvider, null, createElement(Component, { page, renderComponent })));
+  root.render(createElement(Component, { page, renderComponent }));
   return host;
 }
 
@@ -74,7 +69,7 @@ class WorkspaceErrorBoundary extends Component<{ readonly children: ReactNode },
 
 export function mountWorkspaceRoot(host: Element, tree: ReactNode): void {
   const root = createRoot(host);
-  root.render(createElement(WorkspaceErrorBoundary, null, createElement(TooltipProvider, null, tree)));
+  root.render(createElement(WorkspaceErrorBoundary, null, tree));
 }
 
 export function DomElementBridge({ element }: { readonly element: HTMLElement }): ReactElement {

@@ -1,7 +1,12 @@
 import { t } from "./messages.ts";
 import { useEffect, useState, type ReactElement } from "react";
-import { record, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
-import { Alert, AlertDescription, PageHeader, PageTitle, Paragraph, SectionTitle, Stack } from "@madarch/ui-primitives";
+import {
+  record,
+  type UiAlertProps,
+  type UiComponentContext,
+  type UiPageHeaderProps,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
 import {
   BlankWorkspaceCard,
   ExistingWorkspacesCard,
@@ -70,23 +75,19 @@ export default function OnboardingView({ context }: UiReactComponentProps): Reac
         setBusy(false);
       });
   };
-  if (workspaces === null) return <Paragraph className="text-small text-muted">{t("loading")}</Paragraph>;
+  if (workspaces === null) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
-    <Stack gap={4} className="ui-onboarding-view">
-      <PageHeader>
-        <PageTitle>{t("how-would-you-like-to-start")}</PageTitle>
-      </PageHeader>
-      {error ? (
-        <Alert variant="problem">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
-      <Stack gap={3}>
-        <SectionTitle>{t("create-a-workspace")}</SectionTitle>
+    <div className="ui-onboarding-view flex flex-col gap-4">
+      <PageHeader title={t("how-would-you-like-to-start")} />
+      {error ? <Alert variant="problem">{error}</Alert> : null}
+      <div className="flex flex-col gap-3">
+        <h2 className="m-0 text-section font-semibold text-ink">{t("create-a-workspace")}</h2>
         <BlankWorkspaceCard busy={busy} onRun={runAction} context={context} />
         <TemplateWorkspaceCard templates={templates} busy={busy} onRun={runAction} context={context} />
-      </Stack>
+      </div>
       <ExistingWorkspacesCard workspaces={workspaces} busy={busy} onRun={runAction} context={context} />
-    </Stack>
+    </div>
   );
 }

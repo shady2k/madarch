@@ -9,6 +9,8 @@ export interface OperationContext {
   readonly revision: string;
   readonly opaque: unknown;
   readonly signal: AbortSignal;
+  /** Discover readable workspace operations under this invocation's current authority. */
+  readonly describeWorkspaceReads?: (names: readonly string[]) => readonly OperationDescriptor[];
 }
 export interface OperationSchema {
   parse(input: unknown): unknown;
