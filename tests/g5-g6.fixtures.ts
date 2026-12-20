@@ -2,6 +2,7 @@ import { BOOTSTRAP_ROOT, checkG5Integrity } from "../gates/g5.ts";
 import { runG5G6PolicyFixtures } from "./g5-g6-policy.fixtures.ts";
 import { runG6SizeFixtures } from "./g6-size.fixtures.ts";
 import * as H from "./harness.ts";
+import { eslintPair, runGlobalOutputPairs } from "./output.fixtures.ts";
 
 const [API, K] = ["packages/plugin-api/src", "packages/kernel/src"];
 const [CI, DC] = [".github/workflows/check.yml", ".dependency-cruiser.cjs"];
@@ -66,26 +67,6 @@ function runG5Pairs(): number {
   });
   return pairs + runG5BasePairs(base);
 }
-function eslintPair(
-  passCode: string,
-  failCode: string,
-  ruleId: string,
-  line: number,
-  rel = `${API}/f.ts`,
-  passRel = rel,
-): number {
-  const args = ["--format", "json", "--max-warnings", "0"];
-  return H.runPair(
-    () =>
-      H.withTempDir(H.copyBase({ [passRel]: passCode }), (d) =>
-        H.assertBinPass(H.runBin("eslint", [passRel, ...args], d), `${ruleId} pass`),
-      ),
-    () =>
-      H.withTempDir(H.copyBase({ [rel]: failCode }), (d) =>
-        H.assertEslint(H.runBin("eslint", [rel, ...args], d), rel, ruleId, line),
-      ),
-  );
-}
 function runOutputPairs(): number {
   const plugin = "plugins/fill/example/src/output.ts";
   const kernel = `${K}/output.ts`;
@@ -111,7 +92,22 @@ function runOutputPairs(): number {
     eslintPair(stdout, stdout, properties, 1, plugin, host) +
     eslintPair(stderr, stderr, properties, 1, kernel, host) +
     eslintPair(bun + write, bun + 'await Bun.write(Bun["stdout"], "event");\n', properties, 2, plugin) +
-    eslintPair(bun + write, bun + 'await Bun.write(Bun.stderr, "event");\n', properties, 2, kernel)
+    eslintPair(bun + write, bun + 'await Bun.write(Bun.stderr, "event");\n', properties, 2, kernel) +
+    runOutputAliasPairs(bun, plugin, kernel, host) +
+    runGlobalOutputPairs(plugin, kernel)
+  );
+}
+function runOutputAliasPairs(bun: string, plugin: string, kernel: string, host: string): number {
+  const rule = "madarch/no-indirect-output";
+  const processAlias =
+    "export {};\ndeclare const process: { cwd(): string; stdout: { write(value: string): void } };\nconst runtime = process;\n";
+  const bunAlias = bun + "const runtime = Bun;\n";
+  const processOutput = processAlias + 'runtime.stdout.write("event");\n';
+  const bunOutput = bunAlias + 'await runtime.write(runtime["stderr"], "event");\n';
+  return (
+    eslintPair(processAlias + "runtime.cwd();\n", processOutput, rule, 4, plugin) +
+    eslintPair(bunAlias + 'await runtime.write("report.txt", "event");\n', bunOutput, rule, 3, kernel) +
+    eslintPair(processOutput, processOutput, rule, 4, kernel, host)
   );
 }
 function runEslintFixtures(): H.FixtureCounts {
