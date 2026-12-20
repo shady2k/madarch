@@ -29,8 +29,8 @@ function countOf(value: unknown): number {
   return typeof total === "number" ? total : Array.isArray(items) ? items.length : 0;
 }
 function toSection(item: unknown, vis: ReadonlySet<string> | null, names: ReadonlySet<string>) {
-  const r = record(item);
-  const [id, label, op] = [str(r?.id), str(r?.label), str(r?.listOperation)];
+  const r = record(item) ?? {};
+  const [id, label, op] = [str(r.id), str(r.label), str(r.listOperation)];
   if (!id || !label || !op) return [];
   return names.has(op) && (!vis || vis.has(id)) ? [{ label, operation: op }] : [];
 }
