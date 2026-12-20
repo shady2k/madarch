@@ -1,5 +1,6 @@
 import { AiError, aiProvider, type AiProvider } from "@madarch/contract-ai";
 import type { Plugin } from "@madarch/plugin-api";
+import { validateTokenBound, type OpenAiTokenBound } from "./codec.ts";
 import { createOpenAiSession } from "./session.ts";
 
 export interface OpenAiProfile {
@@ -8,7 +9,7 @@ export interface OpenAiProfile {
   readonly model: string;
   readonly apiKeyRef?: string;
   readonly allowNoKey?: boolean;
-  readonly tokenBudgetMode?: "byte-bound" | "unsupported";
+  readonly tokenBound?: OpenAiTokenBound;
   readonly defaultHeaders?: Readonly<Record<string, string>>;
 }
 
@@ -27,7 +28,8 @@ function validateProfile(profile: OpenAiProfile): OpenAiProfile {
   const model = profile.model.trim();
   if (!id || !baseURL || !model) throw new Error(`Invalid OpenAI-compatible profile: ${profile.id}`);
   if (!/^https?:\/\//i.test(baseURL)) throw new Error(`Invalid baseURL for profile: ${id}`);
-  return Object.freeze({ ...profile, id, baseURL, model });
+  const tokenBound = validateTokenBound(profile.tokenBound, id);
+  return Object.freeze({ ...profile, id, baseURL, model, ...(tokenBound ? { tokenBound } : {}) });
 }
 
 function resolveApiKey(profile: OpenAiProfile, resolver: (ref: string) => string | undefined): string {
@@ -66,7 +68,7 @@ export function createOpenAiCompatible(options: OpenAiCompatibleOptions): Plugin
           baseURL: profile.baseURL,
           model: profile.model,
           apiKey,
-          ...(profile.tokenBudgetMode ? { tokenBudgetMode: profile.tokenBudgetMode } : {}),
+          ...(profile.tokenBound ? { tokenBound: profile.tokenBound } : {}),
           ...(profile.defaultHeaders ? { defaultHeaders: profile.defaultHeaders } : {}),
           ...(options.fetch ? { fetch: options.fetch } : {}),
           instructions: input.instructions,

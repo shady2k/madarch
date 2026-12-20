@@ -24,7 +24,7 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
   revision: ctx.revision,
 });
 
-function buildGraphWiring(host: Host, mode: "memory" | "postgres") {
+function buildGraphWiring(host: Host, mode: "memory" | "postgres", lang: (ws: string) => string | undefined) {
   const onAccessChange = (listener: () => void) => host.subscribe(listener);
   const seed = buildSeedRows(host, process.env.MADARCH_SEED);
   const legacy = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
@@ -32,7 +32,7 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres") {
     buildEntityWiring(resolveScope, "product-management"),
     buildEntityWiring(resolveScope, "dev-workspace"),
   );
-  const fill = buildFillWiring(process.env.MADARCH_FILL_DISABLED);
+  const fill = buildFillWiring(process.env.MADARCH_FILL_DISABLED, lang);
   const isPg = mode === "postgres";
   const store = isPg ? createPostgresGraphStorage() : createMemoryGraphStorage(seed);
   const gOps = createGraphOperations({ resolveScope, onAccessChange });
@@ -78,7 +78,7 @@ export function buildRuntimeWiring(host: Host, graphMode: "none" | "memory" | "p
   const available = new Set<string>();
   const start = buildStartWiring(host, process.env, available);
   if (serve) restoreWorkspace(host, start.workspace);
-  const g = graphMode === "none" ? EMPTY_WIRING : buildGraphWiring(host, graphMode);
+  const g = graphMode === "none" ? EMPTY_WIRING : buildGraphWiring(host, graphMode, start.workspace.contentLanguage);
   const ids = new Map(g.providers.map(({ owner }) => [owner, owner === "graph-operations" ? "graph" : owner]));
   for (const id of ids.values()) available.add(id);
   const allowRegistration = graphMode !== "none";

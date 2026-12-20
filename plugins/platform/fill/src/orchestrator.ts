@@ -10,9 +10,12 @@ const errMsg = (err: unknown): string => (err instanceof Error ? err.message : S
 const resolveOut = (u: boolean, w: number, c: boolean): F.FillOutcome =>
   u ? "unknown" : w > 0 ? "committed" : c ? "rolled_back" : "committed";
 const isAborted = (sig: AbortSignal): boolean => sig.aborted;
-const isAbortedErr = (err: unknown, sig: AbortSignal): boolean =>
-  isAborted(sig) ||
-  (err instanceof Error && "code" in err && (err.code === "cancelled" || err.code === "access_revoked"));
+const isAbortedErr = (e: unknown, s: AbortSignal): boolean =>
+  isAborted(s) ||
+  (e instanceof Error &&
+    (/^(?:Abort|Timeout)Error$/.test(e.name) ||
+      e.message === "Aborted" ||
+      ("code" in e && (e.code === "cancelled" || e.code === "access_revoked"))));
 async function runLoop<T>(
   s: RunState,
   t: WriteTracker,
@@ -20,10 +23,7 @@ async function runLoop<T>(
   fn: (st: RunState, tr: WriteTracker, i: T) => Promise<void>,
 ) {
   for (const i of items) {
-    if (s.signal.aborted) {
-      [t.cancelled, t.stopped] = [true, true];
-      return;
-    }
+    if (s.signal.aborted) return void ([t.cancelled, t.stopped] = [true, true]);
     await fn(s, t, i);
     if (t.stopped) return;
   }
@@ -33,6 +33,7 @@ function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, err
   if (t.cancelled && written > 0) note(t, "Cancelled after partial writes", "cancel:partial");
   const outcome = resolveOut(t.hasUnknown, written, t.cancelled);
   const status = P.batchStatus(outcome, t.problems.length, t.skippedKinds.size, written, t.cancelled, error);
+  const skippedKinds = Object.freeze([...t.skippedKinds].sort());
   const report = Object.freeze<F.FillProducerReport>({
     producerId: p.id,
     mode: p.mode,
@@ -40,15 +41,14 @@ function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, err
     status,
     nodes: t.nodesWritten,
     edges: t.edgesWritten,
-    skippedKinds: Object.freeze([...t.skippedKinds].sort()),
+    skippedKinds,
     problems: Object.freeze(t.problems),
     ...(error !== undefined ? { error } : {}),
   });
   return { report, commitSha, outcome };
 }
 async function execBatch(s: RunState, req: string, p: P.AnyProducer, batch: F.FillBatch): Promise<P.ExecResult> {
-  const { entities, relations } = P.splitIntents(batch.intents);
-  const t = makeTracker(p, req, batch.problems ?? []);
+  const [{ entities, relations }, t] = [P.splitIntents(batch.intents), makeTracker(p, req, batch.problems ?? [])];
   if (isAborted(s.signal))
     return (([t.cancelled, t.stopped] = [true, true]), finishTracker(t, p, batch.commitSha, "Cancelled"));
   try {
@@ -58,8 +58,7 @@ async function execBatch(s: RunState, req: string, p: P.AnyProducer, batch: F.Fi
   } catch (err) {
     const msg = errMsg(err);
     if (isAborted(s.signal)) t.cancelled = true;
-    note(t, msg, `err:${msg}`);
-    return finishTracker(t, p, batch.commitSha, msg);
+    return (note(t, msg, `err:${msg}`), finishTracker(t, p, batch.commitSha, msg));
   }
 }
 const failOne = (p: P.AnyProducer, req: string, msg: string, c: boolean) => {
@@ -103,7 +102,6 @@ async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, sign
     if (recRes(acc, await runOne(state, rt, pIn, runId, p), reports, problems, s.signal.aborted)) break;
   }
   const outcome = resolveOut(acc.unknown, acc.nodes + acc.edges, acc.cancelled);
-  const skippedKinds = Object.freeze([...new Set(reports.flatMap((r) => r.skippedKinds))].sort());
   return Object.freeze({
     runId,
     status: P.overallStatus(reports, outcome),
@@ -111,7 +109,7 @@ async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, sign
     outcome,
     nodesWritten: acc.nodes,
     edgesWritten: acc.edges,
-    skippedKinds,
+    skippedKinds: Object.freeze([...new Set(reports.flatMap((r) => r.skippedKinds))].sort()),
     startedAt,
     finishedAt: rt.now(),
     producers: Object.freeze(reports),

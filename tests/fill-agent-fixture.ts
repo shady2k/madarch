@@ -48,6 +48,7 @@ import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
 import { createAiPlatform } from "../plugins/platform/ai/src/index.ts";
 import { createFill } from "../plugins/platform/fill/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
 import { createMemoryAiStorage } from "../plugins/storage/ai/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
@@ -68,7 +69,7 @@ const RK = {
 };
 const MK = { document: documentKind, adr: adrKind, term: glossaryTermKind };
 const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
-const ENT = [
+const act = [
   ["repository", entityRepository, createEntityRepository],
   ["directory", entityDirectory, createEntityDirectory],
   ["file", entityFile, createEntityFile],
@@ -80,14 +81,11 @@ const ENT = [
   ["glossary-term", entityGlossaryTerm, createEntityGlossaryTerm],
   ["database", entityDatabase, createEntityDatabase],
   ["table", entityTable, createEntityTable],
-] as const;
-const SEMANTIC = [
   ["requirement", entityRequirement, createEntityRequirement],
   ["use-case", entityUseCase, createEntityUseCase],
   ["service", entityService, createEntityService],
   ["component", entityComponent, createEntityComponent],
 ] as const;
-const act = [...ENT, ...SEMANTIC];
 const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: string }) => ({
   graphId: c.workspaceId,
   subject: c.principal.id,
@@ -114,8 +112,9 @@ function mockDriverPlugin(turnFn: MockTurnFn): Plugin {
   };
 }
 
-const grantsOf = () => ({
+const grantsOf = (hasWs: boolean) => ({
   "graph-operations": { read: [graph.name], provide: [graphOperations.name] },
+  ...(hasWs ? { workspace: { read: [], provide: [workspaceOperations.name] } } : {}),
   "fill.agent": { read: [], provide: [fillAgent.name] },
   "ai-storage-memory": { read: [], provide: [aiStore.name] },
   "ai.mock": { read: [], provide: [MOCK_DRIVER.name] },
@@ -139,7 +138,7 @@ const grantsOf = () => ({
     provide: ["fill"],
   },
   operations: {
-    read: [graphOperations.name, ...act.map(([, t]) => t.name)],
+    read: [graphOperations.name, ...(hasWs ? [workspaceOperations.name] : []), ...act.map(([, t]) => t.name)],
     provide: [operations.name, operationRegistry.name],
   },
 });
@@ -154,6 +153,8 @@ function makeHost(opts?: { readonly permissions?: readonly string[] }) {
       "graph.read",
       "fill.read",
       "fill.write",
+      "workspace.read",
+      "workspace.write",
       ...act.flatMap(([p]) => [`${p}.read`, `${p}.write`]),
     ],
     opaque: undefined,
@@ -172,44 +173,52 @@ function makeHost(opts?: { readonly permissions?: readonly string[] }) {
 type KOpts = {
   readonly permissions?: readonly string[];
   readonly policy?: AiPolicy;
-  readonly resolveContentLanguage?: (workspaceId: string) => string | undefined;
+  readonly workspaceStateFile?: string;
+  readonly wrapGraph?: (plugin: Plugin) => Plugin;
 };
-export function makeKWithHost(turnFn: MockTurnFn, opts?: KOpts) {
-  const host = makeHost(opts);
-  const policy: AiPolicy = opts?.policy ?? {
-    workspaceId: "g-fill",
-    enabled: true,
-    profileId: "p-mock",
-    driverId: "mock",
-  };
-  const now = () => "2026-12-20T00:00:00.000Z";
-  const fillOpts = {
+const DEFAULT_POLICY: AiPolicy = { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock" };
+const EMPTY_CATALOG = { catalog: () => Promise.resolve({ templates: [], plugins: [] }) };
+const NOW = () => "2026-12-20T00:00:00.000Z";
+const makeWs = (file?: string) => {
+  if (!file) return { plugins: [] as Plugin[], providers: [], has: false, lang: undefined };
+  const ws = createWorkspace({ stateFile: file, catalog: EMPTY_CATALOG, available: new Set() });
+  const providers = [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }];
+  return { plugins: [ws.plugin], providers, has: true, lang: ws.contentLanguage };
+};
+const fillPlugins = (lang?: (ws: string) => string | undefined) => [
+  createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
+  createFillMarkdown({ kinds: MK }),
+  createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
+  createFillAgent(),
+  createFill({
     producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
     agentToken: fillAgent,
-    now,
-    ...(opts?.resolveContentLanguage ? { resolveContentLanguage: opts.resolveContentLanguage } : {}),
-  };
+    now: NOW,
+    ...(lang ? { resolveContentLanguage: lang } : {}),
+  }),
+];
+export function makeKWithHost(turnFn: MockTurnFn, opts?: KOpts) {
+  const [host, ws] = [makeHost(opts), makeWs(opts?.workspaceStateFile)];
+  const gOps = createGraphOperations({ resolveScope: scopeOf, onAccessChange: () => () => {} });
   const providers = [
     { token: graphOperations, owner: "graph-operations", prefix: "graph" },
+    ...ws.providers,
     ...act.map(([p, token]) => ({ token, owner: p, prefix: p })),
   ];
   const kernel = createKernel({
     plugins: [
       createMemoryGraphStorage(),
       createGraph(),
-      createGraphOperations({ resolveScope: scopeOf, onAccessChange: () => () => {} }),
-      ...act.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
+      opts?.wrapGraph ? opts.wrapGraph(gOps) : gOps,
+      ...ws.plugins,
+      ...act.map(([, , cr]) => cr({ resolveScope: scopeOf, now: NOW })),
       createOperations({ host, providers, allowRegistration: true }),
-      createMemoryAiStorage([policy]),
+      createMemoryAiStorage([opts?.policy ?? DEFAULT_POLICY]),
       mockDriverPlugin(turnFn),
       createAiPlatform({ host, consumers: ["fill.agent"], driverIds: ["mock"] }),
-      createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
-      createFillMarkdown({ kinds: MK }),
-      createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
-      createFillAgent(),
-      createFill(fillOpts),
+      ...fillPlugins(ws.lang),
     ],
-    grants: grantsOf(),
+    grants: grantsOf(ws.has),
   });
   return { kernel, host };
 }

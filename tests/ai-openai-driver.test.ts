@@ -42,9 +42,21 @@ type ToolReq = {
   }[];
 };
 
+const VALID_FN_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
+const VERIFIED_BOUND = {
+  kind: "verified-byte-bound" as const,
+  enforcesMaxCompletionTokens: true as const,
+  maxServerPrefixTokens: 64,
+  perMessageOverhead: 16,
+  perToolOverhead: 32,
+  requestOverhead: 64,
+};
+
 function argsFromSchema(req: ToolReq): { name: string; args: Record<string, unknown> } {
   const fn = req.tools?.[0]?.function;
   assert.ok(fn?.parameters);
+  for (const t of req.tools ?? []) assert.match(t.function.name, VALID_FN_NAME);
+  assert.equal(fn.name, "graph_show");
   const { required = [], properties = {} } = fn.parameters;
   assert.ok(required.length > 0);
   const args = Object.fromEntries(required.map((k) => [k, properties[k]?.type === "integer" ? 1 : `val-${k}`]));
@@ -56,6 +68,9 @@ function makeMockFetch(seenAuth: string[], onCall: () => number): typeof fetch {
     seenAuth.push(new Headers(init?.headers).get("authorization") ?? "");
     const raw = typeof init?.body === "string" ? init.body : "{}";
     const body = JSON.parse(raw) as ToolReq;
+    if ((body.tools ?? []).some((t) => !VALID_FN_NAME.test(t.function.name))) {
+      return Promise.resolve(jsonResp({ error: { message: "Invalid tool name" } }, 400));
+    }
     if (onCall() === 1) {
       const { name, args } = argsFromSchema(body);
       return Promise.resolve(toolReply(name, JSON.stringify(args)));
@@ -123,22 +138,36 @@ async function assertUnsupportedProfile(provider: AiProvider, getCalls: () => nu
   }
 }
 
-void test("openai-compatible driver forwards tool schemas, enforces byte-bound budget, and resolves host secret", async () => {
+const AXON_PROFILE = {
+  id: "axonhub",
+  baseURL: "http://127.0.0.1:4000/v1",
+  model: "qwen4",
+  apiKeyRef: "AXON_KEY",
+  tokenBound: VERIFIED_BOUND,
+};
+const LOCAL_PROFILE = {
+  id: "local",
+  baseURL: "http://127.0.0.1:4000/v1",
+  model: "qwen4",
+  allowNoKey: true,
+  tokenBound: VERIFIED_BOUND,
+};
+
+void test("openai-compatible driver requires verified tokenBound, maps tool names both ways, and resolves host secret", async () => {
   const seenAuth: string[] = [];
   let calls = 0;
   const drvToken = aiProvider(DEFAULT_OPENAI_DRIVER_ID);
+  assert.throws(() =>
+    createOpenAiCompatible({
+      profiles: [{ ...LOCAL_PROFILE, tokenBound: { ...VERIFIED_BOUND, maxServerPrefixTokens: -1 } }],
+    }),
+  );
   const k = createKernel({
     plugins: [
       createOpenAiCompatible({
         profiles: [
-          { id: "axonhub", baseURL: "http://127.0.0.1:4000/v1", model: "qwen4", apiKeyRef: "AXON_KEY" },
-          {
-            id: "nobudget",
-            baseURL: "http://127.0.0.1:4000/v1",
-            model: "qwen4",
-            allowNoKey: true,
-            tokenBudgetMode: "unsupported",
-          },
+          AXON_PROFILE,
+          { id: "nobudget", baseURL: "http://127.0.0.1:4000/v1", model: "qwen4", allowNoKey: true },
         ],
         resolveSecret: (ref) => (ref === "AXON_KEY" ? "sk-secret-from-host" : undefined),
         fetch: makeMockFetch(seenAuth, () => ++calls),
@@ -158,15 +187,10 @@ void test("openai-compatible driver forwards tool schemas, enforces byte-bound b
 });
 
 void test("openai-compatible driver rejects undeclared tool call while preserving usage", async () => {
-  const mockFetch = (() => Promise.resolve(toolReply("shell.exec", "{}", 20))) as unknown as typeof fetch;
+  const mockFetch = (() => Promise.resolve(toolReply("shell_exec", "{}", 20))) as unknown as typeof fetch;
   const drvToken = aiProvider(DEFAULT_OPENAI_DRIVER_ID);
   const k = createKernel({
-    plugins: [
-      createOpenAiCompatible({
-        profiles: [{ id: "local", baseURL: "http://127.0.0.1:4000/v1", model: "qwen4", allowNoKey: true }],
-        fetch: mockFetch,
-      }),
-    ],
+    plugins: [createOpenAiCompatible({ profiles: [LOCAL_PROFILE], fetch: mockFetch })],
     grants: { [`ai.${DEFAULT_OPENAI_DRIVER_ID}`]: { read: [], provide: [drvToken.name] } },
   });
   await k.start();

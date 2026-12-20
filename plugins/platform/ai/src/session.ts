@@ -60,6 +60,13 @@ async function executeTurn(st: SessionState, input: AiTurnInput, callSignal: Abo
   return dispatchTurn(st, input, reservationId, remaining, signal);
 }
 
+async function settleTurnError(st: SessionState, reservationId: string, err: unknown): Promise<never> {
+  const usage: AiUsage = err instanceof AiError && err.usage ? err.usage : { kind: "unknown" };
+  if (usage.kind === "unknown" || usage.totalTokens > 0) st.turnsUsed += 1;
+  await settleUsage(st, reservationId, usage);
+  throw err;
+}
+
 async function dispatchTurn(
   st: SessionState,
   input: AiTurnInput,
@@ -71,9 +78,7 @@ async function dispatchTurn(
   try {
     result = await st.provider.turn(input, { maxTotalTokens }, signal);
   } catch (err) {
-    const usage: AiUsage = err instanceof AiError && err.usage ? err.usage : { kind: "unknown" };
-    await settleUsage(st, reservationId, usage);
-    throw err;
+    return await settleTurnError(st, reservationId, err);
   }
   st.turnsUsed += 1;
   await settleUsage(st, reservationId, result.usage);

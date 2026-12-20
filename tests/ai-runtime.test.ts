@@ -129,7 +129,7 @@ void test("AI works without graph, stays disabled on cold start, and rejects for
   }
 });
 
-type Mode = "parallel" | "unknown" | "overspend" | "cancel-usage" | "revoke-post";
+type Mode = "parallel" | "unknown" | "overspend" | "cancel-usage" | "revoke-post" | "parse-err";
 
 async function checkBudgetCases(ai: Ai, store: AiStore, release: () => void, setMode: (m: Mode) => void) {
   const [s1, s2] = [await openReq(ai, "shared-req"), await openReq(ai, "shared-req")];
@@ -173,6 +173,16 @@ async function checkSettleCases(
   await assert.rejects(() => sr.turn(textIn("1"), sig()), isErr("access_revoked"));
   assert.equal(await probeRemaining(store, "rev-post-req"), 75);
   await sr.close();
+  host.update({ permissions: ["ai.use"] });
+  setMode("parse-err");
+  const sp = await ai.open(
+    { requestId: "parse-req", instructions: "i", tools: [], budget: { ...BUDGET, maxTurns: 1 } },
+    sig(),
+  );
+  await assert.rejects(() => sp.turn(textIn("1"), sig()), isErr("provider_error"));
+  assert.equal(await probeRemaining(store, "parse-req"), 85);
+  await assert.rejects(() => sp.turn(textIn("2"), sig()), isErr("budget_exceeded"));
+  await sp.close();
 }
 
 function makeTurnHandler(host: ReturnType<typeof makeMutableHost>, gate: Promise<void>, getMode: () => Mode) {
@@ -186,6 +196,9 @@ function makeTurnHandler(host: ReturnType<typeof makeMutableHost>, gate: Promise
     if (mode === "revoke-post") {
       host.update({ permissions: [] });
       return { output: { kind: "text", text: "r" }, usage: { kind: "reported", totalTokens: 25 } };
+    }
+    if (mode === "parse-err") {
+      throw new AiError("provider_error", "Invalid tool call arguments JSON", { kind: "reported", totalTokens: 15 });
     }
     if (s.aborted) throw new AiError("cancelled", "aborted", { kind: "reported", totalTokens: 3 });
     return await new Promise<AiTurnResult>((_, reject) => {
