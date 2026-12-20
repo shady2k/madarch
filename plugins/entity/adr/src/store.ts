@@ -76,7 +76,7 @@ function foldItem<T extends EntityBase>(state: MutableSnapshot<T>, item: unknown
     state.edges.set(val.id, val);
   }
 }
-function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Scope; signal: AbortSignal } {
+export function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Scope; signal: AbortSignal } {
   rt.assertActive();
   const signal = AbortSignal.any([rt.lifecycle, context.signal]);
   signal.throwIfAborted();

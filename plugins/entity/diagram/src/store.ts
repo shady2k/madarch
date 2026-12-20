@@ -1,5 +1,5 @@
 import type { Edge } from "@madarch/entity-runtime";
-import type { ApplyOutcome, Change, Graph, Scope } from "@madarch/contract-graph";
+import type { ApplyOutcome, Change, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 export const RELATION_RULES = Object.freeze({
   out: Object.freeze(["describes", "blocks", "depends_on"] as const),
@@ -82,7 +82,7 @@ function foldItem<T extends EntityBase>(state: MutableSnapshot<T>, item: unknown
     state.edges.set(val.id, val);
   }
 }
-function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Scope; signal: AbortSignal } {
+export function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Scope; signal: AbortSignal } {
   rt.assertActive();
   const signal = AbortSignal.any([rt.lifecycle, context.signal]);
   signal.throwIfAborted();
@@ -94,28 +94,39 @@ export async function loadSnapshot<T extends EntityBase>(
   rt: EntityRuntime,
   context: OperationContext,
   expectedType: string,
+  nodesOnly = false,
 ): Promise<{ readonly scope: Scope; readonly signal: AbortSignal; readonly snapshot: EntitySnapshot<T> }> {
   const { scope, signal } = checkedScope(rt, context);
   const state: MutableSnapshot<T> = { nodeIds: new Set(), entities: new Map(), edges: new Map() };
   const seen = new Set<string>();
-  let cursor: string | undefined;
-  for (let i = 0; i < rt.maxPages; i++) {
+  let query: Query = nodesOnly ? { nodeType: expectedType, limit: rt.maxPages * rt.pageSize } : { limit: rt.pageSize };
+  for (let i = 0; i < (nodesOnly ? 1 : rt.maxPages); i++) {
     signal.throwIfAborted();
-    const page = await rt.backend.read(
-      scope,
-      { limit: rt.pageSize, ...(cursor !== undefined ? { cursor } : {}) },
-      signal,
-    );
+    const { items, cursor } = await rt.backend.read(scope, query, signal);
     signal.throwIfAborted();
-    for (const item of page.items) foldItem(state, item, expectedType);
-    if (page.cursor === undefined || seen.has(page.cursor)) {
+    for (const item of items) foldItem(state, item, expectedType);
+    if (cursor === undefined || seen.has(cursor)) {
       rt.assertActive();
       return { scope, signal, snapshot: state };
     }
-    seen.add(page.cursor);
-    cursor = page.cursor;
+    seen.add(cursor);
+    query = { ...query, cursor };
   }
   throw new Error("Graph pagination limit exceeded");
+}
+export async function loadByIds<T extends EntityBase>(
+  rt: EntityRuntime,
+  ctx: OperationContext,
+  type: string,
+  ids: readonly string[],
+) {
+  const { scope, signal } = checkedScope(rt, ctx);
+  const state: MutableSnapshot<T> = { nodeIds: new Set(), entities: new Map(), edges: new Map() };
+  for (const item of (await rt.backend.read(scope, { ids: [...new Set(ids)] }, signal)).items)
+    foldItem(state, item, type);
+  signal.throwIfAborted();
+  rt.assertActive();
+  return { scope, signal, snapshot: state };
 }
 function extractOutcome(value: unknown): ApplyOutcome {
   if (isRecord(value) && typeof value["outcome"] === "string" && OUTCOMES.has(value["outcome"])) {

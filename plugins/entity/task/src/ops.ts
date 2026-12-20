@@ -13,7 +13,7 @@ import {
   type TaskEntity,
   type TaskListInput,
 } from "./spec.ts";
-import { loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 function schemaOp(): OperationSpec {
   return {
     name: "task.schema",
@@ -33,6 +33,7 @@ function getOp(rt: EntityRuntime): OperationSpec {
     mode: "read",
     handler: async (raw, ctx) => {
       const { id } = raw as { id: string };
+      if (!(await loadByIds<TaskEntity>(rt, ctx, "task", [`node:${id}`])).snapshot.entities.has(id)) return null;
       const { snapshot } = await loadSnapshot<TaskEntity>(rt, ctx, "task");
       const entity = snapshot.entities.get(id);
       if (!entity) return null;
@@ -79,7 +80,7 @@ function searchOp(rt: EntityRuntime): OperationSpec {
     mode: "read",
     handler: async (raw, ctx) => {
       const { query, limit } = raw as { query: string; limit: number };
-      return searchTasks((await loadSnapshot<TaskEntity>(rt, ctx, "task")).snapshot, query, limit);
+      return searchTasks((await loadSnapshot<TaskEntity>(rt, ctx, "task", true)).snapshot, query, limit);
     },
   };
 }
@@ -103,10 +104,12 @@ function createOp(rt: EntityRuntime): OperationSpec {
     mode: "write",
     handler: async (raw, ctx) => {
       const input = raw as { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
-      const { scope, signal, snapshot } = await loadSnapshot<TaskEntity>(rt, ctx, "task");
+      checkedScope(rt, ctx);
       const entity = createTask(input.data, input.id, ctx.principal.id, rt.now());
+      const { scope, signal, snapshot } = await loadByIds<TaskEntity>(rt, ctx, "task", [`node:${entity.id}`]);
       if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
-      assertUniqueExternalKey(snapshot, entity);
+      if (entity.tracker !== undefined && entity.externalKey !== undefined)
+        assertUniqueExternalKey((await loadSnapshot<TaskEntity>(rt, ctx, "task", true)).snapshot, entity);
       const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
       return settle(res.outcome, { entity });
     },
@@ -121,11 +124,13 @@ function updateOp(rt: EntityRuntime): OperationSpec {
     mode: "write",
     handler: async (raw, ctx) => {
       const input = raw as { requestId: string; id: string; patch: Readonly<Record<string, unknown>> };
-      const { scope, signal, snapshot } = await loadSnapshot<TaskEntity>(rt, ctx, "task");
+      const { scope, signal, snapshot } = await loadByIds<TaskEntity>(rt, ctx, "task", [`node:${input.id}`]);
       const existing = snapshot.entities.get(input.id);
       if (!existing) throw new Error(`Task not found: ${input.id}`);
       const entity = patchTask(existing, input.patch, ctx.principal.id, rt.now());
-      assertUniqueExternalKey(snapshot, entity, existing.id);
+      const extChanged = entity.tracker !== existing.tracker || entity.externalKey !== existing.externalKey;
+      if (extChanged && entity.tracker !== undefined && entity.externalKey !== undefined)
+        assertUniqueExternalKey((await loadSnapshot<TaskEntity>(rt, ctx, "task", true)).snapshot, entity, existing.id);
       const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
       return settle(res.outcome, { entity });
     },

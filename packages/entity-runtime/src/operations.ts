@@ -17,7 +17,9 @@ const op = (rt: Runtime, s: S.EntitySchema, n: string, mode: "read" | "write", f
   handler: (r, c) => fn(S.record(r), checkAccess(rt, c), c),
 });
 const full = (rt: Runtime, s: S.EntitySchema, n: string, fn: (i: RecordData, sn: Snapshot) => unknown) =>
-  op(rt, s, n, "read", async (i, _a, c) => fn(i, (await load(rt, c, n === "list" ? s.prefix : undefined)).snapshot));
+  op(rt, s, n, "read", async (i, _a, c) =>
+    fn(i, (await load(rt, c, n === "list" || n === "search" ? s.prefix : undefined)).snapshot),
+  );
 const typeNode = (sn: Snapshot, s: S.EntitySchema, id: string) => {
   const n = sn.nodes.get(id);
   return n?.entityType === s.prefix ? n : undefined;
@@ -62,16 +64,16 @@ const update =
     const entity = { ...next, title: S.string(next[s.titleField]) };
     return apply(rt.graph, a, S.string(i["requestId"]), [{ kind: "node", value: entity }], { entity });
   };
-export function operationsFor(rt: Runtime, s: S.EntitySchema, qs: Readonly<Record<string, EntityQuery>>) {
-  const detail = {
-    operation: `${s.prefix}.get`,
-    idField: "id",
-    inputField: "id",
-    entityField: "entity",
-    titleField: "title",
-    outgoingField: "outgoing",
-    incomingField: "incoming",
+const get =
+  (rt: Runtime, s: S.EntitySchema): Direct =>
+  async (i, a, c) => {
+    const id = S.string(i["id"]);
+    if (!typeNode(await readByIds(rt.graph, a.scope, [`node:${id}`], a.signal), s, id)) return null;
+    return view((await load(rt, c)).snapshot, s, id);
   };
+export function operationsFor(rt: Runtime, s: S.EntitySchema, qs: Readonly<Record<string, EntityQuery>>) {
+  const d1 = { operation: `${s.prefix}.get`, idField: "id", inputField: "id", entityField: "entity" };
+  const detail = { ...d1, titleField: "title", outgoingField: "outgoing", incomingField: "incoming" };
   const collection = { space: "Entities", label: s.menu, columns: [s.titleField], detail };
   const schemaOp: OperationSpec = {
     name: `${s.prefix}.schema`,
@@ -88,7 +90,7 @@ export function operationsFor(rt: Runtime, s: S.EntitySchema, qs: Readonly<Recor
   return [
     schemaOp,
     op(rt, s, "resolve", "read", resolve(rt, s)),
-    full(rt, s, "get", (i, sn) => view(sn, s, S.string(i["id"]))),
+    op(rt, s, "get", "read", get(rt, s)),
     { ...full(rt, s, "list", (i, sn) => list(sn, s, i)), collection },
     full(rt, s, "search", (i, sn) => list(sn, s, i, S.string(i["query"]))),
     op(rt, s, "create", "write", writeHandler(rt, s, false)),

@@ -82,7 +82,7 @@ function foldItem<T extends EntityBase>(state: MutableSnapshot<T>, item: unknown
     state.edges.set(val.id, val);
   }
 }
-function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Scope; signal: AbortSignal } {
+export function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Scope; signal: AbortSignal } {
   rt.assertActive();
   const signal = AbortSignal.any([rt.lifecycle, context.signal]);
   signal.throwIfAborted();
@@ -113,6 +113,20 @@ export async function loadSnapshot<T extends EntityBase>(
     query = { ...query, cursor };
   }
   throw new Error("Graph pagination limit exceeded");
+}
+export async function loadByIds<T extends EntityBase>(
+  rt: EntityRuntime,
+  ctx: OperationContext,
+  type: string,
+  ids: readonly string[],
+) {
+  const { scope, signal } = checkedScope(rt, ctx);
+  const state: MutableSnapshot<T> = { nodeIds: new Set(), entities: new Map(), edges: new Map() };
+  for (const item of (await rt.backend.read(scope, { ids: [...new Set(ids)] }, signal)).items)
+    foldItem(state, item, type);
+  signal.throwIfAborted();
+  rt.assertActive();
+  return { scope, signal, snapshot: state };
 }
 function extractOutcome(value: unknown): ApplyOutcome {
   if (isRecord(value) && typeof value["outcome"] === "string" && OUTCOMES.has(value["outcome"])) {
