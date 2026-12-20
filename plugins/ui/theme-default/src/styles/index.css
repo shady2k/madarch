@@ -1579,8 +1579,9 @@ likec4-view,
   stroke: var(--text-secondary) !important;
 }
 
-.diagram-mermaid-browser > svg text {
+.diagram-mermaid-browser > svg :is(text, tspan) {
   fill: var(--text) !important;
+  stroke: none !important;
 }
 
 likec4-view {
