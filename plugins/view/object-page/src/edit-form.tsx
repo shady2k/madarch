@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement, type SyntheticEvent } from "react";
 import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
 import { Alert, AlertDescription, Button, FieldLabel, Form, InlineGroup, Stack } from "@madarch/ui-primitives";
@@ -31,11 +32,11 @@ function EditFormBody({ fields, draft, saving, onField, onSubmit, onCancel }: Ed
           </FieldLabel>
         ))}
         <InlineGroup gap={2}>
-          <Button type="submit" variant="default" size="default" disabled={saving} disabledReason="Сохранение…">
-            {saving ? "Сохранение…" : "Сохранить изменения"}
+          <Button type="submit" variant="default" size="default" disabled={saving} disabledReason={t("saving")}>
+            {saving ? t("saving") : t("save-changes")}
           </Button>
           <Button type="button" variant="outline" size="default" onClick={onCancel}>
-            Отмена
+            {t("cancel")}
           </Button>
         </InlineGroup>
       </Stack>
@@ -109,7 +110,7 @@ export function ObjectEditForm(props: EditFormProps): ReactElement {
     () => ({
       componentId: "ui.card",
       instanceId: `object-edit-${props.id}`,
-      props: { title: "Редактировать объект", content: <ObjectEditFormInner {...props} /> },
+      props: { title: t("edit-object"), content: <ObjectEditFormInner {...props} /> },
     }),
     [props],
   );

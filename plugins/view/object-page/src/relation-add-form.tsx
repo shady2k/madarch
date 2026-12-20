@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement, type SyntheticEvent } from "react";
 import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
 import { Alert, AlertDescription, Button, ChoiceMenu, Form, InlineGroup, Stack } from "@madarch/ui-primitives";
@@ -59,21 +60,23 @@ function DirectionControls({
   readonly onRel: (next: string) => void;
 }): ReactElement {
   const dirOpts = [
-    ...(schema.relationsOut.length ? [{ value: "out", label: "Исходящая" }] : []),
-    ...(schema.relationsIn.length ? [{ value: "in", label: "Входящая" }] : []),
+    ...(schema.relationsOut.length ? [{ value: "out", label: t("outgoing") }] : []),
+    ...(schema.relationsIn.length ? [{ value: "in", label: t("incoming") }] : []),
   ];
   const relOpts = relTypes.map((r) => ({ value: r, label: r }));
   return (
     <InlineGroup gap={2}>
       <ChoiceMenu
-        label="Направление"
+        label={t("direction")}
         value={dir}
         options={dirOpts}
         onChange={(v) => {
           onDir(v === "in" ? "in" : "out");
         }}
       />
-      {relOpts.length ? <ChoiceMenu label="Тип связи" value={activeRel} options={relOpts} onChange={onRel} /> : null}
+      {relOpts.length ? (
+        <ChoiceMenu label={t("relation-type")} value={activeRel} options={relOpts} onChange={onRel} />
+      ) : null}
     </InlineGroup>
   );
 }
@@ -119,8 +122,8 @@ function AddRelationFormInner(props: AddRelProps): ReactElement {
             onCol={picker.setTargetCol}
             onTarget={state.setTargetId}
           />
-          <Button type="submit" variant="default" size="default" disabled={state.saving} disabledReason="Связывание…">
-            {state.saving ? "Связывание…" : "Связать"}
+          <Button type="submit" variant="default" size="default" disabled={state.saving} disabledReason={t("linking")}>
+            {state.saving ? t("linking") : t("link")}
           </Button>
         </Stack>
       </Form>
@@ -133,7 +136,7 @@ export function AddRelationForm(props: AddRelProps): ReactElement {
     () => ({
       componentId: "ui.card",
       instanceId: `object-rel-add-${props.entityId}`,
-      props: { title: "Добавить связь", content: <AddRelationFormInner {...props} /> },
+      props: { title: t("add-relation"), content: <AddRelationFormInner {...props} /> },
     }),
     [props],
   );

@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useRef, useState, type ReactElement } from "react";
 import { record, type UiReactComponentProps } from "@madarch/contract-ui";
 import { Button, FACET_CLASSES, InlineGroup, Input, Metadata, Stack, cn, facetForGroup } from "@madarch/ui-primitives";
@@ -65,7 +66,7 @@ function emitFilter(
 }
 
 export default function FilterBarComponent({ context }: UiReactComponentProps): ReactElement {
-  const placeholder = typeof context.props?.placeholder === "string" ? context.props.placeholder : "Filter records…";
+  const placeholder = typeof context.props?.placeholder === "string" ? context.props.placeholder : t("filter-records");
   const groups = readGroups(context.props?.facets ?? record(context.data)?.facets);
   const [query, setQuery] = useState(() => (typeof context.props?.query === "string" ? context.props.query : ""));
   const [selected, setSelected] = useState<Readonly<Record<string, string>>>({});

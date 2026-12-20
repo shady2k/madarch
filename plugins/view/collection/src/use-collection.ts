@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useEffect, useState } from "react";
 import { record, route, text, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
 
@@ -15,10 +16,11 @@ export interface FilterState {
   readonly facets: Readonly<Record<string, string>>;
 }
 
-const FACET_FIELDS = [
-  { id: "status", label: "Статус" },
-  { id: "priority", label: "Приоритет" },
-] as const;
+const facetFields = () =>
+  [
+    { id: "status", label: t("status") },
+    { id: "priority", label: t("priority") },
+  ] as const;
 
 function hasOp(context: UiComponentContext, name: string): boolean {
   return context.operations.some((op) => op.name === name);
@@ -65,7 +67,7 @@ export function useCollectionRows(context: UiComponentContext, operation: string
 }
 
 export function buildFacets(rows: readonly Record<string, unknown>[]) {
-  return FACET_FIELDS.flatMap(({ id, label }) => {
+  return facetFields().flatMap(({ id, label }) => {
     const vals = [...new Set(rows.map((r) => (typeof r[id] === "string" ? r[id].trim() : "")).filter(Boolean))];
     return vals.length ? [{ id, label, options: vals.slice(0, 8) }] : [];
   });

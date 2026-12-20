@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useRef, useState, type MouseEvent, type ReactElement } from "react";
 import { hashHref, record, route, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { cn } from "@madarch/ui-primitives";
@@ -38,8 +39,8 @@ function tabsFromOperations(ctx: UiComponentContext): TabItem[] {
   });
   if (ctx.props?.includeSystem === true) {
     return [
-      { id: "operations", label: "Operations", path: ["operations"] },
-      { id: "plugins", label: "Plugins", path: ["plugins"] },
+      { id: "operations", label: t("operations"), path: ["operations"] },
+      { id: "plugins", label: t("plugins"), path: ["plugins"] },
       ...ops,
     ];
   }

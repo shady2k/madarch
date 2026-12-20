@@ -6,7 +6,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@madarch/entity-runtime": "workspace:*"
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
   },
   "madarch": {
     "id": "person",

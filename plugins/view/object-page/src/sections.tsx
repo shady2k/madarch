@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useMemo, type ReactElement } from "react";
 import { record, text, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
 import { Badge, Button, InlineGroup, PageHeader, PageTitle, Preformatted, Stack } from "@madarch/ui-primitives";
@@ -104,7 +105,7 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
     () => ({
       componentId: "ui.breadcrumb",
       instanceId: `object-crumb-${operation}`,
-      props: { items: [{ label: "Главная", href: "#" }, { label, path: ["collection", operation] }, { label: title }] },
+      props: { items: [{ label: t("home"), href: "#" }, { label, path: ["collection", operation] }, { label: title }] },
     }),
     [operation, label, title],
   );
@@ -118,7 +119,7 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
         </InlineGroup>
         {canEdit ? (
           <Button type="button" variant="outline" size="default" onClick={onToggleEdit}>
-            {editing ? "Скрыть редактор" : "Редактировать"}
+            {editing ? t("hide-editor") : t("edit")}
           </Button>
         ) : null}
       </InlineGroup>

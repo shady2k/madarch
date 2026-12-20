@@ -1,9 +1,11 @@
+import { locales, t } from "./messages.ts";
 export const schema = {
   prefix: "open-question",
   catalogId: "local.open-question",
   kind: "doc.open-question",
-  title: "Open Question",
-  menu: "Open Questions",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
   titleField: "title",
   fields: {
     identifier: {

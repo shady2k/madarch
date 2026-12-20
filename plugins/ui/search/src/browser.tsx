@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
   hashHref,
@@ -79,7 +80,7 @@ function ResultsPanel({
   if (!matches.length) {
     return (
       <div className={containerClass}>
-        <Paragraph className="px-2 py-1 text-small text-muted">No results found.</Paragraph>
+        <Paragraph className="px-2 py-1 text-small text-muted">{t("no-results-found")}</Paragraph>
       </div>
     );
   }
@@ -87,8 +88,8 @@ function ResultsPanel({
   const glossary = matches.filter((hit) => hit.kind === "glossary");
   return (
     <Stack gap={2} className={containerClass}>
-      {entities.length ? <HitGroup kind="entity" title="Entities" items={entities} onSelect={onSelect} /> : null}
-      {glossary.length ? <HitGroup kind="glossary" title="Glossary" items={glossary} onSelect={onSelect} /> : null}
+      {entities.length ? <HitGroup kind="entity" title={t("entities")} items={entities} onSelect={onSelect} /> : null}
+      {glossary.length ? <HitGroup kind="glossary" title={t("glossary")} items={glossary} onSelect={onSelect} /> : null}
     </Stack>
   );
 }
@@ -135,8 +136,8 @@ export default function SearchComponent({ context, props }: UiReactComponentProp
         id={`ui-search-${context.instanceId}`}
         type="search"
         shellSearch={shellSearch}
-        placeholder={propString(raw, "placeholder", "Search pages and entities")}
-        aria-label={propString(raw, "label", "Search")}
+        placeholder={propString(raw, "placeholder", t("search-pages-and-entities"))}
+        aria-label={propString(raw, "label", t("search"))}
         data-testid="top-search"
         value={query}
         onChange={(event) => {

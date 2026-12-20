@@ -1,3 +1,4 @@
+import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { preservesDet } from "./meta.ts";
@@ -52,8 +53,9 @@ function listOp(rt: EntityRuntime): OperationSpec {
     inputSchema: listAdrsSchema,
     mode: "read",
     collection: {
-      space: "Entities",
-      label: "ADRs",
+      locales,
+      space: t("space"),
+      label: t("label"),
       columns: ["title", "status", "date"],
       detail: {
         operation: "adr.get",

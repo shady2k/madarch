@@ -1,3 +1,4 @@
+import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { assertUniqueExternalKey } from "./external-key.ts";
@@ -52,8 +53,9 @@ function listOp(rt: EntityRuntime): OperationSpec {
     inputSchema: listTasksSchema,
     mode: "read",
     collection: {
-      space: "Entities",
-      label: "Tasks",
+      locales,
+      space: t("space"),
+      label: t("label"),
       columns: ["title", "status", "priority"],
       detail: {
         operation: "task.get",

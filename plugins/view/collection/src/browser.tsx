@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import type { UiComponentContext, UiComponentNode, UiReactComponentProps } from "@madarch/contract-ui";
 import {
@@ -37,7 +38,7 @@ function CollectionBody({
     () => ({
       componentId: "ui.filter-bar",
       instanceId: `collection-filter-${target.operation}`,
-      props: { placeholder: "Фильтр записей…", facets },
+      props: { placeholder: t("filter-records"), facets },
     }),
     [target.operation, facets],
   );
@@ -57,7 +58,7 @@ function headerNodes(target: ResolvedCollection): readonly [UiComponentNode, UiC
       componentId: "ui.breadcrumb",
       instanceId: `collection-crumb-${target.operation}`,
       props: {
-        items: [{ label: "Главная", href: "#" }, { label: target.metadata.space }, { label: target.metadata.label }],
+        items: [{ label: t("home"), href: "#" }, { label: target.metadata.space }, { label: target.metadata.label }],
       },
     },
     {
@@ -87,7 +88,7 @@ function CollectionHeader({
         <PageTitle>{target.metadata.label}</PageTitle>
         {target.canCreate ? (
           <Button type="button" variant="default" size="default" onClick={onToggle}>
-            {creating ? "Скрыть форму" : "Создать"}
+            {creating ? t("hide-form") : t("create")}
           </Button>
         ) : null}
       </InlineGroup>
@@ -114,8 +115,8 @@ function CollectionContent({
       </Alert>
     );
   }
-  if (rows === null) return <Paragraph className="text-small text-muted">Loading…</Paragraph>;
-  if (!rows.length) return <Paragraph className="text-small text-muted">This collection is empty.</Paragraph>;
+  if (rows === null) return <Paragraph className="text-small text-muted">{t("loading")}</Paragraph>;
+  if (!rows.length) return <Paragraph className="text-small text-muted">{t("this-collection-is-empty")}</Paragraph>;
   return <CollectionBody rows={rows} target={target} context={context} />;
 }
 
@@ -165,7 +166,7 @@ export default function CollectionView({ context }: UiReactComponentProps): Reac
   if (!target) {
     return (
       <Alert variant="problem">
-        <AlertDescription>This collection is unavailable.</AlertDescription>
+        <AlertDescription>{t("this-collection-is-unavailable")}</AlertDescription>
       </Alert>
     );
   }

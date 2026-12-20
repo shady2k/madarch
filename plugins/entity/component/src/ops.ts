@@ -1,3 +1,4 @@
+import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import { componentId, createOp } from "./fill-ops.ts";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
@@ -55,8 +56,9 @@ function listOp(rt: EntityRuntime): OperationSpec {
     inputSchema: listComponentsSchema,
     mode: "read",
     collection: {
-      space: "Entities",
-      label: "Components",
+      locales,
+      space: t("space"),
+      label: t("label"),
       columns: ["title", "componentKind"],
       detail: {
         operation: "component.get",

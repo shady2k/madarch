@@ -1,9 +1,11 @@
+import { locales, t } from "./messages.ts";
 export const schema = {
   prefix: "database",
   catalogId: "local.database",
   kind: "code.database",
-  title: "Database",
-  menu: "Databases",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
   titleField: "name",
   fields: {
     name: {

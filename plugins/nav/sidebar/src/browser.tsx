@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useMemo, type ReactElement } from "react";
 import {
   hashHref,
@@ -101,7 +102,7 @@ function HomeLink({
       className={isHome ? NAV_ACTIVE : NAV_IDLE}
     >
       <Icon name="home" size={16} className="shrink-0 text-muted" />
-      <span className="min-w-0 flex-1 truncate">Home</span>
+      <span className="min-w-0 flex-1 truncate">{t("home")}</span>
     </TextLink>
   );
 }

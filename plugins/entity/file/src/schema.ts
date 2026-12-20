@@ -1,9 +1,11 @@
+import { locales, t } from "./messages.ts";
 export const schema = {
   prefix: "file",
   catalogId: "spdx.file",
   kind: "code.file",
-  title: "File",
-  menu: "Files",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
   titleField: "path",
   fields: {
     path: {

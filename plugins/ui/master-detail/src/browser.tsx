@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useState, type ReactElement } from "react";
 import { record, text, type UiReactComponentProps } from "@madarch/contract-ui";
 import { Button, Metadata, Paragraph, SectionTitle, Stack, cn } from "@madarch/ui-primitives";
@@ -54,7 +55,7 @@ export default function MasterDetailComponent({ context }: UiReactComponentProps
   const [selectedId, setSelectedId] = useState(() => items[0]?.id ?? "");
   const active = items.find((item) => item.id === selectedId) ?? items[0];
 
-  if (!items.length) return <Paragraph className="text-small text-muted">No items available.</Paragraph>;
+  if (!items.length) return <Paragraph className="text-small text-muted">{t("no-items-available")}</Paragraph>;
   return (
     <div className="ui-master-detail grid grid-cols-1 gap-4 md:grid-cols-[minmax(14rem,1fr)_2fr]">
       <Stack gap={1} className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] p-2">

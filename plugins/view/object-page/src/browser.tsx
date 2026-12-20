@@ -1,3 +1,5 @@
+import { enumLabel } from "@madarch/contract-i18n";
+import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import { text, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { Alert, AlertDescription, Paragraph, Stack } from "@madarch/ui-primitives";
@@ -26,7 +28,10 @@ interface BodyProps {
 function readViewMeta(target: ResolvedObject, detail: Detail, loaded: LoadedObject) {
   const skip = detail.entityField ? [] : [detail.outgoingField, detail.incomingField];
   const title = text(detail.titleField ? (loaded.entity[detail.titleField] ?? target.id) : target.id);
-  const status = typeof loaded.entity.status === "string" ? loaded.entity.status : undefined;
+  const status =
+    typeof loaded.entity.status === "string"
+      ? enumLabel(target.operation.split(".")[0] ?? "", target.metadata.locales, loaded.entity.status)
+      : undefined;
   const outgoing = detail.outgoingField ? loaded.response[detail.outgoingField] : undefined;
   const incoming = detail.incomingField ? loaded.response[detail.incomingField] : undefined;
   return { skip, title, status, outgoing, incoming };
@@ -148,7 +153,7 @@ export default function ObjectPageView({ context }: UiReactComponentProps): Reac
       </Alert>
     );
   }
-  if (!target || !detail || !loaded) return <Paragraph className="text-small text-muted">Loading…</Paragraph>;
+  if (!target || !detail || !loaded) return <Paragraph className="text-small text-muted">{t("loading")}</Paragraph>;
   return (
     <ObjectBody
       context={context}

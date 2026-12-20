@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useMemo, type ReactElement } from "react";
 import { record, text, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
 import { SlotHost } from "./slot-host.tsx";
@@ -39,17 +40,17 @@ export function EntityOverviewCard({
   const node = useMemo<UiComponentNode>(() => {
     const groups = groupByRelation([...outList, ...inList]);
     const badges = [
-      `Входящие: ${String(inList.length)}`,
-      `Исходящие: ${String(outList.length)}`,
+      t("incoming-count", { total: inList.length }),
+      t("outgoing-count", { total: outList.length }),
       ...groups.map(([rel, count]) => `${rel}: ${String(count)}`),
     ];
     return {
       componentId: "ui.card",
       instanceId: "object-overview",
       props: {
-        title: "Обзор",
+        title: t("overview"),
         ...(status ? { badge: status } : {}),
-        ...(targetDate ? { meta: `Срок: ${targetDate}` } : {}),
+        ...(targetDate ? { meta: t("due-date", { date: targetDate }) } : {}),
         ...(criterion ? { description: text(criterion) } : {}),
         badges,
       },

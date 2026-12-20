@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { Fragment, type ReactElement } from "react";
 import { record, type UiReactComponentProps } from "@madarch/contract-ui";
 import {
@@ -70,7 +71,7 @@ export default function ChartsComponent({ context }: UiReactComponentProps): Rea
   const title = strProp(context.props, "title", "Chart");
   const kind = strProp(context.props, "kind", "bar");
   const rows = parseRows(context.props?.rows ?? context.data);
-  if (!rows.length) return <Paragraph className="text-small text-muted">No chart data available.</Paragraph>;
+  if (!rows.length) return <Paragraph className="text-small text-muted">{t("no-chart-data-available")}</Paragraph>;
   const max = rows.reduce((top, row) => Math.max(top, row.value), 0);
 
   return (

@@ -1,11 +1,12 @@
+import { t } from "./messages.ts";
 import type { ReactElement } from "react";
 import { ChoiceMenu, Input, Textarea } from "@madarch/ui-primitives";
 import type { ParsedField } from "./schema-form.ts";
 
-const BOOL_OPTIONS = [
+const boolOptions = () => [
   { value: "", label: "—" },
-  { value: "true", label: "true" },
-  { value: "false", label: "false" },
+  { value: "true", label: t("yes") },
+  { value: "false", label: t("no") },
 ];
 
 function ChoiceField({
@@ -18,7 +19,7 @@ function ChoiceField({
   readonly onChange: (next: string) => void;
 }): ReactElement {
   const options =
-    field.kind === "boolean" ? BOOL_OPTIONS : (field.values ?? []).map((item) => ({ value: item, label: item }));
+    field.kind === "boolean" ? boolOptions() : (field.values ?? []).map((item) => ({ value: item, label: item }));
   const selected = field.kind === "boolean" ? value : value || (options[0]?.value ?? "");
   return <ChoiceMenu label={field.name} value={selected} options={options} onChange={onChange} />;
 }
@@ -53,7 +54,7 @@ export function FieldControl({
       name={field.name}
       aria-label={field.name}
       type={field.kind === "number" ? "number" : "text"}
-      placeholder={field.kind === "list" ? "item1, item2" : ""}
+      placeholder={field.kind === "list" ? t("list-placeholder") : ""}
       value={value}
       onChange={(e) => {
         onChange(e.target.value);

@@ -1,9 +1,11 @@
+import { locales, t } from "./messages.ts";
 export const schema = {
   prefix: "rule",
   catalogId: "local.rule",
   kind: "arch.rule",
-  title: "Architectural Rule",
-  menu: "Architectural Rules",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
   titleField: "statement",
   fields: {
     identifier: {

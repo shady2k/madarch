@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { createElement, useEffect, useState, type ComponentType, type ReactElement } from "react";
 import type { UiComponentNode, UiReactComponentProps } from "@madarch/contract-ui";
 import { MAX_COMPOSE_DEPTH, renderPage, type ComposeEnv, type PageEntry } from "./compose.ts";
@@ -60,7 +61,12 @@ function BoundNodeView({
   bound,
 }: NodeViewProps & { readonly bound: { readonly ready: boolean; readonly data?: unknown; readonly error?: string } }) {
   const entry = env.components.get(node.componentId);
-  if (!entry) return <p role="alert">Component unavailable: {node.componentId}</p>;
+  if (!entry)
+    return (
+      <p role="alert">
+        {t("component-unavailable")} {node.componentId}
+      </p>
+    );
   if (!bound.ready) return <div data-component-id={node.componentId} data-instance-id={node.instanceId} />;
   if (bound.error) return <p role="alert">{bound.error}</p>;
   if (entry.framework !== "react") return <DomNodeView node={node} env={env} depth={depth} active={active} />;

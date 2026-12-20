@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { createContext, createElement, useContext, type ComponentType, type ReactElement } from "react";
 import type {
   UiComponentContext,
@@ -18,7 +19,7 @@ export const UiRuntimeContext = createContext<UiComponentContext | undefined>(un
 function UnavailableComponent({ componentId }: { readonly componentId: string }): ReactElement {
   return (
     <span role="alert" className="ui-component-error" data-component-id={componentId}>
-      Component unavailable: {componentId}
+      {t("component-unavailable")} {componentId}
     </span>
   );
 }

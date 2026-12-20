@@ -1,0 +1,20 @@
+{
+  "cancel": "Cancel",
+  "collection": "Collection",
+  "create": "Create",
+  "create-label": "Create: {{label}}",
+  "filter-records": "Filter records…",
+  "hide-form": "Hide form",
+  "home": "Home",
+  "list-placeholder": "Item 1, Item 2",
+  "loading": "Loading…",
+  "loading-form": "Loading form…",
+  "no": "No",
+  "priority": "Priority",
+  "save": "Save",
+  "saving": "Saving…",
+  "status": "Status",
+  "this-collection-is-empty": "This collection is empty.",
+  "this-collection-is-unavailable": "This collection is unavailable.",
+  "yes": "Yes"
+}

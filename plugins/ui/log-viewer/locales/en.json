@@ -1,0 +1,11 @@
+{
+  "all-levels": "All levels",
+  "debug": "debug",
+  "detail": "Detail",
+  "error": "error",
+  "filter-logs": "Filter logs…",
+  "info": "info",
+  "level": "Level",
+  "no-log-entries": "No log entries.",
+  "warn": "warn"
+}

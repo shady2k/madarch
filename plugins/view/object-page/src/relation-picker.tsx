@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useEffect, useState, type ReactElement } from "react";
 import { record, text, type UiComponentContext } from "@madarch/contract-ui";
 import { ChoiceMenu, FieldLabel, InlineGroup, Input, Stack } from "@madarch/ui-primitives";
@@ -55,20 +56,20 @@ export function TargetPicker({
     <Stack gap={2}>
       <InlineGroup gap={2}>
         {colOptions.length ? (
-          <ChoiceMenu label="Коллекция" value={targetCol} options={colOptions} onChange={onCol} />
+          <ChoiceMenu label={t("collection")} value={targetCol} options={colOptions} onChange={onCol} />
         ) : null}
         {itemOptions.length ? (
-          <ChoiceMenu label="Объект" value={targetId} options={itemOptions} onChange={onTarget} />
+          <ChoiceMenu label={t("object")} value={targetId} options={itemOptions} onChange={onTarget} />
         ) : null}
       </InlineGroup>
       <FieldLabel stacked small muted>
-        ID целевого объекта
+        {t("target-object-id")}
         <Input
           value={targetId}
           onChange={(e) => {
             onTarget(e.target.value);
           }}
-          placeholder="entity id"
+          placeholder={t("entity-id")}
         />
       </FieldLabel>
     </Stack>

@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useEffect, useRef, type ReactElement } from "react";
 import type { UiReactComponentProps } from "@madarch/contract-ui";
 import {
@@ -70,7 +71,7 @@ function CardItems({
   readonly emptyMessage?: string;
 }): ReactElement {
   if (!items.length) {
-    return <Paragraph className="text-small text-muted">{emptyMessage ?? "Нет записей."}</Paragraph>;
+    return <Paragraph className="text-small text-muted">{emptyMessage ?? t("no-records")}</Paragraph>;
   }
   return (
     <PlainList className="divide-y divide-line">

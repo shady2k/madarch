@@ -1,3 +1,4 @@
+import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
@@ -51,8 +52,9 @@ function listOp(rt: EntityRuntime): OperationSpec {
     inputSchema: listDiagramsSchema,
     mode: "read",
     collection: {
-      space: "Entities",
-      label: "Diagrams",
+      locales,
+      space: t("space"),
+      label: t("label"),
       columns: ["title", "format"],
       detail: {
         operation: "diagram.get",

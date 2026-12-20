@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useEffect, useState, type ReactElement } from "react";
 import {
   record,
@@ -36,7 +37,7 @@ export default function SpaceSwitcherComponent({
 }: UiReactComponentProps<UiSpaceSwitcherProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSpaceSwitcherProps;
   const spaces = resolveSpaces(context, raw);
-  const labelText = strProp(raw, "label", "Space");
+  const labelText = strProp(raw, "label", t("space"));
   const controlled = raw.value !== undefined;
   const initial = strProp(raw, "selected", "");
   const [internal, setInternal] = useState(() => (spaces.includes(initial) ? initial : ""));
@@ -47,7 +48,7 @@ export default function SpaceSwitcherComponent({
   }, [controlled, internal, spaces]);
 
   const options: ChoiceMenuOption[] = [
-    { value: "", label: strProp(raw, "allLabel", "All spaces") },
+    { value: "", label: strProp(raw, "allLabel", t("all-spaces")) },
     ...spaces.map((space) => ({ value: space, label: space })),
   ];
 

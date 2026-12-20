@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useEffect, useState, type ReactElement } from "react";
 import { record, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { Alert, AlertDescription, PageHeader, PageTitle, Paragraph, SectionTitle, Stack } from "@madarch/ui-primitives";
@@ -63,17 +64,17 @@ export default function OnboardingView({ context }: UiReactComponentProps): Reac
     setError(null);
     void fn()
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "Action failed.");
+        setError(err instanceof Error ? err.message : t("action-failed"));
       })
       .finally(() => {
         setBusy(false);
       });
   };
-  if (workspaces === null) return <Paragraph className="text-small text-muted">Загрузка…</Paragraph>;
+  if (workspaces === null) return <Paragraph className="text-small text-muted">{t("loading")}</Paragraph>;
   return (
     <Stack gap={4} className="ui-onboarding-view">
       <PageHeader>
-        <PageTitle>С чего начнём?</PageTitle>
+        <PageTitle>{t("how-would-you-like-to-start")}</PageTitle>
       </PageHeader>
       {error ? (
         <Alert variant="problem">
@@ -81,7 +82,7 @@ export default function OnboardingView({ context }: UiReactComponentProps): Reac
         </Alert>
       ) : null}
       <Stack gap={3}>
-        <SectionTitle>Создать новое</SectionTitle>
+        <SectionTitle>{t("create-a-workspace")}</SectionTitle>
         <BlankWorkspaceCard busy={busy} onRun={runAction} context={context} />
         <TemplateWorkspaceCard templates={templates} busy={busy} onRun={runAction} context={context} />
       </Stack>

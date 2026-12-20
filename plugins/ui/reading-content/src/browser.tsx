@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useEffect, useRef, type ReactElement } from "react";
 import { record, type UiReactComponentProps } from "@madarch/contract-ui";
 import { ContentsSidebar, ListItem, PlainList, SmallTitle, TextLink, cn } from "@madarch/ui-primitives";
@@ -53,8 +54,8 @@ function RenderedBlock({
 function TocSidebar({ toc }: { readonly toc: readonly TocItem[] }): ReactElement | null {
   if (!toc.length) return null;
   return (
-    <ContentsSidebar aria-label="Table of contents">
-      <SmallTitle className="mb-2 uppercase tracking-wide text-muted">On this page</SmallTitle>
+    <ContentsSidebar aria-label={t("table-of-contents")}>
+      <SmallTitle className="mb-2 uppercase tracking-wide text-muted">{t("on-this-page")}</SmallTitle>
       <PlainList>
         {toc.map((item) => (
           <ListItem key={item.id}>

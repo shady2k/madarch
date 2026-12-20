@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useEffect, useMemo, useState, type ReactElement, type SyntheticEvent } from "react";
 import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
 import {
@@ -100,11 +101,11 @@ function CreateFormFields({ schema, draft, saving, onField, onSubmit, onCancel }
           </FieldLabel>
         ))}
         <InlineGroup gap={2}>
-          <Button type="submit" variant="default" size="default" disabled={saving} disabledReason="Сохранение…">
-            {saving ? "Сохранение…" : "Сохранить"}
+          <Button type="submit" variant="default" size="default" disabled={saving} disabledReason={t("saving")}>
+            {saving ? t("saving") : t("save")}
           </Button>
           <Button type="button" variant="outline" size="default" onClick={onCancel}>
-            Отмена
+            {t("cancel")}
           </Button>
         </InlineGroup>
       </Stack>
@@ -147,12 +148,15 @@ export function CreateEntityForm(props: CreateFormProps): ReactElement {
         ? {
             componentId: "ui.card",
             instanceId: `collection-create-${props.prefix}`,
-            props: { title: `Создать: ${props.label}`, content: <CreateEntityFormInner {...props} schema={schema} /> },
+            props: {
+              title: t("create-label", { label: props.label }),
+              content: <CreateEntityFormInner {...props} schema={schema} />,
+            },
           }
         : null,
     [props, schema],
   );
   if (schemaError) return <ErrorBox message={schemaError} />;
-  if (!node) return <Paragraph className="text-small text-muted">Загрузка формы…</Paragraph>;
+  if (!node) return <Paragraph className="text-small text-muted">{t("loading-form")}</Paragraph>;
   return <SlotHost context={props.context} node={node} />;
 }

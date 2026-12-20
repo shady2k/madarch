@@ -119,7 +119,7 @@ void test("product-management template creates clean workspace with all 15 entit
     const preset = await rt.call<{ id: string; title: string; sections: Array<{ id: string }> }>("template.describe");
     assert.deepEqual(
       [preset.id, preset.title, preset.sections.length],
-      ["product-management", "Система управления продуктом", 15],
+      ["product-management", "Product management", 15],
     );
     const applied = await rt.call<{ outcome: string; applied: boolean }>("template.apply", { requestId: "apply-1" });
     assert.deepEqual([applied.outcome, applied.applied], ["committed", true]);

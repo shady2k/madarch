@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import { hashHref, record, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
 import {
@@ -64,7 +65,7 @@ function EdgeItem({
               onUnlink(edge);
             }}
           >
-            Удалить
+            {t("delete")}
           </Button>
         ) : null}
       </InlineGroup>
@@ -94,7 +95,7 @@ function EdgeList({ context, title, edges, side, canUnlink, onUnlink }: EdgeList
             ))}
           </BulletList>
         ) : (
-          <Paragraph className="text-small text-muted">Нет связей.</Paragraph>
+          <Paragraph className="text-small text-muted">{t("no-relations")}</Paragraph>
         ),
       },
     }),
@@ -150,7 +151,7 @@ export function RelationsEditor(p: EditorProps): ReactElement {
       ) : null}
       <EdgeList
         context={context}
-        title="Исходящие связи"
+        title={t("outgoing-links")}
         edges={outEdges}
         side="toId"
         canUnlink={canUnlink}
@@ -158,7 +159,7 @@ export function RelationsEditor(p: EditorProps): ReactElement {
       />
       <EdgeList
         context={context}
-        title="Входящие связи"
+        title={t("incoming-links")}
         edges={inEdges}
         side="fromId"
         canUnlink={canUnlink}
@@ -168,7 +169,7 @@ export function RelationsEditor(p: EditorProps): ReactElement {
         <AddRelationForm context={context} prefix={prefix} entityId={entityId} schema={schema} onLinked={onChanged} />
       ) : null}
       <TextLink href={hashHref("collection", `${prefix}.list`)} className="text-small text-muted no-underline">
-        К списку
+        {t("back-to-list")}
       </TextLink>
     </Stack>
   );

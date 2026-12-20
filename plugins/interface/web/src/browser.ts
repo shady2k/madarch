@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { createElement } from "react";
 import { alert, element, mount } from "./dom-host.ts";
 import { mountWorkspaceRoot } from "./react-mount.tsx";
@@ -7,7 +8,7 @@ import { WorkspaceApp } from "./workspace-app.tsx";
 function renderUnavailable(host: Element, diagnostic: string): void {
   const box = element("div", undefined, "ui-unavailable");
   box.dataset.diagnostic = diagnostic;
-  box.append(alert("Интерфейс недоступен"));
+  box.append(alert(t("interface-unavailable")));
   host.replaceChildren(box);
 }
 

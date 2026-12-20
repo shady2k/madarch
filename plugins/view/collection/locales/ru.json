@@ -1,0 +1,20 @@
+{
+  "cancel": "Отмена",
+  "collection": "Коллекция",
+  "create": "Создать",
+  "create-label": "Создать: {{label}}",
+  "filter-records": "Фильтр записей…",
+  "hide-form": "Скрыть форму",
+  "home": "Главная",
+  "list-placeholder": "Элемент 1, Элемент 2",
+  "loading": "Загрузка…",
+  "loading-form": "Загрузка формы…",
+  "no": "Нет",
+  "priority": "Приоритет",
+  "save": "Сохранить",
+  "saving": "Сохранение…",
+  "status": "Статус",
+  "this-collection-is-empty": "В этой коллекции пока нет записей.",
+  "this-collection-is-unavailable": "Коллекция недоступна.",
+  "yes": "Да"
+}

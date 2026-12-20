@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationSchema, OperationSpec } from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
@@ -15,19 +16,16 @@ interface DevWorkspaceOptions {
 }
 
 const emptySchema: OperationSchema = {
-  parse(input: unknown) {
-    if (input === undefined) return {};
-    if (typeof input !== "object" || input === null || Array.isArray(input) || Object.keys(input).length > 0) {
-      throw new Error("input must be an empty object");
-    }
-    return {};
+  parse(input: unknown = {}) {
+    if (input && typeof input === "object" && !Array.isArray(input) && Object.keys(input).length === 0) return {};
+    throw new Error("input must be an empty object");
   },
 };
 
 function presetOp(): OperationSpec {
   return {
     name: "dev.preset",
-    description: "Return the dev-workspace preset config for enabling the four entity plugins together",
+    description: t("return-the-dev-workspace-preset-config-for-enabling-the-four-entity-plugins-together"),
     permission: "dev.read",
     inputSchema: emptySchema,
     mode: "read",
@@ -47,18 +45,14 @@ export function createDevWorkspace(options: DevWorkspaceOptions): Plugin {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");
       const lifecycle = new AbortController();
-      let stopped = false;
       ctx.effect(() => () => {
-        stopped = true;
         lifecycle.abort(new Error("Dev workspace preset stopped"));
       });
       const rt: PresetRuntime = {
         backend,
         resolveScope: options.resolveScope,
         lifecycle: lifecycle.signal,
-        assertActive: () => {
-          if (stopped) throw new Error("Dev workspace preset stopped");
-        },
+        assertActive: lifecycle.signal.throwIfAborted.bind(lifecycle.signal),
         maxPages,
         pageSize,
         now,

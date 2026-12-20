@@ -1,6 +1,7 @@
+import { t } from "./messages.ts";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 
-export const UNKNOWN = "неизвестно";
+export const UNKNOWN = t("unknown");
 
 interface ProvenanceInfo {
   readonly source: string;

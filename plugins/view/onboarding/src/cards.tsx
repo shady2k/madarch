@@ -1,8 +1,10 @@
+import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement, type SyntheticEvent } from "react";
 import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
-import { Button, ChoiceMenu, Form, Input, Paragraph, Stack, type ChoiceMenuOption } from "@madarch/ui-primitives";
+import { Button, ChoiceMenu, Form, Paragraph, Stack, type ChoiceMenuOption } from "@madarch/ui-primitives";
 
 import { CardSlot } from "./slot-host.tsx";
+import { WorkspaceNameInput } from "./workspace-name.tsx";
 
 export interface WorkspaceSummary {
   readonly id: string;
@@ -20,26 +22,20 @@ interface CardBase {
 }
 
 function BlankForm({ busy, onRun, context }: CardBase): ReactElement {
-  const [name, setName] = useState("Моё пространство");
+  const [name, setName] = useState(t("my-workspace"));
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     onRun(async () => {
-      await context.invoke("workspace.create", { name: name.trim() || "Моё пространство" }, context.signal);
+      await context.invoke("workspace.create", { name: name.trim() || t("my-workspace") }, context.signal);
       context.reload?.();
     });
   };
   return (
     <Form onSubmit={submit}>
       <Stack gap={1}>
-        <Input
-          placeholder="Название пространства"
-          value={name}
-          onChange={(event) => {
-            setName(event.target.value);
-          }}
-        />
-        <Button type="submit" variant="default" size="default" fit disabled={busy} disabledReason="Выполняется">
-          С нуля
+        <WorkspaceNameInput name={name} setName={setName} />
+        <Button type="submit" variant="default" size="default" fit disabled={busy} disabledReason={t("working")}>
+          {t("from-scratch")}
         </Button>
       </Stack>
     </Form>
@@ -52,14 +48,21 @@ export function BlankWorkspaceCard({ busy, onRun, context }: CardBase): ReactEle
       componentId: "ui.card",
       instanceId: "onboarding-blank",
       props: {
-        title: "С нуля",
-        description: "Пустое пространство без преднастроенных сущностей.",
+        title: t("from-scratch"),
+        description: t("an-empty-workspace-with-no-preset-entities"),
         content: <BlankForm busy={busy} onRun={onRun} context={context} />,
       },
     }),
     [busy, onRun, context],
   );
   return <CardSlot context={context} node={node} />;
+}
+
+function templateOptions(templates: readonly TemplateSummary[]): ChoiceMenuOption[] {
+  return templates.map((t) => ({
+    value: t.id,
+    label: t.description ? `${t.title} — ${t.description}` : t.title,
+  }));
 }
 
 function TemplateForm({
@@ -69,15 +72,12 @@ function TemplateForm({
   context,
 }: CardBase & { readonly templates: readonly TemplateSummary[] }) {
   const [templateId, setTemplateId] = useState(() => templates[0]?.id ?? "");
-  const [name, setName] = useState(() => templates[0]?.title ?? "Рабочее пространство");
-  const options: ChoiceMenuOption[] = templates.map((t) => ({
-    value: t.id,
-    label: t.description ? `${t.title} — ${t.description}` : t.title,
-  }));
+  const [name, setName] = useState(() => templates[0]?.title ?? t("workspace"));
+  const options = templateOptions(templates);
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     onRun(async () => {
-      const payload = { name: name.trim() || "Рабочее пространство", template: templateId };
+      const payload = { name: name.trim() || t("workspace"), template: templateId };
       await context.invoke("workspace.create", payload, context.signal);
       context.reload?.();
     });
@@ -85,16 +85,16 @@ function TemplateForm({
   return (
     <Form onSubmit={submit}>
       <Stack gap={1}>
-        <ChoiceMenu label="Шаблон" value={templateId} options={options} onChange={setTemplateId} className="w-full" />
-        <Input
-          placeholder="Название пространства"
-          value={name}
-          onChange={(event) => {
-            setName(event.target.value);
-          }}
+        <ChoiceMenu
+          label={t("template")}
+          value={templateId}
+          options={options}
+          onChange={setTemplateId}
+          className="w-full"
         />
-        <Button type="submit" variant="default" size="default" fit disabled={busy} disabledReason="Выполняется">
-          Создать по шаблону
+        <WorkspaceNameInput name={name} setName={setName} />
+        <Button type="submit" variant="default" size="default" fit disabled={busy} disabledReason={t("working")}>
+          {t("create-from-template")}
         </Button>
       </Stack>
     </Form>
@@ -109,11 +109,11 @@ export function TemplateWorkspaceCard(
       componentId: "ui.card",
       instanceId: "onboarding-template",
       props: {
-        title: "По шаблону",
+        title: t("from-template"),
         content: props.templates.length ? (
           <TemplateForm {...props} />
         ) : (
-          <Paragraph className="text-small text-muted">Шаблоны пока не найдены.</Paragraph>
+          <Paragraph className="text-small text-muted">{t("no-templates-found")}</Paragraph>
         ),
       },
     }),
@@ -130,7 +130,7 @@ function WorkspaceButton({ ws, busy, onRun, context }: CardBase & { readonly ws:
       size="default"
       fit
       disabled={busy}
-      disabledReason="Выполняется"
+      disabledReason={t("working")}
       onClick={() => {
         onRun(async () => {
           await context.invoke("workspace.open", { workspaceId: ws.id }, context.signal);
@@ -138,7 +138,7 @@ function WorkspaceButton({ ws, busy, onRun, context }: CardBase & { readonly ws:
         });
       }}
     >
-      {`Открыть: ${ws.name}`}
+      {t("open-name", { name: ws.name })}
     </Button>
   );
 }
@@ -154,9 +154,9 @@ export function ExistingWorkspacesCard({
       componentId: "ui.card",
       instanceId: "onboarding-existing",
       props: {
-        title: "Открыть существующее",
+        title: t("open-existing-workspace"),
         content: !workspaces.length ? (
-          <Paragraph className="text-small text-muted">Сохранённых пространств пока нет.</Paragraph>
+          <Paragraph className="text-small text-muted">{t("no-saved-workspaces-yet")}</Paragraph>
         ) : (
           <Stack gap={1}>
             {workspaces.map((ws) => (

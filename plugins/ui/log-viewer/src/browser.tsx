@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useState, type ReactElement } from "react";
 import { record, type UiReactComponentProps } from "@madarch/contract-ui";
 import {
@@ -26,12 +27,12 @@ interface LogEntry {
   readonly detail?: string;
 }
 
-const LEVELS: readonly ChoiceMenuOption[] = [
-  { value: "", label: "All levels" },
-  { value: "debug", label: "debug" },
-  { value: "info", label: "info" },
-  { value: "warn", label: "warn" },
-  { value: "error", label: "error" },
+const levels = (): readonly ChoiceMenuOption[] => [
+  { value: "", label: t("all-levels") },
+  { value: "debug", label: t("debug") },
+  { value: "info", label: t("info") },
+  { value: "warn", label: t("warn") },
+  { value: "error", label: t("error") },
 ];
 
 const LEVEL_SET = new Set<string>(["debug", "info", "warn", "error"]);
@@ -73,7 +74,7 @@ function LogRow({ entry }: { readonly entry: LogEntry }): ReactElement {
         <Text className="text-small text-ink">{entry.message}</Text>
         {entry.detail ? (
           <Disclosure>
-            <DisclosureSummary>Detail</DisclosureSummary>
+            <DisclosureSummary>{t("detail")}</DisclosureSummary>
             <Preformatted>{entry.detail}</Preformatted>
           </Disclosure>
         ) : null}
@@ -97,19 +98,19 @@ export default function LogViewerComponent({ context }: UiReactComponentProps): 
       <InlineGroup gap={2} className="items-center">
         <Input
           type="search"
-          aria-label="Filter logs"
-          placeholder="Filter logs…"
+          aria-label={t("filter-logs")}
+          placeholder={t("filter-logs")}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
           }}
         />
-        <ChoiceMenu label="Level" value={level} options={LEVELS} onChange={setLevel} />
+        <ChoiceMenu label={t("level")} value={level} options={levels()} onChange={setLevel} />
       </InlineGroup>
       {visible.length ? (
         visible.map((entry) => <LogRow key={entry.id} entry={entry} />)
       ) : (
-        <Paragraph className="text-small text-muted">No log entries.</Paragraph>
+        <Paragraph className="text-small text-muted">{t("no-log-entries")}</Paragraph>
       )}
     </Stack>
   );

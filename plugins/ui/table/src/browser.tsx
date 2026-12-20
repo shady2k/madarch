@@ -1,3 +1,5 @@
+import { enumLabel } from "@madarch/contract-i18n";
+import { t } from "./messages.ts";
 import { useMemo, type ReactElement } from "react";
 import { hashHref, record, text, type UiReactComponentProps } from "@madarch/contract-ui";
 import { Badge, Metadata, Paragraph, Stack, TextLink, cn, type BadgeVariant } from "@madarch/ui-primitives";
@@ -43,7 +45,7 @@ function readConfig(context: UiReactComponentProps["context"]): TableConfig {
     rows,
     ...optField("operation", optStr(props?.operation)),
     ...optField("idField", optStr(props?.idField)),
-    emptyMessage: optStr(props?.emptyMessage) ?? "No matching records.",
+    emptyMessage: optStr(props?.emptyMessage) ?? t("no-matching-records"),
   };
 }
 
@@ -69,6 +71,7 @@ function TableCellValue({
   row,
   operation,
   idField,
+  display,
 }: {
   readonly column: string;
   readonly value: unknown;
@@ -76,6 +79,7 @@ function TableCellValue({
   readonly row: Record<string, unknown>;
   readonly operation?: string;
   readonly idField?: string;
+  readonly display: (value: string) => string;
 }): ReactElement | string {
   const label = text(value);
   const id = isPrimary && operation && idField ? row[idField] : undefined;
@@ -89,7 +93,7 @@ function TableCellValue({
   if (label && BADGE_COLS.has(column.toLowerCase())) {
     return (
       <Badge variant={badgeVariant(label)} status>
-        {label}
+        {display(label)}
       </Badge>
     );
   }
@@ -101,11 +105,13 @@ function TableDataRow({
   columns,
   operation,
   idField,
+  display,
 }: {
   readonly row: Record<string, unknown>;
   readonly columns: readonly string[];
   readonly operation?: string;
   readonly idField?: string;
+  readonly display: (value: string) => string;
 }): ReactElement {
   return (
     <tr className="transition-colors hover:bg-[var(--surface-hover)]">
@@ -123,6 +129,7 @@ function TableDataRow({
             value={row[column]}
             isPrimary={colIdx === 0}
             row={row}
+            display={display}
             {...(operation ? { operation } : {})}
             {...(idField ? { idField } : {})}
           />
@@ -134,6 +141,9 @@ function TableDataRow({
 
 export default function TableComponent({ context }: UiReactComponentProps): ReactElement {
   const { columns, rows, operation, idField, emptyMessage } = useMemo(() => readConfig(context), [context]);
+  const descriptor = context.operations.find(({ name }) => name === operation);
+  const display = (value: string) =>
+    descriptor ? enumLabel(descriptor.owner, descriptor.collection?.locales, value) : value;
   if (!rows.length) return <Paragraph className="text-small text-muted">{emptyMessage}</Paragraph>;
   return (
     <Stack gap={2} className="ui-table-wrap">
@@ -154,6 +164,7 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
                 key={String(rowIdx)}
                 row={row}
                 columns={columns}
+                display={display}
                 {...(operation ? { operation } : {})}
                 {...(idField ? { idField } : {})}
               />
@@ -161,7 +172,7 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
           </tbody>
         </table>
       </div>
-      <Metadata>{`${String(rows.length)} records`}</Metadata>
+      <Metadata>{t("records", { count: rows.length })}</Metadata>
     </Stack>
   );
 }

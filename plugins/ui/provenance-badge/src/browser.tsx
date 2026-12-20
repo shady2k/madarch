@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useState, type KeyboardEvent, type ReactElement } from "react";
 import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
 import { Badge, Button, InlineGroup, Text } from "@madarch/ui-primitives";
@@ -91,13 +92,19 @@ export default function ProvenanceBadgeComponent({ context }: UiReactComponentPr
     >
       <InlineGroup gap={1} className="items-center">
         <Badge variant="outline" className="ui-provenance-chip" title={info.source}>
-          <Text>Источник: {info.source}</Text>
+          <Text>
+            {t("source")} {info.source}
+          </Text>
         </Badge>
         <Badge variant="outline" className="ui-provenance-chip" title={info.commit}>
-          <Text>Коммит: {shortCommit(info.commit)}</Text>
+          <Text>
+            {t("commit")} {shortCommit(info.commit)}
+          </Text>
         </Badge>
         <Badge variant="outline" className="ui-provenance-chip" title={info.verifiedAt}>
-          <Text>Проверено: {info.verifiedAt}</Text>
+          <Text>
+            {t("verified")} {info.verifiedAt}
+          </Text>
         </Badge>
       </InlineGroup>
       {info.term ? (

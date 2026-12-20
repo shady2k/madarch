@@ -1,11 +1,12 @@
+import { t } from "./messages.ts";
 import type { ReactElement } from "react";
 import { ChoiceMenu, Input, Textarea } from "@madarch/ui-primitives";
 import type { EditableField } from "./schema-edit.ts";
 
 const BOOL_OPTS = [
   { value: "", label: "—" },
-  { value: "true", label: "true" },
-  { value: "false", label: "false" },
+  { value: "true", label: t("yes") },
+  { value: "false", label: t("no") },
 ];
 
 function ChoiceControl({

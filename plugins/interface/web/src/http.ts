@@ -1,3 +1,4 @@
+import { localeOverlay } from "./locale-overlay.ts";
 import type { uiAssets } from "./ui-assets.ts";
 import type { Operations } from "@madarch/contract-operations";
 import type { PluginManifest } from "@madarch/plugin-api";
@@ -16,6 +17,8 @@ export interface WebHost {
   readonly port: number;
   readonly hostname?: string;
   readonly origin?: string;
+  readonly localizationEntry?: string;
+  readonly localeOverlay?: string;
   readonly rootComponentId?: string;
 }
 
@@ -97,7 +100,8 @@ function read(
 ): Response | Promise<Response> {
   if (url.pathname === "/web.css") return themeAsset(ui);
   if (url.pathname.startsWith("/ui/")) return uiAsset(ui, url.pathname);
-  if (url.pathname === "/workspace.js") return workspaceModule(ui, host.rootComponentId);
+  if (url.pathname === "/workspace.js") return workspaceModule(ui, host);
+  if (url.pathname === "/api/locales") return localeOverlay(host.localeOverlay, headers);
   if (url.pathname === "/api/ui") return uiList(ui);
   return readStatic(url, host, ops, files);
 }
@@ -151,7 +155,7 @@ async function uiAsset(ui: ReturnType<typeof uiAssets>, path: string): Promise<R
   }
 }
 
-async function workspaceModule(ui: ReturnType<typeof uiAssets>, rootComponentId?: string): Promise<Response> {
+async function workspaceModule(ui: ReturnType<typeof uiAssets>, host: WebHost): Promise<Response> {
   let jsItems: ReturnType<typeof ui.list>;
   try {
     jsItems = ui.list().filter((item) => item.slot !== "theme");
@@ -164,6 +168,6 @@ async function workspaceModule(ui: ReturnType<typeof uiAssets>, rootComponentId?
     jsItems.map(async (item) => ((await ui.asset(item.url).catch(() => undefined)) ? item : undefined)),
   );
   const items = available.filter((item) => item !== undefined);
-  const body = workspaceLoaderScript(items, rootComponentId);
+  const body = workspaceLoaderScript(items, host.rootComponentId, Boolean(host.localizationEntry));
   return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
 }
