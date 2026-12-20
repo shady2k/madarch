@@ -1,43 +1,32 @@
-import type { Ai } from "@madarch/contract-ai";
+import { AiError, type Ai, type AiTool } from "@madarch/contract-ai";
 import type * as F from "@madarch/contract-fill";
-import type { Operations } from "@madarch/contract-operations";
 import type { RunState } from "./executor.ts";
 const READ = new Set(["graph.schema", "graph.search", "graph.show", "graph.text"]);
 type Lang = ((ws: string) => string | undefined) | undefined;
-export type AgentRt = { ops: Operations; ai: Ai | undefined; now: () => string; lang: Lang };
+export type AgentRt = { ai: Ai | undefined; now: () => string; lang: Lang; readTools: readonly AiTool[] };
 type Commit<R> = (b: F.FillBatch, sig: AbortSignal) => Promise<R>;
-const readTool = (ops: Operations) => (n: string, a: unknown, sg: AbortSignal) =>
-  READ.has(n) ? ops.invoke(n, a, sg) : Promise.reject(new Error(`Invalid tool: ${n}`));
-const langOf = (rt: AgentRt, i: F.FillRunInput) =>
-  rt.lang?.(i.scope.graphId)?.trim() || i.contentLanguage?.trim() || "en";
-type Ag = F.FillAgentProducer;
-export async function runAgentFill<R>(rt: AgentRt, s: RunState, p: Ag, i: F.FillRunInput, fn: Commit<R>): Promise<R> {
-  if (!rt.ai) throw new Error("AI runtime unavailable");
-  const [{ signal: sig }, { ops, now }] = [s, rt];
+export async function runAgentFill<R>(rt: AgentRt, s: RunState, p: F.FillAgentProducer, i: F.FillRunInput, fn: Commit<R>) {
+  if (!rt.ai) throw new AiError("provider_unavailable", "AI runtime unavailable");
+  const { ops, signal } = s;
+  const names = new Set(ops.list());
+  const tools = rt.readTools.filter(({ name }) => READ.has(name) && names.has(name) && ops.describe(name));
+  const allowed = new Set(tools.map(({ name }) => name));
+  const readTool = (name: string, input: unknown, sig: AbortSignal) =>
+    allowed.has(name) ? ops.invoke(name, input, sig) : Promise.reject(new AiError("forbidden", "Graph read unavailable"));
   const schemas = await Promise.all(
-    [...s.catalog.writable].map(async ([k, pf]) => [k, pf, await ops.invoke(`${pf}.schema`, {}, sig)] as const),
+    [...s.catalog.writable].map(async ([k, pf]) => [k, pf, await ops.invoke(`${pf}.schema`, {}, signal)] as const),
   );
-  const inst = new Set(ops.list());
-  const toolDescs = Object.fromEntries(
-    [...READ].filter((n) => inst.has(n)).map((n) => [n, ops.describe(n)?.description ?? ""]),
-  );
-  const sess = await p.createSession({
-    schemas,
-    contentLanguage: langOf(rt, i),
-    toolDescs,
-    input: i,
-    allowedKinds: new Set(s.catalog.writable.keys()),
-    now,
-    readTool: readTool(ops),
-    signal: sig,
-  });
-  const openIn = { requestId: i.requestId ?? "", ...sess.task, ...(i.budget ? { budget: i.budget } : {}) };
-  const aiSess = await rt.ai.open(openIn, sig);
-  const runSig = AbortSignal.any([sig, aiSess.signal]);
+  const sess = await p.createSession({ schemas, contentLanguage: rt.lang?.(i.scope.graphId) ?? "en",
+    input: i, allowedKinds: new Set(s.catalog.writable.keys()), now: rt.now, readTool, signal });
+  const { instructions, initialMessage } = sess.task;
+  const ai = await rt.ai.open({ requestId: i.requestId ?? "", instructions, tools, ...(i.budget ? { budget: i.budget } : {}) }, signal);
   try {
-    await aiSess.run?.(sess.task.initialMessage, sess.handlers, runSig);
-    return await fn(sess.finish(), runSig);
+    const sig = AbortSignal.any([signal, ai.signal]);
+    if (typeof ai.run !== "function") throw new AiError("provider_error", "Incompatible AI session");
+    await ai.run(initialMessage, { ...sess.handlers, onToolCall: (_id, name, args, sg) => readTool(name, args, sg) }, sig);
+    return await fn(sess.finish(), sig);
   } finally {
-    await aiSess.close();
+    // Cleanup must not replace a paid-turn error or an authoritative write receipt.
+    await Promise.resolve().then(() => ai.close()).catch(() => {});
   }
 }

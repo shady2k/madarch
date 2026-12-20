@@ -61,8 +61,6 @@ async function assertDefaultAndLanguage(ops: Operations, dir: string, state: Lan
   assert.ok(state.inst.includes('"fact"') && state.inst.includes('"citation"') && state.inst.includes('"lineStart"'));
   assert.deepEqual(state.tools.find((t) => t.name === "graph.text")?.parameters?.required, [
     "id",
-    "lineStart",
-    "lineEnd",
   ]);
 }
 

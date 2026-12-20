@@ -37,6 +37,11 @@ function assertGateFail(files: Record<string, string>, expectedRule: string, lab
 
 const CASES: readonly [Record<string, string>, string, string][] = [
   [
+    { "plugins/fill/agent/src/bad.ts": 'export const table = [{ ["parameters"]: { type: "object", required: ["id"] } }];\n' },
+    "G2/agent-tool-schema",
+    "fill/agent must not duplicate graph tool schemas",
+  ],
+  [
     {
       "plugins/fill/agent/src/bad.ts":
         'import { aiFor } from "@madarch/contract-ai";\nexport const x = aiFor("fill.agent");\n',

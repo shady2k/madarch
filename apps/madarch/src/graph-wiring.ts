@@ -1,7 +1,7 @@
 import { createOperations } from "@madarch/plugin-operations";
 import { buildStartWiring } from "./start-flow.ts";
 import { createGraph } from "@madarch/plugin-graph";
-import { createGraphOperations, graphOperations } from "@madarch/plugin-graph-operations";
+import { createGraphOperations, graphOperations, progressiveReadToolSchemas } from "@madarch/plugin-graph-operations";
 import { createPostgresGraphStorage } from "@madarch/plugin-graph-storage";
 import { createMemoryGraphStorage } from "@madarch/plugin-graph-memory";
 import { buildEntityWiring, buildSeedRows } from "./entities.ts";
@@ -32,7 +32,7 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres", lang: (ws: st
     buildEntityWiring(resolveScope, "product-management"),
     buildEntityWiring(resolveScope, "dev-workspace"),
   );
-  const fill = buildFillWiring(process.env, process.cwd(), lang);
+  const fill = buildFillWiring(process.env, process.cwd(), progressiveReadToolSchemas(), lang);
   const isPg = mode === "postgres";
   const store = isPg ? createPostgresGraphStorage() : createMemoryGraphStorage(seed);
   const gOps = createGraphOperations({ resolveScope, onAccessChange });

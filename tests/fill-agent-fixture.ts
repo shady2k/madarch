@@ -15,7 +15,7 @@ import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
-import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
+import { createGraphOperations, graphOperations, progressiveReadToolSchemas } from "../plugins/data/graph-operations/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { adrKind, createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
@@ -195,6 +195,7 @@ const fillPlugins = (lang?: (ws: string) => string | undefined, wrapAgent?: (plu
     resolveSource: resolveFixtureSource,
     producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
     agentToken: fillAgent,
+    readTools: progressiveReadToolSchemas(),
     now: NOW,
     ...(lang ? { resolveContentLanguage: lang } : {}),
   }),

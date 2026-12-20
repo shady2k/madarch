@@ -92,7 +92,6 @@ export type FillAgentProposal = { readonly fact: FillAgentFact; readonly citatio
 export type FillAgentTask = {
   readonly instructions: string;
   readonly initialMessage: string;
-  readonly tools: readonly { readonly name: string; readonly description: string; readonly parameters?: Row }[];
 };
 export type FillAgentParseResult =
   | { readonly ok: true; readonly status: "continue" | "complete" | "partial"; readonly proposals: readonly unknown[] }
@@ -100,7 +99,6 @@ export type FillAgentParseResult =
 type AgentSessionIn = {
   readonly schemas: readonly (readonly [string, string, unknown])[];
   readonly contentLanguage: string;
-  readonly toolDescs: Readonly<Record<string, string>>;
   readonly input: FillProducerInput;
   readonly allowedKinds: ReadonlySet<string>;
   readonly now: () => string;
@@ -110,7 +108,6 @@ type AgentSessionIn = {
 type AgentSessionOut = {
   readonly task: FillAgentTask;
   readonly handlers: {
-    onToolCall(callId: string, name: string, args: unknown, signal: AbortSignal): Promise<unknown>;
     onText(text: string, signal: AbortSignal): Promise<string | undefined>;
     onStop(reason: string): void;
   };

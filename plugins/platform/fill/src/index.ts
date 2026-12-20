@@ -1,4 +1,4 @@
-import { aiFor } from "@madarch/contract-ai";
+import { aiFor, type AiTool } from "@madarch/contract-ai";
 import { fill, type FillAgentProducer, type FillProducer, type FillSource } from "@madarch/contract-fill";
 import { operationRegistry, operations } from "@madarch/contract-operations";
 import { gitSource, type SourceSnapshot } from "@madarch/contract-source";
@@ -10,6 +10,7 @@ const AGENT_AI = aiFor("fill.agent");
 type ResolveSrc = (source: FillSource, signal: AbortSignal, consumers: readonly string[]) => Promise<SourceSnapshot>;
 type Opts = {
   sourceRoot?: string;
+  readTools?: readonly AiTool[];
   resolveSource?: ResolveSrc;
   requiredProducerTokens?: readonly ServiceToken<FillProducer>[];
   producerTokens?: readonly ServiceToken<FillProducer>[];
@@ -45,7 +46,7 @@ export function createFill(o: Opts = {}): Plugin {
       if (!ops || !reg) throw new Error("Missing operations");
       const [ac, ai] = [new AbortController(), ag ? ctx.get(AGENT_AI) : undefined];
       const now = o.now ?? (() => new Date().toISOString());
-      const rt = { ops, producers: collectProducers(o, ctx), lifecycle: ac.signal, now, ai };
+      const rt = { ops, producers: collectProducers(o, ctx), lifecycle: ac.signal, now, ai, readTools: o.readTools ?? [] };
       const svc = createFillService({ ...rt, lang: o.resolveContentLanguage, resolveSource: sourceResolver(o, ctx) });
       const off = reg.register(buildFillProvider(svc, o.sourceRoot), { owner: "fill", prefix: "fill" });
       ctx.effect(() => () => {

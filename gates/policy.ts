@@ -65,11 +65,11 @@ const SPECS: readonly Spec[] = [
   [
     GOP,
     "@madarch/plugin-graph-operations",
-    "graphOperations,createGraphOperations",
+    "graphOperations,createGraphOperations,progressiveReadToolSchemas",
     `${API},${CG},${CO},${GQ}`,
     GOP_NPM,
   ],
-  [GQ, "@madarch/graph-query", "progressiveReads,snapshotOf", `${CG},${CO}`, GOP_NPM],
+  [GQ, "@madarch/graph-query", "progressiveReads,progressiveReadToolSchemas,snapshotOf", `${CG},${CO}`, GOP_NPM],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
   ["plugins/platform/telemetry", "@madarch/plugin-telemetry", "createTelemetry", API, {}, TO],
   ...aiPluginSpecs(API, CS, TO),

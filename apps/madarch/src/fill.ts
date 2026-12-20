@@ -1,5 +1,5 @@
 import { dirname, join, resolve } from "node:path";
-import { aiFor } from "@madarch/contract-ai";
+import { aiFor, type AiTool } from "@madarch/contract-ai";
 import { gitSource, worktreeSource } from "@madarch/contract-source";
 import { createFill } from "@madarch/plugin-fill";
 import { createFillAgent, fillAgent } from "@madarch/plugin-fill-agent";
@@ -62,6 +62,7 @@ function buildFillGrants(active: ReturnType<typeof isolatedProducer>[], useAgent
 export function buildFillWiring(
   env: NodeJS.ProcessEnv,
   cwd: string,
+  readTools: readonly AiTool[],
   resolveContentLanguage?: (workspaceId: string) => string | undefined,
 ) {
   const [sourceRoot, sandbox] = [env.MADARCH_FILL_SOURCE_ROOT?.trim() || cwd, sandboxFromEnv(env)];
@@ -80,6 +81,7 @@ export function buildFillWiring(
       createFill({
         producerTokens,
         sourceRoot,
+        readTools,
         ...(useAgent ? { agentToken: fillAgent } : {}),
         ...(resolveContentLanguage ? { resolveContentLanguage } : {}),
       }),

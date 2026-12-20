@@ -61,37 +61,13 @@ async function handleText(
     : undefined;
 }
 
-async function handleToolCall(
-  s: SessionIn,
-  problems: FillProblem[],
-  callId: string,
-  name: string,
-  args: unknown,
-  signal: AbortSignal,
-): Promise<unknown> {
-  if (!callId.trim()) {
-    problems.push({ producerId: PRODUCER_ID, message: `Invalid agent tool call: ${name}` });
-    return { error: "Missing tool call ID" };
-  }
-  try {
-    return await s.readTool(name, args, signal);
-  } catch (err) {
-    if (signal.aborted) throw err;
-    const msg = err instanceof Error ? err.message : String(err);
-    problems.push({ producerId: PRODUCER_ID, message: `Agent graph read failed: ${msg}` });
-    return { error: msg };
-  }
-}
-
 async function createSession(s: SessionIn) {
   const observed = await s.readTool("graph.schema", {}, s.signal);
-  const task = buildAgentTask(buildInventory(observed, s.schemas), s.contentLanguage, s.toolDescs);
+  const task = buildAgentTask(buildInventory(observed, s.schemas), s.contentLanguage);
   const [intents, problems] = [[] as FillIntent[], [] as FillProblem[]];
   return {
     task,
     handlers: {
-      onToolCall: (callId: string, name: string, args: unknown, signal: AbortSignal) =>
-        handleToolCall(s, problems, callId, name, args, signal),
       onText: (text: string, signal: AbortSignal) => handleText(s, intents, problems, text, signal),
       onStop: (message: string) => {
         problems.push({ producerId: PRODUCER_ID, message });

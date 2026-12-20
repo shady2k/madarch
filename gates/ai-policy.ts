@@ -115,6 +115,16 @@ function isRawAiTokenLiteral(node: ts.ObjectLiteralExpression): string | undefin
   return nameVal && hasVersion ? nameVal : undefined;
 }
 
+const SCHEMA_KEYS = new Set(["parameters", "properties", "required", "additionalProperties", "$schema", "anyOf", "inputSchema", "tools"]);
+function checkExtractor(file: string, sf: ts.SourceFile, node: ts.Node, out: Violation[]): void {
+  if (!file.startsWith("plugins/fill/agent/")) return;
+  if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node)) return;
+  const name = node.name;
+  const key = ts.isComputedPropertyName(name) ? name.expression : name;
+  if ((ts.isIdentifier(key) || ts.isStringLiteralLike(key)) && SCHEMA_KEYS.has(key.text))
+    S.add(out, "G2/agent-tool-schema", file, S.lineOf(sf, node.getStart(sf)), key.text);
+}
+
 export function checkAiBoundary(root: string, files: readonly string[]): Violation[] {
   const out: Violation[] = [];
   for (const file of files) {
@@ -123,6 +133,7 @@ export function checkAiBoundary(root: string, files: readonly string[]): Violati
     const inContract = file.startsWith(`${CA}/`);
     const visit = (node: ts.Node): void => {
       if (ts.isTypeNode(node)) return;
+      checkExtractor(file, sf, node, out);
       checkAiImport(file, sf, node, out);
       checkDirectNetwork(file, sf, node, out);
       if (!inContract && ts.isObjectLiteralExpression(node)) {
