@@ -103,6 +103,7 @@
     "@madarch/plugin-ui-dialog": "workspace:*",
     "@madarch/plugin-ui-skeleton": "workspace:*",
     "@madarch/plugin-ui-definition-list": "workspace:*",
+    "@madarch/plugin-ui-sequence-view": "workspace:*",
     "@madarch/plugin-ui-diagram-frame": "workspace:*",
     "@madarch/plugin-runs": "workspace:*",
     "@madarch/plugin-logs": "workspace:*",

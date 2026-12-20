@@ -1,15 +1,19 @@
 import { t } from "./messages.ts";
-import { useMemo, useState, type ReactElement } from "react";
-import type {
-  UiAlertProps,
-  UiButtonProps,
-  UiComponentContext,
-  UiPageHeaderProps,
-  UiReactComponentProps,
+import { useEffect, useMemo, useState, type ReactElement } from "react";
+import {
+  record,
+  type UiAlertProps,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiPageHeaderProps,
+  type UiReactComponentProps,
 } from "@madarch/contract-ui";
 import { CollectionBody } from "./collection-body.tsx";
 import { CreateEntityForm } from "./create-form.tsx";
 import { resolveCollection, useCollectionRows, type ResolvedCollection } from "./use-collection.ts";
+
+import { ProjectionControls } from "./projection-controls.tsx";
+import { useProjection, type Projection } from "./projection-state.ts";
 
 function CollectionHeader({
   context,
@@ -52,7 +56,9 @@ function CollectionContent({
   error,
   target,
   context,
+  projection,
 }: {
+  readonly projection: Projection;
   readonly rows: readonly Record<string, unknown>[] | null;
   readonly error: string | null;
   readonly target: ResolvedCollection;
@@ -64,11 +70,48 @@ function CollectionContent({
   }
   if (rows === null) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
   if (!rows.length) return <p className="m-0 text-small text-muted">{t("this-collection-is-empty")}</p>;
-  return <CollectionBody rows={rows} target={target} context={context} />;
+  return <CollectionBody rows={rows} target={target} context={context} projection={projection} />;
 }
 
 function createFormProps(context: UiComponentContext, target: ResolvedCollection) {
   return { context, prefix: target.prefix, label: target.metadata.label, markdownFields: target.metadata.fields ?? {} };
+}
+
+function useCollectionScroll(rows: readonly Record<string, unknown>[] | null): void {
+  useEffect(() => {
+    const top: unknown = record(history.state)?.collectionScroll;
+    if (rows === null || typeof top !== "number") return;
+    document.querySelector(".shell-scroll")?.scrollTo({ top });
+    history.replaceState({ ...record(history.state), collectionScroll: undefined }, "");
+  }, [rows]);
+}
+
+function CollectionRecords({
+  context,
+  target,
+  reloadTick,
+}: {
+  readonly context: UiComponentContext;
+  readonly target: ResolvedCollection;
+  readonly reloadTick: number;
+}): ReactElement {
+  const projection = useProjection(context, target.prefix);
+  const all = projection.view !== "list";
+  const { rows, error } = useCollectionRows(
+    context,
+    projection.pending ? undefined : target.operation,
+    reloadTick,
+    projection.caps.relationKey,
+    projection.related,
+    all,
+  );
+  useCollectionScroll(rows);
+  return (
+    <>
+      <ProjectionControls context={context} projection={projection} />
+      <CollectionContent rows={rows} error={error} target={target} context={context} projection={projection} />
+    </>
+  );
 }
 
 function CollectionPage({
@@ -81,7 +124,6 @@ function CollectionPage({
   const [activeTab, setActiveTab] = useState("records");
   const [creating, setCreating] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
-  const { rows, error } = useCollectionRows(context, target.operation, reloadTick);
   const toggle = () => {
     setCreating((open) => !open);
   };
@@ -101,7 +143,7 @@ function CollectionPage({
         <CreateEntityForm {...createFormProps(context, target)} onCreated={onCreated} onCancel={close} />
       ) : null}
       {activeTab === "records" ? (
-        <CollectionContent rows={rows} error={error} target={target} context={context} />
+        <CollectionRecords context={context} target={target} reloadTick={reloadTick} />
       ) : (
         <p className="text-small text-secondary">{description}</p>
       )}
