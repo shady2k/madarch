@@ -1083,6 +1083,13 @@ main a:hover {
   background: var(--surface-hover);
 }
 
+aside.sidebar a,
+main .ui-home-view a,
+main .ui-table a {
+  border-block-end: 0;
+  text-decoration: none;
+}
+
 /* Small text (nav, metadata, footnotes) rides one step under the body:
    --fs-small is 12.5px, and --fs-meta 12px for the trail and a metadata line (ALX-3062). */
 main small,

@@ -25,8 +25,13 @@ const op = (rt: Runtime, s: S.EntitySchema, n: string, mode: "read" | "write", f
   mode,
   handler: (r, c) => fn(S.record(r), checkAccess(rt, c), c),
 });
-const full = (rt: Runtime, s: S.EntitySchema, n: string, fn: (i: RecordData, sn: Snapshot) => unknown) =>
-  op(rt, s, n, "read", async (i, _a, c) => fn(i, (await load(rt, c)).snapshot));
+const full = (
+  rt: Runtime,
+  s: S.EntitySchema,
+  n: string,
+  fn: (i: RecordData, sn: Snapshot) => unknown,
+  nodeType?: string,
+) => op(rt, s, n, "read", async (i, _a, c) => fn(i, (await load(rt, c, nodeType)).snapshot));
 const typeNode = (sn: Snapshot, s: S.EntitySchema, id: string) => {
   const n = sn.nodes.get(id);
   return n?.entityType === s.prefix ? n : undefined;
@@ -97,7 +102,7 @@ export function operationsFor(rt: Runtime, s: S.EntitySchema, qs: Readonly<Recor
     schemaOp,
     op(rt, s, "resolve", "read", resolve(rt, s)),
     full(rt, s, "get", (i, sn) => view(sn, s, S.string(i["id"]))),
-    { ...full(rt, s, "list", (i, sn) => list(sn, s, i)), collection },
+    { ...full(rt, s, "list", (i, sn) => list(sn, s, i), s.prefix), collection },
     full(rt, s, "search", (i, sn) => list(sn, s, i, S.string(i["query"]))),
     op(rt, s, "create", "write", writeHandler(rt, s, false)),
     op(rt, s, "upsert", "write", writeHandler(rt, s, true)),

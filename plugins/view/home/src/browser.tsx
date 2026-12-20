@@ -20,6 +20,7 @@ type HomeState = {
   readonly milestone?: Milestone;
 };
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+const COUNT_ONLY = new Set(["file.list", "symbol.list", "directory.list"]);
 const LINKED = new Set(["adr.list", "open-question.list", "rule.list", "task.list"]);
 const CLS =
   "record-section rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4 shadow-[var(--shadow-low)]";
@@ -64,8 +65,13 @@ async function loadHome(ctx: UiComponentContext): Promise<HomeState> {
   let milestone: Milestone | undefined;
   const cards = await Promise.all(
     resolveSections(ctx, raw).map(async ({ label, operation }) => {
-      const res = await ctx.invoke(operation, {}, ctx.signal).catch(() => 0);
-      if (operation === "milestone.list") milestone = pickMilestone(res);
+      const res = await ctx.invoke(operation, COUNT_ONLY.has(operation) ? { limit: 1 } : {}, ctx.signal).catch(() => 0);
+      if (operation === "milestone.list") {
+        const active = await ctx
+          .invoke(operation, { where: { status: "active" }, limit: 1 }, ctx.signal)
+          .catch(() => 0);
+        milestone = pickMilestone(active) ?? pickMilestone(res);
+      }
       return { label, operation, total: countOf(res) };
     }),
   );

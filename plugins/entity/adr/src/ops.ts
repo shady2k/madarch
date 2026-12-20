@@ -67,7 +67,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
       fields: { context: "markdown", decision: "markdown", consequences: "markdown" },
     },
     handler: async (raw, ctx) =>
-      filterAdrs((await loadSnapshot<AdrEntity>(rt, ctx, "adr")).snapshot, raw as AdrListInput),
+      filterAdrs((await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot, raw as AdrListInput),
   };
 }
 const searchOp = (rt: EntityRuntime): OperationSpec => ({

@@ -29,6 +29,8 @@ export interface Query {
   readonly includeJustifications?: boolean;
   /** Return only items matching these justification IDs when provided. */
   readonly ids?: readonly string[];
+  /** Restrict results to node facts with an exact entity type. */
+  readonly nodeType?: string;
 }
 export interface Page {
   readonly items: readonly unknown[];
@@ -52,6 +54,7 @@ export interface GraphTransaction {
 export interface GraphStorage {
   transaction(scope: Scope, signal: AbortSignal, work: (tx: GraphTransaction) => Promise<void>): Promise<ApplyOutcome>;
   read(scope: Scope, signal: AbortSignal): Promise<readonly Justification[]>;
+  readNodes?(scope: Scope, nodeType: string, signal: AbortSignal): Promise<readonly Justification[]>;
   getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;
 }
 export interface Graph {

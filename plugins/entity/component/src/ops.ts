@@ -69,7 +69,10 @@ function listOp(rt: EntityRuntime): OperationSpec {
       },
     },
     handler: async (raw, ctx) =>
-      filterComponents((await loadSnapshot<ComponentEntity>(rt, ctx, "component")).snapshot, raw as ComponentListInput),
+      filterComponents(
+        (await loadSnapshot<ComponentEntity>(rt, ctx, "component", true)).snapshot,
+        raw as ComponentListInput,
+      ),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {

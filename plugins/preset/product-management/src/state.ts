@@ -48,7 +48,11 @@ async function readState(rt: TemplateRuntime, scope: Scope, signal: AbortSignal)
   let cursor: string | undefined;
   for (let i = 0; i < rt.maxPages; i++) {
     signal.throwIfAborted();
-    const page = await rt.backend.read(scope, { limit: rt.pageSize, ...(cursor ? { cursor } : {}) }, signal);
+    const page = await rt.backend.read(
+      scope,
+      { nodeType: "workspace.template", limit: rt.pageSize, ...(cursor ? { cursor } : {}) },
+      signal,
+    );
     latest = pickLatest(latest, page.items);
     if (page.cursor === undefined || seen.has(page.cursor)) return latest;
     seen.add(page.cursor);

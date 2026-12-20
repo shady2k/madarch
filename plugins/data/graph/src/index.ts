@@ -80,8 +80,15 @@ const validateScope = (scope: Scope): void => {
   if (!scope.graphId || !scope.subject || !scope.revision) throw rolledBack("Invalid graph scope");
 };
 const unwrapItem = (i: Justification): unknown => (i.id.startsWith("node:") || i.id.startsWith("edge:") ? i.fact : i);
-async function readRows(st: GraphStorage, sc: Scope, ids: readonly string[] | undefined, sig: AbortSignal) {
-  if (ids === undefined) return st.read(sc, sig);
+function isTypedNode(item: Justification, type: string): boolean {
+  const fact = unwrapItem(item) as { kind?: unknown; value?: { entityType?: unknown } } | null;
+  return fact?.kind === "node" && fact.value?.entityType === type;
+}
+async function readRows(st: GraphStorage, sc: Scope, { ids, nodeType }: Query, sig: AbortSignal) {
+  if (ids === undefined) {
+    if (nodeType !== undefined && st.readNodes) return st.readNodes(sc, nodeType, sig);
+    return st.read(sc, sig);
+  }
   if (!Array.isArray(ids) || ids.some((id) => !id || typeof id !== "string")) throw new Error("Invalid ids");
   const u = [...new Set(ids)];
   if (!u.length) return [];
@@ -97,7 +104,7 @@ function resolveOffset(cursors: Map<string, CursorEntry>, scopeKey: string, curs
 function paginate(cursors: Map<string, CursorEntry>, scope: Scope, query: Query, rows: readonly unknown[]): Page {
   const { limit, cursor } = query;
   if (limit !== undefined && (!Number.isInteger(limit) || limit <= 0)) throw new Error("Invalid limit");
-  const scopeKey = `${scope.graphId}|${scope.subject}|${scope.revision}`;
+  const scopeKey = JSON.stringify([scope.graphId, scope.subject, scope.revision, query.nodeType]);
   const offset = resolveOffset(cursors, scopeKey, cursor);
   const end = limit === undefined ? rows.length : offset + limit;
   const items = offset === 0 && end >= rows.length ? rows : rows.slice(offset, end);
@@ -132,13 +139,15 @@ function createBackend(storage: GraphStorage): Graph {
       signal.throwIfAborted();
       validateScope(scope);
       if (query.asOf !== undefined && !Number.isFinite(Date.parse(query.asOf))) throw new Error("Invalid asOf");
-      const items = await readRows(storage, scope, query.ids, signal);
+      const items = await readRows(storage, scope, query, signal);
       signal.throwIfAborted();
       const at = query.asOf === undefined ? Date.now() : Date.parse(query.asOf);
       const visible = items
         .filter((i) => Date.parse(i.validFrom) <= at && (i.revokedAt === undefined || Date.parse(i.revokedAt) > at))
+        .filter((i) => query.nodeType === undefined || isTypedNode(i, query.nodeType))
         .map((item) => (query.includeJustifications ? item : unwrapItem(item)));
-      return paginate(cursors, scope, query, visible);
+      const page = paginate(cursors, scope, query, visible);
+      return Object.isFrozen(items) ? structuredClone(page) : page;
     },
   };
 }

@@ -1,4 +1,4 @@
-import type { Change, Graph, Scope } from "@madarch/contract-graph";
+import type { Change, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 export type RecordData = Readonly<Record<string, unknown>>;
 export const isRecord = (v: unknown): v is RecordData => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -25,17 +25,27 @@ function fold(sn: Snapshot, row: unknown): void {
   if (row["kind"] === "edge" && isEdge(v)) setLatest(sn.edges, v);
 }
 const emptySnap = (): Snapshot => ({ nodeIds: new Set(), nodes: new Map(), edges: new Map() });
-export async function readSnapshot(g: Graph, sc: Scope, sig: AbortSignal, max = 200, size = 200): Promise<Snapshot> {
+export async function readSnapshot(
+  g: Graph,
+  sc: Scope,
+  sig: AbortSignal,
+  max = 200,
+  size = 200,
+  nodeType?: string,
+): Promise<Snapshot> {
   const [sn, seen] = [emptySnap(), new Set<string>()];
-  let cursor: string | undefined;
-  for (let p = 0; p < max; p++) {
+  const [initial, pages]: [Query, number] =
+    nodeType === undefined ? [{ limit: size }, max] : [{ nodeType, limit: max * size }, 1];
+  let query = initial;
+  for (let p = 0; p < pages; p++) {
     sig.throwIfAborted();
-    const res = await g.read(sc, { limit: size, ...(cursor === undefined ? {} : { cursor }) }, sig);
+    const { items, cursor } = await g.read(sc, query, sig);
     sig.throwIfAborted();
-    for (const row of res.items) fold(sn, row);
-    if ((cursor = res.cursor) === undefined) return sn;
+    for (const row of items) fold(sn, row);
+    if (cursor === undefined) return sn;
     if (seen.has(cursor)) throw new Error("Repeated graph cursor");
     seen.add(cursor);
+    query = { ...query, cursor };
   }
   throw new Error("Graph pagination limit exceeded");
 }
@@ -55,9 +65,9 @@ export function checkAccess(rt: Runtime, ctx: OperationContext) {
   if (!scope.graphId || !scope.subject || !scope.revision) throw new Error("Forbidden");
   return { scope, signal };
 }
-export const load = async (rt: Runtime, ctx: OperationContext) => {
+export const load = async (rt: Runtime, ctx: OperationContext, nodeType?: string) => {
   const a = checkAccess(rt, ctx);
-  return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, rt.maxPages, rt.pageSize) };
+  return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, rt.maxPages, rt.pageSize, nodeType) };
 };
 export async function apply(g: Graph, a: Access, req: string, cs: readonly Change[], v: unknown) {
   a.signal.throwIfAborted();

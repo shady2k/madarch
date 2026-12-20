@@ -13,12 +13,63 @@ import * as SQL from "./statements.ts";
 type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
 const LOCK_NAMESPACE = "madarch_graph";
 
+type Snapshot = { readonly revision: string; readonly items: readonly Justification[] };
+const MAX_CACHED_GRAPHS = 4;
+const MAX_CACHED_ROWS = 20_000;
+
 function toJustification(row: Readonly<Record<string, unknown>>): Justification {
   if (typeof row.id !== "string" || typeof row.valid_from !== "string") {
     throw new Error("Invalid justification row");
   }
   const base: Justification = { id: row.id, fact: row.fact, validFrom: row.valid_from };
   return typeof row.revoked_at === "string" ? { ...base, revokedAt: row.revoked_at } : base;
+}
+
+// PostgreSQL returns JSON values, so recursively freezing cannot encounter a cycle.
+function freezeJson(value: unknown): void {
+  if (value === null || typeof value !== "object") return;
+  for (const child of Object.values(value)) freezeJson(child);
+  Object.freeze(value);
+}
+
+function createSnapshotReader(svc: Storage): GraphStorage["read"] {
+  const snapshots = new Map<string, Snapshot>();
+  const loading = new Map<string, Promise<readonly Justification[]>>();
+  const read = async (graphId: string, signal: AbortSignal) => {
+    const cached = snapshots.get(graphId);
+    // The revision and any replacement rows come from the same PostgreSQL statement snapshot.
+    const result = await svc.transaction(signal, async (tx): Promise<Snapshot> => {
+      const { rows } = await tx.query(SQL.READ_SNAPSHOT, [graphId, cached?.revision ?? null]);
+      const [first] = rows;
+      if (typeof first?.revision !== "string") throw new Error("Invalid graph revision");
+      const { revision } = first;
+      if (cached?.revision === revision) return cached;
+      const items = first.id === null ? [] : rows.map(toJustification);
+      freezeJson(items);
+      return { revision, items };
+    });
+    if (result.outcome !== "committed") throw new Error("Graph read failed");
+    signal.throwIfAborted();
+    snapshots.delete(graphId);
+    if (result.value.items.length <= MAX_CACHED_ROWS) snapshots.set(graphId, result.value);
+    const oldest = snapshots.keys().next().value;
+    if (oldest !== undefined && snapshots.size > MAX_CACHED_GRAPHS) snapshots.delete(oldest);
+    return result.value.items;
+  };
+  return async ({ graphId }, signal) => {
+    // Let a cold read populate the cache, then check the revision with this caller's own transaction.
+    const initial = loading.get(graphId);
+    if (initial) await initial.catch(() => undefined);
+    signal.throwIfAborted();
+    const result = read(graphId, signal);
+    if (initial || snapshots.has(graphId)) return result;
+    loading.set(graphId, result);
+    try {
+      return await result;
+    } finally {
+      loading.delete(graphId);
+    }
+  };
 }
 
 function makeGraphTx(tx: StorageTx, graphId: string): GraphTransaction {
@@ -67,9 +118,10 @@ function createPgGraphStorage(svc: Storage): GraphStorage {
       if (isRolledBackError(res.cause)) throw res.cause;
       return { outcome: "rolled_back" };
     },
-    async read(scope: Scope, signal: AbortSignal): Promise<readonly Justification[]> {
+    read: createSnapshotReader(svc),
+    async readNodes({ graphId }, nodeType, signal) {
       const res = await svc.transaction(signal, async (tx) => {
-        const out = await tx.query(SQL.SELECT_ALL, [scope.graphId]);
+        const out = await tx.query(SQL.SELECT_NODES, [graphId, nodeType]);
         return out.rows.map(toJustification);
       });
       if (res.outcome !== "committed") throw new Error("Graph read failed");
@@ -97,6 +149,14 @@ export function createPostgresGraphStorage(): Plugin {
         await svc.migrate(SQL.MIGRATION_ID, SQL.MIGRATION_CHECKSUM, async (tx) => {
           await tx.query(SQL.CREATE_JUSTIFICATIONS_DDL);
           await tx.query(SQL.CREATE_RECEIPTS_DDL);
+        });
+        await svc.migrate(SQL.REVISION_MIGRATION_ID, SQL.REVISION_MIGRATION_CHECKSUM, async (tx) => {
+          await tx.query(SQL.CREATE_REVISIONS_DDL);
+          await tx.query(SQL.CREATE_REVISION_FUNCTION_DDL);
+          await tx.query(SQL.TRACK_INSERT_DDL);
+          await tx.query(SQL.TRACK_UPDATE_DDL);
+          await tx.query(SQL.TRACK_DELETE_DDL);
+          await tx.query(SQL.INDEX_NODE_TYPE_DDL);
         });
       } catch (error) {
         if (error instanceof MigrationChecksumMismatchError) throw error;

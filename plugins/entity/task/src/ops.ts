@@ -67,7 +67,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
       fields: { summary: "markdown" },
     },
     handler: async (raw, ctx) =>
-      filterTasks((await loadSnapshot<TaskEntity>(rt, ctx, "task")).snapshot, raw as TaskListInput),
+      filterTasks((await loadSnapshot<TaskEntity>(rt, ctx, "task", true)).snapshot, raw as TaskListInput),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {
