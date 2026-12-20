@@ -6,50 +6,37 @@ import { buildFillProvider } from "./operations.ts";
 import { createFillService } from "./orchestrator.ts";
 import type { AnyProducer } from "./plan.ts";
 
-const FILL_AGENT_AI = aiFor("fill.agent");
-
+const AGENT_AI = aiFor("fill.agent");
 type Opts = {
   requiredProducerTokens?: readonly ServiceToken<FillProducer>[];
   producerTokens?: readonly ServiceToken<FillProducer>[];
   agentToken?: ServiceToken<FillAgentProducer>;
   producers?: readonly AnyProducer[];
   now?: () => string;
+  resolveContentLanguage?: (workspaceId: string) => string | undefined;
 };
-
-export function createFill(opts: Opts = {}): Plugin {
-  const {
-    producerTokens: tokens = [],
-    producers: extras = [],
-    requiredProducerTokens: required = [],
-    agentToken,
-  } = opts;
-  const now = opts.now ?? (() => new Date().toISOString());
-  const optional = [...tokens.map((t) => t.name), ...(agentToken ? [agentToken.name, FILL_AGENT_AI.name] : [])];
-  const manifest = {
-    id: "platform.fill",
-    requires: [operations.name, operationRegistry.name, ...required.map((t) => t.name)],
-    optional,
-    provides: [fill.name],
-  };
+export function createFill(o: Opts = {}): Plugin {
+  const [toks, req, extras, ag] = [o.producerTokens ?? [], o.requiredProducerTokens ?? [], o.producers ?? [], o.agentToken];
+  const now = o.now ?? (() => new Date().toISOString());
+  const optional = [...toks.map((t) => t.name), ...(ag ? [ag.name, AGENT_AI.name] : [])];
+  const requires = [operations.name, operationRegistry.name, ...req.map((t) => t.name)];
   return {
-    manifest,
+    manifest: { id: "platform.fill", requires, optional, provides: [fill.name] },
     setup(ctx) {
       const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
       if (!ops || !reg) throw new Error("Missing operations");
-      const ai = agentToken ? ctx.get(FILL_AGENT_AI) : undefined;
-      const agent = agentToken ? ctx.get(agentToken) : undefined;
-      const ac = new AbortController();
-      const ps: AnyProducer[] = [
-        ...[...tokens, ...required].flatMap((t) => ctx.get(t) ?? []),
-        ...(agent ? [agent] : []),
-        ...extras,
-      ];
-      const svc = createFillService({ ops, ...(ai ? { ai } : {}), producers: ps, lifecycle: ac.signal, now });
-      const off = reg.register(buildFillProvider(svc), { owner: "fill", prefix: "fill" });
-      ctx.effect(() => () => {
-        ac.abort(new Error("Fill plugin stopped"));
-        off();
+      const [ai, agent, ac] = [ag ? ctx.get(AGENT_AI) : undefined, ag ? ctx.get(ag) : undefined, new AbortController()];
+      const producers: AnyProducer[] = [...[...toks, ...req].flatMap((t) => ctx.get(t) ?? []), ...(agent ? [agent] : []), ...extras];
+      const svc = createFillService({
+        ops,
+        producers,
+        lifecycle: ac.signal,
+        now,
+        ...(ai ? { ai } : {}),
+        ...(o.resolveContentLanguage ? { resolveContentLanguage: o.resolveContentLanguage } : {}),
       });
+      const off = reg.register(buildFillProvider(svc), { owner: "fill", prefix: "fill" });
+      ctx.effect(() => () => (ac.abort(new Error("Fill plugin stopped")), off()));
       ctx.provide(fill, svc);
     },
   };

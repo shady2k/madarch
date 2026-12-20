@@ -59,8 +59,24 @@ function parseDisabled(raw?: string): Set<string> {
   );
 }
 
-export function buildFillWiring(disabledEnv?: string) {
+function parseLanguageMap(raw?: string): Readonly<Record<string, string>> {
+  if (!raw?.trim()) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed as Record<string, unknown>).filter(([, v]) => typeof v === "string" && v.trim()),
+    ) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+export function buildFillWiring(disabledEnv?: string, env: NodeJS.ProcessEnv = process.env) {
   const disabled = parseDisabled(disabledEnv);
+  const langMap = parseLanguageMap(env.MADARCH_WORKSPACE_LANGUAGES);
+  const defaultLang = env.MADARCH_CONTENT_LANGUAGE?.trim() || undefined;
+  const resolveContentLanguage = (workspaceId: string) => langMap[workspaceId] ?? defaultLang;
   const active = FILL_EXTRACTORS.filter((entry) => !disabled.has(entry.id));
   const useAgent = !disabled.has("agent");
   const producerTokens = active.map((entry) => entry.token);
@@ -71,7 +87,7 @@ export function buildFillWiring(disabledEnv?: string) {
     plugins: [
       ...active.map((entry) => entry.create()),
       ...(useAgent ? [createFillAgent()] : []),
-      createFill({ producerTokens, ...(useAgent ? { agentToken: fillAgent } : {}) }),
+      createFill({ producerTokens, ...(useAgent ? { agentToken: fillAgent } : {}), resolveContentLanguage }),
     ],
     providers: [],
     grants: {

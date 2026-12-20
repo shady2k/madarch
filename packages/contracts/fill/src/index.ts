@@ -92,11 +92,12 @@ export type FillAgentProposal = { readonly fact: FillAgentFact; readonly citatio
 export type FillAgentTask = {
   readonly instructions: string;
   readonly initialMessage: string;
-  readonly tools: readonly { readonly name: string; readonly description: string }[];
+  readonly tools: readonly { readonly name: string; readonly description: string; readonly parameters?: Readonly<Record<string, unknown>> }[];
 };
 export type FillAgentParseResult =
   | { readonly ok: true; readonly status: "continue" | "complete" | "partial"; readonly proposals: readonly unknown[] }
   | { readonly ok: false; readonly error: string };
+type EvidenceReader = (c: FillAgentCitation) => Promise<{ readonly node: Readonly<Record<string, unknown>>; readonly excerpt: Readonly<Record<string, unknown>> }>;
 export interface FillAgentProducer {
   readonly id: string;
   readonly name: string;
@@ -104,18 +105,17 @@ export interface FillAgentProducer {
   readonly coverage: FillCoverage;
   readonly produces: readonly string[] | "*";
   readonly reads?: readonly string[];
-  readonly maxProposalsPerTurn: number;
-  readonly maxProposalsTotal: number;
-  prepare(input: { readonly inventory: unknown; readonly contentLanguage: string }): FillAgentTask;
-  parseResponse(text: string): FillAgentParseResult;
-  parseProposal(raw: unknown, allowedKinds: ReadonlySet<string>): FillAgentProposal | undefined;
-  verifyEvidence(
-    proposal: FillAgentProposal,
-    node: Readonly<Record<string, unknown>>,
-    excerpt: Readonly<Record<string, unknown>>,
-    input: FillProducerInput,
-    verifiedAt: string,
-  ): Promise<FillIntent | undefined>;
+  prepare(i: { readonly inventory: unknown; readonly contentLanguage: string; readonly toolDescriptions?: Readonly<Record<string, string>> }): FillAgentTask;
+  verifyTurn(i: {
+    readonly text: string;
+    readonly allowedKinds: ReadonlySet<string>;
+    readonly existingIntents: number;
+    readonly existingProblems: number;
+    readonly runInput: FillProducerInput;
+    readonly verifiedAt: string;
+    readonly signal: AbortSignal;
+    readonly readEvidence: EvidenceReader;
+  }): Promise<{ readonly intents: readonly FillIntent[]; readonly problems: readonly FillProblem[]; readonly nextMessage?: string }>;
 }
 export interface FillProducerDescriptor {
   readonly id: string;

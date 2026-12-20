@@ -28,6 +28,7 @@ export type SessionState = {
   readonly sessionAc: AbortController;
   readonly deadline: AbortSignal;
   readonly lifecycle: AbortSignal;
+  readonly signal: AbortSignal;
   readonly unsubscribe: () => void;
   turnsUsed: number;
   tokensUsed: number;
@@ -44,10 +45,12 @@ export function createSessionHandle(
   >,
   onTurn: (st: SessionState, input: AiTurnInput, signal: AbortSignal) => Promise<AiTurnResult>,
 ): AiSession {
+  const signal = AbortSignal.any([rt.lifecycle, init.sessionAc.signal, init.deadline]);
   const st: SessionState = {
     ...init,
     host: rt.host,
     lifecycle: rt.lifecycle,
+    signal,
     turnsUsed: 0,
     tokensUsed: 0,
     seq: 0,
@@ -55,6 +58,7 @@ export function createSessionHandle(
     closed: false,
   };
   return {
+    signal,
     turn: (turnInput, turnSignal) => onTurn(st, turnInput, turnSignal),
     async close() {
       if (st.closed) return;

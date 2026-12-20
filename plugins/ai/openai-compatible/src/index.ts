@@ -8,6 +8,7 @@ export interface OpenAiProfile {
   readonly model: string;
   readonly apiKeyRef?: string;
   readonly allowNoKey?: boolean;
+  readonly tokenBudgetMode?: "byte-bound" | "unsupported";
   readonly defaultHeaders?: Readonly<Record<string, string>>;
 }
 
@@ -65,6 +66,7 @@ export function createOpenAiCompatible(options: OpenAiCompatibleOptions): Plugin
           baseURL: profile.baseURL,
           model: profile.model,
           apiKey,
+          ...(profile.tokenBudgetMode ? { tokenBudgetMode: profile.tokenBudgetMode } : {}),
           ...(profile.defaultHeaders ? { defaultHeaders: profile.defaultHeaders } : {}),
           ...(options.fetch ? { fetch: options.fetch } : {}),
           instructions: input.instructions,

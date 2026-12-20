@@ -15,19 +15,12 @@ type Reservation = {
   settledTokens?: number;
 };
 
-function sumUsed(items: ReadonlyMap<string, Reservation>, workspaceId: string, requestId: string): number {
-  let total = 0;
-  for (const item of items.values()) {
-    if (item.workspaceId === workspaceId && item.requestId === requestId) {
-      total += item.settledTokens ?? item.reservedTokens;
-    }
-  }
-  return total;
-}
+const reqKey = (workspaceId: string, requestId: string): string => `${workspaceId}\0${requestId}`;
 
 function createMemoryAiStore(policies: readonly AiPolicy[] = []): AiStore {
   const policyMap = new Map(policies.map((p) => [p.workspaceId, Object.freeze({ ...p })]));
   const reservations = new Map<string, Reservation>();
+  const usedByRequest = new Map<string, number>();
   return {
     loadPolicy(workspaceId, signal) {
       signal.throwIfAborted();
@@ -35,7 +28,8 @@ function createMemoryAiStore(policies: readonly AiPolicy[] = []): AiStore {
     },
     reserve(input: AiReserveInput, signal): Promise<AiReserveResult> {
       signal.throwIfAborted();
-      const used = sumUsed(reservations, input.workspaceId, input.requestId);
+      const key = reqKey(input.workspaceId, input.requestId);
+      const used = usedByRequest.get(key) ?? 0;
       if (reservations.has(input.reservationId)) {
         return Promise.resolve({ outcome: "reserved", remainingTokens: Math.max(0, input.limitTokens - used) });
       }
@@ -47,13 +41,18 @@ function createMemoryAiStore(policies: readonly AiPolicy[] = []): AiStore {
         requestId: input.requestId,
         reservedTokens: input.tokens,
       });
+      usedByRequest.set(key, used + input.tokens);
       return Promise.resolve({ outcome: "reserved", remainingTokens: input.limitTokens - (used + input.tokens) });
     },
     settle(input: AiSettleInput, signal) {
       signal.throwIfAborted();
       const item = reservations.get(input.reservationId);
       if (!item || item.workspaceId !== input.workspaceId) return Promise.resolve();
-      item.settledTokens = input.usage.kind === "reported" ? input.usage.totalTokens : item.reservedTokens;
+      const prev = item.settledTokens ?? item.reservedTokens;
+      const next = input.usage.kind === "reported" ? input.usage.totalTokens : item.reservedTokens;
+      item.settledTokens = next;
+      const key = reqKey(item.workspaceId, item.requestId);
+      usedByRequest.set(key, Math.max(0, (usedByRequest.get(key) ?? 0) - prev + next));
       return Promise.resolve();
     },
   };

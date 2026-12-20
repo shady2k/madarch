@@ -13,7 +13,7 @@ import { createSessionHandle, type SessionRuntime, type SessionState } from "./s
 function checkReady(st: SessionState, callSignal: AbortSignal): AbortSignal {
   if (st.closed || st.stopped) throw new AiError("budget_exceeded", "AI session is closed or stopped");
   assertAccessValid(st.host, st.snap);
-  const combined = AbortSignal.any([st.lifecycle, st.sessionAc.signal, st.deadline, callSignal]);
+  const combined = AbortSignal.any([st.signal, callSignal]);
   if (combined.aborted) {
     throw new AiError(isAccessValid(st.host, st.snap) ? "cancelled" : "access_revoked", "AI turn cancelled");
   }
@@ -60,9 +60,6 @@ async function executeTurn(st: SessionState, input: AiTurnInput, callSignal: Abo
   return dispatchTurn(st, input, reservationId, remaining, signal);
 }
 
-const isAlreadySettled = (err: unknown): boolean =>
-  err instanceof AiError && (err.code === "access_revoked" || err.code === "cancelled") && err.usage !== undefined;
-
 async function dispatchTurn(
   st: SessionState,
   input: AiTurnInput,
@@ -70,20 +67,26 @@ async function dispatchTurn(
   maxTotalTokens: number,
   signal: AbortSignal,
 ): Promise<AiTurnResult> {
+  let result: AiTurnResult;
   try {
-    const result = await st.provider.turn(input, { maxTotalTokens }, signal);
-    st.turnsUsed += 1;
-    await settleUsage(st, reservationId, result.usage);
-    assertAccessValid(st.host, st.snap);
-    if (signal.aborted) throw new AiError("cancelled", "AI turn cancelled", result.usage);
-    return result;
+    result = await st.provider.turn(input, { maxTotalTokens }, signal);
   } catch (err) {
-    if (!isAlreadySettled(err)) {
-      const usage: AiUsage = err instanceof AiError && err.usage ? err.usage : { kind: "unknown" };
-      await settleUsage(st, reservationId, usage);
-    }
+    const usage: AiUsage = err instanceof AiError && err.usage ? err.usage : { kind: "unknown" };
+    await settleUsage(st, reservationId, usage);
     throw err;
   }
+  st.turnsUsed += 1;
+  await settleUsage(st, reservationId, result.usage);
+  if (result.usage.kind === "unknown") {
+    throw new AiError("usage_unknown", "AI provider did not report token usage", result.usage);
+  }
+  if (result.usage.totalTokens > maxTotalTokens || st.tokensUsed > st.budget.maxTokens) {
+    st.stopped = true;
+    throw new AiError("budget_exceeded", "AI provider exceeded reserved token budget", result.usage);
+  }
+  assertAccessValid(st.host, st.snap);
+  if (signal.aborted) throw new AiError("cancelled", "AI turn cancelled", result.usage);
+  return result;
 }
 
 export async function openManagedSession(

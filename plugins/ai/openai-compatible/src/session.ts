@@ -14,17 +14,24 @@ interface SessionConfig {
   readonly baseURL: string;
   readonly model: string;
   readonly apiKey: string;
+  readonly tokenBudgetMode?: "byte-bound" | "unsupported";
   readonly defaultHeaders?: Readonly<Record<string, string>>;
   readonly fetch?: typeof fetch;
   readonly instructions: string;
   readonly tools: readonly AiTool[];
 }
 
-const TOKEN_OVERHEAD = 32;
+const [MSG_OVERHEAD, TOOL_OVERHEAD, REQ_OVERHEAD] = [16, 32, 64];
+const utf8Bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v), "utf8");
 
-function estimateTokens(messages: readonly ChatCompletionMessageParam[], tools: readonly ChatCompletionTool[]): number {
-  const chars = JSON.stringify(messages).length + (tools.length ? JSON.stringify(tools).length : 0);
-  return Math.ceil(chars / 4) + TOKEN_OVERHEAD;
+function upperBoundInputTokens(
+  messages: readonly ChatCompletionMessageParam[],
+  tools: readonly ChatCompletionTool[],
+): number {
+  let total = REQ_OVERHEAD;
+  for (const m of messages) total += utf8Bytes(m) + MSG_OVERHEAD;
+  for (const t of tools) total += utf8Bytes(t) + TOOL_OVERHEAD;
+  return total;
 }
 
 function toToolDefs(tools: readonly AiTool[]): ChatCompletionTool[] {
@@ -33,7 +40,7 @@ function toToolDefs(tools: readonly AiTool[]): ChatCompletionTool[] {
     function: {
       name: t.name,
       description: t.description,
-      parameters: { type: "object", additionalProperties: true },
+      parameters: t.parameters ? { ...t.parameters } : { type: "object", additionalProperties: true },
     },
   }));
 }
@@ -49,8 +56,7 @@ const safeInt = (v: unknown): number | undefined =>
 function parseUsage(raw: ChatCompletion["usage"]): AiUsage {
   const totalTokens = safeInt(raw?.total_tokens);
   if (totalTokens === undefined) return { kind: "unknown" };
-  const inputTokens = safeInt(raw?.prompt_tokens);
-  const outputTokens = safeInt(raw?.completion_tokens);
+  const [inputTokens, outputTokens] = [safeInt(raw?.prompt_tokens), safeInt(raw?.completion_tokens)];
   return {
     kind: "reported",
     totalTokens,
@@ -99,11 +105,14 @@ function toProviderError(err: unknown, signal: AbortSignal): AiError {
 type OpenAiState = {
   readonly client: OpenAI;
   readonly model: string;
+  readonly tokenBudgetMode: "byte-bound" | "unsupported";
   readonly toolDefs: readonly ChatCompletionTool[];
   readonly allowedTools: ReadonlySet<string>;
   readonly messages: ChatCompletionMessageParam[];
   closed: boolean;
 };
+
+const ZERO_USAGE: AiUsage = Object.freeze({ kind: "reported", totalTokens: 0 });
 
 async function runOpenAiTurn(
   st: OpenAiState,
@@ -111,11 +120,14 @@ async function runOpenAiTurn(
   maxTotalTokens: number,
   signal: AbortSignal,
 ): Promise<AiTurnResult> {
-  if (st.closed || signal.aborted) throw new AiError("cancelled", "Provider turn cancelled");
+  if (st.closed || signal.aborted) throw new AiError("cancelled", "Provider turn cancelled", ZERO_USAGE);
+  if (st.tokenBudgetMode === "unsupported") {
+    throw new AiError("unsupported_budget", "Profile does not support hard total token ceiling", ZERO_USAGE);
+  }
   const nextMsg = toMessage(input);
-  const maxCompletionTokens = maxTotalTokens - estimateTokens([...st.messages, nextMsg], st.toolDefs);
+  const maxCompletionTokens = maxTotalTokens - upperBoundInputTokens([...st.messages, nextMsg], st.toolDefs);
   if (!Number.isSafeInteger(maxTotalTokens) || maxCompletionTokens < 1) {
-    throw new AiError("unsupported_budget", "Remaining token budget cannot fit prompt and completion");
+    throw new AiError("unsupported_budget", "Remaining token budget cannot guarantee prompt and completion", ZERO_USAGE);
   }
   st.messages.push(nextMsg);
   try {
@@ -150,6 +162,7 @@ export function createOpenAiSession(cfg: SessionConfig): AiProviderSession {
   const st: OpenAiState = {
     client,
     model: cfg.model,
+    tokenBudgetMode: cfg.tokenBudgetMode ?? "byte-bound",
     toolDefs: toToolDefs(cfg.tools),
     allowedTools: new Set(cfg.tools.map((t) => t.name)),
     messages: [{ role: "system", content: cfg.instructions }],
@@ -158,10 +171,7 @@ export function createOpenAiSession(cfg: SessionConfig): AiProviderSession {
   return {
     turn: (input, { maxTotalTokens }, signal) => runOpenAiTurn(st, input, maxTotalTokens, signal),
     close() {
-      if (!st.closed) {
-        st.closed = true;
-        st.messages.length = 0;
-      }
+      if (!st.closed) [st.closed, st.messages.length] = [true, 0];
       return Promise.resolve();
     },
   };

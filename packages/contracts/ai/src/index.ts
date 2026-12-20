@@ -9,6 +9,7 @@ export interface AiBudget {
 export interface AiTool {
   readonly name: string;
   readonly description: string;
+  readonly parameters?: Readonly<Record<string, unknown>>;
 }
 
 export type AiTurnInput =
@@ -65,6 +66,7 @@ export interface AiOpenInput {
 }
 
 export interface AiSession {
+  readonly signal: AbortSignal;
   turn(input: AiTurnInput, signal: AbortSignal): Promise<AiTurnResult>;
   close(): Promise<void>;
 }

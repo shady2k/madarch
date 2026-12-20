@@ -145,39 +145,34 @@ const grantsOf = () => ({
 });
 
 function makeHost(opts?: { readonly permissions?: readonly string[] }) {
-  const perms = opts?.permissions ?? [
-    "ai.use",
-    "graph.read",
-    "fill.read",
-    "fill.write",
-    ...act.flatMap(([p]) => [`${p}.read`, `${p}.write`]),
-  ];
+  let state = {
+    principal: { id: "alice" },
+    workspaceId: "g-fill",
+    revision: "1",
+    permissions: opts?.permissions ?? ["ai.use", "graph.read", "fill.read", "fill.write", ...act.flatMap(([p]) => [`${p}.read`, `${p}.write`])],
+    opaque: undefined,
+    signal: new AbortController().signal,
+  };
+  const listeners = new Set<() => void>();
   return {
-    current: () => ({
-      principal: { id: "alice" },
-      workspaceId: "g-fill",
-      revision: "1",
-      permissions: perms,
-      opaque: undefined,
-      signal: new AbortController().signal,
-    }),
-    subscribe: () => () => {},
+    current: () => state,
+    subscribe: (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn)),
+    update: (patch: Partial<typeof state>) => {
+      state = { ...state, ...patch };
+      for (const fn of listeners) fn();
+    },
   };
 }
-
-export function makeK(
-  turnFn: MockTurnFn,
-  opts?: { readonly permissions?: readonly string[]; readonly policy?: AiPolicy },
-) {
+type KOpts = {
+  readonly permissions?: readonly string[];
+  readonly policy?: AiPolicy;
+  readonly resolveContentLanguage?: (workspaceId: string) => string | undefined;
+};
+export function makeKWithHost(turnFn: MockTurnFn, opts?: KOpts) {
   const host = makeHost(opts);
-  const policy: AiPolicy = opts?.policy ?? {
-    workspaceId: "g-fill",
-    enabled: true,
-    profileId: "p-mock",
-    driverId: "mock",
-  };
+  const policy: AiPolicy = opts?.policy ?? { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock" };
   const now = () => "2026-12-20T00:00:00.000Z";
-  return createKernel({
+  const kernel = createKernel({
     plugins: [
       createMemoryGraphStorage(),
       createGraph(),
@@ -185,10 +180,7 @@ export function makeK(
       ...act.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
       createOperations({
         host,
-        providers: [
-          { token: graphOperations, owner: "graph-operations", prefix: "graph" },
-          ...act.map(([p, token]) => ({ token, owner: p, prefix: p })),
-        ],
+        providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...act.map(([p, token]) => ({ token, owner: p, prefix: p }))],
         allowRegistration: true,
       }),
       createMemoryAiStorage([policy]),
@@ -198,11 +190,18 @@ export function makeK(
       createFillMarkdown({ kinds: MK }),
       createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
       createFillAgent(),
-      createFill({ producerTokens: [fillRepo, fillMarkdown, fillDbSchema], agentToken: fillAgent, now }),
+      createFill({
+        producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
+        agentToken: fillAgent,
+        now,
+        ...(opts?.resolveContentLanguage ? { resolveContentLanguage: opts.resolveContentLanguage } : {}),
+      }),
     ],
     grants: grantsOf(),
   });
+  return { kernel, host };
 }
+export const makeK = (turnFn: MockTurnFn, opts?: KOpts) => makeKWithHost(turnFn, opts).kernel;
 
 export async function withMdFixture(turnFn: MockTurnFn, run: (ops: Operations, dir: string) => Promise<void>) {
   const fx = makeMdFixture();
