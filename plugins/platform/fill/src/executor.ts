@@ -88,7 +88,8 @@ export async function applyEntity(s: RunState, t: WriteTracker, item: F.FillEnti
     return;
   }
   const own = oid ? { ownerId: oid, ownerEvidence: item.evidence } : {};
-  const res = parseRes(await s.ops.invoke(`${tgt.pfx}.upsert`, { ...item.fields, ...own, ...metaOf(t, "e", item) }, s.signal));
+  const body = { ...item.fields, ...own, ...metaOf(t, "e", item) };
+  const res = parseRes(await s.ops.invoke(`${tgt.pfx}.upsert`, body, s.signal));
   if (!recOut(t, res.outcome)) return;
   if (res.writtenId) s.refToId.set(item.ref, res.writtenId);
   if (!res.unchanged) t.nodesWritten += 1;
@@ -114,7 +115,8 @@ export async function applyRelation(s: RunState, t: WriteTracker, item: F.FillRe
     note(t, `No plugin accepts relation ${item.relationType}`, `rel:${item.relationType}`);
     return;
   }
-  const body = { relationType: item.relationType, fromId, toId, ...(item.note === undefined ? {} : { note: item.note }), ...metaOf(t, "r", item) };
+  const noteF = item.note === undefined ? {} : { note: item.note };
+  const body = { relationType: item.relationType, fromId, toId, ...noteF, ...metaOf(t, "r", item) };
   const res = parseRes(await s.ops.invoke(`${pfx}.relation.link`, body, s.signal));
   if (recOut(t, res.outcome) && !res.unchanged) t.edgesWritten += 1;
 }

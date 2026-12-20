@@ -53,8 +53,11 @@ async function execBatch(s: RunState, req: string, p: P.AnyProducer, batch: F.Fi
     return finishTracker(t, p, batch.commitSha, msg);
   }
 }
-const failOne = (p: P.AnyProducer, req: string, msg: string, c: boolean) =>
-  finishTracker(Object.assign(makeTracker(p, req, c && msg === "Cancelled" ? [] : [{ producerId: p.id, message: msg }]), { cancelled: c }), p, "", msg);
+const failOne = (p: P.AnyProducer, req: string, msg: string, c: boolean) => {
+  const t = makeTracker(p, req, c && msg === "Cancelled" ? [] : [{ producerId: p.id, message: msg }]);
+  t.cancelled = c;
+  return finishTracker(t, p, "", msg);
+};
 async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: string, p: P.AnyProducer) {
   const [req, sig] = [`${runId}:${p.id}`, pSig(s.signal, input.budget?.timeoutMs)];
   if (sig.aborted) return failOne(p, req, "Cancelled", true);
@@ -70,8 +73,11 @@ async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: str
 function recRes(acc: Acc, r: P.ExecResult, rs: F.FillProducerReport[], ps: F.FillProblem[], aborted: boolean) {
   rs.push(r.report);
   ps.push(...r.report.problems);
-  [acc.sha, acc.nodes, acc.edges] = [acc.sha || r.commitSha, acc.nodes + r.report.nodes, acc.edges + r.report.edges];
-  [acc.unknown, acc.cancelled] = [acc.unknown || r.outcome === "unknown", acc.cancelled || r.outcome === "rolled_back" || aborted];
+  acc.sha ||= r.commitSha;
+  acc.nodes += r.report.nodes;
+  acc.edges += r.report.edges;
+  acc.unknown ||= r.outcome === "unknown";
+  acc.cancelled ||= r.outcome === "rolled_back" || aborted;
   return acc.unknown || acc.cancelled;
 }
 async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, signal: AbortSignal) {
@@ -109,9 +115,10 @@ export function createFillService(rt: FillRt): F.FillService {
         st.running -= 1;
       }
     },
-    status: (gid): F.FillStatus => {
+    status(gid): F.FillStatus {
       const s = states.get(gid);
-      return Object.freeze(s ? { running: s.running > 0, runs: s.runs, ...(s.lastRun ? { lastRun: s.lastRun } : {}) } : { running: false, runs: 0 });
+      if (!s) return Object.freeze({ running: false, runs: 0 });
+      return Object.freeze({ running: s.running > 0, runs: s.runs, ...(s.lastRun ? { lastRun: s.lastRun } : {}) });
     },
   };
 }

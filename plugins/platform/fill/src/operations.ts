@@ -27,7 +27,8 @@ const runS = sch((i) => {
   return { source: parseSrc(r.source), ...pick(r, ["producers"], cList), ...(b ? { budget: b } : {}), ...pick(r, ["requestId", "validFrom", "verifiedAt", "contentLanguage"], cStr) };
 });
 const scopeOf = (c: O.OperationContext) => (!c.workspaceId || !c.principal.id || !c.revision ? bad("Forbidden") : { graphId: c.workspaceId, subject: c.principal.id, revision: c.revision });
-const rd = (name: string, description: string, inputSchema: O.OperationSchema, h: (r: unknown, c: O.OperationContext) => unknown) =>
+type RdFn = (r: unknown, c: O.OperationContext) => unknown;
+const rd = (name: string, description: string, inputSchema: O.OperationSchema, h: RdFn) =>
   Object.freeze<O.OperationSpec>({ name, description, permission: "fill.read", mode: "read", inputSchema, handler: (r, c) => Promise.resolve(h(r, c)) });
 export function buildFillProvider(svc: F.FillService): O.OperationProvider {
   const runOp = Object.freeze<O.OperationSpec>({

@@ -110,7 +110,7 @@ async function stepSessionTurn(
 const isBudgetStopErr = (err: unknown): err is AiError =>
   err instanceof AiError && (err.code === "budget_exceeded" || err.code === "usage_unknown");
 
-export async function runSessionTurns(
+async function runSessionTurns(
   st: SessionState,
   initialText: string,
   handlers: RunHandlers,
