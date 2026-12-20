@@ -145,6 +145,8 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
         },
         signal: rt.lifecycle,
         now: rt.now,
+        maxPages: rt.maxPages,
+        pageSize: rt.pageSize,
       },
       DIAGRAM_TYPE_RULE,
       { edgeId: (r, f, t) => `${r}:${f}:${t}` },

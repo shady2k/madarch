@@ -17,13 +17,16 @@ const relTypes = ({ relations: rel, keyEdge }: RelationRule) => [
 ];
 const hitDir = (e: Edge, id: string, d: Dir) =>
   d === "out" ? e.fromId === id : d === "in" ? e.toId === id : e.fromId === id || e.toId === id;
-const matchEdge = (e: Edge, i: ListIn) =>
+const matchType = (e: Edge, i: ListIn, allowed?: readonly string[]) =>
+  (!allowed || allowed.includes(e.relationType)) && (!i.relationType || e.relationType === i.relationType);
+const matchEdge = (e: Edge, i: ListIn, allowed?: readonly string[]) =>
   (i.includeInactive || e.active) &&
-  (!i.relationType || e.relationType === i.relationType) &&
+  matchType(e, i, allowed) &&
   (i.entityId === undefined || hitDir(e, i.entityId, i.direction));
-export const filterRelations = (sn: { readonly edges: ReadonlyMap<string, Edge> }, i: ListIn) =>
+type Edges = { readonly edges: ReadonlyMap<string, Edge> };
+export const filterRelations = (sn: Edges, i: ListIn, allowed?: readonly string[]) =>
   [...sn.edges.values()]
-    .filter((e) => matchEdge(e, i))
+    .filter((e) => matchEdge(e, i, allowed))
     .sort((a, b) => a.relationType.localeCompare(b.relationType) || a.id.localeCompare(b.id));
 export function countActiveRelations(
   sn: { readonly entities: ReadonlyMap<string, unknown>; readonly edges: ReadonlyMap<string, Edge> },
@@ -77,7 +80,7 @@ export function createRelationOps(rt: Runtime, r: RelationRule, opts?: Opts): Op
     (x, c) =>
       relationOpHandler(rt, r, on, opts?.edgeId)(x as RecordData, c);
   const listFn: OpFn = async (x, c) => {
-    const items = filterRelations((await load(rt, c)).snapshot, x as ListIn);
+    const items = filterRelations((await load(rt, c)).snapshot, x as ListIn, allowed);
     return { items, total: items.length };
   };
   return [

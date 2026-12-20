@@ -59,7 +59,7 @@ const buildEdge = (prev: Edge | undefined, t: Target, m: RecordData, now: string
 });
 export const relationOpHandler =
   (rt: Runtime, r: RelationRule, active: boolean, makeId?: EdgeIdFn) => async (i: RecordData, c: OperationContext) => {
-    const [a, t] = [checkAccess(rt, c), await relTarget(r, i, makeId)];
+    const [a, reqId, t] = [checkAccess(rt, c), string(i["requestId"]), await relTarget(r, i, makeId)];
     const ids = [`node:${t.link.fromId}`, `node:${t.link.toId}`, `edge:${t.id}`];
     const sn = await readByIds(rt.graph, a.scope, ids, a.signal);
     validateLink(r, sn, t.link.relationType, t.link.fromId, t.link.toId);
@@ -69,5 +69,5 @@ export const relationOpHandler =
     if (active && prev?.active === true && sameProps(prev, merged, Object.keys(merged)))
       return { outcome: "committed" as const, value: { relation: prev, unchanged: true } };
     const edge: Edge = buildEdge(prev, t, merged, rt.now(), c.principal.id, active);
-    return apply(rt.graph, a, string(i["requestId"]), [{ kind: "edge", value: edge }], { relation: edge });
+    return apply(rt.graph, a, reqId, [{ kind: "edge", value: edge }], { relation: edge });
   };

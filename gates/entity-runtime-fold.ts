@@ -14,6 +14,10 @@ export function unwrap(expr: ts.Expression): ts.Expression {
   return cur;
 }
 
+export function isFreezeCall(expr: ts.Expression): expr is ts.CallExpression {
+  return ts.isCallExpression(expr) && expr.expression.getText() === "Object.freeze" && expr.arguments[0] !== undefined;
+}
+
 export function keyText(name: ts.PropertyName): string | undefined {
   if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) return name.text;
   if (ts.isComputedPropertyName(name)) {
@@ -25,8 +29,14 @@ export function keyText(name: ts.PropertyName): string | undefined {
 
 export function collectBindings(sf: ts.SourceFile): Map<string, ts.Expression> {
   const map = new Map<string, ts.Expression>();
+  for (const stmt of sf.statements) {
+    if (!ts.isVariableStatement(stmt)) continue;
+    for (const decl of stmt.declarationList.declarations) {
+      if (ts.isIdentifier(decl.name) && decl.initializer) map.set(decl.name.text, unwrap(decl.initializer));
+    }
+  }
   const visit = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && !map.has(node.name.text)) {
       map.set(node.name.text, unwrap(node.initializer));
     }
     ts.forEachChild(node, visit);
@@ -96,4 +106,14 @@ export function foldString(node: ts.Node, bindings: Bindings, seen = new Set<ts.
     return bound ? foldString(bound, bindings, seen) : null;
   }
   return foldCompound(cur, bindings, seen);
+}
+
+export function findRegexDomainTerm(pattern: string, terms: ReadonlySet<string>, nsRe: RegExp): string | null {
+  if (nsRe.test(pattern)) return pattern;
+  const cleaned = pattern.replace(/\\([._:-])/g, "$1").replace(/\\[bBAzZdDsSwWtrnfv0]/g, " ");
+  for (const match of cleaned.matchAll(/[a-zA-Z0-9][a-zA-Z0-9._-]*/g)) {
+    const token = match[0];
+    if (terms.has(token) || terms.has(token.toLowerCase())) return token;
+  }
+  return null;
 }

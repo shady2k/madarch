@@ -5,7 +5,9 @@ export const isRecord = (v: unknown): v is RecordData => typeof v === "object" &
 export type Node = RecordData & { id: string; entityType: string };
 export type Edge = RecordData & { id: string; relationType: string; fromId: string; toId: string; active: boolean };
 export type Snapshot = { nodeIds: Set<string>; nodes: Map<string, Node>; edges: Map<string, Edge> };
-export type Runtime = { graph: Graph; signal: AbortSignal; scope: (c: OperationContext) => Scope; now: () => string };
+type ScopeFn = (c: OperationContext) => Scope;
+type Paging = { maxPages?: number; pageSize?: number };
+export type Runtime = Paging & { graph: Graph; signal: AbortSignal; scope: ScopeFn; now: () => string };
 const isNode = (r: RecordData): r is Node => typeof r["id"] === "string" && typeof r["entityType"] === "string";
 const isEdge = (r: RecordData): r is Edge =>
   ["id", "relationType", "fromId", "toId"].every((k) => typeof r[k] === "string") && typeof r["active"] === "boolean";
@@ -54,7 +56,7 @@ export function checkAccess(rt: Runtime, ctx: OperationContext) {
 }
 export const load = async (rt: Runtime, ctx: OperationContext) => {
   const a = checkAccess(rt, ctx);
-  return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal) };
+  return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, rt.maxPages, rt.pageSize) };
 };
 export async function apply(
   g: Graph,

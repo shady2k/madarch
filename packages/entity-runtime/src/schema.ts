@@ -105,18 +105,23 @@ const RESERVED = new Set(
     " ",
   ),
 );
-const okStrs = (v: readonly string[], one = false) =>
-  (!one || v.length > 0) && v.every((x) => typeof x === "string" && x.trim());
-const checkPair = (k: string, p: readonly [readonly string[], readonly string[]]) => {
-  if (!k.trim() || !okStrs(p[0], true) || !okStrs(p[1], true)) throw new Error(`Invalid endpoint: ${k}`);
+const okStrs = (v: unknown, one = false): v is readonly string[] =>
+  Array.isArray(v) && (!one || v.length > 0) && v.every((x: unknown) => typeof x === "string" && x.trim());
+const checkPair = (k: string, p: unknown) => {
+  const pair: readonly unknown[] = Array.isArray(p) && p.length === 2 ? (p as readonly unknown[]) : [];
+  if (!k.trim() || !okStrs(pair[0], true) || !okStrs(pair[1], true)) throw new Error(`Invalid endpoint: ${k}`);
 };
 function checkField(n: string, f: Field): void {
   const badEnum = Boolean(f.values && (!f.values.length || f.type !== "value-set-value"));
   if (RESERVED.has(n) || !Object.hasOwn(types, f.type) || badEnum) throw new Error(`Invalid field: ${n}`);
 }
+const checkEndpoints = (ep: unknown) => {
+  if (ep !== undefined && !isRecord(ep)) throw new Error("Invalid endpoints");
+  for (const [k, p] of Object.entries(ep ?? {})) checkPair(k, p);
+};
 function checkRelations(r: RelationRules): void {
   if (!okStrs(r.out) || !okStrs(r.in) || !okStrs(r.keyOnly ?? [])) throw new Error("Invalid relations");
-  for (const [k, p] of Object.entries(r.endpoints ?? {})) checkPair(k, p);
+  checkEndpoints(r.endpoints);
 }
 export function validateSchema(s: EntitySchema): EntitySchema {
   if (!/^[a-z][a-z0-9-]*$/.test(s.prefix) || !s.key.length || new Set(s.key).size !== s.key.length)
