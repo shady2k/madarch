@@ -11,7 +11,7 @@
   "failed": "Ошибка",
   "cancelled": "Отменён",
   "unknown": "Неизвестный статус",
-  "repository-path": "Путь к репозиторию",
+  "source-revision": "Ревизия Git (по умолчанию HEAD)",
   "start-run": "Запустить заполнение",
   "starting": "Заполняется…",
   "run-finished": "Запрос заполнения обработан",

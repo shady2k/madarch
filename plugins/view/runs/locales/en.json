@@ -11,7 +11,7 @@
   "failed": "Failed",
   "cancelled": "Cancelled",
   "unknown": "Unknown status",
-  "repository-path": "Repository path",
+  "source-revision": "Git revision (HEAD by default)",
   "start-run": "Start fill",
   "starting": "Running…",
   "run-finished": "Fill request finished",

@@ -3,16 +3,16 @@ import type { UiAlertProps, UiButtonProps, UiComponentContext, UiFormProps, UiIn
 import { t } from "./messages.ts";
 
 function useStartRun(context: UiComponentContext) {
-  const [path, setPath] = useState("");
+  const [revision, setRevision] = useState("");
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const submit = (event: { preventDefault: () => void }) => {
     event.preventDefault();
-    if (pending || !path.trim()) return;
+    if (pending) return;
     setPending(true);
     setNotice("");
     void context
-      .invoke("fill.run", { source: { kind: "git-repo", path: path.trim() } }, context.signal)
+      .invoke("fill.run", { source: { revision: revision.trim() || "HEAD" } }, context.signal)
       .then(
         () => {
           setNotice(t("run-finished"));
@@ -25,11 +25,11 @@ function useStartRun(context: UiComponentContext) {
         setPending(false);
       });
   };
-  return { path, setPath, pending, notice, submit };
+  return { revision, setRevision, pending, notice, submit };
 }
 
 export function StartRun({ context }: { readonly context: UiComponentContext }): ReactElement | null {
-  const { path, setPath, pending, notice, submit } = useStartRun(context);
+  const { revision, setRevision, pending, notice, submit } = useStartRun(context);
   const Button = context.component<UiButtonProps>("ui.button");
   const Alert = context.component<UiAlertProps>("ui.alert");
   const Form = context.component<UiFormProps>("ui.form");
@@ -40,14 +40,14 @@ export function StartRun({ context }: { readonly context: UiComponentContext }):
       <Form onSubmit={submit}>
         <div className="flex flex-wrap items-center gap-2">
           <Input
-            aria-label={t("repository-path")}
-            placeholder={t("repository-path")}
-            value={path}
+            aria-label={t("source-revision")}
+            placeholder={t("source-revision")}
+            value={revision}
             onChange={(event) => {
-              setPath(event.target.value);
+              setRevision(event.target.value);
             }}
           />
-          <Button type="submit" disabled={pending || !path.trim()}>
+          <Button type="submit" disabled={pending}>
             {pending ? t("starting") : t("start-run")}
           </Button>
         </div>
