@@ -93,11 +93,9 @@ void test("AI works without graph, stays disabled on cold start, and rejects for
   try {
     const out = await active.use(aiFor("consumer-a"), async (ai) => {
       const s = await ai.open({ requestId: "r-ok", instructions: "hi", tools: [], budget: BUDGET }, sig());
-      try {
-        return await s.turn({ kind: "text", text: "ping" }, sig());
-      } finally {
-        await s.close();
-      }
+      const res = await s.turn({ kind: "text", text: "ping" }, sig());
+      await s.close();
+      return res;
     });
     assert.deepEqual(out, { output: { kind: "text", text: "ok" }, usage: { kind: "reported", totalTokens: 7 } });
   } finally {
@@ -179,11 +177,11 @@ void test("parallel spend, unknown usage, overspend, cancel/revoke settlement, a
   const k = standaloneAiKernel(host, [policy], makeTurnHandler(host, gate, () => mode));
   await k.start();
   try {
+    const setMode = (m: Mode) => {
+      mode = m;
+    };
     await k.use(aiStore, (store) =>
       k.use(aiFor("consumer-a"), async (ai) => {
-        const setMode = (m: Mode) => {
-          mode = m;
-        };
         await checkBudgetCases(ai, store, release, setMode);
         await checkSettleCases(ai, store, host, setMode);
       }),

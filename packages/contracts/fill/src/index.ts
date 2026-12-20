@@ -2,6 +2,8 @@ import type { ServiceToken } from "@madarch/plugin-api";
 export type FillMode = "deterministic" | "agent";
 export type FillCoverage = "full" | "gaps";
 export type FillOutcome = "committed" | "rolled_back" | "unknown";
+type Row = Readonly<Record<string, unknown>>;
+type Status = "completed" | "partial" | "failed" | "cancelled";
 export interface FillSource {
   readonly kind: "git-repo" | "directory";
   readonly path: string;
@@ -22,15 +24,15 @@ export interface FillEvidence {
 }
 export type FillBudget = { readonly maxTurns?: number; readonly maxTokens?: number; readonly timeoutMs?: number };
 export type FillScope = { readonly graphId: string; readonly subject: string; readonly revision: string };
-export type FillOwnerRef = { readonly ref: string; readonly kind: string; readonly where: Readonly<Record<string, unknown>> };
+export type FillOwnerRef = { readonly ref: string; readonly kind: string; readonly where: Row };
 export interface FillEntityIntent {
   readonly intent: "entity";
   readonly ref: string;
   readonly entityKind: string;
-  readonly fields: Readonly<Record<string, unknown>>;
+  readonly fields: Row;
   readonly ownerRef?: string;
   readonly ownerKind?: string;
-  readonly ownerWhere?: Readonly<Record<string, unknown>>;
+  readonly ownerWhere?: Row;
   readonly evidence: FillEvidence;
   readonly validFrom: string;
 }
@@ -39,11 +41,11 @@ export interface FillRelationIntent {
   readonly relationType: string;
   readonly fromRef: string;
   readonly fromKind: string;
-  readonly fromWhere?: Readonly<Record<string, unknown>>;
+  readonly fromWhere?: Row;
   readonly fromOwner?: FillOwnerRef;
   readonly toRef: string;
   readonly toKind: string;
-  readonly toWhere?: Readonly<Record<string, unknown>>;
+  readonly toWhere?: Row;
   readonly toOwner?: FillOwnerRef;
   readonly note?: string;
   readonly evidence: FillEvidence;
@@ -74,25 +76,20 @@ export interface FillProducer {
   readonly produces: readonly string[] | "*";
   readonly reads?: readonly string[];
   run(input: FillProducerInput, ctx: FillProducerContext): Promise<FillBatch>;
-  runWithCommit?<R>(
-    input: FillProducerInput,
-    ctx: FillProducerContext,
-    commit: (batch: FillBatch, signal: AbortSignal) => Promise<R>,
-  ): Promise<R>;
+  runWithCommit?<R>(input: FillProducerInput, ctx: FillProducerContext, commit: (b: FillBatch, s: AbortSignal) => Promise<R>): Promise<R>;
 }
 export type FillAgentCitation = { readonly id: string; readonly lineStart: number; readonly lineEnd: number };
-export type FillAgentFact =
-  | Omit<FillEntityIntent, "evidence" | "validFrom">
-  | Omit<FillRelationIntent, "evidence" | "validFrom">;
+export type FillAgentFact = Omit<FillEntityIntent, "evidence" | "validFrom"> | Omit<FillRelationIntent, "evidence" | "validFrom">;
 export type FillAgentProposal = { readonly fact: FillAgentFact; readonly citation: FillAgentCitation };
-type AgentToolSpec = { readonly name: string; readonly description: string; readonly parameters?: Readonly<Record<string, unknown>> };
-export type FillAgentTask = { readonly instructions: string; readonly initialMessage: string; readonly tools: readonly AgentToolSpec[] };
+export type FillAgentTask = {
+  readonly instructions: string;
+  readonly initialMessage: string;
+  readonly tools: readonly { readonly name: string; readonly description: string; readonly parameters?: Row }[];
+};
 export type FillAgentParseResult =
   | { readonly ok: true; readonly status: "continue" | "complete" | "partial"; readonly proposals: readonly unknown[] }
   | { readonly ok: false; readonly error: string };
-type Row = Readonly<Record<string, unknown>>;
-type EvidenceReader = (c: FillAgentCitation) => Promise<{ readonly node: Row; readonly excerpt: Row }>;
-type VerifyTurnIn = {
+type VerifyIn = {
   readonly text: string;
   readonly allowedKinds: ReadonlySet<string>;
   readonly existingIntents: number;
@@ -100,13 +97,13 @@ type VerifyTurnIn = {
   readonly runInput: FillProducerInput;
   readonly verifiedAt: string;
   readonly signal: AbortSignal;
-  readonly readEvidence: EvidenceReader;
+  readonly readEvidence: (c: FillAgentCitation) => Promise<{ readonly node: Row; readonly excerpt: Row }>;
 };
-type VerifyTurnOut = { readonly intents: readonly FillIntent[]; readonly problems: readonly FillProblem[]; readonly nextMessage?: string };
+type VerifyOut = { readonly intents: readonly FillIntent[]; readonly problems: readonly FillProblem[]; readonly nextMessage?: string };
 export interface FillAgentProducer extends Omit<FillProducer, "mode" | "run" | "runWithCommit"> {
   readonly mode: "agent";
   prepare(i: { readonly inventory: unknown; readonly contentLanguage: string; readonly toolDescriptions?: Readonly<Record<string, string>> }): FillAgentTask;
-  verifyTurn(i: VerifyTurnIn): Promise<VerifyTurnOut>;
+  verifyTurn(i: VerifyIn): Promise<VerifyOut>;
 }
 export interface FillProducerDescriptor extends Omit<FillProducer, "run" | "runWithCommit"> {
   readonly availableKinds: readonly string[];
@@ -123,7 +120,7 @@ export interface FillProducerReport {
   readonly producerId: string;
   readonly mode: FillMode;
   readonly coverage: FillCoverage;
-  readonly status: "completed" | "partial" | "failed" | "cancelled";
+  readonly status: Status;
   readonly nodes: number;
   readonly edges: number;
   readonly skippedKinds: readonly string[];
@@ -133,7 +130,7 @@ export interface FillProducerReport {
 export type FillRunInput = FillProducerInput & { readonly scope: FillScope; readonly producers?: readonly string[] };
 export interface FillRunReport {
   readonly runId: string;
-  readonly status: "completed" | "partial" | "failed" | "cancelled";
+  readonly status: Status;
   readonly commitSha: string;
   readonly outcome: FillOutcome;
   readonly nodesWritten: number;

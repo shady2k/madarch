@@ -53,6 +53,8 @@ const readPfx = (s: RunState, k?: string, w?: Readonly<Record<string, unknown>>)
   const p = k && w ? s.catalog.writable.get(k) : undefined;
   return p && s.catalog.readable.has(p) ? p : undefined;
 };
+const ownerOf = (s: RunState, o?: F.FillOwnerRef) =>
+  o ? resolveRef(s, o.ref, o.kind, o.where) : Promise.resolve(undefined);
 async function resolveRef(
   s: RunState,
   ref: string,
@@ -64,7 +66,7 @@ async function resolveRef(
   const pfx = readPfx(s, kind, where);
   const sc = pfx ? await loadSchema(s, pfx) : undefined;
   if (!pfx || !sc) return undefined;
-  const oid = owner ? await resolveRef(s, owner.ref, owner.kind, owner.where) : undefined;
+  const oid = await ownerOf(s, owner);
   if (needsOwner(sc, oid)) return undefined;
   const id = idOf(await invOpt(s, `${pfx}.resolve`, oid ? { ...where, ownerId: oid } : { ...where }));
   if (id) s.refToId.set(ref, id);

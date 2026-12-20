@@ -131,12 +131,11 @@ async function runOpenAiTurn(st: OpenAiState, input: AiTurnInput, maxTotalTokens
 }
 
 export function createOpenAiSession(cfg: SessionConfig): AiProviderSession {
-  const isServerRuntime = typeof process !== "undefined" && Boolean(process.versions.node);
   const client = new OpenAI({
     apiKey: cfg.apiKey,
     baseURL: cfg.baseURL,
     maxRetries: 0,
-    dangerouslyAllowBrowser: isServerRuntime,
+    dangerouslyAllowBrowser: typeof process !== "undefined" && Boolean(process.versions.node),
     ...(cfg.defaultHeaders ? { defaultHeaders: { ...cfg.defaultHeaders } } : {}),
     ...(cfg.fetch ? { fetch: cfg.fetch } : {}),
   });
@@ -151,9 +150,6 @@ export function createOpenAiSession(cfg: SessionConfig): AiProviderSession {
   };
   return {
     turn: (input, { maxTotalTokens }, signal) => runOpenAiTurn(st, input, maxTotalTokens, signal),
-    close() {
-      if (!st.closed) [st.closed, st.messages.length] = [true, 0];
-      return Promise.resolve();
-    },
+    close: () => (st.closed ? Promise.resolve() : (([st.closed, st.messages.length] = [true, 0]), Promise.resolve())),
   };
 }

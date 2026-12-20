@@ -47,9 +47,10 @@ function finishTracker(t: WriteTracker, p: F.FillProducer, commitSha: string, er
   });
   return { report, commitSha, outcome, nodesWritten: t.nodesWritten, edgesWritten: t.edgesWritten };
 }
+const isAborted = (sig: AbortSignal): boolean => sig.aborted;
 async function execBatch(s: RunState, req: string, p: F.FillProducer, batch: F.FillBatch): Promise<P.ExecResult> {
   const [{ entities, relations }, t] = [P.splitIntents(batch.intents), makeTracker(p, req, batch.problems ?? [])];
-  if (s.signal.aborted) {
+  if (isAborted(s.signal)) {
     [t.cancelled, t.stopped] = [true, true];
     return finishTracker(t, p, batch.commitSha, "Cancelled");
   }
@@ -59,7 +60,7 @@ async function execBatch(s: RunState, req: string, p: F.FillProducer, batch: F.F
     return finishTracker(t, p, batch.commitSha);
   } catch (err) {
     const msg = errMsg(err);
-    if (s.signal.aborted) t.cancelled = true;
+    if (isAborted(s.signal)) t.cancelled = true;
     note(t, msg, `err:${msg}`);
     return finishTracker(t, p, batch.commitSha, msg);
   }
