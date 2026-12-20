@@ -1,10 +1,10 @@
 import { enumLabel } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import { useEffect, useState } from "react";
-import { record, route, text, type UiComponentContext } from "@madarch/contract-ui";
+import { route, text, type UiComponentContext } from "@madarch/contract-ui";
 
 import { updateParams, urlParams } from "./projection-state.ts";
-import { relationInput } from "./projection.ts";
+import { readRows, relationInput } from "./projection.ts";
 
 type CollectionPresentation = NonNullable<UiComponentContext["operations"][number]["collection"]>;
 
@@ -57,31 +57,6 @@ export function resolveCollection(context: UiComponentContext): ResolvedCollecti
   const prefix = descriptor.name.replace(/\.list$/, "");
   const canCreate = hasOp(context, `${prefix}.create`) && hasOp(context, `${prefix}.schema`);
   return { operation: descriptor.name, prefix, metadata: descriptor.collection, canCreate };
-}
-
-function toRows(value: unknown): Record<string, unknown>[] {
-  const items: unknown = record(value)?.items ?? value;
-  if (!Array.isArray(items)) throw new Error(t("invalid-collection"));
-  return items.map((item: unknown) => record(item) ?? { value: item });
-}
-
-export async function readRows(
-  context: Pick<UiComponentContext, "invoke" | "signal">,
-  operation: string,
-  input: Record<string, unknown>,
-  all: boolean,
-) {
-  const rows: Record<string, unknown>[] = [];
-  let offset = 0;
-  do {
-    const result = await context.invoke(operation, all ? { ...input, limit: 500, offset } : input, context.signal);
-    const items = toRows(result);
-    rows.push(...items);
-    offset += items.length;
-    const total = record(result)?.total;
-    if (!all || !items.length || typeof total !== "number" || offset >= total) return rows;
-  } while (offset <= 100000);
-  return rows;
 }
 
 export function useCollectionRows(

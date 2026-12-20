@@ -1,8 +1,9 @@
-import { record } from "@madarch/contract-ui";
+import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
 import { parseEntitySchema } from "./schema-form.ts";
 
 export type Row = Record<string, unknown>;
-export type View = "list" | "board" | "tree" | "treemap";
+type View = "list" | "board" | "tree" | "treemap";
 
 function isPathSchema(schema: unknown): boolean {
   const path = record(record(record(schema)?.fieldRules)?.path)?.type;
@@ -23,7 +24,7 @@ export function projectionCapabilities(prefix: string, schema: unknown) {
   };
 }
 
-export type Capabilities = ReturnType<typeof projectionCapabilities>;
+type Capabilities = ReturnType<typeof projectionCapabilities>;
 
 export function viewOptions({ columns, measures }: Capabilities): View[] {
   const views: View[] = ["list"];
@@ -34,6 +35,31 @@ export function viewOptions({ columns, measures }: Capabilities): View[] {
 
 export function relationInput(key: string | undefined, target: string): Row {
   return key && target.trim() ? { [key]: target.trim() } : {};
+}
+
+function toRows(value: unknown): Record<string, unknown>[] {
+  const items: unknown = record(value)?.items ?? value;
+  if (!Array.isArray(items)) throw new Error(t("invalid-collection"));
+  return items.map((item: unknown) => record(item) ?? { value: item });
+}
+
+export async function readRows(
+  context: Pick<UiComponentContext, "invoke" | "signal">,
+  operation: string,
+  input: Record<string, unknown>,
+  all: boolean,
+) {
+  const rows: Record<string, unknown>[] = [];
+  let offset = 0;
+  do {
+    const result = await context.invoke(operation, all ? { ...input, limit: 500, offset } : input, context.signal);
+    const items = toRows(result);
+    rows.push(...items);
+    offset += items.length;
+    const total = record(result)?.total;
+    if (!all || !items.length || typeof total !== "number" || offset >= total) return rows;
+  } while (offset <= 100000);
+  return rows;
 }
 
 export interface Folder {

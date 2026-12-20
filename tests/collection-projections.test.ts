@@ -3,11 +3,11 @@ import { test } from "node:test";
 import {
   buildTree,
   projectionCapabilities,
+  readRows,
   relationInput,
   tileSpan,
   viewOptions,
 } from "../plugins/view/collection/src/projection.ts";
-import { readRows } from "../plugins/view/collection/src/use-collection.ts";
 import { readSequence } from "../plugins/ui/sequence-view/src/data.ts";
 
 void test("an unfamiliar schema selects every supported projection by field capability", () => {

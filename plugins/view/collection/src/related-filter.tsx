@@ -28,7 +28,8 @@ function RelatedChoices({ context, selected, setSelected }: ChoiceProps): ReactE
   const detail = collections.find(({ name }) => name === operation)?.collection?.detail;
   const { rows } = useCollectionRows(context, operation || undefined, 0, undefined, "", false);
   const options = (rows ?? []).flatMap((row) => {
-    const id = detail && row[detail.idField];
+    if (!detail) return [];
+    const id = row[detail.idField];
     return typeof id === "string" ? [{ value: id, label: text(row[detail.titleField ?? "title"] ?? id) }] : [];
   });
   return (
