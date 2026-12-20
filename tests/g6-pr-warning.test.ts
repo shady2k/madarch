@@ -5,6 +5,8 @@ import { test } from "node:test";
 import { runG6 } from "../gates/g6.ts";
 import * as H from "./harness.ts";
 
+const I18N_SCOPE_FILE = { "plugins/preset/dev-workspace/src/index.ts": "export {};\n" };
+
 const ml = (n: number): string =>
   Array.from({ length: n }, (_, i) => `export const v${String(i)} = ${String(i)};`).join("\n") + "\n";
 
@@ -16,16 +18,16 @@ function runGatesCli(dir: string, baseSha: string): { status: number | null; std
 
 function largePrFiles(): Record<string, string> {
   const files: Record<string, string> = {
-    "plugins/typegraph/src/p1.ts": ml(180),
-    "plugins/typegraph/src/p2.ts": ml(180),
-    "plugins/typegraph/src/p3.ts": ml(60),
+    "plugins/storage/postgres/src/p1.ts": ml(180),
+    "plugins/storage/postgres/src/p2.ts": ml(180),
+    "plugins/storage/postgres/src/p3.ts": ml(60),
   };
   for (let i = 0; i < 15; i += 1) files[`tests/extra-${String(i)}.test.ts`] = ml(20);
   return files;
 }
 
 void test("PR size overruns warn without failing gates/run.ts", () => {
-  H.withTempDir(H.copyBase({}), (dir) => {
+  H.withTempDir(H.copyBase(I18N_SCOPE_FILE), (dir) => {
     const base = H.initGitBase(dir, largePrFiles());
     const res = runGatesCli(dir, base);
     assert.equal(res.status, 0, res.stderr);
@@ -37,12 +39,12 @@ void test("PR size overruns warn without failing gates/run.ts", () => {
 });
 
 void test("real gate errors still fail even alongside PR size warnings", () => {
-  H.withTempDir(H.copyBase({}), (dir) => {
-    const base = H.initGitBase(dir, { ...largePrFiles(), "plugins/typegraph/src/too-big.ts": ml(181) });
+  H.withTempDir(H.copyBase(I18N_SCOPE_FILE), (dir) => {
+    const base = H.initGitBase(dir, { ...largePrFiles(), "plugins/storage/postgres/src/too-big.ts": ml(181) });
     const res = runGatesCli(dir, base);
     assert.equal(res.status, 1, res.stdout);
     assert.match(res.stderr, /\[WARN\] \[G6\/pr-prod-lines\]/);
-    assert.match(res.stderr, /\[G6\/file-lines\] plugins\/typegraph\/src\/too-big\.ts:181 181>180/);
+    assert.match(res.stderr, /\[G6\/file-lines\] plugins\/storage\/postgres\/src\/too-big\.ts:181 181>180/);
   });
 });
 

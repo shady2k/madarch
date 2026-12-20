@@ -1,9 +1,16 @@
 import { execFileSync } from "node:child_process";
+import { checkEntityRuntimeBoundary } from "./entity-runtime-boundary.ts";
 import { runG1G2 } from "./g1-g2.ts";
 import { runG3G4 } from "./g3-g4.ts";
+import { checkTokenBoundary } from "./token-boundary.ts";
 import { checkSuppressions } from "./g5.ts";
 import { runG6 } from "./g6.ts";
+import { runI18n } from "./i18n.ts";
+import { runUiArchitecture } from "./ui-architecture.ts";
+import { runUiImportBoundary } from "./ui-import-boundary.ts";
+import { runUiKitReuse } from "./ui-kit-reuse.ts";
 import { isWarning } from "./scan.ts";
+import { checkWorkspacePolicy } from "./workspace-policy.ts";
 import type { Violation } from "./scan.ts";
 
 function resolveBaseRef(root: string, explicit?: string): string | undefined {
@@ -20,9 +27,16 @@ function resolveBaseRef(root: string, explicit?: string): string | undefined {
 }
 export const runAllGates = (root: string, base?: string): Violation[] => [
   ...runG1G2(root),
+  ...checkTokenBoundary(root),
+  ...checkEntityRuntimeBoundary(root),
   ...runG3G4(root),
   ...checkSuppressions(root),
+  ...runUiArchitecture(root),
+  ...runUiImportBoundary(root),
+  ...runUiKitReuse(root),
+  ...runI18n(root),
   ...runG6(root, resolveBaseRef(root, base)),
+  ...checkWorkspacePolicy(root),
 ];
 if (process.argv[1]?.endsWith("run.ts")) {
   const a = process.argv.slice(2);
