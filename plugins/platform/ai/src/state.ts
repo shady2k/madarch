@@ -29,6 +29,7 @@ export type SessionState = {
   readonly deadline: AbortSignal;
   readonly lifecycle: AbortSignal;
   readonly signal: AbortSignal;
+  readonly tools: ReadonlySet<string>;
   readonly unsubscribe: () => void;
   turnsUsed: number;
   tokensUsed: number;
@@ -41,7 +42,7 @@ export function createSessionHandle(
   rt: SessionRuntime,
   init: Pick<
     SessionState,
-    "consumerId" | "requestId" | "snap" | "budget" | "store" | "provider" | "sessionAc" | "deadline" | "unsubscribe"
+    "consumerId" | "requestId" | "snap" | "budget" | "store" | "provider" | "sessionAc" | "deadline" | "unsubscribe" | "tools"
   >,
   onTurn: (st: SessionState, input: AiTurnInput, signal: AbortSignal) => Promise<AiTurnResult>,
   onRun: (
@@ -51,7 +52,7 @@ export function createSessionHandle(
     signal: AbortSignal,
   ) => Promise<void>,
 ): AiSession {
-  const signal = AbortSignal.any([rt.lifecycle, init.sessionAc.signal, init.deadline]);
+  const signal = AbortSignal.any([rt.lifecycle, init.snap.signal, init.sessionAc.signal, init.deadline]);
   const st: SessionState = {
     ...init,
     host: rt.host,
@@ -72,7 +73,15 @@ export function createSessionHandle(
       st.closed = true;
       st.unsubscribe();
       st.sessionAc.abort(new AiError("cancelled", "AI session closed"));
-      await st.provider.close();
+      await closeProvider(st.provider);
     },
   };
+}
+
+export async function closeProvider(provider: AiProviderSession): Promise<void> {
+  try {
+    await provider.close();
+  } catch {
+    throw new AiError("provider_error", "AI provider close failed");
+  }
 }

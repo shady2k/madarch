@@ -1,3 +1,4 @@
+import { AiError } from "@madarch/contract-ai";
 import { fillReportStatus } from "@madarch/contract-fill";
 import type * as F from "@madarch/contract-fill";
 import type { SourceSnapshot } from "@madarch/contract-source";
@@ -6,6 +7,7 @@ import { applyEntity, applyRelation, makeTracker, note, type RunState, type Writ
 import * as P from "./plan.ts";
 type ResolveSrc = (source: F.FillSource, signal: AbortSignal, consumers: readonly string[]) => Promise<SourceSnapshot>;
 type FillRt = AgentRt & {
+  ops: RunState["ops"];
   producers: readonly P.AnyProducer[];
   lifecycle: AbortSignal;
   resolveSource?: ResolveSrc | undefined;
@@ -13,23 +15,18 @@ type FillRt = AgentRt & {
 type Acc = { nodes: number; edges: number; sha: string; unknown: boolean; cancelled: boolean };
 const pSig = (b: AbortSignal, ms?: number) =>
   ms !== undefined && Number.isFinite(ms) && ms > 0 ? AbortSignal.any([b, AbortSignal.timeout(ms)]) : b;
-const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const errMsg = (err: unknown) => err instanceof AiError ? `AI request failed (${err.code})` : "Fill producer or write failed";
 const resolveOut = (u: boolean, w: number, c: boolean): F.FillOutcome =>
   u ? "unknown" : w > 0 ? "committed" : c ? "rolled_back" : "committed";
-const isAborted = (sig: AbortSignal): boolean => sig.aborted;
 const isAbortedErr = (e: unknown, s: AbortSignal): boolean =>
-  isAborted(s) ||
-  (e instanceof Error &&
-    (/^(?:Abort|Timeout)Error$/.test(e.name) ||
-      e.message === "Aborted" ||
-      ("code" in e && (e.code === "cancelled" || e.code === "access_revoked"))));
+  s.aborted || (e instanceof AiError && (e.code === "cancelled" || e.code === "access_revoked"));
 type StepFn<T> = (st: RunState, tr: WriteTracker, i: T) => Promise<void>;
 async function runLoop<T>(s: RunState, t: WriteTracker, items: readonly T[], fn: StepFn<T>) {
   for (const i of items) {
-    if (isAborted(s.signal)) return void ([t.cancelled, t.stopped] = [true, true]);
+    if (s.signal.aborted) return void ([t.cancelled, t.stopped] = [true, true]);
     await fn(s, t, i);
     if (t.stopped) return;
-    if (isAborted(s.signal)) return void ([t.cancelled, t.stopped] = [true, true]);
+    if (s.signal.aborted) return void ([t.cancelled, t.stopped] = [true, true]);
   }
 }
 function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, error?: string): P.ExecResult {
@@ -51,15 +48,13 @@ function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, err
 }
 async function execBatch(s: RunState, req: string, p: P.AnyProducer, batch: F.FillBatch): Promise<P.ExecResult> {
   const [{ entities, relations }, t] = [P.splitIntents(batch.intents), makeTracker(p, req, batch.problems ?? [])];
-  if (isAborted(s.signal))
-    return (([t.cancelled, t.stopped] = [true, true]), finishTracker(t, p, batch.commitSha, "Cancelled"));
   try {
     await runLoop(s, t, entities, applyEntity);
     if (!t.stopped) await runLoop(s, t, relations, applyRelation);
     return finishTracker(t, p, batch.commitSha);
   } catch (err) {
     const msg = errMsg(err);
-    if (isAborted(s.signal)) t.cancelled = true;
+    if (s.signal.aborted) t.cancelled = true;
     return (note(t, msg, `err:${msg}`), finishTracker(t, p, batch.commitSha, msg));
   }
 }

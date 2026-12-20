@@ -143,14 +143,12 @@ const AXON_PROFILE = {
   baseURL: "http://127.0.0.1:4000/v1",
   model: "qwen4",
   apiKeyRef: "AXON_KEY",
-  tokenBound: VERIFIED_BOUND,
 };
 const LOCAL_PROFILE = {
   id: "local",
   baseURL: "http://127.0.0.1:4000/v1",
   model: "qwen4",
   allowNoKey: true,
-  tokenBound: VERIFIED_BOUND,
 };
 
 void test("openai-compatible driver requires verified tokenBound, maps tool names both ways, and resolves host secret", async () => {
@@ -159,7 +157,8 @@ void test("openai-compatible driver requires verified tokenBound, maps tool name
   const drvToken = aiProvider(DEFAULT_OPENAI_DRIVER_ID);
   assert.throws(() =>
     createOpenAiCompatible({
-      profiles: [{ ...LOCAL_PROFILE, tokenBound: { ...VERIFIED_BOUND, maxServerPrefixTokens: -1 } }],
+      profiles: [LOCAL_PROFILE],
+      verifiedProfiles: [{ ...LOCAL_PROFILE, bound: { ...VERIFIED_BOUND, maxServerPrefixTokens: -1 } }],
     }),
   );
   const k = createKernel({
@@ -169,6 +168,7 @@ void test("openai-compatible driver requires verified tokenBound, maps tool name
           AXON_PROFILE,
           { id: "nobudget", baseURL: "http://127.0.0.1:4000/v1", model: "qwen4", allowNoKey: true },
         ],
+        verifiedProfiles: [{ ...AXON_PROFILE, bound: VERIFIED_BOUND }],
         resolveSecret: (ref) => (ref === "AXON_KEY" ? "sk-secret-from-host" : undefined),
         fetch: makeMockFetch(seenAuth, () => ++calls),
       }),
@@ -205,7 +205,7 @@ function makeMalformedFetch(): typeof fetch {
 void test("openai-compatible driver rejects undeclared tool call and malformed responses while preserving usage", async () => {
   const drvToken = aiProvider(DEFAULT_OPENAI_DRIVER_ID);
   const k = createKernel({
-    plugins: [createOpenAiCompatible({ profiles: [LOCAL_PROFILE], fetch: makeMalformedFetch() })],
+    plugins: [createOpenAiCompatible({ profiles: [LOCAL_PROFILE], verifiedProfiles: [{ ...LOCAL_PROFILE, bound: VERIFIED_BOUND }], fetch: makeMalformedFetch() })],
     grants: { [`ai.${DEFAULT_OPENAI_DRIVER_ID}`]: { read: [], provide: [drvToken.name] } },
   });
   await k.start();

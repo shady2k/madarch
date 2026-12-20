@@ -145,7 +145,7 @@ async function checkBudgetCases(ai: Ai, store: AiStore, release: () => void, set
   const su = await openReq(ai, "u-req");
   await assert.rejects(() => su.turn(textIn("1"), sig()), isErr("usage_unknown"));
   assert.equal(await probeRemaining(store, "u-req"), 0);
-  await assert.rejects(() => su.turn(textIn("2"), sig()), isErr("budget_exceeded"));
+  await assert.rejects(() => su.turn(textIn("2"), sig()), isErr("provider_error"));
   await su.close();
   setMode("overspend");
   const so = await openReq(ai, "over-req");
@@ -181,7 +181,7 @@ async function checkSettleCases(
   );
   await assert.rejects(() => sp.turn(textIn("1"), sig()), isErr("provider_error"));
   assert.equal(await probeRemaining(store, "parse-req"), 85);
-  await assert.rejects(() => sp.turn(textIn("2"), sig()), isErr("budget_exceeded"));
+  await assert.rejects(() => sp.turn(textIn("2"), sig()), isErr("provider_error"));
   await sp.close();
 }
 

@@ -14,6 +14,7 @@ export interface AiHost {
 }
 
 export interface AccessSnapshot {
+  readonly signal: AbortSignal;
   readonly workspaceId: string;
   readonly principalId: string;
   readonly revision: string;
@@ -30,6 +31,7 @@ export function requireAccess(host: AiHost): AccessSnapshot {
     throw new AiError("forbidden", "Missing ai.use permission");
   }
   return Object.freeze({
+    signal: cur.signal,
     workspaceId: cur.workspaceId,
     principalId: cur.principal.id,
     revision: cur.revision,
@@ -43,6 +45,7 @@ export function isAccessValid(host: AiHost, snap: AccessSnapshot): boolean {
     cur.principal.id === snap.principalId &&
     cur.revision === snap.revision &&
     cur.permissions.includes(AI_PERMISSION) &&
+    !snap.signal.aborted &&
     !cur.signal.aborted
   );
 }

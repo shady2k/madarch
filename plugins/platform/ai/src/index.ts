@@ -1,7 +1,7 @@
 import { aiFor, aiProvider, aiStore, type Ai, type AiProvider } from "@madarch/contract-ai";
 import type { Plugin } from "@madarch/plugin-api";
 import type { AiHost } from "./access.ts";
-import { openManagedSession } from "./session.ts";
+import { openManagedSession } from "./open.ts";
 
 interface AiPlatformOptions {
   readonly host: AiHost;

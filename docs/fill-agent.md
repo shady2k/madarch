@@ -16,3 +16,9 @@ Default budgets and batch limits:
 - Proposals per turn: max `32`.
 - Total accepted proposals per run: max `128`.
 - Lines per citation: max `100` inclusive (`lineEnd - lineStart < 100`).
+
+## OpenAI-compatible budget assurance
+
+No production profile currently has a verified input + output ceiling. A profile declared in `MADARCH_AI_PROFILES` cannot certify its own budget or supply SDK default headers. Until a profile is verified in trusted application code, its first turn returns `unsupported_budget` with no HTTP request.
+
+A trusted entry binds a profile ID, exact endpoint, and model to a documented input upper bound (including the gateway's template/prefix, history and tool serialization) and confirmed enforcement of `max_completion_tokens`. An arbitrary OpenAI-compatible API does not promise either property. The byte-based estimate is applicable only to a server separately verified to satisfy that bound; the test-only entries are for local mocks with controlled requests and scripted responses, not evidence about a public provider. Never add a production entry without evidence for that exact deployment.

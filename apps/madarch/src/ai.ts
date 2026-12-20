@@ -20,7 +20,12 @@ function parseJsonArray(raw: string | undefined): readonly unknown[] {
   }
 }
 
-export function buildAiWiring(host: Host, pgUrl: string | undefined, env: NodeJS.ProcessEnv) {
+export function buildAiWiring(
+  host: Host,
+  pgUrl: string | undefined,
+  env: NodeJS.ProcessEnv,
+  verifiedProfiles: NonNullable<Parameters<typeof createOpenAiCompatible>[0]["verifiedProfiles"]> = [],
+) {
   const profiles = parseJsonArray(env.MADARCH_AI_PROFILES) as readonly OpenAiProfile[];
   const policies = parseJsonArray(env.MADARCH_AI_POLICIES) as readonly AiPolicy[];
   const isPg = Boolean(pgUrl);
@@ -28,7 +33,7 @@ export function buildAiWiring(host: Host, pgUrl: string | undefined, env: NodeJS
   const storeGrant = isPg
     ? { "ai-storage-postgres": { read: ["storage"], provide: [aiStore.name] } }
     : { "ai-storage-memory": { read: [], provide: [aiStore.name] } };
-  const driverPlugin = profiles.length > 0 ? [createOpenAiCompatible({ profiles })] : [];
+  const driverPlugin = profiles.length > 0 ? [createOpenAiCompatible({ profiles, verifiedProfiles })] : [];
   const driverToken = aiProvider(DEFAULT_OPENAI_DRIVER_ID);
   const driverIds = profiles.length > 0 ? [DEFAULT_OPENAI_DRIVER_ID] : [];
   const driverGrant =
