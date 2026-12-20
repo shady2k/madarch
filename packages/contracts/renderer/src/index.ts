@@ -53,14 +53,14 @@ export interface ErdDocument {
   readonly relationships: readonly ErdRelationship[];
 }
 
-export interface SequenceParticipant {
+interface SequenceParticipant {
   readonly id: string;
   readonly label: string;
   readonly href?: string;
   readonly title?: string;
 }
 
-export interface SequenceStep {
+interface SequenceStep {
   readonly id: string;
   readonly order: number;
   readonly from: string;
@@ -70,7 +70,7 @@ export interface SequenceStep {
   readonly title?: string;
 }
 
-export interface SequenceDocument {
+interface SequenceDocument {
   readonly participants: readonly SequenceParticipant[];
   readonly steps: readonly SequenceStep[];
 }

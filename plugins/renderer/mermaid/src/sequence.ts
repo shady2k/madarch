@@ -1,5 +1,7 @@
-import type { SequenceDocument, SequenceStep } from "@madarch/contract-renderer";
+import type { RenderInput } from "@madarch/contract-renderer";
 import { uniqueSafeIds } from "./safe-ids.ts";
+
+type SequenceDocument = NonNullable<RenderInput["sequence"]>;
 
 export function participantIds(sequence: SequenceDocument): Map<string, string> {
   return uniqueSafeIds(
@@ -8,7 +10,7 @@ export function participantIds(sequence: SequenceDocument): Map<string, string> 
   );
 }
 
-export function orderedSteps(sequence: SequenceDocument): readonly SequenceStep[] {
+export function orderedSteps(sequence: SequenceDocument) {
   return [...sequence.steps].sort((a, b) => a.order - b.order);
 }
 

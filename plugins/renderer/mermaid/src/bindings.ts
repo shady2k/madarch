@@ -1,11 +1,9 @@
-import type { RenderInput, SequenceParticipant, SequenceStep } from "@madarch/contract-renderer";
+import type { GraphNodeData, RenderInput } from "@madarch/contract-renderer";
 import { flowEdgeId } from "./flowchart.ts";
 import { orderedSteps, participantIds } from "./sequence.ts";
 import { safeHref } from "./text.ts";
 
-type Binding = Pick<SequenceStep, "id" | "href" | "title">;
-
-function bind(element: Element, binding: Binding): void {
+function bind(element: Element, binding: Pick<GraphNodeData, "id" | "href" | "title">): void {
   element.setAttribute("data-diagram-id", binding.id);
   const href = safeHref(binding.href);
   if (href) element.setAttribute("data-diagram-href", href);
@@ -30,7 +28,7 @@ function boundEdges({ nodes, edges }: RenderInput) {
 
 function bindSequence(root: Element, sequence: NonNullable<RenderInput["sequence"]>): void {
   const ids = participantIds(sequence);
-  const participants = new Map<string, SequenceParticipant>(sequence.participants.map((p) => [ids.get(p.id) ?? "", p]));
+  const participants = new Map(sequence.participants.map((p) => [ids.get(p.id) ?? "", p]));
   for (const element of root.querySelectorAll('[data-et="participant"]')) {
     const participant = participants.get(element.getAttribute("data-id") ?? "");
     if (participant) bind(element, participant);
