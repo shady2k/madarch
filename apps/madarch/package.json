@@ -10,8 +10,6 @@
     "@madarch/plugin-api": "workspace:*",
     "@madarch/plugin-telemetry": "workspace:*",
     "@madarch/contract-renderer": "workspace:*",
-    "@madarch/contract-fill": "workspace:*",
-    "@madarch/contract-operations": "workspace:*",
     "@madarch/plugin-operations": "workspace:*",
     "@madarch/plugin-workspace": "workspace:*",
     "@madarch/plugin-marketplace": "workspace:*",

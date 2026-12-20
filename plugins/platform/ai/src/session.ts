@@ -89,6 +89,39 @@ async function dispatchTurn(
   return result;
 }
 
+export async function runSessionTurns(
+  st: SessionState,
+  initialText: string,
+  handlers: {
+    onToolCall(callId: string, name: string, input: unknown, signal: AbortSignal): Promise<unknown>;
+    onText(text: string, signal: AbortSignal): Promise<string | undefined>;
+    onStop?(reason: string): void;
+  },
+  callSignal: AbortSignal,
+): Promise<void> {
+  const sig = AbortSignal.any([st.signal, callSignal]);
+  let next: AiTurnInput | undefined = { kind: "text", text: initialText };
+  try {
+    for (let i = 0; i < st.budget.maxTurns && next; i++) {
+      sig.throwIfAborted();
+      const { output } = await executeTurn(st, next, callSignal);
+      if (output.kind === "toolCall") {
+        next = { kind: "toolResult", callId: output.callId, value: await handlers.onToolCall(output.callId, output.name, output.input, sig) };
+      } else {
+        const reply = await handlers.onText(output.text, sig);
+        next = reply !== undefined ? { kind: "text", text: reply } : undefined;
+      }
+    }
+    if (next) handlers.onStop?.("Agent turn budget reached");
+  } catch (err) {
+    if (err instanceof AiError && (err.code === "budget_exceeded" || err.code === "usage_unknown")) {
+      handlers.onStop?.(err.message);
+      return;
+    }
+    throw err;
+  }
+}
+
 export async function openManagedSession(
   rt: SessionRuntime,
   consumerId: string,
@@ -116,6 +149,7 @@ export async function openManagedSession(
       rt,
       { consumerId, requestId: input.requestId, snap, budget, store, provider, sessionAc, deadline, unsubscribe },
       executeTurn,
+      runSessionTurns,
     );
   } catch (err) {
     unsubscribe();

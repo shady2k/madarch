@@ -3,19 +3,6 @@ import type { Operations } from "@madarch/contract-operations";
 import type { AnyProducer, KindCatalog } from "./plan.ts";
 type Meta = { keyEdge?: { relationType: string; optional?: boolean }; relations?: { out?: readonly string[]; in?: readonly string[] } };
 export type RunState = { ops: Operations; catalog: KindCatalog; refToId: Map<string, string>; schemas: Map<string, Meta>; signal: AbortSignal };
-export type WriteTracker = {
-  producer: AnyProducer;
-  reqPrefix: string;
-  problems: F.FillProblem[];
-  skippedKinds: Set<string>;
-  seenMsgs: Set<string>;
-  seq: number;
-  hasUnknown: boolean;
-  cancelled: boolean;
-  stopped: boolean;
-  nodesWritten: number;
-  edgesWritten: number;
-};
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const idOf = (r: unknown) => (isRec(r) && isRec(r["entity"]) && typeof r["entity"]["id"] === "string" ? r["entity"]["id"] : undefined);
 const needsOwner = (sc: Meta, oid?: string) => Boolean(sc.keyEdge && !sc.keyEdge.optional && !oid);
@@ -29,6 +16,20 @@ const provOf = (i: F.FillEntityIntent | F.FillRelationIntent, p: AnyProducer) =>
   producerId: p.id,
   fillMode: p.mode,
 });
+export const makeTracker = (producer: AnyProducer, reqPrefix: string, init: readonly F.FillProblem[]) => ({
+  producer,
+  reqPrefix,
+  problems: [...init],
+  skippedKinds: new Set<string>(),
+  seenMsgs: new Set<string>(),
+  seq: 0,
+  hasUnknown: false,
+  cancelled: false,
+  stopped: false,
+  nodesWritten: 0,
+  edgesWritten: 0,
+});
+export type WriteTracker = ReturnType<typeof makeTracker>;
 export const note = (t: WriteTracker, message: string, key = message): void => {
   if (t.seenMsgs.has(key)) return;
   t.seenMsgs.add(key);
@@ -53,15 +54,8 @@ const readPfx = (s: RunState, k?: string, w?: Readonly<Record<string, unknown>>)
   const p = k && w ? s.catalog.writable.get(k) : undefined;
   return p && s.catalog.readable.has(p) ? p : undefined;
 };
-const ownerOf = (s: RunState, o?: F.FillOwnerRef) =>
-  o ? resolveRef(s, o.ref, o.kind, o.where) : Promise.resolve(undefined);
-async function resolveRef(
-  s: RunState,
-  ref: string,
-  kind?: string,
-  where?: Readonly<Record<string, unknown>>,
-  owner?: F.FillOwnerRef,
-): Promise<string | undefined> {
+const ownerOf = (s: RunState, o?: F.FillOwnerRef) => (o ? resolveRef(s, o.ref, o.kind, o.where) : Promise.resolve(undefined));
+async function resolveRef(s: RunState, ref: string, kind?: string, where?: Readonly<Record<string, unknown>>, owner?: F.FillOwnerRef): Promise<string | undefined> {
   if (s.refToId.has(ref)) return s.refToId.get(ref);
   const pfx = readPfx(s, kind, where);
   const sc = pfx ? await loadSchema(s, pfx) : undefined;
@@ -85,19 +79,6 @@ const recOut = (t: WriteTracker, o: F.FillOutcome) => {
   t.stopped = true;
   return false;
 };
-export const makeTracker = (producer: AnyProducer, reqPrefix: string, init: readonly F.FillProblem[]): WriteTracker => ({
-  producer,
-  reqPrefix,
-  problems: [...init],
-  skippedKinds: new Set(),
-  seenMsgs: new Set(),
-  seq: 0,
-  hasUnknown: false,
-  cancelled: false,
-  stopped: false,
-  nodesWritten: 0,
-  edgesWritten: 0,
-});
 async function entityTarget(s: RunState, t: WriteTracker, kind: string) {
   const pfx = s.catalog.writable.get(kind);
   const sc = pfx ? await loadSchema(s, pfx) : undefined;

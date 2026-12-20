@@ -68,6 +68,15 @@ export interface AiOpenInput {
 export interface AiSession {
   readonly signal: AbortSignal;
   turn(input: AiTurnInput, signal: AbortSignal): Promise<AiTurnResult>;
+  run?(
+    initialText: string,
+    handlers: {
+      onToolCall(callId: string, name: string, input: unknown, signal: AbortSignal): Promise<unknown>;
+      onText(text: string, signal: AbortSignal): Promise<string | undefined>;
+      onStop?(reason: string): void;
+    },
+    signal: AbortSignal,
+  ): Promise<void>;
   close(): Promise<void>;
 }
 

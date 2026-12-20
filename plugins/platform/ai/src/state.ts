@@ -44,6 +44,12 @@ export function createSessionHandle(
     "consumerId" | "requestId" | "snap" | "budget" | "store" | "provider" | "sessionAc" | "deadline" | "unsubscribe"
   >,
   onTurn: (st: SessionState, input: AiTurnInput, signal: AbortSignal) => Promise<AiTurnResult>,
+  onRun: (
+    st: SessionState,
+    initialText: string,
+    handlers: Parameters<NonNullable<AiSession["run"]>>[1],
+    signal: AbortSignal,
+  ) => Promise<void>,
 ): AiSession {
   const signal = AbortSignal.any([rt.lifecycle, init.sessionAc.signal, init.deadline]);
   const st: SessionState = {
@@ -60,6 +66,7 @@ export function createSessionHandle(
   return {
     signal,
     turn: (turnInput, turnSignal) => onTurn(st, turnInput, turnSignal),
+    run: (initialText, handlers, runSignal) => onRun(st, initialText, handlers, runSignal),
     async close() {
       if (st.closed) return;
       st.closed = true;

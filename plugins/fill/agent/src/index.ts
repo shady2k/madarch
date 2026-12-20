@@ -49,8 +49,19 @@ export function createFillAgent(): Plugin {
         mode: "agent",
         coverage: "gaps",
         produces: "*",
-        prepare: ({ inventory, contentLanguage, toolDescriptions }) =>
-          buildAgentTask(inventory, contentLanguage, toolDescriptions),
+        prepare: ({ observed, schemas, contentLanguage, toolDescriptions }) => {
+          const types = Array.isArray(observed.types) ? observed.types : [];
+          const counts = new Map(
+            types.map((v) => {
+              const r = v !== null && typeof v === "object" ? (v as Record<string, unknown>) : {};
+              return [r.type, r.count] as const;
+            }),
+          );
+          const kinds = schemas
+            .filter(([k, , s]) => s.kind === k)
+            .map(([kind, prefix, schema]) => ({ kind, schema, observedCount: counts.get(prefix) ?? 0 }));
+          return buildAgentTask({ kinds, observed }, contentLanguage, toolDescriptions);
+        },
         verifyTurn,
       });
       ctx.provide(fillAgent, producer);

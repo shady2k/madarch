@@ -21,7 +21,7 @@ export function discoverKinds(ops: Operations): KindCatalog {
   }
   return { writable, linkable, readable };
 }
-export type AnyProducer = F.FillProducer;
+export type AnyProducer = F.FillProducer | F.FillAgentProducer;
 const tierOf = (p: AnyProducer) => (p.mode === "deterministic" ? (p.coverage === "full" ? 0 : 1) : p.coverage === "full" ? 2 : 3);
 export function describeProducer(p: AnyProducer, active: ReadonlySet<string>): F.FillProducerDescriptor {
   const dec = p.produces === "*" ? [...active].sort() : [...p.produces];

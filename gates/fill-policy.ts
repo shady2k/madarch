@@ -1,4 +1,5 @@
 const CF = "packages/contracts/fill";
+const CA = "packages/contracts/ai";
 const [PF, FR, FM, FD] = [
   "plugins/platform/fill",
   "plugins/fill/repo",
@@ -11,7 +12,7 @@ const CF_S =
 const FILL_BUILTINS = new Set(["node:fs", "node:path", "node:crypto", "node:child_process"]);
 const FILL_EXTRACTOR_DIRS = new Set([FR, FM, FD]);
 
-export const FILL_APP_INT = `${CF},${PF},${FR},${FM},${FD},${FA}`;
+export const FILL_APP_INT = `${PF},${FR},${FM},${FD},${FA}`;
 
 export const isFillBuiltinAllowed = (dir: string, spec: string): boolean =>
   FILL_EXTRACTOR_DIRS.has(dir) && FILL_BUILTINS.has(spec);
@@ -19,7 +20,7 @@ export const isFillBuiltinAllowed = (dir: string, spec: string): boolean =>
 export function fillPluginSpecs(api: string, co: string, typeOnly: Readonly<{ typeOnlyInternal: boolean }>) {
   return [
     [CF, "@madarch/contract-fill", CF_S, api, {}, typeOnly],
-    [PF, "@madarch/plugin-fill", "createFill", `${api},${CF},${co}`, {}],
+    [PF, "@madarch/plugin-fill", "createFill", `${api},${CF},${co},${CA}`, {}],
     [FR, "@madarch/plugin-fill-repo", "fillRepo,createFillRepo", `${api},${CF}`, {}],
     [FM, "@madarch/plugin-fill-markdown", "fillMarkdown,createFillMarkdown", `${api},${CF}`, {}],
     [FD, "@madarch/plugin-fill-db-schema", "fillDbSchema,createFillDbSchema", `${api},${CF}`, {}],

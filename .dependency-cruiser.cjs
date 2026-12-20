@@ -27,7 +27,7 @@ const APP_OK = [
   own("apps/madarch"),
   "packages/kernel/src/bootstrap\\.ts$",
   API,
-  C("(renderer|ai|fill|operations)"),
+  C("(renderer|ai)"),
   "plugins/(storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(operations|workspace|marketplace|fill|telemetry|ai)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
@@ -76,7 +76,7 @@ module.exports = {
     platOps("operations"),
     platOps("workspace", "(fs|path)"),
     platOps("marketplace", "(fs|path|url)"),
-    pb("plugin-fill-boundary", "plugins/platform/fill", `${API}|${C("(fill|operations)")}`),
+    pb("plugin-fill-boundary", "plugins/platform/fill", `${API}|${C("(fill|operations|ai)")}`),
     b(
       "plugin-fill-extractor-boundary",
       "^plugins/fill/([^/]+)/",

@@ -67,7 +67,7 @@ export interface FillProducerInput {
   readonly verifiedAt?: string;
   readonly contentLanguage?: string;
 }
-export type FillProducerContext = { readonly signal: AbortSignal; readonly now: () => string; readonly workspaceId?: string };
+export type FillProducerContext = { readonly signal: AbortSignal; readonly now: () => string };
 export interface FillProducer {
   readonly id: string;
   readonly name: string;
@@ -76,7 +76,6 @@ export interface FillProducer {
   readonly produces: readonly string[] | "*";
   readonly reads?: readonly string[];
   run(input: FillProducerInput, ctx: FillProducerContext): Promise<FillBatch>;
-  runWithCommit?<R>(input: FillProducerInput, ctx: FillProducerContext, commit: (b: FillBatch, s: AbortSignal) => Promise<R>): Promise<R>;
 }
 export type FillAgentCitation = { readonly id: string; readonly lineStart: number; readonly lineEnd: number };
 export type FillAgentFact = Omit<FillEntityIntent, "evidence" | "validFrom"> | Omit<FillRelationIntent, "evidence" | "validFrom">;
@@ -100,12 +99,12 @@ type VerifyIn = {
   readonly readEvidence: (c: FillAgentCitation) => Promise<{ readonly node: Row; readonly excerpt: Row }>;
 };
 type VerifyOut = { readonly intents: readonly FillIntent[]; readonly problems: readonly FillProblem[]; readonly nextMessage?: string };
-export interface FillAgentProducer extends Omit<FillProducer, "mode" | "run" | "runWithCommit"> {
+export interface FillAgentProducer extends Omit<FillProducer, "mode" | "run"> {
   readonly mode: "agent";
-  prepare(i: { readonly inventory: unknown; readonly contentLanguage: string; readonly toolDescriptions?: Readonly<Record<string, string>> }): FillAgentTask;
+  prepare(i: { readonly observed: Row; readonly schemas: readonly (readonly [string, string, Row])[]; readonly contentLanguage: string; readonly toolDescriptions?: Readonly<Record<string, string>> }): FillAgentTask;
   verifyTurn(i: VerifyIn): Promise<VerifyOut>;
 }
-export interface FillProducerDescriptor extends Omit<FillProducer, "run" | "runWithCommit"> {
+export interface FillProducerDescriptor extends Omit<FillProducer, "run"> {
   readonly availableKinds: readonly string[];
   readonly disabledKinds: readonly string[];
 }

@@ -1,5 +1,4 @@
 import { aiFor } from "@madarch/contract-ai";
-import { operations } from "@madarch/contract-operations";
 import { adrKind } from "@madarch/plugin-adr";
 import { databaseKind } from "@madarch/plugin-database";
 import { directoryKind } from "@madarch/plugin-directory";
@@ -16,7 +15,6 @@ import { personKind } from "@madarch/plugin-person";
 import { repositoryKind } from "@madarch/plugin-repository";
 import { symbolKind } from "@madarch/plugin-symbol";
 import { tableKind, writesTableRelation } from "@madarch/plugin-table";
-import { createFillAgentExecutor, fillAgentExecutor } from "./fill-agent.ts";
 
 const REPO_KINDS = {
   repository: repositoryKind,
@@ -81,30 +79,27 @@ export function buildFillWiring(disabledEnv?: string, env: NodeJS.ProcessEnv = p
   const resolveContentLanguage = (workspaceId: string) => langMap[workspaceId] ?? defaultLang;
   const active = FILL_EXTRACTORS.filter((entry) => !disabled.has(entry.id));
   const useAgent = !disabled.has("agent");
-  const producerTokens = [...active.map((entry) => entry.token), ...(useAgent ? [fillAgentExecutor] : [])];
+  const producerTokens = active.map((entry) => entry.token);
   const extractorGrants = Object.fromEntries(
     active.map((entry) => [entry.pluginId, { read: [], provide: [entry.token.name] }]),
   );
   return {
     plugins: [
       ...active.map((entry) => entry.create()),
-      ...(useAgent ? [createFillAgent(), createFillAgentExecutor({ resolveContentLanguage })] : []),
-      createFill({ producerTokens }),
+      ...(useAgent ? [createFillAgent()] : []),
+      createFill({ producerTokens, ...(useAgent ? { agentToken: fillAgent } : {}), resolveContentLanguage }),
     ],
     providers: [],
     grants: {
       ...extractorGrants,
-      ...(useAgent
-        ? {
-            "fill.agent": { read: [], provide: [fillAgent.name] },
-            "fill.agent.executor": {
-              read: [operations.name, fillAgent.name, FILL_AGENT_AI.name],
-              provide: [fillAgentExecutor.name],
-            },
-          }
-        : {}),
+      ...(useAgent ? { "fill.agent": { read: [], provide: [fillAgent.name] } } : {}),
       "platform.fill": {
-        read: ["operations", "operations.registry", ...producerTokens.map((token) => token.name)],
+        read: [
+          "operations",
+          "operations.registry",
+          ...producerTokens.map((token) => token.name),
+          ...(useAgent ? [fillAgent.name, FILL_AGENT_AI.name] : []),
+        ],
         provide: ["fill"],
       },
     },
