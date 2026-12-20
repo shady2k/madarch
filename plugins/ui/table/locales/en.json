@@ -1,0 +1,5 @@
+{
+  "no-matching-records": "No matching records.",
+  "records_one": "{{count}} record",
+  "records_other": "{{count}} records"
+}

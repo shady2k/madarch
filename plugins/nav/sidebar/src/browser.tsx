@@ -1,0 +1,156 @@
+import { t } from "./messages.ts";
+import { useMemo, useState, type ReactElement } from "react";
+import {
+  hashHref,
+  facetForGroup,
+  type UiFacet,
+  type UiBadgeProps,
+  type UiComponentContext,
+  type UiIconProps,
+  type UiReactComponentProps,
+  type UiSidebarProps,
+} from "@madarch/contract-ui";
+import { GroupToggle, SystemLink } from "./nav-controls.tsx";
+import { groupBySpace, useSectionCounts, type SpaceGroup, type SpaceItem } from "./spaces.ts";
+
+const NAV_ACTIVE =
+  "nav-link nav-current my-px flex items-center gap-2.5 rounded-[var(--radius-row)] bg-[var(--surface-active)] px-[10px] py-[7px] text-small font-[550] text-ink no-underline";
+const NAV_IDLE =
+  "nav-link my-px flex items-center gap-2.5 rounded-[var(--radius-row)] px-[10px] py-[7px] text-small text-secondary no-underline transition-colors duration-150 hover:bg-[var(--surface-hover)] hover:text-ink";
+
+function SpaceSectionRow({
+  context,
+  item,
+  total,
+  facet,
+  current,
+  onNavigate,
+}: {
+  readonly context: UiComponentContext;
+  readonly item: SpaceItem;
+  readonly total?: number;
+  readonly facet: UiFacet | undefined;
+  readonly current: boolean;
+  readonly onNavigate?: () => void;
+}): ReactElement {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const Icon = context.component<UiIconProps>("ui.icon");
+  return (
+    <li>
+      <a
+        href={hashHref("collection", item.name)}
+        aria-current={current ? "page" : undefined}
+        onClick={onNavigate}
+        className={current ? NAV_ACTIVE : NAV_IDLE}
+      >
+        <Icon name="file-text" size={16} className="shrink-0 text-muted" />
+        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+        {total !== undefined ? (
+          <Badge variant="outline" className="nav-count" data-facet={facet}>
+            {String(total)}
+          </Badge>
+        ) : null}
+      </a>
+    </li>
+  );
+}
+
+interface SectionProps {
+  readonly context: UiComponentContext;
+  readonly group: SpaceGroup;
+  readonly counts: ReadonlyMap<string, number>;
+  readonly activeOp?: string;
+  readonly onNavigate?: () => void;
+}
+
+function SpaceSection({ context, group, counts, activeOp, onNavigate }: SectionProps): ReactElement {
+  const [open, setOpen] = useState(true);
+  const facet = facetForGroup(group.space.toLowerCase());
+  return (
+    <section data-space={group.space} className="mb-1 space-y-0.5">
+      <GroupToggle
+        context={context}
+        label={group.space}
+        open={open}
+        onToggle={() => {
+          setOpen(!open);
+        }}
+      />
+      <ul hidden={!open} className="m-0 list-none pl-5">
+        {group.items.map((item) => {
+          const total = counts.get(item.name);
+          return (
+            <SpaceSectionRow
+              key={item.name}
+              context={context}
+              item={item}
+              facet={facet}
+              current={activeOp === item.name}
+              {...(total !== undefined ? { total } : {})}
+              {...(onNavigate ? { onNavigate } : {})}
+            />
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function HomeLink({
+  context,
+  isHome,
+  onNavigate,
+}: {
+  readonly context: UiComponentContext;
+  readonly isHome: boolean;
+  readonly onNavigate?: () => void;
+}): ReactElement {
+  const Icon = context.component<UiIconProps>("ui.icon");
+  return (
+    <a
+      href="#"
+      aria-current={isHome ? "page" : undefined}
+      onClick={onNavigate}
+      className={isHome ? NAV_ACTIVE : NAV_IDLE}
+    >
+      <Icon name="home" size={16} className="shrink-0 text-muted" />
+      <span className="min-w-0 flex-1 truncate">{t("home")}</span>
+    </a>
+  );
+}
+
+function routeInfo(routeParts: readonly string[]) {
+  const isHome = routeParts.length === 0 || routeParts[0] === "";
+  const activeOp = routeParts[0] === "collection" ? routeParts[1] : undefined;
+  return { isHome, activeOp };
+}
+
+function visibleGroups(groups: readonly SpaceGroup[], selected: unknown): readonly SpaceGroup[] {
+  return typeof selected === "string" && selected ? groups.filter((g) => g.space === selected) : groups;
+}
+
+export default function SidebarNavigation({ context, props }: UiReactComponentProps<UiSidebarProps>): ReactElement {
+  const raw = (props ?? context.props ?? {}) as UiSidebarProps;
+  const groups = useMemo(() => groupBySpace(context.operations), [context.operations]);
+  const counts = useSectionCounts(context, groups);
+  const route = raw.route ?? context.route ?? [];
+  const { isHome, activeOp } = routeInfo(route);
+
+  const visible = visibleGroups(groups, raw.selectedSpace);
+  const navExtra = {
+    ...(activeOp ? { activeOp } : {}),
+    ...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {}),
+  };
+
+  return (
+    <div className="ui-sidebar flex min-h-full flex-col gap-1">
+      <HomeLink context={context} isHome={isHome} {...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {})} />
+      <SystemLink context={context} id="runs" route={route} onNavigate={raw.onNavigate} />
+      <SystemLink context={context} id="logs" route={route} onNavigate={raw.onNavigate} />
+      {visible.map((group) => (
+        <SpaceSection key={group.space} context={context} group={group} counts={counts} {...navExtra} />
+      ))}
+      <SystemLink context={context} id="sources" route={route} onNavigate={raw.onNavigate} />
+    </div>
+  );
+}
