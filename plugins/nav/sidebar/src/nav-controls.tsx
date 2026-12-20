@@ -33,8 +33,14 @@ export function GroupToggle({
 }
 
 const SYSTEM = {
-  runs: { operation: "fill.status", icon: "history", className: "" },
-  sources: { operation: "repository.list", icon: "folder-git-2", className: "mt-auto border-t border-line" },
+  runs: { operation: "fill.status", icon: "history", text: () => t("runs"), className: "" },
+  logs: { operation: "fill.status", icon: "scroll-text", text: () => t("logs"), className: "" },
+  sources: {
+    operation: "repository.list",
+    icon: "folder-git-2",
+    text: () => t("sources"),
+    className: "mt-auto border-t border-line",
+  },
 } as const;
 
 export function SystemLink({
@@ -60,7 +66,7 @@ export function SystemLink({
       className={`nav-link flex items-center gap-2.5 rounded-[var(--radius-row)] px-[10px] py-[9px] text-small no-underline ${active ? "nav-current bg-[var(--surface-active)] text-ink" : "text-secondary hover:bg-[var(--surface-hover)] hover:text-ink"} ${item.className}`}
     >
       <Icon name={item.icon} size={16} />
-      {t(id)}
+      {item.text()}
     </a>
   );
 }

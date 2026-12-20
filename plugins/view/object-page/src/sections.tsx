@@ -19,19 +19,19 @@ function hasProvenance(entity: Readonly<Record<string, unknown>>): boolean {
   return keys.some((k) => typeof entity[k] === "string" || typeof prov?.[k] === "string");
 }
 
-const FIELD_LABELS = {
-  status: "field-status",
-  priority: "field-priority",
-  kind: "field-kind",
-  name: "field-name",
-  title: "field-title",
-  description: "field-description",
-  body: "field-body",
-  summary: "field-summary",
-} as const;
+const FIELD_LABELS = new Map<string, () => string>([
+  ["status", () => t("field-status")],
+  ["priority", () => t("field-priority")],
+  ["kind", () => t("field-kind")],
+  ["name", () => t("field-name")],
+  ["title", () => t("field-title")],
+  ["description", () => t("field-description")],
+  ["body", () => t("field-body")],
+  ["summary", () => t("field-summary")],
+]);
 
 function fieldLabel(name: string): string | undefined {
-  return Object.hasOwn(FIELD_LABELS, name) ? t(FIELD_LABELS[name as keyof typeof FIELD_LABELS]) : undefined;
+  return FIELD_LABELS.get(name)?.();
 }
 
 interface FieldsProps {

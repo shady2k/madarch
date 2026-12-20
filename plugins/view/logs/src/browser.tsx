@@ -4,10 +4,11 @@ import { t } from "./messages.ts";
 
 export default function Logs({ context }: UiReactComponentProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const LogViewer = context.component("ui.log-viewer");
   return (
     <section>
       <PageHeader title={t("title")} />
-      <p role="status">{t("unavailable")}</p>
+      <LogViewer unavailableNotice={t("unavailable")} />
     </section>
   );
 }

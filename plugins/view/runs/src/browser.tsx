@@ -8,7 +8,12 @@ import {
 import { t } from "./messages.ts";
 import { StartRun } from "./start-run.tsx";
 
-const STATUSES = { completed: "completed", partial: "partial", failed: "failed", cancelled: "cancelled" } as const;
+const STATUSES = new Map<string, () => string>([
+  ["completed", () => t("completed")],
+  ["partial", () => t("partial")],
+  ["failed", () => t("failed")],
+  ["cancelled", () => t("cancelled")],
+]);
 const OPERATION = "fill.status";
 
 function useRunStatus(context: UiComponentContext, enabled: boolean) {
@@ -38,10 +43,7 @@ function useRunStatus(context: UiComponentContext, enabled: boolean) {
 function LatestRun({ run, context }: { run: Record<string, unknown>; context: UiComponentContext }): ReactElement {
   const Card = context.component("ui.card");
   const status = run.status;
-  const label =
-    typeof status === "string" && Object.hasOwn(STATUSES, status)
-      ? t(STATUSES[status as keyof typeof STATUSES])
-      : t("unknown");
+  const label = (typeof status === "string" ? STATUSES.get(status)?.() : undefined) ?? t("unknown");
   return (
     <Card
       title={t("last")}
