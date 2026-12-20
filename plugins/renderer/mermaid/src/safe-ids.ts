@@ -1,11 +1,7 @@
-function byCodePoint(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
-}
-
 export function uniqueSafeIds(elementIds: readonly string[], safe: (id: string) => string): Map<string, string> {
   const ids = new Map<string, string>();
   const used = new Set<string>();
-  const sorted = [...elementIds].sort(byCodePoint);
+  const sorted = [...elementIds].sort();
   for (const id of sorted.filter((item) => safe(item) === item)) {
     ids.set(id, id);
     used.add(id);

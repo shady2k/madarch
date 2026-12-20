@@ -1,17 +1,9 @@
 import type { ErdAttribute, ErdDocument, ErdRelationship } from "@madarch/contract-renderer";
 
-function labelChar(char: string): string {
-  if (char === '"') return "'";
-  if (char === "\\") return "/";
-  if (char === "%") return "％";
-  const code = char.codePointAt(0) ?? 0;
-  return code < 0x20 || code === 0x7f ? " " : char;
-}
+const ERD_LABEL_CHAR: Readonly<Record<string, string>> = { '"': "'", "\\": "/", "%": "％" };
 
 function labelText(text: string): string {
-  let held = "";
-  for (const char of text) held += labelChar(char);
-  return held;
+  return text.replace(/["\\%\p{Cc}]/gu, (char) => ERD_LABEL_CHAR[char] ?? " ");
 }
 
 function wordChar(char: string): boolean {
@@ -34,12 +26,8 @@ function ends(rel: ErdRelationship): string {
 }
 
 function keysOf(attribute: ErdAttribute): string {
-  const names: string[] = [];
-  for (const key of attribute.key ?? []) {
-    const held = key.toUpperCase();
-    if ((held === "PK" || held === "FK" || held === "UK") && !names.includes(held)) names.push(held);
-  }
-  return names.join(",");
+  const keys = (attribute.key ?? []).map((key) => key.toUpperCase()).filter((key) => /^(PK|FK|UK)$/.test(key));
+  return [...new Set(keys)].join(",");
 }
 
 function attributeRow(attribute: ErdAttribute): string {
@@ -47,9 +35,7 @@ function attributeRow(attribute: ErdAttribute): string {
   const type = word(/^\S*/u.exec(declared.trim())?.[0] ?? "");
   const name = word(attribute.name);
   const keys = keysOf(attribute);
-  const parts: string[] = [];
-  if (attribute.name !== name) parts.push(attribute.name);
-  if (declared !== type) parts.push(declared);
+  const parts = [attribute.name !== name ? attribute.name : "", declared !== type ? declared : ""].filter(Boolean);
   const comment = parts.length === 0 ? "" : ` "${labelText(parts.join(" · "))}"`;
   return `    ${type} ${name}${keys === "" ? "" : ` ${keys}`}${comment}`;
 }

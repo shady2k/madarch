@@ -12,7 +12,6 @@ export function renderMermaidSvg(source: string, theme: "light" | "dark" = "ligh
       theme: theme === "dark" ? "dark" : "default",
       flowchart: { htmlLabels: false },
     });
-    await mermaid.parse(source);
     const { svg } = await mermaid.render(`madarch-mmd-${String(++seq)}`, source);
     if (!svg.includes("<svg")) throw new Error("Mermaid produced empty SVG");
     return svg;
