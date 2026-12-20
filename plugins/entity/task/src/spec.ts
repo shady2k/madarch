@@ -41,6 +41,8 @@ export interface TaskListInput {
   readonly tracker?: string;
   readonly externalKey?: string;
   readonly tag?: string;
+  readonly relatedTo?: string;
+  readonly relationType?: (typeof RELATION_TYPES)[number];
   readonly limit: number;
   readonly offset: number;
 }
@@ -71,6 +73,7 @@ export const TASK_TYPE_RULE = Object.freeze({
   statuses: TASK_STATUSES,
   priorities: TASK_PRIORITIES,
   relationTypes: RELATION_TYPES,
+  listRelationFilter: { target: "relatedTo", alias: "partOf", defaultRelationType: "partOf", direction: "out" },
   relations: RELATION_RULES,
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
@@ -82,17 +85,43 @@ function pickStrings<const K extends string>(obj: JsonRecord, keys: readonly K[]
   }
   return out;
 }
+function parseRelationFilter(obj: JsonRecord): Pick<TaskListInput, "relatedTo" | "relationType"> {
+  const partOf = optString(obj, "partOf");
+  const relatedTo = optString(obj, "relatedTo");
+  const relationType = optEnum(obj, "relationType", RELATION_TYPES);
+  if (partOf !== undefined) {
+    if (relatedTo !== undefined || (relationType !== undefined && relationType !== "partOf"))
+      throw new Error("partOf cannot be combined with relatedTo or a different relationType");
+    return { relatedTo: checkEntityId(partOf), relationType: "partOf" };
+  }
+  if (relatedTo !== undefined) return { relatedTo: checkEntityId(relatedTo), relationType: relationType ?? "partOf" };
+  if (relationType !== undefined) throw new Error("relationType requires relatedTo or partOf");
+  return {};
+}
 export const listTasksSchema: OperationSchema = {
   parse(input: unknown): TaskListInput {
     const obj = input === undefined ? {} : asRecord(input, "input");
     assertAllowedKeys(
       obj,
-      ["status", "priority", "assignee", "tracker", "externalKey", "tag", "limit", "offset"],
+      [
+        "status",
+        "priority",
+        "assignee",
+        "tracker",
+        "externalKey",
+        "tag",
+        "relatedTo",
+        "partOf",
+        "relationType",
+        "limit",
+        "offset",
+      ],
       "input",
     );
     const status = optEnum(obj, "status", TASK_STATUSES);
     const priority = optEnum(obj, "priority", TASK_PRIORITIES);
     return {
+      ...parseRelationFilter(obj),
       ...(status !== undefined ? { status } : {}),
       ...(priority !== undefined ? { priority } : {}),
       ...pickStrings(obj, ["assignee", "tracker", "externalKey", "tag"]),

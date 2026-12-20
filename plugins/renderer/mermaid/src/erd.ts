@@ -14,41 +14,23 @@ function labelText(text: string): string {
   return held;
 }
 
-function leadingChar(char: string): boolean {
-  const code = char.codePointAt(0) ?? 0;
-  if (char === "*" || char === "_") return true;
-  if (code >= 0x80) return char.trim() !== "";
-  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
-}
-
-function isKeyWord(value: string): boolean {
-  const lower = value.toLowerCase();
-  return lower === "pk" || lower === "fk" || lower === "uk";
-}
-
-const isAsciiAlpha = (code: number): boolean => (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
-
 function wordChar(char: string): boolean {
-  const code = char.codePointAt(0) ?? 0;
-  if (code >= 0x80) return char.trim() !== "";
-  return (code >= 0x30 && code <= 0x39) || isAsciiAlpha(code) || "_()[],.-".includes(char);
+  return /^[a-z0-9_()[\],.-]$/i.test(char) || (char.charCodeAt(0) >= 128 && char.trim() !== "");
 }
 
 function word(text: string): string {
   let held = "";
   for (const char of text) held += wordChar(char) ? char : "_";
   if (held === "") return "_";
-  return !leadingChar(held[0] ?? "") || isKeyWord(held) ? `_${held}` : held;
+  const initial = held.charAt(0);
+  const startsWord = /^[a-z*_]$/i.test(initial) || initial.charCodeAt(0) >= 128;
+  return !startsWord || /^(pk|fk|uk)$/i.test(held) ? `_${held}` : held;
 }
 
 function ends(rel: ErdRelationship): string {
-  const fromMany = rel.fromCardinality === "many";
-  const toMany = rel.toCardinality === "many";
-  const fromOpt = rel.fromOptional !== false;
-  const toOpt = rel.toOptional !== false;
-  const left = fromMany ? (fromOpt ? "}o" : "}|") : fromOpt ? "|o" : "||";
-  const right = toMany ? (toOpt ? "o{" : "|{") : toOpt ? "o|" : "||";
-  return `${left}--${right}`;
+  const left = rel.fromOptional === false ? { one: "||", many: "}|" } : { one: "|o", many: "}o" };
+  const right = rel.toOptional === false ? { one: "||", many: "|{" } : { one: "o|", many: "o{" };
+  return `${left[rel.fromCardinality ?? "one"]}--${right[rel.toCardinality ?? "one"]}`;
 }
 
 function keysOf(attribute: ErdAttribute): string {
@@ -60,18 +42,9 @@ function keysOf(attribute: ErdAttribute): string {
   return names.join(",");
 }
 
-function head(text: string): string {
-  let held = "";
-  for (const char of text.trim()) {
-    if (char.trim() === "") break;
-    held += char;
-  }
-  return held;
-}
-
 function attributeRow(attribute: ErdAttribute): string {
   const declared = attribute.type ?? "unknown";
-  const type = word(head(declared));
+  const type = word(/^\S*/u.exec(declared.trim())?.[0] ?? "");
   const name = word(attribute.name);
   const keys = keysOf(attribute);
   const parts: string[] = [];

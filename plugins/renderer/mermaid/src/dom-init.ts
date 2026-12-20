@@ -6,21 +6,13 @@ interface SvgProto {
   textContent?: string | null;
 }
 
-const nativeHttp = {
-  fetch: globalThis.fetch,
-  Request: globalThis.Request,
-  Response: globalThis.Response,
-  Headers: globalThis.Headers,
-  Blob: globalThis.Blob,
-  File: globalThis.File,
-};
-
-if (typeof (globalThis as { document?: unknown }).document === "undefined") {
+if (typeof globalThis.document === "undefined") {
+  const primitives = ["fetch", "Request", "Response", "Headers", "Blob", "File"] as const;
+  const nativeHttp = primitives.map((key) => [key, globalThis[key]] as const);
   GlobalRegistrator.register();
   // Keep Bun's HTTP and Blob primitives so Bun.serve and native fetch keep working.
-  for (const [key, value] of Object.entries(nativeHttp)) {
-    Object.defineProperty(globalThis, key, { value, writable: true, configurable: true, enumerable: true });
-  }
+  for (const [key, value] of nativeHttp)
+    Object.defineProperty(globalThis, key, { value, writable: true, configurable: true });
 }
 
 function patchProto(ctorName: string): void {

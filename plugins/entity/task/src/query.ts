@@ -1,5 +1,13 @@
+import type { OperationContext } from "@madarch/contract-operations";
 import { countActiveRelations } from "@madarch/entity-runtime";
-import { RELATION_TYPES, initCounts, type EntitySnapshot } from "./store.ts";
+import {
+  RELATION_TYPES,
+  initCounts,
+  loadByIds,
+  loadSnapshot,
+  type EntityRuntime,
+  type EntitySnapshot,
+} from "./store.ts";
 import type { TaskEntity, TaskListInput, TaskPriority, TaskStatus } from "./spec.ts";
 function matchesRef(task: TaskEntity, input: TaskListInput): boolean {
   const trackerOk =
@@ -18,7 +26,7 @@ function matchesTask(task: TaskEntity, input: TaskListInput): boolean {
     matchesMeta(task, input) && matchesRef(task, input) && (input.tag === undefined || task.tags.includes(input.tag))
   );
 }
-export function filterTasks(snapshot: EntitySnapshot<TaskEntity>, input: TaskListInput) {
+function filterTasks(snapshot: EntitySnapshot<TaskEntity>, input: TaskListInput) {
   const matched = [...snapshot.entities.values()]
     .filter((task) => matchesTask(task, input))
     .sort((a, b) => a.id.localeCompare(b.id));
@@ -53,4 +61,18 @@ export function buildTaskSummary(
     byPriority,
     activeRelationsByType: countActiveRelations(snapshot, RELATION_TYPES),
   };
+}
+
+export async function listTasks(rt: EntityRuntime, ctx: OperationContext, input: TaskListInput) {
+  const target = input.relatedTo;
+  if (target === undefined) {
+    const { snapshot } = await loadSnapshot<TaskEntity>(rt, ctx, "task", true);
+    return filterTasks(snapshot, input);
+  }
+  const { snapshot } = await loadSnapshot<TaskEntity>(rt, ctx, "task", { edgeEndpointId: target });
+  const ids = [...snapshot.edges.values()]
+    .filter((edge) => edge.active && edge.toId === target && edge.relationType === input.relationType)
+    .map((edge) => `node:${edge.fromId}`);
+  if (!ids.length) return { items: [], total: 0 };
+  return filterTasks((await loadByIds<TaskEntity>(rt, ctx, "task", ids)).snapshot, input);
 }

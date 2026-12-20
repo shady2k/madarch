@@ -18,6 +18,8 @@ export interface GraphEdgeData {
   readonly from: string;
   readonly to: string;
   readonly label: string;
+  readonly href?: string;
+  readonly title?: string;
   readonly dashed?: boolean;
   readonly both?: boolean;
 }
@@ -51,11 +53,34 @@ export interface ErdDocument {
   readonly relationships: readonly ErdRelationship[];
 }
 
+export interface SequenceParticipant {
+  readonly id: string;
+  readonly label: string;
+  readonly href?: string;
+  readonly title?: string;
+}
+
+export interface SequenceStep {
+  readonly id: string;
+  readonly order: number;
+  readonly from: string;
+  readonly to: string;
+  readonly label: string;
+  readonly href?: string;
+  readonly title?: string;
+}
+
+export interface SequenceDocument {
+  readonly participants: readonly SequenceParticipant[];
+  readonly steps: readonly SequenceStep[];
+}
+
 export interface RenderInput {
   readonly format: DiagramFormat;
   readonly surface?: RenderSurface;
   readonly source?: string;
   readonly erd?: ErdDocument;
+  readonly sequence?: SequenceDocument;
   readonly nodes?: readonly GraphNodeData[];
   readonly edges?: readonly GraphEdgeData[];
   readonly title?: string;
@@ -76,6 +101,7 @@ export interface RenderOutput {
   readonly surface: RenderSurface;
   readonly source: string;
   readonly mimeType?: "image/svg+xml" | "text/html" | "application/json";
+  /** Structured Mermaid renders annotate bound SVG elements with data-diagram-id, data-diagram-href and data-diagram-title. */
   readonly svg?: string;
   readonly html?: string;
   readonly model?: unknown;

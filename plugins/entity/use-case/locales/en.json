@@ -1,5 +1,7 @@
 {
   "menu": "Use cases",
   "space": "Entities",
-  "title": "Use cases"
+  "title": "Use cases",
+  "participants": "Participants (JSON)",
+  "steps": "Steps (JSON)"
 }
