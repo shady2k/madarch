@@ -13,6 +13,7 @@ import { buildRuntimeWiring } from "./graph-wiring.ts";
 import { readHost, type Host } from "./host.ts";
 import { isServeInvocation, openBrowser, parseServeArgs, resolveServerUrl } from "./start-flow.ts";
 import { telemetryWiring } from "./telemetry.ts";
+import { withTranslation } from "./translation.ts";
 type AppKernel = ReturnType<typeof createKernel>;
 type GraphMode = "none" | "memory" | "postgres";
 function resolveGraphMode(pgUrl: string | undefined, graphEnv: string | undefined): GraphMode {
@@ -62,7 +63,9 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
   const { g, start, ops, allowRegistration } = buildRuntimeWiring(host, graphMode, serve);
-  const extra = optionalWiring(process.env);
+  const optional = optionalWiring(process.env);
+  const translated = withTranslation(optional);
+  const extra = { ...optional, plugins: translated.plugins, grants: translated.grants };
   const plugins = [
     ...extra.plugins,
     ...g.plugins,
