@@ -23,34 +23,24 @@ export function groupBySpace(operations: UiComponentContext["operations"]): read
   return [...map.entries()].map(([space, items]) => ({ space, items }));
 }
 
-function countOf(value: unknown): number | undefined {
-  const obj = record(value);
-  if (typeof obj?.total === "number") return obj.total;
-  const items: unknown = obj?.items ?? value;
-  return Array.isArray(items) ? items.length : undefined;
-}
-
 type CountCache = WeakMap<UiComponentContext["invoke"], Promise<ReadonlyMap<string, number>>>;
 const countsByOperations = new WeakMap<UiComponentContext["operations"], CountCache>();
 
-function fetchSectionCounts(
+async function fetchSectionCounts(
   groups: readonly SpaceGroup[],
   invoke: UiComponentContext["invoke"],
   signal: AbortSignal,
 ): Promise<ReadonlyMap<string, number>> {
-  const ops = groups.flatMap((g) => g.items.map((i) => i.name));
-  return Promise.all(
-    ops.map(async (op) => {
-      const res = await invoke(op, { limit: 1 }, signal).catch(() => undefined);
-      return [op, countOf(res)] as const;
-    }),
-  ).then((pairs) => {
-    const next = new Map<string, number>();
-    for (const [op, n] of pairs) {
-      if (n !== undefined) next.set(op, n);
-    }
-    return next;
-  });
+  const collections = groups
+    .flatMap((group) => group.items.map((item) => item.name))
+    .filter((name) => name.endsWith(".list"));
+  const value = record(await invoke("graph.counts", { collections }, signal));
+  const counts = new Map<string, number>();
+  for (const name of collections) {
+    const count = value?.[name];
+    if (typeof count === "number") counts.set(name, count);
+  }
+  return counts;
 }
 
 function getSharedCounts(
@@ -66,7 +56,11 @@ function getSharedCounts(
   }
   let pending = byInvoke.get(invoke);
   if (!pending) {
-    pending = fetchSectionCounts(groups, invoke, signal);
+    const cache = byInvoke;
+    pending = fetchSectionCounts(groups, invoke, signal).catch(() => {
+      cache.delete(invoke);
+      return new Map<string, number>();
+    });
     byInvoke.set(invoke, pending);
   }
   return pending;
@@ -76,18 +70,22 @@ export function useSectionCounts(
   context: UiComponentContext,
   groups: readonly SpaceGroup[],
 ): ReadonlyMap<string, number> {
-  const [counts, setCounts] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const [result, setResult] = useState<{
+    operations: UiComponentContext["operations"];
+    counts: ReadonlyMap<string, number>;
+  }>();
   const { operations, invoke, signal } = context;
 
   useEffect(() => {
+    if (!groups.length || !operations.some(({ name }) => name === "graph.counts")) return;
     let active = true;
     void getSharedCounts(operations, invoke, groups, signal).then((next) => {
-      if (active) setCounts(next);
+      if (active) setResult({ operations, counts: next });
     });
     return () => {
       active = false;
     };
   }, [operations, invoke, groups, signal]);
 
-  return counts;
+  return result?.operations === operations ? result.counts : new Map();
 }

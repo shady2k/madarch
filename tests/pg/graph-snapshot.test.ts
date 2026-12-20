@@ -90,3 +90,52 @@ void test("cached PostgreSQL graph snapshots follow committed changes from anoth
     await Promise.all([reader.stop(), writer.stop()]);
   }
 });
+
+function countRows<T>(
+  row: (id: string, validFrom: string, revokedAt?: string, entityId?: string, type?: string) => T,
+  iso: (offset: number) => string,
+) {
+  return [
+    row("live", iso(0)),
+    row("alias", iso(-60000), undefined, "live"),
+    row("revoked", iso(-60000), iso(0)),
+    row("future", iso(60000)),
+    row("future-revoked", iso(-60000).replace("Z", "+00:00"), iso(60000)),
+    row("other-type", iso(-60000), undefined, "other-type", "private"),
+  ];
+}
+void test("PostgreSQL counts respect graph, exact visibility boundaries, and node identity", async () => {
+  const k = boot();
+  const scope = { graphId: crypto.randomUUID(), subject: "reader", revision: "1" };
+  const signal = NO_ABORT();
+  const now = Date.now();
+  const iso = (offset: number) => new Date(now + offset).toISOString();
+  const row = (id: string, validFrom: string, revokedAt?: string, entityId = id, type = "item") => ({
+    id: `node:${id}`,
+    validFrom,
+    ...(revokedAt ? { revokedAt } : {}),
+    fact: { kind: "node", value: { id: entityId, entityType: type } },
+  });
+  await k.start();
+  try {
+    await k.use(graphStorage, async (st) => {
+      const write = (sc: typeof scope, rows: ReturnType<typeof row>[]) =>
+        st.transaction(sc, signal, (tx) => tx.upsert(rows));
+      assert.equal((await write(scope, countRows(row, iso))).outcome, "committed");
+      assert.equal(
+        (await write({ ...scope, graphId: crypto.randomUUID() }, [row("other-graph", iso(-1))])).outcome,
+        "committed",
+      );
+      assert.deepEqual(await st.countNodes?.(scope, ["item", "empty"], now, signal), new Map([["item", 2]]));
+      assert.equal(
+        (await write(scope, [row("legacy-date", new Date(now - 60_000).toUTCString())])).outcome,
+        "committed",
+      );
+      assert.equal(await st.countNodes?.(scope, ["item"], now, signal), undefined);
+    });
+    const page = await k.use(graph, (g) => g.read(scope, { nodeType: "item", asOf: iso(0) }, signal));
+    assert.equal(page.items.length, 4);
+  } finally {
+    await k.stop();
+  }
+});
