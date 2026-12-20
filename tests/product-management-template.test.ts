@@ -5,6 +5,8 @@ import { operations, type OperationContext, type Operations } from "../packages/
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityAdr } from "../plugins/entity/adr/src/index.ts";
+import { createEntityOpenQuestion } from "../plugins/entity/open-question/src/index.ts";
+import { createEntityRule } from "../plugins/entity/rule/src/index.ts";
 import { createEntityComponent } from "../plugins/entity/component/src/index.ts";
 import { createEntityDeployment } from "../plugins/entity/deployment/src/index.ts";
 import { createEntityDiagram } from "../plugins/entity/diagram/src/index.ts";
@@ -27,6 +29,8 @@ const ALL_PREFIXES = [
   "use-case",
   "milestone",
   "adr",
+  "open-question",
+  "rule",
   "diagram",
   "component",
   "glossary-term",
@@ -61,6 +65,25 @@ const PM_GRANTS = {
     provide: ["operations"],
   },
 };
+function entityPlugins(opts: { resolveScope: typeof scopeOf; now: () => string }) {
+  return [
+    createEntityTask(opts),
+    createEntityRequirement(opts),
+    createEntityUseCase(opts),
+    createEntityMilestone(opts),
+    createEntityAdr(opts),
+    createEntityOpenQuestion(opts),
+    createEntityRule(opts),
+    createEntityDiagram(opts),
+    createEntityComponent(opts),
+    createEntityGlossaryTerm(opts),
+    createEntityPerson(opts),
+    createEntityDocument(opts),
+    createEntityEnvironment(opts),
+    createEntityDeployment(opts),
+    createEntityHost(opts),
+  ];
+}
 export function createProductManagementRuntime(
   storage: ReturnType<typeof createMemoryGraphStorage>,
   permissions: readonly string[],
@@ -71,19 +94,7 @@ export function createProductManagementRuntime(
     plugins: [
       storage,
       createGraph(),
-      createEntityTask(opts),
-      createEntityRequirement(opts),
-      createEntityUseCase(opts),
-      createEntityMilestone(opts),
-      createEntityAdr(opts),
-      createEntityDiagram(opts),
-      createEntityComponent(opts),
-      createEntityGlossaryTerm(opts),
-      createEntityPerson(opts),
-      createEntityDocument(opts),
-      createEntityEnvironment(opts),
-      createEntityDeployment(opts),
-      createEntityHost(opts),
+      ...entityPlugins(opts),
       createProductManagement(opts),
       createOperations({ host: hostOf(permissions), providers: PRODUCT_MANAGEMENT_PRESET.providerBindings }),
     ],
@@ -101,14 +112,14 @@ export function createProductManagementRuntime(
     );
   return { kernel, call, list, describeAll };
 }
-void test("product-management template creates clean workspace with all 13 entities and 0 demo records", async () => {
+void test("product-management template creates clean workspace with all 15 entities and 0 demo records", async () => {
   const rt = createProductManagementRuntime(createMemoryGraphStorage(), PRODUCT_MANAGEMENT_PRESET.permissions);
   await rt.kernel.start();
   try {
     const preset = await rt.call<{ id: string; title: string; sections: Array<{ id: string }> }>("template.describe");
     assert.deepEqual(
       [preset.id, preset.title, preset.sections.length],
-      ["product-management", "Система управления продуктом", 13],
+      ["product-management", "Система управления продуктом", 15],
     );
     const applied = await rt.call<{ outcome: string; applied: boolean }>("template.apply", { requestId: "apply-1" });
     assert.deepEqual([applied.outcome, applied.applied], ["committed", true]);

@@ -1,113 +1,139 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useMemo, useState, type ReactElement } from "react";
+import { text, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import { Alert, AlertDescription, Paragraph, Stack } from "@madarch/ui-primitives";
+import { ObjectEditForm } from "./edit-form.tsx";
+import { RelationsEditor } from "./relations-editor.tsx";
+import type { ParsedEditSchema } from "./schema-edit.ts";
+import { ObjectFields, ObjectHeader, type Detail } from "./sections.tsx";
+import { EntityOverviewCard } from "./summary-card.tsx";
 import {
-  hashHref,
-  record,
-  route,
-  text,
-  type UiComponentContext,
-  type UiReactComponentProps,
-} from "@madarch/contract-ui";
-import { Alert, AlertDescription, PageHeader, PageTitle, Paragraph, Stack, TextLink } from "@madarch/ui-primitives";
-import { FieldSection, RelationsHost, type CollectionPresentation, type Detail } from "./sections.tsx";
+  resolveObject,
+  useLoadedObject,
+  useObjectSchema,
+  type LoadedObject,
+  type ResolvedObject,
+} from "./use-object.ts";
 
-interface ResolvedObject {
-  readonly operation: string;
-  readonly id: string;
-  readonly metadata: CollectionPresentation;
+interface BodyProps {
+  readonly context: UiComponentContext;
+  readonly target: ResolvedObject;
+  readonly detail: Detail;
+  readonly loaded: LoadedObject;
+  readonly schema: ParsedEditSchema | null;
+  readonly onChanged: () => void;
 }
 
-interface LoadedObject {
-  readonly response: Record<string, unknown>;
-  readonly entity: Record<string, unknown>;
+function readViewMeta(target: ResolvedObject, detail: Detail, loaded: LoadedObject) {
+  const skip = detail.entityField ? [] : [detail.outgoingField, detail.incomingField];
+  const title = text(detail.titleField ? (loaded.entity[detail.titleField] ?? target.id) : target.id);
+  const status = typeof loaded.entity.status === "string" ? loaded.entity.status : undefined;
+  const outgoing = detail.outgoingField ? loaded.response[detail.outgoingField] : undefined;
+  const incoming = detail.incomingField ? loaded.response[detail.incomingField] : undefined;
+  return { skip, title, status, outgoing, incoming };
 }
 
-const strProp = (props: UiComponentContext["props"], key: string, fallback?: string): string | undefined =>
-  typeof props?.[key] === "string" ? props[key] : fallback;
-
-function resolveObject(context: UiComponentContext): ResolvedObject | undefined {
-  const parts = context.route ?? route();
-  const opName = strProp(context.props, "operation", parts[1]);
-  const id = strProp(context.props, "id", parts[2]);
-  if (!opName || !id) return undefined;
-  const descriptor = context.operations.find((candidate) => candidate.name === opName);
-  return descriptor?.collection ? { operation: descriptor.name, id, metadata: descriptor.collection } : undefined;
-}
-
-async function fetchObject(context: UiComponentContext, target: ResolvedObject, detail: Detail): Promise<LoadedObject> {
-  const response = record(await context.invoke(detail.operation, { [detail.inputField]: target.id }, context.signal));
-  if (!response) throw new Error("This object is unavailable.");
-  const entity = detail.entityField ? record(response[detail.entityField]) : response;
-  if (!entity) throw new Error("This object is unavailable.");
-  return { response, entity };
-}
-
-function useLoadedObject(context: UiComponentContext, target: ResolvedObject | undefined) {
-  const detail = target?.metadata.detail;
-  const [loaded, setLoaded] = useState<LoadedObject | null>(null);
-  const [error, setError] = useState<string | null>(
-    !target ? "This object is unavailable." : detail ? null : "This collection has no object page.",
-  );
-  useEffect(() => {
-    if (!target || !detail) return;
-    let active = true;
-    void fetchObject(context, target, detail)
-      .then((res) => {
-        if (active) setLoaded(res);
-      })
-      .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "This object is unavailable.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [context, target, detail]);
-  return { detail, loaded, error };
-}
-
-function ObjectBody({
+function EditPanel({
+  editing,
+  schema,
   context,
   target,
-  detail,
-  loaded,
+  entity,
+  onSaved,
+  onCancel,
 }: {
-  context: UiComponentContext;
-  target: ResolvedObject;
-  detail: Detail;
-  loaded: LoadedObject;
-}): ReactElement {
-  const skip = detail.entityField ? [] : [detail.outgoingField, detail.incomingField];
-  const formats = target.metadata.fields ?? {};
-  const title = text(detail.titleField ? (loaded.entity[detail.titleField] ?? target.id) : target.id);
+  readonly editing: boolean;
+  readonly schema: ParsedEditSchema | null;
+  readonly context: UiComponentContext;
+  readonly target: ResolvedObject;
+  readonly entity: Readonly<Record<string, unknown>>;
+  readonly onSaved: () => void;
+  readonly onCancel: () => void;
+}): ReactElement | null {
+  if (!editing || !schema) return null;
+  return (
+    <ObjectEditForm
+      context={context}
+      prefix={target.prefix}
+      id={target.id}
+      entity={entity}
+      schema={schema}
+      onSaved={onSaved}
+      onCancel={onCancel}
+    />
+  );
+}
+
+function ObjectBody(props: BodyProps): ReactElement {
+  const [editing, setEditing] = useState(false);
+  const meta = readViewMeta(props.target, props.detail, props.loaded);
+  const close = () => {
+    setEditing(false);
+  };
   return (
     <Stack gap={3} className="ui-object-page">
-      <PageHeader>
-        <TextLink href={hashHref("collection", target.operation)} className="text-small text-muted no-underline">
-          {target.metadata.label}
-        </TextLink>
-        <PageTitle>{title}</PageTitle>
-      </PageHeader>
-      {Object.entries(loaded.entity)
-        .filter(([name]) => !skip.includes(name))
-        .map(([name, value]) => {
-          const format = Object.hasOwn(formats, name) ? formats[name] : undefined;
-          return (
-            <FieldSection
-              key={name}
-              name={name}
-              value={value}
-              {...(format ? { format } : {})}
-              renderBlock={context.renderBlock}
-            />
-          );
-        })}
-      <RelationsHost detail={detail} response={loaded.response} context={context} />
+      <ObjectHeader
+        operation={props.target.operation}
+        label={props.target.metadata.label}
+        title={meta.title}
+        {...(meta.status ? { status: meta.status } : {})}
+        canEdit={Boolean(props.target.canUpdate && props.schema)}
+        editing={editing}
+        onToggleEdit={() => {
+          setEditing((v) => !v);
+        }}
+      />
+      <EntityOverviewCard entity={props.loaded.entity} outgoing={meta.outgoing} incoming={meta.incoming} />
+      <ObjectDetails {...props} editing={editing} meta={meta} onClose={close} />
     </Stack>
+  );
+}
+
+type DetailsProps = BodyProps & {
+  readonly editing: boolean;
+  readonly meta: ReturnType<typeof readViewMeta>;
+  readonly onClose: () => void;
+};
+
+function ObjectDetails(p: DetailsProps): ReactElement {
+  const onSaved = () => {
+    p.onClose();
+    p.onChanged();
+  };
+  return (
+    <>
+      <EditPanel
+        editing={p.editing}
+        schema={p.schema}
+        context={p.context}
+        target={p.target}
+        entity={p.loaded.entity}
+        onSaved={onSaved}
+        onCancel={p.onClose}
+      />
+      <ObjectFields
+        entity={p.loaded.entity}
+        skip={p.meta.skip}
+        formats={p.target.metadata.fields ?? {}}
+        renderBlock={p.context.renderBlock}
+      />
+      <RelationsEditor
+        context={p.context}
+        prefix={p.target.prefix}
+        entityId={p.target.id}
+        outgoing={p.meta.outgoing}
+        incoming={p.meta.incoming}
+        schema={p.schema}
+        onChanged={p.onChanged}
+      />
+    </>
   );
 }
 
 export default function ObjectPageView({ context }: UiReactComponentProps): ReactElement {
   const target = useMemo(() => resolveObject(context), [context]);
-  const { detail, loaded, error } = useLoadedObject(context, target);
+  const [reloadTick, setReloadTick] = useState(0);
+  const { detail, loaded, error } = useLoadedObject(context, target, reloadTick);
+  const schema = useObjectSchema(context, target);
   if (error) {
     return (
       <Alert variant="problem">
@@ -116,5 +142,16 @@ export default function ObjectPageView({ context }: UiReactComponentProps): Reac
     );
   }
   if (!target || !detail || !loaded) return <Paragraph className="text-small text-muted">Loading…</Paragraph>;
-  return <ObjectBody context={context} target={target} detail={detail} loaded={loaded} />;
+  return (
+    <ObjectBody
+      context={context}
+      target={target}
+      detail={detail}
+      loaded={loaded}
+      schema={schema}
+      onChanged={() => {
+        setReloadTick((n) => n + 1);
+      }}
+    />
+  );
 }

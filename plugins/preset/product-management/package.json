@@ -22,6 +22,8 @@
       "use-case",
       "milestone",
       "adr",
+      "open-question",
+      "rule",
       "diagram",
       "component"
     ]

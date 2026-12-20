@@ -1,33 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { text, type UiComponentContext, type UiComponentNode, type UiReactComponentProps } from "@madarch/contract-ui";
 import {
-  record,
-  route,
-  text,
-  type UiComponentContext,
-  type UiComponentNode,
-  type UiReactComponentProps,
-} from "@madarch/contract-ui";
-import { Alert, AlertDescription, Input, PageHeader, PageTitle, Paragraph, Stack } from "@madarch/ui-primitives";
-
-type CollectionPresentation = NonNullable<UiComponentContext["operations"][number]["collection"]>;
-
-interface ResolvedCollection {
-  readonly operation: string;
-  readonly metadata: CollectionPresentation;
-}
-
-function resolveCollection(context: UiComponentContext): ResolvedCollection | undefined {
-  const fromProps = typeof context.props?.operation === "string" ? context.props.operation : undefined;
-  const opName = fromProps ?? context.route?.[1] ?? route()[1];
-  const descriptor = context.operations.find((candidate) => candidate.name === opName);
-  return descriptor?.collection ? { operation: descriptor.name, metadata: descriptor.collection } : undefined;
-}
-
-function toRows(value: unknown): Record<string, unknown>[] {
-  const items: unknown = record(value)?.items ?? value;
-  if (!Array.isArray(items)) throw new Error("The collection operation must return an array or items.");
-  return items.map((item: unknown) => record(item) ?? { value: item });
-}
+  Alert,
+  AlertDescription,
+  Button,
+  InlineGroup,
+  Input,
+  PageHeader,
+  PageTitle,
+  Paragraph,
+  Stack,
+} from "@madarch/ui-primitives";
+import { CreateEntityForm } from "./create-form.tsx";
+import { buildTableNode, resolveCollection, useCollectionRows, type ResolvedCollection } from "./use-collection.ts";
 
 function TableSlotHost({
   renderComponent,
@@ -49,40 +34,6 @@ function TableSlotHost({
     };
   }, [renderComponent, node, signal]);
   return <div ref={ref} />;
-}
-
-function useCollectionRows(context: UiComponentContext, operation: string | undefined) {
-  const [rows, setRows] = useState<readonly Record<string, unknown>[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!operation) return;
-    let active = true;
-    void context
-      .invoke(operation, {}, context.signal)
-      .then((res) => {
-        if (active) setRows(toRows(res));
-      })
-      .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "Failed to load collection.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [context, operation]);
-  return { rows, error };
-}
-
-function buildTableNode(target: ResolvedCollection, matches: readonly Record<string, unknown>[]): UiComponentNode {
-  return {
-    componentId: "ui.table",
-    instanceId: `collection-table-${target.operation}`,
-    props: {
-      columns: target.metadata.columns,
-      rows: matches,
-      operation: target.operation,
-      ...(target.metadata.detail?.idField ? { idField: target.metadata.detail.idField } : {}),
-    },
-  };
 }
 
 function CollectionBody({
@@ -116,9 +67,97 @@ function CollectionBody({
   );
 }
 
+function CollectionHeader({
+  label,
+  canCreate,
+  creating,
+  onToggle,
+}: {
+  readonly label: string;
+  readonly canCreate: boolean;
+  readonly creating: boolean;
+  readonly onToggle: () => void;
+}): ReactElement {
+  return (
+    <PageHeader>
+      <InlineGroup gap={3} className="items-center justify-between">
+        <PageTitle>{label}</PageTitle>
+        {canCreate ? (
+          <Button type="button" variant="default" size="default" onClick={onToggle}>
+            {creating ? "Скрыть форму" : "Создать"}
+          </Button>
+        ) : null}
+      </InlineGroup>
+    </PageHeader>
+  );
+}
+
+function CollectionContent({
+  rows,
+  error,
+  target,
+  context,
+}: {
+  readonly rows: readonly Record<string, unknown>[] | null;
+  readonly error: string | null;
+  readonly target: ResolvedCollection;
+  readonly context: UiComponentContext;
+}): ReactElement {
+  if (error) {
+    return (
+      <Alert variant="problem">
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
+    );
+  }
+  if (rows === null) return <Paragraph className="text-small text-muted">Loading…</Paragraph>;
+  if (!rows.length) return <Paragraph className="text-small text-muted">This collection is empty.</Paragraph>;
+  return <CollectionBody rows={rows} target={target} context={context} />;
+}
+
+function CollectionPage({
+  context,
+  target,
+}: {
+  readonly context: UiComponentContext;
+  readonly target: ResolvedCollection;
+}): ReactElement {
+  const [creating, setCreating] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
+  const { rows, error } = useCollectionRows(context, target.operation, reloadTick);
+  const close = () => {
+    setCreating(false);
+  };
+  return (
+    <Stack gap={3} className="ui-collection-view">
+      <CollectionHeader
+        label={target.metadata.label}
+        canCreate={target.canCreate}
+        creating={creating}
+        onToggle={() => {
+          setCreating((v) => !v);
+        }}
+      />
+      {creating && target.canCreate ? (
+        <CreateEntityForm
+          context={context}
+          prefix={target.prefix}
+          label={target.metadata.label}
+          markdownFields={target.metadata.fields ?? {}}
+          onCreated={() => {
+            close();
+            setReloadTick((n) => n + 1);
+          }}
+          onCancel={close}
+        />
+      ) : null}
+      <CollectionContent rows={rows} error={error} target={target} context={context} />
+    </Stack>
+  );
+}
+
 export default function CollectionView({ context }: UiReactComponentProps): ReactElement {
   const target = useMemo(() => resolveCollection(context), [context]);
-  const { rows, error } = useCollectionRows(context, target?.operation);
   if (!target) {
     return (
       <Alert variant="problem">
@@ -126,22 +165,5 @@ export default function CollectionView({ context }: UiReactComponentProps): Reac
       </Alert>
     );
   }
-  return (
-    <Stack gap={3} className="ui-collection-view">
-      <PageHeader>
-        <PageTitle>{target.metadata.label}</PageTitle>
-      </PageHeader>
-      {error ? (
-        <Alert variant="problem">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : rows === null ? (
-        <Paragraph className="text-small text-muted">Loading…</Paragraph>
-      ) : !rows.length ? (
-        <Paragraph className="text-small text-muted">This collection is empty.</Paragraph>
-      ) : (
-        <CollectionBody rows={rows} target={target} context={context} />
-      )}
-    </Stack>
-  );
+  return <CollectionPage context={context} target={target} />;
 }

@@ -1,4 +1,6 @@
 import { createEntityAdr, entityAdr } from "@madarch/plugin-adr";
+import { createEntityOpenQuestion, entityOpenQuestion } from "@madarch/plugin-open-question";
+import { createEntityRule, entityRule } from "@madarch/plugin-rule";
 import { createEntityComponent, entityComponent } from "@madarch/plugin-component";
 import {
   DEV_WORKSPACE_PRESET,
@@ -38,6 +40,8 @@ type EntityType =
   | "use-case"
   | "milestone"
   | "adr"
+  | "open-question"
+  | "rule"
   | "diagram"
   | "component"
   | "glossary-term"
@@ -56,6 +60,8 @@ const ENTITY_REGISTRY = {
   "use-case": { token: entityUseCase, create: createEntityUseCase },
   milestone: { token: entityMilestone, create: createEntityMilestone },
   adr: { token: entityAdr, create: createEntityAdr },
+  "open-question": { token: entityOpenQuestion, create: createEntityOpenQuestion },
+  rule: { token: entityRule, create: createEntityRule },
   diagram: { token: entityDiagram, create: createEntityDiagram },
   component: { token: entityComponent, create: createEntityComponent },
   "glossary-term": { token: entityGlossaryTerm, create: createEntityGlossaryTerm },

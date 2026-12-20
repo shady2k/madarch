@@ -99,9 +99,9 @@ void test("home plugin renders via UI Kit, is replaceable as page without editin
   try {
     const { navEl, homeEl } = await renderPmViews(rt);
     const navLinks = [...navEl.querySelectorAll("a")].map((a) => a.textContent);
-    assert.ok(navLinks.length >= 13 && !navLinks.includes("Operations") && !navLinks.includes("Plugins"));
+    assert.ok(navLinks.length >= 15 && !navLinks.includes("Operations") && !navLinks.includes("Plugins"));
     assert.equal(homeEl.querySelector("h1")?.textContent, "Система управления продуктом");
-    assert.equal(homeEl.querySelectorAll("section").length, 13);
+    assert.equal(homeEl.querySelectorAll("section").length, 15);
   } finally {
     await rt.kernel.stop();
   }

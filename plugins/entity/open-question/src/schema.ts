@@ -1,0 +1,46 @@
+export const schema = {
+  prefix: "open-question",
+  catalogId: "local.open-question",
+  kind: "doc.open-question",
+  title: "Open Question",
+  menu: "Open Questions",
+  titleField: "title",
+  fields: {
+    identifier: {
+      type: "text",
+    },
+    title: {
+      type: "text",
+    },
+    context: {
+      type: "text",
+    },
+    options: {
+      type: "text",
+      nullable: true,
+    },
+    recommendation: {
+      type: "text",
+      nullable: true,
+    },
+    status: {
+      type: "value-set-value",
+      values: ["open", "resolved", "deferred"],
+    },
+    owner: {
+      type: "text",
+      nullable: true,
+    },
+  },
+  key: ["identifier"],
+  relations: {
+    out: ["partOf", "resolved-by", "affects", "owned-by", "blocks"],
+    in: ["blocks", "decides", "describes", "documents"],
+    endpoints: {
+      "resolved-by": [["open-question"], ["adr"]],
+      "owned-by": [["open-question"], ["person"]],
+      affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
+      partOf: [["open-question"], ["milestone"]],
+    },
+  },
+} as const;
