@@ -33,6 +33,7 @@ function runPackageLimitPairs(): number {
     ["plugins/data/graph", 180, ".ts"],
     ["plugins/data/graph-operations", 340, ".ts"],
     ["plugins/platform/operations", 400, ".ts"],
+    ["plugins/platform/telemetry", 180, ".ts"],
     ["plugins/interface/cli", 300, ".ts"],
   ];
   const cs = "packages/contracts/storage";
@@ -40,9 +41,18 @@ function runPackageLimitPairs(): number {
     (a, [d, m, e]) => a + g6Pair(splitFiles(d, m, e), splitFiles(d, m + 1, e), "G6/package-total-lines", d),
     0,
   );
+  const telemetry = "plugins/platform/telemetry/package.json";
+  const sdk = { "@madarch/plugin-api": "workspace:*" };
+  const npm = g6Pair(
+    { [telemetry]: dep(sdk) },
+    { [telemetry]: dep({ ...sdk, zod: "4.6.7" }) },
+    "G6/dep-whitelist",
+    telemetry,
+  );
   const man = g6Pair(splitFiles(cs, 80, ".ts", 2), splitFiles(cs, 81, ".ts", 3), "G6/package-total-lines", cs);
   return (
     n +
+    npm +
     man +
     g6Pair(
       { "plugins/storage/postgres/src/m.sql": sql(2) },

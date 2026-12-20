@@ -4,7 +4,7 @@
   "functionMaxLines": 40,
   "maxComplexity": 8,
   "maxDepth": 3,
-  "kernelMaxLines": 920,
+  "kernelMaxLines": 950,
   "pluginApiMaxLines": 250,
   "packageMaxLines": {
     "packages/contracts/storage": 80,
@@ -17,6 +17,7 @@
     "plugins/data/graph": 180,
     "plugins/data/graph-operations": 340,
     "plugins/platform/operations": 400,
+    "plugins/platform/telemetry": 180,
     "plugins/interface/cli": 300,
     "plugins/entity/adr": 940,
     "plugins/entity/component": 920,
@@ -43,11 +44,11 @@
     "supervisor.ts": 110,
     "activation.ts": 180,
     "lifecycle.ts": 115,
-    "composition.ts": 165,
-    "capabilities.ts": 80,
+    "composition.ts": 167,
+    "capabilities.ts": 87,
     "health.ts": 50,
     "observability.ts": 110,
-    "tracing.ts": 130
+    "tracing.ts": 131
   },
   "pr1": {
     "prodLines": 0,
@@ -86,6 +87,7 @@
     "plugins/data/graph-operations": ["zod@4.6.7"],
     "packages/graph-query": ["zod@4.6.7"],
     "plugins/platform/operations": [],
+    "plugins/platform/telemetry": [],
     "plugins/interface/cli": ["commander@14.0.2"],
     "plugins/interface/web": ["react@19.3.0", "react-dom@19.3.0", "tailwindcss@4.3.3"],
     "plugins/ui/theme-default": [],

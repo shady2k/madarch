@@ -2,6 +2,9 @@ const err = (name, from, to) => ({ name, severity: "error", from, to });
 const K = "^packages/kernel/src/";
 const E = "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$";
 const API = "packages/plugin-api/src/index\\.ts$";
+const APP = "^apps/madarch/";
+const FS = "^(?:node:)?fs$";
+const TELEMETRY = "plugins/platform/telemetry";
 const NM = "(?:^|.*/)node_modules/";
 const own = (p) => `${p}/(?!node_modules/)`;
 const dag = (n, src, ok) =>
@@ -10,6 +13,12 @@ const b = (n, from, ok) => err(n, { path: from }, { pathNot: ok });
 const fillAgentOp = "packages/contracts/operations/src/index\\.ts$";
 const noDep = (n, allow, dep) =>
   err(n, { path: "^(packages|plugins|apps)/", pathNot: allow }, { path: `${NM}${dep}($|/)` });
+const platformOperations = (name, builtins) => {
+  const pkg = `plugins/platform/${name}`;
+  const extra = builtins ? `|(?:node:)?${builtins}$` : "";
+  return b(`plugin-${name}-boundary`, `^${pkg}/`, `^(${own(pkg)}|${API}|${fillAgentOp}${extra})`);
+};
+const runtimeSdk = { path: `^${API}`, dependencyTypesNot: ["type-only"] };
 module.exports = {
   forbidden: [
     err("no-circular", {}, { circular: true }),
@@ -76,21 +85,11 @@ module.exports = {
       "^plugins/data/graph-operations/",
       `^(${own("plugins/data/graph-operations")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$|packages/graph-query/src/index\\.ts$|${NM}zod($|/))`,
     ),
-    b(
-      "plugin-operations-boundary",
-      "^plugins/platform/operations/",
-      `^(${own("plugins/platform/operations")}|${API}|packages/contracts/operations/src/index\\.ts$)`,
-    ),
-    b(
-      "plugin-workspace-boundary",
-      "^plugins/platform/workspace/",
-      `^(${own("plugins/platform/workspace")}|${API}|packages/contracts/operations/src/index\\.ts$|(?:node:)?(fs|path)$)`,
-    ),
-    b(
-      "plugin-marketplace-boundary",
-      "^plugins/platform/marketplace/",
-      `^(${own("plugins/platform/marketplace")}|${API}|packages/contracts/operations/src/index\\.ts$|(?:node:)?(fs|path|url)$)`,
-    ),
+    b("plugin-telemetry-boundary", `^${TELEMETRY}/`, `^(${own(TELEMETRY)}|${API})`),
+    err("plugin-telemetry-sdk-type-only", { path: `^${TELEMETRY}/` }, runtimeSdk),
+    platformOperations("operations"),
+    platformOperations("workspace", "(fs|path)"),
+    platformOperations("marketplace", "(fs|path|url)"),
     b(
       "plugin-fill-boundary",
       "^plugins/platform/fill/",
@@ -157,10 +156,11 @@ module.exports = {
       "^plugins/renderer/registry/",
       `^(${own("plugins/renderer/registry")}|${API}|packages/contracts/renderer/src/index\\.ts$)`,
     ),
+    err("app-fs-telemetry-only", { path: APP, pathNot: `${APP}src/telemetry\\.ts$` }, { path: FS }),
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(operations|workspace|marketplace|fill)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path)$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(operations|workspace|marketplace|fill|telemetry)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(
