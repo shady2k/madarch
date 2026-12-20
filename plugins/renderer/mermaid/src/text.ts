@@ -1,5 +1,6 @@
+const names: Readonly<Record<string, string>> = { "&": "#amp;", "<": "#lt;", ">": "#gt;" };
 export function mermaidText(text: string): string {
-  return text.replace(/["&<>#|`%;{}\\\p{Cc}\p{Zl}\p{Zp}]/gu, (char) => `#${String(char.codePointAt(0))};`);
+  return text.replace(/["&<>#|`%;{}\\\p{Cc}\p{Zl}\p{Zp}]/gu, (c) => names[c] ?? `#${String(c.codePointAt(0))};`);
 }
 
 // Links are navigation only. Relative targets must stay within the application origin.

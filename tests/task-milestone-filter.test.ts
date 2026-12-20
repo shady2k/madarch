@@ -60,6 +60,18 @@ async function assertMilestoneFilters(invoke: Invoke): Promise<void> {
     total: 1,
   });
   assert.deepEqual(await page({ partOf: "missing" }), { items: [], total: 0 });
+  await assertInvalidRelationFilters(invoke, target);
+}
+
+async function assertInvalidRelationFilters(invoke: Invoke, target: string): Promise<void> {
+  for (const input of [
+    { relatedTo: target, relationType: "decides" },
+    { partOf: target, relatedTo: target },
+    { partOf: target, relationType: "depends_on" },
+    { relationType: "partOf" },
+  ]) {
+    await assert.rejects(invoke("task.list", input), /Invalid input/, JSON.stringify(input));
+  }
 }
 
 void test("task operations expose active milestone links and filter before paginating", () =>

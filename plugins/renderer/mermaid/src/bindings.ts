@@ -19,7 +19,7 @@ export function bindDiagram(svg: string, input: RenderInput): string {
   if (!root) throw new Error("Mermaid produced an invalid SVG");
   if (sequence) bindSequence(root, sequence);
   else if (edges) bindFlowchart(root, edges);
-  return root.outerHTML;
+  return new XMLSerializer().serializeToString(root);
 }
 
 function boundEdges({ nodes, edges }: RenderInput) {

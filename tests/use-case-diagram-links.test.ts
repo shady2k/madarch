@@ -61,15 +61,19 @@ void test("Mermaid renders safe, stable flowchart and sequence bindings", { time
       assert.equal(result.status, "ok", JSON.stringify(result.diagnostics));
       assert.ok(result.svg);
       assert.doesNotMatch(result.source, /\nend;/);
+      if (input.edges) assert.match(result.svg, /data-diagram-title="Latency &lt; 100ms"/);
       return new DOMParser().parseFromString(result.svg, "image/svg+xml");
     };
     const nodes = participants.map((p) => ({ ...p, kind: "service" }));
     const [, request] = steps;
     assert.ok(request);
-    const flow = await render({ nodes, edges: [request] });
+    const label = "Read <value> & status";
+    const title = "Latency < 100ms";
+    const flow = await render({ nodes, edges: [{ ...request, label, title }] });
     const edge = flow.querySelector('path[data-diagram-id="request"]');
     assert.equal(edge?.getAttribute("data-diagram-href"), "/operation/read");
-    assert.equal(edge.getAttribute("data-diagram-title"), "Read");
+    assert.equal(edge.getAttribute("data-diagram-title"), title);
+    assert.equal(flow.querySelector(".edgeLabel .label")?.textContent?.trim(), label);
 
     for (const label of [unsafeLabel, "Renamed"]) {
       const sequence = await render({ sequence: { participants, steps: steps.map((step) => ({ ...step, label })) } });

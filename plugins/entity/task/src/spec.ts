@@ -42,7 +42,7 @@ export interface TaskListInput {
   readonly externalKey?: string;
   readonly tag?: string;
   readonly relatedTo?: string;
-  readonly relationType?: (typeof RELATION_TYPES)[number];
+  readonly relationType?: (typeof RELATION_RULES.out)[number];
   readonly limit: number;
   readonly offset: number;
 }
@@ -88,7 +88,7 @@ function pickStrings<const K extends string>(obj: JsonRecord, keys: readonly K[]
 function parseRelationFilter(obj: JsonRecord): Pick<TaskListInput, "relatedTo" | "relationType"> {
   const partOf = optString(obj, "partOf");
   const relatedTo = optString(obj, "relatedTo");
-  const relationType = optEnum(obj, "relationType", RELATION_TYPES);
+  const relationType = optEnum(obj, "relationType", RELATION_RULES.out);
   if (partOf !== undefined) {
     if (relatedTo !== undefined || (relationType !== undefined && relationType !== "partOf"))
       throw new Error("partOf cannot be combined with relatedTo or a different relationType");
