@@ -1,43 +1,7 @@
-import {
-  AiError,
-  type AiBudget,
-  type AiOpenInput,
-  type AiProvider,
-  type AiProviderSession,
-  type AiSession,
-  type AiStore,
-  type AiTurnInput,
-  type AiTurnResult,
-  type AiUsage,
-} from "@madarch/contract-ai";
-import { assertAccessValid, isAccessValid, requireAccess, watchAccess, type AccessSnapshot, type AiHost } from "./access.ts";
+import { AiError, type AiOpenInput, type AiSession, type AiTurnInput, type AiTurnResult, type AiUsage } from "@madarch/contract-ai";
+import { assertAccessValid, isAccessValid, requireAccess, watchAccess } from "./access.ts";
 import { resolveBudget, resolvePolicyAndDriver } from "./budget.ts";
-
-interface SessionRuntime {
-  readonly host: AiHost;
-  readonly store: AiStore | undefined;
-  readonly providers: ReadonlyMap<string, AiProvider>;
-  readonly lifecycle: AbortSignal;
-}
-
-type SessionState = {
-  readonly consumerId: string;
-  readonly requestId: string;
-  readonly snap: AccessSnapshot;
-  readonly budget: AiBudget;
-  readonly store: AiStore;
-  readonly host: AiHost;
-  readonly provider: AiProviderSession;
-  readonly sessionAc: AbortController;
-  readonly deadline: AbortSignal;
-  readonly lifecycle: AbortSignal;
-  readonly unsubscribe: () => void;
-  turnsUsed: number;
-  tokensUsed: number;
-  seq: number;
-  stopped: boolean;
-  closed: boolean;
-};
+import { createSessionHandle, type SessionRuntime, type SessionState } from "./state.ts";
 
 function checkReady(st: SessionState, callSignal: AbortSignal): AbortSignal {
   if (st.closed || st.stopped) throw new AiError("budget_exceeded", "AI session is closed or stopped");
@@ -115,19 +79,6 @@ async function dispatchTurn(
   }
 }
 
-function buildSession(st: SessionState): AiSession {
-  return {
-    turn: (turnInput, turnSignal) => executeTurn(st, turnInput, turnSignal),
-    async close() {
-      if (st.closed) return;
-      st.closed = true;
-      st.unsubscribe();
-      st.sessionAc.abort(new AiError("cancelled", "AI session closed"));
-      await st.provider.close();
-    },
-  };
-}
-
 export async function openManagedSession(
   rt: SessionRuntime,
   consumerId: string,
@@ -144,12 +95,13 @@ export async function openManagedSession(
     sessionAc.abort(new AiError("access_revoked", "AI access revoked"));
   });
   try {
-    const provider = await driver.open(
-      { profileId, instructions: input.instructions, tools: input.tools },
-      AbortSignal.any([openSignal, sessionAc.signal, deadline]),
+    const sig = AbortSignal.any([openSignal, sessionAc.signal, deadline]);
+    const provider = await driver.open({ profileId, instructions: input.instructions, tools: input.tools }, sig);
+    return createSessionHandle(
+      rt,
+      { consumerId, requestId: input.requestId, snap, budget, store, provider, sessionAc, deadline, unsubscribe },
+      executeTurn,
     );
-    const base = { consumerId, requestId: input.requestId, snap, budget, store, host: rt.host, provider, sessionAc, deadline, lifecycle: rt.lifecycle, unsubscribe };
-    return buildSession({ ...base, turnsUsed: 0, tokensUsed: 0, seq: 0, stopped: false, closed: false });
   } catch (err) {
     unsubscribe();
     throw err;

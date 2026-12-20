@@ -122,6 +122,9 @@ async function runSessionLoop(
 
 const isBudgetStop = (err: unknown): err is AiError =>
   err instanceof AiError && (err.code === "budget_exceeded" || err.code === "usage_unknown");
+const langOf = (input: F.FillProducerInput): string => input.contentLanguage?.trim() || "en";
+const shaOf = (input: F.FillProducerInput, intents: readonly F.FillIntent[]): string =>
+  input.source.commitSha ?? intents[0]?.evidence.commitSha ?? "";
 
 export async function runAgentFill(
   ai: Ai | undefined,
@@ -135,7 +138,7 @@ export async function runAgentFill(
   if (!ai) throw new Error("AI runtime unavailable");
   const budget = buildBudget(input.budget);
   const inventory = await discoverInventory(ops, signal);
-  const task = agent.prepare({ inventory, contentLanguage: input.contentLanguage?.trim() || "en" });
+  const task = agent.prepare({ inventory, contentLanguage: langOf(input) });
   const session = await ai.open({ requestId, instructions: task.instructions, tools: task.tools, budget }, signal);
   const st: AgentState = {
     agent,
@@ -155,6 +158,5 @@ export async function runAgentFill(
   } finally {
     await session.close();
   }
-  const commitSha = input.source.commitSha ?? st.intents[0]?.evidence.commitSha ?? "";
-  return { producerId: agent.id, commitSha, intents: st.intents, problems: st.problems };
+  return { producerId: agent.id, commitSha: shaOf(input, st.intents), intents: st.intents, problems: st.problems };
 }

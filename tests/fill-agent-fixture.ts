@@ -13,7 +13,7 @@ import {
   type AiTurnResult,
 } from "../packages/contracts/ai/src/index.ts";
 import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
-import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
+import { operationRegistry, operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
@@ -192,6 +192,18 @@ export function makeK(
     ],
     grants: grantsOf(),
   });
+}
+
+export async function withMdFixture(turnFn: MockTurnFn, run: (ops: Operations, dir: string) => Promise<void>) {
+  const fx = makeMdFixture();
+  const k = makeK(turnFn);
+  await k.start();
+  try {
+    await k.use(operations, (ops) => run(ops, fx.dir));
+  } finally {
+    await k.stop();
+    fx.cleanup();
+  }
 }
 
 export function makeMdFixture() {

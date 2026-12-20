@@ -34,7 +34,16 @@ function requireKernel(kernel: AppKernel | undefined): AppKernel {
   if (!kernel) throw new Error("Kernel not initialized");
   return kernel;
 }
-function appGrants(g: { grants: Record<string, unknown>; opReads: readonly string[] }, start: { grants: Record<string, unknown>; opReads: readonly string[] }, ai: { grants: Record<string, unknown> }, telemetry: { grants: Record<string, unknown> }, web: { grants: Record<string, unknown> } | undefined, allowRegistration: boolean, pgUrl: string | undefined) {
+type GrantMap = Record<string, { readonly read: readonly string[]; readonly provide: readonly string[] }>;
+function appGrants(
+  g: { grants: GrantMap; opReads: readonly string[] },
+  start: { grants: GrantMap; opReads: readonly string[] },
+  ai: { grants: GrantMap },
+  telemetry: { grants: GrantMap },
+  web: { grants: GrantMap } | undefined,
+  allowRegistration: boolean,
+  pgUrl: string | undefined,
+): GrantMap {
   return {
     ...telemetry.grants,
     ...ai.grants,
@@ -71,7 +80,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ? workspaceWeb({ health: () => getKernel().health(), plugins: () => plugins.map((p) => p.manifest) })
     : undefined;
   plugins.push(...(web?.plugins ?? []));
-  const grants = appGrants(g, start, ai, telemetry, web, allowRegistration, pgUrl) as Parameters<typeof createKernel>[0]["grants"];
+  const grants = appGrants(g, start, ai, telemetry, web, allowRegistration, pgUrl);
   holder.kernel = createKernel({ plugins, grants });
   return { kernel: holder.kernel, catalog: start.catalog };
 }

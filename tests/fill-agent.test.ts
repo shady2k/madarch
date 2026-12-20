@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
-import { makeK, makeMdFixture, type MockTurnFn } from "./fill-agent-fixture.ts";
+import { makeK, makeMdFixture, withMdFixture, type MockTurnFn } from "./fill-agent-fixture.ts";
 
 type Inv = { kinds: { kind: string; schema: { prefix?: string }; observedCount?: number }[] };
 const parseInv = (text: string) => (JSON.parse(text) as { inventory: Inv }).inventory;
@@ -88,18 +88,6 @@ void test("agent reads deterministic sources and fills semantic gaps through own
   }
 });
 
-async function withFixture(turnFn: MockTurnFn, run: (ops: Operations, dir: string) => Promise<void>) {
-  const fx = makeMdFixture();
-  const k = makeK(turnFn);
-  await k.start();
-  try {
-    await k.use(operations, (ops) => run(ops, fx.dir));
-  } finally {
-    await k.stop();
-    fx.cleanup();
-  }
-}
-
 for (const [label, budgets, cost] of [
   ["turn", { maxTurns: 1, maxTokens: 10 }, 1],
   ["token", { maxTurns: 4, maxTokens: 2 }, 2],
@@ -111,7 +99,7 @@ for (const [label, budgets, cost] of [
       assert.equal(maxTotalTokens, budgets.maxTokens);
       return Promise.resolve({ output: { kind: "toolCall", callId: `c${String(calls)}`, name: "graph.search", input: {} }, usage: { kind: "reported", totalTokens: cost } });
     };
-    await withFixture(turnFn, async (ops, dir) => {
+    await withMdFixture(turnFn, async (ops, dir) => {
       const rep = (await ops.invoke("fill.run", { source: { kind: "git-repo", path: dir }, producers: ["agent"], budget: budgets })) as {
         value: { status: string; problems: { message: string }[] };
       };
@@ -131,7 +119,7 @@ void test("agent times out a stalled provider and signals it to stop", async () 
       });
     });
   };
-  await withFixture(turnFn, async (ops, dir) => {
+  await withMdFixture(turnFn, async (ops, dir) => {
     const rep = (await ops.invoke("fill.run", { source: { kind: "directory", path: dir }, producers: ["agent"], budget: { timeoutMs: 250 } })) as { value: { status: string } };
     assert.ok(signal?.aborted);
     assert.equal(rep.value.status, "cancelled");
@@ -172,14 +160,4 @@ function adrRunner(): MockTurnFn {
   };
 }
 
-void test("agent preserves deterministic ADR fields and relations", async () => {
-  const fx = makeMdFixture();
-  const k = makeK(adrRunner());
-  await k.start();
-  try {
-    await k.use(operations, (ops) => assertAdrPreserved(ops, fx.dir));
-  } finally {
-    await k.stop();
-    fx.cleanup();
-  }
-});
+void test("agent preserves deterministic ADR fields and relations", () => withMdFixture(adrRunner(), assertAdrPreserved));
