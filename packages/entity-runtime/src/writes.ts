@@ -77,8 +77,6 @@ export const writeHandler =
     const fields = [...Object.keys(s.fields), ...Object.keys(p.prov)];
     if (ok && hit.cur && S.sameProps(hit.cur, cand, fields)) return unchanged(hit.cur);
     const entity = mkNode(s, p, hit.id, cand, meta, hit.cur);
-    return apply(rt.graph, a, p.requestId, [{ kind: "node", value: entity }, ...(ok ? [] : links)], {
-      entity,
-      unchanged: false,
-    });
+    const changes = [{ kind: "node" as const, value: entity }, ...(ok ? [] : links)];
+    return apply(rt.graph, a, p.requestId, changes, { entity, unchanged: false });
   };
