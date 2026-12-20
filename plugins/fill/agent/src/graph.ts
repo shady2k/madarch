@@ -1,17 +1,9 @@
-import type { FillEntityIntent, FillIntent, FillProducerInput, FillRelationIntent } from "@madarch/contract-fill";
+import type { FillIntent, FillProducerInput } from "@madarch/contract-fill";
 import type { Operations } from "@madarch/contract-operations";
-
-type Row = Readonly<Record<string, unknown>>;
-const record = (value: unknown): Row =>
-  value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Row) : {};
-export const readNames = ["graph.schema", "graph.search", "graph.show", "graph.text"] as const;
-
-export type Proposal = {
-  readonly fact: Omit<FillEntityIntent, "evidence" | "validFrom"> | Omit<FillRelationIntent, "evidence" | "validFrom">;
-  readonly citation: { readonly id: string; readonly lineStart: number; readonly lineEnd: number };
-};
+import { nonempty, parseProposal, positiveInt, record, type Row } from "./validate.ts";
 
 const toArray = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+const SOURCE_TEXT_FIELDS = new Set(["content", "code"]);
 
 function visibleOwners(ops: Operations) {
   const names = ops.list();
@@ -43,54 +35,60 @@ const digestOf = async (text: string) => {
   return Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
 };
 
-type Citation = Proposal["citation"];
-const validCitation = ({ id, lineStart, lineEnd }: Citation) =>
-  typeof id === "string" &&
-  Number.isSafeInteger(lineStart) &&
-  Number.isSafeInteger(lineEnd) &&
-  lineStart >= 1 &&
-  lineEnd >= lineStart &&
-  lineEnd - lineStart < 100;
-const nonempty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+const isAbs = (value: string) => /^([\\/]|[a-zA-Z]:[\\/])/.test(value);
+function canonicalBase(rawPath: string): string | undefined {
+  const full = isAbs(rawPath) ? rawPath : `${process.cwd()}/${rawPath}`;
+  const segments: string[] = [];
+  for (const seg of full.split(/[\\/]/)) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") segments.pop();
+    else segments.push(seg);
+  }
+  return segments.at(-1);
+}
 
-const sourceName = (input: FillProducerInput) =>
-  input.source.repository ?? input.source.path.split(/[\\/]/).filter(Boolean).at(-1);
+const sourceName = (input: FillProducerInput) => input.source.repository ?? canonicalBase(input.source.path);
 const matchesRevision = (commit: string, expected?: string) => expected === undefined || commit === expected;
-const positiveLine = (line: unknown): line is number =>
-  typeof line === "number" && Number.isSafeInteger(line) && line > 0;
 const quoted = (row: Row, lineEnd: number): row is Row & { text: string } =>
-  row.status === "found" && row.lineEnd === lineEnd && nonempty(row.text);
+  row.status === "found" &&
+  row.lineEnd === lineEnd &&
+  typeof row.field === "string" &&
+  SOURCE_TEXT_FIELDS.has(row.field) &&
+  nonempty(row.text);
 
 function sourceLocation(node: Row) {
   const evidence = record(node.evidence);
   const fields = record(node.fields);
   const path = evidence.path ?? fields.path;
   const sourceLineStart = fields.sourceLineStart ?? evidence.lineStart;
-  return { path, sourceLineStart, source: evidence.source, commitSha: evidence.commitSha };
+  return {
+    path,
+    sourceLineStart,
+    source: evidence.source,
+    commitSha: evidence.commitSha,
+    fillMode: fields.fillMode,
+  };
 }
 
 function reference(node: Row, input: FillProducerInput) {
-  const { path, sourceLineStart, source, commitSha } = sourceLocation(node);
+  const { path, sourceLineStart, source, commitSha, fillMode } = sourceLocation(node);
+  if (fillMode !== "deterministic") return undefined;
   if (!nonempty(path) || !nonempty(commitSha) || !nonempty(source) || source !== sourceName(input)) return undefined;
-  if (!matchesRevision(commitSha, input.source.commitSha) || !positiveLine(sourceLineStart)) return undefined;
+  if (!matchesRevision(commitSha, input.source.commitSha) || !positiveInt(sourceLineStart)) return undefined;
   return { source, path, commitSha, offset: sourceLineStart - 1 };
-}
-
-function supported(fact: Proposal["fact"], inventory: Awaited<ReturnType<typeof discover>>): boolean {
-  const accepts = (kind: string) => inventory.kinds.some((item) => item.kind === kind);
-  return fact.intent === "entity" ? accepts(fact.entityKind) : accepts(fact.fromKind) && accepts(fact.toKind);
 }
 
 export async function verify(
   ops: Operations,
   inventory: Awaited<ReturnType<typeof discover>>,
-  proposal: Proposal,
+  proposal: unknown,
   input: FillProducerInput,
   now: () => string,
   signal: AbortSignal,
 ): Promise<FillIntent | undefined> {
-  const { fact, citation } = proposal;
-  if (!supported(fact, inventory) || !validCitation(citation)) return undefined;
+  const parsed = parseProposal(proposal, (kind) => inventory.kinds.some((item) => item.kind === kind));
+  if (!parsed) return undefined;
+  const { fact, citation } = parsed;
   const { id, lineStart, lineEnd } = citation;
   const node = record(await ops.invoke("graph.show", { id, include: ["fields", "evidence"] }, signal));
   const ref = reference(node, input);

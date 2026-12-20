@@ -26,6 +26,11 @@ export const pickProv = (d: JsonRecord): JsonRecord =>
   Object.fromEntries(
     PROV_KEYS.flatMap((k) => (Object.hasOwn(d, k) && d[k] !== undefined ? [[k, parsePV(k, d[k])]] : [])),
   );
+export const preservesDet = (prior: unknown, incoming: JsonRecord): boolean =>
+  typeof prior === "object" &&
+  prior !== null &&
+  (prior as JsonRecord)["fillMode"] === "deterministic" &&
+  incoming["fillMode"] === "agent";
 export const stripProv = (d: JsonRecord): JsonRecord =>
   Object.fromEntries(Object.entries(d).filter(([k]) => !(PROV_KEYS as readonly string[]).includes(k)));
 const norm = (v: unknown): unknown => {
