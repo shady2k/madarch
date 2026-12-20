@@ -111,6 +111,8 @@ function ObjectDetails(p: DetailsProps): ReactElement {
     p.onClose();
     p.onChanged();
   };
+  const { actors, participants, steps } = p.loaded.entity;
+  const Sequence = p.context.component("ui.sequence-view");
   return (
     <>
       <EditPanel
@@ -122,6 +124,9 @@ function ObjectDetails(p: DetailsProps): ReactElement {
         onSaved={onSaved}
         onCancel={p.onClose}
       />
+      {steps != null && (participants ?? actors) != null && (
+        <Sequence participants={participants ?? actors} steps={steps} />
+      )}
       <ObjectFields
         context={p.context}
         entity={p.loaded.entity}

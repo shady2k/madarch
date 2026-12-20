@@ -37,9 +37,17 @@ function bindSequence(root: Element, sequence: NonNullable<RenderInput["sequence
   const steps = orderedSteps(sequence);
   const arrows = root.querySelectorAll('[data-et="message"]');
   if (arrows.length !== steps.length) throw new Error("Sequence message bindings do not match rendered arrows");
+  const labels = root.querySelectorAll(".messageText");
   arrows.forEach((arrow, index) => {
     const step = steps[index];
-    if (step) bind(arrow, step);
+    if (!step) return;
+    bind(arrow, step);
+    const label = labels.length === arrows.length ? labels[index] : undefined;
+    if (label) {
+      bind(label, step);
+      label.setAttribute("tabindex", "0");
+      label.setAttribute("role", "button");
+    }
   });
 }
 
