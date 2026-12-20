@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { Fragment, type ReactElement } from "react";
 import { hashHref, record, text, type RelationReference, type UiReactComponentProps } from "@madarch/contract-ui";
 import { BulletList, ListItem, Paragraph, SectionTitle, Stack, Text, TextLink } from "@madarch/ui-primitives";
 
@@ -35,15 +35,17 @@ function RelationGroup({ label, references }: { readonly label: string; readonly
     <section className="record-section rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4">
       <Stack gap={1}>
         <SectionTitle>{label}</SectionTitle>
-        {entries.length ? (
-          <BulletList>
-            {entries.map((entry, idx) => (
-              <RelationRow key={String(idx)} entry={entry} />
-            ))}
-          </BulletList>
-        ) : (
-          <Paragraph className="text-small text-muted">No links.</Paragraph>
-        )}
+        <Fragment>
+          {entries.length ? (
+            <BulletList>
+              {entries.map((entry, idx) => (
+                <RelationRow key={String(idx)} entry={entry} />
+              ))}
+            </BulletList>
+          ) : (
+            <Paragraph className="text-small text-muted">No links.</Paragraph>
+          )}
+        </Fragment>
       </Stack>
     </section>
   );

@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { Fragment, type ReactElement } from "react";
 import { record, type UiReactComponentProps } from "@madarch/contract-ui";
 import {
   InlineGroup,
@@ -79,10 +79,10 @@ export default function ChartsComponent({ context }: UiReactComponentProps): Rea
         {kind === "stacked" ? (
           <StackedChart rows={rows} title={title} />
         ) : (
-          <>
+          <Fragment>
             <SectionTitle>{title}</SectionTitle>
             <BarRows rows={rows} max={max} />
-          </>
+          </Fragment>
         )}
       </Stack>
     </section>

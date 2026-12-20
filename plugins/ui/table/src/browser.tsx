@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 import { hashHref, record, text, type UiReactComponentProps } from "@madarch/contract-ui";
 import { Metadata, Paragraph, Stack, TextLink } from "@madarch/ui-primitives";
 
@@ -63,7 +63,7 @@ function TableCellValue({
 }
 
 export default function TableComponent({ context }: UiReactComponentProps): ReactElement {
-  const { columns, rows, operation, idField, emptyMessage } = readConfig(context);
+  const { columns, rows, operation, idField, emptyMessage } = useMemo(() => readConfig(context), [context]);
   if (!rows.length) return <Paragraph className="text-small text-muted">{emptyMessage}</Paragraph>;
   return (
     <Stack gap={2} className="ui-table-wrap">

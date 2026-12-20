@@ -20,7 +20,7 @@ export interface OperationSchema {
 }
 
 /** Optional presentation of a read operation. Each collection returns an array or an object containing items. */
-export interface CollectionPresentation {
+interface CollectionPresentation {
   readonly space: string;
   readonly label: string;
   readonly columns: readonly string[];

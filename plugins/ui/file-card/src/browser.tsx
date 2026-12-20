@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { Fragment, type ReactElement } from "react";
 import { record, type UiReactComponentProps } from "@madarch/contract-ui";
 import { Badge, CodeFrame, FileTitle, InlineGroup, Metadata, Preformatted, Stack } from "@madarch/ui-primitives";
 
@@ -25,8 +25,10 @@ export default function FileCardComponent({ context }: UiReactComponentProps): R
         <InlineGroup gap={2} className="items-center justify-between">
           <FileTitle>{path}</FileTitle>
           <InlineGroup gap={1}>
-            {language ? <Badge variant="outline">{language}</Badge> : null}
-            {lineRange ? <Metadata>{lineRange}</Metadata> : null}
+            <Fragment>
+              {language ? <Badge variant="outline">{language}</Badge> : null}
+              {lineRange ? <Metadata>{lineRange}</Metadata> : null}
+            </Fragment>
           </InlineGroup>
         </InlineGroup>
         {content !== undefined ? (
