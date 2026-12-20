@@ -118,6 +118,7 @@
         "@madarch/plugin-ui-page-header": "workspace:*",
         "@madarch/plugin-ui-page-tabs": "workspace:*",
         "@madarch/plugin-ui-reading-content": "workspace:*",
+        "@madarch/plugin-ui-sequence-view": "workspace:*",
         "@madarch/plugin-ui-sheet": "workspace:*",
         "@madarch/plugin-ui-shell": "workspace:*",
         "@madarch/plugin-ui-skeleton": "workspace:*",
@@ -891,6 +892,15 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/sequence-view": {
+      "name": "@madarch/plugin-ui-sequence-view",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/sheet": {
       "name": "@madarch/plugin-ui-sheet",
       "version": "0.1.0",
@@ -1377,6 +1387,8 @@
     "@madarch/plugin-ui-page-tabs": ["@madarch/plugin-ui-page-tabs@workspace:plugins/ui/page-tabs"],
 
     "@madarch/plugin-ui-reading-content": ["@madarch/plugin-ui-reading-content@workspace:plugins/ui/reading-content"],
+
+    "@madarch/plugin-ui-sequence-view": ["@madarch/plugin-ui-sequence-view@workspace:plugins/ui/sequence-view"],
 
     "@madarch/plugin-ui-sheet": ["@madarch/plugin-ui-sheet@workspace:plugins/ui/sheet"],
 

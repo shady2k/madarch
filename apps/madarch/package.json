@@ -105,12 +105,4 @@
     "@madarch/plugin-ui-definition-list": "workspace:*",
     "@madarch/plugin-ui-evidence-panel": "workspace:*",
     "@madarch/plugin-ui-statement-link": "workspace:*",
-    "@madarch/plugin-ui-diagram-frame": "workspace:*",
-    "@madarch/plugin-runs": "workspace:*",
-    "@madarch/plugin-logs": "workspace:*",
-    "@madarch/plugin-sources": "workspace:*"
-  },
-  "scripts": {
-    "build:fill-worker": "sh ../../tools/fill-sandbox/build.sh"
-  }
-}
+    "@madarch/plugin-ui-sequence-view": "workspace:*",

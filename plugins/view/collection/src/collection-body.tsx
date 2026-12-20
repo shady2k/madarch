@@ -2,20 +2,23 @@ import { useMemo, useState, type ReactElement } from "react";
 import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
 import {
   buildFacets,
-  buildTableProps,
   filterRows,
   readFilter,
   writeFilter,
   type FilterState,
   type ResolvedCollection,
 } from "./use-collection.ts";
+import { ProjectionView } from "./projection-views.tsx";
+import type { Projection } from "./projection-state.ts";
 import { t } from "./messages.ts";
 
 export function CollectionBody({
   rows,
   target,
   context,
+  projection,
 }: {
+  readonly projection: Projection;
   readonly rows: readonly Record<string, unknown>[];
   readonly target: ResolvedCollection;
   readonly context: UiComponentContext;
@@ -37,7 +40,14 @@ export function CollectionBody({
         selected={filter.facets}
         onChange={onChange}
       />
-      <CollectionMatches context={context} target={target} matches={matches} total={rows.length} onChange={onChange} />
+      <CollectionMatches
+        context={context}
+        target={target}
+        matches={matches}
+        total={rows.length}
+        projection={projection}
+        onChange={onChange}
+      />
     </div>
   );
 }
@@ -48,14 +58,15 @@ function CollectionMatches({
   matches,
   total,
   onChange,
+  projection,
 }: {
+  readonly projection: Projection;
   readonly context: UiComponentContext;
   readonly target: ResolvedCollection;
   readonly matches: readonly Record<string, unknown>[];
   readonly total: number;
   readonly onChange: (next: FilterState) => void;
 }): ReactElement {
-  const Table = context.component("ui.table");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <>
@@ -63,7 +74,7 @@ function CollectionMatches({
         {t("shown-count", { shown: matches.length, total })}
       </p>
       {matches.length ? (
-        <Table {...buildTableProps(target, matches)} />
+        <ProjectionView context={context} target={target} projection={projection} rows={matches} />
       ) : (
         <div className="rounded-md border border-line p-4">
           <p className="text-small">{t("no-matches")}</p>

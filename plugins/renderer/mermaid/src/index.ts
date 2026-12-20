@@ -7,9 +7,7 @@ import { erdMermaid } from "./erd.ts";
 import { flowchartMermaid } from "./flowchart.ts";
 import { sequenceMermaid } from "./sequence.ts";
 import { bindDiagram } from "./bindings.ts";
-
 const METADATA = Object.freeze({ id: "mermaid", category: "renderer", format: "mermaid", engine: "mermaid" });
-
 function resolveSource(input: RenderInput): string {
   if (typeof input.source === "string") return input.source;
   if (input.erd) return erdMermaid(input.erd);
@@ -17,17 +15,14 @@ function resolveSource(input: RenderInput): string {
   if (input.nodes) return flowchartMermaid(input.nodes, input.edges ?? []);
   return "";
 }
-
 const STOPPED = { code: "RENDERER_STOPPED", message: "Mermaid renderer plugin is stopped" };
 const ABORTED = { code: "ABORTED", message: "Mermaid render aborted" };
 const EMPTY_SOURCE = { code: "EMPTY_SOURCE", message: "Mermaid source is empty" };
-
 function preflight(source: string, stopped: () => boolean, signal?: AbortSignal) {
   if (stopped()) return STOPPED;
   if (signal?.aborted) return ABORTED;
   return source.trim() ? undefined : EMPTY_SOURCE;
 }
-
 function failure(surface: RenderSurface, source: string, diagnostic: { code: string; message: string }): RenderOutput {
   return Object.freeze({
     format: "mermaid",
@@ -37,7 +32,6 @@ function failure(surface: RenderSurface, source: string, diagnostic: { code: str
     diagnostics: Object.freeze([Object.freeze({ severity: "error" as const, ...diagnostic })]),
   });
 }
-
 async function renderOne(input: RenderInput, stopped: () => boolean, signal?: AbortSignal): Promise<RenderOutput> {
   const surface = input.surface ?? "card";
   let source = "";
@@ -63,7 +57,6 @@ async function renderOne(input: RenderInput, stopped: () => boolean, signal?: Ab
     });
   }
 }
-
 export function createMermaid(): Plugin {
   return {
     manifest: {
@@ -86,13 +79,12 @@ export function createMermaid(): Plugin {
     },
   };
 }
-
 export const mermaidUi: UiToken = { name: "ui.renderer.mermaid", version: "1.0.0" };
 export function createMermaidUi() {
   return uiPlugin(mermaidUi, {
     slot: "renderer",
     version: "1.0.0",
     entry: new URL("./browser.ts", import.meta.url).pathname,
-    formats: ["mermaid"],
+    formats: ["mermaid", "mermaid-sequence"],
   });
 }

@@ -1,3 +1,6 @@
+import type { RenderInput } from "@madarch/contract-renderer";
+import { bindDiagram } from "./bindings.ts";
+import { sequenceMermaid } from "./sequence.ts";
 import DOMPurify from "dompurify";
 import mermaid from "mermaid";
 import type { UiSlots } from "@madarch/contract-ui";
@@ -10,37 +13,33 @@ mermaid.initialize({
   suppressErrorRendering: true,
   maxTextSize: 30000,
 });
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  content?: string,
-  className?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (content !== undefined) node.textContent = content;
-  if (className) node.className = className;
-  return node;
+function label(tag: "pre" | "summary" | "p", source: string): HTMLElement {
+  const el = document.createElement(tag);
+  el.textContent = source;
+  return el;
 }
-
-function diagram(source: string): HTMLElement {
-  const node = el("div", undefined, "diagram diagram-mermaid-browser");
-  node.append(el("pre", source));
-  void drawDiagram(node, source);
-  return node;
-}
-
-async function drawDiagram(node: HTMLElement, source: string): Promise<void> {
+async function drawDiagram(node: HTMLElement, source: string, sequence?: RenderInput["sequence"]): Promise<void> {
   try {
     const { svg } = await mermaid.render(`madarch-diagram-${String(++diagramId)}`, source);
-    const safe = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true }, RETURN_DOM_FRAGMENT: true });
-    const sourcePanel = el("details");
-    sourcePanel.append(el("summary", "Diagram source"), el("pre", source));
+    const safe = DOMPurify.sanitize(sequence ? bindDiagram(svg, { format: "mermaid", sequence }) : svg, {
+      USE_PROFILES: { svg: true, svgFilters: true },
+      RETURN_DOM_FRAGMENT: true,
+    });
+    const sourcePanel = document.createElement("details");
+    sourcePanel.append(label("summary", "Diagram source"), label("pre", source));
     node.replaceChildren(safe, sourcePanel);
   } catch {
-    node.prepend(el("p", "Diagram could not be rendered."));
+    node.prepend(label("p", "Diagram could not be rendered."));
   }
 }
-
-const render: UiSlots["renderer"] = (_format, source) => diagram(source);
-
+const render: UiSlots["renderer"] = (format, source) => {
+  const sequence =
+    format === "mermaid-sequence" ? (JSON.parse(source) as NonNullable<RenderInput["sequence"]>) : undefined;
+  const node = document.createElement("div");
+  node.className = "diagram diagram-mermaid-browser";
+  const code = sequence ? sequenceMermaid(sequence) : source;
+  node.append(label("pre", code));
+  void drawDiagram(node, code, sequence);
+  return node;
+};
 export default render;
