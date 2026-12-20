@@ -57,7 +57,14 @@ async function bootWorkspace(dir: string, permissions: string[], workspaceId = "
   const kernel = createKernel({
     plugins: [
       workspace.plugin,
-      createOperations({ host, providers: [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }] }),
+      createOperations({
+        host,
+        providers: [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }],
+        providerAvailability: (id) => {
+          const enabled = workspace.enabledPlugins(id);
+          return (owner) => (owner === "graph" ? Boolean(enabled?.has("graph")) : true);
+        },
+      }),
     ],
     grants: {
       workspace: { read: [], provide: [workspaceOperations.name] },
@@ -67,26 +74,36 @@ async function bootWorkspace(dir: string, permissions: string[], workspaceId = "
   await kernel.start();
   const call = <T>(name: string, input: unknown) =>
     kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
-  return { kernel, call };
+  return { kernel, call, workspace };
 }
 
 type WsEnv = Awaited<ReturnType<typeof bootWorkspace>>;
 
-async function verifyCreateAndValidation(env: WsEnv): Promise<void> {
+async function verifyTagsAndValidation(env: WsEnv): Promise<void> {
   assert.ok(!(await env.kernel.use(operations, (api) => api.list())).includes("workspace.update-settings"));
   const created = await env.call<{ value: { id: string; contentLanguage: string } }>("workspace.create", {
     id: "madarch",
     name: "madarch",
   });
   assert.equal(created.value.contentLanguage, "en");
-  const localized = await env.call<{ value: { id: string; contentLanguage: string } }>("workspace.create", {
-    id: "docs-ru",
-    name: "Docs RU",
-    contentLanguage: "ru-ru",
-  });
-  assert.equal(localized.value.contentLanguage, "ru-RU");
-  await assert.rejects(() => env.call("workspace.create", { name: "Bad", contentLanguage: "en_US" }));
-  await assert.rejects(() => env.call("workspace.update-settings", { contentLanguage: "bad tag" }));
+  const cases = [
+    ["docs-ru", "ru-ru", "ru-RU"],
+    ["docs-sr", "sr-latn-rs", "sr-Latn-RS"],
+    ["docs-priv", "X-Team-01", "x-team-01"],
+    ["docs-gf", "en-gb-oed", "en-GB-oed"],
+    ["docs-ext", "en-us-x-internal", "en-US-x-internal"],
+  ] as const;
+  for (const [id, raw, expected] of cases) {
+    const res = await env.call<{ value: { contentLanguage: string } }>("workspace.create", {
+      id,
+      name: id,
+      contentLanguage: raw,
+    });
+    assert.equal(res.value.contentLanguage, expected);
+  }
+  for (const tag of ["en_US", "bad tag", "x-", "en-u-a-b", "en-a-bbb-a-ccc", "sl-rozaj-rozaj"]) {
+    await assert.rejects(() => env.call("workspace.create", { name: "Bad", contentLanguage: tag }));
+  }
   await assert.rejects(() => env.call("workspace.update-settings", { contentLanguage: "en", extra: true }));
   await env.call("workspace.open", { workspaceId: "madarch" });
   await env.call("workspace.update-settings", { contentLanguage: "en-us" });
@@ -94,23 +111,22 @@ async function verifyCreateAndValidation(env: WsEnv): Promise<void> {
   assert.equal(current.workspace.contentLanguage, "en-US");
 }
 
-void test("workspace contentLanguage defaults to en, validates BCP 47, and persists across reloads", async () => {
+void test("workspace contentLanguage validates RFC 5646 BCP 47 tags and persists across reloads", async () => {
   const dir = makeTempDir("madarch-lang-");
   const env = await bootWorkspace(dir, ["workspace.read", "workspace.write"]);
   try {
-    await verifyCreateAndValidation(env);
+    await verifyTagsAndValidation(env);
   } finally {
     await env.kernel.stop();
   }
   const reopened = await bootWorkspace(dir, ["workspace.read", "workspace.write"], "madarch");
   try {
-    const current = await reopened.call<{ workspace: { contentLanguage: string } }>("workspace.current", {});
-    assert.equal(current.workspace.contentLanguage, "en-US");
-    await reopened.call("workspace.update-settings", { contentLanguage: "en" });
+    const cur = () => reopened.call<{ workspace: { contentLanguage: string } }>("workspace.current", {});
+    assert.equal((await cur()).workspace.contentLanguage, "en-US");
+    await reopened.call("workspace.update-settings", { contentLanguage: "x-team" });
     await reopened.call("workspace.open", { workspaceId: "docs-ru" });
     await reopened.call("workspace.open", { workspaceId: "madarch" });
-    const after = await reopened.call<{ workspace: { contentLanguage: string } }>("workspace.current", {});
-    assert.equal(after.workspace.contentLanguage, "en");
+    assert.equal((await cur()).workspace.contentLanguage, "x-team");
   } finally {
     await reopened.kernel.stop();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -128,15 +144,14 @@ void test("legacy workspaces default contentLanguage to en and preserve it on pl
   );
   const env = await bootWorkspace(dir, ["workspace.read", "workspace.write"], "madarch");
   try {
-    const before = await env.call<{ workspace: { contentLanguage: string } }>("workspace.current", {});
-    assert.equal(before.workspace.contentLanguage, "en");
+    const cur = await env.call<{ workspace: { contentLanguage: string } }>("workspace.current", {});
+    assert.equal(cur.workspace.contentLanguage, "en");
     await env.call("workspace.update-plugins", { disable: ["graph"] });
     const after = await env.call<{ workspace: { contentLanguage: string; plugins: string[] } }>(
       "workspace.current",
       {},
     );
-    assert.equal(after.workspace.contentLanguage, "en");
-    assert.deepEqual(after.workspace.plugins, []);
+    assert.deepEqual([after.workspace.contentLanguage, after.workspace.plugins], ["en", []]);
   } finally {
     await env.kernel.stop();
     fs.rmSync(dir, { recursive: true, force: true });

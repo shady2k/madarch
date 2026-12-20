@@ -26,6 +26,7 @@ export const schema = {
     },
   },
   key: ["identifier"],
+  legacyKey: ["name"],
   relations: {
     out: ["work-executor", "parent", "blocks", "hasPart", "work.depends-on"],
     in: [

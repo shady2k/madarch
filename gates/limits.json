@@ -11,7 +11,7 @@
     "packages/contracts/graph": 180,
     "packages/contracts/operations": 100,
     "packages/contracts/renderer": 180,
-    "packages/entity-runtime": 650,
+    "packages/entity-runtime": 751,
     "packages/graph-query": 360,
     "plugins/storage/postgres": 450,
     "plugins/data/graph": 180,

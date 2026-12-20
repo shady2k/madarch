@@ -1,5 +1,5 @@
 import { readState, slugify, uniqueId, writeLocked, writeState, type RawWorkspaceRecord } from "./file-state.ts";
-import { normalizeContentLanguage, readContentLanguage } from "./language.ts";
+import { normalizeContentLanguage, readContentLanguage, readStrictContentLanguage } from "./language.ts";
 
 export interface WorkspaceRecord {
   readonly id: string;
@@ -51,12 +51,15 @@ function dedupe(items: readonly string[]): readonly string[] {
   return Object.freeze(out);
 }
 
-const freezeRecord = (r: RawWorkspaceRecord): WorkspaceRecord =>
-  Object.freeze({
-    ...r,
-    contentLanguage: readContentLanguage(r.contentLanguage),
-    plugins: Object.freeze([...r.plugins]),
-  });
+function freezeRecord(r: RawWorkspaceRecord, strict: boolean): WorkspaceRecord {
+  if (!Array.isArray(r.plugins) || !r.plugins.every((p) => typeof p === "string")) {
+    throw new Error("Invalid workspace plugins");
+  }
+  const contentLanguage = strict
+    ? readStrictContentLanguage(r.contentLanguage)
+    : readContentLanguage(r.contentLanguage);
+  return Object.freeze({ ...r, contentLanguage, plugins: Object.freeze([...r.plugins]) });
+}
 
 function mergePlugins(current: readonly string[], update: UpdatePluginsInput): readonly string[] {
   const drop = new Set((update.disable ?? []).map((p) => p.trim()));
@@ -70,16 +73,19 @@ function createRecord(file: string, input: CreateWorkspaceInput, now: () => stri
   const id = input.id?.trim() ? input.id.trim() : uniqueId(slugify(name), state.workspaces);
   if (state.workspaces.some((w) => w.id === id)) throw new Error("Workspace already exists");
   const stamp = now();
-  const record = freezeRecord({
-    id,
-    name,
-    ...(input.template?.trim() ? { template: input.template.trim() } : {}),
-    contentLanguage: readContentLanguage(input.contentLanguage),
-    plugins: dedupe(input.plugins ?? []),
-    compositionVersion: 1,
-    createdAt: stamp,
-    updatedAt: stamp,
-  });
+  const record = freezeRecord(
+    {
+      id,
+      name,
+      ...(input.template?.trim() ? { template: input.template.trim() } : {}),
+      contentLanguage: readStrictContentLanguage(input.contentLanguage),
+      plugins: dedupe(input.plugins ?? []),
+      compositionVersion: 1,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+    true,
+  );
   state.workspaces.push(record);
   state.lastWorkspaceId = record.id;
   writeState(file, state);
@@ -90,9 +96,10 @@ function openRecord(file: string, workspaceId: string): WorkspaceRecord {
   const state = readState(file);
   const found = state.workspaces.find((w) => w.id === workspaceId);
   if (!found) throw new Error("Workspace not found");
-  state.lastWorkspaceId = found.id;
+  const record = freezeRecord(found, true);
+  state.lastWorkspaceId = record.id;
   writeState(file, state);
-  return freezeRecord(found);
+  return record;
 }
 
 function updateRecord(file: string, workspaceId: string, change: PluginUpdate, now: () => string): WorkspaceRecord {
@@ -100,20 +107,20 @@ function updateRecord(file: string, workspaceId: string, change: PluginUpdate, n
   const idx = state.workspaces.findIndex((w) => w.id === workspaceId);
   const current = idx >= 0 ? state.workspaces[idx] : undefined;
   if (!current) throw new Error("Workspace not found");
-  const update = typeof change === "function" ? change(freezeRecord(current)) : change;
+  const update = typeof change === "function" ? change(freezeRecord(current, false)) : change;
   const { template, ...rest } = current;
   const nextTemplate = update.template === null ? undefined : (update.template ?? template);
-  const updated = freezeRecord({
+  const nextRaw: RawWorkspaceRecord = {
     ...rest,
-    contentLanguage: readContentLanguage(current.contentLanguage),
+    contentLanguage: current.contentLanguage === undefined ? readContentLanguage(undefined) : current.contentLanguage,
     compositionVersion: 1,
     ...(nextTemplate ? { template: nextTemplate } : {}),
     plugins: mergePlugins(current.plugins, update),
     updatedAt: now(),
-  });
-  state.workspaces[idx] = updated;
+  };
+  state.workspaces[idx] = nextRaw;
   writeState(file, state);
-  return updated;
+  return freezeRecord(nextRaw, false);
 }
 
 function updateSettingsRecord(
@@ -126,11 +133,10 @@ function updateSettingsRecord(
   const idx = state.workspaces.findIndex((w) => w.id === workspaceId);
   const current = idx >= 0 ? state.workspaces[idx] : undefined;
   if (!current) throw new Error("Workspace not found");
-  const updated = freezeRecord({
-    ...current,
-    contentLanguage: normalizeContentLanguage(update.contentLanguage),
-    updatedAt: now(),
-  });
+  const updated = freezeRecord(
+    { ...current, contentLanguage: normalizeContentLanguage(update.contentLanguage), updatedAt: now() },
+    true,
+  );
   state.workspaces[idx] = updated;
   writeState(file, state);
   return updated;
@@ -141,10 +147,10 @@ export function createWorkspaceStore(
   now: () => string = () => new Date().toISOString(),
 ): WorkspaceStore {
   return {
-    list: () => Object.freeze(readState(stateFile).workspaces.map(freezeRecord)),
+    list: () => Object.freeze(readState(stateFile).workspaces.map((w) => freezeRecord(w, false))),
     get: (id) => {
       const found = readState(stateFile).workspaces.find((w) => w.id === id);
-      return found ? freezeRecord(found) : undefined;
+      return found ? freezeRecord(found, false) : undefined;
     },
     lastWorkspaceId: () => {
       const state = readState(stateFile);
