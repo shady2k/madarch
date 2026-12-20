@@ -68,7 +68,7 @@ const UI_PRIM_NPM = {
 };
 
 export function startPluginSpecs(api: string, co: string, ui: string) {
-  const ws = "createWorkspace,createWorkspaceStore,workspaceOperations";
+  const ws = "createWorkspace,workspaceOperations";
   const mp = "createMarketplace,marketplaceOperations";
   return [
     ["packages/ui-primitives", "@madarch/ui-primitives", UI_PRIM_SYMS, "", UI_PRIM_NPM],

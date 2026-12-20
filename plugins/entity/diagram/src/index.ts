@@ -3,9 +3,7 @@ import type { OperationContext, OperationProvider } from "@madarch/contract-oper
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildProvider } from "./ops.ts";
 import type { EntityRuntime } from "./store.ts";
-
 export const entityDiagram: ServiceToken<OperationProvider> = { name: "entity.diagram.v1" };
-
 interface EntityPluginOptions {
   readonly resolveScope: (context: OperationContext) => Scope;
   readonly maxPages?: number;

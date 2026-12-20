@@ -1,6 +1,5 @@
 import type { OperationScope, Principal } from "@madarch/contract-operations";
-import type { CompiledOperation, OperationTable } from "./registry.ts";
-
+import type { OperationTable } from "./registry.ts";
 export interface HostAccess {
   readonly principal: Principal;
   readonly workspaceId: string;
@@ -25,7 +24,6 @@ export const ERR_STOPPED = "Operations registry stopped";
 const ERR_ABORTED = "Aborted";
 export const ERR_INVALID_INPUT = "Invalid input";
 export const ERR_FAILED = "Operation failed";
-
 export function assertActive(state: GenerationState): void {
   if (state.stopped || state.pluginSignal.aborted) throw new Error(ERR_STOPPED);
 }
@@ -45,15 +43,6 @@ export function readAuthorized(host: Host, permission: string, scope: OperationS
   if (access.signal.aborted || !hasIdentity(access, scope) || !access.permissions.includes(permission))
     throw new Error(ERR_NOT_FOUND);
   return access;
-}
-export function isVisible(host: Host, state: GenerationState, entry: CompiledOperation): boolean {
-  assertActive(state);
-  try {
-    readAuthorized(host, entry.permission, entry.scope);
-    return true;
-  } catch {
-    return false;
-  }
 }
 function matchesChange(access: HostAccess, scope: OperationScope, change?: AccessChange): boolean {
   if (!change) return true;

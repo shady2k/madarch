@@ -9,5 +9,8 @@
     "@madarch/plugin-api": "workspace:*",
     "@madarch/contract-operations": "workspace:*",
     "commander": "14.0.2"
+  },
+  "madarch": {
+    "id": "cli"
   }
 }

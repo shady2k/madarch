@@ -11,5 +11,8 @@
     "@madarch/contract-operations": "workspace:*",
     "@madarch/graph-query": "workspace:*",
     "zod": "4.6.7"
+  },
+  "madarch": {
+    "id": "graph-operations"
   }
 }

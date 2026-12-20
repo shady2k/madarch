@@ -12,6 +12,7 @@ export interface CatalogItem {
   readonly source: string;
   readonly builtin: boolean;
   readonly plugins?: readonly string[];
+  readonly requires?: readonly string[];
 }
 
 export interface ExternalSource {
@@ -28,14 +29,20 @@ interface CatalogSnapshot {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, fallback = ""): string => (typeof v === "string" && v.trim() ? v.trim() : fallback);
 
-function strList(value: unknown): readonly string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const out: string[] = [];
-  for (const item of value) {
-    if (typeof item !== "string" || !item.trim()) return undefined;
-    out.push(item.trim());
+function members(value: unknown, field: string): readonly string[] {
+  if (!Array.isArray(value) || value.some((item: unknown) => typeof item !== "string" || !item.trim()))
+    throw new Error(`Invalid catalog ${field}`);
+  const ids = (value as string[]).map((item) => item.trim());
+  if (new Set(ids).size !== ids.length) throw new Error(`Duplicate catalog ${field}`);
+  return Object.freeze(ids);
+}
+
+export function assertUniqueCatalog(items: readonly CatalogItem[]): void {
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (seen.has(item.id)) throw new Error(`Duplicate catalog ID: ${item.id}`);
+    seen.add(item.id);
   }
-  return Object.freeze(out);
 }
 
 function toTitle(slug: string): string {
@@ -46,13 +53,21 @@ function toTitle(slug: string): string {
     .join(" ");
 }
 
+function catalogId(value: unknown, label: string): string {
+  const id = str(value);
+  if (!id) throw new Error(`Missing catalog ID: ${label}`);
+  return id;
+}
+
 function buildBuiltinItem(raw: Record<string, unknown>, category: string, dirName: string): CatalogItem {
   const meta = isRecord(raw.madarch) ? raw.madarch : {};
   const kind = category === "preset" || meta.kind === "template" ? "template" : "plugin";
-  const plugins = strList(meta.plugins);
+  const id = catalogId(meta.id, `${category}/${dirName}`);
+  const plugins = kind === "template" ? members(meta.plugins, "plugins") : undefined;
+  const requires = meta.requires === undefined ? undefined : members(meta.requires, "requires");
   const description = str(meta.description, str(raw.description, `${toTitle(category)} ${dirName}`));
   return Object.freeze({
-    id: str(meta.id, dirName),
+    id,
     packageName: str(raw.name, `@madarch/plugin-${dirName}`),
     title: str(meta.title, toTitle(dirName)),
     description,
@@ -61,13 +76,15 @@ function buildBuiltinItem(raw: Record<string, unknown>, category: string, dirNam
     source: "builtin",
     builtin: true,
     ...(plugins ? { plugins } : {}),
+    ...(requires ? { requires } : {}),
   });
 }
 
 function readPackageItem(pkgFile: string, category: string, dirName: string): CatalogItem | undefined {
   if (!fs.existsSync(pkgFile)) return undefined;
   const raw = JSON.parse(fs.readFileSync(pkgFile, "utf8")) as unknown;
-  return isRecord(raw) ? buildBuiltinItem(raw, category, dirName) : undefined;
+  if (!isRecord(raw)) throw new Error(`Invalid catalog manifest: ${pkgFile}`);
+  return buildBuiltinItem(raw, category, dirName);
 }
 
 function listSubdirs(dir: string): string[] {
@@ -91,6 +108,7 @@ export function readBuiltinCatalog(pluginsRoot: string): CatalogSnapshot {
       else plugins.push(item);
     }
   }
+  assertUniqueCatalog([...templates, ...plugins]);
   return Object.freeze({ templates: Object.freeze(templates), plugins: Object.freeze(plugins) });
 }
 
@@ -98,7 +116,8 @@ function parseExternalItem(raw: unknown, kind: "template" | "plugin", sourceId: 
   if (!isRecord(raw)) throw new Error("Invalid catalog item");
   const id = str(raw.id);
   if (!id) throw new Error("Invalid catalog item");
-  const plugins = strList(raw.plugins);
+  const plugins = kind === "template" ? members(raw.plugins, "plugins") : undefined;
+  const requires = raw.requires === undefined ? undefined : members(raw.requires, "requires");
   const defaultCategory = kind === "template" ? "preset" : "external";
   return Object.freeze({
     id,
@@ -110,6 +129,7 @@ function parseExternalItem(raw: unknown, kind: "template" | "plugin", sourceId: 
     source: sourceId,
     builtin: false,
     ...(plugins ? { plugins } : {}),
+    ...(requires ? { requires } : {}),
   });
 }
 

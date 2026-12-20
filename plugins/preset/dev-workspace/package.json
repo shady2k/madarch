@@ -9,5 +9,18 @@
     "@madarch/contract-graph": "workspace:*",
     "@madarch/contract-operations": "workspace:*",
     "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "dev-workspace",
+    "requires": [
+      "graph"
+    ],
+    "plugins": [
+      "graph",
+      "task",
+      "adr",
+      "diagram",
+      "component"
+    ]
   }
 }

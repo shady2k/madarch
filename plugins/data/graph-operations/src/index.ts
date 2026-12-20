@@ -5,16 +5,13 @@ import type { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { progressiveReads, snapshotOf } from "@madarch/graph-query";
 import { DEFAULT_KINDS, makeApplySchema, readSchema } from "./schemas.ts";
-
 export const graphOperations: ServiceToken<OperationProvider> = { name: "graph.operations.v1" };
-
 interface GraphOperationsOptions {
   readonly resolveScope: (context: OperationContext) => Scope;
   readonly onAccessChange: (listener: (change?: CursorChange) => void) => () => void;
   readonly allowedKinds?: readonly string[];
   readonly maxCursors?: number;
 }
-
 interface OpRuntime {
   readonly backend: Graph;
   readonly cursors: CursorStore;

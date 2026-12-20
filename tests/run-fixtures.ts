@@ -1,3 +1,4 @@
+import { runWorkspacePolicyFixtures } from "./workspace-policy.fixtures.ts";
 import { runAppsBoundaryFixtures } from "./apps-boundary.fixtures.ts";
 import { runG1ToG4Fixtures } from "./g1-g4.fixtures.ts";
 import { runG5AndG6Fixtures } from "./g5-g6.fixtures.ts";
@@ -13,3 +14,5 @@ console.log(
 );
 
 runAppsBoundaryFixtures();
+
+runWorkspacePolicyFixtures();

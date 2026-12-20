@@ -7,5 +7,11 @@
   },
   "dependencies": {
     "@madarch/entity-runtime": "workspace:*"
+  },
+  "madarch": {
+    "id": "database",
+    "requires": [
+      "graph"
+    ]
   }
 }

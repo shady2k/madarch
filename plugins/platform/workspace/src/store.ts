@@ -8,6 +8,7 @@ export interface WorkspaceRecord {
   readonly plugins: readonly string[];
   readonly createdAt: string;
   readonly updatedAt: string;
+  readonly compositionVersion?: 1;
 }
 
 export interface CreateWorkspaceInput {
@@ -20,7 +21,7 @@ export interface CreateWorkspaceInput {
 export interface UpdatePluginsInput {
   readonly enable?: readonly string[];
   readonly disable?: readonly string[];
-  readonly template?: string;
+  readonly template?: string | null;
 }
 
 export interface WorkspaceStore {
@@ -29,8 +30,10 @@ export interface WorkspaceStore {
   lastWorkspaceId(): string | null;
   create(input: CreateWorkspaceInput): WorkspaceRecord;
   open(workspaceId: string): WorkspaceRecord;
-  updatePlugins(workspaceId: string, update: UpdatePluginsInput): WorkspaceRecord;
+  updatePlugins(workspaceId: string, update: PluginUpdate): WorkspaceRecord;
 }
+
+type PluginUpdate = UpdatePluginsInput | ((current: WorkspaceRecord) => UpdatePluginsInput);
 
 interface DiskState {
   lastWorkspaceId: string | null;
@@ -102,6 +105,7 @@ function createRecord(file: string, input: CreateWorkspaceInput, now: () => stri
     name,
     ...(input.template?.trim() ? { template: input.template.trim() } : {}),
     plugins: dedupe(input.plugins ?? []),
+    compositionVersion: 1,
     createdAt: stamp,
     updatedAt: stamp,
   });
@@ -120,19 +124,17 @@ function openRecord(file: string, workspaceId: string): WorkspaceRecord {
   return freezeRecord(found);
 }
 
-function updateRecord(
-  file: string,
-  workspaceId: string,
-  update: UpdatePluginsInput,
-  now: () => string,
-): WorkspaceRecord {
+function updateRecord(file: string, workspaceId: string, change: PluginUpdate, now: () => string): WorkspaceRecord {
   const state = readState(file);
   const idx = state.workspaces.findIndex((w) => w.id === workspaceId);
   const current = idx >= 0 ? state.workspaces[idx] : undefined;
   if (!current) throw new Error("Workspace not found");
-  const nextTemplate = update.template?.trim() || current.template;
+  const update = typeof change === "function" ? change(freezeRecord(current)) : change;
+  const { template, ...rest } = current;
+  const nextTemplate = update.template === null ? undefined : (update.template ?? template);
   const updated = freezeRecord({
-    ...current,
+    ...rest,
+    compositionVersion: 1,
     ...(nextTemplate ? { template: nextTemplate } : {}),
     plugins: mergePlugins(current.plugins, update),
     updatedAt: now(),
@@ -140,6 +142,18 @@ function updateRecord(
   state.workspaces[idx] = updated;
   writeState(file, state);
   return updated;
+}
+
+function writeLocked<T>(file: string, write: () => T): T {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const lock = `${file}.lock`;
+  // Exclusive creation makes a competing process fail before reading the state to update.
+  fs.mkdirSync(lock);
+  try {
+    return write();
+  } finally {
+    fs.rmdirSync(lock);
+  }
 }
 
 export function createWorkspaceStore(
@@ -158,8 +172,9 @@ export function createWorkspaceStore(
         ? state.lastWorkspaceId
         : null;
     },
-    create: (input) => createRecord(stateFile, input, now),
-    open: (workspaceId) => openRecord(stateFile, workspaceId),
-    updatePlugins: (workspaceId, update) => updateRecord(stateFile, workspaceId, update, now),
+    create: (input) => writeLocked(stateFile, () => createRecord(stateFile, input, now)),
+    open: (workspaceId) => writeLocked(stateFile, () => openRecord(stateFile, workspaceId)),
+    updatePlugins: (workspaceId, update) =>
+      writeLocked(stateFile, () => updateRecord(stateFile, workspaceId, update, now)),
   };
 }

@@ -4,7 +4,6 @@ import type { OperationProvider } from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildFillProvider } from "./operations.ts";
 import { createFillService } from "./orchestrator.ts";
-
 export const fillOperations: ServiceToken<OperationProvider> = { name: "fill.operations.v1" };
 
 interface FillOptions {

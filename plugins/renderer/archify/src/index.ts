@@ -6,19 +6,16 @@ import type { RenderInput, RenderOutput, Renderer, RendererMetadata } from "@mad
 import { buildArchitectureDocument, buildErdDocument } from "./document.ts";
 import { renderArchifyDocument } from "./engine.ts";
 import { graphReaderToken, readGraphSnapshot, type GraphReader } from "./graph-source.ts";
-
 const METADATA: RendererMetadata = Object.freeze({
   id: "archify",
   category: "renderer",
   format: "archify",
   engine: "archify",
 });
-
 interface ArchifySources {
   readonly getGraph: () => GraphReader | undefined;
   readonly getOps: () => Operations | undefined;
 }
-
 function errorOutput(surface: "card" | "markdown", source: string, code: string, message: string): RenderOutput {
   return Object.freeze({
     format: "archify" as const,

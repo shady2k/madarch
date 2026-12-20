@@ -1,3 +1,4 @@
+import { createWorkspaceStore } from "../plugins/platform/workspace/src/store.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,7 +7,7 @@ import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { createWorkspace, createWorkspaceStore, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
+import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
 import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -45,21 +46,21 @@ function makeHost(permissions: string[], workspaceId = "") {
 }
 
 function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<typeof makeHost>) {
-  const store = createWorkspaceStore(path.join(dir, "workspaces.json"));
+  const stateFile = path.join(dir, "workspaces.json");
+  const store = createWorkspaceStore(stateFile);
+  const marketplace = createMarketplace({ pluginsRoot, sourcesFile: path.join(dir, "sources.json") });
+  const workspace = createWorkspace({
+    stateFile,
+    catalog: marketplace,
+    available: new Set(["graph", "task", "adr", "diagram", "component", "dev-workspace"]),
+    onActiveChange: (ws) => {
+      host.setWorkspace(ws.id);
+    },
+  });
   const kernel = createKernel({
     plugins: [
-      createWorkspace({
-        store,
-        onActiveChange: (ws) => {
-          host.setWorkspace(ws.id);
-        },
-      }),
-      createMarketplace({
-        pluginsRoot,
-        sourcesFile: path.join(dir, "sources.json"),
-        onEnable: (wsId, item) =>
-          store.updatePlugins(wsId, { enable: item.plugins ? [...item.plugins, item.id] : [item.id] }).plugins,
-      }),
+      workspace.plugin,
+      marketplace.plugin,
       createOperations({
         host,
         providers: [
@@ -134,11 +135,14 @@ function writePoisonCatalog(dir: string) {
   fs.mkdirSync(path.join(pluginsRoot, "entity", "poison", "src"), { recursive: true });
   fs.writeFileSync(
     path.join(pluginsRoot, "preset", "starter", "package.json"),
-    JSON.stringify({ name: "@madarch/plugin-starter", madarch: { title: "Starter", plugins: ["poison"] } }),
+    JSON.stringify({
+      name: "@madarch/plugin-starter",
+      madarch: { id: "starter", title: "Starter", plugins: ["poison"] },
+    }),
   );
   fs.writeFileSync(
     path.join(pluginsRoot, "entity", "poison", "package.json"),
-    JSON.stringify({ name: "@madarch/plugin-poison", description: "Disabled plugin" }),
+    JSON.stringify({ name: "@madarch/plugin-poison", madarch: { id: "poison" } }),
   );
   fs.writeFileSync(
     path.join(pluginsRoot, "entity", "poison", "src", "index.ts"),
@@ -177,18 +181,37 @@ void test("marketplace reads metadata without executing disabled plugin code and
       );
       assert.equal(fs.existsSync(poisonFile), false);
       await ops.invoke("marketplace.add-source", { id: "community", url: extIndex, label: "Community" });
-      const withExt = (await ops.invoke("marketplace.list", {})) as {
-        templates: { id: string }[];
-        plugins: { id: string }[];
-      };
-      assert.ok(
-        withExt.templates.some((t) => t.id === "ext-tpl") && withExt.plugins.some((p) => p.id === "ext-plugin"),
-      );
+      assert.ok(JSON.stringify(await ops.invoke("marketplace.list", {})).includes("ext-plugin"));
       const ws = store.create({ name: "Catalog Space" });
       host.setWorkspace(ws.id);
-      await ops.invoke("marketplace.enable", { id: "starter", kind: "template" });
-      assert.ok(store.get(ws.id)?.plugins.includes("starter"));
+      await assert.rejects(ops.invoke("workspace.update-plugins", { template: "starter" }), /Operation failed/);
+      await assert.rejects(ops.invoke("workspace.update-plugins", { enable: ["ext-plugin"] }), /Operation failed/);
+      assert.deepEqual(store.get(ws.id)?.plugins, []);
+      fs.writeFileSync(extIndex, JSON.stringify({ plugins: [{ id: "poison" }] }));
+      await assert.rejects(ops.invoke("marketplace.list", { kind: "templates" }), /Operation failed/);
+      await assert.rejects(ops.invoke("workspace.update-plugins", { enable: ["poison"] }), /Operation failed/);
+      assert.deepEqual(store.get(ws.id)?.plugins, []);
       assert.equal(fs.existsSync(poisonFile), false);
+    });
+  } finally {
+    await kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("marketplace grants cannot change workspace settings", async () => {
+  const dir = makeTempDir("madarch-grants-");
+  const { pluginsRoot } = writePoisonCatalog(dir);
+  const host = makeHost(["marketplace.read", "marketplace.write"], "private");
+  const { kernel, store } = makeStartKernel(dir, pluginsRoot, host);
+  store.create({ id: "private", name: "Private" });
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      assert.ok(ops.list().includes("marketplace.list"));
+      await assert.rejects(ops.invoke("marketplace.enable", { id: "starter" }), /Operation not found/);
+      await assert.rejects(ops.invoke("workspace.update-plugins", { template: "starter" }), /Operation not found/);
+      assert.deepEqual(store.get("private")?.plugins, []);
     });
   } finally {
     await kernel.stop();

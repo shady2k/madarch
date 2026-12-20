@@ -1,8 +1,8 @@
+import { parseEmpty, parseCreate, parseOpen, parseUpdatePlugins } from "./input.ts";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
-import type { WorkspaceRecord, WorkspaceStore } from "./store.ts";
-
-export { createWorkspaceStore } from "./store.ts";
+import { resolveComposition, selectedPlugins, type WorkspaceCatalog } from "./composition.ts";
+import { createWorkspaceStore, type WorkspaceRecord, type WorkspaceStore } from "./store.ts";
 
 export const workspaceOperations: ServiceToken<OperationProvider> = {
   name: "operations.provider.workspace.v1",
@@ -10,50 +10,9 @@ export const workspaceOperations: ServiceToken<OperationProvider> = {
 
 interface WorkspaceOptions {
   readonly store: WorkspaceStore;
+  readonly catalog: WorkspaceCatalog;
+  readonly available: ReadonlySet<string>;
   readonly onActiveChange?: (workspace: WorkspaceRecord) => void;
-}
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const optStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
-
-function parseEmpty(input: unknown): Record<string, never> {
-  if (input === undefined || (isRecord(input) && Object.keys(input).length === 0)) return {};
-  throw new Error("Expected empty object");
-}
-
-function parseStringList(value: unknown, field: string): readonly string[] | undefined {
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value)) throw new Error(`Invalid ${field}`);
-  const out: string[] = [];
-  for (const item of value) {
-    if (typeof item !== "string" || !item.trim()) throw new Error(`Invalid ${field}`);
-    out.push(item.trim());
-  }
-  return out;
-}
-
-function parseCreate(input: unknown) {
-  if (!isRecord(input)) throw new Error("Invalid name");
-  const name = optStr(input.name);
-  if (!name) throw new Error("Invalid name");
-  const id = optStr(input.id);
-  const template = optStr(input.template);
-  const plugins = parseStringList(input.plugins, "plugins");
-  return { name, ...(id ? { id } : {}), ...(template ? { template } : {}), ...(plugins ? { plugins } : {}) };
-}
-
-function parseOpen(input: unknown): { readonly workspaceId: string } {
-  const workspaceId = isRecord(input) ? optStr(input.workspaceId) : undefined;
-  if (!workspaceId) throw new Error("Invalid workspaceId");
-  return { workspaceId };
-}
-
-function parseUpdatePlugins(input: unknown) {
-  if (!isRecord(input)) throw new Error("Expected object");
-  const enable = parseStringList(input.enable, "enable");
-  const disable = parseStringList(input.disable, "disable");
-  const template = optStr(input.template);
-  return { ...(enable ? { enable } : {}), ...(disable ? { disable } : {}), ...(template ? { template } : {}) };
 }
 
 function readOps(store: WorkspaceStore): readonly OperationSpec[] {
@@ -80,7 +39,7 @@ function readOps(store: WorkspaceStore): readonly OperationSpec[] {
   ];
 }
 
-function createOp({ store, onActiveChange }: WorkspaceOptions): OperationSpec {
+function createOp({ store, catalog, available, onActiveChange }: WorkspaceOptions): OperationSpec {
   return {
     name: "workspace.create",
     description: "Create a workspace, remember it on disk, and open it",
@@ -90,15 +49,24 @@ function createOp({ store, onActiveChange }: WorkspaceOptions): OperationSpec {
     inputSchema: { parse: parseCreate },
     inputDescription: "Object with name and optional id, template, plugins",
     inputExample: { name: "My Space", template: "dev-workspace" },
-    handler: (input) => {
-      const record = store.create(input as ReturnType<typeof parseCreate>);
+    handler: async (input, ctx) => {
+      const request = input as ReturnType<typeof parseCreate>;
+      const selection =
+        request.template || request.plugins?.length
+          ? resolveComposition(await catalog.catalog(ctx.signal), available, [], {
+              ...(request.template ? { template: request.template } : {}),
+              ...(request.plugins ? { enable: request.plugins } : {}),
+            })
+          : { enable: [] };
+      ctx.signal.throwIfAborted();
+      const record = store.create({ ...request, plugins: selection.enable ?? [] });
       onActiveChange?.(record);
-      return Promise.resolve({ outcome: "committed" as const, value: record });
+      return { outcome: "committed" as const, value: record };
     },
   };
 }
 
-function openOp({ store, onActiveChange }: WorkspaceOptions): OperationSpec {
+function openOp({ store, catalog, onActiveChange }: WorkspaceOptions): OperationSpec {
   return {
     name: "workspace.open",
     description: "Open an existing workspace and remember it as last opened",
@@ -108,15 +76,17 @@ function openOp({ store, onActiveChange }: WorkspaceOptions): OperationSpec {
     inputSchema: { parse: parseOpen },
     inputDescription: "Object with workspaceId",
     inputExample: { workspaceId: "my-space" },
-    handler: (input) => {
+    handler: async (input, ctx) => {
+      await catalog.catalog(ctx.signal);
+      ctx.signal.throwIfAborted();
       const record = store.open((input as ReturnType<typeof parseOpen>).workspaceId);
       onActiveChange?.(record);
-      return Promise.resolve({ outcome: "committed" as const, value: record });
+      return { outcome: "committed" as const, value: record };
     },
   };
 }
 
-function updatePluginsOp(store: WorkspaceStore): OperationSpec {
+function updatePluginsOp({ store, catalog, available, onActiveChange }: WorkspaceOptions): OperationSpec {
   return {
     name: "workspace.update-plugins",
     description: "Enable or disable plugins and template in the current workspace",
@@ -124,9 +94,20 @@ function updatePluginsOp(store: WorkspaceStore): OperationSpec {
     scope: "workspace",
     mode: "write",
     inputSchema: { parse: parseUpdatePlugins },
-    handler: (input, ctx) => {
-      const record = store.updatePlugins(ctx.workspaceId, input as ReturnType<typeof parseUpdatePlugins>);
-      return Promise.resolve({ outcome: "committed" as const, value: record });
+    handler: async (input, ctx) => {
+      const snapshot = await catalog.catalog(ctx.signal);
+      ctx.signal.throwIfAborted();
+      const record = store.updatePlugins(ctx.workspaceId, (current) =>
+        resolveComposition(
+          snapshot,
+          available,
+          selectedPlugins(current, catalog),
+          input as ReturnType<typeof parseUpdatePlugins>,
+          current.template,
+        ),
+      );
+      onActiveChange?.(record);
+      return { outcome: "committed" as const, value: record };
     },
   };
 }
@@ -134,10 +115,10 @@ function updatePluginsOp(store: WorkspaceStore): OperationSpec {
 const writeOps = (options: WorkspaceOptions): readonly OperationSpec[] => [
   createOp(options),
   openOp(options),
-  updatePluginsOp(options.store),
+  updatePluginsOp(options),
 ];
 
-export function createWorkspace(options: WorkspaceOptions): Plugin {
+function workspacePlugin(options: WorkspaceOptions): Plugin {
   return {
     manifest: {
       id: "workspace",
@@ -148,6 +129,18 @@ export function createWorkspace(options: WorkspaceOptions): Plugin {
     setup(ctx) {
       const operations = [...readOps(options.store), ...writeOps(options)];
       ctx.provide(workspaceOperations, Object.freeze({ owner: "workspace", prefix: "workspace", operations }));
+    },
+  };
+}
+
+export function createWorkspace(options: Omit<WorkspaceOptions, "store"> & { readonly stateFile: string }) {
+  const store = createWorkspaceStore(options.stateFile);
+  return {
+    plugin: workspacePlugin({ ...options, store }),
+    lastWorkspaceId: () => store.lastWorkspaceId(),
+    enabledPlugins: (workspaceId: string) => {
+      const record = workspaceId ? store.get(workspaceId) : undefined;
+      return record ? new Set(selectedPlugins(record, options.catalog)) : undefined;
     },
   };
 }
