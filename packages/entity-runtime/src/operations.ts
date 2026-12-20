@@ -58,7 +58,7 @@ const update =
     if (!cur) throw new Error("Entity not found");
     const { fields, prov } = S.splitProvenance(S.record(i["patch"]), s);
     const meta = { updatedAt: rt.now(), updatedBy: c.principal.id, version: Number(cur["version"]) + 1 };
-    const next = { ...cur, ...S.validateFields(s, fields, true), ...prov, ...meta };
+    const next: typeof cur = { ...cur, ...S.validateFields(s, fields, true), ...prov, ...meta };
     const entity = { ...next, title: S.string(next[s.titleField]) };
     return apply(rt.graph, a, S.string(i["requestId"]), [{ kind: "node", value: entity }], { entity });
   };
