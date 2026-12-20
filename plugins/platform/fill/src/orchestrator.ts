@@ -5,7 +5,11 @@ import { runAgentFill, type AgentRt } from "./agent.ts";
 import { applyEntity, applyRelation, makeTracker, note, type RunState, type WriteTracker } from "./executor.ts";
 import * as P from "./plan.ts";
 type ResolveSrc = (source: F.FillSource, signal: AbortSignal, consumers: readonly string[]) => Promise<SourceSnapshot>;
-type FillRt = AgentRt & { producers: readonly P.AnyProducer[]; lifecycle: AbortSignal; resolveSource?: ResolveSrc };
+type FillRt = AgentRt & {
+  producers: readonly P.AnyProducer[];
+  lifecycle: AbortSignal;
+  resolveSource?: ResolveSrc | undefined;
+};
 type Acc = { nodes: number; edges: number; sha: string; unknown: boolean; cancelled: boolean };
 const pSig = (b: AbortSignal, ms?: number) =>
   ms !== undefined && Number.isFinite(ms) && ms > 0 ? AbortSignal.any([b, AbortSignal.timeout(ms)]) : b;
