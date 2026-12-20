@@ -120,16 +120,9 @@ export function addCodeContents(ctx: BuildCtx, rel: string, fileRef: string, tex
     const target = resolveRelativeImport(rel, imp.specifier, ctx.fileSet);
     const targetRef = target ? ctx.fileRefs.get(target) : undefined;
     if (!targetRef) continue;
-    addRelation(
-      ctx,
-      "imports",
-      fileRef,
-      ctx.kinds.file,
-      targetRef,
-      ctx.kinds.file,
-      evFor(ctx, rel, imp.line, imp.line, digest),
-      imp.specifier,
-    );
+    const fileKind = ctx.kinds.file;
+    const evidence = evFor(ctx, rel, imp.line, imp.line, digest);
+    addRelation(ctx, "imports", fileRef, fileKind, targetRef, fileKind, evidence, imp.specifier);
   }
 }
 

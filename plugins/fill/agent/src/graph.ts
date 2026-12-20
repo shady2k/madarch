@@ -61,12 +61,16 @@ const positiveLine = (line: unknown): line is number =>
 const quoted = (row: Row, lineEnd: number): row is Row & { text: string } =>
   row.status === "found" && row.lineEnd === lineEnd && nonempty(row.text);
 
-function reference(node: Row, input: FillProducerInput) {
+function sourceLocation(node: Row) {
   const evidence = record(node.evidence);
   const fields = record(node.fields);
-  const { source, commitSha } = evidence;
   const path = evidence.path ?? fields.path;
   const sourceLineStart = fields.sourceLineStart ?? evidence.lineStart;
+  return { path, sourceLineStart, source: evidence.source, commitSha: evidence.commitSha };
+}
+
+function reference(node: Row, input: FillProducerInput) {
+  const { path, sourceLineStart, source, commitSha } = sourceLocation(node);
   if (!nonempty(path) || !nonempty(commitSha) || !nonempty(source) || source !== sourceName(input)) return undefined;
   if (!matchesRevision(commitSha, input.source.commitSha) || !positiveLine(sourceLineStart)) return undefined;
   return { source, path, commitSha, offset: sourceLineStart - 1 };
