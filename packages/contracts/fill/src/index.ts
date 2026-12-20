@@ -4,15 +4,18 @@ export type FillMode = "deterministic" | "agent";
 export type FillCoverage = "full" | "gaps";
 export type FillOutcome = "committed" | "rolled_back" | "unknown";
 type Row = Readonly<Record<string, unknown>>;
+type Ss = readonly string[];
 type Status = "completed" | "partial" | "failed" | "cancelled";
+type Ks = { readonly availableKinds: Ss; readonly disabledKinds: Ss };
+type Ev = { readonly evidence: FillEvidence; readonly validFrom: string };
 export interface FillSource {
   readonly kind: "git-repo" | "directory";
   readonly path: string;
   readonly revision?: string;
   readonly commitSha?: string;
   readonly repository?: string;
-  readonly include?: readonly string[];
-  readonly exclude?: readonly string[];
+  readonly include?: Ss;
+  readonly exclude?: Ss;
 }
 export type FillEvidence = {
   readonly source: string;
@@ -26,7 +29,7 @@ export type FillEvidence = {
 export type FillBudget = { readonly maxTurns?: number; readonly maxTokens?: number; readonly timeoutMs?: number };
 export type FillScope = { readonly graphId: string; readonly subject: string; readonly revision: string };
 export type FillOwnerRef = { readonly ref: string; readonly kind: string; readonly where: Row };
-export interface FillEntityIntent {
+export type FillEntityIntent = Ev & {
   readonly intent: "entity";
   readonly ref: string;
   readonly entityKind: string;
@@ -34,10 +37,8 @@ export interface FillEntityIntent {
   readonly ownerRef?: string;
   readonly ownerKind?: string;
   readonly ownerWhere?: Row;
-  readonly evidence: FillEvidence;
-  readonly validFrom: string;
-}
-export interface FillRelationIntent {
+};
+export type FillRelationIntent = Ev & {
   readonly intent: "relation";
   readonly relationType: string;
   readonly fromRef: string;
@@ -49,11 +50,14 @@ export interface FillRelationIntent {
   readonly toWhere?: Row;
   readonly toOwner?: FillOwnerRef;
   readonly note?: string;
-  readonly evidence: FillEvidence;
-  readonly validFrom: string;
-}
+};
 export type FillIntent = FillEntityIntent | FillRelationIntent;
-export type FillProblem = { readonly producerId: string; readonly path?: string; readonly line?: number; readonly message: string };
+export type FillProblem = {
+  readonly producerId: string;
+  readonly path?: string;
+  readonly line?: number;
+  readonly message: string;
+};
 export type FillBatch = {
   readonly producerId: string;
   readonly commitSha: string;
@@ -78,14 +82,12 @@ export interface FillProducer {
   readonly name: string;
   readonly mode: FillMode;
   readonly coverage: FillCoverage;
-  readonly produces: readonly string[] | "*";
-  readonly reads?: readonly string[];
+  readonly produces: Ss | "*";
+  readonly reads?: Ss;
   run(input: FillProducerInput, ctx: FillProducerContext): Promise<FillBatch>;
 }
 export type FillAgentCitation = { readonly id: string; readonly lineStart: number; readonly lineEnd: number };
-export type FillAgentFact =
-  | Omit<FillEntityIntent, "evidence" | "validFrom">
-  | Omit<FillRelationIntent, "evidence" | "validFrom">;
+export type FillAgentFact = Omit<FillEntityIntent, keyof Ev> | Omit<FillRelationIntent, keyof Ev>;
 export type FillAgentProposal = { readonly fact: FillAgentFact; readonly citation: FillAgentCitation };
 export type FillAgentTask = {
   readonly instructions: string;
@@ -118,17 +120,9 @@ export interface FillAgentProducer extends Omit<FillProducer, "mode" | "run"> {
   readonly mode: "agent";
   createSession(input: AgentSessionIn): Promise<AgentSessionOut>;
 }
-export type FillProducerDescriptor = Omit<FillProducer, "run"> & {
-  readonly availableKinds: readonly string[];
-  readonly disabledKinds: readonly string[];
-};
+export type FillProducerDescriptor = Omit<FillProducer, "run"> & Ks;
 export type FillPlanStep = FillProducerDescriptor & { readonly order: number };
-export type FillPlan = {
-  readonly steps: readonly FillPlanStep[];
-  readonly skipped: readonly string[];
-  readonly availableKinds: readonly string[];
-  readonly disabledKinds: readonly string[];
-};
+export type FillPlan = Ks & { readonly steps: readonly FillPlanStep[]; readonly skipped: Ss };
 export interface FillProducerReport {
   readonly producerId: string;
   readonly mode: FillMode;
@@ -136,11 +130,11 @@ export interface FillProducerReport {
   readonly status: Status;
   readonly nodes: number;
   readonly edges: number;
-  readonly skippedKinds: readonly string[];
+  readonly skippedKinds: Ss;
   readonly problems: readonly FillProblem[];
   readonly error?: string;
 }
-export type FillRunInput = FillProducerInput & { readonly scope: FillScope; readonly producers?: readonly string[] };
+export type FillRunInput = FillProducerInput & { readonly scope: FillScope; readonly producers?: Ss };
 export interface FillRunReport {
   readonly runId: string;
   readonly status: Status;
@@ -148,7 +142,7 @@ export interface FillRunReport {
   readonly outcome: FillOutcome;
   readonly nodesWritten: number;
   readonly edgesWritten: number;
-  readonly skippedKinds: readonly string[];
+  readonly skippedKinds: Ss;
   readonly startedAt: string;
   readonly finishedAt: string;
   readonly producers: readonly FillProducerReport[];
@@ -157,12 +151,12 @@ export interface FillRunReport {
 export type FillStatus = { readonly running: boolean; readonly runs: number; readonly lastRun?: FillRunReport };
 export interface FillService {
   producers(): readonly FillProducerDescriptor[];
-  plan(producerIds?: readonly string[]): FillPlan;
+  plan(producerIds?: Ss): FillPlan;
   run(input: FillRunInput, signal: AbortSignal): Promise<FillRunReport>;
   status(graphId: string): FillStatus;
 }
 export const fill: ServiceToken<FillService> = { name: "fill", version: "1.0.0" };
-export function fillReportStatus(ps: readonly FillProducerReport[], o: FillOutcome): FillRunReport["status"] {
+export function fillReportStatus(ps: readonly FillProducerReport[], o: FillOutcome): Status {
   if (o === "rolled_back") return "cancelled";
   if (o === "unknown") return "partial";
   if (ps.length && ps.every((item) => item.status === "failed")) return "failed";

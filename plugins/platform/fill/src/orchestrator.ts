@@ -4,32 +4,21 @@ import type { SourceSnapshot } from "@madarch/contract-source";
 import { runAgentFill, type AgentRt } from "./agent.ts";
 import { applyEntity, applyRelation, makeTracker, note, type RunState, type WriteTracker } from "./executor.ts";
 import * as P from "./plan.ts";
-type FillRt = AgentRt & {
-  producers: readonly P.AnyProducer[];
-  lifecycle: AbortSignal;
-  resolveSource?:
-    | ((source: F.FillSource, signal: AbortSignal, consumers: readonly string[]) => Promise<SourceSnapshot>)
-    | undefined;
-};
+type ResolveSrc = (source: F.FillSource, signal: AbortSignal, consumers: readonly string[]) => Promise<SourceSnapshot>;
+type FillRt = AgentRt & { producers: readonly P.AnyProducer[]; lifecycle: AbortSignal; resolveSource?: ResolveSrc };
 type Acc = { nodes: number; edges: number; sha: string; unknown: boolean; cancelled: boolean };
 const pSig = (b: AbortSignal, ms?: number) =>
   ms !== undefined && Number.isFinite(ms) && ms > 0 ? AbortSignal.any([b, AbortSignal.timeout(ms)]) : b;
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const resolveOut = (u: boolean, w: number, c: boolean): F.FillOutcome =>
   u ? "unknown" : w > 0 ? "committed" : c ? "rolled_back" : "committed";
-const isAborted = (sig: AbortSignal): boolean => sig.aborted;
 const isAbortedErr = (e: unknown, s: AbortSignal): boolean =>
-  isAborted(s) ||
+  s.aborted ||
   (e instanceof Error &&
     (/^(?:Abort|Timeout)Error$/.test(e.name) ||
       e.message === "Aborted" ||
       ("code" in e && (e.code === "cancelled" || e.code === "access_revoked"))));
-async function runLoop<T>(
-  s: RunState,
-  t: WriteTracker,
-  items: readonly T[],
-  fn: (st: RunState, tr: WriteTracker, i: T) => Promise<void>,
-) {
+async function runLoop<T>(s: RunState, t: WriteTracker, items: readonly T[], fn: (st: RunState, tr: WriteTracker, i: T) => Promise<void>) {
   for (const i of items) {
     if (s.signal.aborted) return void ([t.cancelled, t.stopped] = [true, true]);
     await fn(s, t, i);
@@ -41,30 +30,21 @@ function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, err
   if (t.cancelled && written > 0) note(t, "Cancelled after partial writes", "cancel:partial");
   const outcome = resolveOut(t.hasUnknown, written, t.cancelled);
   const status = P.batchStatus(outcome, t.problems.length, t.skippedKinds.size, written, t.cancelled, error);
-  const report = Object.freeze<F.FillProducerReport>({
-    producerId: p.id,
-    mode: p.mode,
-    coverage: p.coverage,
-    status,
-    nodes: t.nodesWritten,
-    edges: t.edgesWritten,
-    skippedKinds: Object.freeze([...t.skippedKinds].sort()),
-    problems: Object.freeze(t.problems),
-    ...(error !== undefined ? { error } : {}),
-  });
+  const skippedKinds = Object.freeze([...t.skippedKinds].sort());
+  const base = { producerId: p.id, mode: p.mode, coverage: p.coverage, status, nodes: t.nodesWritten, edges: t.edgesWritten };
+  const report = Object.freeze<F.FillProducerReport>({ ...base, skippedKinds, problems: Object.freeze(t.problems), ...(error !== undefined ? { error } : {}) });
   return { report, commitSha, outcome };
 }
 async function execBatch(s: RunState, req: string, p: P.AnyProducer, batch: F.FillBatch): Promise<P.ExecResult> {
   const [{ entities, relations }, t] = [P.splitIntents(batch.intents), makeTracker(p, req, batch.problems ?? [])];
-  if (isAborted(s.signal))
-    return (([t.cancelled, t.stopped] = [true, true]), finishTracker(t, p, batch.commitSha, "Cancelled"));
+  if (s.signal.aborted) return (([t.cancelled, t.stopped] = [true, true]), finishTracker(t, p, batch.commitSha, "Cancelled"));
   try {
     await runLoop(s, t, entities, applyEntity);
     if (!t.stopped) await runLoop(s, t, relations, applyRelation);
     return finishTracker(t, p, batch.commitSha);
   } catch (err) {
     const msg = errMsg(err);
-    if (isAborted(s.signal)) t.cancelled = true;
+    if (s.signal.aborted) t.cancelled = true;
     return (note(t, msg, `err:${msg}`), finishTracker(t, p, batch.commitSha, msg));
   }
 }
@@ -102,8 +82,7 @@ const stepInput = (input: F.FillRunInput, p: P.AnyProducer, sha: string): F.Fill
   p.mode === "agent" && sha ? { ...input, source: { ...input.source, commitSha: sha } } : input;
 const stepState = (s: RunState, p: P.AnyProducer): RunState => (p.mode === "agent" ? { ...s, refToId: new Map() } : s);
 async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, signal: AbortSignal) {
-  const startedAt = rt.now();
-  const { selected, skipped } = P.selectProducers(rt.producers, input.producers);
+  const [startedAt, { selected, skipped }] = [rt.now(), P.selectProducers(rt.producers, input.producers)];
   const consumers = selected.filter((p) => p.mode === "deterministic").map((p) => p.id);
   const snapshot = await rt.resolveSource?.(input.source, signal, consumers);
   const s: RunState = { ops: rt.ops, catalog: P.discoverKinds(rt.ops), refToId: new Map(), schemas: new Map(), signal };
@@ -115,6 +94,7 @@ async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, sign
     if (recRes(acc, res, reports, problems, s.signal.aborted)) break;
   }
   const outcome = resolveOut(acc.unknown, acc.nodes + acc.edges, acc.cancelled);
+  const skippedKinds = Object.freeze([...new Set(reports.flatMap((r) => r.skippedKinds))].sort());
   return Object.freeze({
     runId,
     status: fillReportStatus(reports, outcome),
@@ -122,7 +102,7 @@ async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, sign
     outcome,
     nodesWritten: acc.nodes,
     edgesWritten: acc.edges,
-    skippedKinds: Object.freeze([...new Set(reports.flatMap((r) => r.skippedKinds))].sort()),
+    skippedKinds,
     startedAt,
     finishedAt: rt.now(),
     producers: Object.freeze(reports),
@@ -130,11 +110,9 @@ async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, sign
   });
 }
 export function createFillService(rt: FillRt): F.FillService {
-  const [states, ordered, active] = [
-    new Map<string, { running: number; runs: number; lastRun?: F.FillRunReport }>(),
-    P.sortProducers(rt.producers),
-    () => new Set(P.discoverKinds(rt.ops).writable.keys()),
-  ];
+  const states = new Map<string, { running: number; runs: number; lastRun?: F.FillRunReport }>();
+  const ordered = P.sortProducers(rt.producers);
+  const active = () => new Set(P.discoverKinds(rt.ops).writable.keys());
   return {
     producers: () => Object.freeze(ordered.map((p) => P.describeProducer(p, active()))),
     plan: (ids) => P.buildPlan(ordered, active(), ids),

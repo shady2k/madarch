@@ -31,10 +31,12 @@ function collectProducers(o: Opts, ctx: PluginContext): AnyProducer[] {
 }
 export function createFill(o: Opts = {}): Plugin {
   const [toks, req, ag] = [o.producerTokens ?? [], o.requiredProducerTokens ?? [], o.agentToken];
+  const requires = [operations.name, operationRegistry.name, ...req.map((t) => t.name)];
+  if (o.sourceRoot) requires.push(gitSource.name);
   return {
     manifest: {
       id: "platform.fill",
-      requires: [operations.name, operationRegistry.name, ...req.map((t) => t.name), ...(o.sourceRoot ? [gitSource.name] : [])],
+      requires,
       optional: [...toks.map((t) => t.name), ...(ag ? [ag.name, AGENT_AI.name] : [])],
       provides: [fill.name],
     },
@@ -42,17 +44,14 @@ export function createFill(o: Opts = {}): Plugin {
       const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
       if (!ops || !reg) throw new Error("Missing operations");
       const [ac, ai] = [new AbortController(), ag ? ctx.get(AGENT_AI) : undefined];
-      const svc = createFillService({
-        ops,
-        producers: collectProducers(o, ctx),
-        lifecycle: ac.signal,
-        now: o.now ?? (() => new Date().toISOString()),
-        ai,
-        lang: o.resolveContentLanguage,
-        resolveSource: sourceResolver(o, ctx),
-      });
+      const now = o.now ?? (() => new Date().toISOString());
+      const rt = { ops, producers: collectProducers(o, ctx), lifecycle: ac.signal, now, ai };
+      const svc = createFillService({ ...rt, lang: o.resolveContentLanguage, resolveSource: sourceResolver(o, ctx) });
       const off = reg.register(buildFillProvider(svc, o.sourceRoot), { owner: "fill", prefix: "fill" });
-      ctx.effect(() => () => (ac.abort(new Error("Fill plugin stopped")), off()));
+      ctx.effect(() => () => {
+        ac.abort(new Error("Fill plugin stopped"));
+        off();
+      });
       ctx.provide(fill, svc);
     },
   };
