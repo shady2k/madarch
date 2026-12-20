@@ -17,16 +17,20 @@ const budgetOf = (b?: F.FillBudget) => ({
   maxTokens: b?.maxTokens ?? 24_000,
   timeoutMs: b?.timeoutMs ?? 120_000,
 });
+const upsertPairs = (ops: Operations) => {
+  const allowed = new Set(ops.list());
+  return [...allowed].flatMap((n) => {
+    if (!n.endsWith(".upsert")) return [];
+    const prefix = n.slice(0, -7);
+    const kind = allowed.has(`${prefix}.schema`) ? ops.describe(n)?.entityKind : undefined;
+    return kind ? [[prefix, kind] as const] : [];
+  });
+};
 async function discoverInventory(ops: Operations, signal: AbortSignal) {
   const observed = rec(await ops.invoke("graph.schema", {}, signal));
   const counts = new Map((Array.isArray(observed.types) ? observed.types : []).map((v) => [rec(v).type, rec(v).count]));
-  const allowed = new Set(ops.list());
   const kinds: { kind: string; schema: Readonly<Record<string, unknown>>; observedCount: unknown }[] = [];
-  for (const name of allowed) {
-    if (!name.endsWith(".upsert")) continue;
-    const prefix = name.slice(0, -7);
-    const kind = allowed.has(`${prefix}.schema`) ? ops.describe(name)?.entityKind : undefined;
-    if (!kind) continue;
+  for (const [prefix, kind] of upsertPairs(ops)) {
     signal.throwIfAborted();
     const schema = rec(await ops.invoke(`${prefix}.schema`, {}, signal));
     if (schema.kind === kind) kinds.push({ kind, schema, observedCount: counts.get(prefix) ?? 0 });
@@ -102,23 +106,12 @@ async function executeAgent<R>(
   const [budget, inventory] = [budgetOf(input.budget), await discoverInventory(d.ops, runCtx.signal)];
   const contentLanguage = langOf(d.resolveLang, runCtx.workspaceId, input.contentLanguage);
   const installed = new Set(d.ops.list());
-  const toolDescriptions = Object.fromEntries(
-    READ_TOOLS.filter((n) => installed.has(n)).map((n) => [n, d.ops.describe(n)?.description ?? ""]),
-  );
+  const toolDescriptions = Object.fromEntries(READ_TOOLS.filter((n) => installed.has(n)).map((n) => [n, d.ops.describe(n)?.description ?? ""]));
   const task = d.agent.prepare({ inventory, contentLanguage, toolDescriptions });
   const requestId = input.requestId ?? `fill-agent-${crypto.randomUUID()}`;
   const session = await d.ai.open({ requestId, instructions: task.instructions, tools: task.tools, budget }, runCtx.signal);
   const runSignal = AbortSignal.any([runCtx.signal, session.signal]);
-  const st: AgentCtx = {
-    agent: d.agent,
-    ops: d.ops,
-    input,
-    allowedKinds: new Set(inventory.kinds.map((k) => k.kind)),
-    now: runCtx.now,
-    signal: runSignal,
-    intents: [],
-    problems: [],
-  };
+  const st: AgentCtx = { agent: d.agent, ops: d.ops, input, allowedKinds: new Set(inventory.kinds.map((k) => k.kind)), now: runCtx.now, signal: runSignal, intents: [], problems: [] };
   try {
     await runLoop(st, session, task.initialMessage, budget.maxTurns).catch((err: unknown) => {
       if (isBudgetStop(err)) st.problems.push({ producerId: d.agent.id, message: err.message });
