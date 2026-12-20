@@ -1,119 +1,114 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { hashHref, record, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
-import { Metadata, PageHeader, PageTitle, Paragraph, SectionTitle, Stack, TextLink } from "@madarch/ui-primitives";
-
-interface SectionCard {
-  readonly label: string;
-  readonly operation: string;
-  readonly total: number;
-}
-interface HomeState {
+import {
+  Badge,
+  InlineGroup,
+  Metadata,
+  PageHeader,
+  PageTitle,
+  Paragraph,
+  SectionTitle,
+  Stack,
+  TextLink,
+} from "@madarch/ui-primitives";
+type Card = { readonly label: string; readonly operation: string; readonly total: number };
+type Milestone = { readonly id: string; readonly name: string; readonly status?: string; readonly criterion?: string };
+type HomeState = {
   readonly title: string;
   readonly description: string;
-  readonly cards: readonly SectionCard[];
-}
-
+  readonly cards: readonly Card[];
+  readonly milestone?: Milestone;
+};
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
-
+const LINKED = new Set(["adr.list", "open-question.list", "rule.list", "task.list"]);
+const CLS =
+  "record-section rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4 shadow-[var(--shadow-low)]";
 function countOf(value: unknown): number {
   const rec = record(value);
   if (typeof rec?.total === "number") return rec.total;
-  const items = rec?.items ?? value;
+  const items = rec ? rec.items : value;
   return Array.isArray(items) ? items.length : 0;
 }
-
-function parseVisible(raw: Record<string, unknown> | undefined): ReadonlySet<string> | null {
-  const visible = record(record(raw?.state)?.settings)?.visibleSections;
-  return Array.isArray(visible) ? new Set(visible.filter((s): s is string => typeof s === "string")) : null;
+function toSection(item: unknown, vis: ReadonlySet<string> | null, names: ReadonlySet<string>) {
+  const r = record(item);
+  if (!r) return [];
+  const [id, label, op] = [str(r.id), str(r.label), str(r.listOperation)];
+  if (!id || !label || !op) return [];
+  return names.has(op) && (!vis || vis.has(id)) ? [{ label, operation: op }] : [];
 }
-
-function parseSectionItem(item: unknown, vis: ReadonlySet<string> | null, colNames: ReadonlySet<string>) {
-  const rec = record(item);
-  if (!rec) return [];
-  const [id, label, op] = [str(rec.id), str(rec.label), str(rec.listOperation)];
-  if (!(id && label && op)) return [];
-  if (vis && !vis.has(id)) return [];
-  return colNames.has(op) ? [{ label, operation: op }] : [];
-}
-
 function resolveSections(ctx: UiComponentContext, raw: Record<string, unknown> | undefined) {
   const cols = ctx.operations.filter((op) => op.collection);
-  const colNames = new Set(cols.map((op) => op.name));
-  const vis = parseVisible(raw);
-  const list = Array.isArray(raw?.sections) ? raw.sections : [];
-  const mapped = list.flatMap((item) => parseSectionItem(item, vis, colNames));
+  const names = new Set(cols.map((op) => op.name));
+  const visArr = raw ? record(record(raw.state)?.settings)?.visibleSections : undefined;
+  const vis = Array.isArray(visArr) ? new Set(visArr.filter((s): s is string => typeof s === "string")) : null;
+  const mapped = (Array.isArray(raw?.sections) ? raw.sections : []).flatMap((item) => toSection(item, vis, names));
   return mapped.length ? mapped : cols.map((op) => ({ label: op.collection?.label ?? op.name, operation: op.name }));
 }
-
-function pickMetaText(
-  state: Record<string, unknown> | undefined,
-  preset: Record<string, unknown> | undefined,
-  key: string,
-  fb: string,
-): string {
-  return str(state?.[key]) ?? str(preset?.[key]) ?? fb;
+function pickMilestone(raw: unknown): Milestone | undefined {
+  const rec = record(raw);
+  const items = rec ? rec.items : raw;
+  const first = Array.isArray(items) ? record(items[0]) : undefined;
+  if (!first) return undefined;
+  const [id, name] = [str(first.id), str(first.name) ?? str(first.title)];
+  if (!id || !name) return undefined;
+  const opt = (k: "status" | "criterion") => (str(first[k]) ? { [k]: str(first[k]) } : {});
+  return { id, name, ...opt("status"), ...opt("criterion") };
 }
-
-function readHomeMeta(raw: Record<string, unknown> | undefined) {
-  const state = record(raw?.state);
-  const preset = record(raw?.preset);
-  return {
-    title: pickMetaText(state, preset, "title", "Рабочее пространство"),
-    description: pickMetaText(state, preset, "description", ""),
-  };
+function metaField(raw: Record<string, unknown> | undefined, key: string, fb: string): string {
+  const [st, pr] = [raw ? record(raw.state) : undefined, raw ? record(raw.preset) : undefined];
+  return (st ? str(st[key]) : undefined) ?? (pr ? str(pr[key]) : undefined) ?? fb;
 }
-
 async function loadHome(ctx: UiComponentContext): Promise<HomeState> {
   const hasState = ctx.operations.some((op) => op.name === "template.state");
   const raw = hasState ? record(await ctx.invoke("template.state", {}, ctx.signal).catch(() => undefined)) : undefined;
-  const { title, description } = readHomeMeta(raw);
+  let milestone: Milestone | undefined;
   const cards = await Promise.all(
-    resolveSections(ctx, raw).map(async ({ label, operation }) => ({
-      label,
-      operation,
-      total: countOf(await ctx.invoke(operation, {}, ctx.signal).catch(() => 0)),
-    })),
+    resolveSections(ctx, raw).map(async ({ label, operation }) => {
+      const res = await ctx.invoke(operation, {}, ctx.signal).catch(() => 0);
+      if (operation === "milestone.list") milestone = pickMilestone(res);
+      return { label, operation, total: countOf(res) };
+    }),
   );
-  return { title, description, cards };
+  return {
+    title: metaField(raw, "title", "Рабочее пространство"),
+    description: metaField(raw, "description", ""),
+    cards,
+    ...(milestone ? { milestone } : {}),
+  };
 }
-
-function MarkdownBlock({
-  text,
-  renderBlock,
+function MilestoneCard({
+  milestone,
+  cards,
 }: {
-  text: string;
-  renderBlock: UiComponentContext["renderBlock"];
+  readonly milestone: Milestone;
+  readonly cards: readonly Card[];
 }): ReactElement {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.replaceChildren(renderBlock("markdown", text));
-  }, [text, renderBlock]);
-  return <div ref={ref} />;
-}
-
-function SectionGrid({ cards }: { readonly cards: readonly SectionCard[] }): ReactElement {
-  if (!cards.length) return <Paragraph className="text-small text-muted">Разделы не подключены.</Paragraph>;
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-      {cards.map((card) => (
-        <section
-          key={card.operation}
-          className="record-section rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4 shadow-[var(--shadow-low)]"
-        >
-          <Stack gap={1}>
-            <SectionTitle>
-              <TextLink href={hashHref("collection", card.operation)} className="no-underline hover:underline">
-                {card.label}
+    <section className={CLS}>
+      <Stack gap={2}>
+        <InlineGroup gap={2} className="items-center">
+          <SectionTitle>
+            <TextLink
+              href={hashHref("collection", "milestone.list", milestone.id)}
+              className="no-underline hover:underline"
+            >{`Веха: ${milestone.name}`}</TextLink>
+          </SectionTitle>
+          {milestone.status ? <Badge>{milestone.status}</Badge> : null}
+        </InlineGroup>
+        {milestone.criterion ? <Paragraph className="text-small text-ink">{milestone.criterion}</Paragraph> : null}
+        <InlineGroup gap={2}>
+          {cards
+            .filter((c) => LINKED.has(c.operation))
+            .map((c) => (
+              <TextLink key={c.operation} href={hashHref("collection", c.operation)} className="no-underline">
+                <Badge>{`${c.label}: ${String(c.total)}`}</Badge>
               </TextLink>
-            </SectionTitle>
-            <Metadata>{`Записей: ${String(card.total)}`}</Metadata>
-          </Stack>
-        </section>
-      ))}
-    </div>
+            ))}
+        </InlineGroup>
+      </Stack>
+    </section>
   );
 }
-
 export default function HomeView({ context }: UiReactComponentProps): ReactElement {
   const [data, setData] = useState<HomeState | null>(null);
   useEffect(() => {
@@ -130,9 +125,23 @@ export default function HomeView({ context }: UiReactComponentProps): ReactEleme
     <Stack gap={4} className="ui-home-view">
       <PageHeader>
         <PageTitle>{data.title}</PageTitle>
-        {data.description ? <MarkdownBlock text={data.description} renderBlock={context.renderBlock} /> : null}
+        {data.description ? <Paragraph className="text-small text-muted">{data.description}</Paragraph> : null}
       </PageHeader>
-      <SectionGrid cards={data.cards} />
+      {data.milestone ? <MilestoneCard milestone={data.milestone} cards={data.cards} /> : null}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {data.cards.map((c) => (
+          <section key={c.operation} className={CLS}>
+            <Stack gap={1}>
+              <SectionTitle>
+                <TextLink href={hashHref("collection", c.operation)} className="no-underline hover:underline">
+                  {c.label}
+                </TextLink>
+              </SectionTitle>
+              <Metadata>{`Записей: ${String(c.total)}`}</Metadata>
+            </Stack>
+          </section>
+        ))}
+      </div>
     </Stack>
   );
 }

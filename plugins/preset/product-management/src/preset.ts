@@ -7,6 +7,8 @@ type ProductEntityType =
   | "use-case"
   | "milestone"
   | "adr"
+  | "open-question"
+  | "rule"
   | "diagram"
   | "component"
   | "glossary-term"
@@ -51,6 +53,8 @@ const ENTITY_SPECS: readonly (readonly [ProductEntityType, string])[] = [
   ["use-case", "Сценарии использования"],
   ["milestone", "Вехи"],
   ["adr", "Архитектурные решения"],
+  ["open-question", "Открытые вопросы"],
+  ["rule", "Архитектурные правила"],
   ["diagram", "Диаграммы"],
   ["component", "Компоненты"],
   ["glossary-term", "Глоссарий"],

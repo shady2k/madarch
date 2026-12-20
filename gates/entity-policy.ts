@@ -10,6 +10,8 @@ const waveOne = [
   "Requirement",
   "UseCase",
   "Milestone",
+  "OpenQuestion",
+  "Rule",
   "GlossaryTerm",
   "Person",
   "Document",

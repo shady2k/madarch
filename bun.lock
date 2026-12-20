@@ -62,6 +62,7 @@
         "@madarch/plugin-module": "workspace:*",
         "@madarch/plugin-object-page": "workspace:*",
         "@madarch/plugin-onboarding": "workspace:*",
+        "@madarch/plugin-open-question": "workspace:*",
         "@madarch/plugin-operations": "workspace:*",
         "@madarch/plugin-person": "workspace:*",
         "@madarch/plugin-postgres": "workspace:*",
@@ -71,6 +72,7 @@
         "@madarch/plugin-renderer-registry": "workspace:*",
         "@madarch/plugin-repository": "workspace:*",
         "@madarch/plugin-requirement": "workspace:*",
+        "@madarch/plugin-rule": "workspace:*",
         "@madarch/plugin-search": "workspace:*",
         "@madarch/plugin-service": "workspace:*",
         "@madarch/plugin-sidebar": "workspace:*",
@@ -277,6 +279,12 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/open-question": {
+      "name": "@madarch/plugin-open-question",
+      "dependencies": {
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/person": {
       "name": "@madarch/plugin-person",
       "dependencies": {
@@ -291,6 +299,12 @@
     },
     "plugins/entity/requirement": {
       "name": "@madarch/plugin-requirement",
+      "dependencies": {
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/rule": {
+      "name": "@madarch/plugin-rule",
       "dependencies": {
         "@madarch/entity-runtime": "workspace:*",
       },
@@ -636,7 +650,6 @@
     },
     "plugins/view/home": {
       "name": "@madarch/plugin-home",
-      "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-ui": "workspace:*",
         "@madarch/ui-primitives": "workspace:*",
@@ -886,6 +899,8 @@
 
     "@madarch/plugin-onboarding": ["@madarch/plugin-onboarding@workspace:plugins/view/onboarding"],
 
+    "@madarch/plugin-open-question": ["@madarch/plugin-open-question@workspace:plugins/entity/open-question"],
+
     "@madarch/plugin-operations": ["@madarch/plugin-operations@workspace:plugins/platform/operations"],
 
     "@madarch/plugin-person": ["@madarch/plugin-person@workspace:plugins/entity/person"],
@@ -903,6 +918,8 @@
     "@madarch/plugin-repository": ["@madarch/plugin-repository@workspace:plugins/entity/repository"],
 
     "@madarch/plugin-requirement": ["@madarch/plugin-requirement@workspace:plugins/entity/requirement"],
+
+    "@madarch/plugin-rule": ["@madarch/plugin-rule@workspace:plugins/entity/rule"],
 
     "@madarch/plugin-search": ["@madarch/plugin-search@workspace:plugins/ui/search"],
 

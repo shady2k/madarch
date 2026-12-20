@@ -1,0 +1,17 @@
+{
+  "name": "@madarch/plugin-rule",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*"
+  },
+  "madarch": {
+    "id": "rule",
+    "requires": [
+      "graph"
+    ]
+  }
+}

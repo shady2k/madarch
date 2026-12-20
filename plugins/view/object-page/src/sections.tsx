@@ -1,6 +1,17 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { text, type UiComponentContext } from "@madarch/contract-ui";
-import { Paragraph, Preformatted, SectionTitle, Stack } from "@madarch/ui-primitives";
+import { hashHref, text, type UiComponentContext } from "@madarch/contract-ui";
+import {
+  Badge,
+  Button,
+  InlineGroup,
+  PageHeader,
+  PageTitle,
+  Paragraph,
+  Preformatted,
+  SectionTitle,
+  Stack,
+  TextLink,
+} from "@madarch/ui-primitives";
 
 export type CollectionPresentation = NonNullable<UiComponentContext["operations"][number]["collection"]>;
 export type Detail = NonNullable<CollectionPresentation["detail"]>;
@@ -13,7 +24,7 @@ function DomSlot({ create }: { readonly create: () => HTMLElement }): ReactEleme
   return <div ref={ref} />;
 }
 
-export function FieldSection({
+function FieldSection({
   name,
   value,
   format,
@@ -40,29 +51,70 @@ export function FieldSection({
   );
 }
 
-export function RelationsHost({
-  detail,
-  response,
-  context,
+export function ObjectFields({
+  entity,
+  skip,
+  formats,
+  renderBlock,
 }: {
-  detail: Detail;
-  response: Record<string, unknown>;
-  context: UiComponentContext;
-}): ReactElement | null {
-  const { outgoingField, incomingField } = detail;
-  const ref = useRef<HTMLDivElement>(null);
-  const outgoing = outgoingField ? response[outgoingField] : undefined;
-  const incoming = incomingField ? response[incomingField] : undefined;
-  useEffect(() => {
-    if (!outgoingField && !incomingField) return;
-    let active = true;
-    const node = { componentId: "view.relations", instanceId: "object-relations", props: { outgoing, incoming } };
-    void context.renderComponent(node, context.signal).then((el) => {
-      if (active && ref.current) ref.current.replaceChildren(el);
-    });
-    return () => {
-      active = false;
-    };
-  }, [context, outgoingField, incomingField, outgoing, incoming]);
-  return outgoingField || incomingField ? <div ref={ref} /> : null;
+  readonly entity: Readonly<Record<string, unknown>>;
+  readonly skip: readonly (string | undefined)[];
+  readonly formats: Readonly<Record<string, string>>;
+  readonly renderBlock: UiComponentContext["renderBlock"];
+}): ReactElement {
+  return (
+    <Stack gap={3}>
+      {Object.entries(entity)
+        .filter(([name]) => !skip.includes(name))
+        .map(([name, value]) => {
+          const format = Object.hasOwn(formats, name) ? formats[name] : undefined;
+          return (
+            <FieldSection
+              key={name}
+              name={name}
+              value={value}
+              {...(format ? { format } : {})}
+              renderBlock={renderBlock}
+            />
+          );
+        })}
+    </Stack>
+  );
+}
+
+export function ObjectHeader({
+  operation,
+  label,
+  title,
+  status,
+  canEdit,
+  editing,
+  onToggleEdit,
+}: {
+  readonly operation: string;
+  readonly label: string;
+  readonly title: string;
+  readonly status?: string;
+  readonly canEdit: boolean;
+  readonly editing: boolean;
+  readonly onToggleEdit: () => void;
+}): ReactElement {
+  return (
+    <PageHeader>
+      <TextLink href={hashHref("collection", operation)} className="text-small text-muted no-underline">
+        {label}
+      </TextLink>
+      <InlineGroup gap={3} className="items-center justify-between">
+        <InlineGroup gap={2} className="items-center">
+          <PageTitle>{title}</PageTitle>
+          {status ? <Badge>{status}</Badge> : null}
+        </InlineGroup>
+        {canEdit ? (
+          <Button type="button" variant="outline" size="default" onClick={onToggleEdit}>
+            {editing ? "Скрыть редактор" : "Редактировать"}
+          </Button>
+        ) : null}
+      </InlineGroup>
+    </PageHeader>
+  );
 }
