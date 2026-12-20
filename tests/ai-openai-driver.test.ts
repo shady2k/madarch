@@ -17,7 +17,11 @@ const toolReply = (name: string, args: string, total = 15) =>
       {
         index: 0,
         finish_reason: "tool_calls",
-        message: { role: "assistant", content: null, tool_calls: [{ id: "call_1", type: "function", function: { name, arguments: args } }] },
+        message: {
+          role: "assistant",
+          content: null,
+          tool_calls: [{ id: "call_1", type: "function", function: { name, arguments: args } }],
+        },
       },
     ],
     usage: { prompt_tokens: 10, completion_tokens: total - 10, total_tokens: total },
@@ -32,7 +36,11 @@ const textReply = () =>
     choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "done" } }],
   });
 
-type ToolReq = { tools?: { function: { name: string; parameters?: { required?: string[]; properties?: Record<string, { type?: string }> } } }[] };
+type ToolReq = {
+  tools?: {
+    function: { name: string; parameters?: { required?: string[]; properties?: Record<string, { type?: string }> } };
+  }[];
+};
 
 function argsFromSchema(req: ToolReq): { name: string; args: Record<string, unknown> } {
   const fn = req.tools?.[0]?.function;
@@ -60,22 +68,38 @@ function makeMockFetch(seenAuth: string[], onCall: () => number): typeof fetch {
 const SHOW_TOOL = {
   name: "graph.show",
   description: "Show node by ID",
-  parameters: { type: "object", properties: { id: { type: "string", minLength: 1 } }, required: ["id"], additionalProperties: false },
+  parameters: {
+    type: "object",
+    properties: { id: { type: "string", minLength: 1 } },
+    required: ["id"],
+    additionalProperties: false,
+  },
 };
 
 async function exerciseSession(provider: AiProvider, getCalls: () => number, seenAuth: string[]): Promise<void> {
-  const s = await provider.open({ profileId: "axonhub", instructions: "Be concise.", tools: [SHOW_TOOL] }, new AbortController().signal);
+  const s = await provider.open(
+    { profileId: "axonhub", instructions: "Be concise.", tools: [SHOW_TOOL] },
+    new AbortController().signal,
+  );
   try {
     const denseText = "функция_проверки(".repeat(40);
     await assert.rejects(
       () => s.turn({ kind: "text", text: denseText }, { maxTotalTokens: 500 }, new AbortController().signal),
-      (err: unknown) => err instanceof AiError && err.code === "unsupported_budget" && err.usage?.kind === "reported" && err.usage.totalTokens === 0,
+      (err: unknown) =>
+        err instanceof AiError &&
+        err.code === "unsupported_budget" &&
+        err.usage?.kind === "reported" &&
+        err.usage.totalTokens === 0,
     );
     assert.equal(getCalls(), 0);
     const t1 = await s.turn({ kind: "text", text: "find" }, { maxTotalTokens: 1000 }, new AbortController().signal);
     assert.deepEqual(t1.output, { kind: "toolCall", callId: "call_1", name: "graph.show", input: { id: "val-id" } });
     assert.deepEqual(t1.usage, { kind: "reported", totalTokens: 15, inputTokens: 10, outputTokens: 5 });
-    const t2 = await s.turn({ kind: "toolResult", callId: "call_1", value: { node: {} } }, { maxTotalTokens: 1000 }, new AbortController().signal);
+    const t2 = await s.turn(
+      { kind: "toolResult", callId: "call_1", value: { node: {} } },
+      { maxTotalTokens: 1000 },
+      new AbortController().signal,
+    );
     assert.deepEqual([t2.output, t2.usage], [{ kind: "text", text: "done" }, { kind: "unknown" }]);
     assert.deepEqual(seenAuth, ["Bearer sk-secret-from-host", "Bearer sk-secret-from-host"]);
   } finally {
@@ -84,7 +108,10 @@ async function exerciseSession(provider: AiProvider, getCalls: () => number, see
 }
 
 async function assertUnsupportedProfile(provider: AiProvider, getCalls: () => number): Promise<void> {
-  const su = await provider.open({ profileId: "nobudget", instructions: "hi", tools: [] }, new AbortController().signal);
+  const su = await provider.open(
+    { profileId: "nobudget", instructions: "hi", tools: [] },
+    new AbortController().signal,
+  );
   try {
     await assert.rejects(
       () => su.turn({ kind: "text", text: "hi" }, { maxTotalTokens: 5000 }, new AbortController().signal),
@@ -105,7 +132,13 @@ void test("openai-compatible driver forwards tool schemas, enforces byte-bound b
       createOpenAiCompatible({
         profiles: [
           { id: "axonhub", baseURL: "http://127.0.0.1:4000/v1", model: "qwen4", apiKeyRef: "AXON_KEY" },
-          { id: "nobudget", baseURL: "http://127.0.0.1:4000/v1", model: "qwen4", allowNoKey: true, tokenBudgetMode: "unsupported" },
+          {
+            id: "nobudget",
+            baseURL: "http://127.0.0.1:4000/v1",
+            model: "qwen4",
+            allowNoKey: true,
+            tokenBudgetMode: "unsupported",
+          },
         ],
         resolveSecret: (ref) => (ref === "AXON_KEY" ? "sk-secret-from-host" : undefined),
         fetch: makeMockFetch(seenAuth, () => ++calls),
@@ -139,11 +172,18 @@ void test("openai-compatible driver rejects undeclared tool call while preservin
   await k.start();
   try {
     await k.use(drvToken, async (provider) => {
-      const s = await provider.open({ profileId: "local", instructions: "hi", tools: [] }, new AbortController().signal);
+      const s = await provider.open(
+        { profileId: "local", instructions: "hi", tools: [] },
+        new AbortController().signal,
+      );
       try {
         await assert.rejects(
           () => s.turn({ kind: "text", text: "go" }, { maxTotalTokens: 500 }, new AbortController().signal),
-          (err: unknown) => err instanceof AiError && err.code === "provider_error" && err.usage?.kind === "reported" && err.usage.totalTokens === 20,
+          (err: unknown) =>
+            err instanceof AiError &&
+            err.code === "provider_error" &&
+            err.usage?.kind === "reported" &&
+            err.usage.totalTokens === 20,
         );
       } finally {
         await s.close();

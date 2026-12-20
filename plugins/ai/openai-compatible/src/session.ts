@@ -37,7 +37,11 @@ function upperBoundInputTokens(
 function toToolDefs(tools: readonly AiTool[]): ChatCompletionTool[] {
   return tools.map((t) => ({
     type: "function",
-    function: { name: t.name, description: t.description, parameters: t.parameters ? { ...t.parameters } : { type: "object", additionalProperties: true } },
+    function: {
+      name: t.name,
+      description: t.description,
+      parameters: t.parameters ? { ...t.parameters } : { type: "object", additionalProperties: true },
+    },
   }));
 }
 
@@ -78,9 +82,15 @@ function parseOutput(
   if (!msg) throw new AiError("provider_error", "Empty provider response", usage);
   const call = msg.tool_calls?.find((tc) => tc.type === "function");
   if (call) {
-    if (!allowedTools.has(call.function.name)) throw new AiError("provider_error", `Undeclared tool call: ${call.function.name}`, usage);
+    if (!allowedTools.has(call.function.name))
+      throw new AiError("provider_error", `Undeclared tool call: ${call.function.name}`, usage);
     return {
-      output: { kind: "toolCall", callId: call.id, name: call.function.name, input: parseToolArgs(call.function.arguments, usage) },
+      output: {
+        kind: "toolCall",
+        callId: call.id,
+        name: call.function.name,
+        input: parseToolArgs(call.function.arguments, usage),
+      },
       assistant: { role: "assistant", content: msg.content, tool_calls: [call] },
     };
   }
@@ -90,7 +100,9 @@ function parseOutput(
 function toProviderError(err: unknown, signal: AbortSignal): AiError {
   if (err instanceof AiError) return err;
   if (signal.aborted) return new AiError("cancelled", "OpenAI-compatible request cancelled", { kind: "unknown" });
-  return new AiError("provider_error", err instanceof Error ? err.message : "OpenAI-compatible request failed", { kind: "unknown" });
+  return new AiError("provider_error", err instanceof Error ? err.message : "OpenAI-compatible request failed", {
+    kind: "unknown",
+  });
 }
 type OpenAiState = {
   readonly client: OpenAI;
@@ -102,13 +114,23 @@ type OpenAiState = {
   closed: boolean;
 };
 const ZERO_USAGE: AiUsage = Object.freeze({ kind: "reported", totalTokens: 0 });
-async function runOpenAiTurn(st: OpenAiState, input: AiTurnInput, maxTotalTokens: number, signal: AbortSignal): Promise<AiTurnResult> {
+async function runOpenAiTurn(
+  st: OpenAiState,
+  input: AiTurnInput,
+  maxTotalTokens: number,
+  signal: AbortSignal,
+): Promise<AiTurnResult> {
   if (st.closed || signal.aborted) throw new AiError("cancelled", "Provider turn cancelled", ZERO_USAGE);
-  if (st.tokenBudgetMode === "unsupported") throw new AiError("unsupported_budget", "Profile does not support hard total token ceiling", ZERO_USAGE);
+  if (st.tokenBudgetMode === "unsupported")
+    throw new AiError("unsupported_budget", "Profile does not support hard total token ceiling", ZERO_USAGE);
   const nextMsg = toMessage(input);
   const maxCompletionTokens = maxTotalTokens - upperBoundInputTokens([...st.messages, nextMsg], st.toolDefs);
   if (!Number.isSafeInteger(maxTotalTokens) || maxCompletionTokens < 1) {
-    throw new AiError("unsupported_budget", "Remaining token budget cannot guarantee prompt and completion", ZERO_USAGE);
+    throw new AiError(
+      "unsupported_budget",
+      "Remaining token budget cannot guarantee prompt and completion",
+      ZERO_USAGE,
+    );
   }
   st.messages.push(nextMsg);
   try {

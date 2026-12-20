@@ -35,7 +35,11 @@ function clamp(req: number, cap: number, pol?: number): number {
   return pol !== undefined && Number.isSafeInteger(pol) && pol > 0 ? Math.min(base, pol) : base;
 }
 
-export function resolveBudget(consumerId: string, requested: Partial<AiBudget> | undefined, policy: AiPolicy): AiBudget {
+export function resolveBudget(
+  consumerId: string,
+  requested: Partial<AiBudget> | undefined,
+  policy: AiPolicy,
+): AiBudget {
   const cap = CONSUMER_CAPS[consumerId] ?? DEFAULT_CAP;
   return Object.freeze({
     maxTurns: clamp(posInt(requested?.maxTurns, cap.maxTurns, "maxTurns"), cap.maxTurns, policy.maxTurns),

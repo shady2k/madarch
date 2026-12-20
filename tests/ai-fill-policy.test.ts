@@ -30,15 +30,31 @@ async function seedAndFindDoc(ops: Operations, dir: string): Promise<string> {
   return search.items[0].id;
 }
 
-async function assertDefaultAndLanguage(ops: Operations, dir: string, state: { calls: number; inst: string; tools: readonly { name: string; parameters?: Readonly<Record<string, unknown>> }[] }) {
+async function assertDefaultAndLanguage(
+  ops: Operations,
+  dir: string,
+  state: {
+    calls: number;
+    inst: string;
+    tools: readonly { name: string; parameters?: Readonly<Record<string, unknown>> }[];
+  },
+) {
   await seedAndFindDoc(ops, dir);
   assert.equal(state.calls, 0);
-  const ag = (await ops.invoke("fill.run", { source: { kind: "git-repo", path: dir }, producers: ["agent"], budget: { maxTurns: 3, maxTokens: 100 } })) as {
+  const ag = (await ops.invoke("fill.run", {
+    source: { kind: "git-repo", path: dir },
+    producers: ["agent"],
+    budget: { maxTurns: 3, maxTokens: 100 },
+  })) as {
     value: { status: string; problems: { message: string }[] };
   };
   assert.equal(ag.value.status, "partial");
   assert.ok(ag.value.problems.some((p) => p.message.includes("Invalid agent turn")));
-  assert.ok(!state.inst.includes("Use the language of its sources") && state.inst.includes('"ru"') && state.inst.includes("strictly verbatim"));
+  assert.ok(
+    !state.inst.includes("Use the language of its sources") &&
+      state.inst.includes('"ru"') &&
+      state.inst.includes("strictly verbatim"),
+  );
   assert.ok(state.inst.includes('"fact"') && state.inst.includes('"citation"') && state.inst.includes('"lineStart"'));
   const textTool = state.tools.find((t) => t.name === "graph.text");
   assert.deepEqual(textTool?.parameters?.required, ["id", "lineStart", "lineEnd"]);
@@ -46,7 +62,11 @@ async function assertDefaultAndLanguage(ops: Operations, dir: string, state: { c
 
 void test("default fill spends 0 tokens, reads workspace contentLanguage without request field, and passes tool contracts", async () => {
   const fx = makeMdFixture();
-  const state = { calls: 0, inst: "", tools: [] as readonly { name: string; parameters?: Readonly<Record<string, unknown>> }[] };
+  const state = {
+    calls: 0,
+    inst: "",
+    tools: [] as readonly { name: string; parameters?: Readonly<Record<string, unknown>> }[],
+  };
   const { kernel } = makeKWithHost(
     ({ open, input }) => {
       state.calls++;
@@ -55,10 +75,16 @@ void test("default fill spends 0 tokens, reads workspace contentLanguage without
         const show = open.tools.find((t) => t.name === "graph.show");
         const reqKey = (show?.parameters?.required as string[] | undefined)?.[0];
         assert.equal(reqKey, "id");
-        return Promise.resolve({ output: { kind: "toolCall", callId: "c1", name: "graph.show", input: { [reqKey]: "missing-id" } }, usage: { kind: "reported", totalTokens: 10 } });
+        return Promise.resolve({
+          output: { kind: "toolCall", callId: "c1", name: "graph.show", input: { [reqKey]: "missing-id" } },
+          usage: { kind: "reported", totalTokens: 10 },
+        });
       }
       assert.equal(input.kind, "toolResult");
-      return Promise.resolve({ output: { kind: "text", text: "not-valid-json" }, usage: { kind: "reported", totalTokens: 10 } });
+      return Promise.resolve({
+        output: { kind: "text", text: "not-valid-json" },
+        usage: { kind: "reported", totalTokens: 10 },
+      });
     },
     { resolveContentLanguage: (ws) => (ws === "g-fill" ? "ru" : undefined) },
   );
@@ -81,18 +107,27 @@ async function assertWriteGuards(
 ) {
   const docId = await seedAndFindDoc(ops, dir);
   setCtx(docId, "revoke");
-  const rev = (await ops.invoke("fill.run", { source: { kind: "git-repo", path: dir }, producers: ["agent"] })) as FillRes;
+  const rev = (await ops.invoke("fill.run", {
+    source: { kind: "git-repo", path: dir },
+    producers: ["agent"],
+  })) as FillRes;
   assert.equal(rev.outcome, "rolled_back");
   assert.equal(rev.value?.nodesWritten ?? 0, 0);
 
   host.update({ permissions: [...host.current().permissions, "ai.use"] });
   setCtx(docId, "timeout");
-  const to = (await ops.invoke("fill.run", { source: { kind: "git-repo", path: dir }, producers: ["agent"] })) as FillRes;
+  const to = (await ops.invoke("fill.run", {
+    source: { kind: "git-repo", path: dir },
+    producers: ["agent"],
+  })) as FillRes;
   assert.equal(to.outcome, "rolled_back");
   assert.equal(to.value?.nodesWritten ?? 0, 0);
 
   setCtx(docId, "unknown");
-  const unk = (await ops.invoke("fill.run", { source: { kind: "git-repo", path: dir }, producers: ["agent"] })) as FillRes;
+  const unk = (await ops.invoke("fill.run", {
+    source: { kind: "git-repo", path: dir },
+    producers: ["agent"],
+  })) as FillRes;
   assert.equal(unk.value?.nodesWritten ?? 0, 0);
   assert.ok(unk.value?.problems.some((p) => p.message.includes("usage")));
   const services = (await ops.invoke("service.list", {})) as { items: unknown[] };
@@ -107,9 +142,12 @@ void test("revoking ai.use, policy timeoutMs, or unknown usage stops non-empty p
       const payload = makeProposal(docId);
       if (scenario === "unknown") return { output: { kind: "text", text: payload }, usage: { kind: "unknown" } };
       if (scenario === "revoke") {
-        void Promise.resolve().then(() => Promise.resolve()).then(() => Promise.resolve()).then(() => {
-          host.update({ permissions: host.current().permissions.filter((p) => p !== "ai.use") });
-        });
+        void Promise.resolve()
+          .then(() => Promise.resolve())
+          .then(() => Promise.resolve())
+          .then(() => {
+            host.update({ permissions: host.current().permissions.filter((p) => p !== "ai.use") });
+          });
         return { output: { kind: "text", text: payload }, usage: { kind: "reported", totalTokens: 15 } };
       }
       await new Promise((r) => setTimeout(r, 45));

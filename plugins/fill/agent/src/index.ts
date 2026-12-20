@@ -43,7 +43,8 @@ async function handleText(
     problems.push({ producerId: PRODUCER_ID, message: `Invalid agent turn: ${parsed.error}` });
     return undefined;
   }
-  const over = parsed.proposals.length > MAX_PROPOSALS_PER_TURN || intents.length + parsed.proposals.length > MAX_PROPOSALS_TOTAL;
+  const over =
+    parsed.proposals.length > MAX_PROPOSALS_PER_TURN || intents.length + parsed.proposals.length > MAX_PROPOSALS_TOTAL;
   if (over) {
     problems.push({ producerId: PRODUCER_ID, message: "Agent proposal limit reached" });
     return undefined;
@@ -53,8 +54,11 @@ async function handleText(
     if (intent) intents.push(intent);
     else problems.push({ producerId: PRODUCER_ID, message: REJECT_MSG });
   }
-  if (parsed.status === "partial") problems.push({ producerId: PRODUCER_ID, message: "Agent reported unresolved gaps" });
-  return parsed.status === "continue" ? JSON.stringify({ accepted: intents.length, rejected: problems.length }) : undefined;
+  if (parsed.status === "partial")
+    problems.push({ producerId: PRODUCER_ID, message: "Agent reported unresolved gaps" });
+  return parsed.status === "continue"
+    ? JSON.stringify({ accepted: intents.length, rejected: problems.length })
+    : undefined;
 }
 
 async function handleToolCall(

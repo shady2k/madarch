@@ -10,7 +10,14 @@ async function assertIndexedStore(store: AiStore): Promise<void> {
   for (let i = 0; i < 2000; i++) {
     const ws = `ws-${String(i % 10)}`;
     await store.reserve(
-      { workspaceId: ws, consumerId: "c", requestId: `o-${String(i)}`, reservationId: `r-${String(i)}`, tokens: 50, limitTokens: 100 },
+      {
+        workspaceId: ws,
+        consumerId: "c",
+        requestId: `o-${String(i)}`,
+        reservationId: `r-${String(i)}`,
+        tokens: 50,
+        limitTokens: 100,
+      },
       sig(),
     );
   }
@@ -19,7 +26,10 @@ async function assertIndexedStore(store: AiStore): Promise<void> {
     sig(),
   );
   assert.deepEqual(r1, { outcome: "reserved", remainingTokens: 60 });
-  await store.settle({ workspaceId: "ws-1", reservationId: "t-1", usage: { kind: "reported", totalTokens: 12 } }, sig());
+  await store.settle(
+    { workspaceId: "ws-1", reservationId: "t-1", usage: { kind: "reported", totalTokens: 12 } },
+    sig(),
+  );
   const probe = await store.reserve(
     { workspaceId: "ws-1", consumerId: "p", requestId: "target", reservationId: "p-1", tokens: 0, limitTokens: 100 },
     sig(),

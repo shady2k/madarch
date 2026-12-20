@@ -1,16 +1,35 @@
 import type * as F from "@madarch/contract-fill";
 import type { Operations } from "@madarch/contract-operations";
 import type { AnyProducer, KindCatalog } from "./plan.ts";
-type Meta = { keyEdge?: { relationType: string; optional?: boolean }; relations?: { out?: readonly string[]; in?: readonly string[] } };
-export type RunState = { ops: Operations; catalog: KindCatalog; refToId: Map<string, string>; schemas: Map<string, Meta>; signal: AbortSignal };
+type Meta = {
+  keyEdge?: { relationType: string; optional?: boolean };
+  relations?: { out?: readonly string[]; in?: readonly string[] };
+};
+export type RunState = {
+  ops: Operations;
+  catalog: KindCatalog;
+  refToId: Map<string, string>;
+  schemas: Map<string, Meta>;
+  signal: AbortSignal;
+};
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const idOf = (r: unknown) => (isRec(r) && isRec(r["entity"]) && typeof r["entity"]["id"] === "string" ? r["entity"]["id"] : undefined);
+const idOf = (r: unknown) =>
+  isRec(r) && isRec(r["entity"]) && typeof r["entity"]["id"] === "string" ? r["entity"]["id"] : undefined;
 const needsOwner = (sc: Meta, oid?: string) => Boolean(sc.keyEdge && !sc.keyEdge.optional && !oid);
-const okRel = (sc: Meta | undefined, rel: string, side: "out" | "in") => Boolean(sc && sc.keyEdge?.relationType !== rel && sc.relations?.[side]?.includes(rel));
+const okRel = (sc: Meta | undefined, rel: string, side: "out" | "in") =>
+  Boolean(sc && sc.keyEdge?.relationType !== rel && sc.relations?.[side]?.includes(rel));
 const metaOf = (t: WriteTracker, tag: "e" | "r", i: F.FillEntityIntent | F.FillRelationIntent) => {
   const { evidence, validFrom } = i;
   const { verifiedAt, commitSha } = evidence;
-  return { requestId: `${t.reqPrefix}:${tag}:${String(t.seq++)}`, evidence, validFrom, verifiedAt, commitSha, producerId: t.producer.id, fillMode: t.producer.mode };
+  return {
+    requestId: `${t.reqPrefix}:${tag}:${String(t.seq++)}`,
+    evidence,
+    validFrom,
+    verifiedAt,
+    commitSha,
+    producerId: t.producer.id,
+    fillMode: t.producer.mode,
+  };
 };
 export const makeTracker = (producer: AnyProducer, reqPrefix: string, init: readonly F.FillProblem[]) => ({
   producer,
@@ -47,8 +66,15 @@ const readPfx = (s: RunState, k?: string, w?: Readonly<Record<string, unknown>>)
   const p = k && w ? s.catalog.writable.get(k) : undefined;
   return p && s.catalog.readable.has(p) ? p : undefined;
 };
-const ownerOf = (s: RunState, o?: F.FillOwnerRef) => (o ? resolveRef(s, o.ref, o.kind, o.where) : Promise.resolve(undefined));
-async function resolveRef(s: RunState, ref: string, kind?: string, where?: Readonly<Record<string, unknown>>, owner?: F.FillOwnerRef): Promise<string | undefined> {
+const ownerOf = (s: RunState, o?: F.FillOwnerRef) =>
+  o ? resolveRef(s, o.ref, o.kind, o.where) : Promise.resolve(undefined);
+async function resolveRef(
+  s: RunState,
+  ref: string,
+  kind?: string,
+  where?: Readonly<Record<string, unknown>>,
+  owner?: F.FillOwnerRef,
+): Promise<string | undefined> {
   if (s.refToId.has(ref)) return s.refToId.get(ref);
   const pfx = readPfx(s, kind, where);
   const sc = pfx ? await loadSchema(s, pfx) : undefined;
@@ -62,7 +88,11 @@ async function resolveRef(s: RunState, ref: string, kind?: string, where?: Reado
 function parseRes(raw: unknown) {
   const val = isRec(raw) && isRec(raw["value"]) ? raw["value"] : undefined;
   const out = isRec(raw) ? raw["outcome"] : undefined;
-  return { outcome: (out === "committed" || out === "rolled_back" ? out : "unknown") as F.FillOutcome, writtenId: val ? idOf(val) : undefined, unchanged: val?.["unchanged"] === true };
+  return {
+    outcome: (out === "committed" || out === "rolled_back" ? out : "unknown") as F.FillOutcome,
+    writtenId: val ? idOf(val) : undefined,
+    unchanged: val?.["unchanged"] === true,
+  };
 }
 const recOut = (t: WriteTracker, o: F.FillOutcome) => {
   if (o === "committed") return true;
@@ -95,7 +125,10 @@ export async function applyEntity(s: RunState, t: WriteTracker, item: F.FillEnti
   if (!res.unchanged) t.nodesWritten += 1;
 }
 async function pickLink(s: RunState, i: F.FillRelationIntent) {
-  for (const [k, side] of [[i.fromKind, "out"], [i.toKind, "in"]] as const) {
+  for (const [k, side] of [
+    [i.fromKind, "out"],
+    [i.toKind, "in"],
+  ] as const) {
     const pfx = s.catalog.linkable.get(k);
     if (pfx && okRel(await loadSchema(s, pfx), i.relationType, side)) return pfx;
   }

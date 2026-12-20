@@ -20,8 +20,7 @@ const noDep = (n, allow, dep) =>
   err(n, { path: "^(packages|plugins|apps)/", pathNot: allow }, { path: `${NM}${dep}($|/)` });
 const platOps = (name, bi) =>
   pb(`plugin-${name}-boundary`, `plugins/platform/${name}`, `${API}|${OP}${bi ? `|(?:node:)?${bi}$` : ""}`);
-const uiOwn = (n, d) =>
-  pb(`ui-${n}-boundary`, `plugins/ui/${n}`, `${UI}|${NM}(react|${d})($|/)`);
+const uiOwn = (n, d) => pb(`ui-${n}-boundary`, `plugins/ui/${n}`, `${UI}|${NM}(react|${d})($|/)`);
 const runtimeSdk = { path: `^${API}`, dependencyTypesNot: ["type-only"] };
 const APP_OK = [
   own("apps/madarch"),

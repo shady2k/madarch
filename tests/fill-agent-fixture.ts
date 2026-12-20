@@ -127,7 +127,15 @@ const grantsOf = () => ({
   "fill.markdown": { read: [], provide: [fillMarkdown.name] },
   "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
   "platform.fill": {
-    read: [operations.name, operationRegistry.name, fillRepo.name, fillMarkdown.name, fillDbSchema.name, fillAgent.name, AGENT_AI.name],
+    read: [
+      operations.name,
+      operationRegistry.name,
+      fillRepo.name,
+      fillMarkdown.name,
+      fillDbSchema.name,
+      fillAgent.name,
+      AGENT_AI.name,
+    ],
     provide: ["fill"],
   },
   operations: {
@@ -141,7 +149,13 @@ function makeHost(opts?: { readonly permissions?: readonly string[] }) {
     principal: { id: "alice" },
     workspaceId: "g-fill",
     revision: "1",
-    permissions: opts?.permissions ?? ["ai.use", "graph.read", "fill.read", "fill.write", ...act.flatMap(([p]) => [`${p}.read`, `${p}.write`])],
+    permissions: opts?.permissions ?? [
+      "ai.use",
+      "graph.read",
+      "fill.read",
+      "fill.write",
+      ...act.flatMap(([p]) => [`${p}.read`, `${p}.write`]),
+    ],
     opaque: undefined,
     signal: new AbortController().signal,
   };
@@ -162,7 +176,12 @@ type KOpts = {
 };
 export function makeKWithHost(turnFn: MockTurnFn, opts?: KOpts) {
   const host = makeHost(opts);
-  const policy: AiPolicy = opts?.policy ?? { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock" };
+  const policy: AiPolicy = opts?.policy ?? {
+    workspaceId: "g-fill",
+    enabled: true,
+    profileId: "p-mock",
+    driverId: "mock",
+  };
   const now = () => "2026-12-20T00:00:00.000Z";
   const fillOpts = {
     producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
@@ -170,7 +189,10 @@ export function makeKWithHost(turnFn: MockTurnFn, opts?: KOpts) {
     now,
     ...(opts?.resolveContentLanguage ? { resolveContentLanguage: opts.resolveContentLanguage } : {}),
   };
-  const providers = [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...act.map(([p, token]) => ({ token, owner: p, prefix: p }))];
+  const providers = [
+    { token: graphOperations, owner: "graph-operations", prefix: "graph" },
+    ...act.map(([p, token]) => ({ token, owner: p, prefix: p })),
+  ];
   const kernel = createKernel({
     plugins: [
       createMemoryGraphStorage(),

@@ -15,7 +15,12 @@ function parseSrc(raw: unknown): F.FillSource {
   const r = isRec(raw) ? raw : bad("source");
   const kind = r.kind ?? "git-repo";
   if (kind !== "git-repo" && kind !== "directory") bad("source.kind");
-  return { kind: kind as F.FillSource["kind"], path: cStr(r.path, "path"), ...pick(r, ["revision", "commitSha", "repository"], cStr), ...pick(r, ["include", "exclude"], cList) };
+  return {
+    kind: kind as F.FillSource["kind"],
+    path: cStr(r.path, "path"),
+    ...pick(r, ["revision", "commitSha", "repository"], cStr),
+    ...pick(r, ["include", "exclude"], cList),
+  };
 }
 const sch = (parse: O.OperationSchema["parse"]): O.OperationSchema => ({ parse });
 const emptyS = sch((i) => (i === undefined || (isRec(i) && !Object.keys(i).length) ? {} : bad("input")));
@@ -23,13 +28,30 @@ const planS = sch((i) => (i === undefined ? {} : isRec(i) ? pick(i, ["producers"
 const runS = sch((i) => {
   if (!isRec(i) || (i.budget !== undefined && !isRec(i.budget))) bad("input");
   const r = i as Rec;
-  const b = isRec(r.budget) ? (pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos) as F.FillBudget) : undefined;
-  return { source: parseSrc(r.source), ...pick(r, ["producers"], cList), ...(b ? { budget: b } : {}), ...pick(r, ["requestId", "validFrom", "verifiedAt", "contentLanguage"], cStr) };
+  const b = isRec(r.budget)
+    ? (pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos) as F.FillBudget)
+    : undefined;
+  return {
+    source: parseSrc(r.source),
+    ...pick(r, ["producers"], cList),
+    ...(b ? { budget: b } : {}),
+    ...pick(r, ["requestId", "validFrom", "verifiedAt", "contentLanguage"], cStr),
+  };
 });
-const scopeOf = (c: O.OperationContext) => (!c.workspaceId || !c.principal.id || !c.revision ? bad("Forbidden") : { graphId: c.workspaceId, subject: c.principal.id, revision: c.revision });
+const scopeOf = (c: O.OperationContext) =>
+  !c.workspaceId || !c.principal.id || !c.revision
+    ? bad("Forbidden")
+    : { graphId: c.workspaceId, subject: c.principal.id, revision: c.revision };
 type RdFn = (r: unknown, c: O.OperationContext) => unknown;
 const rd = (name: string, description: string, inputSchema: O.OperationSchema, h: RdFn) =>
-  Object.freeze<O.OperationSpec>({ name, description, permission: "fill.read", mode: "read", inputSchema, handler: (r, c) => Promise.resolve(h(r, c)) });
+  Object.freeze<O.OperationSpec>({
+    name,
+    description,
+    permission: "fill.read",
+    mode: "read",
+    inputSchema,
+    handler: (r, c) => Promise.resolve(h(r, c)),
+  });
 export function buildFillProvider(svc: F.FillService): O.OperationProvider {
   const runOp = Object.freeze<O.OperationSpec>({
     name: "fill.run",
@@ -46,7 +68,9 @@ export function buildFillProvider(svc: F.FillService): O.OperationProvider {
   });
   const ops = [
     rd("fill.producers", "List installed fill producers", emptyS, () => ({ items: svc.producers() })),
-    rd("fill.plan", "Build ordered fill execution plan", planS, (r) => svc.plan((r as Rec).producers as string[] | undefined)),
+    rd("fill.plan", "Build ordered fill execution plan", planS, (r) =>
+      svc.plan((r as Rec).producers as string[] | undefined),
+    ),
     runOp,
     rd("fill.status", "Read fill status for current graph", emptyS, (_r, c) => svc.status(scopeOf(c).graphId)),
   ];

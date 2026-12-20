@@ -4,13 +4,21 @@ import { applyEntity, applyRelation, makeTracker, note, type RunState, type Writ
 import * as P from "./plan.ts";
 type FillRt = AgentRt & { producers: readonly P.AnyProducer[]; lifecycle: AbortSignal };
 type Acc = { nodes: number; edges: number; sha: string; unknown: boolean; cancelled: boolean };
-const pSig = (b: AbortSignal, ms?: number) => (ms !== undefined && Number.isFinite(ms) && ms > 0 ? AbortSignal.any([b, AbortSignal.timeout(ms)]) : b);
+const pSig = (b: AbortSignal, ms?: number) =>
+  ms !== undefined && Number.isFinite(ms) && ms > 0 ? AbortSignal.any([b, AbortSignal.timeout(ms)]) : b;
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-const resolveOut = (u: boolean, w: number, c: boolean): F.FillOutcome => (u ? "unknown" : w > 0 ? "committed" : c ? "rolled_back" : "committed");
+const resolveOut = (u: boolean, w: number, c: boolean): F.FillOutcome =>
+  u ? "unknown" : w > 0 ? "committed" : c ? "rolled_back" : "committed";
 const isAborted = (sig: AbortSignal): boolean => sig.aborted;
 const isAbortedErr = (err: unknown, sig: AbortSignal): boolean =>
-  isAborted(sig) || (err instanceof Error && "code" in err && (err.code === "cancelled" || err.code === "access_revoked"));
-async function runLoop<T>(s: RunState, t: WriteTracker, items: readonly T[], fn: (st: RunState, tr: WriteTracker, i: T) => Promise<void>) {
+  isAborted(sig) ||
+  (err instanceof Error && "code" in err && (err.code === "cancelled" || err.code === "access_revoked"));
+async function runLoop<T>(
+  s: RunState,
+  t: WriteTracker,
+  items: readonly T[],
+  fn: (st: RunState, tr: WriteTracker, i: T) => Promise<void>,
+) {
   for (const i of items) {
     if (s.signal.aborted) {
       [t.cancelled, t.stopped] = [true, true];
@@ -41,7 +49,8 @@ function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, err
 async function execBatch(s: RunState, req: string, p: P.AnyProducer, batch: F.FillBatch): Promise<P.ExecResult> {
   const { entities, relations } = P.splitIntents(batch.intents);
   const t = makeTracker(p, req, batch.problems ?? []);
-  if (isAborted(s.signal)) return (([t.cancelled, t.stopped] = [true, true]), finishTracker(t, p, batch.commitSha, "Cancelled"));
+  if (isAborted(s.signal))
+    return (([t.cancelled, t.stopped] = [true, true]), finishTracker(t, p, batch.commitSha, "Cancelled"));
   try {
     await runLoop(s, t, entities, applyEntity);
     if (!t.stopped) await runLoop(s, t, relations, applyRelation);
@@ -64,7 +73,8 @@ async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: str
   try {
     const st = { ...s, signal: sig };
     const pIn = { ...input, requestId: req };
-    if ("createSession" in p) return await runAgentFill(rt, st, p, pIn, (b, cs) => execBatch({ ...s, signal: cs }, req, p, b));
+    if ("createSession" in p)
+      return await runAgentFill(rt, st, p, pIn, (b, cs) => execBatch({ ...s, signal: cs }, req, p, b));
     return await execBatch(st, req, p, await p.run(pIn, { signal: sig, now: rt.now }));
   } catch (err) {
     return failOne(p, req, errMsg(err), isAbortedErr(err, sig));
@@ -94,7 +104,19 @@ async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, sign
   }
   const outcome = resolveOut(acc.unknown, acc.nodes + acc.edges, acc.cancelled);
   const skippedKinds = Object.freeze([...new Set(reports.flatMap((r) => r.skippedKinds))].sort());
-  return Object.freeze({ runId, status: P.overallStatus(reports, outcome), commitSha: acc.sha, outcome, nodesWritten: acc.nodes, edgesWritten: acc.edges, skippedKinds, startedAt, finishedAt: rt.now(), producers: Object.freeze(reports), problems: Object.freeze(problems) });
+  return Object.freeze({
+    runId,
+    status: P.overallStatus(reports, outcome),
+    commitSha: acc.sha,
+    outcome,
+    nodesWritten: acc.nodes,
+    edgesWritten: acc.edges,
+    skippedKinds,
+    startedAt,
+    finishedAt: rt.now(),
+    producers: Object.freeze(reports),
+    problems: Object.freeze(problems),
+  });
 }
 export function createFillService(rt: FillRt): F.FillService {
   const states = new Map<string, { running: number; runs: number; lastRun?: F.FillRunReport }>();
@@ -108,7 +130,12 @@ export function createFillService(rt: FillRt): F.FillService {
       states.set(input.scope.graphId, st);
       st.running += 1;
       try {
-        const rep = await executeRun(rt, input, input.requestId ?? `fill-${crypto.randomUUID()}`, AbortSignal.any([rt.lifecycle, signal]));
+        const rep = await executeRun(
+          rt,
+          input,
+          input.requestId ?? `fill-${crypto.randomUUID()}`,
+          AbortSignal.any([rt.lifecycle, signal]),
+        );
         [st.runs, st.lastRun] = [st.runs + 1, rep];
         return rep;
       } finally {

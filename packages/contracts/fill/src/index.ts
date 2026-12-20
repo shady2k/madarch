@@ -52,7 +52,12 @@ export interface FillRelationIntent {
   readonly validFrom: string;
 }
 export type FillIntent = FillEntityIntent | FillRelationIntent;
-export type FillProblem = { readonly producerId: string; readonly path?: string; readonly line?: number; readonly message: string };
+export type FillProblem = {
+  readonly producerId: string;
+  readonly path?: string;
+  readonly line?: number;
+  readonly message: string;
+};
 export type FillBatch = {
   readonly producerId: string;
   readonly commitSha: string;
@@ -78,7 +83,9 @@ export interface FillProducer {
   run(input: FillProducerInput, ctx: FillProducerContext): Promise<FillBatch>;
 }
 export type FillAgentCitation = { readonly id: string; readonly lineStart: number; readonly lineEnd: number };
-export type FillAgentFact = Omit<FillEntityIntent, "evidence" | "validFrom"> | Omit<FillRelationIntent, "evidence" | "validFrom">;
+export type FillAgentFact =
+  | Omit<FillEntityIntent, "evidence" | "validFrom">
+  | Omit<FillRelationIntent, "evidence" | "validFrom">;
 export type FillAgentProposal = { readonly fact: FillAgentFact; readonly citation: FillAgentCitation };
 export type FillAgentTask = {
   readonly instructions: string;
