@@ -20,5 +20,10 @@
   "status": "Status",
   "this-collection-is-empty": "This collection is empty.",
   "this-collection-is-unavailable": "This collection is unavailable.",
-  "yes": "Yes"
+  "yes": "Yes",
+  "records-tab": "Records",
+  "about-tab": "About this type",
+  "shown-count": "Showing {{shown}} of {{total}}",
+  "no-matches": "No records match these filters",
+  "reset-filter": "Reset filters"
 }

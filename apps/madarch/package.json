@@ -96,7 +96,16 @@
     "@madarch/plugin-source-worktree": "workspace:*",
     "@madarch/contract-source": "workspace:*",
     "@madarch/plugin-fill-sandbox": "workspace:*",
-    "@madarch/contract-fill": "workspace:*"
+    "@madarch/contract-fill": "workspace:*",
+    "@madarch/plugin-ui-page-tabs": "workspace:*",
+    "@madarch/plugin-ui-disclosure": "workspace:*",
+    "@madarch/plugin-ui-dialog": "workspace:*",
+    "@madarch/plugin-ui-skeleton": "workspace:*",
+    "@madarch/plugin-ui-definition-list": "workspace:*",
+    "@madarch/plugin-ui-diagram-frame": "workspace:*",
+    "@madarch/plugin-runs": "workspace:*",
+    "@madarch/plugin-logs": "workspace:*",
+    "@madarch/plugin-sources": "workspace:*"
   },
   "scripts": {
     "build:fill-worker": "sh ../../tools/fill-sandbox/build.sh"

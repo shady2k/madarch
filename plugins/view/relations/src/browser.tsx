@@ -1,12 +1,11 @@
 import { t } from "./messages.ts";
-import { useEffect, useMemo, useRef, type ReactElement } from "react";
+import { type ReactElement } from "react";
 import {
   hashHref,
   record,
   text,
   type RelationReference,
   type UiComponentContext,
-  type UiComponentNode,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 
@@ -30,59 +29,26 @@ function toCardItem(entry: unknown) {
   return { label, ...(href ? { href } : {}), ...(meta ? { meta } : {}) };
 }
 
-function CardSlot({
-  context,
-  node,
-}: {
-  readonly context: UiComponentContext;
-  readonly node: UiComponentNode;
-}): ReactElement {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let active = true;
-    void context.renderComponent(node, context.signal).then((el) => {
-      if (active && ref.current) ref.current.replaceChildren(el);
-    });
-    return () => {
-      active = false;
-    };
-  }, [context, node]);
-  return <div ref={ref} />;
-}
-
 function RelationGroup({
   context,
-  id,
   label,
   references,
 }: {
   readonly context: UiComponentContext;
-  readonly id: string;
   readonly label: string;
   readonly references: unknown;
 }): ReactElement {
-  const node = useMemo<UiComponentNode>(() => {
-    const entries: unknown[] = Array.isArray(references) ? references : [];
-    return {
-      componentId: "ui.card",
-      instanceId: `relations-${id}`,
-      props: { title: label, items: entries.map(toCardItem), emptyMessage: t("no-links") },
-    };
-  }, [id, label, references]);
-  return <CardSlot context={context} node={node} />;
+  const Card = context.component("ui.card");
+  const entries: unknown[] = Array.isArray(references) ? references : [];
+  return <Card title={label} items={entries.map(toCardItem)} emptyMessage={t("no-links")} />;
 }
 
 export default function RelationsView({ context }: UiReactComponentProps): ReactElement {
   return (
     <aside aria-label={t("relations")} className="ui-relations-view">
       <div className="flex flex-col gap-3">
-        <RelationGroup
-          context={context}
-          id="outgoing"
-          label={t("outgoing-links")}
-          references={context.props?.outgoing}
-        />
-        <RelationGroup context={context} id="incoming" label={t("backlinks")} references={context.props?.incoming} />
+        <RelationGroup context={context} label={t("outgoing-links")} references={context.props?.outgoing} />
+        <RelationGroup context={context} label={t("backlinks")} references={context.props?.incoming} />
       </div>
     </aside>
   );

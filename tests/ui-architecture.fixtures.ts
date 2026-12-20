@@ -38,6 +38,26 @@ const PAIRS: readonly Pair[] = [
     },
   },
   {
+    name: "disclosure-owns-details",
+    rule: "ui-arch/raw-ui-element",
+    passFiles: {
+      "plugins/ui/disclosure/src/browser.tsx": "export default () => <details><summary /></details>;\n",
+    },
+    failFiles: {
+      "plugins/view/demo/src/browser.tsx": "export default () => <details />;\n",
+    },
+  },
+  {
+    name: "disclosure-owns-summary",
+    rule: "ui-arch/raw-ui-element",
+    passFiles: {
+      "plugins/ui/disclosure/src/browser.tsx": "export default () => <details><summary /></details>;\n",
+    },
+    failFiles: {
+      "plugins/ui/demo/src/browser.tsx": "export default () => <summary />;\n",
+    },
+  },
+  {
     name: "inline-style",
     rule: "ui-arch/inline-style",
     passFiles: {

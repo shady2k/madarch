@@ -126,7 +126,8 @@ function ObjectDetails(p: DetailsProps): ReactElement {
         context={p.context}
         entity={p.loaded.entity}
         skip={p.meta.skip}
-        formats={p.target.metadata.fields ?? {}}
+        metadata={p.target.metadata}
+        owner={p.target.prefix}
       />
       <RelationsEditor
         context={p.context}

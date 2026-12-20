@@ -7,10 +7,8 @@ import {
   type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
-  type UiComponentNode,
 } from "@madarch/contract-ui";
 import { AddRelationForm } from "./relation-add-form.tsx";
-import { SlotHost } from "./slot-host.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
 
 interface EdgeRow {
@@ -81,13 +79,12 @@ interface EdgeListProps {
   readonly onUnlink: (edge: EdgeRow) => void;
 }
 function EdgeList({ context, title, edges, side, canUnlink, onUnlink }: EdgeListProps): ReactElement {
-  const node = useMemo<UiComponentNode>(
-    () => ({
-      componentId: "ui.card",
-      instanceId: `object-edges-${side}`,
-      props: {
-        title,
-        content: edges.length ? (
+  const Card = context.component("ui.card");
+  return (
+    <Card
+      title={title}
+      content={
+        edges.length ? (
           <ul className="m-0 list-disc space-y-1 pl-5">
             {edges.map((edge) => (
               <EdgeItem
@@ -102,12 +99,10 @@ function EdgeList({ context, title, edges, side, canUnlink, onUnlink }: EdgeList
           </ul>
         ) : (
           <p className="m-0 text-small text-muted">{t("no-relations")}</p>
-        ),
-      },
-    }),
-    [context, title, edges, side, canUnlink, onUnlink],
+        )
+      }
+    />
   );
-  return <SlotHost context={context} node={node} />;
 }
 
 function useUnlink(context: UiComponentContext, prefix: string, onChanged: () => void) {
