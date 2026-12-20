@@ -103,12 +103,19 @@ function slotTypeNames(type?: ts.TypeNode): string[] {
 function typedSlotNames(node: ts.Node, names: TokenNames): string[] {
   return ts.isPropertySignature(node) && names.key(node.name) === "slot" ? slotTypeNames(node.type) : [];
 }
-function versionedNames(node: ts.Node, names: TokenNames, checker: ts.TypeChecker): string[] {
-  if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node)) return [];
-  const property = names.key(node.name) ?? "";
-  const value = ts.isPropertyAssignment(node) ? node.initializer : node.name;
+function declaredNames(property: string, value: ts.Expression, names: TokenNames, checker: ts.TypeChecker): string[] {
   if (property === "slot") return [names.string(value) ?? ""];
   return manifestFields.has(property) ? manifestNames(value, names, checker, new Set()) : [];
+}
+function versionedNames(node: ts.Node, names: TokenNames, checker: ts.TypeChecker): string[] {
+  if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node) && !ts.isGetAccessorDeclaration(node))
+    return [];
+  const value = ts.isShorthandPropertyAssignment(node) ? node.name : names.memberValue(node);
+  return value ? declaredNames(names.key(node.name) ?? "", value, names, checker) : [];
+}
+function typedReferenceName(node: ts.Node, names: TokenNames, checker: ts.TypeChecker, sdkMember?: ts.Symbol) {
+  if (!ts.isIdentifier(node) && !ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)) return;
+  return tokenType(checker.getContextualType(node), sdkMember) ? names.object(node) : undefined;
 }
 function recordToken(
   node: ts.ObjectLiteralExpression | ts.ClassLikeDeclaration,
@@ -152,7 +159,8 @@ export function checkTokenBoundary(root: string): Violation[] {
       const report = (name: string): void => {
         add(out, "G2/versioned-capability-name", file, line, name);
       };
-      for (const name of [...versionedNames(node, names, checker), ...typedSlotNames(node, names)])
+      const reference = typedReferenceName(node, names, checker, sdkMember);
+      for (const name of [...versionedNames(node, names, checker), ...typedSlotNames(node, names), reference ?? ""])
         if (versionSuffix.test(name)) report(name);
       if (ts.isObjectLiteralExpression(node) || ts.isClassLike(node))
         recordToken(node, names, checker, sdkMember, definitions, { file, line }, report);

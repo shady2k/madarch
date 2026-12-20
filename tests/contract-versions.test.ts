@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import { mermaidRenderer, renderer } from "../packages/contracts/renderer/src/index.ts";
+import { createRendererRegistryPlugin } from "../plugins/renderer/registry/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 
 const token = (version: string): ServiceToken<string> => ({ name: "versioned", version });
@@ -23,7 +25,10 @@ const compose = (plugins: readonly Plugin[]) =>
   createKernel({
     plugins,
     grants: Object.fromEntries(
-      plugins.map(({ manifest }) => [manifest.id, { read: manifest.requires, provide: manifest.provides }]),
+      plugins.map(({ manifest }) => [
+        manifest.id,
+        { read: [...manifest.requires, ...(manifest.optional ?? [])], provide: manifest.provides },
+      ]),
     ),
   });
 
@@ -69,6 +74,55 @@ void test("rejects two providers for the same service major", async () => {
   const app = compose([provider("a", token("1.0.0")), provider("b", token("1.1.0"))]);
   try {
     await assert.rejects(app.start(), /Duplicate service/);
+  } finally {
+    await app.stop();
+  }
+});
+
+void test("renderer registry preserves source when only a different Mermaid major is installed", async () => {
+  const newer = { ...mermaidRenderer, version: "2.0.0" };
+  const app = compose([
+    createRendererRegistryPlugin(),
+    {
+      manifest: { id: "mermaid", requires: [renderer], provides: [newer] },
+      setup(ctx) {
+        ctx.provide(newer, {
+          metadata: { id: "mermaid", category: "renderer", format: "mermaid", engine: "mermaid" },
+          render: () => assert.fail("the registry tried to call incompatible Mermaid"),
+        });
+      },
+    },
+  ]);
+  try {
+    await app.start();
+    assert.equal(app.health().ready, true);
+    const source = "flowchart LR\n  A --> B";
+    const result = await app.use(renderer, (registry) => registry.render({ format: "mermaid", source }));
+    assert.equal(result.status, "unavailable");
+    assert.equal(result.source, source);
+    assert.equal(result.diagnostics[0]?.code, "RENDERER_UNAVAILABLE");
+  } finally {
+    await app.stop();
+  }
+});
+
+void test("an incompatible optional minor does not form a dependency cycle", async () => {
+  const minimum = token("1.6.0");
+  const output = { name: "optional-consumer", version: "1.0.0" };
+  const old = provider("old", token("1.5.0"));
+  const app = compose([
+    { ...old, manifest: { ...old.manifest, requires: [output] } },
+    {
+      manifest: { id: "consumer", requires: [], optional: [minimum], provides: [output] },
+      setup(ctx) {
+        assert.equal(ctx.get(minimum), undefined);
+        ctx.provide(output, true);
+      },
+    },
+  ]);
+  try {
+    await app.start();
+    assert.equal(app.health().ready, true);
   } finally {
     await app.stop();
   }

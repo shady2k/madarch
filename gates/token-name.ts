@@ -100,7 +100,7 @@ export class TokenNames {
     return ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
   }
 
-  private memberValue(member: ts.ObjectLiteralElementLike | ts.ClassElement): ts.Expression | undefined {
+  memberValue(member: ts.ObjectLiteralElementLike | ts.ClassElement): ts.Expression | undefined {
     if (ts.isPropertyAssignment(member) || ts.isPropertyDeclaration(member)) return member.initializer;
     if (ts.isShorthandPropertyAssignment(member)) {
       return constInitializer(this.checker.getShorthandAssignmentValueSymbol(member), this.checker);

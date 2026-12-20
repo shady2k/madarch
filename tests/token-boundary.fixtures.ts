@@ -44,6 +44,32 @@ function writeCopies(write: (file: string, content: string) => void): number[] {
   return copies.map((_, index) => header.length + index + 1);
 }
 
+function checkVersionForms(root: string, write: (file: string, content: string) => void): void {
+  const file = "plugins/view/demo/src/version-forms.ts";
+  const declarations = (suffix: string) => `import type { ServiceToken } from "../../../../${sdk}";
+    const raw = { name: "alias${suffix}", version: "1.0.0" };
+    const alias = raw;
+    export const typed: ServiceToken<unknown> = alias;
+    const dependencies = ["dependency${suffix}"];
+    export const manifest = { get requires() { return dependencies; } };
+    export const module = { get slot() { return "page${suffix}"; }, version: "1.0.0" };
+    export class Module { get slot() { return "component${suffix}"; } }`;
+  write(file, declarations(""));
+  assert.deepEqual(checkTokenBoundary(root), []);
+  write(file, declarations(".v1"));
+  const violations = checkTokenBoundary(root);
+  assert.deepEqual(
+    violations.map(({ rule, file: actual, line, message }) => [rule, actual, line, message]),
+    [
+      ["G2/versioned-capability-name", file, 4, "alias.v1"],
+      ["G2/versioned-capability-name", file, 6, "dependency.v1"],
+      ["G2/versioned-capability-name", file, 7, "page.v1"],
+      ["G2/versioned-capability-name", file, 8, "component.v1"],
+    ],
+  );
+  write(file, declarations(""));
+}
+
 function checkViolations(root: string, write: (file: string, content: string) => void): void {
   write(
     renderer,
@@ -77,7 +103,7 @@ function writeValid(write: (file: string, content: string) => void): void {
     graph,
     `import type { ServiceToken } from "../../../../${sdk}";
      export interface Graph {}
-     export const graph: ServiceToken<Graph> = { name: "graph" };`,
+     export const graph: ServiceToken<Graph> = { name: "graph", version: "1.0.0" };`,
   );
   write(
     operations,
@@ -107,6 +133,7 @@ export function runTokenBoundaryFixtures(): void {
   try {
     writeValid(write);
     assert.deepEqual(checkTokenBoundary(root), []);
+    checkVersionForms(root, write);
     checkViolations(root, write);
     const versions = "plugins/view/demo/src/versions.ts";
     write(

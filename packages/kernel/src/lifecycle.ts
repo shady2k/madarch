@@ -39,8 +39,10 @@ function validateGraph(plugins: readonly AdmittedPlugin[]): void {
     for (const [key, minimum] of caps.read) {
       const provider = providers.get(key);
       const version = provider?.provide.get(key);
-      if (incompatible(providers.keys(), key, minimum, version))
-        throw new Error(`Incompatible service: ${key} requires ${minimum}`);
+      if (incompatible(providers.keys(), key, minimum, version)) {
+        if (caps.requires.includes(key)) throw new Error(`Incompatible service: ${key} requires ${minimum}`);
+        continue;
+      }
       if (provider) visit(provider);
     }
     visited.set(caps, "visited");
