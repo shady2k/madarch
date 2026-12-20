@@ -34,11 +34,8 @@ export async function resolveWithLegacy(rt: Runtime, a: Access, s: S.EntitySchem
     const entity = await findLegacy(rt, a, s, i);
     return entity ? { entity } : null;
   }
-  const id = await keyId(
-    s,
-    s.key.map((k) => S.string(i[k])),
-    ro,
-  );
+  const vals = s.key.map((k) => S.string(i[k]));
+  const id = await keyId(s, vals, ro);
   const node = (await readByIds(rt.graph, a.scope, [`node:${id}`], a.signal)).nodes.get(id);
   if (node?.entityType === s.prefix) return { entity: node };
   const entity = s.legacyKey ? await findByKey(rt, a, s, i) : undefined;
