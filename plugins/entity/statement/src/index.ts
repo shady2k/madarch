@@ -5,7 +5,7 @@ import { defineEntity, type Node } from "@madarch/entity-runtime";
 import { schema } from "./schema.ts";
 import { get, page, dependents } from "./queries.ts";
 import { invalidate } from "./invalidate.ts";
-import { object, publicNode, record, sourceNodes, string, type Access, type Data } from "./sources.ts";
+import { object, publicNode, record, string, type Access, type Data } from "./sources.ts";
 
 const base = defineEntity(schema);
 export const entityStatement = base.token;
@@ -65,24 +65,16 @@ function decorate(ctx: PluginContext, o: Options, op: OperationSpec): OperationS
   if (op.mode === "read") return { ...op, handler: (raw, c) => simpleRead(op, raw, c) };
   return {
     ...op,
-    handler: async (raw, c) => {
+    handler: (raw, c) => {
       const i = record(raw);
       if (op.name === "statement.relation.link")
         return op.handler(prepareLink(i, o.now ?? (() => new Date().toISOString())), c);
-      if (op.name === "statement.update") await validatePatch(ctx, o, i, c);
+      if (op.name === "statement.update") validateFields(record(i["patch"]));
       else if (op.name !== "statement.relation.unlink") validateFields(i);
       return op.handler(i, c);
     },
   };
 }
-async function validatePatch(ctx: PluginContext, o: Options, i: Data, c: Parameters<OperationSpec["handler"]>[1]) {
-  const patch = record(i["patch"]);
-  await query(ctx, o, async (a) => {
-    const node = (await sourceNodes(a, [string(i["id"])])).get(string(i["id"]));
-    validateFields({ ...node, ...patch });
-  })(i, c);
-}
-
 export function createEntityStatement(o: Options): Plugin {
   const plugin = base.create(o);
   return {

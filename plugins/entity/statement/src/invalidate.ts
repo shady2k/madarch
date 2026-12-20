@@ -45,6 +45,9 @@ export async function invalidate(a: Access, raw: Data) {
     };
     return [{ kind: "node", value }];
   });
-  if (!changes.length) return { outcome: "committed" };
-  return a.graph.apply(a.scope, i.requestId, changes, a.signal);
+  a.signal.throwIfAborted();
+  if (!changes.length) return { outcome: "committed", invalidatedIds: [] };
+  const result = await a.graph.apply(a.scope, i.requestId, changes, a.signal);
+  if (result.outcome !== "committed") return result;
+  return { ...result, invalidatedIds: [...new Set(changes.map(({ value }) => value.id))].sort() };
 }

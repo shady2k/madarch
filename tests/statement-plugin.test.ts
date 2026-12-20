@@ -45,7 +45,6 @@ const draft = (name: string) => ({
 });
 type Row = ReturnType<typeof draft> & { id: string; version: number };
 type Detail = { entity: Row; outgoing: unknown[]; incoming: unknown[] };
-
 const sourceStorage = (graphId: string) =>
   createMemoryGraphStorage({
     graphId,
@@ -55,7 +54,6 @@ const sourceStorage = (graphId: string) =>
       fact: { kind: "node", value: { id, path, entityType: "file" } },
     })),
   });
-
 async function boot() {
   const workspace = "statement-test";
   const host = createTestHost("fixture", workspace, FULL);
@@ -80,7 +78,6 @@ async function boot() {
     kernel.use(operations, (o) => o.invoke(name, input)) as Promise<T>;
   return { kernel, host, invoke, ...commands(invoke) };
 }
-
 function commands(invoke: <T>(name: string, input: unknown) => Promise<T>) {
   const upsert = async (name: string, patch = {}) =>
     (
@@ -101,7 +98,6 @@ function commands(invoke: <T>(name: string, input: unknown) => Promise<T>) {
   const get = (id: string) => invoke<Detail>("statement.get", { id });
   return { upsert, link, get };
 }
-
 type Fixture = Awaited<ReturnType<typeof boot>>;
 const test = (name: string, run: (f: Fixture) => Promise<void>) =>
   it(name, async () => {
@@ -112,7 +108,6 @@ const test = (name: string, run: (f: Fixture) => Promise<void>) =>
       await f.kernel.stop();
     }
   });
-
 void test("rewrites the same key and keeps the three judgments independent", async ({ upsert, get, invoke }) => {
   const before = await upsert("a");
   const after = await upsert("a", { text: "New wording", availability: "missing", support: "orphan" });
@@ -125,8 +120,13 @@ void test("rewrites the same key and keeps the three judgments independent", asy
     result.items.map((v) => v.entity.id),
     [after.id],
   );
+  const review = { id: after.id, requestId: "review", patch: { acceptance: "accepted" } };
+  const update = (input: unknown) => invoke("statement.update", input);
+  await assert.rejects(upsert("agent-accept", { acceptance: "accepted" }), /operation failed/i);
+  await assert.rejects(update({ ...review, patch: { ...review.patch, fillMode: "agent" } }), /operation failed/i);
+  await update(review);
+  assert.equal((await get(after.id)).entity.acceptance, "accepted");
 });
-
 void test("invalidates only active grounded dependents with differing evidence", async ({
   upsert,
   link,
@@ -151,8 +151,9 @@ void test("invalidates only active grounded dependents with differing evidence",
   await invoke("statement.invalidate-source", { sourceId: source, digest: evidence.digest, requestId: "same" });
   assert.equal((await get(dep.id)).entity.version, dep.version);
   const change = { sourceId: source, digest: "new", reason: "Updated fragment", requestId: "changed" };
-  await invoke("statement.invalidate-source", change);
-  await invoke("statement.invalidate-source", change);
+  const invalidate = () => invoke("statement.invalidate-source", change);
+  assert.deepEqual(await invalidate(), { outcome: "committed", invalidatedIds: [dep.id] });
+  assert.deepEqual(await invalidate(), { outcome: "committed", invalidatedIds: [] });
   const { entity } = await get(dep.id);
   assert.deepEqual([entity.freshness, entity.version], ["stale", dep.version + 1]);
   assert.deepEqual((await get(control.id)).entity, control);
@@ -163,7 +164,6 @@ void test("invalidates only active grounded dependents with differing evidence",
     [control.id, unlinked.id],
   );
 });
-
 void test("requires statement.read and redacts every field of a restricted relation", async ({
   host,
   upsert,
@@ -191,7 +191,6 @@ void test("requires statement.read and redacts every field of a restricted relat
   for (const [op, input] of requests) await assert.rejects(invoke(`statement.${op}`, input), /operation not found/i);
   await assert.rejects(get(row.id), /operation not found/i);
 });
-
 void test("does not disclose evidence without authority discovery", async ({ kernel, upsert, link }) => {
   const row = await upsert("undiscoverable");
   await link(row.id);
@@ -211,7 +210,6 @@ void test("does not disclose evidence without authority discovery", async ({ ker
   });
   assert.deepEqual((result as Detail).outgoing, [{ redacted: true, status: "restricted" }]);
 });
-
 void test("seeds real Git anchors without accepting any proposals; replay does not rewrite them", async ({
   invoke,
   get,
