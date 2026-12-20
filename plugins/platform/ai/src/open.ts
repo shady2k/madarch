@@ -23,12 +23,18 @@ async function openProvider(driver: AiProvider, input: AiProviderOpenInput, sign
     throw new AiError("provider_error", "AI provider open failed");
   }
 }
-function assertOpen(rt: SessionRuntime, snap: SessionState["snap"], sig: AbortSignal) {
+function assertOpen(rt: SessionRuntime, snap: SessionState["snap"], sig: AbortSignal, ms: number) {
   const ac = new AbortController();
-  const unsubscribe = watchAccess(rt.host, snap, () => {
+  const revoke = () => {
     ac.abort();
-  });
-  return { ac, unsubscribe, signal: AbortSignal.any([sig, ac.signal]) };
+  };
+  const off = watchAccess(rt.host, snap, revoke);
+  const timer = setTimeout(revoke, ms).unref();
+  const cleanup = () => {
+    clearTimeout(timer);
+    off();
+  };
+  return { ac, cleanup, signal: AbortSignal.any([sig, ac.signal]) };
 }
 export async function openManagedSession(
   rt: SessionRuntime,
@@ -41,8 +47,7 @@ export async function openManagedSession(
   assertReady(rt.host, snap, openSignal);
   const { store, policy, profileId, driver } = await resolvePolicyAndDriver(rt, snap.workspaceId, openSignal);
   const budget = resolveBudget(input.budget, policy);
-  const deadline = AbortSignal.timeout(budget.timeoutMs);
-  const { ac, unsubscribe, signal: sig } = assertOpen(rt, snap, AbortSignal.any([openSignal, deadline]));
+  const { ac, cleanup, signal: sig } = assertOpen(rt, snap, openSignal, budget.timeoutMs);
   try {
     assertReady(rt.host, snap, sig);
     const provider = await openProvider(
@@ -58,13 +63,13 @@ export async function openManagedSession(
     const identity = { consumerId, requestId: input.requestId, snap };
     const counters = { turnsUsed: 0, tokensUsed: 0, stopped: false, closed: false };
     const st = { ...identity, ...counters, host: rt.host, budget, store, provider, signal: sig, tools };
-    return sessionHandle(st, ac, unsubscribe);
+    return sessionHandle(st, ac, cleanup);
   } catch (err) {
-    unsubscribe();
+    cleanup();
     throw err;
   }
 }
-function sessionHandle(st: SessionState, ac: AbortController, unsubscribe: () => void): AiSession {
+function sessionHandle(st: SessionState, ac: AbortController, cleanup: () => void): AiSession {
   return {
     signal: st.signal,
     turn: (input, signal) => executeTurn(st, input, signal),
@@ -72,7 +77,7 @@ function sessionHandle(st: SessionState, ac: AbortController, unsubscribe: () =>
     async close() {
       if (st.closed) return;
       st.closed = true;
-      unsubscribe();
+      cleanup();
       ac.abort(new AiError("cancelled", "AI session closed"));
       await closeProvider(st.provider);
     },

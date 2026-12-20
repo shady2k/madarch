@@ -11,11 +11,17 @@ function checkReady(st: SessionState, callSignal: AbortSignal): AbortSignal {
   return combined;
 }
 async function settleUsage(st: SessionState, reservationId: string, usage: AiUsage): Promise<void> {
+  const ac = new AbortController();
+  const timer = setTimeout(() => {
+    ac.abort();
+  }, 5_000).unref();
   try {
-    await st.store.settle({ workspaceId: st.snap.workspaceId, reservationId, usage }, AbortSignal.timeout(5_000));
+    await st.store.settle({ workspaceId: st.snap.workspaceId, reservationId, usage }, ac.signal);
   } catch {
     st.stopped = true;
     throw new AiError("provider_error", "AI usage settlement failed", usage);
+  } finally {
+    clearTimeout(timer);
   }
   if (usage.kind === "reported") st.tokensUsed += usage.totalTokens;
   else st.stopped = true;
