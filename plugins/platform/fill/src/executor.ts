@@ -8,13 +8,14 @@ const idOf = (r: unknown) => (isRec(r) && isRec(r["entity"]) && typeof r["entity
 const needsOwner = (sc: Meta, oid?: string) => Boolean(sc.keyEdge && !sc.keyEdge.optional && !oid);
 const okRel = (sc: Meta | undefined, rel: string, side: "out" | "in") =>
   Boolean(sc && sc.keyEdge?.relationType !== rel && sc.relations?.[side]?.includes(rel));
-const provOf = (i: F.FillEntityIntent | F.FillRelationIntent, p: AnyProducer) => ({
+const metaOf = (t: WriteTracker, tag: "e" | "r", i: F.FillEntityIntent | F.FillRelationIntent) => ({
+  requestId: `${t.reqPrefix}:${tag}:${String(t.seq++)}`,
   evidence: i.evidence,
   validFrom: i.validFrom,
   verifiedAt: i.evidence.verifiedAt,
   commitSha: i.evidence.commitSha,
-  producerId: p.id,
-  fillMode: p.mode,
+  producerId: t.producer.id,
+  fillMode: t.producer.mode,
 });
 export const makeTracker = (producer: AnyProducer, reqPrefix: string, init: readonly F.FillProblem[]) => ({
   producer,
@@ -35,14 +36,11 @@ export const note = (t: WriteTracker, message: string, key = message): void => {
   t.seenMsgs.add(key);
   t.problems.push({ producerId: t.producer.id, message });
 };
-const invOpt = async (s: RunState, op: string, input: Record<string, unknown>) => {
-  try {
-    return await s.ops.invoke(op, input, s.signal);
-  } catch (e: unknown) {
+const invOpt = (s: RunState, op: string, input: Record<string, unknown>) =>
+  s.ops.invoke(op, input, s.signal).catch((e: unknown) => {
     if (e instanceof Error && e.message === "Operation not found") return undefined;
     throw e;
-  }
-};
+  });
 async function loadSchema(s: RunState, pfx: string): Promise<Meta | undefined> {
   if (s.schemas.has(pfx)) return s.schemas.get(pfx);
   const raw = await invOpt(s, `${pfx}.schema`, {});
@@ -69,8 +67,7 @@ async function resolveRef(s: RunState, ref: string, kind?: string, where?: Reado
 function parseRes(raw: unknown) {
   const val = isRec(raw) && isRec(raw["value"]) ? raw["value"] : undefined;
   const out = isRec(raw) ? raw["outcome"] : undefined;
-  const outcome: F.FillOutcome = out === "committed" || out === "rolled_back" ? out : "unknown";
-  return { outcome, writtenId: val ? idOf(val) : undefined, unchanged: val?.["unchanged"] === true };
+  return { outcome: (out === "committed" || out === "rolled_back" ? out : "unknown") as F.FillOutcome, writtenId: val ? idOf(val) : undefined, unchanged: val?.["unchanged"] === true };
 }
 const recOut = (t: WriteTracker, o: F.FillOutcome) => {
   if (o === "committed") return true;
@@ -96,8 +93,7 @@ export async function applyEntity(s: RunState, t: WriteTracker, item: F.FillEnti
     return;
   }
   const own = oid ? { ownerId: oid, ownerEvidence: item.evidence } : {};
-  const body = { ...item.fields, requestId: `${t.reqPrefix}:e:${String(t.seq++)}`, ...own, ...provOf(item, t.producer) };
-  const res = parseRes(await s.ops.invoke(`${tgt.pfx}.upsert`, body, s.signal));
+  const res = parseRes(await s.ops.invoke(`${tgt.pfx}.upsert`, { ...item.fields, ...own, ...metaOf(t, "e", item) }, s.signal));
   if (!recOut(t, res.outcome)) return;
   if (res.writtenId) s.refToId.set(item.ref, res.writtenId);
   if (!res.unchanged) t.nodesWritten += 1;
@@ -123,8 +119,7 @@ export async function applyRelation(s: RunState, t: WriteTracker, item: F.FillRe
     note(t, `No plugin accepts relation ${item.relationType}`, `rel:${item.relationType}`);
     return;
   }
-  const n = item.note === undefined ? {} : { note: item.note };
-  const body = { requestId: `${t.reqPrefix}:r:${String(t.seq++)}`, relationType: item.relationType, fromId, toId, ...n, ...provOf(item, t.producer) };
+  const body = { relationType: item.relationType, fromId, toId, ...(item.note === undefined ? {} : { note: item.note }), ...metaOf(t, "r", item) };
   const res = parseRes(await s.ops.invoke(`${pfx}.relation.link`, body, s.signal));
   if (recOut(t, res.outcome) && !res.unchanged) t.edgesWritten += 1;
 }

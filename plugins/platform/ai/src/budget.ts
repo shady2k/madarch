@@ -22,7 +22,8 @@ const CONSUMER_CAPS: Readonly<Record<string, AiBudget>> = Object.freeze({
   "fill.agent": DEFAULT_CAP,
 });
 
-function posInt(value: number, label: string): number {
+function posInt(value: number | undefined, fallback: number, label: string): number {
+  if (value === undefined) return fallback;
   if (!Number.isSafeInteger(value) || value < 1) {
     throw new AiError("invalid_budget", `Invalid AI budget ${label}`);
   }
@@ -34,11 +35,11 @@ function clamp(req: number, cap: number, pol?: number): number {
   return pol !== undefined && Number.isSafeInteger(pol) && pol > 0 ? Math.min(base, pol) : base;
 }
 
-export function resolveBudget(consumerId: string, requested: AiBudget, policy: AiPolicy): AiBudget {
+export function resolveBudget(consumerId: string, requested: Partial<AiBudget> | undefined, policy: AiPolicy): AiBudget {
   const cap = CONSUMER_CAPS[consumerId] ?? DEFAULT_CAP;
   return Object.freeze({
-    maxTurns: clamp(posInt(requested.maxTurns, "maxTurns"), cap.maxTurns, policy.maxTurns),
-    maxTokens: clamp(posInt(requested.maxTokens, "maxTokens"), cap.maxTokens, policy.maxTokens),
-    timeoutMs: clamp(posInt(requested.timeoutMs, "timeoutMs"), cap.timeoutMs, policy.timeoutMs),
+    maxTurns: clamp(posInt(requested?.maxTurns, cap.maxTurns, "maxTurns"), cap.maxTurns, policy.maxTurns),
+    maxTokens: clamp(posInt(requested?.maxTokens, cap.maxTokens, "maxTokens"), cap.maxTokens, policy.maxTokens),
+    timeoutMs: clamp(posInt(requested?.timeoutMs, cap.timeoutMs, "timeoutMs"), cap.timeoutMs, policy.timeoutMs),
   });
 }

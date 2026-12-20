@@ -4,50 +4,26 @@ import type { Operations } from "@madarch/contract-operations";
 import type { KindCatalog } from "./plan.ts";
 
 const READ_TOOLS = new Set(["graph.schema", "graph.search", "graph.show", "graph.text"]);
-const budgetOf = (b?: F.FillBudget) => ({
-  maxTurns: b?.maxTurns ?? 24,
-  maxTokens: b?.maxTokens ?? 24_000,
-  timeoutMs: b?.timeoutMs ?? 120_000,
-});
-const toolDescsOf = (ops: Operations) =>
-  Object.fromEntries(
-    ops
-      .list()
-      .filter((n) => READ_TOOLS.has(n))
-      .map((n) => [n, ops.describe(n)?.description ?? ""]),
-  );
 
 export async function runAgentFill<R>(
-  ai: Ai | undefined,
-  ops: Operations,
+  rt: { ai: Ai | undefined; ops: Operations; now: () => string; resolveContentLanguage: ((ws: string) => string | undefined) | undefined },
   catalog: KindCatalog,
   p: F.FillAgentProducer,
-  input: F.FillProducerInput,
+  input: F.FillRunInput,
+  pInput: F.FillProducerInput,
   req: string,
-  contentLanguage: string,
   sig: AbortSignal,
-  now: () => string,
   commit: (b: F.FillBatch, s: AbortSignal) => Promise<R>,
 ): Promise<R> {
-  if (!ai) throw new Error("AI runtime unavailable");
-  const observed = await ops.invoke("graph.schema", {}, sig);
-  const schemas = await Promise.all(
-    [...catalog.writable].map(async ([k, pf]) => [k, pf, await ops.invoke(`${pf}.schema`, {}, sig)] as const),
-  );
-  const readTool = (n: string, a: unknown, sg: AbortSignal) =>
-    READ_TOOLS.has(n) ? ops.invoke(n, a, sg) : Promise.reject(new Error(`Invalid tool: ${n}`));
-  const sess = p.createSession({
-    observed,
-    schemas,
-    contentLanguage,
-    toolDescs: toolDescsOf(ops),
-    input,
-    allowedKinds: new Set(catalog.writable.keys()),
-    now,
-    readTool,
-  });
+  if (!rt.ai) throw new Error("AI runtime unavailable");
+  const observed = await rt.ops.invoke("graph.schema", {}, sig);
+  const schemas = await Promise.all([...catalog.writable].map(async ([k, pf]) => [k, pf, await rt.ops.invoke(`${pf}.schema`, {}, sig)] as const));
+  const toolDescs = Object.fromEntries(rt.ops.list().filter((n) => READ_TOOLS.has(n)).map((n) => [n, rt.ops.describe(n)?.description ?? ""]));
+  const readTool = (n: string, a: unknown, sg: AbortSignal) => (READ_TOOLS.has(n) ? rt.ops.invoke(n, a, sg) : Promise.reject(new Error(`Invalid tool: ${n}`)));
+  const contentLanguage = rt.resolveContentLanguage?.(input.scope.graphId)?.trim() || input.contentLanguage?.trim() || "en";
+  const sess = p.createSession({ observed, schemas, contentLanguage, toolDescs, input: pInput, allowedKinds: new Set(catalog.writable.keys()), now: rt.now, readTool });
   const { instructions, tools, initialMessage } = sess.task;
-  const aiSess = await ai.open({ requestId: req, instructions, tools, budget: budgetOf(input.budget) }, sig);
+  const aiSess = await rt.ai.open({ requestId: req, instructions, tools, ...(pInput.budget ? { budget: pInput.budget } : {}) }, sig);
   const runSig = AbortSignal.any([sig, aiSess.signal]);
   try {
     await aiSess.run?.(initialMessage, sess.handlers, runSig);

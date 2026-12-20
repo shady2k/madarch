@@ -62,7 +62,7 @@ export interface AiOpenInput {
   readonly requestId: string;
   readonly instructions: string;
   readonly tools: readonly AiTool[];
-  readonly budget: AiBudget;
+  readonly budget?: Partial<AiBudget>;
 }
 
 export interface AiSession {

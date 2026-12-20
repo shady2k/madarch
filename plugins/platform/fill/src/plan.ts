@@ -1,6 +1,12 @@
 import type * as F from "@madarch/contract-fill";
 import type { Operations } from "@madarch/contract-operations";
-export type ExecResult = { report: F.FillProducerReport; commitSha: string; outcome: F.FillOutcome; nodesWritten: number; edgesWritten: number };
+export type ExecResult = {
+  report: F.FillProducerReport;
+  commitSha: string;
+  outcome: F.FillOutcome;
+  nodesWritten: number;
+  edgesWritten: number;
+};
 export function discoverKinds(ops: Operations) {
   const [names, writable, linkable, readable] = [new Set(ops.list()), new Map<string, string>(), new Map<string, string>(), new Set<string>()];
   for (const name of names) {
@@ -17,6 +23,7 @@ export function discoverKinds(ops: Operations) {
 export type KindCatalog = ReturnType<typeof discoverKinds>;
 export type AnyProducer = F.FillProducer | F.FillAgentProducer;
 const tierOf = (p: AnyProducer) => (p.mode === "deterministic" ? (p.coverage === "full" ? 0 : 1) : p.coverage === "full" ? 2 : 3);
+export const sortProducers = (ps: readonly AnyProducer[]) => [...ps].sort((a, b) => tierOf(a) - tierOf(b));
 export function describeProducer(p: AnyProducer, active: ReadonlySet<string>): F.FillProducerDescriptor {
   const dec = p.produces === "*" ? [...active].sort() : [...p.produces];
   return Object.freeze({
@@ -30,8 +37,6 @@ export function describeProducer(p: AnyProducer, active: ReadonlySet<string>): F
     disabledKinds: Object.freeze(p.produces === "*" ? [] : dec.filter((k) => !active.has(k))),
   });
 }
-export const sortProducers = (ps: readonly AnyProducer[]) =>
-  ps.map((p, i) => ({ p, i, t: tierOf(p) })).sort((a, b) => a.t - b.t || a.i - b.i).map((x) => x.p);
 export function selectProducers(ps: readonly AnyProducer[], req?: readonly string[]) {
   const ord = sortProducers(ps);
   if (!req) return { selected: ord.filter((p) => p.mode === "deterministic"), skipped: [] as string[] };
@@ -41,12 +46,8 @@ export function selectProducers(ps: readonly AnyProducer[], req?: readonly strin
 export function buildPlan(ps: readonly AnyProducer[], active: ReadonlySet<string>, ids?: readonly string[]): F.FillPlan {
   const { selected, skipped } = selectProducers(ps, ids);
   const steps = Object.freeze(selected.map((p, order) => Object.freeze({ ...describeProducer(p, active), order })));
-  return Object.freeze({
-    steps,
-    skipped: Object.freeze(skipped),
-    availableKinds: Object.freeze([...new Set(steps.flatMap((s) => s.availableKinds))].sort()),
-    disabledKinds: Object.freeze([...new Set(steps.flatMap((s) => s.disabledKinds))].sort()),
-  });
+  const uniq = (fn: (s: F.FillPlanStep) => readonly string[]) => Object.freeze([...new Set(steps.flatMap(fn))].sort());
+  return Object.freeze({ steps, skipped: Object.freeze(skipped), availableKinds: uniq((s) => s.availableKinds), disabledKinds: uniq((s) => s.disabledKinds) });
 }
 export function splitIntents(intents: readonly F.FillIntent[]) {
   const [es, rs] = [new Map<string, F.FillEntityIntent>(), new Map<string, F.FillRelationIntent>()];
@@ -58,9 +59,13 @@ export function splitIntents(intents: readonly F.FillIntent[]) {
 type PS = F.FillProducerReport["status"];
 export const batchStatus = (o: F.FillOutcome, p: number, s: number, w: number, c: boolean): PS =>
   c ? (w > 0 ? "partial" : "cancelled") : o === "unknown" || p > 0 || s > 0 ? "partial" : "completed";
-export const overallStatus = (rs: readonly F.FillProducerReport[], o: F.FillOutcome): F.FillRunReport["status"] => {
-  if (o === "rolled_back") return "cancelled";
-  if (o === "unknown") return "partial";
-  if (rs.length && rs.every((r) => r.status === "failed")) return "failed";
-  return rs.some((r) => r.status !== "completed") ? "partial" : "completed";
-};
+export const overallStatus = (rs: readonly F.FillProducerReport[], o: F.FillOutcome): F.FillRunReport["status"] =>
+  o === "rolled_back"
+    ? "cancelled"
+    : o === "unknown"
+      ? "partial"
+      : rs.length && rs.every((r) => r.status === "failed")
+        ? "failed"
+        : rs.some((r) => r.status !== "completed")
+          ? "partial"
+          : "completed";

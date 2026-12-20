@@ -77,8 +77,7 @@ async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: str
     void [scope, producers];
     const pInput = { ...pIn, requestId: req };
     if ("createSession" in p) {
-      const lang = rt.resolveContentLanguage?.(input.scope.graphId)?.trim() || input.contentLanguage?.trim() || "en";
-      return await runAgentFill(rt.ai, s.ops, s.catalog, p, pInput, req, lang, sig, rt.now, (b, cs) => execBatch({ ...s, signal: cs }, req, p, b));
+      return await runAgentFill(rt, s.catalog, p, input, pInput, req, sig, (b, cs) => execBatch({ ...s, signal: cs }, req, p, b));
     }
     return await execBatch({ ...s, signal: sig }, req, p, await p.run(pInput, { signal: sig, now: rt.now }));
   } catch (err) {
