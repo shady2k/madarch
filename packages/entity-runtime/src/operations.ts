@@ -24,10 +24,6 @@ const typeNode = (sn: Snapshot, s: S.EntitySchema, id: string) => {
   const n = sn.nodes.get(id);
   return n?.entityType === s.prefix ? n : undefined;
 };
-const view = (sn: Snapshot, s: S.EntitySchema, id: string) => {
-  const entity = typeNode(sn, s, id);
-  return entity ? { entity, outgoing: touching(sn, id, "fromId"), incoming: touching(sn, id, "toId") } : null;
-};
 function list(sn: Snapshot, s: S.EntitySchema, i: RecordData, q?: string) {
   const [off, lim] = [S.integer(i["offset"], 0, 0, 100000), S.integer(i["limit"], 100, 1, 500)];
   const [wh, h] = [S.record(i["where"] ?? {}), q?.toLowerCase()];
@@ -68,8 +64,10 @@ const get =
   (rt: Runtime, s: S.EntitySchema): Direct =>
   async (i, a, c) => {
     const id = S.string(i["id"]);
-    if (!typeNode(await readByIds(rt.graph, a.scope, [`node:${id}`], a.signal), s, id)) return null;
-    return view((await load(rt, c)).snapshot, s, id);
+    const entity = typeNode(await readByIds(rt.graph, a.scope, [`node:${id}`], a.signal), s, id);
+    if (!entity) return null;
+    const { snapshot } = await load(rt, c, { edgeEndpointId: id });
+    return { entity, outgoing: touching(snapshot, id, "fromId"), incoming: touching(snapshot, id, "toId") };
   };
 export function operationsFor(rt: Runtime, s: S.EntitySchema, qs: Readonly<Record<string, EntityQuery>>) {
   const d1 = { operation: `${s.prefix}.get`, idField: "id", inputField: "id", entityField: "entity" };

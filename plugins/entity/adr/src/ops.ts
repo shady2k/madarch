@@ -32,16 +32,14 @@ function getOp(rt: EntityRuntime): OperationSpec {
     mode: "read",
     handler: async (raw, ctx) => {
       const id = (raw as { id: string }).id;
-      if (!(await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${id}`])).snapshot.entities.has(id)) return null;
-      const { snapshot: sn } = await loadSnapshot<AdrEntity>(rt, ctx, "adr");
-      const entity = sn.entities.get(id);
-      return entity
-        ? {
-            entity,
-            outgoing: filterRelations(sn, { entityId: id, direction: "out", includeInactive: false }),
-            incoming: filterRelations(sn, { entityId: id, direction: "in", includeInactive: false }),
-          }
-        : null;
+      const entity = (await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${id}`])).snapshot.entities.get(id);
+      if (!entity) return null;
+      const { snapshot: sn } = await loadSnapshot<AdrEntity>(rt, ctx, "adr", { edgeEndpointId: id });
+      return {
+        entity,
+        outgoing: filterRelations(sn, { entityId: id, direction: "out", includeInactive: false }),
+        incoming: filterRelations(sn, { entityId: id, direction: "in", includeInactive: false }),
+      };
     },
   };
 }

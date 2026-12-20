@@ -65,3 +65,40 @@ SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE graph_id = $1 AND (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'
   AND fact #>> '{value,entityType}' = $2
 ORDER BY id`;
+
+export const LOOKUP_INDEX_MIGRATION_ID = "graph.v1.schema.3";
+export const LOOKUP_INDEX_MIGRATION_CHECKSUM = "sha256:graph-v1-edge-and-field-indexes-3";
+export const INDEX_EDGE_FROM_DDL = `
+CREATE INDEX madarch_graph_edge_from ON madarch_graph_justifications (graph_id, (fact #>> '{value,fromId}'), id)
+WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'edge'`;
+export const INDEX_EDGE_TO_DDL = `
+CREATE INDEX madarch_graph_edge_to ON madarch_graph_justifications (graph_id, (fact #>> '{value,toId}'), id)
+WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'edge'`;
+export const NODE_FIELDS_FN_DDL = `
+CREATE FUNCTION madarch_node_fields(gid text, val jsonb) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
+  SELECT COALESCE(array_agg(tag), ARRAY[]::text[])
+  FROM jsonb_each_text(CASE WHEN jsonb_typeof(val) = 'object' THEN val ELSE '{}'::jsonb END) AS kv(k, v)
+  CROSS JOIN LATERAL (VALUES
+    (CASE WHEN length(btrim(v)) <= 256 THEN jsonb_build_array(gid, val->>'entityType', 'e', k, btrim(v))::text END),
+    (CASE WHEN length(lower(btrim(v))) <= 256 THEN jsonb_build_array(gid, val->>'entityType', 'i', k, lower(btrim(v)))::text END)
+  ) AS tags(tag)
+  WHERE jsonb_typeof(val->k) = 'string' AND tag IS NOT NULL
+$$`;
+export const INDEX_NODE_FIELDS_DDL = `
+CREATE INDEX madarch_graph_node_fields ON madarch_graph_justifications
+USING gin (madarch_node_fields(graph_id, fact->'value')) WITH (fastupdate = off)
+WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'`;
+export const SELECT_EDGES = `
+SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
+WHERE graph_id = $1 AND (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'edge'
+  AND (fact #>> '{value,fromId}' = $2 OR fact #>> '{value,toId}' = $2)
+ORDER BY id`;
+export const SELECT_NODES_BY_FIELDS = `
+SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
+WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'
+  AND madarch_node_fields(graph_id, fact->'value') @> (
+    SELECT array_agg(jsonb_build_array($1::text, $2::text, CASE WHEN ic THEN 'i' ELSE 'e' END, f, v)::text)
+    FROM unnest($3::text[], $4::text[], $5::boolean[]) AS q(f, v, ic)
+  )
+  AND graph_id || '' = $1 AND (fact #>> '{value,entityType}') || '' = $2
+ORDER BY id`;

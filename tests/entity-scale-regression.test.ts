@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  graph,
-  type Change,
-  type Graph,
-  type Page,
-  type Query,
-  type Scope,
-} from "../packages/contracts/graph/src/index.ts";
+import { graph, type Change, type Graph, type Page, type Query } from "../packages/contracts/graph/src/index.ts";
+import type { Scope } from "../packages/contracts/graph/src/index.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
@@ -60,18 +54,30 @@ function seedRows(byId: Map<string, Row>, byType: Map<string, Map<string, Row>>,
   }
 }
 
+function readEdges(byId: Map<string, Row>, id: string): Page {
+  return {
+    items: [...byId.values()].filter((r) => r.kind === "edge" && (r.value["fromId"] === id || r.value["toId"] === id)),
+  };
+}
+function matchFields(row: Row, fields: NonNullable<Query["nodeFields"]>): boolean {
+  const norm = (s: string, ic?: boolean) => (ic ? s.trim().toLowerCase() : s.trim());
+  return fields.every((p) => {
+    const raw = row.value[p.field];
+    return typeof raw === "string" && norm(raw, p.ignoreCase) === norm(p.value, p.ignoreCase);
+  });
+}
+function readNodes(byType: Map<string, Map<string, Row>>, q: Query): Page {
+  const rows = [...(byType.get(q.nodeType ?? "")?.values() ?? [])];
+  const items = q.nodeFields ? rows.filter((r) => matchFields(r, q.nodeFields ?? [])) : rows;
+  return { items: items.slice(0, q.limit ?? 100) };
+}
 function readByQuery(byId: Map<string, Row>, byType: Map<string, Map<string, Row>>, stats: Stats, query: Query): Page {
-  if (query.ids) {
-    stats.byIds += 1;
-    return { items: query.ids.flatMap((id) => (byId.has(id) ? [byId.get(id)] : [])) };
-  }
-  if (query.nodeType) {
-    stats.byType += 1;
-    return { items: [...(byType.get(query.nodeType)?.values() ?? [])].slice(0, query.limit ?? 100) };
-  }
+  if (query.ids)
+    return ((stats.byIds += 1), { items: query.ids.flatMap((id) => (byId.has(id) ? [byId.get(id)] : [])) });
+  if (query.edgeEndpointId) return ((stats.byType += 1), readEdges(byId, query.edgeEndpointId));
+  if (query.nodeType) return ((stats.byType += 1), readNodes(byType, query));
   stats.fullScans += 1;
-  const all = [...byId.values()];
-  const lim = query.limit ?? 200;
+  const [all, lim] = [[...byId.values()], query.limit ?? 200];
   return all.length > lim ? { items: all.slice(0, lim), cursor: "next" } : { items: all };
 }
 
@@ -212,16 +218,8 @@ async function verifyGuardsAndReads(call: Call, store: Store): Promise<void> {
   for (const op of ["adr.get", "task.get", "diagram.get", "component.get", "milestone.get"]) {
     assert.equal(await timed(`${op}(missing)`, store, () => call(op, { id: "no-such-id" })), null);
   }
-  for (const op of [
-    "adr.search",
-    "task.search",
-    "diagram.search",
-    "diagram.list",
-    "component.search",
-    "milestone.search",
-  ]) {
-    await timed(op, store, () => call(op, op.endsWith(".list") ? {} : { query: "v2" }));
-  }
+  const reads = ["adr.search", "task.search", "diagram.search", "diagram.list", "component.search", "milestone.search"];
+  for (const op of reads) await timed(op, store, () => call(op, op.endsWith(".list") ? {} : { query: "v2" }));
 }
 
 void describe("entity scale regression (10k graph rows)", () => {

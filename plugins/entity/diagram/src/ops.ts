@@ -32,10 +32,9 @@ function getOp(rt: EntityRuntime): OperationSpec {
     mode: "read",
     handler: async (raw, ctx) => {
       const { id } = raw as { id: string };
-      if (!(await loadByIds<DiagramEntity>(rt, ctx, "diagram", [`node:${id}`])).snapshot.entities.has(id)) return null;
-      const { snapshot } = await loadSnapshot<DiagramEntity>(rt, ctx, "diagram");
-      const entity = snapshot.entities.get(id);
+      const entity = (await loadByIds<DiagramEntity>(rt, ctx, "diagram", [`node:${id}`])).snapshot.entities.get(id);
       if (!entity) return null;
+      const { snapshot } = await loadSnapshot<DiagramEntity>(rt, ctx, "diagram", { edgeEndpointId: id });
       return {
         entity,
         outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),

@@ -1,5 +1,5 @@
 import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
-import type { ApplyOutcome, Change, Graph, Scope } from "@madarch/contract-graph";
+import type { ApplyOutcome, Change, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 export const RELATION_RULES = Object.freeze({
   out: Object.freeze(["depends_on", "blocks"] as const),
@@ -76,12 +76,16 @@ export async function loadSnapshot<T extends EntityBase>(
   rt: EntityRuntime,
   context: OperationContext,
   expectedType: string,
-  nodesOnly = false,
+  filter: boolean | Query = false,
 ): Promise<{ readonly scope: Scope; readonly signal: AbortSignal; readonly snapshot: EntitySnapshot<T> }> {
   const { scope, signal } = checkedScope(rt, context);
-  const raw = nodesOnly
-    ? await readSnapshot(rt.backend, scope, signal, 1, { nodeType: expectedType, limit: rt.maxPages * rt.pageSize })
-    : await readSnapshot(rt.backend, scope, signal, rt.maxPages, rt.pageSize);
+  const query =
+    filter === true
+      ? { nodeType: expectedType, limit: rt.maxPages * rt.pageSize }
+      : filter === false
+        ? rt.pageSize
+        : { ...filter, limit: rt.maxPages * rt.pageSize };
+  const raw = await readSnapshot(rt.backend, scope, signal, filter === false ? rt.maxPages : 1, query);
   const entities = new Map<string, T>();
   for (const node of raw.nodes.values()) {
     if (node.entityType === expectedType && typeof node["version"] === "number") {

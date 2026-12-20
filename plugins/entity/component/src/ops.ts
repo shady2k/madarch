@@ -39,11 +39,9 @@ function resolveOp(rt: EntityRuntime): OperationSpec {
 function getOp(rt: EntityRuntime): OperationSpec {
   return componentRead("get", "Get a component and its relations", idSchema, async (raw, ctx) => {
     const { id } = raw as { id: string };
-    if (!(await loadByIds<ComponentEntity>(rt, ctx, "component", [`node:${id}`])).snapshot.entities.has(id))
-      return null;
-    const { snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component");
-    const entity = snapshot.entities.get(id);
+    const entity = (await loadByIds<ComponentEntity>(rt, ctx, "component", [`node:${id}`])).snapshot.entities.get(id);
     if (!entity) return null;
+    const { snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component", { edgeEndpointId: id });
     return {
       entity,
       outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
