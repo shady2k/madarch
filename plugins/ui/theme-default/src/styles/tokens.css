@@ -231,7 +231,9 @@
 
 /* An explicit dark theme (Storybook's toolbar, or a reader's choice) paints the same Warm Obsidian palette even
    when the system prefers light. */
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+:root[data-doop-theme="dark"],
+[data-doop-theme="dark"] {
   color-scheme: dark;
   --surface-ground: #11100e;
   --surface-page: #181614;

@@ -17,28 +17,7 @@ export const shell = `
     <script type="module" src="/workspace.js"></script>
   </head>
   <body>
-    <div class="shell-backdrop" id="shell-backdrop" hidden></div>
-    <aside class="sidebar" id="sidebar" aria-label="Sidebar">
-      <div class="sidebar-head">
-        <a class="brand" href="#">madarch</a>
-        <button type="button" class="shell-nav-close" id="nav-close" aria-label="Close navigation">✕</button>
-      </div>
-      <nav aria-label="Workspace" id="navigation"></nav>
-    </aside>
-    <div class="workspace-body">
-      <header class="shell-mobile-bar">
-        <button
-          type="button"
-          class="shell-nav-toggle"
-          id="nav-toggle"
-          aria-label="Toggle navigation"
-          aria-expanded="false"
-          aria-controls="sidebar"
-        >☰</button>
-        <a class="shell-mobile-brand" href="#">madarch</a>
-      </header>
-      <main id="workspace" aria-live="polite"></main>
-    </div>
+    <div id="app"></div>
   </body>
 </html>
 `;

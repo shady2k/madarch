@@ -15,6 +15,7 @@ export interface WebHost {
   readonly port: number;
   readonly hostname?: string;
   readonly origin?: string;
+  readonly rootComponentId?: string;
 }
 
 export interface Assets {
@@ -95,8 +96,8 @@ function read(
 ): Response | Promise<Response> {
   if (url.pathname === "/web.css") return themeAsset(ui);
   if (url.pathname.startsWith("/ui/")) return uiAsset(ui, url.pathname);
-  if (url.pathname === "/workspace.js") return workspaceModule(ui);
-  if (url.pathname === "/api/ui") return json(ui.list());
+  if (url.pathname === "/workspace.js") return workspaceModule(ui, host.rootComponentId);
+  if (url.pathname === "/api/ui") return uiList(ui);
   return readStatic(url, host, ops, files);
 }
 
@@ -124,6 +125,14 @@ function describe(url: URL, ops: Operations): Response {
   return descriptor ? json(descriptor) : error("Operation not found", 404);
 }
 
+function uiList(ui: ReturnType<typeof uiAssets>): Response {
+  try {
+    return json(ui.list());
+  } catch (err: unknown) {
+    return error(err instanceof Error ? err.message : "UI registry error", 500);
+  }
+}
+
 async function themeAsset(ui: ReturnType<typeof uiAssets>): Promise<Response> {
   try {
     return new Response(await ui.css(), { headers });
@@ -141,14 +150,22 @@ async function uiAsset(ui: ReturnType<typeof uiAssets>, path: string): Promise<R
   }
 }
 
-async function workspaceModule(ui: ReturnType<typeof uiAssets>): Promise<Response> {
-  const jsItems = ui.list().filter((item) => item.slot !== "theme");
+async function workspaceModule(ui: ReturnType<typeof uiAssets>, rootComponentId?: string): Promise<Response> {
+  let jsItems: ReturnType<typeof ui.list>;
+  try {
+    jsItems = ui.list().filter((item) => item.slot !== "theme");
+  } catch (err: unknown) {
+    const diagnostic = err instanceof Error ? err.message : "UI registry error";
+    const body = `import { boot } from "/web.js";\nboot([], null, ${JSON.stringify(diagnostic)});\n`;
+    return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
+  }
   const available = await Promise.all(
     jsItems.map(async (item) => ((await ui.asset(item.url).catch(() => undefined)) ? item : undefined)),
   );
   const items = available.filter((item) => item !== undefined);
   const imports = items.map(({ url }, index) => `import module${String(index)} from ${JSON.stringify(url)};`);
   const calls = items.map((item, index) => `{ ...${JSON.stringify(item)}, render: module${String(index)} }`);
-  const body = [`import { boot } from "/web.js";`, ...imports, `boot([${calls.join(",")}]);`].join("\n");
+  const rootArg = JSON.stringify(rootComponentId ?? null);
+  const body = [`import { boot } from "/web.js";`, ...imports, `boot([${calls.join(",")}], ${rootArg});`].join("\n");
   return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
 }

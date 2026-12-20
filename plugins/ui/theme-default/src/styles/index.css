@@ -356,6 +356,11 @@
   border-radius: var(--radius-card);
 }
 
+.shell-field {
+  width: 100%;
+  min-width: 0;
+}
+
 .shell-search:has(.shell-search-hint) .shell-search-input {
   padding-inline-end: 56px;
 }
@@ -599,8 +604,8 @@ main h1 {
   margin-block: 0 0.75em;
 }
 
-/* 4.2 The heading ladder: weight and one step of size carry the levels (ALX-3062). */
-main h2 {
+/* 4.2 The heading ladder: scoped to .reading so card/section headings are not broken. */
+.reading h2 {
   font-family: var(--font-serif);
   font-size: var(--fs-h2);
   line-height: var(--fs-h2-line);
@@ -609,7 +614,7 @@ main h2 {
   margin-block: 28px 12px;
 }
 
-main h3 {
+.reading h3 {
   font-family: var(--font-serif);
   font-size: var(--fs-h3);
   line-height: var(--fs-h3-line);
@@ -617,21 +622,21 @@ main h3 {
   margin-block: 1.5em 0.5em;
 }
 
-main h4 {
+.reading h4 {
   font-size: var(--fs-h4);
   line-height: var(--fs-h3-line);
   font-weight: 600;
   margin-block: 1.25em 0.4em;
 }
 
-main h5 {
+.reading h5 {
   font-size: var(--fs-h5);
   line-height: var(--fs-h3-line);
   font-weight: 600;
   margin-block: 1.25em 0.3em;
 }
 
-main h6 {
+.reading h6 {
   font-size: var(--fs-h6);
   line-height: var(--fs-h3-line);
   font-weight: 600;

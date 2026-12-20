@@ -7,6 +7,7 @@ import type { UiComponentRender, UiContribution, UiReactComponent } from "../pac
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import spaceSwitcher from "../plugins/ui/space-switcher/src/browser.tsx";
 import searchComponent from "../plugins/ui/search/src/browser.tsx";
+import inputComponent from "../plugins/ui/input/src/browser.tsx";
 import tabsComponent from "../plugins/ui/tabs/src/browser.tsx";
 import provenanceBadge from "../plugins/ui/provenance-badge/src/browser.tsx";
 import { ALT_SEARCH_MARKER, HOME_PAGE, createAltSearchPlugin, createUiServer } from "./ui-components-fixture.ts";
@@ -58,13 +59,7 @@ function makeSlots(
 ) {
   return loadSlots([
     { slot: "page", version: "1.0.0", url: "/ui/0.js", pageId: "home", page: HOME_PAGE },
-    {
-      ...reactSlot,
-      url: "/ui/1.js",
-      componentId: "ui.space-switcher",
-
-      render: spaceSwitcher,
-    },
+    { ...reactSlot, url: "/ui/1.js", componentId: "ui.space-switcher", render: spaceSwitcher },
     {
       slot: "component",
       version: "1.0.0",
@@ -73,20 +68,9 @@ function makeSlots(
       framework: searchFramework,
       render: searchImpl,
     },
-    {
-      ...reactSlot,
-      url: "/ui/3.js",
-      componentId: "ui.tabs",
-
-      render: tabsComponent,
-    },
-    {
-      ...reactSlot,
-      url: "/ui/4.js",
-      componentId: "ui.provenance-badge",
-
-      render: provenanceBadge,
-    },
+    { ...reactSlot, url: "/ui/3.js", componentId: "ui.tabs", render: tabsComponent },
+    { ...reactSlot, url: "/ui/4.js", componentId: "ui.provenance-badge", render: provenanceBadge },
+    { ...reactSlot, url: "/ui/5.js", componentId: "ui.input", render: inputComponent },
   ]);
 }
 

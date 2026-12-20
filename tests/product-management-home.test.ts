@@ -7,6 +7,12 @@ import { uiPlugin, type UiContribution, type UiToken } from "../packages/contrac
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
+import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
+import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
+import InputPlugin from "../plugins/ui/input/src/browser.tsx";
+import ShellPlugin from "../plugins/ui/shell/src/browser.tsx";
 import { createSidebar, sidebarUi } from "../plugins/nav/sidebar/src/index.ts";
 import { createHome, homeUi } from "../plugins/view/home/src/index.ts";
 import { createCollection, collectionUi } from "../plugins/view/collection/src/index.ts";
@@ -65,6 +71,18 @@ const UI_REGISTRY: Record<string, UiReactComponent> = {
   "ui.search": SearchComponent,
 };
 
+const lookupComponent = createComponentLookup(
+  new Map([
+    ["ui.badge", { render: BadgePlugin, framework: "react" }],
+    ["ui.button", { render: ButtonPlugin, framework: "react" }],
+    ["ui.icon", { render: IconPlugin, framework: "react" }],
+    ["ui.input", { render: InputPlugin, framework: "react" }],
+    ["ui.search", { render: SearchComponent, framework: "react" }],
+    ["ui.space-switcher", { render: SpaceSwitcherComponent, framework: "react" }],
+    ["nav.sidebar", { render: SidebarNavigation, framework: "react" }],
+  ]),
+);
+
 function makeRenderer(
   operations: Awaited<ReturnType<ReturnType<typeof createProductManagementRuntime>["describeAll"]>>,
   invoke: (op: string, input: unknown) => Promise<unknown>,
@@ -83,6 +101,7 @@ function makeRenderer(
         signal,
         renderBlock,
         renderComponent,
+        component: lookupComponent,
         ...(node.props ? { props: node.props } : {}),
       }),
     );
@@ -104,14 +123,15 @@ async function renderPmViews(rt: ReturnType<typeof createProductManagementRuntim
   let navEl: HTMLElement | undefined;
   let homeEl: HTMLElement | undefined;
   await SharedReact.act(async () => {
-    navEl = mountReactComponent(SidebarNavigation, {
-      instanceId: "nav-0",
-      componentId: "nav.sidebar",
+    navEl = mountReactComponent(ShellPlugin, {
+      instanceId: "shell-0",
+      componentId: "ui.shell",
       operations: descriptors,
       invoke,
       signal,
       renderBlock,
       renderComponent,
+      component: lookupComponent,
     });
     homeEl = mountReactComponent(HomeView, {
       instanceId: "home-main",
@@ -121,6 +141,7 @@ async function renderPmViews(rt: ReturnType<typeof createProductManagementRuntim
       signal,
       renderBlock,
       renderComponent,
+      component: lookupComponent,
     });
     await new Promise((r) => setTimeout(r, 20));
   });

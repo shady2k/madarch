@@ -1,16 +1,21 @@
-import { useEffect, useState, type ReactElement } from "react";
-import { hashHref, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
-import { Input, ListItem, Paragraph, PlainList, SmallTitle, Stack, Text, TextLink } from "@madarch/ui-primitives";
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  hashHref,
+  type UiComponentContext,
+  type UiInputProps,
+  type UiReactComponentProps,
+  type UiSearchProps,
+} from "@madarch/contract-ui";
+import { ListItem, Paragraph, PlainList, SmallTitle, Stack, Text, TextLink } from "@madarch/ui-primitives";
 import { filterHits, hitsFromData, loadHitsFromOperations, type SearchHit } from "./search.ts";
 
-function propString(props: UiComponentContext["props"], key: string, fallback: string): string {
-  const value = props?.[key];
+function propString(raw: UiSearchProps, key: "placeholder" | "label" | "query", fallback: string): string {
+  const value = raw[key];
   return typeof value === "string" && value.trim() ? value : fallback;
 }
 
-function propLimit(props: UiComponentContext["props"]): number {
-  const raw = props?.limit;
-  return typeof raw === "number" && Number.isInteger(raw) && raw > 0 ? raw : 20;
+function propLimit(raw: UiSearchProps): number {
+  return typeof raw.limit === "number" && Number.isInteger(raw.limit) && raw.limit > 0 ? raw.limit : 20;
 }
 
 function hitHref(hit: SearchHit): string | undefined {
@@ -19,7 +24,17 @@ function hitHref(hit: SearchHit): string | undefined {
   return undefined;
 }
 
-function HitGroup({ kind, title, items }: { kind: "entity" | "glossary"; title: string; items: readonly SearchHit[] }) {
+function HitGroup({
+  kind,
+  title,
+  items,
+  onSelect,
+}: {
+  readonly kind: "entity" | "glossary";
+  readonly title: string;
+  readonly items: readonly SearchHit[];
+  readonly onSelect: () => void;
+}): ReactElement {
   return (
     <section data-search-group={kind === "glossary" ? "glossary" : "entities"}>
       <SmallTitle className="mb-1 mt-2 px-2 uppercase tracking-wide text-muted first:mt-0">{title}</SmallTitle>
@@ -30,7 +45,7 @@ function HitGroup({ kind, title, items }: { kind: "entity" | "glossary"; title: 
             <ListItem key={`${hit.id ?? hit.title}-${String(idx)}`} data-search-kind={hit.kind}>
               <div className="rounded-[var(--radius-row)] px-2 py-1.5 hover:bg-[var(--surface-hover)]">
                 {href ? (
-                  <TextLink href={href} className="block font-medium no-underline">
+                  <TextLink href={href} className="block font-medium no-underline" onClick={onSelect}>
                     {hit.title}
                   </TextLink>
                 ) : (
@@ -46,54 +61,90 @@ function HitGroup({ kind, title, items }: { kind: "entity" | "glossary"; title: 
   );
 }
 
-function ResultsPanel({ query, matches }: { query: string; matches: readonly SearchHit[] }): ReactElement | null {
+function ResultsPanel({
+  query,
+  matches,
+  floating,
+  onSelect,
+}: {
+  readonly query: string;
+  readonly matches: readonly SearchHit[];
+  readonly floating: boolean;
+  readonly onSelect: () => void;
+}): ReactElement | null {
   if (!query.trim()) return null;
-  if (!matches.length) return <Paragraph className="px-2 py-1 text-small text-muted">No results found.</Paragraph>;
+  const containerClass = floating
+    ? "absolute left-0 right-0 top-full z-40 mt-1.5 max-h-[360px] overflow-y-auto rounded-[var(--radius-card)] border border-line bg-page p-2 shadow-[var(--shadow-medium)]"
+    : "mt-1.5 rounded-[var(--radius-card)] border border-line bg-page p-2";
+  if (!matches.length) {
+    return (
+      <div className={containerClass}>
+        <Paragraph className="px-2 py-1 text-small text-muted">No results found.</Paragraph>
+      </div>
+    );
+  }
   const entities = matches.filter((hit) => hit.kind === "entity");
   const glossary = matches.filter((hit) => hit.kind === "glossary");
   return (
-    <Stack gap={2} className="mt-1.5 rounded-[var(--radius-card)] border border-line bg-page p-2">
-      {entities.length ? <HitGroup kind="entity" title="Entities" items={entities} /> : null}
-      {glossary.length ? <HitGroup kind="glossary" title="Glossary" items={glossary} /> : null}
+    <Stack gap={2} className={containerClass}>
+      {entities.length ? <HitGroup kind="entity" title="Entities" items={entities} onSelect={onSelect} /> : null}
+      {glossary.length ? <HitGroup kind="glossary" title="Glossary" items={glossary} onSelect={onSelect} /> : null}
     </Stack>
   );
 }
 
-export default function SearchComponent({ context }: UiReactComponentProps): ReactElement {
-  const glossaryOp = typeof context.props?.glossaryOperation === "string" ? context.props.glossaryOperation : undefined;
-  const limit = propLimit(context.props);
-  const [query, setQuery] = useState(() => propString(context.props, "query", ""));
+function useSearchHits(
+  context: UiComponentContext,
+  active: boolean,
+  glossaryOp?: string,
+): readonly SearchHit[] | undefined {
   const [hits, setHits] = useState<readonly SearchHit[] | undefined>(() =>
     context.data !== undefined ? hitsFromData(context.data, glossaryOp) : undefined,
   );
-
+  const ctxRef = useRef(context);
+  ctxRef.current = context;
   useEffect(() => {
-    if (hits !== undefined || !query.trim()) return;
+    if (hits !== undefined || !active) return;
     const controller = new AbortController();
-    void loadHitsFromOperations(context, controller.signal).then((loaded) => {
-      if (!controller.signal.aborted && !context.signal.aborted) setHits(loaded);
+    void loadHitsFromOperations(ctxRef.current, controller.signal).then((loaded) => {
+      if (!controller.signal.aborted) setHits(loaded);
     });
     return () => {
       controller.abort();
     };
-  }, [context, hits, query]);
+  }, [active, context.operations, hits]);
+  return hits;
+}
 
-  const matches = hits && query.trim() ? filterHits(hits, query, limit) : [];
+export default function SearchComponent({ context, props }: UiReactComponentProps<UiSearchProps>): ReactElement {
+  const raw = (props ?? context.props ?? {}) as UiSearchProps;
+  const glossaryOp = typeof raw.glossaryOperation === "string" ? raw.glossaryOperation : undefined;
+  const shellSearch = raw.shellSearch ?? true;
+  const [query, setQuery] = useState(() => propString(raw, "query", ""));
+  const hits = useSearchHits(context, Boolean(query.trim()), glossaryOp);
+  const Input = context.component<UiInputProps>("ui.input");
+  const matches = hits && query.trim() ? filterHits(hits, query, propLimit(raw)) : [];
+  const handleSelect = () => {
+    setQuery("");
+    raw.onNavigate?.();
+  };
+
   return (
-    <div className="ui-search shell-search">
+    <div className="ui-search relative w-full min-w-0">
       <Input
         id={`ui-search-${context.instanceId}`}
         type="search"
-        shellSearch
-        placeholder={propString(context.props, "placeholder", "Search entities and glossary…")}
-        aria-label={propString(context.props, "label", "Search")}
+        shellSearch={shellSearch}
+        placeholder={propString(raw, "placeholder", "Search pages and entities")}
+        aria-label={propString(raw, "label", "Search")}
+        data-testid="top-search"
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);
         }}
       />
       <div className="ui-search-results" aria-live="polite">
-        <ResultsPanel query={query} matches={matches} />
+        <ResultsPanel query={query} matches={matches} floating={shellSearch} onSelect={handleSelect} />
       </div>
     </div>
   );

@@ -1,126 +1,81 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 import {
   hashHref,
-  record,
+  type UiBadgeProps,
   type UiComponentContext,
-  type UiComponentNode,
+  type UiIconProps,
   type UiReactComponentProps,
+  type UiSidebarProps,
 } from "@madarch/contract-ui";
-import { Badge, InlineGroup, ListItem, PlainList, SmallTitle, Stack, TextLink } from "@madarch/ui-primitives";
+import { ListItem, PlainList, SmallTitle, Stack, TextLink } from "@madarch/ui-primitives";
+import { groupBySpace, useSectionCounts, type SpaceGroup, type SpaceItem } from "./spaces.ts";
 
-type Operations = UiComponentContext["operations"];
+const NAV_ACTIVE =
+  "nav-link nav-current my-px flex items-center gap-2.5 rounded-[var(--radius-row)] bg-[var(--surface-active)] px-[10px] py-[7px] text-small font-[550] text-ink no-underline";
+const NAV_IDLE =
+  "nav-link my-px flex items-center gap-2.5 rounded-[var(--radius-row)] px-[10px] py-[7px] text-small text-secondary no-underline transition-colors duration-150 hover:bg-[var(--surface-hover)] hover:text-ink";
 
-interface SpaceItem {
-  readonly name: string;
-  readonly label: string;
-}
-
-interface SpaceGroup {
-  readonly space: string;
-  readonly items: readonly SpaceItem[];
-}
-
-function groupBySpace(operations: Operations): readonly SpaceGroup[] {
-  const map = new Map<string, SpaceItem[]>();
-  for (const operation of operations) {
-    const metadata = operation.collection;
-    if (!metadata) continue;
-    const list = map.get(metadata.space) ?? [];
-    list.push({ name: operation.name, label: metadata.label });
-    map.set(metadata.space, list);
-  }
-  return [...map.entries()].map(([space, items]) => ({ space, items }));
-}
-
-function countOf(value: unknown): number | undefined {
-  const obj = record(value);
-  if (typeof obj?.total === "number") return obj.total;
-  const items: unknown = obj?.items ?? value;
-  return Array.isArray(items) ? items.length : undefined;
-}
-
-function useSectionCounts(context: UiComponentContext, groups: readonly SpaceGroup[]): ReadonlyMap<string, number> {
-  const [counts, setCounts] = useState<ReadonlyMap<string, number>>(() => new Map());
-  useEffect(() => {
-    let active = true;
-    const ops = groups.flatMap((g) => g.items.map((i) => i.name));
-    void Promise.all(
-      ops.map(async (op) => {
-        const res = await context.invoke(op, { limit: 1 }, context.signal).catch(() => undefined);
-        return [op, countOf(res)] as const;
-      }),
-    ).then((pairs) => {
-      if (!active) return;
-      const next = new Map<string, number>();
-      for (const [op, n] of pairs) {
-        if (n !== undefined) next.set(op, n);
-      }
-      setCounts(next);
-    });
-    return () => {
-      active = false;
-    };
-  }, [context, groups]);
-  return counts;
-}
-
-function NavSlot({
+function SpaceSectionRow({
   context,
-  node,
-  onSpaceChange,
+  item,
+  total,
+  current,
+  onNavigate,
 }: {
   readonly context: UiComponentContext;
-  readonly node: UiComponentNode;
-  readonly onSpaceChange?: (space: string) => void;
+  readonly item: SpaceItem;
+  readonly total?: number;
+  readonly current: boolean;
+  readonly onNavigate?: () => void;
 }): ReactElement {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let active = true;
-    void context.renderComponent(node, context.signal).then((el) => {
-      if (active && ref.current) ref.current.replaceChildren(el);
-    });
-    return () => {
-      active = false;
-    };
-  }, [context, node]);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || !onSpaceChange) return;
-    const handler = (event: Event) => {
-      const detail = record((event as CustomEvent).detail);
-      if (typeof detail?.space === "string") onSpaceChange(detail.space);
-    };
-    el.addEventListener("madarch:space-change", handler);
-    return () => {
-      el.removeEventListener("madarch:space-change", handler);
-    };
-  }, [onSpaceChange]);
-  return <div ref={ref} />;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const Icon = context.component<UiIconProps>("ui.icon");
+  return (
+    <ListItem>
+      <TextLink
+        href={hashHref("collection", item.name)}
+        aria-current={current ? "page" : undefined}
+        onClick={onNavigate}
+        className={current ? NAV_ACTIVE : NAV_IDLE}
+      >
+        <Icon name="file-text" size={16} className="shrink-0 text-muted" />
+        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+        {total !== undefined ? <Badge variant="outline">{String(total)}</Badge> : null}
+      </TextLink>
+    </ListItem>
+  );
 }
 
 function SpaceSection({
+  context,
   group,
   counts,
+  activeOp,
+  onNavigate,
 }: {
+  readonly context: UiComponentContext;
   readonly group: SpaceGroup;
   readonly counts: ReadonlyMap<string, number>;
+  readonly activeOp?: string;
+  readonly onNavigate?: () => void;
 }): ReactElement {
   return (
-    <section data-space={group.space} className="space-y-1">
-      <SmallTitle className="px-2 uppercase tracking-wide text-muted">{group.space}</SmallTitle>
+    <section data-space={group.space} className="mb-1 space-y-0.5">
+      <SmallTitle className="mb-1 mt-3 px-2 font-mono text-[12px] uppercase tracking-[0.08em] text-muted">
+        {group.space}
+      </SmallTitle>
       <PlainList>
         {group.items.map((item) => {
           const total = counts.get(item.name);
           return (
-            <ListItem key={item.name}>
-              <TextLink
-                href={hashHref("collection", item.name)}
-                className="flex items-center justify-between gap-2 rounded-[var(--radius-row)] px-2 py-1 text-small no-underline hover:bg-[var(--surface-hover)]"
-              >
-                <span className="truncate">{item.label}</span>
-                {total !== undefined ? <Badge variant="outline">{String(total)}</Badge> : null}
-              </TextLink>
-            </ListItem>
+            <SpaceSectionRow
+              key={item.name}
+              context={context}
+              item={item}
+              current={activeOp === item.name}
+              {...(total !== undefined ? { total } : {})}
+              {...(onNavigate ? { onNavigate } : {})}
+            />
           );
         })}
       </PlainList>
@@ -128,41 +83,55 @@ function SpaceSection({
   );
 }
 
-const SEARCH_NODE: UiComponentNode = {
-  componentId: "ui.search",
-  instanceId: "sidebar-search",
-  props: { placeholder: "Поиск…", label: "Поиск" },
-};
-
-export default function SidebarNavigation({ context }: UiReactComponentProps): ReactElement {
-  const groups = useMemo(() => groupBySpace(context.operations), [context.operations]);
-  const [selectedSpace, setSelectedSpace] = useState("");
-  const counts = useSectionCounts(context, groups);
-  const spaces = useMemo(() => groups.map((g) => g.space), [groups]);
-  const switcherNode = useMemo<UiComponentNode>(
-    () => ({
-      componentId: "ui.space-switcher",
-      instanceId: "sidebar-space-switcher",
-      props: { spaces, label: "Пространство", allLabel: "Все пространства" },
-    }),
-    [spaces],
-  );
-  const visible = selectedSpace ? groups.filter((g) => g.space === selectedSpace) : groups;
-  if (!groups.length) return <div className="ui-sidebar" />;
+function HomeLink({
+  context,
+  isHome,
+  onNavigate,
+}: {
+  readonly context: UiComponentContext;
+  readonly isHome: boolean;
+  readonly onNavigate?: () => void;
+}): ReactElement {
+  const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <Stack gap={3} className="ui-sidebar">
-      <NavSlot context={context} node={SEARCH_NODE} />
-      <NavSlot context={context} node={switcherNode} onSpaceChange={setSelectedSpace} />
-      <InlineGroup gap={1}>
-        <TextLink
-          href="#"
-          className="block w-full rounded-[var(--radius-row)] px-2 py-1 text-small font-medium no-underline hover:bg-[var(--surface-hover)]"
-        >
-          Главная
-        </TextLink>
-      </InlineGroup>
+    <TextLink
+      href="#"
+      aria-current={isHome ? "page" : undefined}
+      onClick={onNavigate}
+      className={isHome ? NAV_ACTIVE : NAV_IDLE}
+    >
+      <Icon name="home" size={16} className="shrink-0 text-muted" />
+      <span className="min-w-0 flex-1 truncate">Home</span>
+    </TextLink>
+  );
+}
+
+function routeInfo(routeParts: readonly string[]) {
+  const isHome = routeParts.length === 0 || routeParts[0] === "";
+  const activeOp = routeParts[0] === "collection" ? routeParts[1] : undefined;
+  return { isHome, activeOp };
+}
+
+function visibleGroups(groups: readonly SpaceGroup[], selected: unknown): readonly SpaceGroup[] {
+  return typeof selected === "string" && selected ? groups.filter((g) => g.space === selected) : groups;
+}
+
+export default function SidebarNavigation({ context, props }: UiReactComponentProps<UiSidebarProps>): ReactElement {
+  const raw = (props ?? context.props ?? {}) as UiSidebarProps;
+  const groups = useMemo(() => groupBySpace(context.operations), [context.operations]);
+  const counts = useSectionCounts(context, groups);
+  const { isHome, activeOp } = routeInfo(raw.route ?? context.route ?? []);
+  const visible = visibleGroups(groups, raw.selectedSpace);
+  const navExtra = {
+    ...(activeOp ? { activeOp } : {}),
+    ...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {}),
+  };
+
+  return (
+    <Stack gap={1} className="ui-sidebar">
+      <HomeLink context={context} isHome={isHome} {...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {})} />
       {visible.map((group) => (
-        <SpaceSection key={group.space} group={group} counts={counts} />
+        <SpaceSection key={group.space} context={context} group={group} counts={counts} {...navExtra} />
       ))}
     </Stack>
   );

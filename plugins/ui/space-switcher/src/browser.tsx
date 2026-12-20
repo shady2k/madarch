@@ -1,9 +1,14 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
-import { record, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
-import { ChoiceMenu, FieldLabel, Stack, type ChoiceMenuOption } from "@madarch/ui-primitives";
+import { useEffect, useState, type ReactElement } from "react";
+import {
+  record,
+  type UiComponentContext,
+  type UiReactComponentProps,
+  type UiSpaceSwitcherProps,
+} from "@madarch/contract-ui";
+import { ChoiceMenu, type ChoiceMenuOption } from "@madarch/ui-primitives";
 
-function strProp(props: UiComponentContext["props"], key: string, fallback: string): string {
-  const value = props?.[key];
+function strProp(raw: UiSpaceSwitcherProps, key: "label" | "allLabel" | "selected", fallback: string): string {
+  const value = raw[key];
   return typeof value === "string" && value.trim() ? value : fallback;
 }
 
@@ -16,61 +21,49 @@ function fromItems(value: unknown): string[] {
   });
 }
 
-function resolveSpaces(ctx: UiComponentContext): string[] {
-  const raw = Array.isArray(ctx.props?.spaces)
-    ? fromItems(ctx.props.spaces)
+function resolveSpaces(ctx: UiComponentContext, raw: UiSpaceSwitcherProps): string[] {
+  const list = Array.isArray(raw.spaces)
+    ? fromItems(raw.spaces)
     : ctx.data !== undefined
       ? fromItems(ctx.data)
       : ctx.operations.flatMap((op) => (op.collection?.space ? [op.collection.space] : []));
-  return [...new Set(raw)];
+  return [...new Set(list)];
 }
 
-function applyFilter(selector: string, space: string): void {
-  if (!selector) return;
-  for (const node of document.querySelectorAll<HTMLElement>(selector)) {
-    const itemSpaceName = node.dataset.space;
-    if (itemSpaceName) node.hidden = Boolean(space) && itemSpaceName !== space;
-  }
-}
-
-function emitSpace(el: HTMLDivElement | null, instanceId: string, space: string): void {
-  el?.dispatchEvent(new CustomEvent("madarch:space-change", { detail: { instanceId, space }, bubbles: true }));
-}
-
-export default function SpaceSwitcherComponent({ context }: UiReactComponentProps): ReactElement {
-  const spaces = resolveSpaces(context);
-  const labelText = strProp(context.props, "label", "Space");
-  const selector = strProp(context.props, "targetSelector", "");
-  const initial = strProp(context.props, "selected", "");
-  const [selected, setSelected] = useState(() => (spaces.includes(initial) ? initial : ""));
-  const rootRef = useRef<HTMLDivElement>(null);
+export default function SpaceSwitcherComponent({
+  context,
+  props,
+}: UiReactComponentProps<UiSpaceSwitcherProps>): ReactElement {
+  const raw = (props ?? context.props ?? {}) as UiSpaceSwitcherProps;
+  const spaces = resolveSpaces(context, raw);
+  const labelText = strProp(raw, "label", "Space");
+  const controlled = raw.value !== undefined;
+  const initial = strProp(raw, "selected", "");
+  const [internal, setInternal] = useState(() => (spaces.includes(initial) ? initial : ""));
+  const selected = controlled ? (spaces.includes(raw.value ?? "") ? (raw.value ?? "") : "") : internal;
 
   useEffect(() => {
-    applyFilter(selector, selected);
-  }, [selector, selected]);
+    if (!controlled && internal && !spaces.includes(internal)) setInternal("");
+  }, [controlled, internal, spaces]);
 
   const options: ChoiceMenuOption[] = [
-    { value: "", label: strProp(context.props, "allLabel", "All spaces") },
+    { value: "", label: strProp(raw, "allLabel", "All spaces") },
     ...spaces.map((space) => ({ value: space, label: space })),
   ];
 
   return (
-    <div ref={rootRef} className="ui-space-switcher w-full" data-selected-space={selected}>
-      <Stack gap={1}>
-        <FieldLabel htmlFor={`space-switcher-${context.instanceId}`}>{labelText}</FieldLabel>
-        <ChoiceMenu
-          label={labelText}
-          value={selected}
-          options={options}
-          className="w-full"
-          testId={`space-switcher-${context.instanceId}`}
-          onChange={(next) => {
-            setSelected(next);
-            applyFilter(selector, next);
-            emitSpace(rootRef.current, context.instanceId, next);
-          }}
-        />
-      </Stack>
+    <div className="ui-space-switcher w-full" data-selected-space={selected}>
+      <ChoiceMenu
+        label={labelText}
+        value={selected}
+        options={options}
+        className="w-full"
+        testId={`space-switcher-${context.instanceId}`}
+        onChange={(next) => {
+          if (!controlled) setInternal(next);
+          raw.onChange?.(next);
+        }}
+      />
     </div>
   );
 }

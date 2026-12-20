@@ -1,8 +1,9 @@
 import type { UiContribution, UiModule } from "@madarch/contract-ui";
 import { PLATFORM_MODULES } from "./platform.ts";
-import { createThemeCssProvider } from "./theme-assets.ts";
+import { createThemeCssProvider, readThemeAsset } from "./theme-assets.ts";
 
 type ModuleSource = () => readonly (UiModule | readonly UiModule[] | undefined)[];
+const THEME_ASSET_PREFIX = "/ui/theme/";
 
 export async function bundle(entry: string): Promise<Blob> {
   const { outputs } = await Bun.build({
@@ -20,6 +21,15 @@ export async function bundle(entry: string): Promise<Blob> {
 
 const EMPTY_PAGE_MODULE = "export default undefined;\n";
 
+function assertUniqueComponents(modules: readonly UiModule[]): void {
+  const seen = new Set<string>();
+  for (const mod of modules) {
+    if (mod.slot !== "component") continue;
+    if (seen.has(mod.componentId)) throw new Error(`Duplicate UI componentId: ${mod.componentId}`);
+    seen.add(mod.componentId);
+  }
+}
+
 function flattenModules(read: ModuleSource): UiModule[] {
   const out: UiModule[] = [];
   for (const item of read()) {
@@ -27,7 +37,9 @@ function flattenModules(read: ModuleSource): UiModule[] {
     if (Array.isArray(item)) out.push(...(item as readonly UiModule[]));
     else out.push(item as UiModule);
   }
-  return out.filter(({ version }) => /^1\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version));
+  const valid = out.filter(({ version }) => /^1\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version));
+  assertUniqueComponents(valid);
+  return valid;
 }
 
 function addOnce(seen: Set<string>, key: string): boolean {
@@ -48,7 +60,6 @@ function componentContribution(
       version: module.version,
       url,
       componentId: module.componentId,
-      ...(module.region ? { region: module.region } : {}),
       ...(module.framework ? { framework: module.framework } : {}),
     },
   ];
@@ -98,6 +109,9 @@ export function uiAssets(read: ModuleSource) {
     },
     css: themeCss,
     async asset(path: string): Promise<Blob | undefined> {
+      if (path.startsWith(THEME_ASSET_PREFIX)) {
+        return readThemeAsset(flatRead(), path.slice(THEME_ASSET_PREFIX.length));
+      }
       const found = entries().find(({ url }) => path === url)?.module;
       if (!found || found.slot === "theme") return undefined;
       if (!found.entry) return new Blob([EMPTY_PAGE_MODULE], { type: "text/javascript; charset=utf-8" });

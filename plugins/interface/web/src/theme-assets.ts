@@ -7,6 +7,7 @@ type ThemeModule = Extract<UiModule, { readonly slot: "theme" }>;
 
 const FALLBACK_CSS = `:root { color-scheme: light dark; }\nbody { margin: 0; font-family: system-ui, sans-serif; }\n`;
 const CLASS_TOKEN_RE = /[A-Za-z0-9_:/[\]().%!-]+/g;
+const ASSET_NAME_RE = /^[A-Za-z0-9._-]+\.woff2$/;
 
 function walkSourceFiles(dir: string, out: string[]): void {
   if (!fs.existsSync(dir)) return;
@@ -76,6 +77,15 @@ function activeTheme(modules: readonly (UiModule | undefined)[]): ThemeModule | 
 
 function themeKey(theme: ThemeModule): string {
   return `${theme.themeId}:${theme.cssEntry ?? ""}:${theme.css ?? ""}`;
+}
+
+export function readThemeAsset(modules: readonly (UiModule | undefined)[], filename: string): Blob | undefined {
+  if (!ASSET_NAME_RE.test(filename)) return undefined;
+  const dir = activeTheme(modules)?.assetsDir;
+  if (!dir) return undefined;
+  const resolved = path.resolve(dir, filename);
+  if (path.dirname(resolved) !== path.resolve(dir) || !fs.existsSync(resolved)) return undefined;
+  return new Blob([new Uint8Array(fs.readFileSync(resolved))], { type: "font/woff2" });
 }
 
 export function createThemeCssProvider(read: () => readonly (UiModule | undefined)[]) {

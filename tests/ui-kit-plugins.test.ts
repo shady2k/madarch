@@ -12,6 +12,8 @@ import ReadingContentComponent from "../plugins/ui/reading-content/src/browser.t
 import BreadcrumbComponent from "../plugins/ui/breadcrumb/src/browser.tsx";
 import FileCardComponent from "../plugins/ui/file-card/src/browser.tsx";
 import LogViewerComponent from "../plugins/ui/log-viewer/src/browser.tsx";
+import BadgeComponent from "../plugins/ui/badge/src/browser.tsx";
+import IconComponent from "../plugins/ui/icon/src/browser.tsx";
 import SidebarNavigation from "../plugins/nav/sidebar/src/browser.tsx";
 import HomeView from "../plugins/view/home/src/browser.tsx";
 import OnboardingView from "../plugins/view/onboarding/src/browser.tsx";
@@ -105,25 +107,26 @@ const KIT_COMPONENTS = [
   ["/ui/7.js", "ui.breadcrumb", BreadcrumbComponent],
   ["/ui/8.js", "ui.file-card", FileCardComponent],
   ["/ui/9.js", "ui.log-viewer", LogViewerComponent],
-  ["/ui/10.js", "nav.sidebar", SidebarNavigation, "navigation"],
+  ["/ui/10.js", "nav.sidebar", SidebarNavigation],
   ["/ui/11.js", "view.home", HomeView],
   ["/ui/12.js", "view.onboarding", OnboardingView],
   ["/ui/13.js", "view.collection", CollectionView],
   ["/ui/14.js", "view.object", ObjectPageView],
   ["/ui/15.js", "view.relations", RelationsView],
+  ["/ui/16.js", "ui.badge", BadgeComponent],
+  ["/ui/17.js", "ui.icon", IconComponent],
 ] as const;
 
 const KIT_SLOTS = [
   { slot: "page", url: "/ui/0.js", pageId: "kit-demo", page: KIT_PAGE },
   { slot: "page", url: "/ui/0a.js", pageId: "home", page: HOME_PAGE },
   { slot: "page", url: "/ui/0b.js", pageId: "onboarding", page: ONBOARDING_PAGE },
-  ...KIT_COMPONENTS.map(([url, componentId, render, region]) => ({
+  ...KIT_COMPONENTS.map(([url, componentId, render]) => ({
     slot: "component" as const,
     url,
     componentId,
     render,
     framework: "react" as const,
-    ...(region ? { region } : {}),
   })),
 ] as const;
 
@@ -154,13 +157,18 @@ void test("renders composite UI Kit plugins and independent home/onboarding page
   let pageEl: HTMLElement | undefined;
   let onboardEl: HTMLElement | undefined;
   let homeEl: HTMLElement | undefined;
-  let navNodes: HTMLElement[] = [];
+  let navEl: HTMLElement | undefined;
   let relEl: HTMLElement | undefined;
   await SharedReact.act(async () => {
     pageEl = await slots.renderPage("kit-demo", [], mockInvoke, signal);
     onboardEl = await slots.resolveRoutePage([""], SAMPLE_OPS, mockInvoke, signal);
     homeEl = await slots.resolveRoutePage([""], SAMPLE_OPS, () => Promise.resolve({ workspace: { id: "w1" } }), signal);
-    navNodes = await slots.renderRegion("navigation", SAMPLE_OPS, mockInvoke, signal);
+    navEl = await slots.renderComponent(
+      { componentId: "nav.sidebar", instanceId: "nav-1" },
+      SAMPLE_OPS,
+      mockInvoke,
+      signal,
+    );
     const relNode = {
       componentId: "view.relations",
       instanceId: "rel-1",
@@ -168,7 +176,7 @@ void test("renders composite UI Kit plugins and independent home/onboarding page
     };
     relEl = await slots.renderComponent(relNode, SAMPLE_OPS, mockInvoke, signal);
   });
-  assert.ok(pageEl && onboardEl && homeEl && relEl);
+  assert.ok(pageEl && onboardEl && homeEl && navEl && relEl);
   assert.match(pageEl.textContent, /Kernel/);
   assert.match(pageEl.textContent, /Alpha detail/);
   assert.match(pageEl.textContent, /src\/index\.ts/);
@@ -177,6 +185,6 @@ void test("renders composite UI Kit plugins and independent home/onboarding page
   assert.ok(pageEl.querySelector("nav[aria-label='Breadcrumb']"));
   assert.equal(onboardEl.dataset.pageId, "onboarding");
   assert.equal(homeEl.dataset.pageId, "home");
-  assert.match(navNodes[0]?.textContent ?? "", /Documents/);
+  assert.match(navEl.textContent, /Documents/);
   assert.match(relEl.textContent, /ADR-1/);
 });

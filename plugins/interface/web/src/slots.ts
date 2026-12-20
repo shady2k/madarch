@@ -3,7 +3,6 @@ import type {
   Renderer,
   UiComponentContext,
   UiComponentNode,
-  UiComponentRegion,
   UiContribution,
   UiPageDefaultRule,
   UiSlots,
@@ -11,8 +10,9 @@ import type {
 import { selectPath } from "./binding.ts";
 import { renderNode, renderPage, type ComponentEntry, type ComposeEnv, type PageEntry } from "./compose.ts";
 import { alert, element } from "./dom-host.ts";
+import { createComponentLookup } from "./react-registry.tsx";
 
-type BrowserContribution =
+export type BrowserContribution =
   | (UiContribution & { readonly slot: "renderer"; readonly render: UiSlots["renderer"] })
   | (UiContribution & { readonly slot: "component"; readonly render: UiSlots["component"] })
   | (UiContribution & { readonly slot: "page"; readonly render?: UiSlots["page"] })
@@ -58,15 +58,11 @@ function addPage(pages: Map<string, PageEntry>, item: Extract<BrowserContributio
 
 function addComponent(
   components: Map<string, ComponentEntry>,
-  regions: Map<UiComponentRegion, string[]>,
   item: Extract<BrowserContribution, { slot: "component" }>,
 ): void {
-  if (!item.componentId || components.has(item.componentId)) return;
+  if (!item.componentId) return;
+  if (components.has(item.componentId)) throw new Error(`Duplicate UI componentId: ${item.componentId}`);
   components.set(item.componentId, { render: item.render, framework: item.framework ?? "dom" });
-  if (!item.region) return;
-  const list = regions.get(item.region) ?? [];
-  list.push(item.componentId);
-  regions.set(item.region, list);
 }
 
 async function matchesDefaultRule(rule: UiPageDefaultRule, env: ComposeEnv): Promise<boolean> {
@@ -97,46 +93,43 @@ function matchRoutePage(pages: ReadonlyMap<string, PageEntry>, parts: readonly s
   return undefined;
 }
 
+async function resolveRouteEntry(
+  pages: ReadonlyMap<string, PageEntry>,
+  parts: readonly string[],
+  env: ComposeEnv,
+): Promise<PageEntry | undefined> {
+  const [head, second] = parts;
+  if (head === "page" && second) return pages.get(second);
+  return head ? matchRoutePage(pages, parts) : pickDefaultPage(pages, env);
+}
+
 async function resolveRoute(
   pages: ReadonlyMap<string, PageEntry>,
   parts: readonly string[],
   env: ComposeEnv,
 ): Promise<HTMLElement> {
-  const [head, second] = parts;
-  if (head === "page" && second) {
-    const direct = pages.get(second);
-    return direct ? renderPage(direct, env) : alert("Page unavailable.");
-  }
-  const matched = head ? matchRoutePage(pages, parts) : await pickDefaultPage(pages, env);
+  const matched = await resolveRouteEntry(pages, parts, env);
   return matched ? renderPage(matched, env) : alert("Page unavailable.");
-}
-
-function renderRegionNodes(
-  regions: ReadonlyMap<UiComponentRegion, string[]>,
-  region: UiComponentRegion,
-  env: ComposeEnv,
-): Promise<HTMLElement[]> {
-  const ids = regions.get(region) ?? [];
-  return Promise.all(ids.map((id, i) => renderNode({ componentId: id, instanceId: `${region}-${String(i)}` }, env)));
 }
 
 function collectRegistry(contributions: readonly BrowserContribution[]) {
   const renderers = new Map<string, UiSlots["renderer"]>();
   const components = new Map<string, ComponentEntry>();
-  const regions = new Map<UiComponentRegion, string[]>();
   const pages = new Map<string, PageEntry>();
   for (const item of contributions) {
     if (item.slot === "renderer") addRenderer(renderers, item);
     else if (item.slot === "page") addPage(pages, item);
-    else if (item.slot === "component") addComponent(components, regions, item);
+    else if (item.slot === "component") addComponent(components, item);
   }
-  return { components, regions, pages, renderBlock: makeRenderBlock(renderers) };
+  return { components, pages, renderBlock: makeRenderBlock(renderers) };
 }
 
 export function loadSlots(contributions: readonly BrowserContribution[]) {
-  const { components, regions, pages, renderBlock } = collectRegistry(contributions);
+  const { components, pages, renderBlock } = collectRegistry(contributions);
+  const component = createComponentLookup(components);
   const envFor = (operations: Ops, invoke: Invoke, signal: AbortSignal, extra?: RenderExtra): ComposeEnv => ({
     components,
+    component,
     renderBlock,
     operations,
     invoke,
@@ -145,18 +138,19 @@ export function loadSlots(contributions: readonly BrowserContribution[]) {
   });
   return {
     components,
-    regions,
+    component,
     pages,
     renderBlock,
+    envFor,
     renderComponent: (node: UiComponentNode, ops: Ops, invoke: Invoke, signal: AbortSignal, extra?: RenderExtra) =>
       renderNode(node, envFor(ops, invoke, signal, extra)),
     renderPage: (pageId: string, ops: Ops, invoke: Invoke, signal: AbortSignal, extra?: RenderExtra) => {
       const entry = pages.get(pageId);
       return entry ? renderPage(entry, envFor(ops, invoke, signal, extra)) : undefined;
     },
+    resolveRouteEntry: (parts: readonly string[], ops: Ops, invoke: Invoke, signal: AbortSignal, extra?: RenderExtra) =>
+      resolveRouteEntry(pages, parts, envFor(ops, invoke, signal, extra)),
     resolveRoutePage: (parts: readonly string[], ops: Ops, invoke: Invoke, signal: AbortSignal, extra?: RenderExtra) =>
       resolveRoute(pages, parts, envFor(ops, invoke, signal, extra)),
-    renderRegion: (region: UiComponentRegion, ops: Ops, invoke: Invoke, signal: AbortSignal, extra?: RenderExtra) =>
-      renderRegionNodes(regions, region, envFor(ops, invoke, signal, extra)),
   };
 }

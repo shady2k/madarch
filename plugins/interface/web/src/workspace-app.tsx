@@ -1,0 +1,137 @@
+import { useCallback, useEffect, useState, type ReactElement } from "react";
+import type { OperationDescriptor } from "@madarch/contract-operations";
+import { route, type UiComponentContext, type UiShellProps } from "@madarch/contract-ui";
+import type { ComposeEnv, PageEntry } from "./compose.ts";
+import { describe, invoke } from "./operations-client.ts";
+import { UiRuntimeContext } from "./react-registry.tsx";
+import type { loadSlots } from "./slots.ts";
+import { ActivePageView } from "./workspace-page.tsx";
+
+type Slots = ReturnType<typeof loadSlots>;
+
+interface RouteState {
+  readonly loading: boolean;
+  readonly entry?: PageEntry;
+  readonly error?: string;
+  readonly env?: ComposeEnv;
+}
+
+function useWorkspaceOperations(reloadTick: number) {
+  const [state, setState] = useState<{
+    readonly operations: readonly OperationDescriptor[];
+    readonly loaded: boolean;
+    readonly error?: string;
+  }>({ operations: [], loaded: false });
+  useEffect(() => {
+    let active = true;
+    void describe()
+      .then((operations) => {
+        if (active) setState({ operations, loaded: true });
+      })
+      .catch((err: unknown) => {
+        if (active) setState({ operations: [], loaded: false, error: err instanceof Error ? err.message : "Failed" });
+      });
+    return () => {
+      active = false;
+    };
+  }, [reloadTick]);
+  return state;
+}
+
+function useActiveRoute(
+  slots: Slots,
+  opsState: ReturnType<typeof useWorkspaceOperations>,
+  currentRoute: readonly string[],
+  reload: () => void,
+): RouteState {
+  const [pageState, setPageState] = useState<RouteState>({ loading: true });
+  useEffect(() => {
+    if (opsState.error) {
+      setPageState({ loading: false, error: opsState.error });
+      return;
+    }
+    if (!opsState.loaded) return;
+    const controller = new AbortController();
+    const env = slots.envFor(opsState.operations, invoke, controller.signal, { route: currentRoute, reload });
+    setPageState({ loading: true, env });
+    void slots
+      .resolveRouteEntry(currentRoute, opsState.operations, invoke, controller.signal, { route: currentRoute, reload })
+      .then((entry) => {
+        if (!controller.signal.aborted) setPageState({ loading: false, ...(entry ? { entry } : {}), env });
+      })
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) {
+          setPageState({ loading: false, error: err instanceof Error ? err.message : "Loading failed.", env });
+        }
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [currentRoute, opsState.error, opsState.loaded, opsState.operations, reload, slots]);
+  return pageState;
+}
+
+function renderPageContent(pageState: RouteState, currentRoute: readonly string[]): ReactElement {
+  if (pageState.error) return <p role="alert">{pageState.error}</p>;
+  if (pageState.loading) return <p>Loading…</p>;
+  if (pageState.entry && pageState.env) {
+    return (
+      <ActivePageView
+        key={`${pageState.entry.page.id}:${currentRoute.join("/")}`}
+        entry={pageState.entry}
+        env={pageState.env}
+      />
+    );
+  }
+  return <p role="alert">Page unavailable.</p>;
+}
+
+function useHashRoute(): readonly string[] {
+  const [currentRoute, setCurrentRoute] = useState<readonly string[]>(() => route());
+  useEffect(() => {
+    const onHash = () => {
+      setCurrentRoute(route());
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+    };
+  }, []);
+  return currentRoute;
+}
+
+export function WorkspaceApp({
+  slots,
+  rootComponentId,
+}: {
+  readonly slots: Slots;
+  readonly rootComponentId: string;
+}): ReactElement {
+  const currentRoute = useHashRoute();
+  const [reloadTick, setReloadTick] = useState(0);
+  const reload = useCallback(() => {
+    setReloadTick((n) => n + 1);
+  }, []);
+  const opsState = useWorkspaceOperations(reloadTick);
+  const pageState = useActiveRoute(slots, opsState, currentRoute, reload);
+  const rootSignal = pageState.env?.signal ?? new AbortController().signal;
+  const rootCtx: UiComponentContext = {
+    instanceId: "root",
+    componentId: rootComponentId,
+    operations: opsState.operations,
+    invoke,
+    signal: rootSignal,
+    renderBlock: slots.renderBlock,
+    renderComponent: (node, sig) =>
+      slots.renderComponent(node, opsState.operations, invoke, sig ?? rootSignal, { route: currentRoute, reload }),
+    component: slots.component,
+    route: currentRoute,
+    reload,
+  };
+  const Root = slots.component<UiShellProps>(rootComponentId);
+  return (
+    <UiRuntimeContext.Provider value={rootCtx}>
+      <Root route={currentRoute}>{renderPageContent(pageState, currentRoute)}</Root>
+    </UiRuntimeContext.Provider>
+  );
+}

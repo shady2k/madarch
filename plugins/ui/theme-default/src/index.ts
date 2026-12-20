@@ -8,5 +8,6 @@ export function createThemeDefault() {
     version: "1.0.0",
     themeId: "default",
     cssEntry: new URL("./styles/index.css", import.meta.url).pathname,
+    assetsDir: new URL("./fonts", import.meta.url).pathname,
   });
 }

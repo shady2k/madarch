@@ -2,6 +2,24 @@ import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 
 export { hashHref, record, route, text } from "./helpers.ts";
+export type {
+  UiAriaBool,
+  UiBadgeProps,
+  UiBadgeVariant,
+  UiButtonProps,
+  UiButtonSize,
+  UiButtonVariant,
+  UiHtmlProps,
+  UiIconProps,
+  UiInputChangeEvent,
+  UiInputProps,
+  UiInputType,
+  UiRef,
+  UiSearchProps,
+  UiShellProps,
+  UiSidebarProps,
+  UiSpaceSwitcherProps,
+} from "./components.ts";
 
 type Invoke = (operation: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
 export type Renderer = (format: string, source: string) => HTMLElement;
@@ -56,7 +74,10 @@ export interface UiPageDefinition {
   readonly nodes: readonly UiComponentNode[];
 }
 
-export type UiComponentRegion = "navigation";
+/** Synchronous React component handle returned by context.component<P>(componentId). */
+export type UiComponentType<P = Readonly<Record<string, unknown>>> = (
+  props: P,
+) => string | number | boolean | null | undefined;
 
 /** Runtime context supplied to each rendered UI component instance. */
 export interface UiComponentContext {
@@ -67,6 +88,7 @@ export interface UiComponentContext {
   readonly signal: AbortSignal;
   readonly renderBlock: Renderer;
   readonly renderComponent: (node: UiComponentNode, signal?: AbortSignal) => Promise<HTMLElement>;
+  readonly component: <P = Readonly<Record<string, unknown>>>(componentId: string) => UiComponentType<P>;
   readonly route?: readonly string[];
   readonly reload?: () => void;
   readonly data?: unknown;
@@ -76,11 +98,12 @@ export interface UiComponentContext {
 
 export type UiFramework = "dom" | "react";
 
-export interface UiReactComponentProps {
+export interface UiReactComponentProps<P = Readonly<Record<string, unknown>>> {
   readonly context: UiComponentContext;
+  readonly props?: P;
 }
 
-export type UiReactComponent = (props: UiReactComponentProps) => unknown;
+export type UiReactComponent<P = never> = (props: UiReactComponentProps<P>) => unknown;
 
 export interface UiReactPageProps {
   readonly page: UiPageDefinition;
@@ -111,7 +134,6 @@ export type UiModule = { readonly version: string } & (
       readonly componentId: string;
       readonly entry: string;
       readonly framework?: UiFramework;
-      readonly region?: UiComponentRegion;
     }
   | {
       readonly slot: "page";
@@ -125,6 +147,7 @@ export type UiModule = { readonly version: string } & (
       readonly themeId: string;
       readonly cssEntry?: string;
       readonly css?: string;
+      readonly assetsDir?: string;
       readonly entry?: string;
     }
 );
@@ -137,7 +160,6 @@ export interface UiContribution {
   readonly url: string;
   readonly formats?: readonly string[];
   readonly componentId?: string;
-  readonly region?: UiComponentRegion;
   readonly pageId?: string;
   readonly page?: UiPageDefinition;
   readonly framework?: UiFramework;

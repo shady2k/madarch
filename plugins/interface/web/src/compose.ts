@@ -29,6 +29,7 @@ export interface PageEntry {
 
 export interface ComposeEnv {
   readonly components: ReadonlyMap<string, ComponentEntry>;
+  readonly component: UiComponentContext["component"];
   readonly renderBlock: Renderer;
   readonly operations: readonly OperationDescriptor[];
   readonly invoke: UiComponentContext["invoke"];
@@ -84,6 +85,7 @@ function buildContext(
     signal,
     renderBlock: env.renderBlock,
     renderComponent,
+    component: env.component,
     ...(env.route ? { route: env.route } : {}),
     ...(env.reload ? { reload: env.reload } : {}),
     ...(resolved.data !== undefined ? { data: resolved.data } : {}),

@@ -6,6 +6,11 @@ import { createSearch, searchUi } from "@madarch/plugin-search";
 import { createTabs, tabsUi } from "@madarch/plugin-tabs";
 import { createProvenanceBadge, provenanceBadgeUi } from "@madarch/plugin-provenance-badge";
 import { createThemeDefault, themeDefaultUi } from "@madarch/plugin-theme-default";
+import { createButton, buttonUi } from "@madarch/plugin-ui-button";
+import { createBadge, badgeUi } from "@madarch/plugin-ui-badge";
+import { createInput, inputUi } from "@madarch/plugin-ui-input";
+import { createIcon, iconUi } from "@madarch/plugin-ui-icon";
+import { createShell, shellUi } from "@madarch/plugin-ui-shell";
 import { createTable, tableUi } from "@madarch/plugin-ui-table";
 import { createCard, cardUi } from "@madarch/plugin-ui-card";
 import { createFilterBar, filterBarUi } from "@madarch/plugin-ui-filter-bar";
@@ -40,6 +45,11 @@ const UI_SLOTS = [
   tabsUi,
   provenanceBadgeUi,
   themeDefaultUi,
+  buttonUi,
+  badgeUi,
+  inputUi,
+  iconUi,
+  shellUi,
   tableUi,
   cardUi,
   filterBarUi,
@@ -66,6 +76,11 @@ function uiPlugins() {
     createTabs(),
     createProvenanceBadge(),
     createThemeDefault(),
+    createButton(),
+    createBadge(),
+    createInput(),
+    createIcon(),
+    createShell(),
     createTable(),
     createCard(),
     createFilterBar(),
@@ -90,6 +105,7 @@ export function workspaceWeb(host: Pick<Host, "health" | "plugins">) {
       ...host,
       port: Number(process.env.MADARCH_WEB_PORT ?? 7823),
       hostname: process.env.MADARCH_WEB_HOST ?? "127.0.0.1",
+      rootComponentId: "ui.shell",
       ...(process.env.MADARCH_WEB_ORIGIN ? { origin: process.env.MADARCH_WEB_ORIGIN } : {}),
     },
     UI_SLOTS,
