@@ -1,6 +1,8 @@
 import path from "node:path";
 import ts from "typescript";
-import { add, lineOf, loadTsOptions, resolveSpec, TS_EXTS, walkFiles, type Violation } from "./scan.ts";
+import { add, lineOf, loadTsOptions, resolveSpec, sdkType, TS_EXTS, walkFiles, type Violation } from "./scan.ts";
+
+import { TokenNames } from "./token-name.ts";
 
 const product = /^(apps|packages|plugins)\//;
 const renderers = "plugins/renderer/";
@@ -17,33 +19,26 @@ function moduleSpecifier(node: ts.Node): ts.StringLiteralLike | undefined {
   return spec && ts.isStringLiteralLike(spec) ? spec : undefined;
 }
 
-function staticString(node: ts.Expression, checker: ts.TypeChecker): string | undefined {
-  if (ts.isStringLiteralLike(node)) return node.text;
-  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-    const left = staticString(node.left, checker);
-    const right = staticString(node.right, checker);
-    return left === undefined || right === undefined ? undefined : left + right;
+type Definition = { file: string; line: number; typed: boolean };
+
+function tokenType(type: ts.Type | undefined, sdkMember: ts.Symbol | undefined): boolean {
+  if (!type || !sdkMember) return false;
+  const member = type.getProperty("type");
+  return !!member?.declarations?.some((decl) => sdkMember.declarations?.includes(decl));
+}
+
+function isToken(
+  node: ts.ObjectLiteralExpression | ts.ClassLikeDeclaration,
+  checker: ts.TypeChecker,
+  sdkMember: ts.Symbol | undefined,
+): boolean {
+  if (ts.isObjectLiteralExpression(node)) {
+    return tokenType(checker.getContextualType(node), sdkMember);
   }
-  const type = checker.getTypeAtLocation(node);
-  return type.isStringLiteral() ? type.value : undefined;
+  return !!node.heritageClauses?.some((clause) =>
+    clause.types.some((entry) => tokenType(checker.getTypeAtLocation(entry), sdkMember)),
+  );
 }
-
-function tokenName(node: ts.Node, checker: ts.TypeChecker): string | undefined {
-  if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node)) return undefined;
-  if (propertyKey(node.name, checker) !== "name") return undefined;
-  if (ts.isPropertyAssignment(node)) return staticString(node.initializer, checker);
-  const symbol = checker.getShorthandAssignmentValueSymbol(node);
-  const type = symbol && checker.getTypeOfSymbolAtLocation(symbol, node);
-  return type?.isStringLiteral() ? type.value : undefined;
-}
-
-function propertyKey(name: ts.PropertyName, checker: ts.TypeChecker): string | undefined {
-  if (ts.isComputedPropertyName(name)) return staticString(name.expression, checker);
-  if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) return name.text;
-  return undefined;
-}
-
-type Definition = { file: string; line: number };
 
 function checkRendererImport(
   root: string,
@@ -62,14 +57,21 @@ function checkRendererImport(
   }
 }
 
+function tokenOwners(locations: readonly Definition[]): Definition[] {
+  const typed = locations.filter((location) => location.typed);
+  const contracts = typed.filter(({ file }) => file.startsWith("packages/contracts/"));
+  return contracts.length ? contracts : typed;
+}
+
 function checkDuplicates(definitions: ReadonlyMap<string, Definition[]>, out: Violation[]): void {
   for (const [name, locations] of definitions) {
     if (locations.length < 2) continue;
-    const contract = locations.filter(({ file }) => file.startsWith("packages/contracts/"));
-    const canonical = contract.length === 1 ? contract[0] : undefined;
+    const owners = tokenOwners(locations);
+    if (!owners.length) continue;
+    const canonical = owners.length === 1 ? owners[0] : undefined;
     for (const place of locations) {
       if (place === canonical) continue;
-      const other = canonical ?? locations.find((location) => location !== place);
+      const other = canonical ?? owners.find((location) => location !== place);
       if (!other) continue;
       add(
         out,
@@ -90,6 +92,9 @@ export function checkTokenBoundary(root: string): Violation[] {
     { ...options, allowJs: true },
   );
   const checker = program.getTypeChecker();
+  const token = sdkType(program, root, "ServiceToken");
+  const sdkMember = token && checker.getDeclaredTypeOfSymbol(token).getProperty("type");
+  const names = new TokenNames(checker);
   const definitions = new Map<string, Definition[]>();
   const out: Violation[] = [];
   for (const file of files) {
@@ -97,11 +102,17 @@ export function checkTokenBoundary(root: string): Violation[] {
     if (!source) continue;
     const visit = (node: ts.Node): void => {
       checkRendererImport(root, file, source, node, options, out);
-      const name = tokenName(node, checker);
-      if (name && /\.v\d+$/.test(name)) {
-        const locations = definitions.get(name) ?? [];
-        locations.push({ file, line: lineOf(source, node.getStart(source)) });
-        definitions.set(name, locations);
+      if (ts.isObjectLiteralExpression(node) || ts.isClassLike(node)) {
+        const name = names.members(ts.isObjectLiteralExpression(node) ? node.properties : node.members);
+        if (name !== undefined) {
+          const locations = definitions.get(name) ?? [];
+          locations.push({
+            file,
+            line: lineOf(source, node.getStart(source)),
+            typed: isToken(node, checker, sdkMember),
+          });
+          definitions.set(name, locations);
+        }
       }
       ts.forEachChild(node, visit);
     };
