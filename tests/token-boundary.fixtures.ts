@@ -70,6 +70,33 @@ function checkVersionForms(root: string, write: (file: string, content: string) 
   write(file, declarations(""));
 }
 
+function checkWrappedVersions(root: string, write: (file: string, content: string) => void): void {
+  const file = "plugins/view/demo/src/wrapped.ts";
+  const declarations = (suffix: string) => `import type { ServiceToken } from "../../../../${sdk}";
+    declare const enabled: boolean;
+    export const token: ServiceToken<unknown> = Object.freeze({ name: "frozen${suffix}", version: "1.0.0" });
+    export const manifest = { provides: Object.freeze(["service${suffix}"]), requires: enabled ? ["dependency${suffix}"] : [] };
+    export type Slot = { slot: "page${suffix}" | "component" };
+    export const contract: ServiceToken<unknown> = { name: "newer", version: "2.0.0" };`;
+  write(file, declarations(""));
+  assert.deepEqual(checkTokenBoundary(root), []);
+  write(file, declarations(".v1") + "\nexport const copy = { name: contract.name, version: contract.version };");
+  assert.deepEqual(
+    checkTokenBoundary(root).map(({ rule, message }) => [
+      rule,
+      rule === "G2/no-token-copy" ? message.split(" ")[0] : message,
+    ]),
+    [
+      ["G2/versioned-capability-name", "frozen.v1"],
+      ["G2/versioned-capability-name", "service.v1"],
+      ["G2/versioned-capability-name", "dependency.v1"],
+      ["G2/versioned-capability-name", "page.v1"],
+      ["G2/no-token-copy", "newer@2"],
+    ],
+  );
+  write(file, declarations(""));
+}
+
 function checkViolations(root: string, write: (file: string, content: string) => void): void {
   write(
     renderer,
@@ -134,6 +161,7 @@ export function runTokenBoundaryFixtures(): void {
     writeValid(write);
     assert.deepEqual(checkTokenBoundary(root), []);
     checkVersionForms(root, write);
+    checkWrappedVersions(root, write);
     checkViolations(root, write);
     const versions = "plugins/view/demo/src/versions.ts";
     write(

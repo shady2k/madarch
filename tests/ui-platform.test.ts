@@ -80,8 +80,8 @@ void test("two independent React component plugins bundle with external PLATFORM
   const betaSrc = `import { useState } from "react";\nimport { Button, Tooltip, TooltipTrigger, TooltipContent } from "@madarch/ui-primitives";\nexport default function Beta() { const [n] = useState(0); return <Tooltip><TooltipTrigger asChild><Button>{n}</Button></TooltipTrigger><TooltipContent>B</TooltipContent></Tooltip>; }\n`;
   const alpha = writeTempPlugin("alpha", alphaSrc);
   const beta = writeTempPlugin("beta", betaSrc);
-  const tokenA: UiToken = { name: "ui.test-alpha", version: "1.0.0" };
-  const tokenB: UiToken = { name: "ui.test-beta", version: "1.0.0" };
+  const tokenA: UiToken = { name: "ui.test-alpha", version: "1.1.0" };
+  const tokenB: UiToken = { name: "ui.test-beta", version: "2.0.0" };
   const port = 17913;
   const server = startWebServer(
     port,
@@ -91,6 +91,7 @@ void test("two independent React component plugins bundle with external PLATFORM
     [
       uiPlugin(tokenA, {
         ...reactSlot,
+        version: "1.1.0",
         componentId: "ui.alpha",
         entry: alpha.file,
       }),

@@ -127,3 +127,43 @@ void test("an incompatible optional minor does not form a dependency cycle", asy
     await app.stop();
   }
 });
+
+for (const [manifestVersion, tokenVersion] of [
+  ["1.0.0", "1.1.0"],
+  ["1.3.0", "1.0.0"],
+] as const) {
+  void test(`read grant permits manifest ${manifestVersion} and token ${tokenVersion} in the same major`, async () => {
+    const supplied = token("1.3.0");
+    let observed: string | undefined;
+    const reader = consumer(token(tokenVersion), (value) => {
+      observed = value;
+    });
+    reader.manifest.requires = manifestVersion === "1.0.0" ? [supplied.name] : [token(manifestVersion)];
+    const app = createKernel({
+      plugins: [reader, provider("version-provider", supplied)],
+      grants: { consumer: { read: [supplied.name] }, "version-provider": { provide: [supplied] } },
+    });
+    try {
+      await app.start();
+      assert.equal(app.health().ready, true);
+      assert.equal(observed, "version-provider");
+    } finally {
+      await app.stop();
+    }
+  });
+}
+
+void test("host readiness requires the declared major version", async () => {
+  const current = token("2.1.0");
+  const app = createKernel({
+    plugins: [provider("current", current)],
+    grants: { current: { provide: [current] } },
+    requiredServices: [token("2.0.0")],
+  });
+  try {
+    await app.start();
+    assert.equal(app.health().ready, true);
+  } finally {
+    await app.stop();
+  }
+});

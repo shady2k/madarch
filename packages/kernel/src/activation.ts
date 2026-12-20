@@ -4,7 +4,9 @@ import {
   admitPlugin,
   admitPlugins,
   manifestChecksum,
+  validatedMigrations,
   type AdmittedPlugin,
+  type Capability,
   type FrozenGrants,
 } from "./lifecycle.ts";
 import type { Tracer } from "./tracing.ts";
@@ -19,14 +21,10 @@ interface Generation {
 function plans(plugins: readonly AdmittedPlugin[]): Map<string, MigrationPlan> {
   const result = new Map<string, MigrationPlan>();
   for (const { plugin, caps } of plugins) {
-    const migrations = plugin.migrations ?? [];
-    const ids = migrations.map(({ id }) => id);
     if (result.has(caps.id)) throw new Error("Duplicate plugin ID");
-    if (ids.some((mid) => !mid.trim()) || new Set(ids).size !== ids.length) throw new Error("Invalid migration IDs");
-    if (migrations.some(({ checksum }) => !checksum.trim())) throw new Error("Invalid migration checksum");
     result.set(
       caps.id,
-      migrations.map(({ id, checksum }) => [id, checksum]),
+      validatedMigrations(plugin).map(({ id, checksum }) => [id, checksum]),
     );
   }
   return result;
@@ -58,7 +56,7 @@ export class Activation {
   ready(): boolean {
     return !this.closed && Boolean(this.current?.lifecycle.ready());
   }
-  hasService(name: string): boolean {
+  hasService(name: Capability): boolean {
     return !this.closed && Boolean(this.current?.lifecycle.has(name));
   }
   async use<T, R>(token: ServiceToken<T>, operation: (service: T) => R | Promise<R>): Promise<R> {

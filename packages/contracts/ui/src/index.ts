@@ -146,7 +146,7 @@ export interface UiContribution {
 
 export function uiPlugin(token: UiToken, module: UiModule | readonly UiModule[]): Plugin {
   return {
-    manifest: { id: token.name, requires: [], provides: [token.name] },
+    manifest: { id: token.name, requires: [], provides: [token] },
     setup(context) {
       context.provide(token, module);
     },

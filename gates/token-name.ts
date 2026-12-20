@@ -62,7 +62,7 @@ export class TokenNames {
 
   private propertyAccess(node: ts.PropertyAccessExpression | ts.ElementAccessExpression): string | undefined {
     const property = ts.isPropertyAccessExpression(node) ? node.name.text : this.string(node.argumentExpression);
-    return property === "name" ? this.object(node.expression) : undefined;
+    return property === "name" || property === "version" ? this.object(node.expression, property) : undefined;
   }
 
   private evaluatedString(node: ts.Expression): string | undefined {

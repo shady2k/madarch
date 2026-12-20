@@ -1,7 +1,7 @@
 import path from "node:path";
 import ts from "typescript";
 import { add, lineOf, loadTsOptions, resolveSpec, sdkType, TS_EXTS, walkFiles, type Violation } from "./scan.ts";
-import { initializers } from "./fill-values.ts";
+import { valueParts } from "./fill-values.ts";
 import { TokenNames } from "./token-name.ts";
 const product = /^(apps|packages|plugins)\//;
 const renderers = "plugins/renderer/";
@@ -28,7 +28,12 @@ function isToken(
   sdkMember: ts.Symbol | undefined,
 ): boolean {
   if (ts.isObjectLiteralExpression(node)) {
-    return tokenType(checker.getContextualType(node), sdkMember);
+    const parent = node.parent;
+    const wrapped = ts.isCallExpression(parent) && valueParts(checker, parent).includes(node);
+    return (
+      tokenType(checker.getContextualType(node), sdkMember) ||
+      (wrapped && tokenType(checker.getContextualType(parent), sdkMember))
+    );
   }
   return !!node.heritageClauses?.some((clause) =>
     clause.types.some((entry) => tokenType(checker.getTypeAtLocation(entry), sdkMember)),
@@ -76,24 +81,13 @@ function checkDuplicates(definitions: ReadonlyMap<string, Definition[]>, out: Vi
 }
 const versionSuffix = /\.v\d+$/;
 const manifestFields = new Set(["provides", "requires", "optional"]);
-function unwrapReference(node: ts.Expression): ts.Expression {
-  if (
-    ts.isSpreadElement(node) ||
-    ts.isParenthesizedExpression(node) ||
-    ts.isAsExpression(node) ||
-    ts.isSatisfiesExpression(node)
-  )
-    return unwrapReference(node.expression);
-  return node;
-}
-function manifestNames(ref: ts.Expression, names: TokenNames, checker: ts.TypeChecker, seen: Set<ts.Node>): string[] {
-  const node = unwrapReference(ref);
+function manifestNames(node: ts.Expression, names: TokenNames, checker: ts.TypeChecker, seen: Set<ts.Node>): string[] {
   if (seen.has(node)) return [];
   seen.add(node);
   const direct = names.string(node) ?? names.object(node);
-  if (direct !== undefined) return [direct];
-  const parts = ts.isArrayLiteralExpression(node) ? node.elements : initializers(checker, node);
-  return parts.flatMap((part) => manifestNames(part, names, checker, seen));
+  return direct === undefined
+    ? valueParts(checker, node).flatMap((part) => manifestNames(part, names, checker, seen))
+    : [direct];
 }
 function slotTypeNames(type?: ts.TypeNode): string[] {
   if (!type) return [];

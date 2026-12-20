@@ -64,8 +64,8 @@ export function startWebServer(
     ],
     grants: {
       "ops-stub": { read: [], provide: [operations.name] },
-      ...Object.fromEntries(slots.map(({ name }) => [name, { read: [], provide: [name] }])),
-      web: { read: [operations.name, ...slots.map(({ name }) => name)], provide: [] },
+      ...Object.fromEntries(slots.map((slot) => [slot.name, { read: [], provide: [slot] }])),
+      web: { read: [operations.name, ...slots], provide: [] },
     },
   });
   return { start: () => kernel.start(), stop: () => kernel.stop() };

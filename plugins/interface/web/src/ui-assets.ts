@@ -26,7 +26,7 @@ function flattenModules(read: ModuleSource): UiModule[] {
     if (Array.isArray(item)) out.push(...(item as readonly UiModule[]));
     else out.push(item as UiModule);
   }
-  return out.filter(({ version }) => version === "1.0.0");
+  return out.filter(({ version }) => /^1\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version));
 }
 
 function addOnce(seen: Set<string>, key: string): boolean {

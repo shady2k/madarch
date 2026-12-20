@@ -23,12 +23,12 @@ import { createMarkdown, markdownUi } from "@madarch/plugin-markdown";
 import { createMermaidUi, mermaidUi } from "@madarch/plugin-mermaid";
 
 type Host = Parameters<typeof createWeb>[0];
-type Slot = { readonly name: string };
+type Slot = NonNullable<Parameters<typeof createWeb>[1]>[number];
 
 function webGrants(slots: readonly Slot[]) {
   return {
-    ...Object.fromEntries(slots.map(({ name }) => [name, { read: [], provide: [name] }])),
-    web: { read: ["operations", ...slots.map(({ name }) => name)], provide: [] },
+    ...Object.fromEntries(slots.map((slot) => [slot.name, { read: [], provide: [slot] }])),
+    web: { read: ["operations", ...slots], provide: [] },
   };
 }
 

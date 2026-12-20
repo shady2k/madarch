@@ -4,22 +4,17 @@ import { observability } from "./observability.ts";
 import { createTracing } from "./tracing.ts";
 import { Activation } from "./activation.ts";
 import { Supervisor } from "./supervisor.ts";
-import { freezeGrants, type HostGrants } from "./lifecycle.ts";
-interface KernelHealth {
-  live: boolean;
-  ready: boolean;
-  reason?: string;
-}
+import { freezeGrants, type Capability, type HostGrants } from "./lifecycle.ts";
 interface KernelOptions {
   plugins?: readonly Plugin[];
   grants?: HostGrants;
-  requiredServices?: readonly string[];
+  requiredServices?: readonly Capability[];
   watchdog?: { failure: () => Promise<unknown>; plugin: Plugin; wait: (delay: number) => Promise<void>; limit: number };
 }
 interface Kernel {
   start(): Promise<void>;
   stop(): Promise<void>;
-  health(): KernelHealth;
+  health(): ReturnType<typeof health>;
   replace(plugin: Plugin): Promise<void>;
   recover(plugin: Plugin, wait: (delay: number) => Promise<void>, limit: number): Promise<void>;
   recovery(): { recovering: boolean; failures: number; error?: unknown };
@@ -28,7 +23,7 @@ interface Kernel {
 }
 export function createKernel(options: KernelOptions = {}): Kernel {
   const plugins = [...(options.plugins ?? [])];
-  const required = [...(options.requiredServices ?? [])];
+  const required = (options.requiredServices ?? []).map((ref) => (typeof ref === "string" ? ref : { ...ref }));
   const telemetry = observability();
   const tracing = createTracing(telemetry);
   const activation = new Activation(

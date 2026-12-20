@@ -1,28 +1,27 @@
-import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
+import type { Migration, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { Composition } from "./composition.ts";
 import { incompatible, type AdmittedPlugin, type Capability, type FrozenCaps } from "./capabilities.ts";
 import type { Tracer } from "./tracing.ts";
 export { admitPlugin, admitPlugins, freezeGrants, manifestChecksum } from "./capabilities.ts";
-export type { AdmittedPlugin, FrozenGrants, HostGrants } from "./capabilities.ts";
+export type { AdmittedPlugin, Capability, FrozenGrants, HostGrants } from "./capabilities.ts";
 type AppliedMap = Map<string, Promise<void>>;
 type AppliedStore = Map<string, AppliedMap>;
-async function applyMigration(
-  migration: NonNullable<Plugin["migrations"]>[number],
-  context: PluginContext,
-  applied: AppliedMap,
-): Promise<void> {
-  let run = applied.get(migration.id);
-  if (!run) {
-    const { get, signal, log, withSpan } = context;
-    run = Promise.resolve().then(async () => migration.apply({ get, signal, log, withSpan }));
-    applied.set(migration.id, run);
-  }
-  try {
-    await run;
-  } catch (error) {
-    if (applied.get(migration.id) === run) applied.delete(migration.id);
+export function validatedMigrations(plugin: Plugin): readonly Migration[] {
+  const migrations = plugin.migrations ?? [];
+  const ids = migrations.map(({ id }) => id);
+  if (ids.some((id) => !id.trim()) || new Set(ids).size !== ids.length) throw new Error("Invalid migration IDs");
+  if (migrations.some(({ checksum }) => !checksum.trim())) throw new Error("Invalid migration checksum");
+  return migrations;
+}
+function applyMigration(migration: Migration, context: PluginContext, applied: AppliedMap) {
+  const { id } = migration;
+  const { get, signal, log, withSpan } = context;
+  const run = applied.get(id) ?? Promise.resolve().then(async () => migration.apply({ get, signal, log, withSpan }));
+  applied.set(id, run);
+  return run.catch((error: unknown) => {
+    if (applied.get(id) === run) applied.delete(id);
     throw error;
-  }
+  });
 }
 function validateGraph(plugins: readonly AdmittedPlugin[]): void {
   const providers = new Map<string, FrozenCaps>();
@@ -52,7 +51,7 @@ function validateGraph(plugins: readonly AdmittedPlugin[]): void {
 function withMigrations(plugin: Plugin, applied: AppliedMap, stopped: () => boolean): Plugin {
   let attempt: Promise<void> | undefined;
   const migrate = async (context: PluginContext): Promise<void> => {
-    for (const migration of plugin.migrations ?? []) {
+    for (const migration of validatedMigrations(plugin)) {
       if (stopped()) break;
       await applyMigration(migration, context, applied);
     }

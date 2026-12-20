@@ -38,7 +38,7 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = []): Plugin
       id: "web",
       description: "Operations browser and HTTP gateway",
       requires: [operations.name],
-      optional: tokens.map((token) => token.name),
+      optional: tokens,
       provides: [],
     },
     async setup(ctx) {

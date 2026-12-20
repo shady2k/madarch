@@ -26,7 +26,7 @@ export function incompatible(keys: Iterable<string>, key: string, min: string, a
   const family = key.slice(0, key.indexOf("@") + 1);
   return actual === undefined ? [...keys].some((id) => id.startsWith(family)) : !atLeast(actual, min);
 }
-export const atLeast = (actual: string, minimum: string): boolean => Bun.semver.order(actual, minimum) >= 0;
+export const atLeast = (actual: string, min?: string): boolean => !!min && Bun.semver.order(actual, min) >= 0;
 function versions(refs: readonly Capability[] = []): Versions {
   const result = new Map<string, string>();
   for (const ref of refs) {
@@ -52,7 +52,8 @@ export function freezeGrants(grants?: HostGrants): FrozenGrants | undefined {
 }
 function checkAllowed(requested: Versions, allowed: Versions, mode: "read" | "provide"): void {
   for (const [key, version] of requested)
-    if (allowed.get(key) !== version) throw new Error(`Unauthorized ${mode} service: ${key}`);
+    if (!(mode === "read" ? atLeast(version, allowed.get(key)) : version === allowed.get(key)))
+      throw new Error(`Unauthorized ${mode} service: ${key}`);
 }
 export function admitPlugin(plugin: Plugin, grants?: FrozenGrants): AdmittedPlugin {
   const manifest = plugin.manifest;
@@ -72,6 +73,8 @@ export const admitPlugins = (plugins: readonly Plugin[], grants?: FrozenGrants):
   plugins.map((plugin) => admitPlugin(plugin, grants));
 export function requireCapability(caps: FrozenCaps, ref: Capability, mode: "read" | "provide") {
   const service = capability(ref);
-  if (caps[mode].get(service.key) !== service.version) throw new Error(`Undeclared ${mode} service: ${service.key}`);
-  return service;
+  const declared = caps[mode].get(service.key);
+  if (!declared || (mode === "provide" && declared !== service.version))
+    throw new Error(`Undeclared ${mode} service: ${service.key}`);
+  return atLeast(service.version, declared) ? service : { ...service, version: declared };
 }
