@@ -61,23 +61,23 @@ const row = (id: string, text: string, outgoing: unknown[], extra = {}) => ({
   outgoing,
 });
 const operations: UiComponentContext["operations"] = [
-      ...["statement.page", "statement.dependents", "file.get"].map((name) => ({
-        name,
-        owner: "test",
-        description: name,
-      })),
-      {
-        name: "file.list",
-        owner: "file",
-        description: "Files",
-        collection: {
-          space: "Code",
-          label: "Files",
-          columns: ["title"],
-          detail: { operation: "file.get", inputField: "id", idField: "id", entityField: "entity" },
-        },
-      },
-    ];
+  ...["statement.page", "statement.dependents", "file.get"].map((name) => ({
+    name,
+    owner: "test",
+    description: name,
+  })),
+  {
+    name: "file.list",
+    owner: "file",
+    description: "Files",
+    collection: {
+      space: "Code",
+      label: "Files",
+      columns: ["title"],
+      detail: { operation: "file.get", inputField: "id", idField: "id", entityField: "entity" },
+    },
+  },
+];
 function setup() {
   const calls: [string, unknown][] = [];
   const data = [
@@ -130,21 +130,15 @@ void test("home opens graph statements, separates statuses and never reads a red
     assert.deepEqual(calls[0], ["statement.page", { page: "home" }]);
     const trigger = button(root, "Kernel registers");
     await act(() => {
-      trigger.focus();
       trigger.click();
     });
-    assert.deepEqual(
-      [...dialog().querySelectorAll("dt")].slice(0, 4).map((el) => el.textContent),
-      ["Acceptance", "Source availability", "Meaning check", "Freshness"],
-    );
-    assert.match(dialog().textContent, /Stale — Source changed/);
-    assert.match(dialog().textContent, /Access to this source is restricted/);
-    assert.doesNotMatch(document.body.innerHTML, /hidden-id|hidden-path/);
+    verifyStatementDetails();
     await act(() => {
       button(dialog(), "composition.ts").click();
     });
     assert.deepEqual(calls.at(-1), ["file.get", { id: "file-1" }]);
-    assert.match(dialog().textContent, /1, 63, 90–96.*|ccc39c917/);
+    assert.match(dialog().textContent, /1, 63, 90–96/);
+    assert.match(dialog().textContent, /ccc39c917/);
     assert.match(dialog().querySelector("a")?.getAttribute("href") ?? "", /file-1$/);
     await act(() => {
       button(dialog(), "← Back").click();
@@ -162,24 +156,34 @@ void test("home opens graph statements, separates statuses and never reads a red
   }
 });
 
+function verifyStatementDetails() {
+  assert.deepEqual(
+    [...dialog().querySelectorAll("dt")].slice(0, 4).map((el) => el.textContent),
+    ["Acceptance", "Source availability", "Meaning check", "Freshness"],
+  );
+  assert.match(dialog().textContent, /Stale — Source changed/);
+  assert.match(dialog().textContent, /Access to this source is restricted/);
+  assert.doesNotMatch(document.body.innerHTML, /hidden-id|hidden-path/);
+}
+
 async function verifyGapAndPolicy(root: HTMLElement) {
-    await act(() => {
-      button(root, "Why Cordis?").click();
-    });
-    assert.match(dialog().textContent, /Missing.*Unknown/);
-    await act(() => {
-      button(dialog(), "Back to text").click();
-    });
-    await act(() => {
-      button(root, "Cordis import policy").click();
-    });
-    await act(() => {
-      button(dialog(), "gates/policy.ts").click();
-    });
-    assert.match(dialog().textContent, /Start line41/);
-    await act(() => {
-      button(dialog(), "Back to text").click();
-    });
+  await act(() => {
+    button(root, "Why Cordis?").click();
+  });
+  assert.match(dialog().textContent, /Missing.*Unknown/);
+  await act(() => {
+    button(dialog(), "Back to text").click();
+  });
+  await act(() => {
+    button(root, "Cordis import policy").click();
+  });
+  await act(() => {
+    button(dialog(), "gates/policy.ts").click();
+  });
+  assert.match(dialog().textContent, /Start line41/);
+  await act(() => {
+    button(dialog(), "Back to text").click();
+  });
 }
 
 void test("object page asks for its own statements and reverse dependencies", async () => {

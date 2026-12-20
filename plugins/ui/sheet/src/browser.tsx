@@ -27,7 +27,7 @@ function resolveClose(raw: UiSheetProps) {
   return raw.showCloseLabel ? { label, size: "sm" as const, text: label } : { label, size: "icon" as const };
 }
 
-const closeFocus = (raw: UiSheetProps) => raw.onCloseAutoFocus ? { onCloseAutoFocus: raw.onCloseAutoFocus } : {};
+const closeFocus = (raw: UiSheetProps) => (raw.onCloseAutoFocus ? { onCloseAutoFocus: raw.onCloseAutoFocus } : {});
 
 export default function SheetPlugin({ context, props }: UiReactComponentProps<UiSheetProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSheetProps;
@@ -52,12 +52,7 @@ export default function SheetPlugin({ context, props }: UiReactComponentProps<Ui
           <div className="relative flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
             <DialogPrimitive.Title className="m-0 text-body font-semibold">{title}</DialogPrimitive.Title>
             <DialogPrimitive.Close asChild>
-              <Button
-                variant="ghost"
-                size={close.size}
-                className="shrink-0"
-                aria-label={close.label}
-              >
+              <Button variant="ghost" size={close.size} className="shrink-0" aria-label={close.label}>
                 {close.text}
                 <Icon name="x" size={16} />
               </Button>

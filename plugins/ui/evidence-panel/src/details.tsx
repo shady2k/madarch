@@ -54,23 +54,24 @@ function metaItems({ entity }: Statement) {
   ];
 }
 
-export function StatementDetails({
-  context,
-  row,
-  onSource,
-}: {
-  context: UiComponentContext;
-  row: Statement;
-  onSource: (source: OpenSource) => void;
-}): ReactElement {
+type StatementProps = { context: UiComponentContext; row: Statement; onSource: (source: OpenSource) => void };
+export function StatementDetails(props: StatementProps): ReactElement {
+  const { context, row } = props;
   const List = context.component("ui.definition-list");
-  const Button = context.component<UiButtonProps>("ui.button");
-  const links = sources(row);
   return (
     <>
       <p className="text-body">{row.text}</p>
       <List items={[...statusItems(row), ...metaItems(row)]} />
       <h3 className="text-section">{t("grounds")}</h3>
+      <Grounds {...props} />
+    </>
+  );
+}
+function Grounds({ context, row, onSource }: StatementProps): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const links = sources(row);
+  return (
+    <>
       {links.length ? (
         <ul className="m-0 list-none p-0">
           {links.map((link, index) => (
@@ -78,7 +79,13 @@ export function StatementDetails({
               {link.restricted ? (
                 <span>{t("restricted")}</span>
               ) : (
-                <Button variant="link" size="content" onClick={() => { onSource(link); }}>
+                <Button
+                  variant="link"
+                  size="content"
+                  onClick={() => {
+                    onSource(link);
+                  }}
+                >
                   {str(link.evidence?.path) ?? t("source-number", { number: index + 1 })}
                 </Button>
               )}

@@ -66,7 +66,9 @@ function StatementGroups({
                   text={row.text}
                   index={index}
                   gap={row.entity.availability === "missing" || row.entity.support === "unknown"}
-                  onOpen={(trigger) => { open({ row, trigger }); }}
+                  onOpen={(trigger) => {
+                    open({ row, trigger });
+                  }}
                 />
               </li>
             ))}
@@ -77,21 +79,15 @@ function StatementGroups({
   );
 }
 
-function Panel({
-  context,
-  selected,
-  close,
-}: {
-  context: UiReactComponentProps["context"];
-  selected: Selection | null;
-  close: () => void;
-}): ReactElement {
+type PanelProps = { context: UiReactComponentProps["context"]; selected: Selection | null; close: () => void };
+function Panel({ context, selected, close }: PanelProps): ReactElement {
   const [source, setSource] = useState<OpenSource>();
   const Sheet = context.component<UiSheetProps>("ui.sheet");
-  const Button = context.component<UiButtonProps>("ui.button");
   const trigger = useRef<HTMLElement | null>(null);
   if (selected) trigger.current = selected.trigger;
-  const back = () => { setSource(undefined); };
+  const back = () => {
+    setSource(undefined);
+  };
   const changeOpen = (open: boolean) => {
     if (open) return;
     back();
@@ -111,28 +107,48 @@ function Panel({
       }}
       onOpenChange={changeOpen}
     >
-      {source ? (
-        <Button variant="ghost" fit onClick={back}>
-          {t("back")}
-        </Button>
-      ) : null}
+      {source ? <Back context={context} onBack={back} /> : null}
       {source ? <SourceDetails context={context} source={source} /> : null}
       {!source && selected ? <StatementDetails context={context} row={selected.row} onSource={setSource} /> : null}
     </Sheet>
   );
 }
 
+function Back({ context, onBack }: { context: PanelProps["context"]; onBack: () => void }) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button variant="ghost" fit onClick={onBack}>
+      {t("back")}
+    </Button>
+  );
+}
+function PageStatements({
+  rows,
+  options,
+  open,
+}: {
+  rows: Statement[] | null;
+  options: Props;
+  open: (value: Selection) => void;
+}) {
+  if (!rows?.length) return options.fallback ? <p className="text-muted">{options.fallback}</p> : null;
+  return (
+    <>
+      {options.title ? <h2 className="text-section">{options.title}</h2> : null}
+      <StatementGroups options={options} rows={rows} open={open} />
+    </>
+  );
+}
 function Contents({ context, options }: { context: UiReactComponentProps["context"]; options: Props }): ReactElement {
   const groups = useStatements(context, options);
   const [selected, setSelected] = useState<Selection | null>(null);
-  const page = groups?.page ?? [];
   const dependents = groups?.dependents ?? [];
-  const close = () => { setSelected(null); };
+  const close = () => {
+    setSelected(null);
+  };
   return (
     <>
-      {page.length > 0 && options.title ? <h2 className="text-section">{options.title}</h2> : null}
-      {page.length > 0 ? <StatementGroups options={options} rows={page} open={setSelected} /> : null}
-      {groups && !groups.page?.length && options.fallback ? <p className="text-muted">{options.fallback}</p> : null}
+      {groups ? <PageStatements rows={groups.page} options={options} open={setSelected} /> : null}
       {dependents.length > 0 ? (
         <section>
           <h2 className="text-section">{t("dependents")}</h2>

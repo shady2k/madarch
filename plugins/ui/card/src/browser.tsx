@@ -112,8 +112,14 @@ function CardMeta({ context, card }: { readonly context: UiComponentContext; rea
   );
 }
 
-function CardBody({ context, card, elements }: {
-  context: UiComponentContext; card: CardProps; elements: readonly HTMLElement[];
+function CardBody({
+  context,
+  card,
+  elements,
+}: {
+  context: UiComponentContext;
+  card: CardProps;
+  elements: readonly HTMLElement[];
 }): ReactElement {
   const itemProps = card.emptyMessage ? { emptyMessage: card.emptyMessage } : {};
   return (
