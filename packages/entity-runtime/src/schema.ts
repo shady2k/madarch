@@ -1,14 +1,5 @@
 import { isRecord, type RecordData } from "./graph.ts";
-type FieldType =
-  | "text"
-  | "path"
-  | "timestamp"
-  | "git-remote"
-  | "value-set-value"
-  | "integer"
-  | "bigint"
-  | "boolean"
-  | "text-list";
+type FieldType = keyof typeof types;
 interface Field {
   readonly type: FieldType;
   readonly nullable?: boolean;
@@ -44,7 +35,7 @@ const types = {
   bigint: (v: unknown) => Number.isSafeInteger(v) || (typeof v === "string" && /^-?\d+$/.test(v)),
   boolean: (v: unknown) => typeof v === "boolean",
   "text-list": (v: unknown) => Array.isArray(v) && v.every((i) => typeof i === "string"),
-} satisfies Record<FieldType, (v: unknown) => boolean>;
+};
 export function record(value: unknown): RecordData {
   if (!isRecord(value)) throw new Error("Expected an object");
   return value;

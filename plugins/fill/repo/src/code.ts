@@ -2,7 +2,6 @@ import type { FillEntityIntent, FillEvidence, FillIntent, FillRelationIntent } f
 import { makeEvidence, sha256Hex, type AuthorCommit, type RepoMeta } from "./git.ts";
 import { languageOf, resolveRelativeImport } from "./resolve.ts";
 import { extractImports, extractSymbols } from "./symbols.ts";
-
 const TEST_FILE_RE = /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
 export interface RepoKinds {
   readonly repository: string;
@@ -12,7 +11,6 @@ export interface RepoKinds {
   readonly symbol: string;
   readonly person: string;
 }
-
 export interface RepoRelations {
   readonly moduleFolder: string;
 }
@@ -30,7 +28,6 @@ export interface BuildCtx {
   readonly intents: FillIntent[];
   readonly seenRelations: Set<string>;
 }
-
 export const refFor = (kind: string, ...parts: readonly string[]): string => `${kind}:${parts.join(":")}`;
 
 export function addEntity(
@@ -91,12 +88,7 @@ export function evFor(
   return makeEvidence(ctx.meta.name, relPath, lineStart, lineEnd, ctx.meta.commitSha, digest, ctx.verifiedAt);
 }
 
-function sourceExcerpt(lines: readonly string[], start: number, end: number): string | null {
-  const excerpt = lines.slice(start - 1, Math.min(end, start + 99)).join("\n");
-  return excerpt.length <= 8000 ? excerpt : null;
-}
-
-function addSymbols(ctx: BuildCtx, rel: string, fileRef: string, text: string, digest: string): void {
+export function addCodeContents(ctx: BuildCtx, rel: string, fileRef: string, text: string, digest: string): void {
   const lines = text.split("\n");
   const seenSyms = new Set<string>();
   const language = languageOf(rel);
@@ -108,9 +100,10 @@ function addSymbols(ctx: BuildCtx, rel: string, fileRef: string, text: string, d
     const ev = evFor(ctx, rel, sym.lineStart, sym.lineEnd, digest);
     const vals = {
       name: sym.name,
-      path: rel,
-      sourceLineStart: sym.lineStart,
-      code: sourceExcerpt(lines, sym.lineStart, sym.lineEnd),
+      code: lines
+        .slice(sym.lineStart - 1, Math.min(sym.lineEnd, sym.lineStart + 99))
+        .join("\n")
+        .slice(0, 8000),
       symbol_kind: sym.kind,
       qualified_name: `${rel}#${sym.name}`,
       language,
@@ -123,10 +116,6 @@ function addSymbols(ctx: BuildCtx, rel: string, fileRef: string, text: string, d
     addEntity(ctx, ctx.kinds.symbol, symRef, vals, ev, { ref: fileRef, kind: ctx.kinds.file });
     addRelation(ctx, "contains", fileRef, ctx.kinds.file, symRef, ctx.kinds.symbol, ev);
   }
-}
-
-export function addCodeContents(ctx: BuildCtx, rel: string, fileRef: string, text: string, digest: string): void {
-  addSymbols(ctx, rel, fileRef, text, digest);
   for (const imp of extractImports(text)) {
     const target = resolveRelativeImport(rel, imp.specifier, ctx.fileSet);
     const targetRef = target ? ctx.fileRefs.get(target) : undefined;

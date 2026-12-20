@@ -10,8 +10,7 @@ type Opts = {
   now?: () => string;
 };
 export function createFill(opts: Opts = {}): Plugin {
-  const [tokens, extras] = [opts.producerTokens ?? [], opts.producers ?? []];
-  const required = opts.requiredProducerTokens ?? [];
+  const { producerTokens: tokens = [], producers: extras = [], requiredProducerTokens: required = [] } = opts;
   const now = opts.now ?? (() => new Date().toISOString());
   const manifest = {
     id: "platform.fill",

@@ -7,8 +7,6 @@ export const schema = {
   titleField: "name",
   fields: {
     code: { type: "text", nullable: true },
-    path: { type: "path", nullable: true },
-    sourceLineStart: { type: "integer", nullable: true },
     name: {
       type: "text",
     },

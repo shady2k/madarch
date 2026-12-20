@@ -1,28 +1,12 @@
 import { entityId, keyRelation } from "@madarch/entity-runtime";
 import type { OperationSpec } from "@madarch/contract-operations";
 import { pickProv } from "./meta.ts";
-import { createSchema, keySchema } from "./schemas.ts";
+import { createSchema } from "./schemas.ts";
 import { COMPONENT_SERVICE_KEY, createComponent, type ComponentEntity } from "./spec.ts";
 import { loadSnapshot, safeApply, settle, type EntityRuntime, type EntitySnapshot } from "./store.ts";
-const componentId = (name: unknown, ownerId: unknown) => entityId("component", [name, ownerId]);
+export const componentId = (name: unknown, ownerId: unknown) => entityId("component", [name, ownerId]);
 
-export function resolveOp(rt: EntityRuntime): OperationSpec {
-  return {
-    name: "component.resolve",
-    description: "Resolve a component by name and service owner",
-    permission: "component.read",
-    inputSchema: keySchema,
-    mode: "read",
-    handler: async (raw, ctx) => {
-      const { name, ownerId } = raw as { name: string; ownerId: string };
-      const { snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component");
-      const entity = snapshot.entities.get(await componentId(name, ownerId));
-      return entity ? { entity } : null;
-    },
-  };
-}
 type CreateInput = { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
-
 function componentOwner(snapshot: EntitySnapshot<ComponentEntity>, id: unknown): string {
   if (typeof id !== "string" || snapshot.nodes.get(id)?.entityType !== "service")
     throw new Error("Expected a service owner for c4.component");
