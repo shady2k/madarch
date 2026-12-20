@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
 import { workspaceWeb } from "./web.ts";
-import { createKernel, type KernelOptions } from "@madarch/kernel";
+import { createKernel } from "@madarch/kernel";
 import { cli, createCli, runCli } from "@madarch/plugin-cli";
 import { createMcp, mcp } from "@madarch/plugin-mcp";
 import { waitForShutdown } from "./shutdown.ts";
@@ -34,7 +34,7 @@ function requireKernel(kernel: AppKernel | undefined): AppKernel {
   if (!kernel) throw new Error("Kernel not initialized");
   return kernel;
 }
-type GrantMap = NonNullable<KernelOptions["grants"]>;
+type GrantMap = NonNullable<NonNullable<Parameters<typeof createKernel>[0]>["grants"]>;
 function appGrants(
   g: { grants: GrantMap; opReads: readonly string[] },
   start: { grants: GrantMap; opReads: readonly string[] },
