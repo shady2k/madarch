@@ -75,7 +75,7 @@ const SPECS: readonly Spec[] = [
   ],
   [GQ, "@madarch/graph-query", "progressiveReads,snapshotOf", `${CG},${CO}`, GOP_NPM],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
-  ...fillPluginSpecs(API, CG, CO, TO),
+  ...fillPluginSpecs(API, CO, TO),
   [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
   [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", `${API},${CO},${UI},packages/ui-primitives`, WEB_NPM],
   [ER, "@madarch/entity-runtime", ER_S, EI],

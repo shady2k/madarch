@@ -1,3 +1,4 @@
+import { runFillBoundary } from "./fill-boundary.ts";
 import path from "node:path";
 import ts from "typescript";
 import { checkAppsBoundary } from "./apps-boundary.ts";
@@ -173,8 +174,7 @@ export function runG1G2(root: string): S.Violation[] {
   const files = S.walkFiles(root, S.TS_EXTS);
   for (const f of files) if (!f.startsWith("tests/") && !f.startsWith("gates/")) checkTsFile(ctx, f);
   checkCycles(ctx.edges, ctx.out);
-  for (const f of S.walkFiles(root, new Set([".json"]))) {
+  for (const f of S.walkFiles(root, new Set([".json"])))
     if (path.basename(f) === "package.json" && f !== "package.json") checkPkgJson(ctx, f);
-  }
-  return ctx.out.concat(checkAppsBoundary(root, files, ctx.opts));
+  return ctx.out.concat(checkAppsBoundary(root, files, ctx.opts), runFillBoundary(root, files));
 }

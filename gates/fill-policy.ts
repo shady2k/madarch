@@ -15,12 +15,7 @@ export const FILL_APP_INT = `${PF},${FR},${FM},${FD}`;
 export const isFillBuiltinAllowed = (dir: string, spec: string): boolean =>
   FILL_EXTRACTOR_DIRS.has(dir) && FILL_BUILTINS.has(spec);
 
-export function fillPluginSpecs(
-  api: string,
-  _cg: string,
-  co: string,
-  typeOnly: Readonly<{ typeOnlyInternal: boolean }>,
-) {
+export function fillPluginSpecs(api: string, co: string, typeOnly: Readonly<{ typeOnlyInternal: boolean }>) {
   return [
     [CF, "@madarch/contract-fill", CF_S, api, {}, typeOnly],
     [PF, "@madarch/plugin-fill", "createFill", `${api},${CF},${co}`, {}],
