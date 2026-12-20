@@ -67,7 +67,6 @@ function checkDuplicates(definitions: ReadonlyMap<string, Definition[]>, out: Vi
   for (const [name, locations] of definitions) {
     if (locations.length < 2) continue;
     const owners = tokenOwners(locations);
-    if (!owners.length) continue;
     const canonical = owners.length === 1 ? owners[0] : undefined;
     for (const place of locations) {
       if (place === canonical) continue;
