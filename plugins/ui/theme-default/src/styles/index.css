@@ -1550,6 +1550,40 @@ likec4-view,
   fill: var(--text) !important;
 }
 
+/* Match the browser renderer in object pages and in Markdown fences. SVG
+ * labels on filled nodes need the same palette as the nodes beneath them. */
+.diagram-mermaid-browser
+  > svg
+  :is(
+    .flowchart-link,
+    .edge-thickness-normal,
+    .edge-thickness-thick,
+    .messageLine0,
+    .messageLine1,
+    .actor-line,
+    .loopLine
+  ) {
+  stroke: var(--text) !important;
+}
+
+.diagram-mermaid-browser > svg marker :is(path, polygon, circle) {
+  stroke: var(--text) !important;
+}
+
+.diagram-mermaid-browser > svg marker :is(path, polygon, circle):not([fill="none"]) {
+  fill: var(--text) !important;
+}
+
+.diagram-mermaid-browser > svg :is(.node .label-container, rect.actor, .edgeLabel .labelBkg, .labelBox, .note) {
+  fill: var(--surface-card) !important;
+  stroke: var(--text-secondary) !important;
+}
+
+.diagram-mermaid-browser > svg :is(text, tspan) {
+  fill: var(--text) !important;
+  stroke: none !important;
+}
+
 likec4-view {
   display: block;
   width: 100%;
@@ -3695,11 +3729,15 @@ a.graph-diagram-element-label:hover {
   background: var(--surface-page);
   overflow-x: auto;
 }
-/* A diagram fits its box by default: the box scrolls at the reader's zoom, and a drag inside pans it (madarch-64o5.96). */
+/* Let the browser scroll the diagram at the selected zoom, including touch gestures. */
 .dg-zoom-box {
   overflow: auto;
   max-height: 72vh;
-  touch-action: none;
+  container-type: inline-size;
+}
+/* Give the scaled content the scrollport width before applying zoom. */
+.dg-zoom-box > div {
+  width: 100cqi;
 }
 .dg-zoom-bar {
   display: flex;

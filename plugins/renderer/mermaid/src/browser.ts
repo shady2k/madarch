@@ -23,7 +23,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 function diagram(source: string): HTMLElement {
-  const node = el("div", undefined, "diagram");
+  const node = el("div", undefined, "diagram diagram-mermaid-browser");
   node.append(el("pre", source));
   void drawDiagram(node, source);
   return node;

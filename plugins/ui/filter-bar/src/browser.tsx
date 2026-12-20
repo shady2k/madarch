@@ -1,5 +1,5 @@
 import { t } from "./messages.ts";
-import { useRef, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import {
   cn,
   FACET_CLASSES,
@@ -75,29 +75,26 @@ function FacetRow({
   );
 }
 
-function emitFilter(
-  el: HTMLDivElement | null,
-  instanceId: string,
-  query: string,
-  facets: Readonly<Record<string, string>>,
-) {
-  el?.dispatchEvent(new CustomEvent("madarch:filter-change", { detail: { instanceId, query, facets }, bubbles: true }));
+type FilterState = { readonly query: string; readonly facets: Readonly<Record<string, string>> };
+
+function readQuery(props: Readonly<Record<string, unknown>> | undefined): string {
+  return typeof props?.query === "string" ? props.query : "";
 }
 
-function useFilterState(
-  context: UiReactComponentProps["context"],
-  rootRef: { readonly current: HTMLDivElement | null },
-) {
-  const [query, setQuery] = useState(() => (typeof context.props?.query === "string" ? context.props.query : ""));
-  const [selected, setSelected] = useState<Readonly<Record<string, string>>>({});
+function useFilterState(props: Readonly<Record<string, unknown>> | undefined) {
+  const [local, setLocal] = useState<FilterState>(() => ({
+    query: readQuery(props),
+    facets: {},
+  }));
+  const onChange = typeof props?.onChange === "function" ? (props.onChange as (next: FilterState) => void) : undefined;
+  const query = onChange ? readQuery(props) : local.query;
+  const selected = onChange ? ((props?.selected as FilterState["facets"] | undefined) ?? local.facets) : local.facets;
+  const update = onChange ?? setLocal;
   const toggleFacet = (groupId: string, option: string) => {
-    const next = { ...selected, [groupId]: selected[groupId] === option ? "" : option };
-    setSelected(next);
-    emitFilter(rootRef.current, context.instanceId, query, next);
+    update({ query, facets: { ...selected, [groupId]: selected[groupId] === option ? "" : option } });
   };
   const onQueryChange = (event: { readonly target: { readonly value: string } }) => {
-    setQuery(event.target.value);
-    emitFilter(rootRef.current, context.instanceId, event.target.value, selected);
+    update({ query: event.target.value, facets: selected });
   };
   return { query, selected, toggleFacet, onQueryChange };
 }
@@ -105,14 +102,10 @@ function useFilterState(
 export default function FilterBarComponent({ context }: UiReactComponentProps): ReactElement {
   const placeholder = typeof context.props?.placeholder === "string" ? context.props.placeholder : t("filter-records");
   const groups = readGroups(context.props?.facets ?? record(context.data)?.facets);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const { query, selected, toggleFacet, onQueryChange } = useFilterState(context, rootRef);
+  const { query, selected, toggleFacet, onQueryChange } = useFilterState(context.props);
   const Input = context.component<UiInputProps>("ui.input");
   return (
-    <div
-      ref={rootRef}
-      className="ui-filter-bar rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] p-3"
-    >
+    <div className="ui-filter-bar mb-3">
       <div className="flex flex-col gap-2">
         <Input
           type="search"

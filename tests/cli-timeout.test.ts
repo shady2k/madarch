@@ -19,6 +19,8 @@ const MAX_TEST_TIMEOUT_MS = 60_000;
 const TEST_TIMEOUT_IDS = new Set(["CLI_TEST_TIMEOUT_MS", "SERVE_TEST_TIMEOUT_MS"]);
 const PROCESS_TIMEOUT_IDS = new Set(["CLI_PROCESS_TIMEOUT_MS"]);
 const SYNC_SPAWNS = new Set(["spawnSync", "execFileSync"]);
+const SPAWN_TARGETS = ["apps/madarch/src/main.ts", "gates/run.ts"];
+const mentionsTarget = (text: string): boolean => SPAWN_TARGETS.some((target) => text.includes(target));
 
 function isFiniteBounded(ms: number, maxMs: number): boolean {
   return Number.isInteger(ms) && ms > UNIT_DEFAULT_TIMEOUT_MS && ms <= maxMs;
@@ -27,7 +29,7 @@ function isFiniteBounded(ms: number, maxMs: number): boolean {
 function collectSpawningHelpers(sf: ts.SourceFile): Set<string> {
   const helpers = new Set<string>();
   const record = (name: string, node: ts.Node): void => {
-    if (node.getText(sf).includes("apps/madarch/src/main.ts")) helpers.add(name);
+    if (mentionsTarget(node.getText(sf))) helpers.add(name);
   };
   for (const stmt of sf.statements) {
     if (ts.isFunctionDeclaration(stmt) && stmt.name) record(stmt.name.text, stmt);
@@ -43,7 +45,7 @@ function callsHelper(node: ts.Node, helpers: ReadonlySet<string>): boolean {
   let found = false;
   const visit = (cur: ts.Node): void => {
     if (found) return;
-    if (ts.isStringLiteral(cur) && cur.text.includes("apps/madarch/src/main.ts")) found = true;
+    if (ts.isStringLiteral(cur) && mentionsTarget(cur.text)) found = true;
     if (ts.isCallExpression(cur) && ts.isIdentifier(cur.expression) && helpers.has(cur.expression.text)) found = true;
     ts.forEachChild(cur, visit);
   };
@@ -109,7 +111,7 @@ function checkSyncSpawn(node: ts.CallExpression, fileName: string, sf: ts.Source
 }
 
 function findTimeoutViolations(fileName: string, source: string): string[] {
-  if (!source.includes("apps/madarch/src/main.ts")) return [];
+  if (!mentionsTarget(source)) return [];
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
   const helpers = collectSpawningHelpers(sf);
   const violations: string[] = [];
@@ -158,7 +160,7 @@ void test("CLI/serve timeout constants, wrappers, and default 5s unit limit rema
   assert.match(helper, /test\(name,\s*\{\s*timeout:\s*SERVE_TEST_TIMEOUT_MS\s*\},\s*fn\)/);
 });
 
-void test("every main.ts-spawning test and sync spawn in tests/*.test.ts is bounded", () => {
+void test("every main.ts- or gates/run.ts-spawning test and sync spawn in tests/*.test.ts is bounded", () => {
   const dir = path.resolve("tests");
   const files = fs
     .readdirSync(dir)
@@ -195,6 +197,12 @@ void test("timeout checker catches missing or unbounded test and spawnSync timeo
   assert.equal(findTimeoutViolations("a.test.ts", execBad).length, 1);
   assert.deepEqual(findTimeoutViolations("a.test.ts", wrap(`void test("cli", () => { runApp([]); }, 20_000);`)), []);
   assert.deepEqual(findTimeoutViolations("a.test.ts", wrap(ok)), []);
+  const g6 = (line: string, opts = ", timeout: CLI_PROCESS_TIMEOUT_MS") =>
+    `function runGates(d: string) { return spawnSync(process.execPath, ["gates/run.ts"], { cwd: d${opts} }); }\n${line}`;
+  const g6Ok = `cliTest("g6", () => { runGates("."); });`;
+  assert.equal(findTimeoutViolations("g6.test.ts", g6(`void test("g6", () => { runGates("."); });`)).length, 1);
+  assert.equal(findTimeoutViolations("g6.test.ts", g6(g6Ok, "")).length, 1);
+  assert.deepEqual(findTimeoutViolations("g6.test.ts", g6(g6Ok)), []);
 });
 
 void test("waitForServerUrl handles URL match, early exit, and expiry with a controllable timer", async () => {

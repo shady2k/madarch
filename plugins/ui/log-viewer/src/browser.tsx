@@ -91,7 +91,7 @@ function LogRow({ context, entry }: { readonly context: UiComponentContext; read
   );
 }
 
-export default function LogViewerComponent({ context }: UiReactComponentProps): ReactElement {
+function LogFeed({ context }: UiReactComponentProps): ReactElement {
   const entries = readEntries(context);
   const [level, setLevel] = useState("");
   const [query, setQuery] = useState("");
@@ -123,5 +123,16 @@ export default function LogViewerComponent({ context }: UiReactComponentProps): 
         <p className="m-0 text-small text-muted">{t("no-log-entries")}</p>
       )}
     </div>
+  );
+}
+
+export default function LogViewerComponent({ context }: UiReactComponentProps): ReactElement {
+  const notice = context.props?.unavailableNotice;
+  return typeof notice === "string" ? (
+    <p className="m-0 text-small text-muted" role="status">
+      {notice}
+    </p>
+  ) : (
+    <LogFeed context={context} />
   );
 }

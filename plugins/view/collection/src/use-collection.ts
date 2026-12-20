@@ -1,7 +1,7 @@
 import { enumLabel } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import { useEffect, useState } from "react";
-import { record, route, text, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
+import { record, route, text, type UiComponentContext } from "@madarch/contract-ui";
 
 type CollectionPresentation = NonNullable<UiComponentContext["operations"][number]["collection"]>;
 
@@ -15,6 +15,25 @@ export interface ResolvedCollection {
 export interface FilterState {
   readonly query: string;
   readonly facets: Readonly<Record<string, string>>;
+}
+
+export function readFilter(): FilterState {
+  const params = new URLSearchParams(location.hash.split("?")[1]);
+  const facets = Object.fromEntries(
+    [...params].filter(([key]) => key.startsWith("facet.")).map(([key, value]) => [key.slice(6), value]),
+  );
+  return { query: params.get("q") ?? "", facets };
+}
+
+export function writeFilter(state: FilterState): void {
+  const params = new URLSearchParams();
+  if (state.query) params.set("q", state.query);
+  for (const [key, value] of Object.entries(state.facets)) {
+    if (value) params.set(`facet.${key}`, value);
+  }
+  const [path = ""] = location.hash.split("?");
+  const search = params.toString();
+  history.replaceState(history.state, "", search ? `${path}?${search}` : path);
 }
 
 const facetFields = () =>
@@ -93,18 +112,12 @@ export function filterRows(rows: readonly Record<string, unknown>[], state: Filt
   });
 }
 
-export function buildTableNode(
-  target: ResolvedCollection,
-  matches: readonly Record<string, unknown>[],
-): UiComponentNode {
+export function buildTableProps(target: ResolvedCollection, matches: readonly Record<string, unknown>[]) {
   return {
-    componentId: "ui.table",
-    instanceId: `collection-table-${target.operation}`,
-    props: {
-      columns: target.metadata.columns,
-      rows: matches,
-      operation: target.operation,
-      ...(target.metadata.detail?.idField ? { idField: target.metadata.detail.idField } : {}),
-    },
+    columns: target.metadata.columns,
+    rows: matches,
+    stickyHeader: true,
+    operation: target.operation,
+    ...(target.metadata.detail?.idField ? { idField: target.metadata.detail.idField } : {}),
   };
 }

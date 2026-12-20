@@ -1,3 +1,12 @@
+import { createSources, sourcesUi } from "@madarch/plugin-sources";
+import { createLogs, logsUi } from "@madarch/plugin-logs";
+import { createRuns, runsUi } from "@madarch/plugin-runs";
+import { createDiagramFrame, diagramFrameUi } from "@madarch/plugin-ui-diagram-frame";
+import { createDefinitionList, definitionListUi } from "@madarch/plugin-ui-definition-list";
+import { createSkeleton, skeletonUi } from "@madarch/plugin-ui-skeleton";
+import { createDialog, dialogUi } from "@madarch/plugin-ui-dialog";
+import { createDisclosure, disclosureUi } from "@madarch/plugin-ui-disclosure";
+import { createPageTabs, pageTabsUi } from "@madarch/plugin-ui-page-tabs";
 import { localizationEntry } from "@madarch/plugin-i18n";
 import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
 import { createWeb } from "@madarch/plugin-web";
@@ -80,46 +89,62 @@ const UI_SLOTS = [
   onboardingUi,
   markdownUi,
   mermaidUi,
+  sourcesUi,
+  logsUi,
+  runsUi,
+  diagramFrameUi,
+  definitionListUi,
+  skeletonUi,
+  dialogUi,
+  disclosureUi,
+  pageTabsUi,
 ];
 
-function uiPlugins() {
-  return [
-    createSidebar(),
-    createHome(),
-    createSpaceSwitcher(),
-    createSearch(),
-    createTabs(),
-    createProvenanceBadge(),
-    createThemeDefault(),
-    createButton(),
-    createBadge(),
-    createInput(),
-    createTextarea(),
-    createForm(),
-    createChoiceMenu(),
-    createAlert(),
-    createPageHeader(),
-    createIcon(),
-    createSheet(),
-    createShell(),
-    createLanguageSwitcher(),
-    createTable(),
-    createCard(),
-    createFilterBar(),
-    createMasterDetail(),
-    createCharts(),
-    createReadingContent(),
-    createBreadcrumb(),
-    createFileCard(),
-    createLogViewer(),
-    createCollection(),
-    createObjectPage(),
-    createRelations(),
-    createOnboarding(),
-    createMarkdown(),
-    createMermaidUi(),
-  ];
-}
+const UI_PLUGINS = [
+  createSources,
+  createLogs,
+  createRuns,
+  createDiagramFrame,
+  createDefinitionList,
+  createSkeleton,
+  createDialog,
+  createDisclosure,
+  createPageTabs,
+  createSidebar,
+  createHome,
+  createSpaceSwitcher,
+  createSearch,
+  createTabs,
+  createProvenanceBadge,
+  createThemeDefault,
+  createButton,
+  createBadge,
+  createInput,
+  createTextarea,
+  createForm,
+  createChoiceMenu,
+  createAlert,
+  createPageHeader,
+  createIcon,
+  createSheet,
+  createShell,
+  createLanguageSwitcher,
+  createTable,
+  createCard,
+  createFilterBar,
+  createMasterDetail,
+  createCharts,
+  createReadingContent,
+  createBreadcrumb,
+  createFileCard,
+  createLogViewer,
+  createCollection,
+  createObjectPage,
+  createRelations,
+  createOnboarding,
+  createMarkdown,
+  createMermaidUi,
+];
 
 export function workspaceWeb(host: Pick<Host, "health" | "plugins">) {
   const webPlugin = createWeb(
@@ -134,5 +159,5 @@ export function workspaceWeb(host: Pick<Host, "health" | "plugins">) {
     },
     UI_SLOTS,
   );
-  return { plugins: [...uiPlugins(), webPlugin], grants: webGrants(UI_SLOTS) };
+  return { plugins: [...UI_PLUGINS.map((create) => create()), webPlugin], grants: webGrants(UI_SLOTS) };
 }

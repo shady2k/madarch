@@ -30,7 +30,7 @@ const APP_OK = [
   "packages/kernel/src/bootstrap\\.ts$",
   API,
   C("(renderer|ai|source|fill)"),
-  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|fill-sandbox|telemetry|translation|ai|network)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
+  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|fill-sandbox|telemetry|translation|ai|network)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|page-tabs|disclosure|dialog|skeleton|definition-list|diagram-frame)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
 const netRule = (n, p, bi) =>
@@ -132,11 +132,12 @@ module.exports = {
     ),
     b(
       "ui-view-boundary",
-      "^plugins/(view/[^/]+|nav/[^/]+|ui/(?!(?:icon|sheet|choice-menu)/)[^/]+)/",
+      "^plugins/(view/[^/]+|nav/[^/]+|ui/(?!(?:icon|sheet|dialog|choice-menu)/)[^/]+)/",
       `^(${own("plugins/$1")}|${UI}|${NM}react($|/))`,
     ),
     uiOwn("icon", "lucide-react"),
     uiOwn("sheet", "@radix-ui/react-dialog"),
+    uiOwn("dialog", "@radix-ui/react-dialog"),
     uiOwn("choice-menu", "@radix-ui/react-dropdown-menu"),
     pb("ui-markdown-boundary", "plugins/renderer/markdown", `${UI}|${NM}(dompurify|marked)($|/)`),
     pb(

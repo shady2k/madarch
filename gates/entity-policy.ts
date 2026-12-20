@@ -89,7 +89,28 @@ const COMPOSITE_UI_PLUGINS = [
   ["breadcrumb", "Breadcrumb", "breadcrumbUi"],
   ["file-card", "FileCard", "fileCardUi"],
   ["log-viewer", "LogViewer", "logViewerUi"],
+  ["diagram-frame", "DiagramFrame", "diagramFrameUi"],
+  ["definition-list", "DefinitionList", "definitionListUi"],
+  ["skeleton", "Skeleton", "skeletonUi"],
+  ["disclosure", "Disclosure", "disclosureUi"],
+  ["page-tabs", "PageTabs", "pageTabsUi"],
 ] as const;
+
+function wave2PluginSpecs(ui: string, react: { react: string }) {
+  return [
+    [
+      "plugins/ui/dialog",
+      "@madarch/plugin-ui-dialog",
+      "createDialog,dialogUi",
+      ui,
+      { "@radix-ui/react-dialog": "1.2.0", ...react },
+    ],
+    ["plugins/view/runs", "@madarch/plugin-runs", "createRuns,runsUi", ui, react],
+    ["plugins/view/logs", "@madarch/plugin-logs", "createLogs,logsUi", ui, react],
+    ["plugins/view/sources", "@madarch/plugin-sources", "createSources,sourcesUi", ui, react],
+    ["plugins/view/relations", "@madarch/plugin-relations", "createRelations,relationsUi", ui, react],
+  ] as const;
+}
 
 export function uiKitPluginSpecs(ui: string) {
   const react = { react: "19.3.0" };
@@ -120,11 +141,11 @@ export function uiKitPluginSpecs(ui: string) {
       ui,
       { "@radix-ui/react-dropdown-menu": "2.1.25", ...react },
     ],
+    ...wave2PluginSpecs(ui, react),
     ["plugins/ui/shell", "@madarch/plugin-ui-shell", "createShell,shellUi", ui, react],
     ["plugins/view/home", "@madarch/plugin-home", "createHome,homeUi", ui, react],
     ["plugins/view/collection", "@madarch/plugin-collection", "createCollection,collectionUi", ui, react],
     ["plugins/view/object-page", "@madarch/plugin-object-page", "createObjectPage,objectPageUi", ui, react],
-    ["plugins/view/relations", "@madarch/plugin-relations", "createRelations,relationsUi", ui, react],
     ...COMPOSITE_UI_PLUGINS.map(
       ([dir, pascal, token]) =>
         [`plugins/ui/${dir}`, `@madarch/plugin-ui-${dir}`, `create${pascal},${token}`, ui, react] as const,
@@ -133,7 +154,7 @@ export function uiKitPluginSpecs(ui: string) {
 }
 
 export const UI_KIT_APP_INT =
-  "plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer";
+  "plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/page-tabs,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/diagram-frame";
 
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",

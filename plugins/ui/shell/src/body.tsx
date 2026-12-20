@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import type { UiComponentContext, UiSheetProps, UiSidebarProps } from "@madarch/contract-ui";
+import { OpenPageTabs } from "./page-tabs.tsx";
 import type { ResolvedShellLabels } from "./labels.ts";
 
 interface ShellBodyProps {
@@ -68,11 +69,14 @@ export function ShellBody(props: ShellBodyProps): ReactElement {
     <div className="shell-row relative flex min-h-0 flex-1 overflow-hidden">
       <DesktopNav {...props} />
       <MobileNav {...props} />
-      <div className="shell-scroll flex-1 overflow-y-auto">
-        <div className="shell-document">
-          <main id="workspace" aria-live="polite">
-            {props.children as ReactNode}
-          </main>
+      <div className="shell-main flex min-w-0 flex-1 flex-col">
+        <OpenPageTabs context={props.context} route={props.currentRoute ?? []} />
+        <div className="shell-scroll min-h-0 flex-1 overflow-y-auto">
+          <div className="shell-document">
+            <main id="workspace" aria-live="polite">
+              {props.children as ReactNode}
+            </main>
+          </div>
         </div>
       </div>
     </div>
