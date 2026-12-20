@@ -1,0 +1,14 @@
+{
+  "name": "@madarch/plugin-translation",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "translation"
+  }
+}
