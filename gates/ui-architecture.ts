@@ -58,6 +58,7 @@ function isUiPluginFile(rel: string): boolean {
 }
 
 const OWNED_CONTROL_TAGS: ReadonlyArray<readonly [string, ReadonlySet<string>]> = [
+  ["plugins/ui/disclosure/", new Set(["details", "summary"])],
   ["plugins/ui/button/", new Set(["button"])],
   ["plugins/ui/input/", new Set(["input"])],
   ["plugins/ui/textarea/", new Set(["textarea"])],

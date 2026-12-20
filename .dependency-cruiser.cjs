@@ -123,11 +123,12 @@ module.exports = {
     ),
     b(
       "ui-view-boundary",
-      "^plugins/(view/[^/]+|nav/[^/]+|ui/(?!(?:icon|sheet|choice-menu)/)[^/]+)/",
+      "^plugins/(view/[^/]+|nav/[^/]+|ui/(?!(?:icon|sheet|dialog|choice-menu)/)[^/]+)/",
       `^(${own("plugins/$1")}|packages/contracts/(ui|i18n)/src/index\\.ts$|${NM}react($|/))`,
     ),
     uiOwn("icon", "lucide-react"),
     uiOwn("sheet", "@radix-ui/react-dialog"),
+    uiOwn("dialog", "@radix-ui/react-dialog"),
     uiOwn("choice-menu", "@radix-ui/react-dropdown-menu"),
     b(
       "ui-markdown-boundary",
@@ -158,7 +159,7 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|telemetry)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|telemetry)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|page-tabs|disclosure|dialog|skeleton|definition-list|diagram-frame)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(
