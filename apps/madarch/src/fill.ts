@@ -1,3 +1,5 @@
+import { createFillAgent, fillAgent } from "@madarch/plugin-fill-agent";
+import { executableAgentRunner } from "./fill-agent-runner.ts";
 import { adrKind } from "@madarch/plugin-adr";
 import { databaseKind } from "@madarch/plugin-database";
 import { directoryKind } from "@madarch/plugin-directory";
@@ -56,20 +58,32 @@ function parseDisabled(raw?: string): Set<string> {
   );
 }
 
-export function buildFillWiring(disabledEnv?: string) {
+export function buildFillWiring(disabledEnv?: string, runnerPath?: string) {
   const disabled = parseDisabled(disabledEnv);
   const active = FILL_EXTRACTORS.filter((entry) => !disabled.has(entry.id));
+  const runner = runnerPath && !disabled.has("agent") ? executableAgentRunner(runnerPath) : undefined;
+  const agentPlugins = runner ? [createFillAgent(runner)] : [];
   const producerTokens = active.map((entry) => entry.token);
+  const requiredProducerTokens = runner ? [fillAgent] : [];
   const extractorGrants = Object.fromEntries(
     active.map((entry) => [entry.pluginId, { read: [], provide: [entry.token.name] }]),
   );
   return {
-    plugins: [...active.map((entry) => entry.create()), createFill({ producerTokens })],
+    plugins: [
+      ...active.map((entry) => entry.create()),
+      ...agentPlugins,
+      createFill({ producerTokens, requiredProducerTokens }),
+    ],
     providers: [],
     grants: {
       ...extractorGrants,
+      ...(runner ? { "fill.agent": { read: ["operations"], provide: [fillAgent.name] } } : {}),
       "platform.fill": {
-        read: ["operations", "operations.registry", ...producerTokens.map((token) => token.name)],
+        read: [
+          "operations",
+          "operations.registry",
+          ...[...producerTokens, ...requiredProducerTokens].map((token) => token.name),
+        ],
         provide: ["fill"],
       },
     },

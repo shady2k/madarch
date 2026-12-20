@@ -2,7 +2,6 @@ import type { FillEntityIntent, FillEvidence, FillIntent, FillRelationIntent } f
 import { makeEvidence, sha256Hex, type AuthorCommit, type RepoMeta } from "./git.ts";
 import { languageOf, resolveRelativeImport } from "./resolve.ts";
 import { extractImports, extractSymbols } from "./symbols.ts";
-
 const TEST_FILE_RE = /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
 export interface RepoKinds {
   readonly repository: string;
@@ -12,7 +11,6 @@ export interface RepoKinds {
   readonly symbol: string;
   readonly person: string;
 }
-
 export interface RepoRelations {
   readonly moduleFolder: string;
 }
@@ -30,7 +28,6 @@ export interface BuildCtx {
   readonly intents: FillIntent[];
   readonly seenRelations: Set<string>;
 }
-
 export const refFor = (kind: string, ...parts: readonly string[]): string => `${kind}:${parts.join(":")}`;
 
 export function addEntity(
@@ -92,6 +89,7 @@ export function evFor(
 }
 
 export function addCodeContents(ctx: BuildCtx, rel: string, fileRef: string, text: string, digest: string): void {
+  const lines = text.split("\n");
   const seenSyms = new Set<string>();
   const language = languageOf(rel);
   const isTest = TEST_FILE_RE.test(rel);
@@ -102,6 +100,10 @@ export function addCodeContents(ctx: BuildCtx, rel: string, fileRef: string, tex
     const ev = evFor(ctx, rel, sym.lineStart, sym.lineEnd, digest);
     const vals = {
       name: sym.name,
+      code: lines
+        .slice(sym.lineStart - 1, Math.min(sym.lineEnd, sym.lineStart + 99))
+        .join("\n")
+        .slice(0, 8000),
       symbol_kind: sym.kind,
       qualified_name: `${rel}#${sym.name}`,
       language,
@@ -118,16 +120,9 @@ export function addCodeContents(ctx: BuildCtx, rel: string, fileRef: string, tex
     const target = resolveRelativeImport(rel, imp.specifier, ctx.fileSet);
     const targetRef = target ? ctx.fileRefs.get(target) : undefined;
     if (!targetRef) continue;
-    addRelation(
-      ctx,
-      "imports",
-      fileRef,
-      ctx.kinds.file,
-      targetRef,
-      ctx.kinds.file,
-      evFor(ctx, rel, imp.line, imp.line, digest),
-      imp.specifier,
-    );
+    const fileKind = ctx.kinds.file;
+    const evidence = evFor(ctx, rel, imp.line, imp.line, digest);
+    addRelation(ctx, "imports", fileRef, fileKind, targetRef, fileKind, evidence, imp.specifier);
   }
 }
 

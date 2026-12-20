@@ -1,5 +1,6 @@
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import { preservesDet } from "./meta.ts";
 import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
 import {
   ADR_TYPE_RULE,
@@ -121,6 +122,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
       const { scope, signal, snapshot } = await loadSnapshot<AdrEntity>(rt, ctx, "adr");
       const ex = snapshot.entities.get(i.id);
       if (!ex) throw new Error(`Adr not found: ${i.id}`);
+      if (preservesDet(ex, i.patch)) return settle("committed", { entity: ex, unchanged: true });
       const entity = patchAdr(ex, i.patch, ctx.principal.id, rt.now());
       return settle(
         (await safeApply(rt.backend, scope, i.requestId, [{ kind: "node", value: entity }], signal)).outcome,

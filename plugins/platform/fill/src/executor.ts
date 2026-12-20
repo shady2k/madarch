@@ -132,13 +132,13 @@ const entTarget = async (s: RunState, t: WriteTracker, k: string) => {
 };
 const entBody = (t: WriteTracker, i: F.FillEntityIntent, oid?: string) => {
   const own = oid ? { ownerId: oid, ownerEvidence: i.evidence } : {};
-  return { requestId: `${t.reqPrefix}:e:${String(t.seq++)}`, ...i.fields, ...own, ...provOf(i, t.producer) };
+  return { ...i.fields, requestId: `${t.reqPrefix}:e:${String(t.seq++)}`, ...own, ...provOf(i, t.producer) };
 };
 export async function applyEntity(s: RunState, t: WriteTracker, item: F.FillEntityIntent): Promise<void> {
   const tgt = await entTarget(s, t, item.entityKind);
   if (!tgt) return;
   const oid = item.ownerRef ? await resolveRef(s, item.ownerRef, item.ownerKind, item.ownerWhere) : undefined;
-  if (item.ownerRef && needsOwner(tgt.sc, oid)) {
+  if (needsOwner(tgt.sc, oid)) {
     note(t, `Missing owner for ${item.entityKind}`, `owner:${item.entityKind}`);
     return;
   }
@@ -162,7 +162,10 @@ export async function applyRelation(s: RunState, t: WriteTracker, item: F.FillRe
     await resolveRef(s, item.fromRef, item.fromKind, item.fromWhere, item.fromOwner),
     await resolveRef(s, item.toRef, item.toKind, item.toWhere, item.toOwner),
   ];
-  if (!fromId || !toId) return;
+  if (!fromId || !toId) {
+    if (t.producer.mode === "agent") note(t, "Unresolved agent relation endpoint");
+    return;
+  }
   const pfx = await pickLink(s, item);
   if (!pfx) {
     note(t, `No plugin accepts relation ${item.relationType}`, `rel:${item.relationType}`);

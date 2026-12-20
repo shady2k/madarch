@@ -27,6 +27,7 @@ export const schema = {
       type: "path",
       nullable: true,
     },
+    sourceLineStart: { type: "integer", nullable: true },
     sourceRef: {
       type: "text",
       nullable: true,

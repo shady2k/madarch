@@ -43,3 +43,10 @@ export const updateSchema: OperationSchema = {
     };
   },
 };
+export const keySchema: OperationSchema = {
+  parse(input: unknown) {
+    const obj = asRecord(input, "input");
+    assertAllowedKeys(obj, ["name", "ownerId"], "input");
+    return { name: reqString(obj, "name"), ownerId: checkEntityId(reqString(obj, "ownerId")) };
+  },
+};

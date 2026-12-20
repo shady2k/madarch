@@ -29,9 +29,10 @@ async function ownerLink(s: S.EntitySchema, p: PW, owner: string | undefined, me
   const evidence = p.ownerEvidence === undefined ? (p.prov["evidence"] ?? null) : S.parseEvidence(p.ownerEvidence);
   return [{ kind: "edge", value: { ...(await keyRelation(s.keyEdge, p.id, owner, meta)), ...p.prov, evidence } }];
 }
-const sameEdge = (sn: Snapshot, l: { value: { id: string } & RecordData } | undefined, prov: RecordData) => {
+type Link = { value: { id: string } & RecordData };
+const sameEdge = (up: boolean, sn: Snapshot, l: Link | undefined, prov: RecordData) => {
   const prev = l ? sn.edges.get(l.value.id) : undefined;
-  return !l || Boolean(prev?.active && S.sameProps(prev, l.value, ["evidence", ...Object.keys(prov)]));
+  return up && (!l || Boolean(prev?.active && S.sameProps(prev, l.value, ["evidence", ...Object.keys(prov)])));
 };
 const checkCur = (s: S.EntitySchema, cur: Node | undefined, id: string, upsert: boolean): void => {
   if (cur && !upsert) throw new Error(`Entity already exists: ${id}`);
@@ -52,17 +53,20 @@ const idsOf = (p: PW) => [
   ...(p.ro ? [`node:${p.ro}`] : []),
   ...(p.keyEdgeId ? [`edge:${p.keyEdgeId}`] : []),
 ];
+const unchanged = (entity: Node) => ({ outcome: "committed" as const, value: { entity, unchanged: true } });
+const det = (c: Node | undefined, v: unknown) => (c?.["fillMode"] === "deterministic" && v === "agent" ? c : undefined);
 export const writeHandler =
   (rt: Runtime, s: S.EntitySchema, upsert: boolean) => async (i: RecordData, a: Access, c: OperationContext) => {
     const p = await parseWrite(s, i);
     const snap = await readByIds(rt.graph, a.scope, idsOf(p), a.signal);
     const [owner, cur] = [s.keyEdge ? keyOwner(snap, s.keyEdge, p.ro) : undefined, snap.nodes.get(p.id)];
     checkCur(s, cur, p.id, upsert);
+    const kept = det(cur, p.prov["fillMode"]);
+    if (kept) return unchanged(kept);
     const meta = { updatedAt: rt.now(), updatedBy: c.principal.id };
     const [links, cand] = [await ownerLink(s, p, owner, meta), { ...p.fields, ...p.prov }];
-    const ok = upsert && sameEdge(snap, links[0], p.prov);
-    if (ok && cur && S.sameProps(cur, cand, [...Object.keys(s.fields), ...Object.keys(p.prov)]))
-      return { outcome: "committed" as const, value: { entity: cur, unchanged: true } };
+    const ok = sameEdge(upsert, snap, links[0], p.prov);
+    if (ok && cur && S.sameProps(cur, cand, [...Object.keys(s.fields), ...Object.keys(p.prov)])) return unchanged(cur);
     const entity = mkNode(s, p, cand, meta, cur);
     return apply(rt.graph, a, p.requestId, [{ kind: "node", value: entity }, ...(ok ? [] : links)], { entity });
   };

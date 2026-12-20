@@ -57,6 +57,10 @@ const buildEdge = (prev: Edge | undefined, t: Target, m: RecordData, now: string
   createdAt: prev ? prev["createdAt"] : now,
   version: prev ? Number(prev["version"] ?? 0) + 1 : 1,
 });
+const preservedPrev = (prev: Edge | undefined, t: Target): Edge | undefined =>
+  prev !== undefined && t.prov["fillMode"] === "agent" && prev["fillMode"] === "deterministic" ? prev : undefined;
+const sameActive = (prev: Edge | undefined, merged: RecordData): Edge | undefined =>
+  prev?.active === true && sameProps(prev, merged, Object.keys(merged)) ? prev : undefined;
 export const relationOpHandler =
   (rt: Runtime, r: RelationRule, active: boolean, makeId?: EdgeIdFn) => async (i: RecordData, c: OperationContext) => {
     const [a, reqId, t] = [checkAccess(rt, c), string(i["requestId"]), await relTarget(r, i, makeId)];
@@ -64,10 +68,12 @@ export const relationOpHandler =
     const sn = await readByIds(rt.graph, a.scope, ids, a.signal);
     validateLink(r, sn, t.link.relationType, t.link.fromId, t.link.toId);
     const prev = sn.edges.get(t.id);
+    const kept = preservedPrev(prev, t);
+    if (kept) return { outcome: "committed" as const, value: { relation: kept, unchanged: true } };
     if (!active && !prev?.active) throw new Error("Active relation not found");
     const merged = mergeData(t, prev);
-    if (active && prev?.active === true && sameProps(prev, merged, Object.keys(merged)))
-      return { outcome: "committed" as const, value: { relation: prev, unchanged: true } };
+    const same = sameActive(prev, merged);
+    if (active && same) return { outcome: "committed" as const, value: { relation: same, unchanged: true } };
     const edge: Edge = buildEdge(prev, t, merged, rt.now(), c.principal.id, active);
     return apply(rt.graph, a, reqId, [{ kind: "edge", value: edge }], { relation: edge });
   };
