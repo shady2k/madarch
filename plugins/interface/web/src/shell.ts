@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { PLATFORM_IMPORT_MAP } from "./platform.ts";
 
 const importMapJson = JSON.stringify({ imports: PLATFORM_IMPORT_MAP });
@@ -10,7 +11,7 @@ export const shell = `
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>madarch Workspace</title>
+    <title>${t("title")}</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/web.css" />
     <script type="importmap">${importMapJson}</script>

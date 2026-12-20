@@ -71,7 +71,12 @@ async function linkOne(env: Env, prefix: string, relationType: string, fromId: s
 }
 
 async function setupOpenQuestionTargets(env: Env) {
-  const msId = await createOne(env, "milestone", { name: "Dogfooding v2", status: "active", criterion: "Live PG" });
+  const msId = await createOne(env, "milestone", {
+    identifier: "MS-DOGFOODING-V2",
+    name: "Dogfooding v2",
+    status: "active",
+    criterion: "Live PG",
+  });
   const adrId = await createOne(env, "adr", {
     title: "Contract versions",
     status: "accepted",

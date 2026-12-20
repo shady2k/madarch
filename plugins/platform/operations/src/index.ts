@@ -21,13 +21,15 @@ interface OperationsOptions {
   readonly allowRegistration?: boolean;
   readonly providerAvailability?: (workspaceId: string) => (owner: string) => boolean;
 }
-const toContext = (a: A.HostAccess, signal: AbortSignal): OperationContext =>
+type Discover = NonNullable<OperationContext["describeWorkspaceReads"]>;
+const toContext = (a: A.HostAccess, signal: AbortSignal, describeWorkspaceReads: Discover): OperationContext =>
   Object.freeze({
     principal: Object.freeze({ id: a.principal.id }),
     workspaceId: a.workspaceId,
     revision: a.revision,
     opaque: a.opaque,
     signal,
+    describeWorkspaceReads,
   });
 async function parseInput(parse: (i: unknown) => unknown, input: unknown, signal: AbortSignal, check: () => void) {
   try {
@@ -77,46 +79,44 @@ async function execute(
     check();
     const parsed = await parseInput(entry.parse, input, combined, check);
     check();
-    return await invokeHandler(entry, parsed, toContext(access, combined), check);
+    const context = toContext(access, combined, (names) => (check(), discover(options, state, names, true)));
+    return await invokeHandler(entry, parsed, context, check);
   } finally {
     watcher.stop();
   }
 }
-function makeApi(options: OperationsOptions, state: A.GenerationState): Operations {
-  const visible = (entry: CompiledOperation, availability = options.providerAvailability) => {
+const isWorkspaceRead = (e: CompiledOperation) => e.scope === "workspace" && e.mode === "read";
+function discover(opt: OperationsOptions, state: A.GenerationState, names: Iterable<string>, scoped = false) {
+  A.assertActive(state);
+  const availability = (id: string) => opt.providerAvailability?.(id) ?? (() => true);
+  const enabled = new Map<string, (owner: string) => boolean>();
+  return [...names].flatMap((name) => {
+    const e = state.table.get(name);
+    if (!e || (scoped && !isWorkspaceRead(e))) return [];
     try {
-      const access = A.readAuthorized(options.host, entry.permission, entry.scope);
-      return availability?.(access.workspaceId)(entry.descriptor.owner) !== false;
+      const { workspaceId } = A.readAuthorized(opt.host, e.permission, e.scope);
+      const allowed = enabled.get(workspaceId) ?? availability(workspaceId);
+      enabled.set(workspaceId, allowed);
+      return allowed(e.descriptor.owner) ? [e.descriptor] : [];
     } catch {
-      return false;
+      return [];
     }
-  };
+  });
+}
+function makeApi(options: OperationsOptions, state: A.GenerationState): Operations {
   return Object.freeze({
-    list: () => {
-      A.assertActive(state);
-      const snapshots = new Map<string, (owner: string) => boolean>();
-      const availability = (id: string) => {
-        const enabled = snapshots.get(id) ?? options.providerAvailability?.(id) ?? (() => true);
-        snapshots.set(id, enabled);
-        return enabled;
-      };
-      return [...state.table.values()].filter((e) => visible(e, availability)).map((e) => e.descriptor.name);
-    },
-    describe: (name: string) => {
-      A.assertActive(state);
-      const entry = state.table.get(name);
-      return entry && visible(entry) ? entry.descriptor : undefined;
-    },
+    list: () => discover(options, state, state.table.keys()).map((e) => e.name),
+    describe: (name: string) => discover(options, state, [name])[0],
     invoke: (name: string, input: unknown, signal?: AbortSignal) => execute(options, state, name, input, signal),
   });
 }
-const retire = (state: A.GenerationState): void => {
+function retire(state: A.GenerationState): void {
   state.stopped = true;
   state.abort.abort(new Error(A.ERR_STOPPED));
-};
+}
 export function createOperations(options: OperationsOptions): Plugin {
   const bindings = validateBindings(options.providers ?? []);
-  const active: { state?: A.GenerationState | undefined } = {};
+  let active: A.GenerationState | undefined;
   return {
     manifest: {
       id: "operations",
@@ -132,11 +132,11 @@ export function createOperations(options: OperationsOptions): Plugin {
         pluginSignal: ctx.signal,
         table,
       };
-      if (active.state) retire(active.state);
-      active.state = state;
+      if (active) retire(active);
+      active = state;
       ctx.effect(() => () => {
         retire(state);
-        if (active.state === state) active.state = undefined;
+        if (active === state) active = undefined;
       });
       ctx.provide(operations, makeApi(options, state));
       if (options.allowRegistration) {

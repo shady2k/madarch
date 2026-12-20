@@ -1,11 +1,13 @@
+import { t } from "./messages.ts";
 import { useEffect, useState, type ReactElement } from "react";
 import {
   record,
+  type UiChoiceMenuOption,
+  type UiChoiceMenuProps,
   type UiComponentContext,
   type UiReactComponentProps,
   type UiSpaceSwitcherProps,
 } from "@madarch/contract-ui";
-import { ChoiceMenu, type ChoiceMenuOption } from "@madarch/ui-primitives";
 
 function strProp(raw: UiSpaceSwitcherProps, key: "label" | "allLabel" | "selected", fallback: string): string {
   const value = raw[key];
@@ -36,7 +38,7 @@ export default function SpaceSwitcherComponent({
 }: UiReactComponentProps<UiSpaceSwitcherProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSpaceSwitcherProps;
   const spaces = resolveSpaces(context, raw);
-  const labelText = strProp(raw, "label", "Space");
+  const labelText = strProp(raw, "label", t("space"));
   const controlled = raw.value !== undefined;
   const initial = strProp(raw, "selected", "");
   const [internal, setInternal] = useState(() => (spaces.includes(initial) ? initial : ""));
@@ -46,7 +48,8 @@ export default function SpaceSwitcherComponent({
     if (!controlled && internal && !spaces.includes(internal)) setInternal("");
   }, [controlled, internal, spaces]);
 
-  const options: ChoiceMenuOption[] = [
+  const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  const options: UiChoiceMenuOption[] = [
     { value: "", label: strProp(raw, "allLabel", "All spaces") },
     ...spaces.map((space) => ({ value: space, label: space })),
   ];

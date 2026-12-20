@@ -1,6 +1,6 @@
+import { t } from "./messages.ts";
 import { Fragment, type ReactElement } from "react";
 import { hashHref, record, type UiReactComponentProps } from "@madarch/contract-ui";
-import { Text, TextLink } from "@madarch/ui-primitives";
 
 interface Crumb {
   readonly label: string;
@@ -21,20 +21,23 @@ export default function BreadcrumbComponent({ context }: UiReactComponentProps):
   if (!items.length) return null;
 
   return (
-    <nav aria-label="Breadcrumb" className="ui-breadcrumb flex flex-wrap items-center gap-1.5 text-small text-muted">
+    <nav
+      aria-label={t("breadcrumb")}
+      className="ui-breadcrumb flex flex-wrap items-center gap-1.5 text-small text-muted"
+    >
       {items.map((item, idx) => {
         const isLast = idx === items.length - 1;
         return (
           <Fragment key={`${item.label}-${String(idx)}`}>
             {idx > 0 ? <span aria-hidden="true">/</span> : null}
             {!isLast && item.href ? (
-              <TextLink href={item.href} className="text-secondary no-underline hover:text-ink hover:underline">
+              <a href={item.href} className="text-secondary no-underline hover:text-ink hover:underline">
                 {item.label}
-              </TextLink>
+              </a>
             ) : (
-              <Text aria-current={isLast ? "page" : undefined} className={isLast ? "font-medium text-ink" : undefined}>
+              <span aria-current={isLast ? "page" : undefined} className={isLast ? "font-medium text-ink" : undefined}>
                 {item.label}
-              </Text>
+              </span>
             )}
           </Fragment>
         );

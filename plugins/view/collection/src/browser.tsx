@@ -1,15 +1,13 @@
+import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
-import type { UiComponentContext, UiComponentNode, UiReactComponentProps } from "@madarch/contract-ui";
-import {
-  Alert,
-  AlertDescription,
-  Button,
-  InlineGroup,
-  PageHeader,
-  PageTitle,
-  Paragraph,
-  Stack,
-} from "@madarch/ui-primitives";
+import type {
+  UiAlertProps,
+  UiButtonProps,
+  UiComponentContext,
+  UiComponentNode,
+  UiPageHeaderProps,
+  UiReactComponentProps,
+} from "@madarch/contract-ui";
 import { CreateEntityForm } from "./create-form.tsx";
 import { FilterSlot, SlotHost } from "./slot-host.tsx";
 import {
@@ -32,22 +30,22 @@ function CollectionBody({
   readonly context: UiComponentContext;
 }): ReactElement {
   const [filter, setFilter] = useState<FilterState>({ query: "", facets: {} });
-  const facets = useMemo(() => buildFacets(rows), [rows]);
+  const facets = useMemo(() => buildFacets(rows, target), [rows, target]);
   const filterNode = useMemo<UiComponentNode>(
     () => ({
       componentId: "ui.filter-bar",
       instanceId: `collection-filter-${target.operation}`,
-      props: { placeholder: "Фильтр записей…", facets },
+      props: { placeholder: t("filter-records"), facets },
     }),
     [target.operation, facets],
   );
   const matches = useMemo(() => filterRows(rows, filter), [rows, filter]);
   const tableNode = useMemo(() => buildTableNode(target, matches), [matches, target]);
   return (
-    <Stack gap={2}>
+    <div className="flex flex-col gap-2">
       <FilterSlot context={context} node={filterNode} onChange={setFilter} />
       <SlotHost context={context} node={tableNode} />
-    </Stack>
+    </div>
   );
 }
 
@@ -57,7 +55,7 @@ function headerNodes(target: ResolvedCollection): readonly [UiComponentNode, UiC
       componentId: "ui.breadcrumb",
       instanceId: `collection-crumb-${target.operation}`,
       props: {
-        items: [{ label: "Главная", href: "#" }, { label: target.metadata.space }, { label: target.metadata.label }],
+        items: [{ label: t("home"), href: "#" }, { label: target.metadata.space }, { label: target.metadata.label }],
       },
     },
     {
@@ -80,17 +78,19 @@ function CollectionHeader({
   readonly onToggle: () => void;
 }): ReactElement {
   const [crumbNode, tabsNode] = useMemo(() => headerNodes(target), [target]);
+  const Button = context.component<UiButtonProps>("ui.button");
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const actions = target.canCreate ? (
+    <Button type="button" variant="default" size="default" onClick={onToggle}>
+      {creating ? t("hide-form") : t("create")}
+    </Button>
+  ) : undefined;
   return (
-    <PageHeader>
-      <SlotHost context={context} node={crumbNode} />
-      <InlineGroup gap={3} className="items-center justify-between">
-        <PageTitle>{target.metadata.label}</PageTitle>
-        {target.canCreate ? (
-          <Button type="button" variant="default" size="default" onClick={onToggle}>
-            {creating ? "Скрыть форму" : "Создать"}
-          </Button>
-        ) : null}
-      </InlineGroup>
+    <PageHeader
+      title={target.metadata.label}
+      breadcrumbs={<SlotHost context={context} node={crumbNode} />}
+      actions={actions}
+    >
       <SlotHost context={context} node={tabsNode} />
     </PageHeader>
   );
@@ -108,14 +108,11 @@ function CollectionContent({
   readonly context: UiComponentContext;
 }): ReactElement {
   if (error) {
-    return (
-      <Alert variant="problem">
-        <AlertDescription>{error}</AlertDescription>
-      </Alert>
-    );
+    const Alert = context.component<UiAlertProps>("ui.alert");
+    return <Alert variant="problem">{error}</Alert>;
   }
-  if (rows === null) return <Paragraph className="text-small text-muted">Loading…</Paragraph>;
-  if (!rows.length) return <Paragraph className="text-small text-muted">This collection is empty.</Paragraph>;
+  if (rows === null) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  if (!rows.length) return <p className="m-0 text-small text-muted">{t("this-collection-is-empty")}</p>;
   return <CollectionBody rows={rows} target={target} context={context} />;
 }
 
@@ -133,7 +130,7 @@ function CollectionPage({
     setCreating(false);
   };
   return (
-    <Stack gap={3} className="ui-collection-view">
+    <div className="ui-collection-view flex flex-col gap-3">
       <CollectionHeader
         context={context}
         target={target}
@@ -156,18 +153,15 @@ function CollectionPage({
         />
       ) : null}
       <CollectionContent rows={rows} error={error} target={target} context={context} />
-    </Stack>
+    </div>
   );
 }
 
 export default function CollectionView({ context }: UiReactComponentProps): ReactElement {
   const target = useMemo(() => resolveCollection(context), [context]);
   if (!target) {
-    return (
-      <Alert variant="problem">
-        <AlertDescription>This collection is unavailable.</AlertDescription>
-      </Alert>
-    );
+    const Alert = context.component<UiAlertProps>("ui.alert");
+    return <Alert variant="problem">{t("this-collection-is-unavailable")}</Alert>;
   }
   return <CollectionPage context={context} target={target} />;
 }

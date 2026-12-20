@@ -1,9 +1,11 @@
+import { locales, t } from "./messages.ts";
 export const schema = {
   prefix: "host",
   catalogId: "c4.deployment-node",
   kind: "ops.host",
-  title: "Host",
-  menu: "Hosts",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
   titleField: "name",
   fields: {
     name: {

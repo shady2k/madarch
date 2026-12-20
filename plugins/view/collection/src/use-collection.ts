@@ -1,3 +1,5 @@
+import { enumLabel } from "@madarch/contract-i18n";
+import { t } from "./messages.ts";
 import { useEffect, useState } from "react";
 import { record, route, text, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
 
@@ -15,10 +17,11 @@ export interface FilterState {
   readonly facets: Readonly<Record<string, string>>;
 }
 
-const FACET_FIELDS = [
-  { id: "status", label: "Статус" },
-  { id: "priority", label: "Приоритет" },
-] as const;
+const facetFields = () =>
+  [
+    { id: "status", label: t("status") },
+    { id: "priority", label: t("priority") },
+  ] as const;
 
 function hasOp(context: UiComponentContext, name: string): boolean {
   return context.operations.some((op) => op.name === name);
@@ -36,7 +39,7 @@ export function resolveCollection(context: UiComponentContext): ResolvedCollecti
 
 function toRows(value: unknown): Record<string, unknown>[] {
   const items: unknown = record(value)?.items ?? value;
-  if (!Array.isArray(items)) throw new Error("The collection operation must return an array or items.");
+  if (!Array.isArray(items)) throw new Error(t("invalid-collection"));
   return items.map((item: unknown) => record(item) ?? { value: item });
 }
 
@@ -55,7 +58,7 @@ export function useCollectionRows(context: UiComponentContext, operation: string
         }
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "Failed to load collection.");
+        if (active) setError(err instanceof Error ? err.message : t("collection-load-failed"));
       });
     return () => {
       active = false;
@@ -64,10 +67,20 @@ export function useCollectionRows(context: UiComponentContext, operation: string
   return { rows, error };
 }
 
-export function buildFacets(rows: readonly Record<string, unknown>[]) {
-  return FACET_FIELDS.flatMap(({ id, label }) => {
+export function buildFacets(rows: readonly Record<string, unknown>[], target: ResolvedCollection) {
+  return facetFields().flatMap(({ id, label }) => {
     const vals = [...new Set(rows.map((r) => (typeof r[id] === "string" ? r[id].trim() : "")).filter(Boolean))];
-    return vals.length ? [{ id, label, options: vals.slice(0, 8) }] : [];
+    return vals.length
+      ? [
+          {
+            id,
+            label,
+            options: vals
+              .slice(0, 8)
+              .map((value) => ({ value, label: enumLabel(target.prefix, target.metadata.locales, value) })),
+          },
+        ]
+      : [];
   });
 }
 

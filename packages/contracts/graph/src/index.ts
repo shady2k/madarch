@@ -31,6 +31,10 @@ export interface Query {
   readonly ids?: readonly string[];
   /** Restrict results to node facts with an exact entity type. */
   readonly nodeType?: string;
+  /** Restrict results to edge facts whose fromId or toId equals this node ID. */
+  readonly edgeEndpointId?: string;
+  /** Restrict results to node facts whose trimmed string fields match all predicates. */
+  readonly nodeFields?: readonly { readonly field: string; readonly value: string; readonly ignoreCase?: boolean }[];
 }
 export interface Page {
   readonly items: readonly unknown[];
@@ -54,7 +58,20 @@ export interface GraphTransaction {
 export interface GraphStorage {
   transaction(scope: Scope, signal: AbortSignal, work: (tx: GraphTransaction) => Promise<void>): Promise<ApplyOutcome>;
   read(scope: Scope, signal: AbortSignal): Promise<readonly Justification[]>;
-  readNodes?(scope: Scope, nodeType: string, signal: AbortSignal): Promise<readonly Justification[]>;
+  /** Aggregate distinct visible node IDs by requested type. Undefined requests the portable fallback. */
+  countNodes?(
+    scope: Scope,
+    types: readonly string[],
+    at: number,
+    signal: AbortSignal,
+  ): Promise<ReadonlyMap<string, number> | undefined>;
+  readNodes?(
+    scope: Scope,
+    nodeType: string,
+    signal: AbortSignal,
+    nodeFields?: Query["nodeFields"],
+  ): Promise<readonly Justification[]>;
+  readEdges?(scope: Scope, endpointId: string, signal: AbortSignal): Promise<readonly Justification[]>;
   getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;
 }
 export interface Graph {
@@ -64,6 +81,12 @@ export interface Graph {
   apply(scope: Scope, requestId: string, changes: readonly Change[], signal: AbortSignal): Promise<ApplyOutcome>;
   /** An aborted read must not return an unfinished result. */
   read(scope: Scope, query: Query, signal: AbortSignal): Promise<Page>;
+  countNodes?(
+    scope: Scope,
+    types: readonly string[],
+    at: number,
+    signal: AbortSignal,
+  ): Promise<ReadonlyMap<string, number> | undefined>;
 }
 export const graphStorage: ServiceToken<GraphStorage> = { name: "graph.storage", version: "1.0.0" };
 export const graph: ServiceToken<Graph> = { name: "graph", version: "1.0.0" };

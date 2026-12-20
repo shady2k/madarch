@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { translateOperations } from "./translate-operations.ts";
+import { t } from "./messages.ts";
+import { localization } from "@madarch/contract-i18n";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import { route, type UiComponentContext, type UiShellProps } from "@madarch/contract-ui";
 import type { ComposeEnv, PageEntry } from "./compose.ts";
@@ -35,7 +38,7 @@ function useWorkspaceOperations(reloadTick: number) {
             operations: [],
             loaded: false,
             signal: controller.signal,
-            error: err instanceof Error ? err.message : "Failed",
+            error: err instanceof Error ? err.message : t("failed"),
           });
         }
       });
@@ -69,7 +72,7 @@ function useActiveRoute(
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) {
-          setPageState({ loading: false, error: err instanceof Error ? err.message : "Loading failed.", env });
+          setPageState({ loading: false, error: err instanceof Error ? err.message : t("loading-failed"), env });
         }
       });
     return () => {
@@ -81,7 +84,7 @@ function useActiveRoute(
 
 function renderPageContent(pageState: RouteState, currentRoute: readonly string[]): ReactElement {
   if (pageState.error) return <p role="alert">{pageState.error}</p>;
-  if (pageState.loading) return <p>Loading…</p>;
+  if (pageState.loading) return <p>{t("loading")}</p>;
   if (pageState.entry && pageState.env) {
     return (
       <ActivePageView
@@ -91,7 +94,7 @@ function renderPageContent(pageState: RouteState, currentRoute: readonly string[
       />
     );
   }
-  return <p role="alert">Page unavailable.</p>;
+  return <p role="alert">{t("page-unavailable")}</p>;
 }
 
 function useHashRoute(): readonly string[] {
@@ -108,6 +111,26 @@ function useHashRoute(): readonly string[] {
   return currentRoute;
 }
 
+function useWorkspaceLanguage(): string {
+  const runtime = localization();
+  const language = useSyncExternalStore(runtime?.subscribe ?? emptySubscribe, runtime?.language ?? defaultLanguage);
+  useEffect(() => {
+    document.title = t("title");
+  }, [language]);
+  return language;
+}
+
+function useLocalizedOperations(reloadTick: number, language: string) {
+  const rawOperations = useWorkspaceOperations(reloadTick);
+  return useMemo(
+    () => ({
+      ...rawOperations,
+      operations: translateOperations(rawOperations.operations),
+    }),
+    [rawOperations, language],
+  );
+}
+
 export function WorkspaceApp({
   slots,
   rootComponentId,
@@ -115,12 +138,13 @@ export function WorkspaceApp({
   readonly slots: Slots;
   readonly rootComponentId: string;
 }): ReactElement {
+  const language = useWorkspaceLanguage();
   const currentRoute = useHashRoute();
   const [reloadTick, setReloadTick] = useState(0);
   const reload = useCallback(() => {
     setReloadTick((n) => n + 1);
   }, []);
-  const opsState = useWorkspaceOperations(reloadTick);
+  const opsState = useLocalizedOperations(reloadTick, language);
   const pageState = useActiveRoute(slots, opsState, currentRoute, reload);
   const rootSignal = opsState.signal;
   const rootCtx: UiComponentContext = {
@@ -143,3 +167,6 @@ export function WorkspaceApp({
     </UiRuntimeContext.Provider>
   );
 }
+
+const emptySubscribe = () => () => {};
+const defaultLanguage = () => "en";

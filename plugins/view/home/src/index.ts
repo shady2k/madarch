@@ -1,10 +1,11 @@
+import { t } from "./messages.ts";
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 export const homeUi: UiToken = { name: "view.home", version: "1.0.0" };
 export function createHome() {
   const entry = new URL("./browser.tsx", import.meta.url).pathname;
   const page = {
     id: "home",
-    title: "Home",
+    title: t("home"),
     defaultRoute: { priority: 1 },
     nodes: [{ componentId: "view.home", instanceId: "home-main" }],
   };

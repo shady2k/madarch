@@ -1,5 +1,14 @@
 import path from "node:path";
-import { entityPluginSpecs, startPluginSpecs, UI_KIT_APP_INT, uiKitPluginSpecs, WEB_NPM } from "./entity-policy.ts";
+import { I18N, appEntrypoint, i18nPluginSpecs } from "./i18n-policy.ts";
+import {
+  DW_S,
+  PM_S,
+  entityPluginSpecs,
+  startPluginSpecs,
+  UI_KIT_APP_INT,
+  uiKitPluginSpecs,
+  WEB_NPM,
+} from "./entity-policy.ts";
 import { FILL_APP_INT, fillPluginSpecs } from "./fill-policy.ts";
 import { networkPluginSpecs } from "./network-policy.ts";
 export interface PackagePolicy {
@@ -17,18 +26,14 @@ type Spec = readonly [string, string, string, string, Record<string, string>?, P
 const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
 const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
 const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
-const [CG, CO, CR, APP] = [
-  "packages/contracts/graph",
-  "packages/contracts/operations",
-  "packages/contracts/renderer",
-  "apps/madarch",
-];
+const [CG, CO, CR] = ["packages/contracts/graph", "packages/contracts/operations", "packages/contracts/renderer"];
+const APP = "apps/madarch";
 const [PG, GS, GM] = ["plugins/storage/postgres", "plugins/storage/graph", "plugins/storage/graph-memory"];
 const [GR, GOP] = ["plugins/data/graph", "plugins/data/graph-operations"];
 const [OP, CLI, WEB] = ["plugins/platform/operations", "plugins/interface/cli", "plugins/interface/web"];
 const UI = "packages/contracts/ui";
 const UI_S =
-  "hashHref,record,route,text,UiAriaBool,UiBadgeProps,UiBadgeVariant,UiButtonProps,UiButtonSize,UiButtonVariant,UiHtmlProps,UiIconProps,UiInputChangeEvent,UiInputProps,UiInputType,UiRef,UiSearchProps,UiSheetProps,UiSheetSide,UiShellLabels,UiShellProps,UiSidebarProps,UiSpaceSwitcherProps,Renderer,RelationReference,UiDataBinding,UiComponentNode,UiPageRoute,UiPageDefaultRule,UiPageDefinition,UiComponentRegion,UiComponentType,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiComponentRender,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
+  "cn,FACET_CLASSES,facetForGroup,UiFacet,hashHref,record,route,text,UiAlertProps,UiAlertVariant,UiAriaBool,UiBadgeProps,UiBadgeVariant,UiButtonProps,UiButtonSize,UiButtonVariant,UiChoiceMenuOption,UiChoiceMenuProps,UiFieldLabelProps,UiFormProps,UiHtmlProps,UiIconProps,UiInputChangeEvent,UiInputProps,UiInputType,UiPageHeaderProps,UiRef,UiSearchProps,UiSheetProps,UiSheetSide,UiShellLabels,UiShellProps,UiSidebarProps,UiSpaceSwitcherProps,UiTextareaProps,Renderer,RelationReference,UiDataBinding,UiComponentNode,UiPageRoute,UiPageDefaultRule,UiPageDefinition,UiComponentRegion,UiComponentType,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiComponentRender,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
 const [MARKDOWN, RM, RR] = ["plugins/renderer/markdown", "plugins/renderer/mermaid", "plugins/renderer/registry"];
 const K_EX = {
   entry: `${K}/src/bootstrap.ts`,
@@ -39,28 +44,19 @@ const [TO, ER, EI] = [{ typeOnlyInternal: true }, "packages/entity-runtime", `${
 const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deepseek-ai/cordis": "4.2.1" }];
 const CR_S =
   "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer";
-const PG_NPM = { pg: "8.23.1" };
 const [GQ, GOP_NPM] = ["packages/graph-query", { zod: "4.6.7" }];
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
-const RL_NPM = { likec4: "1.59.4" };
 const [MCP, DW, PM] = ["plugins/interface/mcp", "plugins/preset/dev-workspace", "plugins/preset/product-management"];
-const APP_INT = `${K},${API},${CR},${PG},${GS},${GM},${GR},${GOP},${OP},${FILL_APP_INT},plugins/platform/telemetry,plugins/platform/network,plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/interface/webhooks,plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${UI_KIT_APP_INT},plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/view/onboarding,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/open-question,plugins/entity/rule,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${DW},plugins/preset/product-management`;
+const APP_INT = `plugins/platform/i18n,plugins/ui/language-switcher,${K},${API},${CR},${PG},${GS},${GM},${GR},${GOP},${OP},${FILL_APP_INT},plugins/platform/telemetry,plugins/platform/network,plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/interface/webhooks,plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${UI_KIT_APP_INT},plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/view/onboarding,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/open-question,plugins/entity/rule,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${DW},plugins/preset/product-management`;
 const ER_S =
   "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,countActiveRelations,createRelationOps,filterRelations,Edge,Node,Snapshot";
-const DW_S =
-  "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";
-const PM_S = "PRODUCT_MANAGEMENT_PRESET,productManagement,createProductManagement";
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
 const OP_S =
   "operations,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationRegistry,OperationSchema,OperationSpec,operationRegistry";
 const CG_S =
   "graph,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage,graphStorage";
-const APP_EX = {
-  entry: `${APP}/src/main.ts`,
-  exports: undefined,
-  externalFileOnly: { "node:fs": `${APP}/src/telemetry.ts` },
-};
 const SPECS: readonly Spec[] = [
+  ...i18nPluginSpecs(UI),
   [API, "@madarch/plugin-api", API_S, ""],
   [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
   [CS, "@madarch/contract-storage", "storage,Storage,MigrationChecksumMismatchError", API, {}, TO],
@@ -68,7 +64,7 @@ const SPECS: readonly Spec[] = [
   [CO, "@madarch/contract-operations", OP_S, API, {}, TO],
   [CR, "@madarch/contract-renderer", CR_S, API, {}, TO],
   [UI, "@madarch/contract-ui", UI_S, `${API},${CO}`, {}, TO],
-  [PG, "@madarch/plugin-postgres", "createPostgres", `${API},${CS}`, PG_NPM],
+  [PG, "@madarch/plugin-postgres", "createPostgres", `${API},${CS}`, { pg: "8.23.1" }],
   [GS, "@madarch/plugin-graph-storage", "createPostgresGraphStorage", `${API},${CS},${CG}`, {}],
   [GM, "@madarch/plugin-graph-memory", "MemoryGraphSeed,createMemoryGraphStorage", `${API},${CG}`, {}],
   [GR, "@madarch/plugin-graph", "createGraph", `${API},${CG}`, {}],
@@ -85,7 +81,7 @@ const SPECS: readonly Spec[] = [
   ...fillPluginSpecs(API, CO, TO),
   ...networkPluginSpecs(API, TO),
   [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
-  [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", `${API},${CO},${UI},packages/ui-primitives`, WEB_NPM],
+  [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", `${API},${CO},${UI}`, WEB_NPM],
   [ER, "@madarch/entity-runtime", ER_S, EI],
   ...entityPluginSpecs(EI, ER),
   ...startPluginSpecs(API, CO, UI),
@@ -95,10 +91,10 @@ const SPECS: readonly Spec[] = [
   ...uiKitPluginSpecs(UI),
   [MARKDOWN, "@madarch/plugin-markdown", "createMarkdown,markdownUi", UI, { dompurify: "3.3.3", marked: "16.4.1" }],
   [RM, "@madarch/plugin-mermaid", "createMermaid,createMermaidUi,mermaidUi", `${API},${CR},${UI}`, RM_NPM],
-  ["plugins/renderer/likec4", "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, RL_NPM],
+  ["plugins/renderer/likec4", "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, { likec4: "1.59.4" }],
   ["plugins/renderer/archify", "@madarch/plugin-archify", "createArchify", `${API},${CR}`, {}],
   [RR, "@madarch/plugin-renderer-registry", "createRendererRegistryPlugin", `${API},${CR}`, {}],
-  [APP, "@madarch/app", "", APP_INT, { "node:fs": "builtin" }, APP_EX],
+  [APP, "@madarch/app", "", APP_INT, { "node:fs": "builtin" }, appEntrypoint(APP)],
 ];
 const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, external = {}, extra = {}]) => ({
   dir,
@@ -106,7 +102,7 @@ const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, ext
   entry: `${dir}/src/index.ts`,
   exports: STD,
   symbols: s(syms),
-  internal: s(int),
+  internal: s(int + (/^plugins\/(entity|preset|view|ui|nav)\//.test(dir) || dir === WEB ? "," + I18N : "")),
   external,
   ...extra,
 }));
@@ -132,8 +128,10 @@ export function packageDirOf(rel: string): string | null {
 const dirOrUnknown = (p: string): string => packageDirOf(p) ?? "__unknown__";
 const own = (r: Readonly<Record<string, string>> | undefined, k: string): string | undefined =>
   r && Object.hasOwn(r, k) ? r[k] : undefined;
+const madarchDir = (n: string): string =>
+  POLICY_BY_NAME.get(n)?.dir ?? (n === "@madarch/ui-primitives" ? "packages/ui-primitives" : "__unknown__");
 export function resolveTargetDir(file: string, spec: string, res: string | null): string | null {
-  if (spec.startsWith("@madarch/")) return POLICY_BY_NAME.get(npmNameOf(spec))?.dir ?? "__unknown__";
+  if (spec.startsWith("@madarch/")) return madarchDir(npmNameOf(spec));
   if (res && isProductPath(res)) return dirOrUnknown(res);
   if (spec.startsWith(".")) return dirOrUnknown(path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)));
   return isProductPath(spec) ? dirOrUnknown(spec) : null;

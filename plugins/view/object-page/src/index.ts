@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 
 export const objectPageUi: UiToken = { name: "view.object-page", version: "1.0.0" };
@@ -16,7 +17,7 @@ export function createObjectPage() {
       pageId: "object",
       page: {
         id: "object",
-        title: "Object",
+        title: t("object"),
         route: { prefix: "collection", arity: 3 },
         nodes: [{ componentId: "view.object", instanceId: "object-main" }],
       },

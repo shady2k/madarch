@@ -1,18 +1,14 @@
+import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
-import { hashHref, record, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
 import {
-  Alert,
-  AlertDescription,
-  Badge,
-  BulletList,
-  Button,
-  InlineGroup,
-  ListItem,
-  Paragraph,
-  Stack,
-  Text,
-  TextLink,
-} from "@madarch/ui-primitives";
+  hashHref,
+  record,
+  type UiAlertProps,
+  type UiBadgeProps,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiComponentNode,
+} from "@madarch/contract-ui";
 import { AddRelationForm } from "./relation-add-form.tsx";
 import { SlotHost } from "./slot-host.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
@@ -39,22 +35,26 @@ function parseEdges(raw: unknown): EdgeRow[] {
 }
 
 function EdgeItem({
+  context,
   edge,
   side,
   canUnlink,
   onUnlink,
 }: {
+  readonly context: UiComponentContext;
   readonly edge: EdgeRow;
   readonly side: "fromId" | "toId";
   readonly canUnlink: boolean;
   readonly onUnlink: (edge: EdgeRow) => void;
 }): ReactElement {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <ListItem>
-      <InlineGroup gap={2} className="items-center">
+    <li>
+      <div className="flex flex-wrap items-center gap-2">
         <Badge>{edge.relationType}</Badge>
-        <Text>{edge[side]}</Text>
-        {edge.note ? <Text className="text-muted">{`— ${edge.note}`}</Text> : null}
+        <span>{edge[side]}</span>
+        {edge.note ? <span className="text-muted">{`— ${edge.note}`}</span> : null}
         {canUnlink ? (
           <Button
             type="button"
@@ -64,11 +64,11 @@ function EdgeItem({
               onUnlink(edge);
             }}
           >
-            Удалить
+            {t("delete")}
           </Button>
         ) : null}
-      </InlineGroup>
-    </ListItem>
+      </div>
+    </li>
   );
 }
 
@@ -88,17 +88,24 @@ function EdgeList({ context, title, edges, side, canUnlink, onUnlink }: EdgeList
       props: {
         title,
         content: edges.length ? (
-          <BulletList>
+          <ul className="m-0 list-disc space-y-1 pl-5">
             {edges.map((edge) => (
-              <EdgeItem key={edge.id} edge={edge} side={side} canUnlink={canUnlink} onUnlink={onUnlink} />
+              <EdgeItem
+                key={edge.id}
+                context={context}
+                edge={edge}
+                side={side}
+                canUnlink={canUnlink}
+                onUnlink={onUnlink}
+              />
             ))}
-          </BulletList>
+          </ul>
         ) : (
-          <Paragraph className="text-small text-muted">Нет связей.</Paragraph>
+          <p className="m-0 text-small text-muted">{t("no-relations")}</p>
         ),
       },
     }),
-    [title, edges, side, canUnlink, onUnlink],
+    [context, title, edges, side, canUnlink, onUnlink],
   );
   return <SlotHost context={context} node={node} />;
 }
@@ -117,7 +124,7 @@ function useUnlink(context: UiComponentContext, prefix: string, onChanged: () =>
       .invoke(`${prefix}.relation.unlink`, input, context.signal)
       .then(onChanged)
       .catch((err: unknown) => {
-        setUnlinkError(err instanceof Error ? err.message : "Failed to unlink.");
+        setUnlinkError(err instanceof Error ? err.message : t("unlink-failed"));
       });
   };
   return { unlinkError, handleUnlink };
@@ -141,16 +148,13 @@ export function RelationsEditor(p: EditorProps): ReactElement {
   const outEdges = useMemo(() => parseEdges(outgoing), [outgoing]);
   const inEdges = useMemo(() => parseEdges(incoming), [incoming]);
   const hasRel = Boolean(schema && (schema.relationsOut.length > 0 || schema.relationsIn.length > 0));
+  const Alert = context.component<UiAlertProps>("ui.alert");
   return (
-    <Stack gap={3}>
-      {unlinkError ? (
-        <Alert variant="problem">
-          <AlertDescription>{unlinkError}</AlertDescription>
-        </Alert>
-      ) : null}
+    <div className="flex flex-col gap-3">
+      {unlinkError ? <Alert variant="problem">{unlinkError}</Alert> : null}
       <EdgeList
         context={context}
-        title="Исходящие связи"
+        title={t("outgoing-links")}
         edges={outEdges}
         side="toId"
         canUnlink={canUnlink}
@@ -158,7 +162,7 @@ export function RelationsEditor(p: EditorProps): ReactElement {
       />
       <EdgeList
         context={context}
-        title="Входящие связи"
+        title={t("incoming-links")}
         edges={inEdges}
         side="fromId"
         canUnlink={canUnlink}
@@ -167,9 +171,9 @@ export function RelationsEditor(p: EditorProps): ReactElement {
       {canLink && hasRel && schema ? (
         <AddRelationForm context={context} prefix={prefix} entityId={entityId} schema={schema} onLinked={onChanged} />
       ) : null}
-      <TextLink href={hashHref("collection", `${prefix}.list`)} className="text-small text-muted no-underline">
-        К списку
-      </TextLink>
-    </Stack>
+      <a href={hashHref("collection", `${prefix}.list`)} className="text-small text-muted no-underline hover:text-ink">
+        {t("back-to-list")}
+      </a>
+    </div>
   );
 }

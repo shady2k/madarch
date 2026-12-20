@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useEffect, useState } from "react";
 import { record, route, type UiComponentContext } from "@madarch/contract-ui";
 import { parseEditSchema, type ParsedEditSchema } from "./schema-edit.ts";
@@ -35,9 +36,9 @@ export function resolveObject(context: UiComponentContext): ResolvedObject | und
 
 async function fetchObject(context: UiComponentContext, target: ResolvedObject, detail: Detail): Promise<LoadedObject> {
   const response = record(await context.invoke(detail.operation, { [detail.inputField]: target.id }, context.signal));
-  if (!response) throw new Error("This object is unavailable.");
+  if (!response) throw new Error(t("object-unavailable"));
   const entity = detail.entityField ? record(response[detail.entityField]) : response;
-  if (!entity) throw new Error("This object is unavailable.");
+  if (!entity) throw new Error(t("object-unavailable"));
   return { response, entity };
 }
 
@@ -45,7 +46,7 @@ export function useLoadedObject(context: UiComponentContext, target: ResolvedObj
   const detail = target?.metadata.detail;
   const [loaded, setLoaded] = useState<LoadedObject | null>(null);
   const [error, setError] = useState<string | null>(
-    !target ? "This object is unavailable." : detail ? null : "This collection has no object page.",
+    !target ? t("object-unavailable") : detail ? null : t("no-object-page"),
   );
   useEffect(() => {
     if (!target || !detail) return;
@@ -58,7 +59,7 @@ export function useLoadedObject(context: UiComponentContext, target: ResolvedObj
         }
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "This object is unavailable.");
+        if (active) setError(err instanceof Error ? err.message : t("object-unavailable"));
       });
     return () => {
       active = false;

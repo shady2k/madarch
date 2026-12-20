@@ -1,3 +1,4 @@
+import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { preservesDet } from "./meta.ts";
@@ -13,7 +14,7 @@ import {
   type AdrEntity,
   type AdrListInput,
 } from "./spec.ts";
-import { loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 import { upsertOp } from "./upsert.ts";
 const schemaOp = (): OperationSpec => ({
   name: "adr.schema",
@@ -32,15 +33,14 @@ function getOp(rt: EntityRuntime): OperationSpec {
     mode: "read",
     handler: async (raw, ctx) => {
       const id = (raw as { id: string }).id;
-      const { snapshot: sn } = await loadSnapshot<AdrEntity>(rt, ctx, "adr");
-      const entity = sn.entities.get(id);
-      return entity
-        ? {
-            entity,
-            outgoing: filterRelations(sn, { entityId: id, direction: "out", includeInactive: false }),
-            incoming: filterRelations(sn, { entityId: id, direction: "in", includeInactive: false }),
-          }
-        : null;
+      const entity = (await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${id}`])).snapshot.entities.get(id);
+      if (!entity) return null;
+      const { snapshot: sn } = await loadSnapshot<AdrEntity>(rt, ctx, "adr", { edgeEndpointId: id });
+      return {
+        entity,
+        outgoing: filterRelations(sn, { entityId: id, direction: "out", includeInactive: false }),
+        incoming: filterRelations(sn, { entityId: id, direction: "in", includeInactive: false }),
+      };
     },
   };
 }
@@ -52,8 +52,9 @@ function listOp(rt: EntityRuntime): OperationSpec {
     inputSchema: listAdrsSchema,
     mode: "read",
     collection: {
-      space: "Entities",
-      label: "ADRs",
+      locales,
+      space: t("space"),
+      label: t("label"),
       columns: ["title", "status", "date"],
       detail: {
         operation: "adr.get",
@@ -78,7 +79,7 @@ const searchOp = (rt: EntityRuntime): OperationSpec => ({
   mode: "read",
   handler: async (raw, ctx) =>
     searchAdrs(
-      (await loadSnapshot<AdrEntity>(rt, ctx, "adr")).snapshot,
+      (await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot,
       (raw as { query: string }).query,
       (raw as { limit: number }).limit,
     ),
@@ -100,8 +101,9 @@ function createOp(rt: EntityRuntime): OperationSpec {
     mode: "write",
     handler: async (raw, ctx) => {
       const i = raw as { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
-      const { scope, signal, snapshot } = await loadSnapshot<AdrEntity>(rt, ctx, "adr");
+      checkedScope(rt, ctx);
       const entity = createAdr(i.data, i.id, ctx.principal.id, rt.now());
+      const { scope, signal, snapshot } = await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${entity.id}`]);
       if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
       return settle(
         (await safeApply(rt.backend, scope, i.requestId, [{ kind: "node", value: entity }], signal)).outcome,
@@ -119,7 +121,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
     mode: "write",
     handler: async (raw, ctx) => {
       const i = raw as { requestId: string; id: string; patch: Readonly<Record<string, unknown>> };
-      const { scope, signal, snapshot } = await loadSnapshot<AdrEntity>(rt, ctx, "adr");
+      const { scope, signal, snapshot } = await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${i.id}`]);
       const ex = snapshot.entities.get(i.id);
       if (!ex) throw new Error(`Adr not found: ${i.id}`);
       if (preservesDet(ex, i.patch)) return settle("committed", { entity: ex, unchanged: true });

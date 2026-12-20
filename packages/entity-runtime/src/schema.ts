@@ -23,10 +23,12 @@ export interface EntitySchema {
   readonly catalogId: string;
   readonly kind: string;
   readonly title: string;
+  readonly locales?: NonNullable<import("@madarch/contract-operations").OperationDescriptor["collection"]>["locales"];
   readonly menu: string;
   readonly titleField: string;
   readonly fields: Readonly<Record<string, Field>>;
   readonly key: readonly string[];
+  readonly legacyKey?: readonly string[];
   readonly keyEdge?: KeyEdge;
   readonly relations: RelationRules;
   readonly template?: { readonly format: "markdown"; readonly source: string };
@@ -91,10 +93,13 @@ function checkRequired(s: EntitySchema, fields: RecordData): void {
     if (!f.nullable && !Object.hasOwn(fields, n)) throw new Error(`Missing field: ${n}`);
   for (const n of s.key) string(fields[n]);
 }
+export function validateField(s: EntitySchema, n: string, v: unknown): void {
+  const f = Object.hasOwn(s.fields, n) ? s.fields[n] : undefined;
+  if (!f || !validVal(f, v)) throw new Error(`Invalid field: ${n}`);
+}
 export function validateFields(s: EntitySchema, fields: RecordData, patch: boolean): RecordData {
   for (const [n, v] of Object.entries(fields)) {
-    const f = Object.hasOwn(s.fields, n) ? s.fields[n] : undefined;
-    if (!f || !validVal(f, v)) throw new Error(`Invalid field: ${n}`);
+    validateField(s, n, v);
     if (patch && s.key.includes(n)) throw new Error(`Immutable key: ${n}`);
   }
   if (!patch) checkRequired(s, fields);
@@ -123,10 +128,17 @@ function checkRelations(r: RelationRules): void {
   if (!okStrs(r.out) || !okStrs(r.in) || !okStrs(r.keyOnly ?? [])) throw new Error("Invalid relations");
   checkEndpoints(r.endpoints);
 }
+function checkLegacyKey(s: EntitySchema): void {
+  const lk = s.legacyKey;
+  if (lk !== undefined && (!lk.length || new Set(lk).size !== lk.length || s.keyEdge))
+    throw new Error("Invalid legacyKey");
+}
 export function validateSchema(s: EntitySchema): EntitySchema {
   if (!/^[a-z][a-z0-9-]*$/.test(s.prefix) || !s.key.length || new Set(s.key).size !== s.key.length)
     throw new Error("Invalid entity");
-  for (const f of [...s.key, s.titleField]) if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
+  checkLegacyKey(s);
+  for (const f of [...s.key, ...(s.legacyKey ?? []), s.titleField])
+    if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
   for (const [n, f] of Object.entries(s.fields)) checkField(n, f);
   checkRelations(s.relations);
   return s;

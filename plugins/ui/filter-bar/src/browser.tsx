@@ -1,18 +1,35 @@
+import { t } from "./messages.ts";
 import { useRef, useState, type ReactElement } from "react";
-import { record, type UiReactComponentProps } from "@madarch/contract-ui";
-import { Button, FACET_CLASSES, InlineGroup, Input, Metadata, Stack, cn, facetForGroup } from "@madarch/ui-primitives";
+import {
+  cn,
+  FACET_CLASSES,
+  facetForGroup,
+  record,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiInputProps,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
 
 interface FacetGroup {
   readonly id: string;
   readonly label: string;
-  readonly options: readonly string[];
+  readonly options: readonly { readonly value: string; readonly label: string }[];
 }
 
 function parseFacetGroup(raw: unknown): FacetGroup | undefined {
   const row = record(raw);
   if (!row || typeof row.id !== "string" || typeof row.label !== "string") return undefined;
-  const options = Array.isArray(row.options) ? row.options.filter((o): o is string => typeof o === "string") : [];
+  const options = Array.isArray(row.options) ? row.options.flatMap(parseOption) : [];
   return { id: row.id, label: row.label, options };
+}
+
+function parseOption(raw: unknown) {
+  if (typeof raw === "string") return [{ value: raw, label: raw }];
+  const option = record(raw);
+  return typeof option?.value === "string" && typeof option.label === "string"
+    ? [{ value: option.value, label: option.label }]
+    : [];
 }
 
 function readGroups(raw: unknown): readonly FacetGroup[] {
@@ -20,20 +37,23 @@ function readGroups(raw: unknown): readonly FacetGroup[] {
 }
 
 function FacetRow({
+  context,
   group,
   activeValue,
   onToggle,
 }: {
-  group: FacetGroup;
-  activeValue: string | undefined;
-  onToggle: (groupId: string, option: string) => void;
+  readonly context: UiComponentContext;
+  readonly group: FacetGroup;
+  readonly activeValue: string | undefined;
+  readonly onToggle: (groupId: string, option: string) => void;
 }): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
   const facetKey = facetForGroup(group.id);
   const chipClass = facetKey ? FACET_CLASSES[facetKey] : "";
   return (
-    <InlineGroup gap={1} className="items-center">
-      <Metadata>{group.label}:</Metadata>
-      {group.options.map((option) => {
+    <div className="flex flex-wrap items-center gap-1">
+      <span className="text-meta text-muted">{group.label}:</span>
+      {group.options.map(({ value: option, label }) => {
         const active = activeValue === option;
         return (
           <Button
@@ -47,11 +67,11 @@ function FacetRow({
               onToggle(group.id, option);
             }}
           >
-            {option}
+            {label}
           </Button>
         );
       })}
-    </InlineGroup>
+    </div>
   );
 }
 
@@ -64,39 +84,53 @@ function emitFilter(
   el?.dispatchEvent(new CustomEvent("madarch:filter-change", { detail: { instanceId, query, facets }, bubbles: true }));
 }
 
-export default function FilterBarComponent({ context }: UiReactComponentProps): ReactElement {
-  const placeholder = typeof context.props?.placeholder === "string" ? context.props.placeholder : "Filter records…";
-  const groups = readGroups(context.props?.facets ?? record(context.data)?.facets);
+function useFilterState(
+  context: UiReactComponentProps["context"],
+  rootRef: { readonly current: HTMLDivElement | null },
+) {
   const [query, setQuery] = useState(() => (typeof context.props?.query === "string" ? context.props.query : ""));
   const [selected, setSelected] = useState<Readonly<Record<string, string>>>({});
-  const rootRef = useRef<HTMLDivElement>(null);
-
   const toggleFacet = (groupId: string, option: string) => {
     const next = { ...selected, [groupId]: selected[groupId] === option ? "" : option };
     setSelected(next);
     emitFilter(rootRef.current, context.instanceId, query, next);
   };
+  const onQueryChange = (event: { readonly target: { readonly value: string } }) => {
+    setQuery(event.target.value);
+    emitFilter(rootRef.current, context.instanceId, event.target.value, selected);
+  };
+  return { query, selected, toggleFacet, onQueryChange };
+}
 
+export default function FilterBarComponent({ context }: UiReactComponentProps): ReactElement {
+  const placeholder = typeof context.props?.placeholder === "string" ? context.props.placeholder : t("filter-records");
+  const groups = readGroups(context.props?.facets ?? record(context.data)?.facets);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const { query, selected, toggleFacet, onQueryChange } = useFilterState(context, rootRef);
+  const Input = context.component<UiInputProps>("ui.input");
   return (
     <div
       ref={rootRef}
       className="ui-filter-bar rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] p-3"
     >
-      <Stack gap={2}>
+      <div className="flex flex-col gap-2">
         <Input
           type="search"
           aria-label={placeholder}
           placeholder={placeholder}
           value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            emitFilter(rootRef.current, context.instanceId, event.target.value, selected);
-          }}
+          onChange={onQueryChange}
         />
         {groups.map((group) => (
-          <FacetRow key={group.id} group={group} activeValue={selected[group.id]} onToggle={toggleFacet} />
+          <FacetRow
+            key={group.id}
+            context={context}
+            group={group}
+            activeValue={selected[group.id]}
+            onToggle={toggleFacet}
+          />
         ))}
-      </Stack>
+      </div>
     </div>
   );
 }

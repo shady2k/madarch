@@ -1,15 +1,13 @@
-import { useEffect, useMemo, useState, type ReactElement, type SyntheticEvent } from "react";
-import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
-import {
-  Alert,
-  AlertDescription,
-  Button,
-  FieldLabel,
-  Form,
-  InlineGroup,
-  Paragraph,
-  Stack,
-} from "@madarch/ui-primitives";
+import { t } from "./messages.ts";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
+import type {
+  UiAlertProps,
+  UiButtonProps,
+  UiComponentContext,
+  UiComponentNode,
+  UiFieldLabelProps,
+  UiFormProps,
+} from "@madarch/contract-ui";
 import { FieldControl } from "./field-control.tsx";
 import { SlotHost } from "./slot-host.tsx";
 import { buildCreateInput, initialDraft, parseEntitySchema, type ParsedSchema } from "./schema-form.ts";
@@ -34,7 +32,7 @@ function useLoadedSchema(context: UiComponentContext, prefix: string, md: Readon
         if (active) setSchema(parseEntitySchema(prefix, res, md));
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "Failed to load schema.");
+        if (active) setError(err instanceof Error ? err.message : t("schema-load-failed"));
       });
     return () => {
       active = false;
@@ -55,7 +53,7 @@ function useCreateDraft(
   useEffect(() => {
     if (schema) setDraft(initialDraft(schema));
   }, [schema]);
-  const handleSubmit = (event: SyntheticEvent) => {
+  const handleSubmit = (event: { preventDefault: () => void }) => {
     event.preventDefault();
     if (!schema || saving) return;
     setSaving(true);
@@ -68,29 +66,35 @@ function useCreateDraft(
       })
       .catch((err: unknown) => {
         setSaving(false);
-        setSubmitError(err instanceof Error ? err.message : "Failed to create record.");
+        setSubmitError(err instanceof Error ? err.message : t("create-failed"));
       });
   };
   return { draft, setDraft, saving, submitError, handleSubmit };
 }
 
 interface FieldsProps {
+  readonly context: UiComponentContext;
   readonly schema: ParsedSchema;
   readonly draft: Readonly<Record<string, string>>;
   readonly saving: boolean;
   readonly onField: (name: string, next: string) => void;
-  readonly onSubmit: (event: SyntheticEvent) => void;
+  readonly onSubmit: (event: { preventDefault: () => void }) => void;
   readonly onCancel: () => void;
 }
 
-function CreateFormFields({ schema, draft, saving, onField, onSubmit, onCancel }: FieldsProps): ReactElement {
+function CreateFormFields({ context, schema, draft, saving, onField, onSubmit, onCancel }: FieldsProps): ReactElement {
+  const Form = context.component<UiFormProps>("ui.form");
+  const FieldLabel = context.component<UiFieldLabelProps>("ui.field-label");
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Form onSubmit={onSubmit}>
-      <Stack gap={3}>
+      <div className="flex flex-col gap-3">
         {schema.fields.map((field) => (
           <FieldLabel key={field.name} stacked small emphasis>
             {field.required ? `${field.name} *` : field.name}
             <FieldControl
+              context={context}
+              prefix={schema.prefix}
               field={field}
               value={draft[field.name] ?? ""}
               onChange={(next) => {
@@ -99,33 +103,37 @@ function CreateFormFields({ schema, draft, saving, onField, onSubmit, onCancel }
             />
           </FieldLabel>
         ))}
-        <InlineGroup gap={2}>
-          <Button type="submit" variant="default" size="default" disabled={saving} disabledReason="Сохранение…">
-            {saving ? "Сохранение…" : "Сохранить"}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" variant="default" size="default" disabled={saving} disabledReason={t("saving")}>
+            {saving ? t("saving") : t("save")}
           </Button>
           <Button type="button" variant="outline" size="default" onClick={onCancel}>
-            Отмена
+            {t("cancel")}
           </Button>
-        </InlineGroup>
-      </Stack>
+        </div>
+      </div>
     </Form>
   );
 }
 
-function ErrorBox({ message }: { readonly message: string }): ReactElement {
-  return (
-    <Alert variant="problem">
-      <AlertDescription>{message}</AlertDescription>
-    </Alert>
-  );
+function ErrorBox({
+  context,
+  message,
+}: {
+  readonly context: UiComponentContext;
+  readonly message: string;
+}): ReactElement {
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  return <Alert variant="problem">{message}</Alert>;
 }
 
 function CreateEntityFormInner(p: CreateFormProps & { readonly schema: ParsedSchema }): ReactElement {
   const state = useCreateDraft(p.context, p.prefix, p.schema, p.onCreated);
   return (
-    <Stack gap={3}>
-      {state.submitError ? <ErrorBox message={state.submitError} /> : null}
+    <div className="flex flex-col gap-3">
+      {state.submitError ? <ErrorBox context={p.context} message={state.submitError} /> : null}
       <CreateFormFields
+        context={p.context}
         schema={p.schema}
         draft={state.draft}
         saving={state.saving}
@@ -135,7 +143,7 @@ function CreateEntityFormInner(p: CreateFormProps & { readonly schema: ParsedSch
         onSubmit={state.handleSubmit}
         onCancel={p.onCancel}
       />
-    </Stack>
+    </div>
   );
 }
 
@@ -147,12 +155,15 @@ export function CreateEntityForm(props: CreateFormProps): ReactElement {
         ? {
             componentId: "ui.card",
             instanceId: `collection-create-${props.prefix}`,
-            props: { title: `Создать: ${props.label}`, content: <CreateEntityFormInner {...props} schema={schema} /> },
+            props: {
+              title: t("create-label", { label: props.label }),
+              content: <CreateEntityFormInner {...props} schema={schema} />,
+            },
           }
         : null,
     [props, schema],
   );
-  if (schemaError) return <ErrorBox message={schemaError} />;
-  if (!node) return <Paragraph className="text-small text-muted">Загрузка формы…</Paragraph>;
+  if (schemaError) return <ErrorBox context={props.context} message={schemaError} />;
+  if (!node) return <p className="m-0 text-small text-muted">{t("loading-form")}</p>;
   return <SlotHost context={props.context} node={node} />;
 }

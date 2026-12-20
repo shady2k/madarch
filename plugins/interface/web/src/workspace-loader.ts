@@ -1,7 +1,15 @@
-export function workspaceLoaderScript(items: readonly unknown[], rootComponentId?: string): string {
+export function workspaceLoaderScript(
+  items: readonly unknown[],
+  rootComponentId?: string,
+  localization = false,
+): string {
   const rootArg = JSON.stringify(rootComponentId ?? null);
   return [
     `import { boot } from "/web.js";`,
+    localization ? `import { bootLocalization } from "/localization.js";` : "",
+    localization
+      ? `await bootLocalization(await fetch("/api/locales").then((response) => response.ok ? response.json() : {}).catch(() => ({})));`
+      : "",
     `const items = ${JSON.stringify(items)};`,
     `const rootId = ${rootArg};`,
     `Promise.all(items.map((item) => import(item.url).then((mod) => ({ ok: true, item: { ...item, render: mod.default } }), (err) => ({ ok: false, item, err })))).then((res) => {`,

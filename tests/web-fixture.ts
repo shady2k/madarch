@@ -75,7 +75,15 @@ function samplePlugin(operations: OperationProvider["operations"]): Plugin {
   };
 }
 
-export function createWebFixture(port: number, renderer = true) {
+function fixtureWebHost(
+  port: number,
+  health: () => ReturnType<ReturnType<typeof createKernel>["health"]>,
+  localeOverlay?: string,
+) {
+  return { health, plugins: () => [samplePlugin([]).manifest], port, ...(localeOverlay ? { localeOverlay } : {}) };
+}
+
+export function createWebFixture(port: number, renderer = true, localeOverlay?: string) {
   const contributions = [
     [sidebarUi, createSidebar()],
     [collectionUi, createCollection()],
@@ -86,7 +94,10 @@ export function createWebFixture(port: number, renderer = true) {
   ] as const;
   const tokens = contributions.map(([token]) => token);
   let runtime: ReturnType<typeof createKernel>;
-  const web = createWeb({ health: () => runtime.health(), plugins: () => [samplePlugin([]).manifest], port }, tokens);
+  const web = createWeb(
+    fixtureWebHost(port, () => runtime.health(), localeOverlay),
+    tokens,
+  );
   const grants = {
     ...Object.fromEntries(tokens.map(({ name }) => [name, { read: [], provide: [name] }])),
     sample: { read: [], provide: [provider.name] },

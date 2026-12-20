@@ -1,3 +1,4 @@
+import { presentation, t } from "./messages.ts";
 import type { Change, Graph, Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import { PRODUCT_MANAGEMENT_PRESET } from "./preset.ts";
@@ -90,7 +91,7 @@ function resolveAccess(rt: TemplateRuntime, ctx: OperationContext) {
 export function stateOp(rt: TemplateRuntime): OperationSpec {
   return {
     name: "template.state",
-    description: "Read the applied workspace template state and settings",
+    description: t("read-the-applied-workspace-template-state-and-settings"),
     permission: "template.read",
     inputSchema: emptySchema,
     mode: "read",
@@ -105,6 +106,7 @@ export function stateOp(rt: TemplateRuntime): OperationSpec {
           title: PRODUCT_MANAGEMENT_PRESET.title,
           description: PRODUCT_MANAGEMENT_PRESET.description,
           defaultSettings: PRODUCT_MANAGEMENT_PRESET.defaultSettings,
+          presentation,
         }),
         sections: PRODUCT_MANAGEMENT_PRESET.sections,
       });
@@ -115,7 +117,7 @@ export function stateOp(rt: TemplateRuntime): OperationSpec {
 export function applyOp(rt: TemplateRuntime): OperationSpec {
   return {
     name: "template.apply",
-    description: "Idempotently apply the product-management template without demo records",
+    description: t("idempotently-apply-the-product-management-template-without-demo-records"),
     permission: "template.write",
     inputSchema: applySchema,
     mode: "write",
@@ -150,7 +152,7 @@ export function applyOp(rt: TemplateRuntime): OperationSpec {
 export function configureOp(rt: TemplateRuntime): OperationSpec {
   return {
     name: "template.configure",
-    description: "Update workspace template settings while preserving existing records and applied state",
+    description: t("update-workspace-template-settings-while-preserving-existing-records-and-applied-state"),
     permission: "template.write",
     inputSchema: configureSchema,
     mode: "write",

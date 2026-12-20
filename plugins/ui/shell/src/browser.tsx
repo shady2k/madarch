@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactElement } from "react";
 import type { UiComponentContext, UiReactComponentProps, UiShellProps } from "@madarch/contract-ui";
 import { ShellBody } from "./body.tsx";
 import { ShellHeader } from "./header.tsx";
-import { useShellLabels } from "./labels.ts";
+import { shellLabels } from "./labels.ts";
 
 function uniqueSpaces(operations: UiComponentContext["operations"]): string[] {
   const set = new Set<string>();
@@ -31,7 +31,7 @@ function useShellState(operations: UiComponentContext["operations"], routeKey: s
 
 export default function ShellPlugin({ context, props }: UiReactComponentProps<UiShellProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiShellProps;
-  const labels = useShellLabels(raw.locale, raw.labels);
+  const labels = shellLabels(raw.labels);
   const currentRoute = raw.route ?? context.route;
   const state = useShellState(context.operations, (currentRoute ?? []).join("/"));
   const shared = {

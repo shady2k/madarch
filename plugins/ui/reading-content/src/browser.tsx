@@ -1,6 +1,6 @@
+import { t } from "./messages.ts";
 import { useEffect, useRef, type ReactElement } from "react";
-import { record, type UiReactComponentProps } from "@madarch/contract-ui";
-import { ContentsSidebar, ListItem, PlainList, SmallTitle, TextLink, cn } from "@madarch/ui-primitives";
+import { cn, record, type UiReactComponentProps } from "@madarch/contract-ui";
 
 interface TocItem {
   readonly id: string;
@@ -53,18 +53,24 @@ function RenderedBlock({
 function TocSidebar({ toc }: { readonly toc: readonly TocItem[] }): ReactElement | null {
   if (!toc.length) return null;
   return (
-    <ContentsSidebar aria-label="Table of contents">
-      <SmallTitle className="mb-2 uppercase tracking-wide text-muted">On this page</SmallTitle>
-      <PlainList>
+    <aside
+      aria-label={t("table-of-contents")}
+      className="hidden wide:order-last wide:block wide:sticky wide:top-4 wide:max-h-[calc(100dvh-10rem)] wide:overflow-y-auto"
+    >
+      <h3 className="mb-2 mt-0 text-small font-semibold uppercase tracking-wide text-muted">{t("on-this-page")}</h3>
+      <ul className="m-0 list-none p-0">
         {toc.map((item) => (
-          <ListItem key={item.id}>
-            <TextLink href={`#${encodeURIComponent(item.id)}`} className="text-small text-secondary no-underline">
+          <li key={item.id}>
+            <a
+              href={`#${encodeURIComponent(item.id)}`}
+              className="text-small text-secondary no-underline hover:text-ink"
+            >
               {item.label}
-            </TextLink>
-          </ListItem>
+            </a>
+          </li>
         ))}
-      </PlainList>
-    </ContentsSidebar>
+      </ul>
+    </aside>
   );
 }
 

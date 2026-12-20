@@ -3,7 +3,7 @@ import type { OperationSpec } from "@madarch/contract-operations";
 import { pickProv } from "./meta.ts";
 import { createSchema } from "./schemas.ts";
 import { COMPONENT_SERVICE_KEY, createComponent, type ComponentEntity } from "./spec.ts";
-import { loadSnapshot, safeApply, settle, type EntityRuntime, type EntitySnapshot } from "./store.ts";
+import { checkedScope, loadByIds, safeApply, settle, type EntityRuntime, type EntitySnapshot } from "./store.ts";
 export const componentId = (name: unknown, ownerId: unknown) => entityId("component", [name, ownerId]);
 
 type CreateInput = { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
@@ -38,9 +38,15 @@ export function createOp(rt: EntityRuntime, upsert = false): OperationSpec {
     mode: "write",
     handler: async (raw, ctx) => {
       const input = raw as CreateInput;
-      const { scope, signal, snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component");
-      const ownerId = componentOwner(snapshot, input.data["ownerId"]);
-      const id = await componentId(input.data["name"] ?? input.data["title"], ownerId);
+      checkedScope(rt, ctx);
+      const rawOwner = input.data["ownerId"];
+      if (typeof rawOwner !== "string") throw new Error("Expected a service owner for c4.component");
+      const id = await componentId(input.data["name"] ?? input.data["title"], rawOwner);
+      const { scope, signal, snapshot } = await loadByIds<ComponentEntity>(rt, ctx, "component", [
+        `node:${id}`,
+        `node:${rawOwner}`,
+      ]);
+      const ownerId = componentOwner(snapshot, rawOwner);
       const existing = componentExisting(snapshot, input, id, upsert);
       if (existing) return settle("committed", { entity: existing, unchanged: true });
       const { entity, relation } = await buildFacts(rt, input, id, ownerId, ctx.principal.id);

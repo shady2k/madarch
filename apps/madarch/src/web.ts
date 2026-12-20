@@ -1,3 +1,5 @@
+import { localizationEntry } from "@madarch/plugin-i18n";
+import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
 import { createWeb } from "@madarch/plugin-web";
 import { createSidebar, sidebarUi } from "@madarch/plugin-sidebar";
 import { createHome, homeUi } from "@madarch/plugin-home";
@@ -9,6 +11,11 @@ import { createThemeDefault, themeDefaultUi } from "@madarch/plugin-theme-defaul
 import { createButton, buttonUi } from "@madarch/plugin-ui-button";
 import { createBadge, badgeUi } from "@madarch/plugin-ui-badge";
 import { createInput, inputUi } from "@madarch/plugin-ui-input";
+import { createTextarea, textareaUi } from "@madarch/plugin-ui-textarea";
+import { createForm, formUi } from "@madarch/plugin-ui-form";
+import { createChoiceMenu, choiceMenuUi } from "@madarch/plugin-ui-choice-menu";
+import { createAlert, alertUi } from "@madarch/plugin-ui-alert";
+import { createPageHeader, pageHeaderUi } from "@madarch/plugin-ui-page-header";
 import { createIcon, iconUi } from "@madarch/plugin-ui-icon";
 import { createSheet, sheetUi } from "@madarch/plugin-ui-sheet";
 import { createShell, shellUi } from "@madarch/plugin-ui-shell";
@@ -49,9 +56,15 @@ const UI_SLOTS = [
   buttonUi,
   badgeUi,
   inputUi,
+  textareaUi,
+  formUi,
+  choiceMenuUi,
+  alertUi,
+  pageHeaderUi,
   iconUi,
   sheetUi,
   shellUi,
+  languageSwitcherUi,
   tableUi,
   cardUi,
   filterBarUi,
@@ -81,9 +94,15 @@ function uiPlugins() {
     createButton(),
     createBadge(),
     createInput(),
+    createTextarea(),
+    createForm(),
+    createChoiceMenu(),
+    createAlert(),
+    createPageHeader(),
     createIcon(),
     createSheet(),
     createShell(),
+    createLanguageSwitcher(),
     createTable(),
     createCard(),
     createFilterBar(),
@@ -106,6 +125,8 @@ export function workspaceWeb(host: Pick<Host, "health" | "plugins">) {
   const webPlugin = createWeb(
     {
       ...host,
+      localizationEntry,
+      ...(process.env.MADARCH_LOCALE_OVERLAY ? { localeOverlay: process.env.MADARCH_LOCALE_OVERLAY } : {}),
       port: Number(process.env.MADARCH_WEB_PORT ?? 7823),
       hostname: process.env.MADARCH_WEB_HOST ?? "127.0.0.1",
       rootComponentId: "ui.shell",

@@ -8,6 +8,9 @@ import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { uiAssets } from "../plugins/interface/web/src/ui-assets.ts";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
+import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
+import ChoiceMenuPlugin from "../plugins/ui/choice-menu/src/browser.tsx";
+import LanguageSwitcher from "../plugins/ui/language-switcher/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
@@ -66,10 +69,13 @@ function createShellSlots(inputImpl: UiReactComponent, sheetImpl: UiReactCompone
     { ...react, url: "/ui/6.js", componentId: "ui.space-switcher", render: SpaceSwitcherPlugin },
     { ...react, url: "/ui/7.js", componentId: "nav.sidebar", render: SidebarPlugin },
     { ...react, url: "/ui/8.js", componentId: "ui.sheet", render: sheetImpl },
+    { ...react, url: "/ui/9.js", componentId: "ui.language-switcher", render: LanguageSwitcher },
+    { ...react, url: "/ui/10.js", componentId: "ui.choice-menu", render: ChoiceMenuPlugin },
   ]);
 }
 
 void test("swapping only ui.input replaces search input inside ui.shell without editing search, shell, or web", async () => {
+  await bootLocalization({});
   const signal = new AbortController().signal;
   const slotsA = createShellSlots(InputPlugin as UiReactComponent);
   const slotsB = createShellSlots(ReplacementInput);
@@ -85,7 +91,7 @@ void test("swapping only ui.input replaces search input inside ui.shell without 
   assert.ok(inputA && inputB);
   assert.equal(inputA.dataset.inputProvider, undefined);
   assert.equal(inputB.dataset.inputProvider, "replacement");
-  assert.ok(elA.querySelector("header.shell-toolbar [data-slot='ui.language-switcher']"));
+  assert.ok(elA.querySelector("header.shell-toolbar [data-testid='language-switcher']"));
 });
 
 void test("duplicate componentId throws a diagnosable error before deduplication", () => {
@@ -110,7 +116,7 @@ void test("missing root shell fails closed without rendering a second HTML shell
   boot([], "ui.shell");
   const app = document.querySelector("#app");
   assert.ok(app);
-  assert.match(app.textContent, /Интерфейс недоступен/);
+  assert.match(app.textContent, /Interface unavailable/);
   assert.equal(app.querySelector("aside"), null);
   assert.equal(app.querySelector("nav"), null);
 });

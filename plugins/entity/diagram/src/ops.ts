@@ -1,3 +1,4 @@
+import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
@@ -12,7 +13,7 @@ import {
   type DiagramEntity,
   type DiagramListInput,
 } from "./spec.ts";
-import { loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 function schemaOp(): OperationSpec {
   return {
     name: "diagram.schema",
@@ -32,9 +33,9 @@ function getOp(rt: EntityRuntime): OperationSpec {
     mode: "read",
     handler: async (raw, ctx) => {
       const { id } = raw as { id: string };
-      const { snapshot } = await loadSnapshot<DiagramEntity>(rt, ctx, "diagram");
-      const entity = snapshot.entities.get(id);
+      const entity = (await loadByIds<DiagramEntity>(rt, ctx, "diagram", [`node:${id}`])).snapshot.entities.get(id);
       if (!entity) return null;
+      const { snapshot } = await loadSnapshot<DiagramEntity>(rt, ctx, "diagram", { edgeEndpointId: id });
       return {
         entity,
         outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
@@ -51,8 +52,9 @@ function listOp(rt: EntityRuntime): OperationSpec {
     inputSchema: listDiagramsSchema,
     mode: "read",
     collection: {
-      space: "Entities",
-      label: "Diagrams",
+      locales,
+      space: t("space"),
+      label: t("label"),
       columns: ["title", "format"],
       detail: {
         operation: "diagram.get",
@@ -66,7 +68,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
       fields: { description: "markdown", content: "mermaid" },
     },
     handler: async (raw, ctx) =>
-      filterDiagrams((await loadSnapshot<DiagramEntity>(rt, ctx, "diagram")).snapshot, raw as DiagramListInput),
+      filterDiagrams((await loadSnapshot<DiagramEntity>(rt, ctx, "diagram", true)).snapshot, raw as DiagramListInput),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {
@@ -78,7 +80,7 @@ function searchOp(rt: EntityRuntime): OperationSpec {
     mode: "read",
     handler: async (raw, ctx) => {
       const { query, limit } = raw as { query: string; limit: number };
-      return searchDiagrams((await loadSnapshot<DiagramEntity>(rt, ctx, "diagram")).snapshot, query, limit);
+      return searchDiagrams((await loadSnapshot<DiagramEntity>(rt, ctx, "diagram", true)).snapshot, query, limit);
     },
   };
 }
@@ -101,8 +103,9 @@ function createOp(rt: EntityRuntime): OperationSpec {
     mode: "write",
     handler: async (raw, ctx) => {
       const input = raw as { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
-      const { scope, signal, snapshot } = await loadSnapshot<DiagramEntity>(rt, ctx, "diagram");
+      checkedScope(rt, ctx);
       const entity = createDiagram(input.data, input.id, ctx.principal.id, rt.now());
+      const { scope, signal, snapshot } = await loadByIds<DiagramEntity>(rt, ctx, "diagram", [`node:${entity.id}`]);
       if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
       const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
       return settle(res.outcome, { entity });
@@ -118,7 +121,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
     mode: "write",
     handler: async (raw, ctx) => {
       const input = raw as { requestId: string; id: string; patch: Readonly<Record<string, unknown>> };
-      const { scope, signal, snapshot } = await loadSnapshot<DiagramEntity>(rt, ctx, "diagram");
+      const { scope, signal, snapshot } = await loadByIds<DiagramEntity>(rt, ctx, "diagram", [`node:${input.id}`]);
       const existing = snapshot.entities.get(input.id);
       if (!existing) throw new Error(`Diagram not found: ${input.id}`);
       const entity = patchDiagram(existing, input.patch, ctx.principal.id, rt.now());

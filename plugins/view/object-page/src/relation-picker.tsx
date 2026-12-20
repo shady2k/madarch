@@ -1,6 +1,13 @@
+import { t } from "./messages.ts";
 import { useEffect, useState, type ReactElement } from "react";
-import { record, text, type UiComponentContext } from "@madarch/contract-ui";
-import { ChoiceMenu, FieldLabel, InlineGroup, Input, Stack } from "@madarch/ui-primitives";
+import {
+  record,
+  text,
+  type UiChoiceMenuProps,
+  type UiComponentContext,
+  type UiFieldLabelProps,
+  type UiInputProps,
+} from "@madarch/contract-ui";
 
 interface CandidateOption {
   readonly id: string;
@@ -34,6 +41,7 @@ export function useTargetCandidates(context: UiComponentContext, listOp: string)
 }
 
 interface PickerProps {
+  readonly context: UiComponentContext;
   readonly colOptions: readonly { readonly value: string; readonly label: string }[];
   readonly targetCol: string;
   readonly candidates: readonly CandidateOption[];
@@ -43,6 +51,7 @@ interface PickerProps {
 }
 
 export function TargetPicker({
+  context,
   colOptions,
   targetCol,
   candidates,
@@ -50,27 +59,30 @@ export function TargetPicker({
   onCol,
   onTarget,
 }: PickerProps): ReactElement {
+  const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  const FieldLabel = context.component<UiFieldLabelProps>("ui.field-label");
+  const Input = context.component<UiInputProps>("ui.input");
   const itemOptions = candidates.map((c) => ({ value: c.id, label: c.label }));
   return (
-    <Stack gap={2}>
-      <InlineGroup gap={2}>
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {colOptions.length ? (
-          <ChoiceMenu label="Коллекция" value={targetCol} options={colOptions} onChange={onCol} />
+          <ChoiceMenu label={t("collection")} value={targetCol} options={colOptions} onChange={onCol} />
         ) : null}
         {itemOptions.length ? (
-          <ChoiceMenu label="Объект" value={targetId} options={itemOptions} onChange={onTarget} />
+          <ChoiceMenu label={t("object")} value={targetId} options={itemOptions} onChange={onTarget} />
         ) : null}
-      </InlineGroup>
+      </div>
       <FieldLabel stacked small muted>
-        ID целевого объекта
+        {t("target-object-id")}
         <Input
           value={targetId}
           onChange={(e) => {
             onTarget(e.target.value);
           }}
-          placeholder="entity id"
+          placeholder={t("entity-id")}
         />
       </FieldLabel>
-    </Stack>
+    </div>
   );
 }

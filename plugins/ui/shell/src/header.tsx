@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import type { ReactElement } from "react";
 import type { UiButtonProps, UiComponentContext, UiIconProps, UiSpaceSwitcherProps } from "@madarch/contract-ui";
 import { SearchBox, ToolbarActions } from "./header-controls.tsx";
@@ -60,9 +61,9 @@ function ToolbarStart(props: ShellHeaderProps): ReactElement {
   const SpaceSwitcher = props.context.component<UiSpaceSwitcherProps>("ui.space-switcher");
   return (
     <div className="shell-toolbar-start">
-      <a className="shell-brand" aria-label="madarch" href="#" data-testid="nav-brand">
-        <strong>madarch</strong>
-        <span aria-hidden="true">m·</span>
+      <a className="shell-brand" aria-label={t("brand")} href="#" data-testid="nav-brand">
+        <strong>{t("brand")}</strong>
+        <span aria-hidden="true">{t("brand-mark")}</span>
       </a>
       <NavToggles {...props} />
       <span className="shell-product-divider" aria-hidden="true">

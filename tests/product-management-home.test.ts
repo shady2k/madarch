@@ -12,6 +12,7 @@ import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
+import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import ShellPlugin from "../plugins/ui/shell/src/browser.tsx";
 import { createSidebar, sidebarUi } from "../plugins/nav/sidebar/src/index.ts";
 import { createHome, homeUi } from "../plugins/view/home/src/index.ts";
@@ -73,10 +74,12 @@ const UI_REGISTRY: Record<string, UiReactComponent> = {
 
 const lookupComponent = createComponentLookup(
   new Map([
+    ["ui.card", { render: CardComponent, framework: "react" }],
     ["ui.badge", { render: BadgePlugin, framework: "react" }],
     ["ui.button", { render: ButtonPlugin, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputPlugin, framework: "react" }],
+    ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
     ["ui.search", { render: SearchComponent, framework: "react" }],
     ["ui.space-switcher", { render: SpaceSwitcherComponent, framework: "react" }],
     ["nav.sidebar", { render: SidebarNavigation, framework: "react" }],
@@ -156,7 +159,7 @@ void test("home plugin renders via UI Kit, is replaceable as page without editin
     const { navEl, homeEl } = await renderPmViews(rt);
     const navLinks = [...navEl.querySelectorAll("a")].map((a) => a.textContent);
     assert.ok(navLinks.length >= 15 && !navLinks.includes("Operations") && !navLinks.includes("Plugins"));
-    assert.equal(homeEl.querySelector("h1")?.textContent, "Система управления продуктом");
+    assert.equal(homeEl.querySelector("h1")?.textContent, "Product management");
     assert.ok(navEl.querySelector(".ui-space-switcher"));
     assert.ok(navEl.querySelector(".ui-search"));
     const cards = homeEl.querySelectorAll("section.ui-card");
