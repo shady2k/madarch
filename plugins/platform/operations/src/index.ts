@@ -2,6 +2,9 @@ import type { Plugin } from "@madarch/plugin-api";
 import {
   operationRegistry as regTok,
   operations,
+  scopedOperations,
+  type RuleAuthority,
+  type ScopedOperations,
   type OperationContext,
   type OperationRegistry,
   type Operations,
@@ -17,20 +20,11 @@ import {
 } from "./registry.ts";
 interface OperationsOptions {
   readonly host: A.Host;
+  readonly ruleHost?: (authority: RuleAuthority) => A.Host | undefined;
   readonly providers?: readonly ProviderBinding[];
   readonly allowRegistration?: boolean;
   readonly providerAvailability?: (workspaceId: string) => (owner: string) => boolean;
 }
-type Discover = NonNullable<OperationContext["describeWorkspaceReads"]>;
-const toContext = (a: A.HostAccess, signal: AbortSignal, describeWorkspaceReads: Discover): OperationContext =>
-  Object.freeze({
-    principal: Object.freeze({ id: a.principal.id }),
-    workspaceId: a.workspaceId,
-    revision: a.revision,
-    opaque: a.opaque,
-    signal,
-    describeWorkspaceReads,
-  });
 async function parseInput(parse: (i: unknown) => unknown, input: unknown, signal: AbortSignal, check: () => void) {
   try {
     return await A.awaitWithSignal(parse(input), signal);
@@ -55,19 +49,19 @@ async function invokeHandler(
   check();
   return result;
 }
-async function execute(
-  options: OperationsOptions,
-  state: A.GenerationState,
-  name: string,
-  input: unknown,
-  signal?: AbortSignal,
-): Promise<unknown> {
+type Invocation = [...Parameters<Operations["invoke"]>, onRevoked?: () => void];
+async function execute(options: OperationsOptions, state: A.GenerationState, ...args: Invocation): Promise<unknown> {
+  const [name, input, signal, onRevoked] = args;
   const { host } = options;
   A.assertActive(state);
   const entry = state.table.get(name);
-  if (!entry) throw new Error(A.ERR_NOT_FOUND);
+  if (!entry || (onRevoked && entry.scope === "app")) throw new Error(A.ERR_NOT_FOUND);
   const access = A.readAuthorized(host, entry.permission, entry.scope);
   const watcher = A.watch(host, state, entry.permission, entry.scope, access);
+  if (onRevoked) {
+    if (watcher.signal.aborted) onRevoked();
+    else watcher.signal.addEventListener("abort", onRevoked, { once: true });
+  }
   const signals = [state.abort.signal, state.pluginSignal, access.signal, watcher.signal, ...(signal ? [signal] : [])];
   const combined = AbortSignal.any(signals);
   const check = () => {
@@ -79,13 +73,21 @@ async function execute(
     check();
     const parsed = await parseInput(entry.parse, input, combined, check);
     check();
-    const context = toContext(access, combined, (names) => (check(), discover(options, state, names, true)));
+    const context: OperationContext = Object.freeze({
+      principal: Object.freeze({ id: access.principal.id }),
+      workspaceId: access.workspaceId,
+      revision: access.revision,
+      opaque: access.opaque,
+      signal: combined,
+      describeWorkspaceReads: (names: readonly string[]) => (check(), discover(options, state, names, true)),
+    });
     return await invokeHandler(entry, parsed, context, check);
   } finally {
+    if (onRevoked) watcher.signal.removeEventListener("abort", onRevoked);
     watcher.stop();
   }
 }
-const isWorkspaceRead = (e: CompiledOperation) => e.scope === "workspace" && e.mode === "read";
+const isWorkspaceRead = ({ scope, mode }: CompiledOperation) => scope === "workspace" && mode === "read";
 function discover(opt: OperationsOptions, state: A.GenerationState, names: Iterable<string>, scoped = false) {
   A.assertActive(state);
   const availability = (id: string) => opt.providerAvailability?.(id) ?? (() => true);
@@ -110,10 +112,30 @@ function makeApi(options: OperationsOptions, state: A.GenerationState): Operatio
     invoke: (name: string, input: unknown, signal?: AbortSignal) => execute(options, state, name, input, signal),
   });
 }
-function retire(state: A.GenerationState): void {
-  state.stopped = true;
-  state.abort.abort(new Error(A.ERR_STOPPED));
+function scopedHost(host: A.Host, authority: RuleAuthority, permissions: readonly string[]): A.Host {
+  const ceiling = new Set(permissions);
+  return {
+    subscribe: (listener) => host.subscribe(listener),
+    current() {
+      const access = host.current();
+      if (access.workspaceId !== authority.workspaceId || access.principal.id !== authority.principalId)
+        throw new Error(A.ERR_NOT_FOUND);
+      return { ...access, permissions: access.permissions.filter((p) => ceiling.has(p)) };
+    },
+  };
 }
+function scopedApi(options: OperationsOptions, state: A.GenerationState): ScopedOperations {
+  const invoke: ScopedOperations["invoke"] = async (authority, permissions, name, input, signal, onRevoked) => {
+    const binding = Object.freeze({ ...authority });
+    const host = binding.ruleId && binding.workspaceId && binding.principalId && options.ruleHost?.(binding);
+    if (!host) throw new Error(A.ERR_NOT_FOUND);
+    return execute({ ...options, host: scopedHost(host, binding, permissions) }, state, name, input, signal, onRevoked);
+  };
+  return Object.freeze({ invoke });
+}
+const retire = (state: A.GenerationState): void => {
+  state.abort.abort(new Error(A.ERR_STOPPED));
+};
 export function createOperations(options: OperationsOptions): Plugin {
   const bindings = validateBindings(options.providers ?? []);
   let active: A.GenerationState | undefined;
@@ -121,17 +143,16 @@ export function createOperations(options: OperationsOptions): Plugin {
     manifest: {
       id: "operations",
       requires: bindings.map((b) => b.token.name),
-      provides: options.allowRegistration ? [operations.name, regTok.name] : [operations.name],
+      provides: [
+        operations.name,
+        ...(options.allowRegistration ? [regTok.name] : []),
+        ...(options.ruleHost ? [scopedOperations.name] : []),
+      ],
     },
     setup(ctx) {
       const table = buildTable(bindings, (token) => ctx.get(token));
       if (ctx.signal.aborted) throw new Error(A.ERR_STOPPED);
-      const state: A.GenerationState = {
-        stopped: false,
-        abort: new AbortController(),
-        pluginSignal: ctx.signal,
-        table,
-      };
+      const state = { abort: new AbortController(), pluginSignal: ctx.signal, table };
       if (active) retire(active);
       active = state;
       ctx.effect(() => () => {
@@ -139,12 +160,12 @@ export function createOperations(options: OperationsOptions): Plugin {
         if (active === state) active = undefined;
       });
       ctx.provide(operations, makeApi(options, state));
+      if (options.ruleHost) ctx.provide(scopedOperations, scopedApi(options, state));
       if (options.allowRegistration) {
-        const register: OperationRegistry["register"] = (p, b) => (
-          A.assertActive(state),
-          registerProvider(state.table, b, p)
-        );
-        ctx.provide(regTok, Object.freeze({ register }));
+        const registry: OperationRegistry = {
+          register: (p, b) => (A.assertActive(state), registerProvider(table, b, p)),
+        };
+        ctx.provide(regTok, Object.freeze(registry));
       }
     },
   };
