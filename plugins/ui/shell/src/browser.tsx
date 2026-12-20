@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactElement } from "react";
 import type { UiComponentContext, UiReactComponentProps, UiShellProps } from "@madarch/contract-ui";
 import { ShellBody } from "./body.tsx";
 import { ShellHeader } from "./header.tsx";
+import { useShellLabels } from "./labels.ts";
 
 function uniqueSpaces(operations: UiComponentContext["operations"]): string[] {
   const set = new Set<string>();
@@ -30,14 +31,15 @@ function useShellState(operations: UiComponentContext["operations"], routeKey: s
 
 export default function ShellPlugin({ context, props }: UiReactComponentProps<UiShellProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiShellProps;
+  const labels = useShellLabels(raw.locale, raw.labels);
   const currentRoute = raw.route ?? context.route;
   const state = useShellState(context.operations, (currentRoute ?? []).join("/"));
-  const routeProp = currentRoute ? { currentRoute } : {};
-  const toggleCollapse = () => {
-    state.setCollapsed((v) => !v);
-  };
-  const openMobile = () => {
-    state.setMobileOpen(true);
+  const shared = {
+    context,
+    labels,
+    selectedSpace: state.selectedSpace,
+    collapsed: state.collapsed,
+    mobileOpen: state.mobileOpen,
   };
   return (
     <div
@@ -46,23 +48,17 @@ export default function ShellPlugin({ context, props }: UiReactComponentProps<Ui
       data-testid="ui-shell"
     >
       <ShellHeader
-        context={context}
+        {...shared}
         spaces={state.spaces}
-        selectedSpace={state.selectedSpace}
         onSpaceChange={state.setSelectedSpace}
-        collapsed={state.collapsed}
-        onToggleCollapse={toggleCollapse}
-        mobileOpen={state.mobileOpen}
-        onOpenMobile={openMobile}
+        onToggleCollapse={() => {
+          state.setCollapsed((v) => !v);
+        }}
+        onOpenMobile={() => {
+          state.setMobileOpen(true);
+        }}
       />
-      <ShellBody
-        context={context}
-        selectedSpace={state.selectedSpace}
-        collapsed={state.collapsed}
-        mobileOpen={state.mobileOpen}
-        onMobileChange={state.setMobileOpen}
-        {...routeProp}
-      >
+      <ShellBody {...shared} onMobileChange={state.setMobileOpen} {...(currentRoute ? { currentRoute } : {})}>
         {raw.children}
       </ShellBody>
     </div>

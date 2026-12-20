@@ -20,19 +20,27 @@ function useWorkspaceOperations(reloadTick: number) {
   const [state, setState] = useState<{
     readonly operations: readonly OperationDescriptor[];
     readonly loaded: boolean;
+    readonly signal: AbortSignal;
     readonly error?: string;
-  }>({ operations: [], loaded: false });
+  }>(() => ({ operations: [], loaded: false, signal: new AbortController().signal }));
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     void describe()
       .then((operations) => {
-        if (active) setState({ operations, loaded: true });
+        if (!controller.signal.aborted) setState({ operations, loaded: true, signal: controller.signal });
       })
       .catch((err: unknown) => {
-        if (active) setState({ operations: [], loaded: false, error: err instanceof Error ? err.message : "Failed" });
+        if (!controller.signal.aborted) {
+          setState({
+            operations: [],
+            loaded: false,
+            signal: controller.signal,
+            error: err instanceof Error ? err.message : "Failed",
+          });
+        }
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [reloadTick]);
   return state;
@@ -114,7 +122,7 @@ export function WorkspaceApp({
   }, []);
   const opsState = useWorkspaceOperations(reloadTick);
   const pageState = useActiveRoute(slots, opsState, currentRoute, reload);
-  const rootSignal = pageState.env?.signal ?? new AbortController().signal;
+  const rootSignal = opsState.signal;
   const rootCtx: UiComponentContext = {
     instanceId: "root",
     componentId: rootComponentId,

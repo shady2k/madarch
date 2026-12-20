@@ -10,6 +10,7 @@ import { createButton, buttonUi } from "@madarch/plugin-ui-button";
 import { createBadge, badgeUi } from "@madarch/plugin-ui-badge";
 import { createInput, inputUi } from "@madarch/plugin-ui-input";
 import { createIcon, iconUi } from "@madarch/plugin-ui-icon";
+import { createSheet, sheetUi } from "@madarch/plugin-ui-sheet";
 import { createShell, shellUi } from "@madarch/plugin-ui-shell";
 import { createTable, tableUi } from "@madarch/plugin-ui-table";
 import { createCard, cardUi } from "@madarch/plugin-ui-card";
@@ -49,6 +50,7 @@ const UI_SLOTS = [
   badgeUi,
   inputUi,
   iconUi,
+  sheetUi,
   shellUi,
   tableUi,
   cardUi,
@@ -80,6 +82,7 @@ function uiPlugins() {
     createBadge(),
     createInput(),
     createIcon(),
+    createSheet(),
     createShell(),
     createTable(),
     createCard(),

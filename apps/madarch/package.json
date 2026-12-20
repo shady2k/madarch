@@ -35,6 +35,7 @@
     "@madarch/plugin-ui-badge": "workspace:*",
     "@madarch/plugin-ui-input": "workspace:*",
     "@madarch/plugin-ui-icon": "workspace:*",
+    "@madarch/plugin-ui-sheet": "workspace:*",
     "@madarch/plugin-ui-shell": "workspace:*",
     "@madarch/plugin-ui-table": "workspace:*",
     "@madarch/plugin-ui-card": "workspace:*",

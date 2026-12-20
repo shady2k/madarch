@@ -10,6 +10,7 @@ import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
+import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import ShellPlugin from "../plugins/ui/shell/src/browser.tsx";
 import SearchPlugin from "../plugins/ui/search/src/browser.tsx";
 import SpaceSwitcherPlugin from "../plugins/ui/space-switcher/src/browser.tsx";
@@ -53,7 +54,7 @@ const ReplacementInput: UiReactComponent = ({ context, props }: UiReactComponent
   });
 };
 
-function createShellSlots(inputImpl: UiReactComponent) {
+function createShellSlots(inputImpl: UiReactComponent, sheetImpl: UiReactComponent = SheetPlugin as UiReactComponent) {
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
   return loadSlots([
     { ...react, url: "/ui/0.js", componentId: "ui.shell", render: ShellPlugin },
@@ -64,6 +65,7 @@ function createShellSlots(inputImpl: UiReactComponent) {
     { ...react, url: "/ui/5.js", componentId: "ui.search", render: SearchPlugin },
     { ...react, url: "/ui/6.js", componentId: "ui.space-switcher", render: SpaceSwitcherPlugin },
     { ...react, url: "/ui/7.js", componentId: "nav.sidebar", render: SidebarPlugin },
+    { ...react, url: "/ui/8.js", componentId: "ui.sheet", render: sheetImpl },
   ]);
 }
 
@@ -123,6 +125,8 @@ void test("theme-default serves local woff2 fonts via existing /ui/theme/ route 
     assert.match(css, /url\("\/ui\/theme\/GeistVariable\.woff2"\)/);
     assert.match(css, /url\("\/ui\/theme\/SourceSerif4Variable-Roman\.woff2"\)/);
     assert.doesNotMatch(css, /\bmain h2\s*\{/);
+    assert.match(css, /\.shell-search \.shell-field\s*\{\s*display:\s*none;/);
+    assert.doesNotMatch(css, /\.shell-search \.shell-search-input\s*\{\s*display:\s*none;/);
     const fontRes = await fetch(`${base}/ui/theme/GeistVariable.woff2`);
     assert.equal(fontRes.status, 200);
     assert.match(fontRes.headers.get("content-type") ?? "", /font\/woff2/);

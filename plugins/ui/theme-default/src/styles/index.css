@@ -439,7 +439,7 @@
     display: grid;
   }
 
-  .shell-search .shell-search-input {
+  .shell-search .shell-field {
     display: none;
   }
 
@@ -455,8 +455,10 @@
     box-shadow: var(--shadow-low);
   }
 
-  .shell-search[data-open="true"] .shell-search-input {
+  .shell-search[data-open="true"] .shell-field {
     display: block;
+    flex: 1;
+    min-width: 0;
   }
 }
 

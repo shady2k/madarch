@@ -83,14 +83,20 @@
         "@madarch/plugin-task": "workspace:*",
         "@madarch/plugin-telemetry": "workspace:*",
         "@madarch/plugin-theme-default": "workspace:*",
+        "@madarch/plugin-ui-badge": "workspace:*",
         "@madarch/plugin-ui-breadcrumb": "workspace:*",
+        "@madarch/plugin-ui-button": "workspace:*",
         "@madarch/plugin-ui-card": "workspace:*",
         "@madarch/plugin-ui-charts": "workspace:*",
         "@madarch/plugin-ui-file-card": "workspace:*",
         "@madarch/plugin-ui-filter-bar": "workspace:*",
+        "@madarch/plugin-ui-icon": "workspace:*",
+        "@madarch/plugin-ui-input": "workspace:*",
         "@madarch/plugin-ui-log-viewer": "workspace:*",
         "@madarch/plugin-ui-master-detail": "workspace:*",
         "@madarch/plugin-ui-reading-content": "workspace:*",
+        "@madarch/plugin-ui-sheet": "workspace:*",
+        "@madarch/plugin-ui-shell": "workspace:*",
         "@madarch/plugin-ui-table": "workspace:*",
         "@madarch/plugin-use-case": "workspace:*",
         "@madarch/plugin-web": "workspace:*",
@@ -523,8 +529,26 @@
         "pg": "8.23.1",
       },
     },
+    "plugins/ui/badge": {
+      "name": "@madarch/plugin-ui-badge",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "@madarch/ui-primitives": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/breadcrumb": {
       "name": "@madarch/plugin-ui-breadcrumb",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "@madarch/ui-primitives": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/button": {
+      "name": "@madarch/plugin-ui-button",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-ui": "workspace:*",
@@ -561,6 +585,24 @@
     },
     "plugins/ui/filter-bar": {
       "name": "@madarch/plugin-ui-filter-bar",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "@madarch/ui-primitives": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/icon": {
+      "name": "@madarch/plugin-ui-icon",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "lucide-react": "1.55.0",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/input": {
+      "name": "@madarch/plugin-ui-input",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-ui": "workspace:*",
@@ -610,6 +652,23 @@
       "dependencies": {
         "@madarch/contract-ui": "workspace:*",
         "@madarch/ui-primitives": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/sheet": {
+      "name": "@madarch/plugin-ui-sheet",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "@madarch/ui-primitives": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/shell": {
+      "name": "@madarch/plugin-ui-shell",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
     },
@@ -948,7 +1007,11 @@
 
     "@madarch/plugin-theme-default": ["@madarch/plugin-theme-default@workspace:plugins/ui/theme-default"],
 
+    "@madarch/plugin-ui-badge": ["@madarch/plugin-ui-badge@workspace:plugins/ui/badge"],
+
     "@madarch/plugin-ui-breadcrumb": ["@madarch/plugin-ui-breadcrumb@workspace:plugins/ui/breadcrumb"],
+
+    "@madarch/plugin-ui-button": ["@madarch/plugin-ui-button@workspace:plugins/ui/button"],
 
     "@madarch/plugin-ui-card": ["@madarch/plugin-ui-card@workspace:plugins/ui/card"],
 
@@ -958,11 +1021,19 @@
 
     "@madarch/plugin-ui-filter-bar": ["@madarch/plugin-ui-filter-bar@workspace:plugins/ui/filter-bar"],
 
+    "@madarch/plugin-ui-icon": ["@madarch/plugin-ui-icon@workspace:plugins/ui/icon"],
+
+    "@madarch/plugin-ui-input": ["@madarch/plugin-ui-input@workspace:plugins/ui/input"],
+
     "@madarch/plugin-ui-log-viewer": ["@madarch/plugin-ui-log-viewer@workspace:plugins/ui/log-viewer"],
 
     "@madarch/plugin-ui-master-detail": ["@madarch/plugin-ui-master-detail@workspace:plugins/ui/master-detail"],
 
     "@madarch/plugin-ui-reading-content": ["@madarch/plugin-ui-reading-content@workspace:plugins/ui/reading-content"],
+
+    "@madarch/plugin-ui-sheet": ["@madarch/plugin-ui-sheet@workspace:plugins/ui/sheet"],
+
+    "@madarch/plugin-ui-shell": ["@madarch/plugin-ui-shell@workspace:plugins/ui/shell"],
 
     "@madarch/plugin-ui-table": ["@madarch/plugin-ui-table@workspace:plugins/ui/table"],
 

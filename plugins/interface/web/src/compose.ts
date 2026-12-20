@@ -14,7 +14,7 @@ import { resolveBinding } from "./binding.ts";
 import { alert, element } from "./dom-host.ts";
 import { mountReactComponent, mountReactPage } from "./react-mount.tsx";
 
-const MAX_COMPOSE_DEPTH = 16;
+export const MAX_COMPOSE_DEPTH = 16;
 
 export interface ComponentEntry {
   readonly render: UiComponentRender | UiReactComponent;
@@ -52,7 +52,7 @@ function tagInstance(el: HTMLElement, node: UiComponentNode): HTMLElement {
   return el;
 }
 
-async function renderChildren(
+export async function renderNodeChildren(
   node: UiComponentNode,
   env: ComposeEnv,
   signal: AbortSignal,
@@ -119,7 +119,7 @@ async function prepareResolved(
 ): Promise<{ readonly data?: unknown; readonly children?: readonly HTMLElement[]; readonly error?: string }> {
   const bound = node.binding ? await resolveBinding(node.binding, env.operations, env.invoke, signal) : {};
   if (bound.error) return { error: bound.error };
-  const children = await renderChildren(node, env, signal, depth, active);
+  const children = await renderNodeChildren(node, env, signal, depth, active);
   return {
     ...(bound.data !== undefined ? { data: bound.data } : {}),
     ...(children !== undefined ? { children } : {}),

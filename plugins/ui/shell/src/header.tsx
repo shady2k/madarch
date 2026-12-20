@@ -6,9 +6,11 @@ import type {
   UiSearchProps,
   UiSpaceSwitcherProps,
 } from "@madarch/contract-ui";
+import type { ResolvedShellLabels } from "./labels.ts";
 
 interface ShellHeaderProps {
   readonly context: UiComponentContext;
+  readonly labels: ResolvedShellLabels;
   readonly spaces: readonly string[];
   readonly selectedSpace: string;
   readonly onSpaceChange: (space: string) => void;
@@ -27,6 +29,7 @@ function toggleColorTheme(): void {
 
 function NavToggles({
   context,
+  labels,
   collapsed,
   onToggleCollapse,
   mobileOpen,
@@ -34,14 +37,14 @@ function NavToggles({
 }: ShellHeaderProps): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
-  const collapseLabel = collapsed ? "Show sidebar" : "Hide sidebar";
+  const collapseLabel = collapsed ? labels.showSidebar : labels.hideSidebar;
   return (
     <>
       <Button
         variant="ghost"
         size="icon-sm"
         className="shell-menu md:!hidden"
-        aria-label="Open navigation"
+        aria-label={labels.openNavigation}
         aria-expanded={mobileOpen}
         aria-haspopup="dialog"
         data-testid="phone-menu"
@@ -83,8 +86,8 @@ function ToolbarStart(props: ShellHeaderProps): ReactElement {
             spaces={props.spaces}
             value={props.selectedSpace}
             onChange={props.onSpaceChange}
-            label="Space"
-            allLabel="All spaces"
+            label={props.labels.space}
+            allLabel={props.labels.allSpaces}
           />
         </div>
       ) : null}
@@ -92,7 +95,13 @@ function ToolbarStart(props: ShellHeaderProps): ReactElement {
   );
 }
 
-function ToolbarActions({ context }: { readonly context: UiComponentContext }): ReactElement {
+function ToolbarActions({
+  context,
+  labels,
+}: {
+  readonly context: UiComponentContext;
+  readonly labels: ResolvedShellLabels;
+}): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
@@ -100,8 +109,8 @@ function ToolbarActions({ context }: { readonly context: UiComponentContext }): 
       <Button
         variant="ghost"
         size="icon-sm"
-        title="Refresh"
-        aria-label="Refresh"
+        title={labels.refresh}
+        aria-label={labels.refresh}
         data-testid="reload"
         onClick={() => {
           context.reload?.();
@@ -112,8 +121,8 @@ function ToolbarActions({ context }: { readonly context: UiComponentContext }): 
       <Button
         variant="ghost"
         size="icon-sm"
-        title="Switch color theme"
-        aria-label="Switch color theme"
+        title={labels.switchTheme}
+        aria-label={labels.switchTheme}
         data-testid="theme-toggle"
         onClick={toggleColorTheme}
       >
@@ -124,42 +133,56 @@ function ToolbarActions({ context }: { readonly context: UiComponentContext }): 
   );
 }
 
-export function ShellHeader(props: ShellHeaderProps): ReactElement {
+function SearchBox({
+  context,
+  labels,
+}: {
+  readonly context: UiComponentContext;
+  readonly labels: ResolvedShellLabels;
+}): ReactElement {
   const [searchOpen, setSearchOpen] = useState(false);
-  const Button = props.context.component<UiButtonProps>("ui.button");
-  const Icon = props.context.component<UiIconProps>("ui.icon");
-  const Search = props.context.component<UiSearchProps>("ui.search");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const Icon = context.component<UiIconProps>("ui.icon");
+  const Search = context.component<UiSearchProps>("ui.search");
+  return (
+    <div className="shell-search" data-open={String(searchOpen)} data-testid="search-box">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="shell-search-toggle"
+        aria-label={labels.search}
+        aria-expanded={searchOpen}
+        data-testid="search-toggle"
+        onClick={() => {
+          setSearchOpen((open) => !open);
+        }}
+      >
+        <Icon name="search" size={16} />
+      </Button>
+      <div className={searchOpen ? "shell-field shell-field-open" : "shell-field"}>
+        <Search
+          shellSearch
+          label={labels.search}
+          placeholder={labels.searchPlaceholder}
+          onNavigate={() => {
+            setSearchOpen(false);
+          }}
+        />
+      </div>
+      <kbd className="shell-search-hint" aria-hidden="true">
+        Ctrl K
+      </kbd>
+    </div>
+  );
+}
+
+export function ShellHeader(props: ShellHeaderProps): ReactElement {
   return (
     <div className="shell-fixed z-30 shrink-0">
       <header className="shell-toolbar bg-chrome text-ink">
         <ToolbarStart {...props} />
-        <div className="shell-search" data-open={String(searchOpen)} data-testid="search-box">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="shell-search-toggle"
-            aria-label="Search"
-            aria-expanded={searchOpen}
-            data-testid="search-toggle"
-            onClick={() => {
-              setSearchOpen((open) => !open);
-            }}
-          >
-            <Icon name="search" size={16} />
-          </Button>
-          <div className={searchOpen ? "shell-field shell-field-open" : "shell-field"}>
-            <Search
-              shellSearch
-              onNavigate={() => {
-                setSearchOpen(false);
-              }}
-            />
-          </div>
-          <kbd className="shell-search-hint" aria-hidden="true">
-            Ctrl K
-          </kbd>
-        </div>
-        <ToolbarActions context={props.context} />
+        <SearchBox context={props.context} labels={props.labels} />
+        <ToolbarActions context={props.context} labels={props.labels} />
       </header>
     </div>
   );

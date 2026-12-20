@@ -82,10 +82,42 @@ export interface UiIconProps {
   readonly "data-testid"?: string;
 }
 
+export type UiSheetSide = "left" | "right";
+
+export interface UiSheetProps {
+  readonly open?: boolean;
+  readonly defaultOpen?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
+  readonly side?: UiSheetSide;
+  readonly title?: string;
+  readonly closeLabel?: string;
+  readonly className?: string;
+  readonly children?: unknown;
+}
+
+export interface UiShellLabels {
+  readonly openNavigation?: string;
+  readonly showSidebar?: string;
+  readonly hideSidebar?: string;
+  readonly documentNavigation?: string;
+  readonly pages?: string;
+  readonly navigation?: string;
+  readonly mobileNavigation?: string;
+  readonly closeNavigation?: string;
+  readonly space?: string;
+  readonly allSpaces?: string;
+  readonly refresh?: string;
+  readonly switchTheme?: string;
+  readonly search?: string;
+  readonly searchPlaceholder?: string;
+}
+
 export interface UiShellProps {
   readonly children?: unknown;
   readonly route?: readonly string[];
   readonly title?: string;
+  readonly locale?: string;
+  readonly labels?: UiShellLabels;
 }
 
 export interface UiSearchProps {

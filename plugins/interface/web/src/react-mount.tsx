@@ -1,4 +1,12 @@
-import { createElement, useEffect, useRef, type ComponentType, type ReactElement, type ReactNode } from "react";
+import {
+  Component,
+  createElement,
+  useEffect,
+  useRef,
+  type ComponentType,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { createRoot } from "react-dom/client";
 import type {
   UiComponentContext,
@@ -44,9 +52,28 @@ export function mountReactPage(
   return host;
 }
 
+class WorkspaceErrorBoundary extends Component<{ readonly children: ReactNode }, { readonly error?: string }> {
+  override state: { readonly error?: string } = {};
+
+  static getDerivedStateFromError(error: unknown): { readonly error: string } {
+    return { error: error instanceof Error ? error.message : "Workspace render failed" };
+  }
+
+  override render(): ReactNode {
+    if (this.state.error !== undefined) {
+      return (
+        <div className="ui-unavailable" data-diagnostic={this.state.error}>
+          <p role="alert">Интерфейс недоступен</p>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function mountWorkspaceRoot(host: Element, tree: ReactNode): void {
   const root = createRoot(host);
-  root.render(createElement(TooltipProvider, null, tree));
+  root.render(createElement(WorkspaceErrorBoundary, null, createElement(TooltipProvider, null, tree)));
 }
 
 export function DomElementBridge({ element }: { readonly element: HTMLElement }): ReactElement {

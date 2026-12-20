@@ -2,6 +2,7 @@ import type { uiAssets } from "./ui-assets.ts";
 import type { Operations } from "@madarch/contract-operations";
 import type { PluginManifest } from "@madarch/plugin-api";
 import { importMapHash } from "./shell.ts";
+import { workspaceLoaderScript } from "./workspace-loader.ts";
 
 interface Health {
   readonly live: boolean;
@@ -163,9 +164,6 @@ async function workspaceModule(ui: ReturnType<typeof uiAssets>, rootComponentId?
     jsItems.map(async (item) => ((await ui.asset(item.url).catch(() => undefined)) ? item : undefined)),
   );
   const items = available.filter((item) => item !== undefined);
-  const imports = items.map(({ url }, index) => `import module${String(index)} from ${JSON.stringify(url)};`);
-  const calls = items.map((item, index) => `{ ...${JSON.stringify(item)}, render: module${String(index)} }`);
-  const rootArg = JSON.stringify(rootComponentId ?? null);
-  const body = [`import { boot } from "/web.js";`, ...imports, `boot([${calls.join(",")}], ${rootArg});`].join("\n");
+  const body = workspaceLoaderScript(items, rootComponentId);
   return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
 }
