@@ -1,0 +1,114 @@
+import type { UiContribution, UiModule } from "@madarch/contract-ui";
+import { PLATFORM_MODULES } from "./platform.ts";
+import { createThemeCssProvider } from "./theme-assets.ts";
+
+type ModuleSource = () => readonly (UiModule | readonly UiModule[] | undefined)[];
+
+export async function bundle(entry: string): Promise<Blob> {
+  const { outputs } = await Bun.build({
+    entrypoints: [entry],
+    target: "browser",
+    minify: true,
+    throw: true,
+    external: [...PLATFORM_MODULES],
+  });
+  const javascript = outputs[0];
+  if (!javascript) throw new Error("Web bundle is missing");
+  return javascript;
+}
+
+const EMPTY_PAGE_MODULE = "export default undefined;\n";
+
+function flattenModules(read: ModuleSource): UiModule[] {
+  const out: UiModule[] = [];
+  for (const item of read()) {
+    if (!item) continue;
+    if (Array.isArray(item)) out.push(...(item as readonly UiModule[]));
+    else out.push(item as UiModule);
+  }
+  return out.filter(({ version }) => /^1\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version));
+}
+
+function addOnce(seen: Set<string>, key: string): boolean {
+  if (seen.has(key)) return false;
+  seen.add(key);
+  return true;
+}
+
+function componentContribution(
+  module: Extract<UiModule, { readonly slot: "component" }>,
+  url: string,
+  seen: Set<string>,
+): UiContribution[] {
+  if (!addOnce(seen, `component:${module.componentId}`)) return [];
+  return [
+    {
+      slot: module.slot,
+      version: module.version,
+      url,
+      componentId: module.componentId,
+      ...(module.region ? { region: module.region } : {}),
+      ...(module.framework ? { framework: module.framework } : {}),
+    },
+  ];
+}
+
+function pageContribution(
+  module: Extract<UiModule, { readonly slot: "page" }>,
+  url: string,
+  seen: Set<string>,
+): UiContribution[] {
+  if (!addOnce(seen, `page:${module.pageId}`)) return [];
+  return [
+    {
+      slot: module.slot,
+      version: module.version,
+      url,
+      pageId: module.pageId,
+      page: module.page,
+      ...(module.framework ? { framework: module.framework } : {}),
+    },
+  ];
+}
+
+function toContribution(module: UiModule, url: string, seen: Set<string>): UiContribution[] {
+  if (module.slot === "theme") {
+    return addOnce(seen, "theme")
+      ? [{ slot: module.slot, version: module.version, url: "/web.css", themeId: module.themeId }]
+      : [];
+  }
+  if (module.slot === "renderer") {
+    const formats = module.formats.filter((format) => addOnce(seen, `format:${format}`));
+    return formats.length ? [{ slot: module.slot, version: module.version, url, formats }] : [];
+  }
+  if (module.slot === "component") return componentContribution(module, url, seen);
+  return pageContribution(module, url, seen);
+}
+
+export function uiAssets(read: ModuleSource) {
+  const cache = new Map<string, Promise<Blob>>();
+  const flatRead = () => flattenModules(read);
+  const themeCss = createThemeCssProvider(flatRead);
+  const entries = () => flatRead().map((module, index) => ({ module, url: `/ui/${String(index)}.js` }));
+  return {
+    list(): UiContribution[] {
+      const seen = new Set<string>();
+      return entries().flatMap(({ module, url }) => toContribution(module, url, seen));
+    },
+    css: themeCss,
+    async asset(path: string): Promise<Blob | undefined> {
+      const found = entries().find(({ url }) => path === url)?.module;
+      if (!found || found.slot === "theme") return undefined;
+      if (!found.entry) return new Blob([EMPTY_PAGE_MODULE], { type: "text/javascript; charset=utf-8" });
+      let built = cache.get(found.entry);
+      if (!built) {
+        built = bundle(found.entry).catch((error: unknown) => {
+          cache.delete(found.entry ?? "");
+          throw error;
+        });
+        cache.set(found.entry, built);
+      }
+      return built;
+    },
+  };
+}

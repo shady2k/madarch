@@ -1,0 +1,45 @@
+import { execFileSync } from "node:child_process";
+import { checkEntityRuntimeBoundary } from "./entity-runtime-boundary.ts";
+import { runG1G2 } from "./g1-g2.ts";
+import { runG3G4 } from "./g3-g4.ts";
+import { checkTokenBoundary } from "./token-boundary.ts";
+import { checkSuppressions } from "./g5.ts";
+import { runG6 } from "./g6.ts";
+import { runUiArchitecture } from "./ui-architecture.ts";
+import { isWarning } from "./scan.ts";
+import { checkWorkspacePolicy } from "./workspace-policy.ts";
+import type { Violation } from "./scan.ts";
+
+function resolveBaseRef(root: string, explicit?: string): string | undefined {
+  for (const ref of [explicit, process.env.MADARCH_BASE_SHA, "origin/kernel-v2", "kernel-v2"]) {
+    if (!ref || /^0+$/.test(ref)) continue;
+    try {
+      execFileSync("git", ["-C", root, "rev-parse", "--verify", ref], { stdio: "ignore" });
+      return ref;
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+}
+export const runAllGates = (root: string, base?: string): Violation[] => [
+  ...runG1G2(root),
+  ...checkTokenBoundary(root),
+  ...checkEntityRuntimeBoundary(root),
+  ...runG3G4(root),
+  ...checkSuppressions(root),
+  ...runUiArchitecture(root),
+  ...runG6(root, resolveBaseRef(root, base)),
+  ...checkWorkspacePolicy(root),
+];
+if (process.argv[1]?.endsWith("run.ts")) {
+  const a = process.argv.slice(2);
+  const vs = runAllGates(process.cwd(), a.includes("--base") ? a[a.indexOf("--base") + 1] : undefined);
+  const warnings = vs.filter(isWarning);
+  const errors = vs.filter((v) => !isWarning(v));
+  for (const w of warnings) console.warn(`[WARN] [${w.rule}] ${w.file}:${String(w.line)} ${w.message}`);
+  for (const e of errors) console.error(`[${e.rule}] ${e.file}:${String(e.line)} ${e.message}`);
+  if (errors.length > 0) process.exit(1);
+  const note = warnings.length > 0 ? ` (${String(warnings.length)} warning(s))` : "";
+  console.log(`G1-G6 passed with 0 errors${note}`);
+}

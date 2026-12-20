@@ -1,0 +1,20 @@
+{
+  "name": "@madarch/plugin-task",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-graph": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "task",
+    "requires": [
+      "graph"
+    ]
+  }
+}

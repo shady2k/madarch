@@ -1,0 +1,72 @@
+name: kernel-v2-check
+on:
+  push: { branches: [kernel-v2] }
+  pull_request: { branches: [kernel-v2] }
+permissions: { contents: read }
+jobs:
+  g5:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - name: G5 isolated trusted base check
+        env:
+          EV: ${{ github.event_name }}
+          PR_B: ${{ github.event.pull_request.base.sha }}
+          PR_H: ${{ github.event.pull_request.head.sha }}
+          PB: ${{ github.event.before }}
+          PH: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EV" = "pull_request" ]; then B="$PR_B"; H="$PR_H"
+          else H="$PH"; B="$PB"; if [ "$B" = "0000000000000000000000000000000000000000" ]; then B="$(git rev-parse "${H}^")"; fi; fi
+          BD="$(mktemp -d)"; HD="$(mktemp -d)"; trap 'rm -rf "$BD" "$HD"' EXIT
+          BOOTSTRAP_ROOT=b19333dc2a3685f7c9b9024049ca50d2926dd192
+          git archive "$B" | tar -x -C "$BD"
+          if [ "$B" = "$BOOTSTRAP_ROOT" ]; then
+            git archive "$H" | tar -x -C "$HD"
+            (cd "$HD" && bun install --frozen-lockfile --registry https://registry.npmjs.org)
+            bun "$HD/gates/g5.ts" --base "$BD" --head "$HD" --base-sha "$B" --bootstrap-check
+          else
+            test -f "$BD/gates/g5.ts"
+            git archive "$H" | tar -x -C "$HD"
+            (cd "$BD" && bun install --frozen-lockfile --registry https://registry.npmjs.org)
+            bun "$BD/gates/g5.ts" --base "$BD" --head "$HD" --base-sha "$B"
+          fi
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - run: bun install --frozen-lockfile --registry https://registry.npmjs.org
+      - env:
+          MADARCH_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: bun run check
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: madarch
+          POSTGRES_PASSWORD: madarch_test_password
+          POSTGRES_DB: madarch_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U madarch -d madarch_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - run: bun install --frozen-lockfile --registry https://registry.npmjs.org
+      - env:
+          MADARCH_TEST_PG_URL: postgres://madarch:madarch_test_password@127.0.0.1:5432/madarch_test
+        run: bun run test:pg

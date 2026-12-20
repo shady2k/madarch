@@ -1,0 +1,17 @@
+{
+  "name": "@madarch/plugin-table",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*"
+  },
+  "madarch": {
+    "id": "table",
+    "requires": [
+      "graph"
+    ]
+  }
+}

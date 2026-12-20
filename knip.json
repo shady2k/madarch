@@ -1,63 +1,20 @@
 {
-  "$schema": "https://unpkg.com/knip@6/schema.json",
-  "bun": false,
-  "entry": [
-    "src/product/fill-sandbox-entry.ts",
-    "src/plugin-sdk.ts",
-    "src/assertion-prerequisites.ts",
-    "scripts/*.ts",
-    "test/**/*.test.ts",
-    "test/deadline.ts",
-    "test/questions-once-browser-check.ts",
-    "test/postgres-cluster-owner-driver.ts",
-    "test/owner-stop-driver.ts",
-    "test/queue-binary-driver.ts",
-    "test/ci-template-fixture.ts",
-    "test/run-scratch.ts",
-    "test/plugin-sandbox-guard.ts",
-    "test/run-postgres.ts",
-    "test/test-database.ts",
-    "test/repo-fixture.ts",
-    "test/git-env.ts",
-    "test/type-checks/*.ts",
-    "wiki/app/index.html",
-    "wiki/app/src/main.tsx",
-    "wiki/app/login.html",
-    "wiki/app/src/login.tsx",
-    "wiki/app/src/**/*.test.tsx",
-    "wiki/app/src/**/*.test.ts",
-    "wiki/app/src/**/*.stories.ts",
-    "wiki/app/src/**/*.stories.tsx",
-    "wiki/app/test/**/*.test.ts",
-    "wiki/app/test/deadline.ts",
-    "wiki/app/test/browser-modules.ts",
-    "wiki/app/test/run-scratch.ts",
-    "wiki/app/vite.config.ts",
-    "plugins/agent-fill/main.ts",
-    "plugins/db-schema/main.ts",
-    "plugins/disk/entry.ts",
-    "plugins/git/entry.ts",
-    "plugins/glossary/entry.ts",
-    "plugins/imports/main.ts",
-    "plugins/test-quarantine/entry.ts"
-  ],
-  "project": [
-    "scripts/**/*.ts",
-    "test/**/*.ts",
-    "wiki/app/src/**/*.tsx",
-    "wiki/app/src/**/*.ts",
-    "wiki/app/test/**/*.ts",
-    "wiki/app/vite.config.ts",
-    "plugins/**/*.ts"
-  ],
-  "ignore": [
-    "test/fixtures/**",
-    "wiki/app/dist/**",
-    "wiki/app/test/fixtures/**",
-    "wiki/starlight/**"
-  ],
-  "include": [
-    "files"
-  ],
-  "ignoreExportsUsedInFile": true
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": ["gates/run.ts", "tests/run-fixtures.ts", "tests/**/*.test.{ts,tsx,mts,cts}"],
+      "project": ["gates/**/*.ts", "tests/**/*.{ts,tsx,mts,cts}"]
+    },
+    "packages/kernel": { "entry": ["src/bootstrap.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
+    "packages/plugin-api": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
+    "packages/entity-runtime": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
+    "packages/graph-query": { "entry": ["src/index.ts!"], "project": ["src/**/*.ts!"] },
+    "packages/ui-primitives": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
+    "packages/contracts/*": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
+    "plugins/*/*": {
+      "entry": ["src/index.ts!", "src/browser.ts!", "src/browser.tsx!", "src/platform-runtime.ts!"],
+      "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"]
+    },
+    "apps/madarch": { "entry": ["src/main.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] }
+  }
 }

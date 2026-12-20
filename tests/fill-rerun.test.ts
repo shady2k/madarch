@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { graph, graphStorage, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
+import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { adrKind, createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
+import { createEntityDatabase, databaseKind, entityDatabase } from "../plugins/entity/database/src/index.ts";
+import { createEntityDirectory, directoryKind, entityDirectory } from "../plugins/entity/directory/src/index.ts";
+import { createEntityDocument, documentKind, entityDocument } from "../plugins/entity/document/src/index.ts";
+import { createEntityFile, entityFile, fileKind } from "../plugins/entity/file/src/index.ts";
+import {
+  createEntityGlossaryTerm,
+  entityGlossaryTerm,
+  glossaryTermKind,
+} from "../plugins/entity/glossary-term/src/index.ts";
+import {
+  createEntityModule,
+  entityModule,
+  moduleFolderRelation,
+  moduleKind,
+} from "../plugins/entity/module/src/index.ts";
+import { createEntityPerson, entityPerson, personKind } from "../plugins/entity/person/src/index.ts";
+import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
+import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
+import { createEntityTable, entityTable, tableKind, writesTableRelation } from "../plugins/entity/table/src/index.ts";
+import { createFillDbSchema, fillDbSchema } from "../plugins/fill/db-schema/src/index.ts";
+import { createFillMarkdown, fillMarkdown } from "../plugins/fill/markdown/src/index.ts";
+import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
+import { createFill } from "../plugins/platform/fill/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+type Row = { kind: "node" | "edge"; value: Record<string, unknown> };
+type Env = {
+  outcome: string;
+  value: { status: string; commitSha: string; nodesWritten: number; edgesWritten: number };
+};
+const RK = {
+  repository: repositoryKind,
+  directory: directoryKind,
+  file: fileKind,
+  module: moduleKind,
+  symbol: symbolKind,
+  person: personKind,
+};
+const MK = { document: documentKind, adr: adrKind, term: glossaryTermKind };
+const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
+const ENT = [
+  ["repository", entityRepository, createEntityRepository],
+  ["directory", entityDirectory, createEntityDirectory],
+  ["file", entityFile, createEntityFile],
+  ["module", entityModule, createEntityModule],
+  ["symbol", entitySymbol, createEntitySymbol],
+  ["person", entityPerson, createEntityPerson],
+  ["document", entityDocument, createEntityDocument],
+  ["adr", entityAdr, createEntityAdr],
+  ["glossary-term", entityGlossaryTerm, createEntityGlossaryTerm],
+  ["database", entityDatabase, createEntityDatabase],
+  ["table", entityTable, createEntityTable],
+] as const;
+const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: string }) => ({
+  graphId: c.workspaceId,
+  subject: c.principal.id,
+  revision: c.revision,
+});
+function spyStorage() {
+  const stats = { tx: 0, reads: 0 };
+  const inner = createMemoryGraphStorage();
+  const plugin: Plugin = {
+    manifest: inner.manifest,
+    setup(ctx) {
+      const cap = Object.create(ctx) as typeof ctx;
+      cap.provide = ((t: unknown, s: GraphStorage) => {
+        ctx.provide(t as typeof graphStorage, {
+          transaction: (sc, sg, w) => {
+            stats.tx += 1;
+            return s.transaction(sc, sg, w);
+          },
+          read: (sc, sg) => {
+            stats.reads += 1;
+            return s.read(sc, sg);
+          },
+          getByIds: (sc, ids, sg) => (s.getByIds ? s.getByIds(sc, ids, sg) : s.read(sc, sg)),
+        });
+      }) as typeof ctx.provide;
+      return inner.setup(cap);
+    },
+  };
+  return { plugin, stats };
+}
+function makeFixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-fill-r-"));
+  const put = (r: string, c: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, r)), { recursive: true });
+    fs.writeFileSync(path.join(dir, r), c, "utf8");
+  };
+  put(".gitignore", "ignored.ts\n");
+  put("ignored.ts", "export const secret = 1;\n");
+  put("node_modules/pkg/index.js", "export const d = 1;\n");
+  put("package.json", '{"name":"sample-app"}');
+  put("src/math.ts", "export function add(a: number, b: number) { return a + b; }\n");
+  put("src/app.ts", 'import { add } from "./math.ts";\nexport class Calc { run() { return add(1, 2); } }\n');
+  put("README.md", "# Sample App\n");
+  put("docs/adr/adr-0001.md", "---\nstatus: accepted\n---\n# ADR-0001\n\n## Context\nC.\n\n## Decision\nD.\n");
+  put("docs/glossary.md", "# Glossary\n\n- **Graph**: Nodes.\n");
+  put("db/schema.sql", "CREATE TABLE items (id TEXT PRIMARY KEY);\nCREATE TEMP TABLE tmp_work (id INT);\n");
+  put("db/drizzle.ts", 'export const orders = pgTable("orders", { id: text("id") });\n');
+  const git = (...a: string[]) => execFileSync("git", ["-C", dir, ...a], { stdio: "ignore" });
+  git("init");
+  git("config", "user.name", "Alice");
+  git("config", "user.email", "alice@example.com");
+  git("add", ".");
+  git("commit", "-m", "fx");
+  return {
+    dir,
+    sha: execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+    cleanup: () => {
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+const grants = {
+  "graph-storage-memory": { read: [], provide: [graphStorage.name] },
+  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+  ...Object.fromEntries(ENT.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }])),
+  "fill.repo": { read: [], provide: [fillRepo.name] },
+  "fill.markdown": { read: [], provide: [fillMarkdown.name] },
+  "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
+  "platform.fill": {
+    read: [operations.name, operationRegistry.name, fillRepo.name, fillMarkdown.name, fillDbSchema.name],
+    provide: ["fill"],
+  },
+  operations: { read: ENT.map(([, t]) => t.name), provide: [operations.name, operationRegistry.name] },
+};
+function makeK(now: () => string) {
+  const perms = ["graph.read", "fill.read", "fill.write", ...ENT.flatMap(([p]) => [`${p}.read`, `${p}.write`])];
+  const host = {
+    current: () => ({
+      principal: { id: "alice" },
+      workspaceId: "g-fill",
+      revision: "1",
+      permissions: perms,
+      opaque: undefined,
+      signal: new AbortController().signal,
+    }),
+    subscribe: () => () => {},
+  };
+  const spy = spyStorage();
+  const plugins = [
+    spy.plugin,
+    createGraph(),
+    ...ENT.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
+    createOperations({
+      host,
+      providers: ENT.map(([p, token]) => ({ token, owner: p, prefix: p })),
+      allowRegistration: true,
+    }),
+    createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
+    createFillMarkdown({ kinds: MK }),
+    createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
+    createFill({ producerTokens: [fillRepo, fillMarkdown, fillDbSchema], now }),
+  ];
+  return { kernel: createKernel({ plugins, grants }), stats: spy.stats };
+}
+const str = (o: Record<string, unknown>, k: string) => (typeof o[k] === "string" ? o[k] : "");
+const readAll = (k: ReturnType<typeof createKernel>) =>
+  k.use(graph, async (s) =>
+    (
+      (
+        await s.read(
+          { graphId: "g-fill", subject: "alice", revision: "1" },
+          { includeJustifications: true },
+          new AbortController().signal,
+        )
+      ).items as Array<{ fact: Row }>
+    ).map((r) => r.fact),
+  );
+const vers = (items: Row[]) => new Map(items.map((i) => [`${i.kind}:${str(i.value, "id")}`, i.value.version]));
+void test("fill.run writes via entity ops and rerun issues zero writes and zero version bumps", async () => {
+  const fx = makeFixture();
+  let tick = 0;
+  const { kernel: k, stats } = makeK(() => `2026-12-20T00:00:${String(tick++).padStart(2, "0")}.000Z`);
+  await k.start();
+  try {
+    const src = { kind: "git-repo", path: fx.dir };
+    const r1 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r1" }))) as Env;
+    assert.deepEqual(
+      [r1.outcome, r1.value.status, r1.value.commitSha, stats.reads],
+      ["committed", "completed", fx.sha, 0],
+    );
+    const items1 = await readAll(k);
+    const [txBefore, readsBefore] = [stats.tx, stats.reads];
+    const r2 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r2" }))) as Env;
+    assert.deepEqual(
+      [r2.outcome, r2.value.nodesWritten, r2.value.edgesWritten, stats.tx, stats.reads],
+      ["committed", 0, 0, txBefore, readsBefore],
+    );
+    assert.deepEqual(vers(await readAll(k)), vers(items1));
+  } finally {
+    await k.stop();
+    fx.cleanup();
+  }
+});
