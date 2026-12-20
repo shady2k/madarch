@@ -12,13 +12,15 @@ const pSig = (b: AbortSignal, ms?: number) =>
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const resolveOut = (u: boolean, w: number, c: boolean): F.FillOutcome =>
   u ? "unknown" : w > 0 ? "committed" : c ? "rolled_back" : "committed";
+const isAborted = (sig: AbortSignal): boolean => sig.aborted;
 const isAbortedErr = (e: unknown, s: AbortSignal): boolean =>
-  s.aborted ||
+  isAborted(s) ||
   (e instanceof Error &&
     (/^(?:Abort|Timeout)Error$/.test(e.name) ||
       e.message === "Aborted" ||
       ("code" in e && (e.code === "cancelled" || e.code === "access_revoked"))));
-async function runLoop<T>(s: RunState, t: WriteTracker, items: readonly T[], fn: (st: RunState, tr: WriteTracker, i: T) => Promise<void>) {
+type StepFn<T> = (st: RunState, tr: WriteTracker, i: T) => Promise<void>;
+async function runLoop<T>(s: RunState, t: WriteTracker, items: readonly T[], fn: StepFn<T>) {
   for (const i of items) {
     if (s.signal.aborted) return void ([t.cancelled, t.stopped] = [true, true]);
     await fn(s, t, i);
@@ -31,20 +33,21 @@ function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, err
   const outcome = resolveOut(t.hasUnknown, written, t.cancelled);
   const status = P.batchStatus(outcome, t.problems.length, t.skippedKinds.size, written, t.cancelled, error);
   const skippedKinds = Object.freeze([...t.skippedKinds].sort());
-  const base = { producerId: p.id, mode: p.mode, coverage: p.coverage, status, nodes: t.nodesWritten, edges: t.edgesWritten };
-  const report = Object.freeze<F.FillProducerReport>({ ...base, skippedKinds, problems: Object.freeze(t.problems), ...(error !== undefined ? { error } : {}) });
-  return { report, commitSha, outcome };
+  const head = { producerId: p.id, mode: p.mode, coverage: p.coverage, status, nodes: t.nodesWritten, edges: t.edgesWritten };
+  const tail = { skippedKinds, problems: Object.freeze(t.problems), ...(error !== undefined ? { error } : {}) };
+  return { report: Object.freeze<F.FillProducerReport>({ ...head, ...tail }), commitSha, outcome };
 }
 async function execBatch(s: RunState, req: string, p: P.AnyProducer, batch: F.FillBatch): Promise<P.ExecResult> {
   const [{ entities, relations }, t] = [P.splitIntents(batch.intents), makeTracker(p, req, batch.problems ?? [])];
-  if (s.signal.aborted) return (([t.cancelled, t.stopped] = [true, true]), finishTracker(t, p, batch.commitSha, "Cancelled"));
+  if (isAborted(s.signal))
+    return (([t.cancelled, t.stopped] = [true, true]), finishTracker(t, p, batch.commitSha, "Cancelled"));
   try {
     await runLoop(s, t, entities, applyEntity);
     if (!t.stopped) await runLoop(s, t, relations, applyRelation);
     return finishTracker(t, p, batch.commitSha);
   } catch (err) {
     const msg = errMsg(err);
-    if (s.signal.aborted) t.cancelled = true;
+    if (isAborted(s.signal)) t.cancelled = true;
     return (note(t, msg, `err:${msg}`), finishTracker(t, p, batch.commitSha, msg));
   }
 }
@@ -59,10 +62,12 @@ async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: str
   try {
     const st = { ...s, signal: sig };
     if ("createSession" in p)
-      return await runAgentFill(rt, st, p, { ...input, requestId: req }, (b, cs) => execBatch({ ...s, signal: cs }, req, p, b));
+      return await runAgentFill(rt, st, p, { ...input, requestId: req }, (b, cs) =>
+        execBatch({ ...s, signal: cs }, req, p, b),
+      );
     const { scope, producers, ...detIn } = input;
     void [scope, producers];
-    const ctx: F.FillProducerContext = { signal: sig, now: rt.now, ...(snap && p.mode === "deterministic" ? { snapshot: snap } : {}) };
+    const ctx = { signal: sig, now: rt.now, ...(snap && p.mode === "deterministic" ? { snapshot: snap } : {}) };
     return await execBatch(st, req, p, await p.run({ ...detIn, requestId: req }, ctx));
   } catch (err) {
     return failOne(p, req, errMsg(err), isAbortedErr(err, sig));
@@ -78,9 +83,9 @@ function recRes(acc: Acc, r: P.ExecResult, rs: F.FillProducerReport[], ps: F.Fil
   acc.cancelled ||= r.outcome === "rolled_back" || aborted;
   return acc.unknown || acc.cancelled;
 }
-const stepInput = (input: F.FillRunInput, p: P.AnyProducer, sha: string): F.FillRunInput =>
-  p.mode === "agent" && sha ? { ...input, source: { ...input.source, commitSha: sha } } : input;
-const stepState = (s: RunState, p: P.AnyProducer): RunState => (p.mode === "agent" ? { ...s, refToId: new Map() } : s);
+const stepIn = (i: F.FillRunInput, p: P.AnyProducer, sha: string) =>
+  p.mode === "agent" && sha ? { ...i, source: { ...i.source, commitSha: sha } } : i;
+const stepSt = (s: RunState, p: P.AnyProducer) => (p.mode === "agent" ? { ...s, refToId: new Map<string, string>() } : s);
 async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, signal: AbortSignal) {
   const [startedAt, { selected, skipped }] = [rt.now(), P.selectProducers(rt.producers, input.producers)];
   const consumers = selected.filter((p) => p.mode === "deterministic").map((p) => p.id);
@@ -90,24 +95,14 @@ async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, sign
   const problems: F.FillProblem[] = skipped.map((id) => ({ producerId: id, message: `Producer not installed: ${id}` }));
   const acc: Acc = { nodes: 0, edges: 0, sha: snapshot?.commitSha ?? input.source.commitSha ?? "", unknown: false, cancelled: false };
   for (const p of selected) {
-    const res = await runOne(stepState(s, p), rt, stepInput(input, p, acc.sha), runId, p, snapshot);
+    const res = await runOne(stepSt(s, p), rt, stepIn(input, p, acc.sha), runId, p, snapshot);
     if (recRes(acc, res, reports, problems, s.signal.aborted)) break;
   }
   const outcome = resolveOut(acc.unknown, acc.nodes + acc.edges, acc.cancelled);
+  const meta = { runId, status: fillReportStatus(reports, outcome), commitSha: acc.sha, outcome };
+  const counts = { nodesWritten: acc.nodes, edgesWritten: acc.edges, startedAt, finishedAt: rt.now() };
   const skippedKinds = Object.freeze([...new Set(reports.flatMap((r) => r.skippedKinds))].sort());
-  return Object.freeze({
-    runId,
-    status: fillReportStatus(reports, outcome),
-    commitSha: acc.sha,
-    outcome,
-    nodesWritten: acc.nodes,
-    edgesWritten: acc.edges,
-    skippedKinds,
-    startedAt,
-    finishedAt: rt.now(),
-    producers: Object.freeze(reports),
-    problems: Object.freeze(problems),
-  });
+  return Object.freeze({ ...meta, ...counts, skippedKinds, producers: Object.freeze(reports), problems: Object.freeze(problems) });
 }
 export function createFillService(rt: FillRt): F.FillService {
   const states = new Map<string, { running: number; runs: number; lastRun?: F.FillRunReport }>();
@@ -121,7 +116,8 @@ export function createFillService(rt: FillRt): F.FillService {
       states.set(input.scope.graphId, st);
       st.running += 1;
       try {
-        const rep = await executeRun(rt, input, input.requestId ?? `fill-${crypto.randomUUID()}`, AbortSignal.any([rt.lifecycle, signal]));
+        const id = input.requestId ?? `fill-${crypto.randomUUID()}`;
+        const rep = await executeRun(rt, input, id, AbortSignal.any([rt.lifecycle, signal]));
         [st.runs, st.lastRun] = [st.runs + 1, rep];
         return rep;
       } finally {

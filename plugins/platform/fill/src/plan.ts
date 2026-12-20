@@ -2,12 +2,8 @@ import type * as F from "@madarch/contract-fill";
 import type { Operations } from "@madarch/contract-operations";
 export type ExecResult = { report: F.FillProducerReport; commitSha: string; outcome: F.FillOutcome };
 export function discoverKinds(ops: Operations) {
-  const [names, writable, linkable, readable] = [
-    new Set(ops.list()),
-    new Map<string, string>(),
-    new Map<string, string>(),
-    new Set<string>(),
-  ];
+  const [names, writable] = [new Set(ops.list()), new Map<string, string>()];
+  const [linkable, readable] = [new Map<string, string>(), new Set<string>()];
   for (const name of names) {
     if (!name.endsWith(".upsert")) continue;
     const prefix = name.slice(0, -7);
@@ -43,11 +39,7 @@ export function selectProducers(ps: readonly AnyProducer[], req?: readonly strin
   const [w, a] = [new Set(req), new Set(ord.map((p) => p.id))];
   return { selected: ord.filter((p) => w.has(p.id)), skipped: [...w].filter((id) => !a.has(id)).sort() };
 }
-export function buildPlan(
-  ps: readonly AnyProducer[],
-  active: ReadonlySet<string>,
-  ids?: readonly string[],
-): F.FillPlan {
+export function buildPlan(ps: readonly AnyProducer[], active: ReadonlySet<string>, ids?: readonly string[]): F.FillPlan {
   const { selected, skipped } = selectProducers(ps, ids);
   const steps = Object.freeze(selected.map((p, order) => Object.freeze({ ...describeProducer(p, active), order })));
   const uniq = (fn: (s: F.FillPlanStep) => readonly string[]) => Object.freeze([...new Set(steps.flatMap(fn))].sort());

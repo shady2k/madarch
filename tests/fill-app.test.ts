@@ -94,28 +94,32 @@ function commitFixture(dir: string, add = false): void {
   if (add) git("add", ".");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "fixture");
 }
-void test("apps/madarch rejects explicit agent fill when ai.use or workspace profile is absent", { timeout: 20_000 }, () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-agent-cli-"));
-  try {
-    commitFixture(dir);
-    const env = {
-      MADARCH_GRAPH: "memory",
-      MADARCH_HOST_ACCESS: FILL_ACCESS,
-      MADARCH_FILL_DISABLED: "",
-      MADARCH_FILL_SOURCE_ROOT: dir,
-    };
-    const ran = runApp(
-      ["invoke", "fill.run", JSON.stringify({ producers: ["agent"], source: { revision: "HEAD" } })],
-      env,
-    );
-    assert.equal(ran.status, 1);
-    const report = ran.output as { value: { status: string; problems: { producerId: string; message: string }[] } };
-    assert.equal(report.value.status, "failed");
-    assert.match(report.value.problems[0]?.message ?? "", /ai\.use|disabled/i);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
+void test(
+  "apps/madarch rejects explicit agent fill when ai.use or workspace profile is absent",
+  { timeout: 20_000 },
+  () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-agent-cli-"));
+    try {
+      commitFixture(dir);
+      const env = {
+        MADARCH_GRAPH: "memory",
+        MADARCH_HOST_ACCESS: FILL_ACCESS,
+        MADARCH_FILL_DISABLED: "",
+        MADARCH_FILL_SOURCE_ROOT: dir,
+      };
+      const ran = runApp(
+        ["invoke", "fill.run", JSON.stringify({ producers: ["agent"], source: { revision: "HEAD" } })],
+        env,
+      );
+      assert.equal(ran.status, 1);
+      const report = ran.output as { value: { status: string; problems: { producerId: string; message: string }[] } };
+      assert.equal(report.value.status, "failed");
+      assert.match(report.value.problems[0]?.message ?? "", /ai\.use|disabled/i);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
 void test("apps/madarch rejects client repository locations and commit provenance", { timeout: 60_000 }, () => {
   const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS };

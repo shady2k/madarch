@@ -84,12 +84,24 @@ module.exports = {
     ...sdk("translation"),
     netRule("network", "platform/network", "(dns|http|https|net)"),
     netRule("webhooks", "interface/webhooks", "crypto"),
-    pb("fill-sandbox-boundary", "plugins/platform/fill-sandbox", `${API}|${C("(fill|source)")}|(?:node:)?(path|child_process)$`),
+    pb(
+      "fill-sandbox-boundary",
+      "plugins/platform/fill-sandbox",
+      `${API}|${C("(fill|source)")}|(?:node:)?(path|child_process)$`,
+    ),
     platOps("operations"),
     platOps("workspace", "(fs|path)"),
     platOps("marketplace", "(fs|path|url)"),
-    pb("plugin-source-git-boundary", "plugins/source/git", `${API}|${C("source")}|(?:node:)?(child_process|crypto|path)$`),
-    pb("plugin-source-worktree-boundary", "plugins/source/worktree", `${API}|${C("source")}|(?:node:)?(fs|crypto|path)$`),
+    pb(
+      "plugin-source-git-boundary",
+      "plugins/source/git",
+      `${API}|${C("source")}|(?:node:)?(child_process|crypto|path)$`,
+    ),
+    pb(
+      "plugin-source-worktree-boundary",
+      "plugins/source/worktree",
+      `${API}|${C("source")}|(?:node:)?(fs|crypto|path)$`,
+    ),
     pb("plugin-fill-boundary", "plugins/platform/fill", `${API}|${C("(fill|operations|ai|source)")}`),
     b(
       "plugin-fill-extractor-boundary",

@@ -21,7 +21,14 @@ const FILL_EXTRACTORS = [
 ] as const;
 
 const parseDisabled = (raw?: string): Set<string> =>
-  new Set(raw ? raw.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean) : []);
+  new Set(
+    raw
+      ? raw
+          .split(",")
+          .map((item) => item.trim().toLowerCase())
+          .filter(Boolean)
+      : [],
+  );
 
 function sandboxFromEnv(env: NodeJS.ProcessEnv): FillSandbox | undefined {
   const [worker, guard] = [env.MADARCH_FILL_WORKER, env.MADARCH_FILL_GUARD];

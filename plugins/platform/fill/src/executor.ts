@@ -5,6 +5,7 @@ type Meta = {
   keyEdge?: { relationType: string; optional?: boolean };
   relations?: { out?: readonly string[]; in?: readonly string[] };
 };
+type Row = Readonly<Record<string, unknown>>;
 export type RunState = {
   ops: Operations;
   catalog: KindCatalog;
@@ -18,19 +19,15 @@ const idOf = (r: unknown) =>
 const needsOwner = (sc: Meta, oid?: string) => Boolean(sc.keyEdge && !sc.keyEdge.optional && !oid);
 const okRel = (sc: Meta | undefined, rel: string, side: "out" | "in") =>
   Boolean(sc && sc.keyEdge?.relationType !== rel && sc.relations?.[side]?.includes(rel));
-const metaOf = (t: WriteTracker, tag: "e" | "r", i: F.FillEntityIntent | F.FillRelationIntent) => {
-  const { evidence, validFrom } = i;
-  const { verifiedAt, commitSha } = evidence;
-  return {
-    requestId: `${t.reqPrefix}:${tag}:${String(t.seq++)}`,
-    evidence,
-    validFrom,
-    verifiedAt,
-    commitSha,
-    producerId: t.producer.id,
-    fillMode: t.producer.mode,
-  };
-};
+const metaOf = (t: WriteTracker, tag: "e" | "r", i: F.FillEntityIntent | F.FillRelationIntent) => ({
+  requestId: `${t.reqPrefix}:${tag}:${String(t.seq++)}`,
+  evidence: i.evidence,
+  validFrom: i.validFrom,
+  verifiedAt: i.evidence.verifiedAt,
+  commitSha: i.evidence.commitSha,
+  producerId: t.producer.id,
+  fillMode: t.producer.mode,
+});
 export const makeTracker = (producer: AnyProducer, reqPrefix: string, init: readonly F.FillProblem[]) => ({
   producer,
   reqPrefix,
@@ -62,26 +59,20 @@ async function loadSchema(s: RunState, pfx: string): Promise<Meta | undefined> {
   if (m) s.schemas.set(pfx, m);
   return m;
 }
-const readPfx = (s: RunState, k?: string, w?: Readonly<Record<string, unknown>>) => {
+const readPfx = (s: RunState, k?: string, w?: Row) => {
   const p = k && w ? s.catalog.writable.get(k) : undefined;
   return p && s.catalog.readable.has(p) ? p : undefined;
 };
 const ownerOf = (s: RunState, o?: F.FillOwnerRef) =>
   o ? resolveRef(s, o.ref, o.kind, o.where) : Promise.resolve(undefined);
-async function resolveRef(
-  s: RunState,
-  ref: string,
-  kind?: string,
-  where?: Readonly<Record<string, unknown>>,
-  owner?: F.FillOwnerRef,
-): Promise<string | undefined> {
+async function resolveRef(s: RunState, ref: string, k?: string, w?: Row, o?: F.FillOwnerRef): Promise<string | undefined> {
   if (s.refToId.has(ref)) return s.refToId.get(ref);
-  const pfx = readPfx(s, kind, where);
+  const pfx = readPfx(s, k, w);
   const sc = pfx ? await loadSchema(s, pfx) : undefined;
   if (!pfx || !sc) return undefined;
-  const oid = await ownerOf(s, owner);
+  const oid = await ownerOf(s, o);
   if (needsOwner(sc, oid)) return undefined;
-  const id = idOf(await invOpt(s, `${pfx}.resolve`, oid ? { ...where, ownerId: oid } : { ...where }));
+  const id = idOf(await invOpt(s, `${pfx}.resolve`, oid ? { ...w, ownerId: oid } : { ...w }));
   if (id) s.refToId.set(ref, id);
   return id;
 }
@@ -125,20 +116,16 @@ export async function applyEntity(s: RunState, t: WriteTracker, item: F.FillEnti
   if (!res.unchanged) t.nodesWritten += 1;
 }
 async function pickLink(s: RunState, i: F.FillRelationIntent) {
-  for (const [k, side] of [
-    [i.fromKind, "out"],
-    [i.toKind, "in"],
-  ] as const) {
+  const sides = [[i.fromKind, "out"], [i.toKind, "in"]] as const;
+  for (const [k, side] of sides) {
     const pfx = s.catalog.linkable.get(k);
     if (pfx && okRel(await loadSchema(s, pfx), i.relationType, side)) return pfx;
   }
   return undefined;
 }
 export async function applyRelation(s: RunState, t: WriteTracker, item: F.FillRelationIntent): Promise<void> {
-  const [fromId, toId] = [
-    await resolveRef(s, item.fromRef, item.fromKind, item.fromWhere, item.fromOwner),
-    await resolveRef(s, item.toRef, item.toKind, item.toWhere, item.toOwner),
-  ];
+  const fromId = await resolveRef(s, item.fromRef, item.fromKind, item.fromWhere, item.fromOwner);
+  const toId = await resolveRef(s, item.toRef, item.toKind, item.toWhere, item.toOwner);
   if (!fromId || !toId) {
     if (t.producer.mode === "agent") note(t, "Unresolved agent relation endpoint");
     return;
