@@ -33,13 +33,11 @@ function makeMutableHost(perms: readonly string[] = ["ai.use"], workspaceId = "w
     },
   };
 }
-
 function driverPlugin(id: string, turn: (maxTotalTokens: number, signal: AbortSignal) => Promise<AiTurnResult>): Plugin {
-  const token = aiProvider(id);
-  const provider: AiProvider = {
-    driverId: id,
-    open: () => Promise.resolve({ turn: (_in, o, sig) => turn(o.maxTotalTokens, sig), close: () => Promise.resolve() }),
-  };
+  const [token, provider]: [ReturnType<typeof aiProvider>, AiProvider] = [
+    aiProvider(id),
+    { driverId: id, open: () => Promise.resolve({ turn: (_in, o, s) => turn(o.maxTotalTokens, s), close: () => Promise.resolve() }) },
+  ];
   return {
     manifest: { id: `ai.${id}`, requires: [], provides: [token.name] },
     setup: (ctx) => {
@@ -66,13 +64,14 @@ function standaloneAiKernel(
 
 const BUDGET = { maxTurns: 4, maxTokens: 100, timeoutMs: 2000 };
 const sig = () => new AbortController().signal;
-const probeRemaining = async (store: AiStore, requestId: string, limitTokens = 100) => {
-  const r = await store.reserve(
-    { workspaceId: "ws-1", consumerId: "probe", requestId, reservationId: `probe:${crypto.randomUUID()}`, tokens: 0, limitTokens },
-    sig(),
-  );
-  return r.remainingTokens;
-};
+const openReq = (ai: Ai, requestId: string) => ai.open({ requestId, instructions: "i", tools: [], budget: BUDGET }, sig());
+const probeRemaining = async (store: AiStore, requestId: string, limitTokens = 100) =>
+  (
+    await store.reserve(
+      { workspaceId: "ws-1", consumerId: "probe", requestId, reservationId: `p:${crypto.randomUUID()}`, tokens: 0, limitTokens },
+      sig(),
+    )
+  ).remainingTokens;
 
 void test("AI works without graph, stays disabled on cold start, and rejects foreign token", async () => {
   const host = makeMutableHost();
@@ -106,25 +105,20 @@ void test("AI works without graph, stays disabled on cold start, and rejects for
 type Mode = "parallel" | "unknown" | "overspend" | "cancel-usage" | "revoke-post";
 
 async function checkBudgetCases(ai: Ai, store: AiStore, release: () => void, setMode: (m: Mode) => void) {
-  const [s1, s2] = [
-    await ai.open({ requestId: "shared-req", instructions: "i", tools: [], budget: BUDGET }, sig()),
-    await ai.open({ requestId: "shared-req", instructions: "i", tools: [], budget: BUDGET }, sig()),
-  ];
+  const [s1, s2] = [await openReq(ai, "shared-req"), await openReq(ai, "shared-req")];
   const [p1, p2] = [s1.turn({ kind: "text", text: "1" }, sig()), s2.turn({ kind: "text", text: "2" }, sig())];
   release();
   const settled = await Promise.allSettled([p1, p2]);
   assert.deepEqual([settled.filter((r) => r.status === "fulfilled").length, settled.filter((r) => r.status === "rejected").length], [1, 1]);
   await Promise.all([s1.close(), s2.close()]);
-
   setMode("unknown");
-  const su = await ai.open({ requestId: "u-req", instructions: "i", tools: [], budget: BUDGET }, sig());
+  const su = await openReq(ai, "u-req");
   await assert.rejects(() => su.turn({ kind: "text", text: "1" }, sig()), (e: unknown) => e instanceof AiError && e.code === "usage_unknown");
   assert.equal(await probeRemaining(store, "u-req"), 0);
   await assert.rejects(() => su.turn({ kind: "text", text: "2" }, sig()), (e: unknown) => e instanceof AiError && e.code === "budget_exceeded");
   await su.close();
-
   setMode("overspend");
-  const so = await ai.open({ requestId: "over-req", instructions: "i", tools: [], budget: BUDGET }, sig());
+  const so = await openReq(ai, "over-req");
   await assert.rejects(() => so.turn({ kind: "text", text: "1" }, sig()), (e: unknown) => e instanceof AiError && e.code === "budget_exceeded");
   assert.equal(await probeRemaining(store, "over-req", 200), 50);
   await so.close();
@@ -132,16 +126,15 @@ async function checkBudgetCases(ai: Ai, store: AiStore, release: () => void, set
 
 async function checkSettleCases(ai: Ai, store: AiStore, host: ReturnType<typeof makeMutableHost>, setMode: (m: Mode) => void) {
   setMode("cancel-usage");
-  const sc = await ai.open({ requestId: "cancel-req", instructions: "i", tools: [], budget: BUDGET }, sig());
+  const sc = await openReq(ai, "cancel-req");
   const pending = sc.turn({ kind: "text", text: "1" }, sig());
   host.update({ permissions: [] });
   await assert.rejects(() => pending, (e: unknown) => e instanceof AiError && e.code === "cancelled");
   assert.equal(await probeRemaining(store, "cancel-req"), 97);
   await sc.close();
-
   host.update({ permissions: ["ai.use"] });
   setMode("revoke-post");
-  const sr = await ai.open({ requestId: "rev-post-req", instructions: "i", tools: [], budget: BUDGET }, sig());
+  const sr = await openReq(ai, "rev-post-req");
   await assert.rejects(() => sr.turn({ kind: "text", text: "1" }, sig()), (e: unknown) => e instanceof AiError && e.code === "access_revoked");
   assert.equal(await probeRemaining(store, "rev-post-req"), 75);
   await sr.close();

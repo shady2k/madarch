@@ -13,7 +13,17 @@ const rec = (v: unknown): Row => (v !== null && typeof v === "object" && !Array.
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const isBudgetStop = (e: unknown): e is AiError =>
   e instanceof AiError && (e.code === "budget_exceeded" || e.code === "usage_unknown");
-
+const budgetOf = (b?: F.FillBudget) => ({
+  maxTurns: b?.maxTurns ?? 24,
+  maxTokens: b?.maxTokens ?? 24_000,
+  timeoutMs: b?.timeoutMs ?? 120_000,
+});
+const toolDescsOf = (ops: Operations) => {
+  const installed = new Set(ops.list());
+  return Object.fromEntries(
+    READ_TOOLS.filter((n) => installed.has(n)).map((n) => [n, ops.describe(n)?.description ?? ""]),
+  );
+};
 async function discoverInventory(ops: Operations, signal: AbortSignal) {
   const observed = rec(await ops.invoke("graph.schema", {}, signal));
   const counts = new Map((Array.isArray(observed.types) ? observed.types : []).map((v) => [rec(v).type, rec(v).count]));
@@ -29,7 +39,6 @@ async function discoverInventory(ops: Operations, signal: AbortSignal) {
   }
   return { kinds, observed };
 }
-
 type AgentCtx = {
   readonly agent: F.FillAgentProducer;
   readonly ops: Operations;
@@ -40,7 +49,6 @@ type AgentCtx = {
   readonly intents: F.FillIntent[];
   readonly problems: F.FillProblem[];
 };
-
 async function handleTool(st: AgentCtx, callId: string, name: string, input: unknown): Promise<AiTurnInput | undefined> {
   if (!callId.trim() || !READ_SET.has(name)) {
     st.problems.push({ producerId: st.agent.id, message: `Invalid agent tool call: ${name}` });
@@ -55,7 +63,6 @@ async function handleTool(st: AgentCtx, callId: string, name: string, input: unk
     return { kind: "toolResult", callId, value: { error: msg } };
   }
 }
-
 async function handleText(st: AgentCtx, text: string): Promise<AiTurnInput | undefined> {
   const res = await st.agent.verifyTurn({
     text,
@@ -74,7 +81,6 @@ async function handleText(st: AgentCtx, text: string): Promise<AiTurnInput | und
   st.problems.push(...res.problems);
   return res.nextMessage !== undefined ? { kind: "text", text: res.nextMessage } : undefined;
 }
-
 async function runLoop(st: AgentCtx, session: AiSession, initialMessage: string, maxTurns: number): Promise<void> {
   let next: AiTurnInput | undefined = { kind: "text", text: initialMessage };
   for (let i = 0; i < maxTurns && next; i++) {
@@ -87,9 +93,10 @@ async function runLoop(st: AgentCtx, session: AiSession, initialMessage: string,
   }
   if (next) st.problems.push({ producerId: st.agent.id, message: "Agent turn budget reached" });
 }
-
 type LangResolver = (workspaceId: string) => string | undefined;
 type RunDeps = { readonly ops: Operations; readonly agent: F.FillAgentProducer; readonly ai?: Ai; readonly resolveLang?: LangResolver };
+const langOf = (resolve: LangResolver | undefined, ws: string | undefined, req?: string) =>
+  (ws ? resolve?.(ws)?.trim() : undefined) || req?.trim() || "en";
 
 async function executeAgent<R>(
   d: RunDeps,
@@ -98,15 +105,9 @@ async function executeAgent<R>(
   commit: (batch: F.FillBatch, signal: AbortSignal) => Promise<R>,
 ): Promise<R> {
   if (!d.ai) throw new Error("AI runtime unavailable");
-  const b = input.budget;
-  const budget = { maxTurns: b?.maxTurns ?? 24, maxTokens: b?.maxTokens ?? 24_000, timeoutMs: b?.timeoutMs ?? 120_000 };
-  const inventory = await discoverInventory(d.ops, runCtx.signal);
-  const installed = new Set(d.ops.list());
-  const toolDescriptions = Object.fromEntries(
-    READ_TOOLS.filter((n) => installed.has(n)).map((n) => [n, d.ops.describe(n)?.description ?? ""]),
-  );
-  const contentLanguage = (runCtx.workspaceId ? d.resolveLang?.(runCtx.workspaceId)?.trim() : undefined) || input.contentLanguage?.trim() || "en";
-  const task = d.agent.prepare({ inventory, contentLanguage, toolDescriptions });
+  const [budget, inventory] = [budgetOf(input.budget), await discoverInventory(d.ops, runCtx.signal)];
+  const contentLanguage = langOf(d.resolveLang, runCtx.workspaceId, input.contentLanguage);
+  const task = d.agent.prepare({ inventory, contentLanguage, toolDescriptions: toolDescsOf(d.ops) });
   const requestId = input.requestId ?? `fill-agent-${crypto.randomUUID()}`;
   const session = await d.ai.open({ requestId, instructions: task.instructions, tools: task.tools, budget }, runCtx.signal);
   const runSignal = AbortSignal.any([runCtx.signal, session.signal]);
@@ -131,7 +132,6 @@ async function executeAgent<R>(
     await session.close();
   }
 }
-
 export function createFillAgentExecutor(opts: { readonly resolveContentLanguage?: LangResolver } = {}): Plugin {
   return {
     manifest: {
@@ -143,8 +143,13 @@ export function createFillAgentExecutor(opts: { readonly resolveContentLanguage?
     setup(ctx) {
       const [ops, agent, ai] = [ctx.get(operations), ctx.get(fillAgent), ctx.get(AGENT_AI)];
       if (!ops || !agent) throw new Error("Missing operations or fill.agent");
-      const deps: RunDeps = { ops, agent, ...(ai ? { ai } : {}), ...(opts.resolveContentLanguage ? { resolveLang: opts.resolveContentLanguage } : {}) };
-      const producer: F.FillProducer = Object.freeze<F.FillProducer>({
+      const deps: RunDeps = {
+        ops,
+        agent,
+        ...(ai ? { ai } : {}),
+        ...(opts.resolveContentLanguage ? { resolveLang: opts.resolveContentLanguage } : {}),
+      };
+      const producer = Object.freeze<F.FillProducer>({
         id: agent.id,
         name: agent.name,
         mode: "agent",
