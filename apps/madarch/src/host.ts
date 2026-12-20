@@ -20,6 +20,8 @@ const LOCAL_PERMISSIONS = Object.freeze([
   "marketplace.write",
   "graph.read",
   "graph.apply",
+  "statement.read",
+  "statement.write",
   "task.read",
   "task.write",
   "adr.read",

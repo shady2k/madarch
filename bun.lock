@@ -91,6 +91,7 @@
         "@madarch/plugin-symbol": "workspace:*",
         "@madarch/plugin-table": "workspace:*",
         "@madarch/plugin-tabs": "workspace:*",
+        "@madarch/plugin-statement": "workspace:*",
         "@madarch/plugin-task": "workspace:*",
         "@madarch/plugin-telemetry": "workspace:*",
         "@madarch/plugin-theme-default": "workspace:*",
@@ -378,6 +379,16 @@
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/statement": {
+      "name": "@madarch/plugin-statement",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "plugins/entity/task": {
@@ -1253,6 +1264,8 @@
     "@madarch/plugin-table": ["@madarch/plugin-table@workspace:plugins/entity/table"],
 
     "@madarch/plugin-tabs": ["@madarch/plugin-tabs@workspace:plugins/ui/tabs"],
+
+    "@madarch/plugin-statement": ["@madarch/plugin-statement@workspace:plugins/entity/statement"],
 
     "@madarch/plugin-task": ["@madarch/plugin-task@workspace:plugins/entity/task"],
 

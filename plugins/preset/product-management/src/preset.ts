@@ -3,6 +3,7 @@ import type { OperationProvider } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
 
 type ProductEntityType =
+  | "statement"
   | "task"
   | "requirement"
   | "use-case"
@@ -49,6 +50,7 @@ export const productManagement: ServiceToken<OperationProvider> = {
 };
 
 const ENTITY_SPECS: readonly (readonly [ProductEntityType, string])[] = [
+  ["statement", t("section-statement")],
   ["task", t("section-task")],
   ["requirement", t("section-requirement")],
   ["use-case", t("section-use-case")],
