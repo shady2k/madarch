@@ -1,10 +1,12 @@
-import { aiFor, aiProvider, aiStore } from "../packages/contracts/ai/src/index.ts";
-import type {
-  AiPolicy,
-  AiProvider,
-  AiProviderOpenInput,
-  AiTurnInput,
-  AiTurnResult,
+import {
+  aiFor,
+  aiProvider,
+  aiStore,
+  type AiPolicy,
+  type AiProvider,
+  type AiProviderOpenInput,
+  type AiTurnInput,
+  type AiTurnResult,
 } from "../packages/contracts/ai/src/index.ts";
 import { makeMdFixture } from "./fill-md-fixture.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
@@ -104,9 +106,7 @@ function mockDriverPlugin(turnFn: MockTurnFn): Plugin {
   };
   return {
     manifest: { id: "ai.mock", requires: [], provides: [MOCK_DRIVER.name] },
-    setup(ctx) {
-      ctx.provide(MOCK_DRIVER, provider);
-    },
+    setup: (ctx) => void ctx.provide(MOCK_DRIVER, provider),
   };
 }
 
@@ -172,6 +172,7 @@ type KOpts = {
   readonly policy?: AiPolicy;
   readonly workspaceStateFile?: string;
   readonly wrapAgent?: (plugin: Plugin) => Plugin;
+  readonly wrapService?: (plugin: Plugin) => Plugin;
 };
 const DEFAULT_POLICY: AiPolicy = { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock" };
 const EMPTY_CATALOG = {
@@ -198,6 +199,7 @@ const fillPlugins = (lang?: (ws: string) => string | undefined, wrapAgent?: (plu
     ...(lang ? { resolveContentLanguage: lang } : {}),
   }),
 ];
+const wrapSvc = (p: string, pl: Plugin, fn?: (plugin: Plugin) => Plugin) => (p === "service" && fn ? fn(pl) : pl);
 export function makeKWithHost(turnFn: MockTurnFn, opts?: KOpts) {
   const [host, ws] = [makeHost(opts), makeWs(opts?.workspaceStateFile)];
   const gOps = createGraphOperations({ resolveScope: scopeOf, onAccessChange: () => () => {} });
@@ -212,7 +214,7 @@ export function makeKWithHost(turnFn: MockTurnFn, opts?: KOpts) {
       createGraph(),
       gOps,
       ...ws.plugins,
-      ...act.map(([, , cr]) => cr({ resolveScope: scopeOf, now: NOW })),
+      ...act.map(([p, , cr]) => wrapSvc(p, cr({ resolveScope: scopeOf, now: NOW }), opts?.wrapService)),
       createOperations({ host, providers, allowRegistration: true }),
       createMemoryAiStorage([opts?.policy ?? DEFAULT_POLICY]),
       mockDriverPlugin(turnFn),
@@ -224,10 +226,8 @@ export function makeKWithHost(turnFn: MockTurnFn, opts?: KOpts) {
   return { kernel, host };
 }
 export const makeK = (turnFn: MockTurnFn, opts?: KOpts) => makeKWithHost(turnFn, opts).kernel;
-
 export async function withMdFixture(turnFn: MockTurnFn, run: (ops: Operations, dir: string) => Promise<void>) {
-  const fx = makeMdFixture();
-  const k = makeK(turnFn);
+  const [fx, k] = [makeMdFixture(), makeK(turnFn)];
   await k.start();
   try {
     await k.use(operations, (ops) => run(ops, fx.dir));

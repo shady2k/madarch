@@ -35,22 +35,19 @@ function policyParams(p: AiPolicy): readonly unknown[] {
 }
 
 async function syncPolicies(svc: Storage, policies: readonly AiPolicy[]): Promise<void> {
-  if (policies.length === 0) return;
   const res = await svc.transaction(AbortSignal.timeout(5_000), async (tx) => {
-    for (const p of policies) await tx.query(SQL.UPSERT_POLICY, policyParams(p));
+    const rows = policies.map((p) => policyParams(p));
+    for (const params of rows) await tx.query(SQL.UPSERT_POLICY, params);
+    await tx.query(SQL.PRUNE_POLICIES, [rows.map((params) => params[0])]);
   });
   if (res.outcome !== "committed") throw new Error("AI policy sync failed");
 }
 
 function toPolicy(row: Row): AiPolicy {
-  if (typeof row.workspace_id !== "string" || typeof row.enabled !== "boolean") {
+  if (typeof row.workspace_id !== "string" || typeof row.enabled !== "boolean")
     throw new Error("Invalid AI policy row");
-  }
-  const profileId = optStr(row.profile_id);
-  const driverId = optStr(row.driver_id);
-  const maxTurns = optPos(row.max_turns);
-  const maxTokens = optPos(row.max_tokens);
-  const timeoutMs = optPos(row.timeout_ms);
+  const [profileId, driverId] = [optStr(row.profile_id), optStr(row.driver_id)];
+  const [maxTurns, maxTokens, timeoutMs] = [optPos(row.max_turns), optPos(row.max_tokens), optPos(row.timeout_ms)];
   return Object.freeze({
     workspaceId: row.workspace_id,
     enabled: row.enabled,
@@ -74,12 +71,10 @@ async function reservePg(svc: Storage, input: AiReserveInput, signal: AbortSigna
     await tx.query(SQL.LOCK_WORKSPACE, [LOCK_NS, input.workspaceId]);
     const existing = await tx.query(SQL.SELECT_RESERVATION, [input.workspaceId, input.reservationId]);
     const used = parseUsed((await tx.query(SQL.SUM_REQUEST_USED, [input.workspaceId, input.requestId])).rows[0]);
-    if (existing.rows.length > 0) {
+    if (existing.rows.length > 0)
       return { outcome: "reserved" as const, remainingTokens: Math.max(0, input.limitTokens - used) };
-    }
-    if (used + input.tokens > input.limitTokens) {
+    if (used + input.tokens > input.limitTokens)
       return { outcome: "exceeded" as const, remainingTokens: Math.max(0, input.limitTokens - used) };
-    }
     await tx.query(SQL.INSERT_RESERVATION, [
       input.reservationId,
       input.workspaceId,

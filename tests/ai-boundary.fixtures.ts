@@ -72,9 +72,42 @@ const CASES: readonly [Record<string, string>, string, string][] = [
     "G3/no-sql-literal",
     "SQL literal in plugins/storage/ai allowed only in statements.ts",
   ],
+  [
+    { "plugins/fill/agent/src/bad.ts": 'export const call = () => fetch("https://api.openai.com/v1/responses");\n' },
+    "G1/direct-network-transport",
+    "direct fetch forbidden in plugins/fill/agent",
+  ],
+  [
+    { "plugins/fill/agent/src/bad.ts": 'import http from "node:http";\nexport const x = http;\n' },
+    "G1/direct-network-transport",
+    "node:http transport forbidden in plugins/fill/agent",
+  ],
+  [
+    { "plugins/fill/agent/src/bad.ts": 'export const sneak = () => globalThis["fetch"];\n' },
+    "G1/direct-network-transport",
+    "ambient globalThis escape forbidden in plugins/fill/agent",
+  ],
 ];
+
+function assertAiBoundaryPass(files: Record<string, string>, label: string): void {
+  const dir = makeTempRepo(files);
+  try {
+    const violations = checkAiBoundary(dir, walkFiles(dir, TS_EXTS));
+    assert.equal(violations.length, 0, `${label}: unexpected ${JSON.stringify(violations)}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 export function runAiBoundaryFixtures(): number {
   for (const [files, rule, label] of CASES) assertGateFail(files, rule, label);
-  return CASES.length;
+  assertAiBoundaryPass(
+    {
+      "plugins/ai/openai-compatible/src/ok.ts": 'export const call = () => fetch("https://example.invalid");\n',
+      "plugins/interface/web/src/ok.ts": 'export const call = () => fetch("/api/locales");\n',
+      "plugins/platform/network/src/ok.ts": 'import { request } from "node:https";\nexport const x = request;\n',
+    },
+    "legitimate transport components remain allowed",
+  );
+  return CASES.length + 1;
 }

@@ -49,6 +49,8 @@ ON CONFLICT (workspace_id) DO UPDATE SET
   timeout_ms = EXCLUDED.timeout_ms,
   updated_at = NOW()`;
 
+export const PRUNE_POLICIES = `DELETE FROM ai_workspace_policies WHERE NOT (workspace_id = ANY($1::text[]))`;
+
 export const SELECT_RESERVATION = `
 SELECT reserved_tokens
 FROM ai_budget_reservations

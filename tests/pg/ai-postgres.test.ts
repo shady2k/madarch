@@ -93,7 +93,7 @@ async function expectDisabled(ai: Ai, requestId: string): Promise<void> {
   );
 }
 
-void test("PostgreSQL AI storage activates MADARCH_AI_POLICIES, persists across restarts, and settles mock usage", async () => {
+void test("PostgreSQL AI storage syncs MADARCH_AI_POLICIES authoritatively and disables removed policies", async () => {
   const srv = await startMockOpenAiServer();
   const wid = `ai_pg_${String(Date.now())}`;
   const profiles = JSON.stringify([
@@ -103,26 +103,31 @@ void test("PostgreSQL AI storage activates MADARCH_AI_POLICIES, persists across 
     { workspaceId: wid, enabled: true, profileId: "p-pg", driverId: "openai-compatible" },
   ]);
   const disabled = JSON.stringify([{ workspaceId: wid, enabled: false }]);
+  const settledSql =
+    "SELECT COUNT(*)::int AS cnt FROM ai_budget_reservations " +
+    "WHERE workspace_id = $1 AND settled_tokens = 15 AND usage_kind = 'reported'";
   try {
     await runWithAppAi(wid, { MADARCH_AI_PROFILES: profiles }, (ai) => expectDisabled(ai, "r0"));
     assert.equal(srv.hits(), 0);
-
     await runWithAppAi(wid, { MADARCH_AI_PROFILES: profiles, MADARCH_AI_POLICIES: enabled }, (ai) =>
       runOneTurn(ai, "r1"),
     );
     assert.equal(srv.hits(), 1);
-    const settledSql =
-      "SELECT COUNT(*)::int AS cnt FROM ai_budget_reservations " +
-      "WHERE workspace_id = $1 AND settled_tokens = 15 AND usage_kind = 'reported'";
     assert.equal(await queryCount(settledSql, [wid]), 1);
-
-    await runWithAppAi(wid, { MADARCH_AI_PROFILES: profiles }, (ai) => runOneTurn(ai, "r2"));
+    await runWithAppAi(wid, { MADARCH_AI_PROFILES: profiles, MADARCH_AI_POLICIES: enabled }, (ai) =>
+      runOneTurn(ai, "r2"),
+    );
     assert.equal(srv.hits(), 2);
-
+    assert.equal(await queryCount(settledSql, [wid]), 2);
     await runWithAppAi(wid, { MADARCH_AI_PROFILES: profiles, MADARCH_AI_POLICIES: disabled }, (ai) =>
       expectDisabled(ai, "r3"),
     );
-    assert.equal(srv.hits(), 2);
+    await runWithAppAi(wid, { MADARCH_AI_PROFILES: profiles, MADARCH_AI_POLICIES: enabled }, (ai) =>
+      runOneTurn(ai, "r4"),
+    );
+    assert.equal(srv.hits(), 3);
+    await runWithAppAi(wid, { MADARCH_AI_PROFILES: profiles }, (ai) => expectDisabled(ai, "r5"));
+    assert.equal(srv.hits(), 3);
   } finally {
     await srv.close();
   }

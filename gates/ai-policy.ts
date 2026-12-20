@@ -32,7 +32,42 @@ export function aiPluginSpecs(api: string, cs: string, typeOnly: Readonly<{ type
 }
 
 const AI_SDKS = new Set(["openai", "@anthropic-ai/sdk", "@google/genai", "@agentclientprotocol/sdk"]);
+const NETWORK_MODULES = new Set([
+  "http",
+  "https",
+  "http2",
+  "net",
+  "tls",
+  "dgram",
+  "node:http",
+  "node:https",
+  "node:http2",
+  "node:net",
+  "node:tls",
+  "node:dgram",
+  "undici",
+]);
+const NETWORK_GLOBALS = new Set(["fetch", "WebSocket", "XMLHttpRequest", "EventSource"]);
+const AGENT_AMBIENT = new Set([
+  "globalThis",
+  "global",
+  "Bun",
+  "Deno",
+  "Worker",
+  "SharedWorker",
+  "eval",
+  "Function",
+  "AsyncFunction",
+  "navigator",
+]);
 const RAW_AI_TOKEN = /^ai\.(?:use\.[^\s]+|provider\.[^\s]+|store)$/;
+
+const isNetworkAllowed = (file: string): boolean =>
+  file.startsWith("plugins/ai/") ||
+  file.startsWith("plugins/interface/web/") ||
+  file.startsWith("plugins/platform/network/") ||
+  file.startsWith("plugins/platform/marketplace/") ||
+  file === "plugins/renderer/mermaid/src/dom-init.ts";
 
 const pkgNameOf = (spec: string): string =>
   spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : (spec.split("/")[0] ?? spec);
@@ -44,9 +79,21 @@ function moduleSpec(node: ts.Node): string | undefined {
 
 function checkAiImport(file: string, sf: ts.SourceFile, node: ts.Node, out: Violation[]): void {
   const spec = moduleSpec(node);
-  if (!spec || file.startsWith("plugins/ai/")) return;
+  if (!spec) return;
   const pkg = pkgNameOf(spec);
-  if (AI_SDKS.has(pkg)) S.add(out, "G1/ai-sdk-outside-driver", file, S.lineOf(sf, node.getStart(sf)), pkg);
+  if (!file.startsWith("plugins/ai/") && AI_SDKS.has(pkg))
+    S.add(out, "G1/ai-sdk-outside-driver", file, S.lineOf(sf, node.getStart(sf)), pkg);
+  if (!isNetworkAllowed(file) && (NETWORK_MODULES.has(spec) || NETWORK_MODULES.has(pkg)))
+    S.add(out, "G1/direct-network-transport", file, S.lineOf(sf, node.getStart(sf)), spec);
+}
+
+function checkDirectNetwork(file: string, sf: ts.SourceFile, node: ts.Node, out: Violation[]): void {
+  if (!ts.isIdentifier(node)) return;
+  const line = S.lineOf(sf, node.getStart(sf));
+  if (!isNetworkAllowed(file) && NETWORK_GLOBALS.has(node.text))
+    S.add(out, "G1/direct-network-transport", file, line, node.text);
+  if (file.startsWith("plugins/fill/agent/") && AGENT_AMBIENT.has(node.text))
+    S.add(out, "G1/direct-network-transport", file, line, node.text);
 }
 
 const propKey = (prop: ts.PropertyAssignment): string | undefined =>
@@ -75,7 +122,9 @@ export function checkAiBoundary(root: string, files: readonly string[]): Violati
     const sf = S.parseTs(root, file);
     const inContract = file.startsWith(`${CA}/`);
     const visit = (node: ts.Node): void => {
+      if (ts.isTypeNode(node)) return;
       checkAiImport(file, sf, node, out);
+      checkDirectNetwork(file, sf, node, out);
       if (!inContract && ts.isObjectLiteralExpression(node)) {
         const raw = isRawAiTokenLiteral(node);
         if (raw) S.add(out, "G2/no-ai-token-copy", file, S.lineOf(sf, node.getStart(sf)), raw);

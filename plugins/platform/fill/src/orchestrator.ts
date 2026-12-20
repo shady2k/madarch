@@ -26,9 +26,10 @@ const isAbortedErr = (e: unknown, s: AbortSignal): boolean =>
 type StepFn<T> = (st: RunState, tr: WriteTracker, i: T) => Promise<void>;
 async function runLoop<T>(s: RunState, t: WriteTracker, items: readonly T[], fn: StepFn<T>) {
   for (const i of items) {
-    if (s.signal.aborted) return void ([t.cancelled, t.stopped] = [true, true]);
+    if (isAborted(s.signal)) return void ([t.cancelled, t.stopped] = [true, true]);
     await fn(s, t, i);
     if (t.stopped) return;
+    if (isAborted(s.signal)) return void ([t.cancelled, t.stopped] = [true, true]);
   }
 }
 function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, error?: string): P.ExecResult {

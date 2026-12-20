@@ -6,26 +6,24 @@ import { operations, type Operations } from "../packages/contracts/operations/sr
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { fillAgent } from "../plugins/fill/agent/src/index.ts";
 import { makeKWithHost, makeMdFixture } from "./fill-agent-fixture.ts";
-
 type Inv = { kinds: { kind: string; schema: { prefix?: string } }[] };
 const serviceKindOf = (text: string) => {
-  const inv = (JSON.parse(text) as { inventory: Inv }).inventory;
-  const kind = inv.kinds.find((k) => k.schema.prefix === "service")?.kind;
+  const kind = (JSON.parse(text) as { inventory: Inv }).inventory.kinds.find(
+    (k) => k.schema.prefix === "service",
+  )?.kind;
   assert.ok(kind);
   return kind;
 };
-
-const makeProposal = (entityKind: string, docId: string) =>
+const makeProposal = (entityKind: string, docId: string, name = "Биллинг API") =>
   JSON.stringify({
     status: "complete",
     proposals: [
       {
-        fact: { intent: "entity", ref: "svc:billing", entityKind, fields: { name: "Биллинг API" } },
+        fact: { intent: "entity", ref: `svc:${name}`, entityKind, fields: { name } },
         citation: { id: docId, lineStart: 1, lineEnd: 1 },
       },
     ],
   });
-
 async function seedAndFindDoc(ops: Operations, dir: string): Promise<string> {
   const def = (await ops.invoke("fill.run", { source: { kind: "git-repo", path: dir } })) as {
     value: { status: string; producers: { producerId: string }[] };
@@ -36,16 +34,13 @@ async function seedAndFindDoc(ops: Operations, dir: string): Promise<string> {
   assert.ok(search.items[0]?.id);
   return search.items[0].id;
 }
+type LangState = {
+  calls: number;
+  inst: string;
+  tools: readonly { name: string; parameters?: Readonly<Record<string, unknown>> }[];
+};
 
-async function assertDefaultAndLanguage(
-  ops: Operations,
-  dir: string,
-  state: {
-    calls: number;
-    inst: string;
-    tools: readonly { name: string; parameters?: Readonly<Record<string, unknown>> }[];
-  },
-) {
+async function assertDefaultAndLanguage(ops: Operations, dir: string, state: LangState) {
   await ops.invoke("workspace.create", { name: "Fill Space", id: "g-fill" });
   await ops.invoke("workspace.update-settings", { contentLanguage: "ru-u-nu-latn" });
   await seedAndFindDoc(ops, dir);
@@ -54,9 +49,7 @@ async function assertDefaultAndLanguage(
     source: { kind: "git-repo", path: dir },
     producers: ["agent"],
     budget: { maxTurns: 3, maxTokens: 100 },
-  })) as {
-    value: { status: string; problems: { message: string }[] };
-  };
+  })) as { value: { status: string; problems: { message: string }[] } };
   assert.equal(ag.value.status, "partial");
   assert.ok(ag.value.problems.some((p) => p.message.includes("Invalid agent turn")));
   assert.ok(
@@ -66,24 +59,24 @@ async function assertDefaultAndLanguage(
       state.inst.includes("strictly verbatim"),
   );
   assert.ok(state.inst.includes('"fact"') && state.inst.includes('"citation"') && state.inst.includes('"lineStart"'));
-  const textTool = state.tools.find((t) => t.name === "graph.text");
-  assert.deepEqual(textTool?.parameters?.required, ["id", "lineStart", "lineEnd"]);
+  assert.deepEqual(state.tools.find((t) => t.name === "graph.text")?.parameters?.required, [
+    "id",
+    "lineStart",
+    "lineEnd",
+  ]);
 }
 
 void test("default fill spends 0 tokens, reads workspace.update-settings contentLanguage, and passes tool contracts", async () => {
   const fx = makeMdFixture();
-  const state = {
-    calls: 0,
-    inst: "",
-    tools: [] as readonly { name: string; parameters?: Readonly<Record<string, unknown>> }[],
-  };
+  const state: LangState = { calls: 0, inst: "", tools: [] };
   const { kernel } = makeKWithHost(
     ({ open, input }) => {
       state.calls++;
       [state.inst, state.tools] = [open.instructions, open.tools];
       if (state.calls === 1) {
-        const show = open.tools.find((t) => t.name === "graph.show");
-        const reqKey = (show?.parameters?.required as string[] | undefined)?.[0];
+        const reqKey = (
+          open.tools.find((t) => t.name === "graph.show")?.parameters?.required as string[] | undefined
+        )?.[0];
         assert.equal(reqKey, "id");
         return Promise.resolve({
           output: { kind: "toolCall", callId: "c1", name: "graph.show", input: { [reqKey]: "missing-id" } },
@@ -107,123 +100,100 @@ void test("default fill spends 0 tokens, reads workspace.update-settings content
   }
 });
 
-type FillRes = { outcome: string; value?: { nodesWritten: number; problems: { message: string }[] } };
+type FillRes = {
+  outcome: string;
+  value?: {
+    status: string;
+    nodesWritten: number;
+    problems: { message: string }[];
+    producers: { status: string; nodes: number }[];
+  };
+};
 type GuardScenario = "revoke" | "timeout" | "unknown" | "allow";
-
-function assertRolledBack(res: FillRes, citations: number, expectedCitations: number) {
-  assert.equal(res.outcome, "rolled_back");
-  assert.equal(res.value?.nodesWritten ?? 0, 0);
-  assert.equal(citations, expectedCitations);
-}
-
-async function assertWriteGuards(
-  ops: Operations,
-  dir: string,
-  host: ReturnType<typeof makeKWithHost>["host"],
-  setCtx: (docId: string, sc: GuardScenario) => void,
-  getCitations: () => number,
-) {
+type GuardState = {
+  docId: string;
+  sc: GuardScenario;
+  validated: number;
+  ac?: AbortController | undefined;
+  host?: ReturnType<typeof makeKWithHost>["host"];
+};
+const assertRolledBack = (res: FillRes, citations: number, expected: number) => {
+  assert.deepEqual([res.outcome, res.value?.nodesWritten ?? 0, citations], ["rolled_back", 0, expected]);
+};
+async function assertWriteGuards(ops: Operations, dir: string, st: GuardState) {
   const docId = await seedAndFindDoc(ops, dir);
-  const runAgent = () =>
-    ops.invoke("fill.run", { source: { kind: "git-repo", path: dir }, producers: ["agent"] }) as Promise<FillRes>;
-  setCtx(docId, "revoke");
-  assertRolledBack(await runAgent(), getCitations(), 1);
-  host.update({ permissions: [...host.current().permissions, "ai.use"] });
-  setCtx(docId, "timeout");
-  assertRolledBack(await runAgent(), getCitations(), 2);
-  setCtx(docId, "unknown");
+  const runAgent = (sig?: AbortSignal) =>
+    ops.invoke("fill.run", { source: { kind: "git-repo", path: dir }, producers: ["agent"] }, sig) as Promise<FillRes>;
+  const countServices = async () => ((await ops.invoke("service.list", {})) as { items: unknown[] }).items.length;
+  [st.docId, st.sc] = [docId, "revoke"];
+  assertRolledBack(await runAgent(), st.validated, 1);
+  assert.ok(st.host);
+  st.host.update({ permissions: [...st.host.current().permissions, "ai.use"] });
+  const timeoutAc = new AbortController();
+  [st.sc, st.ac] = ["timeout", timeoutAc];
+  assertRolledBack(await runAgent(timeoutAc.signal), st.validated, 2);
+  [st.sc, st.ac] = ["unknown", undefined];
   const unk = await runAgent();
-  assert.ok(unk.value);
-  assert.equal(unk.value.nodesWritten, 0);
-  assert.ok(unk.value.problems.some((p) => p.message.includes("usage")));
-  assert.equal(((await ops.invoke("service.list", {})) as { items: unknown[] }).items.length, 0);
-  setCtx(docId, "allow");
+  assert.ok(unk.value && unk.value.nodesWritten === 0 && unk.value.problems.some((p) => p.message.includes("usage")));
+  assert.equal(await countServices(), 0);
+  st.sc = "allow";
   const ok = await runAgent();
-  assert.equal(ok.outcome, "committed");
-  assert.equal(ok.value?.nodesWritten, 1);
-  assert.equal(((await ops.invoke("service.list", {})) as { items: unknown[] }).items.length, 1);
+  assert.ok(ok.value);
+  assert.deepEqual([ok.outcome, ok.value.status, ok.value.nodesWritten], ["committed", "completed", 1]);
+  assert.equal(await countServices(), 1);
 }
-
-const waitAbort = (sig: AbortSignal): Promise<void> =>
-  sig.aborted
-    ? Promise.resolve()
-    : new Promise((resolve) => {
-        sig.addEventListener(
-          "abort",
-          () => {
-            resolve();
-          },
-          { once: true },
-        );
-      });
-
-function wrapAgentAfterValidate(
-  plugin: Plugin,
-  afterValidated: (sig: AbortSignal, intents: number) => Promise<void>,
-): Plugin {
-  return {
-    ...plugin,
-    setup: (ctx) =>
-      plugin.setup({
-        ...ctx,
-        provide(tok, val) {
-          if (tok !== fillAgent) return ctx.provide(tok, val);
-          const prod = val as FillAgentProducer;
-          const createSession: FillAgentProducer["createSession"] = async (input) => {
-            const sess = await prod.createSession(input);
-            return {
-              ...sess,
-              handlers: {
-                ...sess.handlers,
-                onText: async (text, sig) => {
-                  const reply = await sess.handlers.onText(text, sig);
-                  await afterValidated(sig, sess.finish().intents.length);
-                  return reply;
-                },
-              },
-            };
+const wrapAgent = (plugin: Plugin, after: (sig: AbortSignal, n: number) => void): Plugin => ({
+  ...plugin,
+  setup: (ctx) =>
+    plugin.setup({
+      ...ctx,
+      provide(tok, val) {
+        if (tok !== fillAgent) return ctx.provide(tok, val);
+        const prod = val as FillAgentProducer;
+        const createSession: FillAgentProducer["createSession"] = async (input) => {
+          const sess = await prod.createSession(input);
+          const onText = async (text: string, sig: AbortSignal) => {
+            const reply = await sess.handlers.onText(text, sig);
+            after(sig, sess.finish().intents.length);
+            return reply;
           };
-          return ctx.provide(tok, { ...prod, createSession } as typeof val);
-        },
-      }),
-  };
-}
-
-void test("post-citation revoke or timeout stops non-empty proposals before write, while control pass commits", async () => {
-  const fx = makeMdFixture();
-  let [docId, scenario, validated] = ["", "revoke" as GuardScenario, 0];
-  const ref: { host?: ReturnType<typeof makeKWithHost>["host"] } = {};
-  const afterValidated = async (sig: AbortSignal, intents: number) => {
+          return { ...sess, handlers: { ...sess.handlers, onText } };
+        };
+        return ctx.provide(tok, { ...prod, createSession } as typeof val);
+      },
+    }),
+});
+function makeGuardKernel(st: GuardState) {
+  const revokeAi = () => st.host?.update({ permissions: st.host.current().permissions.filter((p) => p !== "ai.use") });
+  const afterValidated = (sig: AbortSignal, intents: number) => {
     assert.equal(intents, 1);
-    validated += 1;
-    if (scenario === "revoke" && ref.host)
-      ref.host.update({ permissions: ref.host.current().permissions.filter((p) => p !== "ai.use") });
-    else if (scenario === "timeout") await waitAbort(sig);
+    st.validated += 1;
+    if (st.sc === "revoke") revokeAi();
+    else if (st.sc === "timeout") {
+      st.ac?.abort(new DOMException("Timed out", "TimeoutError"));
+      assert.equal(sig.aborted, true);
+    }
   };
-  const { kernel, host } = makeKWithHost(
+  return makeKWithHost(
     ({ input }) => {
       assert.equal(input.kind, "text");
       const usage =
-        scenario === "unknown" ? ({ kind: "unknown" } as const) : ({ kind: "reported", totalTokens: 15 } as const);
-      return Promise.resolve({ output: { kind: "text", text: makeProposal(serviceKindOf(input.text), docId) }, usage });
+        st.sc === "unknown" ? ({ kind: "unknown" } as const) : ({ kind: "reported", totalTokens: 15 } as const);
+      return Promise.resolve({
+        output: { kind: "text", text: makeProposal(serviceKindOf(input.text), st.docId) },
+        usage,
+      });
     },
-    {
-      policy: { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock", timeoutMs: 250 },
-      wrapAgent: (p) => wrapAgentAfterValidate(p, afterValidated),
-    },
+    { wrapAgent: (p) => wrapAgent(p, afterValidated) },
   );
-  ref.host = host;
+}
+void test("post-citation revoke or controlled timeout stops proposals before write, while control pass commits", async () => {
+  const [fx, st] = [makeMdFixture(), { docId: "", sc: "revoke" as GuardScenario, validated: 0 } as GuardState];
+  const { kernel, host } = makeGuardKernel(st);
+  st.host = host;
   await kernel.start();
   try {
-    await kernel.use(operations, (ops) =>
-      assertWriteGuards(
-        ops,
-        fx.dir,
-        host,
-        (id, sc) => ([docId, scenario] = [id, sc]),
-        () => validated,
-      ),
-    );
+    await kernel.use(operations, (ops) => assertWriteGuards(ops, fx.dir, st));
   } finally {
     await kernel.stop();
     fx.cleanup();
