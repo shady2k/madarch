@@ -21,16 +21,13 @@ interface SessionConfig {
   readonly instructions: string;
   readonly tools: readonly AiTool[];
 }
-
 function toMessage(input: AiTurnInput): ChatCompletionMessageParam {
   if (input.kind === "text") return { role: "user", content: input.text };
   return { role: "tool", tool_call_id: input.callId, content: JSON.stringify(input.value ?? null) };
 }
-
 const safeInt = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
-
-function parseUsage(raw: ChatCompletion["usage"]): AiUsage {
+function parseUsage(raw: ChatCompletion["usage"] | undefined): AiUsage {
   const totalTokens = safeInt(raw?.total_tokens);
   if (totalTokens === undefined) return { kind: "unknown" };
   const [inputTokens, outputTokens] = [safeInt(raw?.prompt_tokens), safeInt(raw?.completion_tokens)];
@@ -50,8 +47,10 @@ function parseToolArgs(raw: string, usage: AiUsage): unknown {
   }
 }
 
+const firstMessage = (completion: ChatCompletion) =>
+  Array.isArray(completion.choices) ? completion.choices[0]?.message : undefined;
 function parseOutput(completion: ChatCompletion, toInternal: ReadonlyMap<string, string>, usage: AiUsage) {
-  const msg = completion.choices[0]?.message;
+  const msg = firstMessage(completion);
   if (!msg) throw new AiError("provider_error", "Empty provider response", usage);
   const call = msg.tool_calls?.find((tc) => tc.type === "function");
   if (call) {
@@ -68,11 +67,11 @@ function parseOutput(completion: ChatCompletion, toInternal: ReadonlyMap<string,
   const text = typeof msg.content === "string" ? msg.content : "";
   return { output: { kind: "text" as const, text }, assistant: { role: "assistant" as const, content: text } };
 }
-function toProviderError(err: unknown, signal: AbortSignal): AiError {
+function toProviderError(err: unknown, signal: AbortSignal, usage: AiUsage = { kind: "unknown" }): AiError {
   if (err instanceof AiError) return err;
-  if (signal.aborted) return new AiError("cancelled", "OpenAI-compatible request cancelled", { kind: "unknown" });
+  if (signal.aborted) return new AiError("cancelled", "OpenAI-compatible request cancelled", usage);
   const msg = err instanceof Error ? err.message : "OpenAI-compatible request failed";
-  return new AiError("provider_error", msg, { kind: "unknown" });
+  return new AiError("provider_error", msg, usage);
 }
 type OpenAiState = {
   readonly client: OpenAI;
@@ -103,6 +102,7 @@ async function runOpenAiTurn(
       ZERO_USAGE,
     );
   st.messages.push(nextMsg);
+  let usage: AiUsage = { kind: "unknown" };
   try {
     const res = await st.client.chat.completions.create(
       {
@@ -113,12 +113,12 @@ async function runOpenAiTurn(
       },
       { signal },
     );
-    const usage = parseUsage(res.usage);
+    usage = parseUsage(res.usage);
     const { output, assistant } = parseOutput(res, st.toInternal, usage);
     st.messages.push(assistant);
     return { output, usage };
   } catch (err) {
-    throw toProviderError(err, signal);
+    throw toProviderError(err, signal, usage);
   }
 }
 

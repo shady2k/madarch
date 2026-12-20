@@ -37,6 +37,18 @@ SELECT workspace_id, enabled, profile_id, driver_id, max_turns, max_tokens, time
 FROM ai_workspace_policies
 WHERE workspace_id = $1`;
 
+export const UPSERT_POLICY = `
+INSERT INTO ai_workspace_policies (workspace_id, enabled, profile_id, driver_id, max_turns, max_tokens, timeout_ms, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+ON CONFLICT (workspace_id) DO UPDATE SET
+  enabled = EXCLUDED.enabled,
+  profile_id = EXCLUDED.profile_id,
+  driver_id = EXCLUDED.driver_id,
+  max_turns = EXCLUDED.max_turns,
+  max_tokens = EXCLUDED.max_tokens,
+  timeout_ms = EXCLUDED.timeout_ms,
+  updated_at = NOW()`;
+
 export const SELECT_RESERVATION = `
 SELECT reserved_tokens
 FROM ai_budget_reservations

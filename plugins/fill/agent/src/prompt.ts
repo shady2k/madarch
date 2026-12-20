@@ -81,17 +81,12 @@ const WORKFLOW_INDEX = `1. Read the inventory of accessible owner schemas and ob
 12. Submit up to ${String(MAX_PROPOSALS_PER_TURN)} proposals per turn (${String(MAX_PROPOSALS_TOTAL)} total) from the current source and revision.
 13. Report unresolved gaps as partial.`;
 
-function normalizeLanguage(raw: string): string {
-  const lang = raw.trim();
-  return /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(lang) ? lang : "en";
-}
-
 export function buildAgentTask(
   inventory: unknown,
   contentLanguage: string,
   toolDescriptions?: Readonly<Record<string, string>>,
 ): FillAgentTask {
-  const lang = normalizeLanguage(contentLanguage);
+  const lang = contentLanguage.trim() || "en";
   const languageRule =
     `Authoring language: write all authored text (titles, summaries, descriptions, rationales) in "${lang}". ` +
     "Preserve direct quotes, source code, file paths, and identifiers strictly verbatim without translating them.";

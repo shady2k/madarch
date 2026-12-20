@@ -24,7 +24,7 @@ export function buildAiWiring(host: Host, pgUrl: string | undefined, env: NodeJS
   const profiles = parseJsonArray(env.MADARCH_AI_PROFILES) as readonly OpenAiProfile[];
   const policies = parseJsonArray(env.MADARCH_AI_POLICIES) as readonly AiPolicy[];
   const isPg = Boolean(pgUrl);
-  const storePlugin = isPg ? createPostgresAiStorage() : createMemoryAiStorage(policies);
+  const storePlugin = isPg ? createPostgresAiStorage(policies) : createMemoryAiStorage(policies);
   const storeGrant = isPg
     ? { "ai-storage-postgres": { read: ["storage"], provide: [aiStore.name] } }
     : { "ai-storage-memory": { read: [], provide: [aiStore.name] } };

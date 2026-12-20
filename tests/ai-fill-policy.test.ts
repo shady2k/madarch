@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
+import type { FillAgentProducer } from "../packages/contracts/fill/src/index.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
-import { graphOperations } from "../plugins/data/graph-operations/src/index.ts";
+import { fillAgent } from "../plugins/fill/agent/src/index.ts";
 import { makeKWithHost, makeMdFixture } from "./fill-agent-fixture.ts";
 
 type Inv = { kinds: { kind: string; schema: { prefix?: string } }[] };
@@ -46,7 +47,7 @@ async function assertDefaultAndLanguage(
   },
 ) {
   await ops.invoke("workspace.create", { name: "Fill Space", id: "g-fill" });
-  await ops.invoke("workspace.update-settings", { contentLanguage: "ru" });
+  await ops.invoke("workspace.update-settings", { contentLanguage: "ru-u-nu-latn" });
   await seedAndFindDoc(ops, dir);
   assert.equal(state.calls, 0);
   const ag = (await ops.invoke("fill.run", {
@@ -60,7 +61,8 @@ async function assertDefaultAndLanguage(
   assert.ok(ag.value.problems.some((p) => p.message.includes("Invalid agent turn")));
   assert.ok(
     !state.inst.includes("Use the language of its sources") &&
-      state.inst.includes('"ru"') &&
+      state.inst.includes('"ru-u-nu-latn"') &&
+      !state.inst.includes('in "en"') &&
       state.inst.includes("strictly verbatim"),
   );
   assert.ok(state.inst.includes('"fact"') && state.inst.includes('"citation"') && state.inst.includes('"lineStart"'));
@@ -142,27 +144,46 @@ async function assertWriteGuards(
   assert.equal(((await ops.invoke("service.list", {})) as { items: unknown[] }).items.length, 1);
 }
 
-function wrapGraphText(plugin: Plugin, afterText: () => Promise<void>): Plugin {
+const waitAbort = (sig: AbortSignal): Promise<void> =>
+  sig.aborted
+    ? Promise.resolve()
+    : new Promise((resolve) => {
+        sig.addEventListener(
+          "abort",
+          () => {
+            resolve();
+          },
+          { once: true },
+        );
+      });
+
+function wrapAgentAfterValidate(
+  plugin: Plugin,
+  afterValidated: (sig: AbortSignal, intents: number) => Promise<void>,
+): Plugin {
   return {
     ...plugin,
     setup: (ctx) =>
       plugin.setup({
         ...ctx,
         provide(tok, val) {
-          if (tok !== graphOperations) return ctx.provide(tok, val);
-          const p = val as { operations: readonly { name: string; handler: (...a: unknown[]) => Promise<unknown> }[] };
-          const wrap = (op: (typeof p.operations)[number]) =>
-            op.name !== "graph.text"
-              ? op
-              : {
-                  ...op,
-                  handler: async (...a: unknown[]) => {
-                    const r = await op.handler(...a);
-                    await afterText();
-                    return r;
-                  },
-                };
-          return ctx.provide(tok, { ...p, operations: p.operations.map(wrap) } as typeof val);
+          if (tok !== fillAgent) return ctx.provide(tok, val);
+          const prod = val as FillAgentProducer;
+          const createSession: FillAgentProducer["createSession"] = async (input) => {
+            const sess = await prod.createSession(input);
+            return {
+              ...sess,
+              handlers: {
+                ...sess.handlers,
+                onText: async (text, sig) => {
+                  const reply = await sess.handlers.onText(text, sig);
+                  await afterValidated(sig, sess.finish().intents.length);
+                  return reply;
+                },
+              },
+            };
+          };
+          return ctx.provide(tok, { ...prod, createSession } as typeof val);
         },
       }),
   };
@@ -170,13 +191,14 @@ function wrapGraphText(plugin: Plugin, afterText: () => Promise<void>): Plugin {
 
 void test("post-citation revoke or timeout stops non-empty proposals before write, while control pass commits", async () => {
   const fx = makeMdFixture();
-  let [docId, scenario, citations] = ["", "revoke" as GuardScenario, 0];
+  let [docId, scenario, validated] = ["", "revoke" as GuardScenario, 0];
   const ref: { host?: ReturnType<typeof makeKWithHost>["host"] } = {};
-  const afterText = async () => {
-    citations += 1;
+  const afterValidated = async (sig: AbortSignal, intents: number) => {
+    assert.equal(intents, 1);
+    validated += 1;
     if (scenario === "revoke" && ref.host)
       ref.host.update({ permissions: ref.host.current().permissions.filter((p) => p !== "ai.use") });
-    else if (scenario === "timeout") await new Promise((r) => setTimeout(r, 60));
+    else if (scenario === "timeout") await waitAbort(sig);
   };
   const { kernel, host } = makeKWithHost(
     ({ input }) => {
@@ -186,8 +208,8 @@ void test("post-citation revoke or timeout stops non-empty proposals before writ
       return Promise.resolve({ output: { kind: "text", text: makeProposal(serviceKindOf(input.text), docId) }, usage });
     },
     {
-      policy: { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock", timeoutMs: 40 },
-      wrapGraph: (p) => wrapGraphText(p, afterText),
+      policy: { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock", timeoutMs: 250 },
+      wrapAgent: (p) => wrapAgentAfterValidate(p, afterValidated),
     },
   );
   ref.host = host;
@@ -199,7 +221,7 @@ void test("post-citation revoke or timeout stops non-empty proposals before writ
         fx.dir,
         host,
         (id, sc) => ([docId, scenario] = [id, sc]),
-        () => citations,
+        () => validated,
       ),
     );
   } finally {

@@ -171,7 +171,7 @@ type KOpts = {
   readonly permissions?: readonly string[];
   readonly policy?: AiPolicy;
   readonly workspaceStateFile?: string;
-  readonly wrapGraph?: (plugin: Plugin) => Plugin;
+  readonly wrapAgent?: (plugin: Plugin) => Plugin;
 };
 const DEFAULT_POLICY: AiPolicy = { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock" };
 const EMPTY_CATALOG = {
@@ -185,11 +185,11 @@ const makeWs = (file?: string) => {
   const providers = [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }];
   return { plugins: [ws.plugin], providers, has: true, lang: ws.contentLanguage };
 };
-const fillPlugins = (lang?: (ws: string) => string | undefined) => [
+const fillPlugins = (lang?: (ws: string) => string | undefined, wrapAgent?: (plugin: Plugin) => Plugin) => [
   createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
   createFillMarkdown({ kinds: MK }),
   createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
-  createFillAgent(),
+  wrapAgent ? wrapAgent(createFillAgent()) : createFillAgent(),
   createFill({
     resolveSource: resolveFixtureSource,
     producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
@@ -210,14 +210,14 @@ export function makeKWithHost(turnFn: MockTurnFn, opts?: KOpts) {
     plugins: [
       createMemoryGraphStorage(),
       createGraph(),
-      opts?.wrapGraph ? opts.wrapGraph(gOps) : gOps,
+      gOps,
       ...ws.plugins,
       ...act.map(([, , cr]) => cr({ resolveScope: scopeOf, now: NOW })),
       createOperations({ host, providers, allowRegistration: true }),
       createMemoryAiStorage([opts?.policy ?? DEFAULT_POLICY]),
       mockDriverPlugin(turnFn),
       createAiPlatform({ host, consumers: ["fill.agent"], driverIds: ["mock"] }),
-      ...fillPlugins(ws.lang),
+      ...fillPlugins(ws.lang, opts?.wrapAgent),
     ],
     grants: grantsOf(ws.has),
   });

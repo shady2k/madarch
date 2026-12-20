@@ -186,11 +186,26 @@ void test("openai-compatible driver requires verified tokenBound, maps tool name
   }
 });
 
-void test("openai-compatible driver rejects undeclared tool call while preserving usage", async () => {
-  const mockFetch = (() => Promise.resolve(toolReply("shell_exec", "{}", 20))) as unknown as typeof fetch;
+function makeMalformedFetch(): typeof fetch {
+  const replies = [
+    () => toolReply("shell_exec", "{}", 20),
+    () => jsonResp({ id: "cmpl-bad", usage: { prompt_tokens: 12, completion_tokens: 5, total_tokens: 17 } }),
+    () =>
+      jsonResp({
+        id: "cmpl-typeerr",
+        choices: [{ index: 0, message: { role: "assistant", tool_calls: [{ id: "c", type: "function" }] } }],
+        usage: { prompt_tokens: 11, completion_tokens: 8, total_tokens: 19 },
+      }),
+  ];
+  let step = 0;
+  const fallback = () => toolReply("shell_exec", "{}", 20);
+  return (() => Promise.resolve((replies[step++] ?? fallback)())) as unknown as typeof fetch;
+}
+
+void test("openai-compatible driver rejects undeclared tool call and malformed responses while preserving usage", async () => {
   const drvToken = aiProvider(DEFAULT_OPENAI_DRIVER_ID);
   const k = createKernel({
-    plugins: [createOpenAiCompatible({ profiles: [LOCAL_PROFILE], fetch: mockFetch })],
+    plugins: [createOpenAiCompatible({ profiles: [LOCAL_PROFILE], fetch: makeMalformedFetch() })],
     grants: { [`ai.${DEFAULT_OPENAI_DRIVER_ID}`]: { read: [], provide: [drvToken.name] } },
   });
   await k.start();
@@ -201,14 +216,16 @@ void test("openai-compatible driver rejects undeclared tool call while preservin
         new AbortController().signal,
       );
       try {
-        await assert.rejects(
-          () => s.turn({ kind: "text", text: "go" }, { maxTotalTokens: 500 }, new AbortController().signal),
-          (err: unknown) =>
-            err instanceof AiError &&
-            err.code === "provider_error" &&
-            err.usage?.kind === "reported" &&
-            err.usage.totalTokens === 20,
-        );
+        for (const expected of [20, 17, 19]) {
+          await assert.rejects(
+            () => s.turn({ kind: "text", text: "go" }, { maxTotalTokens: 500 }, new AbortController().signal),
+            (err: unknown) =>
+              err instanceof AiError &&
+              err.code === "provider_error" &&
+              err.usage?.kind === "reported" &&
+              err.usage.totalTokens === expected,
+          );
+        }
       } finally {
         await s.close();
       }

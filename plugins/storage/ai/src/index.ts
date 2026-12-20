@@ -15,9 +15,32 @@ export { createMemoryAiStorage } from "./memory.ts";
 const LOCK_NS = "madarch_ai";
 type Row = Readonly<Record<string, unknown>>;
 
-const optStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
+const optStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const optPos = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined;
+const nullable = <T>(v: T | undefined): T | null => (v === undefined ? null : v);
+
+function policyParams(p: AiPolicy): readonly unknown[] {
+  const ws = optStr(p.workspaceId);
+  if (!ws || typeof p.enabled !== "boolean") throw new Error("Invalid AI policy");
+  return [
+    ws,
+    p.enabled,
+    nullable(optStr(p.profileId)),
+    nullable(optStr(p.driverId)),
+    nullable(optPos(p.maxTurns)),
+    nullable(optPos(p.maxTokens)),
+    nullable(optPos(p.timeoutMs)),
+  ];
+}
+
+async function syncPolicies(svc: Storage, policies: readonly AiPolicy[]): Promise<void> {
+  if (policies.length === 0) return;
+  const res = await svc.transaction(AbortSignal.timeout(5_000), async (tx) => {
+    for (const p of policies) await tx.query(SQL.UPSERT_POLICY, policyParams(p));
+  });
+  if (res.outcome !== "committed") throw new Error("AI policy sync failed");
+}
 
 function toPolicy(row: Row): AiPolicy {
   if (typeof row.workspace_id !== "string" || typeof row.enabled !== "boolean") {
@@ -94,7 +117,7 @@ function createPgAiStore(svc: Storage): AiStore {
   };
 }
 
-export function createPostgresAiStorage(): Plugin {
+export function createPostgresAiStorage(policies: readonly AiPolicy[] = []): Plugin {
   return {
     manifest: { id: "ai-storage-postgres", requires: [storage.name], provides: [aiStore.name] },
     async setup(ctx) {
@@ -110,6 +133,7 @@ export function createPostgresAiStorage(): Plugin {
         if (error instanceof MigrationChecksumMismatchError) throw error;
         throw new Error("AI storage migration failed", { cause: error });
       }
+      await syncPolicies(svc, policies);
       ctx.provide(aiStore, createPgAiStore(svc));
     },
   };

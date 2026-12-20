@@ -2,7 +2,7 @@
 
 Agent gap fill runs through the shared AI platform (`@madarch/contract-ai`, `plugins/platform/ai`, `plugins/storage/ai`, and an installed driver such as `plugins/ai/openai-compatible`).
 
-By default, `fill.plan` and `fill.run` without an explicit `producers` list select only `deterministic` producers. To run the agent gap filler, pass `producers: ["agent"]` explicitly, grant the `ai.use` permission, and enable an active workspace AI profile in `ai.store`. Without an active workspace profile, AI stays disabled with zero provider calls and zero fallback between drivers.
+By default, `fill.plan` and `fill.run` without an explicit `producers` list select only `deterministic` producers. To run the agent gap filler, pass `producers: ["agent"]` explicitly, grant the `ai.use` permission, configure driver profiles via `MADARCH_AI_PROFILES`, and enable an active workspace AI policy via `MADARCH_AI_POLICIES` (synced into `ai.store` for both in-memory and PostgreSQL storage). Without an active workspace profile, AI stays disabled with zero provider calls and zero fallback between drivers.
 
 The `plugins/fill/agent` extractor has no direct AI token and no `operations.invoke` access. It prepares the task instructions (always in English, with authored prose directed to the workspace `contentLanguage` while keeping direct quotes, source code, file paths, and identifiers verbatim) and validates model proposals and deterministic citations. The trusted `plugins/platform/fill` orchestrator opens the `aiFor("fill.agent")` session, executes scoped graph read tool calls (`graph.schema`, `graph.search`, `graph.show`, `graph.text`), verifies citations, and writes accepted intents under a single shared cancellation/deadline signal.
 
