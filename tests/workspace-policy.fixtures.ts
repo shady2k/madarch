@@ -23,6 +23,7 @@ export function runWorkspacePolicyFixtures(): void {
     ['type Store = import("../../workspace/src/store.ts").WorkspaceStore;', "workspace/store-boundary"],
     ['const patch = (store) => store["updatePlugins"]("a", {});', "workspace/store-boundary"],
     ['const enable = (ops) => ops.invoke("workspace.update-plugins", {});', "workspace/marketplace-write"],
+    ['const settings = (ops) => ops.invoke("workspace.update-settings", {});', "workspace/marketplace-write"],
   ];
   for (const [code, rule] of examples) {
     if (!code || !rule) throw new Error("Invalid workspace fixture");
@@ -31,7 +32,7 @@ export function runWorkspacePolicyFixtures(): void {
     });
   }
   runAppAndTemplateFixtures();
-  console.log("11 workspace policy fixtures passed");
+  console.log("12 workspace policy fixtures passed");
 }
 
 function runAppAndTemplateFixtures(): void {

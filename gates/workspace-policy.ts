@@ -69,6 +69,7 @@ const marketplaceWrites = new Set([
   "workspaces.json",
   "onEnable",
   "workspace.update-plugins",
+  "workspace.update-settings",
   "workspace.create",
   "workspace.open",
 ]);

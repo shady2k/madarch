@@ -133,7 +133,7 @@ async function seedGraph(call: Call) {
   const cmp = idOf(
     await call("component.create", { requestId: "cm", title: "C", name: "c", componentKind: "plugin", ownerId: svc }),
   );
-  const ms = idOf(await call("milestone.create", { requestId: "ms", name: "M1" }));
+  const ms = idOf(await call("milestone.create", { requestId: "ms", identifier: "MS-1", name: "M1" }));
   const ln = (p: string, r: string, f: string, t: string, u = false) =>
     call(`${p}.relation.${u ? "unlink" : "link"}`, {
       requestId: `${r}-${f}-${t}-${u ? "u" : "l"}`,

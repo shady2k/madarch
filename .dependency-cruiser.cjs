@@ -15,7 +15,7 @@ const OP = C("operations");
 const AI = C("ai");
 const GR = C("graph");
 const RN = C("renderer");
-const UI = C("ui");
+const UI = C("(ui|i18n)");
 const noDep = (n, allow, dep) =>
   err(n, { path: "^(packages|plugins|apps)/", pathNot: allow }, { path: `${NM}${dep}($|/)` });
 const platOps = (name, bi) =>
@@ -27,7 +27,7 @@ const APP_OK = [
   "packages/kernel/src/bootstrap\\.ts$",
   API,
   C("(renderer|ai)"),
-  "plugins/(storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(operations|workspace|marketplace|fill|telemetry|ai)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
+  "plugins/(storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|telemetry|ai)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
 module.exports = {
@@ -56,7 +56,7 @@ module.exports = {
     dag("kernel-dag-lifecycle", "lifecycle", "(composition|capabilities|observability|tracing)"),
     dag("kernel-dag-supervisor", "supervisor", "(lifecycle|health|observability)"),
     dag("kernel-dag-activation", "activation", "(lifecycle|health|observability|tracing)"),
-    pb("graph-query-boundary", "packages/graph-query", `${C("(graph|operations)")}|${NM}zod($|/)`),
+    pb("graph-query-boundary", "packages/graph-query", `${C("(graph|operations|i18n)")}|${NM}zod($|/)`),
     err("plugins-isolated", { path: "^plugins/([^/]+/[^/]+)/" }, { path: "^(packages/kernel/|apps/|plugins/(?!$1/))" }),
     pb("plugin-postgres-boundary", "plugins/storage/postgres", `${API}|${C("storage")}|${NM}pg($|/)`),
     pb("plugin-graph-storage-boundary", "plugins/storage/graph", `${API}|${C("(storage|graph)")}`),
@@ -68,7 +68,7 @@ module.exports = {
     pb(
       "plugin-graph-operations-boundary",
       "plugins/data/graph-operations",
-      `${API}|${C("(graph|operations)")}|packages/graph-query/src/index\\.ts$|${NM}zod($|/)`,
+      `${API}|${C("(graph|operations|i18n)")}|packages/graph-query/src/index\\.ts$|${NM}zod($|/)`,
     ),
     pb("plugin-telemetry-boundary", TELEMETRY, API),
     err("plugin-telemetry-sdk-type-only", { path: `^${TELEMETRY}/` }, runtimeSdk),
@@ -85,18 +85,18 @@ module.exports = {
     b(
       "plugin-entity-boundary",
       "^plugins/entity/([^/]+)/",
-      `^(${own("plugins/entity/$1")}|${API}|packages/entity-runtime/src/index\\.ts$|${C("(graph|operations)")})`,
+      `^(${own("plugins/entity/$1")}|${API}|packages/entity-runtime/src/index\\.ts$|${C("(graph|operations|i18n)")})`,
     ),
     pb("plugin-mcp-boundary", "plugins/interface/mcp", `${API}|${OP}`),
     b(
       "plugin-preset-boundary",
       "^plugins/preset/([^/]+)/",
-      `^(${own("plugins/preset/$1")}|${API}|${C("(graph|operations)")})`,
+      `^(${own("plugins/preset/$1")}|${API}|${C("(graph|operations|i18n)")})`,
     ),
     pb(
       "web-boundary",
       "plugins/interface/web",
-      `${API}|${C("(operations|ui)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,
+      `${API}|${C("(operations|ui|i18n)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,
     ),
     b(
       "ui-view-boundary",

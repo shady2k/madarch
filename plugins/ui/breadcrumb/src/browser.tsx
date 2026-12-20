@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { Fragment, type ReactElement } from "react";
 import { hashHref, record, type UiReactComponentProps } from "@madarch/contract-ui";
 
@@ -20,7 +21,10 @@ export default function BreadcrumbComponent({ context }: UiReactComponentProps):
   if (!items.length) return null;
 
   return (
-    <nav aria-label="Breadcrumb" className="ui-breadcrumb flex flex-wrap items-center gap-1.5 text-small text-muted">
+    <nav
+      aria-label={t("breadcrumb")}
+      className="ui-breadcrumb flex flex-wrap items-center gap-1.5 text-small text-muted"
+    >
       {items.map((item, idx) => {
         const isLast = idx === items.length - 1;
         return (

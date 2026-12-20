@@ -1,3 +1,5 @@
+import { enumLabel } from "@madarch/contract-i18n";
+import { t } from "./messages.ts";
 import { useMemo, type ReactElement } from "react";
 import {
   cn,
@@ -49,7 +51,7 @@ function readConfig(context: UiReactComponentProps["context"]): TableConfig {
     rows,
     ...optField("operation", props?.operation),
     ...optField("idField", props?.idField),
-    emptyMessage: optStr(props?.emptyMessage) ?? "No matching records.",
+    emptyMessage: optStr(props?.emptyMessage) ?? t("no-matching-records"),
   };
 }
 
@@ -63,9 +65,7 @@ function badgeVariant(value: string): UiBadgeVariant {
 }
 
 function cellVisibility(column: string, colIdx: number): string {
-  const key = column.toLowerCase();
-  if (colIdx === 0 || MOBILE_KEEP.has(key)) return "";
-  return "hidden md:table-cell";
+  return colIdx === 0 || MOBILE_KEEP.has(column.toLowerCase()) ? "" : "hidden md:table-cell";
 }
 
 interface TableCellProps {
@@ -76,6 +76,11 @@ interface TableCellProps {
   readonly row: Record<string, unknown>;
   readonly operation?: string;
   readonly idField?: string;
+}
+
+function displayValue(context: UiComponentContext, operation: string | undefined, label: string): string {
+  const descriptor = context.operations.find(({ name }) => name === operation);
+  return descriptor ? enumLabel(descriptor.owner, descriptor.collection?.locales, label) : label;
 }
 
 function TableCellValue(p: TableCellProps): ReactElement | string {
@@ -96,7 +101,7 @@ function TableCellValue(p: TableCellProps): ReactElement | string {
     const Badge = context.component<UiBadgeProps>("ui.badge");
     return (
       <Badge variant={badgeVariant(label)} status>
-        {label}
+        {displayValue(context, operation, label)}
       </Badge>
     );
   }
@@ -168,7 +173,7 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
           </tbody>
         </table>
       </div>
-      <span className="text-meta text-muted">{`${String(rows.length)} records`}</span>
+      <span className="text-meta text-muted">{t("records", { count: rows.length })}</span>
     </div>
   );
 }

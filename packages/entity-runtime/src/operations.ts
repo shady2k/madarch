@@ -1,6 +1,6 @@
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import { apply, checkAccess, load, readByIds, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
-import { entityId } from "./identity.ts";
+import { preparePatch, resolveWithLegacy } from "./legacy-key.ts";
 import { relationOpHandler, touching } from "./relations.ts";
 import * as S from "./schema.ts";
 import { writeHandler } from "./writes.ts";
@@ -44,9 +44,7 @@ const resolve =
   async (i, a) => {
     const ro = ownerOf(s, i["ownerId"]);
     if (s.keyEdge && !s.keyEdge.optional && ro === undefined) return null;
-    const id = await entityId(s.prefix, [...s.key.map((k) => S.string(i[k])), ro ?? null]);
-    const entity = typeNode(await readByIds(rt.graph, a.scope, [`node:${id}`], a.signal), s, id);
-    return entity ? { entity } : null;
+    return resolveWithLegacy(rt, a, s, i, ro);
   };
 const update =
   (rt: Runtime, s: S.EntitySchema): Direct =>
@@ -55,8 +53,9 @@ const update =
     const cur = typeNode(await readByIds(rt.graph, a.scope, [`node:${id}`], a.signal), s, id);
     if (!cur) throw new Error("Entity not found");
     const { fields, prov } = S.splitProvenance(S.record(i["patch"]), s);
+    const patched = s.legacyKey ? await preparePatch(rt, a, s, cur, fields) : S.validateFields(s, fields, true);
     const meta = { updatedAt: rt.now(), updatedBy: c.principal.id, version: Number(cur["version"]) + 1 };
-    const next: typeof cur = { ...cur, ...S.validateFields(s, fields, true), ...prov, ...meta };
+    const next: typeof cur = { ...cur, ...patched, ...prov, ...meta };
     const entity = { ...next, title: S.string(next[s.titleField]) };
     return apply(rt.graph, a, S.string(i["requestId"]), [{ kind: "node", value: entity }], { entity });
   };
@@ -72,16 +71,15 @@ const get =
 export function operationsFor(rt: Runtime, s: S.EntitySchema, qs: Readonly<Record<string, EntityQuery>>) {
   const d1 = { operation: `${s.prefix}.get`, idField: "id", inputField: "id", entityField: "entity" };
   const detail = { ...d1, titleField: "title", outgoingField: "outgoing", incomingField: "incoming" };
-  const collection = { space: "Entities", label: s.menu, columns: [s.titleField], detail };
-  const schemaOp: OperationSpec = {
-    name: `${s.prefix}.schema`,
-    description: `Describe ${s.prefix}`,
-    permission: `${s.prefix}.read`,
-    entityKind: s.kind,
-    mode: "read",
-    inputSchema: { parse: (r) => S.record(r ?? {}) },
-    handler: () => Promise.resolve(S.schemaView(s)),
+  const collection = {
+    space: s.locales?.en?.space ?? "Entities",
+    label: s.menu,
+    columns: [s.titleField],
+    detail,
+    ...(s.locales ? { locales: s.locales } : {}),
   };
+  const describe = () => Promise.resolve(S.schemaView(s));
+  const schemaOp = { ...op(rt, s, "schema", "read", describe), description: `Describe ${s.prefix}`, handler: describe };
   const rel = (on: boolean) =>
     op(rt, s, on ? "relation.link" : "relation.unlink", "write", (i, _a, c) => relationOpHandler(rt, s, on)(i, c));
   const extra = Object.entries(qs).map(([n, q]) => full(rt, s, n, (i, sn) => q(sn, S.string(i["id"]))));

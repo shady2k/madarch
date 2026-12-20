@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { Fragment, type ReactElement } from "react";
 import { cn, record, type UiReactComponentProps } from "@madarch/contract-ui";
 import { allocateStackedPercents, widthClass, widthClassForPercent } from "./widths.ts";
@@ -129,10 +130,10 @@ const strProp = (props: UiReactComponentProps["context"]["props"], key: string, 
   typeof props?.[key] === "string" ? props[key] : fb;
 
 export default function ChartsComponent({ context }: UiReactComponentProps): ReactElement {
-  const title = strProp(context.props, "title", "Chart");
+  const title = strProp(context.props, "title", t("chart"));
   const kind = strProp(context.props, "kind", "bar");
   const rows = parseRows(context.props?.rows ?? context.data);
-  if (!rows.length) return <p className="m-0 text-small text-muted">No chart data available.</p>;
+  if (!rows.length) return <p className="m-0 text-small text-muted">{t("no-chart-data-available")}</p>;
   const max = rows.reduce((top, row) => Math.max(top, row.value), 0);
 
   return (

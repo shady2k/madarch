@@ -1,40 +1,48 @@
+import { enumLabel } from "@madarch/contract-i18n";
+import { t } from "./messages.ts";
 import type { ReactElement } from "react";
 import type { UiChoiceMenuProps, UiComponentContext, UiInputProps, UiTextareaProps } from "@madarch/contract-ui";
 import type { EditableField } from "./schema-edit.ts";
 
-const BOOL_OPTS = [
+const boolOptions = () => [
   { value: "", label: "—" },
-  { value: "true", label: "true" },
-  { value: "false", label: "false" },
+  { value: "true", label: t("yes") },
+  { value: "false", label: t("no") },
 ];
 
 function ChoiceControl({
   context,
+  prefix,
   field,
   value,
   onChange,
 }: {
   readonly context: UiComponentContext;
+  readonly prefix: string;
   readonly field: EditableField;
   readonly value: string;
   readonly onChange: (next: string) => void;
 }): ReactElement {
   const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
-  const options = field.kind === "boolean" ? BOOL_OPTS : (field.values ?? []).map((v) => ({ value: v, label: v }));
+  const descriptor = context.operations.find(({ name }) => name === `${prefix}.list`);
+  const label = (item: string) => enumLabel(descriptor?.owner ?? prefix, descriptor?.collection?.locales, item);
+  const options =
+    field.kind === "boolean" ? boolOptions() : (field.values ?? []).map((v) => ({ value: v, label: label(v) }));
   const selected = field.kind === "boolean" ? value : value || (options[0]?.value ?? "");
   return <ChoiceMenu label={field.name} value={selected} options={options} onChange={onChange} />;
 }
 
 interface EditControlProps {
   readonly context: UiComponentContext;
+  readonly prefix: string;
   readonly field: EditableField;
   readonly value: string;
   readonly onChange: (next: string) => void;
 }
 
-export function EditControl({ context, field, value, onChange }: EditControlProps): ReactElement {
+export function EditControl({ context, prefix, field, value, onChange }: EditControlProps): ReactElement {
   if (field.kind === "boolean" || (field.kind === "enum" && field.values?.length)) {
-    return <ChoiceControl context={context} field={field} value={value} onChange={onChange} />;
+    return <ChoiceControl context={context} prefix={prefix} field={field} value={value} onChange={onChange} />;
   }
   const handle = (e: { readonly target: { readonly value: string } }) => {
     onChange(e.target.value);

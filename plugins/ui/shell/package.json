@@ -8,7 +8,8 @@
   },
   "dependencies": {
     "@madarch/contract-ui": "workspace:*",
-    "react": "19.3.0"
+    "react": "19.3.0",
+    "@madarch/contract-i18n": "workspace:*"
   },
   "madarch": {
     "id": "ui-shell"

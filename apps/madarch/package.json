@@ -90,6 +90,8 @@
     "@madarch/contract-ai": "workspace:*",
     "@madarch/plugin-ai": "workspace:*",
     "@madarch/plugin-ai-storage": "workspace:*",
-    "@madarch/plugin-ai-openai-compatible": "workspace:*"
+    "@madarch/plugin-ai-openai-compatible": "workspace:*",
+    "@madarch/plugin-i18n": "workspace:*",
+    "@madarch/plugin-language-switcher": "workspace:*"
   }
 }

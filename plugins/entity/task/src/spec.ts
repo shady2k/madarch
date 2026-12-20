@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import type { OperationSchema } from "@madarch/contract-operations";
 import { resolveExternalKey } from "./external-key.ts";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
@@ -61,7 +62,7 @@ export const TASK_TYPE_RULE = Object.freeze({
   pluginId: "system.entity.task",
   entityType: "task",
   kind: "work.task",
-  title: "Task",
+  title: t("title"),
   owner: "task",
   prefix: "task",
   idField: "id",

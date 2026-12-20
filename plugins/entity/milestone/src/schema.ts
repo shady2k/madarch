@@ -1,11 +1,16 @@
+import { locales, t } from "./messages.ts";
 export const schema = {
   prefix: "milestone",
   catalogId: "local.milestone",
   kind: "milestone",
-  title: "Milestone",
-  menu: "Milestones",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
   titleField: "name",
   fields: {
+    identifier: {
+      type: "text",
+    },
     name: {
       type: "text",
     },
@@ -22,7 +27,8 @@ export const schema = {
       nullable: true,
     },
   },
-  key: ["name"],
+  key: ["identifier"],
+  legacyKey: ["name"],
   relations: {
     out: ["work-executor", "parent", "blocks", "hasPart", "work.depends-on"],
     in: [

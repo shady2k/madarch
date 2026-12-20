@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useMemo, type ReactElement } from "react";
 import { record, text, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
 import { SlotHost } from "./slot-host.tsx";
@@ -22,34 +23,35 @@ function groupByRelation(items: readonly unknown[]): readonly (readonly [string,
 export function EntityOverviewCard({
   context,
   entity,
+  status,
   outgoing,
   incoming,
 }: {
   readonly context: UiComponentContext;
   readonly entity: Readonly<Record<string, unknown>>;
+  readonly status: string | undefined;
   readonly outgoing: unknown;
   readonly incoming: unknown;
 }): ReactElement | null {
   const criterion = nonEmpty(entity.criterion);
   const targetDate = nonEmpty(entity.target_date);
-  const status = nonEmpty(entity.status);
   const outList = asList(outgoing);
   const inList = asList(incoming);
   const hasContent = Boolean(criterion || targetDate || outList.length || inList.length);
   const node = useMemo<UiComponentNode>(() => {
     const groups = groupByRelation([...outList, ...inList]);
     const badges = [
-      `Входящие: ${String(inList.length)}`,
-      `Исходящие: ${String(outList.length)}`,
+      t("incoming-count", { total: inList.length }),
+      t("outgoing-count", { total: outList.length }),
       ...groups.map(([rel, count]) => `${rel}: ${String(count)}`),
     ];
     return {
       componentId: "ui.card",
       instanceId: "object-overview",
       props: {
-        title: "Обзор",
+        title: t("overview"),
         ...(status ? { badge: status } : {}),
-        ...(targetDate ? { meta: `Срок: ${targetDate}` } : {}),
+        ...(targetDate ? { meta: t("due-date", { date: targetDate }) } : {}),
         ...(criterion ? { description: text(criterion) } : {}),
         badges,
       },

@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useMemo, type ReactElement } from "react";
 import {
   record,
@@ -114,13 +115,13 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
     () => ({
       componentId: "ui.breadcrumb",
       instanceId: `object-crumb-${operation}`,
-      props: { items: [{ label: "Главная", href: "#" }, { label, path: ["collection", operation] }, { label: title }] },
+      props: { items: [{ label: t("home"), href: "#" }, { label, path: ["collection", operation] }, { label: title }] },
     }),
     [operation, label, title],
   );
   const actions = canEdit ? (
     <Button type="button" variant="outline" size="default" onClick={onToggleEdit}>
-      {editing ? "Скрыть редактор" : "Редактировать"}
+      {editing ? t("hide-editor") : t("edit")}
     </Button>
   ) : undefined;
   return (

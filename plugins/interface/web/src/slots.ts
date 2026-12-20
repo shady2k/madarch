@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type {
   Renderer,
@@ -109,7 +110,7 @@ async function resolveRoute(
   env: ComposeEnv,
 ): Promise<HTMLElement> {
   const matched = await resolveRouteEntry(pages, parts, env);
-  return matched ? renderPage(matched, env) : alert("Page unavailable.");
+  return matched ? renderPage(matched, env) : alert(t("page-unavailable"));
 }
 
 function collectRegistry(contributions: readonly BrowserContribution[]) {

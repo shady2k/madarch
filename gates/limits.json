@@ -11,7 +11,7 @@
     "packages/contracts/graph": 180,
     "packages/contracts/operations": 100,
     "packages/contracts/renderer": 180,
-    "packages/entity-runtime": 650,
+    "packages/entity-runtime": 751,
     "packages/graph-query": 360,
     "plugins/storage/postgres": 450,
     "plugins/data/graph": 180,
@@ -42,7 +42,10 @@
     "plugins/fill/db-schema": 460,
     "plugins/fill/agent": 520,
     "plugins/renderer/registry": 100,
-    "plugins/storage/graph-memory": 180
+    "plugins/storage/graph-memory": 180,
+    "packages/contracts/i18n": 70,
+    "plugins/platform/i18n": 130,
+    "plugins/ui/language-switcher": 80
   },
   "kernelFileLimits": {
     "bootstrap.ts": 80,
@@ -151,6 +154,8 @@
     "plugins/fill/db-schema": [],
     "plugins/fill/agent": [],
     "plugins/renderer/registry": [],
-    "plugins/storage/graph-memory": []
+    "plugins/storage/graph-memory": [],
+    "plugins/platform/i18n": ["i18next@25.8.18"],
+    "plugins/ui/language-switcher": ["react@19.3.0"]
   }
 }

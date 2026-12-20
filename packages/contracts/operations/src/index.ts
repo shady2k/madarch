@@ -19,6 +19,7 @@ export interface OperationSchema {
 interface CollectionPresentation {
   readonly space: string;
   readonly label: string;
+  readonly locales?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly columns: readonly string[];
   readonly detail?: {
     readonly operation: string;

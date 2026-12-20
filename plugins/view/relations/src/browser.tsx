@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useEffect, useMemo, useRef, type ReactElement } from "react";
 import {
   hashHref,
@@ -65,7 +66,7 @@ function RelationGroup({
     return {
       componentId: "ui.card",
       instanceId: `relations-${id}`,
-      props: { title: label, items: entries.map(toCardItem), emptyMessage: "No links." },
+      props: { title: label, items: entries.map(toCardItem), emptyMessage: t("no-links") },
     };
   }, [id, label, references]);
   return <CardSlot context={context} node={node} />;
@@ -73,10 +74,15 @@ function RelationGroup({
 
 export default function RelationsView({ context }: UiReactComponentProps): ReactElement {
   return (
-    <aside aria-label="Relations" className="ui-relations-view">
+    <aside aria-label={t("relations")} className="ui-relations-view">
       <div className="flex flex-col gap-3">
-        <RelationGroup context={context} id="outgoing" label="Outgoing links" references={context.props?.outgoing} />
-        <RelationGroup context={context} id="incoming" label="Backlinks" references={context.props?.incoming} />
+        <RelationGroup
+          context={context}
+          id="outgoing"
+          label={t("outgoing-links")}
+          references={context.props?.outgoing}
+        />
+        <RelationGroup context={context} id="incoming" label={t("backlinks")} references={context.props?.incoming} />
       </div>
     </aside>
   );

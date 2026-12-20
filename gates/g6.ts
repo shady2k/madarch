@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { isLocaleDictionary, LOCALE_FILE } from "./locale-format.ts";
 import * as P from "./policy.ts";
 import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
@@ -75,16 +76,21 @@ function checkSizes(root: string, lim: Limits, out: Violation[]): void {
   for (const f of S.walkFiles(root)) recordFileSize(root, f, lim, pkgTot, out);
   checkPackageTotals(pkgTot, lim, out);
 }
-const isAllowedProductFormat = (f: string): boolean =>
-  path.basename(f) === "package.json" ||
-  S.STRICT_EXTS.has(path.extname(f)) ||
-  isPgSql(f) ||
-  isThemeCss(f) ||
-  isThemeFontAsset(f);
+function isAllowedProductFormat(root: string, f: string): boolean {
+  const tag = LOCALE_FILE.exec(f)?.[1];
+  if (tag !== undefined) return isLocaleDictionary(root, f, tag);
+  return (
+    path.basename(f) === "package.json" ||
+    S.STRICT_EXTS.has(path.extname(f)) ||
+    isPgSql(f) ||
+    isThemeCss(f) ||
+    isThemeFontAsset(f)
+  );
+}
 
 function checkProductFormats(root: string, out: Violation[]): void {
   for (const f of S.walkFiles(root)) {
-    if (!PROD_DIR_RE.test(f) || isAllowedProductFormat(f)) continue;
+    if (!PROD_DIR_RE.test(f) || isAllowedProductFormat(root, f)) continue;
     S.add(out, "G6/unsupported-format", f, 1, path.extname(f) || path.basename(f));
   }
 }
@@ -157,7 +163,7 @@ export function runG6(root: string, baseRef?: string | null): Violation[] {
   checkSizes(root, lim, out);
   checkProductFormats(root, out);
   for (const f of S.walkFiles(root, new Set([".json"]))) {
-    if (path.basename(f) === "package.json") checkPkgDeps(root, f, lim.depWhitelist, out);
+    if (path.basename(f) === "package.json" && !LOCALE_FILE.test(f)) checkPkgDeps(root, f, lim.depWhitelist, out);
   }
   if (baseRef === undefined) S.add(out, "G6/missing-base-ref", "git-diff", 1, "Explicit base ref required");
   else if (baseRef !== null) out.push(...checkDiffBudget(root, baseRef, lim));

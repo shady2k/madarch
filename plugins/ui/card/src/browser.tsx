@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useEffect, useRef, type ReactElement } from "react";
 import { cn, type UiBadgeProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { readCardProps, type CardBadgeItem, type CardListItem, type CardProps } from "./card-props.ts";
@@ -73,7 +74,7 @@ function CardItems({
   readonly emptyMessage?: string;
 }): ReactElement {
   if (!items.length) {
-    return <p className="m-0 text-small text-muted">{emptyMessage ?? "Нет записей."}</p>;
+    return <p className="m-0 text-small text-muted">{emptyMessage ?? t("no-records")}</p>;
   }
   const Badge = context.component<UiBadgeProps>("ui.badge");
   return (

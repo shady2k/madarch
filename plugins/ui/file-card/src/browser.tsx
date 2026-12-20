@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { Fragment, type ReactElement } from "react";
 import { record, type UiBadgeProps, type UiReactComponentProps } from "@madarch/contract-ui";
 
@@ -9,7 +10,7 @@ function readFileProps(context: UiReactComponentProps["context"]) {
   const pick = (key: string) => str(props?.[key]) ?? str(data?.[key]);
   const rawContent = props?.content ?? data?.content;
   return {
-    path: pick("path") ?? "unknown",
+    path: pick("path") ?? t("unknown"),
     language: pick("language"),
     lineRange: pick("lines"),
     content: typeof rawContent === "string" ? rawContent : undefined,

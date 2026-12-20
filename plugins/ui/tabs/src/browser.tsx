@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useRef, useState, type MouseEvent, type ReactElement } from "react";
 import { cn, hashHref, record, route, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 
@@ -37,8 +38,8 @@ function tabsFromOperations(ctx: UiComponentContext): TabItem[] {
   });
   if (ctx.props?.includeSystem === true) {
     return [
-      { id: "operations", label: "Operations", path: ["operations"] },
-      { id: "plugins", label: "Plugins", path: ["plugins"] },
+      { id: "operations", label: t("operations"), path: ["operations"] },
+      { id: "plugins", label: t("plugins"), path: ["plugins"] },
       ...ops,
     ];
   }
@@ -106,7 +107,7 @@ export default function TabsComponent({ context }: UiReactComponentProps): React
   const tabs = resolveTabs(context);
   const [active, setActive] = useState(() => initialActiveId(context, tabs));
   const navRef = useRef<HTMLElement>(null);
-  const label = nonEmpty(context.props?.label) ?? "Workspace tabs";
+  const label = nonEmpty(context.props?.label) ?? t("workspace-tabs");
 
   const handleSelect = (tab: TabItem) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (!tab.path && !tab.href) event.preventDefault();

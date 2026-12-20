@@ -1,9 +1,11 @@
+import { locales, t } from "./messages.ts";
 export const schema = {
   prefix: "requirement",
   catalogId: "iso29148.requirement",
   kind: "doc.requirement",
-  title: "Requirement",
-  menu: "Requirements",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
   titleField: "statement",
   fields: {
     identifier: {

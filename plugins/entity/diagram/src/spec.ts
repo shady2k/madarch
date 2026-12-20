@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { countActiveRelations } from "@madarch/entity-runtime";
 import type { OperationSchema } from "@madarch/contract-operations";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
@@ -32,7 +33,7 @@ export const DIAGRAM_TYPE_RULE = Object.freeze({
   pluginId: "system.entity.diagram",
   entityType: "diagram",
   kind: "doc.diagram",
-  title: "Diagram",
+  title: t("title"),
   owner: "diagram",
   prefix: "diagram",
   sourceField: "content",

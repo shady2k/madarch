@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { countActiveRelations } from "@madarch/entity-runtime";
 import type { OperationSchema } from "@madarch/contract-operations";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
@@ -43,7 +44,7 @@ export const COMPONENT_TYPE_RULE = Object.freeze({
   pluginId: "system.entity.component",
   entityType: "component",
   kind: "c4.component",
-  title: "Component",
+  title: t("title"),
   owner: "component",
   prefix: "component",
   fields: [...FIELDS, "name"],
@@ -51,7 +52,7 @@ export const COMPONENT_TYPE_RULE = Object.freeze({
   key: ["name"],
   keyEdge: COMPONENT_SERVICE_KEY,
   content: { field: "body", format: "markdown" },
-  navigation: { label: "Components", collection: "component" },
+  navigation: { label: t("label"), collection: "component" },
   componentKinds: COMPONENT_KINDS,
   statuses: COMPONENT_STATUSES,
   relationTypes: RELATION_TYPES,

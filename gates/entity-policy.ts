@@ -138,3 +138,7 @@ export const NODE_BUILTIN_DIRS = new Set([
 export const WEB_NPM = { react: "19.3.0", "react-dom": "19.3.0", tailwindcss: "4.3.3" };
 
 export const NODE_BUILTINS = new Set(["node:fs", "node:path", "node:os", "node:child_process", "node:url"]);
+
+export const DW_S =
+  "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";
+export const PM_S = "PRODUCT_MANAGEMENT_PRESET,productManagement,createProductManagement";

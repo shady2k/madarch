@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 
 export const collectionUi: UiToken = { name: "view.collection", version: "1.0.0" };
@@ -16,7 +17,7 @@ export function createCollection() {
       pageId: "collection",
       page: {
         id: "collection",
-        title: "Collection",
+        title: t("collection"),
         route: { prefix: "collection", arity: 2 },
         nodes: [{ componentId: "view.collection", instanceId: "collection-main" }],
       },

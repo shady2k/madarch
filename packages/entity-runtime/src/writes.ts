@@ -1,6 +1,7 @@
 import type { OperationContext } from "@madarch/contract-operations";
 import { apply, readByIds, type Node, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
-import { edgeId, entityId, keyOwner, keyRelation } from "./identity.ts";
+import { edgeId, keyId, keyOwner, keyRelation } from "./identity.ts";
+import { resolveWriteTarget } from "./legacy-key.ts";
 import * as S from "./schema.ts";
 type Access = { scope: ReturnType<Runtime["scope"]>; signal: AbortSignal };
 type Meta = { updatedAt: string; updatedBy: string };
@@ -17,7 +18,11 @@ async function parseWrite(s: S.EntitySchema, input: RecordData) {
   const { requestId, ownerId, ownerEvidence, ...rest } = input;
   const { fields: raw, prov } = S.splitProvenance(rest, s);
   const [fields, ro] = [S.validateFields(s, raw, false), chkOwner(s, ownerId)];
-  const id = await entityId(s.prefix, [...s.key.map((k) => fields[k]), ro ?? null]);
+  const id = await keyId(
+    s,
+    s.key.map((k) => fields[k]),
+    ro,
+  );
   return { requestId: S.string(requestId), ro, ownerEvidence, fields, prov, id, keyEdgeId: await keyEid(s, id, ro) };
 }
 type PW = Awaited<ReturnType<typeof parseWrite>>;
@@ -38,11 +43,11 @@ const checkCur = (s: S.EntitySchema, cur: Node | undefined, id: string, upsert: 
   if (cur && !upsert) throw new Error(`Entity already exists: ${id}`);
   if (cur && cur.entityType !== s.prefix) throw new Error(`Entity type conflict: ${id}`);
 };
-const mkNode = (s: S.EntitySchema, p: PW, cand: RecordData, meta: Meta, cur?: Node): Node => ({
+const mkNode = (s: S.EntitySchema, p: PW, id: string, cand: RecordData, meta: Meta, cur?: Node): Node => ({
   ...cur,
   ...cand,
   ...meta,
-  id: p.id,
+  id,
   entityType: s.prefix,
   title: S.string(p.fields[s.titleField]),
   createdAt: cur?.["createdAt"] ?? meta.updatedAt,
@@ -59,14 +64,18 @@ export const writeHandler =
   (rt: Runtime, s: S.EntitySchema, upsert: boolean) => async (i: RecordData, a: Access, c: OperationContext) => {
     const p = await parseWrite(s, i);
     const snap = await readByIds(rt.graph, a.scope, idsOf(p), a.signal);
-    const [owner, cur] = [s.keyEdge ? keyOwner(snap, s.keyEdge, p.ro) : undefined, snap.nodes.get(p.id)];
-    checkCur(s, cur, p.id, upsert);
-    const kept = det(cur, p.prov["fillMode"]);
+    const owner = s.keyEdge ? keyOwner(snap, s.keyEdge, p.ro) : undefined;
+    const hit = s.legacyKey
+      ? await resolveWriteTarget(rt, a, s, p.fields, p.id)
+      : { id: p.id, cur: snap.nodes.get(p.id) };
+    checkCur(s, hit.cur, hit.id, upsert);
+    const kept = det(hit.cur, p.prov["fillMode"]);
     if (kept) return unchanged(kept);
     const meta = { updatedAt: rt.now(), updatedBy: c.principal.id };
     const [links, cand] = [await ownerLink(s, p, owner, meta), { ...p.fields, ...p.prov }];
     const ok = sameEdge(upsert, snap, links[0], p.prov);
-    if (ok && cur && S.sameProps(cur, cand, [...Object.keys(s.fields), ...Object.keys(p.prov)])) return unchanged(cur);
-    const entity = mkNode(s, p, cand, meta, cur);
+    if (ok && hit.cur && S.sameProps(hit.cur, cand, [...Object.keys(s.fields), ...Object.keys(p.prov)]))
+      return unchanged(hit.cur);
+    const entity = mkNode(s, p, hit.id, cand, meta, hit.cur);
     return apply(rt.graph, a, p.requestId, [{ kind: "node", value: entity }, ...(ok ? [] : links)], { entity });
   };

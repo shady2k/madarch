@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import { record, type UiComponentContext, type UiDataBinding } from "@madarch/contract-ui";
 
@@ -22,12 +23,12 @@ export async function resolveBinding(
   signal: AbortSignal,
 ): Promise<{ readonly data?: unknown; readonly error?: string }> {
   if (!operations.some((op) => op.name === binding.operation)) {
-    return { error: "Component data unavailable." };
+    return { error: t("component-data-unavailable") };
   }
   try {
     const raw = await invoke(binding.operation, binding.input ?? {}, signal);
     return { data: selectPath(raw, binding.select) };
   } catch {
-    return { error: "Component data unavailable." };
+    return { error: t("component-data-unavailable") };
   }
 }

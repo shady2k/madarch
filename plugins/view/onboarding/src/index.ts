@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 
 export const onboardingUi: UiToken = { name: "view.onboarding", version: "1.0.0" };
@@ -16,7 +17,7 @@ export function createOnboarding() {
       pageId: "onboarding",
       page: {
         id: "onboarding",
-        title: "Onboarding",
+        title: t("onboarding"),
         defaultRoute: {
           priority: 10,
           when: { operation: "workspace.current", select: "workspace", exists: false },

@@ -84,6 +84,29 @@ function runG6JsxBudgetPairs(): number {
   );
   return size + diff;
 }
+function runLocaleFormatPair(): number {
+  const locale = "plugins/data/a/locales/";
+  const valid = '{"greeting":"Hello"}';
+  const invalid = {
+    [`${locale}en.json`]: '{"greeting":1}',
+    [`${locale}ru.json`]: "{",
+    [`${locale}fr_CA.json`]: valid,
+    [`${locale}nested/de.json`]: valid,
+    [`${PA}/en.json`]: valid,
+  };
+  return H.runPair(
+    () =>
+      H.withTempDir(H.copyBase({ [`${locale}en.json`]: valid, [`${locale}fr-CA.json`]: valid }), (dir) =>
+        H.assertPass(runG6(dir, null), "plugin dictionaries"),
+      ),
+    () =>
+      H.withTempDir(H.copyBase(invalid), (dir) => {
+        const violations = runG6(dir, null);
+        for (const file of Object.keys(invalid))
+          H.assertRule(violations, "G6/unsupported-format", file, 1, "invalid locale file");
+      }),
+  );
+}
 export function runG6SizeFixtures(): number {
-  return runG6SizeAndDepPairs() + runG6GitDiffPairs() + runG6JsxBudgetPairs();
+  return runLocaleFormatPair() + runG6SizeAndDepPairs() + runG6GitDiffPairs() + runG6JsxBudgetPairs();
 }

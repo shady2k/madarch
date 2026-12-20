@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type {
   Renderer,
@@ -132,7 +133,7 @@ export async function renderNode(
   active: ReadonlySet<string> = new Set(),
 ): Promise<HTMLElement> {
   if (depth > MAX_COMPOSE_DEPTH || active.has(node.instanceId)) {
-    return wrapAlert(node, "Component nesting limit reached.");
+    return wrapAlert(node, t("nesting-limit"));
   }
   const entry = env.components.get(node.componentId);
   if (!entry) return wrapAlert(node, `Component unavailable: ${node.componentId}`);

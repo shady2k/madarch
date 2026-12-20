@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import type {
   UiAlertProps,
@@ -29,12 +30,12 @@ function CollectionBody({
   readonly context: UiComponentContext;
 }): ReactElement {
   const [filter, setFilter] = useState<FilterState>({ query: "", facets: {} });
-  const facets = useMemo(() => buildFacets(rows), [rows]);
+  const facets = useMemo(() => buildFacets(rows, target), [rows, target]);
   const filterNode = useMemo<UiComponentNode>(
     () => ({
       componentId: "ui.filter-bar",
       instanceId: `collection-filter-${target.operation}`,
-      props: { placeholder: "Фильтр записей…", facets },
+      props: { placeholder: t("filter-records"), facets },
     }),
     [target.operation, facets],
   );
@@ -54,7 +55,7 @@ function headerNodes(target: ResolvedCollection): readonly [UiComponentNode, UiC
       componentId: "ui.breadcrumb",
       instanceId: `collection-crumb-${target.operation}`,
       props: {
-        items: [{ label: "Главная", href: "#" }, { label: target.metadata.space }, { label: target.metadata.label }],
+        items: [{ label: t("home"), href: "#" }, { label: target.metadata.space }, { label: target.metadata.label }],
       },
     },
     {
@@ -81,7 +82,7 @@ function CollectionHeader({
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const actions = target.canCreate ? (
     <Button type="button" variant="default" size="default" onClick={onToggle}>
-      {creating ? "Скрыть форму" : "Создать"}
+      {creating ? t("hide-form") : t("create")}
     </Button>
   ) : undefined;
   return (
@@ -110,8 +111,8 @@ function CollectionContent({
     const Alert = context.component<UiAlertProps>("ui.alert");
     return <Alert variant="problem">{error}</Alert>;
   }
-  if (rows === null) return <p className="m-0 text-small text-muted">Loading…</p>;
-  if (!rows.length) return <p className="m-0 text-small text-muted">This collection is empty.</p>;
+  if (rows === null) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  if (!rows.length) return <p className="m-0 text-small text-muted">{t("this-collection-is-empty")}</p>;
   return <CollectionBody rows={rows} target={target} context={context} />;
 }
 
@@ -160,7 +161,7 @@ export default function CollectionView({ context }: UiReactComponentProps): Reac
   const target = useMemo(() => resolveCollection(context), [context]);
   if (!target) {
     const Alert = context.component<UiAlertProps>("ui.alert");
-    return <Alert variant="problem">This collection is unavailable.</Alert>;
+    return <Alert variant="problem">{t("this-collection-is-unavailable")}</Alert>;
   }
   return <CollectionPage context={context} target={target} />;
 }
