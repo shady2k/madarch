@@ -1,9 +1,18 @@
+import type { SourceSnapshot } from "@madarch/contract-source";
 import type * as F from "@madarch/contract-fill";
+import { fillReportStatus } from "@madarch/contract-fill";
 import type { Operations } from "@madarch/contract-operations";
 import { applyEntity, applyRelation, makeTracker, note, type RunState, type WriteTracker } from "./executor.ts";
 import * as P from "./plan.ts";
-type FillRt = { ops: Operations; producers: readonly F.FillProducer[]; lifecycle: AbortSignal; now: () => string };
-type GState = { running: number; runs: number; lastRun?: F.FillRunReport };
+type FillRt = {
+  ops: Operations;
+  producers: readonly F.FillProducer[];
+  lifecycle: AbortSignal;
+  now: () => string;
+  resolveSource?:
+    | ((source: F.FillSource, signal: AbortSignal, consumers: readonly string[]) => Promise<SourceSnapshot>)
+    | undefined;
+};
 const pSig = (b: AbortSignal, ms?: number) =>
   ms !== undefined && Number.isFinite(ms) && ms > 0 ? AbortSignal.any([b, AbortSignal.timeout(ms)]) : b;
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -19,8 +28,7 @@ async function runLoop<T>(
 ) {
   for (const i of items) {
     if (s.signal.aborted) {
-      t.cancelled = true;
-      t.stopped = true;
+      Object.assign(t, { cancelled: true, stopped: true });
       return;
     }
     await fn(s, t, i);
@@ -66,17 +74,30 @@ const failOne = (p: F.FillProducer, req: string, msg: string, cancelled: boolean
   t.cancelled = cancelled;
   return finishTracker(t, p, "", msg);
 };
-async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: string, p: F.FillProducer) {
+async function runOne(
+  s: RunState,
+  rt: FillRt,
+  input: F.FillRunInput,
+  runId: string,
+  p: F.FillProducer,
+  snapshot?: SourceSnapshot,
+  commitSha?: string,
+) {
   const req = `${runId}:${p.id}`;
   if (s.signal.aborted) return failOne(p, req, "Cancelled", true);
   try {
     const { scope, producers, ...pIn } = input;
     void [scope, producers];
     const batch = await p.run(
-      { ...pIn, requestId: req },
+      {
+        ...pIn,
+        source: p.mode === "agent" && commitSha ? { ...input.source, commitSha } : input.source,
+        requestId: req,
+      },
       {
         signal: pSig(s.signal, input.budget?.timeoutMs),
         now: rt.now,
+        ...(snapshot && p.mode === "deterministic" ? { snapshot } : {}),
       },
     );
     return await execBatch(s, req, p, batch);
@@ -84,38 +105,16 @@ async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: str
     return failOne(p, req, errMsg(err), s.signal.aborted);
   }
 }
-type RunAcc = { nodes: number; edges: number; sha: string; unknown: boolean; cancelled: boolean };
-function buildRun(
-  runId: string,
-  startedAt: string,
-  finishedAt: string,
-  reports: F.FillProducerReport[],
-  problems: F.FillProblem[],
-  acc: RunAcc,
-): F.FillRunReport {
-  const outcome = resolveOut(acc.unknown, acc.nodes + acc.edges, acc.cancelled);
-  const skippedKinds = Object.freeze([...new Set(reports.flatMap((r) => r.skippedKinds))].sort());
-  return Object.freeze({
-    runId,
-    status: P.overallStatus(reports, outcome),
-    commitSha: acc.sha,
-    outcome,
-    nodesWritten: acc.nodes,
-    edgesWritten: acc.edges,
-    skippedKinds,
-    startedAt,
-    finishedAt,
-    producers: Object.freeze(reports),
-    problems: Object.freeze(problems),
-  });
-}
 async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, signal: AbortSignal) {
   const startedAt = rt.now();
-  const s: RunState = { ops: rt.ops, catalog: P.discoverKinds(rt.ops), refToId: new Map(), schemas: new Map(), signal };
   const { selected, skipped } = P.selectProducers(rt.producers, input.producers);
+  const consumers = selected.filter((producer) => producer.mode === "deterministic").map((producer) => producer.id);
+  const snapshot = await rt.resolveSource?.(input.source, signal, consumers);
+  const s: RunState = { ops: rt.ops, catalog: P.discoverKinds(rt.ops), refToId: new Map(), schemas: new Map(), signal };
   const reports: F.FillProducerReport[] = [];
   const problems: F.FillProblem[] = skipped.map((id) => ({ producerId: id, message: `Producer not installed: ${id}` }));
-  const acc: RunAcc = { nodes: 0, edges: 0, sha: input.source.commitSha ?? "", unknown: false, cancelled: false };
+  const sha = snapshot?.commitSha ?? input.source.commitSha ?? "";
+  const acc = { nodes: 0, edges: 0, sha, unknown: false, cancelled: false };
   const rec = (r: P.ExecResult) => {
     reports.push(r.report);
     problems.push(...r.report.problems);
@@ -129,14 +128,26 @@ async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, sign
   for (const p of selected) {
     const isAgent = p.mode === "agent";
     const state = isAgent ? { ...s, refToId: new Map<string, string>() } : s;
-    const producerInput = isAgent && acc.sha ? { ...input, source: { ...input.source, commitSha: acc.sha } } : input;
-    if (rec(await runOne(state, rt, producerInput, runId, p))) break;
+    if (rec(await runOne(state, rt, input, runId, p, snapshot, acc.sha))) break;
   }
-  return buildRun(runId, startedAt, rt.now(), reports, problems, acc);
+  const outcome = resolveOut(acc.unknown, acc.nodes + acc.edges, acc.cancelled);
+  return Object.freeze({
+    runId,
+    startedAt,
+    finishedAt: rt.now(),
+    producers: Object.freeze(reports),
+    problems: Object.freeze(problems),
+    commitSha: acc.sha,
+    nodesWritten: acc.nodes,
+    edgesWritten: acc.edges,
+    outcome,
+    status: fillReportStatus(reports, outcome),
+    skippedKinds: Object.freeze([...new Set(reports.flatMap((item) => item.skippedKinds))].sort()),
+  });
 }
 export function createFillService(rt: FillRt): F.FillService {
   const [states, ordered, active] = [
-    new Map<string, GState>(),
+    new Map<string, { running: number; runs: number; lastRun?: F.FillRunReport }>(),
     P.sortProducers(rt.producers),
     () => new Set(P.discoverKinds(rt.ops).writable.keys()),
   ];
@@ -158,10 +169,8 @@ export function createFillService(rt: FillRt): F.FillService {
       }
     },
     status: (gid): F.FillStatus => {
-      const s = states.get(gid);
-      return s
-        ? Object.freeze({ running: s.running > 0, runs: s.runs, ...(s.lastRun ? { lastRun: s.lastRun } : {}) })
-        : Object.freeze({ running: false, runs: 0 });
+      const { running = 0, runs = 0, lastRun } = states.get(gid) ?? {};
+      return Object.freeze({ running: running > 0, runs, ...(lastRun ? { lastRun } : {}) });
     },
   };
 }

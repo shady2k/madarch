@@ -1,3 +1,4 @@
+import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -105,7 +106,12 @@ function makeK(opts: { skip?: string[]; extra?: FillProducer[]; term?: string } 
       createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
       createFillMarkdown({ kinds: opts.term ? { ...MK, term: opts.term } : MK }),
       createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
-      createFill({ producerTokens: [fillRepo, fillMarkdown, fillDbSchema], producers: opts.extra ?? [], now }),
+      createFill({
+        resolveSource: resolveFixtureSource,
+        producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
+        producers: opts.extra ?? [],
+        now,
+      }),
     ],
     grants: grantsOf(act),
   });

@@ -23,8 +23,10 @@
     "gates": "bun gates/run.ts",
     "fixtures": "bun tests/run-fixtures.ts",
     "test": "bun test tests/*.test.ts",
-    "check": "bun run format && bun run lint && bun run types && bun run dependencies && bun run unused && bun run gates && bun run fixtures && bun run test",
-    "test:pg": "bun test tests/pg"
+    "check": "bun run build && bun run format && bun run lint && bun run types && bun run dependencies && bun run unused && bun run gates && bun run fixtures && bun run test",
+    "test:pg": "bun test tests/pg",
+    "build": "sh tools/fill-sandbox/build.sh app",
+    "postinstall": "bun run build"
   },
   "devDependencies": {
     "@eslint/js": "9.39.2",

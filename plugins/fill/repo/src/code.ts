@@ -1,5 +1,6 @@
 import type { FillEntityIntent, FillEvidence, FillIntent, FillRelationIntent } from "@madarch/contract-fill";
-import { makeEvidence, sha256Hex, type AuthorCommit, type RepoMeta } from "./git.ts";
+import type { SourceCommit } from "@madarch/contract-source";
+import { makeEvidence, sha256Hex, type RepoMeta } from "./git.ts";
 import { languageOf, resolveRelativeImport } from "./resolve.ts";
 import { extractImports, extractSymbols } from "./symbols.ts";
 const TEST_FILE_RE = /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
@@ -24,7 +25,6 @@ export interface BuildCtx {
   readonly fileRefs: ReadonlyMap<string, string>;
   readonly validFrom: string;
   readonly verifiedAt: string;
-  readonly revision?: string;
   readonly intents: FillIntent[];
   readonly seenRelations: Set<string>;
 }
@@ -126,7 +126,7 @@ export function addCodeContents(ctx: BuildCtx, rel: string, fileRef: string, tex
   }
 }
 
-const personUid = (commit: AuthorCommit): string => (commit.email || commit.name).trim().toLowerCase();
+const personUid = (commit: SourceCommit): string => (commit.email || commit.name).trim().toLowerCase();
 
 export function addAuthors(ctx: BuildCtx): void {
   const seenPeople = new Set<string>();
