@@ -62,6 +62,7 @@
     "@madarch/plugin-glossary-term": "workspace:*",
     "@madarch/plugin-host": "workspace:*",
     "@madarch/plugin-person": "workspace:*",
+    "@madarch/plugin-statement": "workspace:*",
     "@madarch/plugin-task": "workspace:*",
     "@madarch/plugin-requirement": "workspace:*",
     "@madarch/plugin-use-case": "workspace:*",
