@@ -8,11 +8,7 @@ import {
   type AiUsage,
 } from "@madarch/contract-ai";
 import OpenAI from "openai";
-import type {
-  ChatCompletion,
-  ChatCompletionMessageParam,
-  ChatCompletionTool,
-} from "openai/resources/chat/completions";
+import type { ChatCompletion, ChatCompletionMessageParam, ChatCompletionTool } from "openai/resources/chat/completions";
 
 interface SessionConfig {
   readonly baseURL: string;
