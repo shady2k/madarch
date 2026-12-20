@@ -27,14 +27,14 @@ const optField = (key: "operation" | "idField", val: unknown) => {
 };
 
 export function readConfig(context: UiReactComponentProps["context"]): TableConfig {
-  const props = context.props;
-  const rows = parseRows(props?.rows ?? context.data);
+  const props = context.props ?? {};
+  const rows = parseRows(props.rows ?? context.data);
   return {
-    columns: parseColumns(props?.columns, rows),
+    columns: parseColumns(props.columns, rows),
     rows,
-    ...optField("operation", props?.operation),
-    ...optField("idField", props?.idField),
-    emptyMessage: optStr(props?.emptyMessage) ?? t("no-matching-records"),
-    stickyHeader: props?.stickyHeader === true,
+    ...optField("operation", props.operation),
+    ...optField("idField", props.idField),
+    emptyMessage: optStr(props.emptyMessage) ?? t("no-matching-records"),
+    stickyHeader: props.stickyHeader === true,
   };
 }
