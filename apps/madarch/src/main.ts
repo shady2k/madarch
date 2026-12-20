@@ -6,7 +6,9 @@ import { cli, createCli, runCli } from "@madarch/plugin-cli";
 import { createMcp, mcp } from "@madarch/plugin-mcp";
 import { waitForShutdown } from "./shutdown.ts";
 import { runMcpApp } from "./mcp.ts";
+import { createNetwork } from "@madarch/plugin-network";
 import { createPostgres } from "@madarch/plugin-postgres";
+import { createWebhooks, webhooks } from "@madarch/plugin-webhooks";
 import { buildRuntimeWiring } from "./graph-wiring.ts";
 import { readHost, type Host } from "./host.ts";
 import { isServeInvocation, openBrowser, parseServeArgs, resolveServerUrl } from "./start-flow.ts";
@@ -33,13 +35,36 @@ function requireKernel(kernel: AppKernel | undefined): AppKernel {
   if (!kernel) throw new Error("Kernel not initialized");
   return kernel;
 }
+function webhooksWiring(raw: string | undefined) {
+  if (raw?.trim() !== "1") return { enabled: false, plugins: [], grants: {} };
+  return {
+    enabled: true,
+    plugins: [createNetwork(), createWebhooks({ routes: {}, subscriptions: [] })],
+    grants: {
+      network: { read: [], provide: ["network"] },
+      webhooks: { read: ["network"], provide: [webhooks.name] },
+    },
+  };
+}
+function optionalWiring(env: NodeJS.ProcessEnv) {
+  const telemetry = telemetryWiring(env.MADARCH_TELEMETRY_FILE);
+  const hook = webhooksWiring(env.MADARCH_WEBHOOKS);
+  return {
+    webhooksEnabled: hook.enabled,
+    plugins: [...telemetry.plugins, ...hook.plugins],
+    grants: { ...telemetry.grants, ...hook.grants },
+  };
+}
+async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void> {
+  if (enabled && kernel.health().ready) await kernel.use(webhooks, () => undefined);
+}
 function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
   const { g, start, ops, allowRegistration } = buildRuntimeWiring(host, graphMode, serve);
-  const telemetry = telemetryWiring(process.env.MADARCH_TELEMETRY_FILE);
+  const extra = optionalWiring(process.env);
   const plugins = [
-    ...telemetry.plugins,
+    ...extra.plugins,
     ...g.plugins,
     ...start.plugins,
     ops,
@@ -55,7 +80,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const kernel = createKernel({
     plugins,
     grants: {
-      ...telemetry.grants,
+      ...extra.grants,
       ...g.grants,
       ...start.grants,
       ...web?.grants,
@@ -70,7 +95,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     },
   });
   holder.kernel = kernel;
-  return { kernel, catalog: start.catalog };
+  return { kernel, catalog: start.catalog, webhooksEnabled: extra.webhooksEnabled };
 }
 function formatOutput(result: { readonly format?: "text"; readonly output: unknown }): string {
   if (result.format === "text") return String(result.output);
@@ -84,11 +109,12 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
     return;
   }
   const host = readHost(process.env, true);
-  const { kernel, catalog } = compose(host, pgUrl, true, graphMode);
+  const { kernel, catalog, webhooksEnabled } = compose(host, pgUrl, true, graphMode);
   try {
     await catalog(host.current().signal);
     await kernel.start();
     if (!kernel.health().ready) throw new Error("Web host failed to start");
+    await verifyWebhooks(kernel, webhooksEnabled);
     const url = resolveServerUrl(process.env);
     console.log(`madarch listening at ${url}`);
     if (parsed.open) openBrowser(url);
@@ -98,7 +124,7 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
   }
 }
 async function runCliApp(args: readonly string[], pgUrl: string | undefined, graphMode: GraphMode): Promise<void> {
-  const { kernel } = compose(readHost(process.env), pgUrl, false, graphMode);
+  const { kernel, webhooksEnabled } = compose(readHost(process.env), pgUrl, false, graphMode);
   let startFailed = false;
   try {
     try {
@@ -106,6 +132,7 @@ async function runCliApp(args: readonly string[], pgUrl: string | undefined, gra
     } catch {
       startFailed = true;
     }
+    if (!startFailed) await verifyWebhooks(kernel, webhooksEnabled);
     const diag = { health: () => kernel.health(), observability: kernel.observability };
     const result =
       !startFailed && kernel.health().ready
