@@ -1,6 +1,14 @@
 import { useMemo, type ReactElement } from "react";
-import { hashHref, record, text, type UiReactComponentProps } from "@madarch/contract-ui";
-import { Badge, Metadata, Paragraph, Stack, TextLink, cn, type BadgeVariant } from "@madarch/ui-primitives";
+import {
+  cn,
+  hashHref,
+  record,
+  text,
+  type UiBadgeProps,
+  type UiBadgeVariant,
+  type UiComponentContext,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
 
 interface TableConfig {
   readonly columns: readonly string[];
@@ -24,16 +32,14 @@ function parseRows(raw: unknown): readonly Record<string, unknown>[] {
 }
 
 function parseColumns(raw: unknown, rows: readonly Record<string, unknown>[]): readonly string[] {
-  if (Array.isArray(raw)) {
-    const cols = raw.filter((c): c is string => typeof c === "string" && c.length > 0);
-    if (cols.length) return cols;
-  }
-  return rows[0] ? Object.keys(rows[0]) : [];
+  const cols = Array.isArray(raw) ? raw.filter((c): c is string => typeof c === "string" && c.length > 0) : [];
+  return cols.length ? cols : rows[0] ? Object.keys(rows[0]) : [];
 }
 
-function optField(key: "operation" | "idField", val: string | undefined) {
-  return val ? { [key]: val } : {};
-}
+const optField = (key: "operation" | "idField", val: unknown) => {
+  const s = optStr(val);
+  return s ? { [key]: s } : {};
+};
 
 function readConfig(context: UiReactComponentProps["context"]): TableConfig {
   const props = context.props;
@@ -41,13 +47,13 @@ function readConfig(context: UiReactComponentProps["context"]): TableConfig {
   return {
     columns: parseColumns(props?.columns, rows),
     rows,
-    ...optField("operation", optStr(props?.operation)),
-    ...optField("idField", optStr(props?.idField)),
+    ...optField("operation", props?.operation),
+    ...optField("idField", props?.idField),
     emptyMessage: optStr(props?.emptyMessage) ?? "No matching records.",
   };
 }
 
-function badgeVariant(value: string): BadgeVariant {
+function badgeVariant(value: string): UiBadgeVariant {
   const key = value.trim().toLowerCase();
   if (DONE_STATES.has(key)) return "code";
   if (ACTIVE_STATES.has(key)) return "arch";
@@ -62,31 +68,32 @@ function cellVisibility(column: string, colIdx: number): string {
   return "hidden md:table-cell";
 }
 
-function TableCellValue({
-  column,
-  value,
-  isPrimary,
-  row,
-  operation,
-  idField,
-}: {
+interface TableCellProps {
+  readonly context: UiComponentContext;
   readonly column: string;
   readonly value: unknown;
   readonly isPrimary: boolean;
   readonly row: Record<string, unknown>;
   readonly operation?: string;
   readonly idField?: string;
-}): ReactElement | string {
+}
+
+function TableCellValue(p: TableCellProps): ReactElement | string {
+  const { context, column, value, isPrimary, row, operation, idField } = p;
   const label = text(value);
   const id = isPrimary && operation && idField ? row[idField] : undefined;
   if (typeof id === "string" && operation) {
     return (
-      <TextLink href={hashHref("collection", operation, id)} className="break-words">
+      <a
+        href={hashHref("collection", operation, id)}
+        className="break-words text-ink underline-offset-2 hover:underline"
+      >
         {label}
-      </TextLink>
+      </a>
     );
   }
   if (label && BADGE_COLS.has(column.toLowerCase())) {
+    const Badge = context.component<UiBadgeProps>("ui.badge");
     return (
       <Badge variant={badgeVariant(label)} status>
         {label}
@@ -96,17 +103,15 @@ function TableCellValue({
   return label;
 }
 
-function TableDataRow({
-  row,
-  columns,
-  operation,
-  idField,
-}: {
+interface TableRowProps {
+  readonly context: UiComponentContext;
   readonly row: Record<string, unknown>;
   readonly columns: readonly string[];
   readonly operation?: string;
   readonly idField?: string;
-}): ReactElement {
+}
+
+function TableDataRow({ context, row, columns, operation, idField }: TableRowProps): ReactElement {
   return (
     <tr className="transition-colors hover:bg-[var(--surface-hover)]">
       {columns.map((column, colIdx) => (
@@ -119,6 +124,7 @@ function TableDataRow({
           )}
         >
           <TableCellValue
+            context={context}
             column={column}
             value={row[column]}
             isPrimary={colIdx === 0}
@@ -134,9 +140,9 @@ function TableDataRow({
 
 export default function TableComponent({ context }: UiReactComponentProps): ReactElement {
   const { columns, rows, operation, idField, emptyMessage } = useMemo(() => readConfig(context), [context]);
-  if (!rows.length) return <Paragraph className="text-small text-muted">{emptyMessage}</Paragraph>;
+  if (!rows.length) return <p className="m-0 text-small text-muted">{emptyMessage}</p>;
   return (
-    <Stack gap={2} className="ui-table-wrap">
+    <div className="ui-table-wrap flex flex-col gap-2">
       <div className="table-scroll overflow-x-auto rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]">
         <table className="ui-table w-full border-collapse text-left text-small">
           <thead className="border-b border-line bg-[var(--surface-subtle)] text-meta uppercase tracking-wide text-muted">
@@ -152,6 +158,7 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
             {rows.map((row, rowIdx) => (
               <TableDataRow
                 key={String(rowIdx)}
+                context={context}
                 row={row}
                 columns={columns}
                 {...(operation ? { operation } : {})}
@@ -161,7 +168,7 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
           </tbody>
         </table>
       </div>
-      <Metadata>{`${String(rows.length)} records`}</Metadata>
-    </Stack>
+      <span className="text-meta text-muted">{`${String(rows.length)} records`}</span>
+    </div>
   );
 }

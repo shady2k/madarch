@@ -1,6 +1,5 @@
 import { useRef, useState, type MouseEvent, type ReactElement } from "react";
-import { hashHref, record, route, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
-import { cn } from "@madarch/ui-primitives";
+import { cn, hashHref, record, route, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 
 interface TabItem {
   readonly id: string;

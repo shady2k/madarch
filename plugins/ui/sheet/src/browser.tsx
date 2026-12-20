@@ -1,6 +1,18 @@
-import { createElement, type ReactElement, type ReactNode } from "react";
-import type { UiReactComponentProps, UiSheetProps } from "@madarch/contract-ui";
-import { Sheet, SheetContent } from "@madarch/ui-primitives";
+import type { ReactElement, ReactNode } from "react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import {
+  cn,
+  type UiButtonProps,
+  type UiIconProps,
+  type UiReactComponentProps,
+  type UiSheetProps,
+  type UiSheetSide,
+} from "@madarch/contract-ui";
+
+const SIDE_CLASSES: Readonly<Record<UiSheetSide, string>> = {
+  left: "inset-y-0 left-0 rounded-r-[var(--radius-panel)] border-r border-line",
+  right: "inset-y-0 right-0 rounded-l-[var(--radius-panel)] border-l border-line",
+};
 
 function buildRootProps(raw: UiSheetProps) {
   return {
@@ -10,20 +22,36 @@ function buildRootProps(raw: UiSheetProps) {
   };
 }
 
-function buildContentProps(raw: UiSheetProps) {
-  return {
-    ...(raw.side ? { side: raw.side } : {}),
-    ...(raw.title !== undefined ? { title: raw.title } : {}),
-    ...(raw.closeLabel !== undefined ? { closeLabel: raw.closeLabel } : {}),
-    ...(raw.className !== undefined ? { className: raw.className } : {}),
-  };
-}
-
 export default function SheetPlugin({ context, props }: UiReactComponentProps<UiSheetProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSheetProps;
-  return createElement(
-    Sheet,
-    buildRootProps(raw),
-    createElement(SheetContent, buildContentProps(raw), raw.children as ReactNode),
+  const side: UiSheetSide = raw.side ?? "left";
+  const title = raw.title ?? "Navigation";
+  const closeLabel = raw.closeLabel ?? "Close";
+  const Button = context.component<UiButtonProps>("ui.button");
+  const Icon = context.component<UiIconProps>("ui.icon");
+
+  return (
+    <DialogPrimitive.Root {...buildRootProps(raw)}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75" />
+        <DialogPrimitive.Content
+          className={cn(
+            "sheet-drawer fixed wiki-modal-layer flex min-h-0 overflow-hidden w-[min(280px,_82vw)] flex-col bg-[var(--surface-menu)] text-ink shadow-[var(--nav-shadow)] outline-none",
+            SIDE_CLASSES[side],
+            raw.className,
+          )}
+        >
+          <div className="relative flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
+            <DialogPrimitive.Title className="m-0 text-body font-semibold">{title}</DialogPrimitive.Title>
+            <DialogPrimitive.Close asChild>
+              <Button variant="ghost" size="icon" className="absolute right-2 top-2" aria-label={closeLabel}>
+                <Icon name="x" size={16} />
+              </Button>
+            </DialogPrimitive.Close>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">{raw.children as ReactNode}</div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }

@@ -1,27 +1,38 @@
-import { useMemo, useState, type ReactElement, type SyntheticEvent } from "react";
-import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
-import { Alert, AlertDescription, Button, FieldLabel, Form, InlineGroup, Stack } from "@madarch/ui-primitives";
+import { useMemo, useState, type ReactElement } from "react";
+import type {
+  UiAlertProps,
+  UiButtonProps,
+  UiComponentContext,
+  UiComponentNode,
+  UiFieldLabelProps,
+  UiFormProps,
+} from "@madarch/contract-ui";
 import { EditControl } from "./edit-control.tsx";
 import { SlotHost } from "./slot-host.tsx";
 import { buildInitialDraft, buildPatch, type EditableField, type ParsedEditSchema } from "./schema-edit.ts";
 
 interface EditBodyProps {
+  readonly context: UiComponentContext;
   readonly fields: readonly EditableField[];
   readonly draft: Readonly<Record<string, string>>;
   readonly saving: boolean;
   readonly onField: (name: string, next: string) => void;
-  readonly onSubmit: (event: SyntheticEvent) => void;
+  readonly onSubmit: (event: { preventDefault: () => void }) => void;
   readonly onCancel: () => void;
 }
 
-function EditFormBody({ fields, draft, saving, onField, onSubmit, onCancel }: EditBodyProps): ReactElement {
+function EditFormBody({ context, fields, draft, saving, onField, onSubmit, onCancel }: EditBodyProps): ReactElement {
+  const Form = context.component<UiFormProps>("ui.form");
+  const FieldLabel = context.component<UiFieldLabelProps>("ui.field-label");
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Form onSubmit={onSubmit}>
-      <Stack gap={3}>
+      <div className="flex flex-col gap-3">
         {fields.map((field) => (
           <FieldLabel key={field.name} stacked small emphasis>
             {field.name}
             <EditControl
+              context={context}
               field={field}
               value={draft[field.name] ?? ""}
               onChange={(next) => {
@@ -30,15 +41,15 @@ function EditFormBody({ fields, draft, saving, onField, onSubmit, onCancel }: Ed
             />
           </FieldLabel>
         ))}
-        <InlineGroup gap={2}>
+        <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" variant="default" size="default" disabled={saving} disabledReason="Сохранение…">
             {saving ? "Сохранение…" : "Сохранить изменения"}
           </Button>
           <Button type="button" variant="outline" size="default" onClick={onCancel}>
             Отмена
           </Button>
-        </InlineGroup>
-      </Stack>
+        </div>
+      </div>
     </Form>
   );
 }
@@ -57,7 +68,7 @@ function useEditSubmit({ context, prefix, id, entity, schema, onSaved, onCancel 
   const [draft, setDraft] = useState<Record<string, string>>(() => buildInitialDraft(schema, entity));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const handleSubmit = (event: SyntheticEvent) => {
+  const handleSubmit = (event: { preventDefault: () => void }) => {
     event.preventDefault();
     const patch = buildPatch(schema, entity, draft);
     if (!Object.keys(patch).length) {
@@ -83,14 +94,12 @@ function useEditSubmit({ context, prefix, id, entity, schema, onSaved, onCancel 
 function ObjectEditFormInner(props: EditFormProps): ReactElement {
   const state = useEditSubmit(props);
   const editable = props.schema.fields.filter((f) => !f.immutable);
+  const Alert = props.context.component<UiAlertProps>("ui.alert");
   return (
-    <Stack gap={3}>
-      {state.error ? (
-        <Alert variant="problem">
-          <AlertDescription>{state.error}</AlertDescription>
-        </Alert>
-      ) : null}
+    <div className="flex flex-col gap-3">
+      {state.error ? <Alert variant="problem">{state.error}</Alert> : null}
       <EditFormBody
+        context={props.context}
         fields={editable}
         draft={state.draft}
         saving={state.saving}
@@ -100,7 +109,7 @@ function ObjectEditFormInner(props: EditFormProps): ReactElement {
         onSubmit={state.handleSubmit}
         onCancel={props.onCancel}
       />
-    </Stack>
+    </div>
   );
 }
 

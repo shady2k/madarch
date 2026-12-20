@@ -1,6 +1,11 @@
 import { createElement, type ReactElement, type ReactNode } from "react";
-import type { UiBadgeProps, UiBadgeVariant, UiReactComponentProps } from "@madarch/contract-ui";
-import { cn, FACET_CLASSES } from "@madarch/ui-primitives";
+import {
+  cn,
+  FACET_CLASSES,
+  type UiBadgeProps,
+  type UiBadgeVariant,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
 
 const VARIANT_CLASSES: Readonly<Record<UiBadgeVariant, string>> = {
   outline: "border-[var(--border-strong)] bg-transparent text-muted",

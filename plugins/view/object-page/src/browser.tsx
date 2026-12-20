@@ -1,6 +1,5 @@
 import { useMemo, useState, type ReactElement } from "react";
-import { text, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
-import { Alert, AlertDescription, Paragraph, Stack } from "@madarch/ui-primitives";
+import { text, type UiAlertProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { ObjectEditForm } from "./edit-form.tsx";
 import { RelationsEditor } from "./relations-editor.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
@@ -70,7 +69,7 @@ function ObjectBody(props: BodyProps): ReactElement {
     setEditing(false);
   };
   return (
-    <Stack gap={3} className="ui-object-page">
+    <div className="ui-object-page flex flex-col gap-3">
       <ObjectHeader
         context={props.context}
         operation={props.target.operation}
@@ -91,7 +90,7 @@ function ObjectBody(props: BodyProps): ReactElement {
         incoming={meta.incoming}
       />
       <ObjectDetails {...props} editing={editing} meta={meta} onClose={close} />
-    </Stack>
+    </div>
   );
 }
 
@@ -142,13 +141,10 @@ export default function ObjectPageView({ context }: UiReactComponentProps): Reac
   const { detail, loaded, error } = useLoadedObject(context, target, reloadTick);
   const schema = useObjectSchema(context, target);
   if (error) {
-    return (
-      <Alert variant="problem">
-        <AlertDescription>{error}</AlertDescription>
-      </Alert>
-    );
+    const Alert = context.component<UiAlertProps>("ui.alert");
+    return <Alert variant="problem">{error}</Alert>;
   }
-  if (!target || !detail || !loaded) return <Paragraph className="text-small text-muted">Loading…</Paragraph>;
+  if (!target || !detail || !loaded) return <p className="m-0 text-small text-muted">Loading…</p>;
   return (
     <ObjectBody
       context={context}

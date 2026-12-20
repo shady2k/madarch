@@ -57,6 +57,17 @@ function isUiPluginFile(rel: string): boolean {
   return S.CODE_EXTS.has(path.extname(rel));
 }
 
+const OWNED_CONTROL_TAGS: ReadonlyArray<readonly [string, ReadonlySet<string>]> = [
+  ["plugins/ui/button/", new Set(["button"])],
+  ["plugins/ui/input/", new Set(["input"])],
+  ["plugins/ui/textarea/", new Set(["textarea"])],
+  ["plugins/ui/form/", new Set(["form", "label"])],
+];
+
+function isOwnedControl(file: string, name: string): boolean {
+  return OWNED_CONTROL_TAGS.some(([prefix, tags]) => file.startsWith(prefix) && tags.has(name));
+}
+
 function checkJsxTag(tag: ts.JsxTagNameExpression, file: string, sf: ts.SourceFile, out: Violation[]): void {
   if (!ts.isIdentifier(tag)) return;
   const name = tag.text;
@@ -66,8 +77,14 @@ function checkJsxTag(tag: ts.JsxTagNameExpression, file: string, sf: ts.SourceFi
     return;
   }
   const allowTable = file.startsWith("plugins/ui/table/");
-  if (RAW_CONTROL_TAGS.has(name) || (!allowTable && TABLE_TAGS.has(name))) {
-    S.add(out, "ui-arch/raw-ui-element", file, line, `<${name}> forbidden; compose @madarch/ui-primitives`);
+  if ((RAW_CONTROL_TAGS.has(name) && !isOwnedControl(file, name)) || (!allowTable && TABLE_TAGS.has(name))) {
+    S.add(
+      out,
+      "ui-arch/raw-ui-element",
+      file,
+      line,
+      `<${name}> forbidden; use a UI plugin through @madarch/contract-ui`,
+    );
   }
 }
 
