@@ -30,25 +30,19 @@ async function runLoop<T>(
 function finishTracker(t: WriteTracker, p: F.FillProducer, commitSha: string, error?: string): P.ExecResult {
   const written = t.nodesWritten + t.edgesWritten;
   if (t.cancelled && written > 0) note(t, "Cancelled after partial writes", "cancel:partial");
-  const [outcome, skippedKinds] = [
-    resolveOut(t.hasUnknown, written, t.cancelled),
-    Object.freeze([...t.skippedKinds].sort()),
-  ];
+  const outcome = resolveOut(t.hasUnknown, written, t.cancelled);
   const status =
     error !== undefined
       ? errStatus(written, t.cancelled)
-      : P.batchStatus(outcome, t.problems.length, skippedKinds.length, written, t.cancelled);
-  const base = {
+      : P.batchStatus(outcome, t.problems.length, t.skippedKinds.size, written, t.cancelled);
+  const report: F.FillProducerReport = Object.freeze({
     producerId: p.id,
     mode: p.mode,
     coverage: p.coverage,
     status,
     nodes: t.nodesWritten,
     edges: t.edgesWritten,
-  };
-  const report: F.FillProducerReport = Object.freeze({
-    ...base,
-    skippedKinds,
+    skippedKinds: Object.freeze([...t.skippedKinds].sort()),
     problems: Object.freeze(t.problems),
     ...(error !== undefined ? { error } : {}),
   });
@@ -76,13 +70,15 @@ async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: str
   const req = `${runId}:${p.id}`;
   if (s.signal.aborted) return failOne(p, req, "Cancelled", true);
   try {
-    const opt = {
-      ...(input.budget ? { budget: input.budget } : {}),
-      ...(input.validFrom ? { validFrom: input.validFrom } : {}),
-      ...(input.verifiedAt ? { verifiedAt: input.verifiedAt } : {}),
-    };
-    const pIn = { source: input.source, requestId: req, ...opt };
-    const batch = await p.run(pIn, { signal: pSig(s.signal, input.budget?.timeoutMs), now: rt.now });
+    const { scope, producers, ...pIn } = input;
+    void [scope, producers];
+    const batch = await p.run(
+      { ...pIn, requestId: req },
+      {
+        signal: pSig(s.signal, input.budget?.timeoutMs),
+        now: rt.now,
+      },
+    );
     return await execBatch(s, req, p, batch);
   } catch (err) {
     return failOne(p, req, errMsg(err), s.signal.aborted);
@@ -130,7 +126,12 @@ async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, sign
     ];
     return acc.unknown || acc.cancelled;
   };
-  for (const p of selected) if (rec(await runOne(s, rt, input, runId, p))) break;
+  for (const p of selected) {
+    const isAgent = p.mode === "agent";
+    const state = isAgent ? { ...s, refToId: new Map<string, string>() } : s;
+    const producerInput = isAgent && acc.sha ? { ...input, source: { ...input.source, commitSha: acc.sha } } : input;
+    if (rec(await runOne(state, rt, producerInput, runId, p))) break;
+  }
   return buildRun(runId, startedAt, rt.now(), reports, problems, acc);
 }
 export function createFillService(rt: FillRt): F.FillService {

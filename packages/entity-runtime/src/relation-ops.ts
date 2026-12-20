@@ -75,10 +75,9 @@ const mk = (r: RelationRule, n: string, mode: "read" | "write", p: (x: unknown) 
 });
 export function createRelationOps(rt: Runtime, r: RelationRule, opts?: Opts): OperationSpec[] {
   const allowed = relTypes(r);
-  const run =
-    (on: boolean): OpFn =>
-    (x, c) =>
-      relationOpHandler(rt, r, on, opts?.edgeId)(x as RecordData, c);
+  function run(on: boolean): OpFn {
+    return (x, c) => relationOpHandler(rt, r, on, opts?.edgeId)(x as RecordData, c);
+  }
   const listFn: OpFn = async (x, c) => {
     const items = filterRelations((await load(rt, c)).snapshot, x as ListIn, allowed);
     return { items, total: items.length };

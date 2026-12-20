@@ -6,6 +6,7 @@ export const schema = {
   menu: "Symbols",
   titleField: "name",
   fields: {
+    code: { type: "text", nullable: true },
     name: {
       type: "text",
     },

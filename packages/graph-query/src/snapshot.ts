@@ -21,6 +21,9 @@ function sourceField(value: unknown): unknown {
 function provenance(fields: Row): Row {
   const explicit = record(fields.evidence);
   return {
+    ...Object.fromEntries(
+      ["path", "lineStart"].filter((key) => Object.hasOwn(explicit, key)).map((key) => [key, explicit[key]]),
+    ),
     source: explicit.source ?? fields.source ?? sourceField(fields.evidence) ?? "unknown",
     commitSha: explicit.commitSha ?? fields.commitSha ?? null,
     verifiedAt: explicit.verifiedAt ?? fields.verifiedAt ?? null,

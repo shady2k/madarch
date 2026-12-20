@@ -52,12 +52,14 @@ const idsOf = (p: PW) => [
   ...(p.ro ? [`node:${p.ro}`] : []),
   ...(p.keyEdgeId ? [`edge:${p.keyEdgeId}`] : []),
 ];
+const keep = (cur: Node | undefined, p: PW) => cur?.["fillMode"] === "deterministic" && p.prov["fillMode"] === "agent";
 export const writeHandler =
   (rt: Runtime, s: S.EntitySchema, upsert: boolean) => async (i: RecordData, a: Access, c: OperationContext) => {
     const p = await parseWrite(s, i);
     const snap = await readByIds(rt.graph, a.scope, idsOf(p), a.signal);
-    const [owner, cur] = [s.keyEdge ? keyOwner(snap, s.keyEdge, p.ro) : undefined, snap.nodes.get(p.id)];
+    const [owner, cur] = [keyOwner(snap, s.keyEdge, p.ro), snap.nodes.get(p.id)];
     checkCur(s, cur, p.id, upsert);
+    if (keep(cur, p)) return { outcome: "committed" as const, value: { entity: cur as Node, unchanged: true } };
     const meta = { updatedAt: rt.now(), updatedBy: c.principal.id };
     const [links, cand] = [await ownerLink(s, p, owner, meta), { ...p.fields, ...p.prov }];
     const ok = upsert && sameEdge(snap, links[0], p.prov);

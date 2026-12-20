@@ -7,9 +7,9 @@ const own = (p) => `${p}/(?!node_modules/)`;
 const dag = (n, src, ok) =>
   err(n, { path: `${K}${src}${E}` }, { path: K, ...(ok ? { pathNot: `${K}${ok}${E}` } : {}) });
 const b = (n, from, ok) => err(n, { path: from }, { pathNot: ok });
+const fillAgentOp = "packages/contracts/operations/src/index\\.ts$";
 const noDep = (n, allow, dep) =>
   err(n, { path: "^(packages|plugins|apps)/", pathNot: allow }, { path: `${NM}${dep}($|/)` });
-
 module.exports = {
   forbidden: [
     err("no-circular", {}, { circular: true }),
@@ -99,8 +99,9 @@ module.exports = {
     b(
       "plugin-fill-extractor-boundary",
       "^plugins/fill/([^/]+)/",
-      `^(${own("plugins/fill/$1")}|${API}|packages/contracts/fill/src/index\\.ts$|(?:node:)?(fs|path|crypto|child_process)$)`,
+      `^(${own("plugins/fill/$1")}|${API}|packages/contracts/fill/src/index\\.ts$|(?:node:)?(fs|path|crypto|child_process)$|${fillAgentOp})`,
     ),
+    err("fill-operations-agent-only", { path: "^plugins/fill/(?!agent/)" }, { path: fillAgentOp }),
     b(
       "plugin-cli-boundary",
       "^plugins/interface/cli/",
@@ -159,7 +160,7 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(operations|workspace|marketplace|fill)|fill/(repo|markdown|db-schema)|interface/(cli|web|mcp)|nav/sidebar|ui/(space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path)$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(operations|workspace|marketplace|fill)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path)$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(

@@ -1,11 +1,10 @@
-import { createRelationOps, entityId, filterRelations, keyRelation } from "@madarch/entity-runtime";
+import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
-import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
+import { componentId, createOp } from "./fill-ops.ts";
+import { emptySchema, idSchema, keySchema, searchSchema, updateSchema } from "./schemas.ts";
 import {
   COMPONENT_TYPE_RULE,
-  COMPONENT_SERVICE_KEY,
   buildComponentSummary,
-  createComponent,
   filterComponents,
   listComponentsSchema,
   patchComponent,
@@ -14,35 +13,39 @@ import {
   type ComponentListInput,
 } from "./spec.ts";
 import { loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+function componentRead(
+  name: string,
+  description: string,
+  inputSchema: OperationSpec["inputSchema"],
+  handler: OperationSpec["handler"],
+): OperationSpec {
+  return { name: `component.${name}`, description, inputSchema, handler, permission: "component.read", mode: "read" };
+}
 function schemaOp(): OperationSpec {
-  return {
-    name: "component.schema",
-    description: "Return component entity type descriptor, allowed fields, enums, and relation rules",
-    permission: "component.read",
-    inputSchema: emptySchema,
-    mode: "read",
-    handler: () => Promise.resolve(COMPONENT_TYPE_RULE),
-  };
+  return componentRead("schema", "Return the component entity type descriptor", emptySchema, () =>
+    Promise.resolve(COMPONENT_TYPE_RULE),
+  );
+}
+function resolveOp(rt: EntityRuntime): OperationSpec {
+  return componentRead("resolve", "Resolve a component by name and service owner", keySchema, async (raw, ctx) => {
+    const { name, ownerId } = raw as { name: string; ownerId: string };
+    const { snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component");
+    const entity = snapshot.entities.get(await componentId(name, ownerId));
+    return entity ? { entity } : null;
+  });
 }
 function getOp(rt: EntityRuntime): OperationSpec {
-  return {
-    name: "component.get",
-    description: "Get one component entity with outgoing and incoming graph relations",
-    permission: "component.read",
-    inputSchema: idSchema,
-    mode: "read",
-    handler: async (raw, ctx) => {
-      const { id } = raw as { id: string };
-      const { snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component");
-      const entity = snapshot.entities.get(id);
-      if (!entity) return null;
-      return {
-        entity,
-        outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
-        incoming: filterRelations(snapshot, { entityId: id, direction: "in", includeInactive: false }),
-      };
-    },
-  };
+  return componentRead("get", "Get a component and its relations", idSchema, async (raw, ctx) => {
+    const { id } = raw as { id: string };
+    const { snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component");
+    const entity = snapshot.entities.get(id);
+    if (!entity) return null;
+    return {
+      entity,
+      outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
+      incoming: filterRelations(snapshot, { entityId: id, direction: "in", includeInactive: false }),
+    };
+  });
 }
 function listOp(rt: EntityRuntime): OperationSpec {
   return {
@@ -70,61 +73,20 @@ function listOp(rt: EntityRuntime): OperationSpec {
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {
-  return {
-    name: "component.search",
-    description: "Search components by case-insensitive substring match",
-    permission: "component.read",
-    inputSchema: searchSchema,
-    mode: "read",
-    handler: async (raw, ctx) => {
+  return componentRead(
+    "search",
+    "Search components by case-insensitive substring match",
+    searchSchema,
+    async (raw, ctx) => {
       const { query, limit } = raw as { query: string; limit: number };
       return searchComponents((await loadSnapshot<ComponentEntity>(rt, ctx, "component")).snapshot, query, limit);
     },
-  };
+  );
 }
 function summaryOp(rt: EntityRuntime): OperationSpec {
-  return {
-    name: "component.summary",
-    description: "Summarize Components counts and active relations touching them",
-    permission: "component.read",
-    inputSchema: emptySchema,
-    mode: "read",
-    handler: async (_raw, ctx) =>
-      buildComponentSummary((await loadSnapshot<ComponentEntity>(rt, ctx, "component")).snapshot),
-  };
-}
-function createOp(rt: EntityRuntime): OperationSpec {
-  return {
-    name: "component.create",
-    description: "Create a new component entity in the current graph",
-    permission: "component.write",
-    inputSchema: createSchema,
-    mode: "write",
-    handler: async (raw, ctx) => {
-      const input = raw as { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
-      const { scope, signal, snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component");
-      const ownerId = input.data["ownerId"];
-      if (typeof ownerId !== "string" || snapshot.nodes.get(ownerId)?.entityType !== "service") {
-        throw new Error("Expected a service owner for c4.component");
-      }
-      const id = await entityId("component", [input.data["name"] ?? input.data["title"], ownerId]);
-      if (input.id !== undefined && input.id !== id) throw new Error("Component id is derived from its key");
-      const entity = createComponent(input.data, id, ctx.principal.id, rt.now());
-      if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
-      const relation = await keyRelation(COMPONENT_SERVICE_KEY, id, ownerId, entity);
-      const res = await safeApply(
-        rt.backend,
-        scope,
-        input.requestId,
-        [
-          { kind: "node", value: entity },
-          { kind: "edge", value: relation },
-        ],
-        signal,
-      );
-      return settle(res.outcome, { entity });
-    },
-  };
+  return componentRead("summary", "Summarize component counts and active relations", emptySchema, async (_raw, ctx) =>
+    buildComponentSummary((await loadSnapshot<ComponentEntity>(rt, ctx, "component")).snapshot),
+  );
 }
 function updateOp(rt: EntityRuntime): OperationSpec {
   return {
@@ -152,6 +114,8 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
     searchOp(rt),
     summaryOp(rt),
     createOp(rt),
+    createOp(rt, true),
+    resolveOp(rt),
     updateOp(rt),
     ...createRelationOps(
       {

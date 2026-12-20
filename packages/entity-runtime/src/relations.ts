@@ -42,6 +42,7 @@ async function relTarget(r: RelationRule, input: RecordData, makeId: EdgeIdFn = 
 }
 type Target = Awaited<ReturnType<typeof relTarget>>;
 const mergeData = (t: Target, prev: Edge | undefined): RecordData => {
+  if (kept(prev, t)) return prev as RecordData;
   const note = t.note ?? prev?.["note"];
   const ev = Object.hasOwn(t.prov, "evidence") ? t.prov["evidence"] : (prev?.["evidence"] ?? null);
   return { ...t.prov, ...(note === undefined ? {} : { note }), evidence: ev };
@@ -57,6 +58,7 @@ const buildEdge = (prev: Edge | undefined, t: Target, m: RecordData, now: string
   createdAt: prev ? prev["createdAt"] : now,
   version: prev ? Number(prev["version"] ?? 0) + 1 : 1,
 });
+const kept = (p: Edge | undefined, t: Target) => p?.["fillMode"] === "deterministic" && t.prov["fillMode"] === "agent";
 export const relationOpHandler =
   (rt: Runtime, r: RelationRule, active: boolean, makeId?: EdgeIdFn) => async (i: RecordData, c: OperationContext) => {
     const [a, reqId, t] = [checkAccess(rt, c), string(i["requestId"]), await relTarget(r, i, makeId)];

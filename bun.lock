@@ -42,6 +42,7 @@
         "@madarch/plugin-environment": "workspace:*",
         "@madarch/plugin-file": "workspace:*",
         "@madarch/plugin-fill": "workspace:*",
+        "@madarch/plugin-fill-agent": "workspace:*",
         "@madarch/plugin-fill-db-schema": "workspace:*",
         "@madarch/plugin-fill-markdown": "workspace:*",
         "@madarch/plugin-fill-repo": "workspace:*",
@@ -325,6 +326,14 @@
       "name": "@madarch/plugin-use-case",
       "dependencies": {
         "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/fill/agent": {
+      "name": "@madarch/plugin-fill-agent",
+      "dependencies": {
+        "@madarch/contract-fill": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "plugins/fill/db-schema": {
@@ -836,6 +845,8 @@
     "@madarch/plugin-file": ["@madarch/plugin-file@workspace:plugins/entity/file"],
 
     "@madarch/plugin-fill": ["@madarch/plugin-fill@workspace:plugins/platform/fill"],
+
+    "@madarch/plugin-fill-agent": ["@madarch/plugin-fill-agent@workspace:plugins/fill/agent"],
 
     "@madarch/plugin-fill-db-schema": ["@madarch/plugin-fill-db-schema@workspace:plugins/fill/db-schema"],
 
