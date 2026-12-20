@@ -85,7 +85,9 @@ export async function awaitWithSignal(value: unknown, signal: AbortSignal): Prom
   if (signal.aborted) throw new Error(ERR_ABORTED);
   let onAbort = () => {};
   const aborted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => reject(new Error(ERR_ABORTED));
+    onAbort = () => {
+      reject(new Error(ERR_ABORTED));
+    };
     signal.addEventListener("abort", onAbort, { once: true });
   });
   try {
