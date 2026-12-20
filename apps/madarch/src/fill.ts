@@ -4,6 +4,7 @@ import { createGitSource } from "@madarch/plugin-source-git";
 import { createWorktreeSource } from "@madarch/plugin-source-worktree";
 import { createFillAgent, fillAgent } from "@madarch/plugin-fill-agent";
 import { executableAgentRunner } from "./fill-agent-runner.ts";
+import { createSourceExcerpt } from "@madarch/plugin-source-excerpt";
 import { createFill } from "@madarch/plugin-fill";
 import { DB_SCHEMA_KINDS, MARKDOWN_KINDS, REPO_KINDS } from "./fill-kinds.ts";
 import { isolatedProducer, type FillSandbox } from "@madarch/plugin-fill-sandbox";
@@ -37,6 +38,11 @@ function sandboxFromEnv(env: NodeJS.ProcessEnv): FillSandbox | undefined {
     : resolve(import.meta.dir, "../../../.tmp/fill-worker");
   return { executable: join(directory, "worker"), guard: join(directory, "guard.so") };
 }
+const sourceGrants = {
+  [gitSource.name]: { read: [], provide: [gitSource.name] },
+  [worktreeSource.name]: { read: [], provide: [worktreeSource.name] },
+  "source-excerpt": { read: [gitSource.name, "operations", "operations.registry"], provide: [] },
+};
 export function buildFillWiring(env: NodeJS.ProcessEnv, cwd: string) {
   const [sourceRoot, sandbox] = [env.MADARCH_FILL_SOURCE_ROOT?.trim() || cwd, sandboxFromEnv(env)];
   const disabled = parseDisabled(env.MADARCH_FILL_DISABLED);
@@ -56,13 +62,13 @@ export function buildFillWiring(env: NodeJS.ProcessEnv, cwd: string) {
       ...(runner ? [createFillAgent(runner)] : []),
       createGitSource(sourceRoot),
       createWorktreeSource(sourceRoot),
+      createSourceExcerpt(),
       createFill({ producerTokens, requiredProducerTokens, sourceRoot }),
     ],
     providers: [],
     grants: {
       ...extractorGrants,
-      [gitSource.name]: { read: [], provide: [gitSource.name] },
-      [worktreeSource.name]: { read: [], provide: [worktreeSource.name] },
+      ...sourceGrants,
       ...(runner ? { "fill.agent": { read: ["operations"], provide: [fillAgent.name] } } : {}),
       "platform.fill": {
         read: [

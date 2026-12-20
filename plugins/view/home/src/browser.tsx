@@ -30,7 +30,7 @@ async function load(context: UiComponentContext) {
     opts(context, "template.state", {}),
     opts(context, "milestone.list", { where: { status: "active" }, limit: 1 }),
     opts(context, "milestone.list", { limit: 1 }),
-    opts(context, "open-question.list", { limit: 10 }),
+    opts(context, "open-question.list", { where: { status: "open" }, limit: 10 }),
     opts(context, "task.list", { limit: 10 }),
     opts(context, "adr.list", { identifier: "ADR-0003", limit: 1 }),
   ]);

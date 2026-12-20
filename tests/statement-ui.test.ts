@@ -12,6 +12,7 @@ import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
 import Sheet from "../plugins/ui/sheet/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
+import FileCard from "../plugins/ui/file-card/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
 import { ObjectStatements } from "../plugins/view/object-page/src/statements.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -27,6 +28,7 @@ const registry: Record<string, UiReactComponent> = {
   "ui.button": Button,
   "ui.icon": Icon,
   "ui.card": Card,
+  "ui.file-card": FileCard,
 };
 const source = {
   relationType: "grounded-in",
@@ -61,7 +63,14 @@ const row = (id: string, text: string, outgoing: unknown[], extra = {}) => ({
   outgoing,
 });
 const operations: UiComponentContext["operations"] = [
-  ...["statement.page", "statement.dependents", "file.get"].map((name) => ({
+  ...[
+    "statement.page",
+    "statement.dependents",
+    "statement.get",
+    "file.get",
+    "source.excerpt",
+    "open-question.list",
+  ].map((name) => ({
     name,
     owner: "test",
     description: name,
@@ -78,6 +87,22 @@ const operations: UiComponentContext["operations"] = [
     },
   },
 ];
+function respond(name: string, input: unknown, data: ReturnType<typeof row>[]): Promise<unknown> {
+  if (name === "file.get") return Promise.resolve({ entity: { title: "Authorized file" } });
+  if (name === "source.excerpt")
+    return Promise.resolve({
+      path: source.evidence.path,
+      lines: [1, 63],
+      content: "import fixture\nregister fixture",
+      commitSha: "ccc39c917",
+      digest: "digest",
+    });
+  if (name === "statement.get")
+    return Promise.resolve(data.find(({ entity }) => entity.id === (input as { id: string }).id));
+  if (name === "open-question.list") return Promise.resolve({ items: [] });
+  const items = name === "statement.dependents" ? data.slice(2) : data;
+  return Promise.resolve({ items: items.map((item) => ({ ...item, outgoing: [] })) });
+}
 function setup() {
   const calls: [string, unknown][] = [];
   const data = [
@@ -95,8 +120,7 @@ function setup() {
     operations,
     invoke: (name, input) => {
       calls.push([name, input]);
-      if (name === "file.get") return Promise.resolve({ entity: { title: "Authorized file" } });
-      return Promise.resolve({ items: name === "statement.dependents" ? [data[2]] : data });
+      return respond(name, input, data);
     },
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
@@ -113,6 +137,10 @@ const act = (run: () => void) =>
   SharedReact.act(() => {
     run();
   });
+const click = (root: ParentNode, label: string) =>
+  act(() => {
+    button(root, label).click();
+  });
 const dialog = () => {
   const element = document.querySelector('[role="dialog"]');
   assert.ok(element);
@@ -127,26 +155,18 @@ void test("home opens graph statements, separates statuses and never reads a red
     await act(() => {
       root.append(mountReactComponent(Home, context));
     });
-    assert.deepEqual(calls[0], ["statement.page", { page: "home" }]);
+    assert.deepEqual(calls, [
+      ["open-question.list", { where: { status: "open" }, limit: 10 }],
+      ["statement.page", { page: "home", includeRelations: false }],
+    ]);
     const trigger = button(root, "Kernel registers");
     await act(() => {
       trigger.click();
     });
+    assert.deepEqual(calls.at(-1), ["statement.get", { id: "register" }]);
     verifyStatementDetails();
-    await act(() => {
-      button(dialog(), "composition.ts").click();
-    });
-    assert.deepEqual(calls.at(-1), ["file.get", { id: "file-1" }]);
-    assert.match(dialog().textContent, /1, 63, 90–96/);
-    assert.match(dialog().textContent, /ccc39c917/);
-    assert.match(dialog().querySelector("a")?.getAttribute("href") ?? "", /file-1$/);
-    await act(() => {
-      button(dialog(), "← Back").click();
-    });
-    assert.match(dialog().textContent, /Kernel registers/);
-    await act(() => {
-      button(dialog(), "Back to text").click();
-    });
+    await verifySource(calls);
+    await click(dialog(), "Back to text");
     assert.equal(document.querySelector('[role="dialog"]'), null);
     assert.equal(button(root, "Kernel registers"), trigger);
     await verifyGapAndPolicy(root);
@@ -156,6 +176,32 @@ void test("home opens graph statements, separates statuses and never reads a red
   }
 });
 
+async function verifySource(calls: [string, unknown][]) {
+  const trigger = button(dialog(), "composition.ts");
+  await act(() => {
+    trigger.click();
+  });
+  assert.deepEqual(
+    calls.find(([name]) => name === "source.excerpt"),
+    [
+      "source.excerpt",
+      {
+        path: source.evidence.path,
+        commitSha: "ccc39c917",
+        statementId: "register",
+        sourceId: "file-1",
+        lines: [1, 63, 90, 91, 92, 93, 94, 95, 96],
+      },
+    ],
+  );
+  assert.match(dialog().textContent, /63 {2}register fixture/);
+  assert.match(dialog().textContent, /ccc39c917/);
+  assert.match(dialog().querySelector("a")?.getAttribute("href") ?? "", /file-1$/);
+  await act(() => {
+    button(dialog(), "← Back").click();
+  });
+  assert.equal(document.activeElement, trigger);
+}
 function verifyStatementDetails() {
   assert.deepEqual(
     [...dialog().querySelectorAll("dt")].slice(0, 4).map((el) => el.textContent),
@@ -167,23 +213,13 @@ function verifyStatementDetails() {
 }
 
 async function verifyGapAndPolicy(root: HTMLElement) {
-  await act(() => {
-    button(root, "Why Cordis?").click();
-  });
+  await click(root, "Why Cordis?");
   assert.match(dialog().textContent, /Missing.*Unknown/);
-  await act(() => {
-    button(dialog(), "Back to text").click();
-  });
-  await act(() => {
-    button(root, "Cordis import policy").click();
-  });
-  await act(() => {
-    button(dialog(), "gates/policy.ts").click();
-  });
+  await click(dialog(), "Back to text");
+  await click(root, "Cordis import policy");
+  await click(dialog(), "gates/policy.ts");
   assert.match(dialog().textContent, /Start line41/);
-  await act(() => {
-    button(dialog(), "Back to text").click();
-  });
+  await click(dialog(), "Back to text");
 }
 
 void test("object page asks for its own statements and reverse dependencies", async () => {
@@ -195,8 +231,8 @@ void test("object page asks for its own statements and reverse dependencies", as
     root.append(mountReactComponent(Object, context));
   });
   assert.deepEqual(calls, [
-    ["statement.page", { page: "file-1" }],
-    ["statement.dependents", { sourceId: "file-1" }],
+    ["statement.page", { page: "file-1", includeRelations: false }],
+    ["statement.dependents", { sourceId: "file-1", includeRelations: false }],
   ]);
   assert.match(root.textContent, /Where this is used/);
   assert.match(root.textContent, /Cordis import policy/);

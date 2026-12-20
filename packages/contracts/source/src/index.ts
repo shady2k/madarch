@@ -23,6 +23,7 @@ export interface SourceSnapshot {
   readonly url?: string | null;
 }
 export interface SourceSelection {
+  readonly exactPath?: string;
   readonly consumers?: readonly string[];
   readonly revision?: string;
   readonly include?: readonly string[];

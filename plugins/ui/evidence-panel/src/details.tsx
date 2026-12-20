@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { hashHref, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
-import { readSource, sources, str, type Source, type Statement } from "./data.ts";
+import { loadStatement, readSource, sources, str, type Source, type Statement } from "./data.ts";
+import { Excerpt } from "./excerpt.tsx";
 import { t } from "./messages.ts";
 
 type OpenSource = Extract<Source, { restricted: false }>;
@@ -54,16 +55,34 @@ function metaItems({ entity }: Statement) {
   ];
 }
 
-type StatementProps = { context: UiComponentContext; row: Statement; onSource: (source: OpenSource) => void };
+type StatementProps = {
+  context: UiComponentContext;
+  row: Statement;
+  onSource: (open: { source: OpenSource; trigger: HTMLElement }) => void;
+};
 export function StatementDetails(props: StatementProps): ReactElement {
   const { context, row } = props;
+  const [detail, setDetail] = useState<Statement | null>();
+  useEffect(() => {
+    let live = true;
+    void loadStatement(context, row.id).then((next) => {
+      if (live) setDetail(next);
+    });
+    return () => {
+      live = false;
+    };
+  }, [context.operations, context.invoke, context.signal, row.id]);
   const List = context.component("ui.definition-list");
   return (
     <>
       <p className="text-body">{row.text}</p>
       <List items={[...statusItems(row), ...metaItems(row)]} />
       <h3 className="text-section">{t("grounds")}</h3>
-      <Grounds {...props} />
+      {detail ? (
+        <Grounds {...props} row={detail} />
+      ) : (
+        <p>{detail === undefined ? t("loading") : t("grounds-unavailable")}</p>
+      )}
     </>
   );
 }
@@ -79,15 +98,7 @@ function Grounds({ context, row, onSource }: StatementProps): ReactElement {
               {link.restricted ? (
                 <span>{t("restricted")}</span>
               ) : (
-                <Button
-                  variant="link"
-                  size="content"
-                  onClick={() => {
-                    onSource(link);
-                  }}
-                >
-                  {str(link.evidence?.path) ?? t("source-number", { number: index + 1 })}
-                </Button>
+                <SourceButton Button={Button} source={link} index={index} onSource={onSource} />
               )}
             </li>
           ))}
@@ -96,6 +107,32 @@ function Grounds({ context, row, onSource }: StatementProps): ReactElement {
         <p>{t("no-grounds")}</p>
       )}
     </>
+  );
+}
+
+function SourceButton({
+  Button,
+  source,
+  index,
+  onSource,
+}: {
+  Button: React.ComponentType<UiButtonProps>;
+  source: OpenSource;
+  index: number;
+  onSource: StatementProps["onSource"];
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <Button
+      ref={trigger}
+      variant="link"
+      size="content"
+      onClick={() => {
+        if (trigger.current) onSource({ source, trigger: trigger.current });
+      }}
+    >
+      {str(source.evidence?.path) ?? t("source-number", { number: index + 1 })}
+    </Button>
   );
 }
 
@@ -122,7 +159,7 @@ export function SourceDetails({ context, source }: { context: UiComponentContext
   return (
     <>
       <List items={coordinates(source)} />
-      <p className="text-small text-muted">{t("excerpt-unavailable")}</p>
+      <Excerpt context={context} source={source} />
       {target ? (
         <a href={hashHref("collection", target.operation, source.target)}>
           {t("open-source", { title: target.title })}

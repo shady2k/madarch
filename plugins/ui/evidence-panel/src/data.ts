@@ -4,7 +4,7 @@ export type Data = Readonly<Record<string, unknown>>;
 export type Statement = { id: string; text: string; entity: Data; outgoing: readonly unknown[] };
 export type Source =
   | { restricted: true }
-  | { restricted: false; target: string; evidence: Data | undefined; note: string | undefined };
+  | { restricted: false; target: string; statementId: string; evidence: Data | undefined; note: string | undefined };
 export const str = (value: unknown) => (typeof value === "string" && value.trim() ? value : undefined);
 
 function parse(value: unknown): Statement[] {
@@ -25,7 +25,15 @@ export function sources(row: Statement): Source[] {
     const edge = record(raw);
     if (edge?.redacted === true) return [{ restricted: true }];
     if (edge?.relationType !== "grounded-in" || typeof edge.toId !== "string") return [];
-    return [{ restricted: false, target: edge.toId, evidence: record(edge.evidence), note: str(edge.note) }];
+    return [
+      {
+        restricted: false,
+        target: edge.toId,
+        statementId: row.id,
+        evidence: record(edge.evidence),
+        note: str(edge.note),
+      },
+    ];
   });
 }
 
@@ -43,4 +51,9 @@ async function sourceTitle(ctx: UiComponentContext, id: string, detail: Detail) 
   const result = record(await ctx.invoke(detail.operation, { [detail.inputField]: id }, ctx.signal).catch(() => null));
   const entity = detail.entityField ? record(result?.[detail.entityField]) : result;
   return entity ? (str(entity[detail.titleField ?? "title"]) ?? id) : null;
+}
+
+export async function loadStatement(ctx: UiComponentContext, id: string) {
+  if (!ctx.operations.some((op) => op.name === "statement.get")) return null;
+  return parse(await ctx.invoke("statement.get", { id }, ctx.signal).catch(() => null))[0] ?? null;
 }

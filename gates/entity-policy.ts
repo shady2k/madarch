@@ -158,3 +158,19 @@ export function uiKitPluginSpecs(ui: string) {
 
 export const UI_KIT_APP_INT =
   "plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/page-tabs,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view";
+
+export const NODE_BUILTIN_DIRS = new Set([
+  "plugins/interface/web",
+  "plugins/renderer/archify",
+  "plugins/platform/workspace",
+  "plugins/platform/marketplace",
+  "apps/madarch",
+]);
+
+export const WEB_NPM = { react: "19.3.0", "react-dom": "19.3.0", tailwindcss: "4.3.3" };
+
+export const NODE_BUILTINS = new Set(["node:fs", "node:path", "node:os", "node:child_process", "node:url"]);
+
+export const DW_S =
+  "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";
+export const PM_S = "PRODUCT_MANAGEMENT_PRESET,productManagement,createProductManagement";

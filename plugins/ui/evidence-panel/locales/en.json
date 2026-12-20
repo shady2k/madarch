@@ -21,7 +21,7 @@
   "commitSha": "Commit",
   "digest": "Digest",
   "note": "Reference",
-  "excerpt-unavailable": "The source record does not provide the original excerpt.",
+  "excerpt-unavailable": "The recorded source excerpt is unavailable.",
   "open-source": "Open source record: {{title}}",
   "dependents": "Where this is used / dependent statements",
   "value-proposed": "Proposed",
@@ -38,5 +38,10 @@
   "value-unverified": "Unverified",
   "value-orphan": "Orphan",
   "value-fresh": "Fresh",
-  "value-stale": "Stale"
+  "value-stale": "Stale",
+  "loading": "Loading…",
+  "grounds-unavailable": "Supporting sources are unavailable.",
+  "binary": "Binary source: no text excerpt.",
+  "excerpt-commit": "Excerpt commit",
+  "excerpt-digest": "Excerpt digest"
 }

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ComponentType, type ReactElement } from "react";
-import type { UiButtonProps, UiReactComponentProps, UiSheetProps } from "@madarch/contract-ui";
-import { query, str, type Source, type Statement } from "./data.ts";
-import { SourceDetails, StatementDetails } from "./details.tsx";
+import { useEffect, useState, type ComponentType, type ReactElement } from "react";
+import type { UiReactComponentProps } from "@madarch/contract-ui";
+import { query, str, type Statement } from "./data.ts";
+import { Panel } from "./panel.tsx";
 import { t } from "./messages.ts";
 
 type Props = {
@@ -13,8 +13,7 @@ type Props = {
   sections?: Readonly<Record<string, string>>;
   Link: ComponentType<{ text: string; index: number; gap: boolean; onOpen: (trigger: HTMLElement) => void }>;
 };
-type Selection = { row: Statement; trigger: HTMLElement };
-type OpenSource = Extract<Source, { restricted: false }>;
+import type { Selection } from "./panel.tsx";
 
 function useStatements(context: UiReactComponentProps["context"], p: Props) {
   const [groups, setGroups] = useState<{ page: Statement[] | null; dependents: Statement[] | null }>();
@@ -22,8 +21,8 @@ function useStatements(context: UiReactComponentProps["context"], p: Props) {
   useEffect(() => {
     let active = true;
     void Promise.all([
-      query(context, "statement.page", { page }),
-      sourceId ? query(context, "statement.dependents", { sourceId }) : null,
+      query(context, "statement.page", { page, includeRelations: false }),
+      sourceId ? query(context, "statement.dependents", { sourceId, includeRelations: false }) : null,
     ]).then(([rows, dependents]) => {
       if (active) setGroups({ page: rows, dependents });
     });
@@ -79,49 +78,6 @@ function StatementGroups({
   );
 }
 
-type PanelProps = { context: UiReactComponentProps["context"]; selected: Selection | null; close: () => void };
-function Panel({ context, selected, close }: PanelProps): ReactElement {
-  const [source, setSource] = useState<OpenSource>();
-  const Sheet = context.component<UiSheetProps>("ui.sheet");
-  const trigger = useRef<HTMLElement | null>(null);
-  if (selected) trigger.current = selected.trigger;
-  const back = () => {
-    setSource(undefined);
-  };
-  const changeOpen = (open: boolean) => {
-    if (open) return;
-    back();
-    close();
-  };
-  return (
-    <Sheet
-      open={Boolean(selected)}
-      side="right"
-      title={t("title")}
-      className="evidence-panel"
-      closeLabel={t("return-to-text")}
-      showCloseLabel
-      onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        trigger.current?.focus({ preventScroll: true });
-      }}
-      onOpenChange={changeOpen}
-    >
-      {source ? <Back context={context} onBack={back} /> : null}
-      {source ? <SourceDetails context={context} source={source} /> : null}
-      {!source && selected ? <StatementDetails context={context} row={selected.row} onSource={setSource} /> : null}
-    </Sheet>
-  );
-}
-
-function Back({ context, onBack }: { context: PanelProps["context"]; onBack: () => void }) {
-  const Button = context.component<UiButtonProps>("ui.button");
-  return (
-    <Button variant="ghost" fit onClick={onBack}>
-      {t("back")}
-    </Button>
-  );
-}
 function PageStatements({
   rows,
   options,

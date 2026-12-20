@@ -84,6 +84,7 @@
         "@madarch/plugin-search": "workspace:*",
         "@madarch/plugin-service": "workspace:*",
         "@madarch/plugin-sidebar": "workspace:*",
+        "@madarch/plugin-source-excerpt": "workspace:*",
         "@madarch/plugin-source-git": "workspace:*",
         "@madarch/plugin-source-worktree": "workspace:*",
         "@madarch/plugin-sources": "workspace:*",
@@ -550,6 +551,14 @@
       "name": "@madarch/plugin-operations",
       "dependencies": {
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/platform/source-excerpt": {
+      "name": "@madarch/plugin-source-excerpt",
+      "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/contract-source": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -1319,6 +1328,8 @@
     "@madarch/plugin-service": ["@madarch/plugin-service@workspace:plugins/entity/service"],
 
     "@madarch/plugin-sidebar": ["@madarch/plugin-sidebar@workspace:plugins/nav/sidebar"],
+
+    "@madarch/plugin-source-excerpt": ["@madarch/plugin-source-excerpt@workspace:plugins/platform/source-excerpt"],
 
     "@madarch/plugin-source-git": ["@madarch/plugin-source-git@workspace:plugins/source/git"],
 
