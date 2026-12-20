@@ -14,7 +14,7 @@ import type {
   ChatCompletionTool,
 } from "openai/resources/chat/completions";
 
-export interface SessionConfig {
+interface SessionConfig {
   readonly baseURL: string;
   readonly model: string;
   readonly apiKey: string;
@@ -47,19 +47,17 @@ function toMessage(input: AiTurnInput): ChatCompletionMessageParam {
   return { role: "tool", tool_call_id: input.callId, content: JSON.stringify(input.value ?? null) };
 }
 
+const safeInt = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+
 function parseUsage(raw: ChatCompletion["usage"]): AiUsage {
-  if (!raw || typeof raw.total_tokens !== "number" || !Number.isSafeInteger(raw.total_tokens) || raw.total_tokens < 0) {
-    return { kind: "unknown" };
-  }
-  const inputTokens =
-    typeof raw.prompt_tokens === "number" && Number.isSafeInteger(raw.prompt_tokens) ? raw.prompt_tokens : undefined;
-  const outputTokens =
-    typeof raw.completion_tokens === "number" && Number.isSafeInteger(raw.completion_tokens)
-      ? raw.completion_tokens
-      : undefined;
+  const totalTokens = safeInt(raw?.total_tokens);
+  if (totalTokens === undefined) return { kind: "unknown" };
+  const inputTokens = safeInt(raw?.prompt_tokens);
+  const outputTokens = safeInt(raw?.completion_tokens);
   return {
     kind: "reported",
-    totalTokens: raw.total_tokens,
+    totalTokens,
     ...(inputTokens !== undefined ? { inputTokens } : {}),
     ...(outputTokens !== undefined ? { outputTokens } : {}),
   };
@@ -81,7 +79,7 @@ function parseOutput(
   const msg = completion.choices[0]?.message;
   if (!msg) throw new AiError("provider_error", "Empty provider response", usage);
   const call = msg.tool_calls?.find((tc) => tc.type === "function");
-  if (call && call.type === "function") {
+  if (call) {
     if (!allowedTools.has(call.function.name)) {
       throw new AiError("provider_error", `Undeclared tool call: ${call.function.name}`, usage);
     }

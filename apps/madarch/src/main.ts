@@ -38,8 +38,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
   const { g, start, ops, allowRegistration } = buildRuntimeWiring(host, graphMode, serve);
-  const ai = buildAiWiring(host, pgUrl, process.env);
-  const telemetry = telemetryWiring(process.env.MADARCH_TELEMETRY_FILE);
+  const [ai, telemetry] = [buildAiWiring(host, pgUrl, process.env), telemetryWiring(process.env.MADARCH_TELEMETRY_FILE)];
   const plugins = [
     ...telemetry.plugins,
     ...ai.plugins,
@@ -55,26 +54,23 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ? workspaceWeb({ health: () => getKernel().health(), plugins: () => plugins.map((p) => p.manifest) })
     : undefined;
   plugins.push(...(web?.plugins ?? []));
-  const kernel = createKernel({
-    plugins,
-    grants: {
-      ...telemetry.grants,
-      ...ai.grants,
-      ...g.grants,
-      ...start.grants,
-      ...web?.grants,
-      ...rendererGrants,
-      operations: {
-        read: [...g.opReads, ...start.opReads],
-        provide: allowRegistration ? ["operations", "operations.registry"] : ["operations"],
-      },
-      mcp: { read: ["operations"], provide: [mcp.name] },
-      cli: { read: ["operations"], provide: [cli.name] },
-      ...(pgUrl ? { postgres: { read: [], provide: ["storage"] } } : {}),
+  const grants = {
+    ...telemetry.grants,
+    ...ai.grants,
+    ...g.grants,
+    ...start.grants,
+    ...web?.grants,
+    ...rendererGrants,
+    operations: {
+      read: [...g.opReads, ...start.opReads],
+      provide: allowRegistration ? ["operations", "operations.registry"] : ["operations"],
     },
-  });
-  holder.kernel = kernel;
-  return { kernel, catalog: start.catalog };
+    mcp: { read: ["operations"], provide: [mcp.name] },
+    cli: { read: ["operations"], provide: [cli.name] },
+    ...(pgUrl ? { postgres: { read: [], provide: ["storage"] } } : {}),
+  };
+  holder.kernel = createKernel({ plugins, grants });
+  return { kernel: holder.kernel, catalog: start.catalog };
 }
 function formatOutput(result: { readonly format?: "text"; readonly output: unknown }): string {
   if (result.format === "text") return String(result.output);

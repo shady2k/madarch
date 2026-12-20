@@ -3,9 +3,7 @@ import type { Plugin } from "@madarch/plugin-api";
 import type { AiHost } from "./access.ts";
 import { openManagedSession } from "./session.ts";
 
-export type { AiHost, AiHostAccess } from "./access.ts";
-
-export interface AiPlatformOptions {
+interface AiPlatformOptions {
   readonly host: AiHost;
   readonly consumers: readonly string[];
   readonly driverIds?: readonly string[];
@@ -35,7 +33,7 @@ export function createAiPlatform(options: AiPlatformOptions): Plugin {
       });
       const rt = { host: options.host, store, providers, lifecycle: ac.signal };
       for (const { id, token } of consumerTokens) {
-        const boundAi: Ai = Object.freeze({
+        const boundAi: Ai = Object.freeze<Ai>({
           open: (input, signal) => openManagedSession(rt, id, input, signal),
         });
         ctx.provide(token, boundAi);

@@ -46,6 +46,30 @@ function parseUsed(row: Row | undefined): number {
   return num;
 }
 
+async function reservePg(svc: Storage, input: AiReserveInput, signal: AbortSignal): Promise<AiReserveResult> {
+  const res = await svc.transaction(signal, async (tx) => {
+    await tx.query(SQL.LOCK_WORKSPACE, [LOCK_NS, input.workspaceId]);
+    const existing = await tx.query(SQL.SELECT_RESERVATION, [input.workspaceId, input.reservationId]);
+    const used = parseUsed((await tx.query(SQL.SUM_REQUEST_USED, [input.workspaceId, input.requestId])).rows[0]);
+    if (existing.rows.length > 0) {
+      return { outcome: "reserved" as const, remainingTokens: Math.max(0, input.limitTokens - used) };
+    }
+    if (used + input.tokens > input.limitTokens) {
+      return { outcome: "exceeded" as const, remainingTokens: Math.max(0, input.limitTokens - used) };
+    }
+    await tx.query(SQL.INSERT_RESERVATION, [
+      input.reservationId,
+      input.workspaceId,
+      input.consumerId,
+      input.requestId,
+      input.tokens,
+    ]);
+    return { outcome: "reserved" as const, remainingTokens: input.limitTokens - (used + input.tokens) };
+  });
+  if (res.outcome !== "committed") throw new Error("AI budget reservation failed");
+  return res.value;
+}
+
 function createPgAiStore(svc: Storage): AiStore {
   return {
     async loadPolicy(workspaceId, signal) {
@@ -56,30 +80,7 @@ function createPgAiStore(svc: Storage): AiStore {
       if (res.outcome !== "committed") throw new Error("AI policy load failed");
       return res.value;
     },
-    async reserve(input: AiReserveInput, signal): Promise<AiReserveResult> {
-      const res = await svc.transaction(signal, async (tx) => {
-        await tx.query(SQL.LOCK_WORKSPACE, [LOCK_NS, input.workspaceId]);
-        const existing = await tx.query(SQL.SELECT_RESERVATION, [input.workspaceId, input.reservationId]);
-        const sumRow = await tx.query(SQL.SUM_REQUEST_USED, [input.workspaceId, input.requestId]);
-        const used = parseUsed(sumRow.rows[0]);
-        if (existing.rows.length > 0) {
-          return { outcome: "reserved" as const, remainingTokens: Math.max(0, input.limitTokens - used) };
-        }
-        if (used + input.tokens > input.limitTokens) {
-          return { outcome: "exceeded" as const, remainingTokens: Math.max(0, input.limitTokens - used) };
-        }
-        await tx.query(SQL.INSERT_RESERVATION, [
-          input.reservationId,
-          input.workspaceId,
-          input.consumerId,
-          input.requestId,
-          input.tokens,
-        ]);
-        return { outcome: "reserved" as const, remainingTokens: input.limitTokens - (used + input.tokens) };
-      });
-      if (res.outcome !== "committed") throw new Error("AI budget reservation failed");
-      return res.value;
-    },
+    reserve: (input, signal) => reservePg(svc, input, signal),
     async settle(input: AiSettleInput, signal): Promise<void> {
       const res = await svc.transaction(signal, async (tx) => {
         if (input.usage.kind === "reported") {

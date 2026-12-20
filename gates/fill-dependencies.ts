@@ -12,10 +12,11 @@ const forbiddenExtractorDependency = (target: string): boolean =>
   /(?:^|\/)packages\/contracts\/(ai|operations)(?:\/|$)|^@madarch\/contract-(ai|operations)(?:\/|$)/.test(target);
 const privateEntitySchema = /^plugins\/entity\/[^/]+\/src\/schema/;
 
+const violatesExtractor = (spec: string, target: string | null): boolean =>
+  forbiddenExtractorDependency(spec) || forbiddenExtractorDependency(target ?? "");
+
 export function violatesFillImport(from: string, spec: string, target: string | null): boolean {
-  if (from.startsWith("plugins/fill/")) {
-    if (forbiddenExtractorDependency(spec) || forbiddenExtractorDependency(target ?? "")) return true;
-  }
+  if (from.startsWith("plugins/fill/") && violatesExtractor(spec, target)) return true;
   if (isFillPath(from)) return forbiddenFillDependency(spec) || forbiddenFillDependency(target ?? "");
   if (!isCompositionPath(from)) return false;
   return privateEntitySchema.test(target ?? spec) || /^@madarch\/plugin-[^/]+\/(?:src\/)?schema/.test(spec);

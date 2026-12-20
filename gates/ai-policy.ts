@@ -8,7 +8,7 @@ const PA = "plugins/platform/ai";
 const OA = "plugins/ai/openai-compatible";
 
 const CA_S =
-  "AiBudget,AiTool,AiTurnInput,AiTurnOutput,AiUsage,AiTurnResult,AiErrorCode,AiError,AiOpenInput,AiSession,Ai,AiProviderOpenInput,AiProviderSession,AiProvider,AiPolicy,AiReserveInput,AiReserveResult,AiSettleInput,AiStore,aiStore,aiFor,aiProvider";
+  "AiBudget,AiTool,AiTurnInput,AiTurnOutput,AiUsage,AiTurnResult,AiError,AiOpenInput,AiSession,Ai,AiProviderOpenInput,AiProviderSession,AiProvider,AiPolicy,AiReserveInput,AiReserveResult,AiSettleInput,AiStore,aiStore,aiFor,aiProvider";
 
 export const AI_APP_INT = `${CA},${SA},${PA},${OA}`;
 
@@ -20,11 +20,11 @@ export function aiPluginSpecs(api: string, cs: string, typeOnly: Readonly<{ type
   return [
     [CA, "@madarch/contract-ai", CA_S, api, {}, typeOnly],
     [SA, "@madarch/plugin-ai-storage", "createPostgresAiStorage,createMemoryAiStorage", `${api},${cs},${CA}`, {}],
-    [PA, "@madarch/plugin-ai", "AiHost,AiHostAccess,AiPlatformOptions,createAiPlatform", `${api},${CA}`, {}],
+    [PA, "@madarch/plugin-ai", "createAiPlatform", `${api},${CA}`, {}],
     [
       OA,
       "@madarch/plugin-ai-openai-compatible",
-      "OpenAiProfile,OpenAiCompatibleOptions,DEFAULT_OPENAI_DRIVER_ID,createOpenAiCompatible",
+      "OpenAiProfile,DEFAULT_OPENAI_DRIVER_ID,createOpenAiCompatible",
       `${api},${CA}`,
       { openai: "7.80.0" },
     ],
@@ -34,26 +34,35 @@ export function aiPluginSpecs(api: string, cs: string, typeOnly: Readonly<{ type
 const AI_SDKS = new Set(["openai", "@anthropic-ai/sdk", "@google/genai", "@agentclientprotocol/sdk"]);
 const RAW_AI_TOKEN = /^ai\.(?:use\.[^.\s]+|provider\.[^.\s]+|store)$/;
 
-function checkAiImport(file: string, sf: ts.SourceFile, node: ts.Node, out: Violation[]): void {
-  if (!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) return;
-  if (!node.moduleSpecifier || !ts.isStringLiteral(node.moduleSpecifier)) return;
-  const spec = node.moduleSpecifier.text;
-  const pkg = spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : (spec.split("/")[0] ?? spec);
-  if (AI_SDKS.has(pkg) && !file.startsWith("plugins/ai/")) {
-    S.add(out, "G1/ai-sdk-outside-driver", file, S.lineOf(sf, node.getStart(sf)), pkg);
-  }
+const pkgNameOf = (spec: string): string =>
+  spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : (spec.split("/")[0] ?? spec);
+
+function moduleSpec(node: ts.Node): string | undefined {
+  if (!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) return undefined;
+  return node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : undefined;
 }
+
+function checkAiImport(file: string, sf: ts.SourceFile, node: ts.Node, out: Violation[]): void {
+  const spec = moduleSpec(node);
+  if (!spec || file.startsWith("plugins/ai/")) return;
+  const pkg = pkgNameOf(spec);
+  if (AI_SDKS.has(pkg)) S.add(out, "G1/ai-sdk-outside-driver", file, S.lineOf(sf, node.getStart(sf)), pkg);
+}
+
+const propKey = (prop: ts.PropertyAssignment): string | undefined =>
+  ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : undefined;
 
 function isRawAiTokenLiteral(node: ts.ObjectLiteralExpression): string | undefined {
   let nameVal: string | undefined;
   let hasVersion = false;
   for (const prop of node.properties) {
     if (!ts.isPropertyAssignment(prop)) continue;
-    const key = ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : undefined;
+    const key = propKey(prop);
     if (key === "name" && ts.isStringLiteralLike(prop.initializer) && RAW_AI_TOKEN.test(prop.initializer.text)) {
       nameVal = prop.initializer.text;
+    } else if (key === "version") {
+      hasVersion = true;
     }
-    if (key === "version") hasVersion = true;
   }
   return nameVal && hasVersion ? nameVal : undefined;
 }

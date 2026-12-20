@@ -10,19 +10,19 @@ import type { Host } from "./host.ts";
 
 const CONSUMERS = ["fill.agent"] as const;
 
-function parseJsonArray<T>(raw: string | undefined): readonly T[] {
+function parseJsonArray(raw: string | undefined): readonly unknown[] {
   if (!raw?.trim()) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
 export function buildAiWiring(host: Host, pgUrl: string | undefined, env: NodeJS.ProcessEnv) {
-  const profiles = parseJsonArray<OpenAiProfile>(env.MADARCH_AI_PROFILES);
-  const policies = parseJsonArray<AiPolicy>(env.MADARCH_AI_POLICIES);
+  const profiles = parseJsonArray(env.MADARCH_AI_PROFILES) as readonly OpenAiProfile[];
+  const policies = parseJsonArray(env.MADARCH_AI_POLICIES) as readonly AiPolicy[];
   const isPg = Boolean(pgUrl);
   const storePlugin = isPg ? createPostgresAiStorage() : createMemoryAiStorage(policies);
   const storeGrant = isPg

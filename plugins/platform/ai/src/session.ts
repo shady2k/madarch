@@ -13,7 +13,7 @@ import {
 import { assertAccessValid, isAccessValid, requireAccess, watchAccess, type AccessSnapshot, type AiHost } from "./access.ts";
 import { resolveBudget } from "./budget.ts";
 
-export interface SessionRuntime {
+interface SessionRuntime {
   readonly host: AiHost;
   readonly store: AiStore | undefined;
   readonly providers: ReadonlyMap<string, AiProvider>;
@@ -54,14 +54,13 @@ function checkReady(st: SessionState, callSignal: AbortSignal): AbortSignal {
 }
 
 async function settleUsage(st: SessionState, reservationId: string, usage: AiUsage): Promise<void> {
-  const settleSignal = AbortSignal.timeout(5_000);
-  await st.store.settle({ workspaceId: st.snap.workspaceId, reservationId, usage }, settleSignal);
+  await st.store.settle({ workspaceId: st.snap.workspaceId, reservationId, usage }, AbortSignal.timeout(5_000));
   if (usage.kind === "reported") {
     st.tokensUsed += usage.totalTokens;
-  } else {
-    st.tokensUsed = st.budget.maxTokens;
-    st.stopped = true;
+    return;
   }
+  st.tokensUsed = st.budget.maxTokens;
+  st.stopped = true;
 }
 
 async function executeTurn(st: SessionState, input: AiTurnInput, callSignal: AbortSignal): Promise<AiTurnResult> {
@@ -90,6 +89,9 @@ async function executeTurn(st: SessionState, input: AiTurnInput, callSignal: Abo
   return dispatchTurn(st, input, reservationId, remaining, signal);
 }
 
+const isAlreadySettled = (err: unknown): boolean =>
+  err instanceof AiError && (err.code === "access_revoked" || err.code === "cancelled") && err.usage !== undefined;
+
 async function dispatchTurn(
   st: SessionState,
   input: AiTurnInput,
@@ -105,11 +107,10 @@ async function dispatchTurn(
     if (signal.aborted) throw new AiError("cancelled", "AI turn cancelled", result.usage);
     return result;
   } catch (err) {
-    if (err instanceof AiError && (err.code === "access_revoked" || err.code === "cancelled") && err.usage) {
-      throw err;
+    if (!isAlreadySettled(err)) {
+      const usage: AiUsage = err instanceof AiError && err.usage ? err.usage : { kind: "unknown" };
+      await settleUsage(st, reservationId, usage);
     }
-    const usage: AiUsage = err instanceof AiError && err.usage ? err.usage : { kind: "unknown" };
-    await settleUsage(st, reservationId, usage);
     throw err;
   }
 }
@@ -138,6 +139,13 @@ async function resolvePolicyAndDriver(rt: SessionRuntime, workspaceId: string, s
   return { store: rt.store, policy, profileId: policy.profileId, driver };
 }
 
+function makeState(
+  rt: SessionRuntime,
+  base: Pick<SessionState, "consumerId" | "requestId" | "snap" | "budget" | "store" | "provider" | "sessionAc" | "deadline" | "unsubscribe">,
+): SessionState {
+  return { ...base, host: rt.host, lifecycle: rt.lifecycle, turnsUsed: 0, tokensUsed: 0, seq: 0, stopped: false, closed: false };
+}
+
 export async function openManagedSession(
   rt: SessionRuntime,
   consumerId: string,
@@ -149,34 +157,18 @@ export async function openManagedSession(
   if (openSignal.aborted) throw new AiError("cancelled", "AI open cancelled");
   const { store, policy, profileId, driver } = await resolvePolicyAndDriver(rt, snap.workspaceId, openSignal);
   const budget = resolveBudget(consumerId, input.budget, policy);
-  const sessionAc = new AbortController();
+  const [sessionAc, deadline] = [new AbortController(), AbortSignal.timeout(budget.timeoutMs)];
   const unsubscribe = watchAccess(rt.host, snap, () => {
     sessionAc.abort(new AiError("access_revoked", "AI access revoked"));
   });
-  const deadline = AbortSignal.timeout(budget.timeoutMs);
   try {
     const provider = await driver.open(
       { profileId, instructions: input.instructions, tools: input.tools },
       AbortSignal.any([openSignal, sessionAc.signal, deadline]),
     );
-    return buildSession({
-      consumerId,
-      requestId: input.requestId,
-      snap,
-      budget,
-      store,
-      host: rt.host,
-      provider,
-      sessionAc,
-      deadline,
-      lifecycle: rt.lifecycle,
-      unsubscribe,
-      turnsUsed: 0,
-      tokensUsed: 0,
-      seq: 0,
-      stopped: false,
-      closed: false,
-    });
+    return buildSession(
+      makeState(rt, { consumerId, requestId: input.requestId, snap, budget, store, provider, sessionAc, deadline, unsubscribe }),
+    );
   } catch (err) {
     unsubscribe();
     throw err;

@@ -10,7 +10,7 @@ export function createFillAgent(): Plugin {
   return {
     manifest: { id: "fill.agent", requires: [], provides: [fillAgent.name] },
     setup(ctx) {
-      const producer: FillAgentProducer = Object.freeze({
+      const producer: FillAgentProducer = Object.freeze<FillAgentProducer>({
         id: "agent",
         name: "Agent gap fill",
         mode: "agent",

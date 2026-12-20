@@ -127,15 +127,13 @@ export interface FillProducerDescriptor {
   readonly availableKinds: readonly string[];
   readonly disabledKinds: readonly string[];
 }
-export interface FillPlanStep extends FillProducerDescriptor {
-  readonly order: number;
-}
-export interface FillPlan {
+export type FillPlanStep = FillProducerDescriptor & { readonly order: number };
+export type FillPlan = {
   readonly steps: readonly FillPlanStep[];
   readonly skipped: readonly string[];
   readonly availableKinds: readonly string[];
   readonly disabledKinds: readonly string[];
-}
+};
 export interface FillProducerReport {
   readonly producerId: string;
   readonly mode: FillMode;
@@ -147,10 +145,7 @@ export interface FillProducerReport {
   readonly problems: readonly FillProblem[];
   readonly error?: string;
 }
-export interface FillRunInput extends FillProducerInput {
-  readonly scope: FillScope;
-  readonly producers?: readonly string[];
-}
+export type FillRunInput = FillProducerInput & { readonly scope: FillScope; readonly producers?: readonly string[] };
 export interface FillRunReport {
   readonly runId: string;
   readonly status: "completed" | "partial" | "failed" | "cancelled";
@@ -164,11 +159,7 @@ export interface FillRunReport {
   readonly producers: readonly FillProducerReport[];
   readonly problems: readonly FillProblem[];
 }
-export interface FillStatus {
-  readonly running: boolean;
-  readonly runs: number;
-  readonly lastRun?: FillRunReport;
-}
+export type FillStatus = { readonly running: boolean; readonly runs: number; readonly lastRun?: FillRunReport };
 export interface FillService {
   producers(): readonly FillProducerDescriptor[];
   plan(producerIds?: readonly string[]): FillPlan;

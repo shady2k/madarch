@@ -1,7 +1,7 @@
 import type { FillAgentTask } from "@madarch/contract-fill";
 import { MAX_CITATION_LINES, MAX_PROPOSALS_PER_TURN, MAX_PROPOSALS_TOTAL } from "./validate.ts";
 
-export const AGENT_TOOLS = Object.freeze([
+const AGENT_TOOLS = Object.freeze([
   { name: "graph.schema", description: "Read observed node types and counts in the current graph." },
   { name: "graph.search", description: "Search nodes in the current graph by query text." },
   { name: "graph.show", description: "Inspect a node's fields and deterministic provenance by ID." },

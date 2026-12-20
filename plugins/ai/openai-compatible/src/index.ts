@@ -11,7 +11,7 @@ export interface OpenAiProfile {
   readonly defaultHeaders?: Readonly<Record<string, string>>;
 }
 
-export interface OpenAiCompatibleOptions {
+interface OpenAiCompatibleOptions {
   readonly driverId?: string;
   readonly profiles: readonly OpenAiProfile[];
   readonly resolveSecret?: (ref: string) => string | undefined;
@@ -52,7 +52,7 @@ export function createOpenAiCompatible(options: OpenAiCompatibleOptions): Plugin
     return [valid.id, valid] as const;
   }));
   const resolver = options.resolveSecret ?? ((ref: string) => process.env[ref]);
-  const provider: AiProvider = Object.freeze({
+  const provider: AiProvider = Object.freeze<AiProvider>({
     driverId,
     open(input, signal) {
       if (signal.aborted) return Promise.reject(new AiError("cancelled", "AI open cancelled"));

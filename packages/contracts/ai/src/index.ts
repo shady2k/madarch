@@ -33,7 +33,7 @@ export interface AiTurnResult {
   readonly usage: AiUsage;
 }
 
-export type AiErrorCode =
+type AiErrorCode =
   | "ai_disabled"
   | "forbidden"
   | "invalid_budget"

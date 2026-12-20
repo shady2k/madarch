@@ -25,7 +25,7 @@ function sumUsed(items: ReadonlyMap<string, Reservation>, workspaceId: string, r
   return total;
 }
 
-export function createMemoryAiStore(policies: readonly AiPolicy[] = []): AiStore {
+function createMemoryAiStore(policies: readonly AiPolicy[] = []): AiStore {
   const policyMap = new Map(policies.map((p) => [p.workspaceId, Object.freeze({ ...p })]));
   const reservations = new Map<string, Reservation>();
   return {

@@ -3,43 +3,35 @@ import type * as F from "@madarch/contract-fill";
 import type { Operations } from "@madarch/contract-operations";
 
 const READ_TOOLS = new Set(["graph.schema", "graph.search", "graph.show", "graph.text"]);
-const MAX_TURNS = 24;
-const MAX_TOKENS = 24_000;
-const MAX_TIMEOUT_MS = 120_000;
 type Row = Readonly<Record<string, unknown>>;
-
 const rec = (v: unknown): Row => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Row) : {});
 const toArr = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : []);
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-function capBudget(val: number | undefined, cap: number): number {
-  if (val === undefined) return cap;
+function cap(val: number | undefined, max: number): number {
+  if (val === undefined) return max;
   if (!Number.isSafeInteger(val) || val < 1) throw new Error("Invalid agent budget");
-  return Math.min(val, cap);
+  return Math.min(val, max);
 }
 
-function buildBudget(b?: F.FillBudget): AiBudget {
-  return {
-    maxTurns: capBudget(b?.maxTurns, MAX_TURNS),
-    maxTokens: capBudget(b?.maxTokens, MAX_TOKENS),
-    timeoutMs: capBudget(b?.timeoutMs, MAX_TIMEOUT_MS),
-  };
-}
+const buildBudget = (b?: F.FillBudget): AiBudget => ({
+  maxTurns: cap(b?.maxTurns, 24),
+  maxTokens: cap(b?.maxTokens, 24_000),
+  timeoutMs: cap(b?.timeoutMs, 120_000),
+});
 
 async function discoverInventory(ops: Operations, signal: AbortSignal) {
   const observed = rec(await ops.invoke("graph.schema", {}, signal));
   const counts = new Map(toArr(observed.types).map((v) => [rec(v).type, rec(v).count]));
-  const names = ops.list();
+  const [names, kinds] = [ops.list(), [] as { kind: string; schema: Row; observedCount: unknown }[]];
   const allowed = new Set(names);
-  const kinds: { kind: string; schema: Row; observedCount: unknown }[] = [];
   for (const name of names) {
     if (!name.endsWith(".upsert")) continue;
     const prefix = name.slice(0, -7);
     const kind = ops.describe(name)?.entityKind;
-    const schemaOp = `${prefix}.schema`;
-    if (!kind || !allowed.has(schemaOp)) continue;
+    if (!kind || !allowed.has(`${prefix}.schema`)) continue;
     signal.throwIfAborted();
-    const schema = rec(await ops.invoke(schemaOp, {}, signal));
+    const schema = rec(await ops.invoke(`${prefix}.schema`, {}, signal));
     if (schema.kind === kind) kinds.push({ kind, schema, observedCount: counts.get(prefix) ?? 0 });
   }
   return { kinds, observed };
@@ -55,7 +47,6 @@ type AgentState = {
   readonly intents: F.FillIntent[];
   readonly problems: F.FillProblem[];
 };
-
 const note = (st: AgentState, message: string): void => {
   st.problems.push({ producerId: st.agent.id, message });
 };
@@ -102,8 +93,7 @@ async function handleTool(st: AgentState, callId: string, name: string, input: u
     return undefined;
   }
   try {
-    const value = await st.ops.invoke(name, input, st.signal);
-    return { kind: "toolResult", callId, value };
+    return { kind: "toolResult", callId, value: await st.ops.invoke(name, input, st.signal) };
   } catch (err) {
     if (st.signal.aborted) throw err;
     const message = errMsg(err);
@@ -128,14 +118,6 @@ async function runSessionLoop(
         : await handleText(st, output.text);
   }
   if (next) note(st, "Agent turn budget reached");
-}
-
-function handleLoopError(st: AgentState, err: unknown): void {
-  if (err instanceof AiError && (err.code === "budget_exceeded" || err.code === "usage_unknown")) {
-    note(st, err.message);
-    return;
-  }
-  throw err;
 }
 
 export async function runAgentFill(
@@ -165,14 +147,10 @@ export async function runAgentFill(
   try {
     await runSessionLoop(st, session, task.initialMessage, budget.maxTurns);
   } catch (err) {
-    handleLoopError(st, err);
+    if (err instanceof AiError && (err.code === "budget_exceeded" || err.code === "usage_unknown")) note(st, err.message);
+    else throw err;
   } finally {
     await session.close();
   }
-  return {
-    producerId: agent.id,
-    commitSha: input.source.commitSha ?? st.intents[0]?.evidence.commitSha ?? "",
-    intents: st.intents,
-    problems: st.problems,
-  };
+  return { producerId: agent.id, commitSha: input.source.commitSha ?? st.intents[0]?.evidence.commitSha ?? "", intents: st.intents, problems: st.problems };
 }

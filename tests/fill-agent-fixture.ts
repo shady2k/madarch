@@ -145,18 +145,9 @@ const grantsOf = () => ({
   },
 });
 
-export function makeK(
-  turnFn: MockTurnFn,
-  opts?: { readonly permissions?: readonly string[]; readonly policy?: AiPolicy },
-) {
-  const perms = opts?.permissions ?? [
-    "ai.use",
-    "graph.read",
-    "fill.read",
-    "fill.write",
-    ...act.flatMap(([p]) => [`${p}.read`, `${p}.write`]),
-  ];
-  const host = {
+function makeHost(opts?: { readonly permissions?: readonly string[] }) {
+  const perms = opts?.permissions ?? ["ai.use", "graph.read", "fill.read", "fill.write", ...act.flatMap(([p]) => [`${p}.read`, `${p}.write`])];
+  return {
     current: () => ({
       principal: { id: "alice" },
       workspaceId: "g-fill",
@@ -167,12 +158,14 @@ export function makeK(
     }),
     subscribe: () => () => {},
   };
-  const policy: AiPolicy = opts?.policy ?? {
-    workspaceId: "g-fill",
-    enabled: true,
-    profileId: "p-mock",
-    driverId: "mock",
-  };
+}
+
+export function makeK(
+  turnFn: MockTurnFn,
+  opts?: { readonly permissions?: readonly string[]; readonly policy?: AiPolicy },
+) {
+  const host = makeHost(opts);
+  const policy: AiPolicy = opts?.policy ?? { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock" };
   const now = () => "2026-12-20T00:00:00.000Z";
   return createKernel({
     plugins: [
