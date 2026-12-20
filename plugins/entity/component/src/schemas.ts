@@ -43,7 +43,6 @@ export const updateSchema: OperationSchema = {
     };
   },
 };
-
 export const keySchema: OperationSchema = {
   parse(input: unknown) {
     const obj = asRecord(input, "input");

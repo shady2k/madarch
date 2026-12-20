@@ -6,8 +6,8 @@ async function digest(value: readonly unknown[]): Promise<string> {
 }
 export const entityId = async (prefix: string, key: readonly unknown[]) => `${prefix}-${await digest(key)}`;
 export const edgeId = async (rel: string, fromId: string, toId: string) => `rel-${await digest([rel, fromId, toId])}`;
-export function keyOwner(snapshot: Snapshot, rule: KeyEdge | undefined, input: string | undefined): string | undefined {
-  if (!rule || (input === undefined && rule.optional)) return undefined;
+export function keyOwner(snapshot: Snapshot, rule: KeyEdge, input: string | undefined): string | undefined {
+  if (input === undefined && rule.optional) return undefined;
   if (input === undefined || snapshot.nodes.get(input)?.entityType !== rule.target)
     throw new Error(`Expected a ${rule.target} owner for ${rule.relationType}`);
   return input;

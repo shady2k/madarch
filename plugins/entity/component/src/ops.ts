@@ -1,6 +1,6 @@
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
-import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { componentId, createOp } from "./fill-ops.ts";
+import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { emptySchema, idSchema, keySchema, searchSchema, updateSchema } from "./schemas.ts";
 import {
   COMPONENT_TYPE_RULE,

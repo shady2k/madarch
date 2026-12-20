@@ -186,7 +186,7 @@ async function assertAdrPreserved(ops: Operations, dir: string) {
   assert.ok(adr);
   assert.deepEqual([adr.status, adr.context, adr.decision, adr.fillMode], ["accepted", "C.", "D.", "deterministic"]);
   const docId = ((await ops.invoke("document.list", {})) as { items: { id: string }[] }).items[0]?.id ?? "";
-  const link = { requestId: "dl", relationType: "describes", fromId: docId, toId: adr.id, note: "det" };
+  const link = { requestId: "dl", relationType: "decides", fromId: adr.id, toId: docId, note: "det" };
   await ops.invoke("adr.relation.link", { ...link, fillMode: "deterministic" });
   const upd = (await ops.invoke("adr.update", {
     requestId: "au",

@@ -6,6 +6,7 @@ export type Node = RecordData & { id: string; entityType: string };
 export type Edge = RecordData & { id: string; relationType: string; fromId: string; toId: string; active: boolean };
 export type Snapshot = { nodeIds: Set<string>; nodes: Map<string, Node>; edges: Map<string, Edge> };
 type ScopeFn = (c: OperationContext) => Scope;
+type Access = { scope: Scope; signal: AbortSignal };
 type Paging = { maxPages?: number; pageSize?: number };
 export type Runtime = Paging & { graph: Graph; signal: AbortSignal; scope: ScopeFn; now: () => string };
 const isNode = (r: RecordData): r is Node => typeof r["id"] === "string" && typeof r["entityType"] === "string";
@@ -58,21 +59,12 @@ export const load = async (rt: Runtime, ctx: OperationContext) => {
   const a = checkAccess(rt, ctx);
   return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, rt.maxPages, rt.pageSize) };
 };
-export async function apply(
-  g: Graph,
-  a: { scope: Scope; signal: AbortSignal },
-  req: string,
-  cs: readonly Change[],
-  v: unknown,
-) {
+export async function apply(g: Graph, a: Access, req: string, cs: readonly Change[], v: unknown) {
   a.signal.throwIfAborted();
   try {
     const { outcome } = await g.apply(a.scope, req, cs, a.signal);
-    return outcome === "committed"
-      ? { outcome, value: v }
-      : outcome === "rolled_back"
-        ? { outcome }
-        : { outcome: "unknown" as const };
+    const value = outcome === "committed" ? { outcome, value: v } : { outcome };
+    return outcome === "unknown" ? { outcome: "unknown" as const } : value;
   } catch {
     return { outcome: "unknown" as const };
   }

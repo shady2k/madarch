@@ -20,9 +20,10 @@ export function defineEntity(schema: EntitySchema, queries: Readonly<Record<stri
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");
       const life = new AbortController();
-      ctx.effect(() => () => {
+      const stop = () => {
         life.abort();
-      });
+      };
+      ctx.effect(() => stop);
       const rt = {
         graph: backend,
         scope: o.resolveScope,
