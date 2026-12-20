@@ -147,3 +147,11 @@ function isIdArray(
   if (separators.includes(":") && knownStrings(checker, prefix).some((s) => s === "node" || s === "edge")) return true;
   return separators.includes("-") && keys.some((key) => usesHash(checker, key, new Set()));
 }
+
+export function isJoinCall(node: ts.Node): boolean {
+  return (
+    ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    (node.expression.name.text === "join" || node.expression.name.text === "concat")
+  );
+}

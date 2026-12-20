@@ -3,7 +3,7 @@ import ts from "typescript";
 import { checkFillImport, isFillPath, isGraphDependency, isCompositionPath } from "./fill-dependencies.ts";
 import { add, lineOf, loadTsOptions, parseTs } from "./scan.ts";
 import type { Violation } from "./scan.ts";
-import { hasEntityIdShape, isIdDeclaration } from "./fill-id.ts";
+import { hasEntityIdShape, isIdDeclaration, isJoinCall } from "./fill-id.ts";
 import { initializers, knownStrings, literalStrings, propertyName, resolveSymbol } from "./fill-values.ts";
 
 import { collectKinds, collectRelations, hasOwnerKinds } from "./fill-ownership.ts";
@@ -131,15 +131,14 @@ function checkCopiedMetadata(ctx: Context, node: ts.Node, fill: boolean): void {
   if (!fill && ctx.kinds.has(node.text)) ctx.report(node, `kind must use public entity metadata: ${node.text}`);
 }
 
-function idSyntax(node: ts.Node): boolean {
-  if (isIdDeclaration(node) || ts.isTemplateExpression(node) || ts.isCallExpression(node)) return true;
-  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) return true;
-  return ts.forEachChild(node, (child) => idSyntax(child) || undefined) ?? false;
-}
+const isNamespacedLiteral = (node: ts.Node): boolean =>
+  ts.isStringLiteralLike(node) && /^[\w-]+(?:\.[\w-]+)+$/.test(node.text);
 
-function hasDottedString(node: ts.Node): boolean {
-  if (ts.isStringLiteralLike(node) && node.text.includes(".")) return true;
-  return ts.forEachChild(node, (child) => hasDottedString(child) || undefined) ?? false;
+function needsTypeCheck(node: ts.Node): boolean {
+  if (isIdDeclaration(node) || ts.isTemplateExpression(node) || isJoinCall(node)) return true;
+  if (isNamespacedLiteral(node)) return true;
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) return true;
+  return ts.forEachChild(node, (child) => needsTypeCheck(child) || undefined) ?? false;
 }
 
 function scanImports(root: string, file: string, opts: ts.CompilerOptions, out: Violation[]): boolean {
@@ -150,7 +149,7 @@ function scanImports(root: string, file: string, opts: ts.CompilerOptions, out: 
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  return isFillPath(file) || idSyntax(sf) || hasDottedString(sf);
+  return isFillPath(file) || needsTypeCheck(sf);
 }
 
 export function runFillBoundary(root: string, files: readonly string[]): Violation[] {
