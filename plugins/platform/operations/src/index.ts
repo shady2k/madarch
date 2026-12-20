@@ -5,8 +5,8 @@ import {
   scopedOperations,
   type RuleAuthority,
   type ScopedOperations,
-  type OperationRegistry,
   type OperationContext,
+  type OperationRegistry,
   type Operations,
 } from "@madarch/contract-operations";
 import * as A from "./access.ts";
@@ -49,14 +49,9 @@ async function invokeHandler(
   check();
   return result;
 }
-async function execute(
-  options: OperationsOptions,
-  state: A.GenerationState,
-  name: string,
-  input: unknown,
-  signal?: AbortSignal,
-  onRevoked?: () => void,
-): Promise<unknown> {
+type Invocation = [...Parameters<Operations["invoke"]>, onRevoked?: () => void];
+async function execute(options: OperationsOptions, state: A.GenerationState, ...args: Invocation): Promise<unknown> {
+  const [name, input, signal, onRevoked] = args;
   const { host } = options;
   A.assertActive(state);
   const entry = state.table.get(name);
@@ -78,14 +73,21 @@ async function execute(
     check();
     const parsed = await parseInput(entry.parse, input, combined, check);
     check();
-    const context = A.toContext(access, combined, (names) => (check(), discover(options, state, names, true)));
+    const context: OperationContext = Object.freeze({
+      principal: Object.freeze({ id: access.principal.id }),
+      workspaceId: access.workspaceId,
+      revision: access.revision,
+      opaque: access.opaque,
+      signal: combined,
+      describeWorkspaceReads: (names: readonly string[]) => (check(), discover(options, state, names, true)),
+    });
     return await invokeHandler(entry, parsed, context, check);
   } finally {
     if (onRevoked) watcher.signal.removeEventListener("abort", onRevoked);
     watcher.stop();
   }
 }
-const isWorkspaceRead = (e: CompiledOperation) => e.scope === "workspace" && e.mode === "read";
+const isWorkspaceRead = ({ scope, mode }: CompiledOperation) => scope === "workspace" && mode === "read";
 function discover(opt: OperationsOptions, state: A.GenerationState, names: Iterable<string>, scoped = false) {
   A.assertActive(state);
   const availability = (id: string) => opt.providerAvailability?.(id) ?? (() => true);
@@ -131,10 +133,9 @@ function scopedApi(options: OperationsOptions, state: A.GenerationState): Scoped
   };
   return Object.freeze({ invoke });
 }
-function retire(state: A.GenerationState): void {
-  state.stopped = true;
+const retire = (state: A.GenerationState): void => {
   state.abort.abort(new Error(A.ERR_STOPPED));
-}
+};
 export function createOperations(options: OperationsOptions): Plugin {
   const bindings = validateBindings(options.providers ?? []);
   let active: A.GenerationState | undefined;
@@ -151,12 +152,7 @@ export function createOperations(options: OperationsOptions): Plugin {
     setup(ctx) {
       const table = buildTable(bindings, (token) => ctx.get(token));
       if (ctx.signal.aborted) throw new Error(A.ERR_STOPPED);
-      const state: A.GenerationState = {
-        stopped: false,
-        abort: new AbortController(),
-        pluginSignal: ctx.signal,
-        table,
-      };
+      const state = { abort: new AbortController(), pluginSignal: ctx.signal, table };
       if (active) retire(active);
       active = state;
       ctx.effect(() => () => {
@@ -166,11 +162,10 @@ export function createOperations(options: OperationsOptions): Plugin {
       ctx.provide(operations, makeApi(options, state));
       if (options.ruleHost) ctx.provide(scopedOperations, scopedApi(options, state));
       if (options.allowRegistration) {
-        const register: OperationRegistry["register"] = (p, b) => (
-          A.assertActive(state),
-          registerProvider(state.table, b, p)
-        );
-        ctx.provide(regTok, Object.freeze({ register }));
+        const registry: OperationRegistry = {
+          register: (p, b) => (A.assertActive(state), registerProvider(table, b, p)),
+        };
+        ctx.provide(regTok, Object.freeze(registry));
       }
     },
   };

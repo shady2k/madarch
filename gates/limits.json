@@ -29,7 +29,7 @@
     "plugins/platform/automation": 300,
     "plugins/data/graph": 180,
     "plugins/data/graph-operations": 340,
-    "plugins/platform/operations": 450,
+    "plugins/platform/operations": 400,
     "plugins/platform/telemetry": 180,
     "plugins/interface/cli": 300,
     "plugins/entity/adr": 940,
