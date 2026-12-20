@@ -67,11 +67,7 @@ module.exports = {
       `^(${own("packages/graph-query")}|packages/contracts/(graph|operations|i18n)/src/index\\.ts$|${NM}zod($|/))`,
     ),
     err("plugins-isolated", { path: "^plugins/([^/]+/[^/]+)/" }, { path: "^(packages/kernel/|apps/|plugins/(?!$1/))" }),
-    b(
-      "plugin-postgres-boundary",
-      "^plugins/storage/postgres/",
-      `^(${own("plugins/storage/postgres")}|${API}|packages/contracts/storage/src/index\\.ts$|${NM}pg($|/))`,
-    ),
+    contractBoundary("plugin-postgres-boundary", "plugins/storage/postgres", "storage", `|${NM}pg($|/)`),
     contractBoundary("plugin-graph-storage-boundary", "plugins/storage/graph", "(storage|graph)"),
     contractBoundary("plugin-graph-memory-boundary", "plugins/storage/graph-memory", "graph"),
     contractBoundary("plugin-graph-boundary", "plugins/data/graph", "graph"),
