@@ -1,0 +1,17 @@
+{
+  "name": "@madarch/plugin-ai-storage",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "madarch": {
+    "id": "storage.ai"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ai": "workspace:*",
+    "@madarch/contract-storage": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  }
+}
