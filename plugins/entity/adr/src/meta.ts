@@ -3,10 +3,12 @@ import { asRecord, optString, optStringArray, reqString, type JsonRecord } from 
 const PROV_KEYS = ["evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"] as const;
 const isEv = (v: JsonRecord) =>
   ["source", "path", "commitSha", "digest", "verifiedAt"].every((k) => typeof v[k] === "string" && v[k].trim()) &&
-  Number.isSafeInteger(v["lineStart"]) && Number.isSafeInteger(v["lineEnd"]);
+  Number.isSafeInteger(v["lineStart"]) &&
+  Number.isSafeInteger(v["lineEnd"]);
 const parseEvidence = (v: unknown): unknown => {
   if (typeof v === "string" && v.trim()) return v;
-  if (typeof v === "object" && v !== null && !Array.isArray(v) && isEv(asRecord(v, "evidence"))) return structuredClone(v);
+  if (typeof v === "object" && v !== null && !Array.isArray(v) && isEv(asRecord(v, "evidence")))
+    return structuredClone(v);
   throw new Error("Invalid evidence");
 };
 const parseTs = (k: string, v: unknown): string => {
@@ -34,9 +36,7 @@ const norm = (v: unknown): unknown => {
   return v === undefined ? null : v;
 };
 export const sameProps = (a: JsonRecord, b: JsonRecord, keys: readonly string[]): boolean =>
-  keys.every(
-    (k) => k === "validFrom" || k === "verifiedAt" || JSON.stringify(norm(a[k])) === JSON.stringify(norm(b[k])),
-  );
+  keys.every((k) => /^(validFrom|verifiedAt)$/.test(k) || JSON.stringify(norm(a[k])) === JSON.stringify(norm(b[k])));
 export async function derivedId(prefix: string, parts: readonly unknown[]): Promise<string> {
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(parts)));
   return `${prefix}-${Array.from(new Uint8Array(h), (b) => b.toString(16).padStart(2, "0")).join("")}`;

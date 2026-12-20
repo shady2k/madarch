@@ -47,8 +47,7 @@ export function readAuthorized(host: Host, permission: string, scope: OperationS
 function matchesChange(access: HostAccess, scope: OperationScope, change?: AccessChange): boolean {
   if (!change) return true;
   const principalOk = change.principalId === undefined || change.principalId === access.principal.id;
-  if (scope === "app")
-    return change.principalId !== undefined ? principalOk : change.workspaceId === undefined;
+  if (scope === "app") return change.principalId !== undefined ? principalOk : change.workspaceId === undefined;
   return principalOk && (change.workspaceId === undefined || change.workspaceId === access.workspaceId);
 }
 export function verifyAccess(
