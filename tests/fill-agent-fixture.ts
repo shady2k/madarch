@@ -177,7 +177,10 @@ type KOpts = {
   readonly wrapGraph?: (plugin: Plugin) => Plugin;
 };
 const DEFAULT_POLICY: AiPolicy = { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock" };
-const EMPTY_CATALOG = { catalog: () => Promise.resolve({ templates: [], plugins: [] }) };
+const EMPTY_CATALOG = {
+  catalog: () => Promise.resolve({ templates: [], plugins: [] }),
+  builtin: () => ({ templates: [] }),
+};
 const NOW = () => "2026-12-20T00:00:00.000Z";
 const makeWs = (file?: string) => {
   if (!file) return { plugins: [] as Plugin[], providers: [], has: false, lang: undefined };

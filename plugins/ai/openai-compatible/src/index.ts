@@ -23,9 +23,7 @@ interface OpenAiCompatibleOptions {
 export const DEFAULT_OPENAI_DRIVER_ID = "openai-compatible";
 
 function validateProfile(profile: OpenAiProfile): OpenAiProfile {
-  const id = profile.id.trim();
-  const baseURL = profile.baseURL.trim();
-  const model = profile.model.trim();
+  const [id, baseURL, model] = [profile.id.trim(), profile.baseURL.trim(), profile.model.trim()];
   if (!id || !baseURL || !model) throw new Error(`Invalid OpenAI-compatible profile: ${profile.id}`);
   if (!/^https?:\/\//i.test(baseURL)) throw new Error(`Invalid baseURL for profile: ${id}`);
   const tokenBound = validateTokenBound(profile.tokenBound, id);
@@ -38,30 +36,22 @@ function resolveApiKey(profile: OpenAiProfile, resolver: (ref: string) => string
     throw new AiError("provider_unavailable", `Missing secret reference for AI profile: ${profile.id}`);
   }
   const secret = resolver(profile.apiKeyRef)?.trim();
-  if (!secret) {
-    throw new AiError("provider_unavailable", `Unresolved host secret for AI profile: ${profile.id}`);
-  }
+  if (!secret) throw new AiError("provider_unavailable", `Unresolved host secret for AI profile: ${profile.id}`);
   return secret;
 }
 
 export function createOpenAiCompatible(options: OpenAiCompatibleOptions): Plugin {
   const driverId = options.driverId?.trim() || DEFAULT_OPENAI_DRIVER_ID;
   const token = aiProvider(driverId);
-  const profiles = new Map(
-    options.profiles.map((p) => {
-      const valid = validateProfile(p);
-      return [valid.id, valid] as const;
-    }),
-  );
+  const profiles = new Map(options.profiles.map((p) => [p.id.trim(), validateProfile(p)] as const));
   const resolver = options.resolveSecret ?? ((ref: string) => process.env[ref]);
   const provider: AiProvider = Object.freeze<AiProvider>({
     driverId,
     open(input, signal) {
       if (signal.aborted) return Promise.reject(new AiError("cancelled", "AI open cancelled"));
       const profile = profiles.get(input.profileId);
-      if (!profile) {
+      if (!profile)
         return Promise.reject(new AiError("provider_unavailable", `Unknown AI profile: ${input.profileId}`));
-      }
       const apiKey = resolveApiKey(profile, resolver);
       return Promise.resolve(
         createOpenAiSession({
@@ -79,8 +69,6 @@ export function createOpenAiCompatible(options: OpenAiCompatibleOptions): Plugin
   });
   return {
     manifest: { id: `ai.${driverId}`, requires: [], provides: [token.name] },
-    setup(ctx) {
-      ctx.provide(token, provider);
-    },
+    setup: (ctx) => void ctx.provide(token, provider),
   };
 }

@@ -162,7 +162,7 @@ function wrapGraphText(plugin: Plugin, afterText: () => Promise<void>): Plugin {
                     return r;
                   },
                 };
-          ctx.provide(tok, { ...p, operations: p.operations.map(wrap) } as typeof val);
+          return ctx.provide(tok, { ...p, operations: p.operations.map(wrap) } as typeof val);
         },
       }),
   };
