@@ -1,10 +1,10 @@
 import { enumLabel } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
+import { readConfig } from "./table-config.ts";
 import { useMemo, type ReactElement } from "react";
 import {
   cn,
   hashHref,
-  record,
   text,
   type UiBadgeProps,
   type UiBadgeVariant,
@@ -12,48 +12,16 @@ import {
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 
-interface TableConfig {
-  readonly columns: readonly string[];
-  readonly rows: readonly Record<string, unknown>[];
-  readonly operation?: string;
-  readonly idField?: string;
-  readonly emptyMessage: string;
-}
+const TABLE_SCROLL =
+  "table-scroll overflow-x-auto rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]";
+const TABLE_HEAD = "border-b border-line bg-[var(--surface-subtle)] text-meta uppercase tracking-wide text-muted";
 
-const optStr = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 const BADGE_COLS = new Set(["status", "state", "priority", "severity", "kind", "type"]);
 const MOBILE_KEEP = new Set(["status", "state", "priority"]);
 const DONE_STATES = new Set(["done", "completed", "closed", "active", "verified", "approved"]);
 const ACTIVE_STATES = new Set(["in_progress", "in_review", "open", "proposed", "review"]);
 const RISK_STATES = new Set(["blocked", "rejected", "failed", "deprecated", "urgent", "critical", "p0", "high"]);
 const KEY_STATES = new Set(["medium", "p1", "normal", "warning"]);
-
-function parseRows(raw: unknown): readonly Record<string, unknown>[] {
-  const list: unknown = record(raw)?.items ?? raw;
-  return Array.isArray(list) ? list.map((item) => record(item) ?? { value: item }) : [];
-}
-
-function parseColumns(raw: unknown, rows: readonly Record<string, unknown>[]): readonly string[] {
-  const cols = Array.isArray(raw) ? raw.filter((c): c is string => typeof c === "string" && c.length > 0) : [];
-  return cols.length ? cols : rows[0] ? Object.keys(rows[0]) : [];
-}
-
-const optField = (key: "operation" | "idField", val: unknown) => {
-  const s = optStr(val);
-  return s ? { [key]: s } : {};
-};
-
-function readConfig(context: UiReactComponentProps["context"]): TableConfig {
-  const props = context.props;
-  const rows = parseRows(props?.rows ?? context.data);
-  return {
-    columns: parseColumns(props?.columns, rows),
-    rows,
-    ...optField("operation", props?.operation),
-    ...optField("idField", props?.idField),
-    emptyMessage: optStr(props?.emptyMessage) ?? t("no-matching-records"),
-  };
-}
 
 function badgeVariant(value: string): UiBadgeVariant {
   const key = value.trim().toLowerCase();
@@ -144,13 +112,16 @@ function TableDataRow({ context, row, columns, operation, idField }: TableRowPro
 }
 
 export default function TableComponent({ context }: UiReactComponentProps): ReactElement {
-  const { columns, rows, operation, idField, emptyMessage } = useMemo(() => readConfig(context), [context]);
+  const { columns, rows, operation, idField, emptyMessage, stickyHeader } = useMemo(
+    () => readConfig(context),
+    [context],
+  );
   if (!rows.length) return <p className="m-0 text-small text-muted">{emptyMessage}</p>;
   return (
     <div className="ui-table-wrap flex flex-col gap-2">
-      <div className="table-scroll overflow-x-auto rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]">
+      <div className={cn(TABLE_SCROLL, stickyHeader && "max-h-[65dvh] overflow-y-auto")}>
         <table className="ui-table w-full border-collapse text-left text-small">
-          <thead className="border-b border-line bg-[var(--surface-subtle)] text-meta uppercase tracking-wide text-muted">
+          <thead className={cn(TABLE_HEAD, stickyHeader && "sticky top-0 z-10")}>
             <tr>
               {columns.map((column, colIdx) => (
                 <th key={column} scope="col" className={cn("px-3 py-2 font-medium", cellVisibility(column, colIdx))}>

@@ -39,7 +39,7 @@ const SYSTEM = {
     operation: "repository.list",
     icon: "folder-git-2",
     text: () => t("sources"),
-    className: "mt-auto border-t border-line",
+    className: "sticky bottom-0 mt-auto border-t border-line bg-chrome",
   },
 } as const;
 

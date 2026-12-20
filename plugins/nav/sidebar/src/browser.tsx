@@ -2,6 +2,8 @@ import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import {
   hashHref,
+  facetForGroup,
+  type UiFacet,
   type UiBadgeProps,
   type UiComponentContext,
   type UiIconProps,
@@ -20,12 +22,14 @@ function SpaceSectionRow({
   context,
   item,
   total,
+  facet,
   current,
   onNavigate,
 }: {
   readonly context: UiComponentContext;
   readonly item: SpaceItem;
   readonly total?: number;
+  readonly facet: UiFacet | undefined;
   readonly current: boolean;
   readonly onNavigate?: () => void;
 }): ReactElement {
@@ -41,7 +45,11 @@ function SpaceSectionRow({
       >
         <Icon name="file-text" size={16} className="shrink-0 text-muted" />
         <span className="min-w-0 flex-1 truncate">{item.label}</span>
-        {total !== undefined ? <Badge variant="outline">{String(total)}</Badge> : null}
+        {total !== undefined ? (
+          <Badge variant="outline" className="nav-count" data-facet={facet}>
+            {String(total)}
+          </Badge>
+        ) : null}
       </a>
     </li>
   );
@@ -57,6 +65,7 @@ interface SectionProps {
 
 function SpaceSection({ context, group, counts, activeOp, onNavigate }: SectionProps): ReactElement {
   const [open, setOpen] = useState(true);
+  const facet = facetForGroup(group.space.toLowerCase());
   return (
     <section data-space={group.space} className="mb-1 space-y-0.5">
       <GroupToggle
@@ -75,6 +84,7 @@ function SpaceSection({ context, group, counts, activeOp, onNavigate }: SectionP
               key={item.name}
               context={context}
               item={item}
+              facet={facet}
               current={activeOp === item.name}
               {...(total !== undefined ? { total } : {})}
               {...(onNavigate ? { onNavigate } : {})}
@@ -133,7 +143,7 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
   };
 
   return (
-    <div className="ui-sidebar flex flex-col gap-1">
+    <div className="ui-sidebar flex min-h-full flex-col gap-1">
       <HomeLink context={context} isHome={isHome} {...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {})} />
       <SystemLink context={context} id="runs" route={route} onNavigate={raw.onNavigate} />
       <SystemLink context={context} id="logs" route={route} onNavigate={raw.onNavigate} />

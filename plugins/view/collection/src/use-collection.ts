@@ -116,6 +116,7 @@ export function buildTableProps(target: ResolvedCollection, matches: readonly Re
   return {
     columns: target.metadata.columns,
     rows: matches,
+    stickyHeader: true,
     operation: target.operation,
     ...(target.metadata.detail?.idField ? { idField: target.metadata.detail.idField } : {}),
   };
