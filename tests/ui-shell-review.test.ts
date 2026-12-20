@@ -12,6 +12,7 @@ import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
+import ChoiceMenuPlugin from "../plugins/ui/choice-menu/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import ShellPlugin from "../plugins/ui/shell/src/browser.tsx";
 import SearchPlugin from "../plugins/ui/search/src/browser.tsx";
@@ -48,6 +49,7 @@ function makeSlots(sheetImpl: UiReactComponent = SheetPlugin as UiReactComponent
     { ...react, url: "/ui/6.js", componentId: "ui.space-switcher", render: SpaceSwitcherPlugin },
     { ...react, url: "/ui/7.js", componentId: "nav.sidebar", render: SidebarPlugin },
     { ...react, url: "/ui/8.js", componentId: "ui.sheet", render: sheetImpl },
+    { ...react, url: "/ui/9.js", componentId: "ui.choice-menu", render: ChoiceMenuPlugin },
   ]);
 }
 
@@ -189,24 +191,34 @@ void test("ui.shell localizes visible labels and screen-reader names when html l
 });
 
 void test("nav.sidebar shares section counts across layouts and does not refetch on context recreation", async () => {
+  const ops = [
+    { name: "graph.counts", owner: "graph-operations", description: "Counts" },
+    ...Array.from({ length: 24 }, (_, i) => ({
+      name: `fixture-${String(i)}.list`,
+      owner: "fixture",
+      description: "Entities",
+      collection: { space: "Core", label: "Entity", columns: ["title"] },
+    })),
+  ];
   const calls: string[] = [];
   const invoke = (op: string) => {
     calls.push(op);
-    return Promise.resolve({ total: 3 });
+    return Promise.resolve({ "fixture-0.list": 3 });
   };
   const slots = makeSlots();
   const signal = new AbortController().signal;
+  let sidebar: HTMLElement | undefined;
   await SharedReact.act(async () => {
-    await slots.renderComponent({ componentId: "nav.sidebar", instanceId: "desktop" }, OPS, invoke, signal);
-    await slots.renderComponent({ componentId: "nav.sidebar", instanceId: "mobile" }, OPS, invoke, signal);
+    sidebar = await slots.renderComponent({ componentId: "nav.sidebar", instanceId: "desktop" }, ops, invoke, signal);
+    await slots.renderComponent({ componentId: "nav.sidebar", instanceId: "mobile" }, ops, invoke, signal);
   });
-  assert.equal(calls.length, 2);
+  assert.deepEqual(calls, ["graph.counts"]);
+  assert.match(sidebar?.textContent ?? "", /3/);
 
-  const reloadedOps = [...OPS];
   await SharedReact.act(async () => {
-    await slots.renderComponent({ componentId: "nav.sidebar", instanceId: "desktop" }, reloadedOps, invoke, signal);
+    await slots.renderComponent({ componentId: "nav.sidebar", instanceId: "desktop" }, [...ops], invoke, signal);
   });
-  assert.equal(calls.length, 4);
+  assert.deepEqual(calls, ["graph.counts", "graph.counts"]);
 });
 
 void test("ActivePageView preserves declarative UiComponentNode.children and nesting cycle guards", async () => {

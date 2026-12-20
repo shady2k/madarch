@@ -31,7 +31,7 @@ const PAIRS: readonly Pair[] = [
     name: "raw-ui-element",
     rule: "ui-arch/raw-ui-element",
     passFiles: {
-      "plugins/view/demo/src/browser.tsx": `import { Button } from "@madarch/ui-primitives";\nexport default function Demo() { return <Button>Ok</Button>; }\n`,
+      "plugins/view/demo/src/browser.tsx": `export default function Demo({ Button }: { Button: React.ComponentType<React.PropsWithChildren> }) { return <Button>Ok</Button>; }\n`,
     },
     failFiles: {
       "plugins/view/demo/src/browser.tsx": `export default function Demo() { return <button type="button">Raw</button>; }\n`,

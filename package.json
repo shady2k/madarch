@@ -10,7 +10,6 @@
     "packages/plugin-api",
     "packages/entity-runtime",
     "packages/graph-query",
-    "packages/ui-primitives",
     "packages/contracts/*",
     "plugins/*/*",
     "apps/madarch"

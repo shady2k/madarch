@@ -5,6 +5,7 @@ import { runG1ToG4Fixtures } from "./g1-g4.fixtures.ts";
 import { runG5AndG6Fixtures } from "./g5-g6.fixtures.ts";
 import { runTokenBoundaryFixtures } from "./token-boundary.fixtures.ts";
 import { runUiArchitectureFixtures } from "./ui-architecture.fixtures.ts";
+import { runUiImportBoundaryFixtures } from "./ui-import-boundary.fixtures.ts";
 import { runWorkspacePolicyFixtures } from "./workspace-policy.fixtures.ts";
 
 const g1ToG4Pairs = runG1ToG4Fixtures();
@@ -17,6 +18,7 @@ console.log(
 );
 console.log(`Fill boundary fixtures passed (${String(runFillBoundaryFixtures())} negative files)`);
 
+console.log(`UI import boundary fixtures passed (${String(runUiImportBoundaryFixtures())} pairs)`);
 runAppsBoundaryFixtures();
 runEntityRuntimeBoundaryFixtures();
 runTokenBoundaryFixtures();

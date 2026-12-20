@@ -12,7 +12,7 @@ import {
   type ComponentEntity,
   type ComponentListInput,
 } from "./spec.ts";
-import { loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 function componentRead(
   name: string,
   description: string,
@@ -29,17 +29,19 @@ function schemaOp(): OperationSpec {
 function resolveOp(rt: EntityRuntime): OperationSpec {
   return componentRead("resolve", "Resolve a component by name and service owner", keySchema, async (raw, ctx) => {
     const { name, ownerId } = raw as { name: string; ownerId: string };
-    const { snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component");
-    const entity = snapshot.entities.get(await componentId(name, ownerId));
+    checkedScope(rt, ctx);
+    const id = await componentId(name, ownerId);
+    const { snapshot } = await loadByIds<ComponentEntity>(rt, ctx, "component", [`node:${id}`]);
+    const entity = snapshot.entities.get(id);
     return entity ? { entity } : null;
   });
 }
 function getOp(rt: EntityRuntime): OperationSpec {
   return componentRead("get", "Get a component and its relations", idSchema, async (raw, ctx) => {
     const { id } = raw as { id: string };
-    const { snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component");
-    const entity = snapshot.entities.get(id);
+    const entity = (await loadByIds<ComponentEntity>(rt, ctx, "component", [`node:${id}`])).snapshot.entities.get(id);
     if (!entity) return null;
+    const { snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component", { edgeEndpointId: id });
     return {
       entity,
       outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
@@ -82,7 +84,7 @@ function searchOp(rt: EntityRuntime): OperationSpec {
     searchSchema,
     async (raw, ctx) => {
       const { query, limit } = raw as { query: string; limit: number };
-      return searchComponents((await loadSnapshot<ComponentEntity>(rt, ctx, "component")).snapshot, query, limit);
+      return searchComponents((await loadSnapshot<ComponentEntity>(rt, ctx, "component", true)).snapshot, query, limit);
     },
   );
 }
@@ -100,7 +102,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
     mode: "write",
     handler: async (raw, ctx) => {
       const input = raw as { requestId: string; id: string; patch: Readonly<Record<string, unknown>> };
-      const { scope, signal, snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component");
+      const { scope, signal, snapshot } = await loadByIds<ComponentEntity>(rt, ctx, "component", [`node:${input.id}`]);
       const existing = snapshot.entities.get(input.id);
       if (!existing) throw new Error(`Component not found: ${input.id}`);
       const entity = patchComponent(existing, input.patch, ctx.principal.id, rt.now());

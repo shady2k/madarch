@@ -4,19 +4,14 @@ import path from "node:path";
 import type { ReactElement } from "react";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
-import { uiPlugin, type UiReactComponentProps, type UiToken } from "../packages/contracts/ui/src/index.ts";
 import {
-  Button,
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "../packages/ui-primitives/src/index.ts";
+  uiPlugin,
+  type UiButtonProps,
+  type UiChoiceMenuProps,
+  type UiReactComponentProps,
+  type UiSheetProps,
+  type UiToken,
+} from "../packages/contracts/ui/src/index.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { createThemeDefault, themeDefaultUi } from "../plugins/ui/theme-default/src/index.ts";
@@ -86,6 +81,8 @@ export function writeTempPlugin(name: string, source: string): { readonly file: 
 export function AlphaWidget({ context }: UiReactComponentProps): ReactElement {
   const [clicks, setClicks] = SharedReact.useState(0);
   const [open, setOpen] = SharedReact.useState(false);
+  const Button = context.component<UiButtonProps>("ui.button");
+  const Sheet = context.component<UiSheetProps>("ui.sheet");
   return h(
     "section",
     { "data-widget": "alpha", "data-instance": context.instanceId },
@@ -102,48 +99,54 @@ export function AlphaWidget({ context }: UiReactComponentProps): ReactElement {
       `Alpha ${String(clicks)}`,
     ),
     h(
-      Dialog,
-      { open, onOpenChange: setOpen },
-      h(
-        DialogTrigger,
-        { asChild: true },
-        h(Button, { variant: "outline", size: "default", "data-testid": "alpha-open" }, "Open dialog"),
-      ),
-      h(
-        DialogContent,
-        null,
-        h(DialogHeader, null, h(DialogTitle, null, "Alpha Dialog")),
-        h(DialogBody, null, "Shared React portal body"),
-      ),
+      Button,
+      {
+        variant: "outline",
+        size: "default",
+        "data-testid": "alpha-open",
+        onClick: () => {
+          setOpen(true);
+        },
+      },
+      "Open dialog",
     ),
+    h(Sheet, { open, onOpenChange: setOpen, title: "Alpha Dialog" }, "Shared React portal body"),
   );
 }
 
+const BETA_OPTIONS = [
+  { value: "a", label: "Beta option A" },
+  { value: "b", label: "Beta option B" },
+] as const;
+
 export function BetaWidget({ context }: UiReactComponentProps): ReactElement {
   const [clicks, setClicks] = SharedReact.useState(0);
+  const [choice, setChoice] = SharedReact.useState("a");
+  const [menuOpen, setMenuOpen] = SharedReact.useState(false);
+  const Button = context.component<UiButtonProps>("ui.button");
+  const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  const inc = () => {
+    setClicks((n) => n + 1);
+  };
+  const openMenu = () => {
+    setMenuOpen(true);
+  };
   return h(
     "section",
     { "data-widget": "beta", "data-instance": context.instanceId },
     h(
-      Tooltip,
-      { defaultOpen: true },
-      h(
-        TooltipTrigger,
-        { asChild: true },
-        h(
-          Button,
-          {
-            variant: "outline",
-            size: "default",
-            "data-testid": "beta-inc",
-            onClick: () => {
-              setClicks((n) => n + 1);
-            },
-          },
-          `Beta ${String(clicks)}`,
-        ),
-      ),
-      h(TooltipContent, null, "Beta tooltip content"),
+      Button,
+      { variant: "outline", size: "default", "data-testid": "beta-inc", onClick: inc },
+      `Beta ${String(clicks)}`,
     ),
+    h(Button, { variant: "outline", size: "default", "data-testid": "beta-open", onClick: openMenu }, "Open menu"),
+    h(ChoiceMenu, {
+      label: "Mode",
+      value: choice,
+      open: menuOpen,
+      onOpenChange: setMenuOpen,
+      onChange: setChoice,
+      options: BETA_OPTIONS,
+    }),
   );
 }

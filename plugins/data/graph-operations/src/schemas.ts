@@ -1,9 +1,6 @@
 import { z } from "zod";
-
 export const DEFAULT_KINDS = ["support", "revoke"] as const;
-
 const isoDate = z.iso.datetime({ offset: true });
-
 export const readSchema = z
   .object({
     cursor: z.string().min(1).optional(),
@@ -11,7 +8,6 @@ export const readSchema = z
     asOf: isoDate.optional(),
   })
   .strict();
-
 const supportChangeSchema = z
   .object({
     kind: z.literal("support"),
@@ -24,7 +20,6 @@ const supportChangeSchema = z
       .strict(),
   })
   .strict();
-
 const revokeChangeSchema = z
   .object({
     kind: z.literal("revoke"),
@@ -36,12 +31,10 @@ const revokeChangeSchema = z
       .strict(),
   })
   .strict();
-
 const KIND_SCHEMAS = {
   support: supportChangeSchema,
   revoke: revokeChangeSchema,
 } as const;
-
 export function makeApplySchema(allowedKinds: readonly string[]) {
   if (!allowedKinds.length) throw new Error("Invalid allowedKinds");
   const selected = new Set<keyof typeof KIND_SCHEMAS>();

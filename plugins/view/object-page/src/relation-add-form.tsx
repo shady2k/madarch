@@ -1,6 +1,12 @@
-import { useMemo, useState, type ReactElement, type SyntheticEvent } from "react";
-import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
-import { Alert, AlertDescription, Button, ChoiceMenu, Form, InlineGroup, Stack } from "@madarch/ui-primitives";
+import { useMemo, useState, type ReactElement } from "react";
+import type {
+  UiAlertProps,
+  UiButtonProps,
+  UiChoiceMenuProps,
+  UiComponentContext,
+  UiComponentNode,
+  UiFormProps,
+} from "@madarch/contract-ui";
 import { TargetPicker, useTargetCandidates } from "./relation-picker.tsx";
 import { SlotHost } from "./slot-host.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
@@ -21,7 +27,7 @@ function useAddRelation({ context, prefix, entityId, schema, onLinked }: AddRelP
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const activeRel = relTypes.includes(relType) ? relType : (relTypes[0] ?? "");
-  const submit = (event: SyntheticEvent) => {
+  const submit = (event: { preventDefault: () => void }) => {
     event.preventDefault();
     if (!activeRel || !targetId.trim() || saving) return;
     setSaving(true);
@@ -44,6 +50,7 @@ function useAddRelation({ context, prefix, entityId, schema, onLinked }: AddRelP
 }
 
 function DirectionControls({
+  context,
   schema,
   dir,
   relTypes,
@@ -51,6 +58,7 @@ function DirectionControls({
   onDir,
   onRel,
 }: {
+  readonly context: UiComponentContext;
   readonly schema: ParsedEditSchema;
   readonly dir: "out" | "in";
   readonly relTypes: readonly string[];
@@ -58,13 +66,14 @@ function DirectionControls({
   readonly onDir: (next: "out" | "in") => void;
   readonly onRel: (next: string) => void;
 }): ReactElement {
+  const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
   const dirOpts = [
     ...(schema.relationsOut.length ? [{ value: "out", label: "Исходящая" }] : []),
     ...(schema.relationsIn.length ? [{ value: "in", label: "Входящая" }] : []),
   ];
   const relOpts = relTypes.map((r) => ({ value: r, label: r }));
   return (
-    <InlineGroup gap={2}>
+    <div className="flex flex-wrap items-center gap-2">
       <ChoiceMenu
         label="Направление"
         value={dir}
@@ -74,7 +83,7 @@ function DirectionControls({
         }}
       />
       {relOpts.length ? <ChoiceMenu label="Тип связи" value={activeRel} options={relOpts} onChange={onRel} /> : null}
-    </InlineGroup>
+    </div>
   );
 }
 
@@ -94,16 +103,16 @@ function useCollectionPicker(context: UiComponentContext) {
 function AddRelationFormInner(props: AddRelProps): ReactElement {
   const picker = useCollectionPicker(props.context);
   const state = useAddRelation(props);
+  const Alert = props.context.component<UiAlertProps>("ui.alert");
+  const Form = props.context.component<UiFormProps>("ui.form");
+  const Button = props.context.component<UiButtonProps>("ui.button");
   return (
-    <Stack gap={2}>
-      {state.error ? (
-        <Alert variant="problem">
-          <AlertDescription>{state.error}</AlertDescription>
-        </Alert>
-      ) : null}
+    <div className="flex flex-col gap-2">
+      {state.error ? <Alert variant="problem">{state.error}</Alert> : null}
       <Form onSubmit={state.submit}>
-        <Stack gap={2}>
+        <div className="flex flex-col gap-2">
           <DirectionControls
+            context={props.context}
             schema={props.schema}
             dir={state.dir}
             relTypes={state.relTypes}
@@ -112,6 +121,7 @@ function AddRelationFormInner(props: AddRelProps): ReactElement {
             onRel={state.setRelType}
           />
           <TargetPicker
+            context={props.context}
             colOptions={picker.colOptions}
             targetCol={picker.targetCol}
             candidates={picker.candidates}
@@ -122,9 +132,9 @@ function AddRelationFormInner(props: AddRelProps): ReactElement {
           <Button type="submit" variant="default" size="default" disabled={state.saving} disabledReason="Связывание…">
             {state.saving ? "Связывание…" : "Связать"}
           </Button>
-        </Stack>
+        </div>
       </Form>
-    </Stack>
+    </div>
   );
 }
 

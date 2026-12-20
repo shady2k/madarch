@@ -1,6 +1,13 @@
 import { useMemo, type ReactElement } from "react";
-import { record, text, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
-import { Badge, Button, InlineGroup, PageHeader, PageTitle, Preformatted, Stack } from "@madarch/ui-primitives";
+import {
+  record,
+  text,
+  type UiBadgeProps,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiComponentNode,
+  type UiPageHeaderProps,
+} from "@madarch/contract-ui";
 import { SlotHost } from "./slot-host.tsx";
 
 export type CollectionPresentation = NonNullable<UiComponentContext["operations"][number]["collection"]>;
@@ -31,7 +38,7 @@ function FieldSection({
     } else if (typeof value === "string") {
       props.description = value;
     } else {
-      props.content = <Preformatted>{text(value)}</Preformatted>;
+      props.content = <pre className="m-0 overflow-x-auto font-mono text-small text-ink">{text(value)}</pre>;
     }
     return { componentId: "ui.card", instanceId: `object-field-${name}`, props };
   }, [context, name, value, format]);
@@ -50,7 +57,7 @@ export function ObjectFields({
   readonly formats: Readonly<Record<string, string>>;
 }): ReactElement {
   return (
-    <Stack gap={3}>
+    <div className="flex flex-col gap-3">
       {Object.entries(entity)
         .filter(([name]) => !skip.includes(name))
         .map(([name, value]) => {
@@ -59,7 +66,7 @@ export function ObjectFields({
             <FieldSection key={name} context={context} name={name} value={value} {...(format ? { format } : {})} />
           );
         })}
-    </Stack>
+    </div>
   );
 }
 
@@ -100,6 +107,9 @@ interface ObjectHeaderProps {
 
 export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
   const { context, operation, label, title, status, canEdit, editing, onToggleEdit } = p;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const breadcrumbNode = useMemo<UiComponentNode>(
     () => ({
       componentId: "ui.breadcrumb",
@@ -108,20 +118,17 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
     }),
     [operation, label, title],
   );
+  const actions = canEdit ? (
+    <Button type="button" variant="outline" size="default" onClick={onToggleEdit}>
+      {editing ? "Скрыть редактор" : "Редактировать"}
+    </Button>
+  ) : undefined;
   return (
-    <PageHeader>
-      <SlotHost context={context} node={breadcrumbNode} />
-      <InlineGroup gap={3} className="items-center justify-between">
-        <InlineGroup gap={2} className="items-center">
-          <PageTitle>{title}</PageTitle>
-          {status ? <Badge>{status}</Badge> : null}
-        </InlineGroup>
-        {canEdit ? (
-          <Button type="button" variant="outline" size="default" onClick={onToggleEdit}>
-            {editing ? "Скрыть редактор" : "Редактировать"}
-          </Button>
-        ) : null}
-      </InlineGroup>
-    </PageHeader>
+    <PageHeader
+      title={title}
+      badge={status ? <Badge>{status}</Badge> : undefined}
+      breadcrumbs={<SlotHost context={context} node={breadcrumbNode} />}
+      actions={actions}
+    />
   );
 }

@@ -9,14 +9,11 @@ import {
 import { MigrationChecksumMismatchError, storage, type Storage } from "@madarch/contract-storage";
 import type { Plugin } from "@madarch/plugin-api";
 import * as SQL from "./statements.ts";
-
 type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
 const LOCK_NAMESPACE = "madarch_graph";
-
 type Snapshot = { readonly revision: string; readonly items: readonly Justification[] };
 const MAX_CACHED_GRAPHS = 4;
 const MAX_CACHED_ROWS = 20_000;
-
 function toJustification(row: Readonly<Record<string, unknown>>): Justification {
   if (typeof row.id !== "string" || typeof row.valid_from !== "string") {
     throw new Error("Invalid justification row");
@@ -24,14 +21,12 @@ function toJustification(row: Readonly<Record<string, unknown>>): Justification 
   const base: Justification = { id: row.id, fact: row.fact, validFrom: row.valid_from };
   return typeof row.revoked_at === "string" ? { ...base, revokedAt: row.revoked_at } : base;
 }
-
 // PostgreSQL returns JSON values, so recursively freezing cannot encounter a cycle.
 function freezeJson(value: unknown): void {
   if (value === null || typeof value !== "object") return;
   for (const child of Object.values(value)) freezeJson(child);
   Object.freeze(value);
 }
-
 function createSnapshotReader(svc: Storage): GraphStorage["read"] {
   const snapshots = new Map<string, Snapshot>();
   const loading = new Map<string, Promise<readonly Justification[]>>();
@@ -71,25 +66,23 @@ function createSnapshotReader(svc: Storage): GraphStorage["read"] {
     }
   };
 }
-
 function makeGraphTx(tx: StorageTx, graphId: string): GraphTransaction {
   return {
     async getByIds(ids) {
-      if (ids.length === 0) return [];
-      const res = await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]]);
-      return res.rows.map(toJustification);
+      return ids.length === 0 ? [] : (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification);
     },
     async upsert(items) {
       if (items.length === 0) return;
-      const ids = items.map((item) => item.id);
-      const facts = items.map((item) => JSON.stringify(item.fact));
-      const validFroms = items.map((item) => item.validFrom);
-      const revokedAts = items.map((item) => item.revokedAt ?? null);
-      await tx.query(SQL.UPSERT_BATCH, [graphId, ids, facts, validFroms, revokedAts]);
+      await tx.query(SQL.UPSERT_BATCH, [
+        graphId,
+        items.map((i) => i.id),
+        items.map((i) => JSON.stringify(i.fact)),
+        items.map((i) => i.validFrom),
+        items.map((i) => i.revokedAt ?? null),
+      ]);
     },
     async receipt(requestId) {
-      const res = await tx.query(SQL.SELECT_RECEIPT, [graphId, requestId]);
-      const payload = res.rows[0]?.payload;
+      const payload = (await tx.query(SQL.SELECT_RECEIPT, [graphId, requestId])).rows[0]?.payload;
       return typeof payload === "string" ? payload : undefined;
     },
     async record(requestId, payload) {
@@ -97,12 +90,26 @@ function makeGraphTx(tx: StorageTx, graphId: string): GraphTransaction {
     },
   };
 }
-
 function isRolledBackError(cause: unknown): cause is Error {
   return cause instanceof Error && (cause as { outcome?: unknown }).outcome === "rolled_back";
 }
-
+const SQL_DATE =
+  "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?(Z|[+-](0[0-9]|1[0-5]):[0-5][0-9])$";
+async function query(svc: Storage, sig: AbortSignal, sql: string, params: unknown[]) {
+  const res = await svc.transaction(sig, async (tx) => (await tx.query(sql, params)).rows);
+  if (res.outcome !== "committed") throw new Error("Graph read failed");
+  return res.value;
+}
+const createCounter =
+  (svc: Storage): NonNullable<GraphStorage["countNodes"]> =>
+  async ({ graphId }, types, at, signal) => {
+    const rows = await query(svc, signal, SQL.COUNT_NODES, [graphId, [...types], new Date(at).toISOString(), SQL_DATE]);
+    if (rows.some((row) => row.fallback === true)) return undefined;
+    return new Map(rows.map(({ type, count }) => [String(type), Number(count)]));
+  };
 function createPgGraphStorage(svc: Storage): GraphStorage {
+  const readTx = async (sig: AbortSignal, sql: string, params: unknown[]) =>
+    (await query(svc, sig, sql, params)).map(toJustification);
   return {
     async transaction(
       scope: Scope,
@@ -119,26 +126,25 @@ function createPgGraphStorage(svc: Storage): GraphStorage {
       return { outcome: "rolled_back" };
     },
     read: createSnapshotReader(svc),
-    async readNodes({ graphId }, nodeType, signal) {
-      const res = await svc.transaction(signal, async (tx) => {
-        const out = await tx.query(SQL.SELECT_NODES, [graphId, nodeType]);
-        return out.rows.map(toJustification);
-      });
-      if (res.outcome !== "committed") throw new Error("Graph read failed");
-      return res.value;
+    countNodes: createCounter(svc),
+    readNodes({ graphId }, nodeType, signal, nodeFields) {
+      const nf = nodeFields?.map((p) => ({
+        f: p.field,
+        v: p.ignoreCase ? p.value.trim().toLowerCase() : p.value.trim(),
+        ic: Boolean(p.ignoreCase),
+      }));
+      const indexed = Boolean(nf?.length && nf.every((p) => p.v.length <= 256));
+      const params =
+        indexed && nf
+          ? [graphId, nodeType, nf.map((p) => p.f), nf.map((p) => p.v), nf.map((p) => p.ic)]
+          : [graphId, nodeType];
+      return readTx(signal, indexed ? SQL.SELECT_NODES_BY_FIELDS : SQL.SELECT_NODES, params);
     },
-    async getByIds(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]> {
-      if (ids.length === 0) return [];
-      const res = await svc.transaction(signal, async (tx) => {
-        const out = await tx.query(SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]);
-        return out.rows.map(toJustification);
-      });
-      if (res.outcome !== "committed") throw new Error("Graph read failed");
-      return res.value;
-    },
+    readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),
+    getByIds: (scope, ids, signal) =>
+      ids.length === 0 ? Promise.resolve([]) : readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]),
   };
 }
-
 export function createPostgresGraphStorage(): Plugin {
   return {
     manifest: { id: "graph-storage-postgres", requires: [storage.name], provides: [graphStorage.name] },
@@ -157,6 +163,12 @@ export function createPostgresGraphStorage(): Plugin {
           await tx.query(SQL.TRACK_UPDATE_DDL);
           await tx.query(SQL.TRACK_DELETE_DDL);
           await tx.query(SQL.INDEX_NODE_TYPE_DDL);
+        });
+        await svc.migrate(SQL.LOOKUP_INDEX_MIGRATION_ID, SQL.LOOKUP_INDEX_MIGRATION_CHECKSUM, async (tx) => {
+          await tx.query(SQL.INDEX_EDGE_FROM_DDL);
+          await tx.query(SQL.INDEX_EDGE_TO_DDL);
+          await tx.query(SQL.NODE_FIELDS_FN_DDL);
+          await tx.query(SQL.INDEX_NODE_FIELDS_DDL);
         });
       } catch (error) {
         if (error instanceof MigrationChecksumMismatchError) throw error;
