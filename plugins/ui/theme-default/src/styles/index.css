@@ -80,11 +80,112 @@
     padding: 4px 8px;
   }
 
+  .sidebar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .shell-nav-close,
+  .shell-mobile-bar,
+  .shell-backdrop {
+    display: none;
+  }
+
   .workspace-body {
     flex: 1 1 auto;
     min-width: 0;
     padding: 24px 32px;
     background: var(--bg-page);
+  }
+
+  @media (max-width: 768px) {
+    body {
+      display: block;
+      overflow-x: hidden;
+    }
+
+    aside.sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: 40;
+      width: 280px;
+      max-width: 85vw;
+      overflow-y: auto;
+      transform: translateX(-100%);
+      transition: transform 180ms ease;
+      box-shadow: var(--nav-shadow);
+    }
+
+    body.nav-open aside.sidebar {
+      transform: translateX(0);
+    }
+
+    body.nav-open .shell-backdrop {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      background: rgba(0, 0, 0, 0.35);
+    }
+
+    .shell-nav-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-row);
+      background: var(--surface-card);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .shell-mobile-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-chrome);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .shell-nav-toggle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-row);
+      background: var(--surface-card);
+      color: var(--text);
+      font-size: 18px;
+      cursor: pointer;
+    }
+
+    .shell-mobile-brand {
+      font-weight: 600;
+      font-size: 16px;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .workspace-body {
+      width: 100%;
+      padding: 0;
+    }
+
+    main#workspace {
+      padding: 16px;
+      max-width: 100%;
+      overflow-x: hidden;
+    }
   }
 
   code,

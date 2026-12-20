@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { record, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
-import { ChoiceMenu, FieldLabel, InlineGroup, type ChoiceMenuOption } from "@madarch/ui-primitives";
+import { ChoiceMenu, FieldLabel, Stack, type ChoiceMenuOption } from "@madarch/ui-primitives";
 
 function strProp(props: UiComponentContext["props"], key: string, fallback: string): string {
   const value = props?.[key];
@@ -55,13 +55,14 @@ export default function SpaceSwitcherComponent({ context }: UiReactComponentProp
   ];
 
   return (
-    <div ref={rootRef} className="ui-space-switcher" data-selected-space={selected}>
-      <InlineGroup gap={2} className="items-center">
+    <div ref={rootRef} className="ui-space-switcher w-full" data-selected-space={selected}>
+      <Stack gap={1}>
         <FieldLabel htmlFor={`space-switcher-${context.instanceId}`}>{labelText}</FieldLabel>
         <ChoiceMenu
           label={labelText}
           value={selected}
           options={options}
+          className="w-full"
           testId={`space-switcher-${context.instanceId}`}
           onChange={(next) => {
             setSelected(next);
@@ -69,7 +70,7 @@ export default function SpaceSwitcherComponent({ context }: UiReactComponentProp
             emitSpace(rootRef.current, context.instanceId, next);
           }}
         />
-      </InlineGroup>
+      </Stack>
     </div>
   );
 }

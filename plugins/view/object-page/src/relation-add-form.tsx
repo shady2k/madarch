@@ -1,16 +1,8 @@
 import { useMemo, useState, type ReactElement, type SyntheticEvent } from "react";
-import type { UiComponentContext } from "@madarch/contract-ui";
-import {
-  Alert,
-  AlertDescription,
-  Button,
-  ChoiceMenu,
-  Form,
-  InlineGroup,
-  SectionTitle,
-  Stack,
-} from "@madarch/ui-primitives";
+import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
+import { Alert, AlertDescription, Button, ChoiceMenu, Form, InlineGroup, Stack } from "@madarch/ui-primitives";
 import { TargetPicker, useTargetCandidates } from "./relation-picker.tsx";
+import { SlotHost } from "./slot-host.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
 
 interface AddRelProps {
@@ -99,42 +91,51 @@ function useCollectionPicker(context: UiComponentContext) {
   return { colOptions, targetCol, setTargetCol, candidates };
 }
 
-export function AddRelationForm(props: AddRelProps): ReactElement {
+function AddRelationFormInner(props: AddRelProps): ReactElement {
   const picker = useCollectionPicker(props.context);
   const state = useAddRelation(props);
   return (
-    <section className="record-section rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4">
-      <Stack gap={2}>
-        <SectionTitle>Добавить связь</SectionTitle>
-        {state.error ? (
-          <Alert variant="problem">
-            <AlertDescription>{state.error}</AlertDescription>
-          </Alert>
-        ) : null}
-        <Form onSubmit={state.submit}>
-          <Stack gap={2}>
-            <DirectionControls
-              schema={props.schema}
-              dir={state.dir}
-              relTypes={state.relTypes}
-              activeRel={state.activeRel}
-              onDir={state.setDir}
-              onRel={state.setRelType}
-            />
-            <TargetPicker
-              colOptions={picker.colOptions}
-              targetCol={picker.targetCol}
-              candidates={picker.candidates}
-              targetId={state.targetId}
-              onCol={picker.setTargetCol}
-              onTarget={state.setTargetId}
-            />
-            <Button type="submit" variant="default" size="default" disabled={state.saving} disabledReason="Связывание…">
-              {state.saving ? "Связывание…" : "Связать"}
-            </Button>
-          </Stack>
-        </Form>
-      </Stack>
-    </section>
+    <Stack gap={2}>
+      {state.error ? (
+        <Alert variant="problem">
+          <AlertDescription>{state.error}</AlertDescription>
+        </Alert>
+      ) : null}
+      <Form onSubmit={state.submit}>
+        <Stack gap={2}>
+          <DirectionControls
+            schema={props.schema}
+            dir={state.dir}
+            relTypes={state.relTypes}
+            activeRel={state.activeRel}
+            onDir={state.setDir}
+            onRel={state.setRelType}
+          />
+          <TargetPicker
+            colOptions={picker.colOptions}
+            targetCol={picker.targetCol}
+            candidates={picker.candidates}
+            targetId={state.targetId}
+            onCol={picker.setTargetCol}
+            onTarget={state.setTargetId}
+          />
+          <Button type="submit" variant="default" size="default" disabled={state.saving} disabledReason="Связывание…">
+            {state.saving ? "Связывание…" : "Связать"}
+          </Button>
+        </Stack>
+      </Form>
+    </Stack>
   );
+}
+
+export function AddRelationForm(props: AddRelProps): ReactElement {
+  const node = useMemo<UiComponentNode>(
+    () => ({
+      componentId: "ui.card",
+      instanceId: `object-rel-add-${props.entityId}`,
+      props: { title: "Добавить связь", content: <AddRelationFormInner {...props} /> },
+    }),
+    [props],
+  );
+  return <SlotHost context={props.context} node={node} />;
 }

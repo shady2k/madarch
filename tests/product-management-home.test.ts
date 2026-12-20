@@ -14,6 +14,10 @@ import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import HomeView from "../plugins/view/home/src/browser.tsx";
 import SidebarNavigation from "../plugins/nav/sidebar/src/browser.tsx";
+import CardComponent from "../plugins/ui/card/src/browser.tsx";
+import SearchComponent from "../plugins/ui/search/src/browser.tsx";
+import SpaceSwitcherComponent from "../plugins/ui/space-switcher/src/browser.tsx";
+import type { UiComponentNode, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
 import { createProductManagementRuntime } from "./product-management-template.test.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -55,6 +59,37 @@ async function fetchUiSlots(port: number, homeSlot?: readonly [UiToken, ReturnTy
   return ui;
 }
 
+const UI_REGISTRY: Record<string, UiReactComponent> = {
+  "ui.card": CardComponent,
+  "ui.space-switcher": SpaceSwitcherComponent,
+  "ui.search": SearchComponent,
+};
+
+function makeRenderer(
+  operations: Awaited<ReturnType<ReturnType<typeof createProductManagementRuntime>["describeAll"]>>,
+  invoke: (op: string, input: unknown) => Promise<unknown>,
+  signal: AbortSignal,
+  renderBlock: (_format: string, source: string) => HTMLElement,
+) {
+  const renderComponent = (node: UiComponentNode) => {
+    const Comp = UI_REGISTRY[node.componentId];
+    if (!Comp) return Promise.resolve(document.createElement("div"));
+    return Promise.resolve(
+      mountReactComponent(Comp, {
+        instanceId: node.instanceId,
+        componentId: node.componentId,
+        operations,
+        invoke,
+        signal,
+        renderBlock,
+        renderComponent,
+        ...(node.props ? { props: node.props } : {}),
+      }),
+    );
+  };
+  return renderComponent;
+}
+
 async function renderPmViews(rt: ReturnType<typeof createProductManagementRuntime>) {
   await rt.call("template.apply", { requestId: "apply-home" });
   const descriptors = await rt.describeAll();
@@ -64,8 +99,8 @@ async function renderPmViews(rt: ReturnType<typeof createProductManagementRuntim
     p.textContent = source;
     return p;
   };
-  const renderComponent = () => Promise.resolve(document.createElement("div"));
   const invoke = (op: string, input: unknown) => rt.call(op, input);
+  const renderComponent = makeRenderer(descriptors, invoke, signal, renderBlock);
   let navEl: HTMLElement | undefined;
   let homeEl: HTMLElement | undefined;
   await SharedReact.act(async () => {
@@ -101,7 +136,11 @@ void test("home plugin renders via UI Kit, is replaceable as page without editin
     const navLinks = [...navEl.querySelectorAll("a")].map((a) => a.textContent);
     assert.ok(navLinks.length >= 15 && !navLinks.includes("Operations") && !navLinks.includes("Plugins"));
     assert.equal(homeEl.querySelector("h1")?.textContent, "Система управления продуктом");
-    assert.equal(homeEl.querySelectorAll("section").length, 15);
+    assert.ok(navEl.querySelector(".ui-space-switcher"));
+    assert.ok(navEl.querySelector(".ui-search"));
+    const cards = homeEl.querySelectorAll("section.ui-card");
+    assert.equal(cards.length, 2);
+    assert.equal(homeEl.querySelectorAll(".record-section").length, 0);
   } finally {
     await rt.kernel.stop();
   }

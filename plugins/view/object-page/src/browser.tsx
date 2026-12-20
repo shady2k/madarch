@@ -4,7 +4,7 @@ import { Alert, AlertDescription, Paragraph, Stack } from "@madarch/ui-primitive
 import { ObjectEditForm } from "./edit-form.tsx";
 import { RelationsEditor } from "./relations-editor.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
-import { ObjectFields, ObjectHeader, type Detail } from "./sections.tsx";
+import { ObjectFields, ObjectHeader, ObjectProvenance, type Detail } from "./sections.tsx";
 import { EntityOverviewCard } from "./summary-card.tsx";
 import {
   resolveObject,
@@ -72,6 +72,7 @@ function ObjectBody(props: BodyProps): ReactElement {
   return (
     <Stack gap={3} className="ui-object-page">
       <ObjectHeader
+        context={props.context}
         operation={props.target.operation}
         label={props.target.metadata.label}
         title={meta.title}
@@ -82,7 +83,13 @@ function ObjectBody(props: BodyProps): ReactElement {
           setEditing((v) => !v);
         }}
       />
-      <EntityOverviewCard entity={props.loaded.entity} outgoing={meta.outgoing} incoming={meta.incoming} />
+      <ObjectProvenance context={props.context} entity={props.loaded.entity} />
+      <EntityOverviewCard
+        context={props.context}
+        entity={props.loaded.entity}
+        outgoing={meta.outgoing}
+        incoming={meta.incoming}
+      />
       <ObjectDetails {...props} editing={editing} meta={meta} onClose={close} />
     </Stack>
   );
@@ -111,10 +118,10 @@ function ObjectDetails(p: DetailsProps): ReactElement {
         onCancel={p.onClose}
       />
       <ObjectFields
+        context={p.context}
         entity={p.loaded.entity}
         skip={p.meta.skip}
         formats={p.target.metadata.fields ?? {}}
-        renderBlock={p.context.renderBlock}
       />
       <RelationsEditor
         context={p.context}

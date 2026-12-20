@@ -1,6 +1,14 @@
-import { Fragment, type ReactElement } from "react";
-import { hashHref, record, text, type RelationReference, type UiReactComponentProps } from "@madarch/contract-ui";
-import { BulletList, ListItem, Paragraph, SectionTitle, Stack, Text, TextLink } from "@madarch/ui-primitives";
+import { useEffect, useMemo, useRef, type ReactElement } from "react";
+import {
+  hashHref,
+  record,
+  text,
+  type RelationReference,
+  type UiComponentContext,
+  type UiComponentNode,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
+import { Stack } from "@madarch/ui-primitives";
 
 function reference(value: unknown): RelationReference | undefined {
   const row = record(value);
@@ -13,50 +21,63 @@ function reference(value: unknown): RelationReference | undefined {
   };
 }
 
-function RelationRow({ entry }: { readonly entry: unknown }): ReactElement {
+function toCardItem(entry: unknown) {
   const target = reference(entry);
-  if (!target) return <ListItem>{text(entry)}</ListItem>;
+  if (!target) return { label: text(entry) };
   const label = target.label ?? target.id;
-  return (
-    <ListItem>
-      {target.collection ? (
-        <TextLink href={hashHref("collection", target.collection, target.id)}>{label}</TextLink>
-      ) : (
-        <Text>{label}</Text>
-      )}
-      {target.relation ? <Text className="text-muted">{` (${target.relation})`}</Text> : null}
-    </ListItem>
-  );
+  const href = target.collection ? hashHref("collection", target.collection, target.id) : undefined;
+  const meta = target.relation ? `(${target.relation})` : undefined;
+  return { label, ...(href ? { href } : {}), ...(meta ? { meta } : {}) };
 }
 
-function RelationGroup({ label, references }: { readonly label: string; readonly references: unknown }): ReactElement {
-  const entries: unknown[] = Array.isArray(references) ? references : [];
-  return (
-    <section className="record-section rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4">
-      <Stack gap={1}>
-        <SectionTitle>{label}</SectionTitle>
-        <Fragment>
-          {entries.length ? (
-            <BulletList>
-              {entries.map((entry, idx) => (
-                <RelationRow key={String(idx)} entry={entry} />
-              ))}
-            </BulletList>
-          ) : (
-            <Paragraph className="text-small text-muted">No links.</Paragraph>
-          )}
-        </Fragment>
-      </Stack>
-    </section>
-  );
+function CardSlot({
+  context,
+  node,
+}: {
+  readonly context: UiComponentContext;
+  readonly node: UiComponentNode;
+}): ReactElement {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let active = true;
+    void context.renderComponent(node, context.signal).then((el) => {
+      if (active && ref.current) ref.current.replaceChildren(el);
+    });
+    return () => {
+      active = false;
+    };
+  }, [context, node]);
+  return <div ref={ref} />;
+}
+
+function RelationGroup({
+  context,
+  id,
+  label,
+  references,
+}: {
+  readonly context: UiComponentContext;
+  readonly id: string;
+  readonly label: string;
+  readonly references: unknown;
+}): ReactElement {
+  const node = useMemo<UiComponentNode>(() => {
+    const entries: unknown[] = Array.isArray(references) ? references : [];
+    return {
+      componentId: "ui.card",
+      instanceId: `relations-${id}`,
+      props: { title: label, items: entries.map(toCardItem), emptyMessage: "No links." },
+    };
+  }, [id, label, references]);
+  return <CardSlot context={context} node={node} />;
 }
 
 export default function RelationsView({ context }: UiReactComponentProps): ReactElement {
   return (
     <aside aria-label="Relations" className="ui-relations-view">
       <Stack gap={3}>
-        <RelationGroup label="Outgoing links" references={context.props?.outgoing} />
-        <RelationGroup label="Backlinks" references={context.props?.incoming} />
+        <RelationGroup context={context} id="outgoing" label="Outgoing links" references={context.props?.outgoing} />
+        <RelationGroup context={context} id="incoming" label="Backlinks" references={context.props?.incoming} />
       </Stack>
     </aside>
   );

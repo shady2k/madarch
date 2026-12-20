@@ -1,16 +1,8 @@
-import { useState, type ReactElement, type SyntheticEvent } from "react";
-import type { UiComponentContext } from "@madarch/contract-ui";
-import {
-  Alert,
-  AlertDescription,
-  Button,
-  FieldLabel,
-  Form,
-  InlineGroup,
-  SectionTitle,
-  Stack,
-} from "@madarch/ui-primitives";
+import { useMemo, useState, type ReactElement, type SyntheticEvent } from "react";
+import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
+import { Alert, AlertDescription, Button, FieldLabel, Form, InlineGroup, Stack } from "@madarch/ui-primitives";
 import { EditControl } from "./edit-control.tsx";
+import { SlotHost } from "./slot-host.tsx";
 import { buildInitialDraft, buildPatch, type EditableField, type ParsedEditSchema } from "./schema-edit.ts";
 
 interface EditBodyProps {
@@ -88,29 +80,38 @@ function useEditSubmit({ context, prefix, id, entity, schema, onSaved, onCancel 
   return { draft, setDraft, saving, error, handleSubmit };
 }
 
-export function ObjectEditForm(props: EditFormProps): ReactElement {
+function ObjectEditFormInner(props: EditFormProps): ReactElement {
   const state = useEditSubmit(props);
   const editable = props.schema.fields.filter((f) => !f.immutable);
   return (
-    <section className="record-section rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4">
-      <Stack gap={3}>
-        <SectionTitle>Редактировать объект</SectionTitle>
-        {state.error ? (
-          <Alert variant="problem">
-            <AlertDescription>{state.error}</AlertDescription>
-          </Alert>
-        ) : null}
-        <EditFormBody
-          fields={editable}
-          draft={state.draft}
-          saving={state.saving}
-          onField={(name, next) => {
-            state.setDraft((prev) => ({ ...prev, [name]: next }));
-          }}
-          onSubmit={state.handleSubmit}
-          onCancel={props.onCancel}
-        />
-      </Stack>
-    </section>
+    <Stack gap={3}>
+      {state.error ? (
+        <Alert variant="problem">
+          <AlertDescription>{state.error}</AlertDescription>
+        </Alert>
+      ) : null}
+      <EditFormBody
+        fields={editable}
+        draft={state.draft}
+        saving={state.saving}
+        onField={(name, next) => {
+          state.setDraft((prev) => ({ ...prev, [name]: next }));
+        }}
+        onSubmit={state.handleSubmit}
+        onCancel={props.onCancel}
+      />
+    </Stack>
   );
+}
+
+export function ObjectEditForm(props: EditFormProps): ReactElement {
+  const node = useMemo<UiComponentNode>(
+    () => ({
+      componentId: "ui.card",
+      instanceId: `object-edit-${props.id}`,
+      props: { title: "Редактировать объект", content: <ObjectEditFormInner {...props} /> },
+    }),
+    [props],
+  );
+  return <SlotHost context={props.context} node={node} />;
 }

@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactElement } from "react";
-import { hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
+import { hashHref, record, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
 import {
   Alert,
   AlertDescription,
@@ -9,12 +9,12 @@ import {
   InlineGroup,
   ListItem,
   Paragraph,
-  SectionTitle,
   Stack,
   Text,
   TextLink,
 } from "@madarch/ui-primitives";
 import { AddRelationForm } from "./relation-add-form.tsx";
+import { SlotHost } from "./slot-host.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
 
 interface EdgeRow {
@@ -72,24 +72,22 @@ function EdgeItem({
   );
 }
 
-function EdgeList({
-  title,
-  edges,
-  side,
-  canUnlink,
-  onUnlink,
-}: {
+interface EdgeListProps {
+  readonly context: UiComponentContext;
   readonly title: string;
   readonly edges: readonly EdgeRow[];
   readonly side: "fromId" | "toId";
   readonly canUnlink: boolean;
   readonly onUnlink: (edge: EdgeRow) => void;
-}): ReactElement {
-  return (
-    <section className="record-section rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4">
-      <Stack gap={2}>
-        <SectionTitle>{title}</SectionTitle>
-        {edges.length ? (
+}
+function EdgeList({ context, title, edges, side, canUnlink, onUnlink }: EdgeListProps): ReactElement {
+  const node = useMemo<UiComponentNode>(
+    () => ({
+      componentId: "ui.card",
+      instanceId: `object-edges-${side}`,
+      props: {
+        title,
+        content: edges.length ? (
           <BulletList>
             {edges.map((edge) => (
               <EdgeItem key={edge.id} edge={edge} side={side} canUnlink={canUnlink} onUnlink={onUnlink} />
@@ -97,10 +95,12 @@ function EdgeList({
           </BulletList>
         ) : (
           <Paragraph className="text-small text-muted">Нет связей.</Paragraph>
-        )}
-      </Stack>
-    </section>
+        ),
+      },
+    }),
+    [title, edges, side, canUnlink, onUnlink],
   );
+  return <SlotHost context={context} node={node} />;
 }
 
 function useUnlink(context: UiComponentContext, prefix: string, onChanged: () => void) {
@@ -133,15 +133,8 @@ interface EditorProps {
   readonly onChanged: () => void;
 }
 
-export function RelationsEditor({
-  context,
-  prefix,
-  entityId,
-  outgoing,
-  incoming,
-  schema,
-  onChanged,
-}: EditorProps): ReactElement {
+export function RelationsEditor(p: EditorProps): ReactElement {
+  const { context, prefix, entityId, outgoing, incoming, schema, onChanged } = p;
   const { unlinkError, handleUnlink } = useUnlink(context, prefix, onChanged);
   const canLink = context.operations.some((op) => op.name === `${prefix}.relation.link`);
   const canUnlink = context.operations.some((op) => op.name === `${prefix}.relation.unlink`);
@@ -155,8 +148,22 @@ export function RelationsEditor({
           <AlertDescription>{unlinkError}</AlertDescription>
         </Alert>
       ) : null}
-      <EdgeList title="Исходящие связи" edges={outEdges} side="toId" canUnlink={canUnlink} onUnlink={handleUnlink} />
-      <EdgeList title="Входящие связи" edges={inEdges} side="fromId" canUnlink={canUnlink} onUnlink={handleUnlink} />
+      <EdgeList
+        context={context}
+        title="Исходящие связи"
+        edges={outEdges}
+        side="toId"
+        canUnlink={canUnlink}
+        onUnlink={handleUnlink}
+      />
+      <EdgeList
+        context={context}
+        title="Входящие связи"
+        edges={inEdges}
+        side="fromId"
+        canUnlink={canUnlink}
+        onUnlink={handleUnlink}
+      />
       {canLink && hasRel && schema ? (
         <AddRelationForm context={context} prefix={prefix} entityId={entityId} schema={schema} onLinked={onChanged} />
       ) : null}

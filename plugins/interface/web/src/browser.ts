@@ -12,6 +12,26 @@ function markCurrent(): void {
   }
 }
 
+function setDrawerOpen(open: boolean): void {
+  document.body.classList.toggle("nav-open", open);
+  const toggle = document.querySelector<HTMLButtonElement>("#nav-toggle");
+  const backdrop = document.querySelector<HTMLElement>("#shell-backdrop");
+  if (toggle) toggle.setAttribute("aria-expanded", open ? "true" : "false");
+  if (backdrop) backdrop.hidden = !open;
+}
+
+function bindShellDrawer(): void {
+  document.querySelector("#nav-toggle")?.addEventListener("click", () => {
+    setDrawerOpen(!document.body.classList.contains("nav-open"));
+  });
+  document.querySelector("#nav-close")?.addEventListener("click", () => {
+    setDrawerOpen(false);
+  });
+  document.querySelector("#shell-backdrop")?.addEventListener("click", () => {
+    setDrawerOpen(false);
+  });
+}
+
 async function mountNavigation(
   operations: readonly OperationDescriptor[],
   slots: ReturnType<typeof loadSlots>,
@@ -40,6 +60,7 @@ async function renderNext(
 }
 
 async function start(contributions: Parameters<typeof loadSlots>[0]): Promise<void> {
+  bindShellDrawer();
   const workspace = mount("#workspace");
   workspace.replaceChildren(element("p", "Loading workspace…"));
   const slots = loadSlots(contributions);
@@ -64,6 +85,7 @@ async function start(contributions: Parameters<typeof loadSlots>[0]): Promise<vo
     }
   };
   window.addEventListener("hashchange", () => {
+    setDrawerOpen(false);
     void render(false);
   });
   await render(true);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { record, route, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
+import { record, route, text, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
 
 type CollectionPresentation = NonNullable<UiComponentContext["operations"][number]["collection"]>;
 
@@ -9,6 +9,16 @@ export interface ResolvedCollection {
   readonly metadata: CollectionPresentation;
   readonly canCreate: boolean;
 }
+
+export interface FilterState {
+  readonly query: string;
+  readonly facets: Readonly<Record<string, string>>;
+}
+
+const FACET_FIELDS = [
+  { id: "status", label: "Статус" },
+  { id: "priority", label: "Приоритет" },
+] as const;
 
 function hasOp(context: UiComponentContext, name: string): boolean {
   return context.operations.some((op) => op.name === name);
@@ -52,6 +62,22 @@ export function useCollectionRows(context: UiComponentContext, operation: string
     };
   }, [context, operation, reloadTick]);
   return { rows, error };
+}
+
+export function buildFacets(rows: readonly Record<string, unknown>[]) {
+  return FACET_FIELDS.flatMap(({ id, label }) => {
+    const vals = [...new Set(rows.map((r) => (typeof r[id] === "string" ? r[id].trim() : "")).filter(Boolean))];
+    return vals.length ? [{ id, label, options: vals.slice(0, 8) }] : [];
+  });
+}
+
+export function filterRows(rows: readonly Record<string, unknown>[], state: FilterState) {
+  const needle = state.query.trim().toLowerCase();
+  const activeFacets = Object.entries(state.facets).filter(([, v]) => Boolean(v));
+  return rows.filter((row) => {
+    if (needle && !text(row).toLowerCase().includes(needle)) return false;
+    return activeFacets.every(([k, v]) => typeof row[k] === "string" && row[k].trim() === v);
+  });
 }
 
 export function buildTableNode(

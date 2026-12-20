@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactElement, type SyntheticEvent } from "react";
-import type { UiComponentContext } from "@madarch/contract-ui";
+import { useEffect, useMemo, useState, type ReactElement, type SyntheticEvent } from "react";
+import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
 import {
   Alert,
   AlertDescription,
@@ -8,10 +8,10 @@ import {
   Form,
   InlineGroup,
   Paragraph,
-  SectionTitle,
   Stack,
 } from "@madarch/ui-primitives";
 import { FieldControl } from "./field-control.tsx";
+import { SlotHost } from "./slot-host.tsx";
 import { buildCreateInput, initialDraft, parseEntitySchema, type ParsedSchema } from "./schema-form.ts";
 
 interface CreateFormProps {
@@ -120,34 +120,39 @@ function ErrorBox({ message }: { readonly message: string }): ReactElement {
   );
 }
 
-export function CreateEntityForm({
-  context,
-  prefix,
-  label,
-  markdownFields,
-  onCreated,
-  onCancel,
-}: CreateFormProps): ReactElement {
-  const { schema, error: schemaError } = useLoadedSchema(context, prefix, markdownFields);
-  const state = useCreateDraft(context, prefix, schema, onCreated);
-  if (schemaError) return <ErrorBox message={schemaError} />;
-  if (!schema) return <Paragraph className="text-small text-muted">Загрузка формы…</Paragraph>;
+function CreateEntityFormInner(p: CreateFormProps & { readonly schema: ParsedSchema }): ReactElement {
+  const state = useCreateDraft(p.context, p.prefix, p.schema, p.onCreated);
   return (
-    <section className="record-section rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4">
-      <Stack gap={3}>
-        <SectionTitle>{`Создать: ${label}`}</SectionTitle>
-        {state.submitError ? <ErrorBox message={state.submitError} /> : null}
-        <CreateFormFields
-          schema={schema}
-          draft={state.draft}
-          saving={state.saving}
-          onField={(name, next) => {
-            state.setDraft((prev) => ({ ...prev, [name]: next }));
-          }}
-          onSubmit={state.handleSubmit}
-          onCancel={onCancel}
-        />
-      </Stack>
-    </section>
+    <Stack gap={3}>
+      {state.submitError ? <ErrorBox message={state.submitError} /> : null}
+      <CreateFormFields
+        schema={p.schema}
+        draft={state.draft}
+        saving={state.saving}
+        onField={(name, next) => {
+          state.setDraft((prev) => ({ ...prev, [name]: next }));
+        }}
+        onSubmit={state.handleSubmit}
+        onCancel={p.onCancel}
+      />
+    </Stack>
   );
+}
+
+export function CreateEntityForm(props: CreateFormProps): ReactElement {
+  const { schema, error: schemaError } = useLoadedSchema(props.context, props.prefix, props.markdownFields);
+  const node = useMemo<UiComponentNode | null>(
+    () =>
+      schema
+        ? {
+            componentId: "ui.card",
+            instanceId: `collection-create-${props.prefix}`,
+            props: { title: `Создать: ${props.label}`, content: <CreateEntityFormInner {...props} schema={schema} /> },
+          }
+        : null,
+    [props, schema],
+  );
+  if (schemaError) return <ErrorBox message={schemaError} />;
+  if (!node) return <Paragraph className="text-small text-muted">Загрузка формы…</Paragraph>;
+  return <SlotHost context={props.context} node={node} />;
 }

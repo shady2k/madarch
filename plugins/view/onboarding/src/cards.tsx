@@ -1,16 +1,8 @@
-import { useState, type ReactElement, type SyntheticEvent } from "react";
-import type { UiComponentContext } from "@madarch/contract-ui";
-import {
-  Button,
-  ChoiceMenu,
-  Form,
-  Input,
-  Paragraph,
-  SectionTitle,
-  SmallTitle,
-  Stack,
-  type ChoiceMenuOption,
-} from "@madarch/ui-primitives";
+import { useMemo, useState, type ReactElement, type SyntheticEvent } from "react";
+import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
+import { Button, ChoiceMenu, Form, Input, Paragraph, Stack, type ChoiceMenuOption } from "@madarch/ui-primitives";
+
+import { CardSlot } from "./slot-host.tsx";
 
 export interface WorkspaceSummary {
   readonly id: string;
@@ -27,9 +19,7 @@ interface CardBase {
   readonly context: UiComponentContext;
 }
 
-const CARD_CLS = "record-section rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4";
-
-export function BlankWorkspaceCard({ busy, onRun, context }: CardBase): ReactElement {
+function BlankForm({ busy, onRun, context }: CardBase): ReactElement {
   const [name, setName] = useState("Моё пространство");
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
@@ -39,27 +29,37 @@ export function BlankWorkspaceCard({ busy, onRun, context }: CardBase): ReactEle
     });
   };
   return (
-    <section className={CARD_CLS}>
-      <Stack gap={2}>
-        <SmallTitle>С нуля</SmallTitle>
-        <Paragraph className="text-small text-muted">Пустое пространство без преднастроенных сущностей.</Paragraph>
-        <Form onSubmit={submit}>
-          <Stack gap={1}>
-            <Input
-              placeholder="Название пространства"
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-              }}
-            />
-            <Button type="submit" variant="default" size="default" fit disabled={busy} disabledReason="Выполняется">
-              С нуля
-            </Button>
-          </Stack>
-        </Form>
+    <Form onSubmit={submit}>
+      <Stack gap={1}>
+        <Input
+          placeholder="Название пространства"
+          value={name}
+          onChange={(event) => {
+            setName(event.target.value);
+          }}
+        />
+        <Button type="submit" variant="default" size="default" fit disabled={busy} disabledReason="Выполняется">
+          С нуля
+        </Button>
       </Stack>
-    </section>
+    </Form>
   );
+}
+
+export function BlankWorkspaceCard({ busy, onRun, context }: CardBase): ReactElement {
+  const node = useMemo<UiComponentNode>(
+    () => ({
+      componentId: "ui.card",
+      instanceId: "onboarding-blank",
+      props: {
+        title: "С нуля",
+        description: "Пустое пространство без преднастроенных сущностей.",
+        content: <BlankForm busy={busy} onRun={onRun} context={context} />,
+      },
+    }),
+    [busy, onRun, context],
+  );
+  return <CardSlot context={context} node={node} />;
 }
 
 function TemplateForm({
@@ -104,18 +104,22 @@ function TemplateForm({
 export function TemplateWorkspaceCard(
   props: CardBase & { readonly templates: readonly TemplateSummary[] },
 ): ReactElement {
-  return (
-    <section className={CARD_CLS}>
-      <Stack gap={2}>
-        <SmallTitle>По шаблону</SmallTitle>
-        {props.templates.length ? (
+  const node = useMemo<UiComponentNode>(
+    () => ({
+      componentId: "ui.card",
+      instanceId: "onboarding-template",
+      props: {
+        title: "По шаблону",
+        content: props.templates.length ? (
           <TemplateForm {...props} />
         ) : (
           <Paragraph className="text-small text-muted">Шаблоны пока не найдены.</Paragraph>
-        )}
-      </Stack>
-    </section>
+        ),
+      },
+    }),
+    [props],
   );
+  return <CardSlot context={props.context} node={node} />;
 }
 
 function WorkspaceButton({ ws, busy, onRun, context }: CardBase & { readonly ws: WorkspaceSummary }): ReactElement {
@@ -145,16 +149,24 @@ export function ExistingWorkspacesCard({
   onRun,
   context,
 }: CardBase & { readonly workspaces: readonly WorkspaceSummary[] }): ReactElement {
-  return (
-    <section className={CARD_CLS}>
-      <Stack gap={2}>
-        <SectionTitle>Открыть существующее</SectionTitle>
-        {!workspaces.length ? (
+  const node = useMemo<UiComponentNode>(
+    () => ({
+      componentId: "ui.card",
+      instanceId: "onboarding-existing",
+      props: {
+        title: "Открыть существующее",
+        content: !workspaces.length ? (
           <Paragraph className="text-small text-muted">Сохранённых пространств пока нет.</Paragraph>
         ) : (
-          workspaces.map((ws) => <WorkspaceButton key={ws.id} ws={ws} busy={busy} onRun={onRun} context={context} />)
-        )}
-      </Stack>
-    </section>
+          <Stack gap={1}>
+            {workspaces.map((ws) => (
+              <WorkspaceButton key={ws.id} ws={ws} busy={busy} onRun={onRun} context={context} />
+            ))}
+          </Stack>
+        ),
+      },
+    }),
+    [workspaces, busy, onRun, context],
   );
+  return <CardSlot context={context} node={node} />;
 }

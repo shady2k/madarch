@@ -1,6 +1,6 @@
-import type { ReactElement } from "react";
-import { record, text } from "@madarch/contract-ui";
-import { Badge, InlineGroup, Metadata, Paragraph, SectionTitle, Stack } from "@madarch/ui-primitives";
+import { useMemo, type ReactElement } from "react";
+import { record, text, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
+import { SlotHost } from "./slot-host.tsx";
 
 function asList(raw: unknown): readonly unknown[] {
   return Array.isArray(raw) ? (raw as readonly unknown[]) : [];
@@ -20,10 +20,12 @@ function groupByRelation(items: readonly unknown[]): readonly (readonly [string,
 }
 
 export function EntityOverviewCard({
+  context,
   entity,
   outgoing,
   incoming,
 }: {
+  readonly context: UiComponentContext;
   readonly entity: Readonly<Record<string, unknown>>;
   readonly outgoing: unknown;
   readonly incoming: unknown;
@@ -33,25 +35,25 @@ export function EntityOverviewCard({
   const status = nonEmpty(entity.status);
   const outList = asList(outgoing);
   const inList = asList(incoming);
-  if (!criterion && !targetDate && outList.length === 0 && inList.length === 0) return null;
-  const groups = groupByRelation([...outList, ...inList]);
-  return (
-    <section className="record-section rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4">
-      <Stack gap={2}>
-        <InlineGroup gap={2} className="items-center">
-          <SectionTitle>Обзор</SectionTitle>
-          {status ? <Badge>{status}</Badge> : null}
-          {targetDate ? <Metadata>{`Срок: ${targetDate}`}</Metadata> : null}
-        </InlineGroup>
-        {criterion ? <Paragraph className="text-small text-ink">{text(criterion)}</Paragraph> : null}
-        <InlineGroup gap={2}>
-          <Badge>{`Входящие: ${String(inList.length)}`}</Badge>
-          <Badge>{`Исходящие: ${String(outList.length)}`}</Badge>
-          {groups.map(([rel, count]) => (
-            <Badge key={rel}>{`${rel}: ${String(count)}`}</Badge>
-          ))}
-        </InlineGroup>
-      </Stack>
-    </section>
-  );
+  const hasContent = Boolean(criterion || targetDate || outList.length || inList.length);
+  const node = useMemo<UiComponentNode>(() => {
+    const groups = groupByRelation([...outList, ...inList]);
+    const badges = [
+      `Входящие: ${String(inList.length)}`,
+      `Исходящие: ${String(outList.length)}`,
+      ...groups.map(([rel, count]) => `${rel}: ${String(count)}`),
+    ];
+    return {
+      componentId: "ui.card",
+      instanceId: "object-overview",
+      props: {
+        title: "Обзор",
+        ...(status ? { badge: status } : {}),
+        ...(targetDate ? { meta: `Срок: ${targetDate}` } : {}),
+        ...(criterion ? { description: text(criterion) } : {}),
+        badges,
+      },
+    };
+  }, [criterion, targetDate, status, outList, inList]);
+  return hasContent ? <SlotHost context={context} node={node} /> : null;
 }
