@@ -43,13 +43,12 @@ async function invokeHandler(
   context: OperationContext,
   check: () => void,
 ): Promise<unknown> {
-  let result: unknown;
-  try {
-    result = await entry.handler(parsed, context);
-  } catch {
-    check();
-    throw new Error(A.ERR_FAILED);
-  }
+  const result = await Promise.resolve()
+    .then(() => entry.handler(parsed, context))
+    .catch(() => {
+      check();
+      throw new Error(A.ERR_FAILED);
+    });
   if (entry.mode === "write") return settleWrite(result, check);
   check();
   return result;

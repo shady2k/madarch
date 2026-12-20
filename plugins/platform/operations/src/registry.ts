@@ -126,14 +126,11 @@ const readOut = (r: unknown): "rolled_back" | "committed" | "unknown" | undefine
 export function settleWrite(result: unknown, verify: () => void): unknown {
   const outcome = readOut(result);
   if (outcome === "unknown") return Object.freeze({ outcome: "unknown" as const });
-  if (outcome === undefined) {
-    verify();
-    return result;
-  }
   try {
     verify();
-    return result;
-  } catch {
+  } catch (error) {
+    if (outcome === undefined) throw error;
     return Object.freeze({ outcome });
   }
+  return result;
 }

@@ -1,7 +1,6 @@
 import type { FillBatch, FillEntityIntent, FillEvidence, FillIntent, FillRelationIntent } from "@madarch/contract-fill";
 import { makeEvidence, sha256Hex, type SchemaRepo } from "./files.ts";
 import { parseSchemaFile, type ParsedTable } from "./parse.ts";
-
 const PRODUCER_ID = "db-schema";
 export interface DbSchemaKinds {
   readonly repository: string;
@@ -13,7 +12,6 @@ export interface DbSchemaRelations {
   readonly writesTable: string;
 }
 const MIGRATION_PATH_RE = /(migration|schema|statements)/i;
-
 interface BuildCtx {
   readonly kinds: DbSchemaKinds;
   readonly relations: DbSchemaRelations;

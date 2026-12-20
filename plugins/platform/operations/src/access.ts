@@ -46,12 +46,10 @@ export function readAuthorized(host: Host, permission: string, scope: OperationS
 }
 function matchesChange(access: HostAccess, scope: OperationScope, change?: AccessChange): boolean {
   if (!change) return true;
+  const principalOk = change.principalId === undefined || change.principalId === access.principal.id;
   if (scope === "app")
-    return change.principalId !== undefined
-      ? change.principalId === access.principal.id
-      : change.workspaceId === undefined;
-  const ws = change.workspaceId === undefined || change.workspaceId === access.workspaceId;
-  return ws && (change.principalId === undefined || change.principalId === access.principal.id);
+    return change.principalId !== undefined ? principalOk : change.workspaceId === undefined;
+  return principalOk && (change.workspaceId === undefined || change.workspaceId === access.workspaceId);
 }
 export function verifyAccess(
   host: Host,
@@ -80,27 +78,20 @@ export function watch(host: Host, state: GenerationState, perm: string, scope: O
   return { signal: controller.signal, stop };
 }
 const isPromiseLike = (v: unknown): v is PromiseLike<unknown> =>
-  (typeof v === "object" || typeof v === "function") &&
-  v !== null &&
-  typeof (v as { then?: unknown }).then === "function";
+  v !== null && (typeof v === "object" || typeof v === "function") && "then" in v && typeof v.then === "function";
 export async function awaitWithSignal(value: unknown, signal: AbortSignal): Promise<unknown> {
   if (!isPromiseLike(value)) return value;
   const pending = Promise.resolve(value);
-  if (signal.aborted) {
-    void pending.catch(() => {});
-    throw new Error(ERR_ABORTED);
-  }
+  void pending.catch(() => {});
+  if (signal.aborted) throw new Error(ERR_ABORTED);
   let onAbort = () => {};
   const aborted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => {
-      reject(new Error(ERR_ABORTED));
-    };
+    onAbort = () => reject(new Error(ERR_ABORTED));
     signal.addEventListener("abort", onAbort, { once: true });
   });
   try {
     return await Promise.race([pending, aborted]);
   } finally {
     signal.removeEventListener("abort", onAbort);
-    void pending.catch(() => {});
   }
 }

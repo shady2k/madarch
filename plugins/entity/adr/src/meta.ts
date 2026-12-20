@@ -3,12 +3,10 @@ import { asRecord, optString, optStringArray, reqString, type JsonRecord } from 
 const PROV_KEYS = ["evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"] as const;
 const isEv = (v: JsonRecord) =>
   ["source", "path", "commitSha", "digest", "verifiedAt"].every((k) => typeof v[k] === "string" && v[k].trim()) &&
-  Number.isSafeInteger(v["lineStart"]) &&
-  Number.isSafeInteger(v["lineEnd"]);
+  Number.isSafeInteger(v["lineStart"]) && Number.isSafeInteger(v["lineEnd"]);
 const parseEvidence = (v: unknown): unknown => {
   if (typeof v === "string" && v.trim()) return v;
-  if (typeof v === "object" && v !== null && !Array.isArray(v) && isEv(asRecord(v, "evidence")))
-    return structuredClone(v);
+  if (typeof v === "object" && v !== null && !Array.isArray(v) && isEv(asRecord(v, "evidence"))) return structuredClone(v);
   throw new Error("Invalid evidence");
 };
 const parseTs = (k: string, v: unknown): string => {
