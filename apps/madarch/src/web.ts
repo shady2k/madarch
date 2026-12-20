@@ -1,3 +1,4 @@
+import { createSequenceView, sequenceViewUi } from "@madarch/plugin-ui-sequence-view";
 import { createSources, sourcesUi } from "@madarch/plugin-sources";
 import { createLogs, logsUi } from "@madarch/plugin-logs";
 import { createRuns, runsUi } from "@madarch/plugin-runs";
@@ -93,6 +94,7 @@ const UI_SLOTS = [
   logsUi,
   runsUi,
   diagramFrameUi,
+  sequenceViewUi,
   definitionListUi,
   skeletonUi,
   dialogUi,
@@ -105,6 +107,7 @@ const UI_PLUGINS = [
   createLogs,
   createRuns,
   createDiagramFrame,
+  createSequenceView,
   createDefinitionList,
   createSkeleton,
   createDialog,

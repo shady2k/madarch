@@ -3,6 +3,9 @@ import { t } from "./messages.ts";
 import { useEffect, useState } from "react";
 import { record, route, text, type UiComponentContext } from "@madarch/contract-ui";
 
+import { updateParams, urlParams } from "./projection-state.ts";
+import { relationInput } from "./projection.ts";
+
 type CollectionPresentation = NonNullable<UiComponentContext["operations"][number]["collection"]>;
 
 export interface ResolvedCollection {
@@ -18,7 +21,7 @@ export interface FilterState {
 }
 
 export function readFilter(): FilterState {
-  const params = new URLSearchParams(location.hash.split("?")[1]);
+  const params = urlParams();
   const facets = Object.fromEntries(
     [...params].filter(([key]) => key.startsWith("facet.")).map(([key, value]) => [key.slice(6), value]),
   );
@@ -26,14 +29,14 @@ export function readFilter(): FilterState {
 }
 
 export function writeFilter(state: FilterState): void {
-  const params = new URLSearchParams();
+  const params = urlParams();
+  params.delete("q");
+  for (const key of [...params.keys()]) if (key.startsWith("facet.")) params.delete(key);
   if (state.query) params.set("q", state.query);
   for (const [key, value] of Object.entries(state.facets)) {
     if (value) params.set(`facet.${key}`, value);
   }
-  const [path = ""] = location.hash.split("?");
-  const search = params.toString();
-  history.replaceState(history.state, "", search ? `${path}?${search}` : path);
+  updateParams(params);
 }
 
 const facetFields = () =>
@@ -62,18 +65,43 @@ function toRows(value: unknown): Record<string, unknown>[] {
   return items.map((item: unknown) => record(item) ?? { value: item });
 }
 
-export function useCollectionRows(context: UiComponentContext, operation: string | undefined, reloadTick: number) {
+export async function readRows(
+  context: Pick<UiComponentContext, "invoke" | "signal">,
+  operation: string,
+  input: Record<string, unknown>,
+  all: boolean,
+) {
+  const rows: Record<string, unknown>[] = [];
+  let offset = 0;
+  do {
+    const result = await context.invoke(operation, all ? { ...input, limit: 500, offset } : input, context.signal);
+    const items = toRows(result);
+    rows.push(...items);
+    offset += items.length;
+    const total = record(result)?.total;
+    if (!all || !items.length || typeof total !== "number" || offset >= total) return rows;
+  } while (offset <= 100000);
+  return rows;
+}
+
+export function useCollectionRows(
+  context: UiComponentContext,
+  operation: string | undefined,
+  reloadTick: number,
+  relationKey: string | undefined,
+  related: string,
+  all: boolean,
+) {
   const [rows, setRows] = useState<readonly Record<string, unknown>[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!operation) return;
     let active = true;
-    void context
-      .invoke(operation, {}, context.signal)
+    void readRows(context, operation, relationInput(relationKey, related), all)
       .then((res) => {
         if (active) {
           setError(null);
-          setRows(toRows(res));
+          setRows(res);
         }
       })
       .catch((err: unknown) => {
@@ -82,7 +110,7 @@ export function useCollectionRows(context: UiComponentContext, operation: string
     return () => {
       active = false;
     };
-  }, [context, operation, reloadTick]);
+  }, [context, operation, reloadTick, relationKey, related, all]);
   return { rows, error };
 }
 
