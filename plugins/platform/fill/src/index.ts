@@ -28,7 +28,7 @@ export function createFill(o: Opts = {}): Plugin {
       if (!ops || !reg) throw new Error("Missing operations");
       const [ac, agent] = [new AbortController(), ag ? ctx.get(ag) : undefined];
       const producers: AnyProducer[] = [...[...toks, ...req].flatMap((t) => ctx.get(t) ?? []), ...(agent ? [agent] : []), ...(o.producers ?? [])];
-      const svc = createFillService({ ops, producers, lifecycle: ac.signal, now: o.now ?? (() => new Date().toISOString()), ai: ag ? ctx.get(AGENT_AI) : undefined, resolveContentLanguage: o.resolveContentLanguage });
+      const svc = createFillService({ ops, producers, lifecycle: ac.signal, now: o.now ?? (() => new Date().toISOString()), ai: ag ? ctx.get(AGENT_AI) : undefined, lang: o.resolveContentLanguage });
       const off = reg.register(buildFillProvider(svc), { owner: "fill", prefix: "fill" });
       ctx.effect(() => () => {
         ac.abort(new Error("Fill plugin stopped"));

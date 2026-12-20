@@ -31,10 +31,6 @@ const scopeOf = (c: O.OperationContext) => (!c.workspaceId || !c.principal.id ||
 const rd = (name: string, description: string, inputSchema: O.OperationSchema, handler: O.OperationSpec["handler"]) =>
   Object.freeze<O.OperationSpec>({ name, description, permission: "fill.read", mode: "read", inputSchema, handler });
 export function buildFillProvider(svc: F.FillService): O.OperationProvider {
-  const runHandler: O.OperationSpec["handler"] = async (r, c) => {
-    const rep = await svc.run({ ...(r as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) }, c.signal);
-    return Object.freeze({ outcome: rep.outcome, value: rep });
-  };
   const runOp = Object.freeze<O.OperationSpec>({
     name: "fill.run",
     description: "Run deterministic or agent fill producers",
@@ -43,16 +39,16 @@ export function buildFillProvider(svc: F.FillService): O.OperationProvider {
     inputSchema: runS,
     inputDescription: "{ source: { kind, path, revision?, repository?, include?, exclude? }, producers?, budget? }",
     inputExample: { source: { kind: "git-repo", path: "." } },
-    handler: runHandler,
+    async handler(r, c) {
+      const rep = await svc.run({ ...(r as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) }, c.signal);
+      return Object.freeze({ outcome: rep.outcome, value: rep });
+    },
   });
-  return Object.freeze({
-    owner: "fill",
-    prefix: "fill",
-    operations: Object.freeze([
-      rd("fill.producers", "List installed fill producers", emptyS, () => Promise.resolve({ items: svc.producers() })),
-      rd("fill.plan", "Build ordered fill execution plan", planS, (r) => Promise.resolve(svc.plan((r as { producers?: readonly string[] }).producers))),
-      runOp,
-      rd("fill.status", "Read fill status for current graph", emptyS, (_r, c) => Promise.resolve(svc.status(scopeOf(c).graphId))),
-    ]),
-  });
+  const ops = [
+    rd("fill.producers", "List installed fill producers", emptyS, () => Promise.resolve({ items: svc.producers() })),
+    rd("fill.plan", "Build ordered fill execution plan", planS, (r) => Promise.resolve(svc.plan((r as { producers?: readonly string[] }).producers))),
+    runOp,
+    rd("fill.status", "Read fill status for current graph", emptyS, (_r, c) => Promise.resolve(svc.status(scopeOf(c).graphId))),
+  ];
+  return Object.freeze({ owner: "fill", prefix: "fill", operations: Object.freeze(ops) });
 }
