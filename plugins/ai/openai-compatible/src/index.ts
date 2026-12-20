@@ -29,10 +29,7 @@ function validateProfile(profile: OpenAiProfile): OpenAiProfile {
   return Object.freeze({ ...profile, id, baseURL, model });
 }
 
-function resolveApiKey(
-  profile: OpenAiProfile,
-  resolver: (ref: string) => string | undefined,
-): string {
+function resolveApiKey(profile: OpenAiProfile, resolver: (ref: string) => string | undefined): string {
   if (!profile.apiKeyRef) {
     if (profile.allowNoKey) return "local-no-key";
     throw new AiError("provider_unavailable", `Missing secret reference for AI profile: ${profile.id}`);
@@ -47,10 +44,12 @@ function resolveApiKey(
 export function createOpenAiCompatible(options: OpenAiCompatibleOptions): Plugin {
   const driverId = options.driverId?.trim() || DEFAULT_OPENAI_DRIVER_ID;
   const token = aiProvider(driverId);
-  const profiles = new Map(options.profiles.map((p) => {
-    const valid = validateProfile(p);
-    return [valid.id, valid] as const;
-  }));
+  const profiles = new Map(
+    options.profiles.map((p) => {
+      const valid = validateProfile(p);
+      return [valid.id, valid] as const;
+    }),
+  );
   const resolver = options.resolveSecret ?? ((ref: string) => process.env[ref]);
   const provider: AiProvider = Object.freeze<AiProvider>({
     driverId,

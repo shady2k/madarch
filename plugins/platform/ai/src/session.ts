@@ -1,4 +1,11 @@
-import { AiError, type AiOpenInput, type AiSession, type AiTurnInput, type AiTurnResult, type AiUsage } from "@madarch/contract-ai";
+import {
+  AiError,
+  type AiOpenInput,
+  type AiSession,
+  type AiTurnInput,
+  type AiTurnResult,
+  type AiUsage,
+} from "@madarch/contract-ai";
 import { assertAccessValid, isAccessValid, requireAccess, watchAccess } from "./access.ts";
 import { resolveBudget, resolvePolicyAndDriver } from "./budget.ts";
 import { createSessionHandle, type SessionRuntime, type SessionState } from "./state.ts";
@@ -88,7 +95,12 @@ export async function openManagedSession(
   const snap = requireAccess(rt.host);
   const openSignal = AbortSignal.any([rt.lifecycle, signal]);
   if (openSignal.aborted) throw new AiError("cancelled", "AI open cancelled");
-  const { store, policy, profileId, driver } = await resolvePolicyAndDriver(rt.store, rt.providers, snap.workspaceId, openSignal);
+  const { store, policy, profileId, driver } = await resolvePolicyAndDriver(
+    rt.store,
+    rt.providers,
+    snap.workspaceId,
+    openSignal,
+  );
   const budget = resolveBudget(consumerId, input.budget, policy);
   const [sessionAc, deadline] = [new AbortController(), AbortSignal.timeout(budget.timeoutMs)];
   const unsubscribe = watchAccess(rt.host, snap, () => {

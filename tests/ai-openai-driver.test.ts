@@ -17,7 +17,11 @@ const toolReply = (name: string, args: string, total = 15) =>
       {
         index: 0,
         finish_reason: "tool_calls",
-        message: { role: "assistant", content: null, tool_calls: [{ id: "call_1", type: "function", function: { name, arguments: args } }] },
+        message: {
+          role: "assistant",
+          content: null,
+          tool_calls: [{ id: "call_1", type: "function", function: { name, arguments: args } }],
+        },
       },
     ],
     usage: { prompt_tokens: 10, completion_tokens: total - 10, total_tokens: total },
@@ -54,7 +58,11 @@ async function exerciseSession(provider: AiProvider, getCalls: () => number, see
     const t1 = await s.turn({ kind: "text", text: "find auth" }, { maxTotalTokens: 500 }, new AbortController().signal);
     assert.deepEqual(t1.output, { kind: "toolCall", callId: "call_1", name: "graph.search", input: { query: "auth" } });
     assert.deepEqual(t1.usage, { kind: "reported", totalTokens: 15, inputTokens: 10, outputTokens: 5 });
-    const t2 = await s.turn({ kind: "toolResult", callId: "call_1", value: { items: [] } }, { maxTotalTokens: 500 }, new AbortController().signal);
+    const t2 = await s.turn(
+      { kind: "toolResult", callId: "call_1", value: { items: [] } },
+      { maxTotalTokens: 500 },
+      new AbortController().signal,
+    );
     assert.deepEqual([t2.output, t2.usage], [{ kind: "text", text: "done" }, { kind: "unknown" }]);
     assert.deepEqual(seenAuth, ["Bearer sk-secret-from-host", "Bearer sk-secret-from-host"]);
   } finally {
@@ -99,12 +107,18 @@ void test("openai-compatible driver rejects undeclared tool call while preservin
   await k.start();
   try {
     await k.use(drvToken, async (provider) => {
-      const s = await provider.open({ profileId: "local", instructions: "hi", tools: [] }, new AbortController().signal);
+      const s = await provider.open(
+        { profileId: "local", instructions: "hi", tools: [] },
+        new AbortController().signal,
+      );
       try {
         await assert.rejects(
           () => s.turn({ kind: "text", text: "go" }, { maxTotalTokens: 500 }, new AbortController().signal),
           (err: unknown) =>
-            err instanceof AiError && err.code === "provider_error" && err.usage?.kind === "reported" && err.usage.totalTokens === 20,
+            err instanceof AiError &&
+            err.code === "provider_error" &&
+            err.usage?.kind === "reported" &&
+            err.usage.totalTokens === 20,
         );
       } finally {
         await s.close();

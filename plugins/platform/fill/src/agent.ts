@@ -87,7 +87,12 @@ async function handleText(st: AgentState, text: string): Promise<AiTurnInput | u
   return { kind: "text", text: JSON.stringify({ accepted: st.intents.length, rejected: st.problems.length }) };
 }
 
-async function handleTool(st: AgentState, callId: string, name: string, input: unknown): Promise<AiTurnInput | undefined> {
+async function handleTool(
+  st: AgentState,
+  callId: string,
+  name: string,
+  input: unknown,
+): Promise<AiTurnInput | undefined> {
   if (!callId.trim() || !READ_TOOLS.has(name)) {
     note(st, `Invalid agent tool call: ${name}`);
     return undefined;

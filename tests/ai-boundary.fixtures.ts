@@ -37,12 +37,18 @@ function assertGateFail(files: Record<string, string>, expectedRule: string, lab
 
 const CASES: readonly [Record<string, string>, string, string][] = [
   [
-    { "plugins/fill/agent/src/bad.ts": 'import { aiFor } from "@madarch/contract-ai";\nexport const x = aiFor("fill.agent");\n' },
+    {
+      "plugins/fill/agent/src/bad.ts":
+        'import { aiFor } from "@madarch/contract-ai";\nexport const x = aiFor("fill.agent");\n',
+    },
     "G2/fill-dependency",
     "fill/agent must not import @madarch/contract-ai",
   ],
   [
-    { "plugins/fill/agent/src/bad.ts": 'import { operations } from "@madarch/contract-operations";\nexport const x = operations;\n' },
+    {
+      "plugins/fill/agent/src/bad.ts":
+        'import { operations } from "@madarch/contract-operations";\nexport const x = operations;\n',
+    },
     "G2/fill-dependency",
     "fill/agent must not import @madarch/contract-operations",
   ],

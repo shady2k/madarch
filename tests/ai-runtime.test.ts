@@ -1,13 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AiError, aiFor, aiProvider, aiStore, type Ai, type AiPolicy, type AiProvider, type AiTurnResult } from "../packages/contracts/ai/src/index.ts";
+import {
+  AiError,
+  aiFor,
+  aiProvider,
+  aiStore,
+  type Ai,
+  type AiPolicy,
+  type AiProvider,
+  type AiTurnResult,
+} from "../packages/contracts/ai/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createAiPlatform } from "../plugins/platform/ai/src/index.ts";
 import { createMemoryAiStorage } from "../plugins/storage/ai/src/index.ts";
 
 function makeMutableHost(perms: readonly string[] = ["ai.use"], workspaceId = "ws-1") {
-  let state = { principal: { id: "alice" }, workspaceId, revision: "1", permissions: perms, signal: new AbortController().signal };
+  let state = {
+    principal: { id: "alice" },
+    workspaceId,
+    revision: "1",
+    permissions: perms,
+    signal: new AbortController().signal,
+  };
   const listeners = new Set<() => void>();
   return {
     current: () => state,
@@ -24,7 +39,10 @@ function makeMutableHost(perms: readonly string[] = ["ai.use"], workspaceId = "w
   };
 }
 
-function driverPlugin(id: string, turn: (maxTotalTokens: number, signal: AbortSignal) => Promise<AiTurnResult>): Plugin {
+function driverPlugin(
+  id: string,
+  turn: (maxTotalTokens: number, signal: AbortSignal) => Promise<AiTurnResult>,
+): Plugin {
   const token = aiProvider(id);
   const provider: AiProvider = {
     driverId: id,
@@ -45,7 +63,11 @@ function standaloneAiKernel(
 ) {
   const [tokA, drv] = [aiFor("consumer-a"), aiProvider("mock")];
   return createKernel({
-    plugins: [createMemoryAiStorage(policies), driverPlugin("mock", turn), createAiPlatform({ host, consumers: ["consumer-a"], driverIds: ["mock"] })],
+    plugins: [
+      createMemoryAiStorage(policies),
+      driverPlugin("mock", turn),
+      createAiPlatform({ host, consumers: ["consumer-a"], driverIds: ["mock"] }),
+    ],
     grants: {
       "ai-storage-memory": { read: [], provide: [aiStore.name] },
       "ai.mock": { read: [], provide: [drv.name] },
@@ -93,7 +115,12 @@ void test("AI works without graph, stays disabled on cold start, and rejects for
   }
 });
 
-async function assertParallelAndUnknown(ai: Ai, host: ReturnType<typeof makeMutableHost>, release: () => void, setMode: (m: "unknown" | "revoke") => void) {
+async function assertParallelAndUnknown(
+  ai: Ai,
+  host: ReturnType<typeof makeMutableHost>,
+  release: () => void,
+  setMode: (m: "unknown" | "revoke") => void,
+) {
   const [s1, s2] = [
     await ai.open({ requestId: "shared-req", instructions: "i", tools: [], budget: BUDGET }, sig()),
     await ai.open({ requestId: "shared-req", instructions: "i", tools: [], budget: BUDGET }, sig()),
@@ -101,12 +128,18 @@ async function assertParallelAndUnknown(ai: Ai, host: ReturnType<typeof makeMuta
   const [p1, p2] = [s1.turn({ kind: "text", text: "1" }, sig()), s2.turn({ kind: "text", text: "2" }, sig())];
   release();
   const settled = await Promise.allSettled([p1, p2]);
-  assert.deepEqual([settled.filter((r) => r.status === "fulfilled").length, settled.filter((r) => r.status === "rejected").length], [1, 1]);
+  assert.deepEqual(
+    [settled.filter((r) => r.status === "fulfilled").length, settled.filter((r) => r.status === "rejected").length],
+    [1, 1],
+  );
   await Promise.all([s1.close(), s2.close()]);
   setMode("unknown");
   const su = await ai.open({ requestId: "u-req", instructions: "i", tools: [], budget: BUDGET }, sig());
   await su.turn({ kind: "text", text: "1" }, sig());
-  await assert.rejects(() => su.turn({ kind: "text", text: "2" }, sig()), (e: unknown) => e instanceof AiError && e.code === "budget_exceeded");
+  await assert.rejects(
+    () => su.turn({ kind: "text", text: "2" }, sig()),
+    (e: unknown) => e instanceof AiError && e.code === "budget_exceeded",
+  );
   await su.close();
   setMode("revoke");
   const sr = await ai.open({ requestId: "rev-req", instructions: "i", tools: [], budget: BUDGET }, sig());

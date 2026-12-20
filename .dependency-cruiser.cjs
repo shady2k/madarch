@@ -6,7 +6,8 @@ const APP = "^apps/madarch/";
 const TELEMETRY = "plugins/platform/telemetry";
 const NM = "(?:^|.*/)node_modules/";
 const own = (p) => `${p}/(?!node_modules/)`;
-const dag = (n, src, ok) => err(n, { path: `${K}${src}${E}` }, { path: K, ...(ok ? { pathNot: `${K}${ok}${E}` } : {}) });
+const dag = (n, src, ok) =>
+  err(n, { path: `${K}${src}${E}` }, { path: K, ...(ok ? { pathNot: `${K}${ok}${E}` } : {}) });
 const b = (n, from, ok) => err(n, { path: from }, { pathNot: ok });
 const pb = (n, dir, extra = "") => b(n, `^${dir}/`, `^(${own(dir)}${extra ? `|${extra}` : ""})`);
 const C = (p) => `packages/contracts/${p}/src/index\\.ts$`;
@@ -15,8 +16,10 @@ const AI = C("ai");
 const GR = C("graph");
 const RN = C("renderer");
 const UI = C("ui");
-const noDep = (n, allow, dep) => err(n, { path: "^(packages|plugins|apps)/", pathNot: allow }, { path: `${NM}${dep}($|/)` });
-const platOps = (name, bi) => pb(`plugin-${name}-boundary`, `plugins/platform/${name}`, `${API}|${OP}${bi ? `|(?:node:)?${bi}$` : ""}`);
+const noDep = (n, allow, dep) =>
+  err(n, { path: "^(packages|plugins|apps)/", pathNot: allow }, { path: `${NM}${dep}($|/)` });
+const platOps = (name, bi) =>
+  pb(`plugin-${name}-boundary`, `plugins/platform/${name}`, `${API}|${OP}${bi ? `|(?:node:)?${bi}$` : ""}`);
 const runtimeSdk = { path: `^${API}`, dependencyTypesNot: ["type-only"] };
 const APP_OK = [
   own("apps/madarch"),
@@ -39,7 +42,11 @@ module.exports = {
     pb("ui-primitives-boundary", "packages/ui-primitives", `${NM}(react|react-dom|@radix-ui/[^/]+|lucide-react)($|/)`),
     b("contracts-only-plugin-api", "^packages/contracts/((?!ui/)[^/]+)/", `^(${own("packages/contracts/$1")}|${API})`),
     pb("ui-contract-boundary", "packages/contracts/ui", `${API}|${OP}`),
-    pb("kernel-only-plugin-api-or-cordis", "packages/kernel", `${API}|${NM}@deepseek-ai/cordis($|/)|(?:node:)?async_hooks$`),
+    pb(
+      "kernel-only-plugin-api-or-cordis",
+      "packages/kernel",
+      `${API}|${NM}@deepseek-ai/cordis($|/)|(?:node:)?async_hooks$`,
+    ),
     err("cordis-only-in-composition", { pathNot: `${K}composition${E}` }, { path: `${NM}@deepseek-ai/cordis($|/)` }),
     err("async-hooks-only-in-tracing", { pathNot: `${K}tracing${E}` }, { path: "^(?:node:)?async_hooks$" }),
     dag("kernel-dag-bootstrap", "bootstrap", "(supervisor|activation|lifecycle|health|observability|tracing)"),
@@ -58,31 +65,71 @@ module.exports = {
     pb("plugin-ai-platform-boundary", "plugins/platform/ai", `${API}|${AI}`),
     pb("plugin-ai-driver-boundary", "plugins/ai/openai-compatible", `${API}|${AI}|${NM}openai($|/)`),
     pb("plugin-graph-boundary", "plugins/data/graph", `${API}|${GR}`),
-    pb("plugin-graph-operations-boundary", "plugins/data/graph-operations", `${API}|${C("(graph|operations)")}|packages/graph-query/src/index\\.ts$|${NM}zod($|/)`),
+    pb(
+      "plugin-graph-operations-boundary",
+      "plugins/data/graph-operations",
+      `${API}|${C("(graph|operations)")}|packages/graph-query/src/index\\.ts$|${NM}zod($|/)`,
+    ),
     pb("plugin-telemetry-boundary", TELEMETRY, API),
     err("plugin-telemetry-sdk-type-only", { path: `^${TELEMETRY}/` }, runtimeSdk),
     platOps("operations"),
     platOps("workspace", "(fs|path)"),
     platOps("marketplace", "(fs|path|url)"),
     pb("plugin-fill-boundary", "plugins/platform/fill", `${API}|${C("(fill|operations|ai)")}`),
-    b("plugin-fill-extractor-boundary", "^plugins/fill/([^/]+)/", `^(${own("plugins/fill/$1")}|${API}|${C("fill")}|(?:node:)?(fs|path|crypto|child_process)$)`),
+    b(
+      "plugin-fill-extractor-boundary",
+      "^plugins/fill/([^/]+)/",
+      `^(${own("plugins/fill/$1")}|${API}|${C("fill")}|(?:node:)?(fs|path|crypto|child_process)$)`,
+    ),
     pb("plugin-cli-boundary", "plugins/interface/cli", `${API}|${OP}|${NM}commander($|/)`),
-    b("plugin-entity-boundary", "^plugins/entity/([^/]+)/", `^(${own("plugins/entity/$1")}|${API}|packages/entity-runtime/src/index\\.ts$|${C("(graph|operations)")})`),
+    b(
+      "plugin-entity-boundary",
+      "^plugins/entity/([^/]+)/",
+      `^(${own("plugins/entity/$1")}|${API}|packages/entity-runtime/src/index\\.ts$|${C("(graph|operations)")})`,
+    ),
     pb("plugin-mcp-boundary", "plugins/interface/mcp", `${API}|${OP}`),
-    b("plugin-preset-boundary", "^plugins/preset/([^/]+)/", `^(${own("plugins/preset/$1")}|${API}|${C("(graph|operations)")})`),
-    pb("web-boundary", "plugins/interface/web", `${API}|${C("(operations|ui)")}|packages/ui-primitives/src/index\\.ts$|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`),
-    b("ui-view-boundary", "^plugins/(view/[^/]+|nav/sidebar|ui/[^/]+)/", `^(${own("plugins/$1")}|${UI}|packages/ui-primitives/src/index\\.ts$|${NM}react($|/))`),
+    b(
+      "plugin-preset-boundary",
+      "^plugins/preset/([^/]+)/",
+      `^(${own("plugins/preset/$1")}|${API}|${C("(graph|operations)")})`,
+    ),
+    pb(
+      "web-boundary",
+      "plugins/interface/web",
+      `${API}|${C("(operations|ui)")}|packages/ui-primitives/src/index\\.ts$|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,
+    ),
+    b(
+      "ui-view-boundary",
+      "^plugins/(view/[^/]+|nav/sidebar|ui/[^/]+)/",
+      `^(${own("plugins/$1")}|${UI}|packages/ui-primitives/src/index\\.ts$|${NM}react($|/))`,
+    ),
     pb("ui-markdown-boundary", "plugins/renderer/markdown", `${UI}|${NM}(dompurify|marked)($|/)`),
-    pb("ui-mermaid-boundary", "plugins/renderer/mermaid", `${API}|${C("(renderer|ui)")}|${NM}(@happy-dom/global-registrator|dompurify|mermaid)($|/)`),
+    pb(
+      "ui-mermaid-boundary",
+      "plugins/renderer/mermaid",
+      `${API}|${C("(renderer|ui)")}|${NM}(@happy-dom/global-registrator|dompurify|mermaid)($|/)`,
+    ),
     pb("plugin-likec4-boundary", "plugins/renderer/likec4", `${API}|${RN}|${NM}likec4($|/)`),
     pb("plugin-archify-boundary", "plugins/renderer/archify", `${API}|${RN}|(?:node:)?(fs|path|os|child_process|url)$`),
     pb("plugin-renderer-registry-boundary", "plugins/renderer/registry", `${API}|${RN}`),
     err("app-fs-telemetry-only", { path: APP, pathNot: `${APP}src/telemetry\\.ts$` }, { path: "^(?:node:)?fs$" }),
-    err("app-child-process-start-flow-only", { path: APP, pathNot: `${APP}src/start-flow\\.ts$` }, { path: "^(?:node:)?child_process$" }),
+    err(
+      "app-child-process-start-flow-only",
+      { path: APP, pathNot: `${APP}src/start-flow\\.ts$` },
+      { path: "^(?:node:)?child_process$" },
+    ),
     b("apps-madarch-boundary", APP, `^(${APP_OK})`),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
-    noDep("no-ai-sdk-outside-drivers", "^plugins/ai/", "(openai|@anthropic-ai/sdk|@google/genai|@agentclientprotocol/sdk)"),
-    err("no-storage-deps-other", { path: "^(packages|plugins|apps)/" }, { path: `${NM}(postgres|better-sqlite3|sqlite|typegraph|@nicia-ai/typegraph)($|/)` }),
+    noDep(
+      "no-ai-sdk-outside-drivers",
+      "^plugins/ai/",
+      "(openai|@anthropic-ai/sdk|@google/genai|@agentclientprotocol/sdk)",
+    ),
+    err(
+      "no-storage-deps-other",
+      { path: "^(packages|plugins|apps)/" },
+      { path: `${NM}(postgres|better-sqlite3|sqlite|typegraph|@nicia-ai/typegraph)($|/)` },
+    ),
     err("no-storage-deps-drizzle", { path: "^(packages|plugins|apps)/" }, { path: `${NM}drizzle-orm($|/)` }),
   ],
   options: {

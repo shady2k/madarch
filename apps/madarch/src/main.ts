@@ -64,7 +64,10 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
   const { g, start, ops, allowRegistration } = buildRuntimeWiring(host, graphMode, serve);
-  const [ai, telemetry] = [buildAiWiring(host, pgUrl, process.env), telemetryWiring(process.env.MADARCH_TELEMETRY_FILE)];
+  const [ai, telemetry] = [
+    buildAiWiring(host, pgUrl, process.env),
+    telemetryWiring(process.env.MADARCH_TELEMETRY_FILE),
+  ];
   const plugins = [
     ...telemetry.plugins,
     ...ai.plugins,

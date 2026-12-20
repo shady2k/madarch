@@ -58,7 +58,14 @@ export type MockTurnFn = (ctx: {
   readonly signal: AbortSignal;
 }) => Promise<AiTurnResult>;
 
-const RK = { repository: repositoryKind, directory: directoryKind, file: fileKind, module: moduleKind, symbol: symbolKind, person: personKind };
+const RK = {
+  repository: repositoryKind,
+  directory: directoryKind,
+  file: fileKind,
+  module: moduleKind,
+  symbol: symbolKind,
+  person: personKind,
+};
 const MK = { document: documentKind, adr: adrKind, term: glossaryTermKind };
 const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
 const ENT = [
@@ -119,12 +126,32 @@ const grantsOf = () => ({
   "fill.repo": { read: [], provide: [fillRepo.name] },
   "fill.markdown": { read: [], provide: [fillMarkdown.name] },
   "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
-  "platform.fill": { read: [operations.name, operationRegistry.name, fillRepo.name, fillMarkdown.name, fillDbSchema.name, fillAgent.name, AGENT_AI.name], provide: ["fill"] },
-  operations: { read: [graphOperations.name, ...act.map(([, t]) => t.name)], provide: [operations.name, operationRegistry.name] },
+  "platform.fill": {
+    read: [
+      operations.name,
+      operationRegistry.name,
+      fillRepo.name,
+      fillMarkdown.name,
+      fillDbSchema.name,
+      fillAgent.name,
+      AGENT_AI.name,
+    ],
+    provide: ["fill"],
+  },
+  operations: {
+    read: [graphOperations.name, ...act.map(([, t]) => t.name)],
+    provide: [operations.name, operationRegistry.name],
+  },
 });
 
 function makeHost(opts?: { readonly permissions?: readonly string[] }) {
-  const perms = opts?.permissions ?? ["ai.use", "graph.read", "fill.read", "fill.write", ...act.flatMap(([p]) => [`${p}.read`, `${p}.write`])];
+  const perms = opts?.permissions ?? [
+    "ai.use",
+    "graph.read",
+    "fill.read",
+    "fill.write",
+    ...act.flatMap(([p]) => [`${p}.read`, `${p}.write`]),
+  ];
   return {
     current: () => ({
       principal: { id: "alice" },
@@ -143,7 +170,12 @@ export function makeK(
   opts?: { readonly permissions?: readonly string[]; readonly policy?: AiPolicy },
 ) {
   const host = makeHost(opts);
-  const policy: AiPolicy = opts?.policy ?? { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock" };
+  const policy: AiPolicy = opts?.policy ?? {
+    workspaceId: "g-fill",
+    enabled: true,
+    profileId: "p-mock",
+    driverId: "mock",
+  };
   const now = () => "2026-12-20T00:00:00.000Z";
   return createKernel({
     plugins: [

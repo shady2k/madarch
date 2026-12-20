@@ -25,7 +25,9 @@ async function assertDefaultAndLanguageFill(
   assert.equal(ag.value.status, "partial");
   assert.ok(ag.value.problems.some((p) => p.message.includes("Invalid agent turn")));
   const inst = getInst();
-  assert.ok(!inst.includes("Use the language of its sources") && inst.includes('"ru"') && inst.includes("strictly verbatim"));
+  assert.ok(
+    !inst.includes("Use the language of its sources") && inst.includes('"ru"') && inst.includes("strictly verbatim"),
+  );
   const cancelled = (await ops.invoke(
     "fill.run",
     { source: { kind: "git-repo", path: dir }, producers: ["agent"], budget: { maxTurns: 2, maxTokens: 50 } },
@@ -49,7 +51,13 @@ void test("default fill.run spends 0 AI tokens, enforces contentLanguage, and sk
   await k.start();
   try {
     await k.use(operations, (ops) =>
-      assertDefaultAndLanguageFill(ops, fx.dir, () => aiCalls, () => instructions, ac),
+      assertDefaultAndLanguageFill(
+        ops,
+        fx.dir,
+        () => aiCalls,
+        () => instructions,
+        ac,
+      ),
     );
   } finally {
     await k.stop();

@@ -38,7 +38,10 @@ export type SessionState = {
 
 export function createSessionHandle(
   rt: SessionRuntime,
-  init: Pick<SessionState, "consumerId" | "requestId" | "snap" | "budget" | "store" | "provider" | "sessionAc" | "deadline" | "unsubscribe">,
+  init: Pick<
+    SessionState,
+    "consumerId" | "requestId" | "snap" | "budget" | "store" | "provider" | "sessionAc" | "deadline" | "unsubscribe"
+  >,
   onTurn: (st: SessionState, input: AiTurnInput, signal: AbortSignal) => Promise<AiTurnResult>,
 ): AiSession {
   const st: SessionState = {

@@ -17,7 +17,12 @@ type Opts = {
 };
 
 export function createFill(opts: Opts = {}): Plugin {
-  const { producerTokens: tokens = [], producers: extras = [], requiredProducerTokens: required = [], agentToken } = opts;
+  const {
+    producerTokens: tokens = [],
+    producers: extras = [],
+    requiredProducerTokens: required = [],
+    agentToken,
+  } = opts;
   const now = opts.now ?? (() => new Date().toISOString());
   const optional = [...tokens.map((t) => t.name), ...(agentToken ? [agentToken.name, FILL_AGENT_AI.name] : [])];
   const manifest = {

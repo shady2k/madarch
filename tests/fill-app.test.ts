@@ -38,26 +38,27 @@ void test(
   "apps/madarch fills deterministically by default and respects MADARCH_FILL_DISABLED",
   { timeout: 20_000 },
   () => {
-  const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS, MADARCH_FILL_DISABLED: "markdown" };
-  const listed = runApp(["list"], env);
-  assert.equal(listed.status, 0);
-  for (const name of ["fill.producers", "fill.plan", "fill.run", "fill.status"])
-    assert.ok((listed.output as string[]).includes(name), `expected ${name}`);
-  const producers = runApp(["invoke", "fill.producers", "{}"], env);
-  assert.equal(producers.status, 0);
-  const items = (producers.output as { items: Array<{ id: string; produces: string[] | "*" }> }).items;
-  assert.deepEqual(
-    items.map((item) => item.id),
-    ["repo", "db-schema", "agent"],
-  );
-  const plan = runApp(["invoke", "fill.plan", "{}"], env);
-  const steps = (plan.output as { steps: Array<{ id: string }> }).steps;
-  assert.deepEqual(
-    steps.map((s) => s.id),
-    ["repo", "db-schema"],
-  );
-  assertFragmentRun(env);
-});
+    const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS, MADARCH_FILL_DISABLED: "markdown" };
+    const listed = runApp(["list"], env);
+    assert.equal(listed.status, 0);
+    for (const name of ["fill.producers", "fill.plan", "fill.run", "fill.status"])
+      assert.ok((listed.output as string[]).includes(name), `expected ${name}`);
+    const producers = runApp(["invoke", "fill.producers", "{}"], env);
+    assert.equal(producers.status, 0);
+    const items = (producers.output as { items: Array<{ id: string; produces: string[] | "*" }> }).items;
+    assert.deepEqual(
+      items.map((item) => item.id),
+      ["repo", "db-schema", "agent"],
+    );
+    const plan = runApp(["invoke", "fill.plan", "{}"], env);
+    const steps = (plan.output as { steps: Array<{ id: string }> }).steps;
+    assert.deepEqual(
+      steps.map((s) => s.id),
+      ["repo", "db-schema"],
+    );
+    assertFragmentRun(env);
+  },
+);
 void test("apps/madarch hides fill operations without fill.read permission", () => {
   const noFill = JSON.stringify({
     principal: { id: "alice" },
@@ -76,11 +77,7 @@ void test("apps/madarch rejects explicit agent fill when ai.use or workspace pro
   try {
     const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS, MADARCH_FILL_DISABLED: "" };
     const ran = runApp(
-      [
-        "invoke",
-        "fill.run",
-        JSON.stringify({ producers: ["agent"], source: { kind: "directory", path: dir } }),
-      ],
+      ["invoke", "fill.run", JSON.stringify({ producers: ["agent"], source: { kind: "directory", path: dir } })],
       env,
     );
     assert.equal(ran.status, 0);
