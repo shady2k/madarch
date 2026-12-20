@@ -12,18 +12,13 @@ const rec = (v: unknown): Readonly<Record<string, unknown>> =>
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const isBudgetStop = (e: unknown): e is AiError =>
   e instanceof AiError && (e.code === "budget_exceeded" || e.code === "usage_unknown");
-const budgetOf = (b?: F.FillBudget) => ({
-  maxTurns: b?.maxTurns ?? 24,
-  maxTokens: b?.maxTokens ?? 24_000,
-  timeoutMs: b?.timeoutMs ?? 120_000,
-});
+const budgetOf = (b?: F.FillBudget) => ({ maxTurns: b?.maxTurns ?? 24, maxTokens: b?.maxTokens ?? 24_000, timeoutMs: b?.timeoutMs ?? 120_000 });
 const upsertPairs = (ops: Operations) => {
   const allowed = new Set(ops.list());
   return [...allowed].flatMap((n) => {
-    if (!n.endsWith(".upsert")) return [];
-    const prefix = n.slice(0, -7);
-    const kind = allowed.has(`${prefix}.schema`) ? ops.describe(n)?.entityKind : undefined;
-    return kind ? [[prefix, kind] as const] : [];
+    const p = n.endsWith(".upsert") ? n.slice(0, -7) : "";
+    const k = p && allowed.has(`${p}.schema`) ? ops.describe(n)?.entityKind : undefined;
+    return k ? [[p, k] as const] : [];
   });
 };
 async function discoverInventory(ops: Operations, signal: AbortSignal) {
@@ -96,22 +91,28 @@ type RunDeps = { readonly ops: Operations; readonly agent: F.FillAgentProducer; 
 const langOf = (resolve: LangResolver | undefined, ws: string | undefined, req?: string) =>
   (ws ? resolve?.(ws)?.trim() : undefined) || req?.trim() || "en";
 
+async function openAgentSession(d: RunDeps, input: F.FillProducerInput, runCtx: F.FillProducerContext) {
+  if (!d.ai) throw new Error("AI runtime unavailable");
+  const [budget, inventory] = [budgetOf(input.budget), await discoverInventory(d.ops, runCtx.signal)];
+  const installed = new Set(d.ops.list());
+  const toolDescriptions = Object.fromEntries(
+    READ_TOOLS.filter((n) => installed.has(n)).map((n) => [n, d.ops.describe(n)?.description ?? ""]),
+  );
+  const contentLanguage = langOf(d.resolveLang, runCtx.workspaceId, input.contentLanguage);
+  const task = d.agent.prepare({ inventory, contentLanguage, toolDescriptions });
+  const requestId = input.requestId ?? `fill-agent-${crypto.randomUUID()}`;
+  const session = await d.ai.open({ requestId, instructions: task.instructions, tools: task.tools, budget }, runCtx.signal);
+  return { session, task, budget, allowedKinds: new Set(inventory.kinds.map((k) => k.kind)) };
+}
 async function executeAgent<R>(
   d: RunDeps,
   input: F.FillProducerInput,
   runCtx: F.FillProducerContext,
   commit: (batch: F.FillBatch, signal: AbortSignal) => Promise<R>,
 ): Promise<R> {
-  if (!d.ai) throw new Error("AI runtime unavailable");
-  const [budget, inventory] = [budgetOf(input.budget), await discoverInventory(d.ops, runCtx.signal)];
-  const contentLanguage = langOf(d.resolveLang, runCtx.workspaceId, input.contentLanguage);
-  const installed = new Set(d.ops.list());
-  const toolDescriptions = Object.fromEntries(READ_TOOLS.filter((n) => installed.has(n)).map((n) => [n, d.ops.describe(n)?.description ?? ""]));
-  const task = d.agent.prepare({ inventory, contentLanguage, toolDescriptions });
-  const requestId = input.requestId ?? `fill-agent-${crypto.randomUUID()}`;
-  const session = await d.ai.open({ requestId, instructions: task.instructions, tools: task.tools, budget }, runCtx.signal);
+  const { session, task, budget, allowedKinds } = await openAgentSession(d, input, runCtx);
   const runSignal = AbortSignal.any([runCtx.signal, session.signal]);
-  const st: AgentCtx = { agent: d.agent, ops: d.ops, input, allowedKinds: new Set(inventory.kinds.map((k) => k.kind)), now: runCtx.now, signal: runSignal, intents: [], problems: [] };
+  const st: AgentCtx = { agent: d.agent, ops: d.ops, input, allowedKinds, now: runCtx.now, signal: runSignal, intents: [], problems: [] };
   try {
     await runLoop(st, session, task.initialMessage, budget.maxTurns).catch((err: unknown) => {
       if (isBudgetStop(err)) st.problems.push({ producerId: d.agent.id, message: err.message });
@@ -129,23 +130,20 @@ export function createFillAgentExecutor(opts: { readonly resolveContentLanguage?
     setup(ctx) {
       const [ops, agent, ai] = [ctx.get(operations), ctx.get(fillAgent), ctx.get(AGENT_AI)];
       if (!ops || !agent) throw new Error("Missing operations or fill.agent");
-      const deps: RunDeps = {
-        ops,
-        agent,
-        ...(ai ? { ai } : {}),
-        ...(opts.resolveContentLanguage ? { resolveLang: opts.resolveContentLanguage } : {}),
-      };
-      const producer = Object.freeze<F.FillProducer>({
-        id: agent.id,
-        name: agent.name,
-        mode: "agent",
-        coverage: agent.coverage,
-        produces: agent.produces,
-        ...(agent.reads ? { reads: agent.reads } : {}),
-        run: (input, runCtx) => executeAgent(deps, input, runCtx, (batch) => Promise.resolve(batch)),
-        runWithCommit: (input, runCtx, commit) => executeAgent(deps, input, runCtx, commit),
-      });
-      ctx.provide(fillAgentExecutor, producer);
+      const deps: RunDeps = { ops, agent, ...(ai ? { ai } : {}), ...(opts.resolveContentLanguage ? { resolveLang: opts.resolveContentLanguage } : {}) };
+      ctx.provide(
+        fillAgentExecutor,
+        Object.freeze<F.FillProducer>({
+          id: agent.id,
+          name: agent.name,
+          mode: "agent",
+          coverage: agent.coverage,
+          produces: agent.produces,
+          ...(agent.reads ? { reads: agent.reads } : {}),
+          run: (input, runCtx) => executeAgent(deps, input, runCtx, (batch) => Promise.resolve(batch)),
+          runWithCommit: (input, runCtx, commit) => executeAgent(deps, input, runCtx, commit),
+        }),
+      );
     },
   };
 }
