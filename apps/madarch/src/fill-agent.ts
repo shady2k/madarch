@@ -3,6 +3,7 @@ import type * as F from "@madarch/contract-fill";
 import { operations, type Operations } from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { fillAgent } from "@madarch/plugin-fill-agent";
+import { discoverInventory } from "./fill-agent-inventory.ts";
 
 export const fillAgentExecutor: ServiceToken<F.FillProducer> = { name: "fill.agent.executor", version: "1.0.0" };
 const AGENT_AI = aiFor("fill.agent");
@@ -13,25 +14,6 @@ const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(
 const isBudgetStop = (e: unknown): e is AiError =>
   e instanceof AiError && (e.code === "budget_exceeded" || e.code === "usage_unknown");
 const budgetOf = (b?: F.FillBudget) => ({ maxTurns: b?.maxTurns ?? 24, maxTokens: b?.maxTokens ?? 24_000, timeoutMs: b?.timeoutMs ?? 120_000 });
-const upsertPairs = (ops: Operations) => {
-  const allowed = new Set(ops.list());
-  return [...allowed].flatMap((n) => {
-    const p = n.endsWith(".upsert") ? n.slice(0, -7) : "";
-    const k = p && allowed.has(`${p}.schema`) ? ops.describe(n)?.entityKind : undefined;
-    return k ? [[p, k] as const] : [];
-  });
-};
-async function discoverInventory(ops: Operations, signal: AbortSignal) {
-  const observed = rec(await ops.invoke("graph.schema", {}, signal));
-  const counts = new Map((Array.isArray(observed.types) ? observed.types : []).map((v) => [rec(v).type, rec(v).count]));
-  const kinds: { kind: string; schema: Readonly<Record<string, unknown>>; observedCount: unknown }[] = [];
-  for (const [prefix, kind] of upsertPairs(ops)) {
-    signal.throwIfAborted();
-    const schema = rec(await ops.invoke(`${prefix}.schema`, {}, signal));
-    if (schema.kind === kind) kinds.push({ kind, schema, observedCount: counts.get(prefix) ?? 0 });
-  }
-  return { kinds, observed };
-}
 type AgentCtx = {
   readonly agent: F.FillAgentProducer;
   readonly ops: Operations;
