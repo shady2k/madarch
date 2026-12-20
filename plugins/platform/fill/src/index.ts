@@ -24,10 +24,16 @@ export function createFill(o: Opts = {}): Plugin {
     setup(ctx) {
       const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
       if (!ops || !reg) throw new Error("Missing operations");
-      const [ai, agent, ac] = [ag ? ctx.get(AGENT_AI) : undefined, ag ? ctx.get(ag) : undefined, new AbortController()];
-      const ps: AnyProducer[] = [...[...toks, ...req].flatMap((t) => ctx.get(t) ?? []), ...(agent ? [agent] : []), ...extras];
-      const opts = { ...(ai ? { ai } : {}), ...(o.resolveContentLanguage ? { resolveContentLanguage: o.resolveContentLanguage } : {}) };
-      const svc = createFillService({ ops, producers: ps, lifecycle: ac.signal, now: o.now ?? (() => new Date().toISOString()), ...opts });
+      const ac = new AbortController();
+      const agent = ag ? ctx.get(ag) : undefined;
+      const ai = ag ? ctx.get(AGENT_AI) : undefined;
+      const producers: AnyProducer[] = [...[...toks, ...req].flatMap((t) => ctx.get(t) ?? []), ...(agent ? [agent] : []), ...extras];
+      const rt = { ops, producers, lifecycle: ac.signal, now: o.now ?? (() => new Date().toISOString()) };
+      const svc = createFillService({
+        ...rt,
+        ...(ai ? { ai } : {}),
+        ...(o.resolveContentLanguage ? { resolveContentLanguage: o.resolveContentLanguage } : {}),
+      });
       const off = reg.register(buildFillProvider(svc), { owner: "fill", prefix: "fill" });
       ctx.effect(() => () => {
         ac.abort(new Error("Fill plugin stopped"));

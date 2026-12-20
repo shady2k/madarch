@@ -88,21 +88,28 @@ export type FillAgentTask = {
 export type FillAgentParseResult =
   | { readonly ok: true; readonly status: "continue" | "complete" | "partial"; readonly proposals: readonly unknown[] }
   | { readonly ok: false; readonly error: string };
-type VerifyIn = {
-  readonly text: string;
+type AgentSessionIn = {
+  readonly observed: unknown;
+  readonly schemas: readonly (readonly [string, string, unknown])[];
+  readonly contentLanguage: string;
+  readonly toolDescs: Readonly<Record<string, string>>;
+  readonly input: FillProducerInput;
   readonly allowedKinds: ReadonlySet<string>;
-  readonly existingIntents: number;
-  readonly existingProblems: number;
-  readonly runInput: FillProducerInput;
-  readonly verifiedAt: string;
-  readonly signal: AbortSignal;
-  readonly readEvidence: (c: FillAgentCitation) => Promise<{ readonly node: Row; readonly excerpt: Row }>;
+  readonly now: () => string;
+  readonly readTool: (name: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
 };
-type VerifyOut = { readonly intents: readonly FillIntent[]; readonly problems: readonly FillProblem[]; readonly nextMessage?: string };
+type AgentSessionOut = {
+  readonly task: FillAgentTask;
+  readonly handlers: {
+    onToolCall(callId: string, name: string, args: unknown, signal: AbortSignal): Promise<unknown>;
+    onText(text: string, signal: AbortSignal): Promise<string | undefined>;
+    onStop(reason: string): void;
+  };
+  finish(): FillBatch;
+};
 export interface FillAgentProducer extends Omit<FillProducer, "mode" | "run"> {
   readonly mode: "agent";
-  prepare(i: { readonly observed: Row; readonly schemas: readonly (readonly [string, string, Row])[]; readonly contentLanguage: string; readonly toolDescriptions?: Readonly<Record<string, string>> }): FillAgentTask;
-  verifyTurn(i: VerifyIn): Promise<VerifyOut>;
+  createSession(input: AgentSessionIn): AgentSessionOut;
 }
 export interface FillProducerDescriptor extends Omit<FillProducer, "run"> {
   readonly availableKinds: readonly string[];

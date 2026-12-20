@@ -89,14 +89,28 @@ async function dispatchTurn(
   return result;
 }
 
+type RunHandlers = Parameters<NonNullable<AiSession["run"]>>[1];
+
+async function stepSessionTurn(
+  st: SessionState,
+  next: AiTurnInput,
+  handlers: RunHandlers,
+  callSignal: AbortSignal,
+  sig: AbortSignal,
+): Promise<AiTurnInput | undefined> {
+  const { output } = await executeTurn(st, next, callSignal);
+  if (output.kind === "toolCall") {
+    const value = await handlers.onToolCall(output.callId, output.name, output.input, sig);
+    return { kind: "toolResult", callId: output.callId, value };
+  }
+  const reply = await handlers.onText(output.text, sig);
+  return reply !== undefined ? { kind: "text", text: reply } : undefined;
+}
+
 export async function runSessionTurns(
   st: SessionState,
   initialText: string,
-  handlers: {
-    onToolCall(callId: string, name: string, input: unknown, signal: AbortSignal): Promise<unknown>;
-    onText(text: string, signal: AbortSignal): Promise<string | undefined>;
-    onStop?(reason: string): void;
-  },
+  handlers: RunHandlers,
   callSignal: AbortSignal,
 ): Promise<void> {
   const sig = AbortSignal.any([st.signal, callSignal]);
@@ -104,13 +118,7 @@ export async function runSessionTurns(
   try {
     for (let i = 0; i < st.budget.maxTurns && next; i++) {
       sig.throwIfAborted();
-      const { output } = await executeTurn(st, next, callSignal);
-      if (output.kind === "toolCall") {
-        next = { kind: "toolResult", callId: output.callId, value: await handlers.onToolCall(output.callId, output.name, output.input, sig) };
-      } else {
-        const reply = await handlers.onText(output.text, sig);
-        next = reply !== undefined ? { kind: "text", text: reply } : undefined;
-      }
+      next = await stepSessionTurn(st, next, handlers, callSignal, sig);
     }
     if (next) handlers.onStop?.("Agent turn budget reached");
   } catch (err) {
