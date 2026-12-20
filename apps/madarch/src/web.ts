@@ -13,6 +13,7 @@ import { createTextarea, textareaUi } from "@madarch/plugin-ui-textarea";
 import { createForm, formUi } from "@madarch/plugin-ui-form";
 import { createChoiceMenu, choiceMenuUi } from "@madarch/plugin-ui-choice-menu";
 import { createAlert, alertUi } from "@madarch/plugin-ui-alert";
+import { createPageHeader, pageHeaderUi } from "@madarch/plugin-ui-page-header";
 import { createIcon, iconUi } from "@madarch/plugin-ui-icon";
 import { createSheet, sheetUi } from "@madarch/plugin-ui-sheet";
 import { createShell, shellUi } from "@madarch/plugin-ui-shell";
@@ -57,6 +58,7 @@ const UI_SLOTS = [
   formUi,
   choiceMenuUi,
   alertUi,
+  pageHeaderUi,
   iconUi,
   sheetUi,
   shellUi,
@@ -93,6 +95,7 @@ function uiPlugins() {
     createForm(),
     createChoiceMenu(),
     createAlert(),
+    createPageHeader(),
     createIcon(),
     createSheet(),
     createShell(),

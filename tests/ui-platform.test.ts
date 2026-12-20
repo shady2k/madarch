@@ -6,6 +6,7 @@ import { PLATFORM_MODULES } from "../plugins/interface/web/src/platform.ts";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { createThemeDefault, themeDefaultUi } from "../plugins/ui/theme-default/src/index.ts";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import ChoiceMenuPlugin from "../plugins/ui/choice-menu/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import { AlphaWidget, BetaWidget, SharedReact, startWebServer, writeTempPlugin } from "./ui-platform-widgets.ts";
@@ -135,6 +136,7 @@ async function mountReactDemoPage(): Promise<HTMLElement> {
     { ...reactSlot, url: "/ui/1.js", componentId: "ui.button", render: ButtonPlugin },
     { ...reactSlot, url: "/ui/2.js", componentId: "ui.icon", render: IconPlugin },
     { ...reactSlot, url: "/ui/3.js", componentId: "ui.sheet", render: SheetPlugin },
+    { ...reactSlot, url: "/ui/6.js", componentId: "ui.choice-menu", render: ChoiceMenuPlugin },
     { ...reactSlot, url: "/ui/4.js", componentId: "ui.alpha", render: AlphaWidget },
     { ...reactSlot, url: "/ui/5.js", componentId: "ui.beta", render: BetaWidget },
   ]);
@@ -157,21 +159,23 @@ void test("two React component plugins share one React instance with working hoo
   };
   try {
     const pageEl = await mountReactDemoPage();
-    assert.match(document.body.textContent, /Beta tooltip content/);
     const alphaBtn = pageEl.querySelector<HTMLButtonElement>("[data-testid='alpha-inc']");
     const betaBtn = pageEl.querySelector<HTMLButtonElement>("[data-testid='beta-inc']");
     const openBtn = pageEl.querySelector<HTMLButtonElement>("[data-testid='alpha-open']");
-    assert.ok(alphaBtn && betaBtn && openBtn);
+    const menuBtn = pageEl.querySelector<HTMLButtonElement>("[data-testid='beta-open']");
+    assert.ok(alphaBtn && betaBtn && openBtn && menuBtn);
     await SharedReact.act(() => {
       alphaBtn.click();
       betaBtn.click();
     });
     await SharedReact.act(() => {
       openBtn.click();
+      menuBtn.click();
     });
     assert.equal(alphaBtn.textContent, "Alpha 1");
     assert.equal(betaBtn.textContent, "Beta 1");
     assert.match(document.body.textContent, /Shared React portal body/);
+    assert.match(document.body.textContent, /Beta option B/);
     assert.equal(errors.length, 0, `Unexpected console.error: ${JSON.stringify(errors)}`);
     document.body.replaceChildren();
   } finally {

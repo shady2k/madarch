@@ -89,6 +89,7 @@
     "plugins/ui/textarea": ["react@19.3.0"],
     "plugins/ui/form": ["react@19.3.0"],
     "plugins/ui/alert": ["react@19.3.0"],
+    "plugins/ui/page-header": ["react@19.3.0"],
     "plugins/ui/choice-menu": ["@radix-ui/react-dropdown-menu@2.1.25", "react@19.3.0"],
     "plugins/ui/icon": ["lucide-react@1.55.0", "react@19.3.0"],
     "plugins/ui/sheet": ["@radix-ui/react-dialog@1.2.0", "react@19.3.0"],

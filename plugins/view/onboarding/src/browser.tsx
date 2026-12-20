@@ -1,5 +1,11 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { record, type UiAlertProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import {
+  record,
+  type UiAlertProps,
+  type UiComponentContext,
+  type UiPageHeaderProps,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
 import {
   BlankWorkspaceCard,
   ExistingWorkspacesCard,
@@ -70,11 +76,10 @@ export default function OnboardingView({ context }: UiReactComponentProps): Reac
   };
   if (workspaces === null) return <p className="m-0 text-small text-muted">Загрузка…</p>;
   const Alert = context.component<UiAlertProps>("ui.alert");
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <div className="ui-onboarding-view flex flex-col gap-4">
-      <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-page font-semibold tracking-tight text-ink">С чего начнём?</h1>
-      </header>
+      <PageHeader title="С чего начнём?" />
       {error ? <Alert variant="problem">{error}</Alert> : null}
       <div className="flex flex-col gap-3">
         <h2 className="m-0 text-section font-semibold text-ink">Создать новое</h2>

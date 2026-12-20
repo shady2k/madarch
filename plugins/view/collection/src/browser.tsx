@@ -4,6 +4,7 @@ import type {
   UiButtonProps,
   UiComponentContext,
   UiComponentNode,
+  UiPageHeaderProps,
   UiReactComponentProps,
 } from "@madarch/contract-ui";
 import { CreateEntityForm } from "./create-form.tsx";
@@ -77,19 +78,20 @@ function CollectionHeader({
 }): ReactElement {
   const [crumbNode, tabsNode] = useMemo(() => headerNodes(target), [target]);
   const Button = context.component<UiButtonProps>("ui.button");
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const actions = target.canCreate ? (
+    <Button type="button" variant="default" size="default" onClick={onToggle}>
+      {creating ? "Скрыть форму" : "Создать"}
+    </Button>
+  ) : undefined;
   return (
-    <header className="flex flex-col gap-2">
-      <SlotHost context={context} node={crumbNode} />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="m-0 text-page font-semibold tracking-tight text-ink">{target.metadata.label}</h1>
-        {target.canCreate ? (
-          <Button type="button" variant="default" size="default" onClick={onToggle}>
-            {creating ? "Скрыть форму" : "Создать"}
-          </Button>
-        ) : null}
-      </div>
+    <PageHeader
+      title={target.metadata.label}
+      breadcrumbs={<SlotHost context={context} node={crumbNode} />}
+      actions={actions}
+    >
       <SlotHost context={context} node={tabsNode} />
-    </header>
+    </PageHeader>
   );
 }
 

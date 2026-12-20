@@ -1,34 +1,11 @@
 import { Fragment, type ReactElement } from "react";
 import { cn, record, type UiReactComponentProps } from "@madarch/contract-ui";
+import { allocateStackedPercents, widthClass, widthClassForPercent } from "./widths.ts";
 
 interface ChartRow {
   readonly label: string;
   readonly value: number;
 }
-
-const WIDTH_STEPS = [
-  "w-[0%]",
-  "w-[5%]",
-  "w-[10%]",
-  "w-[15%]",
-  "w-[20%]",
-  "w-[25%]",
-  "w-[30%]",
-  "w-[35%]",
-  "w-[40%]",
-  "w-[45%]",
-  "w-[50%]",
-  "w-[55%]",
-  "w-[60%]",
-  "w-[65%]",
-  "w-[70%]",
-  "w-[75%]",
-  "w-[80%]",
-  "w-[85%]",
-  "w-[90%]",
-  "w-[95%]",
-  "w-[100%]",
-] as const;
 
 const PALETTE_CLASSES = [
   "bg-[var(--facet-arch)]",
@@ -39,11 +16,6 @@ const PALETTE_CLASSES = [
   "bg-ink",
   "bg-muted",
 ] as const;
-
-function widthClass(value: number, total: number): string {
-  const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((value / total) * 100))) : 0;
-  return WIDTH_STEPS[Math.round(pct / 5)] ?? "w-[0%]";
-}
 
 function formatShare(value: number, total: number): string {
   if (total <= 0) return "0%";
@@ -91,8 +63,44 @@ function BarRows({ rows, max }: { readonly rows: readonly ChartRow[]; readonly m
   );
 }
 
+interface ColoredSegment extends ChartRow {
+  readonly color: string;
+  readonly percent: number;
+}
+
+function StackedLegend({
+  segments,
+  total,
+}: {
+  readonly segments: readonly ColoredSegment[];
+  readonly total: number;
+}): ReactElement {
+  return (
+    <div className="mt-2 flex flex-wrap gap-3 text-small text-secondary">
+      {segments.map((seg) => (
+        <span
+          key={seg.label}
+          data-part="legend-item"
+          data-segment={seg.label}
+          className="inline-flex items-center gap-1.5"
+        >
+          <span data-part="legend-swatch" className={cn("inline-block size-2.5 rounded-full", seg.color)} />
+          <span>{seg.label}</span>
+          <span className="text-muted">{formatShare(seg.value, total)}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function StackedChart({ rows, title }: { readonly rows: readonly ChartRow[]; readonly title: string }): ReactElement {
   const total = rows.reduce((sum, row) => sum + row.value, 0);
+  const percents = allocateStackedPercents(rows.map((row) => row.value));
+  const segments: readonly ColoredSegment[] = rows.map((row, idx) => ({
+    ...row,
+    color: PALETTE_CLASSES[idx % PALETTE_CLASSES.length] ?? "bg-ink",
+    percent: percents[idx] ?? 0,
+  }));
   return (
     <div className="w-full max-w-2xl" data-state={total > 0 ? "filled" : "empty"}>
       <div className="mb-2 flex items-baseline justify-between gap-2">
@@ -100,25 +108,19 @@ function StackedChart({ rows, title }: { readonly rows: readonly ChartRow[]; rea
         <span className="text-meta text-muted">{String(total)}</span>
       </div>
       <div className="flex h-3 w-full overflow-hidden rounded-[var(--radius-full)] bg-[var(--surface-active)]">
-        {rows
-          .filter((row) => row.value > 0)
-          .map((row, idx) => (
+        {segments
+          .filter((seg) => seg.value > 0)
+          .map((seg) => (
             <div
-              key={row.label}
-              title={`${row.label}: ${String(row.value)} (${formatShare(row.value, total)})`}
-              className={cn("h-full", PALETTE_CLASSES[idx % PALETTE_CLASSES.length], widthClass(row.value, total))}
+              key={seg.label}
+              data-part="strip"
+              data-segment={seg.label}
+              title={`${seg.label}: ${String(seg.value)} (${formatShare(seg.value, total)})`}
+              className={cn("h-full", seg.color, widthClassForPercent(seg.percent))}
             />
           ))}
       </div>
-      <div className="mt-2 flex flex-wrap gap-3 text-small text-secondary">
-        {rows.map((row, idx) => (
-          <span key={row.label} className="inline-flex items-center gap-1.5">
-            <span className={cn("inline-block size-2.5 rounded-full", PALETTE_CLASSES[idx % PALETTE_CLASSES.length])} />
-            <span>{row.label}</span>
-            <span className="text-muted">{formatShare(row.value, total)}</span>
-          </span>
-        ))}
-      </div>
+      <StackedLegend segments={segments} total={total} />
     </div>
   );
 }

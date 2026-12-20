@@ -6,6 +6,7 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiComponentNode,
+  type UiPageHeaderProps,
 } from "@madarch/contract-ui";
 import { SlotHost } from "./slot-host.tsx";
 
@@ -108,6 +109,7 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
   const { context, operation, label, title, status, canEdit, editing, onToggleEdit } = p;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const breadcrumbNode = useMemo<UiComponentNode>(
     () => ({
       componentId: "ui.breadcrumb",
@@ -116,20 +118,17 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
     }),
     [operation, label, title],
   );
+  const actions = canEdit ? (
+    <Button type="button" variant="outline" size="default" onClick={onToggleEdit}>
+      {editing ? "Скрыть редактор" : "Редактировать"}
+    </Button>
+  ) : undefined;
   return (
-    <header className="flex flex-col gap-2">
-      <SlotHost context={context} node={breadcrumbNode} />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="m-0 text-page font-semibold tracking-tight text-ink">{title}</h1>
-          {status ? <Badge>{status}</Badge> : null}
-        </div>
-        {canEdit ? (
-          <Button type="button" variant="outline" size="default" onClick={onToggleEdit}>
-            {editing ? "Скрыть редактор" : "Редактировать"}
-          </Button>
-        ) : null}
-      </div>
-    </header>
+    <PageHeader
+      title={title}
+      badge={status ? <Badge>{status}</Badge> : undefined}
+      breadcrumbs={<SlotHost context={context} node={breadcrumbNode} />}
+      actions={actions}
+    />
   );
 }

@@ -7,6 +7,7 @@ import { operations, type Operations } from "../packages/contracts/operations/sr
 import {
   uiPlugin,
   type UiButtonProps,
+  type UiChoiceMenuProps,
   type UiReactComponentProps,
   type UiSheetProps,
   type UiToken,
@@ -113,24 +114,39 @@ export function AlphaWidget({ context }: UiReactComponentProps): ReactElement {
   );
 }
 
+const BETA_OPTIONS = [
+  { value: "a", label: "Beta option A" },
+  { value: "b", label: "Beta option B" },
+] as const;
+
 export function BetaWidget({ context }: UiReactComponentProps): ReactElement {
   const [clicks, setClicks] = SharedReact.useState(0);
+  const [choice, setChoice] = SharedReact.useState("a");
+  const [menuOpen, setMenuOpen] = SharedReact.useState(false);
   const Button = context.component<UiButtonProps>("ui.button");
+  const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  const inc = () => {
+    setClicks((n) => n + 1);
+  };
+  const openMenu = () => {
+    setMenuOpen(true);
+  };
   return h(
     "section",
     { "data-widget": "beta", "data-instance": context.instanceId },
     h(
       Button,
-      {
-        variant: "outline",
-        size: "default",
-        "data-testid": "beta-inc",
-        onClick: () => {
-          setClicks((n) => n + 1);
-        },
-      },
+      { variant: "outline", size: "default", "data-testid": "beta-inc", onClick: inc },
       `Beta ${String(clicks)}`,
     ),
-    h("span", { role: "tooltip" }, "Beta tooltip content"),
+    h(Button, { variant: "outline", size: "default", "data-testid": "beta-open", onClick: openMenu }, "Open menu"),
+    h(ChoiceMenu, {
+      label: "Mode",
+      value: choice,
+      open: menuOpen,
+      onOpenChange: setMenuOpen,
+      onChange: setChoice,
+      options: BETA_OPTIONS,
+    }),
   );
 }

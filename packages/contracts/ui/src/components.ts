@@ -150,3 +150,12 @@ export interface UiSidebarProps {
   readonly route?: readonly string[];
   readonly onNavigate?: () => void;
 }
+
+export interface UiPageHeaderProps extends UiHtmlProps {
+  readonly title: string;
+  readonly description?: string;
+  readonly badge?: unknown;
+  readonly breadcrumbs?: unknown;
+  readonly actions?: unknown;
+  readonly children?: unknown;
+}

@@ -4,6 +4,7 @@ import {
   record,
   type UiComponentContext,
   type UiComponentNode,
+  type UiPageHeaderProps,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 
@@ -129,12 +130,10 @@ export default function HomeView({ context }: UiReactComponentProps): ReactEleme
   }, [context]);
   const nodes = useMemo(() => (state ? buildHomeNodes(state) : []), [state]);
   if (!state) return <p className="m-0 text-small text-muted">Загрузка…</p>;
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <div className="ui-home-view flex flex-col gap-4">
-      <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-page font-semibold tracking-tight text-ink">{state.title}</h1>
-        {state.description ? <p className="m-0 text-small text-secondary">{state.description}</p> : null}
-      </header>
+      <PageHeader title={state.title} {...(state.description ? { description: state.description } : {})} />
       <div className="flex flex-col gap-3">
         {nodes.map((node) => (
           <CardSlot key={node.instanceId} context={context} node={node} />

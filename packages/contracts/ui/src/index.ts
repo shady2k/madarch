@@ -25,6 +25,7 @@ export type {
   UiInputChangeEvent,
   UiInputProps,
   UiInputType,
+  UiPageHeaderProps,
   UiRef,
   UiSearchProps,
   UiSheetProps,
