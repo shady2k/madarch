@@ -94,7 +94,7 @@ module.exports = {
     b(
       "plugin-fill-boundary",
       "^plugins/platform/fill/",
-      `^(${own("plugins/platform/fill")}|${API}|packages/contracts/(fill|graph|operations)/src/index\\.ts$)`,
+      `^(${own("plugins/platform/fill")}|${API}|packages/contracts/(fill|operations)/src/index\\.ts$)`,
     ),
     b(
       "plugin-fill-extractor-boundary",

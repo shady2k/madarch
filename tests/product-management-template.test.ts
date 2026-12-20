@@ -1,26 +1,46 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext, type Operations } from "../packages/contracts/operations/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
-import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { createEntityTask } from "../plugins/entity/task/src/index.ts";
-import { createEntityRequirement } from "../plugins/entity/requirement/src/index.ts";
-import { createEntityUseCase } from "../plugins/entity/use-case/src/index.ts";
-import { createEntityMilestone } from "../plugins/entity/milestone/src/index.ts";
 import { createEntityAdr } from "../plugins/entity/adr/src/index.ts";
-import { createEntityDiagram } from "../plugins/entity/diagram/src/index.ts";
 import { createEntityComponent } from "../plugins/entity/component/src/index.ts";
+import { createEntityDeployment } from "../plugins/entity/deployment/src/index.ts";
+import { createEntityDiagram } from "../plugins/entity/diagram/src/index.ts";
+import { createEntityDocument } from "../plugins/entity/document/src/index.ts";
+import { createEntityEnvironment } from "../plugins/entity/environment/src/index.ts";
+import { createEntityGlossaryTerm } from "../plugins/entity/glossary-term/src/index.ts";
+import { createEntityHost } from "../plugins/entity/host/src/index.ts";
+import { createEntityMilestone } from "../plugins/entity/milestone/src/index.ts";
+import { createEntityPerson } from "../plugins/entity/person/src/index.ts";
+import { createEntityRequirement } from "../plugins/entity/requirement/src/index.ts";
+import { createEntityTask } from "../plugins/entity/task/src/index.ts";
+import { createEntityUseCase } from "../plugins/entity/use-case/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET, createProductManagement } from "../plugins/preset/product-management/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
+const ALL_PREFIXES = [
+  "task",
+  "requirement",
+  "use-case",
+  "milestone",
+  "adr",
+  "diagram",
+  "component",
+  "glossary-term",
+  "person",
+  "document",
+  "environment",
+  "deployment",
+  "host",
+] as const;
 const scopeOf = (ctx: OperationContext) => ({
   graphId: ctx.workspaceId,
   subject: ctx.principal.id,
   revision: ctx.revision,
 });
-
 const hostOf = (permissions: readonly string[]) => ({
   current: () => ({
     principal: { id: "pm-owner" },
@@ -32,7 +52,6 @@ const hostOf = (permissions: readonly string[]) => ({
   }),
   subscribe: () => () => {},
 });
-
 const PM_GRANTS = {
   "graph-storage-memory": { read: [], provide: [graphStorage.name] },
   "system.graph": { read: [graphStorage.name], provide: [graph.name] },
@@ -42,7 +61,6 @@ const PM_GRANTS = {
     provide: ["operations.v1"],
   },
 };
-
 export function createProductManagementRuntime(
   storage: ReturnType<typeof createMemoryGraphStorage>,
   permissions: readonly string[],
@@ -60,6 +78,12 @@ export function createProductManagementRuntime(
       createEntityAdr(opts),
       createEntityDiagram(opts),
       createEntityComponent(opts),
+      createEntityGlossaryTerm(opts),
+      createEntityPerson(opts),
+      createEntityDocument(opts),
+      createEntityEnvironment(opts),
+      createEntityDeployment(opts),
+      createEntityHost(opts),
       createProductManagement(opts),
       createOperations({ host: hostOf(permissions), providers: PRODUCT_MANAGEMENT_PRESET.providerBindings }),
     ],
@@ -77,26 +101,24 @@ export function createProductManagementRuntime(
     );
   return { kernel, call, list, describeAll };
 }
-
-void test("product-management template creates clean workspace with all 7 entities and 0 demo records", async () => {
+void test("product-management template creates clean workspace with all 13 entities and 0 demo records", async () => {
   const rt = createProductManagementRuntime(createMemoryGraphStorage(), PRODUCT_MANAGEMENT_PRESET.permissions);
   await rt.kernel.start();
   try {
     const preset = await rt.call<{ id: string; title: string; sections: Array<{ id: string }> }>("template.describe");
     assert.deepEqual(
       [preset.id, preset.title, preset.sections.length],
-      ["product-management", "Система управления продуктом", 7],
+      ["product-management", "Система управления продуктом", 13],
     );
     const applied = await rt.call<{ outcome: string; applied: boolean }>("template.apply", { requestId: "apply-1" });
     assert.deepEqual([applied.outcome, applied.applied], ["committed", true]);
-    for (const prefix of ["task", "requirement", "use-case", "milestone", "adr", "diagram", "component"]) {
+    for (const prefix of ALL_PREFIXES) {
       assert.deepEqual((await rt.call<{ items: unknown[] }>(`${prefix}.list`, {})).items, []);
     }
   } finally {
     await rt.kernel.stop();
   }
 });
-
 async function seedUserSession(storage: ReturnType<typeof createMemoryGraphStorage>) {
   let tick = "2026-12-20T01:00:00.000Z";
   const rt = createProductManagementRuntime(storage, PRODUCT_MANAGEMENT_PRESET.permissions, () => tick);
@@ -116,7 +138,6 @@ async function seedUserSession(storage: ReturnType<typeof createMemoryGraphStora
     await rt.kernel.stop();
   }
 }
-
 void test("reopening workspace preserves user records and modified settings without re-applying template", async () => {
   const storage = createMemoryGraphStorage();
   await seedUserSession(storage);
@@ -146,7 +167,6 @@ void test("reopening workspace preserves user records and modified settings with
     await rt2.kernel.stop();
   }
 });
-
 void test("product-management operations fail closed without permissions", async () => {
   const rt = createProductManagementRuntime(createMemoryGraphStorage(), []);
   await rt.kernel.start();

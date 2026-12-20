@@ -1,4 +1,5 @@
 import type { OperationSpec } from "@madarch/contract-operations";
+import { pickProv } from "./meta.ts";
 import {
   linkSchema,
   listRelationsSchema,
@@ -19,17 +20,14 @@ import {
   type RelationEdge,
   type RelationType,
 } from "./store.ts";
-
 function edgeId(relationType: RelationType, fromId: string, toId: string): string {
   return `${relationType}:${fromId}:${toId}`;
 }
-
 function matchesDirection(edge: RelationEdge, entityId: string, direction: Direction): boolean {
   if (direction === "out") return edge.fromId === entityId;
   if (direction === "in") return edge.toId === entityId;
   return edge.fromId === entityId || edge.toId === entityId;
 }
-
 export function filterRelations<T extends EntityBase>(
   snapshot: EntitySnapshot<T>,
   input: RelationListInput,
@@ -42,7 +40,6 @@ export function filterRelations<T extends EntityBase>(
     })
     .sort((a, b) => a.relationType.localeCompare(b.relationType) || a.id.localeCompare(b.id));
 }
-
 function makeEdge(prior: RelationEdge | undefined, input: LinkInput, actor: string, now: string): RelationEdge {
   const note = input.note ?? prior?.note;
   return Object.freeze({
@@ -51,6 +48,7 @@ function makeEdge(prior: RelationEdge | undefined, input: LinkInput, actor: stri
     fromId: input.fromId,
     toId: input.toId,
     ...(note !== undefined ? { note } : {}),
+    ...pickProv(input as unknown as Record<string, unknown>),
     active: true,
     version: prior ? prior.version + 1 : 1,
     createdAt: prior ? prior.createdAt : now,
@@ -58,7 +56,6 @@ function makeEdge(prior: RelationEdge | undefined, input: LinkInput, actor: stri
     updatedBy: actor,
   });
 }
-
 function linkOp(rt: EntityRuntime, prefix: string, entityType: string, writePerm: string): OperationSpec {
   return {
     name: `${prefix}.relation.link`,
@@ -80,7 +77,6 @@ function linkOp(rt: EntityRuntime, prefix: string, entityType: string, writePerm
     },
   };
 }
-
 function unlinkOp(rt: EntityRuntime, prefix: string, entityType: string, writePerm: string): OperationSpec {
   return {
     name: `${prefix}.relation.unlink`,
@@ -106,7 +102,6 @@ function unlinkOp(rt: EntityRuntime, prefix: string, entityType: string, writePe
     },
   };
 }
-
 export function relationOps(
   rt: EntityRuntime,
   prefix: string,
@@ -127,7 +122,6 @@ export function relationOps(
   };
   return [listOp, linkOp(rt, prefix, entityType, writePerm), unlinkOp(rt, prefix, entityType, writePerm)];
 }
-
 export function countActiveRelations<T extends EntityBase>(snapshot: EntitySnapshot<T>): Record<RelationType, number> {
   const counts = Object.fromEntries([...RELATION_TYPES, "container.contains-component"].map((k) => [k, 0])) as Record<
     RelationType,

@@ -1,149 +1,162 @@
+import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { createFill, fillOperations } from "../plugins/platform/fill/src/index.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { adrKind, createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
+import { createEntityDatabase, databaseKind, entityDatabase } from "../plugins/entity/database/src/index.ts";
+import { createEntityDirectory, directoryKind, entityDirectory } from "../plugins/entity/directory/src/index.ts";
+import { createEntityDocument, documentKind, entityDocument } from "../plugins/entity/document/src/index.ts";
+import { createEntityFile, entityFile, fileKind } from "../plugins/entity/file/src/index.ts";
+import {
+  createEntityGlossaryTerm,
+  entityGlossaryTerm,
+  glossaryTermKind,
+} from "../plugins/entity/glossary-term/src/index.ts";
+import {
+  createEntityModule,
+  entityModule,
+  moduleFolderRelation,
+  moduleKind,
+} from "../plugins/entity/module/src/index.ts";
+import { createEntityPerson, entityPerson, personKind } from "../plugins/entity/person/src/index.ts";
+import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
+import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
+import { createEntityTable, entityTable, tableKind, writesTableRelation } from "../plugins/entity/table/src/index.ts";
 import { createFillDbSchema, fillDbSchema } from "../plugins/fill/db-schema/src/index.ts";
 import { createFillMarkdown, fillMarkdown } from "../plugins/fill/markdown/src/index.ts";
 import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
-import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createFill } from "../plugins/platform/fill/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
-
-interface ItemRow {
-  readonly kind: "node" | "edge";
-  readonly value: Record<string, unknown>;
-}
-interface RunEnvelope {
-  readonly outcome: string;
-  readonly value: {
-    readonly status: string;
-    readonly commitSha: string;
-    readonly producers: ReadonlyArray<{ readonly producerId: string; readonly status: string }>;
+type Env = { outcome: string; value: { status: string; skippedKinds: string[] } };
+const RK = {
+  repository: repositoryKind,
+  directory: directoryKind,
+  file: fileKind,
+  module: moduleKind,
+  symbol: symbolKind,
+  person: personKind,
+};
+const MK = { document: documentKind, adr: adrKind, term: glossaryTermKind };
+const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
+const ENT = [
+  ["repository", entityRepository, createEntityRepository],
+  ["directory", entityDirectory, createEntityDirectory],
+  ["file", entityFile, createEntityFile],
+  ["module", entityModule, createEntityModule],
+  ["symbol", entitySymbol, createEntitySymbol],
+  ["person", entityPerson, createEntityPerson],
+  ["document", entityDocument, createEntityDocument],
+  ["adr", entityAdr, createEntityAdr],
+  ["glossary-term", entityGlossaryTerm, createEntityGlossaryTerm],
+  ["database", entityDatabase, createEntityDatabase],
+  ["table", entityTable, createEntityTable],
+] as const;
+const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: string }) => ({
+  graphId: c.workspaceId,
+  subject: c.principal.id,
+  revision: c.revision,
+});
+const grantsOf = (act: (typeof ENT)[number][]) => ({
+  "graph-storage-memory": { read: [], provide: [graphStorage.name] },
+  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }])),
+  "fill.repo": { read: [], provide: [fillRepo.name] },
+  "fill.markdown": { read: [], provide: [fillMarkdown.name] },
+  "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
+  "platform.fill": {
+    read: [operations.name, operationRegistry.name, fillRepo.name, fillMarkdown.name, fillDbSchema.name],
+    provide: ["fill.v1"],
+  },
+  operations: { read: act.map(([, t]) => t.name), provide: [operations.name, operationRegistry.name] },
+});
+function makeK(opts: { skip?: string[]; extra?: FillProducer[]; term?: string } = {}) {
+  const act = ENT.filter(([p]) => !opts.skip?.includes(p));
+  const perms = ["graph.read", "fill.read", "fill.write", ...act.flatMap(([p]) => [`${p}.read`, `${p}.write`])];
+  const host = {
+    current: () => ({
+      principal: { id: "alice" },
+      workspaceId: "g-fill",
+      revision: "1",
+      permissions: perms,
+      opaque: undefined,
+      signal: new AbortController().signal,
+    }),
+    subscribe: () => () => {},
   };
-}
-
-function makeFixtureRepo(): { dir: string; sha: string; cleanup: () => void } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-fill-"));
-  const put = (rel: string, content: string) => {
-    const full = path.join(dir, rel);
-    fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.writeFileSync(full, content, "utf8");
-  };
-  put(".gitignore", "ignored.ts\n");
-  put("ignored.ts", "export const secret = 1;\n");
-  put("node_modules/pkg/index.js", "export const dep = 1;\n");
-  put("package.json", JSON.stringify({ name: "sample-app" }));
-  put("src/math.ts", "export function add(a: number, b: number): number {\n  return a + b;\n}\n");
-  put("src/app.ts", 'import { add } from "./math.ts";\nexport class Calc {\n  run() { return add(1, 2); }\n}\n');
-  put("README.md", "# Sample App\n\nOverview paragraph.\n");
-  put("docs/adr/adr-0001.md", "---\nstatus: accepted\n---\n# ADR-0001\n\n## Context\nCtx.\n\n## Decision\nDec.\n");
-  put("docs/glossary.md", "# Glossary\n\n- **Graph**: Nodes and edges.\n| Producer | Fact extractor. |\n");
-  put("db/schema.sql", "CREATE TABLE items (id TEXT PRIMARY KEY);\nCREATE TEMP TABLE tmp_work (id INT);\n");
-  put("db/drizzle.ts", 'export const orders = pgTable("orders", { id: text("id") });\n');
-  const git = (...args: string[]) => execFileSync("git", ["-C", dir, ...args], { stdio: "ignore" });
-  git("init");
-  git("config", "user.name", "Alice Dev");
-  git("config", "user.email", "alice@example.com");
-  git("add", ".");
-  git("commit", "-m", "fixture");
-  const sha = execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const cleanup = () => {
-    fs.rmSync(dir, { recursive: true, force: true });
-  };
-  return { dir, sha, cleanup };
-}
-
-function makeHost() {
-  const access = {
-    principal: { id: "alice" },
-    workspaceId: "g-fill",
-    revision: "1",
-    permissions: ["graph.read", "fill.read", "fill.write"],
-    opaque: undefined,
-    signal: new AbortController().signal,
-  };
-  return { current: () => access, subscribe: () => () => {} };
-}
-
-function makeKernel(opts: { readonly disableMarkdown?: boolean; readonly extra?: readonly FillProducer[] } = {}) {
-  const tokens = opts.disableMarkdown ? [fillRepo, fillDbSchema] : [fillRepo, fillMarkdown, fillDbSchema];
-  const plugins = [
-    createMemoryGraphStorage(),
-    createGraph(),
-    createFillRepo(),
-    ...(opts.disableMarkdown ? [] : [createFillMarkdown()]),
-    createFillDbSchema(),
-    createFill({ producerTokens: tokens, producers: opts.extra ?? [] }),
-    createOperations({ host: makeHost(), providers: [{ token: fillOperations, owner: "fill", prefix: "fill" }] }),
-  ];
-  const grants = {
-    "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-    "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-    "fill.repo": { read: [], provide: [fillRepo.name] },
-    ...(opts.disableMarkdown ? {} : { "fill.markdown": { read: [], provide: [fillMarkdown.name] } }),
-    "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
-    "platform.fill": { read: ["graph.v1", ...tokens.map((t) => t.name)], provide: ["fill.v1", fillOperations.name] },
-    operations: { read: [fillOperations.name], provide: ["operations.v1"] },
-  };
-  return createKernel({ plugins, grants });
-}
-
-async function readItems(kernel: ReturnType<typeof createKernel>): Promise<ItemRow[]> {
-  return kernel.use(graph, async (svc) => {
-    const page = await svc.read(
-      { graphId: "g-fill", subject: "alice", revision: "1" },
-      { includeJustifications: true },
-      new AbortController().signal,
-    );
-    return (page.items as readonly { readonly fact: unknown }[]).map((row) => row.fact as ItemRow);
+  const now = () => "2026-12-20T00:00:00.000Z";
+  return createKernel({
+    plugins: [
+      createMemoryGraphStorage(),
+      createGraph(),
+      ...act.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
+      createOperations({
+        host,
+        providers: act.map(([p, token]) => ({ token, owner: p, prefix: p })),
+        allowRegistration: true,
+      }),
+      createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
+      createFillMarkdown({ kinds: opts.term ? { ...MK, term: opts.term } : MK }),
+      createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
+      createFill({ producerTokens: [fillRepo, fillMarkdown, fillDbSchema], producers: opts.extra ?? [], now }),
+    ],
+    grants: grantsOf(act),
   });
 }
-
-const strField = (obj: Record<string, unknown>, key: string): string => (typeof obj[key] === "string" ? obj[key] : "");
-
-function assertFixtureGraph(items: readonly ItemRow[], sha: string): void {
-  const nodes = items.filter((i) => i.kind === "node");
-  const edges = items.filter((i) => i.kind === "edge");
-  const nodeTypes = new Set(nodes.map((n) => strField(n.value, "entityType")));
-  const want = [
-    "repository",
-    "directory",
-    "file",
-    "module",
-    "symbol",
-    "person",
-    "document",
-    "adr",
-    "glossary-term",
-    "database",
-    "table",
-  ];
-  for (const t of want) assert.ok(nodeTypes.has(t), `missing ${t}`);
-  assert.ok(!nodes.some((n) => strField(n.value, "path").includes("ignored.ts")));
-  assert.ok(!nodes.some((n) => strField(n.value, "path").includes("node_modules")));
-  assert.ok(!nodes.some((n) => n.value.entityType === "table" && n.value.name === "tmp_work"));
-  assert.ok(nodes.some((n) => n.value.entityType === "table" && n.value.name === "items"));
-  assert.ok(nodes.some((n) => n.value.entityType === "table" && n.value.name === "orders"));
-  const relTypes = new Set(edges.map((e) => strField(e.value, "relationType")));
-  for (const r of ["contains", "imports", "authoredBy", "documents", "defines", "code.table-database"]) {
-    assert.ok(relTypes.has(r), `missing rel ${r}`);
-  }
-  for (const item of items) {
-    assert.equal(item.value.commitSha, sha);
-    assert.equal(item.value.fillMode, "deterministic");
-    const ev = item.value.evidence as Record<string, unknown>;
-    assert.equal(ev.commitSha, sha);
-    assert.ok(typeof ev.path === "string" && typeof ev.lineStart === "number" && typeof ev.digest === "string");
-  }
+function makeMdFixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-md-"));
+  const put = (r: string, c: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, r)), { recursive: true });
+    fs.writeFileSync(path.join(dir, r), c, "utf8");
+  };
+  put("README.md", "# App\n");
+  put("docs/adr/adr-0001.md", "---\nstatus: accepted\n---\n# ADR-0001\n\n## Context\nC.\n\n## Decision\nD.\n");
+  put("docs/glossary.md", "# Glossary\n\n- **Graph**: Nodes.\n");
+  const git = (...a: string[]) => execFileSync("git", ["-C", dir, ...a], { stdio: "ignore" });
+  git("init");
+  git("config", "user.name", "Alice");
+  git("config", "user.email", "alice@example.com");
+  git("add", ".");
+  git("commit", "-m", "fx");
+  return {
+    dir,
+    cleanup: () => {
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
 }
-
+void test("fill.producers exposes canonical kinds matching active schemas and owner overrides", async () => {
+  const k = makeK();
+  await k.start();
+  try {
+    const res = (await k.use(operations, (o) => o.invoke("fill.producers", {}))) as {
+      items: Array<{ produces: string[] }>;
+    };
+    const kinds = new Set<string>();
+    for (const [p] of ENT)
+      kinds.add(((await k.use(operations, (o) => o.invoke(`${p}.schema`, {}))) as { kind: string }).kind);
+    assert.deepEqual(new Set(res.items.flatMap((p) => p.produces)), kinds);
+  } finally {
+    await k.stop();
+  }
+  const k2 = makeK({ term: "knowledge.term" });
+  await k2.start();
+  try {
+    const res = (await k2.use(operations, (o) => o.invoke("fill.producers", {}))) as {
+      items: Array<{ id: string; produces: string[] }>;
+    };
+    assert.ok(res.items.find((p) => p.id === "markdown")?.produces.includes("knowledge.term"));
+  } finally {
+    await k2.stop();
+  }
+});
 void test("fill.plan orders deterministic before gaps and skips missing producers", async () => {
   const agent: FillProducer = {
     id: "agent",
@@ -151,49 +164,51 @@ void test("fill.plan orders deterministic before gaps and skips missing producer
     mode: "agent",
     coverage: "gaps",
     produces: "*",
-    run: () => Promise.resolve({ producerId: "agent", commitSha: "abc", facts: [] }),
+    run: () => Promise.resolve({ producerId: "agent", commitSha: "abc", intents: [] }),
   };
-  const kernel = makeKernel({ extra: [agent] });
-  await kernel.start();
+  const k = makeK({ extra: [agent] });
+  await k.start();
   try {
-    const plan = (await kernel.use(operations, (ops) =>
-      ops.invoke("fill.plan", { producers: ["agent", "repo", "markdown", "missing"] }),
+    const p = (await k.use(operations, (o) =>
+      o.invoke("fill.plan", { producers: ["agent", "repo", "markdown", "missing"] }),
     )) as { steps: Array<{ id: string }>; skipped: string[] };
-    assert.deepEqual(
-      plan.steps.map((s) => s.id),
-      ["repo", "markdown", "agent"],
-    );
-    assert.deepEqual(plan.skipped, ["missing"]);
+    assert.deepEqual([p.steps.map((s) => s.id), p.skipped], [["repo", "markdown", "agent"], ["missing"]]);
   } finally {
-    await kernel.stop();
+    await k.stop();
   }
 });
-
-void test("fill.run populates fixture repo with evidence and is idempotent on rerun", async () => {
-  const fixture = makeFixtureRepo();
-  const kernel = makeKernel();
-  await kernel.start();
+void test("fill.run skips disabled entity plugins fail-closed without orphan nodes", async () => {
+  const fx = makeMdFixture();
+  const k = makeK({ skip: ["adr"] });
+  await k.start();
   try {
-    const first = (await kernel.use(operations, (ops) =>
-      ops.invoke("fill.run", { source: { kind: "git-repo", path: fixture.dir }, requestId: "run-1" }),
-    )) as RunEnvelope;
-    assert.equal(first.outcome, "committed");
-    assert.equal(first.value.status, "completed");
-    assert.equal(first.value.commitSha, fixture.sha);
-    const items1 = await readItems(kernel);
-    assertFixtureGraph(items1, fixture.sha);
-    const second = (await kernel.use(operations, (ops) =>
-      ops.invoke("fill.run", { source: { kind: "git-repo", path: fixture.dir }, requestId: "run-2" }),
-    )) as RunEnvelope;
-    assert.equal(second.outcome, "committed");
-    assert.equal((await readItems(kernel)).length, items1.length);
-    const status = (await kernel.use(operations, (ops) => ops.invoke("fill.status", {}))) as {
-      runs: number;
-      running: boolean;
-    };
-    assert.deepEqual({ runs: status.runs, running: status.running }, { runs: 2, running: false });
+    const res = (await k.use(operations, (o) =>
+      o.invoke("fill.run", {
+        source: { kind: "git-repo", path: fx.dir },
+        producers: ["markdown"],
+        requestId: "no-adr",
+      }),
+    )) as Env;
+    assert.deepEqual([res.outcome, res.value.status, res.value.skippedKinds], ["committed", "partial", [adrKind]]);
+    const items = await k.use(
+      graph,
+      async (s) =>
+        (await s.read({ graphId: "g-fill", subject: "alice", revision: "1" }, {}, new AbortController().signal))
+          .items as Array<{ kind: string; value: Record<string, unknown> }>,
+    );
+    assert.ok(
+      !items.some(
+        (i) =>
+          (i.kind === "node" && i.value.entityType === "adr") ||
+          (i.kind === "edge" && i.value.relationType === "documents"),
+      ),
+    );
+    assert.ok(
+      items.some((i) => i.kind === "node" && i.value.entityType === "document") &&
+        items.some((i) => i.kind === "node" && i.value.entityType === "glossary-term"),
+    );
   } finally {
-    await kernel.stop();
-    fixture.cleanup();
+    await k.stop();
+    fx.cleanup();
   }
 });

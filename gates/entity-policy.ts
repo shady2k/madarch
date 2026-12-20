@@ -21,16 +21,30 @@ const waveOne = [
 export function entityPluginSpecs(contracts: string, runtime: string) {
   const existing = ["Adr", "Component", "Diagram", "Task"].map((name) => {
     const prefix = name.toLowerCase();
-    const symbols = `${prefix.toUpperCase()}_TYPE_RULE,${name}Entity,entity${name},createEntity${name}`;
+    const symbols = `${prefix.toUpperCase()}_TYPE_RULE,${name}Entity,entity${name},createEntity${name}${name === "Adr" ? ",adrKind" : ""}`;
     const dependencies = name === "Component" ? `${contracts},${runtime}` : contracts;
     return [`plugins/entity/${prefix}`, `@madarch/plugin-${prefix}`, symbols, dependencies] as const;
   });
+  const withKind = new Set([
+    "Repository",
+    "Directory",
+    "File",
+    "Module",
+    "Symbol",
+    "Person",
+    "Document",
+    "GlossaryTerm",
+    "Database",
+    "Table",
+  ]);
   const declared = waveOne.map((name) => {
     const prefix = name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
+    const kindSym = withKind.has(name) ? `,${name.slice(0, 1).toLowerCase()}${name.slice(1)}Kind` : "";
+    const relSym = name === "Table" ? ",writesTableRelation" : name === "Module" ? ",moduleFolderRelation" : "";
     return [
       `plugins/entity/${prefix}`,
       `@madarch/plugin-${prefix}`,
-      `entity${name},createEntity${name}`,
+      `entity${name},createEntity${name}${kindSym}${relSym}`,
       runtime,
     ] as const;
   });

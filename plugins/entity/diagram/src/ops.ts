@@ -13,7 +13,6 @@ import {
   type DiagramListInput,
 } from "./spec.ts";
 import { loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
-
 function schemaOp(): OperationSpec {
   return {
     name: "diagram.schema",
@@ -24,7 +23,6 @@ function schemaOp(): OperationSpec {
     handler: () => Promise.resolve(DIAGRAM_TYPE_RULE),
   };
 }
-
 function getOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "diagram.get",
@@ -84,7 +82,6 @@ function searchOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-
 function summaryOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "diagram.summary",
@@ -95,7 +92,6 @@ function summaryOp(rt: EntityRuntime): OperationSpec {
     handler: async (_raw, ctx) => buildDiagramSummary((await loadSnapshot<DiagramEntity>(rt, ctx, "diagram")).snapshot),
   };
 }
-
 function createOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "diagram.create",
@@ -113,7 +109,6 @@ function createOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-
 function updateOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "diagram.update",
@@ -132,7 +127,6 @@ function updateOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-
 export function buildProvider(rt: EntityRuntime): OperationProvider {
   const ops = [
     schemaOp(),
@@ -147,6 +141,6 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
   return Object.freeze({
     owner: "diagram",
     prefix: "diagram",
-    operations: Object.freeze(ops.map((spec) => Object.freeze(spec))),
+    operations: Object.freeze(ops.map((spec) => Object.freeze({ ...spec, entityKind: DIAGRAM_TYPE_RULE.kind }))),
   });
 }

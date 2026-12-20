@@ -1,9 +1,7 @@
 import type { ApplyOutcome, Change, Graph, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
-
 export const RELATION_TYPES = ["implements", "blocks", "decides", "describes", "depends_on"] as const;
 export type RelationType = (typeof RELATION_TYPES)[number];
-
 export interface EntityBase {
   readonly id: string;
   readonly entityType: string;
@@ -16,7 +14,6 @@ export interface EntityBase {
   readonly updatedAt: string;
   readonly updatedBy: string;
 }
-
 export interface RelationEdge {
   readonly id: string;
   readonly relationType: RelationType;
@@ -29,13 +26,11 @@ export interface RelationEdge {
   readonly updatedAt: string;
   readonly updatedBy: string;
 }
-
 export interface EntitySnapshot<T extends EntityBase> {
   readonly nodeIds: ReadonlySet<string>;
   readonly entities: ReadonlyMap<string, T>;
   readonly edges: ReadonlyMap<string, RelationEdge>;
 }
-
 export interface EntityRuntime {
   readonly backend: Graph;
   readonly resolveScope: (context: OperationContext) => Scope;
@@ -45,23 +40,18 @@ export interface EntityRuntime {
   readonly pageSize: number;
   readonly now: () => string;
 }
-
 interface MutableSnapshot<T extends EntityBase> {
   readonly nodeIds: Set<string>;
   readonly entities: Map<string, T>;
   readonly edges: Map<string, RelationEdge>;
 }
-
 const OUTCOMES = new Set<string>(["rolled_back", "committed", "unknown"]);
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-
 function shouldReplace(current: { readonly version: number } | undefined, next: { readonly version: number }): boolean {
   return !current || next.version >= current.version;
 }
-
 function isRelationEdge(val: Record<string, unknown>): val is Record<string, unknown> & RelationEdge {
   const relationType = val["relationType"];
   return (
@@ -74,7 +64,6 @@ function isRelationEdge(val: Record<string, unknown>): val is Record<string, unk
     typeof val["version"] === "number"
   );
 }
-
 function foldNode<T extends EntityBase>(state: MutableSnapshot<T>, val: Record<string, unknown>, kind: string): void {
   const id = val["id"];
   if (typeof id !== "string") return;
@@ -84,7 +73,6 @@ function foldNode<T extends EntityBase>(state: MutableSnapshot<T>, val: Record<s
   const candidate = val as unknown as T;
   if (shouldReplace(state.entities.get(id), candidate)) state.entities.set(id, candidate);
 }
-
 function foldItem<T extends EntityBase>(state: MutableSnapshot<T>, item: unknown, expectedType: string): void {
   if (!isRecord(item) || !isRecord(item["value"])) return;
   const val = item["value"];
@@ -93,7 +81,6 @@ function foldItem<T extends EntityBase>(state: MutableSnapshot<T>, item: unknown
     state.edges.set(val.id, val);
   }
 }
-
 function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Scope; signal: AbortSignal } {
   rt.assertActive();
   const signal = AbortSignal.any([rt.lifecycle, context.signal]);
@@ -102,7 +89,6 @@ function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Sc
   if (!rawScope.graphId || !rawScope.subject || !rawScope.revision) throw new Error("Forbidden");
   return { scope: { graphId: rawScope.graphId, subject: rawScope.subject, revision: rawScope.revision }, signal };
 }
-
 export async function loadSnapshot<T extends EntityBase>(
   rt: EntityRuntime,
   context: OperationContext,
@@ -130,14 +116,12 @@ export async function loadSnapshot<T extends EntityBase>(
   }
   throw new Error("Graph pagination limit exceeded");
 }
-
 function extractOutcome(value: unknown): ApplyOutcome {
   if (isRecord(value) && typeof value["outcome"] === "string" && OUTCOMES.has(value["outcome"])) {
     return Object.freeze({ outcome: value["outcome"] as ApplyOutcome["outcome"] });
   }
   return Object.freeze({ outcome: "unknown" as const });
 }
-
 export async function safeApply(
   backend: Graph,
   scope: Scope,
@@ -151,11 +135,9 @@ export async function safeApply(
     return Object.freeze({ outcome: "unknown" as const });
   }
 }
-
 export function settle(outcome: ApplyOutcome["outcome"], value: unknown) {
   return outcome === "committed" ? Object.freeze({ outcome, value }) : Object.freeze({ outcome });
 }
-
 export function initCounts<T extends string>(keys: readonly T[]): Record<T, number> {
   return Object.fromEntries(keys.map((k) => [k, 0])) as Record<T, number>;
 }

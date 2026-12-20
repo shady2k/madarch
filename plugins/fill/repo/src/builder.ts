@@ -1,6 +1,16 @@
-import type { FillEvidence, FillFactBatch } from "@madarch/contract-fill";
-import { addAuthors, addCodeContents, addEdge, addNode, evFor, type BuildCtx } from "./code.ts";
-import { entityId, readRepoFile, sha256Hex, type RepoMeta } from "./git.ts";
+import type { FillBatch, FillEvidence } from "@madarch/contract-fill";
+import {
+  addAuthors,
+  addCodeContents,
+  addEntity,
+  addRelation,
+  evFor,
+  refFor,
+  type BuildCtx,
+  type RepoKinds,
+  type RepoRelations,
+} from "./code.ts";
+import { readRepoFile, sha256Hex, type RepoMeta } from "./git.ts";
 import { languageOf } from "./resolve.ts";
 import { isCodeFile } from "./symbols.ts";
 
@@ -25,10 +35,10 @@ function collectDirs(files: readonly string[]): string[] {
 
 function addHierarchy(ctx: BuildCtx): void {
   const repoEv = evFor(ctx, ".", 1, 1, sha256Hex(`${ctx.meta.name}:${ctx.meta.commitSha}`));
-  addNode(
+  addEntity(
     ctx,
-    "repository",
-    ctx.repoId,
+    ctx.kinds.repository,
+    ctx.repoRef,
     {
       name: ctx.meta.name,
       url: ctx.meta.url,
@@ -38,12 +48,13 @@ function addHierarchy(ctx: BuildCtx): void {
     repoEv,
   );
   for (const dir of collectDirs(ctx.meta.files)) {
-    const dirId = entityId("directory", [dir, ctx.repoId]);
+    const dirRef = refFor(ctx.kinds.directory, ctx.meta.name, dir);
     const dirEv = evFor(ctx, dir, 1, 1, sha256Hex(`${dir}:${ctx.meta.commitSha}`));
-    addNode(ctx, "directory", dirId, { path: dir }, dirEv);
+    addEntity(ctx, ctx.kinds.directory, dirRef, { path: dir }, dirEv, { ref: ctx.repoRef, kind: ctx.kinds.repository });
     const parent = parentDirOf(dir);
-    addEdge(ctx, "contains", parent ? entityId("directory", [parent, ctx.repoId]) : ctx.repoId, dirId, dirEv);
-    addEdge(ctx, "code.directory-repository", dirId, ctx.repoId, dirEv);
+    const parentRef = parent ? refFor(ctx.kinds.directory, ctx.meta.name, parent) : ctx.repoRef;
+    const parentKind = parent ? ctx.kinds.directory : ctx.kinds.repository;
+    addRelation(ctx, "contains", parentRef, parentKind, dirRef, ctx.kinds.directory, dirEv);
   }
 }
 
@@ -59,11 +70,13 @@ function moduleNameFor(relDir: string, buf: Buffer): string {
 function maybeAddModule(ctx: BuildCtx, rel: string, parent: string, buf: Buffer, ev: FillEvidence): void {
   if (rel !== "package.json" && !rel.endsWith("/package.json")) return;
   const modName = moduleNameFor(parent || ctx.meta.name, buf);
-  const modId = entityId("module", [modName, null]);
-  const targetId = parent ? entityId("directory", [parent, ctx.repoId]) : ctx.repoId;
-  addNode(ctx, "module", modId, { name: modName }, ev);
-  addEdge(ctx, "contains", modId, targetId, ev);
-  if (parent) addEdge(ctx, "code.module-folder", modId, targetId, ev);
+  const modRef = refFor(ctx.kinds.module, modName);
+  const targetRef = parent ? refFor(ctx.kinds.directory, ctx.meta.name, parent) : ctx.repoRef;
+  const targetKind = parent ? ctx.kinds.directory : ctx.kinds.repository;
+  addEntity(ctx, ctx.kinds.module, modRef, { name: modName }, ev);
+  addRelation(ctx, "contains", modRef, ctx.kinds.module, targetRef, targetKind, ev);
+  if (parent)
+    addRelation(ctx, ctx.relations.moduleFolder, modRef, ctx.kinds.module, targetRef, ctx.kinds.directory, ev);
 }
 
 function decodeFile(buf: Buffer): { isBinary: boolean; text: string; lines: number | null } {
@@ -76,7 +89,7 @@ function addOneFile(ctx: BuildCtx, rel: string, buf: Buffer): void {
   const info = decodeFile(buf);
   const digest = sha256Hex(buf);
   const ev = evFor(ctx, rel, 1, info.lines ?? 1, digest);
-  const fileId = ctx.fileIds.get(rel) ?? entityId("file", [rel, ctx.repoId]);
+  const fileRef = ctx.fileRefs.get(rel) ?? refFor(ctx.kinds.file, ctx.meta.name, rel);
   const vals = {
     path: rel,
     bytes: buf.byteLength,
@@ -84,35 +97,36 @@ function addOneFile(ctx: BuildCtx, rel: string, buf: Buffer): void {
     lines: info.lines,
     language: languageOf(rel),
   };
-  addNode(ctx, "file", fileId, vals, ev);
+  addEntity(ctx, ctx.kinds.file, fileRef, vals, ev, { ref: ctx.repoRef, kind: ctx.kinds.repository });
   const parent = parentDirOf(rel);
-  const ownerId = parent ? entityId("directory", [parent, ctx.repoId]) : ctx.repoId;
-  addEdge(ctx, "contains", ownerId, fileId, ev);
-  addEdge(ctx, "code.file-repository", fileId, ctx.repoId, ev);
+  const ownerRef = parent ? refFor(ctx.kinds.directory, ctx.meta.name, parent) : ctx.repoRef;
+  addRelation(
+    ctx,
+    "contains",
+    ownerRef,
+    parent ? ctx.kinds.directory : ctx.kinds.repository,
+    fileRef,
+    ctx.kinds.file,
+    ev,
+  );
   maybeAddModule(ctx, rel, parent, buf, ev);
-  if (!info.isBinary && isCodeFile(rel)) addCodeContents(ctx, rel, fileId, info.text, digest);
+  if (!info.isBinary && isCodeFile(rel)) addCodeContents(ctx, rel, fileRef, info.text, digest);
 }
 
 export function buildRepoBatch(
   meta: RepoMeta,
+  kinds: RepoKinds,
+  relations: RepoRelations,
   validFrom: string,
   verifiedAt: string,
   revision: string | undefined,
   signal: AbortSignal,
-): FillFactBatch {
-  const repoId = entityId("repository", [meta.name, null]);
-  const fileIds = new Map(meta.files.map((rel) => [rel, entityId("file", [rel, repoId])]));
-  const ctx: BuildCtx = {
-    meta,
-    repoId,
-    fileSet: new Set(meta.files),
-    fileIds,
-    validFrom,
-    verifiedAt,
-    ...(revision !== undefined ? { revision } : {}),
-    facts: [],
-    seenEdges: new Set(),
-  };
+): FillBatch {
+  const repoRef = refFor(kinds.repository, meta.name);
+  const fileRefs = new Map(meta.files.map((rel) => [rel, refFor(kinds.file, meta.name, rel)]));
+  const [fileSet, seenRelations, intents] = [new Set(meta.files), new Set<string>(), [] as BuildCtx["intents"]];
+  const base = { kinds, relations, meta, repoRef, fileSet, fileRefs, validFrom, verifiedAt, intents, seenRelations };
+  const ctx: BuildCtx = revision !== undefined ? { ...base, revision } : base;
   addHierarchy(ctx);
   for (const rel of meta.files) {
     signal.throwIfAborted();
@@ -120,5 +134,5 @@ export function buildRepoBatch(
     if (buf) addOneFile(ctx, rel, buf);
   }
   addAuthors(ctx);
-  return { producerId: PRODUCER_ID, commitSha: meta.commitSha, facts: ctx.facts };
+  return { producerId: PRODUCER_ID, commitSha: meta.commitSha, intents: ctx.intents };
 }

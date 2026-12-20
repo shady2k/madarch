@@ -15,7 +15,6 @@ import {
   type ComponentListInput,
 } from "./spec.ts";
 import { loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
-
 function schemaOp(): OperationSpec {
   return {
     name: "component.schema",
@@ -26,7 +25,6 @@ function schemaOp(): OperationSpec {
     handler: () => Promise.resolve(COMPONENT_TYPE_RULE),
   };
 }
-
 function getOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "component.get",
@@ -47,7 +45,6 @@ function getOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-
 function listOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "component.list",
@@ -73,7 +70,6 @@ function listOp(rt: EntityRuntime): OperationSpec {
       filterComponents((await loadSnapshot<ComponentEntity>(rt, ctx, "component")).snapshot, raw as ComponentListInput),
   };
 }
-
 function searchOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "component.search",
@@ -87,7 +83,6 @@ function searchOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-
 function summaryOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "component.summary",
@@ -99,7 +94,6 @@ function summaryOp(rt: EntityRuntime): OperationSpec {
       buildComponentSummary((await loadSnapshot<ComponentEntity>(rt, ctx, "component")).snapshot),
   };
 }
-
 function createOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "component.create",
@@ -133,7 +127,6 @@ function createOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-
 function updateOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "component.update",
@@ -152,7 +145,6 @@ function updateOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-
 export function buildProvider(rt: EntityRuntime): OperationProvider {
   const ops = [
     schemaOp(),
@@ -167,6 +159,6 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
   return Object.freeze({
     owner: "component",
     prefix: "component",
-    operations: Object.freeze(ops.map((spec) => Object.freeze(spec))),
+    operations: Object.freeze(ops.map((spec) => Object.freeze({ ...spec, entityKind: COMPONENT_TYPE_RULE.kind }))),
   });
 }

@@ -66,7 +66,7 @@ export const schema = {
     target: "repository",
   },
   relations: {
-    out: ["contains", "code.writes-table", "code.file-repository"],
-    in: ["partOf", "30", "90", "365", "code.contains", "code.symbol-file"],
+    out: ["contains", "imports", "code.writes-table", "code.file-repository"],
+    in: ["partOf", "imports", "30", "90", "365", "code.contains", "code.symbol-file"],
   },
 } as const;

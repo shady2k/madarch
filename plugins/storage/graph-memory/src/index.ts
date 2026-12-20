@@ -82,6 +82,17 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
       }
     },
     read: (scope) => Promise.resolve([...(rows.get(scope.graphId)?.values() ?? [])]),
+    getByIds: (scope, ids) => {
+      const bucket = rows.get(scope.graphId);
+      const out: Justification[] = [];
+      if (bucket) {
+        for (const id of ids) {
+          const entry = bucket.get(id);
+          if (entry !== undefined) out.push(entry);
+        }
+      }
+      return Promise.resolve(out);
+    },
   };
 }
 

@@ -1,14 +1,13 @@
 import type { OperationScope, Principal } from "@madarch/contract-operations";
 import type { CompiledOperation, OperationTable } from "./registry.ts";
-
-export interface HostAccess {
-  readonly principal: Principal;
-  readonly workspaceId: string;
-  readonly revision: string;
-  readonly permissions: readonly string[];
-  readonly opaque: unknown;
-  readonly signal: AbortSignal;
-}
+export type HostAccess = {
+  principal: Principal;
+  workspaceId: string;
+  revision: string;
+  permissions: readonly string[];
+  opaque: unknown;
+  signal: AbortSignal;
+};
 type AccessChange = { readonly workspaceId?: string; readonly principalId?: string };
 export interface Host {
   current(): HostAccess;
@@ -20,91 +19,84 @@ export interface GenerationState {
   readonly pluginSignal: AbortSignal;
   readonly table: OperationTable;
 }
-export const ERR_NOT_FOUND = "Operation not found";
-export const ERR_STOPPED = "Operations registry stopped";
-const ERR_ABORTED = "Aborted";
-export const ERR_INVALID_INPUT = "Invalid input";
-export const ERR_FAILED = "Operation failed";
-
-export function assertActive(state: GenerationState): void {
+export const [ERR_NOT_FOUND, ERR_STOPPED, ERR_ABORTED] = [
+  "Operation not found",
+  "Operations registry stopped",
+  "Aborted",
+];
+export const [ERR_INVALID_INPUT, ERR_FAILED] = ["Invalid input", "Operation failed"];
+export const assertActive = (state: GenerationState): void => {
   if (state.stopped || state.pluginSignal.aborted) throw new Error(ERR_STOPPED);
-}
-const sameAccess = (a: HostAccess, b: HostAccess, scope: OperationScope): boolean =>
-  a.principal.id === b.principal.id &&
-  a.revision === b.revision &&
-  (scope === "app" || a.workspaceId === b.workspaceId);
-const hasIdentity = (a: HostAccess, scope: OperationScope): boolean =>
-  Boolean(a.principal.id && a.revision && (scope === "app" || a.workspaceId));
-export function readAuthorized(host: Host, permission: string, scope: OperationScope = "workspace"): HostAccess {
+};
+const sameAccess = (a: HostAccess, b: HostAccess, s: OperationScope) =>
+  a.principal.id === b.principal.id && a.revision === b.revision && (s === "app" || a.workspaceId === b.workspaceId);
+const hasIdentity = (a: HostAccess, s: OperationScope) =>
+  Boolean(a.principal.id && a.revision && (s === "app" || a.workspaceId));
+export function readAuthorized(host: Host, perm: string, scope: OperationScope = "workspace"): HostAccess {
   let access: HostAccess;
   try {
     access = host.current();
   } catch {
     throw new Error(ERR_NOT_FOUND);
   }
-  if (access.signal.aborted || !hasIdentity(access, scope) || !access.permissions.includes(permission))
+  if (access.signal.aborted || !hasIdentity(access, scope) || !access.permissions.includes(perm))
     throw new Error(ERR_NOT_FOUND);
   return access;
 }
 export function isVisible(host: Host, state: GenerationState, entry: CompiledOperation): boolean {
   assertActive(state);
   try {
-    readAuthorized(host, entry.permission, entry.scope);
-    return true;
+    return (readAuthorized(host, entry.permission, entry.scope), true);
   } catch {
     return false;
   }
 }
-function matchesChange(access: HostAccess, scope: OperationScope, change?: AccessChange): boolean {
-  if (!change) return true;
+const matchesChange = (a: HostAccess, scope: OperationScope, c?: AccessChange): boolean => {
+  if (!c) return true;
   if (scope === "app")
-    return change.principalId !== undefined
-      ? change.principalId === access.principal.id
-      : change.workspaceId === undefined;
-  const ws = change.workspaceId === undefined || change.workspaceId === access.workspaceId;
-  return ws && (change.principalId === undefined || change.principalId === access.principal.id);
-}
-export function verifyAccess(
-  host: Host,
-  state: GenerationState,
-  perm: string,
-  scope: OperationScope,
-  initial: HostAccess,
-  watcherSignal: AbortSignal,
-  callerSignal?: AbortSignal,
-): void {
+    return c.principalId !== undefined ? c.principalId === a.principal.id : c.workspaceId === undefined;
+  return (
+    (c.workspaceId === undefined || c.workspaceId === a.workspaceId) &&
+    (c.principalId === undefined || c.principalId === a.principal.id)
+  );
+};
+type VA = [Host, GenerationState, string, OperationScope, HostAccess, AbortSignal, AbortSignal?];
+export function verifyAccess(...[host, state, perm, scope, init, watchSig, callerSig]: VA): void {
   assertActive(state);
-  if (watcherSignal.aborted || initial.signal.aborted) throw new Error(ERR_NOT_FOUND);
-  if (!sameAccess(initial, readAuthorized(host, perm, scope), scope)) throw new Error(ERR_NOT_FOUND);
-  if (callerSignal?.aborted) throw new Error(ERR_ABORTED);
+  if (watchSig.aborted || init.signal.aborted || !sameAccess(init, readAuthorized(host, perm, scope), scope))
+    throw new Error(ERR_NOT_FOUND);
+  if (callerSig?.aborted) throw new Error(ERR_ABORTED);
 }
-export function watch(host: Host, state: GenerationState, perm: string, scope: OperationScope, initial: HostAccess) {
+export function watch(host: Host, state: GenerationState, perm: string, scope: OperationScope, init: HostAccess) {
   const controller = new AbortController();
-  const stop = host.subscribe((change) => {
-    if (matchesChange(initial, scope, change)) controller.abort(new Error(ERR_NOT_FOUND));
+  const stop = host.subscribe((c) => {
+    if (matchesChange(init, scope, c)) controller.abort(new Error(ERR_NOT_FOUND));
   });
   try {
-    verifyAccess(host, state, perm, scope, initial, controller.signal);
-  } catch (error) {
-    controller.abort(error);
+    verifyAccess(host, state, perm, scope, init, controller.signal);
+  } catch (e) {
+    controller.abort(e);
   }
   return { signal: controller.signal, stop };
 }
-const isPromiseLike = (v: unknown): v is PromiseLike<unknown> =>
+const isThenable = (v: unknown): v is PromiseLike<unknown> =>
   (typeof v === "object" || typeof v === "function") &&
   v !== null &&
   typeof (v as { then?: unknown }).then === "function";
 export async function awaitWithSignal(value: unknown, signal: AbortSignal): Promise<unknown> {
-  if (!isPromiseLike(value)) return value;
+  if (!isThenable(value)) return value;
   const pending = Promise.resolve(value);
-  if (signal.aborted) {
+  const swallow = () => {
     void pending.catch(() => {});
+  };
+  if (signal.aborted) {
+    swallow();
     throw new Error(ERR_ABORTED);
   }
   let onAbort = () => {};
-  const aborted = new Promise<never>((_resolve, reject) => {
+  const aborted = new Promise<never>((_r, rej) => {
     onAbort = () => {
-      reject(new Error(ERR_ABORTED));
+      rej(new Error(ERR_ABORTED));
     };
     signal.addEventListener("abort", onAbort, { once: true });
   });
@@ -112,6 +104,6 @@ export async function awaitWithSignal(value: unknown, signal: AbortSignal): Prom
     return await Promise.race([pending, aborted]);
   } finally {
     signal.removeEventListener("abort", onAbort);
-    void pending.catch(() => {});
+    swallow();
   }
 }

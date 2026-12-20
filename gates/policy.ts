@@ -50,7 +50,7 @@ const DW_S =
 const PM_S = "PRODUCT_MANAGEMENT_PRESET,productManagement,createProductManagement";
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
 const OP_S =
-  "operations,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationSchema,OperationSpec";
+  "operations,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationRegistry,OperationSchema,OperationSpec,operationRegistry";
 const CG_S =
   "graph,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage,graphStorage";
 const APP_EX = { entry: `${APP}/src/main.ts`, exports: undefined };

@@ -14,7 +14,6 @@ import {
   type TaskListInput,
 } from "./spec.ts";
 import { loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
-
 function schemaOp(): OperationSpec {
   return {
     name: "task.schema",
@@ -25,7 +24,6 @@ function schemaOp(): OperationSpec {
     handler: () => Promise.resolve(TASK_TYPE_RULE),
   };
 }
-
 function getOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.get",
@@ -46,7 +44,6 @@ function getOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-
 function listOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.list",
@@ -73,7 +70,6 @@ function listOp(rt: EntityRuntime): OperationSpec {
       filterTasks((await loadSnapshot<TaskEntity>(rt, ctx, "task")).snapshot, raw as TaskListInput),
   };
 }
-
 function searchOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.search",
@@ -87,7 +83,6 @@ function searchOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-
 function summaryOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.summary",
@@ -99,7 +94,6 @@ function summaryOp(rt: EntityRuntime): OperationSpec {
       buildTaskSummary((await loadSnapshot<TaskEntity>(rt, ctx, "task")).snapshot, TASK_STATUSES, TASK_PRIORITIES),
   };
 }
-
 function createOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.create",
@@ -118,7 +112,6 @@ function createOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-
 function updateOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.update",
@@ -138,7 +131,6 @@ function updateOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-
 export function buildProvider(rt: EntityRuntime): OperationProvider {
   const ops = [
     schemaOp(),
@@ -153,6 +145,6 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
   return Object.freeze({
     owner: "task",
     prefix: "task",
-    operations: Object.freeze(ops.map((spec) => Object.freeze(spec))),
+    operations: Object.freeze(ops.map((spec) => Object.freeze({ ...spec, entityKind: TASK_TYPE_RULE.kind }))),
   });
 }

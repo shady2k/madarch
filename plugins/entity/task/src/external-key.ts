@@ -1,15 +1,12 @@
 import type { EntityBase, EntitySnapshot } from "./store.ts";
-
 interface ExternalKeyed extends EntityBase {
   readonly tracker?: string;
   readonly externalKey?: string;
 }
-
 interface ExternalRef {
   readonly tracker?: string;
   readonly externalKey?: string;
 }
-
 export function resolveExternalKey(trackerRaw?: string, keyRaw?: string): ExternalRef {
   const tracker = trackerRaw?.trim();
   const externalKey = keyRaw?.trim();
@@ -18,16 +15,13 @@ export function resolveExternalKey(trackerRaw?: string, keyRaw?: string): Extern
   }
   return tracker !== undefined && externalKey !== undefined ? { tracker, externalKey } : {};
 }
-
 function externalRefKey(tracker: string, externalKey: string): string {
   return JSON.stringify([tracker.trim().toLowerCase(), externalKey.trim()]);
 }
-
 function sameExternalKey(other: ExternalKeyed, target: string, excludeId?: string): boolean {
   if (other.id === excludeId || other.tracker === undefined || other.externalKey === undefined) return false;
   return externalRefKey(other.tracker, other.externalKey) === target;
 }
-
 export function assertUniqueExternalKey<T extends ExternalKeyed>(
   snapshot: EntitySnapshot<T>,
   entity: T,

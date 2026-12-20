@@ -21,10 +21,6 @@ export interface MarkdownRepo {
 }
 
 const sha256Hex = (value: string): string => createHash("sha256").update(value).digest("hex");
-export const entityId = (prefix: string, key: readonly unknown[]): string =>
-  `${prefix}-${sha256Hex(JSON.stringify(key))}`;
-export const edgeId = (rel: string, fromId: string, toId: string): string =>
-  `rel-${sha256Hex(JSON.stringify([rel, fromId, toId]))}`;
 
 export function makeEvidence(
   source: string,

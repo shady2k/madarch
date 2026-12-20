@@ -1,48 +1,43 @@
-import type { FillEdgeFact, FillEvidence, FillFact, FillFactBatch, FillNodeFact } from "@madarch/contract-fill";
-import { edgeId, entityId, makeEvidence, sha256Hex, type SchemaRepo } from "./files.ts";
+import type { FillBatch, FillEntityIntent, FillEvidence, FillIntent, FillRelationIntent } from "@madarch/contract-fill";
+import { makeEvidence, sha256Hex, type SchemaRepo } from "./files.ts";
 import { parseSchemaFile, type ParsedTable } from "./parse.ts";
 
 const PRODUCER_ID = "db-schema";
+export interface DbSchemaKinds {
+  readonly repository: string;
+  readonly file: string;
+  readonly database: string;
+  readonly table: string;
+}
+export interface DbSchemaRelations {
+  readonly writesTable: string;
+}
 const MIGRATION_PATH_RE = /(migration|schema|statements)/i;
 
 interface BuildCtx {
+  readonly kinds: DbSchemaKinds;
+  readonly relations: DbSchemaRelations;
   readonly repo: SchemaRepo;
-  readonly repoId: string;
-  readonly dbId: string;
+  readonly repoRef: string;
+  readonly dbRef: string;
   readonly validFrom: string;
   readonly verifiedAt: string;
-  readonly facts: FillFact[];
-  readonly seenEdges: Set<string>;
+  readonly intents: FillIntent[];
+  readonly seenRelations: Set<string>;
 }
 
-function addNode(ctx: BuildCtx, type: string, id: string, value: Record<string, unknown>, ev: FillEvidence): void {
-  const fact: FillNodeFact = {
-    kind: "node",
-    entityType: type,
-    id,
-    value: { ...value, version: 1 },
-    evidence: ev,
-    validFrom: ctx.validFrom,
-  };
-  ctx.facts.push(fact);
+const refFor = (kind: string, ...parts: readonly string[]): string => `${kind}:${parts.join(":")}`;
+
+function addEntity(ctx: BuildCtx, intent: FillEntityIntent): void {
+  ctx.intents.push(intent);
 }
 
-function addEdge(ctx: BuildCtx, relType: string, fromId: string, toId: string, ev: FillEvidence): void {
-  if (fromId === toId) return;
-  const id = edgeId(relType, fromId, toId);
-  if (ctx.seenEdges.has(id)) return;
-  ctx.seenEdges.add(id);
-  const fact: FillEdgeFact = {
-    kind: "edge",
-    relationType: relType,
-    id,
-    fromId,
-    toId,
-    value: { version: 1 },
-    evidence: ev,
-    validFrom: ctx.validFrom,
-  };
-  ctx.facts.push(fact);
+function addRelation(ctx: BuildCtx, intent: FillRelationIntent): void {
+  if (intent.fromRef === intent.toRef) return;
+  const key = `${intent.relationType}|${intent.fromRef}|${intent.toRef}`;
+  if (ctx.seenRelations.has(key)) return;
+  ctx.seenRelations.add(key);
+  ctx.intents.push(intent);
 }
 
 function chooseDbms(tables: readonly ParsedTable[]): string {
@@ -71,8 +66,9 @@ function collectFindings(repo: SchemaRepo): {
 }
 
 function addTable(ctx: BuildCtx, table: ParsedTable, digest: string): void {
-  const tableId = entityId("table", [table.name, ctx.dbId]);
-  const ev = makeEvidence(
+  const tableRef = refFor(ctx.kinds.table, ctx.repo.sourceName, table.name);
+  const fileRef = refFor(ctx.kinds.file, ctx.repo.sourceName, table.path);
+  const ev: FillEvidence = makeEvidence(
     ctx.repo.sourceName,
     table.path,
     table.lineStart,
@@ -81,17 +77,47 @@ function addTable(ctx: BuildCtx, table: ParsedTable, digest: string): void {
     digest,
     ctx.verifiedAt,
   );
-  const vals = {
-    name: table.name,
-    title: table.name,
-    schema: table.schema,
-    constraint: table.constraints,
-    sourcePath: table.path,
-  };
-  addNode(ctx, "table", tableId, vals, ev);
-  addEdge(ctx, "contains", ctx.dbId, tableId, ev);
-  addEdge(ctx, "code.table-database", tableId, ctx.dbId, ev);
-  addEdge(ctx, "code.writes-table", entityId("file", [table.path, ctx.repoId]), tableId, ev);
+  addEntity(ctx, {
+    intent: "entity",
+    ref: tableRef,
+    entityKind: ctx.kinds.table,
+    fields: { name: table.name, schema: table.schema, constraint: table.constraints },
+    ownerRef: ctx.dbRef,
+    ownerKind: ctx.kinds.database,
+    evidence: ev,
+    validFrom: ctx.validFrom,
+  });
+  addTableRelations(ctx, table, fileRef, tableRef, ev);
+}
+function addTableRelations(
+  ctx: BuildCtx,
+  table: ParsedTable,
+  fileRef: string,
+  tableRef: string,
+  ev: FillEvidence,
+): void {
+  addRelation(ctx, {
+    intent: "relation",
+    relationType: "contains",
+    fromRef: ctx.dbRef,
+    fromKind: ctx.kinds.database,
+    toRef: tableRef,
+    toKind: ctx.kinds.table,
+    evidence: ev,
+    validFrom: ctx.validFrom,
+  });
+  addRelation(ctx, {
+    intent: "relation",
+    relationType: ctx.relations.writesTable,
+    fromRef: fileRef,
+    fromKind: ctx.kinds.file,
+    fromWhere: { path: table.path },
+    fromOwner: { ref: ctx.repoRef, kind: ctx.kinds.repository, where: { name: ctx.repo.sourceName } },
+    toRef: tableRef,
+    toKind: ctx.kinds.table,
+    evidence: ev,
+    validFrom: ctx.validFrom,
+  });
 }
 
 function addTables(
@@ -102,32 +128,45 @@ function addTables(
 ): void {
   const seen = new Set<string>();
   for (const table of tables) {
-    const key = `${table.schema ?? ""}:${table.name}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    if (seen.has(table.name)) continue;
+    seen.add(table.name);
     addTable(ctx, table, digests.get(table.path) ?? fallbackDigest);
   }
 }
 
-export function buildSchemaBatch(repo: SchemaRepo, validFrom: string, verifiedAt: string): FillFactBatch {
+export function buildSchemaBatch(
+  repo: SchemaRepo,
+  kinds: DbSchemaKinds,
+  relations: DbSchemaRelations,
+  validFrom: string,
+  verifiedAt: string,
+): FillBatch {
   const { tables, digests, migrationPaths } = collectFindings(repo);
   const firstTable = tables[0];
-  if (!firstTable) return { producerId: PRODUCER_ID, commitSha: repo.commitSha, facts: [] };
-  const repoId = entityId("repository", [repo.sourceName, null]);
-  const dbId = entityId("database", [repo.sourceName, repoId]);
-  const ctx: BuildCtx = { repo, repoId, dbId, validFrom, verifiedAt, facts: [], seenEdges: new Set() };
+  if (!firstTable) return { producerId: PRODUCER_ID, commitSha: repo.commitSha, intents: [] };
+  const repoRef = refFor(kinds.repository, repo.sourceName);
+  const dbRef = refFor(kinds.database, repo.sourceName);
+  const seenRelations = new Set<string>();
+  const ctx: BuildCtx = { kinds, relations, repo, repoRef, dbRef, validFrom, verifiedAt, intents: [], seenRelations };
   const firstPath = migrationPaths[0] ?? firstTable.path;
   const dbDigest = sha256Hex(`${repo.sourceName}:${repo.commitSha}:${tables.map((t) => t.name).join(",")}`);
   const dbEv = makeEvidence(repo.sourceName, firstPath, 1, 1, repo.commitSha, dbDigest, verifiedAt);
-  const vals = {
-    name: repo.sourceName,
-    title: repo.sourceName,
-    migrations: migrationPaths.join(", ") || "not-described",
-    dbms: chooseDbms(tables),
-    path: firstPath,
-  };
-  addNode(ctx, "database", dbId, vals, dbEv);
-  addEdge(ctx, "code.database-repository", dbId, repoId, dbEv);
+  addEntity(ctx, {
+    intent: "entity",
+    ref: dbRef,
+    entityKind: ctx.kinds.database,
+    fields: {
+      name: repo.sourceName,
+      migrations: migrationPaths.join(", ") || "not-described",
+      dbms: chooseDbms(tables),
+      path: firstPath,
+    },
+    ownerRef: repoRef,
+    ownerKind: ctx.kinds.repository,
+    ownerWhere: { name: repo.sourceName },
+    evidence: dbEv,
+    validFrom,
+  });
   addTables(ctx, tables, digests, dbDigest);
-  return { producerId: PRODUCER_ID, commitSha: repo.commitSha, facts: ctx.facts };
+  return { producerId: PRODUCER_ID, commitSha: repo.commitSha, intents: ctx.intents };
 }

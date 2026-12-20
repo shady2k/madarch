@@ -40,6 +40,18 @@ const PM_ACCESS = JSON.stringify({
     "diagram.write",
     "component.read",
     "component.write",
+    "glossary-term.read",
+    "glossary-term.write",
+    "person.read",
+    "person.write",
+    "document.read",
+    "document.write",
+    "environment.read",
+    "environment.write",
+    "deployment.read",
+    "deployment.write",
+    "host.read",
+    "host.write",
     "template.read",
     "template.write",
   ],
@@ -110,7 +122,7 @@ void test("app memory graph mode runs list, describe, and invoke with explicit h
   assert.deepEqual(runApp(["invoke", "graph.apply", payload], env), { status: 0, output: { outcome: "committed" } });
 });
 
-void test("app memory graph mode defaults to clean product-management template with all 7 entities and 0 demo records", () => {
+void test("app memory graph mode defaults to clean product-management template with all 13 entities and 0 demo records", () => {
   const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: PM_ACCESS };
   const listed = runApp(["list"], env);
   assert.equal(listed.status, 0);
@@ -123,6 +135,12 @@ void test("app memory graph mode defaults to clean product-management template w
     "adr.list",
     "diagram.list",
     "component.list",
+    "glossary-term.list",
+    "person.list",
+    "document.list",
+    "environment.list",
+    "deployment.list",
+    "host.list",
     "template.describe",
     "template.state",
     "template.apply",

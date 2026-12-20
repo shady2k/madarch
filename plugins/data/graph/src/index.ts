@@ -10,18 +10,15 @@ import type {
   Scope,
   SupportChange,
 } from "@madarch/contract-graph";
-
 type GraphAction =
   | SupportChange
   | { readonly action: "upsert"; readonly id: string; readonly fact: unknown; readonly validFrom: string };
 type CursorEntry = { readonly scopeKey: string; readonly offset: number };
-
 const SUPPORT_KEYS = new Set(["id", "fact", "validFrom"]);
 const REVOKE_KEYS = new Set(["id", "revokedAt"]);
 const RECORD_EPOCH = "1970-01-01T00:00:00.000Z";
 const rolledBack = (msg: string): Error => Object.assign(new Error(msg), { outcome: "rolled_back" as const });
 const cmpKey = ([a]: [string, unknown], [b]: [string, unknown]): number => (a < b ? -1 : a > b ? 1 : 0);
-
 function canonicalize(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((v) => (v === undefined ? "null" : canonicalize(v))).join(",")}]`;
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -31,24 +28,20 @@ function canonicalize(value: unknown): string {
     .map(([k, v]) => `${JSON.stringify(k)}:${canonicalize(v)}`);
   return `{${pairs.join(",")}}`;
 }
-
 function asRecord(value: unknown, allowed?: ReadonlySet<string>): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw rolledBack("Invalid justification");
   const record = value as Record<string, unknown>;
   if (allowed) for (const key of Object.keys(record)) if (!allowed.has(key)) throw rolledBack("Invalid justification");
   return record;
 }
-
 const requireDate = (v: unknown): string => {
   if (typeof v !== "string" || !Number.isFinite(Date.parse(v))) throw rolledBack("Invalid justification");
   return v;
 };
-
 const requireId = (v: unknown): string => {
   if (typeof v !== "string" || v.length === 0) throw rolledBack("Invalid justification");
   return v;
 };
-
 function parseChange(change: Change): GraphAction {
   if (change.kind === "support") {
     const rec = asRecord(change.value, SUPPORT_KEYS);
@@ -65,7 +58,6 @@ function parseChange(change: Change): GraphAction {
   }
   throw rolledBack("Unsupported graph change");
 }
-
 function applyOne(state: Map<string, Justification>, change: GraphAction): Justification {
   if (change.action === "support" && state.has(change.id)) throw rolledBack("Support already exists");
   if (change.action !== "revoke") return { id: change.id, fact: change.fact, validFrom: change.validFrom };
@@ -74,7 +66,6 @@ function applyOne(state: Map<string, Justification>, change: GraphAction): Justi
     throw rolledBack("Invalid retraction");
   return { ...prev, revokedAt: change.revokedAt };
 }
-
 function applyChanges(existing: readonly Justification[], changes: readonly GraphAction[]): Justification[] {
   const state = new Map(existing.map((entry) => [entry.id, entry]));
   const dirty = new Map<string, Justification>();
@@ -85,14 +76,17 @@ function applyChanges(existing: readonly Justification[], changes: readonly Grap
   }
   return [...dirty.values()];
 }
-
 const validateScope = (scope: Scope): void => {
   if (!scope.graphId || !scope.subject || !scope.revision) throw rolledBack("Invalid graph scope");
 };
-
-const unwrapItem = (item: Justification): unknown =>
-  item.id.startsWith("node:") || item.id.startsWith("edge:") ? item.fact : item;
-
+const unwrapItem = (i: Justification): unknown => (i.id.startsWith("node:") || i.id.startsWith("edge:") ? i.fact : i);
+async function readRows(st: GraphStorage, sc: Scope, ids: readonly string[] | undefined, sig: AbortSignal) {
+  if (ids === undefined) return st.read(sc, sig);
+  if (!Array.isArray(ids) || ids.some((id) => !id || typeof id !== "string")) throw new Error("Invalid ids");
+  const u = [...new Set(ids)];
+  if (!u.length) return [];
+  return st.getByIds ? st.getByIds(sc, u, sig) : (await st.read(sc, sig)).filter((i) => u.includes(i.id));
+}
 function resolveOffset(cursors: Map<string, CursorEntry>, scopeKey: string, cursor?: string): number {
   if (cursor === undefined) return 0;
   const saved = cursors.get(cursor);
@@ -100,7 +94,6 @@ function resolveOffset(cursors: Map<string, CursorEntry>, scopeKey: string, curs
   if (!saved || saved.scopeKey !== scopeKey) throw new Error("Invalid cursor");
   return saved.offset;
 }
-
 function paginate(cursors: Map<string, CursorEntry>, scope: Scope, query: Query, rows: readonly unknown[]): Page {
   const { limit, cursor } = query;
   if (limit !== undefined && (!Number.isInteger(limit) || limit <= 0)) throw new Error("Invalid limit");
@@ -113,7 +106,6 @@ function paginate(cursors: Map<string, CursorEntry>, scope: Scope, query: Query,
   cursors.set(token, { scopeKey, offset: end });
   return { items, cursor: token };
 }
-
 function createBackend(storage: GraphStorage): Graph {
   const cursors = new Map<string, CursorEntry>();
   return {
@@ -140,7 +132,7 @@ function createBackend(storage: GraphStorage): Graph {
       signal.throwIfAborted();
       validateScope(scope);
       if (query.asOf !== undefined && !Number.isFinite(Date.parse(query.asOf))) throw new Error("Invalid asOf");
-      const items = await storage.read(scope, signal);
+      const items = await readRows(storage, scope, query.ids, signal);
       signal.throwIfAborted();
       const at = query.asOf === undefined ? Date.now() : Date.parse(query.asOf);
       const visible = items
@@ -150,7 +142,6 @@ function createBackend(storage: GraphStorage): Graph {
     },
   };
 }
-
 export function createGraph(): Plugin {
   return {
     manifest: { id: "system.graph", requires: [graphStorage.name], provides: [graph.name] },
