@@ -8,6 +8,7 @@
   "dependencies": {
     "@madarch/kernel": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
+    "@madarch/plugin-telemetry": "workspace:*",
     "@madarch/contract-renderer": "workspace:*",
     "@madarch/plugin-operations": "workspace:*",
     "@madarch/plugin-workspace": "workspace:*",

@@ -9,6 +9,7 @@ import {
   type Capability,
   type FrozenGrants,
 } from "./lifecycle.ts";
+import type { Observability } from "./observability.ts";
 import type { Tracer } from "./tracing.ts";
 type MigrationPlan = readonly [string, string][];
 interface Generation {
@@ -36,11 +37,13 @@ export class Activation {
   private pending: Promise<void> = Promise.resolve();
   private readonly applied = new Map<string, Map<string, Promise<void>>>();
   private closed = false;
+  private logReady: boolean | undefined;
   private stopping: Promise<void> | undefined;
   private starting: Promise<void> | undefined;
   constructor(
     private readonly cleanupFailed: () => void,
     private readonly tracing: Tracer,
+    private readonly subscribeWhen: Observability["subscribeWhen"],
     private readonly grants?: FrozenGrants,
   ) {}
   start(plugins: readonly Plugin[]): Promise<void> {
@@ -49,12 +52,15 @@ export class Activation {
   private async load(plugins: readonly Plugin[]): Promise<void> {
     if (this.closed) throw new Error("Kernel is stopped");
     const admitted = admitPlugins(plugins, this.grants);
-    const generation = { lifecycle: new Lifecycle(this.tracing), plugins: admitted, plans: plans(admitted), users: 0 };
+    const generation = { lifecycle: this.createLifecycle(), plugins: admitted, plans: plans(admitted), users: 0 };
     this.current = generation;
     await generation.lifecycle.start(admitted, this.applied);
+    this.logReady = generation.lifecycle.ready();
   }
   ready(): boolean {
-    return !this.closed && Boolean(this.current?.lifecycle.ready());
+    const ready = !this.closed && Boolean(this.current?.lifecycle.ready());
+    if (ready && this.logReady !== undefined) this.logReady = true;
+    return ready;
   }
   hasService(name: Capability): boolean {
     return !this.closed && Boolean(this.current?.lifecycle.has(name));
@@ -86,11 +92,16 @@ export class Activation {
   }
   private readyGeneration(recovery = false): Generation {
     const current = this.current;
-    if (this.closed || !current || (!recovery && !current.lifecycle.ready())) throw new Error("Kernel is not ready");
+    if (this.closed || !current || (!recovery && !this.ready())) throw new Error("Kernel is not ready");
     return current;
   }
   private isClosed(): boolean {
     return this.closed;
+  }
+  private createLifecycle(): Lifecycle {
+    const active = (): boolean => !this.closed && this.current?.lifecycle === lifecycle && this.logReady === true;
+    const lifecycle = new Lifecycle(this.tracing, { subscribe: (listener) => this.subscribeWhen(listener, active) });
+    return lifecycle;
   }
   private async switch(resolve: () => AdmittedPlugin, recovery: boolean): Promise<void> {
     const old = this.readyGeneration(recovery);
@@ -101,7 +112,7 @@ export class Activation {
     this.verifyPlugins(old, incoming, plugins);
     const nextPlans = plans(plugins);
     this.validatePlans(old.plans, nextPlans);
-    const candidate: Generation = { lifecycle: new Lifecycle(this.tracing), plugins, plans: nextPlans, users: 0 };
+    const candidate: Generation = { lifecycle: this.createLifecycle(), plugins, plans: nextPlans, users: 0 };
     this.candidate = candidate;
     try {
       await candidate.lifecycle.start(plugins, this.applied);
@@ -113,6 +124,7 @@ export class Activation {
       this.candidate = undefined;
     }
     this.current = candidate;
+    this.logReady = true;
     this.retiring = old;
     try {
       await this.drain(old).catch(this.cleanupFailed);

@@ -19,18 +19,17 @@ interface Kernel {
   recover(plugin: Plugin, wait: (delay: number) => Promise<void>, limit: number): Promise<void>;
   recovery(): { recovering: boolean; failures: number; error?: unknown };
   use<T, R>(token: ServiceToken<T>, operation: (service: T) => R | Promise<R>): Promise<R>;
-  observability: ReturnType<typeof observability>;
+  observability: Omit<ReturnType<typeof observability>, "subscribeWhen">;
 }
 export function createKernel(options: KernelOptions = {}): Kernel {
   const plugins = [...(options.plugins ?? [])];
   const required = (options.requiredServices ?? []).map((ref) => (typeof ref === "string" ? ref : { ...ref }));
-  const telemetry = observability();
+  const { subscribeWhen, ...telemetry } = observability();
   const tracing = createTracing(telemetry);
   const activation = new Activation(
-    () => {
-      telemetry.increment("activation.cleanup_failure");
-    },
+    telemetry.increment.bind(null, "activation.cleanup_failure"),
     tracing,
+    subscribeWhen,
     freezeGrants(options.grants),
   );
   let live = true;
