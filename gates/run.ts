@@ -6,6 +6,7 @@ import { checkTokenBoundary } from "./token-boundary.ts";
 import { checkSuppressions } from "./g5.ts";
 import { runG6 } from "./g6.ts";
 import { runUiArchitecture } from "./ui-architecture.ts";
+import { runUiKitReuse } from "./ui-kit-reuse.ts";
 import { isWarning } from "./scan.ts";
 import { checkWorkspacePolicy } from "./workspace-policy.ts";
 import type { Violation } from "./scan.ts";
@@ -29,6 +30,7 @@ export const runAllGates = (root: string, base?: string): Violation[] => [
   ...runG3G4(root),
   ...checkSuppressions(root),
   ...runUiArchitecture(root),
+  ...runUiKitReuse(root),
   ...runG6(root, resolveBaseRef(root, base)),
   ...checkWorkspacePolicy(root),
 ];
