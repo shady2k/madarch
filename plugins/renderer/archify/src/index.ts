@@ -1,11 +1,8 @@
 import type { Plugin } from "@madarch/plugin-api";
-import { operations } from "@madarch/contract-operations";
-import type { Operations } from "@madarch/contract-operations";
 import { archifyRenderer } from "@madarch/contract-renderer";
 import type { RenderInput, RenderOutput, Renderer, RendererMetadata } from "@madarch/contract-renderer";
 import { buildArchitectureDocument, buildErdDocument } from "./document.ts";
 import { renderArchifyDocument } from "./engine.ts";
-import { graphReaderToken, readGraphSnapshot, type GraphReader } from "./graph-source.ts";
 
 const METADATA: RendererMetadata = Object.freeze({
   id: "archify",
@@ -13,11 +10,6 @@ const METADATA: RendererMetadata = Object.freeze({
   format: "archify",
   engine: "archify",
 });
-
-interface ArchifySources {
-  readonly getGraph: () => GraphReader | undefined;
-  readonly getOps: () => Operations | undefined;
-}
 
 function errorOutput(surface: "card" | "markdown", source: string, code: string, message: string): RenderOutput {
   return Object.freeze({
@@ -37,34 +29,12 @@ function parseJsonDocument(raw: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
-async function resolveGraphDoc(
-  input: RenderInput,
-  sources: ArchifySources,
-  signal: AbortSignal,
-): Promise<{ readonly document: Record<string, unknown>; readonly source: string }> {
-  if (!input.graph) throw new Error("Missing graph query");
-  const snap = await readGraphSnapshot(
-    input.graph,
-    { graph: sources.getGraph(), operations: sources.getOps() },
-    signal,
-  );
-  const title = input.graph.title ?? input.title ?? "Graph";
-  const lang = input.graph.language ?? input.language;
-  const doc = buildArchitectureDocument(snap.nodes, snap.edges, title, lang);
-  return { document: doc, source: JSON.stringify(doc) };
-}
-
-async function resolveDocument(
-  input: RenderInput,
-  sources: ArchifySources,
-  signal: AbortSignal,
-): Promise<{ readonly document: Record<string, unknown>; readonly source: string }> {
+function resolveDocument(input: RenderInput): { readonly document: Record<string, unknown>; readonly source: string } {
   if (typeof input.source === "string") return { document: parseJsonDocument(input.source), source: input.source };
   if (input.erd) {
     const doc = buildErdDocument(input.erd, input.language);
     return { document: doc, source: JSON.stringify(doc) };
   }
-  if (input.graph) return resolveGraphDoc(input, sources, signal);
   if (input.nodes) {
     const doc = buildArchitectureDocument(
       input.nodes,
@@ -74,13 +44,12 @@ async function resolveDocument(
     );
     return { document: doc, source: JSON.stringify(doc) };
   }
-  throw new Error("Archify input requires source, erd, graph, or nodes");
+  throw new Error("Archify input requires source, erd, or nodes");
 }
 
 function initialSource(input: RenderInput): string {
   if (typeof input.source === "string") return input.source;
   if (input.erd) return JSON.stringify(input.erd);
-  if (input.graph) return JSON.stringify(input.graph);
   if (input.nodes) return JSON.stringify({ nodes: input.nodes, edges: input.edges ?? [] });
   return "";
 }
@@ -98,7 +67,6 @@ function preflightError(
 
 async function renderOne(
   input: RenderInput,
-  sources: ArchifySources,
   stopped: () => boolean,
   pluginSignal: AbortSignal,
   signal?: AbortSignal,
@@ -109,7 +77,7 @@ async function renderOne(
   if (blocked) return blocked;
   const combined = signal ? AbortSignal.any([pluginSignal, signal]) : pluginSignal;
   try {
-    const { document, source } = await resolveDocument(input, sources, combined);
+    const { document, source } = resolveDocument(input);
     const opts =
       input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs, signal: combined } : { signal: combined };
     const rendered = await renderArchifyDocument(document, opts);
@@ -133,7 +101,6 @@ export function createArchify(): Plugin {
     manifest: {
       id: "archify",
       requires: [],
-      optional: [operations.name, graphReaderToken.name],
       provides: [archifyRenderer.name],
       description: "Archify diagram renderer (category: renderer)",
     },
@@ -142,14 +109,10 @@ export function createArchify(): Plugin {
       ctx.effect(() => () => {
         stopped = true;
       });
-      const sources: ArchifySources = {
-        getGraph: () => ctx.get(graphReaderToken),
-        getOps: () => ctx.get(operations),
-      };
       const service: Renderer = Object.freeze({
         metadata: METADATA,
         render: (input: RenderInput, signal?: AbortSignal) =>
-          renderOne(input, sources, () => stopped || ctx.signal.aborted, ctx.signal, signal),
+          renderOne(input, () => stopped || ctx.signal.aborted, ctx.signal, signal),
       });
       ctx.provide(archifyRenderer, service);
     },

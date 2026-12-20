@@ -69,3 +69,10 @@ export function resolveSpec(root: string, from: string, spec: string, opts: ts.C
   const tgt = fs.existsSync(res.resolvedFileName) ? fs.realpathSync(res.resolvedFileName) : res.resolvedFileName;
   return path.relative(fs.realpathSync(root), tgt).split(path.sep).join("/");
 }
+
+export function sdkType(program: ts.Program, root: string, name: string): ts.Symbol | undefined {
+  const file = program.getSourceFile(path.resolve(root, "packages/plugin-api/src/index.ts"));
+  const checker = program.getTypeChecker();
+  const module = file && checker.getSymbolAtLocation(file);
+  return module && checker.getExportsOfModule(module).find((symbol) => symbol.name === name);
+}

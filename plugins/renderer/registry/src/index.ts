@@ -16,7 +16,6 @@ import {
 function fallbackSource(input: RenderInput): string {
   if (typeof input.source === "string") return input.source;
   if (input.erd) return JSON.stringify(input.erd);
-  if (input.graph) return JSON.stringify(input.graph);
   if (input.nodes) return JSON.stringify({ nodes: input.nodes, edges: input.edges ?? [] });
   return "";
 }

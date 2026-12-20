@@ -22,19 +22,6 @@ export interface GraphEdgeData {
   readonly both?: boolean;
 }
 
-export interface GraphDiagramQuery {
-  readonly graphId: string;
-  readonly subject: string;
-  readonly revision: string;
-  readonly entityId?: string;
-  readonly depth?: number;
-  readonly limit?: number;
-  readonly cursor?: string;
-  readonly operationName?: string;
-  readonly language?: string;
-  readonly title?: string;
-}
-
 export interface ErdAttribute {
   readonly name: string;
   readonly type?: string;
@@ -68,7 +55,6 @@ export interface RenderInput {
   readonly format: DiagramFormat;
   readonly surface?: RenderSurface;
   readonly source?: string;
-  readonly graph?: GraphDiagramQuery;
   readonly erd?: ErdDocument;
   readonly nodes?: readonly GraphNodeData[];
   readonly edges?: readonly GraphEdgeData[];
