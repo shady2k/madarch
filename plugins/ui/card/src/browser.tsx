@@ -112,21 +112,30 @@ function CardMeta({ context, card }: { readonly context: UiComponentContext; rea
   );
 }
 
+function CardBody({ context, card, elements }: {
+  context: UiComponentContext; card: CardProps; elements: readonly HTMLElement[];
+}): ReactElement {
+  const itemProps = card.emptyMessage ? { emptyMessage: card.emptyMessage } : {};
+  return (
+    <div className="flex flex-col gap-2 px-4 pb-4 pt-3">
+      {card.items ? <CardItems context={context} items={card.items} {...itemProps} /> : null}
+      {card.content ?? null}
+      <ChildHost elements={elements} />
+    </div>
+  );
+}
+
 export default function CardComponent({ context }: UiReactComponentProps): ReactElement {
   const card = readCardProps(context);
   const elements = [...(card.element ? [card.element] : []), ...(context.children ?? [])];
-  const itemProps = card.emptyMessage ? { emptyMessage: card.emptyMessage } : {};
+  const hasBody = Boolean(card.items || card.content || elements.length);
   return (
     <section className="ui-card rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] shadow-[var(--shadow-low)]">
-      <div className="flex flex-col gap-1 px-4 pt-4">
+      <div className={hasBody ? "flex flex-col gap-1 px-4 pt-4" : "flex flex-col gap-1 px-4 py-4"}>
         <CardHeader context={context} card={card} />
         <CardMeta context={context} card={card} />
       </div>
-      <div className="flex flex-col gap-2 px-4 pb-4 pt-3">
-        {card.items ? <CardItems context={context} items={card.items} {...itemProps} /> : null}
-        {card.content ?? null}
-        {elements.length ? <ChildHost elements={elements} /> : null}
-      </div>
+      {hasBody ? <CardBody context={context} card={card} elements={elements} /> : null}
     </section>
   );
 }

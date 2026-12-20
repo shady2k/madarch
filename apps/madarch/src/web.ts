@@ -1,3 +1,5 @@
+import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidence-panel";
+import { createStatementLink, statementLinkUi } from "@madarch/plugin-ui-statement-link";
 import { createSources, sourcesUi } from "@madarch/plugin-sources";
 import { createLogs, logsUi } from "@madarch/plugin-logs";
 import { createRuns, runsUi } from "@madarch/plugin-runs";
@@ -94,6 +96,8 @@ const UI_SLOTS = [
   runsUi,
   diagramFrameUi,
   definitionListUi,
+  evidencePanelUi,
+  statementLinkUi,
   skeletonUi,
   dialogUi,
   disclosureUi,
@@ -106,6 +110,8 @@ const UI_PLUGINS = [
   createRuns,
   createDiagramFrame,
   createDefinitionList,
+  createEvidencePanel,
+  createStatementLink,
   createSkeleton,
   createDialog,
   createDisclosure,

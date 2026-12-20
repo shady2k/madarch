@@ -2,6 +2,7 @@ import { enumLabel } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import { text, type UiAlertProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import { ObjectStatements } from "./statements.tsx";
 import { ObjectEditForm } from "./edit-form.tsx";
 import { RelationsEditor } from "./relations-editor.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
@@ -22,6 +23,7 @@ interface BodyProps {
   readonly loaded: LoadedObject;
   readonly schema: ParsedEditSchema | null;
   readonly onChanged: () => void;
+  readonly revision: number;
 }
 
 function readViewMeta(target: ResolvedObject, detail: Detail, loaded: LoadedObject) {
@@ -96,6 +98,7 @@ function ObjectBody(props: BodyProps): ReactElement {
         incoming={meta.incoming}
       />
       <ObjectDetails {...props} editing={editing} meta={meta} onClose={close} />
+      <ObjectStatements context={props.context} id={props.target.id} revision={props.revision} />
     </div>
   );
 }
@@ -159,6 +162,7 @@ export default function ObjectPageView({ context }: UiReactComponentProps): Reac
       detail={detail}
       loaded={loaded}
       schema={schema}
+      revision={reloadTick}
       onChanged={() => {
         setReloadTick((n) => n + 1);
       }}

@@ -88,10 +88,10 @@
         "@madarch/plugin-source-worktree": "workspace:*",
         "@madarch/plugin-sources": "workspace:*",
         "@madarch/plugin-space-switcher": "workspace:*",
+        "@madarch/plugin-statement": "workspace:*",
         "@madarch/plugin-symbol": "workspace:*",
         "@madarch/plugin-table": "workspace:*",
         "@madarch/plugin-tabs": "workspace:*",
-        "@madarch/plugin-statement": "workspace:*",
         "@madarch/plugin-task": "workspace:*",
         "@madarch/plugin-telemetry": "workspace:*",
         "@madarch/plugin-theme-default": "workspace:*",
@@ -107,6 +107,7 @@
         "@madarch/plugin-ui-diagram-frame": "workspace:*",
         "@madarch/plugin-ui-dialog": "workspace:*",
         "@madarch/plugin-ui-disclosure": "workspace:*",
+        "@madarch/plugin-ui-evidence-panel": "workspace:*",
         "@madarch/plugin-ui-file-card": "workspace:*",
         "@madarch/plugin-ui-filter-bar": "workspace:*",
         "@madarch/plugin-ui-form": "workspace:*",
@@ -120,6 +121,7 @@
         "@madarch/plugin-ui-sheet": "workspace:*",
         "@madarch/plugin-ui-shell": "workspace:*",
         "@madarch/plugin-ui-skeleton": "workspace:*",
+        "@madarch/plugin-ui-statement-link": "workspace:*",
         "@madarch/plugin-ui-table": "workspace:*",
         "@madarch/plugin-ui-textarea": "workspace:*",
         "@madarch/plugin-use-case": "workspace:*",
@@ -367,6 +369,16 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/statement": {
+      "name": "@madarch/plugin-statement",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/entity/symbol": {
       "name": "@madarch/plugin-symbol",
       "dependencies": {
@@ -379,16 +391,6 @@
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
-      },
-    },
-    "plugins/entity/statement": {
-      "name": "@madarch/plugin-statement",
-      "dependencies": {
-        "@madarch/contract-graph": "workspace:*",
-        "@madarch/contract-i18n": "workspace:*",
-        "@madarch/contract-operations": "workspace:*",
-        "@madarch/entity-runtime": "workspace:*",
-        "@madarch/plugin-api": "workspace:*",
       },
     },
     "plugins/entity/task": {
@@ -737,6 +739,15 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/evidence-panel": {
+      "name": "@madarch/plugin-ui-evidence-panel",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/file-card": {
       "name": "@madarch/plugin-ui-file-card",
       "version": "0.1.0",
@@ -877,6 +888,15 @@
     },
     "plugins/ui/space-switcher": {
       "name": "@madarch/plugin-space-switcher",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/statement-link": {
+      "name": "@madarch/plugin-ui-statement-link",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
@@ -1259,13 +1279,13 @@
 
     "@madarch/plugin-space-switcher": ["@madarch/plugin-space-switcher@workspace:plugins/ui/space-switcher"],
 
+    "@madarch/plugin-statement": ["@madarch/plugin-statement@workspace:plugins/entity/statement"],
+
     "@madarch/plugin-symbol": ["@madarch/plugin-symbol@workspace:plugins/entity/symbol"],
 
     "@madarch/plugin-table": ["@madarch/plugin-table@workspace:plugins/entity/table"],
 
     "@madarch/plugin-tabs": ["@madarch/plugin-tabs@workspace:plugins/ui/tabs"],
-
-    "@madarch/plugin-statement": ["@madarch/plugin-statement@workspace:plugins/entity/statement"],
 
     "@madarch/plugin-task": ["@madarch/plugin-task@workspace:plugins/entity/task"],
 
@@ -1297,6 +1317,8 @@
 
     "@madarch/plugin-ui-disclosure": ["@madarch/plugin-ui-disclosure@workspace:plugins/ui/disclosure"],
 
+    "@madarch/plugin-ui-evidence-panel": ["@madarch/plugin-ui-evidence-panel@workspace:plugins/ui/evidence-panel"],
+
     "@madarch/plugin-ui-file-card": ["@madarch/plugin-ui-file-card@workspace:plugins/ui/file-card"],
 
     "@madarch/plugin-ui-filter-bar": ["@madarch/plugin-ui-filter-bar@workspace:plugins/ui/filter-bar"],
@@ -1322,6 +1344,8 @@
     "@madarch/plugin-ui-shell": ["@madarch/plugin-ui-shell@workspace:plugins/ui/shell"],
 
     "@madarch/plugin-ui-skeleton": ["@madarch/plugin-ui-skeleton@workspace:plugins/ui/skeleton"],
+
+    "@madarch/plugin-ui-statement-link": ["@madarch/plugin-ui-statement-link@workspace:plugins/ui/statement-link"],
 
     "@madarch/plugin-ui-table": ["@madarch/plugin-ui-table@workspace:plugins/ui/table"],
 

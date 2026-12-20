@@ -43,5 +43,15 @@
   "field-title": "Title",
   "field-description": "Description",
   "field-body": "Body",
-  "field-summary": "Summary"
+  "field-summary": "Summary",
+  "statements": "Statements",
+  "field-context": "Context",
+  "field-decision": "Decision",
+  "field-consequences": "Consequences",
+  "field-rationale": "Rationale",
+  "field-statement": "Statement",
+  "field-criterion": "Criterion",
+  "field-goal": "Goal",
+  "field-preconditions": "Preconditions",
+  "field-postconditions": "Postconditions"
 }
