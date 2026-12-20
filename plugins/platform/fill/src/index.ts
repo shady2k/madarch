@@ -12,7 +12,7 @@ type Opts = {
   agentToken?: ServiceToken<FillAgentProducer>;
   producers?: readonly AnyProducer[];
   now?: () => string;
-  resolveContentLanguage?: (workspaceId: string) => string | undefined;
+  resolveContentLanguage?: (ws: string) => string | undefined;
 };
 export function createFill(o: Opts = {}): Plugin {
   const [toks, req, ag] = [o.producerTokens ?? [], o.requiredProducerTokens ?? [], o.agentToken];
