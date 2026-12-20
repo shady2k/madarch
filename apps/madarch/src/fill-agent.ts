@@ -13,16 +13,10 @@ const rec = (v: unknown): Row => (v !== null && typeof v === "object" && !Array.
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const isBudgetStop = (e: unknown): e is AiError =>
   e instanceof AiError && (e.code === "budget_exceeded" || e.code === "usage_unknown");
-const budgetOf = (b?: F.FillBudget) => ({
-  maxTurns: b?.maxTurns ?? 24,
-  maxTokens: b?.maxTokens ?? 24_000,
-  timeoutMs: b?.timeoutMs ?? 120_000,
-});
+const budgetOf = (b?: F.FillBudget) => ({ maxTurns: b?.maxTurns ?? 24, maxTokens: b?.maxTokens ?? 24_000, timeoutMs: b?.timeoutMs ?? 120_000 });
 const toolDescsOf = (ops: Operations) => {
   const installed = new Set(ops.list());
-  return Object.fromEntries(
-    READ_TOOLS.filter((n) => installed.has(n)).map((n) => [n, ops.describe(n)?.description ?? ""]),
-  );
+  return Object.fromEntries(READ_TOOLS.filter((n) => installed.has(n)).map((n) => [n, ops.describe(n)?.description ?? ""]));
 };
 async function discoverInventory(ops: Operations, signal: AbortSignal) {
   const observed = rec(await ops.invoke("graph.schema", {}, signal));

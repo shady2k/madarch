@@ -1,16 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  AiError,
-  aiFor,
-  aiProvider,
-  aiStore,
-  type Ai,
-  type AiPolicy,
-  type AiProvider,
-  type AiStore,
-  type AiTurnResult,
-} from "../packages/contracts/ai/src/index.ts";
+import { AiError, aiFor, aiProvider, aiStore, type Ai, type AiPolicy, type AiProvider, type AiStore, type AiTurnResult } from "../packages/contracts/ai/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createAiPlatform } from "../plugins/platform/ai/src/index.ts";
