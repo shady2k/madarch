@@ -45,12 +45,9 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
   ];
   const web = serve
-    ? workspaceWeb({
-        health: () => getKernel().health(),
-        plugins: () => plugins.map((plugin) => plugin.manifest),
-      })
+    ? workspaceWeb({ health: () => getKernel().health(), plugins: () => plugins.map((p) => p.manifest) })
     : undefined;
-  if (web) plugins.push(...web.plugins);
+  plugins.push(...(web?.plugins ?? []));
   const kernel = createKernel({
     plugins,
     grants: {
