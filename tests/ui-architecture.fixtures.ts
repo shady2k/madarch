@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { runUiArchitecture } from "../gates/ui-architecture.ts";
+import { isWarning } from "../gates/scan.ts";
 
 interface Pair {
   readonly name: string;
@@ -86,6 +87,58 @@ const PAIRS: readonly Pair[] = [
       "packages/contracts/ui/src/dom.ts": `export const element = (t: string) => document.createElement(t);\n`,
     },
   },
+  {
+    name: "no-legacy-slot-contract",
+    rule: "ui-arch/no-legacy-slot",
+    passFiles: {
+      "packages/contracts/ui/src/index.ts": `export type UiSlot = "component.v1" | "page.v1" | "renderer.v1" | "theme.v1";\n`,
+    },
+    failFiles: {
+      "packages/contracts/ui/src/index.ts": `type LegacySlot = "home" | "onboarding";\nexport type UiSlot = LegacySlot | "page.v1";\n`,
+    },
+  },
+  {
+    name: "no-legacy-slot-web",
+    rule: "ui-arch/no-legacy-slot",
+    passFiles: {
+      "plugins/interface/web/src/slots.ts": `export function ok(item: { slot: string }) { return item.slot === "page.v1"; }\n`,
+    },
+    failFiles: {
+      "plugins/interface/web/src/slots.ts": `export function bad(item: { slot: string }) { return item.slot === "home"; }\n`,
+    },
+  },
+  {
+    name: "web-hardcoded-tabs",
+    rule: "ui-arch/web-ui-coupling",
+    passFiles: {
+      "plugins/interface/web/src/slots.ts": `export const mountRegion = (region: string) => region;\n`,
+    },
+    failFiles: {
+      "plugins/interface/web/src/slots.ts": `export const tabNode = { componentId: "ui.tabs", instanceId: "workspace-tabs" };\n`,
+    },
+  },
+  {
+    name: "web-tech-menu-shell",
+    rule: "ui-arch/web-ui-coupling",
+    passFiles: {
+      "plugins/interface/web/src/shell.ts":
+        'export const shell = `<nav id="navigation"></nav><main id="workspace"></main>`;\n',
+    },
+    failFiles: {
+      "plugins/interface/web/src/shell.ts":
+        'export const shell = `<nav><a href="#operations">Operations</a></nav><div id="tabs"></div>`;\n',
+    },
+  },
+  {
+    name: "web-scenario-selection",
+    rule: "ui-arch/web-ui-coupling",
+    passFiles: {
+      "plugins/interface/web/src/browser.ts": `export const pick = (id: string) => id;\n`,
+    },
+    failFiles: {
+      "plugins/interface/web/src/browser.ts": `export const check = (ops: string[]) => ops.includes("workspace.current");\n`,
+    },
+  },
 ];
 
 export function runUiArchitectureFixtures(): number {
@@ -94,8 +147,8 @@ export function runUiArchitectureFixtures(): number {
     assert.equal(passViolations.length, 0, `${pair.name} pass fixture failed: ${JSON.stringify(passViolations)}`);
     const failViolations = runOnFiles(pair.failFiles);
     assert.ok(
-      failViolations.some((v) => v.rule === pair.rule),
-      `${pair.name} fail fixture missed ${pair.rule}: ${JSON.stringify(failViolations)}`,
+      failViolations.some((v) => v.rule === pair.rule && !isWarning(v)),
+      `${pair.name} fail fixture missed error ${pair.rule}: ${JSON.stringify(failViolations)}`,
     );
   }
   return PAIRS.length;

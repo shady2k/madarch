@@ -3,6 +3,7 @@ import path from "node:path";
 import ts from "typescript";
 import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
+import { isWebOrContractFile, scanWebOrContractFile } from "./ui-web-coupling.ts";
 
 const RAW_CONTROL_TAGS = new Set([
   "button",
@@ -104,13 +105,9 @@ function checkDomCall(node: ts.Node, file: string, sf: ts.SourceFile, out: Viola
 function scanUiFile(root: string, file: string, out: Violation[]): void {
   const sf = S.parseTs(root, file);
   const visit = (node: ts.Node): void => {
-    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      checkJsxTag(node.tagName, file, sf, out);
-    } else if (ts.isJsxAttribute(node)) {
-      checkJsxAttr(node, file, sf, out);
-    } else {
-      checkDomCall(node, file, sf, out);
-    }
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) checkJsxTag(node.tagName, file, sf, out);
+    else if (ts.isJsxAttribute(node)) checkJsxAttr(node, file, sf, out);
+    else checkDomCall(node, file, sf, out);
     ts.forEachChild(node, visit);
   };
   visit(sf);
@@ -124,6 +121,7 @@ export function runUiArchitecture(root: string): Violation[] {
   }
   for (const file of S.walkFiles(root)) {
     if (isUiPluginFile(file)) scanUiFile(root, file, out);
+    if (isWebOrContractFile(file)) scanWebOrContractFile(root, file, out);
   }
   return out;
 }

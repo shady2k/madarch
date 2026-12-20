@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { record, type OnboardingPage } from "@madarch/contract-ui";
+import { record, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { Alert, AlertDescription, PageHeader, PageTitle, Paragraph, SectionTitle, Stack } from "@madarch/ui-primitives";
 import {
   BlankWorkspaceCard,
@@ -34,14 +34,14 @@ function toTemplates(value: unknown): readonly TemplateSummary[] {
   );
 }
 
-function useOnboardingData(page: OnboardingPage) {
+function useOnboardingData(context: UiComponentContext) {
   const [workspaces, setWorkspaces] = useState<readonly WorkspaceSummary[] | null>(null);
   const [templates, setTemplates] = useState<readonly TemplateSummary[]>([]);
   useEffect(() => {
     let active = true;
     void Promise.all([
-      page.invoke("workspace.list", {}, page.signal).catch(() => ({ workspaces: [] })),
-      page.invoke("marketplace.list", { kind: "templates" }, page.signal).catch(() => ({ templates: [] })),
+      context.invoke("workspace.list", {}, context.signal).catch(() => ({ workspaces: [] })),
+      context.invoke("marketplace.list", { kind: "templates" }, context.signal).catch(() => ({ templates: [] })),
     ]).then(([wsRes, catRes]) => {
       if (!active) return;
       setWorkspaces(toWorkspaces(wsRes));
@@ -50,12 +50,12 @@ function useOnboardingData(page: OnboardingPage) {
     return () => {
       active = false;
     };
-  }, [page]);
+  }, [context]);
   return { workspaces, templates };
 }
 
-export default function OnboardingView({ page }: { readonly page: OnboardingPage }): ReactElement {
-  const { workspaces, templates } = useOnboardingData(page);
+export default function OnboardingView({ context }: UiReactComponentProps): ReactElement {
+  const { workspaces, templates } = useOnboardingData(context);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const runAction = (fn: () => Promise<void>) => {
@@ -82,10 +82,10 @@ export default function OnboardingView({ page }: { readonly page: OnboardingPage
       ) : null}
       <Stack gap={3}>
         <SectionTitle>Создать новое</SectionTitle>
-        <BlankWorkspaceCard busy={busy} onRun={runAction} page={page} />
-        <TemplateWorkspaceCard templates={templates} busy={busy} onRun={runAction} page={page} />
+        <BlankWorkspaceCard busy={busy} onRun={runAction} context={context} />
+        <TemplateWorkspaceCard templates={templates} busy={busy} onRun={runAction} context={context} />
       </Stack>
-      <ExistingWorkspacesCard workspaces={workspaces} busy={busy} onRun={runAction} page={page} />
+      <ExistingWorkspacesCard workspaces={workspaces} busy={busy} onRun={runAction} context={context} />
     </Stack>
   );
 }

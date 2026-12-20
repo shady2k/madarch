@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactElement } from "react";
-import { hashHref, type UiComponentContext } from "@madarch/contract-ui";
+import { hashHref, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import {
   ChoiceMenu,
   ListItem,
@@ -29,8 +29,8 @@ function groupBySpace(operations: Operations): readonly SpaceGroup[] {
   return [...map.entries()].map(([space, items]) => ({ space, items }));
 }
 
-export default function SidebarNavigation({ operations }: { readonly operations: Operations }): ReactElement {
-  const groups = useMemo(() => groupBySpace(operations), [operations]);
+export default function SidebarNavigation({ context }: UiReactComponentProps): ReactElement {
+  const groups = useMemo(() => groupBySpace(context.operations), [context.operations]);
   const [selectedSpace, setSelectedSpace] = useState("");
   const options: ChoiceMenuOption[] = [
     { value: "", label: "All spaces" },

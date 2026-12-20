@@ -17,7 +17,30 @@ async function waitForUrl(proc: ReturnType<typeof spawn>, url: string): Promise<
   return out;
 }
 
-void test("apps/madarch declares bin.madarch, starts local server without serve, and exposes onboarding", async () => {
+async function verifyOnboardingFlow(url: string): Promise<void> {
+  const opsBefore = (await (await fetch(`${url}/api/operations`)).json()) as string[];
+  assert.ok(opsBefore.includes("workspace.create") && opsBefore.includes("marketplace.list"));
+  assert.ok(!opsBefore.includes("workspace.update-plugins"));
+  const ui = (await (await fetch(`${url}/api/ui`)).json()) as {
+    slot: string;
+    url: string;
+    pageId?: string;
+    componentId?: string;
+  }[];
+  const onboardingPage = ui.find((item) => item.slot === "page.v1" && item.pageId === "onboarding");
+  const onboardingComp = ui.find((item) => item.slot === "component.v1" && item.componentId === "view.onboarding");
+  assert.ok(onboardingPage && (await fetch(`${url}${onboardingPage.url}`)).status === 200);
+  assert.ok(onboardingComp && (await fetch(`${url}${onboardingComp.url}`)).status === 200);
+  const res = await fetch(`${url}/api/operations/invoke?name=workspace.create`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-madarch-request": "invoke" },
+    body: JSON.stringify({ name: "First Run" }),
+  });
+  assert.equal(res.status, 200);
+  assert.ok(((await (await fetch(`${url}/api/operations`)).json()) as string[]).includes("workspace.update-plugins"));
+}
+
+void test("apps/madarch declares bin.madarch, starts local server without serve, and exposes onboarding page.v1", async () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve("apps/madarch/package.json"), "utf8")) as {
     bin?: Record<string, string>;
   };
@@ -38,19 +61,7 @@ void test("apps/madarch declares bin.madarch, starts local server without serve,
   });
   try {
     assert.ok((await waitForUrl(child, url)).includes(url));
-    const opsBefore = (await (await fetch(`${url}/api/operations`)).json()) as string[];
-    assert.ok(opsBefore.includes("workspace.create") && opsBefore.includes("marketplace.list"));
-    assert.ok(!opsBefore.includes("workspace.update-plugins"));
-    const ui = (await (await fetch(`${url}/api/ui`)).json()) as { slot: string; url: string }[];
-    const onboarding = ui.find((item) => item.slot === "onboarding");
-    assert.ok(onboarding && (await fetch(`${url}${onboarding.url}`)).status === 200);
-    const res = await fetch(`${url}/api/operations/invoke?name=workspace.create`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-madarch-request": "invoke" },
-      body: JSON.stringify({ name: "First Run" }),
-    });
-    assert.equal(res.status, 200);
-    assert.ok(((await (await fetch(`${url}/api/operations`)).json()) as string[]).includes("workspace.update-plugins"));
+    await verifyOnboardingFlow(url);
   } finally {
     child.kill("SIGTERM");
     await new Promise((r) => child.once("exit", r));

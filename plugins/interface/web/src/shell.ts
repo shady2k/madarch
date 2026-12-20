@@ -19,13 +19,9 @@ export const shell = `
   <body>
     <aside class="sidebar">
       <a class="brand" href="#">madarch</a>
-      <nav aria-label="Workspace" id="navigation">
-        <a href="#operations">Operations</a>
-        <a href="#plugins">Plugins</a>
-      </nav>
+      <nav aria-label="Workspace" id="navigation"></nav>
     </aside>
     <div class="workspace-body">
-      <div id="tabs"></div>
       <main id="workspace" aria-live="polite"></main>
     </div>
   </body>

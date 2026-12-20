@@ -1,5 +1,5 @@
 import { useState, type ReactElement, type SyntheticEvent } from "react";
-import type { OnboardingPage } from "@madarch/contract-ui";
+import type { UiComponentContext } from "@madarch/contract-ui";
 import {
   Button,
   ChoiceMenu,
@@ -24,18 +24,18 @@ export interface TemplateSummary {
 interface CardBase {
   readonly busy: boolean;
   readonly onRun: (fn: () => Promise<void>) => void;
-  readonly page: OnboardingPage;
+  readonly context: UiComponentContext;
 }
 
 const CARD_CLS = "record-section rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4";
 
-export function BlankWorkspaceCard({ busy, onRun, page }: CardBase): ReactElement {
+export function BlankWorkspaceCard({ busy, onRun, context }: CardBase): ReactElement {
   const [name, setName] = useState("Моё пространство");
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     onRun(async () => {
-      await page.invoke("workspace.create", { name: name.trim() || "Моё пространство" }, page.signal);
-      page.onReady();
+      await context.invoke("workspace.create", { name: name.trim() || "Моё пространство" }, context.signal);
+      context.reload?.();
     });
   };
   return (
@@ -62,7 +62,12 @@ export function BlankWorkspaceCard({ busy, onRun, page }: CardBase): ReactElemen
   );
 }
 
-function TemplateForm({ templates, busy, onRun, page }: CardBase & { readonly templates: readonly TemplateSummary[] }) {
+function TemplateForm({
+  templates,
+  busy,
+  onRun,
+  context,
+}: CardBase & { readonly templates: readonly TemplateSummary[] }) {
   const [templateId, setTemplateId] = useState(() => templates[0]?.id ?? "");
   const [name, setName] = useState(() => templates[0]?.title ?? "Рабочее пространство");
   const options: ChoiceMenuOption[] = templates.map((t) => ({
@@ -73,8 +78,8 @@ function TemplateForm({ templates, busy, onRun, page }: CardBase & { readonly te
     event.preventDefault();
     onRun(async () => {
       const payload = { name: name.trim() || "Рабочее пространство", template: templateId };
-      await page.invoke("workspace.create", payload, page.signal);
-      page.onReady();
+      await context.invoke("workspace.create", payload, context.signal);
+      context.reload?.();
     });
   };
   return (
@@ -113,7 +118,7 @@ export function TemplateWorkspaceCard(
   );
 }
 
-function WorkspaceButton({ ws, busy, onRun, page }: CardBase & { readonly ws: WorkspaceSummary }): ReactElement {
+function WorkspaceButton({ ws, busy, onRun, context }: CardBase & { readonly ws: WorkspaceSummary }): ReactElement {
   return (
     <Button
       type="button"
@@ -124,8 +129,8 @@ function WorkspaceButton({ ws, busy, onRun, page }: CardBase & { readonly ws: Wo
       disabledReason="Выполняется"
       onClick={() => {
         onRun(async () => {
-          await page.invoke("workspace.open", { workspaceId: ws.id }, page.signal);
-          page.onReady();
+          await context.invoke("workspace.open", { workspaceId: ws.id }, context.signal);
+          context.reload?.();
         });
       }}
     >
@@ -138,7 +143,7 @@ export function ExistingWorkspacesCard({
   workspaces,
   busy,
   onRun,
-  page,
+  context,
 }: CardBase & { readonly workspaces: readonly WorkspaceSummary[] }): ReactElement {
   return (
     <section className={CARD_CLS}>
@@ -147,7 +152,7 @@ export function ExistingWorkspacesCard({
         {!workspaces.length ? (
           <Paragraph className="text-small text-muted">Сохранённых пространств пока нет.</Paragraph>
         ) : (
-          workspaces.map((ws) => <WorkspaceButton key={ws.id} ws={ws} busy={busy} onRun={onRun} page={page} />)
+          workspaces.map((ws) => <WorkspaceButton key={ws.id} ws={ws} busy={busy} onRun={onRun} context={context} />)
         )}
       </Stack>
     </section>

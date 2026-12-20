@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { hashHref, record, text, type RelationPanel, type RelationReference } from "@madarch/contract-ui";
+import { hashHref, record, text, type RelationReference, type UiReactComponentProps } from "@madarch/contract-ui";
 import { BulletList, ListItem, Paragraph, SectionTitle, Stack, Text, TextLink } from "@madarch/ui-primitives";
 
 function reference(value: unknown): RelationReference | undefined {
@@ -49,12 +49,12 @@ function RelationGroup({ label, references }: { readonly label: string; readonly
   );
 }
 
-export default function RelationsView({ panel }: { readonly panel: RelationPanel }): ReactElement {
+export default function RelationsView({ context }: UiReactComponentProps): ReactElement {
   return (
     <aside aria-label="Relations" className="ui-relations-view">
       <Stack gap={3}>
-        <RelationGroup label="Outgoing links" references={panel.outgoing} />
-        <RelationGroup label="Backlinks" references={panel.incoming} />
+        <RelationGroup label="Outgoing links" references={context.props?.outgoing} />
+        <RelationGroup label="Backlinks" references={context.props?.incoming} />
       </Stack>
     </aside>
   );

@@ -14,6 +14,7 @@ import FileCardComponent from "../plugins/ui/file-card/src/browser.tsx";
 import LogViewerComponent from "../plugins/ui/log-viewer/src/browser.tsx";
 import SidebarNavigation from "../plugins/nav/sidebar/src/browser.tsx";
 import HomeView from "../plugins/view/home/src/browser.tsx";
+import OnboardingView from "../plugins/view/onboarding/src/browser.tsx";
 import CollectionView from "../plugins/view/collection/src/browser.tsx";
 import ObjectPageView from "../plugins/view/object-page/src/browser.tsx";
 import RelationsView from "../plugins/view/relations/src/browser.tsx";
@@ -79,8 +80,25 @@ const KIT_PAGE: UiPageDefinition = {
   ],
 };
 
+const HOME_PAGE: UiPageDefinition = {
+  id: "home",
+  defaultRoute: { priority: 1 },
+  nodes: [{ componentId: "view.home", instanceId: "home-main" }],
+};
+
+const ONBOARDING_PAGE: UiPageDefinition = {
+  id: "onboarding",
+  defaultRoute: {
+    priority: 10,
+    when: { operation: "workspace.current", select: "workspace", exists: false },
+  },
+  nodes: [{ componentId: "view.onboarding", instanceId: "onboarding-main" }],
+};
+
 const KIT_SLOTS = [
   { slot: "page.v1", url: "/ui/0.js", pageId: "kit-demo", page: KIT_PAGE },
+  { slot: "page.v1", url: "/ui/0a.js", pageId: "home", page: HOME_PAGE },
+  { slot: "page.v1", url: "/ui/0b.js", pageId: "onboarding", page: ONBOARDING_PAGE },
   { slot: "component.v1", url: "/ui/1.js", componentId: "ui.table", framework: "react", render: TableComponent },
   { slot: "component.v1", url: "/ui/2.js", componentId: "ui.card", framework: "react", render: CardComponent },
   {
@@ -120,45 +138,83 @@ const KIT_SLOTS = [
     framework: "react",
     render: LogViewerComponent,
   },
-  { slot: "navigation", url: "/ui/10.js", framework: "react", render: SidebarNavigation },
-  { slot: "home", url: "/ui/11.js", framework: "react", render: HomeView },
-  { slot: "collection", url: "/ui/12.js", framework: "react", render: CollectionView },
-  { slot: "object", url: "/ui/13.js", framework: "react", render: ObjectPageView },
-  { slot: "relations", url: "/ui/14.js", framework: "react", render: RelationsView },
+  {
+    slot: "component.v1",
+    url: "/ui/10.js",
+    componentId: "nav.sidebar",
+    region: "navigation",
+    framework: "react",
+    render: SidebarNavigation,
+  },
+  { slot: "component.v1", url: "/ui/11.js", componentId: "view.home", framework: "react", render: HomeView },
+  {
+    slot: "component.v1",
+    url: "/ui/12.js",
+    componentId: "view.onboarding",
+    framework: "react",
+    render: OnboardingView,
+  },
+  {
+    slot: "component.v1",
+    url: "/ui/13.js",
+    componentId: "view.collection",
+    framework: "react",
+    render: CollectionView,
+  },
+  { slot: "component.v1", url: "/ui/14.js", componentId: "view.object", framework: "react", render: ObjectPageView },
+  { slot: "component.v1", url: "/ui/15.js", componentId: "view.relations", framework: "react", render: RelationsView },
 ] as const;
 
-void test("renders all 9 composite UI Kit plugins and migrated React views cleanly", async () => {
+const SAMPLE_OPS = [
+  { name: "workspace.current", owner: "workspace", description: "Current" },
+  {
+    name: "docs.list",
+    owner: "docs",
+    description: "Docs",
+    collection: { space: "Docs", label: "Documents", columns: ["title"] },
+  },
+];
+
+const mockInvoke = (op: string) =>
+  Promise.resolve(
+    op === "workspace.current"
+      ? { workspace: null }
+      : op === "workspace.list"
+        ? { workspaces: [] }
+        : op === "marketplace.list"
+          ? { templates: [] }
+          : { items: [{ id: "1", title: "Item One" }] },
+  );
+
+void test("renders composite UI Kit plugins and independent home/onboarding page.v1 cleanly", async () => {
   const slots = loadSlots(KIT_SLOTS);
-  const invoke = () => Promise.resolve({ items: [{ id: "1", title: "Item One" }] });
+  const signal = new AbortController().signal;
   let pageEl: HTMLElement | undefined;
+  let onboardEl: HTMLElement | undefined;
+  let homeEl: HTMLElement | undefined;
+  let navNodes: HTMLElement[] = [];
+  let relEl: HTMLElement | undefined;
   await SharedReact.act(async () => {
-    pageEl = await slots.renderPage("kit-demo", [], invoke, new AbortController().signal);
+    pageEl = await slots.renderPage("kit-demo", [], mockInvoke, signal);
+    onboardEl = await slots.resolveRoutePage([""], SAMPLE_OPS, mockInvoke, signal);
+    homeEl = await slots.resolveRoutePage([""], SAMPLE_OPS, () => Promise.resolve({ workspace: { id: "w1" } }), signal);
+    navNodes = await slots.renderRegion("navigation", SAMPLE_OPS, mockInvoke, signal);
+    const relNode = {
+      componentId: "view.relations",
+      instanceId: "rel-1",
+      props: { outgoing: [{ id: "d1", label: "ADR-1", collection: "docs.list" }], incoming: [] },
+    };
+    relEl = await slots.renderComponent(relNode, SAMPLE_OPS, mockInvoke, signal);
   });
-  assert.ok(pageEl);
+  assert.ok(pageEl && onboardEl && homeEl && relEl);
   assert.match(pageEl.textContent, /Kernel/);
   assert.match(pageEl.textContent, /Alpha detail/);
   assert.match(pageEl.textContent, /src\/index\.ts/);
   assert.match(pageEl.textContent, /Started/);
   assert.ok(pageEl.querySelector("table.ui-table"));
   assert.ok(pageEl.querySelector("nav[aria-label='Breadcrumb']"));
-
-  const ops = [
-    {
-      name: "docs.list",
-      owner: "docs",
-      description: "Docs",
-      collection: { space: "Docs", label: "Documents", columns: ["title"] },
-    },
-  ];
-  let navEl: HTMLElement | undefined;
-  let relEl: HTMLElement | undefined;
-  await SharedReact.act(() => {
-    navEl = slots.views.navigation?.(ops);
-    relEl = slots.views.relations?.({
-      outgoing: [{ id: "d1", label: "ADR-1", collection: "docs.list" }],
-      incoming: [],
-    });
-  });
-  assert.match(navEl?.textContent ?? "", /Documents/);
-  assert.match(relEl?.textContent ?? "", /ADR-1/);
+  assert.equal(onboardEl.dataset.pageId, "onboarding");
+  assert.equal(homeEl.dataset.pageId, "home");
+  assert.match(navNodes[0]?.textContent ?? "", /Documents/);
+  assert.match(relEl.textContent, /ADR-1/);
 });

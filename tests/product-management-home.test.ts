@@ -6,7 +6,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { uiPlugin, type UiContribution, type UiToken } from "../packages/contracts/ui/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
-import { mountReactView } from "../plugins/interface/web/src/react-mount.tsx";
+import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createSidebar, sidebarUi } from "../plugins/nav/sidebar/src/index.ts";
 import { createHome, homeUi } from "../plugins/view/home/src/index.ts";
 import { createCollection, collectionUi } from "../plugins/view/collection/src/index.ts";
@@ -58,21 +58,34 @@ async function fetchUiSlots(port: number, homeSlot?: readonly [UiToken, ReturnTy
 async function renderPmViews(rt: ReturnType<typeof createProductManagementRuntime>) {
   await rt.call("template.apply", { requestId: "apply-home" });
   const descriptors = await rt.describeAll();
+  const signal = new AbortController().signal;
+  const renderBlock = (_format: string, source: string) => {
+    const p = document.createElement("p");
+    p.textContent = source;
+    return p;
+  };
+  const renderComponent = () => Promise.resolve(document.createElement("div"));
+  const invoke = (op: string, input: unknown) => rt.call(op, input);
   let navEl: HTMLElement | undefined;
   let homeEl: HTMLElement | undefined;
   await SharedReact.act(async () => {
-    navEl = mountReactView(SidebarNavigation, { operations: descriptors });
-    homeEl = mountReactView(HomeView, {
-      page: {
-        operations: descriptors,
-        invoke: (op, input) => rt.call(op, input),
-        signal: new AbortController().signal,
-        renderBlock: (_format, source) => {
-          const p = document.createElement("p");
-          p.textContent = source;
-          return p;
-        },
-      },
+    navEl = mountReactComponent(SidebarNavigation, {
+      instanceId: "nav-0",
+      componentId: "nav.sidebar",
+      operations: descriptors,
+      invoke,
+      signal,
+      renderBlock,
+      renderComponent,
+    });
+    homeEl = mountReactComponent(HomeView, {
+      instanceId: "home-main",
+      componentId: "view.home",
+      operations: descriptors,
+      invoke,
+      signal,
+      renderBlock,
+      renderComponent,
     });
     await new Promise((r) => setTimeout(r, 20));
   });
@@ -80,7 +93,7 @@ async function renderPmViews(rt: ReturnType<typeof createProductManagementRuntim
   return { navEl, homeEl };
 }
 
-void test("home plugin renders via UI Kit, is replaceable without editing web, and nav hides Operations/Plugins", async () => {
+void test("home plugin renders via UI Kit, is replaceable as page.v1 without editing web, and nav hides Operations/Plugins", async () => {
   const rt = createProductManagementRuntime(createMemoryGraphStorage(), PRODUCT_MANAGEMENT_PRESET.permissions);
   await rt.kernel.start();
   try {
@@ -92,13 +105,14 @@ void test("home plugin renders via UI Kit, is replaceable without editing web, a
   } finally {
     await rt.kernel.stop();
   }
-  assert.ok((await fetchUiSlots(17841, [homeUi, createHome()])).some((c) => c.slot === "home"));
+  const hasHome = (ui: UiContribution[]) => ui.some((c) => c.slot === "page.v1" && c.pageId === "home");
+  assert.ok(hasHome(await fetchUiSlots(17841, [homeUi, createHome()])));
   const customUi: UiToken = { name: "view.custom-home.v1" };
   const custom = uiPlugin(customUi, {
-    slot: "home",
-    framework: "react",
-    entry: new URL("../plugins/view/home/src/browser.tsx", import.meta.url).pathname,
+    slot: "page.v1",
+    pageId: "home",
+    page: { id: "home", nodes: [] },
   });
-  assert.ok((await fetchUiSlots(17842, [customUi, custom])).some((c) => c.slot === "home"));
-  assert.ok(!(await fetchUiSlots(17843)).some((c) => c.slot === "home"));
+  assert.ok(hasHome(await fetchUiSlots(17842, [customUi, custom])));
+  assert.ok(!hasHome(await fetchUiSlots(17843)));
 });

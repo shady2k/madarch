@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { hashHref, record, type HomePage } from "@madarch/contract-ui";
+import { hashHref, record, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { Metadata, PageHeader, PageTitle, Paragraph, SectionTitle, Stack, TextLink } from "@madarch/ui-primitives";
 
 interface SectionCard {
@@ -36,8 +36,8 @@ function parseSectionItem(item: unknown, vis: ReadonlySet<string> | null, colNam
   return colNames.has(op) ? [{ label, operation: op }] : [];
 }
 
-function resolveSections(page: HomePage, raw: Record<string, unknown> | undefined) {
-  const cols = page.operations.filter((op) => op.collection);
+function resolveSections(ctx: UiComponentContext, raw: Record<string, unknown> | undefined) {
+  const cols = ctx.operations.filter((op) => op.collection);
   const colNames = new Set(cols.map((op) => op.name));
   const vis = parseVisible(raw);
   const list = Array.isArray(raw?.sections) ? raw.sections : [];
@@ -63,23 +63,27 @@ function readHomeMeta(raw: Record<string, unknown> | undefined) {
   };
 }
 
-async function loadHome(page: HomePage): Promise<HomeState> {
-  const hasState = page.operations.some((op) => op.name === "template.state");
-  const raw = hasState
-    ? record(await page.invoke("template.state", {}, page.signal).catch(() => undefined))
-    : undefined;
+async function loadHome(ctx: UiComponentContext): Promise<HomeState> {
+  const hasState = ctx.operations.some((op) => op.name === "template.state");
+  const raw = hasState ? record(await ctx.invoke("template.state", {}, ctx.signal).catch(() => undefined)) : undefined;
   const { title, description } = readHomeMeta(raw);
   const cards = await Promise.all(
-    resolveSections(page, raw).map(async ({ label, operation }) => ({
+    resolveSections(ctx, raw).map(async ({ label, operation }) => ({
       label,
       operation,
-      total: countOf(await page.invoke(operation, {}, page.signal).catch(() => 0)),
+      total: countOf(await ctx.invoke(operation, {}, ctx.signal).catch(() => 0)),
     })),
   );
   return { title, description, cards };
 }
 
-function MarkdownBlock({ text, renderBlock }: { text: string; renderBlock: HomePage["renderBlock"] }): ReactElement {
+function MarkdownBlock({
+  text,
+  renderBlock,
+}: {
+  text: string;
+  renderBlock: UiComponentContext["renderBlock"];
+}): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (ref.current) ref.current.replaceChildren(renderBlock("markdown", text));
@@ -110,23 +114,23 @@ function SectionGrid({ cards }: { readonly cards: readonly SectionCard[] }): Rea
   );
 }
 
-export default function HomeView({ page }: { readonly page: HomePage }): ReactElement {
+export default function HomeView({ context }: UiReactComponentProps): ReactElement {
   const [data, setData] = useState<HomeState | null>(null);
   useEffect(() => {
     let active = true;
-    void loadHome(page).then((next) => {
+    void loadHome(context).then((next) => {
       if (active) setData(next);
     });
     return () => {
       active = false;
     };
-  }, [page]);
+  }, [context]);
   if (!data) return <Paragraph className="text-small text-muted">Загрузка…</Paragraph>;
   return (
     <Stack gap={4} className="ui-home-view">
       <PageHeader>
         <PageTitle>{data.title}</PageTitle>
-        {data.description ? <MarkdownBlock text={data.description} renderBlock={page.renderBlock} /> : null}
+        {data.description ? <MarkdownBlock text={data.description} renderBlock={context.renderBlock} /> : null}
       </PageHeader>
       <SectionGrid cards={data.cards} />
     </Stack>

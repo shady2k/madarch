@@ -22,7 +22,9 @@ void test("serves the browser and publishes kernel health and plugin contracts",
   assert.deepEqual(await (await request("/api/plugins")).json(), [
     { id: "sample", requires: [], provides: ["sample.provider"], status: "active" },
   ]);
-  assert.match(await (await request("/")).text(), /src="\/workspace.js"/);
+  const html = await (await request("/")).text();
+  assert.match(html, /src="\/workspace.js"/);
+  assert.doesNotMatch(html, /#operations|#plugins|id="tabs"/);
   assert.match((await request("/web.js")).headers.get("content-type") ?? "", /javascript/);
 });
 
@@ -57,11 +59,19 @@ void test("makes collection metadata available from a newly configured provider 
   });
 });
 
-void test("serves separately configured slots and omits the disabled renderer", async () => {
+void test("serves separately configured canonical slots and omits the disabled renderer", async () => {
   const entries = (await (await request("/api/ui")).json()) as UiContribution[];
   assert.deepEqual(
-    entries.map(({ slot }) => slot),
-    ["navigation", "collection", "object", "relations", "renderer.v1"],
+    entries.map(({ slot, componentId, pageId }) => `${slot}:${componentId ?? pageId ?? ""}`),
+    [
+      "component.v1:nav.sidebar",
+      "component.v1:view.collection",
+      "page.v1:collection",
+      "component.v1:view.object",
+      "page.v1:object",
+      "component.v1:view.relations",
+      "renderer.v1:",
+    ],
   );
   assert.deepEqual(entries.find(({ slot }) => slot === "renderer.v1")?.formats, ["markdown"]);
   for (const { url } of entries) {
@@ -69,7 +79,7 @@ void test("serves separately configured slots and omits the disabled renderer", 
     assert.equal(module.status, 200);
     assert.match(module.headers.get("content-type") ?? "", /javascript/);
   }
-  assert.equal((await request("/ui/5.js")).status, 404);
+  assert.equal((await request("/ui/7.js")).status, 404);
 });
 
 void test("invoke rejects foreign origins and non-JSON requests", async () => {

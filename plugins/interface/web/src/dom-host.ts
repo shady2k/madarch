@@ -1,5 +1,3 @@
-import { hashHref } from "@madarch/contract-ui";
-
 export function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   content?: string,
@@ -8,12 +6,6 @@ export function element<K extends keyof HTMLElementTagNameMap>(
   const node = document.createElement(tag);
   if (content !== undefined) node.textContent = content;
   if (className) node.className = className;
-  return node;
-}
-
-export function link(label: string, ...path: string[]): HTMLAnchorElement {
-  const node = element("a", label);
-  node.href = hashHref(...path);
   return node;
 }
 

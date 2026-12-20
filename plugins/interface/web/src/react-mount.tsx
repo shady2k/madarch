@@ -7,7 +7,6 @@ import type {
   UiReactComponentProps,
   UiReactPageComponent,
   UiReactPageProps,
-  UiReactView,
 } from "@madarch/contract-ui";
 import { TooltipProvider } from "@madarch/ui-primitives";
 
@@ -28,13 +27,5 @@ export function mountReactPage(
   const Component = render as ComponentType<UiReactPageProps>;
   const root = createRoot(host);
   root.render(createElement(TooltipProvider, null, createElement(Component, { page, renderComponent })));
-  return host;
-}
-
-export function mountReactView<P extends object>(render: UiReactView<P>, props: P): HTMLElement {
-  const host = document.createElement("div");
-  const Component = render as ComponentType<P>;
-  const root = createRoot(host);
-  root.render(createElement(TooltipProvider, null, createElement(Component, props)));
   return host;
 }

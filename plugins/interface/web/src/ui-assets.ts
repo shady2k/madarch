@@ -2,6 +2,8 @@ import type { UiContribution, UiModule } from "@madarch/contract-ui";
 import { PLATFORM_MODULES } from "./platform.ts";
 import { createThemeCssProvider } from "./theme-assets.ts";
 
+type ModuleSource = () => readonly (UiModule | readonly UiModule[] | undefined)[];
+
 export async function bundle(entry: string): Promise<Blob> {
   const { outputs } = await Bun.build({
     entrypoints: [entry],
@@ -16,6 +18,16 @@ export async function bundle(entry: string): Promise<Blob> {
 }
 
 const EMPTY_PAGE_MODULE = "export default undefined;\n";
+
+function flattenModules(read: ModuleSource): UiModule[] {
+  const out: UiModule[] = [];
+  for (const item of read()) {
+    if (!item) continue;
+    if (Array.isArray(item)) out.push(...(item as readonly UiModule[]));
+    else out.push(item as UiModule);
+  }
+  return out;
+}
 
 function addOnce(seen: Set<string>, key: string): boolean {
   if (seen.has(key)) return false;
@@ -34,6 +46,7 @@ function componentContribution(
       slot: module.slot,
       url,
       componentId: module.componentId,
+      ...(module.region ? { region: module.region } : {}),
       ...(module.framework ? { framework: module.framework } : {}),
     },
   ];
@@ -56,15 +69,6 @@ function pageContribution(
   ];
 }
 
-function legacyContribution(
-  module: Exclude<UiModule, { readonly slot: "theme.v1" | "renderer.v1" | "component.v1" | "page.v1" }>,
-  url: string,
-  seen: Set<string>,
-): UiContribution[] {
-  if (!addOnce(seen, module.slot)) return [];
-  return [{ slot: module.slot, url, ...(module.framework ? { framework: module.framework } : {}) }];
-}
-
 function toContribution(module: UiModule, url: string, seen: Set<string>): UiContribution[] {
   if (module.slot === "theme.v1") {
     return addOnce(seen, "theme.v1") ? [{ slot: module.slot, url: "/web.css", themeId: module.themeId }] : [];
@@ -74,14 +78,14 @@ function toContribution(module: UiModule, url: string, seen: Set<string>): UiCon
     return formats.length ? [{ slot: module.slot, url, formats }] : [];
   }
   if (module.slot === "component.v1") return componentContribution(module, url, seen);
-  if (module.slot === "page.v1") return pageContribution(module, url, seen);
-  return legacyContribution(module, url, seen);
+  return pageContribution(module, url, seen);
 }
 
-export function uiAssets(read: () => readonly (UiModule | undefined)[]) {
+export function uiAssets(read: ModuleSource) {
   const cache = new Map<string, Promise<Blob>>();
-  const themeCss = createThemeCssProvider(read);
-  const entries = () => read().flatMap((module, index) => (module ? [{ module, url: `/ui/${String(index)}.js` }] : []));
+  const flatRead = () => flattenModules(read);
+  const themeCss = createThemeCssProvider(flatRead);
+  const entries = () => flatRead().map((module, index) => ({ module, url: `/ui/${String(index)}.js` }));
   return {
     list(): UiContribution[] {
       const seen = new Set<string>();

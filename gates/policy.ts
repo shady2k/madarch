@@ -27,7 +27,7 @@ const [GR, GOP] = ["plugins/data/graph", "plugins/data/graph-operations"];
 const [OP, CLI, WEB] = ["plugins/platform/operations", "plugins/interface/cli", "plugins/interface/web"];
 const UI = "packages/contracts/ui";
 const UI_S =
-  "hashHref,record,route,text,Renderer,HomePage,CollectionPage,ObjectPage,OnboardingPage,RelationPanel,RelationReference,UiDataBinding,UiComponentNode,UiPageDefinition,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiReactView,UiComponentRender,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
+  "hashHref,record,route,text,Renderer,RelationReference,UiDataBinding,UiComponentNode,UiPageRoute,UiPageDefaultRule,UiPageDefinition,UiComponentRegion,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiComponentRender,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
 const [MARKDOWN, RM, RR] = ["plugins/renderer/markdown", "plugins/renderer/mermaid", "plugins/renderer/registry"];
 const K_EX = {
   entry: `${K}/src/bootstrap.ts`,

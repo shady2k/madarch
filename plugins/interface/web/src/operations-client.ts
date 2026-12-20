@@ -1,6 +1,6 @@
 import type { OperationDescriptor } from "@madarch/contract-operations";
 
-export async function json<T>(path: string, init?: RequestInit): Promise<T> {
+async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (!response.ok) throw new Error(`Request failed (${String(response.status)}).`);
   return (await response.json()) as T;
