@@ -3,7 +3,6 @@ const K = "^packages/kernel/src/";
 const E = "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$";
 const API = "packages/plugin-api/src/index\\.ts$";
 const APP = "^apps/madarch/";
-const FS = "^(?:node:)?fs$";
 const NM = "(?:^|.*/)node_modules/";
 const NC = "packages/contracts/network/src/index\\.ts$";
 const own = (p) => `${p}/(?!node_modules/)`;
@@ -157,7 +156,7 @@ module.exports = {
         `^(${own(`plugins/renderer/${n}`)}|${API}|packages/contracts/renderer/src/index\\.ts$${x ? `|${x}` : ""})`,
       ),
     ),
-    err("app-fs-telemetry-only", { path: APP, pathNot: `${APP}src/telemetry\\.ts$` }, { path: FS }),
+    err("app-fs-telemetry-only", { path: APP, pathNot: `${APP}src/telemetry\\.ts$` }, { path: "^(?:node:)?fs$" }),
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
