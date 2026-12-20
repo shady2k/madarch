@@ -94,7 +94,7 @@ void test("app memory graph mode enforces per-permission visibility on graph and
   });
   assert.deepEqual(runApp(["list"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: readOnly }), {
     status: 0,
-    output: ["graph.read", ...GRAPH_READS],
+    output: ["graph.read", "graph.counts", ...GRAPH_READS],
   });
   assert.deepEqual(runApp(["describe", "graph.apply"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: readOnly }), {
     status: 1,
@@ -110,7 +110,10 @@ void test("app memory graph mode runs list, describe, and invoke with explicit h
     permissions: ["graph.read", "graph.apply"],
   });
   const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: full };
-  assert.deepEqual(runApp(["list"], env), { status: 0, output: ["graph.read", "graph.apply", ...GRAPH_READS] });
+  assert.deepEqual(runApp(["list"], env), {
+    status: 0,
+    output: ["graph.read", "graph.counts", "graph.apply", ...GRAPH_READS],
+  });
   const described = runApp(["describe", "graph.read"], env);
   assert.equal(described.status, 0);
   assert.equal((described.output as { name: string }).name, "graph.read");
@@ -175,4 +178,24 @@ void test("app memory graph mode supports explicit dev-workspace template and MA
   const adrs = runApp(["invoke", "adr.list", "{}"], env);
   assert.equal(adrs.status, 0);
   assert.ok((adrs.output as { items: Array<{ id: string }> }).items.some((item) => item.id === "adr-0001"));
+});
+
+void test("graph.counts returns counts only for readable and enabled collections", () => {
+  const access = (permissions: string[]) =>
+    JSON.stringify({
+      principal: { id: "alice" },
+      workspaceId: "madarch-dogfooding",
+      revision: "1",
+      permissions,
+    });
+  const env = { MADARCH_GRAPH: "memory", MADARCH_SEED: "dev-workspace", MADARCH_TEMPLATE: "dev-workspace" };
+  const collections = ["task.list", "adr.list", "requirement.list", "unknown.list", "task.list"];
+  const run = (perms: string[]) =>
+    runApp(["invoke", "graph.counts", JSON.stringify({ collections })], {
+      ...env,
+      MADARCH_HOST_ACCESS: access(perms),
+    });
+  assert.deepEqual(run(["graph.read", "task.read", "requirement.read"]), { status: 0, output: { "task.list": 3 } });
+  assert.deepEqual(run(["graph.read"]), { status: 0, output: {} });
+  assert.equal(run(["task.read"]).status, 1);
 });
