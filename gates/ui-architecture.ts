@@ -1,0 +1,127 @@
+import fs from "node:fs";
+import path from "node:path";
+import ts from "typescript";
+import * as S from "./scan.ts";
+import type { Violation } from "./scan.ts";
+import { isWebOrContractFile, scanWebOrContractFile } from "./ui-web-coupling.ts";
+
+const RAW_CONTROL_TAGS = new Set([
+  "button",
+  "input",
+  "select",
+  "option",
+  "optgroup",
+  "textarea",
+  "label",
+  "form",
+  "details",
+  "summary",
+  "dialog",
+  "progress",
+  "meter",
+]);
+
+const TABLE_TAGS = new Set(["table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col"]);
+
+const DRAWING_TAGS = new Set([
+  "svg",
+  "canvas",
+  "g",
+  "defs",
+  "marker",
+  "mask",
+  "clipPath",
+  "pattern",
+  "linearGradient",
+  "radialGradient",
+  "stop",
+  "path",
+  "rect",
+  "circle",
+  "ellipse",
+  "line",
+  "polyline",
+  "polygon",
+  "use",
+  "symbol",
+]);
+
+const DOM_FACTORIES = new Set(["createElement", "createElementNS"]);
+const DOM_HTML_SINKS = new Set(["innerHTML", "outerHTML", "insertAdjacentHTML"]);
+const RAW_COLOR_RE =
+  /(?:^|[\s:'"`[(])(?:#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?|oklch)\s*\()|\b(?:bg|text|border|ring|fill|stroke)-\[#/;
+
+function isUiPluginFile(rel: string): boolean {
+  if (!/^plugins\/(ui|view|nav)\//.test(rel)) return false;
+  if (/^plugins\/ui\/theme-/.test(rel)) return false;
+  return S.CODE_EXTS.has(path.extname(rel));
+}
+
+function checkJsxTag(tag: ts.JsxTagNameExpression, file: string, sf: ts.SourceFile, out: Violation[]): void {
+  if (!ts.isIdentifier(tag)) return;
+  const name = tag.text;
+  const line = S.lineOf(sf, tag.getStart(sf));
+  if (DRAWING_TAGS.has(name)) {
+    S.add(out, "ui-arch/drawing-element", file, line, `<${name}> forbidden in UI plugins; use renderer`);
+    return;
+  }
+  const allowTable = file.startsWith("plugins/ui/table/");
+  if (RAW_CONTROL_TAGS.has(name) || (!allowTable && TABLE_TAGS.has(name))) {
+    S.add(out, "ui-arch/raw-ui-element", file, line, `<${name}> forbidden; compose @madarch/ui-primitives`);
+  }
+}
+
+function checkJsxAttr(attr: ts.JsxAttribute, file: string, sf: ts.SourceFile, out: Violation[]): void {
+  const name = ts.isIdentifier(attr.name) ? attr.name.text : "";
+  const line = S.lineOf(sf, attr.getStart(sf));
+  if (name === "style") {
+    S.add(out, "ui-arch/inline-style", file, line, "inline style forbidden; use theme tokens");
+    return;
+  }
+  if (name !== "className" || !attr.initializer) return;
+  if (RAW_COLOR_RE.test(attr.initializer.getText(sf))) {
+    S.add(out, "ui-arch/raw-color", file, line, "hardcoded color forbidden; use theme tokens");
+  }
+}
+
+function checkDomCall(node: ts.Node, file: string, sf: ts.SourceFile, out: Violation[]): void {
+  const line = S.lineOf(sf, node.getStart(sf));
+  if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+    const prop = node.expression.name.text;
+    const target = node.expression.expression.getText(sf);
+    if (target === "document" && DOM_FACTORIES.has(prop)) {
+      S.add(out, "ui-arch/no-dom-render", file, line, `document.${prop}() forbidden; use React JSX`);
+    }
+    if (prop === "insertAdjacentHTML") {
+      S.add(out, "ui-arch/no-dom-render", file, line, "insertAdjacentHTML forbidden; use React JSX");
+    }
+    return;
+  }
+  if (ts.isPropertyAccessExpression(node) && DOM_HTML_SINKS.has(node.name.text)) {
+    S.add(out, "ui-arch/no-dom-render", file, line, `${node.name.text} forbidden; use React JSX`);
+  }
+}
+
+function scanUiFile(root: string, file: string, out: Violation[]): void {
+  const sf = S.parseTs(root, file);
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) checkJsxTag(node.tagName, file, sf, out);
+    else if (ts.isJsxAttribute(node)) checkJsxAttr(node, file, sf, out);
+    else checkDomCall(node, file, sf, out);
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+}
+
+export function runUiArchitecture(root: string): Violation[] {
+  const out: Violation[] = [];
+  const domAdapter = "packages/contracts/ui/src/dom.ts";
+  if (fs.existsSync(path.join(root, domAdapter))) {
+    S.add(out, "ui-arch/no-dom-adapter", domAdapter, 1, "dom.ts adapter must be removed");
+  }
+  for (const file of S.walkFiles(root)) {
+    if (isUiPluginFile(file)) scanUiFile(root, file, out);
+    if (isWebOrContractFile(file)) scanWebOrContractFile(root, file, out);
+  }
+  return out;
+}

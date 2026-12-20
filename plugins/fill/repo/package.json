@@ -1,0 +1,15 @@
+{
+  "name": "@madarch/plugin-fill-repo",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-fill": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "repo"
+  }
+}
