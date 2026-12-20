@@ -17,6 +17,7 @@ import { createEntityHost } from "../plugins/entity/host/src/index.ts";
 import { createEntityMilestone } from "../plugins/entity/milestone/src/index.ts";
 import { createEntityPerson } from "../plugins/entity/person/src/index.ts";
 import { createEntityRequirement } from "../plugins/entity/requirement/src/index.ts";
+import { createEntityStatement } from "../plugins/entity/statement/src/index.ts";
 import { createEntityTask } from "../plugins/entity/task/src/index.ts";
 import { createEntityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
@@ -24,6 +25,7 @@ import { PRODUCT_MANAGEMENT_PRESET, createProductManagement } from "../plugins/p
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
 const ALL_PREFIXES = [
+  "statement",
   "task",
   "requirement",
   "use-case",
@@ -68,6 +70,7 @@ const PM_GRANTS = {
 function entityPlugins(opts: { resolveScope: typeof scopeOf; now: () => string }) {
   return [
     createEntityTask(opts),
+    createEntityStatement(opts),
     createEntityRequirement(opts),
     createEntityUseCase(opts),
     createEntityMilestone(opts),
@@ -112,14 +115,14 @@ export function createProductManagementRuntime(
     );
   return { kernel, call, list, describeAll };
 }
-void test("product-management template creates clean workspace with all 15 entities and 0 demo records", async () => {
+void test("product-management template creates clean workspace with all 16 entities and 0 demo records", async () => {
   const rt = createProductManagementRuntime(createMemoryGraphStorage(), PRODUCT_MANAGEMENT_PRESET.permissions);
   await rt.kernel.start();
   try {
     const preset = await rt.call<{ id: string; title: string; sections: Array<{ id: string }> }>("template.describe");
     assert.deepEqual(
       [preset.id, preset.title, preset.sections.length],
-      ["product-management", "Product management", 15],
+      ["product-management", "Product management", 16],
     );
     const applied = await rt.call<{ outcome: string; applied: boolean }>("template.apply", { requestId: "apply-1" });
     assert.deepEqual([applied.outcome, applied.applied], ["committed", true]);

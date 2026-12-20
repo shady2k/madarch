@@ -27,18 +27,9 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
     const dependencies = `${contracts},${runtime}`;
     return [`plugins/entity/${prefix}`, `@madarch/plugin-${prefix}`, symbols, dependencies] as const;
   });
-  const withKind = new Set([
-    "Repository",
-    "Directory",
-    "File",
-    "Module",
-    "Symbol",
-    "Person",
-    "Document",
-    "GlossaryTerm",
-    "Database",
-    "Table",
-  ]);
+  const withKind = new Set(
+    "Repository Directory File Module Symbol Person Document GlossaryTerm Database Table".split(" "),
+  );
   const declared = waveOne.map((name) => {
     const prefix = name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
     const kindSym = withKind.has(name) ? `,${name.slice(0, 1).toLowerCase()}${name.slice(1)}Kind` : "";
@@ -50,7 +41,16 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
       runtime,
     ] as const;
   });
-  return [...existing, ...declared];
+  return [
+    ...existing,
+    ...declared,
+    [
+      "plugins/entity/statement",
+      "@madarch/plugin-statement",
+      "entityStatement,createEntityStatement",
+      `${contracts},${runtime}`,
+    ] as const,
+  ];
 }
 
 export function startPluginSpecs(api: string, co: string, ui: string) {
