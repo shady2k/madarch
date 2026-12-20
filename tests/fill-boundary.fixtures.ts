@@ -118,6 +118,14 @@ const positive = {
   "plugins/entity/file/src/schema.ts":
     'export const schema = { kind: "code.file", keyRelation: { relationType: "code.file-repository" } } as const;',
   "apps/madarch/src/local-bun.ts": 'const Bun = (n: string) => n; export const label = `text-${Bun("ordinary")}`;',
+  "plugins/fill/repo/src/di.ts": `interface Kinds { readonly repository: string }
+    export function makePlugin(options: { readonly kinds: Kinds }) {
+      const kinds = Object.freeze({ ...options.kinds });
+      return { manifest: { id: "fill.di" }, run() {}, produces: Object.freeze([kinds.repository]) };
+    }`,
+  "apps/madarch/src/di.ts": `import { repository } from "../../../plugins/entity/repository/src/index.ts";
+    import { makePlugin } from "../../../plugins/fill/repo/src/di.ts";
+    export const plugin = makePlugin({ kinds: { repository: repository.kind } });`,
 
   "apps/madarch/src/seed.ts":
     'export const seed = (value: { id: string }) => ({ id: `node:${value.id}`, fact: { kind: "node", value } });',

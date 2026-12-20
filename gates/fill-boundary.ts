@@ -13,6 +13,7 @@ type Context = {
   relations: ReadonlySet<string>;
   checker: ts.TypeChecker;
   kinds: ReadonlySet<string>;
+  program: ts.Program;
   report: (node: ts.Node, message: string) => void;
 };
 
@@ -26,7 +27,6 @@ function producesValues(checker: ts.TypeChecker, value: ts.Expression): string[]
     ]),
   ];
 }
-
 function isRawFact(checker: ts.TypeChecker, name: string | undefined, value: ts.Expression): boolean {
   return name === "kind" && knownStrings(checker, value).some((kind) => kind === "node" || kind === "edge");
 }
@@ -44,10 +44,12 @@ function checkProperty(ctx: Context, node: ts.PropertyAssignment | ts.ShorthandP
 function checkProduces(ctx: Context, node: ts.Node, value: ts.Expression): void {
   const kinds = producesValues(ctx.checker, value).filter((kind) => kind !== "*");
   checkKinds(ctx, node, kinds);
-  if ((kinds.length || isProducer(ctx.checker, node.parent)) && !hasOwnerKinds(ctx.checker, ctx.root, value))
+  if (
+    (kinds.length || isProducer(ctx.checker, node.parent)) &&
+    !hasOwnerKinds(ctx.checker, ctx.root, value, new Set(), ctx.program)
+  )
     ctx.report(node, "produces must use public entity metadata");
 }
-
 function isProducer(checker: ts.TypeChecker, node: ts.Node): boolean {
   return ts.isObjectLiteralExpression(node) && !!checker.getTypeAtLocation(node).getProperty("run");
 }
@@ -55,7 +57,7 @@ function isProducer(checker: ts.TypeChecker, node: ts.Node): boolean {
 function checkEntityKind(ctx: Context, node: ts.Node, value: ts.Expression): void {
   const kinds = knownStrings(ctx.checker, value);
   checkKinds(ctx, node, kinds);
-  if (kinds.length && !hasOwnerKinds(ctx.checker, ctx.root, value))
+  if (kinds.length && !hasOwnerKinds(ctx.checker, ctx.root, value, new Set(), ctx.program))
     ctx.report(node, "entityKind must use public entity metadata");
 }
 
@@ -172,7 +174,7 @@ export function runFillBoundary(root: string, files: readonly string[]): Violati
     const report = (node: ts.Node, message: string): void => {
       add(out, "G2/no-foreign-entity-hardcode", file, lineOf(sf, node.getStart(sf)), message);
     };
-    scanFile({ checker, kinds, report, root, relations }, sf, isFillPath(file));
+    scanFile({ checker, kinds, program, report, root, relations }, sf, isFillPath(file));
   }
   return out;
 }
