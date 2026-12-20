@@ -25,7 +25,18 @@ const countLines = (p: string): number => {
   const t = fs.readFileSync(p, "utf8");
   return t.length === 0 ? 0 : t.replace(/\n$/, "").split("\n").length;
 };
-const isPgSql = (f: string): boolean => path.extname(f) === ".sql" && P.packageDirOf(f) === "plugins/postgres";
+const isPgSql = (f: string): boolean => path.extname(f) === ".sql" && P.packageDirOf(f) === "plugins/storage/postgres";
+const isThemeCss = (f: string): boolean =>
+  path.extname(f) === ".css" && P.packageDirOf(f)?.startsWith("plugins/ui/theme-") === true;
+const THEME_FONT_EXTS = new Set([".woff2", ".txt", ".md"]);
+const isThemeFontAsset = (f: string): boolean => {
+  const dir = P.packageDirOf(f);
+  return (
+    dir?.startsWith("plugins/ui/theme-") === true &&
+    f.startsWith(`${dir}/src/fonts/`) &&
+    THEME_FONT_EXTS.has(path.extname(f))
+  );
+};
 function checkKernelFile(file: string, n: number, lim: Limits, out: Violation[]): void {
   const kMax = path.dirname(file) === "packages/kernel/src" ? lim.kernelFileLimits[path.basename(file)] : undefined;
   if (kMax === undefined) S.add(out, "G6/kernel-allowed-files", file, 1, file);
@@ -64,10 +75,16 @@ function checkSizes(root: string, lim: Limits, out: Violation[]): void {
   for (const f of S.walkFiles(root)) recordFileSize(root, f, lim, pkgTot, out);
   checkPackageTotals(pkgTot, lim, out);
 }
+const isAllowedProductFormat = (f: string): boolean =>
+  path.basename(f) === "package.json" ||
+  S.STRICT_EXTS.has(path.extname(f)) ||
+  isPgSql(f) ||
+  isThemeCss(f) ||
+  isThemeFontAsset(f);
+
 function checkProductFormats(root: string, out: Violation[]): void {
   for (const f of S.walkFiles(root)) {
-    if (!PROD_DIR_RE.test(f)) continue;
-    if (path.basename(f) === "package.json" || S.STRICT_EXTS.has(path.extname(f)) || isPgSql(f)) continue;
+    if (!PROD_DIR_RE.test(f) || isAllowedProductFormat(f)) continue;
     S.add(out, "G6/unsupported-format", f, 1, path.extname(f) || path.basename(f));
   }
 }
@@ -79,12 +96,13 @@ function parseDepMap(list: string[]): Map<string, string> {
   }
   return m;
 }
+const wildcardFor = (dir: string): string => (dir.startsWith("plugins/") ? "plugins/*/*" : `${path.dirname(dir)}/*`);
 function allowedFor(file: string, field: string, wl: Record<string, string[]>): Map<string, string> {
   if (file === "package.json")
     return field === "devDependencies" ? parseDepMap(wl.rootDev ?? []) : new Map<string, string>();
   if (field !== "dependencies") return new Map<string, string>();
   const dir = path.dirname(file);
-  const wild = `${path.dirname(dir)}/*`;
+  const wild = wildcardFor(dir);
   const list = Object.hasOwn(wl, dir) ? wl[dir] : Object.hasOwn(wl, wild) ? wl[wild] : [];
   return parseDepMap(list ?? []);
 }

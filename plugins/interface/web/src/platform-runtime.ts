@@ -1,0 +1,21 @@
+import * as React from "react";
+import * as ReactJsxRuntime from "react/jsx-runtime";
+import * as ReactDom from "react-dom";
+import * as ReactDomClient from "react-dom/client";
+import * as ContractUi from "@madarch/contract-ui";
+import * as UiPrimitives from "@madarch/ui-primitives";
+import type { PlatformModule } from "./platform.ts";
+
+/**
+ * Single browser-side module table seeded into `/platform/runtime.js`.
+ * Every UI plugin built with `PLATFORM_MODULES` as `external` resolves against
+ * these exact instances so hooks and Radix portals share one React runtime.
+ */
+export const __modules: Readonly<Record<PlatformModule, unknown>> = {
+  react: React,
+  "react/jsx-runtime": ReactJsxRuntime,
+  "react-dom": ReactDom,
+  "react-dom/client": ReactDomClient,
+  "@madarch/contract-ui": ContractUi,
+  "@madarch/ui-primitives": UiPrimitives,
+};

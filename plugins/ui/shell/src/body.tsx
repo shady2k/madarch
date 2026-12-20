@@ -1,0 +1,80 @@
+import type { ReactElement, ReactNode } from "react";
+import type { UiComponentContext, UiSheetProps, UiSidebarProps } from "@madarch/contract-ui";
+import type { ResolvedShellLabels } from "./labels.ts";
+
+interface ShellBodyProps {
+  readonly context: UiComponentContext;
+  readonly labels: ResolvedShellLabels;
+  readonly selectedSpace: string;
+  readonly currentRoute?: readonly string[];
+  readonly collapsed: boolean;
+  readonly mobileOpen: boolean;
+  readonly onMobileChange: (open: boolean) => void;
+  readonly children?: unknown;
+}
+
+function DesktopNav({ context, labels, selectedSpace, currentRoute, collapsed }: ShellBodyProps): ReactElement {
+  const Sidebar = context.component<UiSidebarProps>("nav.sidebar");
+  return (
+    <aside
+      className="app-nav hidden w-[240px] wide:w-[260px] shrink-0 bg-chrome md:flex"
+      id="app-nav"
+      aria-label={labels.documentNavigation}
+      hidden={collapsed}
+    >
+      <div className="flex min-h-0 h-full w-full flex-col px-[14px] wide:px-[18px]">
+        <nav className="min-h-0 flex-1 overflow-y-auto pb-4 pr-2 [scrollbar-gutter:stable]" aria-label={labels.pages}>
+          <Sidebar selectedSpace={selectedSpace} {...(currentRoute ? { route: currentRoute } : {})} />
+        </nav>
+      </div>
+    </aside>
+  );
+}
+
+function MobileNav({
+  context,
+  labels,
+  selectedSpace,
+  currentRoute,
+  mobileOpen,
+  onMobileChange,
+}: ShellBodyProps): ReactElement {
+  const Sheet = context.component<UiSheetProps>("ui.sheet");
+  const Sidebar = context.component<UiSidebarProps>("nav.sidebar");
+  return (
+    <Sheet
+      open={mobileOpen}
+      onOpenChange={onMobileChange}
+      side="left"
+      title={labels.navigation}
+      closeLabel={labels.closeNavigation}
+      className="w-[260px] bg-chrome"
+    >
+      <nav aria-label={labels.mobileNavigation} className="overflow-y-auto">
+        <Sidebar
+          selectedSpace={selectedSpace}
+          {...(currentRoute ? { route: currentRoute } : {})}
+          onNavigate={() => {
+            onMobileChange(false);
+          }}
+        />
+      </nav>
+    </Sheet>
+  );
+}
+
+export function ShellBody(props: ShellBodyProps): ReactElement {
+  return (
+    <div className="shell-row relative flex min-h-0 flex-1 overflow-hidden">
+      <DesktopNav {...props} />
+      <MobileNav {...props} />
+      <div className="shell-scroll flex-1 overflow-y-auto">
+        <div className="shell-document">
+          <main id="workspace" aria-live="polite">
+            {props.children as ReactNode}
+          </main>
+        </div>
+      </div>
+    </div>
+  );
+}
