@@ -25,16 +25,6 @@ interface OperationsOptions {
   readonly allowRegistration?: boolean;
   readonly providerAvailability?: (workspaceId: string) => (owner: string) => boolean;
 }
-type Discover = NonNullable<OperationContext["describeWorkspaceReads"]>;
-const toContext = (a: A.HostAccess, signal: AbortSignal, describeWorkspaceReads: Discover): OperationContext =>
-  Object.freeze({
-    principal: Object.freeze({ id: a.principal.id }),
-    workspaceId: a.workspaceId,
-    revision: a.revision,
-    opaque: a.opaque,
-    signal,
-    describeWorkspaceReads,
-  });
 async function parseInput(parse: (i: unknown) => unknown, input: unknown, signal: AbortSignal, check: () => void) {
   try {
     return await A.awaitWithSignal(parse(input), signal);
@@ -88,7 +78,7 @@ async function execute(
     check();
     const parsed = await parseInput(entry.parse, input, combined, check);
     check();
-    const context = toContext(access, combined, (names) => (check(), discover(options, state, names, true)));
+    const context = A.toContext(access, combined, (names) => (check(), discover(options, state, names, true)));
     return await invokeHandler(entry, parsed, context, check);
   } finally {
     if (onRevoked) watcher.signal.removeEventListener("abort", onRevoked);

@@ -15,10 +15,12 @@ export interface Subscription {
   readonly topic: string;
 }
 
+export type DeliveryChannel = "events" | "automation";
+
 export interface Delivery {
   readonly event: PlatformEvent;
   readonly subscriptionId: string;
-  readonly channel: string;
+  readonly channel: DeliveryChannel;
   readonly notBefore?: string;
   readonly retryLimit?: number;
 }
@@ -28,11 +30,15 @@ export type DeliveryHandler = (delivery: Delivery, signal: AbortSignal, attempt:
 export interface Queue {
   /** Durably stage a batch. Repeating the same workspace, event and subscription is a no-op. */
   enqueue(deliveries: readonly Delivery[], signal?: AbortSignal): Promise<void>;
-  consume(channel: string, handler: DeliveryHandler): () => void;
+  /** Stage inside the caller's live storage transaction; invalid handles fail closed. */
+  stage(transaction: object, deliveries: readonly Delivery[]): Promise<void>;
+  consume(channel: DeliveryChannel, handler: DeliveryHandler): () => void;
 }
 
 export interface PlatformEvents {
   emit(event: PlatformEvent, signal?: AbortSignal): Promise<void>;
+  /** Use inside the storage transaction that changes domain state. */
+  stage(transaction: object, event: PlatformEvent): Promise<void>;
   /** System registrations only: the host binds the identity to an explicit workspace. */
   subscribe(
     subscription: Subscription,

@@ -1,6 +1,8 @@
 import type { JsonValue, PlatformEvent } from "@madarch/contract-queue";
 import type { RuleAuthority } from "@madarch/contract-operations";
 export interface AutomationRule {
+  /** Persisted definition revision; change it whenever the rule definition changes. */
+  readonly revision: string;
   readonly authority: RuleAuthority;
   readonly permissions: readonly string[];
   readonly trigger: { readonly topic: string } | { readonly cron: string; readonly timeZone: string };

@@ -15,7 +15,7 @@ export const queuePluginSpecs = (API: string, CS: string, CO: string, TO: { type
     [
       CQ,
       "@madarch/contract-queue",
-      "queue,platformEvents,Queue,Delivery,DeliveryHandler,PlatformEvents,PlatformEvent,Subscription,JsonValue",
+      "queue,platformEvents,Queue,Delivery,DeliveryChannel,DeliveryHandler,PlatformEvents,PlatformEvent,Subscription,JsonValue",
       API,
       {},
       TO,

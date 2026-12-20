@@ -79,12 +79,16 @@ function fixtureOperations(changed: EventTarget, allowed: () => boolean): Plugin
   });
 }
 
-const eventAutomation = createAutomation([
-  { authority, permissions: ["write"], trigger: { topic: "updated" }, operation: "fixture.write", retryLimit: 0 },
-]);
+const rule = {
+  revision: "1",
+  authority,
+  permissions: ["write"],
+  trigger: { topic: "updated" },
+  operation: "fixture.write",
+  retryLimit: 0,
+};
 
-function scenario() {
-  const memory = createMemoryQueue();
+function scenario(memory = createMemoryQueue(), definition = rule) {
   const changed = new EventTarget();
   const entered = Promise.withResolvers<undefined>();
   const seen: string[] = [];
@@ -94,7 +98,7 @@ function scenario() {
     plugins: [
       ops,
       createEvents(),
-      eventAutomation,
+      createAutomation([definition]),
       fixture(memory.queue, (id) => {
         seen.push(id);
         entered.resolve(undefined);
@@ -140,5 +144,31 @@ void test("queued work cannot use ambient rights; revocation aborts the explicit
     assert.deepEqual(states, ["denied", "revoked"]);
   } finally {
     await kernel.stop();
+  }
+});
+
+void test("pending jobs cannot adopt a replacement rule's principal, permissions or revision", async () => {
+  for (const replacement of [
+    { ...rule, authority: { ...authority, principalId: "new-worker" } },
+    { ...rule, permissions: ["write", "extra"] },
+    { ...rule, revision: "2" },
+  ]) {
+    const initial = scenario();
+    await initial.kernel.start();
+    try {
+      await initial.kernel.use(platformEvents, (events) => events.emit(event("stale")));
+      await initial.memory.drain();
+    } finally {
+      await initial.kernel.stop();
+    }
+    const next = scenario(initial.memory, replacement);
+    next.allow(true);
+    await next.kernel.start();
+    try {
+      await next.memory.drain();
+      assert.deepEqual(await next.kernel.use(automation, (api) => api.history("alpha")), []);
+    } finally {
+      await next.kernel.stop();
+    }
   }
 });

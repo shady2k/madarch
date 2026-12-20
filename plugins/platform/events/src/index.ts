@@ -1,7 +1,7 @@
 import { platformEvents, queue, type PlatformEvents, type Queue, type Subscription } from "@madarch/contract-queue";
 import type { Disposable, Plugin } from "@madarch/plugin-api";
 
-const channel = "events";
+const channel = "events" as const;
 const key = (workspaceId: string, id: string): string => JSON.stringify([workspaceId, id]);
 type Listener = { subscription: Subscription; handler: Parameters<PlatformEvents["subscribe"]>[1] };
 
@@ -14,16 +14,19 @@ export function createEventService(broker: Queue, onStop?: (stop: Disposable) =>
     await entry.handler(event, signal);
   });
   onStop?.(stop);
+  const deliveriesFor = (event: Parameters<PlatformEvents["emit"]>[0]) => {
+    if (!event.id || !event.workspaceId || !event.topic) throw new Error("Incomplete event identity");
+    const targets = [...listeners.values()].filter(
+      ({ subscription }) => subscription.workspaceId === event.workspaceId && subscription.topic === event.topic,
+    );
+    return targets.map(({ subscription }) => ({ channel, event, subscriptionId: subscription.id }));
+  };
   return {
     emit(event, signal) {
-      if (!event.id || !event.workspaceId || !event.topic) throw new Error("Incomplete event identity");
-      const targets = [...listeners.values()].filter(
-        ({ subscription }) => subscription.workspaceId === event.workspaceId && subscription.topic === event.topic,
-      );
-      return broker.enqueue(
-        targets.map(({ subscription }) => ({ channel, event, subscriptionId: subscription.id })),
-        signal,
-      );
+      return broker.enqueue(deliveriesFor(event), signal);
+    },
+    stage(transaction, event) {
+      return broker.stage(transaction, deliveriesFor(event));
     },
     subscribe(subscription, handler) {
       const { id, workspaceId, topic } = subscription;

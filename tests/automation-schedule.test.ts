@@ -5,6 +5,7 @@ import { createMemoryQueue } from "../plugins/queue/pg-boss/src/index.ts";
 
 void test("a scheduled delivery follows local time across the daylight-saving boundary", async () => {
   const rule = {
+    revision: "1",
     authority: { workspaceId: "alpha", ruleId: "scheduled", principalId: "fixture" },
     permissions: ["read"],
     operation: "fixture.read",

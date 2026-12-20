@@ -4,11 +4,16 @@ import type { AutomationRule } from "./types.ts";
 
 export const runKey = (workspaceId: string, ruleId: string): string => JSON.stringify([workspaceId, ruleId]);
 
+export function ruleBinding(rule: AutomationRule): string {
+  const { ruleId, principalId } = rule.authority;
+  return JSON.stringify([ruleId, rule.revision, principalId, [...new Set(rule.permissions)].sort()]);
+}
+
 export function deliveryFor(rule: AutomationRule, event: PlatformEvent): Delivery {
   return {
     channel: "automation",
     event,
-    subscriptionId: rule.authority.ruleId,
+    subscriptionId: ruleBinding(rule),
     retryLimit: rule.retryLimit ?? 3,
   };
 }
@@ -18,7 +23,7 @@ export function nextOccurrence(rule: AutomationRule, after: Date): Delivery | un
   const { cron, timeZone } = rule.trigger;
   const next = CronExpressionParser.parse(cron, { currentDate: after, tz: timeZone }).next().toDate().toISOString();
   const event = {
-    id: JSON.stringify(["automation.schedule", rule.authority.ruleId, next]),
+    id: JSON.stringify(["automation.schedule", ruleBinding(rule), next]),
     workspaceId: rule.authority.workspaceId,
     topic: "automation.schedule",
     payload: { at: next, timeZone },
@@ -30,7 +35,7 @@ const validRetryLimit = (limit: number) => Number.isSafeInteger(limit) && limit 
 
 function validateRule(rule: AutomationRule): void {
   const { workspaceId, ruleId, principalId } = rule.authority;
-  if (![workspaceId, ruleId, principalId, rule.operation].every(Boolean))
+  if (![workspaceId, ruleId, principalId, rule.revision, rule.operation].every(Boolean))
     throw new Error("Incomplete automation binding");
   if ("cron" in rule.trigger && !rule.trigger.timeZone) throw new Error("Automation schedule requires a time zone");
   if (!validRetryLimit(rule.retryLimit ?? 3)) throw new Error("Invalid automation retry limit");

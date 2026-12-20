@@ -23,8 +23,8 @@ export interface Storage {
   >;
   readonly outbox: {
     initialize(): Promise<void>;
-    stage(tx: StorageTransaction, entry: OutboxEntry): Promise<void>;
-    relay(tx: StorageTransaction, deliver: (payload: string) => Promise<void>): Promise<number>;
+    stage(transaction: object, entries: readonly OutboxEntry[]): Promise<void>;
+    relay(tx: StorageTransaction, deliver: (payloads: readonly string[]) => Promise<void>): Promise<number>;
     /** Broker-owned statements, using the storage pool without wrapping broker-managed transactions. */
     execute(statement: string, params?: readonly unknown[]): ReturnType<StorageTransaction["query"]>;
   };

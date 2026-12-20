@@ -211,8 +211,10 @@ void test("migrate applies once atomically with narrow tx wrapper and rejects ch
   });
 });
 
-void test("app entrypoint starts ready with MADARCH_PG_URL and closes cleanly", () => {
+// The cold Bun process loads the full CLI composition, including renderer modules.
+void test("app entrypoint starts ready with MADARCH_PG_URL and closes cleanly", { timeout: 20000 }, () => {
   const out = execFileSync(process.execPath, ["apps/madarch/src/main.ts", "status"], {
+    timeout: 15000,
     env: { ...process.env, MADARCH_PG_URL: PG_URL },
     encoding: "utf8",
   });

@@ -1,6 +1,9 @@
 import type { Delivery, DeliveryHandler, Queue } from "@madarch/contract-queue";
 import { deliveryKey, validateDelivery } from "./delivery.ts";
 
+const unsupportedStage = (): Promise<never> =>
+  Promise.reject(new Error("Memory queue does not support storage transactions"));
+
 const due = (delivery: Delivery, now: number): boolean => !delivery.notBefore || Date.parse(delivery.notBefore) <= now;
 
 /** @public */
@@ -20,6 +23,7 @@ export function createMemoryQueue() {
       }
       return Promise.resolve();
     },
+    stage: unsupportedStage,
     consume(channel, handler) {
       if (handlers.has(channel)) throw new Error(`Duplicate consumer: ${channel}`);
       handlers.set(channel, handler);

@@ -1,4 +1,4 @@
-import type { OperationScope, Principal } from "@madarch/contract-operations";
+import type { OperationContext, OperationScope, Principal } from "@madarch/contract-operations";
 import type { OperationTable } from "./registry.ts";
 export interface HostAccess {
   readonly principal: Principal;
@@ -95,4 +95,19 @@ export async function awaitWithSignal(value: unknown, signal: AbortSignal): Prom
   } finally {
     signal.removeEventListener("abort", onAbort);
   }
+}
+
+export function toContext(
+  a: HostAccess,
+  signal: AbortSignal,
+  describeWorkspaceReads: NonNullable<OperationContext["describeWorkspaceReads"]>,
+): OperationContext {
+  return Object.freeze({
+    principal: Object.freeze({ id: a.principal.id }),
+    workspaceId: a.workspaceId,
+    revision: a.revision,
+    opaque: a.opaque,
+    signal,
+    describeWorkspaceReads,
+  });
 }

@@ -2,7 +2,7 @@ import type { Automation, AutomationRule, AutomationRun } from "./types.ts";
 import { platformEvents, queue } from "@madarch/contract-queue";
 import { scopedOperations } from "@madarch/contract-operations";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
-import { bindRules, deliveryFor, nextOccurrence, runKey } from "./schedule.ts";
+import { bindRules, deliveryFor, nextOccurrence, ruleBinding, runKey } from "./schedule.ts";
 import { executeRule } from "./execute.ts";
 
 /** @public */
@@ -23,9 +23,12 @@ async function activate(ctx: PluginContext, rules: ReadonlyMap<string, Automatio
     history.push(Object.freeze(run));
     if (history.length > 1000) history.shift();
   };
+  const bindings = new Map(
+    [...rules.values()].map((rule) => [runKey(rule.authority.workspaceId, ruleBinding(rule)), rule]),
+  );
   ctx.effect(() =>
     broker.consume("automation", async (delivery, signal, attempt) => {
-      const rule = rules.get(runKey(delivery.event.workspaceId, delivery.subscriptionId));
+      const rule = bindings.get(runKey(delivery.event.workspaceId, delivery.subscriptionId));
       if (!rule || !matches(rule, delivery.event.topic, delivery.notBefore)) return;
       const next = delivery.notBefore && nextOccurrence(rule, new Date(delivery.notBefore));
       if (next) await broker.enqueue([next], signal);
@@ -34,8 +37,8 @@ async function activate(ctx: PluginContext, rules: ReadonlyMap<string, Automatio
   );
   for (const rule of rules.values()) {
     if ("topic" in rule.trigger) {
-      const { ruleId, workspaceId } = rule.authority;
-      const subscription = { id: `automation:${ruleId}`, workspaceId, topic: rule.trigger.topic };
+      const { workspaceId } = rule.authority;
+      const subscription = { id: `automation:${ruleBinding(rule)}`, workspaceId, topic: rule.trigger.topic };
       ctx.effect(() =>
         events.subscribe(subscription, (event, signal) => broker.enqueue([deliveryFor(rule, event)], signal)),
       );
