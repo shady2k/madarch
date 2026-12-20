@@ -88,6 +88,7 @@
     "@madarch/plugin-fill-db-schema": "workspace:*",
     "@madarch/plugin-fill-agent": "workspace:*",
     "@madarch/plugin-i18n": "workspace:*",
-    "@madarch/plugin-language-switcher": "workspace:*"
+    "@madarch/plugin-language-switcher": "workspace:*",
+    "@madarch/plugin-translation": "workspace:*"
   }
 }

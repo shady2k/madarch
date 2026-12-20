@@ -4,7 +4,6 @@ const E = "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$";
 const API = "packages/plugin-api/src/index\\.ts$";
 const APP = "^apps/madarch/";
 const FS = "^(?:node:)?fs$";
-const TELEMETRY = "plugins/platform/telemetry";
 const NM = "(?:^|.*/)node_modules/";
 const own = (p) => `${p}/(?!node_modules/)`;
 const dag = (n, src, ok) =>
@@ -22,7 +21,10 @@ const platformOperations = (name, builtins) => {
   const extra = builtins ? `|(?:node:)?${builtins}$` : "";
   return b(`plugin-${name}-boundary`, `^${pkg}/`, `^(${own(pkg)}|${API}|${fillAgentOp}${extra})`);
 };
-const runtimeSdk = { path: `^${API}`, dependencyTypesNot: ["type-only"] };
+const sdk = (n, p = `plugins/platform/${n}`) => [
+  b(`plugin-${n}-boundary`, `^${p}/`, `^(${own(p)}|${API})`),
+  err(`plugin-${n}-sdk-type-only`, { path: `^${p}/` }, { path: `^${API}`, dependencyTypesNot: ["type-only"] }),
+];
 module.exports = {
   forbidden: [
     err("no-circular", {}, { circular: true }),
@@ -84,8 +86,8 @@ module.exports = {
       "^plugins/data/graph-operations/",
       `^(${own("plugins/data/graph-operations")}|${API}|packages/contracts/(graph|operations|i18n)/src/index\\.ts$|packages/graph-query/src/index\\.ts$|${NM}zod($|/))`,
     ),
-    b("plugin-telemetry-boundary", `^${TELEMETRY}/`, `^(${own(TELEMETRY)}|${API})`),
-    err("plugin-telemetry-sdk-type-only", { path: `^${TELEMETRY}/` }, runtimeSdk),
+    ...sdk("telemetry"),
+    ...sdk("translation"),
     platformOperations("operations"),
     platformOperations("workspace", "(fs|path)"),
     platformOperations("marketplace", "(fs|path|url)"),
@@ -103,7 +105,7 @@ module.exports = {
     b(
       "plugin-cli-boundary",
       "^plugins/interface/cli/",
-      `^(${own("plugins/interface/cli")}|${API}|packages/contracts/operations/src/index\\.ts$|${NM}commander($|/))`,
+      `^(${own("plugins/interface/cli")}|${API}|${fillAgentOp}|${NM}commander($|/))`,
     ),
     b(
       "plugin-entity-boundary",
@@ -158,7 +160,7 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|telemetry)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|telemetry|translation)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(

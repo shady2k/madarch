@@ -85,6 +85,7 @@
         "@madarch/plugin-task": "workspace:*",
         "@madarch/plugin-telemetry": "workspace:*",
         "@madarch/plugin-theme-default": "workspace:*",
+        "@madarch/plugin-translation": "workspace:*",
         "@madarch/plugin-ui-alert": "workspace:*",
         "@madarch/plugin-ui-badge": "workspace:*",
         "@madarch/plugin-ui-breadcrumb": "workspace:*",
@@ -462,6 +463,12 @@
     },
     "plugins/platform/telemetry": {
       "name": "@madarch/plugin-telemetry",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/platform/translation": {
+      "name": "@madarch/plugin-translation",
       "dependencies": {
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1087,6 +1094,8 @@
     "@madarch/plugin-telemetry": ["@madarch/plugin-telemetry@workspace:plugins/platform/telemetry"],
 
     "@madarch/plugin-theme-default": ["@madarch/plugin-theme-default@workspace:plugins/ui/theme-default"],
+
+    "@madarch/plugin-translation": ["@madarch/plugin-translation@workspace:plugins/platform/translation"],
 
     "@madarch/plugin-ui-alert": ["@madarch/plugin-ui-alert@workspace:plugins/ui/alert"],
 
