@@ -19,6 +19,39 @@ function boot() {
   });
 }
 
+async function verifyIndexedReads(
+  reader: ReturnType<typeof boot>,
+  writer: ReturnType<typeof boot>,
+  scope: { graphId: string; subject: string; revision: string },
+  signal: AbortSignal,
+): Promise<void> {
+  const edgeFact = { kind: "edge", value: { id: "e1", fromId: "n1", toId: "n2", relationType: "links", active: true } };
+  const longKey = "k".repeat(270);
+  const tagged = { kind: "node", value: { id: "n2", entityType: "item", tag: " Alpha ", code: longKey } };
+  await writer.use(graphStorage, (st) =>
+    st.transaction(scope, signal, (tx) =>
+      tx.upsert([
+        { id: "node:raw", fact: { kind: "node", value: "non-object" }, validFrom: "1970-01-01T00:00:00.000Z" },
+      ]),
+    ),
+  );
+  await writer.use(graph, (g) => g.apply(scope, "idx-seed", [edgeFact, tagged], signal));
+  const edges = await reader.use(graph, (g) => g.read(scope, { edgeEndpointId: "n1" }, signal));
+  assert.deepEqual(edges.items, [edgeFact]);
+  const matched = await reader.use(graph, (g) =>
+    g.read(scope, { nodeType: "item", nodeFields: [{ field: "tag", value: "alpha", ignoreCase: true }] }, signal),
+  );
+  assert.deepEqual(matched.items, [tagged]);
+  const fallback = await reader.use(graph, (g) =>
+    g.read(scope, { nodeType: "item", nodeFields: [{ field: "code", value: longKey }] }, signal),
+  );
+  assert.deepEqual(fallback.items, [tagged]);
+  const miss = await reader.use(graph, (g) =>
+    g.read(scope, { nodeType: "item", nodeFields: [{ field: "tag", value: "alpha", ignoreCase: false }] }, signal),
+  );
+  assert.deepEqual(miss.items, []);
+}
+
 void test("cached PostgreSQL graph snapshots follow committed changes from another kernel", async () => {
   const [reader, writer] = [boot(), boot()];
   const scope = { graphId: crypto.randomUUID(), subject: "reader", revision: "1" };
@@ -52,6 +85,7 @@ void test("cached PostgreSQL graph snapshots follow committed changes from anoth
     assert.deepEqual((await read()).items, [fact]);
     assert.deepEqual((await readType("example")).items, [fact]);
     assert.deepEqual((await readType("other")).items, []);
+    await verifyIndexedReads(reader, writer, scope, signal);
   } finally {
     await Promise.all([reader.stop(), writer.stop()]);
   }
