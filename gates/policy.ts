@@ -1,15 +1,7 @@
 import path from "node:path";
 import { AI_APP_INT, aiPluginSpecs } from "./ai-policy.ts";
+import * as E from "./entity-policy.ts";
 import { I18N, appEntrypoint, i18nPluginSpecs } from "./i18n-policy.ts";
-import {
-  DW_S,
-  PM_S,
-  entityPluginSpecs,
-  startPluginSpecs,
-  UI_KIT_APP_INT,
-  uiKitPluginSpecs,
-  WEB_NPM,
-} from "./entity-policy.ts";
 import { FILL_APP_INT, fillPluginSpecs } from "./fill-policy.ts";
 export interface PackagePolicy {
   readonly dir: string;
@@ -51,7 +43,7 @@ const CR_S =
 const [GQ, GOP_NPM] = ["packages/graph-query", { zod: "4.6.7" }];
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
 const [MCP, DW, PM] = ["plugins/interface/mcp", "plugins/preset/dev-workspace", "plugins/preset/product-management"];
-const APP_INT = `plugins/platform/i18n,plugins/ui/language-switcher,${K},${API},${CR},${AI_APP_INT},${PG},${GS},${GM},${GR},${GOP},${OP},${FILL_APP_INT},plugins/platform/telemetry,plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${UI_KIT_APP_INT},plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/view/onboarding,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/open-question,plugins/entity/rule,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${DW},plugins/preset/product-management`;
+const APP_INT = `plugins/platform/i18n,plugins/ui/language-switcher,${K},${API},${CR},${AI_APP_INT},${PG},${GS},${GM},${GR},${GOP},${OP},${FILL_APP_INT},plugins/platform/telemetry,plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${E.UI_KIT_APP_INT},plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/view/onboarding,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/open-question,plugins/entity/rule,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${DW},plugins/preset/product-management`;
 const ER_S =
   "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,countActiveRelations,createRelationOps,filterRelations,Edge,Node,Snapshot";
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
@@ -85,14 +77,14 @@ const SPECS: readonly Spec[] = [
   ...aiPluginSpecs(API, CS, TO),
   ...fillPluginSpecs(API, CO, TO),
   [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
-  [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", `${API},${CO},${UI}`, WEB_NPM],
+  [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", `${API},${CO},${UI}`, E.WEB_NPM],
   [ER, "@madarch/entity-runtime", ER_S, EI],
-  ...entityPluginSpecs(EI, ER),
-  ...startPluginSpecs(API, CO, UI),
+  ...E.entityPluginSpecs(EI, ER),
+  ...E.startPluginSpecs(API, CO, UI),
   [MCP, "@madarch/plugin-mcp", "JsonRpcResponse,McpAdapter,mcp,createMcp", `${API},${CO}`],
-  [DW, "@madarch/plugin-dev-workspace", DW_S, EI],
-  [PM, "@madarch/plugin-product-management", PM_S, EI],
-  ...uiKitPluginSpecs(UI),
+  [DW, "@madarch/plugin-dev-workspace", E.DW_S, EI],
+  [PM, "@madarch/plugin-product-management", E.PM_S, EI],
+  ...E.uiKitPluginSpecs(UI),
   [MARKDOWN, "@madarch/plugin-markdown", "createMarkdown,markdownUi", UI, { dompurify: "3.3.3", marked: "16.4.1" }],
   [RM, "@madarch/plugin-mermaid", "createMermaid,createMermaidUi,mermaidUi", `${API},${CR},${UI}`, RM_NPM],
   ["plugins/renderer/likec4", "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, { likec4: "1.59.4" }],
