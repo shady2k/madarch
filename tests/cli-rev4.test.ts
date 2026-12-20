@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { CLI_PROCESS_TIMEOUT_MS, CLI_TEST_TIMEOUT_MS } from "./cli-timeout.ts";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
 import { runCli } from "../plugins/interface/cli/src/index.ts";
 
@@ -154,11 +155,14 @@ const SAMPLE_PRELOAD = `
 
 void test(
   "executable CLI reports live=true ready=false when mandatory plugin setup throws",
-  { timeout: 20_000 },
+  { timeout: CLI_TEST_TIMEOUT_MS },
   () => {
     withPreload(FAIL_PRELOAD, (file) => {
       const run = (args: string[]) =>
-        spawnSync("bun", ["--preload", file, "apps/madarch/src/main.ts", ...args], { encoding: "utf8" });
+        spawnSync("bun", ["--preload", file, "apps/madarch/src/main.ts", ...args], {
+          encoding: "utf8",
+          timeout: CLI_PROCESS_TIMEOUT_MS,
+        });
       const st = run(["status"]);
       assert.equal(st.status, 0, st.stderr);
       assert.equal(st.stdout.includes("MANDATORY_SETUP_BOOM"), false);
@@ -179,11 +183,14 @@ void test(
 
 void test(
   "executable CLI supports list -> describe -> invoke and valid JSON for string and undefined",
-  { timeout: 20_000 },
+  { timeout: CLI_TEST_TIMEOUT_MS },
   () => {
     withPreload(SAMPLE_PRELOAD, (file) => {
       const run = (args: string[]) =>
-        spawnSync("bun", ["--preload", file, "apps/madarch/src/main.ts", ...args], { encoding: "utf8" });
+        spawnSync("bun", ["--preload", file, "apps/madarch/src/main.ts", ...args], {
+          encoding: "utf8",
+          timeout: CLI_PROCESS_TIMEOUT_MS,
+        });
       const listRes = run(["list"]);
       assert.equal(listRes.status, 0, listRes.stderr);
       const names = JSON.parse(listRes.stdout) as string[];
