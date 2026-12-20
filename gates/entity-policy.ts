@@ -60,6 +60,14 @@ export function startPluginSpecs(api: string, co: string, ui: string) {
     ["plugins/ui/theme-default", "@madarch/plugin-theme-default", "createThemeDefault,themeDefaultUi", ui],
     ["plugins/platform/workspace", "@madarch/plugin-workspace", ws, `${api},${co}`],
     ["plugins/platform/marketplace", "@madarch/plugin-marketplace", mp, `${api},${co}`],
+    [
+      "plugins/platform/translation",
+      "@madarch/plugin-translation",
+      "translation,createTranslation",
+      api,
+      {},
+      { typeOnlyInternal: true },
+    ],
     ["plugins/view/onboarding", "@madarch/plugin-onboarding", "createOnboarding,onboardingUi", ui, { react: "19.3.0" }],
   ] as const;
 }

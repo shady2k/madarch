@@ -88,6 +88,10 @@
     "@madarch/plugin-fill-db-schema": "workspace:*",
     "@madarch/plugin-fill-agent": "workspace:*",
     "@madarch/plugin-i18n": "workspace:*",
+    "@madarch/plugin-language-switcher": "workspace:*",
+    "@madarch/plugin-network": "workspace:*",
+    "@madarch/plugin-translation": "workspace:*",
+    "@madarch/plugin-webhooks": "workspace:*",
     "@madarch/plugin-ui-page-tabs": "workspace:*",
     "@madarch/plugin-ui-disclosure": "workspace:*",
     "@madarch/plugin-ui-dialog": "workspace:*",
@@ -96,7 +100,6 @@
     "@madarch/plugin-ui-diagram-frame": "workspace:*",
     "@madarch/plugin-runs": "workspace:*",
     "@madarch/plugin-logs": "workspace:*",
-    "@madarch/plugin-sources": "workspace:*",
-    "@madarch/plugin-language-switcher": "workspace:*"
+    "@madarch/plugin-sources": "workspace:*"
   }
 }

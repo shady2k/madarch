@@ -4,11 +4,10 @@ const E = "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$";
 const API = "packages/plugin-api/src/index\\.ts$";
 const APP = "^apps/madarch/";
 const FS = "^(?:node:)?fs$";
-const TELEMETRY = "plugins/platform/telemetry";
 const NM = "(?:^|.*/)node_modules/";
+const NC = "packages/contracts/network/src/index\\.ts$";
 const own = (p) => `${p}/(?!node_modules/)`;
-const dag = (n, src, ok) =>
-  err(n, { path: `${K}${src}${E}` }, { path: K, ...(ok ? { pathNot: `${K}${ok}${E}` } : {}) });
+const dag = (n, s, ok) => err(n, { path: `${K}${s}${E}` }, { path: K, ...(ok ? { pathNot: `${K}${ok}${E}` } : {}) });
 const b = (n, from, ok) => err(n, { path: from }, { pathNot: ok });
 const C = "packages/contracts/";
 const fillAgentOp = `${C}operations/src/index\\.ts$`;
@@ -22,7 +21,12 @@ const platformOperations = (name, builtins) => {
   const extra = builtins ? `|(?:node:)?${builtins}$` : "";
   return b(`plugin-${name}-boundary`, `^${pkg}/`, `^(${own(pkg)}|${API}|${fillAgentOp}${extra})`);
 };
-const runtimeSdk = { path: `^${API}`, dependencyTypesNot: ["type-only"] };
+const sdk = (n, p = `plugins/platform/${n}`) => [
+  b(`plugin-${n}-boundary`, `^${p}/`, `^(${own(p)}|${API})`),
+  err(`plugin-${n}-sdk-type-only`, { path: `^${p}/` }, { path: `^${API}`, dependencyTypesNot: ["type-only"] }),
+];
+const netRule = (n, p, bi) =>
+  b(`plugin-${n}-boundary`, `^plugins/${p}/`, `^(${own(`plugins/${p}`)}|${API}|${NC}|(?:node:)?${bi}$)`);
 module.exports = {
   forbidden: [
     err("no-circular", {}, { circular: true }),
@@ -84,8 +88,10 @@ module.exports = {
       "^plugins/data/graph-operations/",
       `^(${own("plugins/data/graph-operations")}|${API}|packages/contracts/(graph|operations|i18n)/src/index\\.ts$|packages/graph-query/src/index\\.ts$|${NM}zod($|/))`,
     ),
-    b("plugin-telemetry-boundary", `^${TELEMETRY}/`, `^(${own(TELEMETRY)}|${API})`),
-    err("plugin-telemetry-sdk-type-only", { path: `^${TELEMETRY}/` }, runtimeSdk),
+    ...sdk("telemetry"),
+    ...sdk("translation"),
+    netRule("network", "platform/network", "(dns|http|https|net)"),
+    netRule("webhooks", "interface/webhooks", "crypto"),
     platformOperations("operations"),
     platformOperations("workspace", "(fs|path)"),
     platformOperations("marketplace", "(fs|path|url)"),
@@ -103,7 +109,7 @@ module.exports = {
     b(
       "plugin-cli-boundary",
       "^plugins/interface/cli/",
-      `^(${own("plugins/interface/cli")}|${API}|packages/contracts/operations/src/index\\.ts$|${NM}commander($|/))`,
+      `^(${own("plugins/interface/cli")}|${API}|${fillAgentOp}|${NM}commander($|/))`,
     ),
     b(
       "plugin-entity-boundary",
@@ -140,26 +146,22 @@ module.exports = {
       "^plugins/renderer/mermaid/",
       `^(${own("plugins/renderer/mermaid")}|${API}|packages/contracts/(renderer|ui)/src/index\\.ts$|${NM}(@happy-dom/global-registrator|dompurify|mermaid)($|/))`,
     ),
-    b(
-      "plugin-likec4-boundary",
-      "^plugins/renderer/likec4/",
-      `^(${own("plugins/renderer/likec4")}|${API}|packages/contracts/renderer/src/index\\.ts$|${NM}likec4($|/))`,
-    ),
-    b(
-      "plugin-archify-boundary",
-      "^plugins/renderer/archify/",
-      `^(${own("plugins/renderer/archify")}|${API}|packages/contracts/renderer/src/index\\.ts$|(?:node:)?(fs|path|os|child_process|url)$)`,
-    ),
-    b(
-      "plugin-renderer-registry-boundary",
-      "^plugins/renderer/registry/",
-      `^(${own("plugins/renderer/registry")}|${API}|packages/contracts/renderer/src/index\\.ts$)`,
+    ...[
+      ["likec4", `${NM}likec4($|/)`],
+      ["archify", "(?:node:)?(fs|path|os|child_process|url)$"],
+      ["registry", ""],
+    ].map(([n, x]) =>
+      b(
+        `plugin-${n === "registry" ? "renderer-registry" : n}-boundary`,
+        `^plugins/renderer/${n}/`,
+        `^(${own(`plugins/renderer/${n}`)}|${API}|packages/contracts/renderer/src/index\\.ts$${x ? `|${x}` : ""})`,
+      ),
     ),
     err("app-fs-telemetry-only", { path: APP, pathNot: `${APP}src/telemetry\\.ts$` }, { path: FS }),
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|telemetry)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|page-tabs|disclosure|dialog|skeleton|definition-list|diagram-frame)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|telemetry|translation|network)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|page-tabs|disclosure|dialog|skeleton|definition-list|diagram-frame)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(

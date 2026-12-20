@@ -63,6 +63,7 @@
         "@madarch/plugin-mermaid": "workspace:*",
         "@madarch/plugin-milestone": "workspace:*",
         "@madarch/plugin-module": "workspace:*",
+        "@madarch/plugin-network": "workspace:*",
         "@madarch/plugin-object-page": "workspace:*",
         "@madarch/plugin-onboarding": "workspace:*",
         "@madarch/plugin-open-question": "workspace:*",
@@ -88,6 +89,7 @@
         "@madarch/plugin-task": "workspace:*",
         "@madarch/plugin-telemetry": "workspace:*",
         "@madarch/plugin-theme-default": "workspace:*",
+        "@madarch/plugin-translation": "workspace:*",
         "@madarch/plugin-ui-alert": "workspace:*",
         "@madarch/plugin-ui-badge": "workspace:*",
         "@madarch/plugin-ui-breadcrumb": "workspace:*",
@@ -116,6 +118,7 @@
         "@madarch/plugin-ui-textarea": "workspace:*",
         "@madarch/plugin-use-case": "workspace:*",
         "@madarch/plugin-web": "workspace:*",
+        "@madarch/plugin-webhooks": "workspace:*",
         "@madarch/plugin-workspace": "workspace:*",
       },
     },
@@ -133,6 +136,12 @@
     },
     "packages/contracts/i18n": {
       "name": "@madarch/contract-i18n",
+    },
+    "packages/contracts/network": {
+      "name": "@madarch/contract-network",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
     },
     "packages/contracts/operations": {
       "name": "@madarch/contract-operations",
@@ -431,6 +440,13 @@
         "tailwindcss": "4.3.3",
       },
     },
+    "plugins/interface/webhooks": {
+      "name": "@madarch/plugin-webhooks",
+      "dependencies": {
+        "@madarch/contract-network": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/nav/sidebar": {
       "name": "@madarch/plugin-sidebar",
       "version": "0.1.0",
@@ -462,6 +478,13 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "plugins/platform/network": {
+      "name": "@madarch/plugin-network",
+      "dependencies": {
+        "@madarch/contract-network": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/platform/operations": {
       "name": "@madarch/plugin-operations",
       "dependencies": {
@@ -471,6 +494,12 @@
     },
     "plugins/platform/telemetry": {
       "name": "@madarch/plugin-telemetry",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/platform/translation": {
+      "name": "@madarch/plugin-translation",
       "dependencies": {
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1044,6 +1073,8 @@
 
     "@madarch/contract-i18n": ["@madarch/contract-i18n@workspace:packages/contracts/i18n"],
 
+    "@madarch/contract-network": ["@madarch/contract-network@workspace:packages/contracts/network"],
+
     "@madarch/contract-operations": ["@madarch/contract-operations@workspace:packages/contracts/operations"],
 
     "@madarch/contract-renderer": ["@madarch/contract-renderer@workspace:packages/contracts/renderer"],
@@ -1130,6 +1161,8 @@
 
     "@madarch/plugin-module": ["@madarch/plugin-module@workspace:plugins/entity/module"],
 
+    "@madarch/plugin-network": ["@madarch/plugin-network@workspace:plugins/platform/network"],
+
     "@madarch/plugin-object-page": ["@madarch/plugin-object-page@workspace:plugins/view/object-page"],
 
     "@madarch/plugin-onboarding": ["@madarch/plugin-onboarding@workspace:plugins/view/onboarding"],
@@ -1179,6 +1212,8 @@
     "@madarch/plugin-telemetry": ["@madarch/plugin-telemetry@workspace:plugins/platform/telemetry"],
 
     "@madarch/plugin-theme-default": ["@madarch/plugin-theme-default@workspace:plugins/ui/theme-default"],
+
+    "@madarch/plugin-translation": ["@madarch/plugin-translation@workspace:plugins/platform/translation"],
 
     "@madarch/plugin-ui-alert": ["@madarch/plugin-ui-alert@workspace:plugins/ui/alert"],
 
@@ -1235,6 +1270,8 @@
     "@madarch/plugin-use-case": ["@madarch/plugin-use-case@workspace:plugins/entity/use-case"],
 
     "@madarch/plugin-web": ["@madarch/plugin-web@workspace:plugins/interface/web"],
+
+    "@madarch/plugin-webhooks": ["@madarch/plugin-webhooks@workspace:plugins/interface/webhooks"],
 
     "@madarch/plugin-workspace": ["@madarch/plugin-workspace@workspace:plugins/platform/workspace"],
 
