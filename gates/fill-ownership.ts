@@ -94,7 +94,7 @@ export function hasOwnerKinds(
   checker: ts.TypeChecker,
   root: string,
   value: ts.Expression,
-  ancestors = new Set<ts.Node>(),
+  ancestors: ReadonlySet<ts.Node> = new Set<ts.Node>(),
   program?: ts.Program,
 ): boolean {
   if (blocked(checker, value, ancestors)) return false;

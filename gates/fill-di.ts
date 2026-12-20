@@ -5,12 +5,18 @@ type Flow = { param: ts.ParameterDeclaration; path: readonly string[] } | { expr
 type CheckKind = (value: ts.Expression, ancestors: ReadonlySet<ts.Node>) => boolean;
 
 function unwrapExpr(node: ts.Expression): ts.Expression {
-  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node))
+  if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node)
+  )
     return unwrapExpr(node.expression);
   return node;
 }
-function isFreezeCall(node: ts.Expression): node is ts.CallExpression {
-  return ts.isCallExpression(node) && node.expression.getText() === "Object.freeze" && !!node.arguments[0];
+function freezeArg(node: ts.Expression): ts.Expression | undefined {
+  if (!ts.isCallExpression(node) || node.expression.getText() !== "Object.freeze") return undefined;
+  return node.arguments[0];
 }
 function flowFromDecl(
   checker: ts.TypeChecker,
@@ -24,7 +30,8 @@ function flowFromDecl(
 function flowFromInner(checker: ts.TypeChecker, inner: ts.Expression, path: readonly string[]): Flow | undefined {
   if (ts.isObjectLiteralExpression(inner)) return flowFromObject(checker, inner, path);
   if (ts.isPropertyAccessExpression(inner)) return flowOf(checker, inner.expression, [inner.name.text, ...path]);
-  if (isFreezeCall(inner)) return flowOf(checker, inner.arguments[0], path);
+  const frozen = freezeArg(inner);
+  if (frozen) return flowOf(checker, frozen, path);
   if (!ts.isIdentifier(inner)) return undefined;
   return flowFromDecl(checker, resolveSymbol(checker, inner)?.valueDeclaration, path);
 }
@@ -33,7 +40,11 @@ function flowOf(checker: ts.TypeChecker, node: ts.Expression, path: readonly str
   if (path.length === 0) return { expr: inner };
   return flowFromInner(checker, inner, path);
 }
-function flowFromObject(checker: ts.TypeChecker, obj: ts.ObjectLiteralExpression, path: readonly string[]): Flow | undefined {
+function flowFromObject(
+  checker: ts.TypeChecker,
+  obj: ts.ObjectLiteralExpression,
+  path: readonly string[],
+): Flow | undefined {
   const [prop, ...rest] = path;
   for (const member of obj.properties) {
     if (ts.isSpreadAssignment(member)) {
@@ -82,10 +93,12 @@ function callSitesOwner(
   let ok = true;
   for (const sf of program.getSourceFiles()) {
     const visit = (node: ts.Node): void => {
-      if (!ok || !ts.isCallExpression(node) || resolveSymbol(checker, node.expression) !== trace.target) return;
-      calls++;
-      const arg = node.arguments[trace.index];
-      if (!callSiteOwner(checker, flow, arg, check, ancestors)) ok = false;
+      if (ok && ts.isCallExpression(node) && resolveSymbol(checker, node.expression) === trace.target) {
+        calls++;
+        const arg = node.arguments[trace.index];
+        if (!callSiteOwner(checker, flow, arg, check, ancestors)) ok = false;
+      }
+      ts.forEachChild(node, visit);
     };
     ts.forEachChild(sf, visit);
   }
