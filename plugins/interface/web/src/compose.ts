@@ -1,18 +1,17 @@
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import {
-  alert,
-  element,
-  type Renderer,
-  type UiComponentContext,
-  type UiComponentNode,
-  type UiComponentRender,
-  type UiFramework,
-  type UiPageDefinition,
-  type UiReactComponent,
-  type UiReactPageComponent,
-  type UiSlots,
+import type {
+  Renderer,
+  UiComponentContext,
+  UiComponentNode,
+  UiComponentRender,
+  UiFramework,
+  UiPageDefinition,
+  UiReactComponent,
+  UiReactPageComponent,
+  UiSlots,
 } from "@madarch/contract-ui";
 import { resolveBinding } from "./binding.ts";
+import { alert, element } from "./dom-host.ts";
 import { mountReactComponent, mountReactPage } from "./react-mount.tsx";
 
 const MAX_COMPOSE_DEPTH = 16;
@@ -28,12 +27,14 @@ export interface PageEntry {
   readonly framework?: UiFramework;
 }
 
-interface ComposeEnv {
+export interface ComposeEnv {
   readonly components: ReadonlyMap<string, ComponentEntry>;
   readonly renderBlock: Renderer;
   readonly operations: readonly OperationDescriptor[];
   readonly invoke: UiComponentContext["invoke"];
   readonly signal: AbortSignal;
+  readonly route?: readonly string[];
+  readonly reload?: () => void;
 }
 
 function wrapAlert(node: UiComponentNode, message: string): HTMLElement {
@@ -83,6 +84,8 @@ function buildContext(
     signal,
     renderBlock: env.renderBlock,
     renderComponent,
+    ...(env.route ? { route: env.route } : {}),
+    ...(env.reload ? { reload: env.reload } : {}),
     ...(resolved.data !== undefined ? { data: resolved.data } : {}),
     ...(node.props !== undefined ? { props: node.props } : {}),
     ...(resolved.children !== undefined ? { children: resolved.children } : {}),
@@ -146,16 +149,17 @@ type DomPageRender = (
 export async function renderPage(entry: PageEntry, env: ComposeEnv): Promise<HTMLElement> {
   const renderChild: UiComponentContext["renderComponent"] = (node, sig) => renderNode(node, env, sig ?? env.signal);
   if (entry.render) {
-    const custom =
-      entry.framework === "react"
+    try {
+      return entry.framework === "react"
         ? mountReactPage(entry.render as UiReactPageComponent, entry.page, renderChild)
         : await (entry.render as DomPageRender)(entry.page, renderChild);
-    custom.dataset.pageId = entry.page.id;
-    return custom;
+    } catch {
+      return alert(`Page failed: ${entry.page.id}`);
+    }
   }
   const container = element("div", undefined, "ui-page");
   container.dataset.pageId = entry.page.id;
-  if (entry.page.title) container.append(element("h1", entry.page.title));
-  container.append(...(await Promise.all(entry.page.nodes.map((node) => renderNode(node, env)))));
+  const rendered = await Promise.all(entry.page.nodes.map((node) => renderNode(node, env, env.signal)));
+  container.append(...rendered);
   return container;
 }

@@ -1,36 +1,11 @@
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
-import type { CollectionPresentation, OperationDescriptor } from "@madarch/contract-operations";
+import type { OperationDescriptor } from "@madarch/contract-operations";
 
-export { alert, element, link, mount, record, route, text } from "./dom.ts";
+export { hashHref, record, route, text } from "./helpers.ts";
 
 type Invoke = (operation: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
 export type Renderer = (format: string, source: string) => HTMLElement;
-export interface HomePage {
-  readonly operations: readonly OperationDescriptor[];
-  readonly invoke: Invoke;
-  readonly signal: AbortSignal;
-  readonly renderBlock: Renderer;
-}
-export interface CollectionPage {
-  readonly operation: string;
-  readonly metadata: CollectionPresentation;
-  readonly invoke: Invoke;
-  readonly signal: AbortSignal;
-}
-export interface ObjectPage extends CollectionPage {
-  readonly id: string;
-  readonly renderBlock: Renderer;
-  readonly relations?: UiSlots["relations"];
-}
-export interface OnboardingPage {
-  readonly invoke: Invoke;
-  readonly signal: AbortSignal;
-  readonly onReady: () => void;
-}
-export interface RelationPanel {
-  readonly outgoing: unknown;
-  readonly incoming: unknown;
-}
+
 /** An authorized edge endpoint. collection is the target list operation name. */
 export interface RelationReference {
   readonly id: string;
@@ -38,12 +13,14 @@ export interface RelationReference {
   readonly label?: string;
   readonly relation?: string;
 }
+
 /** Data binding attached to a component instance inside a composed page. */
 export interface UiDataBinding {
   readonly operation: string;
   readonly input?: unknown;
   readonly select?: string;
 }
+
 /** Declarative node in a page composition tree. Multiple nodes may share componentId with distinct instanceId. */
 export interface UiComponentNode {
   readonly componentId: string;
@@ -52,12 +29,35 @@ export interface UiComponentNode {
   readonly binding?: UiDataBinding;
   readonly children?: readonly UiComponentNode[];
 }
+
+/** Optional hash route pattern matched by a page.v1 declaration. */
+export interface UiPageRoute {
+  readonly prefix: string;
+  readonly arity?: number;
+}
+
+/** Optional condition for selecting a page.v1 on the default empty route. */
+export interface UiPageDefaultRule {
+  readonly priority?: number;
+  readonly when?: {
+    readonly operation: string;
+    readonly input?: unknown;
+    readonly select?: string;
+    readonly exists?: boolean;
+  };
+}
+
 /** Declarative page assembled from an arbitrary list or tree of component instances. */
 export interface UiPageDefinition {
   readonly id: string;
   readonly title?: string;
+  readonly route?: UiPageRoute;
+  readonly defaultRoute?: UiPageDefaultRule;
   readonly nodes: readonly UiComponentNode[];
 }
+
+export type UiComponentRegion = "navigation";
+
 /** Runtime context supplied to each rendered UI component instance. */
 export interface UiComponentContext {
   readonly instanceId: string;
@@ -67,29 +67,30 @@ export interface UiComponentContext {
   readonly signal: AbortSignal;
   readonly renderBlock: Renderer;
   readonly renderComponent: (node: UiComponentNode, signal?: AbortSignal) => Promise<HTMLElement>;
+  readonly route?: readonly string[];
+  readonly reload?: () => void;
   readonly data?: unknown;
   readonly props?: Readonly<Record<string, unknown>>;
   readonly children?: readonly HTMLElement[];
 }
+
 export type UiFramework = "dom" | "react";
+
 export interface UiReactComponentProps {
   readonly context: UiComponentContext;
 }
+
 export type UiReactComponent = (props: UiReactComponentProps) => unknown;
+
 export interface UiReactPageProps {
   readonly page: UiPageDefinition;
   readonly renderComponent: UiComponentContext["renderComponent"];
 }
+
 export type UiReactPageComponent = (props: UiReactPageProps) => unknown;
 export type UiComponentRender = (context: UiComponentContext) => HTMLElement | Promise<HTMLElement>;
+
 export interface UiSlots {
-  readonly home: (page: HomePage) => HTMLElement | Promise<HTMLElement>;
-  readonly navigation: (operations: readonly OperationDescriptor[]) => HTMLElement;
-  readonly tabs: UiSlots["navigation"];
-  readonly collection: (page: CollectionPage) => Promise<HTMLElement>;
-  readonly object: (page: ObjectPage) => Promise<HTMLElement>;
-  readonly relations: (panel: RelationPanel) => HTMLElement;
-  readonly onboarding: (page: OnboardingPage) => Promise<HTMLElement>;
   readonly "renderer.v1": (format: string, source: string, renderBlock: Renderer) => HTMLElement;
   readonly "component.v1": UiComponentRender | UiReactComponent;
   readonly "page.v1":
@@ -100,16 +101,17 @@ export interface UiSlots {
     | UiReactPageComponent;
   readonly "theme.v1": () => string;
 }
-type LegacySlot = "home" | "navigation" | "tabs" | "collection" | "object" | "relations" | "onboarding";
+
 type UiSlot = keyof UiSlots;
+
 export type UiModule =
-  | { [K in LegacySlot]: { readonly slot: K; readonly entry: string } }[LegacySlot]
-  | { readonly slot: "renderer.v1"; readonly entry: string; readonly formats: readonly string[] }
+  | { readonly slot: "renderer.v1"; readonly formats: readonly string[]; readonly entry: string }
   | {
       readonly slot: "component.v1";
-      readonly entry: string;
       readonly componentId: string;
+      readonly entry: string;
       readonly framework?: UiFramework;
+      readonly region?: UiComponentRegion;
     }
   | {
       readonly slot: "page.v1";
@@ -125,19 +127,22 @@ export type UiModule =
       readonly css?: string;
       readonly entry?: string;
     };
-export type UiToken = ServiceToken<UiModule>;
+
+export type UiToken = ServiceToken<UiModule | readonly UiModule[]>;
+
 export interface UiContribution {
   readonly slot: UiSlot;
   readonly url: string;
   readonly formats?: readonly string[];
   readonly componentId?: string;
+  readonly region?: UiComponentRegion;
   readonly pageId?: string;
   readonly page?: UiPageDefinition;
   readonly framework?: UiFramework;
   readonly themeId?: string;
 }
 
-export function uiPlugin(token: UiToken, module: UiModule): Plugin {
+export function uiPlugin(token: UiToken, module: UiModule | readonly UiModule[]): Plugin {
   return {
     manifest: { id: token.name, requires: [], provides: [token.name] },
     setup(context) {

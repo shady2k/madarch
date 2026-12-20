@@ -12,7 +12,7 @@
     "packages/ui-primitives": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
     "packages/contracts/*": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
     "plugins/*/*": {
-      "entry": ["src/index.ts!", "src/browser.ts!", "src/platform-runtime.ts!"],
+      "entry": ["src/index.ts!", "src/browser.ts!", "src/browser.tsx!", "src/platform-runtime.ts!"],
       "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"]
     },
     "apps/madarch": { "entry": ["src/main.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] }

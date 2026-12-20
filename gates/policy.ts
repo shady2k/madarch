@@ -1,5 +1,5 @@
 import path from "node:path";
-import { entityPluginSpecs, startPluginSpecs, WEB_NPM } from "./entity-policy.ts";
+import { entityPluginSpecs, startPluginSpecs, UI_KIT_APP_INT, uiKitPluginSpecs, WEB_NPM } from "./entity-policy.ts";
 import { FILL_APP_INT, fillPluginSpecs } from "./fill-policy.ts";
 export interface PackagePolicy {
   readonly dir: string;
@@ -27,7 +27,7 @@ const [GR, GOP] = ["plugins/data/graph", "plugins/data/graph-operations"];
 const [OP, CLI, WEB] = ["plugins/platform/operations", "plugins/interface/cli", "plugins/interface/web"];
 const UI = "packages/contracts/ui";
 const UI_S =
-  "alert,element,link,mount,record,route,text,Renderer,HomePage,CollectionPage,ObjectPage,OnboardingPage,RelationPanel,RelationReference,UiDataBinding,UiComponentNode,UiPageDefinition,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiComponentRender,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
+  "hashHref,record,route,text,Renderer,RelationReference,UiDataBinding,UiComponentNode,UiPageRoute,UiPageDefaultRule,UiPageDefinition,UiComponentRegion,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiComponentRender,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
 const [MARKDOWN, RM, RR] = ["plugins/renderer/markdown", "plugins/renderer/mermaid", "plugins/renderer/registry"];
 const K_EX = {
   entry: `${K}/src/bootstrap.ts`,
@@ -43,7 +43,7 @@ const [GQ, GOP_NPM] = ["packages/graph-query", { zod: "4.6.7" }];
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
 const RL_NPM = { likec4: "1.59.4" };
 const [MCP, DW, PM] = ["plugins/interface/mcp", "plugins/preset/dev-workspace", "plugins/preset/product-management"];
-const APP_INT = `${K},${API},${CR},${PG},${GS},${GM},${GR},${GOP},${OP},${FILL_APP_INT},plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/view/onboarding,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${DW},plugins/preset/product-management`;
+const APP_INT = `${K},${API},${CR},${PG},${GS},${GM},${GR},${GOP},${OP},${FILL_APP_INT},plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${UI_KIT_APP_INT},plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/view/onboarding,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${DW},plugins/preset/product-management`;
 const ER_S = "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,Edge,Node,Snapshot";
 const DW_S =
   "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";
@@ -84,15 +84,7 @@ const SPECS: readonly Spec[] = [
   [MCP, "@madarch/plugin-mcp", "JsonRpcResponse,McpAdapter,mcp,createMcp", `${API},${CO}`],
   [DW, "@madarch/plugin-dev-workspace", DW_S, EI],
   [PM, "@madarch/plugin-product-management", PM_S, EI],
-  ["plugins/nav/sidebar", "@madarch/plugin-sidebar", "createSidebar,sidebarUi", UI],
-  ["plugins/ui/space-switcher", "@madarch/plugin-space-switcher", "createSpaceSwitcher,spaceSwitcherUi", UI],
-  ["plugins/ui/search", "@madarch/plugin-search", "createSearch,searchUi", UI],
-  ["plugins/ui/tabs", "@madarch/plugin-tabs", "createTabs,tabsUi", UI],
-  ["plugins/ui/provenance-badge", "@madarch/plugin-provenance-badge", "createProvenanceBadge,provenanceBadgeUi", UI],
-  ["plugins/view/home", "@madarch/plugin-home", "createHome,homeUi", UI],
-  ["plugins/view/collection", "@madarch/plugin-collection", "createCollection,collectionUi", UI],
-  ["plugins/view/object-page", "@madarch/plugin-object-page", "createObjectPage,objectPageUi", UI],
-  ["plugins/view/relations", "@madarch/plugin-relations", "createRelations,relationsUi", UI],
+  ...uiKitPluginSpecs(UI),
   [MARKDOWN, "@madarch/plugin-markdown", "createMarkdown,markdownUi", UI, { dompurify: "3.3.3", marked: "16.4.1" }],
   [RM, "@madarch/plugin-mermaid", "createMermaid,createMermaidUi,mermaidUi", `${API},${CR},${UI}`, RM_NPM],
   ["plugins/renderer/likec4", "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, RL_NPM],

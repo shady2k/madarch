@@ -3,7 +3,7 @@ import { record, type UiComponentContext, type UiDataBinding } from "@madarch/co
 
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-function selectPath(value: unknown, path?: string): unknown {
+export function selectPath(value: unknown, path?: string): unknown {
   if (!path) return value;
   let current: unknown = value;
   for (const part of path.split(".")) {

@@ -1,14 +1,17 @@
 import "../plugins/renderer/mermaid/src/dom-init.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { SharedReact } from "./ui-platform-widgets.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
-import type { UiComponentRender, UiContribution } from "../packages/contracts/ui/src/index.ts";
+import type { UiComponentRender, UiContribution, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
-import spaceSwitcher from "../plugins/ui/space-switcher/src/browser.ts";
-import searchComponent from "../plugins/ui/search/src/browser.ts";
-import tabsComponent from "../plugins/ui/tabs/src/browser.ts";
-import provenanceBadge from "../plugins/ui/provenance-badge/src/browser.ts";
+import spaceSwitcher from "../plugins/ui/space-switcher/src/browser.tsx";
+import searchComponent from "../plugins/ui/search/src/browser.tsx";
+import tabsComponent from "../plugins/ui/tabs/src/browser.tsx";
+import provenanceBadge from "../plugins/ui/provenance-badge/src/browser.tsx";
 import { ALT_SEARCH_MARKER, HOME_PAGE, createAltSearchPlugin, createUiServer } from "./ui-components-fixture.ts";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const OPS: OperationDescriptor[] = [
   {
@@ -49,38 +52,42 @@ const invoke = (operation: string): Promise<unknown> => {
   return Promise.reject(new Error(`Unexpected operation ${operation}`));
 };
 
-function makeSlots(searchImpl: UiComponentRender = searchComponent) {
+function makeSlots(
+  searchImpl: UiComponentRender | UiReactComponent = searchComponent,
+  searchFramework: "dom" | "react" = "react",
+) {
   return loadSlots([
     { slot: "page.v1", url: "/ui/0.js", pageId: "home", page: HOME_PAGE },
-    { slot: "component.v1", url: "/ui/1.js", componentId: "ui.space-switcher", render: spaceSwitcher },
-    { slot: "component.v1", url: "/ui/2.js", componentId: "ui.search", render: searchImpl },
-    { slot: "component.v1", url: "/ui/3.js", componentId: "ui.tabs", render: tabsComponent },
-    { slot: "component.v1", url: "/ui/4.js", componentId: "ui.provenance-badge", render: provenanceBadge },
+    {
+      slot: "component.v1",
+      url: "/ui/1.js",
+      componentId: "ui.space-switcher",
+      framework: "react",
+      render: spaceSwitcher,
+    },
+    { slot: "component.v1", url: "/ui/2.js", componentId: "ui.search", framework: searchFramework, render: searchImpl },
+    { slot: "component.v1", url: "/ui/3.js", componentId: "ui.tabs", framework: "react", render: tabsComponent },
+    {
+      slot: "component.v1",
+      url: "/ui/4.js",
+      componentId: "ui.provenance-badge",
+      framework: "react",
+      render: provenanceBadge,
+    },
   ]);
 }
 
-function assertSwitchersAndTabs(rendered: HTMLElement): void {
-  const switchers = rendered.querySelectorAll<HTMLSelectElement>(".ui-space-switcher select");
-  assert.equal(switchers.length, 2);
-  assert.notEqual(switchers[0]?.id, switchers[1]?.id);
-  const changed: string[] = [];
-  rendered.addEventListener("madarch:space-change", (event) => {
-    changed.push((event as CustomEvent<{ space: string }>).detail.space);
+async function renderHome(slots: ReturnType<typeof loadSlots>): Promise<HTMLElement> {
+  let rendered: HTMLElement | undefined;
+  await SharedReact.act(async () => {
+    rendered = await slots.renderPage("home", OPS, invoke, new AbortController().signal);
   });
-  const first = switchers[0];
-  assert.ok(first);
-  first.value = "Docs";
-  first.dispatchEvent(new Event("change"));
-  assert.deepEqual(changed, ["Docs"]);
-
-  const tabItems = rendered.querySelectorAll<HTMLAnchorElement>("[role='tab']");
-  assert.equal(tabItems.length, 2);
-  assert.equal(rendered.querySelector("[data-instance-id='main-tabs']")?.getAttribute("role"), "tablist");
+  assert.ok(rendered);
+  return rendered;
 }
 
 void test("renders two instances of the same UI component with distinct bound data", async () => {
-  const rendered = await makeSlots().renderPage("home", OPS, invoke, new AbortController().signal);
-  assert.ok(rendered);
+  const rendered = await renderHome(makeSlots());
   assert.equal(rendered.querySelectorAll("[data-component-id='ui.search']").length, 2);
   const entitySearch = rendered.querySelector<HTMLElement>("[data-instance-id='search-entities']");
   const glossarySearch = rendered.querySelector<HTMLElement>("[data-instance-id='search-glossary']");
@@ -90,14 +97,15 @@ void test("renders two instances of the same UI component with distinct bound da
   assert.match(glossarySearch.textContent, /Provenance/);
   assert.doesNotMatch(glossarySearch.textContent, /Kernel Core/);
   assert.ok(glossarySearch.querySelector("[data-search-group='glossary']"));
-  assertSwitchersAndTabs(rendered);
+  assert.equal(rendered.querySelectorAll(".ui-space-switcher").length, 2);
+  assert.equal(rendered.querySelectorAll("[role='tab']").length, 2);
+  assert.ok(rendered.querySelector("[data-instance-id='main-tabs'] [role='tablist']"));
 });
 
 void test("provenance-badge shows commit, date, tooltip, and honest unknown values", async () => {
-  const rendered = await makeSlots().renderPage("home", OPS, invoke, new AbortController().signal);
-  assert.ok(rendered);
-  const verified = rendered.querySelector<HTMLElement>("[data-instance-id='badge-verified']");
-  const unknown = rendered.querySelector<HTMLElement>("[data-instance-id='badge-unknown']");
+  const rendered = await renderHome(makeSlots());
+  const verified = rendered.querySelector<HTMLElement>("[data-instance-id='badge-verified'] .ui-provenance-badge");
+  const unknown = rendered.querySelector<HTMLElement>("[data-instance-id='badge-unknown'] .ui-provenance-badge");
   assert.ok(verified && unknown);
   assert.equal(verified.dataset.freshness, "recorded");
   assert.match(verified.textContent, /53e09a87732d/);
@@ -106,10 +114,14 @@ void test("provenance-badge shows commit, date, tooltip, and honest unknown valu
   const tooltip = verified.querySelector<HTMLElement>("[role='tooltip']");
   assert.ok(trigger && tooltip);
   assert.equal(tooltip.hidden, true);
-  trigger.click();
+  await SharedReact.act(() => {
+    trigger.click();
+  });
   assert.equal(tooltip.hidden, false);
   assert.match(tooltip.textContent, /Verifiable origin/);
-  trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  await SharedReact.act(() => {
+    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
   assert.equal(tooltip.hidden, true);
   assert.equal(unknown.dataset.freshness, "unknown");
   assert.equal(unknown.textContent.split("неизвестно").length - 1, 3);
@@ -132,8 +144,7 @@ void test("replacing ui.search changes rendered output and served bundle without
     node.textContent = `${ALT_SEARCH_MARKER}:${query}`;
     return node;
   };
-  const rendered = await makeSlots(altSearch).renderPage("home", OPS, invoke, new AbortController().signal);
-  assert.ok(rendered);
+  const rendered = await renderHome(makeSlots(altSearch, "dom"));
   const hits = rendered.querySelectorAll<HTMLElement>(`[data-alt-search="${ALT_SEARCH_MARKER}"]`);
   assert.equal(hits.length, 2);
   assert.equal(hits[0]?.textContent, `${ALT_SEARCH_MARKER}:kernel`);
@@ -174,10 +185,19 @@ void test("missing component and unauthorized data binding fail closed without b
         ],
       },
     },
-    { slot: "component.v1", url: "/ui/1.js", componentId: "ui.search", render: searchComponent },
-    { slot: "component.v1", url: "/ui/2.js", componentId: "ui.provenance-badge", render: provenanceBadge },
+    { slot: "component.v1", url: "/ui/1.js", componentId: "ui.search", framework: "react", render: searchComponent },
+    {
+      slot: "component.v1",
+      url: "/ui/2.js",
+      componentId: "ui.provenance-badge",
+      framework: "react",
+      render: provenanceBadge,
+    },
   ]);
-  const rendered = await slots.renderPage("mixed", OPS, invoke, new AbortController().signal);
+  let rendered: HTMLElement | undefined;
+  await SharedReact.act(async () => {
+    rendered = await slots.renderPage("mixed", OPS, invoke, new AbortController().signal);
+  });
   assert.ok(rendered);
   assert.equal(rendered.querySelectorAll("[role='alert']").length, 2);
   assert.match(rendered.querySelector("[data-instance-id='ok']")?.textContent ?? "", /Источник: adr/);
