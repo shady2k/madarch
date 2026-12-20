@@ -1,3 +1,4 @@
+import { MigrationChecksumMismatchError } from "../../packages/contracts/storage/src/index.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
@@ -116,7 +117,12 @@ void test("postgresGraphStorage fails startup cleanly on migration checksum mism
     grants: GRANTS,
   });
   try {
-    await assert.rejects(kernel.start(), /Migration checksum mismatch/);
+    await assert.rejects(kernel.start(), (error: unknown) => {
+      assert.ok(error instanceof MigrationChecksumMismatchError);
+      assert.equal(error.code, "MIGRATION_CHECKSUM_MISMATCH");
+      assert.equal(error.migrationId, "graph.v1.schema.1");
+      return true;
+    });
   } finally {
     await kernel.stop();
     await withStorage("madarch_gs_restore", 1, async (svc) => {

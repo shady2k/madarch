@@ -1,22 +1,15 @@
 import path from "node:path";
 import ts from "typescript";
 import { callsProvide } from "./apps-provide.ts";
-import { add, lineOf } from "./scan.ts";
+import { add, lineOf, sdkType } from "./scan.ts";
 import type { Violation } from "./scan.ts";
 
 const RULE = "G2/apps-no-plugin-impl";
-const SDK = "packages/plugin-api/src/index.ts";
 type Boundary = {
   checker: ts.TypeChecker;
   services: ReadonlyMap<ts.Type, string>;
   provide: ts.Symbol | undefined;
 };
-function sdkType(program: ts.Program, root: string, name: string): ts.Symbol | undefined {
-  const file = program.getSourceFile(path.resolve(root, SDK));
-  const checker = program.getTypeChecker();
-  const module = file && checker.getSymbolAtLocation(file);
-  return module && checker.getExportsOfModule(module).find((symbol) => symbol.name === name);
-}
 function callable(checker: ts.TypeChecker, symbol: ts.Symbol, node: ts.Node): boolean {
   return checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(symbol, node)).getCallSignatures().length > 0;
 }

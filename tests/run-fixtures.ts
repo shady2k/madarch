@@ -1,3 +1,4 @@
+import { runTokenBoundaryFixtures } from "./token-boundary.fixtures.ts";
 import { runAppsBoundaryFixtures } from "./apps-boundary.fixtures.ts";
 import { runFillBoundaryFixtures } from "./fill-boundary.fixtures.ts";
 import { runG1ToG4Fixtures } from "./g1-g4.fixtures.ts";
@@ -15,3 +16,4 @@ console.log(
 console.log(`Fill boundary fixtures passed (${String(runFillBoundaryFixtures())} negative files)`);
 
 runAppsBoundaryFixtures();
+runTokenBoundaryFixtures();

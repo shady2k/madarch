@@ -37,7 +37,7 @@ const K_EX = {
 const [TO, ER, EI] = [{ typeOnlyInternal: true }, "packages/entity-runtime", `${API},${CG},${CO}`];
 const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deepseek-ai/cordis": "4.2.1" }];
 const CR_S =
-  "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,GraphDiagramQuery,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer";
+  "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer";
 const PG_NPM = { pg: "8.23.1" };
 const [GQ, GOP_NPM] = ["packages/graph-query", { zod: "4.6.7" }];
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
@@ -57,7 +57,7 @@ const APP_EX = { entry: `${APP}/src/main.ts`, exports: undefined };
 const SPECS: readonly Spec[] = [
   [API, "@madarch/plugin-api", API_S, ""],
   [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
-  [CS, "@madarch/contract-storage", "storage,Storage", API, {}, TO],
+  [CS, "@madarch/contract-storage", "storage,Storage,MigrationChecksumMismatchError", API, {}, TO],
   [CG, "@madarch/contract-graph", CG_S, API, {}, TO],
   [CO, "@madarch/contract-operations", OP_S, API, {}, TO],
   [CR, "@madarch/contract-renderer", CR_S, API, {}, TO],
@@ -88,7 +88,7 @@ const SPECS: readonly Spec[] = [
   [MARKDOWN, "@madarch/plugin-markdown", "createMarkdown,markdownUi", UI, { dompurify: "3.3.3", marked: "16.4.1" }],
   [RM, "@madarch/plugin-mermaid", "createMermaid,createMermaidUi,mermaidUi", `${API},${CR},${UI}`, RM_NPM],
   ["plugins/renderer/likec4", "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, RL_NPM],
-  ["plugins/renderer/archify", "@madarch/plugin-archify", "createArchify", `${API},${CR},${CO}`, {}],
+  ["plugins/renderer/archify", "@madarch/plugin-archify", "createArchify", `${API},${CR}`, {}],
   [RR, "@madarch/plugin-renderer-registry", "createRendererRegistryPlugin", `${API},${CR}`, {}],
   [APP, "@madarch/app", "", APP_INT, {}, APP_EX],
 ];

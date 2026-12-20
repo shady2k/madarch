@@ -149,7 +149,7 @@ module.exports = {
     b(
       "plugin-archify-boundary",
       "^plugins/renderer/archify/",
-      `^(${own("plugins/renderer/archify")}|${API}|packages/contracts/(renderer|operations)/src/index\\.ts$|(?:node:)?(fs|path|os|child_process|url)$)`,
+      `^(${own("plugins/renderer/archify")}|${API}|packages/contracts/renderer/src/index\\.ts$|(?:node:)?(fs|path|os|child_process|url)$)`,
     ),
     b(
       "plugin-renderer-registry-boundary",

@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import type { Storage } from "@madarch/contract-storage";
+import { MigrationChecksumMismatchError, type Storage } from "@madarch/contract-storage";
 import { abortError, attachAbort, connectClient, makeTx, type StorageTx } from "./client.ts";
 
 type TxResult<T> =
@@ -148,7 +148,7 @@ async function applyMigration(
   ]);
   const current = existing.rows[0];
   if (current) {
-    if (current.checksum !== checksum) throw new Error(`Migration checksum mismatch: ${id}`);
+    if (current.checksum !== checksum) throw new MigrationChecksumMismatchError(id);
     return;
   }
   await work(tx);

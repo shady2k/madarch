@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { runG1G2 } from "./g1-g2.ts";
 import { runG3G4 } from "./g3-g4.ts";
+import { checkTokenBoundary } from "./token-boundary.ts";
 import { checkSuppressions } from "./g5.ts";
 import { runG6 } from "./g6.ts";
 import { runUiArchitecture } from "./ui-architecture.ts";
@@ -21,6 +22,7 @@ function resolveBaseRef(root: string, explicit?: string): string | undefined {
 }
 export const runAllGates = (root: string, base?: string): Violation[] => [
   ...runG1G2(root),
+  ...checkTokenBoundary(root),
   ...runG3G4(root),
   ...checkSuppressions(root),
   ...runUiArchitecture(root),

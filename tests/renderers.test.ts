@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
-import type { OperationProvider } from "../packages/contracts/operations/src/index.ts";
 import {
   renderer,
   type ErdDocument,
   type GraphEdgeData,
   type GraphNodeData,
 } from "../packages/contracts/renderer/src/index.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createArchify } from "../plugins/renderer/archify/src/index.ts";
 import { createLikeC4 } from "../plugins/renderer/likec4/src/index.ts";
@@ -55,43 +57,10 @@ function makeHost() {
     workspaceId: "w1",
     revision: "r1",
     opaque: {},
-    permissions: ["graph.read"],
+    permissions: ["graph.read", "graph.apply"],
     signal: new AbortController().signal,
   };
   return { current: () => access, subscribe: () => () => {} };
-}
-
-function makeGraphPlugin(): Plugin {
-  const token: ServiceToken<{ read: () => Promise<{ items: readonly unknown[] }> }> = { name: "graph.v1" };
-  return {
-    manifest: { id: "mock-graph", requires: [], provides: [token.name] },
-    setup(ctx) {
-      ctx.provide(token, { read: () => Promise.resolve({ items: [...NODES, ...EDGES] }) });
-    },
-  };
-}
-
-function makeGraphOpsProvider(): { plugin: Plugin; token: ServiceToken<OperationProvider> } {
-  const token: ServiceToken<OperationProvider> = { name: "provider.graph.v1" };
-  const plugin: Plugin = {
-    manifest: { id: "graph-ops", requires: [], provides: [token.name] },
-    setup(ctx) {
-      ctx.provide(token, {
-        owner: "graph",
-        prefix: "graph",
-        operations: [
-          {
-            name: "graph.read",
-            description: "Read graph snapshot",
-            permission: "graph.read",
-            inputSchema: { parse: (input: unknown) => input },
-            handler: () => Promise.resolve({ nodes: NODES, edges: EDGES }),
-          },
-        ],
-      });
-    },
-  };
-  return { plugin, token };
 }
 
 function makeRendererKernel(plugins: readonly Plugin[]) {
@@ -149,15 +118,17 @@ void test("likec4 plugin layouts raw DSL, graph nodes with self-edge warning, an
   }
 });
 
-void test("archify plugin renders architecture and ERD via upstream vendor/archify and reads graph.v1", async () => {
-  const kernel = makeRendererKernel([makeGraphPlugin(), createArchify()]);
+void test("archify plugin renders architecture and ERD via upstream vendor/archify from supplied data", async () => {
+  const kernel = makeRendererKernel([createArchify()]);
   await kernel.start();
   try {
     const reg = await getRegistry(kernel);
     const arch = await reg.render({
       format: "archify",
       surface: "card",
-      graph: { graphId: "g1", subject: "u1", revision: "r1", title: "System Graph" },
+      nodes: NODES,
+      edges: EDGES,
+      title: "System Graph",
     });
     assert.equal(arch.status, "ok");
     assert.ok(arch.html?.includes("<svg"));
@@ -172,24 +143,69 @@ void test("archify plugin renders architecture and ERD via upstream vendor/archi
   }
 });
 
-void test("archify plugin reads graph over operations.v1 without pg or direct plugin imports", async () => {
-  const provider = makeGraphOpsProvider();
-  const ops = createOperations({
-    host: makeHost(),
-    providers: [{ token: provider.token, owner: "graph", prefix: "graph" }],
-  });
-  const kernel = makeRendererKernel([provider.plugin, ops, createArchify()]);
+function makeGraphRendererKernel() {
+  return makeRendererKernel([
+    createMemoryGraphStorage(),
+    createGraph(),
+    createGraphOperations({
+      resolveScope: (context) => ({
+        graphId: context.workspaceId,
+        subject: context.principal.id,
+        revision: context.revision,
+      }),
+      onAccessChange: () => () => {},
+    }),
+    createOperations({
+      host: makeHost(),
+      providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
+    }),
+    createArchify(),
+  ]);
+}
+
+async function seedGraph(kernel: ReturnType<typeof makeGraphRendererKernel>): Promise<void> {
+  const facts = [
+    ...NODES.map((node) => ({
+      kind: "node",
+      value: { id: node.id, kind: node.kind, title: node.label },
+    })),
+    { kind: "edge", value: { id: "api-db", fromId: "api", toId: "db", relationType: "reads" } },
+  ];
+  const changes = facts.map((fact) => ({
+    kind: "support",
+    value: { id: fact.value.id, fact, validFrom: "2026-01-01T00:00:00Z" },
+  }));
+  const outcome = await kernel.use(operations, (ops) => ops.invoke("graph.apply", { requestId: "seed", changes }));
+  assert.deepEqual(outcome, { outcome: "committed" });
+}
+
+void test("renders persisted graph nodes and relations returned by the scoped graph.show operation", async () => {
+  const kernel = makeGraphRendererKernel();
   await kernel.start();
   try {
-    assert.deepEqual(await kernel.use(operations, (o) => o.list()), ["graph.read"]);
+    await seedGraph(kernel);
+    const result = await kernel.use(operations, (ops) =>
+      ops.invoke("graph.show", { id: "api", depth: 1, include: [] }),
+    );
+    const { traversal } = result as {
+      traversal: {
+        nodes: { id: string; type: string; title: string }[];
+        edges: { fromId: string; toId: string; relationType: string }[];
+      };
+    };
+    const nodes = traversal.nodes.map(({ id, type, title }) => ({ id, kind: type, label: title }));
+    const edges = traversal.edges.map(({ fromId, toId, relationType }) => ({
+      from: fromId,
+      to: toId,
+      label: relationType,
+    }));
+    assert.deepEqual(nodes, NODES);
+    assert.deepEqual(edges, EDGES);
     const reg = await getRegistry(kernel);
-    const res = await reg.render({
-      format: "archify",
-      graph: { graphId: "g1", subject: "u1", revision: "r1", operationName: "graph.read" },
-    });
+    const res = await reg.render({ format: "archify", nodes, edges });
     assert.equal(res.status, "ok");
     assert.ok(res.svg?.includes("<svg"));
-    assert.ok(res.html?.includes("Primary DB"));
+    for (const label of ["API Gateway", "Primary DB", "reads"]) assert.ok(res.html?.includes(label));
   } finally {
     await kernel.stop();
   }

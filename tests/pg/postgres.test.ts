@@ -1,3 +1,4 @@
+import { MigrationChecksumMismatchError } from "../../packages/contracts/storage/src/index.ts";
 import { execFileSync } from "node:child_process";
 import net from "node:net";
 import { test } from "node:test";
@@ -196,7 +197,12 @@ void test("migrate applies once atomically with narrow tx wrapper and rejects ch
     assert.equal(runs, 1);
     await assert.rejects(
       svc.migrate(migId, "sha256:tampered", () => Promise.resolve()),
-      /Migration checksum mismatch/,
+      (error: unknown) => {
+        assert.ok(error instanceof MigrationChecksumMismatchError);
+        assert.equal(error.code, "MIGRATION_CHECKSUM_MISMATCH");
+        assert.equal(error.migrationId, migId);
+        return true;
+      },
     );
     await svc.transaction(NO_ABORT(), async (tx) => {
       await tx.query(`DROP TABLE ${tbl}`);
