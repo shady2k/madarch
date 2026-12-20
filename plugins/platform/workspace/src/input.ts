@@ -1,3 +1,5 @@
+import { normalizeContentLanguage, parseOptionalContentLanguage } from "./language.ts";
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const optStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
@@ -23,8 +25,15 @@ export function parseCreate(input: unknown) {
   if (!name) throw new Error("Invalid name");
   const id = optStr(input.id);
   const template = optStr(input.template);
+  const contentLanguage = parseOptionalContentLanguage(input.contentLanguage);
   const plugins = parseStringList(input.plugins, "plugins");
-  return { name, ...(id ? { id } : {}), ...(template ? { template } : {}), ...(plugins ? { plugins } : {}) };
+  return {
+    name,
+    ...(id ? { id } : {}),
+    ...(template ? { template } : {}),
+    ...(contentLanguage ? { contentLanguage } : {}),
+    ...(plugins ? { plugins } : {}),
+  };
 }
 
 export function parseOpen(input: unknown): { readonly workspaceId: string } {
@@ -39,4 +48,10 @@ export function parseUpdatePlugins(input: unknown) {
   const disable = parseStringList(input.disable, "disable");
   const template = optStr(input.template);
   return { ...(enable ? { enable } : {}), ...(disable ? { disable } : {}), ...(template ? { template } : {}) };
+}
+
+export function parseUpdateSettings(input: unknown): { readonly contentLanguage: string } {
+  if (!isRecord(input)) throw new Error("Expected object");
+  if (Object.keys(input).some((key) => key !== "contentLanguage")) throw new Error("Unexpected settings field");
+  return { contentLanguage: normalizeContentLanguage(input.contentLanguage) };
 }

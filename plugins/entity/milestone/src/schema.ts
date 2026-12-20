@@ -6,6 +6,9 @@ export const schema = {
   menu: "Milestones",
   titleField: "name",
   fields: {
+    identifier: {
+      type: "text",
+    },
     name: {
       type: "text",
     },
@@ -22,7 +25,7 @@ export const schema = {
       nullable: true,
     },
   },
-  key: ["name"],
+  key: ["identifier"],
   relations: {
     out: ["work-executor", "parent", "blocks", "hasPart", "work.depends-on"],
     in: [
