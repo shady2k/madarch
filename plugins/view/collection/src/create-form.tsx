@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import type {
   UiAlertProps,
@@ -31,7 +32,7 @@ function useLoadedSchema(context: UiComponentContext, prefix: string, md: Readon
         if (active) setSchema(parseEntitySchema(prefix, res, md));
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "Failed to load schema.");
+        if (active) setError(err instanceof Error ? err.message : t("schema-load-failed"));
       });
     return () => {
       active = false;
@@ -65,7 +66,7 @@ function useCreateDraft(
       })
       .catch((err: unknown) => {
         setSaving(false);
-        setSubmitError(err instanceof Error ? err.message : "Failed to create record.");
+        setSubmitError(err instanceof Error ? err.message : t("create-failed"));
       });
   };
   return { draft, setDraft, saving, submitError, handleSubmit };
@@ -93,6 +94,7 @@ function CreateFormFields({ context, schema, draft, saving, onField, onSubmit, o
             {field.required ? `${field.name} *` : field.name}
             <FieldControl
               context={context}
+              prefix={schema.prefix}
               field={field}
               value={draft[field.name] ?? ""}
               onChange={(next) => {
@@ -102,11 +104,11 @@ function CreateFormFields({ context, schema, draft, saving, onField, onSubmit, o
           </FieldLabel>
         ))}
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="default" size="default" disabled={saving} disabledReason="Сохранение…">
-            {saving ? "Сохранение…" : "Сохранить"}
+          <Button type="submit" variant="default" size="default" disabled={saving} disabledReason={t("saving")}>
+            {saving ? t("saving") : t("save")}
           </Button>
           <Button type="button" variant="outline" size="default" onClick={onCancel}>
-            Отмена
+            {t("cancel")}
           </Button>
         </div>
       </div>
@@ -153,12 +155,15 @@ export function CreateEntityForm(props: CreateFormProps): ReactElement {
         ? {
             componentId: "ui.card",
             instanceId: `collection-create-${props.prefix}`,
-            props: { title: `Создать: ${props.label}`, content: <CreateEntityFormInner {...props} schema={schema} /> },
+            props: {
+              title: t("create-label", { label: props.label }),
+              content: <CreateEntityFormInner {...props} schema={schema} />,
+            },
           }
         : null,
     [props, schema],
   );
   if (schemaError) return <ErrorBox context={props.context} message={schemaError} />;
-  if (!node) return <p className="m-0 text-small text-muted">Загрузка формы…</p>;
+  if (!node) return <p className="m-0 text-small text-muted">{t("loading-form")}</p>;
   return <SlotHost context={props.context} node={node} />;
 }

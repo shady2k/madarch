@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useEffect, useRef, type ReactElement } from "react";
 import { cn, record, type UiReactComponentProps } from "@madarch/contract-ui";
 
@@ -53,10 +54,10 @@ function TocSidebar({ toc }: { readonly toc: readonly TocItem[] }): ReactElement
   if (!toc.length) return null;
   return (
     <aside
-      aria-label="Table of contents"
+      aria-label={t("table-of-contents")}
       className="hidden wide:order-last wide:block wide:sticky wide:top-4 wide:max-h-[calc(100dvh-10rem)] wide:overflow-y-auto"
     >
-      <h3 className="mb-2 mt-0 text-small font-semibold uppercase tracking-wide text-muted">On this page</h3>
+      <h3 className="mb-2 mt-0 text-small font-semibold uppercase tracking-wide text-muted">{t("on-this-page")}</h3>
       <ul className="m-0 list-none p-0">
         {toc.map((item) => (
           <li key={item.id}>

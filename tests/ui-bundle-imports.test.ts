@@ -79,10 +79,16 @@ void test("all bundled UI modules, web.js, and platform assets use only mapped b
     const list = (await (await fetch(`${base}/api/ui`)).json()) as UiContribution[];
     const jsPaths = [
       "/web.js",
+      "/localization.js",
       "/platform/runtime.js",
       ...Object.values(PLATFORM_IMPORT_MAP),
       ...list.filter((item) => item.slot !== "theme").map((item) => item.url),
     ];
+    const loader = await (await fetch(`${base}/workspace.js`)).text();
+    assert.match(loader, /bootLocalization/);
+    const locales = await fetch(`${base}/api/locales`);
+    assert.equal(locales.status, 200);
+    assert.deepEqual(await locales.json(), {});
     assert.ok(jsPaths.length > 10, "expected full workspace UI contributions");
     for (const urlPath of jsPaths) await assertCleanBundle(base, urlPath);
   } finally {

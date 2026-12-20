@@ -1,3 +1,5 @@
+import { enumLabel } from "@madarch/contract-i18n";
+import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import { text, type UiAlertProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { ObjectEditForm } from "./edit-form.tsx";
@@ -25,7 +27,10 @@ interface BodyProps {
 function readViewMeta(target: ResolvedObject, detail: Detail, loaded: LoadedObject) {
   const skip = detail.entityField ? [] : [detail.outgoingField, detail.incomingField];
   const title = text(detail.titleField ? (loaded.entity[detail.titleField] ?? target.id) : target.id);
-  const status = typeof loaded.entity.status === "string" ? loaded.entity.status : undefined;
+  const status =
+    typeof loaded.entity.status === "string"
+      ? enumLabel(target.prefix, target.metadata.locales, loaded.entity.status)
+      : undefined;
   const outgoing = detail.outgoingField ? loaded.response[detail.outgoingField] : undefined;
   const incoming = detail.incomingField ? loaded.response[detail.incomingField] : undefined;
   return { skip, title, status, outgoing, incoming };
@@ -86,6 +91,7 @@ function ObjectBody(props: BodyProps): ReactElement {
       <EntityOverviewCard
         context={props.context}
         entity={props.loaded.entity}
+        status={meta.status}
         outgoing={meta.outgoing}
         incoming={meta.incoming}
       />
@@ -144,7 +150,7 @@ export default function ObjectPageView({ context }: UiReactComponentProps): Reac
     const Alert = context.component<UiAlertProps>("ui.alert");
     return <Alert variant="problem">{error}</Alert>;
   }
-  if (!target || !detail || !loaded) return <p className="m-0 text-small text-muted">Loading…</p>;
+  if (!target || !detail || !loaded) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
   return (
     <ObjectBody
       context={context}

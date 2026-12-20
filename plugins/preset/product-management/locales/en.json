@@ -1,0 +1,23 @@
+{
+  "description": "Workspace for managing product tasks, requirements, use cases, milestones, architecture decisions, diagrams, components, glossary terms, people, documents, environments, deployments and hosts.",
+  "idempotently-apply-the-product-management-template-without-demo-records": "Idempotently apply the product-management template without demo records",
+  "read-the-applied-workspace-template-state-and-settings": "Read the applied workspace template state and settings",
+  "return-the-declarative-product-management-template-definition": "Return the declarative product-management template definition",
+  "section-adr": "ADRs",
+  "section-component": "Components",
+  "section-deployment": "Deployments",
+  "section-diagram": "Diagrams",
+  "section-document": "Documents",
+  "section-environment": "Environments",
+  "section-glossary-term": "Glossary",
+  "section-host": "Hosts",
+  "section-milestone": "Milestones",
+  "section-open-question": "Open Questions",
+  "section-person": "People",
+  "section-requirement": "Requirements",
+  "section-rule": "Architectural Rules",
+  "section-task": "Tasks",
+  "section-use-case": "Use cases",
+  "title": "Product management",
+  "update-workspace-template-settings-while-preserving-existing-records-and-applied-state": "Update workspace template settings while preserving existing records and applied state"
+}

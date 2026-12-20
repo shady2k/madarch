@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useState, type ReactElement } from "react";
 import {
   cn,
@@ -71,7 +72,7 @@ export default function MasterDetailComponent({ context }: UiReactComponentProps
   const [selectedId, setSelectedId] = useState(() => items[0]?.id ?? "");
   const active = items.find((item) => item.id === selectedId) ?? items[0];
 
-  if (!items.length) return <p className="m-0 text-small text-muted">No items available.</p>;
+  if (!items.length) return <p className="m-0 text-small text-muted">{t("no-items-available")}</p>;
   return (
     <div className="ui-master-detail grid grid-cols-1 gap-4 md:grid-cols-[minmax(14rem,1fr)_2fr]">
       <div className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] p-2">
@@ -91,7 +92,7 @@ export default function MasterDetailComponent({ context }: UiReactComponentProps
         {active ? (
           <div className="flex flex-col gap-2">
             <h2 className="m-0 text-section font-semibold text-ink">{active.title}</h2>
-            <p className="m-0 text-small text-secondary">{active.detail ?? "No details."}</p>
+            <p className="m-0 text-small text-secondary">{active.detail ?? t("no-details")}</p>
           </div>
         ) : null}
       </section>

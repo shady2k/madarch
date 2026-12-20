@@ -1,10 +1,11 @@
+import { t } from "./messages.ts";
 import { useState, type ReactElement } from "react";
 import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
-import { UNKNOWN, extractProvenance, lookupGlossaryTerm, shortCommit } from "./provenance.ts";
+import { extractProvenance, lookupGlossaryTerm, shortCommit } from "./provenance.ts";
 
 function useGlossaryState(ctx: UiComponentContext, term: string, initialDef?: string) {
   const [open, setOpen] = useState(false);
-  const [definition, setDefinition] = useState(initialDef || UNKNOWN);
+  const [definition, setDefinition] = useState(initialDef);
   const [loaded, setLoaded] = useState(Boolean(initialDef));
   const glossaryOp = typeof ctx.props?.glossaryOperation === "string" ? ctx.props.glossaryOperation : undefined;
 
@@ -16,7 +17,7 @@ function useGlossaryState(ctx: UiComponentContext, term: string, initialDef?: st
       setDefinition(def);
     });
   };
-  return { open, definition, show };
+  return { open, definition: definition || t("unknown"), show };
 }
 
 function makeGlossaryHandlers(open: boolean, show: (next: boolean) => void) {
@@ -80,6 +81,10 @@ function GlossaryControl({
   );
 }
 
+function provenanceLabel(value: string): string {
+  return value || t("unknown");
+}
+
 export default function ProvenanceBadgeComponent({ context }: UiReactComponentProps): ReactElement {
   const info = extractProvenance(context);
   const Badge = context.component<UiBadgeProps>("ui.badge");
@@ -91,14 +96,20 @@ export default function ProvenanceBadgeComponent({ context }: UiReactComponentPr
       data-verified-at={info.verifiedAt}
     >
       <div className="flex flex-wrap items-center gap-1">
-        <Badge variant="outline" className="ui-provenance-chip" title={info.source}>
-          <span>Источник: {info.source}</span>
+        <Badge variant="outline" className="ui-provenance-chip" title={provenanceLabel(info.source)}>
+          <span>
+            {t("source")} {provenanceLabel(info.source)}
+          </span>
         </Badge>
-        <Badge variant="outline" className="ui-provenance-chip" title={info.commit}>
-          <span>Коммит: {shortCommit(info.commit)}</span>
+        <Badge variant="outline" className="ui-provenance-chip" title={provenanceLabel(info.commit)}>
+          <span>
+            {t("commit")} {provenanceLabel(shortCommit(info.commit))}
+          </span>
         </Badge>
-        <Badge variant="outline" className="ui-provenance-chip" title={info.verifiedAt}>
-          <span>Проверено: {info.verifiedAt}</span>
+        <Badge variant="outline" className="ui-provenance-chip" title={provenanceLabel(info.verifiedAt)}>
+          <span>
+            {t("verified")} {provenanceLabel(info.verifiedAt)}
+          </span>
         </Badge>
       </div>
       {info.term ? (

@@ -8,6 +8,8 @@ import { mountWorkspaceRoot } from "../plugins/interface/web/src/react-mount.tsx
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { workspaceLoaderScript } from "../plugins/interface/web/src/workspace-loader.ts";
 import { ActivePageView } from "../plugins/interface/web/src/workspace-page.tsx";
+import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
+import { localization } from "../packages/contracts/i18n/src/index.ts";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
@@ -119,7 +121,7 @@ void test("ui.shell renders mobile drawer through replaceable ui.sheet provider"
   assert.equal(sheet.getAttribute("data-open"), "false");
 });
 
-void test("root React render failure falls back to Интерфейс недоступен via error boundary", async () => {
+void test("root React render failure falls back to Interface unavailable via error boundary", async () => {
   const BrokenRoot: UiReactComponent = () => {
     throw new Error("boom in root render");
   };
@@ -148,7 +150,7 @@ void test("root React render failure falls back to Интерфейс недос
   }
   const app = document.querySelector("#app");
   assert.ok(app);
-  assert.match(app.textContent, /Интерфейс недоступен/);
+  assert.match(app.textContent, /Interface unavailable/);
   assert.equal(app.querySelector(".ui-unavailable")?.getAttribute("data-diagnostic"), "boom in root render");
   assert.equal(app.querySelector("aside"), null);
 });
@@ -160,9 +162,13 @@ void test("workspace.js uses dynamic import() so root module evaluation failures
   assert.match(script, /boot\(\[\], rootId, msg\)/);
 });
 
-void test("ui.shell localizes visible labels and screen-reader names when html lang switches to ru", async () => {
-  const prevLang = document.documentElement.lang;
-  document.documentElement.lang = "ru";
+void test("ui.shell localizes visible labels and screen-reader names when the language switches to ru", async () => {
+  await bootLocalization({});
+  const runtime = localization();
+  assert.ok(runtime);
+  const prevLang = runtime.language();
+  runtime.select("ru");
+  assert.equal(document.documentElement.lang, "ru");
   try {
     const slots = makeSlots();
     const invoke = () => Promise.resolve({ items: [] });
@@ -178,15 +184,13 @@ void test("ui.shell localizes visible labels and screen-reader names when html l
     assert.ok(el);
     assert.equal(el.querySelector("[data-testid='phone-menu']")?.getAttribute("aria-label"), "Открыть навигацию");
     assert.equal(el.querySelector("[data-testid='reload']")?.getAttribute("aria-label"), "Обновить");
-    assert.equal(
-      el.querySelector("[data-testid='theme-toggle']")?.getAttribute("aria-label"),
-      "Переключить цветовую тему",
-    );
+    const themeToggle = el.querySelector("[data-testid='theme-toggle']");
+    assert.equal(themeToggle?.getAttribute("aria-label"), "Переключить цветовую тему");
     assert.equal(el.querySelector("[data-testid='search-toggle']")?.getAttribute("aria-label"), "Поиск");
     assert.equal(el.querySelector("aside#app-nav")?.getAttribute("aria-label"), "Навигация по документам");
     assert.match(el.querySelector(".shell-product-switcher")?.textContent ?? "", /Все пространства/);
   } finally {
-    document.documentElement.lang = prevLang;
+    runtime.select(prevLang);
   }
 });
 

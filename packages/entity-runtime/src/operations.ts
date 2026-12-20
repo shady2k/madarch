@@ -72,16 +72,15 @@ const get =
 export function operationsFor(rt: Runtime, s: S.EntitySchema, qs: Readonly<Record<string, EntityQuery>>) {
   const d1 = { operation: `${s.prefix}.get`, idField: "id", inputField: "id", entityField: "entity" };
   const detail = { ...d1, titleField: "title", outgoingField: "outgoing", incomingField: "incoming" };
-  const collection = { space: "Entities", label: s.menu, columns: [s.titleField], detail };
-  const schemaOp: OperationSpec = {
-    name: `${s.prefix}.schema`,
-    description: `Describe ${s.prefix}`,
-    permission: `${s.prefix}.read`,
-    entityKind: s.kind,
-    mode: "read",
-    inputSchema: { parse: (r) => S.record(r ?? {}) },
-    handler: () => Promise.resolve(S.schemaView(s)),
+  const collection = {
+    space: s.locales?.en?.space ?? "Entities",
+    label: s.menu,
+    columns: [s.titleField],
+    detail,
+    ...(s.locales ? { locales: s.locales } : {}),
   };
+  const describe = () => Promise.resolve(S.schemaView(s));
+  const schemaOp = { ...op(rt, s, "schema", "read", describe), description: `Describe ${s.prefix}`, handler: describe };
   const rel = (on: boolean) =>
     op(rt, s, on ? "relation.link" : "relation.unlink", "write", (i, _a, c) => relationOpHandler(rt, s, on)(i, c));
   const extra = Object.entries(qs).map(([n, q]) => full(rt, s, n, (i, sn) => q(sn, S.string(i["id"]))));

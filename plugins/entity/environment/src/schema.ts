@@ -1,9 +1,11 @@
+import { locales, t } from "./messages.ts";
 export const schema = {
   prefix: "environment",
   catalogId: "local.deployment-environment",
   kind: "ops.environment",
-  title: "Environment",
-  menu: "Environments",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
   titleField: "name",
   fields: {
     name: {

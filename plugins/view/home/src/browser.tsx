@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { enumLabel, translateDefault } from "@madarch/contract-i18n";
+import { t } from "./messages.ts";
+import { useEffect, useState, type ReactElement } from "react";
 import {
   hashHref,
   record,
   type UiComponentContext,
-  type UiComponentNode,
   type UiPageHeaderProps,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
@@ -20,31 +21,32 @@ type HomeState = {
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const listOf = (raw: unknown): readonly Record<string, unknown>[] => {
   const items: unknown = record(raw)?.items ?? raw;
-  if (!Array.isArray(items)) return [];
-  return items.flatMap((x) => {
-    const r = record(x);
-    return r ? [r] : [];
-  });
+  return Array.isArray(items) ? items.map(record).filter((item) => item !== undefined) : [];
 };
-const metaField = (raw: Record<string, unknown> | undefined, key: string, fb: string) =>
-  str(record(raw?.state)?.[key]) ?? str(record(raw?.preset)?.[key]) ?? fb;
-const toItems = (raw: unknown, op: string): readonly RowItem[] =>
+function metaField(raw: Record<string, unknown> | undefined, key: string, fallback: string): string {
+  const preset = record(raw?.preset);
+  return translateDefault(preset?.presentation, key, str(record(raw?.state)?.[key]) ?? str(preset?.[key]) ?? fallback);
+}
+function displayValue(context: UiComponentContext, operation: string, value: string): string {
+  const descriptor = context.operations.find(({ name }) => name === operation);
+  return descriptor ? enumLabel(descriptor.owner, descriptor.collection?.locales, value) : value;
+}
+const toItems = (context: UiComponentContext, raw: unknown, op: string): readonly RowItem[] =>
   listOf(raw).flatMap((r) => {
     const [id, label] = [str(r.id), str(r.title) ?? str(r.name) ?? str(r.question)];
     if (!id || !label) return [];
     const badge = str(r.status) ?? str(r.priority);
-    return [{ label, href: hashHref("collection", op, id), ...(badge ? { badge } : {}) }];
+    return [
+      { label, href: hashHref("collection", op, id), ...(badge ? { badge: displayValue(context, op, badge) } : {}) },
+    ];
   });
 function pickMilestone(raw: unknown): Milestone | undefined {
   const first = listOf(raw)[0];
   if (!first) return undefined;
   const [id, name] = [str(first.id), str(first.name) ?? str(first.title)];
   if (!id || !name) return undefined;
-  const ms: { id: string; name: string; status?: string; criterion?: string } = { id, name };
   const [status, criterion] = [str(first.status), str(first.criterion)];
-  if (status) ms.status = status;
-  if (criterion) ms.criterion = criterion;
-  return ms;
+  return { id, name, ...(status ? { status } : {}), ...(criterion ? { criterion } : {}) };
 }
 async function invokeOpt(ctx: UiComponentContext, op: string, input: Record<string, unknown>) {
   return ctx.operations.some((o) => o.name === op)
@@ -62,60 +64,42 @@ async function loadHome(ctx: UiComponentContext): Promise<HomeState> {
   const raw = record(rawState);
   const milestone = pickMilestone(activeMs) ?? pickMilestone(anyMs);
   return {
-    title: metaField(raw, "title", "Рабочее пространство"),
+    title: metaField(raw, "title", t("workspace")),
     description: metaField(raw, "description", ""),
     ...(milestone ? { milestone } : {}),
-    questions: toItems(qRaw, "open-question.list"),
-    tasks: toItems(tRaw, "task.list"),
+    questions: toItems(ctx, qRaw, "open-question.list"),
+    tasks: toItems(ctx, tRaw, "task.list"),
   };
 }
-function CardSlot({
-  context,
-  node,
-}: {
-  readonly context: UiComponentContext;
-  readonly node: UiComponentNode;
-}): ReactElement {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let active = true;
-    void context.renderComponent(node, context.signal).then((el) => {
-      if (active && ref.current) ref.current.replaceChildren(el);
-    });
-    return () => {
-      active = false;
-    };
-  }, [context, node]);
-  return <div ref={ref} />;
-}
-function listCard(id: string, title: string, op: string, items: readonly RowItem[], empty: string): UiComponentNode {
-  return {
-    componentId: "ui.card",
-    instanceId: id,
-    props: { title, path: ["collection", op], badge: String(items.length), items, emptyMessage: empty },
-  };
-}
-function buildHomeNodes(state: HomeState): readonly UiComponentNode[] {
-  const m = state.milestone;
-  const msCard: UiComponentNode[] = m
-    ? [
-        {
-          componentId: "ui.card",
-          instanceId: "home-milestone",
-          props: {
-            title: `Веха: ${m.name}`,
-            path: ["collection", "milestone.list", m.id],
-            ...(m.status ? { badge: m.status } : {}),
-            ...(m.criterion ? { description: m.criterion } : {}),
-          },
-        },
-      ]
-    : [];
-  return [
-    ...msCard,
-    listCard("home-questions", "Открытые вопросы", "open-question.list", state.questions, "Нет открытых вопросов."),
-    listCard("home-tasks", "Задачи", "task.list", state.tasks, "Задач пока нет."),
-  ];
+function HomeCards({ context, state }: { context: UiComponentContext; state: HomeState }): ReactElement {
+  const Card = context.component("ui.card");
+  const { milestone, questions, tasks } = state;
+  return (
+    <div className="flex flex-col gap-3">
+      {milestone ? (
+        <Card
+          title={t("milestone-name", { name: milestone.name })}
+          path={["collection", "milestone.list", milestone.id]}
+          badge={milestone.status ? displayValue(context, "milestone.list", milestone.status) : undefined}
+          description={milestone.criterion}
+        />
+      ) : null}
+      <Card
+        title={t("open-questions")}
+        path={["collection", "open-question.list"]}
+        badge={String(questions.length)}
+        items={questions}
+        emptyMessage={t("no-open-questions")}
+      />
+      <Card
+        title={t("tasks")}
+        path={["collection", "task.list"]}
+        badge={String(tasks.length)}
+        items={tasks}
+        emptyMessage={t("no-tasks-yet")}
+      />
+    </div>
+  );
 }
 export default function HomeView({ context }: UiReactComponentProps): ReactElement {
   const [state, setState] = useState<HomeState | null>(null);
@@ -128,17 +112,12 @@ export default function HomeView({ context }: UiReactComponentProps): ReactEleme
       active = false;
     };
   }, [context]);
-  const nodes = useMemo(() => (state ? buildHomeNodes(state) : []), [state]);
-  if (!state) return <p className="m-0 text-small text-muted">Загрузка…</p>;
+  if (!state) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <div className="ui-home-view flex flex-col gap-4">
       <PageHeader title={state.title} {...(state.description ? { description: state.description } : {})} />
-      <div className="flex flex-col gap-3">
-        {nodes.map((node) => (
-          <CardSlot key={node.instanceId} context={context} node={node} />
-        ))}
-      </div>
+      <HomeCards context={context} state={state} />
     </div>
   );
 }

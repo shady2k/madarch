@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import type { OperationProvider } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
 
@@ -48,21 +49,21 @@ export const productManagement: ServiceToken<OperationProvider> = {
 };
 
 const ENTITY_SPECS: readonly (readonly [ProductEntityType, string])[] = [
-  ["task", "Задачи"],
-  ["requirement", "Требования"],
-  ["use-case", "Сценарии использования"],
-  ["milestone", "Вехи"],
-  ["adr", "Архитектурные решения"],
-  ["open-question", "Открытые вопросы"],
-  ["rule", "Архитектурные правила"],
-  ["diagram", "Диаграммы"],
-  ["component", "Компоненты"],
-  ["glossary-term", "Глоссарий"],
-  ["person", "Люди"],
-  ["document", "Документы"],
-  ["environment", "Окружения"],
-  ["deployment", "Развёртывания"],
-  ["host", "Хосты"],
+  ["task", t("section-task")],
+  ["requirement", t("section-requirement")],
+  ["use-case", t("section-use-case")],
+  ["milestone", t("section-milestone")],
+  ["adr", t("section-adr")],
+  ["open-question", t("section-open-question")],
+  ["rule", t("section-rule")],
+  ["diagram", t("section-diagram")],
+  ["component", t("section-component")],
+  ["glossary-term", t("section-glossary-term")],
+  ["person", t("section-person")],
+  ["document", t("section-document")],
+  ["environment", t("section-environment")],
+  ["deployment", t("section-deployment")],
+  ["host", t("section-host")],
 ];
 
 const ENTITIES: readonly ProductEntityEntry[] = Object.freeze(
@@ -105,9 +106,8 @@ const entityGrants = Object.fromEntries(
   ENTITIES.map((e) => [e.id, Object.freeze({ read: ["graph"], provide: [e.tokenName] })]),
 );
 
-const TITLE = "Система управления продуктом";
-const DESCRIPTION =
-  "Рабочее пространство для ведения задач, требований, сценариев использования, вех, архитектурных решений, диаграмм, компонентов, глоссария, людей, документов, окружений, развёртываний и хостов продукта.";
+const TITLE = t("title");
+const DESCRIPTION = t("description");
 
 export const PRODUCT_MANAGEMENT_PRESET = Object.freeze({
   id: "product-management",

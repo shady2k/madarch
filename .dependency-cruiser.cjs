@@ -12,7 +12,7 @@ const dag = (n, src, ok) =>
 const b = (n, from, ok) => err(n, { path: from }, { pathNot: ok });
 const C = "packages/contracts/";
 const fillAgentOp = `${C}operations/src/index\\.ts$`;
-const UI = `${C}ui/src/index\\.ts$`;
+const UI = `${C}(ui|i18n)/src/index\\.ts$`;
 const noDep = (n, allow, dep) =>
   err(n, { path: "^(packages|plugins|apps)/", pathNot: allow }, { path: `${NM}${dep}($|/)` });
 const uiOwn = (n, d) =>
@@ -56,7 +56,7 @@ module.exports = {
     b(
       "graph-query-boundary",
       "^packages/graph-query/",
-      `^(${own("packages/graph-query")}|packages/contracts/(graph|operations)/src/index\\.ts$|${NM}zod($|/))`,
+      `^(${own("packages/graph-query")}|packages/contracts/(graph|operations|i18n)/src/index\\.ts$|${NM}zod($|/))`,
     ),
     err("plugins-isolated", { path: "^plugins/([^/]+/[^/]+)/" }, { path: "^(packages/kernel/|apps/|plugins/(?!$1/))" }),
     b(
@@ -82,7 +82,7 @@ module.exports = {
     b(
       "plugin-graph-operations-boundary",
       "^plugins/data/graph-operations/",
-      `^(${own("plugins/data/graph-operations")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$|packages/graph-query/src/index\\.ts$|${NM}zod($|/))`,
+      `^(${own("plugins/data/graph-operations")}|${API}|packages/contracts/(graph|operations|i18n)/src/index\\.ts$|packages/graph-query/src/index\\.ts$|${NM}zod($|/))`,
     ),
     b("plugin-telemetry-boundary", `^${TELEMETRY}/`, `^(${own(TELEMETRY)}|${API})`),
     err("plugin-telemetry-sdk-type-only", { path: `^${TELEMETRY}/` }, runtimeSdk),
@@ -108,23 +108,23 @@ module.exports = {
     b(
       "plugin-entity-boundary",
       "^plugins/entity/([^/]+)/",
-      `^(${own("plugins/entity/$1")}|${API}|packages/entity-runtime/src/index\\.ts$|packages/contracts/(graph|operations)/src/index\\.ts$)`,
+      `^(${own("plugins/entity/$1")}|${API}|packages/entity-runtime/src/index\\.ts$|packages/contracts/(graph|operations|i18n)/src/index\\.ts$)`,
     ),
     b("plugin-mcp-boundary", "^plugins/interface/mcp/", `^(${own("plugins/interface/mcp")}|${API}|${fillAgentOp})`),
     b(
       "plugin-preset-boundary",
       "^plugins/preset/([^/]+)/",
-      `^(${own("plugins/preset/$1")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$)`,
+      `^(${own("plugins/preset/$1")}|${API}|packages/contracts/(graph|operations|i18n)/src/index\\.ts$)`,
     ),
     b(
       "web-boundary",
       "^plugins/interface/web/",
-      `^(${own("plugins/interface/web")}|${API}|packages/contracts/(operations|ui)/src/index\\.ts$|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$)`,
+      `^(${own("plugins/interface/web")}|${API}|packages/contracts/(operations|ui|i18n)/src/index\\.ts$|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$)`,
     ),
     b(
       "ui-view-boundary",
       "^plugins/(view/[^/]+|nav/[^/]+|ui/(?!(?:icon|sheet|choice-menu)/)[^/]+)/",
-      `^(${own("plugins/$1")}|packages/contracts/ui/src/index\\.ts$|${NM}react($|/))`,
+      `^(${own("plugins/$1")}|packages/contracts/(ui|i18n)/src/index\\.ts$|${NM}react($|/))`,
     ),
     uiOwn("icon", "lucide-react"),
     uiOwn("sheet", "@radix-ui/react-dialog"),
@@ -158,7 +158,7 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(operations|workspace|marketplace|fill|telemetry)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|telemetry)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(

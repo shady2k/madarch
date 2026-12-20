@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import type { ApplyOutcome, Change, Graph, Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationSchema, OperationSpec } from "@madarch/contract-operations";
 import { buildSeedDataset } from "./seed.ts";
@@ -86,7 +87,7 @@ async function safeApply(
 export function seedOp(rt: PresetRuntime): OperationSpec {
   return {
     name: "dev.seed",
-    description: "Idempotently seed starter kernel-v2 components, ADRs, diagrams, tasks, and links",
+    description: t("idempotently-seed-starter-kernel-v2-components-adrs-diagrams-tasks-and-links"),
     permission: "dev.write",
     inputSchema: requestIdSchema,
     mode: "write",

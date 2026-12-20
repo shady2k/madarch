@@ -74,6 +74,7 @@ const UI_REGISTRY: Record<string, UiReactComponent> = {
 
 const lookupComponent = createComponentLookup(
   new Map([
+    ["ui.card", { render: CardComponent, framework: "react" }],
     ["ui.badge", { render: BadgePlugin, framework: "react" }],
     ["ui.button", { render: ButtonPlugin, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
@@ -158,7 +159,7 @@ void test("home plugin renders via UI Kit, is replaceable as page without editin
     const { navEl, homeEl } = await renderPmViews(rt);
     const navLinks = [...navEl.querySelectorAll("a")].map((a) => a.textContent);
     assert.ok(navLinks.length >= 15 && !navLinks.includes("Operations") && !navLinks.includes("Plugins"));
-    assert.equal(homeEl.querySelector("h1")?.textContent, "Система управления продуктом");
+    assert.equal(homeEl.querySelector("h1")?.textContent, "Product management");
     assert.ok(navEl.querySelector(".ui-space-switcher"));
     assert.ok(navEl.querySelector(".ui-search"));
     const cards = homeEl.querySelectorAll("section.ui-card");

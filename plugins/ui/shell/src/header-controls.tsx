@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useState, type ReactElement } from "react";
 import type { UiButtonProps, UiComponentContext, UiIconProps, UiSearchProps } from "@madarch/contract-ui";
 import type { ResolvedShellLabels } from "./labels.ts";
@@ -18,6 +19,7 @@ export function ToolbarActions({
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
+  const LanguageSwitcher = context.component("ui.language-switcher");
   return (
     <span className="shell-actions">
       <Button
@@ -42,7 +44,7 @@ export function ToolbarActions({
       >
         <Icon name="sun-moon" size={16} />
       </Button>
-      <span className="shell-language-slot" data-slot="ui.language-switcher" />
+      <LanguageSwitcher />
     </span>
   );
 }
@@ -81,7 +83,7 @@ export function SearchBox({
         <Search shellSearch label={labels.search} placeholder={labels.searchPlaceholder} onNavigate={closeSearch} />
       </div>
       <kbd className="shell-search-hint" aria-hidden="true">
-        Ctrl K
+        {t("search-shortcut")}
       </kbd>
     </div>
   );

@@ -1,0 +1,10 @@
+{
+  "home": "Главная",
+  "loading": "Загрузка…",
+  "milestone-name": "Веха: {{name}}",
+  "no-open-questions": "Нет открытых вопросов.",
+  "no-tasks-yet": "Задач пока нет.",
+  "open-questions": "Открытые вопросы",
+  "tasks": "Задачи",
+  "workspace": "Рабочее пространство"
+}

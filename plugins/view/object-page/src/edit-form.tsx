@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import type {
   UiAlertProps,
@@ -12,6 +13,7 @@ import { SlotHost } from "./slot-host.tsx";
 import { buildInitialDraft, buildPatch, type EditableField, type ParsedEditSchema } from "./schema-edit.ts";
 
 interface EditBodyProps {
+  readonly prefix: string;
   readonly context: UiComponentContext;
   readonly fields: readonly EditableField[];
   readonly draft: Readonly<Record<string, string>>;
@@ -21,10 +23,18 @@ interface EditBodyProps {
   readonly onCancel: () => void;
 }
 
-function EditFormBody({ context, fields, draft, saving, onField, onSubmit, onCancel }: EditBodyProps): ReactElement {
+function EditFormBody({
+  context,
+  prefix,
+  fields,
+  draft,
+  saving,
+  onField,
+  onSubmit,
+  onCancel,
+}: EditBodyProps): ReactElement {
   const Form = context.component<UiFormProps>("ui.form");
   const FieldLabel = context.component<UiFieldLabelProps>("ui.field-label");
-  const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Form onSubmit={onSubmit}>
       <div className="flex flex-col gap-3">
@@ -33,6 +43,7 @@ function EditFormBody({ context, fields, draft, saving, onField, onSubmit, onCan
             {field.name}
             <EditControl
               context={context}
+              prefix={prefix}
               field={field}
               value={draft[field.name] ?? ""}
               onChange={(next) => {
@@ -41,16 +52,23 @@ function EditFormBody({ context, fields, draft, saving, onField, onSubmit, onCan
             />
           </FieldLabel>
         ))}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="default" size="default" disabled={saving} disabledReason="Сохранение…">
-            {saving ? "Сохранение…" : "Сохранить изменения"}
-          </Button>
-          <Button type="button" variant="outline" size="default" onClick={onCancel}>
-            Отмена
-          </Button>
-        </div>
+        <EditActions context={context} saving={saving} onCancel={onCancel} />
       </div>
     </Form>
+  );
+}
+
+function EditActions({ context, saving, onCancel }: Pick<EditBodyProps, "context" | "saving" | "onCancel">) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button type="submit" variant="default" size="default" disabled={saving} disabledReason={t("saving")}>
+        {saving ? t("saving") : t("save-changes")}
+      </Button>
+      <Button type="button" variant="outline" size="default" onClick={onCancel}>
+        {t("cancel")}
+      </Button>
+    </div>
   );
 }
 
@@ -85,7 +103,7 @@ function useEditSubmit({ context, prefix, id, entity, schema, onSaved, onCancel 
       })
       .catch((err: unknown) => {
         setSaving(false);
-        setError(err instanceof Error ? err.message : "Failed to update record.");
+        setError(err instanceof Error ? err.message : t("update-failed"));
       });
   };
   return { draft, setDraft, saving, error, handleSubmit };
@@ -100,6 +118,7 @@ function ObjectEditFormInner(props: EditFormProps): ReactElement {
       {state.error ? <Alert variant="problem">{state.error}</Alert> : null}
       <EditFormBody
         context={props.context}
+        prefix={props.prefix}
         fields={editable}
         draft={state.draft}
         saving={state.saving}
@@ -118,7 +137,7 @@ export function ObjectEditForm(props: EditFormProps): ReactElement {
     () => ({
       componentId: "ui.card",
       instanceId: `object-edit-${props.id}`,
-      props: { title: "Редактировать объект", content: <ObjectEditFormInner {...props} /> },
+      props: { title: t("edit-object"), content: <ObjectEditFormInner {...props} /> },
     }),
     [props],
   );

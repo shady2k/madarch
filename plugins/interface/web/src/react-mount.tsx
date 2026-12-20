@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import {
   Component,
   createElement,
@@ -58,7 +59,7 @@ class WorkspaceErrorBoundary extends Component<{ readonly children: ReactNode },
     if (this.state.error !== undefined) {
       return (
         <div className="ui-unavailable" data-diagnostic={this.state.error}>
-          <p role="alert">Интерфейс недоступен</p>
+          <p role="alert">{t("interface-unavailable")}</p>
         </div>
       );
     }

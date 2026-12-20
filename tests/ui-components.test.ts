@@ -131,7 +131,7 @@ void test("provenance-badge shows commit, date, tooltip, and honest unknown valu
   });
   assert.equal(tooltip.hidden, true);
   assert.equal(unknown.dataset.freshness, "unknown");
-  assert.equal(unknown.textContent.split("неизвестно").length - 1, 3);
+  assert.equal(unknown.textContent.split("unknown").length - 1, 3);
 });
 
 async function fetchSearchAsset(port: number): Promise<{ readonly code: string; readonly home: unknown }> {
@@ -203,5 +203,5 @@ void test("missing component and unauthorized data binding fail closed without b
   });
   assert.ok(rendered);
   assert.equal(rendered.querySelectorAll("[role='alert']").length, 2);
-  assert.match(rendered.querySelector("[data-instance-id='ok']")?.textContent ?? "", /Источник: adr/);
+  assert.match(rendered.querySelector("[data-instance-id='ok']")?.textContent ?? "", /Source: adr/);
 });

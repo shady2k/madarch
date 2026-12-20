@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import type {
   UiAlertProps,
@@ -43,7 +44,7 @@ function useAddRelation({ context, prefix, entityId, schema, onLinked }: AddRelP
       })
       .catch((err: unknown) => {
         setSaving(false);
-        setError(err instanceof Error ? err.message : "Failed to add relation.");
+        setError(err instanceof Error ? err.message : t("relation-add-failed"));
       });
   };
   return { dir, setDir, relTypes, activeRel, setRelType, targetId, setTargetId, saving, error, submit };
@@ -68,21 +69,23 @@ function DirectionControls({
 }): ReactElement {
   const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
   const dirOpts = [
-    ...(schema.relationsOut.length ? [{ value: "out", label: "Исходящая" }] : []),
-    ...(schema.relationsIn.length ? [{ value: "in", label: "Входящая" }] : []),
+    ...(schema.relationsOut.length ? [{ value: "out", label: t("outgoing") }] : []),
+    ...(schema.relationsIn.length ? [{ value: "in", label: t("incoming") }] : []),
   ];
   const relOpts = relTypes.map((r) => ({ value: r, label: r }));
   return (
     <div className="flex flex-wrap items-center gap-2">
       <ChoiceMenu
-        label="Направление"
+        label={t("direction")}
         value={dir}
         options={dirOpts}
         onChange={(v) => {
           onDir(v === "in" ? "in" : "out");
         }}
       />
-      {relOpts.length ? <ChoiceMenu label="Тип связи" value={activeRel} options={relOpts} onChange={onRel} /> : null}
+      {relOpts.length ? (
+        <ChoiceMenu label={t("relation-type")} value={activeRel} options={relOpts} onChange={onRel} />
+      ) : null}
     </div>
   );
 }
@@ -129,8 +132,8 @@ function AddRelationFormInner(props: AddRelProps): ReactElement {
             onCol={picker.setTargetCol}
             onTarget={state.setTargetId}
           />
-          <Button type="submit" variant="default" size="default" disabled={state.saving} disabledReason="Связывание…">
-            {state.saving ? "Связывание…" : "Связать"}
+          <Button type="submit" variant="default" size="default" disabled={state.saving} disabledReason={t("linking")}>
+            {state.saving ? t("linking") : t("link")}
           </Button>
         </div>
       </Form>
@@ -143,7 +146,7 @@ export function AddRelationForm(props: AddRelProps): ReactElement {
     () => ({
       componentId: "ui.card",
       instanceId: `object-rel-add-${props.entityId}`,
-      props: { title: "Добавить связь", content: <AddRelationFormInner {...props} /> },
+      props: { title: t("add-relation"), content: <AddRelationFormInner {...props} /> },
     }),
     [props],
   );

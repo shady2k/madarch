@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useState, type ReactElement } from "react";
 import {
   record,
@@ -21,12 +22,12 @@ interface LogEntry {
   readonly detail?: string;
 }
 
-const LEVELS: readonly UiChoiceMenuOption[] = [
-  { value: "", label: "All levels" },
-  { value: "debug", label: "debug" },
-  { value: "info", label: "info" },
-  { value: "warn", label: "warn" },
-  { value: "error", label: "error" },
+const levels = (): readonly UiChoiceMenuOption[] => [
+  { value: "", label: t("all-levels") },
+  { value: "debug", label: t("debug") },
+  { value: "info", label: t("info") },
+  { value: "warn", label: t("warn") },
+  { value: "error", label: t("error") },
 ];
 
 const LEVEL_SET = new Set<string>(["debug", "info", "warn", "error"]);
@@ -80,7 +81,7 @@ function LogRow({ context, entry }: { readonly context: UiComponentContext; read
                 setOpen((v) => !v);
               }}
             >
-              Detail
+              {t("detail")}
             </Button>
             {open ? <pre className="mt-1 overflow-x-auto font-mono text-small text-ink">{entry.detail}</pre> : null}
           </div>
@@ -107,19 +108,19 @@ export default function LogViewerComponent({ context }: UiReactComponentProps): 
       <div className="flex flex-wrap items-center gap-2">
         <Input
           type="search"
-          aria-label="Filter logs"
-          placeholder="Filter logs…"
+          aria-label={t("filter-logs")}
+          placeholder={t("filter-logs")}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
           }}
         />
-        <ChoiceMenu label="Level" value={level} options={LEVELS} onChange={setLevel} />
+        <ChoiceMenu label={t("level")} value={level} options={levels()} onChange={setLevel} />
       </div>
       {visible.length ? (
         visible.map((entry) => <LogRow key={entry.id} context={context} entry={entry} />)
       ) : (
-        <p className="m-0 text-small text-muted">No log entries.</p>
+        <p className="m-0 text-small text-muted">{t("no-log-entries")}</p>
       )}
     </div>
   );

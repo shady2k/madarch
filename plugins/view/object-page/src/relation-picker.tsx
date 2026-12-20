@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useEffect, useState, type ReactElement } from "react";
 import {
   record,
@@ -66,20 +67,20 @@ export function TargetPicker({
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         {colOptions.length ? (
-          <ChoiceMenu label="Коллекция" value={targetCol} options={colOptions} onChange={onCol} />
+          <ChoiceMenu label={t("collection")} value={targetCol} options={colOptions} onChange={onCol} />
         ) : null}
         {itemOptions.length ? (
-          <ChoiceMenu label="Объект" value={targetId} options={itemOptions} onChange={onTarget} />
+          <ChoiceMenu label={t("object")} value={targetId} options={itemOptions} onChange={onTarget} />
         ) : null}
       </div>
       <FieldLabel stacked small muted>
-        ID целевого объекта
+        {t("target-object-id")}
         <Input
           value={targetId}
           onChange={(e) => {
             onTarget(e.target.value);
           }}
-          placeholder="entity id"
+          placeholder={t("entity-id")}
         />
       </FieldLabel>
     </div>

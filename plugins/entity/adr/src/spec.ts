@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { countActiveRelations } from "@madarch/entity-runtime";
 import type { OperationSchema } from "@madarch/contract-operations";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
@@ -58,7 +59,7 @@ export const ADR_TYPE_RULE = Object.freeze({
   pluginId: "system.entity.adr",
   entityType: "adr",
   kind: "doc.adr",
-  title: "Architecture Decision Record",
+  title: t("title"),
   owner: "adr",
   prefix: "adr",
   fields: FIELDS,

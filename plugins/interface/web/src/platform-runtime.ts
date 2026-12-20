@@ -1,3 +1,4 @@
+import * as ContractI18n from "@madarch/contract-i18n";
 import * as React from "react";
 import * as ReactJsxRuntime from "react/jsx-runtime";
 import * as ReactDom from "react-dom";
@@ -15,5 +16,6 @@ export const __modules: Readonly<Record<PlatformModule, unknown>> = {
   "react/jsx-runtime": ReactJsxRuntime,
   "react-dom": ReactDom,
   "react-dom/client": ReactDomClient,
+  "@madarch/contract-i18n": ContractI18n,
   "@madarch/contract-ui": ContractUi,
 };

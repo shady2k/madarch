@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import {
   hashHref,
@@ -63,7 +64,7 @@ function EdgeItem({
               onUnlink(edge);
             }}
           >
-            Удалить
+            {t("delete")}
           </Button>
         ) : null}
       </div>
@@ -100,7 +101,7 @@ function EdgeList({ context, title, edges, side, canUnlink, onUnlink }: EdgeList
             ))}
           </ul>
         ) : (
-          <p className="m-0 text-small text-muted">Нет связей.</p>
+          <p className="m-0 text-small text-muted">{t("no-relations")}</p>
         ),
       },
     }),
@@ -123,7 +124,7 @@ function useUnlink(context: UiComponentContext, prefix: string, onChanged: () =>
       .invoke(`${prefix}.relation.unlink`, input, context.signal)
       .then(onChanged)
       .catch((err: unknown) => {
-        setUnlinkError(err instanceof Error ? err.message : "Failed to unlink.");
+        setUnlinkError(err instanceof Error ? err.message : t("unlink-failed"));
       });
   };
   return { unlinkError, handleUnlink };
@@ -153,7 +154,7 @@ export function RelationsEditor(p: EditorProps): ReactElement {
       {unlinkError ? <Alert variant="problem">{unlinkError}</Alert> : null}
       <EdgeList
         context={context}
-        title="Исходящие связи"
+        title={t("outgoing-links")}
         edges={outEdges}
         side="toId"
         canUnlink={canUnlink}
@@ -161,7 +162,7 @@ export function RelationsEditor(p: EditorProps): ReactElement {
       />
       <EdgeList
         context={context}
-        title="Входящие связи"
+        title={t("incoming-links")}
         edges={inEdges}
         side="fromId"
         canUnlink={canUnlink}
@@ -171,7 +172,7 @@ export function RelationsEditor(p: EditorProps): ReactElement {
         <AddRelationForm context={context} prefix={prefix} entityId={entityId} schema={schema} onLinked={onChanged} />
       ) : null}
       <a href={hashHref("collection", `${prefix}.list`)} className="text-small text-muted no-underline hover:text-ink">
-        К списку
+        {t("back-to-list")}
       </a>
     </div>
   );

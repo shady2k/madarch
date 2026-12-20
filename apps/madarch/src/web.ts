@@ -1,3 +1,5 @@
+import { localizationEntry } from "@madarch/plugin-i18n";
+import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
 import { createWeb } from "@madarch/plugin-web";
 import { createSidebar, sidebarUi } from "@madarch/plugin-sidebar";
 import { createHome, homeUi } from "@madarch/plugin-home";
@@ -62,6 +64,7 @@ const UI_SLOTS = [
   iconUi,
   sheetUi,
   shellUi,
+  languageSwitcherUi,
   tableUi,
   cardUi,
   filterBarUi,
@@ -99,6 +102,7 @@ function uiPlugins() {
     createIcon(),
     createSheet(),
     createShell(),
+    createLanguageSwitcher(),
     createTable(),
     createCard(),
     createFilterBar(),
@@ -121,6 +125,8 @@ export function workspaceWeb(host: Pick<Host, "health" | "plugins">) {
   const webPlugin = createWeb(
     {
       ...host,
+      localizationEntry,
+      ...(process.env.MADARCH_LOCALE_OVERLAY ? { localeOverlay: process.env.MADARCH_LOCALE_OVERLAY } : {}),
       port: Number(process.env.MADARCH_WEB_PORT ?? 7823),
       hostname: process.env.MADARCH_WEB_HOST ?? "127.0.0.1",
       rootComponentId: "ui.shell",

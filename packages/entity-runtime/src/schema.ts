@@ -23,6 +23,7 @@ export interface EntitySchema {
   readonly catalogId: string;
   readonly kind: string;
   readonly title: string;
+  readonly locales?: NonNullable<import("@madarch/contract-operations").OperationDescriptor["collection"]>["locales"];
   readonly menu: string;
   readonly titleField: string;
   readonly fields: Readonly<Record<string, Field>>;

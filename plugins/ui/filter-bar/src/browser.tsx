@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { useRef, useState, type ReactElement } from "react";
 import {
   cn,
@@ -13,14 +14,22 @@ import {
 interface FacetGroup {
   readonly id: string;
   readonly label: string;
-  readonly options: readonly string[];
+  readonly options: readonly { readonly value: string; readonly label: string }[];
 }
 
 function parseFacetGroup(raw: unknown): FacetGroup | undefined {
   const row = record(raw);
   if (!row || typeof row.id !== "string" || typeof row.label !== "string") return undefined;
-  const options = Array.isArray(row.options) ? row.options.filter((o): o is string => typeof o === "string") : [];
+  const options = Array.isArray(row.options) ? row.options.flatMap(parseOption) : [];
   return { id: row.id, label: row.label, options };
+}
+
+function parseOption(raw: unknown) {
+  if (typeof raw === "string") return [{ value: raw, label: raw }];
+  const option = record(raw);
+  return typeof option?.value === "string" && typeof option.label === "string"
+    ? [{ value: option.value, label: option.label }]
+    : [];
 }
 
 function readGroups(raw: unknown): readonly FacetGroup[] {
@@ -44,7 +53,7 @@ function FacetRow({
   return (
     <div className="flex flex-wrap items-center gap-1">
       <span className="text-meta text-muted">{group.label}:</span>
-      {group.options.map((option) => {
+      {group.options.map(({ value: option, label }) => {
         const active = activeValue === option;
         return (
           <Button
@@ -58,7 +67,7 @@ function FacetRow({
               onToggle(group.id, option);
             }}
           >
-            {option}
+            {label}
           </Button>
         );
       })}
@@ -94,7 +103,7 @@ function useFilterState(
 }
 
 export default function FilterBarComponent({ context }: UiReactComponentProps): ReactElement {
-  const placeholder = typeof context.props?.placeholder === "string" ? context.props.placeholder : "Filter records…";
+  const placeholder = typeof context.props?.placeholder === "string" ? context.props.placeholder : t("filter-records");
   const groups = readGroups(context.props?.facets ?? record(context.data)?.facets);
   const rootRef = useRef<HTMLDivElement>(null);
   const { query, selected, toggleFacet, onQueryChange } = useFilterState(context, rootRef);

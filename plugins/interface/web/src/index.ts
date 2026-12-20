@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import type { UiToken } from "@madarch/contract-ui";
 import type { Plugin } from "@madarch/plugin-api";
 import { operations } from "@madarch/contract-operations";
@@ -6,15 +7,17 @@ import { buildPlatformAssets } from "./platform-assets.ts";
 import { shell } from "./shell.ts";
 import { bundle, uiAssets } from "./ui-assets.ts";
 
-async function buildAssets(): Promise<Assets> {
+async function buildAssets(localizationEntry?: string): Promise<Assets> {
   const [javascript, platform] = await Promise.all([
     bundle(new URL("./browser.ts", import.meta.url).pathname),
     buildPlatformAssets(),
   ]);
+  const assets = new Map(platform);
+  if (localizationEntry) assets.set("/localization.js", await bundle(localizationEntry));
   return {
     javascript,
     html: new Blob([shell], { type: "text/html; charset=utf-8" }),
-    platform,
+    platform: assets,
   };
 }
 
@@ -36,7 +39,7 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = []): Plugin
   return {
     manifest: {
       id: "web",
-      description: "Operations browser and HTTP gateway",
+      description: t("operations-browser-and-http-gateway"),
       requires: [operations.name],
       optional: tokens,
       provides: [],
@@ -44,7 +47,7 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = []): Plugin
     async setup(ctx) {
       const ops = ctx.get(operations);
       if (!ops) throw new Error("Missing operations");
-      const assets = await (shellAssets ??= buildAssets().catch((error: unknown) => {
+      const assets = await (shellAssets ??= buildAssets(host.localizationEntry).catch((error: unknown) => {
         shellAssets = undefined;
         throw error;
       }));

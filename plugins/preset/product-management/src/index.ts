@@ -1,3 +1,4 @@
+import { t } from "./messages.ts";
 import { graph, type Graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
@@ -16,7 +17,7 @@ interface ProductManagementOptions {
 function describeOp(): OperationSpec {
   return {
     name: "template.describe",
-    description: "Return the declarative product-management template definition",
+    description: t("return-the-declarative-product-management-template-definition"),
     permission: "template.read",
     inputSchema: emptySchema,
     mode: "read",
