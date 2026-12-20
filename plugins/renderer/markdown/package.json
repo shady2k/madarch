@@ -9,5 +9,8 @@
     "@madarch/contract-ui": "workspace:*",
     "dompurify": "3.3.3",
     "marked": "16.4.1"
+  },
+  "madarch": {
+    "id": "renderer-markdown"
   }
 }

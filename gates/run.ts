@@ -6,6 +6,7 @@ import { checkSuppressions } from "./g5.ts";
 import { runG6 } from "./g6.ts";
 import { runUiArchitecture } from "./ui-architecture.ts";
 import { isWarning } from "./scan.ts";
+import { checkWorkspacePolicy } from "./workspace-policy.ts";
 import type { Violation } from "./scan.ts";
 
 function resolveBaseRef(root: string, explicit?: string): string | undefined {
@@ -27,6 +28,7 @@ export const runAllGates = (root: string, base?: string): Violation[] => [
   ...checkSuppressions(root),
   ...runUiArchitecture(root),
   ...runG6(root, resolveBaseRef(root, base)),
+  ...checkWorkspacePolicy(root),
 ];
 if (process.argv[1]?.endsWith("run.ts")) {
   const a = process.argv.slice(2);

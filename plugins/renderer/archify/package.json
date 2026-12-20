@@ -8,5 +8,8 @@
   "dependencies": {
     "@madarch/plugin-api": "workspace:*",
     "@madarch/contract-renderer": "workspace:*"
+  },
+  "madarch": {
+    "id": "archify"
   }
 }

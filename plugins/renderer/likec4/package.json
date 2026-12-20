@@ -9,5 +9,8 @@
     "@madarch/plugin-api": "workspace:*",
     "@madarch/contract-renderer": "workspace:*",
     "likec4": "1.59.4"
+  },
+  "madarch": {
+    "id": "likec4"
   }
 }

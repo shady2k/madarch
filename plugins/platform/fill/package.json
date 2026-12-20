@@ -9,5 +9,11 @@
     "@madarch/contract-fill": "workspace:*",
     "@madarch/contract-operations": "workspace:*",
     "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "fill",
+    "requires": [
+      "graph"
+    ]
   }
 }

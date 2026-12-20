@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { createMarketplace, marketplaceOperations } from "@madarch/plugin-marketplace";
-import { createWorkspace, createWorkspaceStore, workspaceOperations } from "@madarch/plugin-workspace";
+import { createWorkspace, workspaceOperations } from "@madarch/plugin-workspace";
 import type { Host } from "./host.ts";
 
 interface ServeOptions {
@@ -56,36 +56,26 @@ export function openBrowser(url: string, env: NodeJS.ProcessEnv = process.env): 
   }
 }
 
-export function resolveStateDir(env: NodeJS.ProcessEnv): string {
+function resolveStateDir(env: NodeJS.ProcessEnv): string {
   const custom = env.MADARCH_HOME?.trim();
   return custom || path.join(os.homedir(), ".madarch");
 }
 
-export function buildStartWiring(host: Host, env: NodeJS.ProcessEnv) {
+export function buildStartWiring(host: Host, env: NodeJS.ProcessEnv, available: ReadonlySet<string>) {
   const stateDir = resolveStateDir(env);
-  const store = createWorkspaceStore(path.join(stateDir, "workspaces.json"));
-  const pluginsRoot = new URL("../../../plugins", import.meta.url).pathname;
-  const sourcesFile = path.join(stateDir, "marketplace-sources.json");
-  const plugins = [
-    createWorkspace({
-      store,
-      onActiveChange: (workspace) => {
-        host.setWorkspace(workspace.id);
-      },
-    }),
-    createMarketplace({
-      pluginsRoot,
-      sourcesFile,
-      onEnable: (workspaceId, item) => {
-        const enable = item.kind === "template" ? [...(item.plugins ?? []), item.id] : [item.id];
-        const updated = store.updatePlugins(workspaceId, {
-          enable,
-          ...(item.kind === "template" ? { template: item.id } : {}),
-        });
-        return updated.plugins;
-      },
-    }),
-  ];
+  const marketplace = createMarketplace({
+    pluginsRoot: new URL("../../../plugins", import.meta.url).pathname,
+    sourcesFile: path.join(stateDir, "marketplace-sources.json"),
+  });
+  const workspace = createWorkspace({
+    stateFile: path.join(stateDir, "workspaces.json"),
+    catalog: marketplace,
+    available,
+    onActiveChange: (record) => {
+      host.setWorkspace(record.id);
+    },
+  });
+  const plugins = [workspace.plugin, marketplace.plugin];
   const providers = [
     { token: workspaceOperations, owner: "workspace", prefix: "workspace" },
     { token: marketplaceOperations, owner: "marketplace", prefix: "marketplace" },
@@ -94,5 +84,12 @@ export function buildStartWiring(host: Host, env: NodeJS.ProcessEnv) {
     workspace: { read: [], provide: [workspaceOperations.name] },
     marketplace: { read: [], provide: [marketplaceOperations.name] },
   };
-  return { store, plugins, providers, grants, opReads: [workspaceOperations.name, marketplaceOperations.name] };
+  return {
+    workspace,
+    catalog: marketplace.catalog,
+    plugins,
+    providers,
+    grants,
+    opReads: [workspaceOperations.name, marketplaceOperations.name],
+  };
 }

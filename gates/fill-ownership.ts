@@ -1,6 +1,7 @@
 import path from "node:path";
 import ts from "typescript";
-import { isMutableReference, literalStrings, propertyName, resolveSymbol, valueParts } from "./fill-values.ts";
+import { isMutableReference, literalStrings, resolveSymbol, valueParts } from "./fill-values.ts";
+import { memberOwner } from "./fill-di.ts";
 
 const metadataFile = /^plugins\/entity\/[^/]+\/src\/(schema|spec|index)\.ts$/;
 const entityEntry = /^plugins\/entity\/[^/]+\/src\/index\.ts$/;
@@ -86,75 +87,8 @@ function importFromEntity(checker: ts.TypeChecker, root: string, decl: ts.Declar
   return module?.declarations?.some((d) => entityEntry.test(path.relative(root, d.getSourceFile().fileName))) ?? false;
 }
 
-type Flow = { param: ts.ParameterDeclaration; path: readonly string[] } | { expr: ts.Expression };
-function unwrapExpr(node: ts.Expression): ts.Expression {
-  if (
-    ts.isParenthesizedExpression(node) ||
-    ts.isAsExpression(node) ||
-    ts.isSatisfiesExpression(node) ||
-    ts.isNonNullExpression(node)
-  )
-    return unwrapExpr(node.expression);
-  return node;
-}
-function flowOf(checker: ts.TypeChecker, node: ts.Expression, path: readonly string[]): Flow | undefined {
-  const inner = unwrapExpr(node);
-  if (path.length === 0) return { expr: inner };
-  if (ts.isObjectLiteralExpression(inner)) return flowFromObject(checker, inner, path);
-  if (ts.isPropertyAccessExpression(inner)) return flowOf(checker, inner.expression, [inner.name.text, ...path]);
-  if (ts.isCallExpression(inner) && inner.expression.getText() === "Object.freeze" && inner.arguments[0])
-    return flowOf(checker, inner.arguments[0], path);
-  if (!ts.isIdentifier(inner)) return undefined;
-  const decl = resolveSymbol(checker, inner)?.valueDeclaration;
-  if (decl && ts.isParameter(decl)) return { param: decl, path };
-  if (decl && ts.isVariableDeclaration(decl) && decl.initializer) return flowOf(checker, decl.initializer, path);
-  return undefined;
-}
-function flowFromObject(
-  checker: ts.TypeChecker,
-  obj: ts.ObjectLiteralExpression,
-  path: readonly string[],
-): Flow | undefined {
-  const [prop, ...rest] = path;
-  for (const member of obj.properties) {
-    if (ts.isSpreadAssignment(member)) {
-      const flow = flowOf(checker, member.expression, path);
-      if (flow) return flow;
-    }
-    const named = ts.isPropertyAssignment(member) || ts.isShorthandPropertyAssignment(member);
-    if (named && propertyName(checker, member.name) === prop)
-      return flowOf(checker, ts.isPropertyAssignment(member) ? member.initializer : member.name, rest);
-  }
-  return undefined;
-}
-function callSitesOwner(
-  checker: ts.TypeChecker,
-  root: string,
-  program: ts.Program | undefined,
-  flow: { readonly param: ts.ParameterDeclaration; readonly path: readonly string[] },
-  ancestors: ReadonlySet<ts.Node>,
-): boolean {
-  const fn = flow.param.parent;
-  if (!program || !ts.isFunctionDeclaration(fn) || !fn.name) return false;
-  const target = resolveSymbol(checker, fn.name);
-  const index = fn.parameters.indexOf(flow.param);
-  if (!target || index < 0) return false;
-  let calls = 0;
-  let ok = true;
-  for (const sf of program.getSourceFiles()) {
-    const visit = (node: ts.Node): void => {
-      if (ok && ts.isCallExpression(node) && resolveSymbol(checker, node.expression) === target) {
-        calls++;
-        const arg = node.arguments[index];
-        const resolved = arg ? flowOf(checker, arg, flow.path) : undefined;
-        if (!resolved || "param" in resolved || !hasOwnerKinds(checker, root, resolved.expr, ancestors, program))
-          ok = false;
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(sf);
-  }
-  return calls > 0 && ok;
+function blocked(checker: ts.TypeChecker, value: ts.Expression, ancestors: ReadonlySet<ts.Node>): boolean {
+  return ancestors.has(value) || isMutableReference(checker, value);
 }
 export function hasOwnerKinds(
   checker: ts.TypeChecker,
@@ -163,15 +97,14 @@ export function hasOwnerKinds(
   ancestors = new Set<ts.Node>(),
   program?: ts.Program,
 ): boolean {
-  if (ancestors.has(value) || isMutableReference(checker, value)) return false;
+  if (blocked(checker, value, ancestors)) return false;
   if (ts.isStringLiteralLike(value)) return value.text === "*";
   if (ownerImport(checker, root, value)) return true;
   if (ts.isPropertyAccessExpression(value)) {
-    const flow = flowOf(checker, value.expression, [value.name.text]);
-    if (flow)
-      return "param" in flow
-        ? callSitesOwner(checker, root, program, flow, ancestors)
-        : hasOwnerKinds(checker, root, flow.expr, ancestors, program);
+    const owned = memberOwner(checker, value, program, ancestors, (expr, seen) =>
+      hasOwnerKinds(checker, root, expr, seen, program),
+    );
+    if (owned !== undefined) return owned;
   }
   const parts = valueParts(checker, value);
   if (parts.length === 0) return ts.isArrayLiteralExpression(value);

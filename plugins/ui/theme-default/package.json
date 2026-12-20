@@ -7,5 +7,8 @@
   },
   "dependencies": {
     "@madarch/contract-ui": "workspace:*"
+  },
+  "madarch": {
+    "id": "theme-default"
   }
 }

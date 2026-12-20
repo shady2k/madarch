@@ -1,9 +1,10 @@
-import { runTokenBoundaryFixtures } from "./token-boundary.fixtures.ts";
 import { runAppsBoundaryFixtures } from "./apps-boundary.fixtures.ts";
 import { runFillBoundaryFixtures } from "./fill-boundary.fixtures.ts";
 import { runG1ToG4Fixtures } from "./g1-g4.fixtures.ts";
 import { runG5AndG6Fixtures } from "./g5-g6.fixtures.ts";
+import { runTokenBoundaryFixtures } from "./token-boundary.fixtures.ts";
 import { runUiArchitectureFixtures } from "./ui-architecture.fixtures.ts";
+import { runWorkspacePolicyFixtures } from "./workspace-policy.fixtures.ts";
 
 const g1ToG4Pairs = runG1ToG4Fixtures();
 const g5AndG6 = runG5AndG6Fixtures();
@@ -17,3 +18,4 @@ console.log(`Fill boundary fixtures passed (${String(runFillBoundaryFixtures())}
 
 runAppsBoundaryFixtures();
 runTokenBoundaryFixtures();
+runWorkspacePolicyFixtures();
