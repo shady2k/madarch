@@ -6,12 +6,10 @@ import type {
   OperationSpec,
 } from "@madarch/contract-operations";
 export type ProviderBinding = { token: ServiceToken<Prov>; owner: string; prefix: string };
-export type CompiledOperation = {
-  permission: string;
+export type CompiledOperation = Pick<OperationSpec, "permission" | "handler"> & {
   scope: OperationScope;
   mode: "read" | "write";
   parse: (i: unknown) => unknown;
-  handler: OperationSpec["handler"];
   descriptor: D;
 };
 export type OperationTable = Map<string, CompiledOperation>;
@@ -25,8 +23,7 @@ const assertStr = (v: unknown, l: string, n: string, ns = false) => {
 };
 function compileValidator(name: string, schema: unknown): (input: unknown) => unknown {
   if (!schema || typeof schema !== "object") throw new Error(`Invalid input schema for operation: ${name}`);
-  const desc = Object.getOwnPropertyDescriptor(schema, "parse");
-  const raw: unknown = desc && "value" in desc ? desc.value : (schema as { parse?: unknown }).parse;
+  const raw = (schema as { parse?: unknown }).parse;
   if (typeof raw !== "function") throw new Error(`Invalid input schema for operation: ${name}`);
   return (input: unknown): unknown => (raw as (this: unknown, i: unknown) => unknown).call(schema, input);
 }
@@ -43,21 +40,19 @@ const cloneEx = (name: string, value: unknown): unknown => {
   if (typeof raw !== "string") throw new Error(`Invalid operation inputExample: ${name}`);
   return freeze(JSON.parse(raw) as unknown);
 };
-const pickOpt = (k: string, v: unknown) => (v === undefined ? {} : { [k]: v });
 function buildDescriptor(b: Base, s: OperationSpec): D {
   if (s.inputDescription !== undefined) assertStr(s.inputDescription, "inputDescription", s.name);
   if (s.entityKind !== undefined) assertStr(s.entityKind, "entityKind", s.name, true);
   const ex = s.inputExample === undefined ? undefined : cloneEx(s.name, s.inputExample);
   const col = s.collection && s.mode !== "write" ? cloneEx(s.name, s.collection) : undefined;
-  return Object.freeze({
-    name: s.name,
-    owner: b.owner,
-    description: s.description,
-    ...pickOpt("entityKind", s.entityKind),
-    ...pickOpt("inputDescription", s.inputDescription),
-    ...pickOpt("inputExample", ex),
-    ...pickOpt("collection", col),
-  });
+  const optional = {
+    entityKind: s.entityKind,
+    inputDescription: s.inputDescription,
+    inputExample: ex,
+    collection: col,
+  };
+  const present = Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined));
+  return Object.freeze({ name: s.name, owner: b.owner, description: s.description, ...present });
 }
 function compileSpec(b: Base, s: OperationSpec): CompiledOperation {
   if (!s.name.startsWith(`${b.prefix}.`) || !OP_RE.test(s.name)) throw new Error(`Invalid operation name: ${s.name}`);
@@ -66,11 +61,9 @@ function compileSpec(b: Base, s: OperationSpec): CompiledOperation {
   if (typeof s.handler !== "function") throw new Error(`Invalid operation handler: ${s.name}`);
   const scope: unknown = s.scope ?? "workspace";
   if (scope !== "app" && scope !== "workspace") throw new Error(`Invalid operation scope: ${s.name}`);
-  const [mode, parse, descriptor] = [
-    s.mode === "write" ? ("write" as const) : ("read" as const),
-    compileValidator(s.name, s.inputSchema),
-    buildDescriptor(b, s),
-  ];
+  const mode = s.mode === "write" ? "write" : "read";
+  const parse = compileValidator(s.name, s.inputSchema);
+  const descriptor = buildDescriptor(b, s);
   return Object.freeze({ permission: s.permission, scope, mode, parse, handler: s.handler, descriptor });
 }
 export function validateBindings(bindings: readonly ProviderBinding[]): readonly ProviderBinding[] {
@@ -105,10 +98,8 @@ export function registerProvider(table: OperationTable, b: Base, p: Prov): () =>
     for (const c of added) if (table.get(c.descriptor.name) === c) table.delete(c.descriptor.name);
   };
 }
-export function buildTable(
-  bindings: readonly ProviderBinding[],
-  resolve: (t: ServiceToken<Prov>) => Prov | undefined,
-): OperationTable {
+type Resolve = (token: ServiceToken<Prov>) => Prov | undefined;
+export function buildTable(bindings: readonly ProviderBinding[], resolve: Resolve): OperationTable {
   const table: OperationTable = new Map();
   for (const b of bindings) {
     const p = resolve(b.token);

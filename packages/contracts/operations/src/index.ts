@@ -65,5 +65,21 @@ export interface Operations {
 export interface OperationRegistry {
   register(provider: OperationProvider, binding: { readonly owner: string; readonly prefix: string }): () => void;
 }
+export interface RuleAuthority {
+  readonly ruleId: string;
+  readonly workspaceId: string;
+  readonly principalId: string;
+}
+export interface ScopedOperations {
+  invoke(
+    authority: RuleAuthority,
+    permissions: readonly string[],
+    name: string,
+    input: unknown,
+    signal: AbortSignal,
+    onRevoked: () => void,
+  ): Promise<unknown>;
+}
+export const scopedOperations: ServiceToken<ScopedOperations> = { name: "operations.scoped", version: "1.0.0" };
 export const operations: ServiceToken<Operations> = { name: "operations", version: "1.0.0" };
 export const operationRegistry: ServiceToken<OperationRegistry> = { name: "operations.registry", version: "1.0.0" };
