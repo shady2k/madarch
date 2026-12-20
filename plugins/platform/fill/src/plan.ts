@@ -70,9 +70,3 @@ export const batchStatus = (o: F.FillOutcome, p: number, s: number, w: number, c
   if (c || err !== undefined) return w > 0 ? "partial" : c ? "cancelled" : "failed";
   return o === "unknown" || p > 0 || s > 0 ? "partial" : "completed";
 };
-export const overallStatus = (rs: readonly F.FillProducerReport[], o: F.FillOutcome): F.FillRunReport["status"] => {
-  if (o === "rolled_back") return "cancelled";
-  if (o === "unknown") return "partial";
-  if (rs.length && rs.every((r) => r.status === "failed")) return "failed";
-  return rs.some((r) => r.status !== "completed") ? "partial" : "completed";
-};

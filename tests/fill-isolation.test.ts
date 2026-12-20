@@ -1,3 +1,4 @@
+import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -110,7 +111,7 @@ function makeKernel() {
       }),
       createFillRepo({ kinds: rk, relations: { moduleFolder: moduleFolderRelation } }),
       createFillDbSchema({ kinds: dk, relations: { writesTable: writesTableRelation } }),
-      createFill({ producerTokens: tokens, producers: [BROKEN], now }),
+      createFill({ resolveSource: resolveFixtureSource, producerTokens: tokens, producers: [BROKEN], now }),
     ],
     grants: fillGrants(tokens),
   });

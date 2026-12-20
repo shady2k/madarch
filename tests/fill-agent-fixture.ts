@@ -9,6 +9,7 @@ import {
   type AiTurnResult,
 } from "../packages/contracts/ai/src/index.ts";
 import { makeMdFixture } from "./fill-md-fixture.ts";
+import { resolveFixtureSource } from "./fill-source-fixture.ts";
 
 export { makeMdFixture };
 import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
@@ -142,7 +143,6 @@ const grantsOf = (hasWs: boolean) => ({
     provide: [operations.name, operationRegistry.name],
   },
 });
-
 function makeHost(opts?: { readonly permissions?: readonly string[] }) {
   let state = {
     principal: { id: "alice" },
@@ -194,6 +194,7 @@ const fillPlugins = (lang?: (ws: string) => string | undefined) => [
   createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
   createFillAgent(),
   createFill({
+    resolveSource: resolveFixtureSource,
     producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
     agentToken: fillAgent,
     now: NOW,

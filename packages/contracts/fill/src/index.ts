@@ -1,3 +1,4 @@
+import type { SourceSnapshot } from "@madarch/contract-source";
 import type { ServiceToken } from "@madarch/plugin-api";
 export type FillMode = "deterministic" | "agent";
 export type FillCoverage = "full" | "gaps";
@@ -72,7 +73,11 @@ export interface FillProducerInput {
   readonly verifiedAt?: string;
   readonly contentLanguage?: string;
 }
-export type FillProducerContext = { readonly signal: AbortSignal; readonly now: () => string };
+export interface FillProducerContext {
+  readonly signal: AbortSignal;
+  readonly snapshot?: SourceSnapshot;
+  readonly now: () => string;
+}
 export interface FillProducer {
   readonly id: string;
   readonly name: string;
@@ -162,3 +167,13 @@ export interface FillService {
   status(graphId: string): FillStatus;
 }
 export const fill: ServiceToken<FillService> = { name: "fill", version: "1.0.0" };
+
+export function fillReportStatus(
+  producers: readonly FillProducerReport[],
+  outcome: FillOutcome,
+): FillRunReport["status"] {
+  if (outcome === "rolled_back") return "cancelled";
+  if (outcome === "unknown") return "partial";
+  if (producers.length && producers.every((item) => item.status === "failed")) return "failed";
+  return producers.some((item) => item.status !== "completed") ? "partial" : "completed";
+}

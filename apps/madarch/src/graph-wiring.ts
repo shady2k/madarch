@@ -32,7 +32,7 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres", lang: (ws: st
     buildEntityWiring(resolveScope, "product-management"),
     buildEntityWiring(resolveScope, "dev-workspace"),
   );
-  const fill = buildFillWiring(process.env.MADARCH_FILL_DISABLED, lang);
+  const fill = buildFillWiring(process.env, process.cwd(), lang);
   const isPg = mode === "postgres";
   const store = isPg ? createPostgresGraphStorage() : createMemoryGraphStorage(seed);
   const gOps = createGraphOperations({ resolveScope, onAccessChange });

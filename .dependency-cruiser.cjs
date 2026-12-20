@@ -29,8 +29,8 @@ const APP_OK = [
   own("apps/madarch"),
   "packages/kernel/src/bootstrap\\.ts$",
   API,
-  C("(renderer|ai)"),
-  "plugins/(storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|telemetry|translation|ai|network)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
+  C("(renderer|ai|source|fill)"),
+  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|fill-sandbox|telemetry|translation|ai|network)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
 const netRule = (n, p, bi) =>
@@ -45,7 +45,12 @@ module.exports = {
       { pathNot: "^$1/", dependencyTypes: ["local"], dependencyTypesNot: ["aliased"] },
     ),
     pb("plugin-api-isolated", "packages/plugin-api"),
-    b("contracts-only-plugin-api", "^packages/contracts/((?!ui/)[^/]+)/", `^(${own("packages/contracts/$1")}|${API})`),
+    b(
+      "contracts-only-plugin-api",
+      "^packages/contracts/((?!ui/|fill/)[^/]+)/",
+      `^(${own("packages/contracts/$1")}|${API})`,
+    ),
+    pb("fill-contract-boundary", "packages/contracts/fill", `${API}|${C("source")}`),
     pb("ui-contract-boundary", "packages/contracts/ui", `${API}|${OP}`),
     pb(
       "kernel-only-plugin-api-or-cordis",
@@ -79,14 +84,22 @@ module.exports = {
     ...sdk("translation"),
     netRule("network", "platform/network", "(dns|http|https|net)"),
     netRule("webhooks", "interface/webhooks", "crypto"),
+    pb("fill-sandbox-boundary", "plugins/platform/fill-sandbox", `${API}|${C("(fill|source)")}|(?:node:)?(path|child_process)$`),
     platOps("operations"),
     platOps("workspace", "(fs|path)"),
     platOps("marketplace", "(fs|path|url)"),
-    pb("plugin-fill-boundary", "plugins/platform/fill", `${API}|${C("(fill|operations|ai)")}`),
+    pb("plugin-source-git-boundary", "plugins/source/git", `${API}|${C("source")}|(?:node:)?(child_process|crypto|path)$`),
+    pb("plugin-source-worktree-boundary", "plugins/source/worktree", `${API}|${C("source")}|(?:node:)?(fs|crypto|path)$`),
+    pb("plugin-fill-boundary", "plugins/platform/fill", `${API}|${C("(fill|operations|ai|source)")}`),
     b(
       "plugin-fill-extractor-boundary",
       "^plugins/fill/([^/]+)/",
-      `^(${own("plugins/fill/$1")}|${API}|${C("fill")}|(?:node:)?(fs|path|crypto|child_process)$)`,
+      `^(${own("plugins/fill/$1")}|${API}|${C("(fill|source)")}|(?:node:)?crypto$)`,
+    ),
+    err(
+      "fill-digest-modules-only",
+      { path: "^plugins/fill/", pathNot: "^plugins/fill/(repo/src/git|db-schema/src/files)\\.ts$" },
+      { path: "^(?:node:)?crypto$" },
     ),
     pb("plugin-cli-boundary", "plugins/interface/cli", `${API}|${OP}|${NM}commander($|/)`),
     b(

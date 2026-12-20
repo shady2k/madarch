@@ -27,7 +27,7 @@ function resolveBaseRef(root: string, explicit?: string): string | undefined {
   return undefined;
 }
 export const runAllGates = (root: string, base?: string): Violation[] => [
-  ...runG1G2(root),
+  ...runG1G2(root, true),
   ...checkAiBoundary(root, walkFiles(root, TS_EXTS)),
   ...checkTokenBoundary(root),
   ...checkEntityRuntimeBoundary(root),
