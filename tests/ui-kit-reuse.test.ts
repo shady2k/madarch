@@ -129,3 +129,19 @@ test("ignores selector-shaped comments in the theme", () => {
     "ui-arch/no-dead-css-class",
   ]);
 });
+
+test("recognizes context.component calls and rootComponentId across packages while rejecting self-use", () => {
+  expect(
+    rules({
+      "plugins/ui/input/src/index.ts": 'const p = { slot: "component", componentId: "ui.input" };',
+      "plugins/ui/search/src/browser.tsx": 'const Input = context.component("ui.input");',
+      "plugins/ui/shell/src/index.ts": 'const s = { slot: "component", componentId: "ui.shell" };',
+      "apps/madarch/src/web.ts": 'const cfg = { rootComponentId: "ui.shell" };',
+    }),
+  ).toEqual([]);
+  expect(
+    rules({
+      [ORPHAN]: `${PROVIDER}\nconst Self = context.component("ui.orphan");`,
+    }),
+  ).toEqual(["ui-arch/ui-plugin-registry"]);
+});

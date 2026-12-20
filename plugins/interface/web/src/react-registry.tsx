@@ -1,6 +1,17 @@
 import { createContext, createElement, useContext, type ComponentType, type ReactElement } from "react";
-import type { UiComponentContext, UiComponentType, UiReactComponentProps } from "@madarch/contract-ui";
-import type { ComponentEntry } from "./compose.ts";
+import type {
+  UiComponentContext,
+  UiComponentRender,
+  UiComponentType,
+  UiFramework,
+  UiReactComponent,
+  UiReactComponentProps,
+} from "@madarch/contract-ui";
+
+export interface ComponentEntry {
+  readonly render: UiComponentRender | UiReactComponent;
+  readonly framework: UiFramework;
+}
 
 export const UiRuntimeContext = createContext<UiComponentContext | undefined>(undefined);
 

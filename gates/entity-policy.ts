@@ -101,20 +101,25 @@ export function startPluginSpecs(api: string, co: string, ui: string) {
   ] as const;
 }
 
+const COMPOSITE_UI_PLUGINS = [
+  ["button", "Button", "buttonUi"],
+  ["badge", "Badge", "badgeUi"],
+  ["input", "Input", "inputUi"],
+  ["sheet", "Sheet", "sheetUi"],
+  ["table", "Table", "tableUi"],
+  ["card", "Card", "cardUi"],
+  ["filter-bar", "FilterBar", "filterBarUi"],
+  ["master-detail", "MasterDetail", "masterDetailUi"],
+  ["charts", "Charts", "chartsUi"],
+  ["reading-content", "ReadingContent", "readingContentUi"],
+  ["breadcrumb", "Breadcrumb", "breadcrumbUi"],
+  ["file-card", "FileCard", "fileCardUi"],
+  ["log-viewer", "LogViewer", "logViewerUi"],
+] as const;
+
 export function uiKitPluginSpecs(ui: string) {
   const deps = `${ui},packages/ui-primitives`;
   const react = { react: "19.3.0" };
-  const composite = [
-    ["table", "Table", "tableUi"],
-    ["card", "Card", "cardUi"],
-    ["filter-bar", "FilterBar", "filterBarUi"],
-    ["master-detail", "MasterDetail", "masterDetailUi"],
-    ["charts", "Charts", "chartsUi"],
-    ["reading-content", "ReadingContent", "readingContentUi"],
-    ["breadcrumb", "Breadcrumb", "breadcrumbUi"],
-    ["file-card", "FileCard", "fileCardUi"],
-    ["log-viewer", "LogViewer", "logViewerUi"],
-  ] as const;
   return [
     ["plugins/nav/sidebar", "@madarch/plugin-sidebar", "createSidebar,sidebarUi", deps, react],
     ["plugins/ui/space-switcher", "@madarch/plugin-space-switcher", "createSpaceSwitcher,spaceSwitcherUi", deps, react],
@@ -127,11 +132,13 @@ export function uiKitPluginSpecs(ui: string) {
       deps,
       react,
     ],
+    ["plugins/ui/icon", "@madarch/plugin-ui-icon", "createIcon,iconUi", ui, { "lucide-react": "1.55.0", ...react }],
+    ["plugins/ui/shell", "@madarch/plugin-ui-shell", "createShell,shellUi", ui, react],
     ["plugins/view/home", "@madarch/plugin-home", "createHome,homeUi", deps, react],
     ["plugins/view/collection", "@madarch/plugin-collection", "createCollection,collectionUi", deps, react],
     ["plugins/view/object-page", "@madarch/plugin-object-page", "createObjectPage,objectPageUi", deps, react],
     ["plugins/view/relations", "@madarch/plugin-relations", "createRelations,relationsUi", deps, react],
-    ...composite.map(
+    ...COMPOSITE_UI_PLUGINS.map(
       ([dir, pascal, token]) =>
         [`plugins/ui/${dir}`, `@madarch/plugin-ui-${dir}`, `create${pascal},${token}`, deps, react] as const,
     ),
@@ -139,7 +146,7 @@ export function uiKitPluginSpecs(ui: string) {
 }
 
 export const UI_KIT_APP_INT =
-  "plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer";
+  "plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer";
 
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",

@@ -32,7 +32,10 @@ function serviceTypes(program: ts.Program, root: string): ReadonlyMap<ts.Type, s
 function addContract(checker: ts.TypeChecker, services: Map<ts.Type, string>, node: ts.Node): void {
   if (!ts.isInterfaceDeclaration(node) && !ts.isTypeAliasDeclaration(node)) return;
   const type = checker.getTypeAtLocation(node);
-  if (type.getProperties().some((p) => callable(checker, p, node))) services.set(type, node.name.text);
+  const hasRequiredMethod = type
+    .getProperties()
+    .some((p) => (p.flags & ts.SymbolFlags.Optional) === 0 && callable(checker, p, node));
+  if (hasRequiredMethod) services.set(type, node.name.text);
 }
 function addTokenTarget(
   checker: ts.TypeChecker,

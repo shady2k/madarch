@@ -28,6 +28,15 @@ const countLines = (p: string): number => {
 const isPgSql = (f: string): boolean => path.extname(f) === ".sql" && P.packageDirOf(f) === "plugins/storage/postgres";
 const isThemeCss = (f: string): boolean =>
   path.extname(f) === ".css" && P.packageDirOf(f)?.startsWith("plugins/ui/theme-") === true;
+const THEME_FONT_EXTS = new Set([".woff2", ".txt", ".md"]);
+const isThemeFontAsset = (f: string): boolean => {
+  const dir = P.packageDirOf(f);
+  return (
+    dir?.startsWith("plugins/ui/theme-") === true &&
+    f.startsWith(`${dir}/src/fonts/`) &&
+    THEME_FONT_EXTS.has(path.extname(f))
+  );
+};
 function checkKernelFile(file: string, n: number, lim: Limits, out: Violation[]): void {
   const kMax = path.dirname(file) === "packages/kernel/src" ? lim.kernelFileLimits[path.basename(file)] : undefined;
   if (kMax === undefined) S.add(out, "G6/kernel-allowed-files", file, 1, file);
@@ -66,11 +75,16 @@ function checkSizes(root: string, lim: Limits, out: Violation[]): void {
   for (const f of S.walkFiles(root)) recordFileSize(root, f, lim, pkgTot, out);
   checkPackageTotals(pkgTot, lim, out);
 }
+const isAllowedProductFormat = (f: string): boolean =>
+  path.basename(f) === "package.json" ||
+  S.STRICT_EXTS.has(path.extname(f)) ||
+  isPgSql(f) ||
+  isThemeCss(f) ||
+  isThemeFontAsset(f);
+
 function checkProductFormats(root: string, out: Violation[]): void {
   for (const f of S.walkFiles(root)) {
-    if (!PROD_DIR_RE.test(f)) continue;
-    if (path.basename(f) === "package.json" || S.STRICT_EXTS.has(path.extname(f)) || isPgSql(f) || isThemeCss(f))
-      continue;
+    if (!PROD_DIR_RE.test(f) || isAllowedProductFormat(f)) continue;
     S.add(out, "G6/unsupported-format", f, 1, path.extname(f) || path.basename(f));
   }
 }

@@ -74,6 +74,7 @@ export function runUiKitReuse(root: string): Violation[] {
     const source = program.getSourceFile(path.resolve(root, file));
     const visit = (node: ts.Node): void => {
       if (ts.isObjectLiteralExpression(node)) registry.collect(node, file, checker);
+      else if (ts.isCallExpression(node)) registry.collectCall(node, file, checker);
       if (SURFACE.test(file) && (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))) {
         checkSurface(node, file, checker, css, out);
       }

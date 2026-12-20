@@ -13,13 +13,11 @@ import type {
 import { resolveBinding } from "./binding.ts";
 import { alert, element } from "./dom-host.ts";
 import { mountReactComponent, mountReactPage } from "./react-mount.tsx";
+import type { ComponentEntry } from "./react-registry.tsx";
+
+export type { ComponentEntry };
 
 export const MAX_COMPOSE_DEPTH = 16;
-
-export interface ComponentEntry {
-  readonly render: UiComponentRender | UiReactComponent;
-  readonly framework: UiFramework;
-}
 
 export interface PageEntry {
   readonly page: UiPageDefinition;
