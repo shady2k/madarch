@@ -42,11 +42,7 @@ module.exports = {
       `^(${own("packages/contracts/$1")}|${API})`,
     ),
     contractBoundary("fill-contract-boundary", "packages/contracts/fill", "source"),
-    b(
-      "ui-contract-boundary",
-      "^packages/contracts/ui/",
-      `^(${own("packages/contracts/ui")}|${API}|packages/contracts/operations/src/index\\.ts$)`,
-    ),
+    contractBoundary("ui-contract-boundary", "packages/contracts/ui", "operations"),
     b(
       "kernel-only-plugin-api-or-cordis",
       "^packages/kernel/",
