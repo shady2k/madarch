@@ -5,11 +5,9 @@ import type {
   UiButtonProps,
   UiChoiceMenuProps,
   UiComponentContext,
-  UiComponentNode,
   UiFormProps,
 } from "@madarch/contract-ui";
 import { TargetPicker, useTargetCandidates } from "./relation-picker.tsx";
-import { SlotHost } from "./slot-host.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
 
 interface AddRelProps {
@@ -142,13 +140,6 @@ function AddRelationFormInner(props: AddRelProps): ReactElement {
 }
 
 export function AddRelationForm(props: AddRelProps): ReactElement {
-  const node = useMemo<UiComponentNode>(
-    () => ({
-      componentId: "ui.card",
-      instanceId: `object-rel-add-${props.entityId}`,
-      props: { title: t("add-relation"), content: <AddRelationFormInner {...props} /> },
-    }),
-    [props],
-  );
-  return <SlotHost context={props.context} node={node} />;
+  const Card = props.context.component("ui.card");
+  return <Card title={t("add-relation")} content={<AddRelationFormInner {...props} />} />;
 }

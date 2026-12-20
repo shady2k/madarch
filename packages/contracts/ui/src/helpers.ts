@@ -3,7 +3,8 @@ export function hashHref(...path: string[]): string {
 }
 
 export function route(): string[] {
-  return location.hash.slice(1).split("/").map(decodeURIComponent);
+  const [path = ""] = location.hash.slice(1).split("?", 1);
+  return path.split("/").map(decodeURIComponent);
 }
 
 export function record(value: unknown): Record<string, unknown> | undefined {

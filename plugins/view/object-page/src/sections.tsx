@@ -1,15 +1,14 @@
+import { enumLabel } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
-import { useMemo, type ReactElement } from "react";
+import { type ReactElement } from "react";
 import {
   record,
   text,
   type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
-  type UiComponentNode,
   type UiPageHeaderProps,
 } from "@madarch/contract-ui";
-import { SlotHost } from "./slot-host.tsx";
 
 export type CollectionPresentation = NonNullable<UiComponentContext["operations"][number]["collection"]>;
 export type Detail = NonNullable<CollectionPresentation["detail"]>;
@@ -20,53 +19,85 @@ function hasProvenance(entity: Readonly<Record<string, unknown>>): boolean {
   return keys.some((k) => typeof entity[k] === "string" || typeof prov?.[k] === "string");
 }
 
-function FieldSection({
-  context,
-  name,
-  value,
-  format,
-}: {
-  readonly context: UiComponentContext;
-  readonly name: string;
-  readonly value: unknown;
-  readonly format?: string;
-}): ReactElement {
-  const node = useMemo<UiComponentNode>(() => {
-    const isFormatted = Boolean(format && typeof value === "string");
-    const props: Record<string, unknown> = { title: name };
-    if (isFormatted && format && typeof value === "string") {
-      props.element = context.renderBlock(format, value);
-    } else if (typeof value === "string") {
-      props.description = value;
-    } else {
-      props.content = <pre className="m-0 overflow-x-auto font-mono text-small text-ink">{text(value)}</pre>;
-    }
-    return { componentId: "ui.card", instanceId: `object-field-${name}`, props };
-  }, [context, name, value, format]);
-  return <SlotHost context={context} node={node} />;
+const FIELD_LABELS = {
+  status: "field-status",
+  priority: "field-priority",
+  kind: "field-kind",
+  name: "field-name",
+  title: "field-title",
+  description: "field-description",
+  body: "field-body",
+  summary: "field-summary",
+} as const;
+
+function fieldLabel(name: string): string | undefined {
+  return Object.hasOwn(FIELD_LABELS, name) ? t(FIELD_LABELS[name as keyof typeof FIELD_LABELS]) : undefined;
 }
 
-export function ObjectFields({
-  context,
-  entity,
-  skip,
-  formats,
-}: {
+interface FieldsProps {
   readonly context: UiComponentContext;
   readonly entity: Readonly<Record<string, unknown>>;
   readonly skip: readonly (string | undefined)[];
-  readonly formats: Readonly<Record<string, string>>;
+  readonly metadata: CollectionPresentation;
+  readonly owner: string;
+}
+
+function FormattedFields({
+  context,
+  fields,
+}: {
+  readonly context: UiComponentContext;
+  readonly fields: readonly { name: string; format: string; source: string }[];
 }): ReactElement {
+  const ReadingContent = context.component("ui.reading-content");
+  const DiagramFrame = context.component("ui.diagram-frame");
+  return (
+    <>
+      {fields.map(({ name, format, source }) => (
+        <section key={name} className="max-w-[var(--prose)]">
+          <h2 className="text-section">{fieldLabel(name) ?? t("formatted-content")}</h2>
+          {format === "mermaid" ? (
+            <DiagramFrame title={fieldLabel(name) ?? t("formatted-content")} format={format} source={source} />
+          ) : (
+            <ReadingContent source={source} format={format} />
+          )}
+        </section>
+      ))}
+    </>
+  );
+}
+
+function classifyFields(p: FieldsProps) {
+  const { entity, skip, metadata, owner } = p;
+  const readable = Object.entries(entity).filter(([name]) => !skip.includes(name));
+  const formatted: { name: string; format: string; source: string }[] = [];
+  const items: { id: string; label: string; value: string }[] = [];
+  const technical: Record<string, unknown> = {};
+  for (const [name, value] of readable) {
+    const format = metadata.fields?.[name];
+    const label = fieldLabel(name);
+    if (format && typeof value === "string") formatted.push({ name, format, source: value });
+    else if (label && typeof value === "string")
+      items.push({ id: name, label, value: enumLabel(owner, metadata.locales, value) });
+    else technical[name] = value;
+  }
+  return { items, formatted, technical };
+}
+
+export function ObjectFields(p: FieldsProps): ReactElement {
+  const { context } = p;
+  const Disclosure = context.component("ui.disclosure");
+  const DefinitionList = context.component("ui.definition-list");
+  const { items, formatted, technical } = classifyFields(p);
   return (
     <div className="flex flex-col gap-3">
-      {Object.entries(entity)
-        .filter(([name]) => !skip.includes(name))
-        .map(([name, value]) => {
-          const format = Object.hasOwn(formats, name) ? formats[name] : undefined;
-          return (
-            <FieldSection key={name} context={context} name={name} value={value} {...(format ? { format } : {})} />
-          );
-        })}
+      {items.length ? <DefinitionList items={items} /> : null}
+      <FormattedFields context={context} fields={formatted} />
+      {Object.keys(technical).length ? (
+        <Disclosure label={t("technical-details")}>
+          <pre className="m-0 overflow-x-auto font-mono text-small text-ink">{text(technical)}</pre>
+        </Disclosure>
+      ) : null}
     </div>
   );
 }
@@ -78,21 +109,17 @@ export function ObjectProvenance({
   readonly context: UiComponentContext;
   readonly entity: Readonly<Record<string, unknown>>;
 }): ReactElement | null {
-  const show = hasProvenance(entity);
-  const node = useMemo<UiComponentNode>(
-    () => ({
-      componentId: "ui.provenance-badge",
-      instanceId: "object-provenance",
-      props: {
-        ...(typeof entity.source === "string" ? { source: entity.source } : {}),
-        ...(typeof entity.commit === "string" ? { commit: entity.commit } : {}),
-        ...(typeof entity.verifiedAt === "string" ? { verifiedAt: entity.verifiedAt } : {}),
-        ...(typeof entity.verified_at === "string" ? { verifiedAt: entity.verified_at } : {}),
-      },
-    }),
-    [entity],
+  if (!hasProvenance(entity)) return null;
+  const ProvenanceBadge = context.component("ui.provenance-badge");
+  const provenance = { ...record(entity.provenance), ...entity };
+  return (
+    <ProvenanceBadge
+      source={provenance.source}
+      commit={provenance.commit}
+      verifiedAt={provenance.verifiedAt}
+      verified_at={provenance.verified_at}
+    />
   );
-  return show ? <SlotHost context={context} node={node} /> : null;
 }
 
 interface ObjectHeaderProps {
@@ -111,14 +138,7 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const breadcrumbNode = useMemo<UiComponentNode>(
-    () => ({
-      componentId: "ui.breadcrumb",
-      instanceId: `object-crumb-${operation}`,
-      props: { items: [{ label: t("home"), href: "#" }, { label, path: ["collection", operation] }, { label: title }] },
-    }),
-    [operation, label, title],
-  );
+  const Breadcrumb = context.component("ui.breadcrumb");
   const actions = canEdit ? (
     <Button type="button" variant="outline" size="default" onClick={onToggleEdit}>
       {editing ? t("hide-editor") : t("edit")}
@@ -128,7 +148,11 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
     <PageHeader
       title={title}
       badge={status ? <Badge>{status}</Badge> : undefined}
-      breadcrumbs={<SlotHost context={context} node={breadcrumbNode} />}
+      breadcrumbs={
+        <Breadcrumb
+          items={[{ label: t("home"), href: "#" }, { label, path: ["collection", operation] }, { label: title }]}
+        />
+      }
       actions={actions}
     />
   );

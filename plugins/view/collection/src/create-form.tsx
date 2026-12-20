@@ -1,15 +1,13 @@
 import { t } from "./messages.ts";
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import type {
   UiAlertProps,
   UiButtonProps,
   UiComponentContext,
-  UiComponentNode,
   UiFieldLabelProps,
   UiFormProps,
 } from "@madarch/contract-ui";
 import { FieldControl } from "./field-control.tsx";
-import { SlotHost } from "./slot-host.tsx";
 import { buildCreateInput, initialDraft, parseEntitySchema, type ParsedSchema } from "./schema-form.ts";
 
 interface CreateFormProps {
@@ -149,21 +147,13 @@ function CreateEntityFormInner(p: CreateFormProps & { readonly schema: ParsedSch
 
 export function CreateEntityForm(props: CreateFormProps): ReactElement {
   const { schema, error: schemaError } = useLoadedSchema(props.context, props.prefix, props.markdownFields);
-  const node = useMemo<UiComponentNode | null>(
-    () =>
-      schema
-        ? {
-            componentId: "ui.card",
-            instanceId: `collection-create-${props.prefix}`,
-            props: {
-              title: t("create-label", { label: props.label }),
-              content: <CreateEntityFormInner {...props} schema={schema} />,
-            },
-          }
-        : null,
-    [props, schema],
-  );
+  const Card = props.context.component("ui.card");
   if (schemaError) return <ErrorBox context={props.context} message={schemaError} />;
-  if (!node) return <p className="m-0 text-small text-muted">{t("loading-form")}</p>;
-  return <SlotHost context={props.context} node={node} />;
+  if (!schema) return <p className="m-0 text-small text-muted">{t("loading-form")}</p>;
+  return (
+    <Card
+      title={t("create-label", { label: props.label })}
+      content={<CreateEntityFormInner {...props} schema={schema} />}
+    />
+  );
 }

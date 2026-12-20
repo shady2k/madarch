@@ -1,15 +1,13 @@
 import { t } from "./messages.ts";
-import { useMemo, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type {
   UiButtonProps,
   UiChoiceMenuOption,
   UiChoiceMenuProps,
   UiComponentContext,
-  UiComponentNode,
   UiFormProps,
   UiInputProps,
 } from "@madarch/contract-ui";
-import { CardSlot } from "./slot-host.tsx";
 
 export interface WorkspaceSummary {
   readonly id: string;
@@ -61,19 +59,14 @@ function BlankForm({ busy, onRun, context }: CardBase): ReactElement {
 }
 
 export function BlankWorkspaceCard(props: CardBase): ReactElement {
-  const node = useMemo<UiComponentNode>(
-    () => ({
-      componentId: "ui.card",
-      instanceId: "onboarding-blank",
-      props: {
-        title: t("from-scratch"),
-        description: t("an-empty-workspace-with-no-preset-entities"),
-        content: <BlankForm {...props} />,
-      },
-    }),
-    [props],
+  const Card = props.context.component("ui.card");
+  return (
+    <Card
+      title={t("from-scratch")}
+      description={t("an-empty-workspace-with-no-preset-entities")}
+      content={<BlankForm {...props} />}
+    />
   );
-  return <CardSlot context={props.context} node={node} />;
 }
 
 const toOpts = (list: readonly TemplateSummary[]): UiChoiceMenuOption[] =>
@@ -123,15 +116,8 @@ export function TemplateWorkspaceCard(props: TemplateProps): ReactElement {
   ) : (
     <p className="m-0 text-small text-muted">{t("no-templates-found")}</p>
   );
-  const node = useMemo<UiComponentNode>(
-    () => ({
-      componentId: "ui.card",
-      instanceId: "onboarding-template",
-      props: { title: t("from-template"), content },
-    }),
-    [content],
-  );
-  return <CardSlot context={props.context} node={node} />;
+  const Card = props.context.component("ui.card");
+  return <Card title={t("from-template")} content={content} />;
 }
 
 function WorkspaceButton({ ws, busy, onRun, context }: CardBase & { readonly ws: WorkspaceSummary }): ReactElement {
@@ -169,10 +155,6 @@ export function ExistingWorkspacesCard(
       ))}
     </div>
   );
-  const node: UiComponentNode = {
-    componentId: "ui.card",
-    instanceId: "onboarding-existing",
-    props: { title: t("open-existing-workspace"), content },
-  };
-  return <CardSlot context={props.context} node={node} />;
+  const Card = props.context.component("ui.card");
+  return <Card title={t("open-existing-workspace")} content={content} />;
 }

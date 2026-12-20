@@ -1,7 +1,6 @@
 import { t } from "./messages.ts";
-import { useMemo, type ReactElement } from "react";
-import { record, text, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
-import { SlotHost } from "./slot-host.tsx";
+import { type ReactElement } from "react";
+import { record, text, type UiComponentContext } from "@madarch/contract-ui";
 
 function asList(raw: unknown): readonly unknown[] {
   return Array.isArray(raw) ? (raw as readonly unknown[]) : [];
@@ -38,24 +37,21 @@ export function EntityOverviewCard({
   const outList = asList(outgoing);
   const inList = asList(incoming);
   const hasContent = Boolean(criterion || targetDate || outList.length || inList.length);
-  const node = useMemo<UiComponentNode>(() => {
-    const groups = groupByRelation([...outList, ...inList]);
-    const badges = [
-      t("incoming-count", { total: inList.length }),
-      t("outgoing-count", { total: outList.length }),
-      ...groups.map(([rel, count]) => `${rel}: ${String(count)}`),
-    ];
-    return {
-      componentId: "ui.card",
-      instanceId: "object-overview",
-      props: {
-        title: t("overview"),
-        ...(status ? { badge: status } : {}),
-        ...(targetDate ? { meta: t("due-date", { date: targetDate }) } : {}),
-        ...(criterion ? { description: text(criterion) } : {}),
-        badges,
-      },
-    };
-  }, [criterion, targetDate, status, outList, inList]);
-  return hasContent ? <SlotHost context={context} node={node} /> : null;
+  if (!hasContent) return null;
+  const Card = context.component("ui.card");
+  const groups = groupByRelation([...outList, ...inList]);
+  const badges = [
+    t("incoming-count", { total: inList.length }),
+    t("outgoing-count", { total: outList.length }),
+    ...groups.map(([rel, count]) => `${rel}: ${String(count)}`),
+  ];
+  return (
+    <Card
+      title={t("overview")}
+      badge={status}
+      meta={targetDate ? t("due-date", { date: targetDate }) : undefined}
+      description={criterion ? text(criterion) : undefined}
+      badges={badges}
+    />
+  );
 }

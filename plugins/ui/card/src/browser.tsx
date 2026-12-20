@@ -1,6 +1,6 @@
 import { t } from "./messages.ts";
 import { useEffect, useRef, type ReactElement } from "react";
-import { cn, type UiBadgeProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import { type UiBadgeProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { readCardProps, type CardBadgeItem, type CardListItem, type CardProps } from "./card-props.ts";
 
 function ChildHost({ elements }: { readonly elements: readonly HTMLElement[] }): ReactElement | null {
@@ -23,7 +23,7 @@ function CardHeader({
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       {card.title ? (
-        <h2 className="m-0 text-section font-semibold text-ink">
+        <h3 className="m-0 text-section font-semibold text-ink [font-family:var(--font-serif)]">
           {card.href ? (
             <a href={card.href} className="text-ink no-underline hover:underline">
               {card.title}
@@ -31,7 +31,7 @@ function CardHeader({
           ) : (
             card.title
           )}
-        </h2>
+        </h3>
       ) : null}
       {card.badge ? <Badge variant="outline">{card.badge}</Badge> : null}
     </div>
@@ -117,15 +117,12 @@ export default function CardComponent({ context }: UiReactComponentProps): React
   const elements = [...(card.element ? [card.element] : []), ...(context.children ?? [])];
   const itemProps = card.emptyMessage ? { emptyMessage: card.emptyMessage } : {};
   return (
-    <section
-      className={cn(
-        "ui-card rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4 shadow-[var(--shadow-low)]",
-        card.href && "transition-colors hover:bg-[var(--surface-hover)]",
-      )}
-    >
-      <div className="flex flex-col gap-2">
+    <section className="ui-card rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] shadow-[var(--shadow-low)]">
+      <div className="flex flex-col gap-1 px-4 pt-4">
         <CardHeader context={context} card={card} />
         <CardMeta context={context} card={card} />
+      </div>
+      <div className="flex flex-col gap-2 px-4 pb-4 pt-3">
         {card.items ? <CardItems context={context} items={card.items} {...itemProps} /> : null}
         {card.content ?? null}
         {elements.length ? <ChildHost elements={elements} /> : null}

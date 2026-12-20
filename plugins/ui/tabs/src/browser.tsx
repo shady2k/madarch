@@ -1,5 +1,5 @@
 import { t } from "./messages.ts";
-import { useRef, useState, type MouseEvent, type ReactElement } from "react";
+import { useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
 import { cn, hashHref, record, route, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 
 interface TabItem {
@@ -29,28 +29,9 @@ function parseTab(raw: unknown): TabItem | undefined {
   return { id: nonEmpty(row.id) ?? label, label, ...optionalTabProps(row) };
 }
 
-function tabsFromOperations(ctx: UiComponentContext): TabItem[] {
-  const space = nonEmpty(ctx.props?.space);
-  const ops = ctx.operations.flatMap((op) => {
-    const meta = op.collection;
-    if (!meta || (space && meta.space !== space)) return [];
-    return [{ id: op.name, label: meta.label, path: ["collection", op.name] }];
-  });
-  if (ctx.props?.includeSystem === true) {
-    return [
-      { id: "operations", label: t("operations"), path: ["operations"] },
-      { id: "plugins", label: t("plugins"), path: ["plugins"] },
-      ...ops,
-    ];
-  }
-  return ops;
-}
-
 function resolveTabs(ctx: UiComponentContext): TabItem[] {
-  const raw = ctx.props?.tabs ?? record(ctx.data)?.items ?? ctx.data;
-  return Array.isArray(raw)
-    ? raw.map(parseTab).filter((item): item is TabItem => item !== undefined)
-    : tabsFromOperations(ctx);
+  const raw = ctx.props?.items ?? ctx.props?.tabs ?? record(ctx.data)?.items ?? ctx.data;
+  return Array.isArray(raw) ? raw.map(parseTab).filter((item): item is TabItem => item !== undefined) : [];
 }
 
 function tabHref(tab: TabItem): string {
@@ -89,6 +70,7 @@ function TabLink({
       role="tab"
       href={tabHref(tab)}
       aria-selected={selected ? "true" : "false"}
+      tabIndex={selected ? 0 : -1}
       aria-current={selected ? "page" : undefined}
       onClick={onSelect}
       className={cn(
@@ -103,21 +85,39 @@ function TabLink({
   );
 }
 
+function moveTabFocus(event: KeyboardEvent, nav: HTMLElement | null): void {
+  const tabs = Array.from(nav?.querySelectorAll<HTMLAnchorElement>('[role="tab"]') ?? []);
+  const current = tabs.findIndex((tab) => tab === event.target);
+  if (current < 0) return;
+  const positions: Readonly<Record<string, number>> = {
+    ArrowLeft: (current + tabs.length - 1) % tabs.length,
+    ArrowRight: (current + 1) % tabs.length,
+    Home: 0,
+    End: tabs.length - 1,
+  };
+  const position = positions[event.key];
+  const next = position === undefined ? undefined : tabs[position];
+  if (!next) return;
+  event.preventDefault();
+  next.focus();
+  next.click();
+}
+
 export default function TabsComponent({ context }: UiReactComponentProps): ReactElement {
   const tabs = resolveTabs(context);
-  const [active, setActive] = useState(() => initialActiveId(context, tabs));
+  const [local, setLocal] = useState(() => initialActiveId(context, tabs) || tabs[0]?.id);
+  const active = nonEmpty(context.props?.activeId) ?? local;
   const navRef = useRef<HTMLElement>(null);
   const label = nonEmpty(context.props?.label) ?? t("workspace-tabs");
+  const onSelect = context.props?.onSelect;
+  const select = (id: string) => {
+    if (typeof onSelect === "function") (onSelect as (id: string) => void)(id);
+    else setLocal(id);
+  };
 
   const handleSelect = (tab: TabItem) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (!tab.path && !tab.href) event.preventDefault();
-    setActive(tab.id);
-    navRef.current?.dispatchEvent(
-      new CustomEvent("madarch:tab-change", {
-        detail: { instanceId: context.instanceId, tabId: tab.id },
-        bubbles: true,
-      }),
-    );
+    select(tab.id);
   };
 
   return (
@@ -125,6 +125,9 @@ export default function TabsComponent({ context }: UiReactComponentProps): React
       ref={navRef}
       role="tablist"
       aria-label={label}
+      onKeyDown={(event) => {
+        moveTabFocus(event, navRef.current);
+      }}
       data-active-tab={active || undefined}
       className="ui-tabs ui-tabs-list inline-flex max-w-full flex-wrap items-center gap-1 border-b border-line text-secondary"
     >

@@ -1,15 +1,13 @@
 import { t } from "./messages.ts";
-import { useMemo, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type {
   UiAlertProps,
   UiButtonProps,
   UiComponentContext,
-  UiComponentNode,
   UiFieldLabelProps,
   UiFormProps,
 } from "@madarch/contract-ui";
 import { EditControl } from "./edit-control.tsx";
-import { SlotHost } from "./slot-host.tsx";
 import { buildInitialDraft, buildPatch, type EditableField, type ParsedEditSchema } from "./schema-edit.ts";
 
 interface EditBodyProps {
@@ -133,13 +131,6 @@ function ObjectEditFormInner(props: EditFormProps): ReactElement {
 }
 
 export function ObjectEditForm(props: EditFormProps): ReactElement {
-  const node = useMemo<UiComponentNode>(
-    () => ({
-      componentId: "ui.card",
-      instanceId: `object-edit-${props.id}`,
-      props: { title: t("edit-object"), content: <ObjectEditFormInner {...props} /> },
-    }),
-    [props],
-  );
-  return <SlotHost context={props.context} node={node} />;
+  const Card = props.context.component("ui.card");
+  return <Card title={t("edit-object")} content={<ObjectEditFormInner {...props} />} />;
 }

@@ -20,5 +20,10 @@
   "status": "Статус",
   "this-collection-is-empty": "В этой коллекции пока нет записей.",
   "this-collection-is-unavailable": "Коллекция недоступна.",
-  "yes": "Да"
+  "yes": "Да",
+  "records-tab": "Записи",
+  "about-tab": "О виде",
+  "shown-count": "Показано {{shown}} из {{total}}",
+  "no-matches": "По фильтрам ничего не найдено",
+  "reset-filter": "Сбросить фильтры"
 }

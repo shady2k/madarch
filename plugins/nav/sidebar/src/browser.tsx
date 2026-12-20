@@ -1,5 +1,5 @@
 import { t } from "./messages.ts";
-import { useMemo, type ReactElement } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 import {
   hashHref,
   type UiBadgeProps,
@@ -8,6 +8,7 @@ import {
   type UiReactComponentProps,
   type UiSidebarProps,
 } from "@madarch/contract-ui";
+import { GroupToggle, SystemLink } from "./nav-controls.tsx";
 import { groupBySpace, useSectionCounts, type SpaceGroup, type SpaceItem } from "./spaces.ts";
 
 const NAV_ACTIVE =
@@ -46,25 +47,27 @@ function SpaceSectionRow({
   );
 }
 
-function SpaceSection({
-  context,
-  group,
-  counts,
-  activeOp,
-  onNavigate,
-}: {
+interface SectionProps {
   readonly context: UiComponentContext;
   readonly group: SpaceGroup;
   readonly counts: ReadonlyMap<string, number>;
   readonly activeOp?: string;
   readonly onNavigate?: () => void;
-}): ReactElement {
+}
+
+function SpaceSection({ context, group, counts, activeOp, onNavigate }: SectionProps): ReactElement {
+  const [open, setOpen] = useState(true);
   return (
     <section data-space={group.space} className="mb-1 space-y-0.5">
-      <h3 className="mb-1 mt-3 px-2 font-mono text-[12px] font-medium uppercase tracking-[0.08em] text-muted">
-        {group.space}
-      </h3>
-      <ul className="m-0 list-none p-0">
+      <GroupToggle
+        context={context}
+        label={group.space}
+        open={open}
+        onToggle={() => {
+          setOpen(!open);
+        }}
+      />
+      <ul hidden={!open} className="m-0 list-none pl-5">
         {group.items.map((item) => {
           const total = counts.get(item.name);
           return (
@@ -120,7 +123,9 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
   const raw = (props ?? context.props ?? {}) as UiSidebarProps;
   const groups = useMemo(() => groupBySpace(context.operations), [context.operations]);
   const counts = useSectionCounts(context, groups);
-  const { isHome, activeOp } = routeInfo(raw.route ?? context.route ?? []);
+  const route = raw.route ?? context.route ?? [];
+  const { isHome, activeOp } = routeInfo(route);
+
   const visible = visibleGroups(groups, raw.selectedSpace);
   const navExtra = {
     ...(activeOp ? { activeOp } : {}),
@@ -130,9 +135,11 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
   return (
     <div className="ui-sidebar flex flex-col gap-1">
       <HomeLink context={context} isHome={isHome} {...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {})} />
+      <SystemLink context={context} id="runs" route={route} onNavigate={raw.onNavigate} />
       {visible.map((group) => (
         <SpaceSection key={group.space} context={context} group={group} counts={counts} {...navExtra} />
       ))}
+      <SystemLink context={context} id="sources" route={route} onNavigate={raw.onNavigate} />
     </div>
   );
 }

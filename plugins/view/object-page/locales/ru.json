@@ -33,5 +33,15 @@
   "target-object-id": "ID целевого объекта",
   "unlink-failed": "Не удалось удалить связь.",
   "update-failed": "Не удалось обновить запись.",
-  "yes": "Да"
+  "yes": "Да",
+  "formatted-content": "Содержание",
+  "technical-details": "Технические сведения",
+  "field-status": "Статус",
+  "field-priority": "Приоритет",
+  "field-kind": "Вид",
+  "field-name": "Имя",
+  "field-title": "Заголовок",
+  "field-description": "Описание",
+  "field-body": "Текст",
+  "field-summary": "Сводка"
 }

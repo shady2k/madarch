@@ -1,13 +1,24 @@
 import { t } from "./messages.ts";
-import { useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import type { UiButtonProps, UiComponentContext, UiIconProps, UiSearchProps } from "@madarch/contract-ui";
 import type { ResolvedShellLabels } from "./labels.ts";
+
+const THEME_KEY = "madarch.color-theme";
 
 function toggleColorTheme(): void {
   const root = document.documentElement;
   const dark =
     root.dataset.theme === "dark" || (!root.dataset.theme && window.matchMedia("(prefers-color-scheme: dark)").matches);
-  root.dataset.theme = dark ? "light" : "dark";
+  const next = dark ? "light" : "dark";
+  root.dataset.theme = next;
+  localStorage.setItem(THEME_KEY, next);
+}
+
+function useSavedTheme(): void {
+  useEffect(() => {
+    const theme = localStorage.getItem(THEME_KEY);
+    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  }, []);
 }
 
 export function ToolbarActions({
@@ -20,8 +31,10 @@ export function ToolbarActions({
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   const LanguageSwitcher = context.component("ui.language-switcher");
+  useSavedTheme();
   return (
     <span className="shell-actions">
+      <FillAction context={context} />
       <Button
         variant="ghost"
         size="icon-sm"
@@ -49,6 +62,45 @@ export function ToolbarActions({
   );
 }
 
+function FillAction({ context }: { readonly context: UiComponentContext }): ReactElement | null {
+  const Icon = context.component<UiIconProps>("ui.icon");
+  if (!context.operations.some(({ name }) => name === "fill.run")) return null;
+  return (
+    <a
+      href="#runs"
+      className="inline-flex h-7 items-center gap-1 rounded px-2 bg-[var(--action-bg)] text-[var(--action-ink)] no-underline"
+      aria-label={t("fill-action")}
+    >
+      <Icon name="play" size={14} />
+      <span className="hidden sm:inline">{t("fill-action")}</span>
+    </a>
+  );
+}
+
+function useSearchShortcut() {
+  const root = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const focusSearch = useRef(false);
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      focusSearch.current = true;
+      setOpen(true);
+      root.current?.querySelector("input")?.focus();
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, []);
+  useEffect(() => {
+    if (open && focusSearch.current) root.current?.querySelector("input")?.focus();
+    focusSearch.current = false;
+  }, [open]);
+  return { root, open, setOpen };
+}
+
 export function SearchBox({
   context,
   labels,
@@ -56,7 +108,7 @@ export function SearchBox({
   readonly context: UiComponentContext;
   readonly labels: ResolvedShellLabels;
 }): ReactElement {
-  const [searchOpen, setSearchOpen] = useState(false);
+  const { root, open: searchOpen, setOpen: setSearchOpen } = useSearchShortcut();
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   const Search = context.component<UiSearchProps>("ui.search");
@@ -67,7 +119,7 @@ export function SearchBox({
     setSearchOpen(false);
   };
   return (
-    <div className="shell-search" data-open={String(searchOpen)} data-testid="search-box">
+    <div ref={root} className="shell-search" data-open={String(searchOpen)} data-testid="search-box">
       <Button
         variant="ghost"
         size="icon-sm"
