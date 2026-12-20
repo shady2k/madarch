@@ -41,6 +41,7 @@ import { createEntityService, entityService } from "../plugins/entity/service/sr
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
 import { createEntityTable, entityTable, tableKind, writesTableRelation } from "../plugins/entity/table/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
+import { createFillAgentExecutor, fillAgentExecutor } from "../apps/madarch/src/fill-agent.ts";
 import { createFillAgent, fillAgent } from "../plugins/fill/agent/src/index.ts";
 import { createFillDbSchema, fillDbSchema } from "../plugins/fill/db-schema/src/index.ts";
 import { createFillMarkdown, fillMarkdown } from "../plugins/fill/markdown/src/index.ts";
@@ -117,6 +118,7 @@ function mockDriverPlugin(turnFn: MockTurnFn): Plugin {
 const grantsOf = () => ({
   "graph-operations": { read: [graph.name], provide: [graphOperations.name] },
   "fill.agent": { read: [], provide: [fillAgent.name] },
+  "fill.agent.executor": { read: [operations.name, fillAgent.name, AGENT_AI.name], provide: [fillAgentExecutor.name] },
   "ai-storage-memory": { read: [], provide: [aiStore.name] },
   "ai.mock": { read: [], provide: [MOCK_DRIVER.name] },
   "platform.ai": { read: [aiStore.name, MOCK_DRIVER.name], provide: [AGENT_AI.name] },
@@ -127,15 +129,7 @@ const grantsOf = () => ({
   "fill.markdown": { read: [], provide: [fillMarkdown.name] },
   "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
   "platform.fill": {
-    read: [
-      operations.name,
-      operationRegistry.name,
-      fillRepo.name,
-      fillMarkdown.name,
-      fillDbSchema.name,
-      fillAgent.name,
-      AGENT_AI.name,
-    ],
+    read: [operations.name, operationRegistry.name, fillRepo.name, fillMarkdown.name, fillDbSchema.name, fillAgentExecutor.name],
     provide: ["fill"],
   },
   operations: {
@@ -172,12 +166,7 @@ export function makeKWithHost(turnFn: MockTurnFn, opts?: KOpts) {
   const host = makeHost(opts);
   const policy: AiPolicy = opts?.policy ?? { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock" };
   const now = () => "2026-12-20T00:00:00.000Z";
-  const fillOpts = {
-    producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
-    agentToken: fillAgent,
-    now,
-    ...(opts?.resolveContentLanguage ? { resolveContentLanguage: opts.resolveContentLanguage } : {}),
-  };
+  const execOpts = opts?.resolveContentLanguage ? { resolveContentLanguage: opts.resolveContentLanguage } : {};
   const providers = [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...act.map(([p, token]) => ({ token, owner: p, prefix: p }))];
   const kernel = createKernel({
     plugins: [
@@ -193,7 +182,8 @@ export function makeKWithHost(turnFn: MockTurnFn, opts?: KOpts) {
       createFillMarkdown({ kinds: MK }),
       createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
       createFillAgent(),
-      createFill(fillOpts),
+      createFillAgentExecutor(execOpts),
+      createFill({ producerTokens: [fillRepo, fillMarkdown, fillDbSchema, fillAgentExecutor], now }),
     ],
     grants: grantsOf(),
   });

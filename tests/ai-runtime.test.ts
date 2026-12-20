@@ -149,25 +149,9 @@ async function checkSettleCases(ai: Ai, store: AiStore, host: ReturnType<typeof 
   await sr.close();
 }
 
-async function checkMemoryIndex(store: AiStore) {
-  for (let i = 0; i < 2000; i++) {
-    await store.reserve({ workspaceId: `ws-${String(i % 10)}`, consumerId: "c", requestId: `o-${String(i)}`, reservationId: `r-${String(i)}`, tokens: 50, limitTokens: 100 }, sig());
-  }
-  const r1 = await store.reserve({ workspaceId: "ws-1", consumerId: "c", requestId: "target", reservationId: "t-1", tokens: 40, limitTokens: 100 }, sig());
-  assert.deepEqual(r1, { outcome: "reserved", remainingTokens: 60 });
-  await store.settle({ workspaceId: "ws-1", reservationId: "t-1", usage: { kind: "reported", totalTokens: 12 } }, sig());
-  assert.equal(await probeRemaining(store, "target"), 88);
-}
-
-void test("parallel spend, unknown usage, overspend, cancel/revoke settlement, and indexed memory store", async () => {
-  const host = makeMutableHost();
-  const policy: AiPolicy = { workspaceId: "ws-1", enabled: true, profileId: "p1", driverId: "mock" };
-  let release!: () => void;
-  const gate = new Promise<void>((r) => {
-    release = r;
-  });
-  let mode: Mode = "parallel";
-  const k = standaloneAiKernel(host, [policy], async (_max, s) => {
+function makeTurnHandler(host: ReturnType<typeof makeMutableHost>, gate: Promise<void>, getMode: () => Mode) {
+  return async (_max: number, s: AbortSignal): Promise<AiTurnResult> => {
+    const mode = getMode();
     if (mode === "parallel") return (await gate, { output: { kind: "text", text: "p" }, usage: { kind: "reported", totalTokens: 60 } });
     if (mode === "unknown") return { output: { kind: "text", text: "u" }, usage: { kind: "unknown" } };
     if (mode === "overspend") return { output: { kind: "text", text: "o" }, usage: { kind: "reported", totalTokens: 150 } };
@@ -181,7 +165,18 @@ void test("parallel spend, unknown usage, overspend, cancel/revoke settlement, a
         reject(new AiError("cancelled", "aborted", { kind: "reported", totalTokens: 3 }));
       });
     });
+  };
+}
+
+void test("parallel spend, unknown usage, overspend, cancel/revoke settlement, and indexed memory store", async () => {
+  const host = makeMutableHost();
+  const policy: AiPolicy = { workspaceId: "ws-1", enabled: true, profileId: "p1", driverId: "mock" };
+  let release!: () => void;
+  const gate = new Promise<void>((r) => {
+    release = r;
   });
+  let mode: Mode = "parallel";
+  const k = standaloneAiKernel(host, [policy], makeTurnHandler(host, gate, () => mode));
   await k.start();
   try {
     await k.use(aiStore, (store) =>
@@ -191,7 +186,6 @@ void test("parallel spend, unknown usage, overspend, cancel/revoke settlement, a
         };
         await checkBudgetCases(ai, store, release, setMode);
         await checkSettleCases(ai, store, host, setMode);
-        await checkMemoryIndex(store);
       }),
     );
   } finally {

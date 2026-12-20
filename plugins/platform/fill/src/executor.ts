@@ -49,6 +49,10 @@ async function loadSchema(s: RunState, pfx: string): Promise<Meta | undefined> {
   if (m) s.schemas.set(pfx, m);
   return m;
 }
+const readPfx = (s: RunState, k?: string, w?: Readonly<Record<string, unknown>>) => {
+  const p = k && w ? s.catalog.writable.get(k) : undefined;
+  return p && s.catalog.readable.has(p) ? p : undefined;
+};
 async function resolveRef(
   s: RunState,
   ref: string,
@@ -57,8 +61,8 @@ async function resolveRef(
   owner?: F.FillOwnerRef,
 ): Promise<string | undefined> {
   if (s.refToId.has(ref)) return s.refToId.get(ref);
-  const pfx = kind && where ? s.catalog.writable.get(kind) : undefined;
-  const sc = pfx && s.catalog.readable.has(pfx) ? await loadSchema(s, pfx) : undefined;
+  const pfx = readPfx(s, kind, where);
+  const sc = pfx ? await loadSchema(s, pfx) : undefined;
   if (!pfx || !sc) return undefined;
   const oid = owner ? await resolveRef(s, owner.ref, owner.kind, owner.where) : undefined;
   if (needsOwner(sc, oid)) return undefined;

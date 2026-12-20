@@ -36,10 +36,10 @@ type ToolReq = { tools?: { function: { name: string; parameters?: { required?: s
 
 function argsFromSchema(req: ToolReq): { name: string; args: Record<string, unknown> } {
   const fn = req.tools?.[0]?.function;
-  const reqKeys = fn?.parameters?.required ?? [];
-  assert.ok(fn && reqKeys.length > 0);
-  const props = fn.parameters?.properties ?? {};
-  const args = Object.fromEntries(reqKeys.map((k) => [k, props[k]?.type === "integer" ? 1 : `val-${k}`]));
+  assert.ok(fn?.parameters);
+  const { required = [], properties = {} } = fn.parameters;
+  assert.ok(required.length > 0);
+  const args = Object.fromEntries(required.map((k) => [k, properties[k]?.type === "integer" ? 1 : `val-${k}`]));
   return { name: fn.name, args };
 }
 

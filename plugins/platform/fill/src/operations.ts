@@ -30,7 +30,20 @@ const runS: O.OperationSchema = {
 };
 const scopeOf = (c: O.OperationContext) =>
   !c.workspaceId || !c.principal.id || !c.revision ? bad("Forbidden") : { graphId: c.workspaceId, subject: c.principal.id, revision: c.revision };
+const mk = (
+  name: string,
+  description: string,
+  permission: string,
+  mode: "read" | "write",
+  inputSchema: O.OperationSchema,
+  handler: O.OperationSpec["handler"],
+  ex?: Partial<O.OperationSpec>,
+): O.OperationSpec => Object.freeze({ name, description, permission, mode, inputSchema, handler, ...ex });
 export function buildFillProvider(svc: F.FillService): O.OperationProvider {
+  const ex = {
+    inputDescription: "{ source: { kind, path, revision?, repository?, include?, exclude? }, producers?, budget? }",
+    inputExample: { source: { kind: "git-repo", path: "." } },
+  };
   const run = async (r: unknown, c: O.OperationContext) => {
     const rep = await svc.run({ ...(r as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) }, c.signal);
     return Object.freeze({ outcome: rep.outcome, value: rep });
@@ -39,10 +52,16 @@ export function buildFillProvider(svc: F.FillService): O.OperationProvider {
     owner: "fill",
     prefix: "fill",
     operations: Object.freeze([
-      Object.freeze({ name: "fill.producers", description: "List installed fill producers", permission: "fill.read", mode: "read" as const, inputSchema: emptyS, handler: () => Promise.resolve({ items: svc.producers() }) }),
-      Object.freeze({ name: "fill.plan", description: "Build ordered fill execution plan", permission: "fill.read", mode: "read" as const, inputSchema: planS, handler: (r: unknown) => Promise.resolve(svc.plan((r as { producers?: readonly string[] }).producers)) }),
-      Object.freeze({ name: "fill.run", description: "Run deterministic or agent fill producers", permission: "fill.write", mode: "write" as const, inputSchema: runS, handler: run, inputDescription: "{ source: { kind, path, revision?, repository?, include?, exclude? }, producers?, budget? }", inputExample: { source: { kind: "git-repo", path: "." } } }),
-      Object.freeze({ name: "fill.status", description: "Read fill status for current graph", permission: "fill.read", mode: "read" as const, inputSchema: emptyS, handler: (_r: unknown, c: O.OperationContext) => Promise.resolve(svc.status(scopeOf(c).graphId)) }),
+      mk("fill.producers", "List installed fill producers", "fill.read", "read", emptyS, () =>
+        Promise.resolve({ items: svc.producers() }),
+      ),
+      mk("fill.plan", "Build ordered fill execution plan", "fill.read", "read", planS, (r) =>
+        Promise.resolve(svc.plan((r as { producers?: readonly string[] }).producers)),
+      ),
+      mk("fill.run", "Run deterministic or agent fill producers", "fill.write", "write", runS, run, ex),
+      mk("fill.status", "Read fill status for current graph", "fill.read", "read", emptyS, (_r, c) =>
+        Promise.resolve(svc.status(scopeOf(c).graphId)),
+      ),
     ]),
   });
 }

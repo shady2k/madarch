@@ -65,7 +65,7 @@ export interface FillProducerInput {
   readonly verifiedAt?: string;
   readonly contentLanguage?: string;
 }
-export type FillProducerContext = { readonly signal: AbortSignal; readonly now: () => string };
+export type FillProducerContext = { readonly signal: AbortSignal; readonly now: () => string; readonly workspaceId?: string };
 export interface FillProducer {
   readonly id: string;
   readonly name: string;
@@ -74,6 +74,11 @@ export interface FillProducer {
   readonly produces: readonly string[] | "*";
   readonly reads?: readonly string[];
   run(input: FillProducerInput, ctx: FillProducerContext): Promise<FillBatch>;
+  runWithCommit?<R>(
+    input: FillProducerInput,
+    ctx: FillProducerContext,
+    commit: (batch: FillBatch, signal: AbortSignal) => Promise<R>,
+  ): Promise<R>;
 }
 export type FillAgentCitation = { readonly id: string; readonly lineStart: number; readonly lineEnd: number };
 export type FillAgentFact =
@@ -98,23 +103,12 @@ type VerifyTurnIn = {
   readonly readEvidence: EvidenceReader;
 };
 type VerifyTurnOut = { readonly intents: readonly FillIntent[]; readonly problems: readonly FillProblem[]; readonly nextMessage?: string };
-export interface FillAgentProducer {
-  readonly id: string;
-  readonly name: string;
+export interface FillAgentProducer extends Omit<FillProducer, "mode" | "run" | "runWithCommit"> {
   readonly mode: "agent";
-  readonly coverage: FillCoverage;
-  readonly produces: readonly string[] | "*";
-  readonly reads?: readonly string[];
   prepare(i: { readonly inventory: unknown; readonly contentLanguage: string; readonly toolDescriptions?: Readonly<Record<string, string>> }): FillAgentTask;
   verifyTurn(i: VerifyTurnIn): Promise<VerifyTurnOut>;
 }
-export interface FillProducerDescriptor {
-  readonly id: string;
-  readonly name: string;
-  readonly mode: FillMode;
-  readonly coverage: FillCoverage;
-  readonly produces: readonly string[] | "*";
-  readonly reads?: readonly string[];
+export interface FillProducerDescriptor extends Omit<FillProducer, "run" | "runWithCommit"> {
   readonly availableKinds: readonly string[];
   readonly disabledKinds: readonly string[];
 }
