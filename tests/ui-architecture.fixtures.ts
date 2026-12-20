@@ -139,6 +139,30 @@ const PAIRS: readonly Pair[] = [
       "plugins/interface/web/src/browser.ts": `export const check = (ops: string[]) => ops.includes("workspace.current");\n`,
     },
   },
+  {
+    name: "web-no-dom-render",
+    rule: "ui-arch/no-dom-render",
+    passFiles: {
+      "plugins/interface/web/src/browser.ts": `export const ok = (id: string) => id;
+`,
+    },
+    failFiles: {
+      "plugins/interface/web/src/browser.ts": `export const bad = () => document.createElement("div");
+`,
+    },
+  },
+  {
+    name: "web-no-html-sink",
+    rule: "ui-arch/no-dom-render",
+    passFiles: {
+      "plugins/interface/web/src/dom-host.ts": `export const set = (n: HTMLElement, s: string) => { n.textContent = s; };
+`,
+    },
+    failFiles: {
+      "plugins/interface/web/src/dom-host.ts": `export const set = (n: HTMLElement, s: string) => { n.innerHTML = s; };
+`,
+    },
+  },
 ];
 
 export function runUiArchitectureFixtures(): number {
