@@ -18,6 +18,22 @@ function walkSourceFiles(dir: string, out: string[]): void {
   }
 }
 
+function isBalanced(token: string, open: string, close: string): boolean {
+  let depth = 0;
+  for (const ch of token) {
+    if (ch === open) depth += 1;
+    else if (ch === close) depth -= 1;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+function isValidCandidate(token: string): boolean {
+  if (!isBalanced(token, "[", "]") || !isBalanced(token, "(", ")") || token.includes("][")) return false;
+  if (token.startsWith("[")) return /^\[[A-Za-z_&-][A-Za-z0-9_.*>&\s-]*:[^[\]]+\]$/.test(token);
+  return true;
+}
+
 function collectCandidates(dirs: readonly string[]): string[] {
   const tokens = new Set<string>();
   const files: string[] = [];
@@ -25,7 +41,7 @@ function collectCandidates(dirs: readonly string[]): string[] {
   for (const file of files) {
     const content = fs.readFileSync(file, "utf8");
     for (const match of content.matchAll(CLASS_TOKEN_RE)) {
-      if (match[0]) tokens.add(match[0]);
+      if (match[0] && isValidCandidate(match[0])) tokens.add(match[0]);
     }
   }
   return [...tokens];
@@ -64,8 +80,8 @@ function themeKey(theme: ThemeModule): string {
 
 export function createThemeCssProvider(read: () => readonly (UiModule | undefined)[]) {
   const cache = new Map<string, Promise<Blob>>();
-  const primitivesDir = path.resolve(import.meta.dirname, "../../../packages/ui-primitives/src");
-  const pluginsDir = path.resolve(import.meta.dirname, "../../../plugins");
+  const primitivesDir = path.resolve(import.meta.dirname, "../../../../packages/ui-primitives/src");
+  const pluginsDir = path.resolve(import.meta.dirname, "../../../../plugins");
 
   return async (): Promise<Blob> => {
     const theme = activeTheme(read());

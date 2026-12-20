@@ -10,6 +10,7 @@ export async function bundle(entry: string): Promise<Blob> {
     target: "browser",
     minify: true,
     throw: true,
+    define: { "process.env.NODE_ENV": '"production"' },
     external: [...PLATFORM_MODULES],
   });
   const javascript = outputs[0];

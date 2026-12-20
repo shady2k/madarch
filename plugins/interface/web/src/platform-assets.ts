@@ -59,6 +59,7 @@ export async function buildPlatformAssets(): Promise<ReadonlyMap<string, Blob>> 
     target: "browser",
     minify: true,
     throw: true,
+    define: { "process.env.NODE_ENV": '"production"' },
   });
   const runtime = outputs[0];
   if (!runtime) throw new Error("Platform runtime bundle is missing");

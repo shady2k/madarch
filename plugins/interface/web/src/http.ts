@@ -26,7 +26,7 @@ export interface Assets {
 const headers = {
   "cache-control": "no-store",
   "x-content-type-options": "nosniff",
-  "content-security-policy": `default-src 'none'; script-src 'self' 'sha256-${importMapHash}'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+  "content-security-policy": `default-src 'none'; script-src 'self' 'sha256-${importMapHash}'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
 };
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers });
 const error = (message: string, status: number) => json({ error: message }, status);
