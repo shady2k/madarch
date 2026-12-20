@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-// These classes identify the existing view or navigation roots for the shell and browser tests.
+// Reserve these container classes for their corresponding view or navigation roots.
 const ROOT_HOOKS: Readonly<Record<string, string>> = {
   "plugins/nav/sidebar": "ui-sidebar",
   "plugins/view/collection": "ui-collection-view",

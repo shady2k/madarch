@@ -1,6 +1,6 @@
 import ts from "typescript";
 
-export function propertyName(name: ts.PropertyName): string | undefined {
+function propertyName(name: ts.PropertyName): string | undefined {
   if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
   return undefined;
 }
