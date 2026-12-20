@@ -59,14 +59,7 @@ export type MockTurnFn = (ctx: {
   readonly signal: AbortSignal;
 }) => Promise<AiTurnResult>;
 
-const RK = {
-  repository: repositoryKind,
-  directory: directoryKind,
-  file: fileKind,
-  module: moduleKind,
-  symbol: symbolKind,
-  person: personKind,
-};
+const RK = { repository: repositoryKind, directory: directoryKind, file: fileKind, module: moduleKind, symbol: symbolKind, person: personKind };
 const MK = { document: documentKind, adr: adrKind, term: glossaryTermKind };
 const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
 const ENT = [
@@ -127,22 +120,8 @@ const grantsOf = () => ({
   "fill.repo": { read: [], provide: [fillRepo.name] },
   "fill.markdown": { read: [], provide: [fillMarkdown.name] },
   "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
-  "platform.fill": {
-    read: [
-      operations.name,
-      operationRegistry.name,
-      fillRepo.name,
-      fillMarkdown.name,
-      fillDbSchema.name,
-      fillAgent.name,
-      AGENT_AI.name,
-    ],
-    provide: ["fill"],
-  },
-  operations: {
-    read: [graphOperations.name, ...act.map(([, t]) => t.name)],
-    provide: [operations.name, operationRegistry.name],
-  },
+  "platform.fill": { read: [operations.name, operationRegistry.name, fillRepo.name, fillMarkdown.name, fillDbSchema.name, fillAgent.name, AGENT_AI.name], provide: ["fill"] },
+  operations: { read: [graphOperations.name, ...act.map(([, t]) => t.name)], provide: [operations.name, operationRegistry.name] },
 });
 
 function makeHost(opts?: { readonly permissions?: readonly string[] }) {
@@ -212,22 +191,16 @@ export function makeMdFixture() {
     fs.mkdirSync(path.dirname(path.join(dir, r)), { recursive: true });
     fs.writeFileSync(path.join(dir, r), c, "utf8");
   };
-  put(
-    "README.md",
-    "---\ntitle: README\n---\n\nThe graph stores nodes. Readers search nodes. The store module implements the search requirement.\n",
-  );
+  put("README.md", "---\ntitle: README\n---\n\nThe graph stores nodes. Readers search nodes. The store module implements the search requirement.\n");
   put("src/store.ts", "export function search() { return []; }\n");
   put("docs/adr/adr-0001.md", "---\nstatus: accepted\n---\n# ADR-0001\n\n## Context\nC.\n\n## Decision\nD.\n");
   put("docs/glossary.md", "# Glossary\n\n- **Graph**: Nodes.\n");
-  const git = (...a: string[]) => execFileSync("git", ["-C", dir, ...a], { stdio: "ignore" });
-  git("init");
-  git("config", "user.name", "Alice");
-  git("config", "user.email", "alice@example.com");
-  git("add", ".");
-  git("commit", "-m", "fx");
+  for (const args of [["init"], ["config", "user.name", "Alice"], ["config", "user.email", "alice@example.com"], ["add", "."], ["commit", "-m", "fx"]]) {
+    execFileSync("git", ["-C", dir, ...args], { stdio: "ignore" });
+  }
   return {
     dir,
-    cleanup: () => {
+    cleanup() {
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };
