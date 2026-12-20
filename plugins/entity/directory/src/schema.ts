@@ -21,5 +21,12 @@ export const schema = {
   relations: {
     out: ["contains", "code.directory.contains", "code.contains", "code.directory-repository"],
     in: ["partOf", "code.directory.contains", "code.contains", "code.module-folder"],
+    endpoints: {
+      "code.module-folder": [["module"], ["directory"]],
+      "code.contains": [
+        ["repository", "directory"],
+        ["directory", "file", "gitlink"],
+      ],
+    },
   },
 } as const;

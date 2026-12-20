@@ -5,13 +5,15 @@ export const isRecord = (v: unknown): v is RecordData => typeof v === "object" &
 export type Node = RecordData & { id: string; entityType: string };
 export type Edge = RecordData & { id: string; relationType: string; fromId: string; toId: string; active: boolean };
 export type Snapshot = { nodeIds: Set<string>; nodes: Map<string, Node>; edges: Map<string, Edge> };
-export type Runtime = { graph: Graph; signal: AbortSignal; scope: (c: OperationContext) => Scope; now: () => string };
+type ScopeFn = (c: OperationContext) => Scope;
+type Paging = { maxPages?: number; pageSize?: number };
+export type Runtime = Paging & { graph: Graph; signal: AbortSignal; scope: ScopeFn; now: () => string };
 const isNode = (r: RecordData): r is Node => typeof r["id"] === "string" && typeof r["entityType"] === "string";
 const isEdge = (r: RecordData): r is Edge =>
   ["id", "relationType", "fromId", "toId"].every((k) => typeof r[k] === "string") && typeof r["active"] === "boolean";
-function setLatest<T extends Node | Edge>(m: Map<string, T>, v: T): void {
+const setLatest = <T extends Node | Edge>(m: Map<string, T>, v: T) => {
   if (Number(v["version"] ?? 0) >= Number(m.get(v.id)?.["version"] ?? 0)) m.set(v.id, v);
-}
+};
 function fold(sn: Snapshot, row: unknown): void {
   if (!isRecord(row) || !isRecord(row["value"])) return;
   const v = row["value"];
@@ -21,26 +23,23 @@ function fold(sn: Snapshot, row: unknown): void {
   }
   if (row["kind"] === "edge" && isEdge(v)) setLatest(sn.edges, v);
 }
+const emptySnap = (): Snapshot => ({ nodeIds: new Set(), nodes: new Map(), edges: new Map() });
 export async function readSnapshot(g: Graph, sc: Scope, sig: AbortSignal, max = 200, size = 200): Promise<Snapshot> {
-  const [sn, seen]: [Snapshot, Set<string>] = [{ nodeIds: new Set(), nodes: new Map(), edges: new Map() }, new Set()];
+  const [sn, seen] = [emptySnap(), new Set<string>()];
   let cursor: string | undefined;
   for (let p = 0; p < max; p++) {
     sig.throwIfAborted();
     const res = await g.read(sc, { limit: size, ...(cursor === undefined ? {} : { cursor }) }, sig);
     sig.throwIfAborted();
     for (const row of res.items) fold(sn, row);
-    cursor = res.cursor;
-    if (cursor === undefined) return sn;
+    if ((cursor = res.cursor) === undefined) return sn;
     if (seen.has(cursor)) throw new Error("Repeated graph cursor");
     seen.add(cursor);
   }
   throw new Error("Graph pagination limit exceeded");
 }
 export async function readByIds(g: Graph, sc: Scope, ids: readonly string[], sig: AbortSignal): Promise<Snapshot> {
-  const [sn, uniq]: [Snapshot, string[]] = [
-    { nodeIds: new Set(), nodes: new Map(), edges: new Map() },
-    [...new Set(ids)],
-  ];
+  const [sn, uniq] = [emptySnap(), [...new Set(ids)]];
   for (let i = 0; i < uniq.length; i += 200) {
     sig.throwIfAborted();
     for (const row of (await g.read(sc, { ids: uniq.slice(i, i + 200) }, sig)).items) fold(sn, row);
@@ -57,7 +56,7 @@ export function checkAccess(rt: Runtime, ctx: OperationContext) {
 }
 export const load = async (rt: Runtime, ctx: OperationContext) => {
   const a = checkAccess(rt, ctx);
-  return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal) };
+  return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, rt.maxPages, rt.pageSize) };
 };
 export async function apply(
   g: Graph,

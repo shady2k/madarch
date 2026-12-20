@@ -1,7 +1,7 @@
+import { countActiveRelations } from "@madarch/entity-runtime";
 import type { OperationSchema } from "@madarch/contract-operations";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
-import { countActiveRelations } from "./relations.ts";
-import { RELATION_TYPES, initCounts, type EntityBase, type EntitySnapshot } from "./store.ts";
+import { RELATION_RULES, RELATION_TYPES, initCounts, type EntityBase, type EntitySnapshot } from "./store.ts";
 import {
   asRecord,
   assertAllowedKeys,
@@ -54,7 +54,8 @@ export const COMPONENT_TYPE_RULE = Object.freeze({
   navigation: { label: "Components", collection: "component" },
   componentKinds: COMPONENT_KINDS,
   statuses: COMPONENT_STATUSES,
-  relationTypes: [...RELATION_TYPES, COMPONENT_SERVICE_KEY.relationType],
+  relationTypes: RELATION_TYPES,
+  relations: RELATION_RULES,
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 export const listComponentsSchema: OperationSchema = {
@@ -155,6 +156,6 @@ export function buildComponentSummary(snapshot: EntitySnapshot<ComponentEntity>)
     total: snapshot.entities.size,
     byKind,
     byStatus,
-    activeRelationsByType: countActiveRelations(snapshot),
+    activeRelationsByType: countActiveRelations(snapshot, RELATION_TYPES),
   };
 }

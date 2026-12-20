@@ -1,8 +1,26 @@
 import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
 import type { ApplyOutcome, Change, Graph, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
-export const RELATION_TYPES = ["implements", "blocks", "decides", "describes", "depends_on"] as const;
-export type RelationType = (typeof RELATION_TYPES)[number] | "container.contains-component";
+export const RELATION_RULES = Object.freeze({
+  out: Object.freeze(["depends_on", "blocks"] as const),
+  in: Object.freeze([
+    "container.contains-component",
+    "decides",
+    "describes",
+    "implements",
+    "blocks",
+    "depends_on",
+  ] as const),
+  keyOnly: Object.freeze(["container.contains-component"] as const),
+  endpoints: Object.freeze({
+    "container.contains-component": Object.freeze([
+      Object.freeze(["service"] as const),
+      Object.freeze(["component"] as const),
+    ] as const),
+  }),
+});
+export const RELATION_TYPES = Object.freeze([...new Set([...RELATION_RULES.out, ...RELATION_RULES.in])]);
+type RelationType = (typeof RELATION_RULES.out)[number] | (typeof RELATION_RULES.in)[number];
 export interface EntityBase {
   readonly id: string;
   readonly entityType: string;
@@ -15,18 +33,14 @@ export interface EntityBase {
   readonly updatedAt: string;
   readonly updatedBy: string;
 }
-export interface RelationEdge {
-  readonly id: string;
+export type RelationEdge = Edge & {
   readonly relationType: RelationType;
-  readonly fromId: string;
-  readonly toId: string;
   readonly note?: string;
-  readonly active: boolean;
   readonly version: number;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly updatedBy: string;
-}
+};
 export interface EntitySnapshot<T extends EntityBase> {
   readonly nodeIds: ReadonlySet<string>;
   readonly nodes: ReadonlyMap<string, Node>;
@@ -47,7 +61,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isRelationEdge(edge: Edge): edge is Edge & RelationEdge {
-  const types = [...RELATION_TYPES, "container.contains-component"] as readonly string[];
+  const types = RELATION_TYPES as readonly string[];
   return types.includes(edge.relationType) && typeof edge["version"] === "number";
 }
 function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Scope; signal: AbortSignal } {

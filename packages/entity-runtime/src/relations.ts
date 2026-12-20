@@ -1,89 +1,73 @@
-import type { Edge, RecordData, Snapshot } from "./graph.ts";
-import { edgeId } from "./identity.ts";
-import { sameProps, splitProvenance, string, type EntitySchema } from "./schema.ts";
-const endpoints: Readonly<Record<string, readonly [readonly string[], readonly string[]]>> = {
-  "code.module-folder": [["module"], ["directory"]],
-  "code.contains": [
-    ["repository", "directory"],
-    ["directory", "file", "gitlink"],
-  ],
-  "code.symbol-file": [["symbol"], ["file"]],
-  "code.reads-table": [["symbol"], ["table"]],
-  "code.writes-table": [["file", "symbol"], ["table"]],
+import type { OperationContext } from "@madarch/contract-operations";
+import { apply, checkAccess, readByIds, type Edge, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
+import { edgeId as hashId } from "./identity.ts";
+import { sameProps, splitProvenance, string, type EntitySchema, type RelationRules } from "./schema.ts";
+export interface RelationRule {
+  readonly prefix: string;
+  readonly kind?: string;
+  readonly keyEdge?: { readonly relationType: string };
+  readonly relations: RelationRules;
+}
+export type EdgeIdFn = (rel: string, fromId: string, toId: string) => string | Promise<string>;
+export const checkId = (v: unknown): string => {
+  const s = string(v);
+  if (!/^[a-z0-9][a-z0-9._:-]*$/.test(s)) throw new Error(`Invalid id: ${s}`);
+  return s;
 };
-const keyRelations = new Set([
-  "code.file-repository",
-  "code.table-database",
-  "container.contains-component",
-  "code.symbol-file",
-  "code.directory-repository",
-  "code.database-repository",
-]);
-export function touching(snapshot: Snapshot, id: string, side: "fromId" | "toId"): Edge[] {
-  return [...snapshot.edges.values()].filter((edge) => edge.active && edge[side] === id);
-}
-function matchesRule(schema: EntitySchema, side: "in" | "out", type: string, kind: string): boolean {
-  return kind === schema.prefix && schema.relations[side].includes(type);
-}
-function validateLink(s: EntitySchema, sn: Snapshot, type: string, from: string, to: string): void {
+export const touching = (sn: Snapshot, id: string, side: "fromId" | "toId") =>
+  [...sn.edges.values()].filter((e) => e.active && e[side] === id);
+const hasOwner = (r: RelationRule, type: string, fk: string, tk: string) =>
+  (fk === r.prefix && r.relations.out.includes(type)) || (tk === r.prefix && r.relations.in.includes(type));
+const checkEndpoints = (ep: RelationRules["endpoints"], type: string, fk: string, tk: string) => {
+  const rule = ep && Object.hasOwn(ep, type) ? ep[type] : undefined;
+  if (rule && (!rule[0].includes(fk) || !rule[1].includes(tk))) throw new Error("Invalid relation direction");
+};
+function validateLink(r: RelationRule, sn: Snapshot, type: string, from: string, to: string): void {
   const [fk, tk] = [sn.nodes.get(from)?.entityType, sn.nodes.get(to)?.entityType];
   if (!fk || !tk || from === to) throw new Error("Invalid relation endpoints");
-  if (!matchesRule(s, "out", type, fk) && !matchesRule(s, "in", type, tk))
-    throw new Error("Relation not permitted by entity schema");
-  validateDirection(type, fk, tk);
+  if (!hasOwner(r, type, fk, tk)) throw new Error("Relation not permitted by entity schema");
+  checkEndpoints(r.relations.endpoints, type, fk, tk);
 }
-function validateDirection(type: string, from: string, to: string): void {
-  const rule = Object.hasOwn(endpoints, type) ? endpoints[type] : undefined;
-  if (rule && (!rule[0].includes(from) || !rule[1].includes(to))) {
-    throw new Error("Invalid relation direction or endpoint type");
-  }
-}
-function relationInput(schema: EntitySchema, input: RecordData) {
-  const relationType = string(input["relationType"]);
-  if (keyRelations.has(relationType) || schema.keyEdge?.relationType === relationType) {
+const parseNote = (v: unknown): string | undefined => {
+  if (v !== undefined && typeof v !== "string") throw new Error("note must be a string");
+  return v;
+};
+async function relTarget(r: RelationRule, input: RecordData, makeId: EdgeIdFn = hashId) {
+  const { fields, prov } = splitProvenance(input, "fields" in r ? (r as EntitySchema) : undefined);
+  const relationType = string(fields["relationType"]);
+  if (r.keyEdge?.relationType === relationType || r.relations.keyOnly?.includes(relationType))
     throw new Error("Key relations are set at creation");
-  }
-  return { relationType, fromId: string(input["fromId"]), toId: string(input["toId"]) };
+  const [fromId, toId, note] = [checkId(fields["fromId"]), checkId(fields["toId"]), parseNote(fields["note"])];
+  return { link: { relationType, fromId, toId }, prov, note, id: await makeId(relationType, fromId, toId) };
 }
-export async function relationTarget(schema: EntitySchema, input: RecordData) {
-  const { fields, prov } = splitProvenance(input, schema);
-  const link = relationInput(schema, fields);
-  return { link, prov, id: await edgeId(link.relationType, link.fromId, link.toId) };
-}
-const edgeUnchanged = (prev: Edge | undefined, active: boolean, merged: RecordData): prev is Edge =>
-  active && prev?.active === true && sameProps(prev, merged, Object.keys(merged));
-const mergedProv = (prov: RecordData, prev: Edge | undefined): RecordData => ({
-  ...prov,
-  evidence: Object.hasOwn(prov, "evidence") ? prov["evidence"] : (prev?.["evidence"] ?? null),
-});
-const makeEdge = (
-  prev: Edge | undefined,
-  l: Pick<Edge, "relationType" | "fromId" | "toId">,
-  id: string,
-  m: RecordData,
-  meta: { updatedAt: string; updatedBy: string },
-  active: boolean,
-): Edge => ({
+type Target = Awaited<ReturnType<typeof relTarget>>;
+const mergeData = (t: Target, prev: Edge | undefined): RecordData => {
+  const note = t.note ?? prev?.["note"];
+  const ev = Object.hasOwn(t.prov, "evidence") ? t.prov["evidence"] : (prev?.["evidence"] ?? null);
+  return { ...t.prov, ...(note === undefined ? {} : { note }), evidence: ev };
+};
+const buildEdge = (prev: Edge | undefined, t: Target, m: RecordData, now: string, actor: string, active: boolean) => ({
   ...(prev ?? {}),
   ...m,
-  ...meta,
-  ...l,
-  id,
+  updatedAt: now,
+  updatedBy: actor,
+  ...t.link,
+  id: t.id,
   active,
-  createdAt: prev ? prev["createdAt"] : meta.updatedAt,
+  createdAt: prev ? prev["createdAt"] : now,
   version: prev ? Number(prev["version"] ?? 0) + 1 : 1,
 });
-export function changeRelation(
-  schema: EntitySchema,
-  snapshot: Snapshot,
-  target: Awaited<ReturnType<typeof relationTarget>>,
-  metadata: { readonly updatedAt: string; readonly updatedBy: string },
-  active: boolean,
-): { edge: Edge; unchanged: boolean } {
-  validateLink(schema, snapshot, target.link.relationType, target.link.fromId, target.link.toId);
-  const previous = snapshot.edges.get(target.id);
-  if (!active && !previous?.active) throw new Error("Active relation not found");
-  const merged = mergedProv(target.prov, previous);
-  if (edgeUnchanged(previous, active, merged)) return { edge: previous, unchanged: true };
-  return { edge: makeEdge(previous, target.link, target.id, merged, metadata, active), unchanged: false };
-}
+export const relationOpHandler =
+  (rt: Runtime, r: RelationRule, active: boolean, makeId?: EdgeIdFn) => async (i: RecordData, c: OperationContext) => {
+    const [a, reqId, t] = [checkAccess(rt, c), string(i["requestId"]), await relTarget(r, i, makeId)];
+    const ids = [`node:${t.link.fromId}`, `node:${t.link.toId}`, `edge:${t.id}`];
+    const sn = await readByIds(rt.graph, a.scope, ids, a.signal);
+    validateLink(r, sn, t.link.relationType, t.link.fromId, t.link.toId);
+    const prev = sn.edges.get(t.id);
+    if (!active && !prev?.active) throw new Error("Active relation not found");
+    const merged = mergeData(t, prev);
+    if (active && prev?.active === true && sameProps(prev, merged, Object.keys(merged)))
+      return { outcome: "committed" as const, value: { relation: prev, unchanged: true } };
+    const edge: Edge = buildEdge(prev, t, merged, rt.now(), c.principal.id, active);
+    return apply(rt.graph, a, reqId, [{ kind: "edge", value: edge }], { relation: edge });
+  };

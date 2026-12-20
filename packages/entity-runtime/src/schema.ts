@@ -1,14 +1,5 @@
 import { isRecord, type RecordData } from "./graph.ts";
-type FieldType =
-  | "text"
-  | "path"
-  | "timestamp"
-  | "git-remote"
-  | "value-set-value"
-  | "integer"
-  | "bigint"
-  | "boolean"
-  | "text-list";
+type FieldType = keyof typeof types;
 interface Field {
   readonly type: FieldType;
   readonly nullable?: boolean;
@@ -21,6 +12,12 @@ export interface KeyEdge {
   readonly target: string;
   readonly optional?: boolean;
 }
+export interface RelationRules {
+  readonly out: readonly string[];
+  readonly in: readonly string[];
+  readonly keyOnly?: readonly string[];
+  readonly endpoints?: Readonly<Record<string, readonly [readonly string[], readonly string[]]>>;
+}
 export interface EntitySchema {
   readonly prefix: string;
   readonly catalogId: string;
@@ -31,7 +28,7 @@ export interface EntitySchema {
   readonly fields: Readonly<Record<string, Field>>;
   readonly key: readonly string[];
   readonly keyEdge?: KeyEdge;
-  readonly relations: { readonly out: readonly string[]; readonly in: readonly string[] };
+  readonly relations: RelationRules;
   readonly template?: { readonly format: "markdown"; readonly source: string };
 }
 const types = {
@@ -43,123 +40,106 @@ const types = {
   integer: (v: unknown) => Number.isSafeInteger(v),
   bigint: (v: unknown) => Number.isSafeInteger(v) || (typeof v === "string" && /^-?\d+$/.test(v)),
   boolean: (v: unknown) => typeof v === "boolean",
-  "text-list": (v: unknown) => Array.isArray(v) && v.every((i) => typeof i === "string"),
-} satisfies Record<FieldType, (v: unknown) => boolean>;
-export function record(value: unknown): RecordData {
-  if (!isRecord(value)) throw new Error("Expected an object");
-  return value;
-}
-export function string(value: unknown): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error("Expected a nonempty string");
-  return value;
-}
-export function integer(value: unknown, fallback: number, min: number, max: number): number {
-  if (value === undefined) return fallback;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max)
-    throw new Error("Invalid pagination");
-  return value;
-}
-function isEvidenceObj(v: RecordData): boolean {
-  const strKeys = ["source", "path", "commitSha", "digest", "verifiedAt"] as const;
-  const strsOk = strKeys.every((k) => typeof v[k] === "string" && v[k].trim().length > 0);
-  return strsOk && Number.isSafeInteger(v["lineStart"]) && Number.isSafeInteger(v["lineEnd"]);
-}
-export function parseEvidence(value: unknown): unknown {
-  if (typeof value === "string") return string(value);
-  if (isRecord(value) && isEvidenceObj(value)) return structuredClone(value);
+  "text-list": (v: unknown) => Array.isArray(v) && v.every((i: unknown) => typeof i === "string"),
+};
+export const record = (v: unknown): RecordData => {
+  if (!isRecord(v)) throw new Error("Expected object");
+  return v;
+};
+export const string = (v: unknown): string => {
+  if (typeof v !== "string" || !v.trim()) throw new Error("Expected string");
+  return v;
+};
+export const integer = (v: unknown, fb: number, min: number, max: number): number => {
+  if (v === undefined) return fb;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) throw new Error("Invalid pagination");
+  return v;
+};
+const EV_KEYS = ["source", "path", "commitSha", "digest", "verifiedAt"];
+const isEv = (v: RecordData) =>
+  EV_KEYS.every((k) => typeof v[k] === "string" && v[k].trim()) &&
+  Number.isSafeInteger(v["lineStart"]) &&
+  Number.isSafeInteger(v["lineEnd"]);
+export const parseEvidence = (v: unknown): unknown => {
+  if (typeof v === "string") return string(v);
+  if (isRecord(v) && isEv(v)) return structuredClone(v);
   throw new Error("Invalid evidence");
-}
-const PROV_KEYS = ["evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"] as const;
-const PROV_SET = new Set<string>(PROV_KEYS);
-function parseProvEntry(key: (typeof PROV_KEYS)[number], val: unknown): unknown {
-  if (key === "evidence") return parseEvidence(val);
-  if (key === "validFrom" || key === "verifiedAt") {
-    if (!types.timestamp(val)) throw new Error(`Invalid ${key}`);
-    return val;
-  }
-  if (key === "fillMode" && val !== "deterministic" && val !== "agent") throw new Error("Invalid fillMode");
-  return string(val);
-}
-export function splitProvenance(input: RecordData, schema?: EntitySchema): { fields: RecordData; prov: RecordData } {
-  const fields: Record<string, unknown> = {};
-  const prov: Record<string, unknown> = {};
+};
+const PROV = new Set(["evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"]);
+const parseProv = (k: string, v: unknown): unknown => {
+  if (k === "evidence") return parseEvidence(v);
+  if ((k === "validFrom" || k === "verifiedAt") && !types.timestamp(v)) throw new Error(`Invalid ${k}`);
+  if (k === "fillMode" && v !== "deterministic" && v !== "agent") throw new Error("Invalid fillMode");
+  return string(v);
+};
+export function splitProvenance(input: RecordData, s?: EntitySchema): { fields: RecordData; prov: RecordData } {
+  const [fields, prov]: [Record<string, unknown>, Record<string, unknown>] = [{}, {}];
   for (const [k, v] of Object.entries(input)) {
-    const isField = schema && Object.hasOwn(schema.fields, k);
-    if (PROV_SET.has(k) && !isField) prov[k] = parseProvEntry(k as (typeof PROV_KEYS)[number], v);
+    if (PROV.has(k) && !(s && Object.hasOwn(s.fields, k))) prov[k] = parseProv(k, v);
     else fields[k] = v;
   }
   return { fields, prov };
 }
-function normVal(v: unknown): unknown {
-  if (isRecord(v) && isEvidenceObj(v)) {
-    const { source, path, lineStart, lineEnd, commitSha, digest } = v;
-    return { source, path, lineStart, lineEnd, commitSha, digest };
+const NORM_EV = ["source", "path", "lineStart", "lineEnd", "commitSha", "digest"];
+const norm = (v: unknown): unknown => (isRecord(v) && isEv(v) ? NORM_EV.map((k) => v[k]) : (v ?? null));
+export const sameProps = (a: RecordData, b: RecordData, ks: readonly string[]) =>
+  ks.every((k) => k === "validFrom" || k === "verifiedAt" || JSON.stringify(norm(a[k])) === JSON.stringify(norm(b[k])));
+const validVal = (f: Field, v: unknown) =>
+  v === null ? f.nullable === true : (!f.values || (typeof v === "string" && f.values.includes(v))) && types[f.type](v);
+function checkRequired(s: EntitySchema, fields: RecordData): void {
+  for (const [n, f] of Object.entries(s.fields))
+    if (!f.nullable && !Object.hasOwn(fields, n)) throw new Error(`Missing field: ${n}`);
+  for (const n of s.key) string(fields[n]);
+}
+export function validateFields(s: EntitySchema, fields: RecordData, patch: boolean): RecordData {
+  for (const [n, v] of Object.entries(fields)) {
+    const f = Object.hasOwn(s.fields, n) ? s.fields[n] : undefined;
+    if (!f || !validVal(f, v)) throw new Error(`Invalid field: ${n}`);
+    if (patch && s.key.includes(n)) throw new Error(`Immutable key: ${n}`);
   }
-  return v === undefined ? null : v;
-}
-function sameProps(a: RecordData, b: RecordData, keys: readonly string[]): boolean {
-  return keys.every(
-    (k) => k === "validFrom" || k === "verifiedAt" || JSON.stringify(normVal(a[k])) === JSON.stringify(normVal(b[k])),
-  );
-}
-export { sameProps };
-function valid(field: Field, value: unknown): boolean {
-  if (value === null) return field.nullable === true;
-  if (field.values && (typeof value !== "string" || !field.values.includes(value))) return false;
-  return types[field.type](value);
-}
-function checkRequired(schema: EntitySchema, fields: RecordData): void {
-  for (const [name, field] of Object.entries(schema.fields))
-    if (!field.nullable && !Object.hasOwn(fields, name)) throw new Error(`Missing field: ${name}`);
-  for (const name of schema.key) string(fields[name]);
-}
-export function validateFields(schema: EntitySchema, fields: RecordData, patch: boolean): RecordData {
-  for (const [name, value] of Object.entries(fields)) {
-    const field = Object.hasOwn(schema.fields, name) ? schema.fields[name] : undefined;
-    if (!field || !valid(field, value)) throw new Error(`Invalid field: ${name}`);
-    if (patch && schema.key.includes(name)) throw new Error(`Immutable key: ${name}`);
-  }
-  if (!patch) checkRequired(schema, fields);
+  if (!patch) checkRequired(s, fields);
   return fields;
 }
-const reserved = new Set([
-  "id",
-  "entityType",
-  "version",
-  "createdAt",
-  "updatedAt",
-  "updatedBy",
-  "requestId",
-  "ownerId",
-  "ownerEvidence",
-  "evidence",
-  "validFrom",
-  "producerId",
-  "fillMode",
-]);
-function checkField(name: string, field: Field): void {
-  if (reserved.has(name) || !Object.hasOwn(types, field.type)) throw new Error(`Invalid field declaration: ${name}`);
-  if (field.values && (!field.values.length || field.type !== "value-set-value"))
-    throw new Error(`Invalid enum declaration: ${name}`);
+const RESERVED = new Set(
+  "id entityType version createdAt updatedAt updatedBy requestId ownerId ownerEvidence evidence validFrom producerId fillMode".split(
+    " ",
+  ),
+);
+const okStrs = (v: unknown, one = false): v is readonly string[] =>
+  Array.isArray(v) && (!one || v.length > 0) && v.every((x: unknown) => typeof x === "string" && x.trim());
+const checkPair = (k: string, p: unknown) => {
+  const pair: readonly unknown[] = Array.isArray(p) && p.length === 2 ? (p as readonly unknown[]) : [];
+  if (!k.trim() || !okStrs(pair[0], true) || !okStrs(pair[1], true)) throw new Error(`Invalid endpoint: ${k}`);
+};
+function checkField(n: string, f: Field): void {
+  const badEnum = Boolean(f.values && (!f.values.length || f.type !== "value-set-value"));
+  if (RESERVED.has(n) || !Object.hasOwn(types, f.type) || badEnum) throw new Error(`Invalid field: ${n}`);
 }
-export function validateSchema(schema: EntitySchema): EntitySchema {
-  if (!/^[a-z][a-z0-9-]*$/.test(schema.prefix)) throw new Error("Invalid entity prefix");
-  if (!schema.key.length || new Set(schema.key).size !== schema.key.length) throw new Error("Invalid entity key");
-  for (const field of [...schema.key, schema.titleField])
-    if (!Object.hasOwn(schema.fields, field)) throw new Error(`Undeclared field: ${field}`);
-  for (const [name, field] of Object.entries(schema.fields)) checkField(name, field);
-  return schema;
+const checkEndpoints = (ep: unknown) => {
+  if (ep !== undefined && !isRecord(ep)) throw new Error("Invalid endpoints");
+  for (const [k, p] of Object.entries(ep ?? {})) checkPair(k, p);
+};
+function checkRelations(r: RelationRules): void {
+  if (!okStrs(r.out) || !okStrs(r.in) || !okStrs(r.keyOnly ?? [])) throw new Error("Invalid relations");
+  checkEndpoints(r.endpoints);
 }
-export function schemaView(schema: EntitySchema) {
-  return Object.freeze({
-    ...structuredClone(schema),
-    pluginId: `system.entity.${schema.prefix}`,
-    entityType: schema.prefix,
-    owner: schema.prefix,
+export function validateSchema(s: EntitySchema): EntitySchema {
+  if (!/^[a-z][a-z0-9-]*$/.test(s.prefix) || !s.key.length || new Set(s.key).size !== s.key.length)
+    throw new Error("Invalid entity");
+  for (const f of [...s.key, s.titleField]) if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
+  for (const [n, f] of Object.entries(s.fields)) checkField(n, f);
+  checkRelations(s.relations);
+  return s;
+}
+export const schemaView = (s: EntitySchema) =>
+  Object.freeze({
+    ...structuredClone(s),
+    pluginId: `system.entity.${s.prefix}`,
+    entityType: s.prefix,
+    owner: s.prefix,
     category: "entity",
-    fieldRules: structuredClone(schema.fields),
-    fields: Object.keys(schema.fields),
-    content: { field: schema.titleField, format: "text" },
-    navigation: { label: schema.menu, collection: schema.prefix },
+    fieldRules: structuredClone(s.fields),
+    fields: Object.keys(s.fields),
+    content: { field: s.titleField, format: "text" },
+    navigation: { label: s.menu, collection: s.prefix },
   });
-}

@@ -44,5 +44,9 @@ export const schema = {
       "container.contains-component",
     ],
     in: ["partOf", "code.service.contains"],
+    keyOnly: ["container.contains-component"],
+    endpoints: {
+      "container.contains-component": [["service"], ["component"]],
+    },
   },
 } as const;

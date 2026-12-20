@@ -1,7 +1,12 @@
+import type { Edge } from "@madarch/entity-runtime";
 import type { ApplyOutcome, Change, Graph, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
-export const RELATION_TYPES = ["implements", "blocks", "decides", "describes", "depends_on"] as const;
-export type RelationType = (typeof RELATION_TYPES)[number];
+export const RELATION_RULES = Object.freeze({
+  out: Object.freeze(["decides", "blocks", "depends_on"] as const),
+  in: Object.freeze(["implements", "blocks", "describes", "depends_on"] as const),
+});
+export const RELATION_TYPES = Object.freeze([...new Set([...RELATION_RULES.out, ...RELATION_RULES.in])]);
+type RelationType = (typeof RELATION_RULES.out)[number] | (typeof RELATION_RULES.in)[number];
 export interface EntityBase {
   readonly id: string;
   readonly entityType: string;
@@ -14,18 +19,14 @@ export interface EntityBase {
   readonly updatedAt: string;
   readonly updatedBy: string;
 }
-export interface RelationEdge {
-  readonly id: string;
+export type RelationEdge = Edge & {
   readonly relationType: RelationType;
-  readonly fromId: string;
-  readonly toId: string;
   readonly note?: string;
-  readonly active: boolean;
   readonly version: number;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly updatedBy: string;
-}
+};
 export interface EntitySnapshot<T extends EntityBase> {
   readonly nodeIds: ReadonlySet<string>;
   readonly entities: ReadonlyMap<string, T>;

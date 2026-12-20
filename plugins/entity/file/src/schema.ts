@@ -68,5 +68,14 @@ export const schema = {
   relations: {
     out: ["contains", "imports", "code.writes-table", "code.file-repository"],
     in: ["partOf", "imports", "30", "90", "365", "code.contains", "code.symbol-file"],
+    keyOnly: ["code.symbol-file"],
+    endpoints: {
+      "code.contains": [
+        ["repository", "directory"],
+        ["directory", "file", "gitlink"],
+      ],
+      "code.symbol-file": [["symbol"], ["file"]],
+      "code.writes-table": [["file", "symbol"], ["table"]],
+    },
   },
 } as const;

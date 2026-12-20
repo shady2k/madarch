@@ -22,7 +22,7 @@ const parseStrPV = (k: string, v: unknown): string => {
 };
 const parseProv = (k: string, v: unknown): unknown =>
   k === "evidence" ? parseEv(v) : k === "validFrom" || k === "verifiedAt" ? parseTs(k, v) : parseStrPV(k, v);
-export function pickProv(data: JsonRecord): JsonRecord {
+function pickProv(data: JsonRecord): JsonRecord {
   const out: Record<string, unknown> = {};
   for (const k of PROV_KEYS) if (Object.hasOwn(data, k) && data[k] !== undefined) out[k] = parseProv(k, data[k]);
   return out;
