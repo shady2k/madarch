@@ -7,25 +7,25 @@ import { fillAgent } from "@madarch/plugin-fill-agent";
 export const fillAgentExecutor: ServiceToken<F.FillProducer> = { name: "fill.agent.executor", version: "1.0.0" };
 const AGENT_AI = aiFor("fill.agent");
 const READ_TOOLS = ["graph.schema", "graph.search", "graph.show", "graph.text"] as const;
-const READ_SET = new Set<string>(READ_TOOLS);
-type Row = Readonly<Record<string, unknown>>;
-const rec = (v: unknown): Row => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Row) : {});
+const rec = (v: unknown): Readonly<Record<string, unknown>> =>
+  v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Readonly<Record<string, unknown>>) : {};
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const isBudgetStop = (e: unknown): e is AiError =>
   e instanceof AiError && (e.code === "budget_exceeded" || e.code === "usage_unknown");
-const budgetOf = (b?: F.FillBudget) => ({ maxTurns: b?.maxTurns ?? 24, maxTokens: b?.maxTokens ?? 24_000, timeoutMs: b?.timeoutMs ?? 120_000 });
-const toolDescsOf = (ops: Operations) => {
-  const installed = new Set(ops.list());
-  return Object.fromEntries(READ_TOOLS.filter((n) => installed.has(n)).map((n) => [n, ops.describe(n)?.description ?? ""]));
-};
+const budgetOf = (b?: F.FillBudget) => ({
+  maxTurns: b?.maxTurns ?? 24,
+  maxTokens: b?.maxTokens ?? 24_000,
+  timeoutMs: b?.timeoutMs ?? 120_000,
+});
 async function discoverInventory(ops: Operations, signal: AbortSignal) {
   const observed = rec(await ops.invoke("graph.schema", {}, signal));
   const counts = new Map((Array.isArray(observed.types) ? observed.types : []).map((v) => [rec(v).type, rec(v).count]));
   const allowed = new Set(ops.list());
-  const upserts = [...allowed].filter((n) => n.endsWith(".upsert")).map((n) => n.slice(0, -7));
-  const kinds: { kind: string; schema: Row; observedCount: unknown }[] = [];
-  for (const prefix of upserts) {
-    const kind = allowed.has(`${prefix}.schema`) ? ops.describe(`${prefix}.upsert`)?.entityKind : undefined;
+  const kinds: { kind: string; schema: Readonly<Record<string, unknown>>; observedCount: unknown }[] = [];
+  for (const name of allowed) {
+    if (!name.endsWith(".upsert")) continue;
+    const prefix = name.slice(0, -7);
+    const kind = allowed.has(`${prefix}.schema`) ? ops.describe(name)?.entityKind : undefined;
     if (!kind) continue;
     signal.throwIfAborted();
     const schema = rec(await ops.invoke(`${prefix}.schema`, {}, signal));
@@ -44,7 +44,7 @@ type AgentCtx = {
   readonly problems: F.FillProblem[];
 };
 async function handleTool(st: AgentCtx, callId: string, name: string, input: unknown): Promise<AiTurnInput | undefined> {
-  if (!callId.trim() || !READ_SET.has(name)) {
+  if (!callId.trim() || !(READ_TOOLS as readonly string[]).includes(name)) {
     st.problems.push({ producerId: st.agent.id, message: `Invalid agent tool call: ${name}` });
     return undefined;
   }
@@ -101,7 +101,11 @@ async function executeAgent<R>(
   if (!d.ai) throw new Error("AI runtime unavailable");
   const [budget, inventory] = [budgetOf(input.budget), await discoverInventory(d.ops, runCtx.signal)];
   const contentLanguage = langOf(d.resolveLang, runCtx.workspaceId, input.contentLanguage);
-  const task = d.agent.prepare({ inventory, contentLanguage, toolDescriptions: toolDescsOf(d.ops) });
+  const installed = new Set(d.ops.list());
+  const toolDescriptions = Object.fromEntries(
+    READ_TOOLS.filter((n) => installed.has(n)).map((n) => [n, d.ops.describe(n)?.description ?? ""]),
+  );
+  const task = d.agent.prepare({ inventory, contentLanguage, toolDescriptions });
   const requestId = input.requestId ?? `fill-agent-${crypto.randomUUID()}`;
   const session = await d.ai.open({ requestId, instructions: task.instructions, tools: task.tools, budget }, runCtx.signal);
   const runSignal = AbortSignal.any([runCtx.signal, session.signal]);
@@ -128,12 +132,7 @@ async function executeAgent<R>(
 }
 export function createFillAgentExecutor(opts: { readonly resolveContentLanguage?: LangResolver } = {}): Plugin {
   return {
-    manifest: {
-      id: "fill.agent.executor",
-      requires: [operations.name, fillAgent.name],
-      optional: [AGENT_AI.name],
-      provides: [fillAgentExecutor.name],
-    },
+    manifest: { id: "fill.agent.executor", requires: [operations.name, fillAgent.name], optional: [AGENT_AI.name], provides: [fillAgentExecutor.name] },
     setup(ctx) {
       const [ops, agent, ai] = [ctx.get(operations), ctx.get(fillAgent), ctx.get(AGENT_AI)];
       if (!ops || !agent) throw new Error("Missing operations or fill.agent");

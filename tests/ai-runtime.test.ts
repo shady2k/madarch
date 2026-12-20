@@ -63,14 +63,15 @@ const probeRemaining = async (store: AiStore, requestId: string, limitTokens = 1
     )
   ).remainingTokens;
 
+const isErr = (code: AiError["code"]) => (e: unknown) => e instanceof AiError && e.code === code;
+const textIn = (text: string) => ({ kind: "text" as const, text });
+
 void test("AI works without graph, stays disabled on cold start, and rejects foreign token", async () => {
   const host = makeMutableHost();
   const cold = standaloneAiKernel(host, [], () => Promise.reject(new Error("must not call")));
   await cold.start();
   try {
-    await cold.use(aiFor("consumer-a"), (ai) =>
-      assert.rejects(() => ai.open({ requestId: "r-cold", instructions: "hi", tools: [], budget: BUDGET }, sig()), (e: unknown) => e instanceof AiError && e.code === "ai_disabled"),
-    );
+    await cold.use(aiFor("consumer-a"), (ai) => assert.rejects(() => openReq(ai, "r-cold"), isErr("ai_disabled")));
     await assert.rejects(() => cold.use(aiFor("consumer-b"), () => Promise.resolve()));
   } finally {
     await cold.stop();
@@ -81,8 +82,8 @@ void test("AI works without graph, stays disabled on cold start, and rejects for
   await active.start();
   try {
     const out = await active.use(aiFor("consumer-a"), async (ai) => {
-      const s = await ai.open({ requestId: "r-ok", instructions: "hi", tools: [], budget: BUDGET }, sig());
-      const res = await s.turn({ kind: "text", text: "ping" }, sig());
+      const s = await openReq(ai, "r-ok");
+      const res = await s.turn(textIn("ping"), sig());
       await s.close();
       return res;
     });
@@ -103,13 +104,13 @@ async function checkBudgetCases(ai: Ai, store: AiStore, release: () => void, set
   await Promise.all([s1.close(), s2.close()]);
   setMode("unknown");
   const su = await openReq(ai, "u-req");
-  await assert.rejects(() => su.turn({ kind: "text", text: "1" }, sig()), (e: unknown) => e instanceof AiError && e.code === "usage_unknown");
+  await assert.rejects(() => su.turn(textIn("1"), sig()), isErr("usage_unknown"));
   assert.equal(await probeRemaining(store, "u-req"), 0);
-  await assert.rejects(() => su.turn({ kind: "text", text: "2" }, sig()), (e: unknown) => e instanceof AiError && e.code === "budget_exceeded");
+  await assert.rejects(() => su.turn(textIn("2"), sig()), isErr("budget_exceeded"));
   await su.close();
   setMode("overspend");
   const so = await openReq(ai, "over-req");
-  await assert.rejects(() => so.turn({ kind: "text", text: "1" }, sig()), (e: unknown) => e instanceof AiError && e.code === "budget_exceeded");
+  await assert.rejects(() => so.turn(textIn("1"), sig()), isErr("budget_exceeded"));
   assert.equal(await probeRemaining(store, "over-req", 200), 50);
   await so.close();
 }
@@ -117,15 +118,15 @@ async function checkBudgetCases(ai: Ai, store: AiStore, release: () => void, set
 async function checkSettleCases(ai: Ai, store: AiStore, host: ReturnType<typeof makeMutableHost>, setMode: (m: Mode) => void) {
   setMode("cancel-usage");
   const sc = await openReq(ai, "cancel-req");
-  const pending = sc.turn({ kind: "text", text: "1" }, sig());
+  const pending = sc.turn(textIn("1"), sig());
   host.update({ permissions: [] });
-  await assert.rejects(() => pending, (e: unknown) => e instanceof AiError && e.code === "cancelled");
+  await assert.rejects(() => pending, isErr("cancelled"));
   assert.equal(await probeRemaining(store, "cancel-req"), 97);
   await sc.close();
   host.update({ permissions: ["ai.use"] });
   setMode("revoke-post");
   const sr = await openReq(ai, "rev-post-req");
-  await assert.rejects(() => sr.turn({ kind: "text", text: "1" }, sig()), (e: unknown) => e instanceof AiError && e.code === "access_revoked");
+  await assert.rejects(() => sr.turn(textIn("1"), sig()), isErr("access_revoked"));
   assert.equal(await probeRemaining(store, "rev-post-req"), 75);
   await sr.close();
 }
