@@ -79,14 +79,9 @@ export async function loadSnapshot<T extends EntityBase>(
   nodesOnly = false,
 ): Promise<{ readonly scope: Scope; readonly signal: AbortSignal; readonly snapshot: EntitySnapshot<T> }> {
   const { scope, signal } = checkedScope(rt, context);
-  const raw = await readSnapshot(
-    rt.backend,
-    scope,
-    signal,
-    rt.maxPages,
-    rt.pageSize,
-    nodesOnly ? expectedType : undefined,
-  );
+  const raw = nodesOnly
+    ? await readSnapshot(rt.backend, scope, signal, 1, { nodeType: expectedType, limit: rt.maxPages * rt.pageSize })
+    : await readSnapshot(rt.backend, scope, signal, rt.maxPages, rt.pageSize);
   const entities = new Map<string, T>();
   for (const node of raw.nodes.values()) {
     if (node.entityType === expectedType && typeof node["version"] === "number") {

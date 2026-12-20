@@ -25,15 +25,12 @@ const LINKED = new Set(["adr.list", "open-question.list", "rule.list", "task.lis
 const CLS =
   "record-section rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4 shadow-[var(--shadow-low)]";
 function countOf(value: unknown): number {
-  const rec = record(value);
-  if (typeof rec?.total === "number") return rec.total;
-  const items = rec ? rec.items : value;
-  return Array.isArray(items) ? items.length : 0;
+  const { total, items = value } = record(value) ?? {};
+  return typeof total === "number" ? total : Array.isArray(items) ? items.length : 0;
 }
 function toSection(item: unknown, vis: ReadonlySet<string> | null, names: ReadonlySet<string>) {
   const r = record(item);
-  if (!r) return [];
-  const [id, label, op] = [str(r.id), str(r.label), str(r.listOperation)];
+  const [id, label, op] = [str(r?.id), str(r?.label), str(r?.listOperation)];
   if (!id || !label || !op) return [];
   return names.has(op) && (!vis || vis.has(id)) ? [{ label, operation: op }] : [];
 }
@@ -46,9 +43,8 @@ function resolveSections(ctx: UiComponentContext, raw: Record<string, unknown> |
   return mapped.length ? mapped : cols.map((op) => ({ label: op.collection?.label ?? op.name, operation: op.name }));
 }
 function pickMilestone(raw: unknown): Milestone | undefined {
-  const rec = record(raw);
-  const items = rec ? rec.items : raw;
-  const first = Array.isArray(items) ? record(items[0]) : undefined;
+  const items = record(raw)?.items ?? raw;
+  const first = record(Array.isArray(items) ? items[0] : undefined);
   if (!first) return undefined;
   const [id, name] = [str(first.id), str(first.name) ?? str(first.title)];
   if (!id || !name) return undefined;
@@ -56,8 +52,7 @@ function pickMilestone(raw: unknown): Milestone | undefined {
   return { id, name, ...opt("status"), ...opt("criterion") };
 }
 function metaField(raw: Record<string, unknown> | undefined, key: string, fb: string): string {
-  const [st, pr] = [raw ? record(raw.state) : undefined, raw ? record(raw.preset) : undefined];
-  return (st ? str(st[key]) : undefined) ?? (pr ? str(pr[key]) : undefined) ?? fb;
+  return str(record(raw?.state)?.[key]) ?? str(record(raw?.preset)?.[key]) ?? fb;
 }
 async function loadHome(ctx: UiComponentContext): Promise<HomeState> {
   const hasState = ctx.operations.some((op) => op.name === "template.state");
@@ -67,10 +62,9 @@ async function loadHome(ctx: UiComponentContext): Promise<HomeState> {
     resolveSections(ctx, raw).map(async ({ label, operation }) => {
       const res = await ctx.invoke(operation, COUNT_ONLY.has(operation) ? { limit: 1 } : {}, ctx.signal).catch(() => 0);
       if (operation === "milestone.list") {
-        const active = await ctx
-          .invoke(operation, { where: { status: "active" }, limit: 1 }, ctx.signal)
-          .catch(() => 0);
-        milestone = pickMilestone(active) ?? pickMilestone(res);
+        const input = { where: { status: "active" }, limit: 1 };
+        milestone =
+          pickMilestone(await ctx.invoke(operation, input, ctx.signal).catch(() => undefined)) ?? pickMilestone(res);
       }
       return { label, operation, total: countOf(res) };
     }),

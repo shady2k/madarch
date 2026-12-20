@@ -1,14 +1,5 @@
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
-import {
-  apply,
-  checkAccess,
-  load,
-  readByIds,
-  type Node,
-  type RecordData,
-  type Runtime,
-  type Snapshot,
-} from "./graph.ts";
+import { apply, checkAccess, load, readByIds, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
 import { entityId } from "./identity.ts";
 import { relationOpHandler, touching } from "./relations.ts";
 import * as S from "./schema.ts";
@@ -25,13 +16,8 @@ const op = (rt: Runtime, s: S.EntitySchema, n: string, mode: "read" | "write", f
   mode,
   handler: (r, c) => fn(S.record(r), checkAccess(rt, c), c),
 });
-const full = (
-  rt: Runtime,
-  s: S.EntitySchema,
-  n: string,
-  fn: (i: RecordData, sn: Snapshot) => unknown,
-  nodeType?: string,
-) => op(rt, s, n, "read", async (i, _a, c) => fn(i, (await load(rt, c, nodeType)).snapshot));
+const full = (rt: Runtime, s: S.EntitySchema, n: string, fn: (i: RecordData, sn: Snapshot) => unknown) =>
+  op(rt, s, n, "read", async (i, _a, c) => fn(i, (await load(rt, c, n === "list" ? s.prefix : undefined)).snapshot));
 const typeNode = (sn: Snapshot, s: S.EntitySchema, id: string) => {
   const n = sn.nodes.get(id);
   return n?.entityType === s.prefix ? n : undefined;
@@ -43,9 +29,10 @@ const view = (sn: Snapshot, s: S.EntitySchema, id: string) => {
 function list(sn: Snapshot, s: S.EntitySchema, i: RecordData, q?: string) {
   const [off, lim] = [S.integer(i["offset"], 0, 0, 100000), S.integer(i["limit"], 100, 1, 500)];
   const [wh, h] = [S.record(i["where"] ?? {}), q?.toLowerCase()];
-  const ok = (n: Node) => n.entityType === s.prefix && Object.entries(wh).every(([f, v]) => Object.is(n[f], v));
+  const filters = Object.entries(wh);
   const items = [...sn.nodes.values()]
-    .filter((n) => ok(n) && (h === undefined || JSON.stringify(n).toLowerCase().includes(h)))
+    .filter((n) => n.entityType === s.prefix && filters.every(([f, v]) => Object.is(n[f], v)))
+    .filter((n) => h === undefined || JSON.stringify(n).toLowerCase().includes(h))
     .sort((a, b) => a.id.localeCompare(b.id));
   return { items: items.slice(off, off + lim), total: items.length };
 }
@@ -71,8 +58,8 @@ const update =
     if (!cur) throw new Error("Entity not found");
     const { fields, prov } = S.splitProvenance(S.record(i["patch"]), s);
     const meta = { updatedAt: rt.now(), updatedBy: c.principal.id, version: Number(cur["version"]) + 1 };
-    const next: Node = { ...cur, ...S.validateFields(s, fields, true), ...prov, ...meta };
-    const entity: Node = { ...next, title: S.string(next[s.titleField]) };
+    const next = { ...cur, ...S.validateFields(s, fields, true), ...prov, ...meta };
+    const entity = { ...next, title: S.string(next[s.titleField]) };
     return apply(rt.graph, a, S.string(i["requestId"]), [{ kind: "node", value: entity }], { entity });
   };
 export function operationsFor(rt: Runtime, s: S.EntitySchema, qs: Readonly<Record<string, EntityQuery>>) {
@@ -102,7 +89,7 @@ export function operationsFor(rt: Runtime, s: S.EntitySchema, qs: Readonly<Recor
     schemaOp,
     op(rt, s, "resolve", "read", resolve(rt, s)),
     full(rt, s, "get", (i, sn) => view(sn, s, S.string(i["id"]))),
-    { ...full(rt, s, "list", (i, sn) => list(sn, s, i), s.prefix), collection },
+    { ...full(rt, s, "list", (i, sn) => list(sn, s, i)), collection },
     full(rt, s, "search", (i, sn) => list(sn, s, i, S.string(i["query"]))),
     op(rt, s, "create", "write", writeHandler(rt, s, false)),
     op(rt, s, "upsert", "write", writeHandler(rt, s, true)),

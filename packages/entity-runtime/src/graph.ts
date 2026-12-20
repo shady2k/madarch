@@ -25,19 +25,10 @@ function fold(sn: Snapshot, row: unknown): void {
   if (row["kind"] === "edge" && isEdge(v)) setLatest(sn.edges, v);
 }
 const emptySnap = (): Snapshot => ({ nodeIds: new Set(), nodes: new Map(), edges: new Map() });
-export async function readSnapshot(
-  g: Graph,
-  sc: Scope,
-  sig: AbortSignal,
-  max = 200,
-  size = 200,
-  nodeType?: string,
-): Promise<Snapshot> {
+export async function readSnapshot(g: Graph, sc: Scope, sig: AbortSignal, max = 200, size: number | Query = 200) {
   const [sn, seen] = [emptySnap(), new Set<string>()];
-  const [initial, pages]: [Query, number] =
-    nodeType === undefined ? [{ limit: size }, max] : [{ nodeType, limit: max * size }, 1];
-  let query = initial;
-  for (let p = 0; p < pages; p++) {
+  let query: Query = typeof size === "number" ? { limit: size } : size;
+  for (let p = 0; p < max; p++) {
     sig.throwIfAborted();
     const { items, cursor } = await g.read(sc, query, sig);
     sig.throwIfAborted();
@@ -67,7 +58,9 @@ export function checkAccess(rt: Runtime, ctx: OperationContext) {
 }
 export const load = async (rt: Runtime, ctx: OperationContext, nodeType?: string) => {
   const a = checkAccess(rt, ctx);
-  return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, rt.maxPages, rt.pageSize, nodeType) };
+  const [pages, size] = [rt.maxPages ?? 200, rt.pageSize ?? 200];
+  const query = nodeType === undefined ? size : { nodeType, limit: pages * size };
+  return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, nodeType === undefined ? pages : 1, query) };
 };
 export async function apply(g: Graph, a: Access, req: string, cs: readonly Change[], v: unknown) {
   a.signal.throwIfAborted();
