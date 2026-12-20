@@ -25,14 +25,16 @@ function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, err
   const outcome = resolveOut(t.hasUnknown, written, t.cancelled);
   const status: F.FillProducerReport["status"] =
     error !== undefined ? (written > 0 ? "partial" : t.cancelled ? "cancelled" : "failed") : P.batchStatus(outcome, t.problems.length, t.skippedKinds.size, written, t.cancelled);
+  const { id: producerId, mode, coverage } = p;
+  const skippedKinds = Object.freeze([...t.skippedKinds].sort());
   const report = Object.freeze<F.FillProducerReport>({
-    producerId: p.id,
-    mode: p.mode,
-    coverage: p.coverage,
+    producerId,
+    mode,
+    coverage,
     status,
     nodes: t.nodesWritten,
     edges: t.edgesWritten,
-    skippedKinds: Object.freeze([...t.skippedKinds].sort()),
+    skippedKinds,
     problems: Object.freeze(t.problems),
     ...(error !== undefined ? { error } : {}),
   });
@@ -40,10 +42,7 @@ function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, err
 }
 async function execBatch(s: RunState, req: string, p: P.AnyProducer, batch: F.FillBatch): Promise<P.ExecResult> {
   const [{ entities, relations }, t] = [P.splitIntents(batch.intents), makeTracker(p, req, batch.problems ?? [])];
-  if (isAborted(s.signal)) {
-    [t.cancelled, t.stopped] = [true, true];
-    return finishTracker(t, p, batch.commitSha, "Cancelled");
-  }
+  if (isAborted(s.signal)) return (([t.cancelled, t.stopped] = [true, true]), finishTracker(t, p, batch.commitSha, "Cancelled"));
   try {
     await runLoop(s, t, entities, applyEntity);
     if (!t.stopped) await runLoop(s, t, relations, applyRelation);
@@ -92,19 +91,8 @@ async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, sign
     if (recRes(acc, await runOne(state, rt, pIn, runId, p), reports, problems, s.signal.aborted)) break;
   }
   const outcome = resolveOut(acc.unknown, acc.nodes + acc.edges, acc.cancelled);
-  return Object.freeze({
-    runId,
-    status: P.overallStatus(reports, outcome),
-    commitSha: acc.sha,
-    outcome,
-    nodesWritten: acc.nodes,
-    edgesWritten: acc.edges,
-    skippedKinds: Object.freeze([...new Set(reports.flatMap((r) => r.skippedKinds))].sort()),
-    startedAt,
-    finishedAt: rt.now(),
-    producers: Object.freeze(reports),
-    problems: Object.freeze(problems),
-  });
+  const skippedKinds = Object.freeze([...new Set(reports.flatMap((r) => r.skippedKinds))].sort());
+  return Object.freeze({ runId, status: P.overallStatus(reports, outcome), commitSha: acc.sha, outcome, nodesWritten: acc.nodes, edgesWritten: acc.edges, skippedKinds, startedAt, finishedAt: rt.now(), producers: Object.freeze(reports), problems: Object.freeze(problems) });
 }
 export function createFillService(rt: FillRt): F.FillService {
   const [states, ordered] = [new Map<string, { running: number; runs: number; lastRun?: F.FillRunReport }>(), P.sortProducers(rt.producers)];
