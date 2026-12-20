@@ -1,7 +1,20 @@
 import type { OperationProvider } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
 
-type ProductEntityType = "task" | "requirement" | "use-case" | "milestone" | "adr" | "diagram" | "component";
+type ProductEntityType =
+  | "task"
+  | "requirement"
+  | "use-case"
+  | "milestone"
+  | "adr"
+  | "diagram"
+  | "component"
+  | "glossary-term"
+  | "person"
+  | "document"
+  | "environment"
+  | "deployment"
+  | "host";
 
 interface ProductEntityEntry {
   readonly id: string;
@@ -37,6 +50,12 @@ const ENTITY_SPECS: readonly (readonly [ProductEntityType, string])[] = [
   ["adr", "Архитектурные решения"],
   ["diagram", "Диаграммы"],
   ["component", "Компоненты"],
+  ["glossary-term", "Глоссарий"],
+  ["person", "Люди"],
+  ["document", "Документы"],
+  ["environment", "Окружения"],
+  ["deployment", "Развёртывания"],
+  ["host", "Хосты"],
 ];
 
 const ENTITIES: readonly ProductEntityEntry[] = Object.freeze(
@@ -77,7 +96,7 @@ const entityGrants = Object.fromEntries(
 
 const TITLE = "Система управления продуктом";
 const DESCRIPTION =
-  "Рабочее пространство для ведения задач, требований, сценариев использования, вех, архитектурных решений, диаграмм и компонентов продукта.";
+  "Рабочее пространство для ведения задач, требований, сценариев использования, вех, архитектурных решений, диаграмм, компонентов, глоссария, людей, документов, окружений, развёртываний и хостов продукта.";
 
 export const PRODUCT_MANAGEMENT_PRESET = Object.freeze({
   id: "product-management",

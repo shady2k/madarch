@@ -79,43 +79,39 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres") {
 const EMPTY_WIRING = { plugins: [], providers: [], grants: {}, opReads: [] as string[] };
 function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode): AppKernel {
   const holder: { kernel?: AppKernel } = {};
-  const getKernel = (): AppKernel => {
+  const getK = (): AppKernel => {
     if (!holder.kernel) throw new Error("Kernel not initialized");
     return holder.kernel;
   };
   const g = graphMode === "none" ? EMPTY_WIRING : buildGraphWiring(host, graphMode);
   const start = buildStartWiring(host, process.env);
+  const allowReg = graphMode !== "none";
+  const opOpts = { host, providers: [...g.providers, ...start.providers], allowRegistration: allowReg };
   const plugins = [
     ...g.plugins,
     ...start.plugins,
-    createOperations({ host, providers: [...g.providers, ...start.providers] }),
-    createCli({ health: () => getKernel().health(), observability: lazyObservability(getKernel) }),
+    createOperations(opOpts),
+    createCli({ health: () => getK().health(), observability: lazyObservability(getK) }),
     createMcp(),
     ...rendererPlugins(),
     ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
   ];
   const web = serve
-    ? workspaceWeb({
-        health: () => getKernel().health(),
-        plugins: () => plugins.map((plugin) => plugin.manifest),
-      })
+    ? workspaceWeb({ health: () => getK().health(), plugins: () => plugins.map((p) => p.manifest) })
     : undefined;
   if (web) plugins.push(...web.plugins);
-  const kernel = createKernel({
-    plugins,
-    grants: {
-      ...g.grants,
-      ...start.grants,
-      ...web?.grants,
-      ...rendererGrants,
-      operations: { read: [...g.opReads, ...start.opReads], provide: ["operations.v1"] },
-      mcp: { read: ["operations.v1"], provide: [mcp.name] },
-      cli: { read: ["operations.v1"], provide: [cli.name] },
-      ...(pgUrl ? { postgres: { read: [], provide: ["storage.v1"] } } : {}),
-    },
-  });
-  holder.kernel = kernel;
-  return kernel;
+  const opProvide = allowReg ? ["operations.v1", "operations.registry.v1"] : ["operations.v1"];
+  const grants = {
+    ...g.grants,
+    ...start.grants,
+    ...web?.grants,
+    ...rendererGrants,
+    operations: { read: [...g.opReads, ...start.opReads], provide: opProvide },
+    mcp: { read: ["operations.v1"], provide: [mcp.name] },
+    cli: { read: ["operations.v1"], provide: [cli.name] },
+    ...(pgUrl ? { postgres: { read: [], provide: ["storage.v1"] } } : {}),
+  };
+  return (holder.kernel = createKernel({ plugins, grants }));
 }
 function formatOutput(result: { readonly format?: "text"; readonly output: unknown }): string {
   if (result.format === "text") return String(result.output);

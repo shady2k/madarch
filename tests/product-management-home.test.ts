@@ -87,7 +87,7 @@ void test("home plugin renders via UI Kit, is replaceable without editing web, a
     await rt.call("template.apply", { requestId: "apply-home" });
     const descriptors = await rt.describeAll();
     const navLinks = byTag(renderSidebar(descriptors) as unknown as FakeEl, "A").map((a) => a.textContent);
-    assert.ok(navLinks.length >= 7 && !navLinks.includes("Operations") && !navLinks.includes("Plugins"));
+    assert.ok(navLinks.length >= 13 && !navLinks.includes("Operations") && !navLinks.includes("Plugins"));
     const homeEl = (await renderHome({
       operations: descriptors,
       invoke: (op, input) => rt.call(op, input),
@@ -96,7 +96,7 @@ void test("home plugin renders via UI Kit, is replaceable without editing web, a
         Object.assign(makeFakeEl("p"), { textContent: source }) as unknown as HTMLElement,
     })) as unknown as FakeEl;
     assert.equal(byTag(homeEl, "H1")[0]?.textContent, "Система управления продуктом");
-    assert.equal(byTag(homeEl, "SECTION").length, 7);
+    assert.equal(byTag(homeEl, "SECTION").length, 13);
   } finally {
     Object.defineProperty(globalThis, "document", { value: prevDoc, configurable: true });
     await rt.kernel.stop();

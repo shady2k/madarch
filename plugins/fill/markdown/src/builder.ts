@@ -1,20 +1,27 @@
-import type { FillEdgeFact, FillEvidence, FillFact, FillFactBatch, FillNodeFact } from "@madarch/contract-fill";
-import { edgeId, entityId, makeEvidence, type MarkdownFile, type MarkdownRepo } from "./files.ts";
+import type { FillBatch, FillEntityIntent, FillEvidence, FillIntent, FillRelationIntent } from "@madarch/contract-fill";
+import { makeEvidence, type MarkdownFile, type MarkdownRepo } from "./files.ts";
 import { parseMarkdown, type ParsedMarkdown, type ParsedSection } from "./parse.ts";
 
 const PRODUCER_ID = "markdown";
+export interface MarkdownKinds {
+  readonly document: string;
+  readonly adr: string;
+  readonly term: string;
+}
 const DOC_KINDS = new Set(["overview", "guide", "runbook", "note"]);
 const ADR_STATUSES = new Set(["proposed", "accepted", "superseded", "deprecated", "rejected"]);
 const MAX_CONTENT_LEN = 16000;
 
 interface BuildCtx {
+  readonly kinds: MarkdownKinds;
   readonly repo: MarkdownRepo;
   readonly validFrom: string;
   readonly verifiedAt: string;
-  readonly facts: FillFact[];
-  readonly seenEdges: Set<string>;
+  readonly intents: FillIntent[];
+  readonly seenRelations: Set<string>;
 }
 
+const refFor = (kind: string, id: string): string => `${kind}:${id}`;
 const slug = (text: string): string =>
   text
     .toLowerCase()
@@ -38,34 +45,48 @@ function adrStatusOf(raw?: string): string {
 const sectionBody = (sections: readonly ParsedSection[], pattern: RegExp): string | undefined =>
   sections.find((s) => pattern.test(s.heading))?.body.trim() || undefined;
 
-function addNode(ctx: BuildCtx, type: string, id: string, value: Record<string, unknown>, ev: FillEvidence): void {
-  const fact: FillNodeFact = {
-    kind: "node",
-    entityType: type,
-    id,
-    value: { ...value, version: 1 },
+function addEntity(
+  ctx: BuildCtx,
+  entityKind: string,
+  ref: string,
+  fields: Record<string, unknown>,
+  ev: FillEvidence,
+): void {
+  const intent: FillEntityIntent = {
+    intent: "entity",
+    ref,
+    entityKind,
+    fields,
     evidence: ev,
     validFrom: ctx.validFrom,
   };
-  ctx.facts.push(fact);
+  ctx.intents.push(intent);
 }
 
-function addEdge(ctx: BuildCtx, relType: string, fromId: string, toId: string, ev: FillEvidence): void {
-  if (fromId === toId) return;
-  const id = edgeId(relType, fromId, toId);
-  if (ctx.seenEdges.has(id)) return;
-  ctx.seenEdges.add(id);
-  const fact: FillEdgeFact = {
-    kind: "edge",
-    relationType: relType,
-    id,
-    fromId,
-    toId,
-    value: { version: 1 },
+function addRelation(
+  ctx: BuildCtx,
+  relationType: string,
+  fromRef: string,
+  fromKind: string,
+  toRef: string,
+  toKind: string,
+  ev: FillEvidence,
+): void {
+  if (fromRef === toRef) return;
+  const key = `${relationType}|${fromRef}|${toRef}`;
+  if (ctx.seenRelations.has(key)) return;
+  ctx.seenRelations.add(key);
+  const intent: FillRelationIntent = {
+    intent: "relation",
+    relationType,
+    fromRef,
+    fromKind,
+    toRef,
+    toKind,
     evidence: ev,
     validFrom: ctx.validFrom,
   };
-  ctx.facts.push(fact);
+  ctx.intents.push(intent);
 }
 
 function evFor(ctx: BuildCtx, file: MarkdownFile, lineStart = 1, lineEnd = file.lines): FillEvidence {
@@ -82,7 +103,7 @@ function evFor(ctx: BuildCtx, file: MarkdownFile, lineStart = 1, lineEnd = file.
 
 function addDocument(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown): string {
   const identifier = parsed.frontmatter.identifier ?? file.path.replace(/\.(md|mdx)$/i, "");
-  const docId = entityId("document", [identifier, null]);
+  const docRef = refFor(ctx.kinds.document, identifier);
   const content = parsed.body.length > MAX_CONTENT_LEN ? parsed.body.slice(0, MAX_CONTENT_LEN) : parsed.body;
   const vals = {
     identifier,
@@ -93,13 +114,13 @@ function addDocument(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown):
     sourceRef: `${ctx.repo.commitSha}:${file.path}:1-${String(file.lines)}`,
     verifiedAt: ctx.verifiedAt,
   };
-  addNode(ctx, "document", docId, vals, evFor(ctx, file));
-  return docId;
+  addEntity(ctx, ctx.kinds.document, docRef, vals, evFor(ctx, file));
+  return docRef;
 }
 
-function addAdr(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown, docId: string): void {
+function addAdr(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown, docRef: string): void {
   const identifier = parsed.frontmatter.identifier ?? file.path.replace(/\.(md|mdx)$/i, "");
-  const adrId = entityId("adr", [identifier, null]);
+  const adrRef = refFor(ctx.kinds.adr, identifier);
   const ev = evFor(ctx, file);
   const fallback = parsed.body.split(/\n\s*\n/)[0]?.trim() || parsed.title;
   const vals = {
@@ -111,39 +132,40 @@ function addAdr(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown, docId
     consequences: sectionBody(parsed.sections, /^(consequences|последствия|trade-?offs)/i) ?? "",
     date: parsed.frontmatter.date ?? ctx.verifiedAt.slice(0, 10),
     tags: ["adr"],
-    createdAt: ctx.validFrom,
-    updatedAt: ctx.verifiedAt,
-    updatedBy: "fill:markdown",
   };
-  addNode(ctx, "adr", adrId, vals, ev);
-  addEdge(ctx, "documents", docId, adrId, ev);
+  addEntity(ctx, ctx.kinds.adr, adrRef, vals, ev);
+  addRelation(ctx, "documents", docRef, ctx.kinds.document, adrRef, ctx.kinds.adr, ev);
 }
 
-function addGlossary(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown, docId: string): void {
+function addGlossary(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown, docRef: string): void {
   for (const term of parsed.glossaryTerms) {
     const identifier = slug(term.name);
-    const termId = entityId("glossary-term", [identifier, null]);
+    const termRef = refFor(ctx.kinds.term, identifier);
     const ev = evFor(ctx, file, term.lineStart, term.lineEnd);
     const vals = {
       identifier,
       name: term.name,
-      title: term.name,
       definition: term.definition,
       status: "active",
       context: file.path,
     };
-    addNode(ctx, "glossary-term", termId, vals, ev);
-    addEdge(ctx, "defines", docId, termId, ev);
+    addEntity(ctx, ctx.kinds.term, termRef, vals, ev);
+    addRelation(ctx, "defines", docRef, ctx.kinds.document, termRef, ctx.kinds.term, ev);
   }
 }
 
-export function buildMarkdownBatch(repo: MarkdownRepo, validFrom: string, verifiedAt: string): FillFactBatch {
-  const ctx: BuildCtx = { repo, validFrom, verifiedAt, facts: [], seenEdges: new Set() };
+export function buildMarkdownBatch(
+  repo: MarkdownRepo,
+  kinds: MarkdownKinds,
+  validFrom: string,
+  verifiedAt: string,
+): FillBatch {
+  const ctx: BuildCtx = { kinds, repo, validFrom, verifiedAt, intents: [], seenRelations: new Set() };
   for (const file of repo.files) {
     const parsed = parseMarkdown(file.path, file.content);
-    const docId = addDocument(ctx, file, parsed);
-    if (parsed.isAdr) addAdr(ctx, file, parsed, docId);
-    addGlossary(ctx, file, parsed, docId);
+    const docRef = addDocument(ctx, file, parsed);
+    if (parsed.isAdr) addAdr(ctx, file, parsed, docRef);
+    addGlossary(ctx, file, parsed, docRef);
   }
-  return { producerId: PRODUCER_ID, commitSha: repo.commitSha, facts: ctx.facts };
+  return { producerId: PRODUCER_ID, commitSha: repo.commitSha, intents: ctx.intents };
 }

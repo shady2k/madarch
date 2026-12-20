@@ -1,11 +1,17 @@
 import type { Plugin } from "@madarch/plugin-api";
-import { operations, type OperationContext, type Operations } from "@madarch/contract-operations";
+import {
+  operationRegistry as regTok,
+  operations,
+  type OperationContext,
+  type OperationRegistry,
+  type Operations,
+} from "@madarch/contract-operations";
 import * as A from "./access.ts";
-import { buildTable, settleWrite, validateBindings, type ProviderBinding } from "./registry.ts";
-
+import { buildTable, registerProvider, settleWrite, validateBindings, type ProviderBinding } from "./registry.ts";
 interface OperationsOptions {
   readonly host: A.Host;
   readonly providers?: readonly ProviderBinding[];
+  readonly allowRegistration?: boolean;
 }
 const toContext = (a: A.HostAccess, signal: AbortSignal): OperationContext =>
   Object.freeze({
@@ -17,9 +23,9 @@ const toContext = (a: A.HostAccess, signal: AbortSignal): OperationContext =>
   });
 async function parseInput(parse: (i: unknown) => unknown, input: unknown, signal: AbortSignal, check: () => void) {
   try {
-    const parsed = await A.awaitWithSignal(parse(input), signal);
+    const p = await A.awaitWithSignal(parse(input), signal);
     check();
-    return parsed;
+    return p;
   } catch {
     check();
     throw new Error(A.ERR_INVALID_INPUT);
@@ -75,29 +81,32 @@ async function execute(
     watcher.stop();
   }
 }
-function makeApi(host: A.Host, state: A.GenerationState): Operations {
-  return Object.freeze({
-    list: () => {
-      A.assertActive(state);
-      return [...state.table.values()].filter((e) => A.isVisible(host, state, e)).map((e) => e.descriptor.name);
-    },
+const makeApi = (host: A.Host, st: A.GenerationState): Operations =>
+  Object.freeze({
+    list: () => (
+      A.assertActive(st),
+      [...st.table.values()].filter((e) => A.isVisible(host, st, e)).map((e) => e.descriptor.name)
+    ),
     describe: (name: string) => {
-      A.assertActive(state);
-      const entry = state.table.get(name);
-      return entry && A.isVisible(host, state, entry) ? entry.descriptor : undefined;
+      A.assertActive(st);
+      const e = st.table.get(name);
+      return e && A.isVisible(host, st, e) ? e.descriptor : undefined;
     },
-    invoke: (name: string, input: unknown, signal?: AbortSignal) => execute(host, state, name, input, signal),
+    invoke: (name: string, input: unknown, signal?: AbortSignal) => execute(host, st, name, input, signal),
   });
-}
-function retire(state: A.GenerationState): void {
+const retire = (state: A.GenerationState): void => {
   state.stopped = true;
   state.abort.abort(new Error(A.ERR_STOPPED));
-}
+};
 export function createOperations(options: OperationsOptions): Plugin {
   const bindings = validateBindings(options.providers ?? []);
   const active: { state?: A.GenerationState | undefined } = {};
   return {
-    manifest: { id: "operations", requires: bindings.map((b) => b.token.name), provides: [operations.name] },
+    manifest: {
+      id: "operations",
+      requires: bindings.map((b) => b.token.name),
+      provides: options.allowRegistration ? [operations.name, regTok.name] : [operations.name],
+    },
     setup(ctx) {
       const table = buildTable(bindings, (token) => ctx.get(token));
       if (ctx.signal.aborted) throw new Error(A.ERR_STOPPED);
@@ -107,14 +116,20 @@ export function createOperations(options: OperationsOptions): Plugin {
         pluginSignal: ctx.signal,
         table,
       };
-      const previous = active.state;
+      if (active.state) retire(active.state);
       active.state = state;
-      if (previous) retire(previous);
       ctx.effect(() => () => {
         retire(state);
         if (active.state === state) active.state = undefined;
       });
       ctx.provide(operations, makeApi(options.host, state));
+      if (options.allowRegistration) {
+        const register: OperationRegistry["register"] = (p, b) => (
+          A.assertActive(state),
+          registerProvider(state.table, b, p)
+        );
+        ctx.provide(regTok, Object.freeze({ register }));
+      }
     },
   };
 }

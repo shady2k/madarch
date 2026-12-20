@@ -1,5 +1,5 @@
 import type { OperationSchema } from "@madarch/contract-operations";
-import { makeMeta, patchMeta } from "./meta.ts";
+import { makeMeta, patchMeta, stripProv } from "./meta.ts";
 import { countActiveRelations } from "./relations.ts";
 import { RELATION_TYPES, initCounts, type EntityBase, type EntitySnapshot } from "./store.ts";
 import {
@@ -12,10 +12,8 @@ import {
   reqString,
   type JsonRecord,
 } from "./validators.ts";
-
 const ADR_STATUSES = ["proposed", "accepted", "superseded", "deprecated", "rejected"] as const;
 export type AdrStatus = (typeof ADR_STATUSES)[number];
-
 export interface AdrEntity extends EntityBase {
   readonly entityType: "adr";
   readonly status: AdrStatus;
@@ -28,15 +26,13 @@ export interface AdrEntity extends EntityBase {
   readonly decision_reason?: string;
   readonly decided_at?: string;
 }
-
 export interface AdrListInput {
-  readonly status?: AdrStatus;
-  readonly identifier?: string;
-  readonly tag?: string;
-  readonly limit: number;
-  readonly offset: number;
+  status?: AdrStatus;
+  identifier?: string;
+  tag?: string;
+  limit: number;
+  offset: number;
 }
-
 const FIELDS = [
   "title",
   "summary",
@@ -52,17 +48,16 @@ const FIELDS = [
   "decision_reason",
   "decided_at",
 ] as const;
-
 const COMPAT_FIELDS = [
   ["identifier", false],
   ["outcome", true],
   ["decision_reason", true],
   ["decided_at", false],
 ] as const;
-
 export const ADR_TYPE_RULE = Object.freeze({
   pluginId: "system.entity.adr",
   entityType: "adr",
+  kind: "doc.adr",
   title: "Architecture Decision Record",
   owner: "adr",
   prefix: "adr",
@@ -71,7 +66,6 @@ export const ADR_TYPE_RULE = Object.freeze({
   relationTypes: RELATION_TYPES,
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
-
 function optCompat(
   data: JsonRecord,
   base?: AdrEntity,
@@ -83,7 +77,6 @@ function optCompat(
   }
   return out;
 }
-
 export const listAdrsSchema: OperationSchema = {
   parse(input: unknown): AdrListInput {
     const obj = input === undefined ? {} : asRecord(input, "input");
@@ -100,9 +93,8 @@ export const listAdrsSchema: OperationSchema = {
     };
   },
 };
-
 export function createAdr(data: JsonRecord, explicitId: string | undefined, actor: string, now: string): AdrEntity {
-  assertAllowedKeys(data, [...FIELDS, "id", "requestId"], "adr");
+  assertAllowedKeys(stripProv(data), [...FIELDS, "id", "requestId"], "adr");
   const id = checkEntityId(explicitId ?? `adr-${crypto.randomUUID().slice(0, 8)}`);
   const meta = makeMeta(id, "adr", data, actor, now);
   return Object.freeze({
@@ -116,9 +108,8 @@ export function createAdr(data: JsonRecord, explicitId: string | undefined, acto
     ...optCompat(data),
   });
 }
-
 export function patchAdr(existing: AdrEntity, patch: JsonRecord, actor: string, now: string): AdrEntity {
-  assertAllowedKeys(patch, FIELDS, "adr");
+  assertAllowedKeys(stripProv(patch), FIELDS, "adr");
   const meta = patchMeta(existing, patch, actor, now);
   return Object.freeze({
     ...meta,
@@ -131,27 +122,23 @@ export function patchAdr(existing: AdrEntity, patch: JsonRecord, actor: string, 
     ...optCompat(patch, existing),
   });
 }
-
 function matchesAdr(adr: AdrEntity, input: AdrListInput): boolean {
   if (input.status !== undefined && adr.status !== input.status) return false;
   if (input.identifier !== undefined && adr.identifier !== input.identifier) return false;
   return input.tag === undefined || adr.tags.includes(input.tag);
 }
-
 export function filterAdrs(snapshot: EntitySnapshot<AdrEntity>, input: AdrListInput) {
   const matched = [...snapshot.entities.values()]
     .filter((adr) => matchesAdr(adr, input))
     .sort((a, b) => a.id.localeCompare(b.id));
   return { items: matched.slice(input.offset, input.offset + input.limit), total: matched.length };
 }
-
 function adrSearchText(a: AdrEntity): string {
   const parts = [a.id, a.identifier ?? "", a.title, a.summary ?? "", a.body ?? "", ...a.tags, a.status, a.context];
   return [...parts, a.decision, a.consequences, a.outcome ?? "", a.decision_reason ?? "", a.decided_at ?? ""].join(
     "\n",
   );
 }
-
 export function searchAdrs(snapshot: EntitySnapshot<AdrEntity>, query: string, limit: number) {
   const needle = query.trim().toLowerCase();
   const matched = [...snapshot.entities.values()]
@@ -159,7 +146,6 @@ export function searchAdrs(snapshot: EntitySnapshot<AdrEntity>, query: string, l
     .sort((a, b) => a.id.localeCompare(b.id));
   return { items: matched.slice(0, limit), total: matched.length };
 }
-
 export function buildAdrSummary(snapshot: EntitySnapshot<AdrEntity>) {
   const byStatus = initCounts(ADR_STATUSES);
   for (const adr of snapshot.entities.values()) byStatus[adr.status] += 1;

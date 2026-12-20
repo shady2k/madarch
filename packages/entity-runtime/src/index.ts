@@ -3,22 +3,20 @@ import type { OperationContext, OperationProvider } from "@madarch/contract-oper
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { operationsFor, type EntityQuery } from "./operations.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
-
 export { entityId, keyRelation } from "./identity.ts";
 export { readSnapshot } from "./graph.ts";
 export type { Edge, Node, Snapshot } from "./graph.ts";
-
 interface Options {
-  readonly resolveScope: (context: OperationContext) => Scope;
+  readonly resolveScope: (c: OperationContext) => Scope;
   readonly now?: () => string;
 }
-
 export function defineEntity(schema: EntitySchema, queries: Readonly<Record<string, EntityQuery>> = {}) {
   const definition = validateSchema(structuredClone(schema));
   const { prefix } = definition;
   const token: ServiceToken<OperationProvider> = { name: `entity.${prefix}.v1` };
   return {
     token,
+    kind: definition.kind,
     create: (options: Options): Plugin => {
       return {
         manifest: { id: `system.entity.${prefix}`, requires: [graph.name], provides: [token.name] },

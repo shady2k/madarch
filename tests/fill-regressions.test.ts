@@ -1,0 +1,229 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { graph, graphStorage, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
+import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createEntityDatabase, databaseKind, entityDatabase } from "../plugins/entity/database/src/index.ts";
+import { createEntityDirectory, directoryKind, entityDirectory } from "../plugins/entity/directory/src/index.ts";
+import { createEntityFile, entityFile, fileKind } from "../plugins/entity/file/src/index.ts";
+import {
+  createEntityModule,
+  entityModule,
+  moduleFolderRelation,
+  moduleKind,
+} from "../plugins/entity/module/src/index.ts";
+import { createEntityPerson, entityPerson, personKind } from "../plugins/entity/person/src/index.ts";
+import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
+import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
+import { createEntityTable, entityTable, tableKind, writesTableRelation } from "../plugins/entity/table/src/index.ts";
+import { createFillDbSchema, fillDbSchema } from "../plugins/fill/db-schema/src/index.ts";
+import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
+import { createFill } from "../plugins/platform/fill/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+const RK = {
+  repository: repositoryKind,
+  directory: directoryKind,
+  file: fileKind,
+  module: moduleKind,
+  symbol: symbolKind,
+  person: personKind,
+};
+const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
+const ENT = [
+  ["repository", entityRepository, createEntityRepository],
+  ["directory", entityDirectory, createEntityDirectory],
+  ["file", entityFile, createEntityFile],
+  ["module", entityModule, createEntityModule],
+  ["symbol", entitySymbol, createEntitySymbol],
+  ["person", entityPerson, createEntityPerson],
+  ["database", entityDatabase, createEntityDatabase],
+  ["table", entityTable, createEntityTable],
+] as const;
+const SCOPE = { graphId: "g-reg", subject: "alice", revision: "1" };
+const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: string }) => ({
+  graphId: c.workspaceId,
+  subject: c.principal.id,
+  revision: c.revision,
+});
+const grants = {
+  "graph-storage-memory": { read: [], provide: [graphStorage.name] },
+  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+  ...Object.fromEntries(ENT.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }])),
+  "fill.repo": { read: [], provide: [fillRepo.name] },
+  "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
+  "platform.fill": {
+    read: [operations.name, operationRegistry.name, fillRepo.name, fillDbSchema.name],
+    provide: ["fill.v1"],
+  },
+  operations: { read: ENT.map(([, t]) => t.name), provide: [operations.name, operationRegistry.name] },
+};
+function wrapStore(seedCount: number) {
+  const seed = seedCount
+    ? {
+        graphId: SCOPE.graphId,
+        items: Array.from({ length: seedCount }, (_, i) => ({
+          id: `node:f-${String(i)}`,
+          fact: { kind: "node", value: { id: `f-${String(i)}`, entityType: "filler", version: 1 } },
+          validFrom: "2026-01-01T00:00:00.000Z",
+        })),
+      }
+    : undefined;
+  let reads = 0;
+  const inner = createMemoryGraphStorage(seed);
+  const plugin: Plugin = {
+    manifest: inner.manifest,
+    setup(ctx) {
+      const cap = Object.create(ctx) as typeof ctx;
+      cap.provide = ((t: unknown, s: GraphStorage) => {
+        ctx.provide(t as typeof graphStorage, {
+          transaction: s.transaction.bind(s),
+          read: (sc, sg) => {
+            reads += 1;
+            return s.read(sc, sg);
+          },
+          getByIds: (sc, ids, sg) => (s.getByIds ? s.getByIds(sc, ids, sg) : s.read(sc, sg)),
+        });
+      }) as typeof ctx.provide;
+      return inner.setup(cap);
+    },
+  };
+  return { plugin, getReads: () => reads };
+}
+function makeRepo(name: string, files: Record<string, string>) {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "madarch-reg-")), name);
+  for (const [rel, c] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), c, "utf8");
+  }
+  const git = (...a: string[]) => execFileSync("git", ["-C", dir, ...a], { stdio: "ignore" });
+  git("init");
+  git("config", "user.name", "Alice");
+  git("config", "user.email", "alice@example.com");
+  git("add", ".");
+  git("commit", "-m", "i");
+  return {
+    dir,
+    cleanup: () => {
+      fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+    },
+  };
+}
+function makeEnv(opts: { perms?: string[]; seed?: number } = {}) {
+  const perms = opts.perms ?? [
+    "graph.read",
+    "fill.read",
+    "fill.write",
+    ...ENT.flatMap(([p]) => [`${p}.read`, `${p}.write`]),
+  ];
+  const host = {
+    current: () => ({
+      principal: { id: "alice" },
+      workspaceId: SCOPE.graphId,
+      revision: "1",
+      permissions: perms,
+      opaque: undefined,
+      signal: new AbortController().signal,
+    }),
+    subscribe: () => () => {},
+  };
+  const [store, now] = [wrapStore(opts.seed ?? 0), () => "2026-12-20T00:00:00.000Z"];
+  const plugins = [
+    store.plugin,
+    createGraph(),
+    ...ENT.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
+    createOperations({
+      host,
+      providers: ENT.map(([p, token]) => ({ token, owner: p, prefix: p })),
+      allowRegistration: true,
+    }),
+    createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
+    createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
+    createFill({ producerTokens: [fillRepo, fillDbSchema], now }),
+  ];
+  return { kernel: createKernel({ plugins, grants }), getReads: store.getReads };
+}
+void test("finding #1: fill.run succeeds on >40k rows with zero full-graph scans", async () => {
+  const repo = makeRepo("big", { "src/a.ts": "export const x = 1;\n", "db/schema.sql": "CREATE TABLE t1 (id INT);\n" });
+  const env = makeEnv({ seed: 40200 });
+  await env.kernel.start();
+  try {
+    const r = (await env.kernel.use(operations, (o) =>
+      o.invoke("fill.run", { source: { kind: "git-repo", path: repo.dir }, requestId: "big-1" }),
+    )) as { outcome: string; value: { status: string; nodesWritten: number } };
+    assert.deepEqual([r.outcome, r.value.status, env.getReads()], ["committed", "completed", 0]);
+    assert.ok(r.value.nodesWritten > 0);
+  } finally {
+    await env.kernel.stop();
+    repo.cleanup();
+  }
+});
+void test("finding #3: file.write without file.read skips code.file without failing repo", async () => {
+  const repo = makeRepo("perm", { "package.json": '{"name":"p1"}', "src/a.ts": "export const x = 1;\n" });
+  const perms = [
+    "graph.read",
+    "fill.read",
+    "fill.write",
+    "file.write",
+    ...ENT.filter(([p]) => p !== "file").flatMap(([p]) => [`${p}.read`, `${p}.write`]),
+  ];
+  const env = makeEnv({ perms });
+  await env.kernel.start();
+  try {
+    const plan = (await env.kernel.use(operations, (o) => o.invoke("fill.plan", { producers: ["repo"] }))) as {
+      disabledKinds: string[];
+    };
+    const r = (await env.kernel.use(operations, (o) =>
+      o.invoke("fill.run", { source: { kind: "git-repo", path: repo.dir }, producers: ["repo"], requestId: "p-1" }),
+    )) as { outcome: string; value: { status: string; skippedKinds: string[]; nodesWritten: number } };
+    assert.ok(
+      plan.disabledKinds.includes(fileKind) && r.value.skippedKinds.includes(fileKind) && r.value.nodesWritten > 0,
+    );
+    assert.deepEqual([r.outcome, r.value.status], ["committed", "partial"]);
+  } finally {
+    await env.kernel.stop();
+    repo.cleanup();
+  }
+});
+void test("finding #4: db-schema scopes file lookup by repository owner", async () => {
+  const [repoA, repoB, env] = [
+    makeRepo("repo-a", { "db/schema.sql": "CREATE TABLE alpha (id INT);\n" }),
+    makeRepo("repo-b", { "db/schema.sql": "CREATE TABLE beta (id INT);\n" }),
+    makeEnv(),
+  ];
+  await env.kernel.start();
+  try {
+    const run = (d: string, r: string, pr: string[], req: string) =>
+      env.kernel.use(operations, (o) =>
+        o.invoke("fill.run", { source: { kind: "git-repo", path: d, repository: r }, producers: pr, requestId: req }),
+      );
+    await run(repoA.dir, "repo-a", ["repo"], "a-1");
+    await env.kernel.use(operations, (o) => o.invoke("repository.upsert", { requestId: "rb-1", name: "repo-b" }));
+    await run(repoB.dir, "repo-b", ["db-schema"], "b-1");
+    const items = await env.kernel.use(
+      graph,
+      async (g) =>
+        (await g.read(SCOPE, {}, new AbortController().signal)).items as Array<{
+          kind: string;
+          value: Record<string, unknown>;
+        }>,
+    );
+    const beta = items.find((i) => i.kind === "node" && i.value.entityType === "table" && i.value.name === "beta");
+    assert.ok(
+      beta &&
+        !items.some(
+          (i) => i.kind === "edge" && i.value.relationType === "code.writes-table" && i.value.toId === beta.value.id,
+        ),
+    );
+  } finally {
+    await env.kernel.stop();
+    repoA.cleanup();
+    repoB.cleanup();
+  }
+});

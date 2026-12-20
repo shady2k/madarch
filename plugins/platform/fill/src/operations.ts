@@ -1,177 +1,85 @@
-import type { FillBudget, FillService, FillSource } from "@madarch/contract-fill";
-import type { OperationContext, OperationProvider, OperationSchema, OperationSpec } from "@madarch/contract-operations";
-
-const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
-function optStr(obj: Record<string, unknown>, key: string): string | undefined {
-  const v = obj[key];
-  if (v === undefined) return undefined;
-  if (typeof v !== "string" || !v.trim()) throw new Error(`Invalid ${key}`);
-  return v.trim();
-}
-
-function optStrList(obj: Record<string, unknown>, key: string): readonly string[] | undefined {
-  const v = obj[key];
-  if (v === undefined) return undefined;
-  if (!Array.isArray(v) || !v.every((item) => typeof item === "string" && item.trim().length > 0)) {
-    throw new Error(`Invalid ${key}`);
-  }
-  return v.map((item: string) => item.trim());
-}
-
-function optPosInt(obj: Record<string, unknown>, key: string): number | undefined {
-  const v = obj[key];
-  if (v === undefined) return undefined;
-  if (typeof v !== "number" || !Number.isInteger(v) || v <= 0) throw new Error(`Invalid ${key}`);
-  return v;
-}
-
-function parseSourceFilters(raw: Record<string, unknown>) {
-  const [include, exclude] = [optStrList(raw, "include"), optStrList(raw, "exclude")];
-  return {
-    ...(include !== undefined ? { include } : {}),
-    ...(exclude !== undefined ? { exclude } : {}),
-  };
-}
-
-function parseSourceMeta(raw: Record<string, unknown>) {
-  const [revision, commitSha, repository] = [
-    optStr(raw, "revision"),
-    optStr(raw, "commitSha"),
-    optStr(raw, "repository"),
-  ];
-  return {
-    ...(revision !== undefined ? { revision } : {}),
-    ...(commitSha !== undefined ? { commitSha } : {}),
-    ...(repository !== undefined ? { repository } : {}),
-  };
-}
-
-function parseSource(raw: unknown): FillSource {
-  if (!isRec(raw)) throw new Error("Invalid source");
-  const kind = raw.kind === undefined ? "git-repo" : raw.kind;
-  if (kind !== "git-repo" && kind !== "directory") throw new Error("Invalid source.kind");
-  const srcPath = optStr(raw, "path");
-  if (!srcPath) throw new Error("Missing source.path");
-  return { kind, path: srcPath, ...parseSourceMeta(raw), ...parseSourceFilters(raw) };
-}
-
-function parseBudget(raw: unknown): FillBudget | undefined {
-  if (raw === undefined) return undefined;
-  if (!isRec(raw)) throw new Error("Invalid budget");
-  const [maxTurns, maxTokens, timeoutMs] = [
-    optPosInt(raw, "maxTurns"),
-    optPosInt(raw, "maxTokens"),
-    optPosInt(raw, "timeoutMs"),
-  ];
-  return {
-    ...(maxTurns !== undefined ? { maxTurns } : {}),
-    ...(maxTokens !== undefined ? { maxTokens } : {}),
-    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-  };
-}
-
-const emptySchema: OperationSchema = {
-  parse(input) {
-    if (input === undefined) return {};
-    if (!isRec(input) || Object.keys(input).length > 0) throw new Error("Expected empty object");
-    return {};
-  },
+import type * as F from "@madarch/contract-fill";
+import type * as O from "@madarch/contract-operations";
+type Rec = Record<string, unknown>;
+const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
+const bad = (k: string): never => {
+  throw new Error(`Invalid ${k}`);
 };
-
-const planSchema: OperationSchema = {
-  parse(input) {
-    if (input === undefined) return {};
-    if (!isRec(input)) throw new Error("Expected object");
-    const producers = optStrList(input, "producers");
-    return producers !== undefined ? { producers } : {};
-  },
-};
-
-interface RunArgs {
-  readonly source: FillSource;
-  readonly producers?: readonly string[];
-  readonly budget?: FillBudget;
-  readonly requestId?: string;
-  readonly validFrom?: string;
-  readonly verifiedAt?: string;
+const cStr = (v: unknown, k: string) => (typeof v === "string" && v.trim() ? v.trim() : bad(k));
+const cList = (v: unknown, k: string) =>
+  Array.isArray(v) && v.every((i) => typeof i === "string" && i.trim()) ? (v as string[]).map((i) => i.trim()) : bad(k);
+const cPos = (v: unknown, k: string) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : bad(k));
+const pick = <T>(o: Rec, ks: readonly string[], fn: (v: unknown, k: string) => T) =>
+  Object.fromEntries(ks.flatMap((k) => (o[k] === undefined ? [] : [[k, fn(o[k], k)]]))) as Record<string, T>;
+function parseSrc(raw: unknown): F.FillSource {
+  if (!isRec(raw)) bad("source");
+  const r = raw as Rec;
+  const kind = r.kind ?? "git-repo";
+  if (kind !== "git-repo" && kind !== "directory") bad("source.kind");
+  return {
+    kind: kind as F.FillSource["kind"],
+    path: cStr(r.path, "path"),
+    ...pick(r, ["revision", "commitSha", "repository"], cStr),
+    ...pick(r, ["include", "exclude"], cList),
+  };
 }
-
-const runSchema: OperationSchema = {
-  parse(input): RunArgs {
-    if (!isRec(input)) throw new Error("Expected object");
-    const producers = optStrList(input, "producers");
-    const budget = parseBudget(input.budget);
-    const [requestId, validFrom, verifiedAt] = [
-      optStr(input, "requestId"),
-      optStr(input, "validFrom"),
-      optStr(input, "verifiedAt"),
-    ];
+const emptyS: O.OperationSchema = {
+  parse: (i) => (i === undefined || (isRec(i) && !Object.keys(i).length) ? {} : bad("input")),
+};
+const planS: O.OperationSchema = {
+  parse: (i) => (i === undefined ? {} : isRec(i) ? pick(i, ["producers"], cList) : bad("input")),
+};
+const runS: O.OperationSchema = {
+  parse(i) {
+    if (!isRec(i) || (i.budget !== undefined && !isRec(i.budget))) bad("input");
+    const r = i as Rec;
+    const b = isRec(r.budget)
+      ? (pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos) as F.FillBudget)
+      : undefined;
     return {
-      source: parseSource(input.source),
-      ...(producers !== undefined ? { producers } : {}),
-      ...(budget !== undefined ? { budget } : {}),
-      ...(requestId !== undefined ? { requestId } : {}),
-      ...(validFrom !== undefined ? { validFrom } : {}),
-      ...(verifiedAt !== undefined ? { verifiedAt } : {}),
+      source: parseSrc(r.source),
+      ...pick(r, ["producers"], cList),
+      ...(b ? { budget: b } : {}),
+      ...pick(r, ["requestId", "validFrom", "verifiedAt"], cStr),
     };
   },
 };
-
-function requireScope(ctx: OperationContext) {
-  if (!ctx.workspaceId || !ctx.principal.id || !ctx.revision) throw new Error("Forbidden");
-  return { graphId: ctx.workspaceId, subject: ctx.principal.id, revision: ctx.revision };
-}
-
-function buildReadOps(service: FillService): OperationSpec[] {
-  const producersOp: OperationSpec = {
-    name: "fill.producers",
-    description: "List installed fill producers",
-    permission: "fill.read",
-    mode: "read",
-    inputSchema: emptySchema,
-    handler: () => Promise.resolve({ items: service.producers() }),
-  };
-  const planOp: OperationSpec = {
-    name: "fill.plan",
-    description: "Plan fill execution order (deterministic before gaps)",
-    permission: "fill.read",
-    mode: "read",
-    inputSchema: planSchema,
-    handler: (raw) => Promise.resolve(service.plan((raw as { readonly producers?: readonly string[] }).producers)),
-  };
-  const statusOp: OperationSpec = {
-    name: "fill.status",
-    description: "Read fill execution status for the active graph",
-    permission: "fill.read",
-    mode: "read",
-    inputSchema: emptySchema,
-    handler: (_raw, ctx) => Promise.resolve(service.status(requireScope(ctx).graphId)),
-  };
-  return [Object.freeze(producersOp), Object.freeze(planOp), Object.freeze(statusOp)];
-}
-
-function buildRunOp(service: FillService): OperationSpec {
-  const runOp: OperationSpec = {
-    name: "fill.run",
-    description: "Run selected fill producers and idempotently write facts into the graph",
-    permission: "fill.write",
-    mode: "write",
-    inputSchema: runSchema,
+const scopeOf = (c: O.OperationContext) =>
+  !c.workspaceId || !c.principal.id || !c.revision
+    ? bad("Forbidden")
+    : { graphId: c.workspaceId, subject: c.principal.id, revision: c.revision };
+const mk = (
+  name: string,
+  description: string,
+  permission: string,
+  mode: "read" | "write",
+  inputSchema: O.OperationSchema,
+  handler: O.OperationSpec["handler"],
+  ex?: Partial<O.OperationSpec>,
+): O.OperationSpec => Object.freeze({ name, description, permission, mode, inputSchema, handler, ...ex });
+export function buildFillProvider(svc: F.FillService): O.OperationProvider {
+  const ex = {
     inputDescription: "{ source: { kind, path, revision?, repository?, include?, exclude? }, producers?, budget? }",
     inputExample: { source: { kind: "git-repo", path: "." } },
-    handler: async (raw, ctx) => {
-      const report = await service.run({ ...(raw as RunArgs), scope: requireScope(ctx) }, ctx.signal);
-      return { outcome: report.outcome, value: report };
-    },
   };
-  return Object.freeze(runOp);
-}
-
-export function buildFillProvider(service: FillService): OperationProvider {
+  const run = async (r: unknown, c: O.OperationContext) => {
+    const rep = await svc.run({ ...(r as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) }, c.signal);
+    return Object.freeze({ outcome: rep.outcome, value: rep });
+  };
   return Object.freeze({
     owner: "fill",
     prefix: "fill",
-    operations: Object.freeze([...buildReadOps(service), buildRunOp(service)]),
+    operations: Object.freeze([
+      mk("fill.producers", "List installed fill producers", "fill.read", "read", emptyS, () =>
+        Promise.resolve({ items: svc.producers() }),
+      ),
+      mk("fill.plan", "Build ordered fill execution plan", "fill.read", "read", planS, (r) =>
+        Promise.resolve(svc.plan((r as { producers?: readonly string[] }).producers)),
+      ),
+      mk("fill.run", "Run deterministic or agent fill producers", "fill.write", "write", runS, run, ex),
+      mk("fill.status", "Read fill status for current graph", "fill.read", "read", emptyS, (_r, c) =>
+        Promise.resolve(svc.status(scopeOf(c).graphId)),
+      ),
+    ]),
   });
 }

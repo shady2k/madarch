@@ -1,10 +1,8 @@
 import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
 import type { ApplyOutcome, Change, Graph, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
-
 export const RELATION_TYPES = ["implements", "blocks", "decides", "describes", "depends_on"] as const;
 export type RelationType = (typeof RELATION_TYPES)[number] | "container.contains-component";
-
 export interface EntityBase {
   readonly id: string;
   readonly entityType: string;
@@ -17,7 +15,6 @@ export interface EntityBase {
   readonly updatedAt: string;
   readonly updatedBy: string;
 }
-
 export interface RelationEdge {
   readonly id: string;
   readonly relationType: RelationType;
@@ -30,14 +27,12 @@ export interface RelationEdge {
   readonly updatedAt: string;
   readonly updatedBy: string;
 }
-
 export interface EntitySnapshot<T extends EntityBase> {
   readonly nodeIds: ReadonlySet<string>;
   readonly nodes: ReadonlyMap<string, Node>;
   readonly entities: ReadonlyMap<string, T>;
   readonly edges: ReadonlyMap<string, RelationEdge>;
 }
-
 export interface EntityRuntime {
   readonly backend: Graph;
   readonly resolveScope: (context: OperationContext) => Scope;
@@ -47,18 +42,14 @@ export interface EntityRuntime {
   readonly pageSize: number;
   readonly now: () => string;
 }
-
 const OUTCOMES = new Set<string>(["rolled_back", "committed", "unknown"]);
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-
 function isRelationEdge(edge: Edge): edge is Edge & RelationEdge {
   const types = [...RELATION_TYPES, "container.contains-component"] as readonly string[];
   return types.includes(edge.relationType) && typeof edge["version"] === "number";
 }
-
 function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Scope; signal: AbortSignal } {
   rt.assertActive();
   const signal = AbortSignal.any([rt.lifecycle, context.signal]);
@@ -67,7 +58,6 @@ function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Sc
   if (!rawScope.graphId || !rawScope.subject || !rawScope.revision) throw new Error("Forbidden");
   return { scope: { graphId: rawScope.graphId, subject: rawScope.subject, revision: rawScope.revision }, signal };
 }
-
 export async function loadSnapshot<T extends EntityBase>(
   rt: EntityRuntime,
   context: OperationContext,
@@ -87,14 +77,12 @@ export async function loadSnapshot<T extends EntityBase>(
   rt.assertActive();
   return { scope, signal, snapshot: { nodeIds: raw.nodeIds, nodes: raw.nodes, entities, edges } };
 }
-
 function extractOutcome(value: unknown): ApplyOutcome {
   if (isRecord(value) && typeof value["outcome"] === "string" && OUTCOMES.has(value["outcome"])) {
     return Object.freeze({ outcome: value["outcome"] as ApplyOutcome["outcome"] });
   }
   return Object.freeze({ outcome: "unknown" as const });
 }
-
 export async function safeApply(
   backend: Graph,
   scope: Scope,
@@ -108,11 +96,9 @@ export async function safeApply(
     return Object.freeze({ outcome: "unknown" as const });
   }
 }
-
 export function settle(outcome: ApplyOutcome["outcome"], value: unknown) {
   return outcome === "committed" ? Object.freeze({ outcome, value }) : Object.freeze({ outcome });
 }
-
 export function initCounts<T extends string>(keys: readonly T[]): Record<T, number> {
   return Object.fromEntries(keys.map((k) => [k, 0])) as Record<T, number>;
 }

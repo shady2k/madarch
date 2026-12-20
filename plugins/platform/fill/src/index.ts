@@ -1,51 +1,36 @@
 import { fill, type FillProducer } from "@madarch/contract-fill";
-import { graph } from "@madarch/contract-graph";
-import type { OperationProvider } from "@madarch/contract-operations";
+import { operationRegistry, operations } from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildFillProvider } from "./operations.ts";
 import { createFillService } from "./orchestrator.ts";
-
-export const fillOperations: ServiceToken<OperationProvider> = { name: "fill.operations.v1" };
-
-interface FillOptions {
-  readonly producerTokens?: readonly ServiceToken<FillProducer>[];
-  readonly producers?: readonly FillProducer[];
-  readonly chunkSize?: number;
-  readonly now?: () => string;
-}
-
-export function createFill(options: FillOptions = {}): Plugin {
-  const tokens = options.producerTokens ?? [];
-  const staticProducers = options.producers ?? [];
-  const chunkSize = options.chunkSize ?? 200;
-  const now = options.now ?? (() => new Date().toISOString());
+type Opts = {
+  producerTokens?: readonly ServiceToken<FillProducer>[];
+  producers?: readonly FillProducer[];
+  now?: () => string;
+};
+export function createFill(opts: Opts = {}): Plugin {
+  const [tokens, extras] = [opts.producerTokens ?? [], opts.producers ?? []];
+  const now = opts.now ?? (() => new Date().toISOString());
+  const manifest = {
+    id: "platform.fill",
+    requires: [operations.name, operationRegistry.name],
+    optional: tokens.map((t) => t.name),
+    provides: [fill.name],
+  };
   return {
-    manifest: {
-      id: "platform.fill",
-      requires: [graph.name],
-      optional: tokens.map((token) => token.name),
-      provides: [fill.name, fillOperations.name],
-    },
+    manifest,
     setup(ctx) {
-      const backend = ctx.get(graph);
-      if (!backend) throw new Error("Missing graph.v1");
-      const lifecycle = new AbortController();
+      const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
+      if (!ops || !reg) throw new Error("Missing operations.v1");
+      const ac = new AbortController();
+      const ps = [...tokens.flatMap((t) => ctx.get(t) ?? []), ...extras];
+      const svc = createFillService({ ops, producers: ps, lifecycle: ac.signal, now });
+      const off = reg.register(buildFillProvider(svc), { owner: "fill", prefix: "fill" });
       ctx.effect(() => () => {
-        lifecycle.abort(new Error("Fill plugin stopped"));
+        ac.abort(new Error("Fill plugin stopped"));
+        off();
       });
-      const resolved = tokens.flatMap((token) => {
-        const producer = ctx.get(token);
-        return producer ? [producer] : [];
-      });
-      const service = createFillService({
-        graph: backend,
-        producers: [...resolved, ...staticProducers],
-        lifecycle: lifecycle.signal,
-        now,
-        chunkSize,
-      });
-      ctx.provide(fill, service);
-      ctx.provide(fillOperations, buildFillProvider(service));
+      ctx.provide(fill, svc);
     },
   };
 }

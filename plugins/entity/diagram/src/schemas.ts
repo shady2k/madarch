@@ -11,17 +11,14 @@ import {
   reqEnum,
   reqString,
 } from "./validators.ts";
-
 const DIRECTIONS = ["out", "in", "both"] as const;
 export type Direction = (typeof DIRECTIONS)[number];
-
 export interface RelationListInput {
   readonly entityId?: string;
   readonly relationType?: RelationType;
   readonly direction: Direction;
   readonly includeInactive: boolean;
 }
-
 export interface LinkInput {
   readonly requestId: string;
   readonly relationType: RelationType;
@@ -29,14 +26,12 @@ export interface LinkInput {
   readonly toId: string;
   readonly note?: string;
 }
-
 export interface UnlinkInput {
   readonly requestId: string;
   readonly relationType: RelationType;
   readonly fromId: string;
   readonly toId: string;
 }
-
 export const emptySchema: OperationSchema = {
   parse(input: unknown) {
     if (input === undefined) return {};
@@ -44,7 +39,6 @@ export const emptySchema: OperationSchema = {
     return {};
   },
 };
-
 export const idSchema: OperationSchema = {
   parse(input: unknown) {
     const obj = asRecord(input, "input");
@@ -52,7 +46,6 @@ export const idSchema: OperationSchema = {
     return { id: checkEntityId(reqString(obj, "id")) };
   },
 };
-
 export const searchSchema: OperationSchema = {
   parse(input: unknown) {
     const obj = asRecord(input, "input");
@@ -60,7 +53,6 @@ export const searchSchema: OperationSchema = {
     return { query: reqString(obj, "query"), limit: optInt(obj, "limit", 50, 1, 200) };
   },
 };
-
 export const createSchema: OperationSchema = {
   parse(input: unknown) {
     const obj = asRecord(input, "input");
@@ -72,7 +64,6 @@ export const createSchema: OperationSchema = {
     };
   },
 };
-
 export const updateSchema: OperationSchema = {
   parse(input: unknown) {
     const obj = asRecord(input, "input");
@@ -84,7 +75,6 @@ export const updateSchema: OperationSchema = {
     };
   },
 };
-
 export const listRelationsSchema: OperationSchema = {
   parse(input: unknown): RelationListInput {
     const obj = input === undefined ? {} : asRecord(input, "input");
@@ -99,22 +89,23 @@ export const listRelationsSchema: OperationSchema = {
     };
   },
 };
-
 export const linkSchema: OperationSchema = {
   parse(input: unknown): LinkInput {
     const obj = asRecord(input, "input");
-    assertAllowedKeys(obj, ["requestId", "relationType", "fromId", "toId", "note"], "input");
+    const provKeys = ["evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"];
+    assertAllowedKeys(obj, ["requestId", "relationType", "fromId", "toId", "note", ...provKeys], "input");
     const note = optString(obj, "note", true);
+    const prov = Object.fromEntries(provKeys.flatMap((k) => (obj[k] !== undefined ? [[k, obj[k]]] : [])));
     return {
       requestId: reqString(obj, "requestId"),
       relationType: reqEnum(obj, "relationType", RELATION_TYPES),
       fromId: checkEntityId(reqString(obj, "fromId")),
       toId: checkEntityId(reqString(obj, "toId")),
       ...(note !== undefined ? { note } : {}),
+      ...prov,
     };
   },
 };
-
 export const unlinkSchema: OperationSchema = {
   parse(input: unknown): UnlinkInput {
     const obj = asRecord(input, "input");

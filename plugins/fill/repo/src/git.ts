@@ -1,8 +1,21 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { FillSource } from "@madarch/contract-fill";
-export { edgeId, entityId, makeEvidence, sha256Hex } from "./ids.ts";
+import type { FillEvidence, FillSource } from "@madarch/contract-fill";
+
+export const sha256Hex = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
+export function makeEvidence(
+  source: string,
+  relPath: string,
+  lineStart: number,
+  lineEnd: number,
+  commitSha: string,
+  digest: string,
+  verifiedAt: string,
+): FillEvidence {
+  return { source, path: relPath, lineStart, lineEnd, commitSha, digest, verifiedAt };
+}
 
 export interface AuthorCommit {
   readonly sha: string;

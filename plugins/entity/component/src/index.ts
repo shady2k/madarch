@@ -3,16 +3,13 @@ import type { OperationContext, OperationProvider } from "@madarch/contract-oper
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildProvider } from "./ops.ts";
 import type { EntityRuntime } from "./store.ts";
-
 export const entityComponent: ServiceToken<OperationProvider> = { name: "entity.component.v1" };
-
 interface EntityPluginOptions {
   readonly resolveScope: (context: OperationContext) => Scope;
   readonly maxPages?: number;
   readonly pageSize?: number;
   readonly now?: () => string;
 }
-
 export function createEntityComponent(options: EntityPluginOptions): Plugin {
   const maxPages = options.maxPages ?? 200;
   const pageSize = options.pageSize ?? 200;

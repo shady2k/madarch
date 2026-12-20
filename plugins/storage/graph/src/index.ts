@@ -75,6 +75,15 @@ function createPgGraphStorage(svc: Storage): GraphStorage {
       if (res.outcome !== "committed") throw new Error("Graph read failed");
       return res.value;
     },
+    async getByIds(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]> {
+      if (ids.length === 0) return [];
+      const res = await svc.transaction(signal, async (tx) => {
+        const out = await tx.query(SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]);
+        return out.rows.map(toJustification);
+      });
+      if (res.outcome !== "committed") throw new Error("Graph read failed");
+      return res.value;
+    },
   };
 }
 

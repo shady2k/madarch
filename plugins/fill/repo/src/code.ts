@@ -1,71 +1,84 @@
-import type { FillEdgeFact, FillEvidence, FillFact, FillNodeFact } from "@madarch/contract-fill";
-import { edgeId, entityId, makeEvidence, sha256Hex, type AuthorCommit, type RepoMeta } from "./git.ts";
+import type { FillEntityIntent, FillEvidence, FillIntent, FillRelationIntent } from "@madarch/contract-fill";
+import { makeEvidence, sha256Hex, type AuthorCommit, type RepoMeta } from "./git.ts";
 import { languageOf, resolveRelativeImport } from "./resolve.ts";
 import { extractImports, extractSymbols } from "./symbols.ts";
 
 const TEST_FILE_RE = /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
+export interface RepoKinds {
+  readonly repository: string;
+  readonly directory: string;
+  readonly file: string;
+  readonly module: string;
+  readonly symbol: string;
+  readonly person: string;
+}
+
+export interface RepoRelations {
+  readonly moduleFolder: string;
+}
 
 export interface BuildCtx {
+  readonly kinds: RepoKinds;
+  readonly relations: RepoRelations;
   readonly meta: RepoMeta;
-  readonly repoId: string;
+  readonly repoRef: string;
   readonly fileSet: ReadonlySet<string>;
-  readonly fileIds: ReadonlyMap<string, string>;
+  readonly fileRefs: ReadonlyMap<string, string>;
   readonly validFrom: string;
   readonly verifiedAt: string;
   readonly revision?: string;
-  readonly facts: FillFact[];
-  readonly seenEdges: Set<string>;
+  readonly intents: FillIntent[];
+  readonly seenRelations: Set<string>;
 }
 
-export function addNode(
+export const refFor = (kind: string, ...parts: readonly string[]): string => `${kind}:${parts.join(":")}`;
+
+export function addEntity(
   ctx: BuildCtx,
-  type: string,
-  id: string,
-  value: Record<string, unknown>,
+  entityKind: string,
+  ref: string,
+  fields: Record<string, unknown>,
   ev: FillEvidence,
+  owner?: { readonly ref: string; readonly kind: string },
 ): void {
-  const title =
-    typeof value.title === "string"
-      ? value.title
-      : typeof value.name === "string"
-        ? value.name
-        : typeof value.path === "string"
-          ? value.path
-          : id;
-  const fact: FillNodeFact = {
-    kind: "node",
-    entityType: type,
-    id,
-    value: { ...value, title, version: 1 },
+  const intent: FillEntityIntent = {
+    intent: "entity",
+    ref,
+    entityKind,
+    fields,
+    ...(owner ? { ownerRef: owner.ref, ownerKind: owner.kind } : {}),
     evidence: ev,
     validFrom: ctx.validFrom,
   };
-  ctx.facts.push(fact);
+  ctx.intents.push(intent);
 }
 
-export function addEdge(
+export function addRelation(
   ctx: BuildCtx,
   relationType: string,
-  fromId: string,
-  toId: string,
+  fromRef: string,
+  fromKind: string,
+  toRef: string,
+  toKind: string,
   ev: FillEvidence,
-  extra: Record<string, unknown> = {},
+  note?: string,
 ): void {
-  if (fromId === toId) return;
-  const id = edgeId(relationType, fromId, toId);
-  if (ctx.seenEdges.has(id)) return;
-  ctx.seenEdges.add(id);
-  const fact: FillEdgeFact = {
-    kind: "edge",
+  if (fromRef === toRef) return;
+  const key = `${relationType}|${fromRef}|${toRef}`;
+  if (ctx.seenRelations.has(key)) return;
+  ctx.seenRelations.add(key);
+  const intent: FillRelationIntent = {
+    intent: "relation",
     relationType,
-    id,
-    fromId,
-    toId,
-    value: { ...extra, version: 1 },
+    fromRef,
+    fromKind,
+    toRef,
+    toKind,
+    ...(note !== undefined ? { note } : {}),
     evidence: ev,
     validFrom: ctx.validFrom,
   };
-  ctx.facts.push(fact);
+  ctx.intents.push(intent);
 }
 
 export function evFor(
@@ -78,14 +91,14 @@ export function evFor(
   return makeEvidence(ctx.meta.name, relPath, lineStart, lineEnd, ctx.meta.commitSha, digest, ctx.verifiedAt);
 }
 
-export function addCodeContents(ctx: BuildCtx, rel: string, fileId: string, text: string, digest: string): void {
+export function addCodeContents(ctx: BuildCtx, rel: string, fileRef: string, text: string, digest: string): void {
   const seenSyms = new Set<string>();
   const language = languageOf(rel);
   const isTest = TEST_FILE_RE.test(rel);
   for (const sym of extractSymbols(text)) {
     if (seenSyms.has(sym.name)) continue;
     seenSyms.add(sym.name);
-    const symId = entityId("symbol", [sym.name, fileId]);
+    const symRef = refFor(ctx.kinds.symbol, ctx.meta.name, `${rel}#${sym.name}`);
     const ev = evFor(ctx, rel, sym.lineStart, sym.lineEnd, digest);
     const vals = {
       name: sym.name,
@@ -98,46 +111,53 @@ export function addCodeContents(ctx: BuildCtx, rel: string, fileId: string, text
       line_start: sym.lineStart,
       line_end: sym.lineEnd,
     };
-    addNode(ctx, "symbol", symId, vals, ev);
-    addEdge(ctx, "contains", fileId, symId, ev);
-    addEdge(ctx, "code.symbol-file", symId, fileId, ev);
+    addEntity(ctx, ctx.kinds.symbol, symRef, vals, ev, { ref: fileRef, kind: ctx.kinds.file });
+    addRelation(ctx, "contains", fileRef, ctx.kinds.file, symRef, ctx.kinds.symbol, ev);
   }
   for (const imp of extractImports(text)) {
     const target = resolveRelativeImport(rel, imp.specifier, ctx.fileSet);
-    const targetId = target ? ctx.fileIds.get(target) : undefined;
-    if (!targetId) continue;
-    addEdge(ctx, "imports", fileId, targetId, evFor(ctx, rel, imp.line, imp.line, digest), {
-      specifier: imp.specifier,
-    });
+    const targetRef = target ? ctx.fileRefs.get(target) : undefined;
+    if (!targetRef) continue;
+    addRelation(
+      ctx,
+      "imports",
+      fileRef,
+      ctx.kinds.file,
+      targetRef,
+      ctx.kinds.file,
+      evFor(ctx, rel, imp.line, imp.line, digest),
+      imp.specifier,
+    );
   }
 }
 
-function personUid(commit: AuthorCommit): string {
-  return (commit.email || commit.name).trim().toLowerCase();
-}
+const personUid = (commit: AuthorCommit): string => (commit.email || commit.name).trim().toLowerCase();
 
 export function addAuthors(ctx: BuildCtx): void {
   const seenPeople = new Set<string>();
   for (const commit of ctx.meta.commits) {
     const uid = personUid(commit);
     if (!uid) continue;
-    const id = entityId("person", [uid, null]);
+    const personRef = refFor(ctx.kinds.person, uid);
     const repoEv = makeEvidence(ctx.meta.name, ".", 1, 1, commit.sha, sha256Hex(commit.sha), ctx.verifiedAt);
     if (!seenPeople.has(uid)) {
       seenPeople.add(uid);
-      addNode(ctx, "person", id, { uid, name: commit.name, email: commit.email || null }, repoEv);
+      addEntity(ctx, ctx.kinds.person, personRef, { uid, name: commit.name, email: commit.email || null }, repoEv);
     }
-    addEdge(ctx, "authoredBy", ctx.repoId, id, repoEv);
+    addRelation(ctx, "authoredBy", ctx.repoRef, ctx.kinds.repository, personRef, ctx.kinds.person, repoEv);
     for (const file of commit.files) {
-      const fileId = ctx.fileIds.get(file);
-      if (!fileId) continue;
-      addEdge(
-        ctx,
-        "authoredBy",
-        fileId,
-        id,
-        makeEvidence(ctx.meta.name, file, 1, 1, commit.sha, sha256Hex(`${commit.sha}:${file}`), ctx.verifiedAt),
+      const fileRef = ctx.fileRefs.get(file);
+      if (!fileRef) continue;
+      const ev = makeEvidence(
+        ctx.meta.name,
+        file,
+        1,
+        1,
+        commit.sha,
+        sha256Hex(`${commit.sha}:${file}`),
+        ctx.verifiedAt,
       );
+      addRelation(ctx, "authoredBy", fileRef, ctx.kinds.file, personRef, ctx.kinds.person, ev);
     }
   }
 }

@@ -1,112 +1,80 @@
 import type { Change, Graph, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
-
 export type RecordData = Readonly<Record<string, unknown>>;
-
-export function isRecord(value: unknown): value is RecordData {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+export const isRecord = (v: unknown): v is RecordData => typeof v === "object" && v !== null && !Array.isArray(v);
+export type Node = RecordData & { id: string; entityType: string };
+export type Edge = RecordData & { id: string; relationType: string; fromId: string; toId: string; active: boolean };
+export type Snapshot = { nodeIds: Set<string>; nodes: Map<string, Node>; edges: Map<string, Edge> };
+export type Runtime = { graph: Graph; signal: AbortSignal; scope: (c: OperationContext) => Scope; now: () => string };
+const isNode = (r: RecordData): r is Node => typeof r["id"] === "string" && typeof r["entityType"] === "string";
+const isEdge = (r: RecordData): r is Edge =>
+  ["id", "relationType", "fromId", "toId"].every((k) => typeof r[k] === "string") && typeof r["active"] === "boolean";
+function setLatest<T extends Node | Edge>(m: Map<string, T>, v: T): void {
+  if (Number(v["version"] ?? 0) >= Number(m.get(v.id)?.["version"] ?? 0)) m.set(v.id, v);
 }
-
-export interface Node extends RecordData {
-  readonly id: string;
-  readonly entityType: string;
-}
-
-export interface Edge extends RecordData {
-  readonly id: string;
-  readonly relationType: string;
-  readonly fromId: string;
-  readonly toId: string;
-  readonly active: boolean;
-}
-
-export interface Snapshot {
-  readonly nodeIds: Set<string>;
-  readonly nodes: Map<string, Node>;
-  readonly edges: Map<string, Edge>;
-}
-
-export interface Runtime {
-  readonly graph: Graph;
-  readonly signal: AbortSignal;
-  readonly scope: (context: OperationContext) => Scope;
-  readonly now: () => string;
-}
-
-function isNode(row: RecordData): row is Node {
-  return typeof row["id"] === "string" && typeof row["entityType"] === "string";
-}
-
-function isEdge(row: RecordData): row is Edge {
-  return (
-    typeof row["id"] === "string" &&
-    typeof row["relationType"] === "string" &&
-    typeof row["fromId"] === "string" &&
-    typeof row["toId"] === "string" &&
-    typeof row["active"] === "boolean"
-  );
-}
-
-function setLatest<T extends Node | Edge>(items: Map<string, T>, value: T): void {
-  const previous = items.get(value.id);
-  if (Number(value["version"] ?? 0) >= Number(previous?.["version"] ?? 0)) items.set(value.id, value);
-}
-
-function fold(snapshot: Snapshot, row: unknown): void {
+function fold(sn: Snapshot, row: unknown): void {
   if (!isRecord(row) || !isRecord(row["value"])) return;
-  const value = row["value"];
-  if (row["kind"] === "node") {
-    if (typeof value["id"] === "string") snapshot.nodeIds.add(value["id"]);
-    if (isNode(value)) setLatest(snapshot.nodes, value);
+  const v = row["value"];
+  if (row["kind"] === "node" && typeof v["id"] === "string") {
+    sn.nodeIds.add(v["id"]);
+    if (isNode(v)) setLatest(sn.nodes, v);
   }
-  if (row["kind"] === "edge" && isEdge(value)) setLatest(snapshot.edges, value);
+  if (row["kind"] === "edge" && isEdge(v)) setLatest(sn.edges, v);
 }
-
-export async function readSnapshot(
-  graph: Graph,
-  scope: Scope,
-  signal: AbortSignal,
-  maxPages = 200,
-  pageSize = 200,
-): Promise<Snapshot> {
-  const snapshot: Snapshot = { nodeIds: new Set(), nodes: new Map(), edges: new Map() };
-  const seen = new Set<string>();
+export async function readSnapshot(g: Graph, sc: Scope, sig: AbortSignal, max = 200, size = 200): Promise<Snapshot> {
+  const [sn, seen]: [Snapshot, Set<string>] = [{ nodeIds: new Set(), nodes: new Map(), edges: new Map() }, new Set()];
   let cursor: string | undefined;
-  for (let page = 0; page < maxPages; page++) {
-    signal.throwIfAborted();
-    const result = await graph.read(scope, { limit: pageSize, ...(cursor === undefined ? {} : { cursor }) }, signal);
-    signal.throwIfAborted();
-    for (const row of result.items) fold(snapshot, row);
-    cursor = result.cursor;
-    if (cursor === undefined) return snapshot;
+  for (let p = 0; p < max; p++) {
+    sig.throwIfAborted();
+    const res = await g.read(sc, { limit: size, ...(cursor === undefined ? {} : { cursor }) }, sig);
+    sig.throwIfAborted();
+    for (const row of res.items) fold(sn, row);
+    cursor = res.cursor;
+    if (cursor === undefined) return sn;
     if (seen.has(cursor)) throw new Error("Repeated graph cursor");
     seen.add(cursor);
   }
   throw new Error("Graph pagination limit exceeded");
 }
-
-export async function load(runtime: Runtime, context: OperationContext) {
-  const signal = AbortSignal.any([context.signal, runtime.signal]);
-  signal.throwIfAborted();
-  const scope = runtime.scope(context);
-  if (!scope.graphId || !scope.subject || !scope.revision) throw new Error("Forbidden");
-  return { scope, signal, snapshot: await readSnapshot(runtime.graph, scope, signal) };
-}
-
-export async function apply(
-  graph: Graph,
-  access: { scope: Scope; signal: AbortSignal },
-  requestId: string,
-  changes: readonly Change[],
-  value: unknown,
-) {
-  access.signal.throwIfAborted();
-  try {
-    const result = await graph.apply(access.scope, requestId, changes, access.signal);
-    if (result.outcome === "committed") return { outcome: result.outcome, value };
-    if (result.outcome === "rolled_back") return { outcome: result.outcome };
-  } catch {
-    // A transport error cannot establish whether the write committed.
+export async function readByIds(g: Graph, sc: Scope, ids: readonly string[], sig: AbortSignal): Promise<Snapshot> {
+  const [sn, uniq]: [Snapshot, string[]] = [
+    { nodeIds: new Set(), nodes: new Map(), edges: new Map() },
+    [...new Set(ids)],
+  ];
+  for (let i = 0; i < uniq.length; i += 200) {
+    sig.throwIfAborted();
+    for (const row of (await g.read(sc, { ids: uniq.slice(i, i + 200) }, sig)).items) fold(sn, row);
+    sig.throwIfAborted();
   }
-  return { outcome: "unknown" as const };
+  return sn;
+}
+export function checkAccess(rt: Runtime, ctx: OperationContext) {
+  const signal = AbortSignal.any([ctx.signal, rt.signal]);
+  signal.throwIfAborted();
+  const scope = rt.scope(ctx);
+  if (!scope.graphId || !scope.subject || !scope.revision) throw new Error("Forbidden");
+  return { scope, signal };
+}
+export const load = async (rt: Runtime, ctx: OperationContext) => {
+  const a = checkAccess(rt, ctx);
+  return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal) };
+};
+export async function apply(
+  g: Graph,
+  a: { scope: Scope; signal: AbortSignal },
+  req: string,
+  cs: readonly Change[],
+  v: unknown,
+) {
+  a.signal.throwIfAborted();
+  try {
+    const { outcome } = await g.apply(a.scope, req, cs, a.signal);
+    return outcome === "committed"
+      ? { outcome, value: v }
+      : outcome === "rolled_back"
+        ? { outcome }
+        : { outcome: "unknown" as const };
+  } catch {
+    return { outcome: "unknown" as const };
+  }
 }

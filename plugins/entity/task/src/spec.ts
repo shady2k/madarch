@@ -1,6 +1,6 @@
 import type { OperationSchema } from "@madarch/contract-operations";
 import { resolveExternalKey } from "./external-key.ts";
-import { makeMeta, patchMeta } from "./meta.ts";
+import { makeMeta, patchMeta, stripProv } from "./meta.ts";
 import { RELATION_TYPES, type EntityBase } from "./store.ts";
 import {
   asRecord,
@@ -11,7 +11,6 @@ import {
   optString,
   type JsonRecord,
 } from "./validators.ts";
-
 export const TASK_STATUSES = [
   "backlog",
   "todo",
@@ -26,7 +25,6 @@ export const TASK_STATUSES = [
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_PRIORITIES = ["low", "medium", "high", "critical"] as const;
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
-
 export interface TaskEntity extends EntityBase {
   readonly entityType: "task";
   readonly status: TaskStatus;
@@ -35,7 +33,6 @@ export interface TaskEntity extends EntityBase {
   readonly tracker?: string;
   readonly externalKey?: string;
 }
-
 export interface TaskListInput {
   readonly status?: TaskStatus;
   readonly priority?: TaskPriority;
@@ -46,7 +43,6 @@ export interface TaskListInput {
   readonly limit: number;
   readonly offset: number;
 }
-
 const FIELDS = [
   "title",
   "summary",
@@ -61,10 +57,10 @@ const FIELDS = [
 const UNIQUE_KEYS = Object.freeze([
   Object.freeze({ fields: Object.freeze(["tracker", "externalKey"] as const), optional: true }),
 ]);
-
 export const TASK_TYPE_RULE = Object.freeze({
   pluginId: "system.entity.task",
   entityType: "task",
+  kind: "work.task",
   title: "Task",
   owner: "task",
   prefix: "task",
@@ -76,7 +72,6 @@ export const TASK_TYPE_RULE = Object.freeze({
   relationTypes: RELATION_TYPES,
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
-
 function pickStrings<const K extends string>(obj: JsonRecord, keys: readonly K[]): Partial<Record<K, string>> {
   const out: Partial<Record<K, string>> = {};
   for (const key of keys) {
@@ -85,7 +80,6 @@ function pickStrings<const K extends string>(obj: JsonRecord, keys: readonly K[]
   }
   return out;
 }
-
 export const listTasksSchema: OperationSchema = {
   parse(input: unknown): TaskListInput {
     const obj = input === undefined ? {} : asRecord(input, "input");
@@ -105,9 +99,8 @@ export const listTasksSchema: OperationSchema = {
     };
   },
 };
-
 export function createTask(data: JsonRecord, explicitId: string | undefined, actor: string, now: string): TaskEntity {
-  assertAllowedKeys(data, [...FIELDS, "id", "requestId"], "task");
+  assertAllowedKeys(stripProv(data), [...FIELDS, "id", "requestId"], "task");
   const id = checkEntityId(explicitId ?? `tsk-${crypto.randomUUID()}`);
   const meta = makeMeta(id, "task", data, actor, now);
   const assignee = optString(data, "assignee");
@@ -123,9 +116,8 @@ export function createTask(data: JsonRecord, explicitId: string | undefined, act
     ...ext,
   });
 }
-
 export function patchTask(existing: TaskEntity, patch: JsonRecord, actor: string, now: string): TaskEntity {
-  assertAllowedKeys(patch, FIELDS, "task");
+  assertAllowedKeys(stripProv(patch), FIELDS, "task");
   const meta = patchMeta(existing, patch, actor, now);
   const assignee = optString(patch, "assignee") ?? existing.assignee;
   const ext = resolveExternalKey(
