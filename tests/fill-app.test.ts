@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { test } from "node:test";
+import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
 
 const FILL_ENTITIES = [
   "repository",
@@ -31,7 +32,7 @@ function runApp(args: string[], extra: Record<string, string>, compiled = false)
   if (!("MADARCH_FILL_GUARD" in extra)) delete env.MADARCH_FILL_GUARD;
   const binary = compiled ? path.resolve(".tmp/fill-worker/madarch") : process.execPath;
   const argv = compiled ? args : ["apps/madarch/src/main.ts", ...args];
-  const res = spawnSync(binary, argv, { env, encoding: "utf8" });
+  const res = spawnSync(binary, argv, { env, encoding: "utf8", timeout: CLI_PROCESS_TIMEOUT_MS });
   return { status: res.status, output: JSON.parse(res.stdout.trim()) as unknown };
 }
 function assertFragmentRun(env: Record<string, string>): void {
@@ -69,7 +70,7 @@ void test(
     assertFragmentRun(env);
   },
 );
-void test("apps/madarch hides fill operations without fill.read permission", () => {
+cliTest("apps/madarch hides fill operations without fill.read permission", () => {
   const noFill = JSON.stringify({
     principal: { id: "alice" },
     workspaceId: "g-no-fill",
@@ -88,7 +89,7 @@ function commitFixture(dir: string, add = false): void {
   if (add) git("add", ".");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "fixture");
 }
-void test("apps/madarch runs the configured executable agent through fill.run", { timeout: 20_000 }, () => {
+cliTest("apps/madarch runs the configured executable agent through fill.run", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-agent-cli-"));
   try {
     commitFixture(dir);

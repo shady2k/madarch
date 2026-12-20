@@ -2,6 +2,7 @@ import type { HostGrants } from "../packages/kernel/src/capabilities.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
@@ -199,8 +200,9 @@ void test("help works before touching kernel or operations in ready and unready 
   assert.match(String(sub.output), /json/i);
 });
 
-void test("apps/madarch entrypoint serves help, status, empty list, and missing describe", () => {
-  const run = (args: string[]) => spawnSync("bun", ["apps/madarch/src/main.ts", ...args], { encoding: "utf8" });
+cliTest("apps/madarch entrypoint serves help, status, empty list, and missing describe", () => {
+  const run = (args: string[]) =>
+    spawnSync("bun", ["apps/madarch/src/main.ts", ...args], { encoding: "utf8", timeout: CLI_PROCESS_TIMEOUT_MS });
   const help = run(["--help"]);
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /list -> describe -> invoke/);
