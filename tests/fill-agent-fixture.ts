@@ -1,7 +1,3 @@
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import {
   aiFor,
   aiProvider,
@@ -12,6 +8,9 @@ import {
   type AiTurnInput,
   type AiTurnResult,
 } from "../packages/contracts/ai/src/index.ts";
+import { makeMdFixture } from "./fill-md-fixture.ts";
+
+export { makeMdFixture };
 import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -183,25 +182,4 @@ export async function withMdFixture(turnFn: MockTurnFn, run: (ops: Operations, d
     await k.stop();
     fx.cleanup();
   }
-}
-
-export function makeMdFixture() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-md-"));
-  const put = (r: string, c: string) => {
-    fs.mkdirSync(path.dirname(path.join(dir, r)), { recursive: true });
-    fs.writeFileSync(path.join(dir, r), c, "utf8");
-  };
-  put("README.md", "---\ntitle: README\n---\n\nThe graph stores nodes. Readers search nodes. The store module implements the search requirement.\n");
-  put("src/store.ts", "export function search() { return []; }\n");
-  put("docs/adr/adr-0001.md", "---\nstatus: accepted\n---\n# ADR-0001\n\n## Context\nC.\n\n## Decision\nD.\n");
-  put("docs/glossary.md", "# Glossary\n\n- **Graph**: Nodes.\n");
-  for (const args of [["init"], ["config", "user.name", "Alice"], ["config", "user.email", "alice@example.com"], ["add", "."], ["commit", "-m", "fx"]]) {
-    execFileSync("git", ["-C", dir, ...args], { stdio: "ignore" });
-  }
-  return {
-    dir,
-    cleanup() {
-      fs.rmSync(dir, { recursive: true, force: true });
-    },
-  };
 }
