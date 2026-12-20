@@ -1,16 +1,11 @@
 import { BOOTSTRAP_ROOT, checkG5Integrity } from "../gates/g5.ts";
-import { runG6 } from "../gates/g6.ts";
 import { runG5G6PolicyFixtures } from "./g5-g6-policy.fixtures.ts";
+import { runG6SizeFixtures } from "./g6-size.fixtures.ts";
 import * as H from "./harness.ts";
 
-const ml = (n: number): string =>
-  Array.from({ length: n }, (_, i) => `export const v${String(i)} = ${String(i)};`).join("\n") + "\n";
-const jsx = (n: number): string => `export const V = () => <Box />;\n${n > 1 ? ml(n - 1) : ""}`;
-const [API, K, PA] = ["packages/plugin-api/src", "packages/kernel/src", "plugins/data/a/src"];
-const [PKG, CI, DC] = ["packages/plugin-api/package.json", ".github/workflows/check.yml", ".dependency-cruiser.cjs"];
+const [API, K] = ["packages/plugin-api/src", "packages/kernel/src"];
+const [CI, DC] = [".github/workflows/check.yml", ".dependency-cruiser.cjs"];
 const [ES, L] = ["eslint.config.js", "gates/limits.json"];
-const K920 =
-  "bootstrap:80,supervisor:110,activation:180,lifecycle:115,composition:165,capabilities:80,health:50,observability:70,tracing:70";
 function runG5BasePairs(base: Record<string, string>): number {
   let pairs = 0;
   const bases: Array<[string, string]> = [
@@ -32,7 +27,11 @@ function runG5BasePairs(base: Record<string, string>): number {
   return pairs;
 }
 function runG5Pairs(): number {
-  const base = H.copyBase({ "gates/g5.ts": "// b\n", "tests/run-fixtures.ts": "// f\n" });
+  const base = H.copyBase({
+    "gates/g5.ts": "// b\n",
+    "tests/run-fixtures.ts": "// f\n",
+    "tests/g5-g6.fixtures.ts": "// original pairs\n",
+  });
   const rep = (k: string, x: string, y: string): Record<string, string> => ({ [k]: (base[k] ?? "").replace(x, y) });
   const [kh, kx, sc] = [`${K}/health.ts`, `${K}/view.tsx`, "G5/no-suppression-comment"];
   const [khBad, khOk] = ["// eslint-disable-next-line\nexport const x = 1;\n", "// clean\nexport const x = 1;\n"];
@@ -44,6 +43,12 @@ function runG5Pairs(): number {
     [{ [CI]: "name: x\n" }, "G5/ci-weakened", CI],
     [rep(L, "180", "200"), "G5/limit-raised", L, rep(L, "180", "170")],
     [rep(L, '"plugins/*/*": [],', '"plugins/*/*": [], "plugins/data/x": ["pg"],'), "G5/limit-raised", L],
+    ...["no-restricted-globals", "no-restricted-properties"].map((rule): [Record<string, string>, string, string] => [
+      rep(ES, `"${rule}": [\n        "error",`, `"${rule}": [\n        "off",`),
+      "G5/rule-weakened",
+      ES,
+    ]),
+    [{ "tests/g5-g6.fixtures.ts": "// removed output pairs\n" }, "G5/fixture-weakened", "tests/g5-g6.fixtures.ts"],
     [rep(ES, "node_modules/**", 'node_modules/**", "packages/**'), "G5/scope-excluded", ES],
     [rep(DC, 'err("no-circular", {}, { circular: true }),', ""), "G5/rule-weakened", DC],
     [{ "tests/run-fixtures.ts": "// w\n" }, "G5/fixture-weakened", "tests/run-fixtures.ts"],
@@ -61,92 +66,52 @@ function runG5Pairs(): number {
   });
   return pairs + runG5BasePairs(base);
 }
-function runG6SizeAndDepPairs(): number {
-  const k920 = Object.fromEntries(
-    K920.split(",")
-      .map((s) => s.split(":"))
-      .map(([n, c]) => [`${K}/${n ?? ""}.ts`, ml(Number(c))]),
-  );
-  const api = (b: number) => ({ [`${API}/a.ts`]: ml(180), [`${API}/b.ts`]: ml(b) });
-  const dBad = '{"devDependencies":{"lodash":"4.17.21"}}\n';
-  const rows: Array<[Record<string, string>, Record<string, string>, string, string, number]> = [
-    [{ [`${API}/ok.ts`]: ml(180) }, { [`${API}/big.mts`]: ml(181) }, "G6/file-lines", `${API}/big.mts`, 181],
-    [{ [`${PA}/ok.tsx`]: jsx(180) }, { [`${PA}/big.tsx`]: jsx(181) }, "G6/file-lines", `${PA}/big.tsx`, 181],
-    [{ [`${PA}/ok.tsx`]: jsx(1) }, { [`${PA}/bad.jsx`]: jsx(1) }, "G6/unsupported-format", `${PA}/bad.jsx`, 1],
-    [{ "tests/ok.test.ts": ml(240) }, { "tests/big.test.ts": ml(241) }, "G6/test-file-lines", "tests/big.test.ts", 241],
-    [{ [`${K}/health.ts`]: ml(50) }, { [`${K}/health.ts`]: ml(51) }, "G6/kernel-file-lines", `${K}/health.ts`, 51],
-    [k920, { ...k920, [`${K}/observability.ts`]: ml(71) }, "G6/kernel-total-lines", "packages/kernel", 1],
-    [api(70), api(71), "G6/plugin-api-total-lines", "packages/plugin-api", 1],
-    [{ [PKG]: '{"dependencies":{}}\n' }, { [PKG]: dBad }, "G6/dep-whitelist", PKG, 1],
-  ];
-  let pairs = 0;
-  for (const [pf, ff, r, f, l] of rows) {
-    pairs += H.runPair(
-      () => H.withTempDir(H.copyBase(pf), (d) => H.assertPass(runG6(d, null), `${r} pass`)),
-      () => H.withTempDir(H.copyBase(ff), (d) => H.assertRule(runG6(d, null), r, f, l, `${r} fail`)),
-    );
-  }
-  const ok = { "tests/ok.test.ts": "export const x = 1;\n" };
-  pairs += H.runPair(
-    () => H.withTempDir(H.copyBase({}), (d) => H.assertPass(runG6(d, H.initGitBase(d, ok)), "G6/missing-base pass")),
-    () => H.withTempDir(H.copyBase({}), (d) => H.assertRule(runG6(d), "G6/missing-base-ref", "git-diff", 1, "base")),
-  );
-  return pairs;
-}
-function runG6GitDiffPairs(): number {
-  const mkN = (n: number): Record<string, string> =>
-    Object.fromEntries(Array.from({ length: n }, (_, i) => [`tests/f${String(i)}.test.ts`, "export const x = 1;\n"]));
-  const p = (c: number) => ({ [`${PA}/a.ts`]: ml(180), [`${PA}/b.ts`]: ml(180), [`${PA}/c.ts`]: ml(c) });
-  const tx = (c: number) => ({ [`${PA}/a.tsx`]: jsx(180), [`${PA}/b.tsx`]: jsx(180), [`${PA}/c.tsx`]: jsx(c) });
-  const t = (c: number) => ({ "tests/a.test.ts": ml(240), "tests/b.test.ts": ml(240), "tests/c.test.ts": ml(c) });
-  const cases: Array<[Record<string, string>, Record<string, string>, string]> = [
-    [p(40), p(41), "G6/pr-prod-lines"],
-    [tx(40), tx(41), "G6/pr-prod-lines"],
-    [t(170), t(171), "G6/pr-diff-lines"],
-    [mkN(16), mkN(17), "G6/pr-diff-files"],
-  ];
-  let pairs = 0;
-  for (const [pf, ff, r] of cases) {
-    pairs += H.runPair(
-      () => H.withTempDir(H.copyBase({}), (d) => H.assertPass(runG6(d, H.initGitBase(d, pf)), `${r} pass`)),
-      () =>
-        H.withTempDir(H.copyBase({}), (d) =>
-          H.assertWarn(runG6(d, H.initGitBase(d, ff)), r, "git-diff", 1, `${r} warn`),
-        ),
-    );
-  }
-  return pairs;
-}
-function runG6JsxBudgetPairs(): number {
-  const jx = (c: number) => ({ [`${PA}/a.jsx`]: jsx(180), [`${PA}/b.jsx`]: jsx(180), [`${PA}/c.jsx`]: jsx(c) });
-  const nf = (vs: ReturnType<typeof runG6>) => vs.filter((v) => v.rule !== "G6/unsupported-format");
-  const size = H.runPair(
-    () => H.withTempDir(H.copyBase({ [`${PA}/ok.jsx`]: jsx(180) }), (d) => H.assertPass(nf(runG6(d, null)), "jsx 180")),
-    () =>
-      H.withTempDir(H.copyBase({ [`${PA}/big.jsx`]: jsx(181) }), (d) =>
-        H.assertRule(runG6(d, null), "G6/file-lines", `${PA}/big.jsx`, 181, "jsx 181"),
-      ),
-  );
-  const diff = H.runPair(
-    () => H.withTempDir(H.copyBase({}), (d) => H.assertPass(nf(runG6(d, H.initGitBase(d, jx(40)))), "jsx 400")),
-    () =>
-      H.withTempDir(H.copyBase({}), (d) =>
-        H.assertWarn(nf(runG6(d, H.initGitBase(d, jx(41)))), "G6/pr-prod-lines", "git-diff", 1, "jsx 401"),
-      ),
-  );
-  return size + diff;
-}
-function eslintPair(passCode: string, failCode: string, ruleId: string, line: number, rel = `${API}/f.ts`): number {
-  const args = [rel, "--format", "json", "--max-warnings", "0"];
+function eslintPair(
+  passCode: string,
+  failCode: string,
+  ruleId: string,
+  line: number,
+  rel = `${API}/f.ts`,
+  passRel = rel,
+): number {
+  const args = ["--format", "json", "--max-warnings", "0"];
   return H.runPair(
     () =>
-      H.withTempDir(H.copyBase({ [rel]: passCode }), (d) =>
-        H.assertBinPass(H.runBin("eslint", args, d), `${ruleId} pass`),
+      H.withTempDir(H.copyBase({ [passRel]: passCode }), (d) =>
+        H.assertBinPass(H.runBin("eslint", [passRel, ...args], d), `${ruleId} pass`),
       ),
     () =>
       H.withTempDir(H.copyBase({ [rel]: failCode }), (d) =>
-        H.assertEslint(H.runBin("eslint", args, d), rel, ruleId, line),
+        H.assertEslint(H.runBin("eslint", [rel, ...args], d), rel, ruleId, line),
       ),
+  );
+}
+function runOutputPairs(): number {
+  const plugin = "plugins/fill/example/src/output.ts";
+  const kernel = `${K}/output.ts`;
+  const host = "apps/madarch/src/main.ts";
+  const globals = "no-restricted-globals";
+  const properties = "no-restricted-properties";
+  const log = "declare const ctx: { log: { log(message: string): void } };\n";
+  const trace = "declare const ctx: { withSpan(name: string, run: () => void): void };\n";
+  const bun =
+    "declare const Bun: { stdout: object; stderr: object; write(dest: string | object, data: string): Promise<number> };\n";
+  const stdout = 'process.stdout.write("event");\n';
+  const stderr = 'const stream = process["stderr"];\nstream.write("event");\n';
+  const write = 'await Bun.write("report.txt", "event");\n';
+  return (
+    eslintPair(log + 'ctx.log.log("event");\n', log + 'console.info("event");\n', globals, 2, plugin) +
+    eslintPair(
+      trace + 'ctx.withSpan("task", () => {});\n',
+      trace + 'ctx.withSpan("task", () => { globalThis["console"].info("event"); });\n',
+      globals,
+      2,
+      kernel,
+    ) +
+    eslintPair(stdout, stdout, properties, 1, plugin, host) +
+    eslintPair(stderr, stderr, properties, 1, kernel, host) +
+    eslintPair(bun + write, bun + 'await Bun.write(Bun["stdout"], "event");\n', properties, 2, plugin) +
+    eslintPair(bun + write, bun + 'await Bun.write(Bun.stderr, "event");\n', properties, 2, kernel)
   );
 }
 function runEslintFixtures(): H.FixtureCounts {
@@ -164,7 +129,7 @@ function runEslintFixtures(): H.FixtureCounts {
     eslintPair(cx(7), cx(8), "complexity", 1) +
     eslintPair(dp(3), dp(4), "max-depth", 2) +
     eslintPair(txOk, txBad, "@typescript-eslint/no-floating-promises", 2, `${API}/v.tsx`);
-  return { pairs, guards: runParseErrorGuard() };
+  return { pairs: pairs + runOutputPairs(), guards: runParseErrorGuard() };
 }
 export function runParseErrorGuard(overrides: Record<string, string> = {}): number {
   const rel = `${API}/bad.ts`;
@@ -231,6 +196,6 @@ function runKnipFixtures(): number {
 }
 export function runG5AndG6Fixtures(): H.FixtureCounts {
   const es = runEslintFixtures();
-  const g6 = runG6SizeAndDepPairs() + runG6GitDiffPairs() + runG6JsxBudgetPairs();
+  const g6 = runG6SizeFixtures();
   return { pairs: runG5Pairs() + g6 + runG5G6PolicyFixtures() + es.pairs + runKnipFixtures(), guards: es.guards };
 }

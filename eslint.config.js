@@ -70,6 +70,25 @@ export default [
     },
   },
   {
+    files: ["{plugins,packages/kernel}/**/*.{js,jsx,cjs,mjs,ts,tsx,mts,cts}"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        { globals: [{ name: "console", message: "Use ctx.log or ctx.withSpan." }], checkGlobalObject: true },
+      ],
+      "no-restricted-properties": [
+        "error",
+        ...["process", "Bun"].flatMap((object) =>
+          ["stdout", "stderr"].map((property) => ({
+            object,
+            property,
+            message: "Use ctx.log or ctx.withSpan.",
+          })),
+        ),
+      ],
+    },
+  },
+  {
     files: ["tests/**/*.{ts,tsx,mts,cts}", "**/*.test.{ts,tsx,mts,cts}"],
     rules: { "max-lines": ml(lim.testFileMaxLines) },
   },
