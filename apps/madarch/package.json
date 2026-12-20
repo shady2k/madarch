@@ -81,6 +81,8 @@
     "@madarch/plugin-fill-repo": "workspace:*",
     "@madarch/plugin-fill-markdown": "workspace:*",
     "@madarch/plugin-fill-db-schema": "workspace:*",
-    "@madarch/plugin-fill-agent": "workspace:*"
+    "@madarch/plugin-fill-agent": "workspace:*",
+    "@madarch/plugin-network": "workspace:*",
+    "@madarch/plugin-webhooks": "workspace:*"
   }
 }

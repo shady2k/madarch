@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { expect, test } from "bun:test";
 import type { PluginContext, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { network } from "../packages/contracts/network/src/index.ts";
@@ -73,3 +74,15 @@ test("wires network and webhooks plugins via ServiceToken contract without graph
   if (!job) throw new Error("missing job");
   expect((await svc.outbound.deliverJob(job)).errorCode).toBe("SSRF_BLOCKED");
 });
+
+test("apps/madarch keeps webhooks opt-in and verifies service token when MADARCH_WEBHOOKS=1", () => {
+  const baseEnv: NodeJS.ProcessEnv = { ...process.env };
+  delete baseEnv.MADARCH_PG_URL;
+  delete baseEnv.MADARCH_WEBHOOKS;
+  for (const mode of [undefined, "0", "1"] as const) {
+    const env = mode === undefined ? baseEnv : { ...baseEnv, MADARCH_WEBHOOKS: mode };
+    const out = execFileSync(process.execPath, ["apps/madarch/src/main.ts", "status"], { env, encoding: "utf8" });
+    const health = JSON.parse(out.trim()) as { live: boolean; ready: boolean };
+    expect([health.live, health.ready]).toEqual([true, true]);
+  }
+}, 20_000);
