@@ -1,14 +1,12 @@
+import { createOutbox, outboxSchema, runActive } from "./outbox.ts";
 import type { Pool, PoolClient } from "pg";
-import { MigrationChecksumMismatchError, type Storage } from "@madarch/contract-storage";
+import { MigrationChecksumMismatchError, type Storage, type StorageTransaction } from "@madarch/contract-storage";
 import { abortError, attachAbort, connectClient, makeTx, type StorageTx } from "./client.ts";
-
 type TxResult<T> =
   | { readonly outcome: "committed"; readonly value: T }
   | { readonly outcome: "rolled_back"; readonly cause: unknown }
   | { readonly outcome: "unknown"; readonly cause: unknown };
-
 type TxStep<T> = { readonly result: TxResult<T>; readonly destroy: boolean };
-
 const MIGRATIONS_DDL =
   "CREATE TABLE IF NOT EXISTS madarch_migrations (id TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())";
 
@@ -156,9 +154,17 @@ async function applyMigration(
 }
 
 export function createStorage(pool: Pool, connectionString: string): Storage {
-  return {
+  const activeTransactions = new WeakSet<StorageTransaction>();
+  const service: Storage = {
+    outbox: createOutbox(pool, activeTransactions, () =>
+      service.migrate("storage.outbox.1", "storage.outbox.1", async (tx) => {
+        await tx.query(outboxSchema);
+      }),
+    ),
     transaction<T>(signal: AbortSignal, work: (tx: StorageTx) => Promise<T>): Promise<TxResult<T>> {
-      return runWithClient(pool, connectionString, signal, (_client, tx) => work(tx));
+      return runWithClient(pool, connectionString, signal, async (_client, tx) =>
+        runActive(activeTransactions, tx, work),
+      );
     },
     async migrate(id: string, checksum: string, work: (tx: StorageTx) => Promise<void>): Promise<void> {
       const res = await runWithClient(pool, connectionString, undefined, (client, tx) =>
@@ -168,4 +174,5 @@ export function createStorage(pool: Pool, connectionString: string): Storage {
       throw res.cause instanceof Error ? res.cause : new Error(String(res.cause));
     },
   };
+  return service;
 }

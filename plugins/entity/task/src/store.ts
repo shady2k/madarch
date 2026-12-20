@@ -2,7 +2,7 @@ import type { Edge } from "@madarch/entity-runtime";
 import type { ApplyOutcome, Change, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 export const RELATION_RULES = Object.freeze({
-  out: Object.freeze(["implements", "blocks", "depends_on"] as const),
+  out: Object.freeze(["implements", "blocks", "depends_on", "partOf"] as const),
   in: Object.freeze(["blocks", "decides", "describes", "depends_on"] as const),
 });
 export const RELATION_TYPES = Object.freeze([...new Set([...RELATION_RULES.out, ...RELATION_RULES.in])]);

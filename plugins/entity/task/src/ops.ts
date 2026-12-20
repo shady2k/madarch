@@ -4,7 +4,7 @@ import type { Query } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { assertUniqueExternalKey } from "./external-key.ts";
 import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
-import { buildTaskSummary, filterTasks, searchTasks } from "./query.ts";
+import { buildTaskSummary, listTasks, searchTasks } from "./query.ts";
 import { TASK_PRIORITIES, TASK_STATUSES, TASK_TYPE_RULE, createTask, listTasksSchema, patchTask } from "./spec.ts";
 import type { TaskEntity, TaskListInput } from "./spec.ts";
 import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
@@ -48,9 +48,10 @@ function getOp(rt: EntityRuntime): OperationSpec {
 function listOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.list",
-    description: "List tasks filtered by type-specific fields or tag",
+    description: "List tasks filtered by fields, tag, or outgoing relation (relatedTo and relationType, or partOf)",
     permission: "task.read",
     inputSchema: listTasksSchema,
+    inputExample: { partOf: "milestone-id", limit: 20, offset: 0 },
     mode: "read",
     collection: {
       locales,
@@ -68,8 +69,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
       },
       fields: { summary: "markdown" },
     },
-    handler: async (raw, ctx) =>
-      filterTasks((await loadSnapshot<TaskEntity>(rt, ctx, "task", true)).snapshot, raw as TaskListInput),
+    handler: (raw, ctx) => listTasks(rt, ctx, raw as TaskListInput),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {
