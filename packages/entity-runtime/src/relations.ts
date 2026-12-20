@@ -82,6 +82,8 @@ export function changeRelation(
 ): { edge: Edge; unchanged: boolean } {
   validateLink(schema, snapshot, target.link.relationType, target.link.fromId, target.link.toId);
   const previous = snapshot.edges.get(target.id);
+  if (previous && target.prov["fillMode"] === "agent" && previous["fillMode"] === "deterministic")
+    return { edge: previous, unchanged: true };
   if (!active && !previous?.active) throw new Error("Active relation not found");
   const merged = mergedProv(target.prov, previous);
   if (edgeUnchanged(previous, active, merged)) return { edge: previous, unchanged: true };

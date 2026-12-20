@@ -11,7 +11,6 @@ export interface MarkdownKinds {
 const DOC_KINDS = new Set(["overview", "guide", "runbook", "note"]);
 const ADR_STATUSES = new Set(["proposed", "accepted", "superseded", "deprecated", "rejected"]);
 const MAX_CONTENT_LEN = 16000;
-
 interface BuildCtx {
   readonly kinds: MarkdownKinds;
   readonly repo: MarkdownRepo;
@@ -101,12 +100,22 @@ function evFor(ctx: BuildCtx, file: MarkdownFile, lineStart = 1, lineEnd = file.
   );
 }
 
+function sourceLineStartOf(file: MarkdownFile, parsed: ParsedMarkdown): number {
+  const body = file.content
+    .split("\n")
+    .slice(parsed.bodyStartLine - 1)
+    .join("\n");
+  const leading = body.slice(0, body.length - body.trimStart().length);
+  return parsed.bodyStartLine + leading.split("\n").length - 1;
+}
+
 function addDocument(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown): string {
   const identifier = parsed.frontmatter.identifier ?? file.path.replace(/\.(md|mdx)$/i, "");
   const docRef = refFor(ctx.kinds.document, identifier);
   const content = parsed.body.length > MAX_CONTENT_LEN ? parsed.body.slice(0, MAX_CONTENT_LEN) : parsed.body;
   const vals = {
     identifier,
+    sourceLineStart: sourceLineStartOf(file, parsed),
     kind: docKindOf(file.path, parsed.frontmatter),
     title: parsed.title,
     content,

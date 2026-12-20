@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -58,4 +60,44 @@ void test("apps/madarch hides fill operations without fill.read permission", () 
     status: 0,
     output: ["graph.read", "graph.schema", "graph.search", "graph.show", "graph.text"],
   });
+});
+
+void test("apps/madarch runs the configured executable agent through fill.run", { timeout: 20_000 }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-agent-cli-"));
+  try {
+    const runner = path.join(dir, "runner");
+    const response = JSON.stringify({ tokens: 1, proposals: [], status: "partial" });
+    fs.writeFileSync(
+      runner,
+      `#!/bin/sh
+cat >/dev/null
+echo '${response}'
+`,
+      { mode: 0o700 },
+    );
+    const env = {
+      MADARCH_GRAPH: "memory",
+      MADARCH_HOST_ACCESS: FILL_ACCESS,
+      MADARCH_FILL_DISABLED: "",
+      MADARCH_FILL_AGENT_RUNNER: runner,
+    };
+    const ran = runApp(
+      [
+        "invoke",
+        "fill.run",
+        JSON.stringify({
+          producers: ["agent"],
+          budget: { timeoutMs: 2000 },
+          source: { kind: "directory", path: dir },
+        }),
+      ],
+      env,
+    );
+    assert.equal(ran.status, 0);
+    const report = ran.output as { value: { status: string; problems: { producerId: string; message: string }[] } };
+    assert.equal(report.value.status, "partial", JSON.stringify(report.value.problems));
+    assert.deepEqual(report.value.problems, [{ producerId: "agent", message: "Agent reported unresolved gaps" }]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

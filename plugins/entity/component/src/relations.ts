@@ -71,7 +71,11 @@ function linkOp(rt: EntityRuntime, prefix: string, entityType: string, writePerm
         throw new Error("Both relation endpoints must exist");
       }
       const id = edgeId(input.relationType, input.fromId, input.toId);
-      const relation = makeEdge(snapshot.edges.get(id), input, ctx.principal.id, rt.now());
+      const previous = snapshot.edges.get(id);
+      const provenance = pickProv(input as unknown as Record<string, unknown>);
+      if (previous?.active && provenance["fillMode"] === "agent")
+        return settle("committed", { relation: previous, unchanged: true });
+      const relation = makeEdge(previous, input, ctx.principal.id, rt.now());
       const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "edge", value: relation }], signal);
       return settle(res.outcome, { relation });
     },

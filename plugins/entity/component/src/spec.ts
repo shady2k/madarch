@@ -55,6 +55,7 @@ export const COMPONENT_TYPE_RULE = Object.freeze({
   componentKinds: COMPONENT_KINDS,
   statuses: COMPONENT_STATUSES,
   relationTypes: [...RELATION_TYPES, COMPONENT_SERVICE_KEY.relationType],
+  relations: { out: RELATION_TYPES, in: RELATION_TYPES },
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 export const listComponentsSchema: OperationSchema = {

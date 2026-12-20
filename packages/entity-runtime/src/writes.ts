@@ -52,17 +52,21 @@ const idsOf = (p: PW) => [
   ...(p.ro ? [`node:${p.ro}`] : []),
   ...(p.keyEdgeId ? [`edge:${p.keyEdgeId}`] : []),
 ];
+const preserved = (current: Node | undefined, incoming: RecordData) =>
+  current?.["fillMode"] === "deterministic" && incoming["fillMode"] === "agent" ? current : undefined;
+const unchanged = (entity: Node) => ({ outcome: "committed" as const, value: { entity, unchanged: true } });
 export const writeHandler =
   (rt: Runtime, s: S.EntitySchema, upsert: boolean) => async (i: RecordData, a: Access, c: OperationContext) => {
     const p = await parseWrite(s, i);
     const snap = await readByIds(rt.graph, a.scope, idsOf(p), a.signal);
     const [owner, cur] = [s.keyEdge ? keyOwner(snap, s.keyEdge, p.ro) : undefined, snap.nodes.get(p.id)];
     checkCur(s, cur, p.id, upsert);
+    const protectedEntity = preserved(cur, p.prov);
+    if (protectedEntity) return unchanged(protectedEntity);
     const meta = { updatedAt: rt.now(), updatedBy: c.principal.id };
     const [links, cand] = [await ownerLink(s, p, owner, meta), { ...p.fields, ...p.prov }];
     const ok = upsert && sameEdge(snap, links[0], p.prov);
-    if (ok && cur && S.sameProps(cur, cand, [...Object.keys(s.fields), ...Object.keys(p.prov)]))
-      return { outcome: "committed" as const, value: { entity: cur, unchanged: true } };
+    if (ok && cur && S.sameProps(cur, cand, [...Object.keys(s.fields), ...Object.keys(p.prov)])) return unchanged(cur);
     const entity = mkNode(s, p, cand, meta, cur);
     return apply(rt.graph, a, p.requestId, [{ kind: "node", value: entity }, ...(ok ? [] : links)], { entity });
   };

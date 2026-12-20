@@ -1,12 +1,10 @@
-import { entityId, keyRelation } from "@madarch/entity-runtime";
+import { createOp, resolveOp } from "./fill-ops.ts";
 import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { filterRelations, relationOps } from "./relations.ts";
-import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
+import { emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
 import {
   COMPONENT_TYPE_RULE,
-  COMPONENT_SERVICE_KEY,
   buildComponentSummary,
-  createComponent,
   filterComponents,
   listComponentsSchema,
   patchComponent,
@@ -94,39 +92,6 @@ function summaryOp(rt: EntityRuntime): OperationSpec {
       buildComponentSummary((await loadSnapshot<ComponentEntity>(rt, ctx, "component")).snapshot),
   };
 }
-function createOp(rt: EntityRuntime): OperationSpec {
-  return {
-    name: "component.create",
-    description: "Create a new component entity in the current graph",
-    permission: "component.write",
-    inputSchema: createSchema,
-    mode: "write",
-    handler: async (raw, ctx) => {
-      const input = raw as { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
-      const { scope, signal, snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component");
-      const ownerId = input.data["ownerId"];
-      if (typeof ownerId !== "string" || snapshot.nodes.get(ownerId)?.entityType !== "service") {
-        throw new Error("Expected a service owner for c4.component");
-      }
-      const id = await entityId("component", [input.data["name"] ?? input.data["title"], ownerId]);
-      if (input.id !== undefined && input.id !== id) throw new Error("Component id is derived from its key");
-      const entity = createComponent(input.data, id, ctx.principal.id, rt.now());
-      if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
-      const relation = await keyRelation(COMPONENT_SERVICE_KEY, id, ownerId, entity);
-      const res = await safeApply(
-        rt.backend,
-        scope,
-        input.requestId,
-        [
-          { kind: "node", value: entity },
-          { kind: "edge", value: relation },
-        ],
-        signal,
-      );
-      return settle(res.outcome, { entity });
-    },
-  };
-}
 function updateOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "component.update",
@@ -153,6 +118,8 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
     searchOp(rt),
     summaryOp(rt),
     createOp(rt),
+    createOp(rt, true),
+    resolveOp(rt),
     updateOp(rt),
     ...relationOps(rt, "component", "component", "component.read", "component.write"),
   ];

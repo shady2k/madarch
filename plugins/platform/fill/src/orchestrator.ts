@@ -82,7 +82,10 @@ async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: str
       ...(input.verifiedAt ? { verifiedAt: input.verifiedAt } : {}),
     };
     const pIn = { source: input.source, requestId: req, ...opt };
-    const batch = await p.run(pIn, { signal: pSig(s.signal, input.budget?.timeoutMs), now: rt.now });
+    const batch = await p.run(pIn, {
+      signal: pSig(s.signal, input.budget?.timeoutMs),
+      now: rt.now,
+    });
     return await execBatch(s, req, p, batch);
   } catch (err) {
     return failOne(p, req, errMsg(err), s.signal.aborted);
@@ -130,7 +133,12 @@ async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, sign
     ];
     return acc.unknown || acc.cancelled;
   };
-  for (const p of selected) if (rec(await runOne(s, rt, input, runId, p))) break;
+  for (const p of selected) {
+    const isAgent = p.mode === "agent";
+    const state = isAgent ? { ...s, refToId: new Map<string, string>() } : s;
+    const producerInput = isAgent && acc.sha ? { ...input, source: { ...input.source, commitSha: acc.sha } } : input;
+    if (rec(await runOne(state, rt, producerInput, runId, p))) break;
+  }
   return buildRun(runId, startedAt, rt.now(), reports, problems, acc);
 }
 export function createFillService(rt: FillRt): F.FillService {
