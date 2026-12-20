@@ -1,8 +1,16 @@
+import type { Ai } from "@madarch/contract-ai";
 import type * as F from "@madarch/contract-fill";
 import type { Operations } from "@madarch/contract-operations";
+import { runAgentFill } from "./agent.ts";
 import { applyEntity, applyRelation, makeTracker, note, type RunState, type WriteTracker } from "./executor.ts";
 import * as P from "./plan.ts";
-type FillRt = { ops: Operations; producers: readonly F.FillProducer[]; lifecycle: AbortSignal; now: () => string };
+type FillRt = {
+  ops: Operations;
+  ai?: Ai;
+  producers: readonly P.AnyProducer[];
+  lifecycle: AbortSignal;
+  now: () => string;
+};
 type GState = { running: number; runs: number; lastRun?: F.FillRunReport };
 const pSig = (b: AbortSignal, ms?: number) =>
   ms !== undefined && Number.isFinite(ms) && ms > 0 ? AbortSignal.any([b, AbortSignal.timeout(ms)]) : b;
@@ -27,7 +35,7 @@ async function runLoop<T>(
     if (t.stopped) return;
   }
 }
-function finishTracker(t: WriteTracker, p: F.FillProducer, commitSha: string, error?: string): P.ExecResult {
+function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, error?: string): P.ExecResult {
   const written = t.nodesWritten + t.edgesWritten;
   if (t.cancelled && written > 0) note(t, "Cancelled after partial writes", "cancel:partial");
   const outcome = resolveOut(t.hasUnknown, written, t.cancelled);
@@ -48,8 +56,13 @@ function finishTracker(t: WriteTracker, p: F.FillProducer, commitSha: string, er
   });
   return { report, commitSha, outcome, nodesWritten: t.nodesWritten, edgesWritten: t.edgesWritten };
 }
-async function execBatch(s: RunState, req: string, p: F.FillProducer, batch: F.FillBatch): Promise<P.ExecResult> {
+async function execBatch(s: RunState, req: string, p: P.AnyProducer, batch: F.FillBatch): Promise<P.ExecResult> {
   const [{ entities, relations }, t] = [P.splitIntents(batch.intents), makeTracker(p, req, batch.problems ?? [])];
+  if (s.signal.aborted) {
+    t.cancelled = true;
+    t.stopped = true;
+    return finishTracker(t, p, batch.commitSha, "Cancelled");
+  }
   try {
     await runLoop(s, t, entities, applyEntity);
     if (!t.stopped) await runLoop(s, t, relations, applyRelation);
@@ -61,27 +74,26 @@ async function execBatch(s: RunState, req: string, p: F.FillProducer, batch: F.F
     return finishTracker(t, p, batch.commitSha, msg);
   }
 }
-const failOne = (p: F.FillProducer, req: string, msg: string, cancelled: boolean): P.ExecResult => {
+const failOne = (p: P.AnyProducer, req: string, msg: string, cancelled: boolean): P.ExecResult => {
   const t = makeTracker(p, req, cancelled && msg === "Cancelled" ? [] : [{ producerId: p.id, message: msg }]);
   t.cancelled = cancelled;
   return finishTracker(t, p, "", msg);
 };
-async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: string, p: F.FillProducer) {
+async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: string, p: P.AnyProducer) {
   const req = `${runId}:${p.id}`;
-  if (s.signal.aborted) return failOne(p, req, "Cancelled", true);
+  const sig = pSig(s.signal, input.budget?.timeoutMs);
+  if (sig.aborted) return failOne(p, req, "Cancelled", true);
   try {
     const { scope, producers, ...pIn } = input;
     void [scope, producers];
-    const batch = await p.run(
-      { ...pIn, requestId: req },
-      {
-        signal: pSig(s.signal, input.budget?.timeoutMs),
-        now: rt.now,
-      },
-    );
-    return await execBatch(s, req, p, batch);
+    const pInput = { ...pIn, requestId: req };
+    const batch =
+      "prepare" in p
+        ? await runAgentFill(rt.ai, s.ops, p, pInput, req, sig, rt.now)
+        : await p.run(pInput, { signal: sig, now: rt.now });
+    return await execBatch({ ...s, signal: sig }, req, p, batch);
   } catch (err) {
-    return failOne(p, req, errMsg(err), s.signal.aborted);
+    return failOne(p, req, errMsg(err), sig.aborted);
   }
 }
 type RunAcc = { nodes: number; edges: number; sha: string; unknown: boolean; cancelled: boolean };

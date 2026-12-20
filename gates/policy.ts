@@ -1,4 +1,5 @@
 import path from "node:path";
+import { AI_APP_INT, aiPluginSpecs } from "./ai-policy.ts";
 import { entityPluginSpecs, startPluginSpecs, UI_KIT_APP_INT, uiKitPluginSpecs, WEB_NPM } from "./entity-policy.ts";
 import { FILL_APP_INT, fillPluginSpecs } from "./fill-policy.ts";
 export interface PackagePolicy {
@@ -43,7 +44,7 @@ const [GQ, GOP_NPM] = ["packages/graph-query", { zod: "4.6.7" }];
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
 const RL_NPM = { likec4: "1.59.4" };
 const [MCP, DW, PM] = ["plugins/interface/mcp", "plugins/preset/dev-workspace", "plugins/preset/product-management"];
-const APP_INT = `${K},${API},${CR},${PG},${GS},${GM},${GR},${GOP},${OP},${FILL_APP_INT},plugins/platform/telemetry,plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${UI_KIT_APP_INT},plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/view/onboarding,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/open-question,plugins/entity/rule,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${DW},plugins/preset/product-management`;
+const APP_INT = `${K},${API},${CR},${AI_APP_INT},${PG},${GS},${GM},${GR},${GOP},${OP},${FILL_APP_INT},plugins/platform/telemetry,plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${UI_KIT_APP_INT},plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/view/onboarding,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/milestone,plugins/entity/adr,plugins/entity/open-question,plugins/entity/rule,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${DW},plugins/preset/product-management`;
 const ER_S =
   "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,countActiveRelations,createRelationOps,filterRelations,Edge,Node,Snapshot";
 const DW_S =
@@ -81,6 +82,7 @@ const SPECS: readonly Spec[] = [
   [GQ, "@madarch/graph-query", "progressiveReads,snapshotOf", `${CG},${CO}`, GOP_NPM],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
   ["plugins/platform/telemetry", "@madarch/plugin-telemetry", "createTelemetry", API, {}, TO],
+  ...aiPluginSpecs(API, CS, TO),
   ...fillPluginSpecs(API, CO, TO),
   [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
   [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", `${API},${CO},${UI},packages/ui-primitives`, WEB_NPM],

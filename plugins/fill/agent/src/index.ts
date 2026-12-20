@@ -1,26 +1,28 @@
-import type { FillProducer } from "@madarch/contract-fill";
-import { operations } from "@madarch/contract-operations";
+import type { FillAgentProducer } from "@madarch/contract-fill";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
-import { runAgent, type AgentRunner } from "./runner.ts";
+import { verifyEvidence } from "./evidence.ts";
+import { buildAgentTask } from "./prompt.ts";
+import { MAX_PROPOSALS_PER_TURN, MAX_PROPOSALS_TOTAL, parseProposal, parseResponse } from "./validate.ts";
 
-export type { AgentRunner } from "./runner.ts";
+export const fillAgent: ServiceToken<FillAgentProducer> = { name: "fill.agent", version: "1.0.0" };
 
-export const fillAgent: ServiceToken<FillProducer> = { name: "fill.agent", version: "1.0.0" };
-
-export function createFillAgent(runner: AgentRunner): Plugin {
+export function createFillAgent(): Plugin {
   return {
-    manifest: { id: "fill.agent", requires: [operations.name], provides: [fillAgent.name] },
+    manifest: { id: "fill.agent", requires: [], provides: [fillAgent.name] },
     setup(ctx) {
-      const ops = ctx.get(operations);
-      if (!ops) throw new Error("Missing operations");
-      const producer: FillProducer = {
+      const producer: FillAgentProducer = Object.freeze({
         id: "agent",
         name: "Agent gap fill",
         mode: "agent",
         coverage: "gaps",
         produces: "*",
-        run: (input, context) => runAgent(ops, runner, input, context),
-      };
+        maxProposalsPerTurn: MAX_PROPOSALS_PER_TURN,
+        maxProposalsTotal: MAX_PROPOSALS_TOTAL,
+        prepare: ({ inventory, contentLanguage }) => buildAgentTask(inventory, contentLanguage),
+        parseResponse,
+        parseProposal,
+        verifyEvidence,
+      });
       ctx.provide(fillAgent, producer);
     },
   };

@@ -1,11 +1,11 @@
-import { createFillAgent, fillAgent } from "@madarch/plugin-fill-agent";
-import { executableAgentRunner } from "./fill-agent-runner.ts";
+import { aiFor } from "@madarch/contract-ai";
 import { adrKind } from "@madarch/plugin-adr";
 import { databaseKind } from "@madarch/plugin-database";
 import { directoryKind } from "@madarch/plugin-directory";
 import { documentKind } from "@madarch/plugin-document";
 import { fileKind } from "@madarch/plugin-file";
 import { createFill } from "@madarch/plugin-fill";
+import { createFillAgent, fillAgent } from "@madarch/plugin-fill-agent";
 import { createFillDbSchema, fillDbSchema } from "@madarch/plugin-fill-db-schema";
 import { createFillMarkdown, fillMarkdown } from "@madarch/plugin-fill-markdown";
 import { createFillRepo, fillRepo } from "@madarch/plugin-fill-repo";
@@ -26,6 +26,7 @@ const REPO_KINDS = {
 };
 const MARKDOWN_KINDS = { document: documentKind, adr: adrKind, term: glossaryTermKind };
 const DB_SCHEMA_KINDS = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
+const FILL_AGENT_AI = aiFor("fill.agent");
 
 const FILL_EXTRACTORS = [
   {
@@ -58,31 +59,31 @@ function parseDisabled(raw?: string): Set<string> {
   );
 }
 
-export function buildFillWiring(disabledEnv?: string, runnerPath?: string) {
+export function buildFillWiring(disabledEnv?: string) {
   const disabled = parseDisabled(disabledEnv);
   const active = FILL_EXTRACTORS.filter((entry) => !disabled.has(entry.id));
-  const runner = runnerPath && !disabled.has("agent") ? executableAgentRunner(runnerPath) : undefined;
-  const agentPlugins = runner ? [createFillAgent(runner)] : [];
+  const useAgent = !disabled.has("agent");
   const producerTokens = active.map((entry) => entry.token);
-  const requiredProducerTokens = runner ? [fillAgent] : [];
   const extractorGrants = Object.fromEntries(
     active.map((entry) => [entry.pluginId, { read: [], provide: [entry.token.name] }]),
   );
   return {
     plugins: [
       ...active.map((entry) => entry.create()),
-      ...agentPlugins,
-      createFill({ producerTokens, requiredProducerTokens }),
+      ...(useAgent ? [createFillAgent()] : []),
+      createFill({ producerTokens, ...(useAgent ? { agentToken: fillAgent } : {}) }),
     ],
     providers: [],
     grants: {
       ...extractorGrants,
-      ...(runner ? { "fill.agent": { read: ["operations"], provide: [fillAgent.name] } } : {}),
+      ...(useAgent ? { "fill.agent": { read: [], provide: [fillAgent.name] } } : {}),
       "platform.fill": {
         read: [
           "operations",
           "operations.registry",
-          ...[...producerTokens, ...requiredProducerTokens].map((token) => token.name),
+          ...producerTokens.map((token) => token.name),
+          ...(useAgent ? [fillAgent.name] : []),
+          FILL_AGENT_AI.name,
         ],
         provide: ["fill"],
       },

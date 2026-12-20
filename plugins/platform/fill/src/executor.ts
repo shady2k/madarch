@@ -1,6 +1,6 @@
 import type * as F from "@madarch/contract-fill";
 import type { Operations } from "@madarch/contract-operations";
-import type { KindCatalog } from "./plan.ts";
+import type { AnyProducer, KindCatalog } from "./plan.ts";
 type Meta = {
   keyEdge?: { relationType: string; optional?: boolean };
   relations?: { out?: readonly string[]; in?: readonly string[] };
@@ -13,7 +13,7 @@ export type RunState = {
   signal: AbortSignal;
 };
 export type WriteTracker = {
-  producer: F.FillProducer;
+  producer: AnyProducer;
   reqPrefix: string;
   problems: F.FillProblem[];
   skippedKinds: Set<string>;
@@ -32,7 +32,7 @@ const idOf = (r: unknown) =>
 const needsOwner = (sc: Meta, oid?: string) => Boolean(sc.keyEdge && !sc.keyEdge.optional && !oid);
 const okRel = (sc: Meta | undefined, rel: string, side: "out" | "in") =>
   Boolean(sc && sc.keyEdge?.relationType !== rel && sc.relations?.[side]?.includes(rel));
-const provOf = (i: F.FillEntityIntent | F.FillRelationIntent, p: F.FillProducer) => {
+const provOf = (i: F.FillEntityIntent | F.FillRelationIntent, p: AnyProducer) => {
   const e = i.evidence;
   return {
     evidence: e,
@@ -105,7 +105,7 @@ const recOut = (t: WriteTracker, o: F.FillOutcome) => {
   return ((t.stopped = true), false);
 };
 export const makeTracker = (
-  producer: F.FillProducer,
+  producer: AnyProducer,
   reqPrefix: string,
   init: readonly F.FillProblem[],
 ): WriteTracker => ({

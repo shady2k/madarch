@@ -1,11 +1,11 @@
 import { runFillBoundary } from "./fill-boundary.ts";
 import path from "node:path";
 import ts from "typescript";
+import { isAppBuiltinOk } from "./ai-policy.ts";
 import { checkAppsBoundary } from "./apps-boundary.ts";
 import { NODE_BUILTINS, NODE_BUILTIN_DIRS } from "./entity-policy.ts";
 import { isFillBuiltinAllowed } from "./fill-policy.ts";
 import * as P from "./policy.ts";
-import type { PackagePolicy } from "./policy.ts";
 import * as S from "./scan.ts";
 type Edge = { to: string; line: number };
 type Ctx = { root: string; opts: ts.CompilerOptions; out: S.Violation[]; edges: Map<string, Edge[]> };
@@ -47,10 +47,10 @@ function externalPkg(spec: string, res: string | null): string {
   const specPkg = P.npmNameOf(spec);
   return raw === `@types/${specPkg}` ? specPkg : (raw ?? specPkg);
 }
-const isAllowedNodeBuiltin = (pol: PackagePolicy, f: string, spec: string): boolean =>
+const isAllowedNodeBuiltin = (pol: P.PackagePolicy, f: string, spec: string): boolean =>
   (spec === "node:async_hooks" && f === "packages/kernel/src/tracing.ts") ||
-  (NODE_BUILTIN_DIRS.has(pol.dir) && NODE_BUILTINS.has(spec) && (pol.dir !== "apps/madarch" || spec !== "node:fs"));
-function checkExternal(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, res: string | null, ln: number): void {
+  (NODE_BUILTIN_DIRS.has(pol.dir) && NODE_BUILTINS.has(spec) && isAppBuiltinOk(pol.dir, f, spec));
+function checkExternal(ctx: Ctx, f: string, pol: P.PackagePolicy, spec: string, res: string | null, ln: number): void {
   if (isAllowedNodeBuiltin(pol, f, spec) || isFillBuiltinAllowed(pol.dir, spec)) return;
   if (P.isSdkOrContract(pol.dir) && `${spec} ${res ?? ""}`.includes("cordis")) {
     S.add(ctx.out, "G2/no-cordis-leak", f, ln, "cordis");
@@ -62,7 +62,7 @@ function checkExternal(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, re
 function checkCrossPkg(
   ctx: Ctx,
   f: string,
-  pol: PackagePolicy,
+  pol: P.PackagePolicy,
   spec: string,
   res: string | null,
   ln: number,
@@ -77,7 +77,7 @@ function checkCrossPkg(
   if (!pol.internal.has(tgtDir)) S.add(ctx.out, "G1/package-boundary", f, ln, `${pol.dir}->${tgtDir}`);
   else if (pol.typeOnlyInternal && !typeOnly) S.add(ctx.out, "G1/contracts-type-only", f, ln, spec);
 }
-function checkSpec(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, ln: number, typeOnly: boolean): void {
+function checkSpec(ctx: Ctx, f: string, pol: P.PackagePolicy, spec: string, ln: number, typeOnly: boolean): void {
   const res = S.resolveSpec(ctx.root, f, spec, ctx.opts);
   if (res && P.isProductPath(res)) (ctx.edges.get(f) ?? ctx.edges.set(f, []).get(f))?.push({ to: res, line: ln });
   const tgtDir = P.resolveTargetDir(f, spec, res);
@@ -130,7 +130,7 @@ function specOf(st: ts.Statement): { spec: string; typeOnly: boolean } | null {
   }
   return null;
 }
-function checkStatements(ctx: Ctx, f: string, sf: ts.SourceFile, pol: PackagePolicy): void {
+function checkStatements(ctx: Ctx, f: string, sf: ts.SourceFile, pol: P.PackagePolicy): void {
   const allowed = P.POLICY_BY_ENTRY.get(f)?.symbols;
   for (const st of sf.statements) {
     const ln = S.lineOf(sf, st.getStart(sf));

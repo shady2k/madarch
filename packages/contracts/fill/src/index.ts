@@ -20,21 +20,13 @@ export interface FillEvidence {
   readonly digest: string;
   readonly verifiedAt: string;
 }
-export interface FillBudget {
-  readonly maxTurns?: number;
-  readonly maxTokens?: number;
-  readonly timeoutMs?: number;
-}
-export interface FillScope {
-  readonly graphId: string;
-  readonly subject: string;
-  readonly revision: string;
-}
-export interface FillOwnerRef {
+export type FillBudget = { readonly maxTurns?: number; readonly maxTokens?: number; readonly timeoutMs?: number };
+export type FillScope = { readonly graphId: string; readonly subject: string; readonly revision: string };
+export type FillOwnerRef = {
   readonly ref: string;
   readonly kind: string;
   readonly where: Readonly<Record<string, unknown>>;
-}
+};
 export interface FillEntityIntent {
   readonly intent: "entity";
   readonly ref: string;
@@ -62,29 +54,27 @@ export interface FillRelationIntent {
   readonly validFrom: string;
 }
 export type FillIntent = FillEntityIntent | FillRelationIntent;
-export interface FillProblem {
+export type FillProblem = {
   readonly producerId: string;
   readonly path?: string;
   readonly line?: number;
   readonly message: string;
-}
-export interface FillBatch {
+};
+export type FillBatch = {
   readonly producerId: string;
   readonly commitSha: string;
   readonly intents: readonly FillIntent[];
   readonly problems?: readonly FillProblem[];
-}
+};
 export interface FillProducerInput {
   readonly source: FillSource;
   readonly budget?: FillBudget;
   readonly requestId?: string;
   readonly validFrom?: string;
   readonly verifiedAt?: string;
+  readonly contentLanguage?: string;
 }
-export interface FillProducerContext {
-  readonly signal: AbortSignal;
-  readonly now: () => string;
-}
+export type FillProducerContext = { readonly signal: AbortSignal; readonly now: () => string };
 export interface FillProducer {
   readonly id: string;
   readonly name: string;
@@ -93,6 +83,39 @@ export interface FillProducer {
   readonly produces: readonly string[] | "*";
   readonly reads?: readonly string[];
   run(input: FillProducerInput, ctx: FillProducerContext): Promise<FillBatch>;
+}
+export type FillAgentCitation = { readonly id: string; readonly lineStart: number; readonly lineEnd: number };
+export type FillAgentFact =
+  | Omit<FillEntityIntent, "evidence" | "validFrom">
+  | Omit<FillRelationIntent, "evidence" | "validFrom">;
+export type FillAgentProposal = { readonly fact: FillAgentFact; readonly citation: FillAgentCitation };
+export type FillAgentTask = {
+  readonly instructions: string;
+  readonly initialMessage: string;
+  readonly tools: readonly { readonly name: string; readonly description: string }[];
+};
+export type FillAgentParseResult =
+  | { readonly ok: true; readonly status: "continue" | "complete" | "partial"; readonly proposals: readonly unknown[] }
+  | { readonly ok: false; readonly error: string };
+export interface FillAgentProducer {
+  readonly id: string;
+  readonly name: string;
+  readonly mode: "agent";
+  readonly coverage: FillCoverage;
+  readonly produces: readonly string[] | "*";
+  readonly reads?: readonly string[];
+  readonly maxProposalsPerTurn: number;
+  readonly maxProposalsTotal: number;
+  prepare(input: { readonly inventory: unknown; readonly contentLanguage: string }): FillAgentTask;
+  parseResponse(text: string): FillAgentParseResult;
+  parseProposal(raw: unknown, allowedKinds: ReadonlySet<string>): FillAgentProposal | undefined;
+  verifyEvidence(
+    proposal: FillAgentProposal,
+    node: Readonly<Record<string, unknown>>,
+    excerpt: Readonly<Record<string, unknown>>,
+    input: FillProducerInput,
+    verifiedAt: string,
+  ): Promise<FillIntent | undefined>;
 }
 export interface FillProducerDescriptor {
   readonly id: string;

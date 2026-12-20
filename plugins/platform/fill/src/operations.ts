@@ -40,7 +40,7 @@ const runS: O.OperationSchema = {
       source: parseSrc(r.source),
       ...pick(r, ["producers"], cList),
       ...(b ? { budget: b } : {}),
-      ...pick(r, ["requestId", "validFrom", "verifiedAt"], cStr),
+      ...pick(r, ["requestId", "validFrom", "verifiedAt", "contentLanguage"], cStr),
     };
   },
 };

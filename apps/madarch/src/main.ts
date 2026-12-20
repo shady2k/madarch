@@ -7,6 +7,7 @@ import { createMcp, mcp } from "@madarch/plugin-mcp";
 import { waitForShutdown } from "./shutdown.ts";
 import { runMcpApp } from "./mcp.ts";
 import { createPostgres } from "@madarch/plugin-postgres";
+import { buildAiWiring } from "./ai.ts";
 import { buildRuntimeWiring } from "./graph-wiring.ts";
 import { readHost, type Host } from "./host.ts";
 import { isServeInvocation, openBrowser, parseServeArgs, resolveServerUrl } from "./start-flow.ts";
@@ -37,9 +38,11 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
   const { g, start, ops, allowRegistration } = buildRuntimeWiring(host, graphMode, serve);
+  const ai = buildAiWiring(host, pgUrl, process.env);
   const telemetry = telemetryWiring(process.env.MADARCH_TELEMETRY_FILE);
   const plugins = [
     ...telemetry.plugins,
+    ...ai.plugins,
     ...g.plugins,
     ...start.plugins,
     ops,
@@ -56,6 +59,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     plugins,
     grants: {
       ...telemetry.grants,
+      ...ai.grants,
       ...g.grants,
       ...start.grants,
       ...web?.grants,

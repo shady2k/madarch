@@ -1,24 +1,18 @@
 # Agent gap fill
 
-Set `MADARCH_FILL_AGENT_RUNNER` to the absolute path of a trusted executable. The app then includes the agent producer in `fill.plan` and runs it after the deterministic producers in `fill.run`. Select producers explicitly with the existing `fill.run` input if you want a subset.
+Agent gap fill runs through the shared AI platform (`@madarch/contract-ai`, `plugins/platform/ai`, `plugins/storage/ai`, and an installed driver such as `plugins/ai/openai-compatible`).
 
-The executable receives one JSON turn on stdin and returns one JSON result on stdout. The TypeScript `AgentRunner` type describes the payload. For example, this result requests a scoped graph read.
+By default, `fill.plan` and `fill.run` without an explicit `producers` list select only `deterministic` producers. To run the agent gap filler, pass `producers: ["agent"]` explicitly, grant the `ai.use` permission, and enable an active workspace AI profile in `ai.store`. Without an active workspace profile, AI stays disabled with zero provider calls and zero fallback between drivers.
 
-```json
-{ "tokens": 140, "read": { "name": "graph.search", "input": { "query": "deployment", "limit": 5 } } }
-```
+The `plugins/fill/agent` extractor has no direct AI token and no `operations.invoke` access. It prepares the task instructions (always in English, with authored prose directed to the workspace `contentLanguage` while keeping direct quotes, source code, file paths, and identifiers verbatim) and validates model proposals and deterministic citations. The trusted `plugins/platform/fill` orchestrator opens the `aiFor("fill.agent")` session, executes scoped graph read tool calls (`graph.schema`, `graph.search`, `graph.show`, `graph.text`), verifies citations, and writes accepted intents under a single shared cancellation/deadline signal.
 
-The next turn receives the result as `observation`. A runner can return an evidenced proposal batch with `status` set to `continue`, `complete`, or `partial`. Each citation refers to a deterministic node whose `content` or `code` text is visible through `graph.text` and uses the 1-based lines displayed by that operation. The plugin maps them to source lines before writing evidence. Synthetic nodes created by previous agent runs cannot be cited.
+Token usage is accounted by `plugins/platform/ai` and `plugins/storage/ai` via atomic pre-dispatch reservations and post-turn settlement (including errors and cancellations), never trusted from the model JSON payload. If provider usage is `unknown`, the reservation is held and further turns stop immediately.
 
 Default budgets and batch limits:
 
-- `maxTurns`: default `24`.
-- `maxTokens`: default `24000`.
-- `timeoutMs`: default `120000`.
+- `maxTurns`: default `24` (hard ceiling `24`).
+- `maxTokens`: default `24000` (hard ceiling `24000`).
+- `timeoutMs`: default `120000` (hard ceiling `120000`).
 - Proposals per turn: max `32`.
-- Total accepted proposals per run: max `128`. Exceeding `32` proposals in a turn or `128` total stops the run as `partial` while keeping previously accepted intents.
+- Total accepted proposals per run: max `128`.
 - Lines per citation: max `100` inclusive (`lineEnd - lineStart < 100`).
-
-Invalid turn envelopes are rejected explicitly with a diagnostic problem (`status` must be `continue`, `complete`, or `partial`, and `read` must be mutually exclusive with `proposals`/`status`). Individual invalid proposals are rejected without discarding valid proposals from the same turn or earlier turns. Argument validation errors on allowed `graph.*` reads are recorded as problems and returned in `observation` as `{ "error": "..." }` without discarding previously accepted intents.
-
-Use `remainingTokens` as the provider budget and report actual usage for the turn, including input tokens. The executable is a trusted adapter and should enforce the provider budget before starting a request. The app caps the number of calls, reported token usage, and wall-clock time and kills the runner process on cancellation. Preserve any provider session state inside the adapter if the model needs more context than the current observation.

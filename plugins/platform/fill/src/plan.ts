@@ -30,9 +30,10 @@ export function discoverKinds(ops: Operations): KindCatalog {
   }
   return { writable, linkable, readable };
 }
-const tierOf = (p: F.FillProducer) =>
+export type AnyProducer = F.FillProducer | F.FillAgentProducer;
+const tierOf = (p: AnyProducer) =>
   p.mode === "deterministic" ? (p.coverage === "full" ? 0 : 1) : p.coverage === "full" ? 2 : 3;
-export function describeProducer(p: F.FillProducer, active: ReadonlySet<string>): F.FillProducerDescriptor {
+export function describeProducer(p: AnyProducer, active: ReadonlySet<string>): F.FillProducerDescriptor {
   const dec = p.produces === "*" ? [...active].sort() : [...p.produces];
   return Object.freeze({
     id: p.id,
@@ -45,19 +46,19 @@ export function describeProducer(p: F.FillProducer, active: ReadonlySet<string>)
     disabledKinds: Object.freeze(p.produces === "*" ? [] : dec.filter((k) => !active.has(k))),
   });
 }
-export const sortProducers = (ps: readonly F.FillProducer[]) =>
+export const sortProducers = (ps: readonly AnyProducer[]) =>
   ps
     .map((p, i) => ({ p, i, t: tierOf(p) }))
     .sort((a, b) => a.t - b.t || a.i - b.i)
     .map((x) => x.p);
-export function selectProducers(ps: readonly F.FillProducer[], req?: readonly string[]) {
+export function selectProducers(ps: readonly AnyProducer[], req?: readonly string[]) {
   const ord = sortProducers(ps);
-  if (!req) return { selected: ord, skipped: [] as string[] };
+  if (!req) return { selected: ord.filter((p) => p.mode === "deterministic"), skipped: [] as string[] };
   const [w, a] = [new Set(req), new Set(ord.map((p) => p.id))];
   return { selected: ord.filter((p) => w.has(p.id)), skipped: [...w].filter((id) => !a.has(id)).sort() };
 }
 export function buildPlan(
-  ps: readonly F.FillProducer[],
+  ps: readonly AnyProducer[],
   active: ReadonlySet<string>,
   ids?: readonly string[],
 ): F.FillPlan {
