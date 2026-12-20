@@ -1,5 +1,5 @@
-import { countActiveRelations } from "./relations.ts";
-import { initCounts, type EntitySnapshot } from "./store.ts";
+import { countActiveRelations } from "@madarch/entity-runtime";
+import { RELATION_TYPES, initCounts, type EntitySnapshot } from "./store.ts";
 import type { TaskEntity, TaskListInput, TaskPriority, TaskStatus } from "./spec.ts";
 function matchesRef(task: TaskEntity, input: TaskListInput): boolean {
   const trackerOk =
@@ -51,6 +51,6 @@ export function buildTaskSummary(
     total: snapshot.entities.size,
     byStatus,
     byPriority,
-    activeRelationsByType: countActiveRelations(snapshot),
+    activeRelationsByType: countActiveRelations(snapshot, RELATION_TYPES),
   };
 }

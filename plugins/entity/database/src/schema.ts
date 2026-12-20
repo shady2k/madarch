@@ -32,5 +32,6 @@ export const schema = {
   relations: {
     out: ["contains", "ownedBy", "code.database-repository"],
     in: ["dependsOn", "partOf", "code.table-database"],
+    keyOnly: ["code.table-database"],
   },
 } as const;

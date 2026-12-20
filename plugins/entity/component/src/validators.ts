@@ -51,12 +51,6 @@ export function optInt(obj: JsonRecord, key: string, fallback: number, min: numb
   }
   return val;
 }
-export function optBool(obj: JsonRecord, key: string, fallback: boolean): boolean {
-  const val = obj[key];
-  if (val === undefined) return fallback;
-  if (typeof val !== "boolean") throw new Error(`${key} must be a boolean`);
-  return val;
-}
 const ENTITY_ID_RE = /^[a-z0-9][a-z0-9._:-]*$/;
 export function checkEntityId(id: string): string {
   if (!ENTITY_ID_RE.test(id)) throw new Error(`Invalid id: ${id}`);

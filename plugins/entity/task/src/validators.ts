@@ -20,13 +20,6 @@ export function optString(obj: JsonRecord, key: string, allowEmpty = false): str
   }
   return val;
 }
-export function reqEnum<T extends string>(obj: JsonRecord, key: string, allowed: readonly T[]): T {
-  const val = reqString(obj, key);
-  if (!(allowed as readonly string[]).includes(val)) {
-    throw new Error(`Invalid ${key}: ${val}`);
-  }
-  return val as T;
-}
 export function optEnum<T extends string>(obj: JsonRecord, key: string, allowed: readonly T[]): T | undefined {
   const val = optString(obj, key);
   if (val === undefined) return undefined;
@@ -49,12 +42,6 @@ export function optInt(obj: JsonRecord, key: string, fallback: number, min: numb
   if (typeof val !== "number" || !Number.isInteger(val) || val < min || val > max) {
     throw new Error(`${key} must be an integer between ${String(min)} and ${String(max)}`);
   }
-  return val;
-}
-export function optBool(obj: JsonRecord, key: string, fallback: boolean): boolean {
-  const val = obj[key];
-  if (val === undefined) return fallback;
-  if (typeof val !== "boolean") throw new Error(`${key} must be a boolean`);
   return val;
 }
 const ENTITY_ID_RE = /^[a-z0-9][a-z0-9._:-]*$/;

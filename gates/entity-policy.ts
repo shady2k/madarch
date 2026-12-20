@@ -22,7 +22,7 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
   const existing = ["Adr", "Component", "Diagram", "Task"].map((name) => {
     const prefix = name.toLowerCase();
     const symbols = `${prefix.toUpperCase()}_TYPE_RULE,${name}Entity,entity${name},createEntity${name}${name === "Adr" ? ",adrKind" : ""}`;
-    const dependencies = name === "Component" ? `${contracts},${runtime}` : contracts;
+    const dependencies = `${contracts},${runtime}`;
     return [`plugins/entity/${prefix}`, `@madarch/plugin-${prefix}`, symbols, dependencies] as const;
   });
   const withKind = new Set([

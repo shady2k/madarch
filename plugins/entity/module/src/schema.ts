@@ -18,5 +18,8 @@ export const schema = {
   relations: {
     out: ["contains", "dependsOn", "providesApi", "consumesApi", "code.module.contains", "code.module-folder"],
     in: ["partOf", "code.module.contains", "component.implemented-by"],
+    endpoints: {
+      "code.module-folder": [["module"], ["directory"]],
+    },
   },
 } as const;

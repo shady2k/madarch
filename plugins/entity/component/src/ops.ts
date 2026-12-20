@@ -1,6 +1,5 @@
-import { entityId, keyRelation } from "@madarch/entity-runtime";
-import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
-import { filterRelations, relationOps } from "./relations.ts";
+import { createRelationOps, entityId, filterRelations, keyRelation } from "@madarch/entity-runtime";
+import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
 import {
   COMPONENT_TYPE_RULE,
@@ -154,7 +153,19 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
     summaryOp(rt),
     createOp(rt),
     updateOp(rt),
-    ...relationOps(rt, "component", "component", "component.read", "component.write"),
+    ...createRelationOps(
+      {
+        graph: rt.backend,
+        scope: (c: OperationContext) => {
+          rt.assertActive();
+          return rt.resolveScope(c);
+        },
+        signal: rt.lifecycle,
+        now: rt.now,
+      },
+      COMPONENT_TYPE_RULE,
+      { edgeId: (r, f, t) => `${r}:${f}:${t}` },
+    ),
   ];
   return Object.freeze({
     owner: "component",

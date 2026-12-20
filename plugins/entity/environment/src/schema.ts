@@ -26,5 +26,6 @@ export const schema = {
   relations: {
     out: ["hostedOn", "hasHost", "runs", "ownedBy", "contains", "dependsOn"],
     in: ["deployedTo", "hosts", "hasHost", "owns", "partOf", "describes", "documents", "contains"],
+    keyOnly: ["deployedTo"],
   },
 } as const;

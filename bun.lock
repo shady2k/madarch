@@ -194,6 +194,7 @@
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -223,6 +224,7 @@
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -315,6 +317,7 @@
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -385,7 +388,6 @@
       "name": "@madarch/plugin-fill",
       "dependencies": {
         "@madarch/contract-fill": "workspace:*",
-        "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },

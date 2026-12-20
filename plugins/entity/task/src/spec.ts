@@ -1,7 +1,7 @@
 import type { OperationSchema } from "@madarch/contract-operations";
 import { resolveExternalKey } from "./external-key.ts";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
-import { RELATION_TYPES, type EntityBase } from "./store.ts";
+import { RELATION_RULES, RELATION_TYPES, type EntityBase } from "./store.ts";
 import {
   asRecord,
   assertAllowedKeys,
@@ -70,6 +70,7 @@ export const TASK_TYPE_RULE = Object.freeze({
   statuses: TASK_STATUSES,
   priorities: TASK_PRIORITIES,
   relationTypes: RELATION_TYPES,
+  relations: RELATION_RULES,
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 function pickStrings<const K extends string>(obj: JsonRecord, keys: readonly K[]): Partial<Record<K, string>> {

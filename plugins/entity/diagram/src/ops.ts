@@ -1,5 +1,5 @@
-import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
-import { filterRelations, relationOps } from "./relations.ts";
+import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
+import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
 import {
   DIAGRAM_TYPE_RULE,
@@ -136,7 +136,19 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
     summaryOp(rt),
     createOp(rt),
     updateOp(rt),
-    ...relationOps(rt, "diagram", "diagram", "diagram.read", "diagram.write"),
+    ...createRelationOps(
+      {
+        graph: rt.backend,
+        scope: (c: OperationContext) => {
+          rt.assertActive();
+          return rt.resolveScope(c);
+        },
+        signal: rt.lifecycle,
+        now: rt.now,
+      },
+      DIAGRAM_TYPE_RULE,
+      { edgeId: (r, f, t) => `${r}:${f}:${t}` },
+    ),
   ];
   return Object.freeze({
     owner: "diagram",

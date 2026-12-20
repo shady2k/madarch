@@ -8,6 +8,7 @@
   "dependencies": {
     "@madarch/contract-graph": "workspace:*",
     "@madarch/contract-operations": "workspace:*",
+    "@madarch/entity-runtime": "workspace:*",
     "@madarch/plugin-api": "workspace:*"
   },
   "madarch": {

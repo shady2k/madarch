@@ -67,5 +67,10 @@ export const schema = {
       "code.symbol-file",
     ],
     in: ["partOf", "code.calls", "code.inherits", "code.implements", "code.references"],
+    endpoints: {
+      "code.symbol-file": [["symbol"], ["file"]],
+      "code.reads-table": [["symbol"], ["table"]],
+      "code.writes-table": [["file", "symbol"], ["table"]],
+    },
   },
 } as const;

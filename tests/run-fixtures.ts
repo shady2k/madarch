@@ -1,4 +1,5 @@
 import { runAppsBoundaryFixtures } from "./apps-boundary.fixtures.ts";
+import { runEntityRuntimeBoundaryFixtures } from "./entity-runtime-boundary.fixtures.ts";
 import { runFillBoundaryFixtures } from "./fill-boundary.fixtures.ts";
 import { runG1ToG4Fixtures } from "./g1-g4.fixtures.ts";
 import { runG5AndG6Fixtures } from "./g5-g6.fixtures.ts";
@@ -17,5 +18,6 @@ console.log(
 console.log(`Fill boundary fixtures passed (${String(runFillBoundaryFixtures())} negative files)`);
 
 runAppsBoundaryFixtures();
+runEntityRuntimeBoundaryFixtures();
 runTokenBoundaryFixtures();
 runWorkspacePolicyFixtures();
