@@ -142,7 +142,7 @@ export function RelationsEditor(p: EditorProps): ReactElement {
   const inEdges = useMemo(() => parseEdges(incoming), [incoming]);
   const hasRel = Boolean(schema && (schema.relationsOut.length > 0 || schema.relationsIn.length > 0));
   return (
-    <Stack gap={3} className="ui-relations-editor">
+    <Stack gap={3}>
       {unlinkError ? (
         <Alert variant="problem">
           <AlertDescription>{unlinkError}</AlertDescription>
