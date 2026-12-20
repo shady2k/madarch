@@ -3,6 +3,7 @@ const K = "^packages/kernel/src/";
 const E = "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$";
 const API = "packages/plugin-api/src/index\\.ts$";
 const APP = "^apps/madarch/";
+const FS = "^(?:node:)?fs$";
 const NM = "(?:^|.*/)node_modules/";
 const NC = "packages/contracts/network/src/index\\.ts$";
 const own = (p) => `${p}/(?!node_modules/)`;
@@ -15,11 +16,10 @@ const noDep = (n, allow, dep) =>
   err(n, { path: "^(packages|plugins|apps)/", pathNot: allow }, { path: `${NM}${dep}($|/)` });
 const uiOwn = (n, d) =>
   b(`ui-${n}-boundary`, `^plugins/ui/${n}/`, `^(${own(`plugins/ui/${n}`)}|${UI}|${NM}(react|${d})($|/))`);
-const platformOperations = (name, builtins) => {
-  const pkg = `plugins/platform/${name}`;
-  const extra = builtins ? `|(?:node:)?${builtins}$` : "";
-  return b(`plugin-${name}-boundary`, `^${pkg}/`, `^(${own(pkg)}|${API}|${fillAgentOp}${extra})`);
-};
+const contractBoundary = (name, pkg, contracts, extra = "") =>
+  b(name, `^${pkg}/`, `^(${own(pkg)}|${API}|packages/contracts/${contracts}/src/index\\.ts$${extra})`);
+const platformOperations = (name, builtins) =>
+  contractBoundary(`plugin-${name}-boundary`, `plugins/platform/${name}`, "operations", builtins);
 const sdk = (n, p = `plugins/platform/${n}`) => [
   b(`plugin-${n}-boundary`, `^${p}/`, `^(${own(p)}|${API})`),
   err(`plugin-${n}-sdk-type-only`, { path: `^${p}/` }, { path: `^${API}`, dependencyTypesNot: ["type-only"] }),
@@ -36,12 +36,13 @@ module.exports = {
       { pathNot: "^$1/", dependencyTypes: ["local"], dependencyTypesNot: ["aliased"] },
     ),
     b("plugin-api-isolated", "^packages/plugin-api/", `^${own("packages/plugin-api")}`),
-    b("contracts-only-plugin-api", "^packages/contracts/((?!ui/)[^/]+)/", `^(${own("packages/contracts/$1")}|${API})`),
     b(
-      "ui-contract-boundary",
-      "^packages/contracts/ui/",
-      `^(${own("packages/contracts/ui")}|${API}|packages/contracts/operations/src/index\\.ts$)`,
+      "contracts-only-plugin-api",
+      "^packages/contracts/((?!ui/|fill/)[^/]+)/",
+      `^(${own("packages/contracts/$1")}|${API})`,
     ),
+    contractBoundary("fill-contract-boundary", "packages/contracts/fill", "source"),
+    contractBoundary("ui-contract-boundary", "packages/contracts/ui", "operations"),
     b(
       "kernel-only-plugin-api-or-cordis",
       "^packages/kernel/",
@@ -62,26 +63,10 @@ module.exports = {
       `^(${own("packages/graph-query")}|packages/contracts/(graph|operations|i18n)/src/index\\.ts$|${NM}zod($|/))`,
     ),
     err("plugins-isolated", { path: "^plugins/([^/]+/[^/]+)/" }, { path: "^(packages/kernel/|apps/|plugins/(?!$1/))" }),
-    b(
-      "plugin-postgres-boundary",
-      "^plugins/storage/postgres/",
-      `^(${own("plugins/storage/postgres")}|${API}|packages/contracts/storage/src/index\\.ts$|${NM}pg($|/))`,
-    ),
-    b(
-      "plugin-graph-storage-boundary",
-      "^plugins/storage/graph/",
-      `^(${own("plugins/storage/graph")}|${API}|packages/contracts/(storage|graph)/src/index\\.ts$)`,
-    ),
-    b(
-      "plugin-graph-memory-boundary",
-      "^plugins/storage/graph-memory/",
-      `^(${own("plugins/storage/graph-memory")}|${API}|packages/contracts/graph/src/index\\.ts$)`,
-    ),
-    b(
-      "plugin-graph-boundary",
-      "^plugins/data/graph/",
-      `^(${own("plugins/data/graph")}|${API}|${C}graph/src/index\\.ts$)`,
-    ),
+    contractBoundary("plugin-postgres-boundary", "plugins/storage/postgres", "storage", `|${NM}pg($|/)`),
+    contractBoundary("plugin-graph-storage-boundary", "plugins/storage/graph", "(storage|graph)"),
+    contractBoundary("plugin-graph-memory-boundary", "plugins/storage/graph-memory", "graph"),
+    contractBoundary("plugin-graph-boundary", "plugins/data/graph", "graph"),
     b(
       "plugin-graph-operations-boundary",
       "^plugins/data/graph-operations/",
@@ -91,18 +76,37 @@ module.exports = {
     ...sdk("translation"),
     netRule("network", "platform/network", "(dns|http|https|net)"),
     netRule("webhooks", "interface/webhooks", "crypto"),
-    platformOperations("operations"),
-    platformOperations("workspace", "(fs|path)"),
-    platformOperations("marketplace", "(fs|path|url)"),
-    b(
-      "plugin-fill-boundary",
-      "^plugins/platform/fill/",
-      `^(${own("plugins/platform/fill")}|${API}|packages/contracts/(fill|operations)/src/index\\.ts$)`,
+    contractBoundary(
+      "fill-sandbox-boundary",
+      "plugins/platform/fill-sandbox",
+      "(fill|source)",
+      "|(?:node:)?(path|child_process)$",
     ),
+    platformOperations("operations"),
+    platformOperations("workspace", "|(?:node:)?(fs|path)$"),
+    platformOperations("marketplace", "|(?:node:)?(fs|path|url)$"),
+    contractBoundary(
+      "plugin-source-git-boundary",
+      "plugins/source/git",
+      "source",
+      "|(?:node:)?(child_process|crypto|path)$",
+    ),
+    contractBoundary(
+      "plugin-source-worktree-boundary",
+      "plugins/source/worktree",
+      "source",
+      "|(?:node:)?(fs|crypto|path)$",
+    ),
+    contractBoundary("plugin-fill-boundary", "plugins/platform/fill", "(fill|operations|source)"),
     b(
       "plugin-fill-extractor-boundary",
       "^plugins/fill/([^/]+)/",
-      `^(${own("plugins/fill/$1")}|${API}|packages/contracts/fill/src/index\\.ts$|(?:node:)?(fs|path|crypto|child_process)$|${fillAgentOp})`,
+      `^(${own("plugins/fill/$1")}|${API}|packages/contracts/(fill|source)/src/index\\.ts$|(?:node:)?crypto$|${fillAgentOp})`,
+    ),
+    err(
+      "fill-digest-modules-only",
+      { path: "^plugins/fill/", pathNot: "^plugins/fill/(repo/src/git|db-schema/src/files)\\.ts$" },
+      { path: "^(?:node:)?crypto$" },
     ),
     err("fill-operations-agent-only", { path: "^plugins/fill/(?!agent/)" }, { path: fillAgentOp }),
     b(
@@ -115,7 +119,7 @@ module.exports = {
       "^plugins/entity/([^/]+)/",
       `^(${own("plugins/entity/$1")}|${API}|packages/entity-runtime/src/index\\.ts$|packages/contracts/(graph|operations|i18n)/src/index\\.ts$)`,
     ),
-    b("plugin-mcp-boundary", "^plugins/interface/mcp/", `^(${own("plugins/interface/mcp")}|${API}|${fillAgentOp})`),
+    contractBoundary("plugin-mcp-boundary", "plugins/interface/mcp", "operations"),
     b(
       "plugin-preset-boundary",
       "^plugins/preset/([^/]+)/",
@@ -145,22 +149,18 @@ module.exports = {
       "^plugins/renderer/mermaid/",
       `^(${own("plugins/renderer/mermaid")}|${API}|packages/contracts/(renderer|ui)/src/index\\.ts$|${NM}(@happy-dom/global-registrator|dompurify|mermaid)($|/))`,
     ),
-    ...[
-      ["likec4", `${NM}likec4($|/)`],
-      ["archify", "(?:node:)?(fs|path|os|child_process|url)$"],
-      ["registry", ""],
-    ].map(([n, x]) =>
-      b(
-        `plugin-${n === "registry" ? "renderer-registry" : n}-boundary`,
-        `^plugins/renderer/${n}/`,
-        `^(${own(`plugins/renderer/${n}`)}|${API}|packages/contracts/renderer/src/index\\.ts$${x ? `|${x}` : ""})`,
-      ),
+    contractBoundary("plugin-likec4-boundary", "plugins/renderer/likec4", "renderer", `|${NM}likec4($|/)`),
+    b(
+      "plugin-archify-boundary",
+      "^plugins/renderer/archify/",
+      `^(${own("plugins/renderer/archify")}|${API}|packages/contracts/renderer/src/index\\.ts$|(?:node:)?(fs|path|os|child_process|url)$)`,
     ),
-    err("app-fs-telemetry-only", { path: APP, pathNot: `${APP}src/telemetry\\.ts$` }, { path: "^(?:node:)?fs$" }),
+    contractBoundary("plugin-renderer-registry-boundary", "plugins/renderer/registry", "renderer"),
+    err("app-fs-telemetry-only", { path: APP, pathNot: `${APP}src/telemetry\\.ts$` }, { path: FS }),
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|telemetry|translation|network)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|page-tabs|disclosure|dialog|skeleton|definition-list|diagram-frame)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/(renderer|source|fill)/src/index\\.ts$|plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|fill-sandbox|telemetry|translation|network)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|page-tabs|disclosure|dialog|skeleton|definition-list|diagram-frame)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(

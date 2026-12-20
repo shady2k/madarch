@@ -22,7 +22,7 @@ export function createFillDbSchema(options: FillDbSchemaOptions): Plugin {
     reads: Object.freeze([kinds.repository, kinds.file]),
     run(input, ctx) {
       ctx.signal.throwIfAborted();
-      const repo = readSchemaRepo(input.source, ctx.signal);
+      const repo = readSchemaRepo(ctx.snapshot, ctx.signal);
       const now = input.verifiedAt ?? ctx.now();
       return Promise.resolve(buildSchemaBatch(repo, kinds, relations, input.validFrom ?? now, now));
     },

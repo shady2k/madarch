@@ -19,7 +19,7 @@ export function createFillMarkdown(options: FillMarkdownOptions): Plugin {
     produces: Object.freeze([kinds.document, kinds.adr, kinds.term]),
     run(input, ctx) {
       ctx.signal.throwIfAborted();
-      const repo = readMarkdownRepo(input.source, ctx.signal);
+      const repo = readMarkdownRepo(ctx.snapshot, ctx.signal);
       const now = input.verifiedAt ?? ctx.now();
       return Promise.resolve(buildMarkdownBatch(repo, kinds, input.validFrom ?? now, now));
     },

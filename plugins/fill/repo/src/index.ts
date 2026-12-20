@@ -2,7 +2,7 @@ import type { FillProducer } from "@madarch/contract-fill";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildRepoBatch } from "./builder.ts";
 import type { RepoKinds, RepoRelations } from "./code.ts";
-import { readRepoMeta } from "./git.ts";
+import { repoMeta } from "./git.ts";
 export const fillRepo: ServiceToken<FillProducer> = { name: "fill.producer.repo", version: "1.0.0" };
 interface FillRepoOptions {
   readonly kinds: RepoKinds;
@@ -21,11 +21,9 @@ export function createFillRepo(options: FillRepoOptions): Plugin {
     produces: Object.freeze([kinds.repository, kinds.directory, kinds.file, kinds.module, kinds.symbol, kinds.person]),
     run(input, ctx) {
       ctx.signal.throwIfAborted();
-      const meta = readRepoMeta(input.source, maxCommits);
+      const meta = repoMeta(ctx.snapshot, maxCommits);
       const now = input.verifiedAt ?? ctx.now();
-      return Promise.resolve(
-        buildRepoBatch(meta, kinds, relations, input.validFrom ?? now, now, input.source.revision, ctx.signal),
-      );
+      return Promise.resolve(buildRepoBatch(meta, kinds, relations, input.validFrom ?? now, now, ctx.signal));
     },
   };
   Object.freeze(producer);

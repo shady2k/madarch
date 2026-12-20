@@ -1,3 +1,4 @@
+import { failedFill } from "./fill-outcome.ts";
 import { Command, CommanderError } from "commander";
 import type { ExtensionPoint, Logger, Plugin, ServiceToken } from "@madarch/plugin-api";
 import { operations, type Operations } from "@madarch/contract-operations";
@@ -83,14 +84,11 @@ function handleStatus(runtime: CliRuntime): CliResult {
   logEvent(runtime.observability, "cli.status", { live: state.live, ready: state.ready, cleanupFailures });
   return ok({ live: state.live, ready: state.ready, metrics: { [CLEANUP_FAILURE_METRIC]: cleanupFailures } });
 }
-function handleDescribe(name: string, ops: Operations): CliResult {
-  const info = ops.describe(name);
-  return info ? ok(info) : fail("Operation not found");
-}
 async function handleInvoke(name: string, rawJson: string, ops: Operations, signal?: AbortSignal): Promise<CliResult> {
   const parsed = parseJsonInput(rawJson);
   if (!parsed.ok) return fail(parsed.error);
-  return ok(await ops.invoke(name, parsed.value, signal));
+  const output = await ops.invoke(name, parsed.value, signal);
+  return name === "fill.run" && failedFill(output) ? { exitCode: 1, output } : ok(output);
 }
 function configureIo(program: Command, sink: ParseSink): Command {
   const writeOut = (chunk: string) => (sink.out += chunk);
@@ -129,7 +127,8 @@ function buildProgram(runtime: CliRuntime, sink: ParseSink, signal?: AbortSignal
     .description("Show public metadata for one operation")
     .argument("<operation>", "Operation name from list")
     .action((name: string) => {
-      sink.result = handleDescribe(name, requireOps(runtime));
+      const info = requireOps(runtime).describe(name);
+      sink.result = info ? ok(info) : fail("Operation not found");
     });
   program
     .command("invoke")
