@@ -79,8 +79,9 @@ async function handleToolCall(
   }
 }
 
-function createSession(s: SessionIn) {
-  const task = buildAgentTask(buildInventory(s.observed, s.schemas), s.contentLanguage, s.toolDescs);
+async function createSession(s: SessionIn) {
+  const observed = await s.readTool("graph.schema", {}, s.signal);
+  const task = buildAgentTask(buildInventory(observed, s.schemas), s.contentLanguage, s.toolDescs);
   const [intents, problems] = [[] as FillIntent[], [] as FillProblem[]];
   return {
     task,

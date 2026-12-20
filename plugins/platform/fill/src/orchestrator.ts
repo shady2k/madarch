@@ -7,6 +7,8 @@ const pSig = (b: AbortSignal, ms?: number) => (ms !== undefined && Number.isFini
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const resolveOut = (u: boolean, w: number, c: boolean): F.FillOutcome => (u ? "unknown" : w > 0 ? "committed" : c ? "rolled_back" : "committed");
 const isAborted = (sig: AbortSignal): boolean => sig.aborted;
+const isAbortedErr = (err: unknown, sig: AbortSignal): boolean =>
+  isAborted(sig) || (err instanceof Error && "code" in err && (err.code === "cancelled" || err.code === "access_revoked"));
 async function runLoop<T>(s: RunState, t: WriteTracker, items: readonly T[], fn: (st: RunState, tr: WriteTracker, i: T) => Promise<void>) {
   for (const i of items) {
     if (s.signal.aborted) {
@@ -60,8 +62,7 @@ async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: str
     if ("createSession" in p) return await runAgentFill(rt, st, p, input, req, (b, cs) => execBatch({ ...s, signal: cs }, req, p, b));
     return await execBatch(st, req, p, await p.run({ ...input, requestId: req }, { signal: sig, now: rt.now }));
   } catch (err) {
-    const aborted = sig.aborted || (err instanceof Error && "code" in err && (err.code === "cancelled" || err.code === "access_revoked"));
-    return failOne(p, req, errMsg(err), aborted);
+    return failOne(p, req, errMsg(err), isAbortedErr(err, sig));
   }
 }
 function recRes(acc: { nodes: number; edges: number; sha: string; unknown: boolean; cancelled: boolean }, r: P.ExecResult, rs: F.FillProducerReport[], ps: F.FillProblem[], aborted: boolean) {

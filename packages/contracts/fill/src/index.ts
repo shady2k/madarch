@@ -89,7 +89,6 @@ export type FillAgentParseResult =
   | { readonly ok: true; readonly status: "continue" | "complete" | "partial"; readonly proposals: readonly unknown[] }
   | { readonly ok: false; readonly error: string };
 type AgentSessionIn = {
-  readonly observed: unknown;
   readonly schemas: readonly (readonly [string, string, unknown])[];
   readonly contentLanguage: string;
   readonly toolDescs: Readonly<Record<string, string>>;
@@ -97,6 +96,7 @@ type AgentSessionIn = {
   readonly allowedKinds: ReadonlySet<string>;
   readonly now: () => string;
   readonly readTool: (name: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
+  readonly signal: AbortSignal;
 };
 type AgentSessionOut = {
   readonly task: FillAgentTask;
@@ -109,7 +109,7 @@ type AgentSessionOut = {
 };
 export interface FillAgentProducer extends Omit<FillProducer, "mode" | "run"> {
   readonly mode: "agent";
-  createSession(input: AgentSessionIn): AgentSessionOut;
+  createSession(input: AgentSessionIn): Promise<AgentSessionOut>;
 }
 export interface FillProducerDescriptor extends Omit<FillProducer, "run"> {
   readonly availableKinds: readonly string[];
