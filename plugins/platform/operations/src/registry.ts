@@ -108,11 +108,9 @@ export function buildTable(bindings: readonly ProviderBinding[], resolve: Resolv
   }
   return table;
 }
-const OUT = new Set<string>(["rolled_back", "committed", "unknown"]);
-const readOut = (r: unknown): "rolled_back" | "committed" | "unknown" | undefined => {
-  const ok = typeof r === "object" && r !== null && !Array.isArray(r) && Object.hasOwn(r, "outcome");
-  const o = ok ? (r as Record<string, unknown>).outcome : undefined;
-  return typeof o === "string" && OUT.has(o) ? (o as "rolled_back" | "committed" | "unknown") : undefined;
+const readOut = (r: unknown) => {
+  const o = r && typeof r === "object" && Object.hasOwn(r, "outcome") ? (r as { outcome: unknown }).outcome : undefined;
+  return o === "committed" || o === "rolled_back" || o === "unknown" ? o : undefined;
 };
 function explicitUnchanged(result: unknown): boolean | undefined {
   const value = (result as { value?: unknown }).value;
@@ -120,6 +118,10 @@ function explicitUnchanged(result: unknown): boolean | undefined {
   const flag = (value as { unchanged: unknown }).unchanged;
   return typeof flag === "boolean" ? flag : undefined;
 }
+const cancelledReceipt = (outcome: "committed" | "rolled_back", result: unknown) => {
+  const flag = outcome === "committed" ? explicitUnchanged(result) : undefined;
+  return Object.freeze(flag === undefined ? { outcome } : { outcome, unchanged: flag });
+};
 export function settleWrite(result: unknown, verify: () => void, callerSignal?: AbortSignal): unknown {
   const outcome = readOut(result);
   if (outcome === "unknown") return Object.freeze({ outcome: "unknown" as const });
@@ -131,6 +133,5 @@ export function settleWrite(result: unknown, verify: () => void, callerSignal?: 
   }
   if (!callerSignal?.aborted) return result;
   if (outcome === undefined) throw new Error("Aborted");
-  const unchanged = outcome === "committed" ? explicitUnchanged(result) : undefined;
-  return Object.freeze(unchanged === undefined ? { outcome } : { outcome, unchanged });
+  return cancelledReceipt(outcome, result);
 }

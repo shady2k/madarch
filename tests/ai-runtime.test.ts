@@ -15,7 +15,6 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createAiPlatform } from "../plugins/platform/ai/src/index.ts";
 import { createMemoryAiStorage } from "../plugins/storage/ai/src/index.ts";
-
 function makeMutableHost(perms: readonly string[] = ["ai.use"], workspaceId = "ws-1") {
   let state = {
     principal: { id: "alice" },
@@ -57,7 +56,6 @@ function driverPlugin(
     },
   };
 }
-
 function standaloneAiKernel(
   host: ReturnType<typeof makeMutableHost>,
   policies: readonly AiPolicy[],
@@ -77,7 +75,6 @@ function standaloneAiKernel(
     },
   });
 }
-
 const BUDGET = { maxTurns: 4, maxTokens: 100, timeoutMs: 2000 };
 const sig = () => new AbortController().signal;
 const openReq = (ai: Ai, requestId: string) =>
@@ -96,10 +93,8 @@ const probeRemaining = async (store: AiStore, requestId: string, limitTokens = 1
       sig(),
     )
   ).remainingTokens;
-
 const isErr = (code: AiError["code"]) => (e: unknown) => e instanceof AiError && e.code === code;
 const textIn = (text: string) => ({ kind: "text" as const, text });
-
 void test("AI works without graph, stays disabled on cold start, and rejects foreign token", async () => {
   const host = makeMutableHost();
   const cold = standaloneAiKernel(host, [], () => Promise.reject(new Error("must not call")));
@@ -128,13 +123,11 @@ void test("AI works without graph, stays disabled on cold start, and rejects for
     await active.stop();
   }
 });
-
 type Mode = "parallel" | "unknown" | "overspend" | "cancel-usage" | "revoke-post" | "parse-err";
-
-async function checkBudgetCases(ai: Ai, store: AiStore, release: () => void, setMode: (m: Mode) => void) {
+async function checkBudgetCases(ai: Ai, store: AiStore, release: (v: undefined) => void, setMode: (m: Mode) => void) {
   const [s1, s2] = [await openReq(ai, "shared-req"), await openReq(ai, "shared-req")];
   const [p1, p2] = [s1.turn({ kind: "text", text: "1" }, sig()), s2.turn({ kind: "text", text: "2" }, sig())];
-  release();
+  release(undefined);
   const settled = await Promise.allSettled([p1, p2]);
   assert.deepEqual(
     [settled.filter((r) => r.status === "fulfilled").length, settled.filter((r) => r.status === "rejected").length],
@@ -153,16 +146,17 @@ async function checkBudgetCases(ai: Ai, store: AiStore, release: () => void, set
   assert.equal(await probeRemaining(store, "over-req", 200), 50);
   await so.close();
 }
-
 async function checkSettleCases(
   ai: Ai,
   store: AiStore,
   host: ReturnType<typeof makeMutableHost>,
   setMode: (m: Mode) => void,
+  entered: Promise<void>,
 ) {
   setMode("cancel-usage");
   const sc = await openReq(ai, "cancel-req");
   const pending = sc.turn(textIn("1"), sig());
+  await entered;
   host.update({ permissions: [] });
   await assert.rejects(() => pending, isErr("cancelled"));
   assert.equal(await probeRemaining(store, "cancel-req"), 97);
@@ -184,8 +178,12 @@ async function checkSettleCases(
   await assert.rejects(() => sp.turn(textIn("2"), sig()), isErr("provider_error"));
   await sp.close();
 }
-
-function makeTurnHandler(host: ReturnType<typeof makeMutableHost>, gate: Promise<void>, getMode: () => Mode) {
+function makeTurnHandler(
+  host: ReturnType<typeof makeMutableHost>,
+  gate: Promise<void>,
+  getMode: () => Mode,
+  entered: (v: undefined) => void,
+) {
   return async (_max: number, s: AbortSignal): Promise<AiTurnResult> => {
     const mode = getMode();
     if (mode === "parallel")
@@ -200,6 +198,7 @@ function makeTurnHandler(host: ReturnType<typeof makeMutableHost>, gate: Promise
     if (mode === "parse-err") {
       throw new AiError("provider_error", "Invalid tool call arguments JSON", { kind: "reported", totalTokens: 15 });
     }
+    entered(undefined);
     if (s.aborted) throw new AiError("cancelled", "aborted", { kind: "reported", totalTokens: 3 });
     return await new Promise<AiTurnResult>((_, reject) => {
       s.addEventListener("abort", () => {
@@ -208,19 +207,15 @@ function makeTurnHandler(host: ReturnType<typeof makeMutableHost>, gate: Promise
     });
   };
 }
-
 void test("parallel spend, unknown usage, overspend, cancel/revoke settlement, and indexed memory store", async () => {
   const host = makeMutableHost();
-  const policy: AiPolicy = { workspaceId: "ws-1", enabled: true, profileId: "p1", driverId: "mock" };
-  let release!: () => void;
-  const gate = new Promise<void>((r) => {
-    release = r;
-  });
+  const { promise: gate, resolve: resolveGate } = Promise.withResolvers<undefined>();
+  const entered = Promise.withResolvers<undefined>();
   let mode: Mode = "parallel";
   const k = standaloneAiKernel(
     host,
-    [policy],
-    makeTurnHandler(host, gate, () => mode),
+    [{ workspaceId: "ws-1", enabled: true, profileId: "p1", driverId: "mock" }],
+    makeTurnHandler(host, gate, () => mode, entered.resolve),
   );
   await k.start();
   try {
@@ -229,8 +224,8 @@ void test("parallel spend, unknown usage, overspend, cancel/revoke settlement, a
     };
     await k.use(aiStore, (store) =>
       k.use(aiFor("consumer-a"), async (ai) => {
-        await checkBudgetCases(ai, store, release, setMode);
-        await checkSettleCases(ai, store, host, setMode);
+        await checkBudgetCases(ai, store, resolveGate, setMode);
+        await checkSettleCases(ai, store, host, setMode, entered.promise);
       }),
     );
   } finally {

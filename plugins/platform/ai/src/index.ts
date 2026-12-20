@@ -8,7 +8,6 @@ interface AiPlatformOptions {
   readonly consumers: readonly string[];
   readonly driverIds?: readonly string[];
 }
-
 export function createAiPlatform(options: AiPlatformOptions): Plugin {
   const driverIds = options.driverIds ?? [];
   const consumerTokens = options.consumers.map((id) => ({ id, token: aiFor(id) }));

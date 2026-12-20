@@ -4,7 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { type Operations } from "../packages/contracts/operations/src/index.ts";
-import { withMdFixture, type MockTurnFn } from "./fill-agent-fixture.ts";
+import { type MockTurnFn } from "./fill-agent-fixture.ts";
+import { withMdFixture } from "./fill-agent-harness.ts";
 
 type Inv = { kinds: { kind: string; schema: { prefix?: string } }[] };
 type Report = { value: { status: string; producers: { nodes: number }[]; problems: { message: string }[] } };
@@ -131,7 +132,7 @@ function mixedProposals(rk: string, id: string) {
 const okTurn = (text: string) =>
   Promise.resolve({ output: { kind: "text" as const, text }, usage: { kind: "reported" as const, totalTokens: 1 } });
 
-function malformedRunner(onErr: (msg: string) => void): MockTurnFn {
+function malformedRunner(): MockTurnFn {
   let step = 0;
   let inv: Inv = { kinds: [] };
   return ({ input }) => {
@@ -154,29 +155,20 @@ function malformedRunner(onErr: (msg: string) => void): MockTurnFn {
         usage: { kind: "reported", totalTokens: 1 },
       });
     }
-    if (input.kind === "toolResult" && typeof (input.value as { error?: unknown }).error === "string") {
-      onErr((input.value as { error: string }).error);
-    }
-    return okTurn(JSON.stringify({ status: "complete", proposals: [] }));
+    throw new Error("Invalid tool input must end the agent session");
   };
 }
 
-void test("agent drops malformed proposals and returns read validation errors in toolResult", async () => {
-  let seenErr = "";
-  await withMdFixture(
-    malformedRunner((e) => {
-      seenErr = e;
-    }),
-    async (ops, dir) => {
-      const rep = (await ops.invoke("fill.run", {
-        source: { kind: "git-repo", path: dir },
-        producers: ["repo", "markdown", "agent"],
-        budget: { maxTurns: 5 },
-      })) as Report;
-      assert.deepEqual([rep.value.status, rep.value.producers.at(-1)?.nodes], ["partial", 1]);
-      assert.ok(seenErr.length > 0 && rep.value.problems.some((p) => p.message.startsWith("Agent graph read failed:")));
-    },
-  );
+void test("an invalid graph tool input ends the agent session without writing buffered proposals", async () => {
+  await withMdFixture(malformedRunner(), async (ops, dir) => {
+    const rep = (await ops.invoke("fill.run", {
+      source: { kind: "git-repo", path: dir },
+      producers: ["repo", "markdown", "agent"],
+      budget: { maxTurns: 5 },
+    })) as Report;
+    assert.deepEqual([rep.value.status, rep.value.producers.at(-1)?.nodes], ["partial", 0]);
+    assert.ok(rep.value.problems.some((p) => p.message === "Fill producer or write failed"));
+  });
 });
 
 type IdOut = { value: { entity: { id: string } } };

@@ -9,11 +9,9 @@ export interface OpenAiTokenBound {
   readonly perToolOverhead: number;
   readonly requestOverhead: number;
 }
-
 const VALID_FN_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 const isNonNegInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const utf8Bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v), "utf8");
-
 export function validateTokenBound(b: OpenAiTokenBound | undefined, id: string): OpenAiTokenBound | undefined {
   if (!b) return undefined;
   const raw = b as unknown as Readonly<Record<string, unknown>>;
@@ -22,18 +20,14 @@ export function validateTokenBound(b: OpenAiTokenBound | undefined, id: string):
     throw new Error(`Invalid tokenBound for profile: ${id}`);
   return Object.freeze({ ...b });
 }
-
-export function upperBoundInputTokens(
-  messages: readonly ChatCompletionMessageParam[],
-  tools: readonly ChatCompletionTool[],
-  b: OpenAiTokenBound,
-): number {
+type Messages = readonly ChatCompletionMessageParam[];
+type Tools = readonly ChatCompletionTool[];
+export function upperBoundInputTokens(messages: Messages, tools: Tools, b: OpenAiTokenBound): number {
   let total = b.requestOverhead + b.maxServerPrefixTokens;
   for (const m of messages) total += utf8Bytes(m) + b.perMessageOverhead;
   for (const t of tools) total += utf8Bytes(t) + b.perToolOverhead;
   return total;
 }
-
 function encodeToolName(name: string, used: ReadonlySet<string>): string {
   const base = name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "tool";
   if (VALID_FN_NAME.test(base) && !used.has(base)) return base;
@@ -44,7 +38,6 @@ function encodeToolName(name: string, used: ReadonlySet<string>): string {
   }
   throw new AiError("provider_error", `Cannot encode tool name: ${name}`);
 }
-
 export function compileTools(tools: readonly AiTool[]) {
   const [used, toInternal, toolDefs] = [new Set<string>(), new Map<string, string>(), [] as ChatCompletionTool[]];
   for (const t of tools) {

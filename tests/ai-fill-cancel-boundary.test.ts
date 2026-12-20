@@ -34,7 +34,11 @@ const waitAbort = (sig: AbortSignal): Promise<void> =>
         );
       });
 
-const wrapServiceAfterCommit = (plugin: Plugin, afterCommit: (sig: AbortSignal) => Promise<void>): Plugin => ({
+const wrapServiceAfterCommit = (
+  plugin: Plugin,
+  afterCommit: (sig: AbortSignal) => Promise<void>,
+  mode?: ReceiptCase,
+): Plugin => ({
   ...plugin,
   setup: (ctx) =>
     plugin.setup({
@@ -50,7 +54,7 @@ const wrapServiceAfterCommit = (plugin: Plugin, afterCommit: (sig: AbortSignal) 
                 handler: async (input: unknown, c: OperationContext) => {
                   const res = await op.handler(input, c);
                   await afterCommit(c.signal);
-                  return res;
+                  return mode === "unknown" ? { outcome: "unknown", value: { unchanged: false } } : res;
                 },
               },
         );
@@ -77,6 +81,14 @@ async function runLastWriteBoundary(ops: Operations, dir: string, setDocId: (id:
   );
   assert.ok(res.value.problems.some((p) => p.message.includes("Cancelled after partial writes")));
   assert.equal(((await ops.invoke("service.list", {})) as { items: unknown[] }).items.length, 1);
+  const repeat = (await ops.invoke("fill.run", {
+    source: { kind: "git-repo", path: dir },
+    producers: ["agent"],
+    budget: { timeoutMs: 300 },
+  })) as FillRes;
+  assert.equal(repeat.value?.nodesWritten, 0);
+  assert.equal(repeat.outcome, "rolled_back");
+  assert.doesNotMatch(JSON.stringify(repeat), /private close detail/);
 }
 
 function buildServiceProposal(promptText: string, docId: string): string {
@@ -108,6 +120,7 @@ void test("AI deadline expiring after last confirmed upsert preserves write coun
       });
     },
     {
+      close: () => Promise.reject(new Error("private close detail")),
       wrapService: (p) =>
         wrapServiceAfterCommit(p, async (sig) => {
           held = true;
@@ -128,3 +141,53 @@ void test("AI deadline expiring after last confirmed upsert preserves write coun
     fx.cleanup();
   }
 });
+
+type ReceiptCase = "caller" | "repeat" | "permissions" | "workspace" | "provider" | "generation" | "unknown";
+const receiptFixture = (mode: ReceiptCase, enabled: () => boolean, barrier: () => Promise<void>) =>
+  makeKWithHost(() => Promise.reject(new Error("unexpected model call")), {
+    providerAvailability: (owner) => owner !== "service" || enabled(),
+    wrapService: (p) => wrapServiceAfterCommit(p, barrier, mode),
+  });
+const expectedFor = (mode: ReceiptCase) =>
+  mode === "caller" || mode === "repeat"
+    ? { outcome: "committed", unchanged: mode === "repeat" }
+    : { outcome: mode === "unknown" ? "unknown" : "committed" };
+for (const mode of ["caller", "repeat", "permissions", "workspace", "provider", "generation", "unknown"] as const) {
+  void test(`operation owner receipt after handler: ${mode}`, async () => {
+    const ac = new AbortController();
+    const held = Promise.withResolvers<undefined>();
+    const arrived = Promise.withResolvers<undefined>();
+    let enabled = true;
+    let armed = false;
+    const { kernel, host } = receiptFixture(
+      mode,
+      () => enabled,
+      async () => {
+        if (!armed) return;
+        arrived.resolve(undefined);
+        await held.promise;
+      },
+    );
+    await kernel.start();
+    try {
+      const { pending } = await kernel.use(operations, async (ops) => {
+        const write = (req: string, signal?: AbortSignal) =>
+          ops.invoke("service.upsert", { name: "Receipt service", requestId: req }, signal);
+        if (mode === "repeat") await write("initial");
+        armed = true;
+        return { pending: write("second", ac.signal) };
+      });
+      await arrived.promise;
+      if (mode === "permissions") host.update({ permissions: [] });
+      if (mode === "workspace") host.update({ workspaceId: "other" });
+      if (mode === "provider") enabled = false;
+      if (mode === "generation") await kernel.stop();
+      ac.abort();
+      held.resolve(undefined);
+      assert.deepEqual(await pending, expectedFor(mode));
+    } finally {
+      held.resolve(undefined);
+      await kernel.stop();
+    }
+  });
+}

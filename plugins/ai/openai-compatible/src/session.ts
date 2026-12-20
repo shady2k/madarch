@@ -15,7 +15,7 @@ interface SessionConfig {
   readonly baseURL: string;
   readonly model: string;
   readonly apiKey: string;
-  readonly tokenBound?: OpenAiTokenBound;
+  readonly tokenBound: OpenAiTokenBound | undefined;
   readonly fetch?: typeof fetch;
   readonly instructions: string;
   readonly tools: readonly AiTool[];
@@ -37,36 +37,51 @@ function parseUsage(raw: ChatCompletion["usage"] | undefined): AiUsage {
     ...(outputTokens !== undefined ? { outputTokens } : {}),
   };
 }
-
 function parseToolArgs(raw: unknown): unknown {
   if (typeof raw !== "string" || !raw.trim()) throw new Error("Invalid tool arguments");
   const args: unknown = JSON.parse(raw);
   if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Expected tool argument object");
   return args;
 }
-function parseCall(call: NonNullable<ChatCompletion["choices"][number]["message"]["tool_calls"]>[number], names: ReadonlyMap<string, string>) {
-  if (call?.type !== "function" || typeof call.id !== "string" || !call.id.trim()) throw new Error("Invalid tool call");
-  const name = names.get(call.function?.name);
+function parseCall(call: ChatCompletionToolCall, names: ReadonlyMap<string, string>) {
+  if (call.type !== "function" || typeof call.id !== "string" || !call.id.trim()) throw new Error("Invalid tool call");
+  const name = names.get(call.function.name);
   if (!name) throw new Error("Undeclared tool call");
-  return { kind: "toolCall", callId: call.id, name, input: parseToolArgs(call.function.arguments) } satisfies AiTurnOutput;
+  return {
+    kind: "toolCall",
+    callId: call.id,
+    name,
+    input: parseToolArgs(call.function.arguments),
+  } satisfies AiTurnOutput;
+}
+type ChatCompletionToolCall = NonNullable<ChatCompletion["choices"][number]["message"]["tool_calls"]>[number];
+function onlyCall(raw: unknown): ChatCompletionToolCall | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw) || raw.length > 1) throw new Error("Invalid provider tool calls");
+  if (raw.length === 0) return undefined;
+  const call: unknown = raw[0];
+  if (!call || typeof call !== "object") throw new Error("Invalid provider tool call");
+  return call as ChatCompletionToolCall;
 }
 function parseOutput(completion: ChatCompletion, names: ReadonlyMap<string, string>) {
-  const msg = Array.isArray(completion.choices) && completion.choices.length === 1 ? completion.choices[0]?.message : undefined;
+  const msg =
+    Array.isArray(completion.choices) && completion.choices.length === 1 ? completion.choices[0]?.message : undefined;
   if (!msg) throw new Error("Invalid provider response");
-  const calls = msg.tool_calls;
-  if (calls !== undefined && (!Array.isArray(calls) || calls.length > 1)) throw new Error("Invalid provider tool calls");
-  const call = calls?.[0];
-  if (calls?.length === 1 && call) {
-    return { output: parseCall(call, names), assistant: { role: "assistant" as const, content: null, tool_calls: [call] } };
-  }
-  if (calls?.length || typeof msg.content !== "string") throw new Error("Invalid provider text response");
+  const call = onlyCall(msg.tool_calls);
+  if (call)
+    return {
+      output: parseCall(call, names),
+      assistant: { role: "assistant" as const, content: null, tool_calls: [call] },
+    };
+  if (typeof msg.content !== "string") throw new Error("Invalid provider text response");
   const text = msg.content;
   return { output: { kind: "text" as const, text }, assistant: { role: "assistant" as const, content: text } };
 }
 function toProviderError(err: unknown, signal: AbortSignal, usage: AiUsage): AiError {
   if (signal.aborted) return new AiError("cancelled", "OpenAI-compatible request cancelled", usage);
-  const status = err instanceof OpenAI.APIError ? err.status : undefined;
-  const suffix = status && Number.isInteger(status) && status >= 100 && status <= 599 ? ` (HTTP ${status})` : "";
+  const status: unknown = err instanceof OpenAI.APIError ? err.status : undefined;
+  const http = safeInt(status);
+  const suffix = http && http >= 100 && http <= 599 ? ` (HTTP ${String(http)})` : "";
   return new AiError("provider_error", `OpenAI-compatible request failed${suffix}`, usage);
 }
 type OpenAiState = {
@@ -117,7 +132,6 @@ async function runOpenAiTurn(
     throw toProviderError(err, signal, usage);
   }
 }
-
 export function createOpenAiSession(cfg: SessionConfig): AiProviderSession {
   const client = new OpenAI({
     apiKey: cfg.apiKey,

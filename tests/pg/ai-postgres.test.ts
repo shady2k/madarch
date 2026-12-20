@@ -59,7 +59,12 @@ function makeHost(workspaceId: string) {
   return { current: () => snap, subscribe: () => () => undefined, setWorkspace: () => undefined };
 }
 
-async function runWithAppAi(workspaceId: string, verified: { id: string; model: string; baseURL: string; bound: typeof VERIFIED_BOUND }, env: NodeJS.ProcessEnv, fn: (ai: Ai) => Promise<void>): Promise<void> {
+async function runWithAppAi(
+  workspaceId: string,
+  verified: { id: string; model: string; baseURL: string; bound: typeof VERIFIED_BOUND },
+  env: NodeJS.ProcessEnv,
+  fn: (ai: Ai) => Promise<void>,
+): Promise<void> {
   const wiring = buildAiWiring(makeHost(workspaceId), PG_URL, env, [verified]);
   const kernel = createKernel({
     plugins: [

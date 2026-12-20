@@ -82,6 +82,11 @@ async function resolveRef(
   if (id) s.refToId.set(ref, id);
   return id;
 }
+function receiptChange(receipt: Row, value?: Row) {
+  if (value) return value["unchanged"] !== true;
+  const flag = receipt["unchanged"];
+  return typeof flag === "boolean" ? !flag : undefined;
+}
 function parseRes(raw: unknown) {
   const val = isRec(raw) && isRec(raw["value"]) ? raw["value"] : undefined;
   const receipt = isRec(raw) ? raw : {};
@@ -89,13 +94,16 @@ function parseRes(raw: unknown) {
   return {
     outcome: (out === "committed" || out === "rolled_back" ? out : "unknown") as F.FillOutcome,
     writtenId: val ? idOf(val) : undefined,
-    changed: val ? val["unchanged"] !== true : typeof receipt["unchanged"] === "boolean" ? !receipt["unchanged"] : undefined,
+    changed: receiptChange(receipt, val),
   };
 }
 const recOut = (t: WriteTracker, { outcome, changed }: ReturnType<typeof parseRes>) => {
   if (outcome === "committed" && changed !== undefined) return changed;
-  if (outcome !== "rolled_back") t.hasUnknown = true;
-  else t.cancelled = true;
+  if (outcome === "rolled_back") t.cancelled = true;
+  else {
+    t.hasUnknown = true;
+    note(t, "Write change count could not be confirmed");
+  }
   t.stopped = true;
   return false;
 };
@@ -122,10 +130,8 @@ export async function applyEntity(s: RunState, t: WriteTracker, item: F.FillEnti
   if (recOut(t, res)) t.nodesWritten += 1;
 }
 async function pickLink(s: RunState, i: F.FillRelationIntent) {
-  const sides = [
-    [i.fromKind, "out"],
-    [i.toKind, "in"],
-  ] as const;
+  const out = [i.fromKind, "out"] as const;
+  const sides = [out, [i.toKind, "in"]] as const;
   for (const [k, side] of sides) {
     const pfx = s.catalog.linkable.get(k);
     if (pfx && okRel(await loadSchema(s, pfx), i.relationType, side)) return pfx;

@@ -115,7 +115,16 @@ function isRawAiTokenLiteral(node: ts.ObjectLiteralExpression): string | undefin
   return nameVal && hasVersion ? nameVal : undefined;
 }
 
-const SCHEMA_KEYS = new Set(["parameters", "properties", "required", "additionalProperties", "$schema", "anyOf", "inputSchema", "tools"]);
+const SCHEMA_KEYS = new Set([
+  "parameters",
+  "properties",
+  "required",
+  "additionalProperties",
+  "$schema",
+  "anyOf",
+  "inputSchema",
+  "tools",
+]);
 function checkExtractor(file: string, sf: ts.SourceFile, node: ts.Node, out: Violation[]): void {
   if (!file.startsWith("plugins/fill/agent/")) return;
   if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node)) return;

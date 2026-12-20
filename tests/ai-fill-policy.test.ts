@@ -59,9 +59,7 @@ async function assertDefaultAndLanguage(ops: Operations, dir: string, state: Lan
       state.inst.includes("strictly verbatim"),
   );
   assert.ok(state.inst.includes('"fact"') && state.inst.includes('"citation"') && state.inst.includes('"lineStart"'));
-  assert.deepEqual(state.tools.find((t) => t.name === "graph.text")?.parameters?.required, [
-    "id",
-  ]);
+  assert.deepEqual(state.tools.find((t) => t.name === "graph.text")?.parameters?.required, ["id"]);
 }
 
 void test("default fill spends 0 tokens, reads workspace.update-settings contentLanguage, and passes tool contracts", async () => {

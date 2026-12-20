@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
-import { makeK, makeMdFixture, withMdFixture, type MockTurnFn } from "./fill-agent-fixture.ts";
+import { makeK, makeMdFixture, type MockTurnFn } from "./fill-agent-fixture.ts";
+import { withMdFixture } from "./fill-agent-harness.ts";
 
 type Inv = { kinds: { kind: string; schema: { prefix?: string }; observedCount?: number }[] };
 const parseInv = (text: string) => (JSON.parse(text) as { inventory: Inv }).inventory;

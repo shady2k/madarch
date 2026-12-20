@@ -6,7 +6,6 @@ import { createOpenAiCompatible, DEFAULT_OPENAI_DRIVER_ID } from "../plugins/ai/
 
 const jsonResp = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-
 const toolReply = (name: string, args: string, total = 15) =>
   jsonResp({
     id: "cmpl-1",
@@ -26,7 +25,6 @@ const toolReply = (name: string, args: string, total = 15) =>
     ],
     usage: { prompt_tokens: 10, completion_tokens: total - 10, total_tokens: total },
   });
-
 const textReply = () =>
   jsonResp({
     id: "cmpl-2",
@@ -35,13 +33,11 @@ const textReply = () =>
     model: "qwen4",
     choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "done" } }],
   });
-
 type ToolReq = {
   tools?: {
     function: { name: string; parameters?: { required?: string[]; properties?: Record<string, { type?: string }> } };
   }[];
 };
-
 const VALID_FN_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 const VERIFIED_BOUND = {
   kind: "verified-byte-bound" as const,
@@ -51,7 +47,6 @@ const VERIFIED_BOUND = {
   perToolOverhead: 32,
   requestOverhead: 64,
 };
-
 function argsFromSchema(req: ToolReq): { name: string; args: Record<string, unknown> } {
   const fn = req.tools?.[0]?.function;
   assert.ok(fn?.parameters);
@@ -205,7 +200,13 @@ function makeMalformedFetch(): typeof fetch {
 void test("openai-compatible driver rejects undeclared tool call and malformed responses while preserving usage", async () => {
   const drvToken = aiProvider(DEFAULT_OPENAI_DRIVER_ID);
   const k = createKernel({
-    plugins: [createOpenAiCompatible({ profiles: [LOCAL_PROFILE], verifiedProfiles: [{ ...LOCAL_PROFILE, bound: VERIFIED_BOUND }], fetch: makeMalformedFetch() })],
+    plugins: [
+      createOpenAiCompatible({
+        profiles: [LOCAL_PROFILE],
+        verifiedProfiles: [{ ...LOCAL_PROFILE, bound: VERIFIED_BOUND }],
+        fetch: makeMalformedFetch(),
+      }),
+    ],
     grants: { [`ai.${DEFAULT_OPENAI_DRIVER_ID}`]: { read: [], provide: [drvToken.name] } },
   });
   await k.start();

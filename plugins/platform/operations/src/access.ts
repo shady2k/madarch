@@ -53,16 +53,12 @@ export function verifyAccess(...[host, state, perm, scope, initial, watcherSigna
   if (watcherSignal.aborted || initial.signal.aborted) throw new Error(ERR_NOT_FOUND);
   if (!sameAccess(initial, readAuthorized(host, perm, scope), scope)) throw new Error(ERR_NOT_FOUND);
 }
-export function watch(host: Host, state: GenerationState, perm: string, scope: OperationScope, initial: HostAccess) {
+export function watch(host: Host, scope: OperationScope, initial: HostAccess) {
   const controller = new AbortController();
   const stop = host.subscribe((change) => {
     if (matchesChange(initial, scope, change)) controller.abort(new Error(ERR_NOT_FOUND));
   });
-  try {
-    verifyAccess(host, state, perm, scope, initial, controller.signal);
-  } catch (error) {
-    controller.abort(error);
-  }
+  // Invocation verifies access synchronously after installing the watcher.
   return { signal: controller.signal, stop };
 }
 const isPromiseLike = (v: unknown): v is PromiseLike<unknown> =>

@@ -34,20 +34,20 @@ export function createFill(o: Opts = {}): Plugin {
   const [toks, req, ag] = [o.producerTokens ?? [], o.requiredProducerTokens ?? [], o.agentToken];
   const requires = [operations.name, operationRegistry.name, ...req.map((t) => t.name)];
   if (o.sourceRoot) requires.push(gitSource.name);
+  const optional = toks.map((t) => t.name);
+  if (ag) optional.push(ag.name, AGENT_AI.name);
   return {
-    manifest: {
-      id: "platform.fill",
-      requires,
-      optional: [...toks.map((t) => t.name), ...(ag ? [ag.name, AGENT_AI.name] : [])],
-      provides: [fill.name],
-    },
+    manifest: { id: "platform.fill", requires, optional, provides: [fill.name] },
     setup(ctx) {
       const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
       if (!ops || !reg) throw new Error("Missing operations");
       const [ac, ai] = [new AbortController(), ag ? ctx.get(AGENT_AI) : undefined];
       const now = o.now ?? (() => new Date().toISOString());
-      const rt = { ops, producers: collectProducers(o, ctx), lifecycle: ac.signal, now, ai, readTools: o.readTools ?? [] };
-      const svc = createFillService({ ...rt, lang: o.resolveContentLanguage, resolveSource: sourceResolver(o, ctx) });
+      const producers = collectProducers(o, ctx);
+      const resolveSource = sourceResolver(o, ctx);
+      const lang = o.resolveContentLanguage;
+      const readTools = o.readTools ?? [];
+      const svc = createFillService({ ops, producers, lifecycle: ac.signal, now, ai, readTools, lang, resolveSource });
       const off = reg.register(buildFillProvider(svc, o.sourceRoot), { owner: "fill", prefix: "fill" });
       ctx.effect(() => () => {
         ac.abort(new Error("Fill plugin stopped"));

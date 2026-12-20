@@ -29,7 +29,7 @@ const runS = (sourceRoot?: string): O.OperationSchema => ({
       source: sourceInput(r.source, sourceRoot, cStr, cList),
       ...pick(r, ["producers"], cList),
       ...(b ? { budget: b } : {}),
-      ...pick(r, ["requestId", "validFrom", "verifiedAt", "contentLanguage"], cStr),
+      ...pick(r, ["requestId", "validFrom", "verifiedAt"], cStr),
     };
   },
 });
@@ -43,7 +43,6 @@ const rd = (name: string, description: string, inputSchema: O.OperationSchema, h
     name,
     description,
     permission: "fill.read",
-    mode: "read",
     inputSchema,
     handler: (r, c) => Promise.resolve(h(r, c)),
   });
