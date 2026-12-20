@@ -121,6 +121,7 @@ export function checkExtractorGlobals(
     const source = program.getSourceFile(path.resolve(root, file));
     if (!source || source.isDeclarationFile) continue;
     const visit = (node: ts.Node): void => {
+      if (ts.isTypeNode(node)) return;
       if (ts.isIdentifier(node) && !pureGlobals.has(node.text) && ambientReference(checker, node))
         S.add(out, "io-boundary/global", file, S.lineOf(source, node.getStart(source)), node.text);
       ts.forEachChild(node, visit);

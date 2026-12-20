@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { FillEvidence } from "@madarch/contract-fill";
 import type { SourceCommit, SourceFile, SourceSnapshot } from "@madarch/contract-source";
 
-export const sha256Hex = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
+export const sha256Hex = (value: string): string => createHash("sha256").update(value).digest("hex");
 export function makeEvidence(
   source: string,
   relPath: string,
