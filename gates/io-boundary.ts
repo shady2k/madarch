@@ -1,0 +1,67 @@
+import ts from "typescript";
+import * as S from "./scan.ts";
+
+function isWorkerEntry(sf: ts.SourceFile, node: ts.CallExpression): boolean {
+  const [arg] = node.arguments;
+  return (
+    sf.fileName === "apps/madarch/src/fill-worker.ts" &&
+    node.arguments.length === 1 &&
+    arg !== undefined &&
+    ts.isStringLiteral(arg) &&
+    arg.text === "./fill-worker-handler.ts"
+  );
+}
+
+export function checkDynamic(sf: ts.SourceFile, out: S.Violation[]): void {
+  const visit = (n: ts.Node): void => {
+    const dyn = ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && !isWorkerEntry(sf, n);
+    const req = ts.isIdentifier(n) && n.text === "require";
+    const importEquals = ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference);
+    if (dyn || req || importEquals)
+      S.add(out, "G1/no-dynamic-import", sf.fileName, S.lineOf(sf, n.getStart(sf)), "Dynamic");
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+}
+
+const ambientIo = new Set([
+  "Bun",
+  "Deno",
+  "process",
+  "global",
+  "globalThis",
+  "fetch",
+  "XMLHttpRequest",
+  "WebSocket",
+  "EventSource",
+  "Worker",
+  "SharedWorker",
+  "eval",
+  "Function",
+  "AsyncFunction",
+]);
+
+function cryptoImport(node: ts.ImportDeclaration): boolean {
+  const clause = node.importClause;
+  if (!clause || clause.name) return false;
+  const bindings = clause.namedBindings;
+  if (!bindings || !ts.isNamedImports(bindings) || bindings.elements.length !== 1) return false;
+  const [binding] = bindings.elements;
+  return binding !== undefined && binding.name.text === "createHash" && !binding.propertyName;
+}
+function referencesCrypto(node: ts.Node): node is ts.ImportDeclaration | ts.ExportDeclaration {
+  if (!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) return false;
+  const spec = node.moduleSpecifier;
+  return spec !== undefined && ts.isStringLiteralLike(spec) && spec.text === "node:crypto";
+}
+export function checkExtractorIo(sf: ts.SourceFile, out: S.Violation[]): void {
+  if (!/^plugins\/fill\/(repo|markdown|db-schema)\//.test(sf.fileName)) return;
+  function visit(node: ts.Node): void {
+    if (ts.isIdentifier(node) && ambientIo.has(node.text))
+      S.add(out, "io-boundary/ambient", sf.fileName, S.lineOf(sf, node.getStart(sf)), node.text);
+    if (referencesCrypto(node) && (!ts.isImportDeclaration(node) || !cryptoImport(node)))
+      S.add(out, "io-boundary/import", sf.fileName, S.lineOf(sf, node.getStart(sf)), "Only createHash may be imported");
+    ts.forEachChild(node, visit);
+  }
+  visit(sf);
+}

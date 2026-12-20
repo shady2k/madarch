@@ -1,3 +1,4 @@
+import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import { createFillAgent, fillAgent, type AgentRunner } from "../plugins/fill/agent/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
 import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
@@ -100,6 +101,7 @@ const grantsOf = (act: (typeof ENT | typeof SEMANTIC)[number][], agent: boolean)
 });
 const fillOrchestrator = (now: () => string) =>
   createFill({
+    resolveSource: resolveFixtureSource,
     producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
     requiredProducerTokens: [fillAgent],
     now,

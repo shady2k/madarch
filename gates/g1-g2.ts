@@ -3,7 +3,8 @@ import path from "node:path";
 import ts from "typescript";
 import { checkAppsBoundary } from "./apps-boundary.ts";
 import { NODE_BUILTINS, NODE_BUILTIN_DIRS } from "./entity-policy.ts";
-import { isFillBuiltinAllowed } from "./fill-policy.ts";
+import { isFillDigestBuiltin, isSandboxBuiltinAllowed, isSourceBuiltinAllowed } from "./fill-policy.ts";
+import { checkDynamic, checkExtractorIo } from "./io-boundary.ts";
 import * as P from "./policy.ts";
 import type { PackagePolicy } from "./policy.ts";
 import * as S from "./scan.ts";
@@ -21,15 +22,6 @@ const DAG: Record<string, ReadonlySet<string>> = {
   "health.ts": set(""),
   "observability.ts": set(""),
 };
-function checkDynamic(sf: ts.SourceFile, out: S.Violation[]): void {
-  const visit = (n: ts.Node): void => {
-    const dyn = ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword;
-    const req = ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "require";
-    if (dyn || req) S.add(out, "G1/no-dynamic-import", sf.fileName, S.lineOf(sf, n.getStart(sf)), "Dynamic");
-    ts.forEachChild(n, visit);
-  };
-  visit(sf);
-}
 function kernelTarget(spec: string, res: string | null): string | null {
   if (res?.startsWith("packages/kernel/src/")) return path.basename(res);
   return spec.startsWith(".") || spec.startsWith("@madarch/kernel")
@@ -50,8 +42,10 @@ function externalPkg(spec: string, res: string | null): string {
 const isAllowedNodeBuiltin = (pol: PackagePolicy, f: string, spec: string): boolean =>
   (spec === "node:async_hooks" && f === "packages/kernel/src/tracing.ts") ||
   (NODE_BUILTIN_DIRS.has(pol.dir) && NODE_BUILTINS.has(spec) && (pol.dir !== "apps/madarch" || spec !== "node:fs"));
+const isTrustedBuiltin = (file: string, spec: string): boolean =>
+  isFillDigestBuiltin(file, spec) || isSourceBuiltinAllowed(file, spec) || isSandboxBuiltinAllowed(file, spec);
 function checkExternal(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, res: string | null, ln: number): void {
-  if (isAllowedNodeBuiltin(pol, f, spec) || isFillBuiltinAllowed(pol.dir, spec)) return;
+  if (isAllowedNodeBuiltin(pol, f, spec) || isTrustedBuiltin(f, spec)) return;
   if (P.isSdkOrContract(pol.dir) && `${spec} ${res ?? ""}`.includes("cordis")) {
     S.add(ctx.out, "G2/no-cordis-leak", f, ln, "cordis");
     return;
@@ -142,6 +136,7 @@ function checkStatements(ctx: Ctx, f: string, sf: ts.SourceFile, pol: PackagePol
 function checkTsFile(ctx: Ctx, f: string): void {
   const sf = S.parseTs(ctx.root, f);
   checkDynamic(sf, ctx.out);
+  checkExtractorIo(sf, ctx.out);
   if (!P.isProductPath(f)) return;
   const dir = P.packageDirOf(f);
   const pol = dir ? P.POLICY_BY_DIR.get(dir) : undefined;

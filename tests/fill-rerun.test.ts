@@ -1,3 +1,4 @@
+import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -163,7 +164,7 @@ function makeK(now: () => string) {
     createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
     createFillMarkdown({ kinds: MK }),
     createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
-    createFill({ producerTokens: [fillRepo, fillMarkdown, fillDbSchema], now }),
+    createFill({ resolveSource: resolveFixtureSource, producerTokens: [fillRepo, fillMarkdown, fillDbSchema], now }),
   ];
   return { kernel: createKernel({ plugins, grants }), stats: spy.stats };
 }

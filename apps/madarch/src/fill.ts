@@ -1,50 +1,20 @@
+import { gitSource, worktreeSource } from "@madarch/contract-source";
+import { createGitSource } from "@madarch/plugin-source-git";
+import { createWorktreeSource } from "@madarch/plugin-source-worktree";
 import { createFillAgent, fillAgent } from "@madarch/plugin-fill-agent";
 import { executableAgentRunner } from "./fill-agent-runner.ts";
-import { adrKind } from "@madarch/plugin-adr";
-import { databaseKind } from "@madarch/plugin-database";
-import { directoryKind } from "@madarch/plugin-directory";
-import { documentKind } from "@madarch/plugin-document";
-import { fileKind } from "@madarch/plugin-file";
 import { createFill } from "@madarch/plugin-fill";
-import { createFillDbSchema, fillDbSchema } from "@madarch/plugin-fill-db-schema";
-import { createFillMarkdown, fillMarkdown } from "@madarch/plugin-fill-markdown";
-import { createFillRepo, fillRepo } from "@madarch/plugin-fill-repo";
-import { glossaryTermKind } from "@madarch/plugin-glossary-term";
-import { moduleFolderRelation, moduleKind } from "@madarch/plugin-module";
-import { personKind } from "@madarch/plugin-person";
-import { repositoryKind } from "@madarch/plugin-repository";
-import { symbolKind } from "@madarch/plugin-symbol";
-import { tableKind, writesTableRelation } from "@madarch/plugin-table";
-
-const REPO_KINDS = {
-  repository: repositoryKind,
-  directory: directoryKind,
-  file: fileKind,
-  module: moduleKind,
-  symbol: symbolKind,
-  person: personKind,
-};
-const MARKDOWN_KINDS = { document: documentKind, adr: adrKind, term: glossaryTermKind };
-const DB_SCHEMA_KINDS = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
+import { DB_SCHEMA_KINDS, MARKDOWN_KINDS, REPO_KINDS } from "./fill-kinds.ts";
+import { isolatedProducer, type FillSandbox } from "@madarch/plugin-fill-sandbox";
 
 const FILL_EXTRACTORS = [
-  {
-    id: "repo",
-    token: fillRepo,
-    pluginId: "fill.repo",
-    create: () => createFillRepo({ kinds: REPO_KINDS, relations: { moduleFolder: moduleFolderRelation } }),
-  },
-  {
-    id: "markdown",
-    token: fillMarkdown,
-    pluginId: "fill.markdown",
-    create: () => createFillMarkdown({ kinds: MARKDOWN_KINDS }),
-  },
+  { id: "repo", name: "Repository & Code Extractor", produces: Object.values(REPO_KINDS) },
+  { id: "markdown", name: "Markdown, ADR & Glossary Extractor", produces: Object.values(MARKDOWN_KINDS) },
   {
     id: "db-schema",
-    token: fillDbSchema,
-    pluginId: "fill.db-schema",
-    create: () => createFillDbSchema({ kinds: DB_SCHEMA_KINDS, relations: { writesTable: writesTableRelation } }),
+    name: "SQL & Drizzle Schema Extractor",
+    produces: [DB_SCHEMA_KINDS.database, DB_SCHEMA_KINDS.table],
+    reads: [DB_SCHEMA_KINDS.repository, DB_SCHEMA_KINDS.file],
   },
 ] as const;
 
@@ -58,11 +28,18 @@ function parseDisabled(raw?: string): Set<string> {
   );
 }
 
-export function buildFillWiring(disabledEnv?: string, runnerPath?: string) {
-  const disabled = parseDisabled(disabledEnv);
-  const active = FILL_EXTRACTORS.filter((entry) => !disabled.has(entry.id));
+function sandboxFromEnv(env: NodeJS.ProcessEnv): FillSandbox | undefined {
+  const [worker, guard] = [env.MADARCH_FILL_WORKER, env.MADARCH_FILL_GUARD];
+  return worker && guard ? { executable: worker, guard } : undefined;
+}
+export function buildFillWiring(env: NodeJS.ProcessEnv, cwd: string) {
+  const [sourceRoot, sandbox] = [env.MADARCH_FILL_SOURCE_ROOT?.trim() || cwd, sandboxFromEnv(env)];
+  const disabled = parseDisabled(env.MADARCH_FILL_DISABLED);
+  const runnerPath = env.MADARCH_FILL_AGENT_RUNNER;
+  const active = FILL_EXTRACTORS.filter((entry) => !disabled.has(entry.id)).map((entry) =>
+    isolatedProducer(entry, sandbox),
+  );
   const runner = runnerPath && !disabled.has("agent") ? executableAgentRunner(runnerPath) : undefined;
-  const agentPlugins = runner ? [createFillAgent(runner)] : [];
   const producerTokens = active.map((entry) => entry.token);
   const requiredProducerTokens = runner ? [fillAgent] : [];
   const extractorGrants = Object.fromEntries(
@@ -70,18 +47,23 @@ export function buildFillWiring(disabledEnv?: string, runnerPath?: string) {
   );
   return {
     plugins: [
-      ...active.map((entry) => entry.create()),
-      ...agentPlugins,
-      createFill({ producerTokens, requiredProducerTokens }),
+      ...active.map((entry) => entry.plugin),
+      ...(runner ? [createFillAgent(runner)] : []),
+      createGitSource(sourceRoot),
+      createWorktreeSource(sourceRoot),
+      createFill({ producerTokens, requiredProducerTokens, sourceRoot }),
     ],
     providers: [],
     grants: {
       ...extractorGrants,
+      [gitSource.name]: { read: [], provide: [gitSource.name] },
+      [worktreeSource.name]: { read: [], provide: [worktreeSource.name] },
       ...(runner ? { "fill.agent": { read: ["operations"], provide: [fillAgent.name] } } : {}),
       "platform.fill": {
         read: [
           "operations",
           "operations.registry",
+          gitSource.name,
           ...[...producerTokens, ...requiredProducerTokens].map((token) => token.name),
         ],
         provide: ["fill"],

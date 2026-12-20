@@ -1,9 +1,12 @@
-import { fill, type FillProducer } from "@madarch/contract-fill";
+import { gitSource, type SourceSnapshot } from "@madarch/contract-source";
+import { fill, type FillSource, type FillProducer } from "@madarch/contract-fill";
 import { operationRegistry, operations } from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildFillProvider } from "./operations.ts";
 import { createFillService } from "./orchestrator.ts";
 type Opts = {
+  sourceRoot?: string;
+  resolveSource?: (source: FillSource, signal: AbortSignal) => Promise<SourceSnapshot>;
   requiredProducerTokens?: readonly ServiceToken<FillProducer>[];
   producerTokens?: readonly ServiceToken<FillProducer>[];
   producers?: readonly FillProducer[];
@@ -12,9 +15,10 @@ type Opts = {
 export function createFill(opts: Opts = {}): Plugin {
   const { producerTokens: tokens = [], producers: extras = [], requiredProducerTokens: required = [] } = opts;
   const now = opts.now ?? (() => new Date().toISOString());
+  const requires = [operations, operationRegistry, ...required, ...(opts.sourceRoot ? [gitSource] : [])];
   const manifest = {
     id: "platform.fill",
-    requires: [operations.name, operationRegistry.name, ...required.map((t) => t.name)],
+    requires: requires.map((token) => token.name),
     optional: tokens.map((t) => t.name),
     provides: [fill.name],
   };
@@ -25,8 +29,13 @@ export function createFill(opts: Opts = {}): Plugin {
       if (!ops || !reg) throw new Error("Missing operations");
       const ac = new AbortController();
       const ps = [...[...tokens, ...required].flatMap((t) => ctx.get(t) ?? []), ...extras];
-      const svc = createFillService({ ops, producers: ps, lifecycle: ac.signal, now });
-      const off = reg.register(buildFillProvider(svc), { owner: "fill", prefix: "fill" });
+      const git = opts.sourceRoot ? ctx.get(gitSource) : undefined;
+      if (opts.sourceRoot && !git) throw new Error("Missing fill source providers");
+      const resolveSource = git
+        ? (source: FillSource, signal: AbortSignal) => git.snapshot(source, signal)
+        : opts.resolveSource;
+      const svc = createFillService({ ops, producers: ps, lifecycle: ac.signal, now, resolveSource });
+      const off = reg.register(buildFillProvider(svc, opts.sourceRoot), { owner: "fill", prefix: "fill" });
       ctx.effect(() => () => {
         ac.abort(new Error("Fill plugin stopped"));
         off();
