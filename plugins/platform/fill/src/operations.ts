@@ -40,10 +40,7 @@ const mk = (
   ex?: Partial<O.OperationSpec>,
 ): O.OperationSpec => Object.freeze({ name, description, permission, mode, inputSchema, handler, ...ex });
 export function buildFillProvider(svc: F.FillService): O.OperationProvider {
-  const ex = {
-    inputDescription: "{ source: { kind, path, revision?, repository?, include?, exclude? }, producers?, budget? }",
-    inputExample: { source: { kind: "git-repo", path: "." } },
-  };
+  const ex = { inputDescription: "{ source: { kind, path, revision?, repository?, include?, exclude? }, producers?, budget? }", inputExample: { source: { kind: "git-repo", path: "." } } };
   const run = async (r: unknown, c: O.OperationContext) => {
     const rep = await svc.run({ ...(r as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) }, c.signal);
     return Object.freeze({ outcome: rep.outcome, value: rep });
@@ -52,16 +49,10 @@ export function buildFillProvider(svc: F.FillService): O.OperationProvider {
     owner: "fill",
     prefix: "fill",
     operations: Object.freeze([
-      mk("fill.producers", "List installed fill producers", "fill.read", "read", emptyS, () =>
-        Promise.resolve({ items: svc.producers() }),
-      ),
-      mk("fill.plan", "Build ordered fill execution plan", "fill.read", "read", planS, (r) =>
-        Promise.resolve(svc.plan((r as { producers?: readonly string[] }).producers)),
-      ),
+      mk("fill.producers", "List installed fill producers", "fill.read", "read", emptyS, () => Promise.resolve({ items: svc.producers() })),
+      mk("fill.plan", "Build ordered fill execution plan", "fill.read", "read", planS, (r) => Promise.resolve(svc.plan((r as { producers?: readonly string[] }).producers))),
       mk("fill.run", "Run deterministic or agent fill producers", "fill.write", "write", runS, run, ex),
-      mk("fill.status", "Read fill status for current graph", "fill.read", "read", emptyS, (_r, c) =>
-        Promise.resolve(svc.status(scopeOf(c).graphId)),
-      ),
+      mk("fill.status", "Read fill status for current graph", "fill.read", "read", emptyS, (_r, c) => Promise.resolve(svc.status(scopeOf(c).graphId))),
     ]),
   });
 }

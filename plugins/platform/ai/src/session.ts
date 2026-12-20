@@ -107,6 +107,9 @@ async function stepSessionTurn(
   return reply !== undefined ? { kind: "text", text: reply } : undefined;
 }
 
+const isBudgetStopErr = (err: unknown): err is AiError =>
+  err instanceof AiError && (err.code === "budget_exceeded" || err.code === "usage_unknown");
+
 export async function runSessionTurns(
   st: SessionState,
   initialText: string,
@@ -122,11 +125,8 @@ export async function runSessionTurns(
     }
     if (next) handlers.onStop?.("Agent turn budget reached");
   } catch (err) {
-    if (err instanceof AiError && (err.code === "budget_exceeded" || err.code === "usage_unknown")) {
-      handlers.onStop?.(err.message);
-      return;
-    }
-    throw err;
+    if (!isBudgetStopErr(err)) throw err;
+    handlers.onStop?.(err.message);
   }
 }
 

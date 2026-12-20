@@ -1,14 +1,7 @@
 import type * as F from "@madarch/contract-fill";
 import type { Operations } from "@madarch/contract-operations";
-export type ExecResult = {
-  report: F.FillProducerReport;
-  commitSha: string;
-  outcome: F.FillOutcome;
-  nodesWritten: number;
-  edgesWritten: number;
-};
-export type KindCatalog = { writable: ReadonlyMap<string, string>; linkable: ReadonlyMap<string, string>; readable: ReadonlySet<string> };
-export function discoverKinds(ops: Operations): KindCatalog {
+export type ExecResult = { report: F.FillProducerReport; commitSha: string; outcome: F.FillOutcome; nodesWritten: number; edgesWritten: number };
+export function discoverKinds(ops: Operations) {
   const [names, writable, linkable, readable] = [new Set(ops.list()), new Map<string, string>(), new Map<string, string>(), new Set<string>()];
   for (const name of names) {
     if (!name.endsWith(".upsert")) continue;
@@ -21,6 +14,7 @@ export function discoverKinds(ops: Operations): KindCatalog {
   }
   return { writable, linkable, readable };
 }
+export type KindCatalog = ReturnType<typeof discoverKinds>;
 export type AnyProducer = F.FillProducer | F.FillAgentProducer;
 const tierOf = (p: AnyProducer) => (p.mode === "deterministic" ? (p.coverage === "full" ? 0 : 1) : p.coverage === "full" ? 2 : 3);
 export function describeProducer(p: AnyProducer, active: ReadonlySet<string>): F.FillProducerDescriptor {

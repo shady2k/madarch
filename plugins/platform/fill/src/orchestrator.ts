@@ -1,20 +1,23 @@
 import type { Ai } from "@madarch/contract-ai";
 import type * as F from "@madarch/contract-fill";
 import type { Operations } from "@madarch/contract-operations";
+import { runAgentFill } from "./agent.ts";
 import { applyEntity, applyRelation, makeTracker, note, type RunState, type WriteTracker } from "./executor.ts";
 import * as P from "./plan.ts";
 type FillRt = {
   ops: Operations;
-  ai?: Ai;
+  ai: Ai | undefined;
   producers: readonly P.AnyProducer[];
   lifecycle: AbortSignal;
   now: () => string;
-  resolveContentLanguage?: (workspaceId: string) => string | undefined;
+  resolveContentLanguage: ((workspaceId: string) => string | undefined) | undefined;
 };
-const READ_TOOLS = new Set(["graph.schema", "graph.search", "graph.show", "graph.text"]);
 const pSig = (b: AbortSignal, ms?: number) => (ms !== undefined && Number.isFinite(ms) && ms > 0 ? AbortSignal.any([b, AbortSignal.timeout(ms)]) : b);
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const resolveOut = (u: boolean, w: number, c: boolean): F.FillOutcome => (u ? "unknown" : w > 0 ? "committed" : c ? "rolled_back" : "committed");
+const isAborted = (sig: AbortSignal): boolean => sig.aborted;
+const isAbortedErr = (err: unknown, sig: AbortSignal): boolean =>
+  sig.aborted || (err instanceof Error && "code" in err && (err.code === "cancelled" || err.code === "access_revoked"));
 async function runLoop<T>(s: RunState, t: WriteTracker, items: readonly T[], fn: (st: RunState, tr: WriteTracker, i: T) => Promise<void>) {
   for (const i of items) {
     if (s.signal.aborted) {
@@ -31,7 +34,7 @@ function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, err
   const outcome = resolveOut(t.hasUnknown, written, t.cancelled);
   const status: F.FillProducerReport["status"] =
     error !== undefined ? (written > 0 ? "partial" : t.cancelled ? "cancelled" : "failed") : P.batchStatus(outcome, t.problems.length, t.skippedKinds.size, written, t.cancelled);
-  const report: F.FillProducerReport = Object.freeze({
+  const report = Object.freeze<F.FillProducerReport>({
     producerId: p.id,
     mode: p.mode,
     coverage: p.coverage,
@@ -44,7 +47,6 @@ function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, err
   });
   return { report, commitSha, outcome, nodesWritten: t.nodesWritten, edgesWritten: t.edgesWritten };
 }
-const isAborted = (sig: AbortSignal): boolean => sig.aborted;
 async function execBatch(s: RunState, req: string, p: P.AnyProducer, batch: F.FillBatch): Promise<P.ExecResult> {
   const [{ entities, relations }, t] = [P.splitIntents(batch.intents), makeTracker(p, req, batch.problems ?? [])];
   if (isAborted(s.signal)) {
@@ -67,27 +69,6 @@ const failOne = (p: P.AnyProducer, req: string, msg: string, cancelled: boolean)
   t.cancelled = cancelled;
   return finishTracker(t, p, "", msg);
 };
-const isAbortedErr = (err: unknown, sig: AbortSignal): boolean =>
-  sig.aborted || (err instanceof Error && "code" in err && (err.code === "cancelled" || err.code === "access_revoked"));
-async function runAgent(s: RunState, rt: FillRt, input: F.FillRunInput, pInput: F.FillProducerInput, req: string, p: F.FillAgentProducer, sig: AbortSignal) {
-  if (!rt.ai) throw new Error("AI runtime unavailable");
-  const observed = await s.ops.invoke("graph.schema", {}, sig);
-  const schemas = await Promise.all([...s.catalog.writable].map(async ([k, pf]) => [k, pf, await s.ops.invoke(`${pf}.schema`, {}, sig)] as const));
-  const contentLanguage = rt.resolveContentLanguage?.(input.scope.graphId)?.trim() || input.contentLanguage?.trim() || "en";
-  const toolDescs = Object.fromEntries(s.ops.list().filter((n) => READ_TOOLS.has(n)).map((n) => [n, s.ops.describe(n)?.description ?? ""]));
-  const readTool = (n: string, a: unknown, sg: AbortSignal) => (READ_TOOLS.has(n) ? s.ops.invoke(n, a, sg) : Promise.reject(new Error(`Invalid tool: ${n}`)));
-  const sess = p.createSession({ observed, schemas, contentLanguage, toolDescs, input: pInput, allowedKinds: new Set(s.catalog.writable.keys()), now: rt.now, readTool });
-  const b = pInput.budget;
-  const budget = { maxTurns: b?.maxTurns ?? 24, maxTokens: b?.maxTokens ?? 24_000, timeoutMs: b?.timeoutMs ?? 120_000 };
-  const aiSess = await rt.ai.open({ requestId: req, instructions: sess.task.instructions, tools: sess.task.tools, budget }, sig);
-  const runSig = AbortSignal.any([sig, aiSess.signal]);
-  try {
-    await aiSess.run?.(sess.task.initialMessage, sess.handlers, runSig);
-    return await execBatch({ ...s, signal: runSig }, req, p, sess.finish());
-  } finally {
-    await aiSess.close();
-  }
-}
 async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: string, p: P.AnyProducer) {
   const [req, sig] = [`${runId}:${p.id}`, pSig(s.signal, input.budget?.timeoutMs)];
   if (sig.aborted) return failOne(p, req, "Cancelled", true);
@@ -95,7 +76,10 @@ async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: str
     const { scope, producers, ...pIn } = input;
     void [scope, producers];
     const pInput = { ...pIn, requestId: req };
-    if ("createSession" in p) return await runAgent(s, rt, input, pInput, req, p, sig);
+    if ("createSession" in p) {
+      const lang = rt.resolveContentLanguage?.(input.scope.graphId)?.trim() || input.contentLanguage?.trim() || "en";
+      return await runAgentFill(rt.ai, s.ops, s.catalog, p, pInput, req, lang, sig, rt.now, (b, cs) => execBatch({ ...s, signal: cs }, req, p, b));
+    }
     return await execBatch({ ...s, signal: sig }, req, p, await p.run(pInput, { signal: sig, now: rt.now }));
   } catch (err) {
     return failOne(p, req, errMsg(err), isAbortedErr(err, sig));
