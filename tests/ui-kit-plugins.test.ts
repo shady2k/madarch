@@ -14,6 +14,7 @@ import FileCardComponent from "../plugins/ui/file-card/src/browser.tsx";
 import LogViewerComponent from "../plugins/ui/log-viewer/src/browser.tsx";
 import BadgeComponent from "../plugins/ui/badge/src/browser.tsx";
 import IconComponent from "../plugins/ui/icon/src/browser.tsx";
+import PageHeaderComponent from "../plugins/ui/page-header/src/browser.tsx";
 import SidebarNavigation from "../plugins/nav/sidebar/src/browser.tsx";
 import HomeView from "../plugins/view/home/src/browser.tsx";
 import OnboardingView from "../plugins/view/onboarding/src/browser.tsx";
@@ -115,6 +116,7 @@ const KIT_COMPONENTS = [
   ["/ui/15.js", "view.relations", RelationsView],
   ["/ui/16.js", "ui.badge", BadgeComponent],
   ["/ui/17.js", "ui.icon", IconComponent],
+  ["/ui/18.js", "ui.page-header", PageHeaderComponent],
 ] as const;
 
 const KIT_SLOTS = [
@@ -187,4 +189,41 @@ void test("renders composite UI Kit plugins and independent home/onboarding page
   assert.equal(homeEl.dataset.pageId, "home");
   assert.match(navEl.textContent, /Documents/);
   assert.match(relEl.textContent, /ADR-1/);
+});
+
+function assertStripMatchesLegend(root: HTMLElement, name: string, widthToken: string): void {
+  const strip = root.querySelector<HTMLElement>(`[data-part='strip'][data-segment='${name}']`);
+  const swatch = root.querySelector<HTMLElement>(
+    `[data-part='legend-item'][data-segment='${name}'] [data-part='legend-swatch']`,
+  );
+  assert.ok(strip && swatch);
+  assert.ok(strip.className.includes(widthToken), `expected ${widthToken} on ${name}, got ${strip.className}`);
+  const bg = (el: HTMLElement) => el.className.split(/\s+/).find((c) => c.startsWith("bg-"));
+  assert.equal(bg(strip), bg(swatch));
+}
+
+void test("stacked chart preserves proportional widths and category colors for 0/1/99% shares", async () => {
+  const slots = loadSlots(KIT_SLOTS.map((slot) => ({ ...slot, version: "1.0.0" })));
+  const rows = [
+    { label: "Empty", value: 0 },
+    { label: "Tiny", value: 1 },
+    { label: "Main", value: 99 },
+  ];
+  let chartEl: HTMLElement | undefined;
+  await SharedReact.act(async () => {
+    chartEl = await slots.renderComponent(
+      { componentId: "ui.charts", instanceId: "ch-skewed", props: { title: "Skewed", kind: "stacked", rows } },
+      [],
+      mockInvoke,
+      new AbortController().signal,
+    );
+  });
+  assert.ok(chartEl);
+  const strips = [...chartEl.querySelectorAll<HTMLElement>("[data-part='strip']")];
+  assert.deepEqual(
+    strips.map((el) => el.dataset.segment),
+    ["Tiny", "Main"],
+  );
+  assertStripMatchesLegend(chartEl, "Tiny", "w-[1%]");
+  assertStripMatchesLegend(chartEl, "Main", "w-[99%]");
 });

@@ -56,11 +56,12 @@ export function checkAccess(rt: Runtime, ctx: OperationContext) {
   if (!scope.graphId || !scope.subject || !scope.revision) throw new Error("Forbidden");
   return { scope, signal };
 }
-export const load = async (rt: Runtime, ctx: OperationContext, nodeType?: string) => {
+export const load = async (rt: Runtime, ctx: OperationContext, filter?: string | Query) => {
   const a = checkAccess(rt, ctx);
   const [pages, size] = [rt.maxPages ?? 200, rt.pageSize ?? 200];
-  const query = nodeType === undefined ? size : { nodeType, limit: pages * size };
-  return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, nodeType === undefined ? pages : 1, query) };
+  const base = typeof filter === "string" ? { nodeType: filter } : filter;
+  const query = base === undefined ? size : { ...base, limit: pages * size };
+  return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, base === undefined ? pages : 1, query) };
 };
 export async function apply(g: Graph, a: Access, req: string, cs: readonly Change[], v: unknown) {
   a.signal.throwIfAborted();

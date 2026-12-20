@@ -4,9 +4,9 @@ import {
   record,
   type UiComponentContext,
   type UiComponentNode,
+  type UiPageHeaderProps,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
-import { PageHeader, PageTitle, Paragraph, Stack } from "@madarch/ui-primitives";
 
 type RowItem = { readonly label: string; readonly href: string; readonly badge?: string };
 type Milestone = { readonly id: string; readonly name: string; readonly status?: string; readonly criterion?: string };
@@ -129,18 +129,16 @@ export default function HomeView({ context }: UiReactComponentProps): ReactEleme
     };
   }, [context]);
   const nodes = useMemo(() => (state ? buildHomeNodes(state) : []), [state]);
-  if (!state) return <Paragraph className="text-small text-muted">Загрузка…</Paragraph>;
+  if (!state) return <p className="m-0 text-small text-muted">Загрузка…</p>;
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
-    <Stack gap={4} className="ui-home-view">
-      <PageHeader>
-        <PageTitle>{state.title}</PageTitle>
-        {state.description ? <Paragraph className="text-small text-secondary">{state.description}</Paragraph> : null}
-      </PageHeader>
-      <Stack gap={3}>
+    <div className="ui-home-view flex flex-col gap-4">
+      <PageHeader title={state.title} {...(state.description ? { description: state.description } : {})} />
+      <div className="flex flex-col gap-3">
         {nodes.map((node) => (
           <CardSlot key={node.instanceId} context={context} node={node} />
         ))}
-      </Stack>
-    </Stack>
+      </div>
+    </div>
   );
 }

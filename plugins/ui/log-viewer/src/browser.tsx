@@ -1,19 +1,14 @@
 import { useState, type ReactElement } from "react";
-import { record, type UiReactComponentProps } from "@madarch/contract-ui";
 import {
-  Badge,
-  ChoiceMenu,
-  Disclosure,
-  DisclosureSummary,
-  InlineGroup,
-  Input,
-  Metadata,
-  Paragraph,
-  Preformatted,
-  Stack,
-  Text,
-  type ChoiceMenuOption,
-} from "@madarch/ui-primitives";
+  record,
+  type UiBadgeProps,
+  type UiButtonProps,
+  type UiChoiceMenuOption,
+  type UiChoiceMenuProps,
+  type UiComponentContext,
+  type UiInputProps,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
 
 type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -26,7 +21,7 @@ interface LogEntry {
   readonly detail?: string;
 }
 
-const LEVELS: readonly ChoiceMenuOption[] = [
+const LEVELS: readonly UiChoiceMenuOption[] = [
   { value: "", label: "All levels" },
   { value: "debug", label: "debug" },
   { value: "info", label: "info" },
@@ -61,23 +56,36 @@ function readEntries(context: UiReactComponentProps["context"]): readonly LogEnt
   return Array.isArray(raw) ? raw.map(parseEntry).filter((entry): entry is LogEntry => entry !== undefined) : [];
 }
 
-function LogRow({ entry }: { readonly entry: LogEntry }): ReactElement {
+function LogRow({ context, entry }: { readonly context: UiComponentContext; readonly entry: LogEntry }): ReactElement {
+  const [open, setOpen] = useState(false);
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
     <div className="rounded-[var(--radius-row)] border border-line bg-[var(--surface-card)] px-3 py-2">
-      <Stack gap={1}>
-        <InlineGroup gap={1} className="items-center">
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <Badge variant="outline">{entry.level}</Badge>
-          <Metadata>{entry.source}</Metadata>
-          {entry.at ? <Metadata>{entry.at}</Metadata> : null}
-        </InlineGroup>
-        <Text className="text-small text-ink">{entry.message}</Text>
+          <span className="text-meta text-muted">{entry.source}</span>
+          {entry.at ? <span className="text-meta text-muted">{entry.at}</span> : null}
+        </div>
+        <span className="text-small text-ink">{entry.message}</span>
         {entry.detail ? (
-          <Disclosure>
-            <DisclosureSummary>Detail</DisclosureSummary>
-            <Preformatted>{entry.detail}</Preformatted>
-          </Disclosure>
+          <div>
+            <Button
+              type="button"
+              variant="link"
+              size="content"
+              aria-expanded={open}
+              onClick={() => {
+                setOpen((v) => !v);
+              }}
+            >
+              Detail
+            </Button>
+            {open ? <pre className="mt-1 overflow-x-auto font-mono text-small text-ink">{entry.detail}</pre> : null}
+          </div>
         ) : null}
-      </Stack>
+      </div>
     </div>
   );
 }
@@ -86,6 +94,8 @@ export default function LogViewerComponent({ context }: UiReactComponentProps): 
   const entries = readEntries(context);
   const [level, setLevel] = useState("");
   const [query, setQuery] = useState("");
+  const Input = context.component<UiInputProps>("ui.input");
+  const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
   const needle = query.trim().toLowerCase();
   const visible = entries.filter((entry) => {
     if (level && entry.level !== level) return false;
@@ -93,8 +103,8 @@ export default function LogViewerComponent({ context }: UiReactComponentProps): 
   });
 
   return (
-    <Stack gap={2} className="ui-log-viewer">
-      <InlineGroup gap={2} className="items-center">
+    <div className="ui-log-viewer flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Input
           type="search"
           aria-label="Filter logs"
@@ -105,12 +115,12 @@ export default function LogViewerComponent({ context }: UiReactComponentProps): 
           }}
         />
         <ChoiceMenu label="Level" value={level} options={LEVELS} onChange={setLevel} />
-      </InlineGroup>
+      </div>
       {visible.length ? (
-        visible.map((entry) => <LogRow key={entry.id} entry={entry} />)
+        visible.map((entry) => <LogRow key={entry.id} context={context} entry={entry} />)
       ) : (
-        <Paragraph className="text-small text-muted">No log entries.</Paragraph>
+        <p className="m-0 text-small text-muted">No log entries.</p>
       )}
-    </Stack>
+    </div>
   );
 }

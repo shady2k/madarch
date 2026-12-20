@@ -20,13 +20,15 @@ const noDep = (n, allow, dep) =>
   err(n, { path: "^(packages|plugins|apps)/", pathNot: allow }, { path: `${NM}${dep}($|/)` });
 const platOps = (name, bi) =>
   pb(`plugin-${name}-boundary`, `plugins/platform/${name}`, `${API}|${OP}${bi ? `|(?:node:)?${bi}$` : ""}`);
+const uiOwn = (n, d) =>
+  pb(`ui-${n}-boundary`, `plugins/ui/${n}`, `${UI}|${NM}(react|${d})($|/)`);
 const runtimeSdk = { path: `^${API}`, dependencyTypesNot: ["type-only"] };
 const APP_OK = [
   own("apps/madarch"),
   "packages/kernel/src/bootstrap\\.ts$",
   API,
   C("(renderer|ai)"),
-  "plugins/(storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(operations|workspace|marketplace|fill|telemetry|ai)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(button|badge|input|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
+  "plugins/(storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(operations|workspace|marketplace|fill|telemetry|ai)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
 module.exports = {
@@ -39,7 +41,6 @@ module.exports = {
       { pathNot: "^$1/", dependencyTypes: ["local"], dependencyTypesNot: ["aliased"] },
     ),
     pb("plugin-api-isolated", "packages/plugin-api"),
-    pb("ui-primitives-boundary", "packages/ui-primitives", `${NM}(react|react-dom|@radix-ui/[^/]+|lucide-react)($|/)`),
     b("contracts-only-plugin-api", "^packages/contracts/((?!ui/)[^/]+)/", `^(${own("packages/contracts/$1")}|${API})`),
     pb("ui-contract-boundary", "packages/contracts/ui", `${API}|${OP}`),
     pb(
@@ -96,13 +97,16 @@ module.exports = {
     pb(
       "web-boundary",
       "plugins/interface/web",
-      `${API}|${C("(operations|ui)")}|packages/ui-primitives/src/index\\.ts$|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,
+      `${API}|${C("(operations|ui)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,
     ),
     b(
       "ui-view-boundary",
-      "^plugins/(view/[^/]+|nav/sidebar|ui/[^/]+)/",
-      `^(${own("plugins/$1")}|${UI}|packages/ui-primitives/src/index\\.ts$|${NM}react($|/))`,
+      "^plugins/(view/[^/]+|nav/[^/]+|ui/(?!(?:icon|sheet|choice-menu)/)[^/]+)/",
+      `^(${own("plugins/$1")}|${UI}|${NM}react($|/))`,
     ),
+    uiOwn("icon", "lucide-react"),
+    uiOwn("sheet", "@radix-ui/react-dialog"),
+    uiOwn("choice-menu", "@radix-ui/react-dropdown-menu"),
     pb("ui-markdown-boundary", "plugins/renderer/markdown", `${UI}|${NM}(dompurify|marked)($|/)`),
     pb(
       "ui-mermaid-boundary",

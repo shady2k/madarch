@@ -68,7 +68,7 @@ void test("apps/madarch hides fill operations without fill.read permission", () 
   });
   assert.deepEqual(runApp(["list"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: noFill }), {
     status: 0,
-    output: ["graph.read", "graph.schema", "graph.search", "graph.show", "graph.text"],
+    output: ["graph.read", "graph.counts", "graph.schema", "graph.search", "graph.show", "graph.text"],
   });
 });
 
