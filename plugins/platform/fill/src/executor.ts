@@ -84,16 +84,17 @@ async function resolveRef(
 }
 function parseRes(raw: unknown) {
   const val = isRec(raw) && isRec(raw["value"]) ? raw["value"] : undefined;
-  const out = isRec(raw) ? raw["outcome"] : undefined;
+  const receipt = isRec(raw) ? raw : {};
+  const out = receipt["outcome"];
   return {
     outcome: (out === "committed" || out === "rolled_back" ? out : "unknown") as F.FillOutcome,
     writtenId: val ? idOf(val) : undefined,
-    unchanged: val?.["unchanged"] === true,
+    changed: val ? val["unchanged"] !== true : typeof receipt["unchanged"] === "boolean" ? !receipt["unchanged"] : undefined,
   };
 }
-const recOut = (t: WriteTracker, o: F.FillOutcome) => {
-  if (o === "committed") return true;
-  if (o === "unknown") t.hasUnknown = true;
+const recOut = (t: WriteTracker, { outcome, changed }: ReturnType<typeof parseRes>) => {
+  if (outcome === "committed" && changed !== undefined) return changed;
+  if (outcome !== "rolled_back") t.hasUnknown = true;
   else t.cancelled = true;
   t.stopped = true;
   return false;
@@ -117,9 +118,8 @@ export async function applyEntity(s: RunState, t: WriteTracker, item: F.FillEnti
   const own = oid ? { ownerId: oid, ownerEvidence: item.evidence } : {};
   const body = { ...item.fields, ...own, ...metaOf(t, "e", item) };
   const res = parseRes(await s.ops.invoke(`${tgt.pfx}.upsert`, body, s.signal));
-  if (!recOut(t, res.outcome)) return;
   if (res.writtenId) s.refToId.set(item.ref, res.writtenId);
-  if (!res.unchanged) t.nodesWritten += 1;
+  if (recOut(t, res)) t.nodesWritten += 1;
 }
 async function pickLink(s: RunState, i: F.FillRelationIntent) {
   const sides = [
@@ -147,5 +147,5 @@ export async function applyRelation(s: RunState, t: WriteTracker, item: F.FillRe
   const noteF = item.note === undefined ? {} : { note: item.note };
   const body = { relationType: item.relationType, fromId, toId, ...noteF, ...metaOf(t, "r", item) };
   const res = parseRes(await s.ops.invoke(`${pfx}.relation.link`, body, s.signal));
-  if (recOut(t, res.outcome) && !res.unchanged) t.edgesWritten += 1;
+  if (recOut(t, res)) t.edgesWritten += 1;
 }

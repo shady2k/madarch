@@ -114,7 +114,13 @@ const readOut = (r: unknown): "rolled_back" | "committed" | "unknown" | undefine
   const o = ok ? (r as Record<string, unknown>).outcome : undefined;
   return typeof o === "string" && OUT.has(o) ? (o as "rolled_back" | "committed" | "unknown") : undefined;
 };
-export function settleWrite(result: unknown, verify: () => void): unknown {
+function explicitUnchanged(result: unknown): boolean | undefined {
+  const value = (result as { value?: unknown }).value;
+  if (!value || typeof value !== "object" || !Object.hasOwn(value, "unchanged")) return undefined;
+  const flag = (value as { unchanged: unknown }).unchanged;
+  return typeof flag === "boolean" ? flag : undefined;
+}
+export function settleWrite(result: unknown, verify: () => void, callerSignal?: AbortSignal): unknown {
   const outcome = readOut(result);
   if (outcome === "unknown") return Object.freeze({ outcome: "unknown" as const });
   try {
@@ -123,5 +129,8 @@ export function settleWrite(result: unknown, verify: () => void): unknown {
     if (outcome === undefined) throw error;
     return Object.freeze({ outcome });
   }
-  return result;
+  if (!callerSignal?.aborted) return result;
+  if (outcome === undefined) throw new Error("Aborted");
+  const unchanged = outcome === "committed" ? explicitUnchanged(result) : undefined;
+  return Object.freeze(unchanged === undefined ? { outcome } : { outcome, unchanged });
 }

@@ -37,18 +37,24 @@ async function invokeHandler(
   entry: CompiledOperation,
   parsed: unknown,
   context: OperationContext,
-  check: () => void,
+  verify: () => void,
+  callerSignal?: AbortSignal,
 ): Promise<unknown> {
+  const check = () => checkCaller(verify, callerSignal);
   const result = await Promise.resolve()
     .then(() => entry.handler(parsed, context))
     .catch(() => {
       check();
       throw new Error(A.ERR_FAILED);
     });
-  if (entry.mode === "write") return settleWrite(result, check);
+  if (entry.mode === "write") return settleWrite(result, verify, callerSignal);
   check();
   return result;
 }
+const checkCaller = (verify: () => void, callerSignal?: AbortSignal) => {
+  verify();
+  if (callerSignal?.aborted) throw new Error(A.ERR_ABORTED);
+};
 type Invocation = [...Parameters<Operations["invoke"]>, onRevoked?: () => void];
 async function execute(options: OperationsOptions, state: A.GenerationState, ...args: Invocation): Promise<unknown> {
   const [name, input, signal, onRevoked] = args;
@@ -64,11 +70,12 @@ async function execute(options: OperationsOptions, state: A.GenerationState, ...
   }
   const signals = [state.abort.signal, state.pluginSignal, access.signal, watcher.signal, ...(signal ? [signal] : [])];
   const combined = AbortSignal.any(signals);
-  const check = () => {
-    A.verifyAccess(host, state, entry.permission, entry.scope, access, watcher.signal, signal);
+  const verify = () => {
+    A.verifyAccess(host, state, entry.permission, entry.scope, access, watcher.signal);
     if (options.providerAvailability?.(access.workspaceId)(entry.descriptor.owner) === false)
       throw new Error(A.ERR_NOT_FOUND);
   };
+  const check = () => checkCaller(verify, signal);
   try {
     check();
     const parsed = await parseInput(entry.parse, input, combined, check);
@@ -81,7 +88,7 @@ async function execute(options: OperationsOptions, state: A.GenerationState, ...
       signal: combined,
       describeWorkspaceReads: (names: readonly string[]) => (check(), discover(options, state, names, true)),
     });
-    return await invokeHandler(entry, parsed, context, check);
+    return await invokeHandler(entry, parsed, context, verify, signal);
   } finally {
     if (onRevoked) watcher.signal.removeEventListener("abort", onRevoked);
     watcher.stop();

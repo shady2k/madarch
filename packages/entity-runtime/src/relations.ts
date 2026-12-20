@@ -75,5 +75,5 @@ export const relationOpHandler =
     const same = sameActive(prev, merged);
     if (active && same) return { outcome: "committed" as const, value: { relation: same, unchanged: true } };
     const edge: Edge = buildEdge(prev, t, merged, rt.now(), c.principal.id, active);
-    return apply(rt.graph, a, reqId, [{ kind: "edge", value: edge }], { relation: edge });
+    return apply(rt.graph, a, reqId, [{ kind: "edge", value: edge }], { relation: edge, unchanged: false });
   };
