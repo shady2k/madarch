@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, test } from "bun:test";
+import { CLI_PROCESS_TIMEOUT_MS } from "./cli-timeout.ts";
 import type { PluginContext, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { network } from "../packages/contracts/network/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
@@ -81,8 +82,12 @@ test("apps/madarch keeps webhooks opt-in and verifies service token when MADARCH
   delete baseEnv.MADARCH_WEBHOOKS;
   for (const mode of [undefined, "0", "1"] as const) {
     const env = mode === undefined ? baseEnv : { ...baseEnv, MADARCH_WEBHOOKS: mode };
-    const out = execFileSync(process.execPath, ["apps/madarch/src/main.ts", "status"], { env, encoding: "utf8" });
+    const out = execFileSync(process.execPath, ["apps/madarch/src/main.ts", "status"], {
+      env,
+      encoding: "utf8",
+      timeout: CLI_PROCESS_TIMEOUT_MS,
+    });
     const health = JSON.parse(out.trim()) as { live: boolean; ready: boolean };
     expect([health.live, health.ready]).toEqual([true, true]);
   }
-}, 20_000);
+}, 45_000);

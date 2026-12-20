@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
 
 const FILL_ENTITIES = [
   "repository",
@@ -31,7 +32,7 @@ function runApp(args: string[], extra: Record<string, string>, compiled = false)
   if (!("MADARCH_FILL_GUARD" in extra)) delete env.MADARCH_FILL_GUARD;
   const binary = compiled ? path.resolve(".tmp/fill-worker/madarch") : process.execPath;
   const argv = compiled ? args : ["apps/madarch/src/main.ts", ...args];
-  const res = spawnSync(binary, argv, { env, encoding: "utf8" });
+  const res = spawnSync(binary, argv, { env, encoding: "utf8", timeout: CLI_PROCESS_TIMEOUT_MS });
   return { status: res.status, output: JSON.parse(res.stdout.trim()) as unknown };
 }
 function assertFragmentRun(env: Record<string, string>): void {
@@ -75,7 +76,7 @@ void test(
     assertFragmentRun(env);
   },
 );
-void test("apps/madarch hides fill operations without fill.read permission", () => {
+cliTest("apps/madarch hides fill operations without fill.read permission", () => {
   const noFill = JSON.stringify({
     principal: { id: "alice" },
     workspaceId: "g-no-fill",
@@ -94,32 +95,28 @@ function commitFixture(dir: string, add = false): void {
   if (add) git("add", ".");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "fixture");
 }
-void test(
-  "apps/madarch rejects explicit agent fill when ai.use or workspace profile is absent",
-  { timeout: 20_000 },
-  () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-agent-cli-"));
-    try {
-      commitFixture(dir);
-      const env = {
-        MADARCH_GRAPH: "memory",
-        MADARCH_HOST_ACCESS: FILL_ACCESS,
-        MADARCH_FILL_DISABLED: "",
-        MADARCH_FILL_SOURCE_ROOT: dir,
-      };
-      const ran = runApp(
-        ["invoke", "fill.run", JSON.stringify({ producers: ["agent"], source: { revision: "HEAD" } })],
-        env,
-      );
-      assert.equal(ran.status, 1);
-      const report = ran.output as { value: { status: string; problems: { producerId: string; message: string }[] } };
-      assert.equal(report.value.status, "failed");
-      assert.match(report.value.problems[0]?.message ?? "", /ai\.use|disabled/i);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  },
-);
+cliTest("apps/madarch rejects explicit agent fill when ai.use or workspace profile is absent", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-agent-cli-"));
+  try {
+    commitFixture(dir);
+    const env = {
+      MADARCH_GRAPH: "memory",
+      MADARCH_HOST_ACCESS: FILL_ACCESS,
+      MADARCH_FILL_DISABLED: "",
+      MADARCH_FILL_SOURCE_ROOT: dir,
+    };
+    const ran = runApp(
+      ["invoke", "fill.run", JSON.stringify({ producers: ["agent"], source: { revision: "HEAD" } })],
+      env,
+    );
+    assert.equal(ran.status, 1);
+    const report = ran.output as { value: { status: string; problems: { producerId: string; message: string }[] } };
+    assert.equal(report.value.status, "failed");
+    assert.match(report.value.problems[0]?.message ?? "", /ai\.use|disabled/i);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 void test("apps/madarch rejects client repository locations and commit provenance", { timeout: 60_000 }, () => {
   const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS };

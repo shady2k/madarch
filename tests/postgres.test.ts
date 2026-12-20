@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { storage } from "../packages/contracts/storage/src/index.ts";
 import type { Storage } from "../packages/contracts/storage/src/index.ts";
@@ -20,10 +21,14 @@ void test("empty start without DSN is live, not ready, and stops cleanly", async
   assert.deepEqual(kernel.health(), { live: false, ready: false });
 });
 
-void test("app entrypoint keeps empty start without MADARCH_PG_URL and ignores DATABASE_URL", () => {
+cliTest("app entrypoint keeps empty start without MADARCH_PG_URL and ignores DATABASE_URL", () => {
   const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: "postgres://invalid:invalid@127.0.0.1:1/none" };
   delete env.MADARCH_PG_URL;
-  const out = execFileSync(process.execPath, ["apps/madarch/src/main.ts", "status"], { env, encoding: "utf8" });
+  const out = execFileSync(process.execPath, ["apps/madarch/src/main.ts", "status"], {
+    env,
+    encoding: "utf8",
+    timeout: CLI_PROCESS_TIMEOUT_MS,
+  });
   const health = JSON.parse(out.trim()) as { live: boolean; ready: boolean };
   assert.equal(health.live, true);
   assert.equal(health.ready, true);

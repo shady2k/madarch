@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { test } from "node:test";
 import assert from "node:assert/strict";
+import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
 
 const GRAPH_READS = ["graph.schema", "graph.search", "graph.show", "graph.text"];
 
@@ -64,11 +64,15 @@ function runApp(args: string[], extra: Record<string, string>) {
   if (!("MADARCH_TEMPLATE" in extra)) delete env.MADARCH_TEMPLATE;
   if (!("MADARCH_GRAPH" in extra)) delete env.MADARCH_GRAPH;
   if (!("MADARCH_HOST_ACCESS" in extra)) delete env.MADARCH_HOST_ACCESS;
-  const res = spawnSync(process.execPath, ["apps/madarch/src/main.ts", ...args], { env, encoding: "utf8" });
+  const res = spawnSync(process.execPath, ["apps/madarch/src/main.ts", ...args], {
+    env,
+    encoding: "utf8",
+    timeout: CLI_PROCESS_TIMEOUT_MS,
+  });
   return { status: res.status, output: JSON.parse(res.stdout.trim()) as unknown };
 }
 
-void test("app memory graph mode keeps default empty start and fails closed without host grants", () => {
+cliTest("app memory graph mode keeps default empty start and fails closed without host grants", () => {
   assert.deepEqual(runApp(["list"], {}), { status: 0, output: [] });
   assert.deepEqual(runApp(["list"], { MADARCH_GRAPH: "memory" }), { status: 0, output: [] });
   assert.deepEqual(runApp(["describe", "graph.read"], { MADARCH_GRAPH: "memory" }), {
@@ -81,7 +85,7 @@ void test("app memory graph mode keeps default empty start and fails closed with
   });
 });
 
-void test("app memory graph mode enforces per-permission visibility on graph and entity operations", () => {
+cliTest("app memory graph mode enforces per-permission visibility on graph and entity operations", () => {
   assert.deepEqual(runApp(["describe", "task.list"], { MADARCH_GRAPH: "memory" }), {
     status: 1,
     output: { error: "Operation not found" },
@@ -102,7 +106,7 @@ void test("app memory graph mode enforces per-permission visibility on graph and
   });
 });
 
-void test("app memory graph mode runs list, describe, and invoke with explicit host grants", () => {
+cliTest("app memory graph mode runs list, describe, and invoke with explicit host grants", () => {
   const full = JSON.stringify({
     principal: { id: "alice" },
     workspaceId: "g1",
@@ -125,40 +129,43 @@ void test("app memory graph mode runs list, describe, and invoke with explicit h
   assert.deepEqual(runApp(["invoke", "graph.apply", payload], env), { status: 0, output: { outcome: "committed" } });
 });
 
-void test("app memory graph mode defaults to clean product-management template with all 13 entities and 0 demo records", () => {
-  const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: PM_ACCESS };
-  const listed = runApp(["list"], env);
-  assert.equal(listed.status, 0);
-  const ops = listed.output as string[];
-  const expected = [
-    "task.list",
-    "requirement.list",
-    "use-case.list",
-    "milestone.list",
-    "adr.list",
-    "diagram.list",
-    "component.list",
-    "glossary-term.list",
-    "person.list",
-    "document.list",
-    "environment.list",
-    "deployment.list",
-    "host.list",
-    "template.describe",
-    "template.state",
-    "template.apply",
-    "template.configure",
-  ];
-  for (const name of expected) assert.ok(ops.includes(name), `expected ${name}`);
-  assert.ok(!ops.includes("dev.seed"), "dev.seed must not be active in product-management template");
-  for (const op of ["task.list", "requirement.list", "component.list"]) {
-    const res = runApp(["invoke", op, "{}"], env);
-    assert.equal(res.status, 0);
-    assert.deepEqual((res.output as { items: unknown[] }).items, []);
-  }
-});
+cliTest(
+  "app memory graph mode defaults to clean product-management template with all 13 entities and 0 demo records",
+  () => {
+    const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: PM_ACCESS };
+    const listed = runApp(["list"], env);
+    assert.equal(listed.status, 0);
+    const ops = listed.output as string[];
+    const expected = [
+      "task.list",
+      "requirement.list",
+      "use-case.list",
+      "milestone.list",
+      "adr.list",
+      "diagram.list",
+      "component.list",
+      "glossary-term.list",
+      "person.list",
+      "document.list",
+      "environment.list",
+      "deployment.list",
+      "host.list",
+      "template.describe",
+      "template.state",
+      "template.apply",
+      "template.configure",
+    ];
+    for (const name of expected) assert.ok(ops.includes(name), `expected ${name}`);
+    assert.ok(!ops.includes("dev.seed"), "dev.seed must not be active in product-management template");
+    for (const op of ["task.list", "requirement.list", "component.list"]) {
+      const res = runApp(["invoke", op, "{}"], env);
+      assert.equal(res.status, 0);
+      assert.deepEqual((res.output as { items: unknown[] }).items, []);
+    }
+  },
+);
 
-void test("app memory graph mode supports explicit dev-workspace template and MADARCH_SEED=dev-workspace", () => {
+cliTest("app memory graph mode supports explicit dev-workspace template and MADARCH_SEED=dev-workspace", () => {
   const env = {
     MADARCH_GRAPH: "memory",
     MADARCH_TEMPLATE: "dev-workspace",
@@ -180,7 +187,7 @@ void test("app memory graph mode supports explicit dev-workspace template and MA
   assert.ok((adrs.output as { items: Array<{ id: string }> }).items.some((item) => item.id === "adr-0001"));
 });
 
-void test("graph.counts returns counts only for readable and enabled collections", () => {
+cliTest("graph.counts returns counts only for readable and enabled collections", () => {
   const access = (permissions: string[]) =>
     JSON.stringify({
       principal: { id: "alice" },
