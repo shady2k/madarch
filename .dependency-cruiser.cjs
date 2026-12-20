@@ -1,13 +1,10 @@
 const err = (name, from, to) => ({ name, severity: "error", from, to });
-const K = "^packages/kernel/src/";
-const E = "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$";
-const API = "packages/plugin-api/src/index\\.ts$";
-const APP = "^apps/madarch/";
-const TELEMETRY = "plugins/platform/telemetry";
-const NM = "(?:^|.*/)node_modules/";
+const [K, E] = ["^packages/kernel/src/", "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$"];
+const [API, APP, FS] = ["packages/plugin-api/src/index\\.ts$", "^apps/madarch/", "^(?:node:)?fs$"];
+const [TELEMETRY, NM] = ["plugins/platform/telemetry", "(?:^|.*/)node_modules/"];
+const NC = "packages/contracts/network/src/index\\.ts$";
 const own = (p) => `${p}/(?!node_modules/)`;
-const dag = (n, src, ok) =>
-  err(n, { path: `${K}${src}${E}` }, { path: K, ...(ok ? { pathNot: `${K}${ok}${E}` } : {}) });
+const dag = (n, s, ok) => err(n, { path: `${K}${s}${E}` }, { path: K, ...(ok ? { pathNot: `${K}${ok}${E}` } : {}) });
 const b = (n, from, ok) => err(n, { path: from }, { pathNot: ok });
 const pb = (n, dir, extra = "") => b(n, `^${dir}/`, `^(${own(dir)}${extra ? `|${extra}` : ""})`);
 const C = (p) => `packages/contracts/${p}/src/index\\.ts$`;
@@ -27,9 +24,11 @@ const APP_OK = [
   "packages/kernel/src/bootstrap\\.ts$",
   API,
   C("(renderer|ai)"),
-  "plugins/(storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|telemetry|ai)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
+  "plugins/(storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|telemetry|ai|network)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
+const netRule = (n, p, bi) =>
+  b(`plugin-${n}-boundary`, `^plugins/${p}/`, `^(${own(`plugins/${p}`)}|${API}|${NC}|(?:node:)?${bi}$)`);
 module.exports = {
   forbidden: [
     err("no-circular", {}, { circular: true }),
@@ -71,6 +70,8 @@ module.exports = {
       `${API}|${C("(graph|operations|i18n)")}|packages/graph-query/src/index\\.ts$|${NM}zod($|/)`,
     ),
     pb("plugin-telemetry-boundary", TELEMETRY, API),
+    netRule("network", "platform/network", "(dns|http|https|net)"),
+    netRule("webhooks", "interface/webhooks", "crypto"),
     err("plugin-telemetry-sdk-type-only", { path: `^${TELEMETRY}/` }, runtimeSdk),
     platOps("operations"),
     platOps("workspace", "(fs|path)"),
@@ -115,7 +116,7 @@ module.exports = {
     pb("plugin-likec4-boundary", "plugins/renderer/likec4", `${API}|${RN}|${NM}likec4($|/)`),
     pb("plugin-archify-boundary", "plugins/renderer/archify", `${API}|${RN}|(?:node:)?(fs|path|os|child_process|url)$`),
     pb("plugin-renderer-registry-boundary", "plugins/renderer/registry", `${API}|${RN}`),
-    err("app-fs-telemetry-only", { path: APP, pathNot: `${APP}src/telemetry\\.ts$` }, { path: "^(?:node:)?fs$" }),
+    err("app-fs-telemetry-only", { path: APP, pathNot: `${APP}src/telemetry\\.ts$` }, { path: FS }),
     err(
       "app-child-process-start-flow-only",
       { path: APP, pathNot: `${APP}src/start-flow\\.ts$` },
