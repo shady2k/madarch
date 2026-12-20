@@ -142,10 +142,12 @@ async function runOpenAiTurn(
 }
 
 export function createOpenAiSession(cfg: SessionConfig): AiProviderSession {
+  const isServerRuntime = typeof process !== "undefined" && Boolean(process.versions.node);
   const client = new OpenAI({
     apiKey: cfg.apiKey,
     baseURL: cfg.baseURL,
     maxRetries: 0,
+    dangerouslyAllowBrowser: isServerRuntime,
     ...(cfg.defaultHeaders ? { defaultHeaders: { ...cfg.defaultHeaders } } : {}),
     ...(cfg.fetch ? { fetch: cfg.fetch } : {}),
   });
