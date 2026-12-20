@@ -1,17 +1,8 @@
-import type { Ai } from "@madarch/contract-ai";
 import type * as F from "@madarch/contract-fill";
-import type { Operations } from "@madarch/contract-operations";
-import { runAgentFill } from "./agent.ts";
+import { runAgentFill, type AgentRt } from "./agent.ts";
 import { applyEntity, applyRelation, makeTracker, note, type RunState, type WriteTracker } from "./executor.ts";
 import * as P from "./plan.ts";
-type FillRt = {
-  ops: Operations;
-  ai: Ai | undefined;
-  producers: readonly P.AnyProducer[];
-  lifecycle: AbortSignal;
-  now: () => string;
-  resolveContentLanguage: ((workspaceId: string) => string | undefined) | undefined;
-};
+type FillRt = AgentRt & { producers: readonly P.AnyProducer[]; lifecycle: AbortSignal };
 const pSig = (b: AbortSignal, ms?: number) => (ms !== undefined && Number.isFinite(ms) && ms > 0 ? AbortSignal.any([b, AbortSignal.timeout(ms)]) : b);
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const resolveOut = (u: boolean, w: number, c: boolean): F.FillOutcome => (u ? "unknown" : w > 0 ? "committed" : c ? "rolled_back" : "committed");
@@ -45,7 +36,7 @@ function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, err
     problems: Object.freeze(t.problems),
     ...(error !== undefined ? { error } : {}),
   });
-  return { report, commitSha, outcome, nodesWritten: t.nodesWritten, edgesWritten: t.edgesWritten };
+  return { report, commitSha, outcome };
 }
 async function execBatch(s: RunState, req: string, p: P.AnyProducer, batch: F.FillBatch): Promise<P.ExecResult> {
   const [{ entities, relations }, t] = [P.splitIntents(batch.intents), makeTracker(p, req, batch.problems ?? [])];
@@ -76,9 +67,7 @@ async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: str
     const { scope, producers, ...pIn } = input;
     void [scope, producers];
     const pInput = { ...pIn, requestId: req };
-    if ("createSession" in p) {
-      return await runAgentFill(rt, s.catalog, p, input, pInput, req, sig, (b, cs) => execBatch({ ...s, signal: cs }, req, p, b));
-    }
+    if ("createSession" in p) return await runAgentFill(rt, s.catalog, p, input, pInput, req, sig, (b, cs) => execBatch({ ...s, signal: cs }, req, p, b));
     return await execBatch({ ...s, signal: sig }, req, p, await p.run(pInput, { signal: sig, now: rt.now }));
   } catch (err) {
     return failOne(p, req, errMsg(err), isAbortedErr(err, sig));
@@ -88,7 +77,7 @@ type RunAcc = { nodes: number; edges: number; sha: string; unknown: boolean; can
 function recRes(acc: RunAcc, r: P.ExecResult, rs: F.FillProducerReport[], ps: F.FillProblem[], aborted: boolean) {
   rs.push(r.report);
   ps.push(...r.report.problems);
-  [acc.sha, acc.nodes, acc.edges] = [acc.sha || r.commitSha, acc.nodes + r.nodesWritten, acc.edges + r.edgesWritten];
+  [acc.sha, acc.nodes, acc.edges] = [acc.sha || r.commitSha, acc.nodes + r.report.nodes, acc.edges + r.report.edges];
   [acc.unknown, acc.cancelled] = [acc.unknown || r.outcome === "unknown", acc.cancelled || r.outcome === "rolled_back" || aborted];
   return acc.unknown || acc.cancelled;
 }

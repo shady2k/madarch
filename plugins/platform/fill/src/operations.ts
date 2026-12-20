@@ -12,13 +12,13 @@ const cPos = (v: unknown, k: string) => (typeof v === "number" && Number.isInteg
 const pick = <T>(o: Rec, ks: readonly string[], fn: (v: unknown, k: string) => T) =>
   Object.fromEntries(ks.flatMap((k) => (o[k] === undefined ? [] : [[k, fn(o[k], k)]]))) as Record<string, T>;
 function parseSrc(raw: unknown): F.FillSource {
-  if (!isRec(raw)) bad("source");
-  const r = raw as Rec;
+  const r = isRec(raw) ? raw : bad("source");
   const kind = r.kind ?? "git-repo";
   if (kind !== "git-repo" && kind !== "directory") bad("source.kind");
   return { kind: kind as F.FillSource["kind"], path: cStr(r.path, "path"), ...pick(r, ["revision", "commitSha", "repository"], cStr), ...pick(r, ["include", "exclude"], cList) };
 }
 const emptyS: O.OperationSchema = { parse: (i) => (i === undefined || (isRec(i) && !Object.keys(i).length) ? {} : bad("input")) };
+const planS: O.OperationSchema = { parse: (i) => (i === undefined ? {} : isRec(i) ? pick(i, ["producers"], cList) : bad("input")) };
 const runS: O.OperationSchema = {
   parse(i) {
     if (!isRec(i) || (i.budget !== undefined && !isRec(i.budget))) bad("input");
@@ -32,8 +32,7 @@ const scopeOf = (c: O.OperationContext) =>
 const rd = (name: string, description: string, inputSchema: O.OperationSchema, handler: O.OperationSpec["handler"]): O.OperationSpec =>
   Object.freeze({ name, description, permission: "fill.read", mode: "read", inputSchema, handler });
 export function buildFillProvider(svc: F.FillService): O.OperationProvider {
-  const planS: O.OperationSchema = { parse: (i) => (i === undefined ? {} : isRec(i) ? pick(i, ["producers"], cList) : bad("input")) };
-  const runOp: O.OperationSpec = Object.freeze({
+  const runOp = Object.freeze<O.OperationSpec>({
     name: "fill.run",
     description: "Run deterministic or agent fill producers",
     permission: "fill.write",

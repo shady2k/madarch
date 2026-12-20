@@ -1,12 +1,6 @@
 import type * as F from "@madarch/contract-fill";
 import type { Operations } from "@madarch/contract-operations";
-export type ExecResult = {
-  report: F.FillProducerReport;
-  commitSha: string;
-  outcome: F.FillOutcome;
-  nodesWritten: number;
-  edgesWritten: number;
-};
+export type ExecResult = { report: F.FillProducerReport; commitSha: string; outcome: F.FillOutcome };
 export function discoverKinds(ops: Operations) {
   const [names, writable, linkable, readable] = [new Set(ops.list()), new Map<string, string>(), new Map<string, string>(), new Set<string>()];
   for (const name of names) {
@@ -59,13 +53,9 @@ export function splitIntents(intents: readonly F.FillIntent[]) {
 type PS = F.FillProducerReport["status"];
 export const batchStatus = (o: F.FillOutcome, p: number, s: number, w: number, c: boolean): PS =>
   c ? (w > 0 ? "partial" : "cancelled") : o === "unknown" || p > 0 || s > 0 ? "partial" : "completed";
-export const overallStatus = (rs: readonly F.FillProducerReport[], o: F.FillOutcome): F.FillRunReport["status"] =>
-  o === "rolled_back"
-    ? "cancelled"
-    : o === "unknown"
-      ? "partial"
-      : rs.length && rs.every((r) => r.status === "failed")
-        ? "failed"
-        : rs.some((r) => r.status !== "completed")
-          ? "partial"
-          : "completed";
+export const overallStatus = (rs: readonly F.FillProducerReport[], o: F.FillOutcome): F.FillRunReport["status"] => {
+  if (o === "rolled_back") return "cancelled";
+  if (o === "unknown") return "partial";
+  if (rs.length && rs.every((r) => r.status === "failed")) return "failed";
+  return rs.some((r) => r.status !== "completed") ? "partial" : "completed";
+};

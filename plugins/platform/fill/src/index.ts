@@ -5,7 +5,6 @@ import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildFillProvider } from "./operations.ts";
 import { createFillService } from "./orchestrator.ts";
 import type { AnyProducer } from "./plan.ts";
-
 const AGENT_AI = aiFor("fill.agent");
 type Opts = {
   requiredProducerTokens?: readonly ServiceToken<FillProducer>[];
@@ -17,15 +16,17 @@ type Opts = {
 };
 export function createFill(o: Opts = {}): Plugin {
   const [toks, req, ag] = [o.producerTokens ?? [], o.requiredProducerTokens ?? [], o.agentToken];
-  const optional = [...toks.map((t) => t.name), ...(ag ? [ag.name, AGENT_AI.name] : [])];
-  const requires = [operations.name, operationRegistry.name, ...req.map((t) => t.name)];
   return {
-    manifest: { id: "platform.fill", requires, optional, provides: [fill.name] },
+    manifest: {
+      id: "platform.fill",
+      requires: [operations.name, operationRegistry.name, ...req.map((t) => t.name)],
+      optional: [...toks.map((t) => t.name), ...(ag ? [ag.name, AGENT_AI.name] : [])],
+      provides: [fill.name],
+    },
     setup(ctx) {
       const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
       if (!ops || !reg) throw new Error("Missing operations");
-      const ac = new AbortController();
-      const agent = ag ? ctx.get(ag) : undefined;
+      const [ac, agent] = [new AbortController(), ag ? ctx.get(ag) : undefined];
       const producers: AnyProducer[] = [...[...toks, ...req].flatMap((t) => ctx.get(t) ?? []), ...(agent ? [agent] : []), ...(o.producers ?? [])];
       const svc = createFillService({ ops, producers, lifecycle: ac.signal, now: o.now ?? (() => new Date().toISOString()), ai: ag ? ctx.get(AGENT_AI) : undefined, resolveContentLanguage: o.resolveContentLanguage });
       const off = reg.register(buildFillProvider(svc), { owner: "fill", prefix: "fill" });
