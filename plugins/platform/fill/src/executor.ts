@@ -65,7 +65,13 @@ const readPfx = (s: RunState, k?: string, w?: Row) => {
 };
 const ownerOf = (s: RunState, o?: F.FillOwnerRef) =>
   o ? resolveRef(s, o.ref, o.kind, o.where) : Promise.resolve(undefined);
-async function resolveRef(s: RunState, ref: string, k?: string, w?: Row, o?: F.FillOwnerRef): Promise<string | undefined> {
+async function resolveRef(
+  s: RunState,
+  ref: string,
+  k?: string,
+  w?: Row,
+  o?: F.FillOwnerRef,
+): Promise<string | undefined> {
   if (s.refToId.has(ref)) return s.refToId.get(ref);
   const pfx = readPfx(s, k, w);
   const sc = pfx ? await loadSchema(s, pfx) : undefined;
@@ -116,7 +122,10 @@ export async function applyEntity(s: RunState, t: WriteTracker, item: F.FillEnti
   if (!res.unchanged) t.nodesWritten += 1;
 }
 async function pickLink(s: RunState, i: F.FillRelationIntent) {
-  const sides = [[i.fromKind, "out"], [i.toKind, "in"]] as const;
+  const sides = [
+    [i.fromKind, "out"],
+    [i.toKind, "in"],
+  ] as const;
   for (const [k, side] of sides) {
     const pfx = s.catalog.linkable.get(k);
     if (pfx && okRel(await loadSchema(s, pfx), i.relationType, side)) return pfx;

@@ -21,12 +21,15 @@ const planS: O.OperationSchema = {
 const runS = (sourceRoot?: string): O.OperationSchema => ({
   parse(i) {
     if (!isRec(i) || (i.budget !== undefined && !isRec(i.budget))) bad("input");
-    const b = isRec(i.budget) ? (pick(i.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos) as F.FillBudget) : undefined;
+    const r = i as Rec;
+    const b = isRec(r.budget)
+      ? (pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos) as F.FillBudget)
+      : undefined;
     return {
-      source: sourceInput(i.source, sourceRoot, cStr, cList),
-      ...pick(i, ["producers"], cList),
+      source: sourceInput(r.source, sourceRoot, cStr, cList),
+      ...pick(r, ["producers"], cList),
       ...(b ? { budget: b } : {}),
-      ...pick(i, ["requestId", "validFrom", "verifiedAt", "contentLanguage"], cStr),
+      ...pick(r, ["requestId", "validFrom", "verifiedAt", "contentLanguage"], cStr),
     };
   },
 });
@@ -35,10 +38,17 @@ const scopeOf = (c: O.OperationContext) =>
     ? bad("Forbidden")
     : { graphId: c.workspaceId, subject: c.principal.id, revision: c.revision };
 type RdFn = (r: unknown, c: O.OperationContext) => unknown;
-const rd = (name: string, description: string, inputSchema: O.OperationSchema, h: RdFn): O.OperationSpec =>
-  Object.freeze({ name, description, permission: "fill.read", mode: "read", inputSchema, handler: (r, c) => Promise.resolve(h(r, c)) });
+const rd = (name: string, description: string, inputSchema: O.OperationSchema, h: RdFn) =>
+  Object.freeze<O.OperationSpec>({
+    name,
+    description,
+    permission: "fill.read",
+    mode: "read",
+    inputSchema,
+    handler: (r, c) => Promise.resolve(h(r, c)),
+  });
 export function buildFillProvider(svc: F.FillService, sourceRoot?: string): O.OperationProvider {
-  const runOp: O.OperationSpec = Object.freeze({
+  const runOp = Object.freeze<O.OperationSpec>({
     name: "fill.run",
     description: "Run deterministic or agent fill producers",
     permission: "fill.write",
