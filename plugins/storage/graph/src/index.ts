@@ -1,0 +1,180 @@
+import {
+  graphStorage,
+  type ApplyOutcome,
+  type GraphStorage,
+  type GraphTransaction,
+  type Justification,
+  type Scope,
+} from "@madarch/contract-graph";
+import { MigrationChecksumMismatchError, storage, type Storage } from "@madarch/contract-storage";
+import type { Plugin } from "@madarch/plugin-api";
+import * as SQL from "./statements.ts";
+type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
+const LOCK_NAMESPACE = "madarch_graph";
+type Snapshot = { readonly revision: string; readonly items: readonly Justification[] };
+const MAX_CACHED_GRAPHS = 4;
+const MAX_CACHED_ROWS = 20_000;
+function toJustification(row: Readonly<Record<string, unknown>>): Justification {
+  if (typeof row.id !== "string" || typeof row.valid_from !== "string") {
+    throw new Error("Invalid justification row");
+  }
+  const base: Justification = { id: row.id, fact: row.fact, validFrom: row.valid_from };
+  return typeof row.revoked_at === "string" ? { ...base, revokedAt: row.revoked_at } : base;
+}
+// PostgreSQL returns JSON values, so recursively freezing cannot encounter a cycle.
+function freezeJson(value: unknown): void {
+  if (value === null || typeof value !== "object") return;
+  for (const child of Object.values(value)) freezeJson(child);
+  Object.freeze(value);
+}
+function createSnapshotReader(svc: Storage): GraphStorage["read"] {
+  const snapshots = new Map<string, Snapshot>();
+  const loading = new Map<string, Promise<readonly Justification[]>>();
+  const read = async (graphId: string, signal: AbortSignal) => {
+    const cached = snapshots.get(graphId);
+    // The revision and any replacement rows come from the same PostgreSQL statement snapshot.
+    const result = await svc.transaction(signal, async (tx): Promise<Snapshot> => {
+      const { rows } = await tx.query(SQL.READ_SNAPSHOT, [graphId, cached?.revision ?? null]);
+      const [first] = rows;
+      if (typeof first?.revision !== "string") throw new Error("Invalid graph revision");
+      const { revision } = first;
+      if (cached?.revision === revision) return cached;
+      const items = first.id === null ? [] : rows.map(toJustification);
+      freezeJson(items);
+      return { revision, items };
+    });
+    if (result.outcome !== "committed") throw new Error("Graph read failed");
+    signal.throwIfAborted();
+    snapshots.delete(graphId);
+    if (result.value.items.length <= MAX_CACHED_ROWS) snapshots.set(graphId, result.value);
+    const oldest = snapshots.keys().next().value;
+    if (oldest !== undefined && snapshots.size > MAX_CACHED_GRAPHS) snapshots.delete(oldest);
+    return result.value.items;
+  };
+  return async ({ graphId }, signal) => {
+    // Let a cold read populate the cache, then check the revision with this caller's own transaction.
+    const initial = loading.get(graphId);
+    if (initial) await initial.catch(() => undefined);
+    signal.throwIfAborted();
+    const result = read(graphId, signal);
+    if (initial || snapshots.has(graphId)) return result;
+    loading.set(graphId, result);
+    try {
+      return await result;
+    } finally {
+      loading.delete(graphId);
+    }
+  };
+}
+function makeGraphTx(tx: StorageTx, graphId: string): GraphTransaction {
+  return {
+    async getByIds(ids) {
+      return ids.length === 0 ? [] : (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification);
+    },
+    async upsert(items) {
+      if (items.length === 0) return;
+      await tx.query(SQL.UPSERT_BATCH, [
+        graphId,
+        items.map((i) => i.id),
+        items.map((i) => JSON.stringify(i.fact)),
+        items.map((i) => i.validFrom),
+        items.map((i) => i.revokedAt ?? null),
+      ]);
+    },
+    async receipt(requestId) {
+      const payload = (await tx.query(SQL.SELECT_RECEIPT, [graphId, requestId])).rows[0]?.payload;
+      return typeof payload === "string" ? payload : undefined;
+    },
+    async record(requestId, payload) {
+      await tx.query(SQL.INSERT_RECEIPT, [graphId, requestId, payload]);
+    },
+  };
+}
+function isRolledBackError(cause: unknown): cause is Error {
+  return cause instanceof Error && (cause as { outcome?: unknown }).outcome === "rolled_back";
+}
+const SQL_DATE =
+  "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?(Z|[+-](0[0-9]|1[0-5]):[0-5][0-9])$";
+async function query(svc: Storage, sig: AbortSignal, sql: string, params: unknown[]) {
+  const res = await svc.transaction(sig, async (tx) => (await tx.query(sql, params)).rows);
+  if (res.outcome !== "committed") throw new Error("Graph read failed");
+  return res.value;
+}
+const createCounter =
+  (svc: Storage): NonNullable<GraphStorage["countNodes"]> =>
+  async ({ graphId }, types, at, signal) => {
+    const rows = await query(svc, signal, SQL.COUNT_NODES, [graphId, [...types], new Date(at).toISOString(), SQL_DATE]);
+    if (rows.some((row) => row.fallback === true)) return undefined;
+    return new Map(rows.map(({ type, count }) => [String(type), Number(count)]));
+  };
+function createPgGraphStorage(svc: Storage): GraphStorage {
+  const readTx = async (sig: AbortSignal, sql: string, params: unknown[]) =>
+    (await query(svc, sig, sql, params)).map(toJustification);
+  return {
+    async transaction(
+      scope: Scope,
+      signal: AbortSignal,
+      work: (tx: GraphTransaction) => Promise<void>,
+    ): Promise<ApplyOutcome> {
+      const res = await svc.transaction(signal, async (tx) => {
+        await tx.query(SQL.LOCK_GRAPH, [LOCK_NAMESPACE, scope.graphId]);
+        await work(makeGraphTx(tx, scope.graphId));
+      });
+      if (res.outcome === "committed") return { outcome: "committed" };
+      if (res.outcome === "unknown") return { outcome: "unknown" };
+      if (isRolledBackError(res.cause)) throw res.cause;
+      return { outcome: "rolled_back" };
+    },
+    read: createSnapshotReader(svc),
+    countNodes: createCounter(svc),
+    readNodes({ graphId }, nodeType, signal, nodeFields) {
+      const nf = nodeFields?.map((p) => ({
+        f: p.field,
+        v: p.ignoreCase ? p.value.trim().toLowerCase() : p.value.trim(),
+        ic: Boolean(p.ignoreCase),
+      }));
+      const indexed = Boolean(nf?.length && nf.every((p) => p.v.length <= 256));
+      const params =
+        indexed && nf
+          ? [graphId, nodeType, nf.map((p) => p.f), nf.map((p) => p.v), nf.map((p) => p.ic)]
+          : [graphId, nodeType];
+      return readTx(signal, indexed ? SQL.SELECT_NODES_BY_FIELDS : SQL.SELECT_NODES, params);
+    },
+    readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),
+    getByIds: (scope, ids, signal) =>
+      ids.length === 0 ? Promise.resolve([]) : readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]),
+  };
+}
+export function createPostgresGraphStorage(): Plugin {
+  return {
+    manifest: { id: "graph-storage-postgres", requires: [storage.name], provides: [graphStorage.name] },
+    async setup(ctx) {
+      const svc = ctx.get(storage);
+      if (!svc) throw new Error("Storage service unavailable");
+      try {
+        await svc.migrate(SQL.MIGRATION_ID, SQL.MIGRATION_CHECKSUM, async (tx) => {
+          await tx.query(SQL.CREATE_JUSTIFICATIONS_DDL);
+          await tx.query(SQL.CREATE_RECEIPTS_DDL);
+        });
+        await svc.migrate(SQL.REVISION_MIGRATION_ID, SQL.REVISION_MIGRATION_CHECKSUM, async (tx) => {
+          await tx.query(SQL.CREATE_REVISIONS_DDL);
+          await tx.query(SQL.CREATE_REVISION_FUNCTION_DDL);
+          await tx.query(SQL.TRACK_INSERT_DDL);
+          await tx.query(SQL.TRACK_UPDATE_DDL);
+          await tx.query(SQL.TRACK_DELETE_DDL);
+          await tx.query(SQL.INDEX_NODE_TYPE_DDL);
+        });
+        await svc.migrate(SQL.LOOKUP_INDEX_MIGRATION_ID, SQL.LOOKUP_INDEX_MIGRATION_CHECKSUM, async (tx) => {
+          await tx.query(SQL.INDEX_EDGE_FROM_DDL);
+          await tx.query(SQL.INDEX_EDGE_TO_DDL);
+          await tx.query(SQL.NODE_FIELDS_FN_DDL);
+          await tx.query(SQL.INDEX_NODE_FIELDS_DDL);
+        });
+      } catch (error) {
+        if (error instanceof MigrationChecksumMismatchError) throw error;
+        throw new Error("Graph storage migration failed", { cause: error });
+      }
+      ctx.provide(graphStorage, createPgGraphStorage(svc));
+    },
+  };
+}
