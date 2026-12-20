@@ -1,16 +1,7 @@
-import {
-  aiFor,
-  aiProvider,
-  aiStore,
-  type AiPolicy,
-  type AiProvider,
-  type AiProviderOpenInput,
-  type AiTurnInput,
-  type AiTurnResult,
-} from "../packages/contracts/ai/src/index.ts";
+import { aiFor, aiProvider, aiStore } from "../packages/contracts/ai/src/index.ts";
+import type { AiPolicy, AiProvider, AiProviderOpenInput, AiTurnInput, AiTurnResult } from "../packages/contracts/ai/src/index.ts";
 import { makeMdFixture } from "./fill-md-fixture.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
-
 export { makeMdFixture };
 import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations, type Operations } from "../packages/contracts/operations/src/index.ts";

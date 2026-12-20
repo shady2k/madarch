@@ -14,7 +14,7 @@ export interface FillSource {
   readonly include?: readonly string[];
   readonly exclude?: readonly string[];
 }
-export interface FillEvidence {
+export type FillEvidence = {
   readonly source: string;
   readonly path: string;
   readonly lineStart: number;
@@ -22,7 +22,7 @@ export interface FillEvidence {
   readonly commitSha: string;
   readonly digest: string;
   readonly verifiedAt: string;
-}
+};
 export type FillBudget = { readonly maxTurns?: number; readonly maxTokens?: number; readonly timeoutMs?: number };
 export type FillScope = { readonly graphId: string; readonly subject: string; readonly revision: string };
 export type FillOwnerRef = { readonly ref: string; readonly kind: string; readonly where: Row };
@@ -53,12 +53,7 @@ export interface FillRelationIntent {
   readonly validFrom: string;
 }
 export type FillIntent = FillEntityIntent | FillRelationIntent;
-export type FillProblem = {
-  readonly producerId: string;
-  readonly path?: string;
-  readonly line?: number;
-  readonly message: string;
-};
+export type FillProblem = { readonly producerId: string; readonly path?: string; readonly line?: number; readonly message: string };
 export type FillBatch = {
   readonly producerId: string;
   readonly commitSha: string;
@@ -73,11 +68,11 @@ export interface FillProducerInput {
   readonly verifiedAt?: string;
   readonly contentLanguage?: string;
 }
-export interface FillProducerContext {
+export type FillProducerContext = {
   readonly signal: AbortSignal;
   readonly snapshot?: SourceSnapshot;
   readonly now: () => string;
-}
+};
 export interface FillProducer {
   readonly id: string;
   readonly name: string;
@@ -123,10 +118,10 @@ export interface FillAgentProducer extends Omit<FillProducer, "mode" | "run"> {
   readonly mode: "agent";
   createSession(input: AgentSessionIn): Promise<AgentSessionOut>;
 }
-export interface FillProducerDescriptor extends Omit<FillProducer, "run"> {
+export type FillProducerDescriptor = Omit<FillProducer, "run"> & {
   readonly availableKinds: readonly string[];
   readonly disabledKinds: readonly string[];
-}
+};
 export type FillPlanStep = FillProducerDescriptor & { readonly order: number };
 export type FillPlan = {
   readonly steps: readonly FillPlanStep[];
@@ -167,13 +162,9 @@ export interface FillService {
   status(graphId: string): FillStatus;
 }
 export const fill: ServiceToken<FillService> = { name: "fill", version: "1.0.0" };
-
-export function fillReportStatus(
-  producers: readonly FillProducerReport[],
-  outcome: FillOutcome,
-): FillRunReport["status"] {
-  if (outcome === "rolled_back") return "cancelled";
-  if (outcome === "unknown") return "partial";
-  if (producers.length && producers.every((item) => item.status === "failed")) return "failed";
-  return producers.some((item) => item.status !== "completed") ? "partial" : "completed";
+export function fillReportStatus(ps: readonly FillProducerReport[], o: FillOutcome): FillRunReport["status"] {
+  if (o === "rolled_back") return "cancelled";
+  if (o === "unknown") return "partial";
+  if (ps.length && ps.every((item) => item.status === "failed")) return "failed";
+  return ps.some((item) => item.status !== "completed") ? "partial" : "completed";
 }

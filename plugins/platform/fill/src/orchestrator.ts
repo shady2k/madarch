@@ -41,7 +41,6 @@ function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, err
   if (t.cancelled && written > 0) note(t, "Cancelled after partial writes", "cancel:partial");
   const outcome = resolveOut(t.hasUnknown, written, t.cancelled);
   const status = P.batchStatus(outcome, t.problems.length, t.skippedKinds.size, written, t.cancelled, error);
-  const skippedKinds = Object.freeze([...t.skippedKinds].sort());
   const report = Object.freeze<F.FillProducerReport>({
     producerId: p.id,
     mode: p.mode,
@@ -49,7 +48,7 @@ function finishTracker(t: WriteTracker, p: P.AnyProducer, commitSha: string, err
     status,
     nodes: t.nodesWritten,
     edges: t.edgesWritten,
-    skippedKinds,
+    skippedKinds: Object.freeze([...t.skippedKinds].sort()),
     problems: Object.freeze(t.problems),
     ...(error !== undefined ? { error } : {}),
   });
@@ -74,25 +73,16 @@ const failOne = (p: P.AnyProducer, req: string, msg: string, c: boolean) => {
   t.cancelled = c;
   return finishTracker(t, p, "", msg);
 };
-async function runOne(
-  s: RunState,
-  rt: FillRt,
-  input: F.FillRunInput,
-  runId: string,
-  p: P.AnyProducer,
-  snapshot?: SourceSnapshot,
-) {
+async function runOne(s: RunState, rt: FillRt, input: F.FillRunInput, runId: string, p: P.AnyProducer, snap?: SourceSnapshot) {
   const [req, sig] = [`${runId}:${p.id}`, pSig(s.signal, input.budget?.timeoutMs)];
   if (sig.aborted) return failOne(p, req, "Cancelled", true);
   try {
     const st = { ...s, signal: sig };
     if ("createSession" in p)
-      return await runAgentFill(rt, st, p, { ...input, requestId: req }, (b, cs) =>
-        execBatch({ ...s, signal: cs }, req, p, b),
-      );
+      return await runAgentFill(rt, st, p, { ...input, requestId: req }, (b, cs) => execBatch({ ...s, signal: cs }, req, p, b));
     const { scope, producers, ...detIn } = input;
     void [scope, producers];
-    const ctx: F.FillProducerContext = { signal: sig, now: rt.now, ...(snapshot && p.mode === "deterministic" ? { snapshot } : {}) };
+    const ctx: F.FillProducerContext = { signal: sig, now: rt.now, ...(snap && p.mode === "deterministic" ? { snapshot: snap } : {}) };
     return await execBatch(st, req, p, await p.run({ ...detIn, requestId: req }, ctx));
   } catch (err) {
     return failOne(p, req, errMsg(err), isAbortedErr(err, sig));
@@ -108,6 +98,9 @@ function recRes(acc: Acc, r: P.ExecResult, rs: F.FillProducerReport[], ps: F.Fil
   acc.cancelled ||= r.outcome === "rolled_back" || aborted;
   return acc.unknown || acc.cancelled;
 }
+const stepInput = (input: F.FillRunInput, p: P.AnyProducer, sha: string): F.FillRunInput =>
+  p.mode === "agent" && sha ? { ...input, source: { ...input.source, commitSha: sha } } : input;
+const stepState = (s: RunState, p: P.AnyProducer): RunState => (p.mode === "agent" ? { ...s, refToId: new Map() } : s);
 async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, signal: AbortSignal) {
   const startedAt = rt.now();
   const { selected, skipped } = P.selectProducers(rt.producers, input.producers);
@@ -116,12 +109,10 @@ async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, sign
   const s: RunState = { ops: rt.ops, catalog: P.discoverKinds(rt.ops), refToId: new Map(), schemas: new Map(), signal };
   const reports: F.FillProducerReport[] = [];
   const problems: F.FillProblem[] = skipped.map((id) => ({ producerId: id, message: `Producer not installed: ${id}` }));
-  const sha = snapshot?.commitSha ?? input.source.commitSha ?? "";
-  const acc = { nodes: 0, edges: 0, sha, unknown: false, cancelled: false };
+  const acc: Acc = { nodes: 0, edges: 0, sha: snapshot?.commitSha ?? input.source.commitSha ?? "", unknown: false, cancelled: false };
   for (const p of selected) {
-    const state = p.mode === "agent" ? { ...s, refToId: new Map<string, string>() } : s;
-    const pIn = p.mode === "agent" && acc.sha ? { ...input, source: { ...input.source, commitSha: acc.sha } } : input;
-    if (recRes(acc, await runOne(state, rt, pIn, runId, p, snapshot), reports, problems, s.signal.aborted)) break;
+    const res = await runOne(stepState(s, p), rt, stepInput(input, p, acc.sha), runId, p, snapshot);
+    if (recRes(acc, res, reports, problems, s.signal.aborted)) break;
   }
   const outcome = resolveOut(acc.unknown, acc.nodes + acc.edges, acc.cancelled);
   return Object.freeze({
@@ -152,12 +143,7 @@ export function createFillService(rt: FillRt): F.FillService {
       states.set(input.scope.graphId, st);
       st.running += 1;
       try {
-        const rep = await executeRun(
-          rt,
-          input,
-          input.requestId ?? `fill-${crypto.randomUUID()}`,
-          AbortSignal.any([rt.lifecycle, signal]),
-        );
+        const rep = await executeRun(rt, input, input.requestId ?? `fill-${crypto.randomUUID()}`, AbortSignal.any([rt.lifecycle, signal]));
         [st.runs, st.lastRun] = [st.runs + 1, rep];
         return rep;
       } finally {

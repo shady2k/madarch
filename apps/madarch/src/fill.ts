@@ -20,15 +20,8 @@ const FILL_EXTRACTORS = [
   },
 ] as const;
 
-function parseDisabled(raw?: string): Set<string> {
-  if (!raw?.trim()) return new Set();
-  return new Set(
-    raw
-      .split(",")
-      .map((item) => item.trim().toLowerCase())
-      .filter(Boolean),
-  );
-}
+const parseDisabled = (raw?: string): Set<string> =>
+  new Set(raw ? raw.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean) : []);
 
 function sandboxFromEnv(env: NodeJS.ProcessEnv): FillSandbox | undefined {
   const [worker, guard] = [env.MADARCH_FILL_WORKER, env.MADARCH_FILL_GUARD];
@@ -37,6 +30,26 @@ function sandboxFromEnv(env: NodeJS.ProcessEnv): FillSandbox | undefined {
     ? dirname(process.execPath)
     : resolve(import.meta.dir, "../../../.tmp/fill-worker");
   return { executable: join(directory, "worker"), guard: join(directory, "guard.so") };
+}
+
+function buildFillGrants(active: ReturnType<typeof isolatedProducer>[], useAgent: boolean) {
+  const producerNames = active.map((entry) => entry.token.name);
+  return {
+    ...Object.fromEntries(active.map((entry) => [entry.pluginId, { read: [], provide: [entry.token.name] }])),
+    [gitSource.name]: { read: [], provide: [gitSource.name] },
+    [worktreeSource.name]: { read: [], provide: [worktreeSource.name] },
+    ...(useAgent ? { "fill.agent": { read: [], provide: [fillAgent.name] } } : {}),
+    "platform.fill": {
+      read: [
+        "operations",
+        "operations.registry",
+        gitSource.name,
+        ...producerNames,
+        ...(useAgent ? [fillAgent.name, FILL_AGENT_AI.name] : []),
+      ],
+      provide: ["fill"],
+    },
+  };
 }
 
 export function buildFillWiring(
@@ -51,9 +64,6 @@ export function buildFillWiring(
     isolatedProducer(entry, sandbox),
   );
   const producerTokens = active.map((entry) => entry.token);
-  const extractorGrants = Object.fromEntries(
-    active.map((entry) => [entry.pluginId, { read: [], provide: [entry.token.name] }]),
-  );
   return {
     plugins: [
       ...active.map((entry) => entry.plugin),
@@ -68,22 +78,7 @@ export function buildFillWiring(
       }),
     ],
     providers: [],
-    grants: {
-      ...extractorGrants,
-      [gitSource.name]: { read: [], provide: [gitSource.name] },
-      [worktreeSource.name]: { read: [], provide: [worktreeSource.name] },
-      ...(useAgent ? { "fill.agent": { read: [], provide: [fillAgent.name] } } : {}),
-      "platform.fill": {
-        read: [
-          "operations",
-          "operations.registry",
-          gitSource.name,
-          ...producerTokens.map((token) => token.name),
-          ...(useAgent ? [fillAgent.name, FILL_AGENT_AI.name] : []),
-        ],
-        provide: ["fill"],
-      },
-    },
+    grants: buildFillGrants(active, useAgent),
     opReads: [] as string[],
   };
 }
