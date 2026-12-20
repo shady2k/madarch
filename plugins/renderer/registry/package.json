@@ -1,0 +1,15 @@
+{
+  "name": "@madarch/plugin-renderer-registry",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-renderer": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "registry"
+  }
+}
