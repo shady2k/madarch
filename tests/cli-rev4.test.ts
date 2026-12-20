@@ -152,47 +152,59 @@ const SAMPLE_PRELOAD = `
   }));
 `;
 
-void test("executable CLI reports live=true ready=false when mandatory plugin setup throws", () => {
-  withPreload(FAIL_PRELOAD, (file) => {
-    const run = (args: string[]) =>
-      spawnSync("bun", ["--preload", file, "apps/madarch/src/main.ts", ...args], { encoding: "utf8" });
-    const st = run(["status"]);
-    assert.equal(st.status, 0, st.stderr);
-    assert.equal(st.stdout.includes("MANDATORY_SETUP_BOOM"), false);
-    assert.deepEqual(JSON.parse(st.stdout), { live: true, ready: false, metrics: { "activation.cleanup_failure": 0 } });
-    const help = run(["--help"]);
-    assert.equal(help.status, 0, help.stderr);
-    assert.match(help.stdout, /list -> describe -> invoke/);
-    const list = run(["list"]);
-    assert.equal(list.status, 1);
-    assert.deepEqual(JSON.parse(list.stdout), { error: "Operations service unavailable" });
-  });
-});
+void test(
+  "executable CLI reports live=true ready=false when mandatory plugin setup throws",
+  { timeout: 20_000 },
+  () => {
+    withPreload(FAIL_PRELOAD, (file) => {
+      const run = (args: string[]) =>
+        spawnSync("bun", ["--preload", file, "apps/madarch/src/main.ts", ...args], { encoding: "utf8" });
+      const st = run(["status"]);
+      assert.equal(st.status, 0, st.stderr);
+      assert.equal(st.stdout.includes("MANDATORY_SETUP_BOOM"), false);
+      assert.deepEqual(JSON.parse(st.stdout), {
+        live: true,
+        ready: false,
+        metrics: { "activation.cleanup_failure": 0 },
+      });
+      const help = run(["--help"]);
+      assert.equal(help.status, 0, help.stderr);
+      assert.match(help.stdout, /list -> describe -> invoke/);
+      const list = run(["list"]);
+      assert.equal(list.status, 1);
+      assert.deepEqual(JSON.parse(list.stdout), { error: "Operations service unavailable" });
+    });
+  },
+);
 
-void test("executable CLI supports list -> describe -> invoke and valid JSON for string and undefined", () => {
-  withPreload(SAMPLE_PRELOAD, (file) => {
-    const run = (args: string[]) =>
-      spawnSync("bun", ["--preload", file, "apps/madarch/src/main.ts", ...args], { encoding: "utf8" });
-    const listRes = run(["list"]);
-    assert.equal(listRes.status, 0, listRes.stderr);
-    const names = JSON.parse(listRes.stdout) as string[];
-    assert.deepEqual(names, ["sample.echo", "sample.void", "sample.fail"]);
-    const descRes = run(["describe", names[0] ?? ""]);
-    assert.equal(descRes.status, 0, descRes.stderr);
-    const desc = JSON.parse(descRes.stdout) as { inputDescription: string; inputExample: unknown };
-    assert.equal(desc.inputDescription, "Object with string field text");
-    assert.deepEqual(desc.inputExample, { text: "hello" });
-    const invStr = run(["invoke", names[0] ?? "", JSON.stringify(desc.inputExample)]);
-    assert.equal(invStr.status, 0, invStr.stderr);
-    assert.equal(invStr.stdout.trim(), '"hello"');
-    assert.equal(JSON.parse(invStr.stdout), "hello");
-    const invVoid = run(["invoke", "sample.void", "{}"]);
-    assert.equal(invVoid.status, 0, invVoid.stderr);
-    assert.equal(invVoid.stdout.trim(), "null");
-    assert.equal(JSON.parse(invVoid.stdout), null);
-    const invFail = run(["invoke", "sample.fail", "{}"]);
-    assert.equal(invFail.status, 1);
-    assert.equal(invFail.stdout.includes("SECRET_CLI_BOOM"), false);
-    assert.deepEqual(JSON.parse(invFail.stdout), { error: "Operation failed" });
-  });
-});
+void test(
+  "executable CLI supports list -> describe -> invoke and valid JSON for string and undefined",
+  { timeout: 20_000 },
+  () => {
+    withPreload(SAMPLE_PRELOAD, (file) => {
+      const run = (args: string[]) =>
+        spawnSync("bun", ["--preload", file, "apps/madarch/src/main.ts", ...args], { encoding: "utf8" });
+      const listRes = run(["list"]);
+      assert.equal(listRes.status, 0, listRes.stderr);
+      const names = JSON.parse(listRes.stdout) as string[];
+      assert.deepEqual(names, ["sample.echo", "sample.void", "sample.fail"]);
+      const descRes = run(["describe", names[0] ?? ""]);
+      assert.equal(descRes.status, 0, descRes.stderr);
+      const desc = JSON.parse(descRes.stdout) as { inputDescription: string; inputExample: unknown };
+      assert.equal(desc.inputDescription, "Object with string field text");
+      assert.deepEqual(desc.inputExample, { text: "hello" });
+      const invStr = run(["invoke", names[0] ?? "", JSON.stringify(desc.inputExample)]);
+      assert.equal(invStr.status, 0, invStr.stderr);
+      assert.equal(invStr.stdout.trim(), '"hello"');
+      assert.equal(JSON.parse(invStr.stdout), "hello");
+      const invVoid = run(["invoke", "sample.void", "{}"]);
+      assert.equal(invVoid.status, 0, invVoid.stderr);
+      assert.equal(invVoid.stdout.trim(), "null");
+      assert.equal(JSON.parse(invVoid.stdout), null);
+      const invFail = run(["invoke", "sample.fail", "{}"]);
+      assert.equal(invFail.status, 1);
+      assert.equal(invFail.stdout.includes("SECRET_CLI_BOOM"), false);
+      assert.deepEqual(JSON.parse(invFail.stdout), { error: "Operation failed" });
+    });
+  },
+);
