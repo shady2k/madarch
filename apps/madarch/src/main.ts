@@ -63,9 +63,8 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
   const { g, start, ops, allowRegistration } = buildRuntimeWiring(host, graphMode, serve);
-  const optional = optionalWiring(process.env);
-  const translated = withTranslation(optional);
-  const extra = { ...optional, plugins: translated.plugins, grants: translated.grants };
+  const { webhooksEnabled, ...optional } = optionalWiring(process.env);
+  const extra = withTranslation(optional);
   const plugins = [
     ...extra.plugins,
     ...g.plugins,
@@ -98,7 +97,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     },
   });
   holder.kernel = kernel;
-  return { kernel, catalog: start.catalog, webhooksEnabled: extra.webhooksEnabled };
+  return { kernel, catalog: start.catalog, webhooksEnabled };
 }
 function formatOutput(result: { readonly format?: "text"; readonly output: unknown }): string {
   if (result.format === "text") return String(result.output);
