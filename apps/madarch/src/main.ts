@@ -52,11 +52,11 @@ function optionalWiring(host: Host, pgUrl: string | undefined, env: NodeJS.Proce
   const telemetry = telemetryWiring(env.MADARCH_TELEMETRY_FILE);
   const ai = buildAiWiring(host, pgUrl, env);
   const hook = webhooksWiring(env.MADARCH_WEBHOOKS);
-  return {
-    webhooksEnabled: hook.enabled,
+  const base = {
     plugins: [...telemetry.plugins, ...ai.plugins, ...hook.plugins],
     grants: { ...telemetry.grants, ...ai.grants, ...hook.grants },
   };
+  return { webhooksEnabled: hook.enabled, ...withTranslation(base) };
 }
 async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void> {
   if (enabled && kernel.health().ready) await kernel.use(webhooks, () => undefined);
@@ -65,9 +65,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
   const { g, start, ops, allowRegistration } = buildRuntimeWiring(host, graphMode, serve);
-  const optional = optionalWiring(host, pgUrl, process.env);
-  const translated = withTranslation(optional);
-  const extra = { ...optional, plugins: translated.plugins, grants: translated.grants };
+  const extra = optionalWiring(host, pgUrl, process.env);
   const plugins = [
     ...extra.plugins,
     ...g.plugins,
