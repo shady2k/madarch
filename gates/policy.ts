@@ -83,7 +83,7 @@ const SPECS: readonly Spec[] = [
   ["plugins/platform/telemetry", "@madarch/plugin-telemetry", "createTelemetry", API, {}, TO],
   ...fillPluginSpecs(API, CO, TO),
   [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
-  [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", `${API},${CO},${UI},packages/ui-primitives`, WEB_NPM],
+  [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", `${API},${CO},${UI}`, WEB_NPM],
   [ER, "@madarch/entity-runtime", ER_S, EI],
   ...entityPluginSpecs(EI, ER),
   ...startPluginSpecs(API, CO, UI),

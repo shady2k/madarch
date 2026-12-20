@@ -91,18 +91,11 @@ export function startPluginSpecs(api: string, co: string, ui: string) {
     ["plugins/ui/theme-default", "@madarch/plugin-theme-default", "createThemeDefault,themeDefaultUi", ui],
     ["plugins/platform/workspace", "@madarch/plugin-workspace", ws, `${api},${co}`],
     ["plugins/platform/marketplace", "@madarch/plugin-marketplace", mp, `${api},${co}`],
-    [
-      "plugins/view/onboarding",
-      "@madarch/plugin-onboarding",
-      "createOnboarding,onboardingUi",
-      `${ui},packages/ui-primitives`,
-      { react: "19.3.0" },
-    ],
+    ["plugins/view/onboarding", "@madarch/plugin-onboarding", "createOnboarding,onboardingUi", ui, { react: "19.3.0" }],
   ] as const;
 }
 
 export function uiKitPluginSpecs(ui: string) {
-  const deps = `${ui},packages/ui-primitives`;
   const react = { react: "19.3.0" };
   const composite = [
     ["table", "Table", "tableUi"],
@@ -116,24 +109,24 @@ export function uiKitPluginSpecs(ui: string) {
     ["log-viewer", "LogViewer", "logViewerUi"],
   ] as const;
   return [
-    ["plugins/nav/sidebar", "@madarch/plugin-sidebar", "createSidebar,sidebarUi", deps, react],
-    ["plugins/ui/space-switcher", "@madarch/plugin-space-switcher", "createSpaceSwitcher,spaceSwitcherUi", deps, react],
-    ["plugins/ui/search", "@madarch/plugin-search", "createSearch,searchUi", deps, react],
-    ["plugins/ui/tabs", "@madarch/plugin-tabs", "createTabs,tabsUi", deps, react],
+    ["plugins/nav/sidebar", "@madarch/plugin-sidebar", "createSidebar,sidebarUi", ui, react],
+    ["plugins/ui/space-switcher", "@madarch/plugin-space-switcher", "createSpaceSwitcher,spaceSwitcherUi", ui, react],
+    ["plugins/ui/search", "@madarch/plugin-search", "createSearch,searchUi", ui, react],
+    ["plugins/ui/tabs", "@madarch/plugin-tabs", "createTabs,tabsUi", ui, react],
     [
       "plugins/ui/provenance-badge",
       "@madarch/plugin-provenance-badge",
       "createProvenanceBadge,provenanceBadgeUi",
-      deps,
+      ui,
       react,
     ],
-    ["plugins/view/home", "@madarch/plugin-home", "createHome,homeUi", deps, react],
-    ["plugins/view/collection", "@madarch/plugin-collection", "createCollection,collectionUi", deps, react],
-    ["plugins/view/object-page", "@madarch/plugin-object-page", "createObjectPage,objectPageUi", deps, react],
-    ["plugins/view/relations", "@madarch/plugin-relations", "createRelations,relationsUi", deps, react],
+    ["plugins/view/home", "@madarch/plugin-home", "createHome,homeUi", ui, react],
+    ["plugins/view/collection", "@madarch/plugin-collection", "createCollection,collectionUi", ui, react],
+    ["plugins/view/object-page", "@madarch/plugin-object-page", "createObjectPage,objectPageUi", ui, react],
+    ["plugins/view/relations", "@madarch/plugin-relations", "createRelations,relationsUi", ui, react],
     ...composite.map(
       ([dir, pascal, token]) =>
-        [`plugins/ui/${dir}`, `@madarch/plugin-ui-${dir}`, `create${pascal},${token}`, deps, react] as const,
+        [`plugins/ui/${dir}`, `@madarch/plugin-ui-${dir}`, `create${pascal},${token}`, ui, react] as const,
     ),
   ] as const;
 }

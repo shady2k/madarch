@@ -67,7 +67,13 @@ function checkJsxTag(tag: ts.JsxTagNameExpression, file: string, sf: ts.SourceFi
   }
   const allowTable = file.startsWith("plugins/ui/table/");
   if (RAW_CONTROL_TAGS.has(name) || (!allowTable && TABLE_TAGS.has(name))) {
-    S.add(out, "ui-arch/raw-ui-element", file, line, `<${name}> forbidden; compose @madarch/ui-primitives`);
+    S.add(
+      out,
+      "ui-arch/raw-ui-element",
+      file,
+      line,
+      `<${name}> forbidden; use a UI plugin through @madarch/contract-ui`,
+    );
   }
 }
 

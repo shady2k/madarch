@@ -124,12 +124,12 @@ module.exports = {
     b(
       "web-boundary",
       "^plugins/interface/web/",
-      `^(${own("plugins/interface/web")}|${API}|packages/contracts/(operations|ui)/src/index\\.ts$|packages/ui-primitives/src/index\\.ts$|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$)`,
+      `^(${own("plugins/interface/web")}|${API}|packages/contracts/(operations|ui)/src/index\\.ts$|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$)`,
     ),
     b(
       "ui-view-boundary",
-      "^plugins/(view/[^/]+|nav/sidebar|ui/[^/]+)/",
-      `^(${own("plugins/$1")}|packages/contracts/ui/src/index\\.ts$|packages/ui-primitives/src/index\\.ts$|${NM}react($|/))`,
+      "^plugins/(view/[^/]+|nav/[^/]+|ui/[^/]+)/",
+      `^(${own("plugins/$1")}|packages/contracts/ui/src/index\\.ts$|${NM}react($|/))`,
     ),
     b(
       "ui-markdown-boundary",
