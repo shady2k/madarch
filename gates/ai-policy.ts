@@ -32,7 +32,7 @@ export function aiPluginSpecs(api: string, cs: string, typeOnly: Readonly<{ type
 }
 
 const AI_SDKS = new Set(["openai", "@anthropic-ai/sdk", "@google/genai", "@agentclientprotocol/sdk"]);
-const RAW_AI_TOKEN = /^ai\.(?:use\.[^.\s]+|provider\.[^.\s]+|store)$/;
+const RAW_AI_TOKEN = /^ai\.(?:use\.[^\s]+|provider\.[^\s]+|store)$/;
 
 const pkgNameOf = (spec: string): string =>
   spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : (spec.split("/")[0] ?? spec);
