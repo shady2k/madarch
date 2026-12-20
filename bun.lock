@@ -115,6 +115,12 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "packages/contracts/network": {
+      "name": "@madarch/contract-network",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "packages/contracts/operations": {
       "name": "@madarch/contract-operations",
       "dependencies": {
@@ -405,6 +411,13 @@
         "tailwindcss": "4.3.3",
       },
     },
+    "plugins/interface/webhooks": {
+      "name": "@madarch/plugin-webhooks",
+      "dependencies": {
+        "@madarch/contract-network": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/nav/sidebar": {
       "name": "@madarch/plugin-sidebar",
       "version": "0.1.0",
@@ -426,6 +439,13 @@
       "name": "@madarch/plugin-marketplace",
       "dependencies": {
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/platform/network": {
+      "name": "@madarch/plugin-network",
+      "dependencies": {
+        "@madarch/contract-network": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -881,6 +901,8 @@
 
     "@madarch/contract-graph": ["@madarch/contract-graph@workspace:packages/contracts/graph"],
 
+    "@madarch/contract-network": ["@madarch/contract-network@workspace:packages/contracts/network"],
+
     "@madarch/contract-operations": ["@madarch/contract-operations@workspace:packages/contracts/operations"],
 
     "@madarch/contract-renderer": ["@madarch/contract-renderer@workspace:packages/contracts/renderer"],
@@ -961,6 +983,8 @@
 
     "@madarch/plugin-module": ["@madarch/plugin-module@workspace:plugins/entity/module"],
 
+    "@madarch/plugin-network": ["@madarch/plugin-network@workspace:plugins/platform/network"],
+
     "@madarch/plugin-object-page": ["@madarch/plugin-object-page@workspace:plugins/view/object-page"],
 
     "@madarch/plugin-onboarding": ["@madarch/plugin-onboarding@workspace:plugins/view/onboarding"],
@@ -1040,6 +1064,8 @@
     "@madarch/plugin-use-case": ["@madarch/plugin-use-case@workspace:plugins/entity/use-case"],
 
     "@madarch/plugin-web": ["@madarch/plugin-web@workspace:plugins/interface/web"],
+
+    "@madarch/plugin-webhooks": ["@madarch/plugin-webhooks@workspace:plugins/interface/webhooks"],
 
     "@madarch/plugin-workspace": ["@madarch/plugin-workspace@workspace:plugins/platform/workspace"],
 

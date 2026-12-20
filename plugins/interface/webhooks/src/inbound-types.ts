@@ -1,0 +1,47 @@
+export interface InboundWebhookRoute {
+  readonly sourceId: string;
+  readonly workspaceId: string;
+  readonly secret: string;
+  readonly allowedEvents?: readonly string[];
+  readonly maxBodyBytes?: number;
+  readonly maxSkewSeconds?: number;
+}
+
+export interface InboundWebhookRequest {
+  readonly routeKey: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly rawBody: string | Uint8Array;
+  readonly sourceId?: string;
+  readonly workspaceId?: string;
+}
+
+export interface VerifiedWebhookEvent {
+  readonly sourceId: string;
+  readonly workspaceId: string;
+  readonly deliveryId: string;
+  readonly eventType: string;
+  readonly timestamp: number;
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly receivedAt: string;
+}
+
+export type InboundWebhookErrorCode =
+  | "ROUTE_NOT_FOUND"
+  | "BODY_TOO_LARGE"
+  | "INVALID_TIMESTAMP"
+  | "TIMESTAMP_OUT_OF_WINDOW"
+  | "MISSING_SIGNATURE"
+  | "INVALID_SIGNATURE"
+  | "MISSING_DELIVERY_ID"
+  | "INVALID_PAYLOAD"
+  | "SOURCE_MISMATCH"
+  | "WORKSPACE_MISMATCH"
+  | "EVENT_NOT_ALLOWED"
+  | "FORBIDDEN_FIELD"
+  | "FORBIDDEN_HEADER"
+  | "REPLAY_DETECTED"
+  | "REPLAY_GUARD_FULL";
+
+export type InboundWebhookResult =
+  | { readonly ok: true; readonly status: 202; readonly event: VerifiedWebhookEvent }
+  | { readonly ok: false; readonly status: number; readonly code: InboundWebhookErrorCode; readonly message: string };

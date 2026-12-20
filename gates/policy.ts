@@ -1,6 +1,7 @@
 import path from "node:path";
 import { entityPluginSpecs, startPluginSpecs, UI_KIT_APP_INT, uiKitPluginSpecs, WEB_NPM } from "./entity-policy.ts";
 import { FILL_APP_INT, fillPluginSpecs } from "./fill-policy.ts";
+import { networkPluginSpecs } from "./network-policy.ts";
 export interface PackagePolicy {
   readonly dir: string;
   readonly name: string;
@@ -82,6 +83,7 @@ const SPECS: readonly Spec[] = [
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
   ["plugins/platform/telemetry", "@madarch/plugin-telemetry", "createTelemetry", API, {}, TO],
   ...fillPluginSpecs(API, CO, TO),
+  ...networkPluginSpecs(API, TO),
   [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
   [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", `${API},${CO},${UI},packages/ui-primitives`, WEB_NPM],
   [ER, "@madarch/entity-runtime", ER_S, EI],

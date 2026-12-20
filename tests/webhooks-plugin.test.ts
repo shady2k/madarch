@@ -1,0 +1,69 @@
+import { expect, test } from "bun:test";
+import type { PluginContext, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import { network } from "../packages/contracts/network/src/index.ts";
+import { createNetwork } from "../plugins/platform/network/src/index.ts";
+import {
+  createWebhooks,
+  signWebhookPayload,
+  webhooks,
+  type OutboundWebhookJob,
+  type WebhookQueuePort,
+} from "../plugins/interface/webhooks/src/index.ts";
+
+function createMockContext(): PluginContext {
+  const services = new Map<string, unknown>();
+  return {
+    get: <T>(token: ServiceToken<T>) => services.get(token.name) as T | undefined,
+    provide: <T>(token: ServiceToken<T>, value: T) => {
+      services.set(token.name, value);
+      return () => {
+        services.delete(token.name);
+      };
+    },
+    effect: () => () => undefined,
+    log: { log: () => undefined },
+    withSpan: async <T>(_name: string, fn: () => T | Promise<T>) => await fn(),
+    signal: new AbortController().signal,
+  };
+}
+
+test("wires network and webhooks plugins via ServiceToken contract without graph or fill", async () => {
+  const ctx = createMockContext();
+  const enqueued: OutboundWebhookJob[] = [];
+  const queue: WebhookQueuePort = {
+    enqueue(req) {
+      enqueued.push(req.payload);
+      return Promise.resolve({ enqueued: true });
+    },
+  };
+  await createNetwork().setup(ctx);
+  await createWebhooks({
+    routes: { gh: { sourceId: "github", workspaceId: "ws-1", secret: "sec" } },
+    subscriptions: [{ subscriptionId: "s1", workspaceId: "ws-1", url: "https://127.0.0.1/hook", secret: "out" }],
+    queue,
+    now: () => 1_760_000_000_000,
+  }).setup(ctx);
+  expect(ctx.get(network)).toBeDefined();
+  const svc = ctx.get(webhooks);
+  expect(svc).toBeDefined();
+  if (!svc) return;
+  const body = JSON.stringify({ ok: true });
+  const ts = 1_760_000_000;
+  const inbound = await svc.inbound.handle({
+    routeKey: "gh",
+    headers: {
+      "x-madarch-timestamp": String(ts),
+      "x-madarch-signature": signWebhookPayload("sec", ts, body),
+      "x-madarch-delivery-id": "d-1",
+      "x-madarch-event": "push",
+    },
+    rawBody: body,
+  });
+  expect(inbound.ok).toBe(true);
+  await svc.outbound.enqueueEvent({ eventId: "e-1", workspaceId: "ws-1", eventType: "push", payload: {} });
+  const job = enqueued[0];
+  if (!job) throw new Error("missing job");
+  const delivery = await svc.outbound.deliverJob(job);
+  expect(delivery.status).toBe("failed");
+  expect(delivery.errorCode).toBe("SSRF_BLOCKED");
+});
