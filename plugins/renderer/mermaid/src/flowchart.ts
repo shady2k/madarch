@@ -1,4 +1,5 @@
 import type { GraphEdgeData, GraphNodeData } from "@madarch/contract-renderer";
+import { mermaidText, safeHref } from "./text.ts";
 import { uniqueSafeIds } from "./safe-ids.ts";
 
 const SHAPES: Readonly<Record<string, readonly [string, string]>> = {
@@ -8,45 +9,11 @@ const SHAPES: Readonly<Record<string, readonly [string, string]>> = {
 };
 const BOX: readonly [string, string] = ["[", "]"];
 const STRAIGHT = '%%{init: {"flowchart": {"curve": "linear"}}}%%';
-const RESERVED = new Set([
-  "accdescr",
-  "acctitle",
-  "call",
-  "callback",
-  "class",
-  "classdef",
-  "click",
-  "default",
-  "direction",
-  "end",
-  "flowchart",
-  "graph",
-  "href",
-  "interpolate",
-  "linkstyle",
-  "style",
-  "subgraph",
-]);
-const MERMAID_ENTITIES: Readonly<Record<string, string>> = {
-  '"': "#quot;",
-  "&": "#amp;",
-  "<": "#lt;",
-  ">": "#gt;",
-};
-
-function escapeMermaidChar(char: string): string {
-  const named = MERMAID_ENTITIES[char];
-  if (named) return named;
-  const code = char.codePointAt(0) ?? 0;
-  if (code <= 0x1f || code === 0x7f || "#|`".includes(char)) return `#${String(code)};`;
-  return char;
-}
-
-function mermaidText(text: string): string {
-  let out = "";
-  for (const char of text) out += escapeMermaidChar(char);
-  return out;
-}
+const RESERVED = new Set(
+  "accdescr acctitle call callback class classdef click default direction end flowchart graph href interpolate linkstyle style subgraph".split(
+    " ",
+  ),
+);
 
 function nodeIds(nodes: readonly GraphNodeData[]): Map<string, string> {
   return uniqueSafeIds(
@@ -64,18 +31,25 @@ function formatNode(node: GraphNodeData, id: string): string {
   return `${id}${open}"${mermaidText(label)}"${close}`;
 }
 
-function formatEdge(edge: GraphEdgeData, ids: ReadonlyMap<string, string>): string | undefined {
+export function flowEdgeId(edge: GraphEdgeData, index: number): string | undefined {
+  if (edge.id || edge.href !== undefined || edge.title !== undefined) return `ma_edge_${String(index + 1)}`;
+  return undefined;
+}
+
+function formatEdge(edge: GraphEdgeData, ids: ReadonlyMap<string, string>, edgeId?: string): string | undefined {
   const from = ids.get(edge.from);
   const to = ids.get(edge.to);
   if (!from || !to) return undefined;
   const arrow = edge.both ? "<-->" : edge.dashed ? "-.->" : "-->";
-  return edge.label ? `  ${from} ${arrow}|"${mermaidText(edge.label)}"| ${to}` : `  ${from} ${arrow} ${to}`;
+  const link = edgeId ? `${edgeId}@${arrow}` : arrow;
+  return edge.label ? `  ${from} ${link}|"${mermaidText(edge.label)}"| ${to}` : `  ${from} ${link} ${to}`;
 }
 
 function appendClicks(nodes: readonly GraphNodeData[], ids: ReadonlyMap<string, string>, lines: string[]): void {
   for (const node of nodes) {
     const id = ids.get(node.id);
-    if (id && node.href) lines.push(`  click ${id} href "${node.href}" "${mermaidText(node.title ?? node.label)}"`);
+    const href = safeHref(node.href);
+    if (id && href) lines.push(`  click ${id} href "${mermaidText(href)}" "${mermaidText(node.title ?? node.label)}"`);
   }
 }
 
@@ -86,8 +60,8 @@ export function flowchartMermaid(nodes: readonly GraphNodeData[], edges: readonl
     const id = ids.get(node.id);
     if (id) lines.push(`  ${formatNode(node, id)}`);
   }
-  for (const edge of edges) {
-    const line = formatEdge(edge, ids);
+  for (const [index, edge] of edges.entries()) {
+    const line = formatEdge(edge, ids, flowEdgeId(edge, index));
     if (line) lines.push(line);
   }
   appendClicks(nodes, ids, lines);

@@ -22,6 +22,8 @@ export const schema = {
       type: "text",
       nullable: true,
     },
+    participants: { type: "text", nullable: true },
+    steps: { type: "text", nullable: true },
     postconditions: {
       type: "text",
       nullable: true,

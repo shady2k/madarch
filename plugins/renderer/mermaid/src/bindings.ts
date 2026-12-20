@@ -1,0 +1,54 @@
+import type { GraphNodeData, RenderInput } from "@madarch/contract-renderer";
+import { flowEdgeId } from "./flowchart.ts";
+import { orderedSteps, participantIds } from "./sequence.ts";
+import { safeHref } from "./text.ts";
+
+function bind(element: Element, binding: Pick<GraphNodeData, "id" | "href" | "title">): void {
+  element.setAttribute("data-diagram-id", binding.id);
+  const href = safeHref(binding.href);
+  if (href) element.setAttribute("data-diagram-href", href);
+  if (binding.title !== undefined) element.setAttribute("data-diagram-title", binding.title);
+}
+
+export function bindDiagram(svg: string, input: RenderInput): string {
+  if (typeof input.source === "string" || input.erd) return svg;
+  const { sequence } = input;
+  const edges = boundEdges(input);
+  if (!sequence && !edges) return svg;
+  const root = new DOMParser().parseFromString(svg, "image/svg+xml").querySelector("svg");
+  if (!root) throw new Error("Mermaid produced an invalid SVG");
+  if (sequence) bindSequence(root, sequence);
+  else if (edges) bindFlowchart(root, edges);
+  return new XMLSerializer().serializeToString(root);
+}
+
+function boundEdges({ nodes, edges }: RenderInput) {
+  return nodes && edges?.some(flowEdgeId) ? edges : undefined;
+}
+
+function bindSequence(root: Element, sequence: NonNullable<RenderInput["sequence"]>): void {
+  const ids = participantIds(sequence);
+  const participants = new Map(sequence.participants.map((p) => [ids.get(p.id) ?? "", p]));
+  for (const element of root.querySelectorAll('[data-et="participant"]')) {
+    const participant = participants.get(element.getAttribute("data-id") ?? "");
+    if (participant) bind(element, participant);
+  }
+  // This DSL emits exactly one Mermaid arrow for each ordered step.
+  const steps = orderedSteps(sequence);
+  const arrows = root.querySelectorAll('[data-et="message"]');
+  if (arrows.length !== steps.length) throw new Error("Sequence message bindings do not match rendered arrows");
+  arrows.forEach((arrow, index) => {
+    const step = steps[index];
+    if (step) bind(arrow, step);
+  });
+}
+
+function bindFlowchart(root: Element, edges: NonNullable<RenderInput["edges"]>): void {
+  const elements = new Map([...root.querySelectorAll("path[data-id]")].map((el) => [el.getAttribute("data-id"), el]));
+  edges.forEach((edge, index) => {
+    const id = flowEdgeId(edge, index);
+    if (!id) return;
+    const element = elements.get(id);
+    if (element) bind(element, { ...edge, id: edge.id || id });
+  });
+}
