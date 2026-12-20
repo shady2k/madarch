@@ -24,7 +24,7 @@ function parseSources(raw: unknown): readonly Source[] | null {
     if (!row || typeof row.id !== "string") return [];
     const title = row.name ?? row.title;
     if (typeof title !== "string") return [];
-    const revision = row.revision ?? row.branch;
+    const revision = row.tree_snapshot ?? row.default_branch;
     return [{ id: row.id, title, ...(typeof revision === "string" ? { revision } : {}) }];
   });
 }

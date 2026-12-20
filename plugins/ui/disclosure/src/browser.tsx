@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import { useId, type ReactElement, type ReactNode } from "react";
 import type { UiReactComponentProps } from "@madarch/contract-ui";
 
 interface DisclosureProps {
@@ -7,11 +7,16 @@ interface DisclosureProps {
 }
 
 export default function Disclosure({ props }: UiReactComponentProps<DisclosureProps>): ReactElement | null {
+  const bodyId = useId();
   if (!props) return null;
   return (
     <details className="rounded-md border border-line px-3 py-2">
-      <summary className="cursor-pointer text-small font-medium text-ink">{props.label}</summary>
-      <div className="mt-2 text-small text-secondary">{props.children}</div>
+      <summary aria-controls={bodyId} className="cursor-pointer text-small font-medium text-ink">
+        {props.label}
+      </summary>
+      <div id={bodyId} className="mt-2 text-small text-secondary">
+        {props.children}
+      </div>
     </details>
   );
 }
