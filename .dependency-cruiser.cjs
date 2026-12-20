@@ -1,7 +1,10 @@
 const err = (name, from, to) => ({ name, severity: "error", from, to });
-const [K, E] = ["^packages/kernel/src/", "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$"];
-const [API, APP, FS] = ["packages/plugin-api/src/index\\.ts$", "^apps/madarch/", "^(?:node:)?fs$"];
-const [TELEMETRY, NM] = ["plugins/platform/telemetry", "(?:^|.*/)node_modules/"];
+const K = "^packages/kernel/src/";
+const E = "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$";
+const API = "packages/plugin-api/src/index\\.ts$";
+const APP = "^apps/madarch/";
+const FS = "^(?:node:)?fs$";
+const NM = "(?:^|.*/)node_modules/";
 const NC = "packages/contracts/network/src/index\\.ts$";
 const own = (p) => `${p}/(?!node_modules/)`;
 const dag = (n, s, ok) => err(n, { path: `${K}${s}${E}` }, { path: K, ...(ok ? { pathNot: `${K}${ok}${E}` } : {}) });
@@ -18,13 +21,16 @@ const noDep = (n, allow, dep) =>
 const platOps = (name, bi) =>
   pb(`plugin-${name}-boundary`, `plugins/platform/${name}`, `${API}|${OP}${bi ? `|(?:node:)?${bi}$` : ""}`);
 const uiOwn = (n, d) => pb(`ui-${n}-boundary`, `plugins/ui/${n}`, `${UI}|${NM}(react|${d})($|/)`);
-const runtimeSdk = { path: `^${API}`, dependencyTypesNot: ["type-only"] };
+const sdk = (n, p = `plugins/platform/${n}`) => [
+  pb(`plugin-${n}-boundary`, p, API),
+  err(`plugin-${n}-sdk-type-only`, { path: `^${p}/` }, { path: `^${API}`, dependencyTypesNot: ["type-only"] }),
+];
 const APP_OK = [
   own("apps/madarch"),
   "packages/kernel/src/bootstrap\\.ts$",
   API,
   C("(renderer|ai)"),
-  "plugins/(storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|telemetry|ai|network)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
+  "plugins/(storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|telemetry|translation|ai|network)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
 const netRule = (n, p, bi) =>
@@ -69,10 +75,10 @@ module.exports = {
       "plugins/data/graph-operations",
       `${API}|${C("(graph|operations|i18n)")}|packages/graph-query/src/index\\.ts$|${NM}zod($|/)`,
     ),
-    pb("plugin-telemetry-boundary", TELEMETRY, API),
+    ...sdk("telemetry"),
+    ...sdk("translation"),
     netRule("network", "platform/network", "(dns|http|https|net)"),
     netRule("webhooks", "interface/webhooks", "crypto"),
-    err("plugin-telemetry-sdk-type-only", { path: `^${TELEMETRY}/` }, runtimeSdk),
     platOps("operations"),
     platOps("workspace", "(fs|path)"),
     platOps("marketplace", "(fs|path|url)"),
