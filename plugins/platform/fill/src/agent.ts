@@ -120,6 +120,9 @@ async function runSessionLoop(
   if (next) note(st, "Agent turn budget reached");
 }
 
+const isBudgetStop = (err: unknown): err is AiError =>
+  err instanceof AiError && (err.code === "budget_exceeded" || err.code === "usage_unknown");
+
 export async function runAgentFill(
   ai: Ai | undefined,
   ops: Operations,
@@ -147,10 +150,11 @@ export async function runAgentFill(
   try {
     await runSessionLoop(st, session, task.initialMessage, budget.maxTurns);
   } catch (err) {
-    if (err instanceof AiError && (err.code === "budget_exceeded" || err.code === "usage_unknown")) note(st, err.message);
+    if (isBudgetStop(err)) note(st, err.message);
     else throw err;
   } finally {
     await session.close();
   }
-  return { producerId: agent.id, commitSha: input.source.commitSha ?? st.intents[0]?.evidence.commitSha ?? "", intents: st.intents, problems: st.problems };
+  const commitSha = input.source.commitSha ?? st.intents[0]?.evidence.commitSha ?? "";
+  return { producerId: agent.id, commitSha, intents: st.intents, problems: st.problems };
 }

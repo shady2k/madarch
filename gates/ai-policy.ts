@@ -52,17 +52,18 @@ function checkAiImport(file: string, sf: ts.SourceFile, node: ts.Node, out: Viol
 const propKey = (prop: ts.PropertyAssignment): string | undefined =>
   ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : undefined;
 
+const rawAiName = (prop: ts.PropertyAssignment): string | undefined =>
+  propKey(prop) === "name" && ts.isStringLiteralLike(prop.initializer) && RAW_AI_TOKEN.test(prop.initializer.text)
+    ? prop.initializer.text
+    : undefined;
+
 function isRawAiTokenLiteral(node: ts.ObjectLiteralExpression): string | undefined {
   let nameVal: string | undefined;
   let hasVersion = false;
   for (const prop of node.properties) {
     if (!ts.isPropertyAssignment(prop)) continue;
-    const key = propKey(prop);
-    if (key === "name" && ts.isStringLiteralLike(prop.initializer) && RAW_AI_TOKEN.test(prop.initializer.text)) {
-      nameVal = prop.initializer.text;
-    } else if (key === "version") {
-      hasVersion = true;
-    }
+    nameVal ??= rawAiName(prop);
+    if (propKey(prop) === "version") hasVersion = true;
   }
   return nameVal && hasVersion ? nameVal : undefined;
 }

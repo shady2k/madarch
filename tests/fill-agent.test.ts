@@ -88,58 +88,54 @@ void test("agent reads deterministic sources and fills semantic gaps through own
   }
 });
 
+async function withFixture(turnFn: MockTurnFn, run: (ops: Operations, dir: string) => Promise<void>) {
+  const fx = makeMdFixture();
+  const k = makeK(turnFn);
+  await k.start();
+  try {
+    await k.use(operations, (ops) => run(ops, fx.dir));
+  } finally {
+    await k.stop();
+    fx.cleanup();
+  }
+}
+
 for (const [label, budgets, cost] of [
   ["turn", { maxTurns: 1, maxTokens: 10 }, 1],
   ["token", { maxTurns: 4, maxTokens: 2 }, 2],
 ] as const) {
   void test(`agent exhausts its ${label} budget with a partial result`, async () => {
-    const fx = makeMdFixture();
     let calls = 0;
-    const k = makeK(({ maxTotalTokens }) => {
+    const turnFn: MockTurnFn = ({ maxTotalTokens }) => {
       calls++;
       assert.equal(maxTotalTokens, budgets.maxTokens);
-      return Promise.resolve({
-        output: { kind: "toolCall", callId: `c${String(calls)}`, name: "graph.search", input: {} },
-        usage: { kind: "reported", totalTokens: cost },
-      });
-    });
-    await k.start();
-    try {
-      const rep = (await k.use(operations, (ops) =>
-        ops.invoke("fill.run", { source: { kind: "git-repo", path: fx.dir }, producers: ["agent"], budget: budgets }),
-      )) as { value: { status: string; problems: { message: string }[] } };
-      assert.equal(calls, 1);
-      assert.equal(rep.value.status, "partial");
+      return Promise.resolve({ output: { kind: "toolCall", callId: `c${String(calls)}`, name: "graph.search", input: {} }, usage: { kind: "reported", totalTokens: cost } });
+    };
+    await withFixture(turnFn, async (ops, dir) => {
+      const rep = (await ops.invoke("fill.run", { source: { kind: "git-repo", path: dir }, producers: ["agent"], budget: budgets })) as {
+        value: { status: string; problems: { message: string }[] };
+      };
+      assert.deepEqual([calls, rep.value.status], [1, "partial"]);
       assert.match(rep.value.problems[0]?.message ?? "", new RegExp(label, "i"));
-    } finally {
-      await k.stop();
-      fx.cleanup();
-    }
+    });
   });
 }
 
 void test("agent times out a stalled provider and signals it to stop", async () => {
-  const fx = makeMdFixture();
   let signal: AbortSignal | undefined;
-  const k = makeK((turn) => {
+  const turnFn: MockTurnFn = (turn) => {
     signal = turn.signal;
     return new Promise((_, reject) => {
       turn.signal.addEventListener("abort", () => {
         reject(new Error("aborted"));
       });
     });
-  });
-  await k.start();
-  try {
-    const rep = (await k.use(operations, (ops) =>
-      ops.invoke("fill.run", { source: { kind: "directory", path: fx.dir }, producers: ["agent"], budget: { timeoutMs: 250 } }),
-    )) as { value: { status: string } };
+  };
+  await withFixture(turnFn, async (ops, dir) => {
+    const rep = (await ops.invoke("fill.run", { source: { kind: "directory", path: dir }, producers: ["agent"], budget: { timeoutMs: 250 } })) as { value: { status: string } };
     assert.ok(signal?.aborted);
     assert.equal(rep.value.status, "cancelled");
-  } finally {
-    await k.stop();
-    fx.cleanup();
-  }
+  });
 });
 
 type AdrItem = { id: string; decision: string; fillMode: string; context: string; status: string };

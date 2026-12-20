@@ -11,7 +11,7 @@ import {
   type AiUsage,
 } from "@madarch/contract-ai";
 import { assertAccessValid, isAccessValid, requireAccess, watchAccess, type AccessSnapshot, type AiHost } from "./access.ts";
-import { resolveBudget } from "./budget.ts";
+import { resolveBudget, resolvePolicyAndDriver } from "./budget.ts";
 
 interface SessionRuntime {
   readonly host: AiHost;
@@ -128,24 +128,6 @@ function buildSession(st: SessionState): AiSession {
   };
 }
 
-async function resolvePolicyAndDriver(rt: SessionRuntime, workspaceId: string, signal: AbortSignal) {
-  if (!rt.store) throw new AiError("ai_disabled", "AI storage not configured");
-  const policy = await rt.store.loadPolicy(workspaceId, signal);
-  if (!policy || !policy.enabled || !policy.profileId || !policy.driverId) {
-    throw new AiError("ai_disabled", "AI is disabled for this workspace");
-  }
-  const driver = rt.providers.get(policy.driverId);
-  if (!driver) throw new AiError("provider_unavailable", `AI provider not installed: ${policy.driverId}`);
-  return { store: rt.store, policy, profileId: policy.profileId, driver };
-}
-
-function makeState(
-  rt: SessionRuntime,
-  base: Pick<SessionState, "consumerId" | "requestId" | "snap" | "budget" | "store" | "provider" | "sessionAc" | "deadline" | "unsubscribe">,
-): SessionState {
-  return { ...base, host: rt.host, lifecycle: rt.lifecycle, turnsUsed: 0, tokensUsed: 0, seq: 0, stopped: false, closed: false };
-}
-
 export async function openManagedSession(
   rt: SessionRuntime,
   consumerId: string,
@@ -155,7 +137,7 @@ export async function openManagedSession(
   const snap = requireAccess(rt.host);
   const openSignal = AbortSignal.any([rt.lifecycle, signal]);
   if (openSignal.aborted) throw new AiError("cancelled", "AI open cancelled");
-  const { store, policy, profileId, driver } = await resolvePolicyAndDriver(rt, snap.workspaceId, openSignal);
+  const { store, policy, profileId, driver } = await resolvePolicyAndDriver(rt.store, rt.providers, snap.workspaceId, openSignal);
   const budget = resolveBudget(consumerId, input.budget, policy);
   const [sessionAc, deadline] = [new AbortController(), AbortSignal.timeout(budget.timeoutMs)];
   const unsubscribe = watchAccess(rt.host, snap, () => {
@@ -166,9 +148,8 @@ export async function openManagedSession(
       { profileId, instructions: input.instructions, tools: input.tools },
       AbortSignal.any([openSignal, sessionAc.signal, deadline]),
     );
-    return buildSession(
-      makeState(rt, { consumerId, requestId: input.requestId, snap, budget, store, provider, sessionAc, deadline, unsubscribe }),
-    );
+    const base = { consumerId, requestId: input.requestId, snap, budget, store, host: rt.host, provider, sessionAc, deadline, lifecycle: rt.lifecycle, unsubscribe };
+    return buildSession({ ...base, turnsUsed: 0, tokensUsed: 0, seq: 0, stopped: false, closed: false });
   } catch (err) {
     unsubscribe();
     throw err;

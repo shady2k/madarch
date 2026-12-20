@@ -151,6 +151,26 @@ void test("parallel spend is bounded, unknown usage holds reserve, and revocatio
   }
 });
 
+async function assertDefaultAndLanguageFill(ops: { invoke(n: string, i: unknown, s?: AbortSignal): Promise<unknown> }, dir: string, getCalls: () => number, getInst: () => string, ac: AbortController) {
+  const def = (await ops.invoke("fill.run", { source: { kind: "git-repo", path: dir } })) as { value: { status: string; producers: { producerId: string }[] } };
+  assert.equal(def.value.status, "completed");
+  assert.equal(getCalls(), 0);
+  assert.ok(def.value.producers.every((p) => p.producerId !== "agent"));
+  const ag = (await ops.invoke("fill.run", { source: { kind: "git-repo", path: dir }, producers: ["agent"], contentLanguage: "ru", budget: { maxTurns: 2, maxTokens: 20 } })) as {
+    value: { status: string; problems: { message: string }[] };
+  };
+  assert.equal(ag.value.status, "partial");
+  assert.ok(ag.value.problems.some((p) => p.message.includes("Invalid agent turn")));
+  const inst = getInst();
+  assert.ok(!inst.includes("Use the language of its sources") && inst.includes('"ru"') && inst.includes("strictly verbatim"));
+  const cancelled = (await ops.invoke("fill.run", { source: { kind: "git-repo", path: dir }, producers: ["agent"], budget: { maxTurns: 2, maxTokens: 50 } }, ac.signal)) as {
+    outcome: string;
+    value?: { status: string; nodesWritten: number };
+  };
+  assert.equal(cancelled.outcome, "rolled_back");
+  assert.equal(cancelled.value?.nodesWritten ?? 0, 0);
+}
+
 void test("default fill.run spends 0 AI tokens, enforces contentLanguage, and skips late writes on cancel", async () => {
   const fx = makeMdFixture();
   let [aiCalls, instructions] = [0, ""];
@@ -164,28 +184,7 @@ void test("default fill.run spends 0 AI tokens, enforces contentLanguage, and sk
   });
   await k.start();
   try {
-    await k.use(operations, async (ops) => {
-      const def = (await ops.invoke("fill.run", { source: { kind: "git-repo", path: fx.dir } })) as { value: { status: string; producers: { producerId: string }[] } };
-      assert.equal(def.value.status, "completed");
-      assert.equal(aiCalls, 0);
-      assert.ok(def.value.producers.every((p) => p.producerId !== "agent"));
-      const ag = (await ops.invoke("fill.run", {
-        source: { kind: "git-repo", path: fx.dir },
-        producers: ["agent"],
-        contentLanguage: "ru",
-        budget: { maxTurns: 2, maxTokens: 20 },
-      })) as { value: { status: string; problems: { message: string }[] } };
-      assert.equal(ag.value.status, "partial");
-      assert.ok(ag.value.problems.some((p) => p.message.includes("Invalid agent turn")));
-      assert.ok(!instructions.includes("Use the language of its sources") && instructions.includes('"ru"') && instructions.includes("strictly verbatim"));
-      const cancelled = (await ops.invoke(
-        "fill.run",
-        { source: { kind: "git-repo", path: fx.dir }, producers: ["agent"], budget: { maxTurns: 2, maxTokens: 50 } },
-        ac.signal,
-      )) as { outcome: string; value?: { status: string; nodesWritten: number } };
-      assert.equal(cancelled.outcome, "rolled_back");
-      assert.equal(cancelled.value?.nodesWritten ?? 0, 0);
-    });
+    await k.use(operations, (ops) => assertDefaultAndLanguageFill(ops, fx.dir, () => aiCalls, () => instructions, ac));
   } finally {
     await k.stop();
     fx.cleanup();

@@ -34,6 +34,23 @@ function requireKernel(kernel: AppKernel | undefined): AppKernel {
   if (!kernel) throw new Error("Kernel not initialized");
   return kernel;
 }
+function appGrants(g: { grants: Record<string, unknown>; opReads: readonly string[] }, start: { grants: Record<string, unknown>; opReads: readonly string[] }, ai: { grants: Record<string, unknown> }, telemetry: { grants: Record<string, unknown> }, web: { grants: Record<string, unknown> } | undefined, allowRegistration: boolean, pgUrl: string | undefined) {
+  return {
+    ...telemetry.grants,
+    ...ai.grants,
+    ...g.grants,
+    ...start.grants,
+    ...web?.grants,
+    ...rendererGrants,
+    operations: {
+      read: [...g.opReads, ...start.opReads],
+      provide: allowRegistration ? ["operations", "operations.registry"] : ["operations"],
+    },
+    mcp: { read: ["operations"], provide: [mcp.name] },
+    cli: { read: ["operations"], provide: [cli.name] },
+    ...(pgUrl ? { postgres: { read: [], provide: ["storage"] } } : {}),
+  };
+}
 function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
@@ -54,21 +71,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ? workspaceWeb({ health: () => getKernel().health(), plugins: () => plugins.map((p) => p.manifest) })
     : undefined;
   plugins.push(...(web?.plugins ?? []));
-  const grants = {
-    ...telemetry.grants,
-    ...ai.grants,
-    ...g.grants,
-    ...start.grants,
-    ...web?.grants,
-    ...rendererGrants,
-    operations: {
-      read: [...g.opReads, ...start.opReads],
-      provide: allowRegistration ? ["operations", "operations.registry"] : ["operations"],
-    },
-    mcp: { read: ["operations"], provide: [mcp.name] },
-    cli: { read: ["operations"], provide: [cli.name] },
-    ...(pgUrl ? { postgres: { read: [], provide: ["storage"] } } : {}),
-  };
+  const grants = appGrants(g, start, ai, telemetry, web, allowRegistration, pgUrl) as Parameters<typeof createKernel>[0]["grants"];
   holder.kernel = createKernel({ plugins, grants });
   return { kernel: holder.kernel, catalog: start.catalog };
 }

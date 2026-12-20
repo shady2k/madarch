@@ -1,4 +1,20 @@
-import { AiError, type AiBudget, type AiPolicy } from "@madarch/contract-ai";
+import { AiError, type AiBudget, type AiPolicy, type AiProvider, type AiStore } from "@madarch/contract-ai";
+
+export async function resolvePolicyAndDriver(
+  store: AiStore | undefined,
+  providers: ReadonlyMap<string, AiProvider>,
+  workspaceId: string,
+  signal: AbortSignal,
+) {
+  if (!store) throw new AiError("ai_disabled", "AI storage not configured");
+  const policy = await store.loadPolicy(workspaceId, signal);
+  if (!policy || !policy.enabled || !policy.profileId || !policy.driverId) {
+    throw new AiError("ai_disabled", "AI is disabled for this workspace");
+  }
+  const driver = providers.get(policy.driverId);
+  if (!driver) throw new AiError("provider_unavailable", `AI provider not installed: ${policy.driverId}`);
+  return { store, policy, profileId: policy.profileId, driver };
+}
 
 const DEFAULT_CAP: AiBudget = Object.freeze({ maxTurns: 24, maxTokens: 24_000, timeoutMs: 120_000 });
 
