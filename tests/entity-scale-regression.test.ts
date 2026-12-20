@@ -168,7 +168,7 @@ const REQ_BODY = [
   ["adr", { id: "adr-10k", title: "Fast writes", context: "8k rows", decision: "Use loadByIds" }, { title: "Fast v2" }],
   ["task", { id: "tsk-10k", title: "Fix loadSnapshot" }, { status: "in_progress" }],
   ["diagram", { id: "dgm-10k", title: "Flow", format: "mermaid", content: "graph TD;A-->B" }, { title: "Flow v2" }],
-  ["milestone", { name: "M1" }, { criterion: "done" }],
+  ["milestone", { identifier: "MS-1", name: "M1" }, { criterion: "done" }],
   ["rule", { identifier: "R1", statement: "No scans", rationale: "Perf", status: "active" }, { statement: "Targeted" }],
   ["open-question", { identifier: "Q1", title: "Q1", context: "Perf", status: "open" }, { title: "Q1 v2" }],
   ["glossary-term", { identifier: "G1", name: "Graph", definition: "Store", status: "active" }, { name: "Graph v2" }],

@@ -8,6 +8,9 @@ export const schema = {
   menu: t("menu"),
   titleField: "name",
   fields: {
+    identifier: {
+      type: "text",
+    },
     name: {
       type: "text",
     },
@@ -24,7 +27,8 @@ export const schema = {
       nullable: true,
     },
   },
-  key: ["name"],
+  key: ["identifier"],
+  legacyKey: ["name"],
   relations: {
     out: ["work-executor", "parent", "blocks", "hasPart", "work.depends-on"],
     in: [

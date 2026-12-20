@@ -1,4 +1,4 @@
-import { parseEmpty, parseCreate, parseOpen, parseUpdatePlugins } from "./input.ts";
+import { parseEmpty, parseCreate, parseOpen, parseUpdatePlugins, parseUpdateSettings } from "./input.ts";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { resolveComposition, selectedPlugins, type WorkspaceCatalog } from "./composition.ts";
@@ -48,8 +48,8 @@ function createOp({ store, catalog, available, onActiveChange }: WorkspaceOption
     scope: "app",
     mode: "write",
     inputSchema: { parse: parseCreate },
-    inputDescription: "Object with name and optional id, template, plugins",
-    inputExample: { name: "My Space", template: "dev-workspace" },
+    inputDescription: "Object with name and optional id, template, contentLanguage, plugins",
+    inputExample: { name: "My Space", template: "dev-workspace", contentLanguage: "en" },
     handler: async (input, ctx) => {
       const request = input as ReturnType<typeof parseCreate>;
       const selection =
@@ -113,10 +113,30 @@ function updatePluginsOp({ store, catalog, available, onActiveChange }: Workspac
   };
 }
 
+function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): OperationSpec {
+  return {
+    name: "workspace.update-settings",
+    description: "Update settings such as contentLanguage for the current workspace",
+    permission: "workspace.write",
+    scope: "workspace",
+    mode: "write",
+    inputSchema: { parse: parseUpdateSettings },
+    inputDescription: "Object with contentLanguage (BCP 47 tag)",
+    inputExample: { contentLanguage: "en" },
+    handler: (input, ctx) => {
+      ctx.signal.throwIfAborted();
+      const record = store.updateSettings(ctx.workspaceId, input as ReturnType<typeof parseUpdateSettings>);
+      onActiveChange?.(record);
+      return Promise.resolve({ outcome: "committed" as const, value: record });
+    },
+  };
+}
+
 const writeOps = (options: WorkspaceOptions): readonly OperationSpec[] => [
   createOp(options),
   openOp(options),
   updatePluginsOp(options),
+  updateSettingsOp(options),
 ];
 
 function workspacePlugin(options: WorkspaceOptions): Plugin {
