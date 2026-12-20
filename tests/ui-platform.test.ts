@@ -1,0 +1,186 @@
+import "../plugins/renderer/mermaid/src/dom-init.ts";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { uiPlugin, type UiContribution, type UiToken } from "../packages/contracts/ui/src/index.ts";
+import { PLATFORM_MODULES } from "../plugins/interface/web/src/platform.ts";
+import { loadSlots } from "../plugins/interface/web/src/slots.ts";
+import { createThemeDefault, themeDefaultUi } from "../plugins/ui/theme-default/src/index.ts";
+import { AlphaWidget, BetaWidget, SharedReact, startWebServer, writeTempPlugin } from "./ui-platform-widgets.ts";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+async function assertPlatformEndpoints(base: string): Promise<void> {
+  const htmlRes = await fetch(`${base}/`);
+  assert.equal(htmlRes.status, 200);
+  const csp = htmlRes.headers.get("content-security-policy") ?? "";
+  assert.match(csp, /script-src 'self' 'sha256-[A-Za-z0-9+/=]+'/);
+  const html = await htmlRes.text();
+  const match = /<script type="importmap">([^<]+)<\/script>/.exec(html);
+  assert.ok(match?.[1]);
+  const map = JSON.parse(match[1]) as { imports: Record<string, string> };
+  for (const mod of PLATFORM_MODULES) {
+    const url = map.imports[mod];
+    assert.ok(url, `missing importmap entry for ${mod}`);
+    const res = await fetch(`${base}${url}`);
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /\/platform\/runtime\.js/);
+  }
+  const runtime = await fetch(`${base}/platform/runtime.js`);
+  assert.equal(runtime.status, 200);
+  assert.match(runtime.headers.get("content-type") ?? "", /javascript/);
+}
+
+const reactSlot = { slot: "component", version: "1.0.0", framework: "react" } as const;
+
+void test("web serves shared React platform runtime and replaceable theme CSS", async () => {
+  const portA = 17911;
+  const portB = 17912;
+  const altToken: UiToken = { name: "ui.theme-alt", version: "1.0.0" };
+  const altTheme = uiPlugin(altToken, {
+    slot: "theme",
+    version: "1.0.0",
+    themeId: "alt-contrast",
+    css: `:root { --bg-page: #101010; --madarch-alt-theme: "ok"; }`,
+  });
+  const serverA = startWebServer(portA);
+  const serverB = startWebServer(portB, altTheme, altToken);
+  try {
+    await serverA.start();
+    const baseA = `http://127.0.0.1:${String(portA)}`;
+    await assertPlatformEndpoints(baseA);
+    const cssA = await (await fetch(`${baseA}/web.css`)).text();
+    assert.match(cssA, /--bg-page:/);
+    assert.match(cssA, /--action-bg:/);
+    assert.doesNotMatch(cssA, /--madarch-alt-theme/);
+    await serverA.stop();
+
+    await serverB.start();
+    const baseB = `http://127.0.0.1:${String(portB)}`;
+    const cssB = await (await fetch(`${baseB}/web.css`)).text();
+    assert.match(cssB, /--madarch-alt-theme:\s*"ok"/);
+    assert.doesNotMatch(cssB, /--action-bg:/);
+  } finally {
+    await serverA.stop().catch(() => {});
+    await serverB.stop().catch(() => {});
+  }
+});
+
+async function assertExternalBundle(base: string, componentId: string): Promise<void> {
+  const list = (await (await fetch(`${base}/api/ui`)).json()) as UiContribution[];
+  const item = list.find((c) => c.componentId === componentId);
+  assert.equal(item?.framework, "react");
+  const code = await (await fetch(`${base}${item.url}`)).text();
+  assert.match(code, /from"react"/);
+  assert.match(code, /from"@madarch\/ui-primitives"/);
+  assert.ok(code.length < 2000);
+}
+
+void test("two independent React component plugins bundle with external PLATFORM_MODULES", async () => {
+  const alphaSrc = `import { useState } from "react";\nimport { Button, Dialog, DialogContent, DialogTitle } from "@madarch/ui-primitives";\nexport default function Alpha() { const [n] = useState(0); return <Dialog><Button>{n}</Button><DialogContent><DialogTitle>A</DialogTitle></DialogContent></Dialog>; }\n`;
+  const betaSrc = `import { useState } from "react";\nimport { Button, Tooltip, TooltipTrigger, TooltipContent } from "@madarch/ui-primitives";\nexport default function Beta() { const [n] = useState(0); return <Tooltip><TooltipTrigger asChild><Button>{n}</Button></TooltipTrigger><TooltipContent>B</TooltipContent></Tooltip>; }\n`;
+  const alpha = writeTempPlugin("alpha", alphaSrc);
+  const beta = writeTempPlugin("beta", betaSrc);
+  const tokenA: UiToken = { name: "ui.test-alpha", version: "1.1.0" };
+  const tokenB: UiToken = { name: "ui.test-beta", version: "2.0.0" };
+  const port = 17913;
+  const server = startWebServer(
+    port,
+    createThemeDefault(),
+    themeDefaultUi,
+    [tokenA, tokenB],
+    [
+      uiPlugin(tokenA, {
+        ...reactSlot,
+        version: "1.1.0",
+        componentId: "ui.alpha",
+        entry: alpha.file,
+      }),
+      uiPlugin(tokenB, {
+        ...reactSlot,
+        componentId: "ui.beta",
+        entry: beta.file,
+      }),
+    ],
+  );
+  try {
+    await server.start();
+    const base = `http://127.0.0.1:${String(port)}`;
+    await assertExternalBundle(base, "ui.alpha");
+    await assertExternalBundle(base, "ui.beta");
+  } finally {
+    await server.stop().catch(() => {});
+    alpha.cleanup();
+    beta.cleanup();
+  }
+});
+
+async function mountReactDemoPage(): Promise<HTMLElement> {
+  const slots = loadSlots([
+    {
+      slot: "page",
+      version: "1.0.0",
+      url: "/ui/0.js",
+      pageId: "react-demo",
+      page: {
+        id: "react-demo",
+        nodes: [
+          { componentId: "ui.alpha", instanceId: "alpha-1" },
+          { componentId: "ui.beta", instanceId: "beta-1" },
+        ],
+      },
+    },
+    {
+      ...reactSlot,
+      url: "/ui/1.js",
+      componentId: "ui.alpha",
+
+      render: AlphaWidget,
+    },
+    {
+      ...reactSlot,
+      url: "/ui/2.js",
+      componentId: "ui.beta",
+
+      render: BetaWidget,
+    },
+  ]);
+  let pageEl: HTMLElement | undefined;
+  await SharedReact.act(async () => {
+    pageEl = await slots.renderPage("react-demo", [], () => Promise.resolve({}), new AbortController().signal);
+  });
+  assert.ok(pageEl);
+  document.body.append(pageEl);
+  return pageEl;
+}
+
+void test("two React component plugins share one React instance with working hooks and Radix portals", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  document.body.replaceChildren();
+  const errors: unknown[] = [];
+  const origError = console.error;
+  console.error = (...args: unknown[]) => {
+    errors.push(args);
+  };
+  try {
+    const pageEl = await mountReactDemoPage();
+    assert.match(document.body.textContent, /Beta tooltip content/);
+    const alphaBtn = pageEl.querySelector<HTMLButtonElement>("[data-testid='alpha-inc']");
+    const betaBtn = pageEl.querySelector<HTMLButtonElement>("[data-testid='beta-inc']");
+    const openBtn = pageEl.querySelector<HTMLButtonElement>("[data-testid='alpha-open']");
+    assert.ok(alphaBtn && betaBtn && openBtn);
+    await SharedReact.act(() => {
+      alphaBtn.click();
+      betaBtn.click();
+    });
+    await SharedReact.act(() => {
+      openBtn.click();
+    });
+    assert.equal(alphaBtn.textContent, "Alpha 1");
+    assert.equal(betaBtn.textContent, "Beta 1");
+    assert.match(document.body.textContent, /Shared React portal body/);
+    assert.equal(errors.length, 0, `Unexpected console.error: ${JSON.stringify(errors)}`);
+    document.body.replaceChildren();
+  } finally {
+    console.error = origError;
+  }
+});

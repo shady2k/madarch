@@ -7,11 +7,11 @@ import * as H from "./harness.ts";
 
 const K = "packages/kernel/src";
 const [B, HL, API] = [`${K}/bootstrap.ts`, `${K}/health.ts`, "packages/plugin-api/src/index.ts"];
-const [PLG, APP, KP] = ["plugins/demo/src/index.ts", "apps/madarch/src/main.ts", "packages/kernel/package.json"];
+const [PLG, APP, KP] = ["plugins/data/demo/src/index.ts", "apps/madarch/src/main.ts", "packages/kernel/package.json"];
 const [K_TSX, PLG_TSX, PLG_JSX, APP_TSX] = [
   `${K}/view.tsx`,
-  "plugins/demo/src/view.tsx",
-  "plugins/postgres/src/view.jsx",
+  "plugins/data/demo/src/view.tsx",
+  "plugins/storage/postgres/src/view.jsx",
   "apps/madarch/src/view.tsx",
 ];
 const BK = "export function createKernel(): void {}";
@@ -144,6 +144,23 @@ function runCyclePair(): number {
   );
   return cycle;
 }
+function runSupervisorTracingPair(): number {
+  const [tr, act, sup] = [`${K}/tracing.ts`, `${K}/activation.ts`, `${K}/supervisor.ts`];
+  const ok = { [tr]: "export const t = 1;\n", [act]: 'import { t } from "./tracing.ts";\nexport const a = t;\n' };
+  const bad = { [tr]: "export const t = 1;\n", [sup]: 'import { t } from "./tracing.ts";\nexport const s = t;\n' };
+  return H.runPair(
+    () =>
+      H.withTempDir(H.copyBase(ok), (d) => {
+        H.assertPass(runG1G2(d), "activation->tracing G1 pass");
+        H.assertDepcruisePass(H.runBin("depcruise", DC, d), "activation->tracing depcruise pass");
+      }),
+    () =>
+      H.withTempDir(H.copyBase(bad), (d) => {
+        H.assertRule(runG1G2(d), "G1/kernel-dag", sup, 1, "supervisor->tracing G1 fail");
+        H.assertDepcruise(H.runBin("depcruise", DC, d), "kernel-dag-supervisor", sup, tr);
+      }),
+  );
+}
 function runDepcruisePairs(): number {
   const tsCfg =
     '{"compilerOptions":{"moduleResolution":"Bundler","baseUrl":".","paths":{"#k/*":["packages/kernel/src/*"]}}}';
@@ -169,7 +186,7 @@ function runDepcruisePairs(): number {
         H.assertDepcruise(H.runBin("depcruise", DC, d), "kernel-dag-bootstrap", B, `${K}/composition.ts`);
       }),
   );
-  return runCyclePair() + alias;
+  return runCyclePair() + alias + runSupervisorTracingPair();
 }
 function runBoundaryExtPairs(): number {
   const [hx, bx] = [`${K}/health.tsx`, `${K}/bootstrap.tsx`];
@@ -182,11 +199,11 @@ function runBoundaryExtPairs(): number {
     [hx]: 'import { B } from "./bootstrap.tsx";\nexport const H = () => <B />;\n',
   };
   const dcPlg = ["--config", ".dependency-cruiser.cjs", "--output-type", "json", "plugins"];
-  const [ma, mb] = ["plugins/postgres/src/a.mjs", "plugins/typegraph/src/b.mjs"];
+  const [ma, mb] = ["plugins/storage/postgres/src/a.mjs", "plugins/data/graph/src/b.mjs"];
   const mjsOk = { [API]: "export {};\n", [ma]: "export const a = 1;\n", [mb]: "export const b = 2;\n" };
   const mjsBad = {
     [API]: "export {};\n",
-    [ma]: 'import { b } from "../../typegraph/src/b.mjs";\nexport const a = b;\n',
+    [ma]: 'import { b } from "../../../data/graph/src/b.mjs";\nexport const a = b;\n',
     [mb]: "export const b = 2;\n",
   };
   return (

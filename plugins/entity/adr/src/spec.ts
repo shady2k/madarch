@@ -1,0 +1,159 @@
+import { countActiveRelations } from "@madarch/entity-runtime";
+import type { OperationSchema } from "@madarch/contract-operations";
+import { makeMeta, patchMeta, stripProv } from "./meta.ts";
+import { RELATION_RULES, RELATION_TYPES, initCounts, type EntityBase, type EntitySnapshot } from "./store.ts";
+import {
+  asRecord,
+  assertAllowedKeys,
+  checkEntityId,
+  optEnum,
+  optInt,
+  optString,
+  reqString,
+  type JsonRecord,
+} from "./validators.ts";
+const ADR_STATUSES = ["proposed", "accepted", "superseded", "deprecated", "rejected"] as const;
+export type AdrStatus = (typeof ADR_STATUSES)[number];
+export interface AdrEntity extends EntityBase {
+  readonly entityType: "adr";
+  readonly status: AdrStatus;
+  readonly context: string;
+  readonly decision: string;
+  readonly consequences: string;
+  readonly date: string;
+  readonly identifier?: string;
+  readonly outcome?: string;
+  readonly decision_reason?: string;
+  readonly decided_at?: string;
+}
+export interface AdrListInput {
+  status?: AdrStatus;
+  identifier?: string;
+  tag?: string;
+  limit: number;
+  offset: number;
+}
+const FIELDS = [
+  "title",
+  "summary",
+  "body",
+  "tags",
+  "status",
+  "context",
+  "decision",
+  "consequences",
+  "date",
+  "identifier",
+  "outcome",
+  "decision_reason",
+  "decided_at",
+] as const;
+const COMPAT_FIELDS = [
+  ["identifier", false],
+  ["outcome", true],
+  ["decision_reason", true],
+  ["decided_at", false],
+] as const;
+export const ADR_TYPE_RULE = Object.freeze({
+  pluginId: "system.entity.adr",
+  entityType: "adr",
+  kind: "doc.adr",
+  title: "Architecture Decision Record",
+  owner: "adr",
+  prefix: "adr",
+  fields: FIELDS,
+  statuses: ADR_STATUSES,
+  relationTypes: RELATION_TYPES,
+  relations: RELATION_RULES,
+  rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
+});
+function optCompat(
+  data: JsonRecord,
+  base?: AdrEntity,
+): Pick<AdrEntity, "identifier" | "outcome" | "decision_reason" | "decided_at"> {
+  const out: { identifier?: string; outcome?: string; decision_reason?: string; decided_at?: string } = {};
+  for (const [key, allowEmpty] of COMPAT_FIELDS) {
+    const val = optString(data, key, allowEmpty) ?? base?.[key];
+    if (val !== undefined) out[key] = val;
+  }
+  return out;
+}
+export const listAdrsSchema: OperationSchema = {
+  parse(input: unknown): AdrListInput {
+    const obj = input === undefined ? {} : asRecord(input, "input");
+    assertAllowedKeys(obj, ["status", "identifier", "tag", "limit", "offset"], "input");
+    const status = optEnum(obj, "status", ADR_STATUSES);
+    const identifier = optString(obj, "identifier");
+    const tag = optString(obj, "tag");
+    return {
+      ...(status !== undefined ? { status } : {}),
+      ...(identifier !== undefined ? { identifier } : {}),
+      ...(tag !== undefined ? { tag } : {}),
+      limit: optInt(obj, "limit", 100, 1, 500),
+      offset: optInt(obj, "offset", 0, 0, 100000),
+    };
+  },
+};
+export function createAdr(data: JsonRecord, explicitId: string | undefined, actor: string, now: string): AdrEntity {
+  assertAllowedKeys(stripProv(data), [...FIELDS, "id", "requestId"], "adr");
+  const id = checkEntityId(explicitId ?? `adr-${crypto.randomUUID().slice(0, 8)}`);
+  const meta = makeMeta(id, "adr", data, actor, now);
+  return Object.freeze({
+    ...meta,
+    entityType: "adr" as const,
+    status: optEnum(data, "status", ADR_STATUSES) ?? "proposed",
+    context: reqString(data, "context"),
+    decision: reqString(data, "decision"),
+    consequences: optString(data, "consequences", true) ?? "",
+    date: optString(data, "date") ?? now.slice(0, 10),
+    ...optCompat(data),
+  });
+}
+export function patchAdr(existing: AdrEntity, patch: JsonRecord, actor: string, now: string): AdrEntity {
+  assertAllowedKeys(stripProv(patch), FIELDS, "adr");
+  const meta = patchMeta(existing, patch, actor, now);
+  return Object.freeze({
+    ...meta,
+    entityType: "adr" as const,
+    status: optEnum(patch, "status", ADR_STATUSES) ?? existing.status,
+    context: optString(patch, "context") ?? existing.context,
+    decision: optString(patch, "decision") ?? existing.decision,
+    consequences: optString(patch, "consequences", true) ?? existing.consequences,
+    date: optString(patch, "date") ?? existing.date,
+    ...optCompat(patch, existing),
+  });
+}
+function matchesAdr(adr: AdrEntity, input: AdrListInput): boolean {
+  if (input.status !== undefined && adr.status !== input.status) return false;
+  if (input.identifier !== undefined && adr.identifier !== input.identifier) return false;
+  return input.tag === undefined || adr.tags.includes(input.tag);
+}
+export function filterAdrs(snapshot: EntitySnapshot<AdrEntity>, input: AdrListInput) {
+  const matched = [...snapshot.entities.values()]
+    .filter((adr) => matchesAdr(adr, input))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  return { items: matched.slice(input.offset, input.offset + input.limit), total: matched.length };
+}
+function adrSearchText(a: AdrEntity): string {
+  const parts = [a.id, a.identifier ?? "", a.title, a.summary ?? "", a.body ?? "", ...a.tags, a.status, a.context];
+  return [...parts, a.decision, a.consequences, a.outcome ?? "", a.decision_reason ?? "", a.decided_at ?? ""].join(
+    "\n",
+  );
+}
+export function searchAdrs(snapshot: EntitySnapshot<AdrEntity>, query: string, limit: number) {
+  const needle = query.trim().toLowerCase();
+  const matched = [...snapshot.entities.values()]
+    .filter((a) => adrSearchText(a).toLowerCase().includes(needle))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  return { items: matched.slice(0, limit), total: matched.length };
+}
+export function buildAdrSummary(snapshot: EntitySnapshot<AdrEntity>) {
+  const byStatus = initCounts(ADR_STATUSES);
+  for (const adr of snapshot.entities.values()) byStatus[adr.status] += 1;
+  return {
+    entityType: "adr",
+    total: snapshot.entities.size,
+    byStatus,
+    activeRelationsByType: countActiveRelations(snapshot, RELATION_TYPES),
+  };
+}

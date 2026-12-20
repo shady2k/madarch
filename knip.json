@@ -7,8 +7,14 @@
     },
     "packages/kernel": { "entry": ["src/bootstrap.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
     "packages/plugin-api": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
+    "packages/entity-runtime": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
+    "packages/graph-query": { "entry": ["src/index.ts!"], "project": ["src/**/*.ts!"] },
+    "packages/ui-primitives": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
     "packages/contracts/*": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
-    "plugins/*": { "entry": ["src/index.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] },
+    "plugins/*/*": {
+      "entry": ["src/index.ts!", "src/browser.ts!", "src/browser.tsx!", "src/platform-runtime.ts!"],
+      "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"]
+    },
     "apps/madarch": { "entry": ["src/main.ts!"], "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"] }
   }
 }
