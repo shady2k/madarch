@@ -19,7 +19,7 @@ type Opts = {
 export function createFill(opts: Opts = {}): Plugin {
   const { producerTokens: tokens = [], producers: extras = [], requiredProducerTokens: required = [], agentToken } = opts;
   const now = opts.now ?? (() => new Date().toISOString());
-  const optional = [...tokens.map((t) => t.name), ...(agentToken ? [agentToken.name] : []), FILL_AGENT_AI.name];
+  const optional = [...tokens.map((t) => t.name), ...(agentToken ? [agentToken.name, FILL_AGENT_AI.name] : [])];
   const manifest = {
     id: "platform.fill",
     requires: [operations.name, operationRegistry.name, ...required.map((t) => t.name)],
@@ -31,7 +31,7 @@ export function createFill(opts: Opts = {}): Plugin {
     setup(ctx) {
       const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
       if (!ops || !reg) throw new Error("Missing operations");
-      const ai = ctx.get(FILL_AGENT_AI);
+      const ai = agentToken ? ctx.get(FILL_AGENT_AI) : undefined;
       const agent = agentToken ? ctx.get(agentToken) : undefined;
       const ac = new AbortController();
       const ps: AnyProducer[] = [

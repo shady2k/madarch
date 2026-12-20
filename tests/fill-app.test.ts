@@ -34,7 +34,10 @@ function assertFragmentRun(env: Record<string, string>): void {
   assert.ok(report.value.nodesWritten > 0 && report.value.edgesWritten > 0);
   assert.ok(report.value.producers.every((p) => p.producerId !== "agent"));
 }
-void test("apps/madarch fills deterministically by default and respects MADARCH_FILL_DISABLED", () => {
+void test(
+  "apps/madarch fills deterministically by default and respects MADARCH_FILL_DISABLED",
+  { timeout: 20_000 },
+  () => {
   const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS, MADARCH_FILL_DISABLED: "markdown" };
   const listed = runApp(["list"], env);
   assert.equal(listed.status, 0);

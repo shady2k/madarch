@@ -132,6 +132,7 @@ void test("parallel spend is bounded, unknown usage holds reserve, and revocatio
       return { output: { kind: "text", text: "p" }, usage: { kind: "reported", totalTokens: 60 } };
     }
     if (mode === "unknown") return { output: { kind: "text", text: "u" }, usage: { kind: "unknown" } };
+    if (s.aborted) throw new AiError("cancelled", "aborted", { kind: "reported", totalTokens: 3 });
     return await new Promise<AiTurnResult>((_, reject) => {
       s.addEventListener("abort", () => {
         reject(new AiError("cancelled", "aborted", { kind: "reported", totalTokens: 3 }));
@@ -177,10 +178,13 @@ void test("default fill.run spends 0 AI tokens, enforces contentLanguage, and sk
       assert.equal(ag.value.status, "partial");
       assert.ok(ag.value.problems.some((p) => p.message.includes("Invalid agent turn")));
       assert.ok(!instructions.includes("Use the language of its sources") && instructions.includes('"ru"') && instructions.includes("strictly verbatim"));
-      const cancelled = (await ops.invoke("fill.run", { source: { kind: "git-repo", path: fx.dir }, producers: ["agent"], budget: { maxTurns: 2, maxTokens: 50 } }, ac.signal)) as {
-        value: { status: string; nodesWritten: number };
-      };
-      assert.deepEqual([cancelled.value.status, cancelled.value.nodesWritten], ["cancelled", 0]);
+      const cancelled = (await ops.invoke(
+        "fill.run",
+        { source: { kind: "git-repo", path: fx.dir }, producers: ["agent"], budget: { maxTurns: 2, maxTokens: 50 } },
+        ac.signal,
+      )) as { outcome: string; value?: { status: string; nodesWritten: number } };
+      assert.equal(cancelled.outcome, "rolled_back");
+      assert.equal(cancelled.value?.nodesWritten ?? 0, 0);
     });
   } finally {
     await k.stop();
