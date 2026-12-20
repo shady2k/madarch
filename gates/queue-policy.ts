@@ -1,0 +1,38 @@
+const CQ = "packages/contracts/queue";
+const QB = "plugins/queue/pg-boss";
+const EV = "plugins/platform/events";
+const AUTO = "plugins/platform/automation";
+export const queuePluginSpecs = (API: string, CS: string, CO: string, TO: { typeOnlyInternal: boolean }) =>
+  [
+    [
+      CS,
+      "@madarch/contract-storage",
+      "storage,Storage,OutboxEntry,StorageTransaction,MigrationChecksumMismatchError",
+      API,
+      {},
+      TO,
+    ],
+    [
+      CQ,
+      "@madarch/contract-queue",
+      "queue,platformEvents,Queue,Delivery,DeliveryHandler,PlatformEvents,PlatformEvent,Subscription,JsonValue",
+      API,
+      {},
+      TO,
+    ],
+    [
+      QB,
+      "@madarch/plugin-pg-boss",
+      "createPgBossQueue,createMemoryQueue",
+      `${API},${CQ},${CS}`,
+      { "pg-boss": "12.38.0" },
+    ],
+    [EV, "@madarch/plugin-events", "createEventService,createEvents", `${API},${CQ}`, {}],
+    [
+      AUTO,
+      "@madarch/plugin-automation",
+      "createAutomation,automation",
+      `${API},${CQ},${CO}`,
+      { "cron-parser": "5.10.2" },
+    ],
+  ] as const;

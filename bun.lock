@@ -155,6 +155,12 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "packages/contracts/queue": {
+      "name": "@madarch/contract-queue",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "packages/contracts/renderer": {
       "name": "@madarch/contract-renderer",
       "dependencies": {
@@ -472,6 +478,22 @@
         "react": "19.3.0",
       },
     },
+    "plugins/platform/automation": {
+      "name": "@madarch/plugin-automation",
+      "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/contract-queue": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+        "cron-parser": "5.10.2",
+      },
+    },
+    "plugins/platform/events": {
+      "name": "@madarch/plugin-events",
+      "dependencies": {
+        "@madarch/contract-queue": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/platform/fill": {
       "name": "@madarch/plugin-fill",
       "dependencies": {
@@ -552,6 +574,15 @@
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/queue/pg-boss": {
+      "name": "@madarch/plugin-pg-boss",
+      "dependencies": {
+        "@madarch/contract-queue": "workspace:*",
+        "@madarch/contract-storage": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+        "pg-boss": "12.38.0",
       },
     },
     "plugins/renderer/archify": {
@@ -1116,6 +1147,8 @@
 
     "@madarch/contract-operations": ["@madarch/contract-operations@workspace:packages/contracts/operations"],
 
+    "@madarch/contract-queue": ["@madarch/contract-queue@workspace:packages/contracts/queue"],
+
     "@madarch/contract-renderer": ["@madarch/contract-renderer@workspace:packages/contracts/renderer"],
 
     "@madarch/contract-source": ["@madarch/contract-source@workspace:packages/contracts/source"],
@@ -1136,6 +1169,8 @@
 
     "@madarch/plugin-archify": ["@madarch/plugin-archify@workspace:plugins/renderer/archify"],
 
+    "@madarch/plugin-automation": ["@madarch/plugin-automation@workspace:plugins/platform/automation"],
+
     "@madarch/plugin-cli": ["@madarch/plugin-cli@workspace:plugins/interface/cli"],
 
     "@madarch/plugin-collection": ["@madarch/plugin-collection@workspace:plugins/view/collection"],
@@ -1155,6 +1190,8 @@
     "@madarch/plugin-document": ["@madarch/plugin-document@workspace:plugins/entity/document"],
 
     "@madarch/plugin-environment": ["@madarch/plugin-environment@workspace:plugins/entity/environment"],
+
+    "@madarch/plugin-events": ["@madarch/plugin-events@workspace:plugins/platform/events"],
 
     "@madarch/plugin-file": ["@madarch/plugin-file@workspace:plugins/entity/file"],
 
@@ -1215,6 +1252,8 @@
     "@madarch/plugin-operations": ["@madarch/plugin-operations@workspace:plugins/platform/operations"],
 
     "@madarch/plugin-person": ["@madarch/plugin-person@workspace:plugins/entity/person"],
+
+    "@madarch/plugin-pg-boss": ["@madarch/plugin-pg-boss@workspace:plugins/queue/pg-boss"],
 
     "@madarch/plugin-postgres": ["@madarch/plugin-postgres@workspace:plugins/storage/postgres"],
 
@@ -1331,6 +1370,8 @@
     "@nodelib/fs.stat": ["@nodelib/fs.stat@2.0.5", "", {}, "sha512-RkhPPp2zrqDAQA/2jNhnztcPAlv64XdhIp7a7454A5ovI7Bukxgt7MX7udwAu3zg1DcpPU0rz3VV1SeaqvY4+A=="],
 
     "@nodelib/fs.walk": ["@nodelib/fs.walk@1.2.8", "", { "dependencies": { "@nodelib/fs.scandir": "2.1.5", "fastq": "^1.6.0" } }, "sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg=="],
+
+    "@opentelemetry/api": ["@opentelemetry/api@1.10.0", "", {}, "sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ=="],
 
     "@oxc-project/types": ["@oxc-project/types@0.163.0", "", {}, "sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w=="],
 
@@ -1624,6 +1665,8 @@
 
     "cose-base": ["cose-base@1.0.3", "", { "dependencies": { "layout-base": "^1.0.0" } }, "sha512-s9whTXInMSgAp/NVXVNuVxVKzGH2qck3aQlVHxDCdAEPgtMKwc4Wq6/QKhgdEdgbLSi9rBTAcPoRa6JpiG4ksg=="],
 
+    "cron-parser": ["cron-parser@5.10.2", "", { "dependencies": { "luxon": "^3.7.2" } }, "sha512-JfAYMY0LZaWQTuict8PhtF/ksSnq8xefSDmQUnnoqvkPYkU/y3UP0DTWzJKFBz0P1IXsDG8q0vY3zHkoFZOhvw=="],
+
     "cross-spawn": ["cross-spawn@7.1.2", "", { "dependencies": { "path-key": "^3.1.0", "shebang-command": "^2.0.0", "which": "^2.0.1" } }, "sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg=="],
 
     "csstype": ["csstype@3.2.4", "", {}, "sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ=="],
@@ -1900,6 +1943,8 @@
 
     "lucide-react": ["lucide-react@1.55.0", "", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-bSozQHiI3/8q7JvgoqVRGOYUi7fYT3siAZwmZsljjsOH2Husp/2ODdFf/leD+ZC/2yKfn7r8oh6yeoR3ITR5vA=="],
 
+    "luxon": ["luxon@3.7.2", "", {}, "sha512-vtEhXh/gNjI9Yg1u4jX/0YVPMvxzHuGgCm6tC5kZyb08yjGWGnqAjGJvcXbqQR2P3MyMEFnRbpcdFS6PBcLqew=="],
+
     "marked": ["marked@16.4.1", "", { "bin": { "marked": "bin/marked.js" } }, "sha512-ntROs7RaN3EvWfy3EZi14H4YxmT6A5YvywfhO+0pm+cH/dnSQRmdAmoFIc3B9aiwTehyk7pESH4ofyBY+V5hZg=="],
 
     "memoize": ["memoize@10.2.0", "", { "dependencies": { "mimic-function": "^5.0.1" } }, "sha512-DeC6b7QBrZsRs3Y02A6A7lQyzFbsQbqgjI6UW0GigGWV+u1s25TycMr0XHZE4cJce7rY/vyw2ctMQqfDkIhUEA=="],
@@ -1926,6 +1971,8 @@
 
     "natural-compare": ["natural-compare@1.4.0", "", {}, "sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw=="],
 
+    "non-error": ["non-error@0.1.0", "", {}, "sha512-TMB1uHiGsHRGv1uYclfhivcnf0/PdFp2pNqRxXjncaAsjYMoisaQJI+SSZCqRq+VliwRTC8tsMQfmrWjDMhkPQ=="],
+
     "optionator": ["optionator@0.9.4", "", { "dependencies": { "deep-is": "^0.1.3", "fast-levenshtein": "^2.0.6", "levn": "^0.4.1", "prelude-ls": "^1.2.1", "type-check": "^0.4.0", "word-wrap": "^1.2.5" } }, "sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g=="],
 
     "oxc-resolver": ["oxc-resolver@11.25.0", "", { "optionalDependencies": { "@oxc-resolver/binding-android-arm-eabi": "11.25.0", "@oxc-resolver/binding-android-arm64": "11.25.0", "@oxc-resolver/binding-darwin-arm64": "11.25.0", "@oxc-resolver/binding-darwin-x64": "11.25.0", "@oxc-resolver/binding-freebsd-x64": "11.25.0", "@oxc-resolver/binding-linux-arm-gnueabihf": "11.25.0", "@oxc-resolver/binding-linux-arm-musleabihf": "11.25.0", "@oxc-resolver/binding-linux-arm64-gnu": "11.25.0", "@oxc-resolver/binding-linux-arm64-musl": "11.25.0", "@oxc-resolver/binding-linux-ppc64-gnu": "11.25.0", "@oxc-resolver/binding-linux-riscv64-gnu": "11.25.0", "@oxc-resolver/binding-linux-riscv64-musl": "11.25.0", "@oxc-resolver/binding-linux-s390x-gnu": "11.25.0", "@oxc-resolver/binding-linux-x64-gnu": "11.25.0", "@oxc-resolver/binding-linux-x64-musl": "11.25.0", "@oxc-resolver/binding-openharmony-arm64": "11.25.0", "@oxc-resolver/binding-wasm32-wasi": "11.25.0", "@oxc-resolver/binding-win32-arm64-msvc": "11.25.0", "@oxc-resolver/binding-win32-x64-msvc": "11.25.0" } }, "sha512-Vp+2ppX2xLMTzSytdNcFWH+D8hgmx/3VP0y0/c8bXan/N7qZQljNOR6ds8ylcfjO9BeiadEolrOZsOiFaDh3DQ=="],
@@ -1947,6 +1994,8 @@
     "path-parse": ["path-parse@1.0.7", "", {}, "sha512-LDJzPVEEEPR+y48z93A0Ed0yXb8pAByGWo/k5YYdYgpY2/2EsOsksJrq7lOHxryrVOn1ejG6oAp8ahvOIQD8sw=="],
 
     "pg": ["pg@8.23.1", "", { "dependencies": { "pg-connection-string": "^2.14.1", "pg-pool": "^3.14.0", "pg-protocol": "^1.16.1", "pg-types": "2.2.0", "pgpass": "1.0.5" }, "optionalDependencies": { "pg-cloudflare": "^1.4.1" }, "peerDependencies": { "pg-native": ">=3.0.1" }, "optionalPeers": ["pg-native"] }, "sha512-aL96AHANtWjPLDOLqnhx+ngp9+UK7ETEU8VJrDCGvsSSi/mGLcWYsS6Herg7lmaBJe4uwrfqsa7gTEFaSizDoQ=="],
+
+    "pg-boss": ["pg-boss@12.38.0", "", { "dependencies": { "cron-parser": "^5.10.2", "pg": "^8.23.1", "rrule-temporal": "^2.2.8", "serialize-error": "^13.0.2" }, "peerDependencies": { "@opentelemetry/api": "^1.9.0" }, "bin": { "pg-boss": "dist/cli.js" } }, "sha512-felA3fyPSJwWk5cb/VwAgnudCAzWEdgBjjf+eukXm8pExlwkhjdBbOMukMyG5s8uZHO6fZZZcaIaTa3oKpfSCg=="],
 
     "pg-cloudflare": ["pg-cloudflare@1.4.1", "", {}, "sha512-6PQbsFWZcp9EmJEwy5cGQ2La+AMWpP46lgbb8X+U/XsHIUweYDNCpeuKck5RxL2MdVFi7krbbEi5nX4Zh7JhrQ=="],
 
@@ -2026,6 +2075,8 @@
 
     "roughjs": ["roughjs@4.6.6", "", { "dependencies": { "hachure-fill": "^0.5.2", "path-data-parser": "^0.1.0", "points-on-curve": "^0.2.0", "points-on-path": "^0.2.1" } }, "sha512-ZUz/69+SYpFN/g/lUlo2FXcIjRkSu3nDarreVdGGndHEBJ6cXPdKguS8JGxwj5HA5xIbVKSmLgr5b3AWxtRfvQ=="],
 
+    "rrule-temporal": ["rrule-temporal@2.3.2", "", { "dependencies": { "temporal-spec": "^1.0.0" } }, "sha512-NDvcBI/Xclxoih+UiPDfV/1cHeoJqyOa7B0Z0O4SqjVgixuwTR8K0mUCoQekEIEPUiTxac/OfaURzrevRpQK9Q=="],
+
     "run-parallel": ["run-parallel@1.2.0", "", { "dependencies": { "queue-microtask": "^1.2.2" } }, "sha512-5l4VyZR86LZ/lDxZTR6jqL8AFE2S0IFLMP26AbjsLVADxHdhB/c0GUsH+y39UfCi3dzz8OlQuPmnaJOMoDHQBA=="],
 
     "rw": ["rw@1.3.3", "", {}, "sha512-PdhdWy89SiZogBLaw42zdeqtRJ//zFd2PgQavcICDUgJT5oW10QCRKbJ6bg4r0/UY2M6BWd5tkxuGFRvCkgfHQ=="],
@@ -2037,6 +2088,8 @@
     "scheduler": ["scheduler@0.28.0", "", {}, "sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw=="],
 
     "semver": ["semver@7.7.3", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-SdsKMrI9TdgjdweUSR9MweHA4EJ8YxHn8DFaDisvhVlUOe4BF1tLD7GAj0lIqWVl+dPb/rExr0Btby5loQm20Q=="],
+
+    "serialize-error": ["serialize-error@13.1.0", "", { "dependencies": { "non-error": "^0.1.0", "type-fest": "^5.4.1" } }, "sha512-FT1EL2Pz7lAWA48I6Qb1qHEvGT9ZGz2pb1sYZ9Dhu2t+RmHN6O12WMu7HzFcqFRQaUWEl3Q+++EYBTrZpCoykQ=="],
 
     "shebang-command": ["shebang-command@2.0.0", "", { "dependencies": { "shebang-regex": "^3.0.0" } }, "sha512-kHxr2zZpYtdmrN1qDjrrX/Z1rR1kG8Dx+gkpK1G4eXmvXswmcE1hTWBWYUzlraYw1/yZp6YuDY77YtvbN0dmDA=="],
 
@@ -2066,9 +2119,13 @@
 
     "supports-preserve-symlinks-flag": ["supports-preserve-symlinks-flag@1.0.0", "", {}, "sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w=="],
 
+    "tagged-tag": ["tagged-tag@1.0.0", "", {}, "sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng=="],
+
     "tailwindcss": ["tailwindcss@4.3.3", "", {}, "sha512-gOhV3P7ufE62QDGg1zVaTgCR+EtPv92k2nIhVcVKcLmxT1sUBsQGhnZj175j+MqRt4zLF7ic+sCYjfhxMxj7YQ=="],
 
     "tapable": ["tapable@2.3.6", "", {}, "sha512-PLvwBVHOkT+I3o03s88ZTNf9xid1+7kS5qGKxIXUsC8iEfpmvRYCzptLiajDcpbS8tVmMUlAFQk9NdgF1UUQWA=="],
+
+    "temporal-spec": ["temporal-spec@1.0.1", "", {}, "sha512-wxVoanmDeavXie1vu2JaQ3WIc3JZnWAOYFBsJyATaVsXsycKYUflGsyBmrRSnoCpZJpwPyr38VpgSUlQ8CbFxg=="],
 
     "tinyexec": ["tinyexec@1.6.0", "", {}, "sha512-0NVlXz0MHQ2c6UkCEgasj3w0M8hMj3KBF1Gy35yH0yJtOowfcoRj3pei9jZYJz5a4Z4MMLL/S7/5d2Tg0fX4Cw=="],
 
@@ -2175,6 +2232,8 @@
     "mermaid/marked": ["marked@16.4.2", "", { "bin": { "marked": "bin/marked.js" } }, "sha512-TI3V8YYWvkVf3KJe1dRkpnjs68JUPyEa5vjKrp1XEEJUAOaQc+Qj+L1qWbPd0SJuAdQkFU0h73sXXqwDYxsiDA=="],
 
     "micromatch/picomatch": ["picomatch@2.3.2", "", {}, "sha512-V7+vQEJ06Z+c5tSye8S+nHUfI51xoXIXjHQ99cQtKUkQqqO1kO/KCJUfZXuB47h/YBlDhah2H3hdUGXn8ie0oA=="],
+
+    "serialize-error/type-fest": ["type-fest@5.10.0", "", { "dependencies": { "tagged-tag": "^1.0.0" } }, "sha512-NoSdpq/WEiAg5sjmBkmV/hfxv6HJH4NqPNrqjtSO5CwRmpsDfaf4begxW34KdJykH/l1yHtwBWQkCRdoXO8mPA=="],
 
     "tinyglobby/fdir": ["fdir@6.5.0", "", { "peerDependencies": { "picomatch": "^3 || ^4" }, "optionalPeers": ["picomatch"] }, "sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg=="],
 

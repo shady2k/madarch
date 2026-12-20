@@ -1,10 +1,15 @@
 import type { ServiceToken } from "@madarch/plugin-api";
 
-interface StorageTransaction {
+export interface StorageTransaction {
   query(
     statement: string,
     params?: readonly unknown[],
   ): Promise<{ readonly rows: ReadonlyArray<Readonly<Record<string, unknown>>> }>;
+}
+
+export interface OutboxEntry {
+  readonly key: string;
+  readonly payload: string;
 }
 
 export interface Storage {
@@ -16,6 +21,13 @@ export interface Storage {
     | { readonly outcome: "rolled_back"; readonly cause: unknown }
     | { readonly outcome: "unknown"; readonly cause: unknown }
   >;
+  readonly outbox: {
+    initialize(): Promise<void>;
+    stage(tx: StorageTransaction, entry: OutboxEntry): Promise<void>;
+    relay(tx: StorageTransaction, deliver: (payload: string) => Promise<void>): Promise<number>;
+    /** Broker-owned statements, using the storage pool without wrapping broker-managed transactions. */
+    execute(statement: string, params?: readonly unknown[]): ReturnType<StorageTransaction["query"]>;
+  };
   migrate(id: string, checksum: string, work: (tx: StorageTransaction) => Promise<void>): Promise<void>;
 }
 

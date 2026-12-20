@@ -1,3 +1,4 @@
+import { createOutbox, outboxSchema } from "./outbox.ts";
 import type { Pool, PoolClient } from "pg";
 import { MigrationChecksumMismatchError, type Storage } from "@madarch/contract-storage";
 import { abortError, attachAbort, connectClient, makeTx, type StorageTx } from "./client.ts";
@@ -156,7 +157,12 @@ async function applyMigration(
 }
 
 export function createStorage(pool: Pool, connectionString: string): Storage {
-  return {
+  const service: Storage = {
+    outbox: createOutbox(pool, () =>
+      service.migrate("storage.outbox.1", "storage.outbox.1", async (tx) => {
+        await tx.query(outboxSchema);
+      }),
+    ),
     transaction<T>(signal: AbortSignal, work: (tx: StorageTx) => Promise<T>): Promise<TxResult<T>> {
       return runWithClient(pool, connectionString, signal, (_client, tx) => work(tx));
     },
@@ -168,4 +174,5 @@ export function createStorage(pool: Pool, connectionString: string): Storage {
       throw res.cause instanceof Error ? res.cause : new Error(String(res.cause));
     },
   };
+  return service;
 }

@@ -2,8 +2,11 @@ import type { Plugin } from "@madarch/plugin-api";
 import {
   operationRegistry as regTok,
   operations,
-  type OperationContext,
+  scopedOperations,
+  type RuleAuthority,
+  type ScopedOperations,
   type OperationRegistry,
+  type OperationContext,
   type Operations,
 } from "@madarch/contract-operations";
 import * as A from "./access.ts";
@@ -17,6 +20,7 @@ import {
 } from "./registry.ts";
 interface OperationsOptions {
   readonly host: A.Host;
+  readonly ruleHost?: (authority: RuleAuthority) => A.Host | undefined;
   readonly providers?: readonly ProviderBinding[];
   readonly allowRegistration?: boolean;
   readonly providerAvailability?: (workspaceId: string) => (owner: string) => boolean;
@@ -61,13 +65,18 @@ async function execute(
   name: string,
   input: unknown,
   signal?: AbortSignal,
+  onRevoked?: () => void,
 ): Promise<unknown> {
   const { host } = options;
   A.assertActive(state);
   const entry = state.table.get(name);
-  if (!entry) throw new Error(A.ERR_NOT_FOUND);
+  if (!entry || (onRevoked && entry.scope === "app")) throw new Error(A.ERR_NOT_FOUND);
   const access = A.readAuthorized(host, entry.permission, entry.scope);
   const watcher = A.watch(host, state, entry.permission, entry.scope, access);
+  if (onRevoked) {
+    if (watcher.signal.aborted) onRevoked();
+    else watcher.signal.addEventListener("abort", onRevoked, { once: true });
+  }
   const signals = [state.abort.signal, state.pluginSignal, access.signal, watcher.signal, ...(signal ? [signal] : [])];
   const combined = AbortSignal.any(signals);
   const check = () => {
@@ -82,6 +91,7 @@ async function execute(
     const context = toContext(access, combined, (names) => (check(), discover(options, state, names, true)));
     return await invokeHandler(entry, parsed, context, check);
   } finally {
+    if (onRevoked) watcher.signal.removeEventListener("abort", onRevoked);
     watcher.stop();
   }
 }
@@ -110,6 +120,27 @@ function makeApi(options: OperationsOptions, state: A.GenerationState): Operatio
     invoke: (name: string, input: unknown, signal?: AbortSignal) => execute(options, state, name, input, signal),
   });
 }
+function scopedHost(host: A.Host, authority: RuleAuthority, permissions: readonly string[]): A.Host {
+  const ceiling = new Set(permissions);
+  return {
+    subscribe: (listener) => host.subscribe(listener),
+    current() {
+      const access = host.current();
+      if (access.workspaceId !== authority.workspaceId || access.principal.id !== authority.principalId)
+        throw new Error(A.ERR_NOT_FOUND);
+      return { ...access, permissions: access.permissions.filter((p) => ceiling.has(p)) };
+    },
+  };
+}
+function scopedApi(options: OperationsOptions, state: A.GenerationState): ScopedOperations {
+  const invoke: ScopedOperations["invoke"] = async (authority, permissions, name, input, signal, onRevoked) => {
+    const binding = Object.freeze({ ...authority });
+    const host = binding.ruleId && binding.workspaceId && binding.principalId && options.ruleHost?.(binding);
+    if (!host) throw new Error(A.ERR_NOT_FOUND);
+    return execute({ ...options, host: scopedHost(host, binding, permissions) }, state, name, input, signal, onRevoked);
+  };
+  return Object.freeze({ invoke });
+}
 function retire(state: A.GenerationState): void {
   state.stopped = true;
   state.abort.abort(new Error(A.ERR_STOPPED));
@@ -121,7 +152,11 @@ export function createOperations(options: OperationsOptions): Plugin {
     manifest: {
       id: "operations",
       requires: bindings.map((b) => b.token.name),
-      provides: options.allowRegistration ? [operations.name, regTok.name] : [operations.name],
+      provides: [
+        operations.name,
+        ...(options.allowRegistration ? [regTok.name] : []),
+        ...(options.ruleHost ? [scopedOperations.name] : []),
+      ],
     },
     setup(ctx) {
       const table = buildTable(bindings, (token) => ctx.get(token));
@@ -139,6 +174,7 @@ export function createOperations(options: OperationsOptions): Plugin {
         if (active === state) active = undefined;
       });
       ctx.provide(operations, makeApi(options, state));
+      if (options.ruleHost) ctx.provide(scopedOperations, scopedApi(options, state));
       if (options.allowRegistration) {
         const register: OperationRegistry["register"] = (p, b) => (
           A.assertActive(state),

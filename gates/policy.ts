@@ -1,3 +1,4 @@
+import { queuePluginSpecs } from "./queue-policy.ts";
 import path from "node:path";
 import { I18N, appEntrypoint, i18nPluginSpecs } from "./i18n-policy.ts";
 import {
@@ -52,14 +53,14 @@ const ER_S =
   "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,countActiveRelations,createRelationOps,filterRelations,Edge,Node,Snapshot";
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
 const OP_S =
-  "operations,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationRegistry,OperationSchema,OperationSpec,operationRegistry";
+  "operations,scopedOperations,ScopedOperations,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationRegistry,OperationSchema,OperationSpec,operationRegistry";
 const CG_S =
   "graph,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage,graphStorage";
 const SPECS: readonly Spec[] = [
   ...i18nPluginSpecs(UI),
   [API, "@madarch/plugin-api", API_S, ""],
   [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
-  [CS, "@madarch/contract-storage", "storage,Storage,MigrationChecksumMismatchError", API, {}, TO],
+  ...queuePluginSpecs(API, CS, CO, TO),
   [CG, "@madarch/contract-graph", CG_S, API, {}, TO],
   [CO, "@madarch/contract-operations", OP_S, API, {}, TO],
   [CR, "@madarch/contract-renderer", CR_S, API, {}, TO],

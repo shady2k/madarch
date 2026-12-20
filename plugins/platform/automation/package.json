@@ -1,0 +1,17 @@
+{
+  "name": "@madarch/plugin-automation",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-queue": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
+    "cron-parser": "5.10.2"
+  },
+  "madarch": {
+    "id": "automation"
+  }
+}
