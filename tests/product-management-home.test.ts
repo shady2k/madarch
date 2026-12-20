@@ -1,0 +1,119 @@
+import "../plugins/renderer/mermaid/src/dom-init.ts";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { SharedReact } from "./ui-platform-widgets.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { uiPlugin, type UiContribution, type UiToken } from "../packages/contracts/ui/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createWeb } from "../plugins/interface/web/src/index.ts";
+import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
+import { createSidebar, sidebarUi } from "../plugins/nav/sidebar/src/index.ts";
+import { createHome, homeUi } from "../plugins/view/home/src/index.ts";
+import { createCollection, collectionUi } from "../plugins/view/collection/src/index.ts";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import HomeView from "../plugins/view/home/src/browser.tsx";
+import SidebarNavigation from "../plugins/nav/sidebar/src/browser.tsx";
+import { createProductManagementRuntime } from "./product-management-template.test.ts";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const emptyHost = {
+  current: () => ({
+    principal: { id: "pm-owner" },
+    workspaceId: "pm-space-1",
+    revision: "1",
+    permissions: [],
+    opaque: undefined,
+    signal: new AbortController().signal,
+  }),
+  subscribe: () => () => {},
+};
+
+async function fetchUiSlots(port: number, homeSlot?: readonly [UiToken, ReturnType<typeof uiPlugin>]) {
+  const slots = [
+    [sidebarUi, createSidebar()],
+    ...(homeSlot ? [homeSlot] : []),
+    [collectionUi, createCollection()],
+  ] as const;
+  const tokens = slots.map(([t]) => t);
+  const holder: { k?: ReturnType<typeof createKernel> } = {};
+  const health = () => holder.k?.health() ?? { live: false, ready: false };
+  const web = createWeb({ health, plugins: () => [], port }, tokens);
+  const k = createKernel({
+    plugins: [createOperations({ host: emptyHost, providers: [] }), ...slots.map(([, p]) => p), web],
+    grants: {
+      ...Object.fromEntries(tokens.map(({ name }) => [name, { read: [], provide: [name] }])),
+      operations: { read: [], provide: ["operations"] },
+      web: { read: ["operations", ...tokens.map(({ name }) => name)], provide: [] },
+    },
+  });
+  holder.k = k;
+  await k.start();
+  const ui = (await (await fetch(`http://127.0.0.1:${String(port)}/api/ui`)).json()) as UiContribution[];
+  await k.stop();
+  return ui;
+}
+
+async function renderPmViews(rt: ReturnType<typeof createProductManagementRuntime>) {
+  await rt.call("template.apply", { requestId: "apply-home" });
+  const descriptors = await rt.describeAll();
+  const signal = new AbortController().signal;
+  const renderBlock = (_format: string, source: string) => {
+    const p = document.createElement("p");
+    p.textContent = source;
+    return p;
+  };
+  const renderComponent = () => Promise.resolve(document.createElement("div"));
+  const invoke = (op: string, input: unknown) => rt.call(op, input);
+  let navEl: HTMLElement | undefined;
+  let homeEl: HTMLElement | undefined;
+  await SharedReact.act(async () => {
+    navEl = mountReactComponent(SidebarNavigation, {
+      instanceId: "nav-0",
+      componentId: "nav.sidebar",
+      operations: descriptors,
+      invoke,
+      signal,
+      renderBlock,
+      renderComponent,
+    });
+    homeEl = mountReactComponent(HomeView, {
+      instanceId: "home-main",
+      componentId: "view.home",
+      operations: descriptors,
+      invoke,
+      signal,
+      renderBlock,
+      renderComponent,
+    });
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  assert.ok(navEl && homeEl);
+  return { navEl, homeEl };
+}
+
+void test("home plugin renders via UI Kit, is replaceable as page without editing web, and nav hides Operations/Plugins", async () => {
+  const rt = createProductManagementRuntime(createMemoryGraphStorage(), PRODUCT_MANAGEMENT_PRESET.permissions);
+  await rt.kernel.start();
+  try {
+    const { navEl, homeEl } = await renderPmViews(rt);
+    const navLinks = [...navEl.querySelectorAll("a")].map((a) => a.textContent);
+    assert.ok(navLinks.length >= 15 && !navLinks.includes("Operations") && !navLinks.includes("Plugins"));
+    assert.equal(homeEl.querySelector("h1")?.textContent, "Система управления продуктом");
+    assert.equal(homeEl.querySelectorAll("section").length, 15);
+  } finally {
+    await rt.kernel.stop();
+  }
+  const hasHome = (ui: UiContribution[]) => ui.some((c) => c.slot === "page" && c.pageId === "home");
+  assert.ok(hasHome(await fetchUiSlots(17841, [homeUi, createHome()])));
+  const customUi: UiToken = { name: "view.custom-home", version: "1.0.0" };
+  const custom = uiPlugin(customUi, {
+    slot: "page",
+    version: "1.0.0",
+    pageId: "home",
+    page: { id: "home", nodes: [] },
+  });
+  assert.ok(hasHome(await fetchUiSlots(17842, [customUi, custom])));
+  assert.ok(!hasHome(await fetchUiSlots(17843)));
+});

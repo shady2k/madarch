@@ -1,0 +1,98 @@
+import { createWeb } from "@madarch/plugin-web";
+import { createSidebar, sidebarUi } from "@madarch/plugin-sidebar";
+import { createHome, homeUi } from "@madarch/plugin-home";
+import { createSpaceSwitcher, spaceSwitcherUi } from "@madarch/plugin-space-switcher";
+import { createSearch, searchUi } from "@madarch/plugin-search";
+import { createTabs, tabsUi } from "@madarch/plugin-tabs";
+import { createProvenanceBadge, provenanceBadgeUi } from "@madarch/plugin-provenance-badge";
+import { createThemeDefault, themeDefaultUi } from "@madarch/plugin-theme-default";
+import { createTable, tableUi } from "@madarch/plugin-ui-table";
+import { createCard, cardUi } from "@madarch/plugin-ui-card";
+import { createFilterBar, filterBarUi } from "@madarch/plugin-ui-filter-bar";
+import { createMasterDetail, masterDetailUi } from "@madarch/plugin-ui-master-detail";
+import { createCharts, chartsUi } from "@madarch/plugin-ui-charts";
+import { createReadingContent, readingContentUi } from "@madarch/plugin-ui-reading-content";
+import { createBreadcrumb, breadcrumbUi } from "@madarch/plugin-ui-breadcrumb";
+import { createFileCard, fileCardUi } from "@madarch/plugin-ui-file-card";
+import { createLogViewer, logViewerUi } from "@madarch/plugin-ui-log-viewer";
+import { createCollection, collectionUi } from "@madarch/plugin-collection";
+import { createObjectPage, objectPageUi } from "@madarch/plugin-object-page";
+import { createRelations, relationsUi } from "@madarch/plugin-relations";
+import { createOnboarding, onboardingUi } from "@madarch/plugin-onboarding";
+import { createMarkdown, markdownUi } from "@madarch/plugin-markdown";
+import { createMermaidUi, mermaidUi } from "@madarch/plugin-mermaid";
+
+type Host = Parameters<typeof createWeb>[0];
+type Slot = NonNullable<Parameters<typeof createWeb>[1]>[number];
+
+function webGrants(slots: readonly Slot[]) {
+  return {
+    ...Object.fromEntries(slots.map((slot) => [slot.name, { read: [], provide: [slot] }])),
+    web: { read: ["operations", ...slots], provide: [] },
+  };
+}
+
+const UI_SLOTS = [
+  sidebarUi,
+  homeUi,
+  spaceSwitcherUi,
+  searchUi,
+  tabsUi,
+  provenanceBadgeUi,
+  themeDefaultUi,
+  tableUi,
+  cardUi,
+  filterBarUi,
+  masterDetailUi,
+  chartsUi,
+  readingContentUi,
+  breadcrumbUi,
+  fileCardUi,
+  logViewerUi,
+  collectionUi,
+  objectPageUi,
+  relationsUi,
+  onboardingUi,
+  markdownUi,
+  mermaidUi,
+];
+
+function uiPlugins() {
+  return [
+    createSidebar(),
+    createHome(),
+    createSpaceSwitcher(),
+    createSearch(),
+    createTabs(),
+    createProvenanceBadge(),
+    createThemeDefault(),
+    createTable(),
+    createCard(),
+    createFilterBar(),
+    createMasterDetail(),
+    createCharts(),
+    createReadingContent(),
+    createBreadcrumb(),
+    createFileCard(),
+    createLogViewer(),
+    createCollection(),
+    createObjectPage(),
+    createRelations(),
+    createOnboarding(),
+    createMarkdown(),
+    createMermaidUi(),
+  ];
+}
+
+export function workspaceWeb(host: Pick<Host, "health" | "plugins">) {
+  const webPlugin = createWeb(
+    {
+      ...host,
+      port: Number(process.env.MADARCH_WEB_PORT ?? 7823),
+      hostname: process.env.MADARCH_WEB_HOST ?? "127.0.0.1",
+      ...(process.env.MADARCH_WEB_ORIGIN ? { origin: process.env.MADARCH_WEB_ORIGIN } : {}),
+    },
+    UI_SLOTS,
+  );
+  return { plugins: [...uiPlugins(), webPlugin], grants: webGrants(UI_SLOTS) };
+}
