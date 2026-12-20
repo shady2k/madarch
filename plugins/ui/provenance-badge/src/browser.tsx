@@ -1,6 +1,5 @@
-import { useState, type KeyboardEvent, type ReactElement } from "react";
-import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
-import { Badge, Button, InlineGroup, Text } from "@madarch/ui-primitives";
+import { useState, type ReactElement } from "react";
+import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
 import { UNKNOWN, extractProvenance, lookupGlossaryTerm, shortCommit } from "./provenance.ts";
 
 function useGlossaryState(ctx: UiComponentContext, term: string, initialDef?: string) {
@@ -37,7 +36,7 @@ function makeGlossaryHandlers(open: boolean, show: (next: boolean) => void) {
     onBlur: () => {
       show(false);
     },
-    onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+    onKeyDown: (event: { readonly key: string }) => {
       if (event.key === "Escape") show(false);
     },
   };
@@ -54,6 +53,7 @@ function GlossaryControl({
 }): ReactElement {
   const tipId = `glossary-tip-${ctx.instanceId}`;
   const { open, definition, show } = useGlossaryState(ctx, term, initialDef);
+  const Button = ctx.component<UiButtonProps>("ui.button");
   return (
     <span className="relative inline-flex items-center gap-1">
       <Button
@@ -82,6 +82,7 @@ function GlossaryControl({
 
 export default function ProvenanceBadgeComponent({ context }: UiReactComponentProps): ReactElement {
   const info = extractProvenance(context);
+  const Badge = context.component<UiBadgeProps>("ui.badge");
   return (
     <span
       className="ui-provenance-badge provenance-line inline-flex min-w-0 max-w-full flex-wrap items-baseline gap-1.5 text-meta text-muted"
@@ -89,17 +90,17 @@ export default function ProvenanceBadgeComponent({ context }: UiReactComponentPr
       data-commit={info.commit}
       data-verified-at={info.verifiedAt}
     >
-      <InlineGroup gap={1} className="items-center">
+      <div className="flex flex-wrap items-center gap-1">
         <Badge variant="outline" className="ui-provenance-chip" title={info.source}>
-          <Text>Источник: {info.source}</Text>
+          <span>Источник: {info.source}</span>
         </Badge>
         <Badge variant="outline" className="ui-provenance-chip" title={info.commit}>
-          <Text>Коммит: {shortCommit(info.commit)}</Text>
+          <span>Коммит: {shortCommit(info.commit)}</span>
         </Badge>
         <Badge variant="outline" className="ui-provenance-chip" title={info.verifiedAt}>
-          <Text>Проверено: {info.verifiedAt}</Text>
+          <span>Проверено: {info.verifiedAt}</span>
         </Badge>
-      </InlineGroup>
+      </div>
       {info.term ? (
         <GlossaryControl
           ctx={context}

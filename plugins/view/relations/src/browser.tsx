@@ -8,7 +8,6 @@ import {
   type UiComponentNode,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
-import { Stack } from "@madarch/ui-primitives";
 
 function reference(value: unknown): RelationReference | undefined {
   const row = record(value);
@@ -75,10 +74,10 @@ function RelationGroup({
 export default function RelationsView({ context }: UiReactComponentProps): ReactElement {
   return (
     <aside aria-label="Relations" className="ui-relations-view">
-      <Stack gap={3}>
+      <div className="flex flex-col gap-3">
         <RelationGroup context={context} id="outgoing" label="Outgoing links" references={context.props?.outgoing} />
         <RelationGroup context={context} id="incoming" label="Backlinks" references={context.props?.incoming} />
-      </Stack>
+      </div>
     </aside>
   );
 }

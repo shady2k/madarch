@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { record, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
-import { Alert, AlertDescription, PageHeader, PageTitle, Paragraph, SectionTitle, Stack } from "@madarch/ui-primitives";
+import { record, type UiAlertProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import {
   BlankWorkspaceCard,
   ExistingWorkspacesCard,
@@ -69,23 +68,20 @@ export default function OnboardingView({ context }: UiReactComponentProps): Reac
         setBusy(false);
       });
   };
-  if (workspaces === null) return <Paragraph className="text-small text-muted">Загрузка…</Paragraph>;
+  if (workspaces === null) return <p className="m-0 text-small text-muted">Загрузка…</p>;
+  const Alert = context.component<UiAlertProps>("ui.alert");
   return (
-    <Stack gap={4} className="ui-onboarding-view">
-      <PageHeader>
-        <PageTitle>С чего начнём?</PageTitle>
-      </PageHeader>
-      {error ? (
-        <Alert variant="problem">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
-      <Stack gap={3}>
-        <SectionTitle>Создать новое</SectionTitle>
+    <div className="ui-onboarding-view flex flex-col gap-4">
+      <header className="flex flex-col gap-1">
+        <h1 className="m-0 text-page font-semibold tracking-tight text-ink">С чего начнём?</h1>
+      </header>
+      {error ? <Alert variant="problem">{error}</Alert> : null}
+      <div className="flex flex-col gap-3">
+        <h2 className="m-0 text-section font-semibold text-ink">Создать новое</h2>
         <BlankWorkspaceCard busy={busy} onRun={runAction} context={context} />
         <TemplateWorkspaceCard templates={templates} busy={busy} onRun={runAction} context={context} />
-      </Stack>
+      </div>
       <ExistingWorkspacesCard workspaces={workspaces} busy={busy} onRun={runAction} context={context} />
-    </Stack>
+    </div>
   );
 }

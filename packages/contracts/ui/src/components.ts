@@ -14,6 +14,7 @@ export interface UiHtmlProps {
   readonly "aria-describedby"?: string;
   readonly "aria-hidden"?: UiAriaBool;
   readonly "aria-expanded"?: UiAriaBool;
+  readonly "aria-pressed"?: UiAriaBool;
   readonly "aria-controls"?: string;
   readonly "aria-haspopup"?: boolean | "dialog" | "menu" | "listbox" | "tree" | "grid" | "true" | "false";
   readonly "aria-current"?: boolean | "page" | "step" | "location" | "date" | "time" | "true" | "false";
@@ -35,6 +36,11 @@ export interface UiButtonProps extends UiHtmlProps {
   readonly fit?: boolean;
   readonly children?: unknown;
   readonly onClick?: (event: unknown) => void;
+  readonly onMouseEnter?: (event: unknown) => void;
+  readonly onMouseLeave?: (event: unknown) => void;
+  readonly onFocus?: (event: unknown) => void;
+  readonly onBlur?: (event: unknown) => void;
+  readonly onKeyDown?: (event: { readonly key: string }) => void;
   readonly ref?: UiRef<HTMLButtonElement>;
 }
 

@@ -1,7 +1,18 @@
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationDescriptor } from "@madarch/contract-operations";
+import type { UiComponentNode, UiPageDefinition } from "./page.ts";
 
-export { hashHref, record, route, text } from "./helpers.ts";
+export { cn, FACET_CLASSES, facetForGroup, hashHref, record, route, text, type UiFacet } from "./helpers.ts";
+export type { UiComponentNode, UiDataBinding, UiPageDefaultRule, UiPageDefinition, UiPageRoute } from "./page.ts";
+export type {
+  UiAlertProps,
+  UiAlertVariant,
+  UiChoiceMenuOption,
+  UiChoiceMenuProps,
+  UiFieldLabelProps,
+  UiFormProps,
+  UiTextareaProps,
+} from "./form-components.ts";
 export type {
   UiAriaBool,
   UiBadgeProps,
@@ -27,7 +38,6 @@ export type {
 type Invoke = (operation: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
 export type Renderer = (format: string, source: string) => HTMLElement;
 
-/** An authorized edge endpoint. collection is the target list operation name. */
 export interface RelationReference {
   readonly id: string;
   readonly collection?: string;
@@ -35,49 +45,6 @@ export interface RelationReference {
   readonly relation?: string;
 }
 
-/** Data binding attached to a component instance inside a composed page. */
-export interface UiDataBinding {
-  readonly operation: string;
-  readonly input?: unknown;
-  readonly select?: string;
-}
-
-/** Declarative node in a page composition tree. Multiple nodes may share componentId with distinct instanceId. */
-export interface UiComponentNode {
-  readonly componentId: string;
-  readonly instanceId: string;
-  readonly props?: Readonly<Record<string, unknown>>;
-  readonly binding?: UiDataBinding;
-  readonly children?: readonly UiComponentNode[];
-}
-
-/** Optional hash route pattern matched by a page declaration. */
-export interface UiPageRoute {
-  readonly prefix: string;
-  readonly arity?: number;
-}
-
-/** Optional condition for selecting a page on the default empty route. */
-export interface UiPageDefaultRule {
-  readonly priority?: number;
-  readonly when?: {
-    readonly operation: string;
-    readonly input?: unknown;
-    readonly select?: string;
-    readonly exists?: boolean;
-  };
-}
-
-/** Declarative page assembled from an arbitrary list or tree of component instances. */
-export interface UiPageDefinition {
-  readonly id: string;
-  readonly title?: string;
-  readonly route?: UiPageRoute;
-  readonly defaultRoute?: UiPageDefaultRule;
-  readonly nodes: readonly UiComponentNode[];
-}
-
-/** Synchronous React component handle returned by context.component<P>(componentId). */
 export type UiComponentType<P = Readonly<Record<string, unknown>>> = (
   props: P,
 ) => string | number | boolean | null | undefined;

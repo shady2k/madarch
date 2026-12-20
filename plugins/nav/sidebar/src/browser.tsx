@@ -7,7 +7,6 @@ import {
   type UiReactComponentProps,
   type UiSidebarProps,
 } from "@madarch/contract-ui";
-import { ListItem, PlainList, SmallTitle, Stack, TextLink } from "@madarch/ui-primitives";
 import { groupBySpace, useSectionCounts, type SpaceGroup, type SpaceItem } from "./spaces.ts";
 
 const NAV_ACTIVE =
@@ -31,8 +30,8 @@ function SpaceSectionRow({
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <ListItem>
-      <TextLink
+    <li>
+      <a
         href={hashHref("collection", item.name)}
         aria-current={current ? "page" : undefined}
         onClick={onNavigate}
@@ -41,8 +40,8 @@ function SpaceSectionRow({
         <Icon name="file-text" size={16} className="shrink-0 text-muted" />
         <span className="min-w-0 flex-1 truncate">{item.label}</span>
         {total !== undefined ? <Badge variant="outline">{String(total)}</Badge> : null}
-      </TextLink>
-    </ListItem>
+      </a>
+    </li>
   );
 }
 
@@ -61,10 +60,10 @@ function SpaceSection({
 }): ReactElement {
   return (
     <section data-space={group.space} className="mb-1 space-y-0.5">
-      <SmallTitle className="mb-1 mt-3 px-2 font-mono text-[12px] uppercase tracking-[0.08em] text-muted">
+      <h3 className="mb-1 mt-3 px-2 font-mono text-[12px] font-medium uppercase tracking-[0.08em] text-muted">
         {group.space}
-      </SmallTitle>
-      <PlainList>
+      </h3>
+      <ul className="m-0 list-none p-0">
         {group.items.map((item) => {
           const total = counts.get(item.name);
           return (
@@ -78,7 +77,7 @@ function SpaceSection({
             />
           );
         })}
-      </PlainList>
+      </ul>
     </section>
   );
 }
@@ -94,7 +93,7 @@ function HomeLink({
 }): ReactElement {
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <TextLink
+    <a
       href="#"
       aria-current={isHome ? "page" : undefined}
       onClick={onNavigate}
@@ -102,7 +101,7 @@ function HomeLink({
     >
       <Icon name="home" size={16} className="shrink-0 text-muted" />
       <span className="min-w-0 flex-1 truncate">Home</span>
-    </TextLink>
+    </a>
   );
 }
 
@@ -128,11 +127,11 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
   };
 
   return (
-    <Stack gap={1} className="ui-sidebar">
+    <div className="ui-sidebar flex flex-col gap-1">
       <HomeLink context={context} isHome={isHome} {...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {})} />
       {visible.map((group) => (
         <SpaceSection key={group.space} context={context} group={group} counts={counts} {...navExtra} />
       ))}
-    </Stack>
+    </div>
   );
 }

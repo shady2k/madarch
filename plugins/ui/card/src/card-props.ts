@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
-import { hashHref, record, type UiReactComponentProps } from "@madarch/contract-ui";
-import type { BadgeVariant } from "@madarch/ui-primitives";
+import { hashHref, record, type UiBadgeVariant, type UiReactComponentProps } from "@madarch/contract-ui";
 
 export interface CardBadgeItem {
   readonly label: string;
-  readonly variant?: BadgeVariant;
+  readonly variant?: UiBadgeVariant;
   readonly href?: string;
 }
 
@@ -42,7 +41,7 @@ function parseBadge(raw: unknown): CardBadgeItem | undefined {
   const label = str(row?.label);
   if (!row || !label) return undefined;
   const href = resolvePathHref(row);
-  const variant = str(row.variant) as BadgeVariant | undefined;
+  const variant = str(row.variant) as UiBadgeVariant | undefined;
   return { label, ...(variant ? { variant } : {}), ...(href ? { href } : {}) };
 }
 

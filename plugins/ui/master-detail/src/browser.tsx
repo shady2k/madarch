@@ -1,6 +1,12 @@
 import { useState, type ReactElement } from "react";
-import { record, text, type UiReactComponentProps } from "@madarch/contract-ui";
-import { Button, Metadata, Paragraph, SectionTitle, Stack, cn } from "@madarch/ui-primitives";
+import {
+  cn,
+  record,
+  text,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
 
 interface MasterItem {
   readonly id: string;
@@ -30,13 +36,24 @@ function readItems(context: UiReactComponentProps["context"]): readonly MasterIt
   return Array.isArray(raw) ? raw.map(parseItem).filter((item): item is MasterItem => item !== undefined) : [];
 }
 
-function ItemButton({ item, isSelected, onSelect }: { item: MasterItem; isSelected: boolean; onSelect: () => void }) {
+function ItemButton({
+  context,
+  item,
+  isSelected,
+  onSelect,
+}: {
+  readonly context: UiComponentContext;
+  readonly item: MasterItem;
+  readonly isSelected: boolean;
+  readonly onSelect: () => void;
+}) {
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Button
       type="button"
       variant="ghost"
       size="content"
-      aria-current={isSelected ? "true" : undefined}
+      {...(isSelected ? { "aria-current": "true" as const } : {})}
       className={cn(
         "w-full flex-col items-start rounded-[var(--radius-row)] px-3 py-2",
         isSelected && "bg-[var(--surface-active)] font-semibold text-ink",
@@ -44,7 +61,7 @@ function ItemButton({ item, isSelected, onSelect }: { item: MasterItem; isSelect
       onClick={onSelect}
     >
       <span>{item.title}</span>
-      {item.summary ? <Metadata>{item.summary}</Metadata> : null}
+      {item.summary ? <span className="text-meta text-muted">{item.summary}</span> : null}
     </Button>
   );
 }
@@ -54,13 +71,14 @@ export default function MasterDetailComponent({ context }: UiReactComponentProps
   const [selectedId, setSelectedId] = useState(() => items[0]?.id ?? "");
   const active = items.find((item) => item.id === selectedId) ?? items[0];
 
-  if (!items.length) return <Paragraph className="text-small text-muted">No items available.</Paragraph>;
+  if (!items.length) return <p className="m-0 text-small text-muted">No items available.</p>;
   return (
     <div className="ui-master-detail grid grid-cols-1 gap-4 md:grid-cols-[minmax(14rem,1fr)_2fr]">
-      <Stack gap={1} className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] p-2">
+      <div className="flex flex-col gap-1 rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] p-2">
         {items.map((item) => (
           <ItemButton
             key={item.id}
+            context={context}
             item={item}
             isSelected={item.id === active?.id}
             onSelect={() => {
@@ -68,13 +86,13 @@ export default function MasterDetailComponent({ context }: UiReactComponentProps
             }}
           />
         ))}
-      </Stack>
+      </div>
       <section className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4">
         {active ? (
-          <Stack gap={2}>
-            <SectionTitle>{active.title}</SectionTitle>
-            <Paragraph className="text-small text-secondary">{active.detail ?? "No details."}</Paragraph>
-          </Stack>
+          <div className="flex flex-col gap-2">
+            <h2 className="m-0 text-section font-semibold text-ink">{active.title}</h2>
+            <p className="m-0 text-small text-secondary">{active.detail ?? "No details."}</p>
+          </div>
         ) : null}
       </section>
     </div>

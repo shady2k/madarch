@@ -29,11 +29,6 @@ module.exports = {
       { pathNot: "^$1/", dependencyTypes: ["local"], dependencyTypesNot: ["aliased"] },
     ),
     b("plugin-api-isolated", "^packages/plugin-api/", `^${own("packages/plugin-api")}`),
-    b(
-      "ui-primitives-boundary",
-      "^packages/ui-primitives/",
-      `^(${own("packages/ui-primitives")}|${NM}(react|react-dom|@radix-ui/[^/]+|lucide-react)($|/))`,
-    ),
     b("contracts-only-plugin-api", "^packages/contracts/((?!ui/)[^/]+)/", `^(${own("packages/contracts/$1")}|${API})`),
     b(
       "ui-contract-boundary",
@@ -124,12 +119,12 @@ module.exports = {
     b(
       "web-boundary",
       "^plugins/interface/web/",
-      `^(${own("plugins/interface/web")}|${API}|packages/contracts/(operations|ui)/src/index\\.ts$|packages/ui-primitives/src/index\\.ts$|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$)`,
+      `^(${own("plugins/interface/web")}|${API}|packages/contracts/(operations|ui)/src/index\\.ts$|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$)`,
     ),
     b(
       "ui-view-boundary",
-      "^plugins/(view/[^/]+|nav/sidebar|ui/[^/]+)/",
-      `^(${own("plugins/$1")}|packages/contracts/ui/src/index\\.ts$|packages/ui-primitives/src/index\\.ts$|${NM}react($|/))`,
+      "^plugins/(view/[^/]+|nav/[^/]+|ui/[^/]+)/",
+      `^(${own("plugins/$1")}|packages/contracts/ui/src/index\\.ts$|${NM}(react|lucide-react|@radix-ui/react-dialog|@radix-ui/react-dropdown-menu)($|/))`,
     ),
     b(
       "ui-markdown-boundary",
@@ -160,7 +155,7 @@ module.exports = {
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(operations|workspace|marketplace|fill|telemetry)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(button|badge|input|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/renderer/src/index\\.ts$|plugins/(storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(operations|workspace|marketplace|fill|telemetry)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp)|nav/sidebar|ui/(button|badge|input|textarea|form|choice-menu|alert|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer)|view/(home|collection|object-page|relations|onboarding)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(

@@ -5,6 +5,9 @@ import { uiPlugin, type UiContribution, type UiToken } from "../packages/contrac
 import { PLATFORM_MODULES } from "../plugins/interface/web/src/platform.ts";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { createThemeDefault, themeDefaultUi } from "../plugins/ui/theme-default/src/index.ts";
+import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
+import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import { AlphaWidget, BetaWidget, SharedReact, startWebServer, writeTempPlugin } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -71,13 +74,13 @@ async function assertExternalBundle(base: string, componentId: string): Promise<
   assert.equal(item?.framework, "react");
   const code = await (await fetch(`${base}${item.url}`)).text();
   assert.match(code, /from"react"/);
-  assert.match(code, /from"@madarch\/ui-primitives"/);
+  assert.match(code, /from"@madarch\/contract-ui"/);
   assert.ok(code.length < 2000);
 }
 
 void test("two independent React component plugins bundle with external PLATFORM_MODULES", async () => {
-  const alphaSrc = `import { useState } from "react";\nimport { Button, Dialog, DialogContent, DialogTitle } from "@madarch/ui-primitives";\nexport default function Alpha() { const [n] = useState(0); return <Dialog><Button>{n}</Button><DialogContent><DialogTitle>A</DialogTitle></DialogContent></Dialog>; }\n`;
-  const betaSrc = `import { useState } from "react";\nimport { Button, Tooltip, TooltipTrigger, TooltipContent } from "@madarch/ui-primitives";\nexport default function Beta() { const [n] = useState(0); return <Tooltip><TooltipTrigger asChild><Button>{n}</Button></TooltipTrigger><TooltipContent>B</TooltipContent></Tooltip>; }\n`;
+  const alphaSrc = `import { useState } from "react";\nimport { cn } from "@madarch/contract-ui";\nexport default function Alpha() { const [n] = useState(0); return <div className={cn("a")}>{n}</div>; }\n`;
+  const betaSrc = `import { useState } from "react";\nimport { cn } from "@madarch/contract-ui";\nexport default function Beta() { const [n] = useState(0); return <div className={cn("b")}>{n}</div>; }\n`;
   const alpha = writeTempPlugin("alpha", alphaSrc);
   const beta = writeTempPlugin("beta", betaSrc);
   const tokenA: UiToken = { name: "ui.test-alpha", version: "1.1.0" };
@@ -129,20 +132,11 @@ async function mountReactDemoPage(): Promise<HTMLElement> {
         ],
       },
     },
-    {
-      ...reactSlot,
-      url: "/ui/1.js",
-      componentId: "ui.alpha",
-
-      render: AlphaWidget,
-    },
-    {
-      ...reactSlot,
-      url: "/ui/2.js",
-      componentId: "ui.beta",
-
-      render: BetaWidget,
-    },
+    { ...reactSlot, url: "/ui/1.js", componentId: "ui.button", render: ButtonPlugin },
+    { ...reactSlot, url: "/ui/2.js", componentId: "ui.icon", render: IconPlugin },
+    { ...reactSlot, url: "/ui/3.js", componentId: "ui.sheet", render: SheetPlugin },
+    { ...reactSlot, url: "/ui/4.js", componentId: "ui.alpha", render: AlphaWidget },
+    { ...reactSlot, url: "/ui/5.js", componentId: "ui.beta", render: BetaWidget },
   ]);
   let pageEl: HTMLElement | undefined;
   await SharedReact.act(async () => {
