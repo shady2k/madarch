@@ -15,7 +15,7 @@ export const string = (v: unknown): string => {
   return v;
 };
 export type Access = { graph: Graph; scope: Scope; signal: AbortSignal; context: OperationContext; now: () => string };
-export const snapshot = (a: Access, q: Query) => readSnapshot(a.graph, a.scope, a.signal, 200, { limit: 200, ...q });
+export const snapshot = (a: Access, q: Query) => readSnapshot(a.graph, a.scope, a.signal, 1, { limit: 40_000, ...q });
 export const restricted = Object.freeze({ redacted: true, status: "restricted" });
 const getNames = (nodes: readonly Node[]) => [...new Set(nodes.map((n) => `${n.entityType}.get`))];
 export const visibleTypes = (a: Access, nodes: readonly Node[]) =>

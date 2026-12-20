@@ -14,10 +14,10 @@ import { createTestHost } from "./dev-workspace-graph.ts";
 
 const FULL = ["statement.read", "statement.write", "file.read"];
 const opts = {
-  resolveScope: (c: OperationContext) => ({
-    graphId: c.workspaceId,
-    subject: c.principal.id,
-    revision: c.revision,
+  resolveScope: ({ workspaceId, principal, revision }: OperationContext) => ({
+    graphId: workspaceId,
+    subject: principal.id,
+    revision,
   }),
 };
 const source = "file-private-composition";
@@ -87,13 +87,14 @@ function commands(invoke: <T>(name: string, input: unknown) => Promise<T>) {
         requestId: crypto.randomUUID(),
       })
     ).value.entity;
-  const link = (fromId: string, toId = source) =>
+  const link = (fromId: string, toId = source, relationType = "grounded-in") =>
     invoke("statement.relation.link", {
       fromId,
       toId,
-      relationType: "grounded-in",
+      relationType,
       evidence,
-      requestId: `link:${fromId}:${toId}`,
+      note: "private-note",
+      requestId: `link:${fromId}:${toId}:${relationType}`,
     });
   const get = (id: string) => invoke<Detail>("statement.get", { id });
   return { upsert, link, get };
@@ -164,28 +165,29 @@ void test("invalidates only active grounded dependents with differing evidence",
     [control.id, unlinked.id],
   );
 });
-void test("requires statement.read and redacts every field of a restricted relation", async ({
-  host,
-  upsert,
-  link,
-  get,
-  invoke,
-}) => {
+void test("requires statement.read and redacts every field of a restricted relation", async (fixture) => {
+  const { host, upsert, link, get, invoke } = fixture;
   const row = await upsert("a");
   await link(row.id);
+  const orphan = await upsert("a", { page: "other" });
+  await link(orphan.id, source, "about");
   assert.match(JSON.stringify(await get(row.id)), /private\/composition\.ts/);
   host.set("fixture", "statement-test", ["statement.read"]);
-  assert.deepEqual((await get(row.id)).outgoing, [{ redacted: true, status: "restricted" }]);
+  const marker = [{ redacted: true, status: "restricted" }];
+  assert.deepEqual((await get(row.id)).outgoing, marker);
+  const { items } = await invoke<{ items: Detail[] }>("statement.orphans", { page: "other" });
+  assert.equal(items[0]?.entity.id, orphan.id);
+  assert.deepEqual(items[0].outgoing, marker);
   const requests = [
     ["page", { page: "home" }],
+    ["orphans", { page: "other" }],
     ["list", {}],
     ["search", { query: row.text }],
     ["dependents", { sourceId: source }],
   ] as const;
   for (const [op, input] of requests) {
     const json = JSON.stringify(await invoke(`statement.${op}`, input));
-    for (const value of [source, path, evidence.source, evidence.digest, evidence.commitSha])
-      assert.ok(!json.includes(value));
+    assert.doesNotMatch(json, /file-private|private[/-]|"(?:lineStart|lineEnd|note)"/);
   }
   host.set("fixture", "statement-test", ["file.read"]);
   for (const [op, input] of requests) await assert.rejects(invoke(`statement.${op}`, input), /operation not found/i);
@@ -229,9 +231,9 @@ void test("seeds real Git anchors without accepting any proposals; replay does n
   assert.equal(before.items[2]?.outgoing.length, 2);
   await seedWikiStatements(call, files);
   assert.deepEqual(await read(), before);
-  const registration = before.items[0];
+  const registration = before.items.at(0);
   const independent = before.items[2];
-  assert.ok(independent);
+  assert.ok(registration && independent);
   await invoke("statement.invalidate-source", { sourceId: source, requestId: "changed-composition" });
   assert.equal((await get(registration.entity.id)).entity.freshness, "stale");
   assert.deepEqual(await get(independent.entity.id), independent);

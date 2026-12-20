@@ -18,19 +18,28 @@ const section = (n: Node) => (typeof n["section"] === "string" ? n["section"] : 
 const ordered = (a: Node, b: Node) =>
   ascending(section(a), section(b)) ||
   Number(a["order"]) - Number(b["order"]) ||
-  ascending(String(a["name"]), String(b["name"]));
+  ascending(String(a["name"]), String(b["name"])) ||
+  ascending(String(a["page"]), String(b["page"]));
 
-function sectionFilter(i: Data) {
-  const page = i["page"] === undefined ? undefined : string(i["page"]);
-  const section = i["section"] === undefined ? undefined : string(i["section"]);
-  const language = i["language"] === undefined ? undefined : string(i["language"]);
+function pageFilters(i: Data) {
+  const nodeFields = ["page", "section", "language"].flatMap((field) =>
+    i[field] === undefined ? [] : [{ field, value: string(i[field]) }],
+  );
   const stale = i["includeStale"];
   if (stale !== undefined && typeof stale !== "boolean") throw new Error("Expected includeStale boolean");
-  return (n: Node) =>
-    (page === undefined || n["page"] === page) &&
-    (section === undefined || n["section"] === section) &&
-    (language === undefined || n["language"] === language) &&
-    (stale !== false || n["freshness"] !== "stale");
+  // The graph index trims strings; preserve the exact-match semantics of statement queries.
+  const matches = (n: Node) =>
+    nodeFields.every(({ field, value }) => n[field] === value) && (stale !== false || n["freshness"] !== "stale");
+  return { nodeFields, matches };
+}
+async function loadEdges(a: Access, nodes: readonly Node[]) {
+  const rows = [];
+  for (let i = 0; i < nodes.length; i += 16) {
+    rows.push(
+      ...(await Promise.all(nodes.slice(i, i + 16).map(async (node) => ({ node, edges: await edgesAt(a, node.id) })))),
+    );
+  }
+  return rows;
 }
 export async function get(a: Access, i: Data) {
   const id = string(i["id"]);
@@ -40,14 +49,15 @@ export async function get(a: Access, i: Data) {
 }
 export async function page(a: Access, i: Data, orphans = false) {
   if (!orphans) string(i["page"]);
-  const filter = sectionFilter(i);
-  const { nodes } = await snapshot(a, { nodeType: "statement" });
-  const rows = [];
-  for (const node of [...nodes.values()].filter(filter).sort(ordered)) {
-    const edges = await edgesAt(a, node.id);
-    if (!orphans || !grounds(edges).some((edge) => edge.fromId === node.id)) rows.push({ node, edges });
-  }
-  return { items: await details(a, rows) };
+  const { nodeFields, matches } = pageFilters(i);
+  const { nodes } = await snapshot(a, { nodeType: "statement", nodeFields });
+  const rows = await loadEdges(a, [...nodes.values()].filter(matches).sort(ordered));
+  return {
+    items: await details(
+      a,
+      orphans ? rows.filter(({ node, edges }) => !grounds(edges).some((edge) => edge.fromId === node.id)) : rows,
+    ),
+  };
 }
 export async function dependentRows(a: Access, source: string, edges: readonly Edge[]) {
   const links = grounds(edges).filter((e) => e.toId === source);
@@ -65,8 +75,6 @@ export async function dependents(a: Access, i: Data) {
   const nodes = await sourceNodes(a, [id]);
   if (!canRead(visibleTypes(a, [...nodes.values()]), nodes.get(id))) return { items: [], source: restricted };
   const rows = await dependentRows(a, id, await edgesAt(a, id));
-  const detail = [];
-  for (const { node } of rows) detail.push({ node, edges: await edgesAt(a, node.id) });
-  detail.sort((x, y) => ordered(x.node, y.node));
-  return { items: await details(a, detail) };
+  const nodesInOrder = rows.map(({ node }) => node).sort(ordered);
+  return { items: await details(a, await loadEdges(a, nodesInOrder)) };
 }
