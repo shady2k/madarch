@@ -83,7 +83,7 @@ module.exports = {
     contractBoundary(
       "fill-sandbox-boundary",
       "plugins/platform/fill-sandbox",
-      "fill",
+      "(fill|source)",
       "|(?:node:)?(path|child_process)$",
     ),
     platformOperations("operations"),

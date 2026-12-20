@@ -5,7 +5,12 @@ import { test } from "node:test";
 import { runG6 } from "../gates/g6.ts";
 import * as H from "./harness.ts";
 
-const I18N_SCOPE_FILE = { "plugins/preset/dev-workspace/src/index.ts": "export {};\n" };
+const GATE_SCOPE = Object.fromEntries(
+  ["preset/dev-workspace", "fill/repo", "fill/markdown", "fill/db-schema"].map((plugin) => [
+    `plugins/${plugin}/src/index.ts`,
+    "export {};\n",
+  ]),
+);
 
 const ml = (n: number): string =>
   Array.from({ length: n }, (_, i) => `export const v${String(i)} = ${String(i)};`).join("\n") + "\n";
@@ -27,7 +32,7 @@ function largePrFiles(): Record<string, string> {
 }
 
 void test("PR size overruns warn without failing gates/run.ts", () => {
-  H.withTempDir(H.copyBase(I18N_SCOPE_FILE), (dir) => {
+  H.withTempDir(H.copyBase(GATE_SCOPE), (dir) => {
     const base = H.initGitBase(dir, largePrFiles());
     const res = runGatesCli(dir, base);
     assert.equal(res.status, 0, res.stderr);
@@ -39,7 +44,7 @@ void test("PR size overruns warn without failing gates/run.ts", () => {
 });
 
 void test("real gate errors still fail even alongside PR size warnings", () => {
-  H.withTempDir(H.copyBase(I18N_SCOPE_FILE), (dir) => {
+  H.withTempDir(H.copyBase(GATE_SCOPE), (dir) => {
     const base = H.initGitBase(dir, { ...largePrFiles(), "plugins/storage/postgres/src/too-big.ts": ml(181) });
     const res = runGatesCli(dir, base);
     assert.equal(res.status, 1, res.stdout);

@@ -5,17 +5,33 @@ import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { test } from "node:test";
 
-const FILL_ENTITIES = ["repository", "directory", "file", "module", "symbol", "person", "database", "table"];
+const FILL_ENTITIES = [
+  "repository",
+  "directory",
+  "file",
+  "module",
+  "symbol",
+  "person",
+  "database",
+  "table",
+  "document",
+  "adr",
+  "glossary-term",
+];
 const FILL_ACCESS = JSON.stringify({
   principal: { id: "alice" },
   workspaceId: "madarch-fill-e2e",
   revision: "1",
   permissions: ["graph.read", "fill.read", "fill.write", ...FILL_ENTITIES.flatMap((p) => [`${p}.read`, `${p}.write`])],
 });
-function runApp(args: string[], extra: Record<string, string>) {
+function runApp(args: string[], extra: Record<string, string>, compiled = false) {
   const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
   delete env.MADARCH_PG_URL;
-  const res = spawnSync(process.execPath, ["apps/madarch/src/main.ts", ...args], { env, encoding: "utf8" });
+  if (!("MADARCH_FILL_WORKER" in extra)) delete env.MADARCH_FILL_WORKER;
+  if (!("MADARCH_FILL_GUARD" in extra)) delete env.MADARCH_FILL_GUARD;
+  const binary = compiled ? path.resolve(".tmp/fill-worker/madarch") : process.execPath;
+  const argv = compiled ? args : ["apps/madarch/src/main.ts", ...args];
+  const res = spawnSync(binary, argv, { env, encoding: "utf8" });
   return { status: res.status, output: JSON.parse(res.stdout.trim()) as unknown };
 }
 function assertFragmentRun(env: Record<string, string>): void {
@@ -23,7 +39,7 @@ function assertFragmentRun(env: Record<string, string>): void {
     source: { kind: "git-repo", include: ["plugins/storage/graph"] },
     requestId: "madarch-fragment",
   });
-  const ran = runApp(["invoke", "fill.run", payload], env);
+  const ran = runApp(["invoke", "fill.run", payload], env, true);
   assert.equal(ran.status, 0);
   const report = ran.output as {
     outcome: string;
@@ -35,7 +51,7 @@ function assertFragmentRun(env: Record<string, string>): void {
 }
 void test(
   "apps/madarch fills from a real madarch repository fragment and respects MADARCH_FILL_DISABLED",
-  { timeout: 60_000 },
+  { skip: process.platform !== "linux", timeout: 60_000 },
   () => {
     const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS, MADARCH_FILL_DISABLED: "markdown" };
     const listed = runApp(["list"], env);
@@ -50,13 +66,7 @@ void test(
       ["repo", "db-schema"],
     );
     assert.ok(items.flatMap((item) => item.produces).every((k) => k.includes(".")));
-    if (process.env.MADARCH_FILL_WORKER && process.env.MADARCH_FILL_GUARD) {
-      assertFragmentRun(env);
-    } else {
-      const denied = runApp(["invoke", "fill.run", JSON.stringify({ source: { revision: "HEAD" } })], env);
-      const report = denied.output as { value: { status: string; nodesWritten: number } };
-      assert.deepEqual([report.value.status, report.value.nodesWritten], ["failed", 0]);
-    }
+    assertFragmentRun(env);
   },
 );
 void test("apps/madarch hides fill operations without fill.read permission", () => {
@@ -72,9 +82,10 @@ void test("apps/madarch hides fill operations without fill.read permission", () 
   });
 });
 
-function commitFixture(dir: string): void {
+function commitFixture(dir: string, add = false): void {
   const git = (...args: string[]) => execFileSync("git", ["-C", dir, ...args], { stdio: "ignore" });
   git("init");
+  if (add) git("add", ".");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "fixture");
 }
 void test("apps/madarch runs the configured executable agent through fill.run", { timeout: 20_000 }, () => {
@@ -125,3 +136,46 @@ void test("apps/madarch rejects client repository locations and commit provenanc
     assert.equal(result.status, 1);
   }
 });
+
+void test("CLI reports sandbox startup failure with a nonzero status", { timeout: 30_000 }, () => {
+  const env = {
+    MADARCH_GRAPH: "memory",
+    MADARCH_HOST_ACCESS: FILL_ACCESS,
+    MADARCH_FILL_WORKER: "/missing/fill-worker",
+    MADARCH_FILL_GUARD: "/missing/fill-guard",
+  };
+  const output = runApp(
+    ["invoke", "fill.run", JSON.stringify({ source: { include: ["README.md"] }, producers: ["repo"] })],
+    env,
+  );
+  const report = output.output as { value: { status: string; nodesWritten: number } };
+  assert.deepEqual([output.status, report.value.status, report.value.nodesWritten], [1, "failed", 0]);
+});
+
+void test(
+  "compiled markdown fill ignores tracked media larger than the old snapshot cap",
+  {
+    skip: process.platform !== "linux",
+    timeout: 60_000,
+  },
+  () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-large-source-"));
+    try {
+      const media = path.join(dir, "media.bin");
+      fs.writeFileSync(media, "");
+      fs.truncateSync(media, 70 * 1024 * 1024);
+      fs.writeFileSync(path.join(dir, "README.md"), "# Markdown snapshot\n");
+      commitFixture(dir, true);
+      const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS, MADARCH_FILL_SOURCE_ROOT: dir };
+      const result = runApp(["invoke", "fill.run", JSON.stringify({ source: {}, producers: ["markdown"] })], env, true);
+      const report = result.output as { value: { status: string; nodesWritten: number; commitSha: string } };
+      const sha = execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+      assert.equal(result.status, 0);
+      assert.equal(report.value.status, "completed");
+      assert.equal(report.value.commitSha, sha);
+      assert.ok(report.value.nodesWritten > 0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

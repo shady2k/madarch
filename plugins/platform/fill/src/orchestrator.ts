@@ -9,9 +9,10 @@ type FillRt = {
   producers: readonly F.FillProducer[];
   lifecycle: AbortSignal;
   now: () => string;
-  resolveSource?: ((source: F.FillSource, signal: AbortSignal) => Promise<SourceSnapshot>) | undefined;
+  resolveSource?:
+    | ((source: F.FillSource, signal: AbortSignal, consumers: readonly string[]) => Promise<SourceSnapshot>)
+    | undefined;
 };
-type GState = { running: number; runs: number; lastRun?: F.FillRunReport };
 const pSig = (b: AbortSignal, ms?: number) =>
   ms !== undefined && Number.isFinite(ms) && ms > 0 ? AbortSignal.any([b, AbortSignal.timeout(ms)]) : b;
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -27,8 +28,7 @@ async function runLoop<T>(
 ) {
   for (const i of items) {
     if (s.signal.aborted) {
-      t.cancelled = true;
-      t.stopped = true;
+      Object.assign(t, { cancelled: true, stopped: true });
       return;
     }
     await fn(s, t, i);
@@ -105,16 +105,16 @@ async function runOne(
     return failOne(p, req, errMsg(err), s.signal.aborted);
   }
 }
-type RunAcc = { nodes: number; edges: number; sha: string; unknown: boolean; cancelled: boolean };
 async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, signal: AbortSignal) {
   const startedAt = rt.now();
-  const snapshot = await rt.resolveSource?.(input.source, signal);
-  const sha = snapshot?.commitSha ?? input.source.commitSha ?? "";
-  const s: RunState = { ops: rt.ops, catalog: P.discoverKinds(rt.ops), refToId: new Map(), schemas: new Map(), signal };
   const { selected, skipped } = P.selectProducers(rt.producers, input.producers);
+  const consumers = selected.filter((producer) => producer.mode === "deterministic").map((producer) => producer.id);
+  const snapshot = await rt.resolveSource?.(input.source, signal, consumers);
+  const s: RunState = { ops: rt.ops, catalog: P.discoverKinds(rt.ops), refToId: new Map(), schemas: new Map(), signal };
   const reports: F.FillProducerReport[] = [];
   const problems: F.FillProblem[] = skipped.map((id) => ({ producerId: id, message: `Producer not installed: ${id}` }));
-  const acc: RunAcc = { nodes: 0, edges: 0, sha, unknown: false, cancelled: false };
+  const sha = snapshot?.commitSha ?? input.source.commitSha ?? "";
+  const acc = { nodes: 0, edges: 0, sha, unknown: false, cancelled: false };
   const rec = (r: P.ExecResult) => {
     reports.push(r.report);
     problems.push(...r.report.problems);
@@ -147,7 +147,7 @@ async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, sign
 }
 export function createFillService(rt: FillRt): F.FillService {
   const [states, ordered, active] = [
-    new Map<string, GState>(),
+    new Map<string, { running: number; runs: number; lastRun?: F.FillRunReport }>(),
     P.sortProducers(rt.producers),
     () => new Set(P.discoverKinds(rt.ops).writable.keys()),
   ];

@@ -10,12 +10,11 @@ void test("missing fill sandbox configuration fails closed", async () => {
   await assert.rejects(runSandbox(undefined, {}, new AbortController().signal), /requires a Linux worker/);
 });
 
-const guard = process.env.MADARCH_FILL_GUARD;
+const guard = join(process.cwd(), ".tmp/fill-worker/guard.so");
 void test(
   "OS denies host file, network socket and exec and clears environment",
-  { skip: !guard, timeout: 30_000 },
+  { skip: process.platform !== "linux", timeout: 30_000 },
   async () => {
-    if (!guard) throw new Error("Missing guard");
     const dir = mkdtempSync(join(tmpdir(), "madarch-fill-boundary-"));
     const sentinel = join(dir, "sentinel");
     const executable = join(dir, "probe");

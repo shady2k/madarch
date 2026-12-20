@@ -23,6 +23,7 @@ export interface SourceSnapshot {
   readonly url?: string | null;
 }
 export interface SourceSelection {
+  readonly consumers?: readonly string[];
   readonly revision?: string;
   readonly include?: readonly string[];
   readonly exclude?: readonly string[];
@@ -77,4 +78,14 @@ export function sourceInput(
     ),
   );
   return { kind, path: root ?? stringValue(data.path, "path"), ...strings, ...lists };
+}
+
+export function sourcePathForConsumer(path: string, consumer: string): boolean {
+  if (consumer === "markdown") return /\.(md|mdx)$/i.test(path);
+  if (consumer !== "db-schema") return true;
+  return (
+    /\.(sql|ts|tsx|mts|cts|js|mjs|cjs)$/i.test(path) &&
+    !/\.(test|spec|fixtures)\.[cm]?[jt]sx?$/i.test(path) &&
+    !path.split("/").some((part) => part === "gates" || part === "tests")
+  );
 }

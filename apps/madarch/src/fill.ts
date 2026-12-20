@@ -1,3 +1,4 @@
+import { dirname, join, resolve } from "node:path";
 import { gitSource, worktreeSource } from "@madarch/contract-source";
 import { createGitSource } from "@madarch/plugin-source-git";
 import { createWorktreeSource } from "@madarch/plugin-source-worktree";
@@ -30,7 +31,11 @@ function parseDisabled(raw?: string): Set<string> {
 
 function sandboxFromEnv(env: NodeJS.ProcessEnv): FillSandbox | undefined {
   const [worker, guard] = [env.MADARCH_FILL_WORKER, env.MADARCH_FILL_GUARD];
-  return worker && guard ? { executable: worker, guard } : undefined;
+  if (worker || guard) return worker && guard ? { executable: worker, guard } : undefined;
+  const directory = import.meta.dir.startsWith("/$bunfs/")
+    ? dirname(process.execPath)
+    : resolve(import.meta.dir, "../../../.tmp/fill-worker");
+  return { executable: join(directory, "worker"), guard: join(directory, "guard.so") };
 }
 export function buildFillWiring(env: NodeJS.ProcessEnv, cwd: string) {
   const [sourceRoot, sandbox] = [env.MADARCH_FILL_SOURCE_ROOT?.trim() || cwd, sandboxFromEnv(env)];

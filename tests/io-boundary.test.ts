@@ -1,3 +1,4 @@
+import { checkExtractorGlobals } from "../gates/io-boundary.ts";
 import { test } from "node:test";
 import { runG1G2 } from "../gates/g1-g2.ts";
 import { assertRule, withTempDir } from "./harness.ts";
@@ -22,5 +23,21 @@ void test("deterministic extractor I/O checks", { timeout: 60_000 }, () => {
     const violations = runG1G2(directory);
     for (const [name, [source, rule]] of Object.entries(denied)) assertRule(violations, rule, pathFor(name), 1, source);
     if (violations.some((violation) => violation.file === allowed)) throw new Error("Data-only extractor rejected");
+  });
+});
+
+void test("I/O coverage rejects empty and incomplete extractor inventories", () => {
+  const expected = ["repo", "markdown", "db-schema"].map((name) => `plugins/fill/${name}/src/index.ts`);
+  const files = Object.fromEntries(expected.map((file) => [file, "export {};"]));
+  withTempDir(files, (directory) => {
+    for (const file of expected)
+      assertRule(checkExtractorGlobals(directory, [], {}), "io-boundary/coverage", file, 1, "empty inventory");
+    assertRule(
+      checkExtractorGlobals(directory, expected.slice(1), {}),
+      "io-boundary/coverage",
+      expected[0] ?? "",
+      1,
+      "partial inventory",
+    );
   });
 });

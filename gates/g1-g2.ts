@@ -164,7 +164,7 @@ function checkPkgJson(ctx: Ctx, f: string): void {
     for (const [rule, msg] of P.checkManifest(f, S.readJson(path.join(ctx.root, f)), pol))
       S.add(ctx.out, rule, f, 1, msg);
 }
-export function runG1G2(root: string): S.Violation[] {
+export function runG1G2(root: string, requireIoCoverage = false): S.Violation[] {
   const ctx: Ctx = { root, opts: S.loadTsOptions(root), out: [], edges: new Map() };
   const files = S.walkFiles(root, S.TS_EXTS);
   for (const f of files) if (!f.startsWith("tests/") && !f.startsWith("gates/")) checkTsFile(ctx, f);
@@ -174,6 +174,6 @@ export function runG1G2(root: string): S.Violation[] {
   return ctx.out.concat(
     checkAppsBoundary(root, files, ctx.opts),
     runFillBoundary(root, files),
-    checkExtractorGlobals(root, files, ctx.opts),
+    checkExtractorGlobals(root, files, ctx.opts, requireIoCoverage),
   );
 }

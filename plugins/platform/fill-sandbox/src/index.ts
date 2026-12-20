@@ -1,3 +1,4 @@
+import { sourcePathForConsumer } from "@madarch/contract-source";
 import type { FillBatch, FillProducer, FillProducerContext } from "@madarch/contract-fill";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { runSandbox, type FillSandbox } from "./sandbox.ts";
@@ -22,7 +23,10 @@ export function isolatedProducer(entry: Extractor, sandbox?: FillSandbox) {
         {
           id: entry.id,
           input: { ...input, source: { kind: "git-repo", path: "" } },
-          snapshot: ctx.snapshot,
+          snapshot: {
+            ...ctx.snapshot,
+            files: ctx.snapshot.files.filter((file) => sourcePathForConsumer(file.path, entry.id)),
+          },
           now: ctx.now(),
         },
         ctx.signal,

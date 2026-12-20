@@ -1,7 +1,6 @@
 import type { FillEvidence } from "@madarch/contract-fill";
-import type { SourceSnapshot } from "@madarch/contract-source";
+import { sourcePathForConsumer, type SourceSnapshot } from "@madarch/contract-source";
 
-const MD_EXT_RE = /\.(md|mdx)$/i;
 export interface MarkdownFile {
   readonly path: string;
   readonly content: string;
@@ -31,7 +30,7 @@ export function readMarkdownRepo(snapshot: SourceSnapshot | undefined, signal: A
   if (!snapshot) throw new Error("Missing fill source snapshot");
   const files = snapshot.files.flatMap((file) => {
     signal.throwIfAborted();
-    if (file.binary || !MD_EXT_RE.test(file.path)) return [];
+    if (file.binary || !sourcePathForConsumer(file.path, "markdown")) return [];
     return [{ ...file, lines: file.content.split("\n").length }];
   });
   return { sourceName: snapshot.repository, commitSha: snapshot.commitSha ?? "working-tree", files };

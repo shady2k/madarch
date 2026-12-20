@@ -23,7 +23,9 @@ export const isSandboxBuiltinAllowed = (file: string, spec: string): boolean =>
   file === `${FS}/src/sandbox.ts` && (spec === "node:child_process" || spec === "node:path");
 
 export const isSourceBuiltinAllowed = (file: string, spec: string): boolean =>
-  (file === `${SG}/src/index.ts` && ["node:child_process", "node:crypto", "node:path"].includes(spec)) ||
+  (file === `${SG}/src/index.ts` && spec === "node:path") ||
+  (file === `${SG}/src/git-io.ts` && spec === "node:child_process") ||
+  (file === `${SG}/src/blobs.ts` && spec === "node:crypto") ||
   (file === `${SW}/src/index.ts` && ["node:fs", "node:crypto", "node:path"].includes(spec));
 
 export function fillPluginSpecs(api: string, co: string, typeOnly: Readonly<{ typeOnlyInternal: boolean }>) {
@@ -31,7 +33,7 @@ export function fillPluginSpecs(api: string, co: string, typeOnly: Readonly<{ ty
     [
       CS,
       "@madarch/contract-source",
-      "SourceFile,SourceCommit,SourceSnapshot,SourceSelection,SourceProvider,gitSource,worktreeSource,includesSourcePath,sourceInput",
+      "SourceFile,SourceCommit,SourceSnapshot,SourceSelection,SourceProvider,gitSource,worktreeSource,includesSourcePath,sourceInput,sourcePathForConsumer",
       api,
       {},
       typeOnly,
@@ -43,7 +45,7 @@ export function fillPluginSpecs(api: string, co: string, typeOnly: Readonly<{ ty
     [FR, "@madarch/plugin-fill-repo", "fillRepo,createFillRepo", `${api},${CF},${CS}`, {}],
     [FM, "@madarch/plugin-fill-markdown", "fillMarkdown,createFillMarkdown", `${api},${CF},${CS}`, {}],
     [FD, "@madarch/plugin-fill-db-schema", "fillDbSchema,createFillDbSchema", `${api},${CF},${CS}`, {}],
-    [FS, "@madarch/plugin-fill-sandbox", "isolatedProducer,FillSandbox,fillWorkerContext", `${api},${CF}`, {}],
+    [FS, "@madarch/plugin-fill-sandbox", "isolatedProducer,FillSandbox,fillWorkerContext", `${api},${CF},${CS}`, {}],
     [FA, "@madarch/plugin-fill-agent", "AgentRunner,fillAgent,createFillAgent", `${api},${CF},${co}`, {}],
   ] as const;
 }

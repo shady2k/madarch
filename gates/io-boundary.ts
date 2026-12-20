@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import * as S from "./scan.ts";
@@ -104,22 +105,41 @@ function ambientReference(checker: ts.TypeChecker, node: ts.Identifier): boolean
     symbol.declarations?.every((decl) => decl.getSourceFile().isDeclarationFile) === true
   );
 }
+function extractorCoverage(root: string, files: ReadonlySet<string>): S.Violation[] {
+  const out: S.Violation[] = [];
+  for (const name of ["repo", "markdown", "db-schema"]) {
+    const directory = `plugins/fill/${name}/src`;
+    const absolute = path.join(root, directory);
+    const expected = fs.existsSync(absolute) ? S.walkFiles(absolute, S.CODE_EXTS) : [];
+    if (!expected.length) S.add(out, "io-boundary/coverage", directory, 1, "No extractor source files");
+    for (const file of expected) {
+      const relative = `${directory}/${file}`;
+      if (!files.has(relative)) S.add(out, "io-boundary/coverage", relative, 1, "Extractor file was not scanned");
+    }
+  }
+  return out;
+}
 export function checkExtractorGlobals(
   root: string,
   files: readonly string[],
   options: ts.CompilerOptions,
+  requireCoverage = true,
 ): S.Violation[] {
   const extractors = files.filter(isExtractor);
-  if (!extractors.length) return [];
+  const out = requireCoverage ? extractorCoverage(root, new Set(extractors)) : [];
+  if (!extractors.length) return out;
   const program = ts.createProgram(
     extractors.map((file) => path.resolve(root, file)),
     options,
   );
   const checker = program.getTypeChecker();
-  const out: S.Violation[] = [];
   for (const file of extractors) {
     const source = program.getSourceFile(path.resolve(root, file));
-    if (!source || source.isDeclarationFile) continue;
+    if (!source) {
+      S.add(out, "io-boundary/coverage", file, 1, "Extractor file was omitted by TypeScript");
+      continue;
+    }
+    if (source.isDeclarationFile) continue;
     const visit = (node: ts.Node): void => {
       if (ts.isTypeNode(node)) return;
       if (ts.isIdentifier(node) && !pureGlobals.has(node.text) && ambientReference(checker, node))

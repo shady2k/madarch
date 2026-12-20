@@ -476,6 +476,7 @@
       "name": "@madarch/plugin-fill-sandbox",
       "dependencies": {
         "@madarch/contract-fill": "workspace:*",
+        "@madarch/contract-source": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
