@@ -1,20 +1,17 @@
 import { network, type NetworkGateway } from "@madarch/contract-network";
 import type { Logger, Plugin, ServiceToken } from "@madarch/plugin-api";
+import type { WebhookDeliveryStore } from "./delivery-store.ts";
 import { createInboundWebhookHandler, type InboundWebhookHandler, type InboundWebhookOptions } from "./inbound.ts";
-import type { InboundWebhookRequest, InboundWebhookRoute, VerifiedWebhookEvent } from "./inbound-types.ts";
+import type { InboundWebhookAuthorizer, InboundWebhookRoute, VerifiedWebhookEvent } from "./inbound-types.ts";
 import { createOutboundWebhookService } from "./outbound.ts";
 import {
-  computeBackoffMs,
   createInMemoryWebhookQueue,
-  makeDeliveryIdempotencyKey,
-  type OutboundWebhookJob,
   type OutboundWebhookOptions,
   type OutboundWebhookService,
   type WebhookQueuePort,
   type WebhookSubscription,
 } from "./outbound-types.ts";
-import { createInMemoryReplayGuard, type ReplayGuard } from "./replay.ts";
-import { signWebhookPayload, verifyWebhookSignature } from "./signature.ts";
+import type { ReplayGuard } from "./replay.ts";
 
 interface WebhooksService {
   readonly inbound: InboundWebhookHandler;
@@ -24,7 +21,10 @@ interface WebhooksService {
 interface WebhooksPluginOptions {
   readonly routes: Readonly<Record<string, InboundWebhookRoute>>;
   readonly subscriptions: readonly WebhookSubscription[];
+  readonly authorizer?: InboundWebhookAuthorizer;
   readonly queue?: WebhookQueuePort;
+  readonly deliveryStore?: WebhookDeliveryStore;
+  readonly deliveryLeaseMs?: number;
   readonly replayGuard?: ReplayGuard;
   readonly onEvent?: (event: VerifiedWebhookEvent) => void | Promise<void>;
   readonly now?: () => number;
@@ -35,23 +35,11 @@ interface WebhooksPluginOptions {
 
 export const webhooks: ServiceToken<WebhooksService> = { name: "webhooks", version: "1.0.0" };
 
-export {
-  computeBackoffMs,
-  createInboundWebhookHandler,
-  createInMemoryReplayGuard,
-  createInMemoryWebhookQueue,
-  createOutboundWebhookService,
-  makeDeliveryIdempotencyKey,
-  signWebhookPayload,
-  verifyWebhookSignature,
-};
-
-export type { InboundWebhookRequest, OutboundWebhookJob, VerifiedWebhookEvent, WebhookQueuePort, WebhookSubscription };
-
 function buildInboundOptions(options: WebhooksPluginOptions, log: Logger): InboundWebhookOptions {
   const base: InboundWebhookOptions = { routes: options.routes, log };
   return {
     ...base,
+    ...(options.authorizer ? { authorizer: options.authorizer } : {}),
     ...(options.replayGuard ? { replayGuard: options.replayGuard } : {}),
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
     ...(options.now ? { now: options.now } : {}),
@@ -67,6 +55,8 @@ function buildOutboundOptions(
   const base: OutboundWebhookOptions = { network: gateway, queue, subscriptions: options.subscriptions, log };
   return {
     ...base,
+    ...(options.deliveryStore ? { deliveryStore: options.deliveryStore } : {}),
+    ...(options.deliveryLeaseMs !== undefined ? { deliveryLeaseMs: options.deliveryLeaseMs } : {}),
     ...(options.now ? { now: options.now } : {}),
     ...(options.defaultMaxAttempts !== undefined ? { defaultMaxAttempts: options.defaultMaxAttempts } : {}),
     ...(options.defaultBaseDelayMs !== undefined ? { defaultBaseDelayMs: options.defaultBaseDelayMs } : {}),

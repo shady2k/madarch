@@ -4,6 +4,7 @@ import {
   DEFAULT_MAX_RESPONSE_BYTES,
   DEFAULT_MAX_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
+  normalizeNonNegativeInt,
   normalizePositiveInt,
   type NetworkGatewayOptions,
 } from "./policy.ts";
@@ -36,13 +37,11 @@ export interface HopState {
 export function resolveLimits(req: NetworkRequest, options: NetworkGatewayOptions): RequestLimits {
   const maxTimeout = options.maxTimeoutMs ?? DEFAULT_MAX_TIMEOUT_MS;
   const maxResponse = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
-  const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
-  const reqRedirects = req.maxRedirects;
+  const maxRedirects = normalizeNonNegativeInt(options.maxRedirects, DEFAULT_MAX_REDIRECTS, Number.MAX_SAFE_INTEGER);
   return {
     timeoutMs: normalizePositiveInt(req.timeoutMs, options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS, maxTimeout),
     maxResponseBytes: normalizePositiveInt(req.maxResponseBytes, maxResponse, maxResponse),
-    maxRedirects:
-      reqRedirects === undefined ? maxRedirects : Math.min(Math.max(0, Math.floor(reqRedirects)), maxRedirects),
+    maxRedirects: normalizeNonNegativeInt(req.maxRedirects, maxRedirects, maxRedirects),
   };
 }
 

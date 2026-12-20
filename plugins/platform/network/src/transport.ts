@@ -2,8 +2,9 @@ import { request as httpRequest, type IncomingHttpHeaders, type IncomingMessage 
 import { request as httpsRequest, type RequestOptions as HttpsRequestOptions } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
 import { NetworkError } from "@madarch/contract-network";
-import type { NetworkTransport, NetworkTransportRequest, NetworkTransportResponse, ResolvedAddress } from "./policy.ts";
+import { abortErrorFrom } from "./dns.ts";
 import { stripHostBrackets } from "./ip.ts";
+import type { NetworkTransport, NetworkTransportRequest, NetworkTransportResponse, ResolvedAddress } from "./policy.ts";
 
 function flattenHeaders(raw: IncomingHttpHeaders): Record<string, string> {
   const out: Record<string, string> = {};
@@ -88,12 +89,6 @@ function readBoundedResponse(
   res.on("error", (err) => {
     fail(new NetworkError("NETWORK_ERROR", "Response stream failed", { cause: err }));
   });
-}
-
-function abortErrorFrom(signal: AbortSignal): NetworkError {
-  const reason: unknown = signal.reason;
-  if (reason instanceof NetworkError) return reason;
-  return new NetworkError("ABORTED", "Request aborted", { cause: reason });
 }
 
 export const defaultNodeTransport: NetworkTransport = {

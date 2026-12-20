@@ -1,12 +1,8 @@
-import { lookup } from "node:dns";
-import { isIP } from "node:net";
 import { NetworkError, type NetworkMethod } from "@madarch/contract-network";
-import { classifyBlockedIp, isBlockedHostname, stripHostBrackets } from "./ip.ts";
+import { resolveAndCheckIp, type HostResolver, type ResolvedAddress } from "./dns.ts";
+import { stripHostBrackets } from "./ip.ts";
 
-export interface ResolvedAddress {
-  readonly address: string;
-  readonly family: 4 | 6;
-}
+export type { ResolvedAddress };
 
 export interface NetworkTransportRequest {
   readonly url: URL;
@@ -36,7 +32,7 @@ export interface NetworkGatewayOptions {
   readonly maxRedirects?: number;
   readonly allowHttp?: boolean;
   readonly allowedHosts?: readonly string[];
-  readonly resolveHost?: (hostname: string) => Promise<readonly ResolvedAddress[]>;
+  readonly resolveHost?: HostResolver;
   readonly transport?: NetworkTransport;
   readonly now?: () => number;
 }
@@ -54,6 +50,7 @@ export const DEFAULT_MAX_RESPONSE_BYTES = 1_048_576;
 export const DEFAULT_MAX_REDIRECTS = 5;
 
 const ENCODER = new TextEncoder();
+const CONTROL_CHARS = /[\r\n\0]/;
 
 export function normalizePositiveInt(value: number | undefined, fallback: number, max: number): number {
   if (value === undefined) return fallback;
@@ -63,20 +60,12 @@ export function normalizePositiveInt(value: number | undefined, fallback: number
   return Math.min(Math.floor(value), max);
 }
 
-function resolveDns(hostname: string): Promise<readonly ResolvedAddress[]> {
-  return new Promise((resolve, reject) => {
-    lookup(hostname, { all: true, verbatim: true }, (err, addresses) => {
-      if (err) {
-        reject(new NetworkError("DNS_FAILED", `DNS resolution failed for ${hostname}`, { cause: err }));
-        return;
-      }
-      const mapped: ResolvedAddress[] = addresses.map((entry) => ({
-        address: entry.address,
-        family: entry.family === 6 ? 6 : 4,
-      }));
-      resolve(mapped);
-    });
-  });
+export function normalizeNonNegativeInt(value: number | undefined, fallback: number, max: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isFinite(value) || value < 0) {
+    throw new NetworkError("INVALID_URL", "Numeric limit must be a non-negative finite number");
+  }
+  return Math.min(Math.floor(value), max);
 }
 
 function parseAndCheckProtocol(rawUrl: string, allowHttp: boolean, reqAllowHttp?: boolean): URL {
@@ -102,43 +91,17 @@ function checkAllowedHost(hostname: string, allowedHosts?: readonly string[]): v
   }
 }
 
-function validateResolvedList(hostname: string, resolved: readonly ResolvedAddress[]): ResolvedAddress {
-  const first = resolved[0];
-  if (!first) throw new NetworkError("DNS_FAILED", `No DNS records for ${hostname}`);
-  for (const entry of resolved) {
-    const reason = classifyBlockedIp(entry.address);
-    if (reason) throw new NetworkError("SSRF_BLOCKED", `Resolved IP blocked (${reason})`);
-  }
-  return first;
-}
-
-async function resolveAndCheckIp(
-  hostname: string,
-  resolveHost: (host: string) => Promise<readonly ResolvedAddress[]>,
-): Promise<ResolvedAddress> {
-  if (hostname.includes("%") || isBlockedHostname(hostname)) {
-    throw new NetworkError("SSRF_BLOCKED", `Blocked hostname: ${hostname}`);
-  }
-  const literalFamily = isIP(hostname);
-  if (literalFamily === 4 || literalFamily === 6) {
-    const reason = classifyBlockedIp(hostname);
-    if (reason) throw new NetworkError("SSRF_BLOCKED", `Blocked IP (${reason})`);
-    return { address: hostname, family: literalFamily };
-  }
-  return validateResolvedList(hostname, await resolveHost(hostname));
-}
-
 export async function validateTarget(
   rawUrl: string,
   options: NetworkGatewayOptions,
+  signal: AbortSignal,
   reqAllowHttp?: boolean,
 ): Promise<ValidatedTarget> {
   const url = parseAndCheckProtocol(rawUrl, options.allowHttp === true, reqAllowHttp);
   const hostname = stripHostBrackets(url.hostname);
   if (!hostname) throw new NetworkError("INVALID_URL", "URL hostname is empty");
   checkAllowedHost(hostname, options.allowedHosts);
-  const resolver = options.resolveHost ?? resolveDns;
-  const pinned = await resolveAndCheckIp(hostname, resolver);
+  const pinned = await resolveAndCheckIp(hostname, signal, options.resolveHost);
   return { url, hostname, pinned };
 }
 
@@ -150,8 +113,6 @@ export function toBodyBytes(body: string | Uint8Array | undefined, maxBytes: num
   }
   return bytes;
 }
-
-const CONTROL_CHARS = /[\r\n\0]/;
 
 export function sanitizeHeaders(headers?: Readonly<Record<string, string>>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -167,4 +128,4 @@ export function sanitizeHeaders(headers?: Readonly<Record<string, string>>): Rec
   return out;
 }
 
-export const redactUrlForLog = (url: URL): string => `${url.origin}${url.pathname}`;
+export const redactUrlForLog = (url: URL): string => url.origin;

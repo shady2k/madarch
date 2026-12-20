@@ -5,6 +5,7 @@ import {
   type NetworkRequest,
   type NetworkResponse,
 } from "@madarch/contract-network";
+import { abortErrorFrom } from "./dns.ts";
 import {
   DEFAULT_MAX_REQUEST_BYTES,
   redactUrlForLog,
@@ -71,7 +72,8 @@ async function sendHop(
   signal: AbortSignal,
   reqAllowHttp?: boolean,
 ): Promise<{ res: NetworkTransportResponse; targetUrl: URL }> {
-  const target = await validateTarget(state.url, options, reqAllowHttp);
+  const target = await validateTarget(state.url, options, signal, reqAllowHttp);
+  if (signal.aborted) throw abortErrorFrom(signal);
   const bodyProp = state.body !== undefined ? { body: state.body } : {};
   const res = await transport.send({
     url: target.url,
@@ -95,7 +97,7 @@ async function runRedirectLoop(
   const transport = options.transport ?? defaultNodeTransport;
   let state = initial;
   for (;;) {
-    signal.throwIfAborted();
+    if (signal.aborted) throw abortErrorFrom(signal);
     const { res, targetUrl } = await sendHop(transport, state, limits.maxResponseBytes, options, signal, reqAllowHttp);
     const location = res.headers.location;
     if (!REDIRECT_STATUSES.has(res.status) || !location) {

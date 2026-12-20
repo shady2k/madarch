@@ -1,5 +1,6 @@
 import type { NetworkGateway } from "@madarch/contract-network";
 import type { Logger } from "@madarch/plugin-api";
+import type { WebhookDeliveryStore } from "./delivery-store.ts";
 
 export interface WebhookSubscription {
   readonly subscriptionId: string;
@@ -62,7 +63,7 @@ export interface EnqueueEventResult {
 }
 
 export interface DeliveryResult {
-  readonly status: "delivered" | "retry_scheduled" | "deduplicated" | "failed";
+  readonly status: "delivered" | "retry_scheduled" | "deduplicated" | "in_flight" | "failed";
   readonly idempotencyKey: string;
   readonly attempts: number;
   readonly httpStatus?: number;
@@ -75,6 +76,8 @@ export interface OutboundWebhookOptions {
   readonly network: NetworkGateway;
   readonly queue: WebhookQueuePort;
   readonly subscriptions: readonly WebhookSubscription[];
+  readonly deliveryStore?: WebhookDeliveryStore;
+  readonly deliveryLeaseMs?: number;
   readonly now?: () => number;
   readonly log?: Logger;
   readonly defaultMaxAttempts?: number;
