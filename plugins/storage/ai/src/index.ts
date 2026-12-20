@@ -34,8 +34,8 @@ function policyParams(p: AiPolicy): readonly unknown[] {
   ];
 }
 
-async function syncPolicies(svc: Storage, policies: readonly AiPolicy[]): Promise<void> {
-  const res = await svc.transaction(AbortSignal.timeout(5_000), async (tx) => {
+async function syncPolicies(svc: Storage, policies: readonly AiPolicy[], signal: AbortSignal): Promise<void> {
+  const res = await svc.transaction(signal, async (tx) => {
     const rows = policies.map((p) => policyParams(p));
     for (const params of rows) await tx.query(SQL.UPSERT_POLICY, params);
     await tx.query(SQL.PRUNE_POLICIES, [rows.map((params) => params[0])]);
@@ -128,7 +128,7 @@ export function createPostgresAiStorage(policies: readonly AiPolicy[] = []): Plu
         if (error instanceof MigrationChecksumMismatchError) throw error;
         throw new Error("AI storage migration failed", { cause: error });
       }
-      await syncPolicies(svc, policies);
+      await syncPolicies(svc, policies, ctx.signal);
       ctx.provide(aiStore, createPgAiStore(svc));
     },
   };
