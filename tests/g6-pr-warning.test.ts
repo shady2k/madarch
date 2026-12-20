@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { test } from "node:test";
 import { runG6 } from "../gates/g6.ts";
+import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
 import * as H from "./harness.ts";
 
 const GATE_SCOPE = Object.fromEntries(
@@ -17,7 +18,11 @@ const ml = (n: number): string =>
 
 function runGatesCli(dir: string, baseSha: string): { status: number | null; stdout: string; stderr: string } {
   const script = path.join(process.cwd(), "gates/run.ts");
-  const res = spawnSync(process.execPath, [script, "--base", baseSha], { cwd: dir, encoding: "utf8" });
+  const res = spawnSync(process.execPath, [script, "--base", baseSha], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: CLI_PROCESS_TIMEOUT_MS,
+  });
   return { status: res.status, stdout: res.stdout, stderr: res.stderr };
 }
 
@@ -31,7 +36,7 @@ function largePrFiles(): Record<string, string> {
   return files;
 }
 
-void test("PR size overruns warn without failing gates/run.ts", () => {
+cliTest("PR size overruns warn without failing gates/run.ts", () => {
   H.withTempDir(H.copyBase(GATE_SCOPE), (dir) => {
     const base = H.initGitBase(dir, largePrFiles());
     const res = runGatesCli(dir, base);
@@ -43,7 +48,7 @@ void test("PR size overruns warn without failing gates/run.ts", () => {
   });
 });
 
-void test("real gate errors still fail even alongside PR size warnings", () => {
+cliTest("real gate errors still fail even alongside PR size warnings", () => {
   H.withTempDir(H.copyBase(GATE_SCOPE), (dir) => {
     const base = H.initGitBase(dir, { ...largePrFiles(), "plugins/storage/postgres/src/too-big.ts": ml(181) });
     const res = runGatesCli(dir, base);
