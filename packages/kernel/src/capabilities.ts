@@ -2,15 +2,13 @@ import type { Plugin } from "@madarch/plugin-api";
 export type Capability = Plugin["manifest"]["provides"][number];
 type Versions = ReadonlyMap<string, string>;
 type Refs = readonly Capability[];
-type GrantSpec = Readonly<{ read?: Refs; provide?: Refs; checksum?: string }>;
-type FrozenGrant = { readonly read: Versions; readonly provide: Versions; readonly checksum: string | undefined };
+type GrantSpec = Readonly<{ read?: Refs; provide?: Refs; checksum?: string; observeLogs?: boolean }>;
+type FrozenGrant = Readonly<{ read: Versions; provide: Versions; checksum: string | undefined; observeLogs: boolean }>;
 export type HostGrants = Readonly<Record<string, GrantSpec>>;
 export type FrozenGrants = ReadonlyMap<string, FrozenGrant>;
-export interface FrozenCaps {
+export interface FrozenCaps extends FrozenGrant {
   readonly id: string;
   readonly requires: readonly string[];
-  readonly read: Versions;
-  readonly provide: Versions;
   readonly checksum: string;
 }
 export type AdmittedPlugin = { readonly plugin: Plugin; readonly caps: FrozenCaps };
@@ -46,7 +44,13 @@ export function freezeGrants(grants?: HostGrants): FrozenGrants | undefined {
   const frozen = new Map<string, FrozenGrant>();
   for (const id of Object.keys(grants)) {
     const e = Object.hasOwn(grants, id) && !FORBIDDEN_IDS.has(id) ? grants[id] : undefined;
-    if (e) frozen.set(id, { read: versions(e.read), provide: versions(e.provide), checksum: e.checksum });
+    if (e)
+      frozen.set(id, {
+        read: versions(e.read),
+        provide: versions(e.provide),
+        checksum: e.checksum,
+        observeLogs: Object.hasOwn(e, "observeLogs") && e.observeLogs === true,
+      });
   }
   return frozen;
 }
@@ -67,7 +71,10 @@ export function admitPlugin(plugin: Plugin, grants?: FrozenGrants): AdmittedPlug
   checkAllowed(read, grant.read, "read");
   checkAllowed(provide, grant.provide, "provide");
   if (grant.checksum !== undefined && checksum !== grant.checksum) throw new Error(`Manifest checksum mismatch: ${id}`);
-  return { plugin, caps: { id, requires: requires.map((ref) => capability(ref).key), read, provide, checksum } };
+  return {
+    plugin,
+    caps: { ...grant, id, requires: requires.map((ref) => capability(ref).key), read, provide, checksum },
+  };
 }
 export const admitPlugins = (plugins: readonly Plugin[], grants?: FrozenGrants): AdmittedPlugin[] =>
   plugins.map((plugin) => admitPlugin(plugin, grants));

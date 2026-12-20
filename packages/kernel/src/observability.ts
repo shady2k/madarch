@@ -48,16 +48,20 @@ function appendRecord(journal: RecordEntry[], entry: RecordEntry, onDrop: () => 
   }
   journal.push(entry);
 }
-function subscribe(listeners: Set<LogListener>, listener: LogListener): Disposable {
+function subscribe(
+  listeners: Map<LogListener, () => boolean>,
+  listener: LogListener,
+  active: () => boolean,
+): Disposable {
   const subscription: LogListener = (entry) => listener(entry);
-  listeners.add(subscription);
+  listeners.set(subscription, active);
   return () => {
     listeners.delete(subscription);
   };
 }
 
 export function observability() {
-  const listeners = new Set<LogListener>();
+  const listeners = new Map<LogListener, () => boolean>();
   const metrics = new Map<string, number>();
   const journal: RecordEntry[] = [];
   const increment = (name: string, amount = 1): void => {
@@ -72,7 +76,8 @@ export function observability() {
   const emit = (message: string, fields: Fields = {}): void => {
     const entry: RecordEntry = { message, fields: redact(fields) as Fields };
     appendRecord(journal, entry, onDrop);
-    for (const listener of [...listeners]) deliver(listener, snapshot(entry), onFailure);
+    for (const [listener, active] of [...listeners])
+      if (listeners.has(listener) && active()) deliver(listener, snapshot(entry), onFailure);
   };
   return {
     emit,
@@ -82,7 +87,8 @@ export function observability() {
         emit(message, { ...fields, traceId, spanId });
       },
     }),
-    logs: { subscribe: (listener: LogListener) => subscribe(listeners, listener) },
+    logs: { subscribe: (listener: LogListener) => subscribe(listeners, listener, () => true) },
+    subscribeWhen: (listener: LogListener, active: () => boolean) => subscribe(listeners, listener, active),
     increment,
     metric: (name: string) => metrics.get(name) ?? 0,
   };

@@ -27,6 +27,9 @@ export interface PluginContext {
   provide<T>(token: ServiceToken<T>, value: T): Disposable;
   effect(setup: () => Disposable | Promise<Disposable>): Disposable;
   log: Logger;
+  logs?: ExtensionPoint<
+    (entry: Readonly<{ message: string; fields: Readonly<Record<string, unknown>> }>) => void | Promise<void>
+  >;
   withSpan: <T>(name: string, fn: () => T | Promise<T>) => Promise<T>;
   signal: AbortSignal;
 }

@@ -35,7 +35,13 @@ function read(ctx: Context, { key, version }: ReturnType<typeof capability>): un
   const entry = serviceEntry(ctx, key);
   return entry && atLeast(entry.version, version) ? entry.value : undefined;
 }
-function contextFor(ctx: Context, caps: FrozenCaps, signal: AbortSignal, tracing: Tracer): PluginContext {
+function contextFor(
+  ctx: Context,
+  caps: FrozenCaps,
+  signal: AbortSignal,
+  tracing: Tracer,
+  logs: PluginContext["logs"],
+): PluginContext {
   return {
     get: <T>(token: ServiceToken<T>): T | undefined => {
       return read(ctx, requireCapability(caps, token, "read")) as T | undefined;
@@ -47,6 +53,7 @@ function contextFor(ctx: Context, caps: FrozenCaps, signal: AbortSignal, tracing
     },
     effect: (setup): Disposable => tracked(ctx, setup),
     log: tracing.loggerFor(caps.id),
+    ...(caps.observeLogs && logs ? { logs } : {}),
     withSpan: <T>(name: string, fn: () => T | Promise<T>): Promise<T> =>
       tracing.withSpan(name, fn, { plugin: caps.id }),
     signal,
@@ -57,7 +64,10 @@ export class Composition {
   private readonly fibers = new Map<string, Entry>();
   private readonly operations = new Map<string, Promise<void>>();
   private stopped = false;
-  constructor(private readonly tracing: Tracer) {}
+  constructor(
+    private readonly tracing: Tracer,
+    private readonly logs?: PluginContext["logs"],
+  ) {}
   private dispose(entry: Entry): Promise<void> {
     entry.abort();
     entry.cleanup ??= Promise.resolve(entry.fiber.dispose());
@@ -68,14 +78,8 @@ export class Composition {
     const previous = this.operations.get(id) ?? Promise.resolve();
     const operation = previous.catch(() => {}).then(async () => this.mount(id, plugin, caps));
     this.operations.set(id, operation);
-    void operation.then(
-      () => {
-        this.forget(id, operation);
-      },
-      () => {
-        this.forget(id, operation);
-      },
-    );
+    const forget = this.forget.bind(this, id, operation);
+    void operation.then(forget, forget);
     return operation;
   }
   private async mount(id: string, plugin: AdmittedPlugin["plugin"], caps: FrozenCaps): Promise<void> {
@@ -89,7 +93,7 @@ export class Composition {
         const local = new AbortController();
         controller = local;
         if (this.stopped) local.abort();
-        await plugin.setup(contextFor(ctx, caps, local.signal, this.tracing));
+        await plugin.setup(contextFor(ctx, caps, local.signal, this.tracing, this.logs));
         ctx.effect(() => () => {
           active = false;
           local.abort();

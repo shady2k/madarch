@@ -69,8 +69,8 @@ export class Lifecycle {
   private starting: Promise<void> | undefined;
   private stopping: Promise<void> | undefined;
   private stopped = false;
-  constructor(tracing: Tracer) {
-    this.composition = new Composition(tracing);
+  constructor(tracing: Tracer, logs?: NonNullable<PluginContext["logs"]>) {
+    this.composition = new Composition(tracing, logs);
   }
   start(plugins: readonly AdmittedPlugin[], applied: AppliedStore = new Map()): Promise<void> {
     return (this.starting ??= this.load(plugins, applied));

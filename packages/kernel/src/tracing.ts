@@ -4,7 +4,8 @@ import type { Observability } from "./observability.ts";
 
 type Fields = Readonly<Record<string, unknown>>;
 type SpanContext = { readonly traceId: string; readonly spanId: string; readonly parentSpanId?: string };
-type SpanEnv = { readonly storage: AsyncLocalStorage<SpanContext>; readonly telemetry: Observability };
+type Telemetry = Pick<Observability, "emit" | "increment" | "logger">;
+type SpanEnv = { readonly storage: AsyncLocalStorage<SpanContext>; readonly telemetry: Telemetry };
 type RunSpan = <T>(name: string, fn: () => T, meta?: Fields) => T;
 
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
@@ -111,7 +112,7 @@ function executeSpan<T>(env: SpanEnv, name: string, fn: () => T, meta: Fields): 
     throw error;
   }
 }
-export function createTracing(telemetry: Observability) {
+export function createTracing(telemetry: SpanEnv["telemetry"]) {
   const env: SpanEnv = { storage: new AsyncLocalStorage<SpanContext>(), telemetry };
   const runSpan: RunSpan = <T>(name: string, fn: () => T, meta: Fields = {}): T => executeSpan(env, name, fn, meta);
   return {
