@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { operations, type OperationProvider } from "../packages/contracts/operations/src/index.ts";
+import { operations, type OperationProvider, type OperationSpec } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
@@ -13,7 +13,7 @@ const provider: Plugin = {
     ctx.provide(token, {
       owner: "demo",
       prefix: "demo",
-      operations: names.map((name) => ({
+      operations: names.map<OperationSpec>((name) => ({
         name,
         description: name,
         scope: "workspace",
@@ -26,17 +26,18 @@ const provider: Plugin = {
   },
 };
 
+const access = {
+  principal: { id: "principal" },
+  workspaceId: "workspace",
+  revision: "1",
+  permissions: ["demo.read"],
+  opaque: undefined,
+  signal: new AbortController().signal,
+};
+
 void test("operation listing takes one fresh availability snapshot per workspace", async () => {
   let reads = 0;
   let enabled = true;
-  const access = {
-    principal: { id: "principal" },
-    workspaceId: "workspace",
-    revision: "1",
-    permissions: ["demo.read"],
-    opaque: undefined,
-    signal: new AbortController().signal,
-  };
   const registry = createOperations({
     host: { current: () => access, subscribe: () => () => {} },
     providers: [{ token, owner: "demo", prefix: "demo" }],
