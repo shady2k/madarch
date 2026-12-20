@@ -4,6 +4,12 @@ import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
 
 const LEGACY_SLOTS = new Set(["home", "navigation", "tabs", "collection", "object", "relations", "onboarding"]);
+const WEB_DOM_MOUNT_ALLOWLIST = new Set([
+  "plugins/interface/web/src/dom-host.ts",
+  "plugins/interface/web/src/react-mount.tsx",
+]);
+const DOM_FACTORIES = new Set(["createElement", "createElementNS"]);
+const DOM_HTML_SINKS = new Set(["innerHTML", "outerHTML", "insertAdjacentHTML"]);
 const WEB_FORBIDDEN_STRINGS = new Set([
   "ui.tabs",
   "workspace-tabs",
@@ -59,6 +65,34 @@ function checkLegacySlotCompare(node: ts.Node, file: string, line: number, out: 
   }
 }
 
+function checkWebDomCall(
+  expr: ts.PropertyAccessExpression,
+  file: string,
+  sf: ts.SourceFile,
+  line: number,
+  out: Violation[],
+): void {
+  const prop = expr.name.text;
+  if (prop === "insertAdjacentHTML") {
+    S.add(out, "ui-arch/no-dom-render", file, line, "insertAdjacentHTML forbidden in web");
+    return;
+  }
+  if (WEB_DOM_MOUNT_ALLOWLIST.has(file) || !DOM_FACTORIES.has(prop)) return;
+  if (expr.expression.getText(sf) === "document") {
+    S.add(out, "ui-arch/no-dom-render", file, line, `document.${prop}() forbidden in web; use UI plugins`);
+  }
+}
+
+function checkWebDom(node: ts.Node, file: string, sf: ts.SourceFile, line: number, out: Violation[]): void {
+  if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+    checkWebDomCall(node.expression, file, sf, line, out);
+    return;
+  }
+  if (ts.isPropertyAccessExpression(node) && DOM_HTML_SINKS.has(node.name.text)) {
+    S.add(out, "ui-arch/no-dom-render", file, line, `${node.name.text} forbidden in web`);
+  }
+}
+
 function checkWebNode(node: ts.Node, file: string, sf: ts.SourceFile, isWeb: boolean, out: Violation[]): void {
   const line = S.lineOf(sf, node.getStart(sf));
   if (ts.isIdentifier(node)) {
@@ -68,7 +102,9 @@ function checkWebNode(node: ts.Node, file: string, sf: ts.SourceFile, isWeb: boo
     }
     return;
   }
-  if (!isWeb || checkStringLiteral(node, file, line, out) || checkTemplatePart(node, file, line, out)) return;
+  if (!isWeb) return;
+  checkWebDom(node, file, sf, line, out);
+  if (checkStringLiteral(node, file, line, out) || checkTemplatePart(node, file, line, out)) return;
   checkLegacySlotCompare(node, file, line, out);
 }
 
