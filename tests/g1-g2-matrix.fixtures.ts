@@ -33,6 +33,7 @@ const BASE_PKG: Record<string, string> = {
   "tsconfig.json": JSON.stringify({ compilerOptions: { moduleResolution: "Bundler", baseUrl: ".", paths: PATHS } }),
   ...Object.fromEntries(ENTRIES.map(([, e]) => [e, "export {};\n"])),
   [SEC]: "export type Secret = string;\n",
+  "packages/plugin-api/src/internal.ts": "export type Internal = string;\n",
 };
 const IST = 'import type { Storage } from "@madarch/contract-storage"; export type T = Storage;';
 const IGR = 'import type { Graph } from "@madarch/contract-graph"; export type T = Graph;';
@@ -61,7 +62,15 @@ const DOK = `{${PGM},"dependencies":{"@madarch/contract-storage":"workspace:*","
 const DBAD = `{${PGM},"dependencies":{"@madarch/contract-storage":"workspace:*","pg":"^8.23.1"}}`;
 const [CT, PB, PS] = ["G1/contracts-type-only", "G1/package-boundary", "G2/public-surface"];
 const [ED, ND, UP] = ["G1/external-dep", "G2/no-deep-import", "G1/unknown-package"];
+const TELEMETRY = "plugins/platform/telemetry/src/index.ts";
+const TI =
+  'import type { Plugin } from "@madarch/plugin-api"; export const createTelemetry: Plugin | undefined = undefined;';
+const TV = TI.replace("import type", "import");
 const MATRIX: Array<[string, string, string, string, string]> = [
+  [TELEMETRY, TI, TELEMETRY, TV, CT],
+  [TELEMETRY, TI, TELEMETRY, IK, PB],
+  [TELEMETRY, TI, TELEMETRY, IOPS, PB],
+  [TELEMETRY, TI, TELEMETRY, TI + " export const extra = 1;", PS],
   [ST, TAPI, ST, VAPI, CT],
   [ST, TAPI, ST, EAPI, CT],
   [ST, RT_OK, ST, RT_BAD, CT],
@@ -139,8 +148,38 @@ const SEC_IMP = 'import type { Secret } from "#st-secret"; export type T = Secre
 const RE_ST = 'export type { Storage } from "@madarch/contract-storage";\n';
 const RE_GR = 'export type { Graph } from "@madarch/contract-graph";\n';
 const DEP_CASES: DepCase[] = [
+  [
+    { "apps/madarch/src/telemetry.ts": 'import "node:fs";' },
+    { [APP]: 'import "node:fs";' },
+    "apps",
+    [ED, "app-fs-telemetry-only", APP, "fs"],
+  ],
+
+  [{ [TELEMETRY]: TI }, { [TELEMETRY]: TV }, "plugins", [CT, "plugin-telemetry-sdk-type-only", TELEMETRY, API]],
+  [
+    { [TELEMETRY]: TI },
+    { [TELEMETRY]: IK },
+    "plugins",
+    [PB, "plugin-telemetry-boundary", TELEMETRY, "packages/kernel/src/bootstrap.ts"],
+  ],
+  [{ [TELEMETRY]: TI }, { [TELEMETRY]: IOPS }, "plugins", [PB, "plugin-telemetry-boundary", TELEMETRY, OPI]],
+  [
+    { [APP]: 'import "@madarch/plugin-telemetry";' },
+    { [APP]: 'import "../../../plugins/platform/telemetry/src/index.ts";' },
+    "apps",
+    [ND, "no-relative-cross-package", APP, TELEMETRY],
+  ],
   [{ [PG]: `${IST}\n` }, { [PG]: SEC_IMP }, "plugins", [ND, "plugin-postgres-boundary", PG, SEC]],
   [{ [PG]: RE_ST }, { [PG]: RE_GR }, "plugins", [PB, "plugin-postgres-boundary", PG, GR]],
+  [
+    { [TELEMETRY]: TI },
+    {
+      [TELEMETRY]:
+        'import type { Internal } from "../../../../packages/plugin-api/src/internal.ts"; export type { Internal };',
+    },
+    "plugins",
+    [ND, "plugin-telemetry-boundary", TELEMETRY, "packages/plugin-api/src/internal.ts"],
+  ],
   [{ [APP]: `${IPG}\n` }, { [APP]: `${IST}\n` }, "apps", [PB, "apps-madarch-boundary", APP, ST]],
   [{ [APP]: `${IPG}\n` }, { [APP]: REL_PG }, "apps", [ND, "no-relative-cross-package", APP, PGI]],
   nmCase("plugins/storage/postgres", "pg", "plugins/platform/operations", "pg", "no-storage-deps-pg"),

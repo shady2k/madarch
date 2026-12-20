@@ -6,12 +6,12 @@ const ml = (n: number): string =>
 const jsx = (n: number): string => `export const V = () => <Box />;\n${n > 1 ? ml(n - 1) : ""}`;
 const [API, K, PA] = ["packages/plugin-api/src", "packages/kernel/src", "plugins/data/a/src"];
 const PKG = "packages/plugin-api/package.json";
-const K920 =
-  "bootstrap:80,supervisor:110,activation:180,lifecycle:115,composition:165,capabilities:80,health:50,observability:70,tracing:70";
+const K950 =
+  "bootstrap:80,supervisor:110,activation:180,lifecycle:115,composition:165,capabilities:80,health:50,observability:100,tracing:70";
 
 function runG6SizeAndDepPairs(): number {
-  const k920 = Object.fromEntries(
-    K920.split(",")
+  const k950 = Object.fromEntries(
+    K950.split(",")
       .map((s) => s.split(":"))
       .map(([n, c]) => [`${K}/${n ?? ""}.ts`, ml(Number(c))]),
   );
@@ -23,7 +23,7 @@ function runG6SizeAndDepPairs(): number {
     [{ [`${PA}/ok.tsx`]: jsx(1) }, { [`${PA}/bad.jsx`]: jsx(1) }, "G6/unsupported-format", `${PA}/bad.jsx`, 1],
     [{ "tests/ok.test.ts": ml(240) }, { "tests/big.test.ts": ml(241) }, "G6/test-file-lines", "tests/big.test.ts", 241],
     [{ [`${K}/health.ts`]: ml(50) }, { [`${K}/health.ts`]: ml(51) }, "G6/kernel-file-lines", `${K}/health.ts`, 51],
-    [k920, { ...k920, [`${K}/observability.ts`]: ml(71) }, "G6/kernel-total-lines", "packages/kernel", 1],
+    [k950, { ...k950, [`${K}/observability.ts`]: ml(101) }, "G6/kernel-total-lines", "packages/kernel", 1],
     [api(70), api(71), "G6/plugin-api-total-lines", "packages/plugin-api", 1],
     [{ [PKG]: '{"dependencies":{}}\n' }, { [PKG]: dBad }, "G6/dep-whitelist", PKG, 1],
   ];

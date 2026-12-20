@@ -90,6 +90,13 @@ function runOutputPairs(): number {
       kernel,
     ) +
     eslintPair(stdout, stdout, properties, 1, plugin, host) +
+    eslintPair(
+      'declare const writeLine: (line: string) => void;\nwriteLine("event");\n',
+      'console.log("event");\n',
+      globals,
+      1,
+      "plugins/platform/telemetry/src/index.ts",
+    ) +
     eslintPair(stderr, stderr, properties, 1, kernel, host) +
     eslintPair(bun + write, bun + 'await Bun.write(Bun["stdout"], "event");\n', properties, 2, plugin) +
     eslintPair(bun + write, bun + 'await Bun.write(Bun.stderr, "event");\n', properties, 2, kernel) +

@@ -49,7 +49,7 @@ function externalPkg(spec: string, res: string | null): string {
 }
 const isAllowedNodeBuiltin = (pol: PackagePolicy, f: string, spec: string): boolean =>
   (spec === "node:async_hooks" && f === "packages/kernel/src/tracing.ts") ||
-  (NODE_BUILTIN_DIRS.has(pol.dir) && NODE_BUILTINS.has(spec));
+  (NODE_BUILTIN_DIRS.has(pol.dir) && NODE_BUILTINS.has(spec) && (pol.dir !== "apps/madarch" || spec !== "node:fs"));
 function checkExternal(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, res: string | null, ln: number): void {
   if (isAllowedNodeBuiltin(pol, f, spec) || isFillBuiltinAllowed(pol.dir, spec)) return;
   if (P.isSdkOrContract(pol.dir) && `${spec} ${res ?? ""}`.includes("cordis")) {
