@@ -6,17 +6,12 @@ export type RunState = { ops: Operations; catalog: KindCatalog; refToId: Map<str
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const idOf = (r: unknown) => (isRec(r) && isRec(r["entity"]) && typeof r["entity"]["id"] === "string" ? r["entity"]["id"] : undefined);
 const needsOwner = (sc: Meta, oid?: string) => Boolean(sc.keyEdge && !sc.keyEdge.optional && !oid);
-const okRel = (sc: Meta | undefined, rel: string, side: "out" | "in") =>
-  Boolean(sc && sc.keyEdge?.relationType !== rel && sc.relations?.[side]?.includes(rel));
-const metaOf = (t: WriteTracker, tag: "e" | "r", i: F.FillEntityIntent | F.FillRelationIntent) => ({
-  requestId: `${t.reqPrefix}:${tag}:${String(t.seq++)}`,
-  evidence: i.evidence,
-  validFrom: i.validFrom,
-  verifiedAt: i.evidence.verifiedAt,
-  commitSha: i.evidence.commitSha,
-  producerId: t.producer.id,
-  fillMode: t.producer.mode,
-});
+const okRel = (sc: Meta | undefined, rel: string, side: "out" | "in") => Boolean(sc && sc.keyEdge?.relationType !== rel && sc.relations?.[side]?.includes(rel));
+const metaOf = (t: WriteTracker, tag: "e" | "r", i: F.FillEntityIntent | F.FillRelationIntent) => {
+  const { evidence, validFrom } = i;
+  const { verifiedAt, commitSha } = evidence;
+  return { requestId: `${t.reqPrefix}:${tag}:${String(t.seq++)}`, evidence, validFrom, verifiedAt, commitSha, producerId: t.producer.id, fillMode: t.producer.mode };
+};
 export const makeTracker = (producer: AnyProducer, reqPrefix: string, init: readonly F.FillProblem[]) => ({
   producer,
   reqPrefix,
