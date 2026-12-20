@@ -17,11 +17,7 @@ const toolReply = (name: string, args: string, total = 15) =>
       {
         index: 0,
         finish_reason: "tool_calls",
-        message: {
-          role: "assistant",
-          content: null,
-          tool_calls: [{ id: "call_1", type: "function", function: { name, arguments: args } }],
-        },
+        message: { role: "assistant", content: null, tool_calls: [{ id: "call_1", type: "function", function: { name, arguments: args } }] },
       },
     ],
     usage: { prompt_tokens: 10, completion_tokens: total - 10, total_tokens: total },
@@ -40,19 +36,18 @@ type ToolReq = { tools?: { function: { name: string; parameters?: { required?: s
 
 function argsFromSchema(req: ToolReq): { name: string; args: Record<string, unknown> } {
   const fn = req.tools?.[0]?.function;
-  assert.ok(fn && fn.parameters?.required?.length);
-  const args: Record<string, unknown> = {};
-  for (const key of fn.parameters.required) {
-    const type = fn.parameters.properties?.[key]?.type;
-    args[key] = type === "integer" ? 1 : `val-${key}`;
-  }
+  const reqKeys = fn?.parameters?.required ?? [];
+  assert.ok(fn && reqKeys.length > 0);
+  const props = fn.parameters?.properties ?? {};
+  const args = Object.fromEntries(reqKeys.map((k) => [k, props[k]?.type === "integer" ? 1 : `val-${k}`]));
   return { name: fn.name, args };
 }
 
 function makeMockFetch(seenAuth: string[], onCall: () => number): typeof fetch {
   const fn = (_input: unknown, init?: RequestInit) => {
     seenAuth.push(new Headers(init?.headers).get("authorization") ?? "");
-    const body = JSON.parse(String(init?.body ?? "{}")) as ToolReq;
+    const raw = typeof init?.body === "string" ? init.body : "{}";
+    const body = JSON.parse(raw) as ToolReq;
     if (onCall() === 1) {
       const { name, args } = argsFromSchema(body);
       return Promise.resolve(toolReply(name, JSON.stringify(args)));
@@ -65,12 +60,7 @@ function makeMockFetch(seenAuth: string[], onCall: () => number): typeof fetch {
 const SHOW_TOOL = {
   name: "graph.show",
   description: "Show node by ID",
-  parameters: {
-    type: "object",
-    properties: { id: { type: "string", minLength: 1 } },
-    required: ["id"],
-    additionalProperties: false,
-  },
+  parameters: { type: "object", properties: { id: { type: "string", minLength: 1 } }, required: ["id"], additionalProperties: false },
 };
 
 async function exerciseSession(provider: AiProvider, getCalls: () => number, seenAuth: string[]): Promise<void> {
@@ -90,6 +80,19 @@ async function exerciseSession(provider: AiProvider, getCalls: () => number, see
     assert.deepEqual(seenAuth, ["Bearer sk-secret-from-host", "Bearer sk-secret-from-host"]);
   } finally {
     await s.close();
+  }
+}
+
+async function assertUnsupportedProfile(provider: AiProvider, getCalls: () => number): Promise<void> {
+  const su = await provider.open({ profileId: "nobudget", instructions: "hi", tools: [] }, new AbortController().signal);
+  try {
+    await assert.rejects(
+      () => su.turn({ kind: "text", text: "hi" }, { maxTotalTokens: 5000 }, new AbortController().signal),
+      (err: unknown) => err instanceof AiError && err.code === "unsupported_budget",
+    );
+    assert.equal(getCalls(), 2);
+  } finally {
+    await su.close();
   }
 }
 
@@ -114,16 +117,7 @@ void test("openai-compatible driver forwards tool schemas, enforces byte-bound b
   try {
     await k.use(drvToken, async (provider) => {
       await exerciseSession(provider, () => calls, seenAuth);
-      const su = await provider.open({ profileId: "nobudget", instructions: "hi", tools: [] }, new AbortController().signal);
-      try {
-        await assert.rejects(
-          () => su.turn({ kind: "text", text: "hi" }, { maxTotalTokens: 5000 }, new AbortController().signal),
-          (err: unknown) => err instanceof AiError && err.code === "unsupported_budget",
-        );
-        assert.equal(calls, 2);
-      } finally {
-        await su.close();
-      }
+      await assertUnsupportedProfile(provider, () => calls);
     });
   } finally {
     await k.stop();

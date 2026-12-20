@@ -1,6 +1,12 @@
 import type * as F from "@madarch/contract-fill";
 import type { Operations } from "@madarch/contract-operations";
-export type ExecResult = { report: F.FillProducerReport; commitSha: string; outcome: F.FillOutcome; nodesWritten: number; edgesWritten: number };
+export type ExecResult = {
+  report: F.FillProducerReport;
+  commitSha: string;
+  outcome: F.FillOutcome;
+  nodesWritten: number;
+  edgesWritten: number;
+};
 export type KindCatalog = { writable: ReadonlyMap<string, string>; linkable: ReadonlyMap<string, string>; readable: ReadonlySet<string> };
 export function discoverKinds(ops: Operations): KindCatalog {
   const [names, writable, linkable, readable] = [new Set(ops.list()), new Map<string, string>(), new Map<string, string>(), new Set<string>()];

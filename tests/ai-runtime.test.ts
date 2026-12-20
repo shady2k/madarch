@@ -17,13 +17,7 @@ import { createAiPlatform } from "../plugins/platform/ai/src/index.ts";
 import { createMemoryAiStorage } from "../plugins/storage/ai/src/index.ts";
 
 function makeMutableHost(perms: readonly string[] = ["ai.use"], workspaceId = "ws-1") {
-  let state = {
-    principal: { id: "alice" },
-    workspaceId,
-    revision: "1",
-    permissions: perms,
-    signal: new AbortController().signal,
-  };
+  let state = { principal: { id: "alice" }, workspaceId, revision: "1", permissions: perms, signal: new AbortController().signal };
   const listeners = new Set<() => void>();
   return {
     current: () => state,
@@ -61,11 +55,7 @@ function standaloneAiKernel(
 ) {
   const [tokA, drv] = [aiFor("consumer-a"), aiProvider("mock")];
   return createKernel({
-    plugins: [
-      createMemoryAiStorage(policies),
-      driverPlugin("mock", turn),
-      createAiPlatform({ host, consumers: ["consumer-a"], driverIds: ["mock"] }),
-    ],
+    plugins: [createMemoryAiStorage(policies), driverPlugin("mock", turn), createAiPlatform({ host, consumers: ["consumer-a"], driverIds: ["mock"] })],
     grants: {
       "ai-storage-memory": { read: [], provide: [aiStore.name] },
       "ai.mock": { read: [], provide: [drv.name] },
@@ -90,19 +80,14 @@ void test("AI works without graph, stays disabled on cold start, and rejects for
   await cold.start();
   try {
     await cold.use(aiFor("consumer-a"), (ai) =>
-      assert.rejects(
-        () => ai.open({ requestId: "r-cold", instructions: "hi", tools: [], budget: BUDGET }, sig()),
-        (err: unknown) => err instanceof AiError && err.code === "ai_disabled",
-      ),
+      assert.rejects(() => ai.open({ requestId: "r-cold", instructions: "hi", tools: [], budget: BUDGET }, sig()), (e: unknown) => e instanceof AiError && e.code === "ai_disabled"),
     );
     await assert.rejects(() => cold.use(aiFor("consumer-b"), () => Promise.resolve()));
   } finally {
     await cold.stop();
   }
-  const active = standaloneAiKernel(
-    host,
-    [{ workspaceId: "ws-1", enabled: true, profileId: "p1", driverId: "mock" }],
-    () => Promise.resolve({ output: { kind: "text", text: "ok" }, usage: { kind: "reported", totalTokens: 7 } }),
+  const active = standaloneAiKernel(host, [{ workspaceId: "ws-1", enabled: true, profileId: "p1", driverId: "mock" }], () =>
+    Promise.resolve({ output: { kind: "text", text: "ok" }, usage: { kind: "reported", totalTokens: 7 } }),
   );
   await active.start();
   try {
@@ -122,7 +107,7 @@ void test("AI works without graph, stays disabled on cold start, and rejects for
 
 type Mode = "parallel" | "unknown" | "overspend" | "cancel-usage" | "revoke-post";
 
-async function checkCases(ai: Ai, store: AiStore, host: ReturnType<typeof makeMutableHost>, release: () => void, setMode: (m: Mode) => void) {
+async function checkBudgetCases(ai: Ai, store: AiStore, release: () => void, setMode: (m: Mode) => void) {
   const [s1, s2] = [
     await ai.open({ requestId: "shared-req", instructions: "i", tools: [], budget: BUDGET }, sig()),
     await ai.open({ requestId: "shared-req", instructions: "i", tools: [], budget: BUDGET }, sig()),
@@ -145,7 +130,9 @@ async function checkCases(ai: Ai, store: AiStore, host: ReturnType<typeof makeMu
   await assert.rejects(() => so.turn({ kind: "text", text: "1" }, sig()), (e: unknown) => e instanceof AiError && e.code === "budget_exceeded");
   assert.equal(await probeRemaining(store, "over-req", 200), 50);
   await so.close();
+}
 
+async function checkSettleCases(ai: Ai, store: AiStore, host: ReturnType<typeof makeMutableHost>, setMode: (m: Mode) => void) {
   setMode("cancel-usage");
   const sc = await ai.open({ requestId: "cancel-req", instructions: "i", tools: [], budget: BUDGET }, sig());
   const pending = sc.turn({ kind: "text", text: "1" }, sig());
@@ -162,7 +149,17 @@ async function checkCases(ai: Ai, store: AiStore, host: ReturnType<typeof makeMu
   await sr.close();
 }
 
-void test("parallel spend, unknown usage rejection, overspend, and exact settlement on cancel/revoke", async () => {
+async function checkMemoryIndex(store: AiStore) {
+  for (let i = 0; i < 2000; i++) {
+    await store.reserve({ workspaceId: `ws-${String(i % 10)}`, consumerId: "c", requestId: `o-${String(i)}`, reservationId: `r-${String(i)}`, tokens: 50, limitTokens: 100 }, sig());
+  }
+  const r1 = await store.reserve({ workspaceId: "ws-1", consumerId: "c", requestId: "target", reservationId: "t-1", tokens: 40, limitTokens: 100 }, sig());
+  assert.deepEqual(r1, { outcome: "reserved", remainingTokens: 60 });
+  await store.settle({ workspaceId: "ws-1", reservationId: "t-1", usage: { kind: "reported", totalTokens: 12 } }, sig());
+  assert.equal(await probeRemaining(store, "target"), 88);
+}
+
+void test("parallel spend, unknown usage, overspend, cancel/revoke settlement, and indexed memory store", async () => {
   const host = makeMutableHost();
   const policy: AiPolicy = { workspaceId: "ws-1", enabled: true, profileId: "p1", driverId: "mock" };
   let release!: () => void;
@@ -180,30 +177,23 @@ void test("parallel spend, unknown usage rejection, overspend, and exact settlem
     }
     if (s.aborted) throw new AiError("cancelled", "aborted", { kind: "reported", totalTokens: 3 });
     return await new Promise<AiTurnResult>((_, reject) => {
-      s.addEventListener("abort", () => reject(new AiError("cancelled", "aborted", { kind: "reported", totalTokens: 3 })));
+      s.addEventListener("abort", () => {
+        reject(new AiError("cancelled", "aborted", { kind: "reported", totalTokens: 3 }));
+      });
     });
   });
   await k.start();
   try {
-    await k.use(aiStore, (store) => k.use(aiFor("consumer-a"), (ai) => checkCases(ai, store, host, release, (m) => void (mode = m))));
-  } finally {
-    await k.stop();
-  }
-});
-
-void test("in-memory AI store indexes reservations by (workspaceId, requestId)", async () => {
-  const k = createKernel({ plugins: [createMemoryAiStorage()], grants: { "ai-storage-memory": { read: [], provide: [aiStore.name] } } });
-  await k.start();
-  try {
-    await k.use(aiStore, async (store) => {
-      for (let i = 0; i < 2000; i++) {
-        await store.reserve({ workspaceId: `ws-${String(i % 10)}`, consumerId: "c", requestId: `other-${String(i)}`, reservationId: `r-${String(i)}`, tokens: 50, limitTokens: 100 }, sig());
-      }
-      const r1 = await store.reserve({ workspaceId: "ws-1", consumerId: "c", requestId: "target", reservationId: "t-1", tokens: 40, limitTokens: 100 }, sig());
-      assert.deepEqual(r1, { outcome: "reserved", remainingTokens: 60 });
-      await store.settle({ workspaceId: "ws-1", reservationId: "t-1", usage: { kind: "reported", totalTokens: 12 } }, sig());
-      assert.equal(await probeRemaining(store, "target"), 88);
-    });
+    await k.use(aiStore, (store) =>
+      k.use(aiFor("consumer-a"), async (ai) => {
+        const setMode = (m: Mode) => {
+          mode = m;
+        };
+        await checkBudgetCases(ai, store, release, setMode);
+        await checkSettleCases(ai, store, host, setMode);
+        await checkMemoryIndex(store);
+      }),
+    );
   } finally {
     await k.stop();
   }

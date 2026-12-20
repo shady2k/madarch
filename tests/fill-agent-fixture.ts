@@ -172,17 +172,20 @@ export function makeKWithHost(turnFn: MockTurnFn, opts?: KOpts) {
   const host = makeHost(opts);
   const policy: AiPolicy = opts?.policy ?? { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock" };
   const now = () => "2026-12-20T00:00:00.000Z";
+  const fillOpts = {
+    producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
+    agentToken: fillAgent,
+    now,
+    ...(opts?.resolveContentLanguage ? { resolveContentLanguage: opts.resolveContentLanguage } : {}),
+  };
+  const providers = [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...act.map(([p, token]) => ({ token, owner: p, prefix: p }))];
   const kernel = createKernel({
     plugins: [
       createMemoryGraphStorage(),
       createGraph(),
       createGraphOperations({ resolveScope: scopeOf, onAccessChange: () => () => {} }),
       ...act.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
-      createOperations({
-        host,
-        providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...act.map(([p, token]) => ({ token, owner: p, prefix: p }))],
-        allowRegistration: true,
-      }),
+      createOperations({ host, providers, allowRegistration: true }),
       createMemoryAiStorage([policy]),
       mockDriverPlugin(turnFn),
       createAiPlatform({ host, consumers: ["fill.agent"], driverIds: ["mock"] }),
@@ -190,12 +193,7 @@ export function makeKWithHost(turnFn: MockTurnFn, opts?: KOpts) {
       createFillMarkdown({ kinds: MK }),
       createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
       createFillAgent(),
-      createFill({
-        producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
-        agentToken: fillAgent,
-        now,
-        ...(opts?.resolveContentLanguage ? { resolveContentLanguage: opts.resolveContentLanguage } : {}),
-      }),
+      createFill(fillOpts),
     ],
     grants: grantsOf(),
   });

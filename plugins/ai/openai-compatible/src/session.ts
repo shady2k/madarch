@@ -37,11 +37,7 @@ function upperBoundInputTokens(
 function toToolDefs(tools: readonly AiTool[]): ChatCompletionTool[] {
   return tools.map((t) => ({
     type: "function",
-    function: {
-      name: t.name,
-      description: t.description,
-      parameters: t.parameters ? { ...t.parameters } : { type: "object", additionalProperties: true },
-    },
+    function: { name: t.name, description: t.description, parameters: t.parameters ? { ...t.parameters } : { type: "object", additionalProperties: true } },
   }));
 }
 
@@ -85,11 +81,10 @@ function parseOutput(
     if (!allowedTools.has(call.function.name)) {
       throw new AiError("provider_error", `Undeclared tool call: ${call.function.name}`, usage);
     }
-    const input = parseToolArgs(call.function.arguments, usage);
-    return {
-      output: { kind: "toolCall", callId: call.id, name: call.function.name, input },
-      assistant: { role: "assistant", content: msg.content, tool_calls: [call] },
-    };
+  return {
+    output: { kind: "toolCall", callId: call.id, name: call.function.name, input: parseToolArgs(call.function.arguments, usage) },
+    assistant: { role: "assistant", content: msg.content, tool_calls: [call] },
+  };
   }
   const text = typeof msg.content === "string" ? msg.content : "";
   return { output: { kind: "text", text }, assistant: { role: "assistant", content: text } };

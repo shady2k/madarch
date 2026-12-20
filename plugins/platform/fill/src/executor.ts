@@ -17,7 +17,6 @@ export type WriteTracker = {
   edgesWritten: number;
 };
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const isHidden = (e: unknown) => e instanceof Error && e.message === "Operation not found";
 const idOf = (r: unknown) => (isRec(r) && isRec(r["entity"]) && typeof r["entity"]["id"] === "string" ? r["entity"]["id"] : undefined);
 const needsOwner = (sc: Meta, oid?: string) => Boolean(sc.keyEdge && !sc.keyEdge.optional && !oid);
 const okRel = (sc: Meta | undefined, rel: string, side: "out" | "in") =>
@@ -31,11 +30,18 @@ const provOf = (i: F.FillEntityIntent | F.FillRelationIntent, p: AnyProducer) =>
   fillMode: p.mode,
 });
 export const note = (t: WriteTracker, message: string, key = message): void => {
-  if (!t.seenMsgs.has(key)) (t.seenMsgs.add(key), t.problems.push({ producerId: t.producer.id, message }));
+  if (t.seenMsgs.has(key)) return;
+  t.seenMsgs.add(key);
+  t.problems.push({ producerId: t.producer.id, message });
 };
-const skipKind = (t: WriteTracker, k: string, r = "unavailable") => (t.skippedKinds.add(k), note(t, `Entity plugin ${r} for kind: ${k}`, `kind:${k}`));
-const invOpt = (s: RunState, op: string, input: Record<string, unknown>) =>
-  s.ops.invoke(op, input, s.signal).catch((e: unknown) => (isHidden(e) ? undefined : Promise.reject(e)));
+const invOpt = async (s: RunState, op: string, input: Record<string, unknown>) => {
+  try {
+    return await s.ops.invoke(op, input, s.signal);
+  } catch (e: unknown) {
+    if (e instanceof Error && e.message === "Operation not found") return undefined;
+    throw e;
+  }
+};
 async function loadSchema(s: RunState, pfx: string): Promise<Meta | undefined> {
   if (s.schemas.has(pfx)) return s.schemas.get(pfx);
   const raw = await invOpt(s, `${pfx}.schema`, {});
@@ -43,14 +49,16 @@ async function loadSchema(s: RunState, pfx: string): Promise<Meta | undefined> {
   if (m) s.schemas.set(pfx, m);
   return m;
 }
-const readPfx = (s: RunState, k?: string, w?: Readonly<Record<string, unknown>>) => {
-  const p = k && w ? s.catalog.writable.get(k) : undefined;
-  return p && s.catalog.readable.has(p) ? p : undefined;
-};
-async function resolveRef(s: RunState, ref: string, kind?: string, where?: Readonly<Record<string, unknown>>, owner?: F.FillOwnerRef): Promise<string | undefined> {
+async function resolveRef(
+  s: RunState,
+  ref: string,
+  kind?: string,
+  where?: Readonly<Record<string, unknown>>,
+  owner?: F.FillOwnerRef,
+): Promise<string | undefined> {
   if (s.refToId.has(ref)) return s.refToId.get(ref);
-  const pfx = readPfx(s, kind, where);
-  const sc = pfx ? await loadSchema(s, pfx) : undefined;
+  const pfx = kind && where ? s.catalog.writable.get(kind) : undefined;
+  const sc = pfx && s.catalog.readable.has(pfx) ? await loadSchema(s, pfx) : undefined;
   if (!pfx || !sc) return undefined;
   const oid = owner ? await resolveRef(s, owner.ref, owner.kind, owner.where) : undefined;
   if (needsOwner(sc, oid)) return undefined;
@@ -58,17 +66,18 @@ async function resolveRef(s: RunState, ref: string, kind?: string, where?: Reado
   if (id) s.refToId.set(ref, id);
   return id;
 }
-const normOut = (v: unknown): F.FillOutcome => (v === "committed" || v === "rolled_back" ? v : "unknown");
 function parseRes(raw: unknown) {
   const val = isRec(raw) && isRec(raw["value"]) ? raw["value"] : undefined;
-  const id = val ? idOf(val) : undefined;
-  return { outcome: normOut(isRec(raw) ? raw["outcome"] : undefined), ...(id ? { writtenId: id } : {}), unchanged: val?.["unchanged"] === true };
+  const out = isRec(raw) ? raw["outcome"] : undefined;
+  const outcome: F.FillOutcome = out === "committed" || out === "rolled_back" ? out : "unknown";
+  return { outcome, writtenId: val ? idOf(val) : undefined, unchanged: val?.["unchanged"] === true };
 }
 const recOut = (t: WriteTracker, o: F.FillOutcome) => {
   if (o === "committed") return true;
   if (o === "unknown") t.hasUnknown = true;
   else t.cancelled = true;
-  return ((t.stopped = true), false);
+  t.stopped = true;
+  return false;
 };
 export const makeTracker = (producer: AnyProducer, reqPrefix: string, init: readonly F.FillProblem[]): WriteTracker => ({
   producer,
@@ -83,15 +92,25 @@ export const makeTracker = (producer: AnyProducer, reqPrefix: string, init: read
   nodesWritten: 0,
   edgesWritten: 0,
 });
-export async function applyEntity(s: RunState, t: WriteTracker, item: F.FillEntityIntent): Promise<void> {
-  const pfx = s.catalog.writable.get(item.entityKind);
+async function entityTarget(s: RunState, t: WriteTracker, kind: string) {
+  const pfx = s.catalog.writable.get(kind);
   const sc = pfx ? await loadSchema(s, pfx) : undefined;
-  if (!pfx || !sc) return void skipKind(t, item.entityKind, pfx ? "unreadable" : "unavailable");
+  if (pfx && sc) return { pfx, sc };
+  t.skippedKinds.add(kind);
+  note(t, `Entity plugin ${pfx ? "unreadable" : "unavailable"} for kind: ${kind}`, `kind:${kind}`);
+  return undefined;
+}
+export async function applyEntity(s: RunState, t: WriteTracker, item: F.FillEntityIntent): Promise<void> {
+  const tgt = await entityTarget(s, t, item.entityKind);
+  if (!tgt) return;
   const oid = item.ownerRef ? await resolveRef(s, item.ownerRef, item.ownerKind, item.ownerWhere) : undefined;
-  if (needsOwner(sc, oid)) return void note(t, `Missing owner for ${item.entityKind}`, `owner:${item.entityKind}`);
+  if (needsOwner(tgt.sc, oid)) {
+    note(t, `Missing owner for ${item.entityKind}`, `owner:${item.entityKind}`);
+    return;
+  }
   const own = oid ? { ownerId: oid, ownerEvidence: item.evidence } : {};
   const body = { ...item.fields, requestId: `${t.reqPrefix}:e:${String(t.seq++)}`, ...own, ...provOf(item, t.producer) };
-  const res = parseRes(await s.ops.invoke(`${pfx}.upsert`, body, s.signal));
+  const res = parseRes(await s.ops.invoke(`${tgt.pfx}.upsert`, body, s.signal));
   if (!recOut(t, res.outcome)) return;
   if (res.writtenId) s.refToId.set(item.ref, res.writtenId);
   if (!res.unchanged) t.nodesWritten += 1;
@@ -108,9 +127,15 @@ export async function applyRelation(s: RunState, t: WriteTracker, item: F.FillRe
     await resolveRef(s, item.fromRef, item.fromKind, item.fromWhere, item.fromOwner),
     await resolveRef(s, item.toRef, item.toKind, item.toWhere, item.toOwner),
   ];
-  if (!fromId || !toId) return void (t.producer.mode === "agent" && note(t, "Unresolved agent relation endpoint"));
+  if (!fromId || !toId) {
+    if (t.producer.mode === "agent") note(t, "Unresolved agent relation endpoint");
+    return;
+  }
   const pfx = await pickLink(s, item);
-  if (!pfx) return void note(t, `No plugin accepts relation ${item.relationType}`, `rel:${item.relationType}`);
+  if (!pfx) {
+    note(t, `No plugin accepts relation ${item.relationType}`, `rel:${item.relationType}`);
+    return;
+  }
   const n = item.note === undefined ? {} : { note: item.note };
   const body = { requestId: `${t.reqPrefix}:r:${String(t.seq++)}`, relationType: item.relationType, fromId, toId, ...n, ...provOf(item, t.producer) };
   const res = parseRes(await s.ops.invoke(`${pfx}.relation.link`, body, s.signal));

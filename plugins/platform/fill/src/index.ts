@@ -17,7 +17,6 @@ type Opts = {
 };
 export function createFill(o: Opts = {}): Plugin {
   const [toks, req, extras, ag] = [o.producerTokens ?? [], o.requiredProducerTokens ?? [], o.producers ?? [], o.agentToken];
-  const now = o.now ?? (() => new Date().toISOString());
   const optional = [...toks.map((t) => t.name), ...(ag ? [ag.name, AGENT_AI.name] : [])];
   const requires = [operations.name, operationRegistry.name, ...req.map((t) => t.name)];
   return {
@@ -31,12 +30,15 @@ export function createFill(o: Opts = {}): Plugin {
         ops,
         producers,
         lifecycle: ac.signal,
-        now,
+        now: o.now ?? (() => new Date().toISOString()),
         ...(ai ? { ai } : {}),
         ...(o.resolveContentLanguage ? { resolveContentLanguage: o.resolveContentLanguage } : {}),
       });
       const off = reg.register(buildFillProvider(svc), { owner: "fill", prefix: "fill" });
-      ctx.effect(() => () => (ac.abort(new Error("Fill plugin stopped")), off()));
+      ctx.effect(() => () => {
+        ac.abort(new Error("Fill plugin stopped"));
+        off();
+      });
       ctx.provide(fill, svc);
     },
   };

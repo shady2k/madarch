@@ -11,34 +11,32 @@ const REJECT_MSG = "Rejected proposal without matching source evidence or instal
 
 type VerifyTurnInput = Parameters<FillAgentProducer["verifyTurn"]>[0];
 
+async function verifyProposal(input: VerifyTurnInput, raw: unknown): Promise<FillIntent | undefined> {
+  input.signal.throwIfAborted();
+  const prop = parseProposal(raw, input.allowedKinds);
+  if (!prop) return undefined;
+  const { node, excerpt } = await input.readEvidence(prop.citation);
+  return verifyEvidence(prop, node, excerpt, input.runInput, input.verifiedAt);
+}
+
 async function verifyTurn(input: VerifyTurnInput) {
-  const intents: FillIntent[] = [];
-  const problems: FillProblem[] = [];
+  const [intents, problems] = [[] as FillIntent[], [] as FillProblem[]];
   const parsed = parseResponse(input.text);
   if (!parsed.ok) return { intents, problems: [{ producerId: PRODUCER_ID, message: `Invalid agent turn: ${parsed.error}` }] };
-  if (
-    parsed.proposals.length > MAX_PROPOSALS_PER_TURN ||
-    input.existingIntents + parsed.proposals.length > MAX_PROPOSALS_TOTAL
-  ) {
-    return { intents, problems: [{ producerId: PRODUCER_ID, message: "Agent proposal limit reached" }] };
-  }
+  const over = parsed.proposals.length > MAX_PROPOSALS_PER_TURN || input.existingIntents + parsed.proposals.length > MAX_PROPOSALS_TOTAL;
+  if (over) return { intents, problems: [{ producerId: PRODUCER_ID, message: "Agent proposal limit reached" }] };
   for (const raw of parsed.proposals) {
-    input.signal.throwIfAborted();
-    const prop = parseProposal(raw, input.allowedKinds);
-    if (!prop) {
-      problems.push({ producerId: PRODUCER_ID, message: REJECT_MSG });
-      continue;
-    }
-    const { node, excerpt } = await input.readEvidence(prop.citation);
-    const intent = await verifyEvidence(prop, node, excerpt, input.runInput, input.verifiedAt);
+    const intent = await verifyProposal(input, raw);
     if (intent) intents.push(intent);
     else problems.push({ producerId: PRODUCER_ID, message: REJECT_MSG });
   }
   if (parsed.status === "partial") problems.push({ producerId: PRODUCER_ID, message: "Agent reported unresolved gaps" });
   if (parsed.status !== "continue") return { intents, problems };
-  const accepted = input.existingIntents + intents.length;
-  const rejected = input.existingProblems + problems.length;
-  return { intents, problems, nextMessage: JSON.stringify({ accepted, rejected }) };
+  return {
+    intents,
+    problems,
+    nextMessage: JSON.stringify({ accepted: input.existingIntents + intents.length, rejected: input.existingProblems + problems.length }),
+  };
 }
 
 export function createFillAgent(): Plugin {
