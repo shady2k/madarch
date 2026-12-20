@@ -11,6 +11,7 @@ const denied: Record<string, readonly [source: string, rule: string]> = {
   reexport: ["export { readFile } from 'node:fs';", "G1/external-dep"],
   network: ["export const read = fetch;", "io-boundary/ambient"],
   env: ["const { env } = process;", "io-boundary/ambient"],
+  ambientNetwork: ["const sender = navigator;", "io-boundary/global"],
   filesystem: ["const { file } = Bun;", "io-boundary/ambient"],
 };
 

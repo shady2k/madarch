@@ -1,3 +1,4 @@
+import path from "node:path";
 import ts from "typescript";
 import * as S from "./scan.ts";
 
@@ -54,8 +55,9 @@ function referencesCrypto(node: ts.Node): node is ts.ImportDeclaration | ts.Expo
   const spec = node.moduleSpecifier;
   return spec !== undefined && ts.isStringLiteralLike(spec) && spec.text === "node:crypto";
 }
+const isExtractor = (file: string): boolean => /^plugins\/fill\/(repo|markdown|db-schema)\//.test(file);
 export function checkExtractorIo(sf: ts.SourceFile, out: S.Violation[]): void {
-  if (!/^plugins\/fill\/(repo|markdown|db-schema)\//.test(sf.fileName)) return;
+  if (!isExtractor(sf.fileName)) return;
   function visit(node: ts.Node): void {
     if (ts.isIdentifier(node) && ambientIo.has(node.text))
       S.add(out, "io-boundary/ambient", sf.fileName, S.lineOf(sf, node.getStart(sf)), node.text);
@@ -64,4 +66,66 @@ export function checkExtractorIo(sf: ts.SourceFile, out: S.Violation[]): void {
     ts.forEachChild(node, visit);
   }
   visit(sf);
+}
+
+const pureGlobals = new Set([
+  "Array",
+  "Boolean",
+  "Date",
+  "Error",
+  "Infinity",
+  "JSON",
+  "Map",
+  "Math",
+  "NaN",
+  "Number",
+  "Object",
+  "Promise",
+  "RegExp",
+  "Set",
+  "String",
+  "Symbol",
+  "SyntaxError",
+  "TypeError",
+  "decodeURIComponent",
+  "encodeURIComponent",
+  "parseFloat",
+  "parseInt",
+  "undefined",
+]);
+
+function ambientReference(checker: ts.TypeChecker, node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (ts.isPropertyAccessExpression(parent) && parent.name === node) return false;
+  const symbol = checker.getSymbolAtLocation(node);
+  return (
+    symbol !== undefined &&
+    (symbol.flags & ts.SymbolFlags.Value) !== 0 &&
+    symbol.declarations?.every((decl) => decl.getSourceFile().isDeclarationFile) === true
+  );
+}
+export function checkExtractorGlobals(
+  root: string,
+  files: readonly string[],
+  options: ts.CompilerOptions,
+): S.Violation[] {
+  const extractors = files.filter(isExtractor);
+  if (!extractors.length) return [];
+  const program = ts.createProgram(
+    extractors.map((file) => path.resolve(root, file)),
+    options,
+  );
+  const checker = program.getTypeChecker();
+  const out: S.Violation[] = [];
+  for (const file of extractors) {
+    const source = program.getSourceFile(path.resolve(root, file));
+    if (!source || source.isDeclarationFile) continue;
+    const visit = (node: ts.Node): void => {
+      if (ts.isIdentifier(node) && !pureGlobals.has(node.text) && ambientReference(checker, node))
+        S.add(out, "io-boundary/global", file, S.lineOf(source, node.getStart(source)), node.text);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  return out;
 }

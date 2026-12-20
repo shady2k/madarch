@@ -4,7 +4,7 @@ import ts from "typescript";
 import { checkAppsBoundary } from "./apps-boundary.ts";
 import { NODE_BUILTINS, NODE_BUILTIN_DIRS } from "./entity-policy.ts";
 import { isFillDigestBuiltin, isSandboxBuiltinAllowed, isSourceBuiltinAllowed } from "./fill-policy.ts";
-import { checkDynamic, checkExtractorIo } from "./io-boundary.ts";
+import { checkDynamic, checkExtractorGlobals, checkExtractorIo } from "./io-boundary.ts";
 import * as P from "./policy.ts";
 import type { PackagePolicy } from "./policy.ts";
 import * as S from "./scan.ts";
@@ -171,5 +171,9 @@ export function runG1G2(root: string): S.Violation[] {
   checkCycles(ctx.edges, ctx.out);
   for (const f of S.walkFiles(root, new Set([".json"])))
     if (path.basename(f) === "package.json" && f !== "package.json") checkPkgJson(ctx, f);
-  return ctx.out.concat(checkAppsBoundary(root, files, ctx.opts), runFillBoundary(root, files));
+  return ctx.out.concat(
+    checkAppsBoundary(root, files, ctx.opts),
+    runFillBoundary(root, files),
+    checkExtractorGlobals(root, files, ctx.opts),
+  );
 }
