@@ -89,6 +89,8 @@
     "@madarch/plugin-fill-agent": "workspace:*",
     "@madarch/plugin-i18n": "workspace:*",
     "@madarch/plugin-language-switcher": "workspace:*",
-    "@madarch/plugin-translation": "workspace:*"
+    "@madarch/plugin-network": "workspace:*",
+    "@madarch/plugin-translation": "workspace:*",
+    "@madarch/plugin-webhooks": "workspace:*"
   }
 }
