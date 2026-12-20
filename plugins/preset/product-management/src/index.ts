@@ -52,7 +52,7 @@ export function createProductManagement(options: ProductManagementOptions): Plug
     manifest: { id: "product-management", requires: [graph.name], provides: [productManagement.name] },
     setup(ctx) {
       const backend = ctx.get(graph);
-      if (!backend) throw new Error("Missing graph.v1");
+      if (!backend) throw new Error("Missing graph");
       const lifecycle = new AbortController();
       let stopped = false;
       ctx.effect(() => () => {

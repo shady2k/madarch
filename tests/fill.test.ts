@@ -73,7 +73,7 @@ const grantsOf = (act: (typeof ENT)[number][]) => ({
   "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
   "platform.fill": {
     read: [operations.name, operationRegistry.name, fillRepo.name, fillMarkdown.name, fillDbSchema.name],
-    provide: ["fill.v1"],
+    provide: ["fill"],
   },
   operations: { read: act.map(([, t]) => t.name), provide: [operations.name, operationRegistry.name] },
 });

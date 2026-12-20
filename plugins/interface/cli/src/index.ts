@@ -36,7 +36,7 @@ interface ParseSink {
   err: string;
 }
 
-export const cli: ServiceToken<Cli> = { name: "cli.v1" };
+export const cli: ServiceToken<Cli> = { name: "cli", version: "1.0.0" };
 const CLEANUP_FAILURE_METRIC = "activation.cleanup_failure";
 const HELP_FOOTER = [
   "Workflow:",
@@ -165,7 +165,7 @@ export function createCli(options: CliOptions): Plugin {
     manifest: { id: "cli", requires: [operations.name], provides: [cli.name] },
     setup(ctx) {
       const ops = ctx.get(operations);
-      if (!ops) throw new Error("Missing operations.v1");
+      if (!ops) throw new Error("Missing operations");
       let stopped = false;
       ctx.effect(() => () => {
         stopped = true;

@@ -3,7 +3,7 @@ import type { OperationContext, OperationProvider } from "@madarch/contract-oper
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildProvider } from "./ops.ts";
 import type { EntityRuntime } from "./store.ts";
-export const entityDiagram: ServiceToken<OperationProvider> = { name: "entity.diagram.v1" };
+export const entityDiagram: ServiceToken<OperationProvider> = { name: "entity.diagram", version: "1.0.0" };
 interface EntityPluginOptions {
   readonly resolveScope: (context: OperationContext) => Scope;
   readonly maxPages?: number;
@@ -20,7 +20,7 @@ export function createEntityDiagram(options: EntityPluginOptions): Plugin {
     manifest: { id: "system.entity.diagram", requires: [graph.name], provides: [entityDiagram.name] },
     setup(ctx) {
       const backend = ctx.get(graph);
-      if (!backend) throw new Error("Missing graph.v1");
+      if (!backend) throw new Error("Missing graph");
       const lifecycle = new AbortController();
       let stopped = false;
       ctx.effect(() => () => {

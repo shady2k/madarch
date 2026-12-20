@@ -1,16 +1,18 @@
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 
-export const onboardingUi: UiToken = { name: "view.onboarding.v1" };
+export const onboardingUi: UiToken = { name: "view.onboarding", version: "1.0.0" };
 export function createOnboarding() {
   return uiPlugin(onboardingUi, [
     {
-      slot: "component.v1",
+      slot: "component",
+      version: "1.0.0",
       componentId: "view.onboarding",
       framework: "react",
       entry: new URL("./browser.tsx", import.meta.url).pathname,
     },
     {
-      slot: "page.v1",
+      slot: "page",
+      version: "1.0.0",
       pageId: "onboarding",
       page: {
         id: "onboarding",

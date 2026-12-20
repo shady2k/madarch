@@ -62,5 +62,5 @@ export interface Operations {
 export interface OperationRegistry {
   register(provider: OperationProvider, binding: { readonly owner: string; readonly prefix: string }): () => void;
 }
-export const operations: ServiceToken<Operations> = { name: "operations.v1" };
-export const operationRegistry: ServiceToken<OperationRegistry> = { name: "operations.registry.v1" };
+export const operations: ServiceToken<Operations> = { name: "operations", version: "1.0.0" };
+export const operationRegistry: ServiceToken<OperationRegistry> = { name: "operations.registry", version: "1.0.0" };

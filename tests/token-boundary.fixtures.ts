@@ -16,8 +16,8 @@ function writeCopies(write: (file: string, content: string) => void): number[] {
     `import { graph } from "../../../../${graph}";`,
     `export type { Graph } from "../../../../${graph}";`,
     `import type { ServiceToken } from "../../../../${sdk}";`,
-    'const prefix = "graph" as string;',
-    'const joined = "graph" + ".v1";',
+    'const prefix = "gr" as string;',
+    'const joined = "gr" + "aph";',
     "const name = joined;",
     "const cycleA: string = cycleB;",
     "const cycleB: string = cycleA;",
@@ -26,19 +26,19 @@ function writeCopies(write: (file: string, content: string) => void): number[] {
   const copies = [
     "export const member = { name: graph.name };",
     "export const spread = { ...graph };",
-    "export const template = { name: `${prefix}.v1` };",
+    "export const template = { name: `${prefix}aph` };",
     'export const computed = { ["name"]: joined };',
     "export const asserted = { name: joined as string };",
-    'export const parens = { name: ("graph" + ".v1") };',
-    'export const checked = { name: ("graph.v1" satisfies string) };',
-    'export const cast = { name: <string>"graph.v1" };',
+    'export const parens = { name: ("gr" + "aph") };',
+    'export const checked = { name: ("graph" satisfies string) };',
+    'export const cast = { name: <string>"graph" };',
     "export const shorthand = { name };",
-    'export const getter = { get name() { return "graph.v1"; } };',
-    'export class Field { readonly name = "graph.v1"; }',
-    'export class Getter { get name() { return "graph.v1"; } }',
+    'export const getter = { get name() { return "graph"; } };',
+    'export class Field { readonly name = "graph"; }',
+    'export class Getter { get name() { return "graph"; } }',
     'export const unversioned = { name: "operations" };',
-    'export const own: ServiceToken<unknown> = { name: "unversioned" };',
-    'export const ownCopy = { name: "unversioned" } satisfies ServiceToken<unknown>;',
+    'export const own: ServiceToken<unknown> = { name: "unversioned", version: "1.0.0" };',
+    'export const ownCopy = { name: "unversioned", version: "1.0.0" } satisfies ServiceToken<unknown>;',
   ];
   write(consumer, [...header, ...copies].join("\n"));
   return copies.map((_, index) => header.length + index + 1);
@@ -50,9 +50,10 @@ function checkViolations(root: string, write: (file: string, content: string) =>
     `import type { Graph } from "../../../../${graph}";
      export { operations } from "../../../../${operations}";
      export type GraphAlias = import("../../../../${graph}").Graph;
-     export const direct = { name: "graph.v1" };`,
+     export const direct = { name: "graph", version: "1.0.0" };
+     export const graphV2: ServiceToken<Graph> = { name: "graph", version: "2.0.0" };`,
   );
-  write(standalone, 'const family = "graph";\nexport const privateToken = { name: `${family}.v1` };');
+  write(standalone, 'const family = "gr";\nexport const privateToken = { name: `${family}aph` };');
   const consumerLines = writeCopies(write);
   const violations = checkTokenBoundary(root);
   assert.deepEqual(
@@ -71,26 +72,28 @@ function checkViolations(root: string, write: (file: string, content: string) =>
 }
 
 function writeValid(write: (file: string, content: string) => void): void {
-  write(sdk, "export type ServiceToken<T> = { readonly name: string; readonly type?: T };");
+  write(sdk, "export type ServiceToken<T> = { readonly name: string; readonly version: string; readonly type?: T };");
   write(
     graph,
     `import type { ServiceToken } from "../../../../${sdk}";
      export interface Graph {}
-     export const graph: ServiceToken<Graph> = { name: "graph.v1" };`,
+     export const graph: ServiceToken<Graph> = { name: "graph" };`,
   );
   write(
     operations,
     `import type { ServiceToken } from "../../../../${sdk}";
-     export const operations: ServiceToken<unknown> = { name: "operations" };`,
+     export const operations: ServiceToken<unknown> = { name: "operations", version: "1.0.0" };`,
   );
-  write(renderer, 'export const metadata = { name: "foo.v1" };');
+  write(renderer, 'export const metadata = { name: "foo" };');
   write(
     consumer,
     `import { graph } from "../../../../${graph}";
      export { graph } from "../../../../${graph}";
      export type { Graph } from "../../../../${graph}";
      export const local = graph;
-     export const metadata = { name: "foo.v1" };`,
+     export const manifest = { provides: ["slot"], requires: [graph], optional: ["operations"] };
+     export const module = { slot: "page", version: "1.0.0" };
+     export const metadata = { name: "foo" };`,
   );
 }
 
@@ -105,6 +108,23 @@ export function runTokenBoundaryFixtures(): void {
     writeValid(write);
     assert.deepEqual(checkTokenBoundary(root), []);
     checkViolations(root, write);
+    const versions = "plugins/view/demo/src/versions.ts";
+    write(
+      versions,
+      `import type { ServiceToken } from "../../../../${sdk}";
+      const old = "old" + ".v1";
+      const ref = { name: "legacy.v2", version: "2.0.0" };
+      const refs = [ref, ...[old]];
+      export const token: ServiceToken<unknown> = { name: old, version: "1.0.0" };
+      export const manifest = { provides: [old], requires: refs, optional: [ref] };
+      export const ui = { slot: "component.v3", version: "3.0.0" };`,
+    );
+    assert.deepEqual(
+      checkTokenBoundary(root)
+        .filter(({ rule }) => rule === "G2/versioned-capability-name")
+        .map(({ message }) => message),
+      ["old.v1", "old.v1", "legacy.v2", "old.v1", "legacy.v2", "component.v3"],
+    );
     console.log("Renderer graph access and token ownership fixtures passed");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

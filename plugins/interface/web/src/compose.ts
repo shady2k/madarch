@@ -23,7 +23,7 @@ export interface ComponentEntry {
 
 export interface PageEntry {
   readonly page: UiPageDefinition;
-  readonly render?: UiSlots["page.v1"];
+  readonly render?: UiSlots["page"];
   readonly framework?: UiFramework;
 }
 

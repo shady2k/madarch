@@ -70,7 +70,7 @@ function fillGrants(tokens: readonly { name: string }[]) {
     "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
     "platform.fill": {
       read: [operations.name, operationRegistry.name, ...tokens.map((t) => t.name)],
-      provide: ["fill.v1"],
+      provide: ["fill"],
     },
     operations: { read: ENTITIES.map(([, t]) => t.name), provide: [operations.name, operationRegistry.name] },
   };

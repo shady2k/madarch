@@ -1,6 +1,6 @@
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { Composition } from "./composition.ts";
-import { validateGraph, type AdmittedPlugin } from "./capabilities.ts";
+import { incompatible, type AdmittedPlugin, type Capability, type FrozenCaps } from "./capabilities.ts";
 import type { Tracer } from "./tracing.ts";
 export { admitPlugin, admitPlugins, freezeGrants, manifestChecksum } from "./capabilities.ts";
 export type { AdmittedPlugin, FrozenGrants, HostGrants } from "./capabilities.ts";
@@ -13,13 +13,8 @@ async function applyMigration(
 ): Promise<void> {
   let run = applied.get(migration.id);
   if (!run) {
-    const scope: Pick<PluginContext, "get" | "signal" | "log" | "withSpan"> = {
-      get: (token) => context.get(token),
-      signal: context.signal,
-      log: context.log,
-      withSpan: (name, fn) => context.withSpan(name, fn),
-    };
-    run = Promise.resolve().then(async () => migration.apply(scope));
+    const { get, signal, log, withSpan } = context;
+    run = Promise.resolve().then(async () => migration.apply({ get, signal, log, withSpan }));
     applied.set(migration.id, run);
   }
   try {
@@ -29,15 +24,34 @@ async function applyMigration(
     throw error;
   }
 }
+function validateGraph(plugins: readonly AdmittedPlugin[]): void {
+  const providers = new Map<string, FrozenCaps>();
+  for (const { caps } of plugins)
+    for (const key of caps.provide.keys()) {
+      if (providers.has(key)) throw new Error(`Duplicate service: ${key}`);
+      providers.set(key, caps);
+    }
+  const visited = new Map<FrozenCaps, "visiting" | "visited">();
+  const visit = (caps: FrozenCaps): void => {
+    if (visited.get(caps) === "visiting") throw new Error("Dependency cycle");
+    if (visited.has(caps)) return;
+    visited.set(caps, "visiting");
+    for (const [key, minimum] of caps.read) {
+      const provider = providers.get(key);
+      const version = provider?.provide.get(key);
+      if (incompatible(providers.keys(), key, minimum, version))
+        throw new Error(`Incompatible service: ${key} requires ${minimum}`);
+      if (provider) visit(provider);
+    }
+    visited.set(caps, "visited");
+  };
+  for (const { caps } of plugins) visit(caps);
+}
 function withMigrations(plugin: Plugin, applied: AppliedMap, stopped: () => boolean): Plugin {
   let attempt: Promise<void> | undefined;
   const migrate = async (context: PluginContext): Promise<void> => {
-    const migrations = plugin.migrations ?? [];
-    const ids = migrations.map(({ id }) => id);
-    if (ids.some((id) => !id.trim()) || new Set(ids).size !== ids.length) throw new Error("Invalid migration IDs");
-    if (migrations.some(({ checksum }) => !checksum.trim())) throw new Error("Invalid migration checksum");
-    for (const migration of migrations) {
-      if (stopped()) return;
+    for (const migration of plugin.migrations ?? []) {
+      if (stopped()) break;
       await applyMigration(migration, context, applied);
     }
   };
@@ -58,8 +72,7 @@ export class Lifecycle {
     this.composition = new Composition(tracing);
   }
   start(plugins: readonly AdmittedPlugin[], applied: AppliedStore = new Map()): Promise<void> {
-    this.starting ??= this.load(plugins, applied);
-    return this.starting;
+    return (this.starting ??= this.load(plugins, applied));
   }
   private async load(plugins: readonly AdmittedPlugin[], applied: AppliedStore): Promise<void> {
     try {
@@ -76,7 +89,7 @@ export class Lifecycle {
       throw error;
     }
   }
-  has(name: string): boolean {
+  has(name: Capability): boolean {
     return this.composition.has(name);
   }
   get<T>(token: ServiceToken<T>): T {
@@ -91,8 +104,7 @@ export class Lifecycle {
   }
   stop(): Promise<void> {
     this.halt();
-    this.stopping ??= this.finish();
-    return this.stopping;
+    return (this.stopping ??= this.finish());
   }
   private async finish(): Promise<void> {
     await Promise.allSettled([this.starting]);

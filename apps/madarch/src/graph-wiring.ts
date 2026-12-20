@@ -37,8 +37,8 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres") {
   const store = isPg ? createPostgresGraphStorage() : createMemoryGraphStorage(seed);
   const gOps = createGraphOperations({ resolveScope, onAccessChange });
   const storageGrant = isPg
-    ? { "graph-storage-postgres": { read: ["storage.v1"], provide: ["graph.storage.v1"] } }
-    : { "graph-storage-memory": { read: [], provide: ["graph.storage.v1"] } };
+    ? { "graph-storage-postgres": { read: ["storage"], provide: ["graph.storage"] } }
+    : { "graph-storage-memory": { read: [], provide: ["graph.storage"] } };
   return {
     plugins: [store, createGraph(), gOps, ...entities.plugins, ...fill.plugins],
     providers: [
@@ -48,8 +48,8 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres") {
     ],
     grants: {
       ...storageGrant,
-      "system.graph": { read: ["graph.storage.v1"], provide: ["graph.v1"] },
-      "graph-operations": { read: ["graph.v1"], provide: [graphOperations.name] },
+      "system.graph": { read: ["graph.storage"], provide: ["graph"] },
+      "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
       ...entities.grants,
       ...fill.grants,
     },

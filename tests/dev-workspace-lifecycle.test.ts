@@ -35,7 +35,7 @@ async function setup() {
       createOperations({ host, providers: DEV_WORKSPACE_PRESET.providerBindings }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: ["graph.v1"] },
+      "memory-graph": { read: [], provide: ["graph"] },
       ...DEV_WORKSPACE_PRESET.grants,
       operations: {
         read: [entityTask.name, entityAdr.name, entityDiagram.name, entityComponent.name, devWorkspace.name],

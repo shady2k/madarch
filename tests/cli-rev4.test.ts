@@ -67,7 +67,7 @@ const FAIL_PRELOAD = `
   import { mock } from "bun:test";
   mock.module("@madarch/plugin-operations", () => ({
     createOperations: () => ({
-      manifest: { id: "operations", requires: [], provides: ["operations.v1"] },
+      manifest: { id: "operations", requires: [], provides: ["operations"] },
       setup: () => { throw new Error("MANDATORY_SETUP_BOOM"); },
     }),
   }));
@@ -76,7 +76,7 @@ const FAIL_PRELOAD = `
 const SAMPLE_PRELOAD = `
   import { mock } from "bun:test";
   import { createOperations as realCreate } from ${JSON.stringify(path.resolve("plugins/platform/operations/src/index.ts"))};
-  const token = { name: "sample.operations.v1" };
+  const token = { name: "sample.operations", version: "1.0.0" };
   const signal = new AbortController().signal;
   const host = {
     current: () => ({
@@ -146,7 +146,7 @@ const SAMPLE_PRELOAD = `
         grants: {
           ...opts.grants,
           sample: { provide: [token.name] },
-          operations: { read: [token.name], provide: ["operations.v1"] },
+          operations: { read: [token.name], provide: ["operations"] },
         },
       }),
   }));

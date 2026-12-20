@@ -5,7 +5,8 @@ import { resolveComposition, selectedPlugins, type WorkspaceCatalog } from "./co
 import { createWorkspaceStore, type WorkspaceRecord, type WorkspaceStore } from "./store.ts";
 
 export const workspaceOperations: ServiceToken<OperationProvider> = {
-  name: "operations.provider.workspace.v1",
+  name: "operations.provider.workspace",
+  version: "1.0.0",
 };
 
 interface WorkspaceOptions {

@@ -95,74 +95,36 @@ const ONBOARDING_PAGE: UiPageDefinition = {
   nodes: [{ componentId: "view.onboarding", instanceId: "onboarding-main" }],
 };
 
+const KIT_COMPONENTS = [
+  ["/ui/1.js", "ui.table", TableComponent],
+  ["/ui/2.js", "ui.card", CardComponent],
+  ["/ui/3.js", "ui.filter-bar", FilterBarComponent],
+  ["/ui/4.js", "ui.master-detail", MasterDetailComponent],
+  ["/ui/5.js", "ui.charts", ChartsComponent],
+  ["/ui/6.js", "ui.reading-content", ReadingContentComponent],
+  ["/ui/7.js", "ui.breadcrumb", BreadcrumbComponent],
+  ["/ui/8.js", "ui.file-card", FileCardComponent],
+  ["/ui/9.js", "ui.log-viewer", LogViewerComponent],
+  ["/ui/10.js", "nav.sidebar", SidebarNavigation, "navigation"],
+  ["/ui/11.js", "view.home", HomeView],
+  ["/ui/12.js", "view.onboarding", OnboardingView],
+  ["/ui/13.js", "view.collection", CollectionView],
+  ["/ui/14.js", "view.object", ObjectPageView],
+  ["/ui/15.js", "view.relations", RelationsView],
+] as const;
+
 const KIT_SLOTS = [
-  { slot: "page.v1", url: "/ui/0.js", pageId: "kit-demo", page: KIT_PAGE },
-  { slot: "page.v1", url: "/ui/0a.js", pageId: "home", page: HOME_PAGE },
-  { slot: "page.v1", url: "/ui/0b.js", pageId: "onboarding", page: ONBOARDING_PAGE },
-  { slot: "component.v1", url: "/ui/1.js", componentId: "ui.table", framework: "react", render: TableComponent },
-  { slot: "component.v1", url: "/ui/2.js", componentId: "ui.card", framework: "react", render: CardComponent },
-  {
-    slot: "component.v1",
-    url: "/ui/3.js",
-    componentId: "ui.filter-bar",
-    framework: "react",
-    render: FilterBarComponent,
-  },
-  {
-    slot: "component.v1",
-    url: "/ui/4.js",
-    componentId: "ui.master-detail",
-    framework: "react",
-    render: MasterDetailComponent,
-  },
-  { slot: "component.v1", url: "/ui/5.js", componentId: "ui.charts", framework: "react", render: ChartsComponent },
-  {
-    slot: "component.v1",
-    url: "/ui/6.js",
-    componentId: "ui.reading-content",
-    framework: "react",
-    render: ReadingContentComponent,
-  },
-  {
-    slot: "component.v1",
-    url: "/ui/7.js",
-    componentId: "ui.breadcrumb",
-    framework: "react",
-    render: BreadcrumbComponent,
-  },
-  { slot: "component.v1", url: "/ui/8.js", componentId: "ui.file-card", framework: "react", render: FileCardComponent },
-  {
-    slot: "component.v1",
-    url: "/ui/9.js",
-    componentId: "ui.log-viewer",
-    framework: "react",
-    render: LogViewerComponent,
-  },
-  {
-    slot: "component.v1",
-    url: "/ui/10.js",
-    componentId: "nav.sidebar",
-    region: "navigation",
-    framework: "react",
-    render: SidebarNavigation,
-  },
-  { slot: "component.v1", url: "/ui/11.js", componentId: "view.home", framework: "react", render: HomeView },
-  {
-    slot: "component.v1",
-    url: "/ui/12.js",
-    componentId: "view.onboarding",
-    framework: "react",
-    render: OnboardingView,
-  },
-  {
-    slot: "component.v1",
-    url: "/ui/13.js",
-    componentId: "view.collection",
-    framework: "react",
-    render: CollectionView,
-  },
-  { slot: "component.v1", url: "/ui/14.js", componentId: "view.object", framework: "react", render: ObjectPageView },
-  { slot: "component.v1", url: "/ui/15.js", componentId: "view.relations", framework: "react", render: RelationsView },
+  { slot: "page", url: "/ui/0.js", pageId: "kit-demo", page: KIT_PAGE },
+  { slot: "page", url: "/ui/0a.js", pageId: "home", page: HOME_PAGE },
+  { slot: "page", url: "/ui/0b.js", pageId: "onboarding", page: ONBOARDING_PAGE },
+  ...KIT_COMPONENTS.map(([url, componentId, render, region]) => ({
+    slot: "component" as const,
+    url,
+    componentId,
+    render,
+    framework: "react" as const,
+    ...(region ? { region } : {}),
+  })),
 ] as const;
 
 const SAMPLE_OPS = [
@@ -186,8 +148,8 @@ const mockInvoke = (op: string) =>
           : { items: [{ id: "1", title: "Item One" }] },
   );
 
-void test("renders composite UI Kit plugins and independent home/onboarding page.v1 cleanly", async () => {
-  const slots = loadSlots(KIT_SLOTS);
+void test("renders composite UI Kit plugins and independent home/onboarding page cleanly", async () => {
+  const slots = loadSlots(KIT_SLOTS.map((slot) => ({ ...slot, version: "1.0.0" })));
   const signal = new AbortController().signal;
   let pageEl: HTMLElement | undefined;
   let onboardEl: HTMLElement | undefined;

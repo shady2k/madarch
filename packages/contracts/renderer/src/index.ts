@@ -100,7 +100,7 @@ export interface RendererRegistry {
   render(input: RenderInput, signal?: AbortSignal): Promise<RenderOutput>;
 }
 
-export const renderer: ServiceToken<RendererRegistry> = { name: "renderer.v1" };
-export const mermaidRenderer: ServiceToken<Renderer> = { name: "renderer.mermaid.v1" };
-export const likec4Renderer: ServiceToken<Renderer> = { name: "renderer.likec4.v1" };
-export const archifyRenderer: ServiceToken<Renderer> = { name: "renderer.archify.v1" };
+export const renderer: ServiceToken<RendererRegistry> = { name: "renderer", version: "1.0.0" };
+export const mermaidRenderer: ServiceToken<Renderer> = { name: "renderer.mermaid", version: "1.0.0" };
+export const likec4Renderer: ServiceToken<Renderer> = { name: "renderer.likec4", version: "1.0.0" };
+export const archifyRenderer: ServiceToken<Renderer> = { name: "renderer.archify", version: "1.0.0" };

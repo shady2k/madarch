@@ -106,7 +106,7 @@ function makeEnv(bad: boolean, onTx?: (n: number) => void) {
       "graph-storage-memory": { read: [], provide: [graphStorage.name] },
       "system.graph": { read: [graphStorage.name], provide: [graph.name] },
       "system.entity.repository": { read: [graph.name], provide: [entityRepository.name] },
-      "platform.fill": { read: [operations.name, operationRegistry.name], provide: ["fill.v1"] },
+      "platform.fill": { read: [operations.name, operationRegistry.name], provide: ["fill"] },
       operations: { read: [entityRepository.name], provide: [operations.name, operationRegistry.name] },
     },
   });

@@ -66,9 +66,9 @@ async function setup(permissions: readonly string[] = DEV_WORKSPACE_PRESET.permi
       createOperations({ host, providers }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: ["graph.v1"] },
+      "memory-graph": { read: [], provide: ["graph"] },
       ...DEV_WORKSPACE_PRESET.grants,
-      "system.entity.service": { read: ["graph.v1"], provide: [entityService.name] },
+      "system.entity.service": { read: ["graph"], provide: [entityService.name] },
       operations: {
         read: providers.map(({ token }) => token.name),
         provide: [operations.name],
@@ -132,7 +132,7 @@ async function createComponentFixture(call: Caller, fields: ComponentFields) {
 
 async function runCrudCheck(call: Caller): Promise<void> {
   for (const [op, payload] of SAMPLE_CREATES) await call(op, payload);
-  await createComponentFixture(call, { title: "Operations", componentKind: "plugin", contracts: ["operations.v1"] });
+  await createComponentFixture(call, { title: "Operations", componentKind: "plugin", contracts: ["operations"] });
   const upd = await call<WriteResult<{ entity: TaskEntity }>>("task.update", {
     requestId: "r-u",
     id: "tsk-1",

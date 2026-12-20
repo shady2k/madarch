@@ -34,7 +34,7 @@ void test("postgres plugin declares exact manifest without optional dependencies
   assert.deepEqual(plugin.manifest, {
     id: "postgres",
     requires: [],
-    provides: ["storage.v1"],
+    provides: ["storage"],
   });
   assert.equal("optional" in plugin.manifest, false);
 });
@@ -50,7 +50,7 @@ void test("storage contract exposes typed driver-independent tx without unknown 
   assert.equal(typeof checkSame, "function");
 });
 
-void test("startup connection failure does not publish storage.v1 and leaves kernel clean", async () => {
+void test("startup connection failure does not publish storage and leaves kernel clean", async () => {
   const kernel = createKernel({
     plugins: [
       createPostgres({

@@ -8,9 +8,9 @@ type GraphSvc = { read(graphId: string): Promise<string> };
 type OpsSvc = { run(graphId: string): Promise<string> };
 type Rec = { message: string; fields: Readonly<Record<string, unknown>> };
 
-const storageTok: ServiceToken<StorageSvc> = { name: "storage.v1" };
-const graphTok: ServiceToken<GraphSvc> = { name: "graph.v1" };
-const opsTok: ServiceToken<OpsSvc> = { name: "operations.v1" };
+const storageTok: ServiceToken<StorageSvc> = { name: "storage", version: "1.0.0" };
+const graphTok: ServiceToken<GraphSvc> = { name: "graph", version: "1.0.0" };
+const opsTok: ServiceToken<OpsSvc> = { name: "operations", version: "1.0.0" };
 
 function maybeFreeze<T extends object>(value: T, frozen: boolean): T {
   return frozen ? Object.freeze(value) : value;
@@ -142,7 +142,7 @@ void test("auto-traces silent chain via saved ctx.get refs and isolates sync/asy
   assert.equal(result, "ops[graph(stored:g-1)]");
   for (let i = 0; i < 4; i++) await Promise.resolve();
   assert.equal(writeBeforeNotify, true);
-  assertSpanTree(seen, ["use:operations.v1", "operations.v1.run", "graph.v1.read", "storage.v1.load"]);
+  assertSpanTree(seen, ["use:operations", "operations.run", "graph.read", "storage.load"]);
   assert.equal(kernel.observability.metric("observability.subscriber_failure"), seen.length * 2);
   await kernel.stop();
 });
@@ -165,8 +165,8 @@ void test("records sync and async errors on wrapped services without altering th
   );
   const hasErr = (span: string) =>
     seen.some((r) => r.message === "span.end" && r.fields.span === span && r.fields.status === "error");
-  assert.equal(hasErr("storage.v1.ping"), true);
-  assert.equal(hasErr("graph.v1.read"), true);
+  assert.equal(hasErr("storage.ping"), true);
+  assert.equal(hasErr("graph.read"), true);
   const serialized = JSON.stringify(seen);
   assert.equal(serialized.includes("topsecret"), false);
   assert.equal(serialized.includes("verysecret"), false);
@@ -182,7 +182,7 @@ void test("auto-traces frozen services through saved ctx.get refs without skippi
   });
   const result = await kernel.use(opsTok, (ops) => ops.run("g-frozen"));
   assert.equal(result, "ops[graph(stored:g-frozen)]");
-  assertSpanTree(seen, ["use:operations.v1", "operations.v1.run", "graph.v1.read", "storage.v1.load"]);
+  assertSpanTree(seen, ["use:operations", "operations.run", "graph.read", "storage.load"]);
   await kernel.stop();
 });
 
@@ -214,7 +214,7 @@ function loggingPlugin(tok: ServiceToken<{ work(): Promise<string> }>): Plugin {
 }
 
 void test("ctx.log and ctx.withSpan attach traceId/spanId in setup, service calls, and migrations", async () => {
-  const tok: ServiceToken<{ work(): Promise<string> }> = { name: "svc.v1" };
+  const tok: ServiceToken<{ work(): Promise<string> }> = { name: "svc", version: "1.0.0" };
   const kernel = createKernel({ plugins: [loggingPlugin(tok)], grants: { worker: { provide: [tok.name] } } });
   await kernel.start();
   assert.equal(await kernel.use(tok, (s) => s.work()), "done");
@@ -226,7 +226,7 @@ void test("ctx.log and ctx.withSpan attach traceId/spanId in setup, service call
   assert.notEqual(migLog.fields.traceId, "none");
   const workLog = recs.find((r) => r.message === "work.log");
   const innerSpan = recs.find((r) => r.message === "span.start" && r.fields.span === "inner.step");
-  const svcSpan = recs.find((r) => r.message === "span.start" && r.fields.span === "svc.v1.work");
+  const svcSpan = recs.find((r) => r.message === "span.start" && r.fields.span === "svc.work");
   assert.ok(workLog && innerSpan && svcSpan);
   assert.equal(workLog.fields.traceId, svcSpan.fields.traceId);
   assert.equal(workLog.fields.spanId, innerSpan.fields.spanId);

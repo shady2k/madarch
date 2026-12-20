@@ -70,7 +70,7 @@ function makeRendererKernel(plugins: readonly Plugin[]) {
 const getRegistry = (kernel: ReturnType<typeof makeKernel>) => kernel.use(renderer, (reg) => reg);
 
 void test("mermaid plugin renders flowchart, ERD, and preserves source on syntax error", async () => {
-  assert.equal(renderer.name, "renderer.v1");
+  assert.equal(renderer.name, "renderer");
   const kernel = makeRendererKernel([createMermaid()]);
   await kernel.start();
   try {

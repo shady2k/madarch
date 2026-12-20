@@ -17,7 +17,7 @@ interface McpOptions {
   readonly serverVersion?: string;
 }
 
-export const mcp: ServiceToken<McpAdapter> = { name: "mcp.v1" };
+export const mcp: ServiceToken<McpAdapter> = { name: "mcp", version: "1.0.0" };
 
 const DEFAULT_SERVER_NAME = "madarch-mcp";
 const DEFAULT_SERVER_VERSION = "0.1.0";
@@ -65,7 +65,7 @@ export function createMcp(options: McpOptions = {}): Plugin {
     manifest: { id: "mcp", requires: [operations.name], provides: [mcp.name] },
     setup(ctx) {
       const ops = ctx.get(operations);
-      if (!ops) throw new Error("Missing operations.v1");
+      if (!ops) throw new Error("Missing operations");
       const lifecycle = new AbortController();
       ctx.effect(() => () => {
         lifecycle.abort(new Error("MCP adapter stopped"));

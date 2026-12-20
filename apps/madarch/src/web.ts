@@ -28,7 +28,7 @@ type Slot = { readonly name: string };
 function webGrants(slots: readonly Slot[]) {
   return {
     ...Object.fromEntries(slots.map(({ name }) => [name, { read: [], provide: [name] }])),
-    web: { read: ["operations.v1", ...slots.map(({ name }) => name)], provide: [] },
+    web: { read: ["operations", ...slots.map(({ name }) => name)], provide: [] },
   };
 }
 

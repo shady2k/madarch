@@ -24,7 +24,7 @@ export function buildCodeWiring(options: Options) {
     plugins: codeEntities.map(([, , create]) => create(options)),
     providers: codeEntities.map(([prefix, token]) => ({ prefix, token, owner: prefix })),
     grants: Object.fromEntries(
-      codeEntities.map(([prefix, token]) => [`system.entity.${prefix}`, { read: ["graph.v1"], provide: [token.name] }]),
+      codeEntities.map(([prefix, token]) => [`system.entity.${prefix}`, { read: ["graph"], provide: [token.name] }]),
     ),
   };
 }

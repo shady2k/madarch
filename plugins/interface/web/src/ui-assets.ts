@@ -26,7 +26,7 @@ function flattenModules(read: ModuleSource): UiModule[] {
     if (Array.isArray(item)) out.push(...(item as readonly UiModule[]));
     else out.push(item as UiModule);
   }
-  return out;
+  return out.filter(({ version }) => version === "1.0.0");
 }
 
 function addOnce(seen: Set<string>, key: string): boolean {
@@ -36,7 +36,7 @@ function addOnce(seen: Set<string>, key: string): boolean {
 }
 
 function componentContribution(
-  module: Extract<UiModule, { readonly slot: "component.v1" }>,
+  module: Extract<UiModule, { readonly slot: "component" }>,
   url: string,
   seen: Set<string>,
 ): UiContribution[] {
@@ -44,6 +44,7 @@ function componentContribution(
   return [
     {
       slot: module.slot,
+      version: module.version,
       url,
       componentId: module.componentId,
       ...(module.region ? { region: module.region } : {}),
@@ -53,7 +54,7 @@ function componentContribution(
 }
 
 function pageContribution(
-  module: Extract<UiModule, { readonly slot: "page.v1" }>,
+  module: Extract<UiModule, { readonly slot: "page" }>,
   url: string,
   seen: Set<string>,
 ): UiContribution[] {
@@ -61,6 +62,7 @@ function pageContribution(
   return [
     {
       slot: module.slot,
+      version: module.version,
       url,
       pageId: module.pageId,
       page: module.page,
@@ -70,14 +72,16 @@ function pageContribution(
 }
 
 function toContribution(module: UiModule, url: string, seen: Set<string>): UiContribution[] {
-  if (module.slot === "theme.v1") {
-    return addOnce(seen, "theme.v1") ? [{ slot: module.slot, url: "/web.css", themeId: module.themeId }] : [];
+  if (module.slot === "theme") {
+    return addOnce(seen, "theme")
+      ? [{ slot: module.slot, version: module.version, url: "/web.css", themeId: module.themeId }]
+      : [];
   }
-  if (module.slot === "renderer.v1") {
+  if (module.slot === "renderer") {
     const formats = module.formats.filter((format) => addOnce(seen, `format:${format}`));
-    return formats.length ? [{ slot: module.slot, url, formats }] : [];
+    return formats.length ? [{ slot: module.slot, version: module.version, url, formats }] : [];
   }
-  if (module.slot === "component.v1") return componentContribution(module, url, seen);
+  if (module.slot === "component") return componentContribution(module, url, seen);
   return pageContribution(module, url, seen);
 }
 
@@ -94,7 +98,7 @@ export function uiAssets(read: ModuleSource) {
     css: themeCss,
     async asset(path: string): Promise<Blob | undefined> {
       const found = entries().find(({ url }) => path === url)?.module;
-      if (!found || found.slot === "theme.v1") return undefined;
+      if (!found || found.slot === "theme") return undefined;
       if (!found.entry) return new Blob([EMPTY_PAGE_MODULE], { type: "text/javascript; charset=utf-8" });
       let built = cache.get(found.entry);
       if (!built) {

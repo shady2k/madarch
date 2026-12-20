@@ -10,7 +10,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   });
   return { promise, resolve };
 }
-const out = { name: "out" };
+const out = { name: "out", version: "1.0.0" };
 const pcGrants = { p: { provide: ["out"] }, c: { read: ["out"] } };
 function provider(value: string): Plugin {
   return {

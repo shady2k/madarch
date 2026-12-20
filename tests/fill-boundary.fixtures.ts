@@ -71,10 +71,10 @@ const negative = {
     const { write: apply } = read(token);
     apply();`,
     [
-      [4, "manifest cannot request graph.v1"],
-      [4, "manifest cannot request graph.v1"],
+      [4, "manifest cannot request graph"],
+      [4, "manifest cannot request graph"],
       [9, "direct graph method"],
-      [9, "graph.v1 access"],
+      [9, "graph access"],
     ],
   ],
   [`${repo}/unknown.ts`]: [
@@ -88,14 +88,14 @@ const negative = {
   ],
   "plugins/preset/demo/src/index.ts": ["function entityId(key: string) { return key; }", [[1, "owning entity plugin"]]],
   [`${repo}/computed.ts`]: [
-    `let text = "graph" + ".v1";
+    `let text = "graph" + "";
 const raw = { name: text };
-const { name: cap = "operations.v1" } = raw;
+const { name: cap = "operations" } = raw;
 export const plugin = { manifest: { requires: [cap] } };
 let kind = "no" + "de";
 export const fact = { kind };`,
     [
-      [4, "manifest cannot request graph.v1"],
+      [4, "manifest cannot request graph"],
       [6, "raw graph fact"],
     ],
   ],
@@ -133,7 +133,7 @@ const positive = {
     "export declare function createHash(algorithm: string): { update(data: string): { digest(format: string): string } };",
   [`${entity}/schema.ts`]: 'export const schema = { kind: "code.repository" } as const;',
   [`${entity}/index.ts`]: 'export { schema as repository } from "./schema.ts";',
-  [graph]: 'export const graph: { name: string } = { name: "graph.v1" }; export function write(): void {}',
+  [graph]: 'export const graph: { name: string } = { name: "graph" }; export function write(): void {}',
   [runtime]: "export const entityId = (key: string) => `node:${key}`;",
   [`${entity}/identity.ts`]: "export const entityId = (key: string) => `node:${key}`;",
   [`${repo}/positive.ts`]: `import { repository } from "../../../entity/repository/src/index.ts";
@@ -143,7 +143,7 @@ const positive = {
     const digest = sha256Hex("content");
     export const ref = \`sha256:\${digest}\`;
     export const detail = \`File input (\${digest})\`;`,
-  [`${platform}/positive.ts`]: `const operations = { name: "operations.v1" };
+  [`${platform}/positive.ts`]: `const operations = { name: "operations" };
     declare const ctx: { get(token: typeof operations): { invoke(): void } };
     export const plugin = { manifest: { requires: [operations.name] }, setup: () => ctx.get(operations).invoke() };`,
 };

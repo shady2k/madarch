@@ -87,10 +87,11 @@ export function createMermaid(): Plugin {
   };
 }
 
-export const mermaidUi: UiToken = { name: "ui.renderer.mermaid.v1" };
+export const mermaidUi: UiToken = { name: "ui.renderer.mermaid", version: "1.0.0" };
 export function createMermaidUi() {
   return uiPlugin(mermaidUi, {
-    slot: "renderer.v1",
+    slot: "renderer",
+    version: "1.0.0",
     entry: new URL("./browser.ts", import.meta.url).pathname,
     formats: ["mermaid"],
   });

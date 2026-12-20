@@ -78,7 +78,7 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
   return { kernel, store };
 }
 
-void test("operations.v1 separates app-scope from workspace-scope and keeps workspace fail-closed", async () => {
+void test("operations separates app-scope from workspace-scope and keeps workspace fail-closed", async () => {
   const dir = makeTempDir("madarch-ws-");
   const host = makeHost(["workspace.read", "workspace.write", "marketplace.read", "marketplace.write"]);
   const { kernel } = makeStartKernel(dir, path.resolve("plugins"), host);

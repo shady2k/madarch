@@ -55,8 +55,8 @@ export const HOME_PAGE: UiPageDefinition = {
   ],
 };
 
-const homePageUi: UiToken = { name: "page.home.v1" };
-const homePagePlugin = () => uiPlugin(homePageUi, { slot: "page.v1", pageId: "home", page: HOME_PAGE });
+const homePageUi: UiToken = { name: "page.home", version: "1.0.0" };
+const homePagePlugin = () => uiPlugin(homePageUi, { slot: "page", version: "1.0.0", pageId: "home", page: HOME_PAGE });
 
 const DATA_OPS: OperationProvider = {
   owner: "fixture",
@@ -118,17 +118,17 @@ export function createAltSearchPlugin() {
   return box;
 }\n`,
   );
-  const token: UiToken = { name: "ui.search.alt.v1" };
+  const token: UiToken = { name: "ui.search.alt", version: "1.0.0" };
   return {
     token,
-    plugin: uiPlugin(token, { slot: "component.v1", componentId: "ui.search", entry }),
+    plugin: uiPlugin(token, { slot: "component", version: "1.0.0", componentId: "ui.search", entry }),
     cleanup: () => {
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };
 }
 
-function buildOpsPlugin(providerToken: { readonly name: string }): Plugin {
+function buildOpsPlugin(providerToken: { readonly name: string; readonly version: string }): Plugin {
   return createOperations({
     host: {
       current: () => ({
@@ -146,7 +146,7 @@ function buildOpsPlugin(providerToken: { readonly name: string }): Plugin {
 }
 
 export function createUiServer(port: number, searchOverride?: { readonly token: UiToken; readonly plugin: Plugin }) {
-  const providerToken = { name: "fixture.provider" } as const;
+  const providerToken = { name: "fixture.provider", version: "1.0.0" } as const;
   const providerPlugin: Plugin = {
     manifest: { id: "fixture", requires: [], provides: [providerToken.name] },
     setup(ctx) {
@@ -169,8 +169,8 @@ export function createUiServer(port: number, searchOverride?: { readonly token: 
   const grants = {
     ...Object.fromEntries(tokens.map(({ name }) => [name, { read: [], provide: [name] }])),
     fixture: { read: [], provide: [providerToken.name] },
-    operations: { read: [providerToken.name], provide: ["operations.v1"] },
-    web: { read: ["operations.v1", ...tokens.map(({ name }) => name)], provide: [] },
+    operations: { read: [providerToken.name], provide: ["operations"] },
+    web: { read: ["operations", ...tokens.map(({ name }) => name)], provide: [] },
   };
   const runtime = createKernel({
     plugins: [providerPlugin, buildOpsPlugin(providerToken), ...entries.map(([, plugin]) => plugin), web],

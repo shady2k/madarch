@@ -3,7 +3,7 @@ import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildMarkdownBatch, type MarkdownKinds } from "./builder.ts";
 import { readMarkdownRepo } from "./files.ts";
 
-export const fillMarkdown: ServiceToken<FillProducer> = { name: "fill.producer.markdown.v1" };
+export const fillMarkdown: ServiceToken<FillProducer> = { name: "fill.producer.markdown", version: "1.0.0" };
 
 interface FillMarkdownOptions {
   readonly kinds: MarkdownKinds;

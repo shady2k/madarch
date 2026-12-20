@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { graph } from "../packages/contracts/graph/src/index.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { validateSchema, type EntitySchema } from "../packages/entity-runtime/src/schema.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -36,8 +37,8 @@ async function boot(taskPaging?: { maxPages?: number; pageSize?: number }) {
     ["file", entityFile, () => createEntityFile({ resolveScope })],
   ] as const;
   const grantEntries: Array<readonly [string, Grant]> = [
-    ["memory-graph", { read: [], provide: ["graph.v1"] }],
-    ...plugins.map(([p, token]) => [`system.entity.${p}`, { read: ["graph.v1"], provide: [token.name] }] as const),
+    ["memory-graph", { read: [], provide: [graph.name] }],
+    ...plugins.map(([p, token]) => [`system.entity.${p}`, { read: [graph.name], provide: [token.name] }] as const),
     ["operations", { read: plugins.map(([, token]) => token.name), provide: [operations.name] }],
   ];
   const kernel = createKernel({

@@ -5,7 +5,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 
-const token: ServiceToken<OperationProvider> = { name: "test.workspace-availability.v1" };
+const token: ServiceToken<OperationProvider> = { name: "test.workspace-availability", version: "1.0.0" };
 const names = ["demo.alpha", "demo.beta"];
 const provider: Plugin = {
   manifest: { id: "demo", requires: [], provides: [token.name] },

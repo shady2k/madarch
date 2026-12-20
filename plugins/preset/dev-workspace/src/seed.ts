@@ -10,7 +10,7 @@ const DEFAULT_TIMESTAMP = "2026-12-19T19:00:00.000Z";
 
 const ARCH_DIAGRAM = `flowchart LR
   Host["apps/madarch"] --> Kernel["packages/kernel"]
-  Kernel --> Ops["operations.v1"]
+  Kernel --> Ops["operations"]
   Cli["plugins/interface/cli"] --> Ops
   Mcp["plugins/interface/mcp"] --> Ops
   Web["plugins/interface/web"] --> Ops
@@ -19,7 +19,7 @@ const ARCH_DIAGRAM = `flowchart LR
   Diagram["plugins/entity/diagram"] --> Ops
   Comp["plugins/entity/component"] --> Ops
   Preset["plugins/preset/dev-workspace"] --> Ops
-  Task --> Graph["graph.v1"]
+  Task --> Graph["graph"]
   Adr --> Graph
   Diagram --> Graph
   Comp --> Graph
@@ -29,9 +29,9 @@ const ARCH_DIAGRAM = `flowchart LR
 const FLOW_DIAGRAM = `sequenceDiagram
   participant Agent
   participant Mcp as plugins/interface/mcp
-  participant Ops as operations.v1
+  participant Ops as operations
   participant Entity as plugins/entity/task
-  participant Graph as graph.v1
+  participant Graph as graph
   Agent->>Mcp: tools/call task.create
   Mcp->>Ops: invoke(name, args, signal)
   Ops->>Ops: check visibility and parse schema
@@ -60,10 +60,10 @@ const ADR_ROWS: readonly AdrTuple[] = [
   ],
   [
     "adr-0002",
-    "Single visibility predicate via operations.v1",
+    "Single visibility predicate via operations",
     "security",
     "CLI, MCP, and web surfaces must enforce identical authorization, validation, and revocation rules.",
-    "Expose registered actions solely through operations.v1 list, describe, and invoke.",
+    "Expose registered actions solely through operations list, describe, and invoke.",
     "Adapters stay thin and cannot bypass access checks or reach storage directly.",
   ],
   [
@@ -71,7 +71,7 @@ const ADR_ROWS: readonly AdrTuple[] = [
     "Driver-neutral graph with explicit apply outcomes",
     "graph",
     "Lost commit confirmations must never be confused with rollbacks or silently dropped.",
-    "Return explicit committed, rolled_back, or unknown outcomes from graph.v1 apply.",
+    "Return explicit committed, rolled_back, or unknown outcomes from graph apply.",
     "Callers handle ambiguous writes safely without tying graph rules to one storage engine.",
   ],
   [
@@ -102,14 +102,14 @@ function seedDiagrams(actor: string, ts: string): WorkspaceEntity[] {
       ...baseMeta("dgm-kernel-v2-architecture", "kernel-v2 Plugin Architecture", ["diagram", "mermaid"], actor, ts),
       entityType: "diagram",
       format: "mermaid",
-      description: "Layered boundary map connecting host, microkernel, operations.v1, entity plugins, and graph.v1.",
+      description: "Layered boundary map connecting host, microkernel, operations, entity plugins, and graph.",
       content: ARCH_DIAGRAM,
     },
     {
       ...baseMeta("dgm-mcp-operation-flow", "MCP to Graph Operation Flow", ["diagram", "mermaid"], actor, ts),
       entityType: "diagram",
       format: "mermaid",
-      description: "End-to-end call flow from an agent through plugins/interface/mcp and operations.v1 into graph.v1.",
+      description: "End-to-end call flow from an agent through plugins/interface/mcp and operations into graph.",
       content: FLOW_DIAGRAM,
     },
   ];
@@ -131,7 +131,7 @@ function seedTasks(actor: string, ts: string): WorkspaceEntity[] {
       status: "in_review",
       priority: "high",
       assignee: "dev-l1",
-      summary: "Expose operations.v1 list, describe, and invoke over standard MCP JSON-RPC 2.0.",
+      summary: "Expose operations list, describe, and invoke over standard MCP JSON-RPC 2.0.",
     },
     {
       ...baseMeta("tsk-web-stand", "Enable dogfooding workspace on stand :7823", ["task", "stand"], actor, ts),

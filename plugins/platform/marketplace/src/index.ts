@@ -11,7 +11,8 @@ import {
 } from "./catalog.ts";
 
 export const marketplaceOperations: ServiceToken<OperationProvider> = {
-  name: "operations.provider.marketplace.v1",
+  name: "operations.provider.marketplace",
+  version: "1.0.0",
 };
 
 interface MarketplaceOptions {

@@ -17,13 +17,13 @@ interface PresetProviderBinding {
   readonly prefix: string;
 }
 
-export const devWorkspace: ServiceToken<OperationProvider> = { name: "dev.workspace.v1" };
+export const devWorkspace: ServiceToken<OperationProvider> = { name: "dev.workspace", version: "1.0.0" };
 
 const ENTITY_PLUGIN_PRESET: readonly EntityPluginPresetEntry[] = Object.freeze([
   Object.freeze({
     id: "system.entity.task",
     entityType: "task",
-    tokenName: "entity.task.v1",
+    tokenName: "entity.task",
     owner: "task",
     prefix: "task",
     readPermission: "task.read",
@@ -32,7 +32,7 @@ const ENTITY_PLUGIN_PRESET: readonly EntityPluginPresetEntry[] = Object.freeze([
   Object.freeze({
     id: "system.entity.adr",
     entityType: "adr",
-    tokenName: "entity.adr.v1",
+    tokenName: "entity.adr",
     owner: "adr",
     prefix: "adr",
     readPermission: "adr.read",
@@ -41,7 +41,7 @@ const ENTITY_PLUGIN_PRESET: readonly EntityPluginPresetEntry[] = Object.freeze([
   Object.freeze({
     id: "system.entity.diagram",
     entityType: "diagram",
-    tokenName: "entity.diagram.v1",
+    tokenName: "entity.diagram",
     owner: "diagram",
     prefix: "diagram",
     readPermission: "diagram.read",
@@ -50,7 +50,7 @@ const ENTITY_PLUGIN_PRESET: readonly EntityPluginPresetEntry[] = Object.freeze([
   Object.freeze({
     id: "system.entity.component",
     entityType: "component",
-    tokenName: "entity.component.v1",
+    tokenName: "entity.component",
     owner: "component",
     prefix: "component",
     readPermission: "component.read",
@@ -60,7 +60,7 @@ const ENTITY_PLUGIN_PRESET: readonly EntityPluginPresetEntry[] = Object.freeze([
 
 const entityBindings: readonly PresetProviderBinding[] = ENTITY_PLUGIN_PRESET.map((entry) =>
   Object.freeze({
-    token: Object.freeze({ name: entry.tokenName }),
+    token: Object.freeze({ name: entry.tokenName, version: "1.0.0" }),
     owner: entry.owner,
     prefix: entry.prefix,
   }),
@@ -70,7 +70,7 @@ const readPermissions = Object.freeze([...ENTITY_PLUGIN_PRESET.map((e) => e.read
 const writePermissions = Object.freeze([...ENTITY_PLUGIN_PRESET.map((e) => e.writePermission), "dev.write"]);
 
 const entityGrants = Object.fromEntries(
-  ENTITY_PLUGIN_PRESET.map((e) => [e.id, Object.freeze({ read: ["graph.v1"], provide: [e.tokenName] })]),
+  ENTITY_PLUGIN_PRESET.map((e) => [e.id, Object.freeze({ read: ["graph"], provide: [e.tokenName] })]),
 );
 
 export const DEV_WORKSPACE_PRESET = Object.freeze({
@@ -85,6 +85,6 @@ export const DEV_WORKSPACE_PRESET = Object.freeze({
   permissions: Object.freeze([...readPermissions, ...writePermissions]),
   grants: Object.freeze({
     ...entityGrants,
-    "dev-workspace": Object.freeze({ read: ["graph.v1"], provide: [devWorkspace.name] }),
+    "dev-workspace": Object.freeze({ read: ["graph"], provide: [devWorkspace.name] }),
   }),
 });

@@ -3,7 +3,7 @@ import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildRepoBatch } from "./builder.ts";
 import type { RepoKinds, RepoRelations } from "./code.ts";
 import { readRepoMeta } from "./git.ts";
-export const fillRepo: ServiceToken<FillProducer> = { name: "fill.producer.repo.v1" };
+export const fillRepo: ServiceToken<FillProducer> = { name: "fill.producer.repo", version: "1.0.0" };
 interface FillRepoOptions {
   readonly kinds: RepoKinds;
   readonly relations: RepoRelations;

@@ -1,16 +1,18 @@
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 
-export const homeUi: UiToken = { name: "view.home.v1" };
+export const homeUi: UiToken = { name: "view.home", version: "1.0.0" };
 export function createHome() {
   return uiPlugin(homeUi, [
     {
-      slot: "component.v1",
+      slot: "component",
+      version: "1.0.0",
       componentId: "view.home",
       framework: "react",
       entry: new URL("./browser.tsx", import.meta.url).pathname,
     },
     {
-      slot: "page.v1",
+      slot: "page",
+      version: "1.0.0",
       pageId: "home",
       page: {
         id: "home",

@@ -48,10 +48,10 @@ async function setup() {
       }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: ["graph.v1"] },
-      "system.entity.task": { read: ["graph.v1"], provide: [entityTask.name] },
-      "system.entity.adr": { read: ["graph.v1"], provide: [entityAdr.name] },
-      "system.entity.diagram": { read: ["graph.v1"], provide: [entityDiagram.name] },
+      "memory-graph": { read: [], provide: ["graph"] },
+      "system.entity.task": { read: ["graph"], provide: [entityTask.name] },
+      "system.entity.adr": { read: ["graph"], provide: [entityAdr.name] },
+      "system.entity.diagram": { read: ["graph"], provide: [entityDiagram.name] },
       operations: { read: [entityTask.name, entityAdr.name, entityDiagram.name], provide: [operations.name] },
     },
   });

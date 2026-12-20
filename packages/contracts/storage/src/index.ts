@@ -27,4 +27,4 @@ export class MigrationChecksumMismatchError extends Error {
   }
 }
 
-export const storage: ServiceToken<Storage> = { name: "storage.v1" };
+export const storage: ServiceToken<Storage> = { name: "storage", version: "1.0.0" };

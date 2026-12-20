@@ -62,7 +62,7 @@ function checkJsxTag(tag: ts.JsxTagNameExpression, file: string, sf: ts.SourceFi
   const name = tag.text;
   const line = S.lineOf(sf, tag.getStart(sf));
   if (DRAWING_TAGS.has(name)) {
-    S.add(out, "ui-arch/drawing-element", file, line, `<${name}> forbidden in UI plugins; use renderer.v1`);
+    S.add(out, "ui-arch/drawing-element", file, line, `<${name}> forbidden in UI plugins; use renderer`);
     return;
   }
   const allowTable = file.startsWith("plugins/ui/table/");

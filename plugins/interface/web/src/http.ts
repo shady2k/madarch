@@ -142,7 +142,7 @@ async function uiAsset(ui: ReturnType<typeof uiAssets>, path: string): Promise<R
 }
 
 async function workspaceModule(ui: ReturnType<typeof uiAssets>): Promise<Response> {
-  const jsItems = ui.list().filter((item) => item.slot !== "theme.v1");
+  const jsItems = ui.list().filter((item) => item.slot !== "theme");
   const available = await Promise.all(
     jsItems.map(async (item) => ((await ui.asset(item.url).catch(() => undefined)) ? item : undefined)),
   );

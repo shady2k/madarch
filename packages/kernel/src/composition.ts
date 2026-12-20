@@ -1,6 +1,13 @@
 import { Context } from "@deepseek-ai/cordis";
 import type { PluginContext, ServiceToken, Disposable } from "@madarch/plugin-api";
-import { requireCapability, type AdmittedPlugin, type FrozenCaps } from "./capabilities.ts";
+import {
+  atLeast,
+  capability,
+  requireCapability,
+  type AdmittedPlugin,
+  type FrozenCaps,
+  type Capability,
+} from "./capabilities.ts";
 import type { Tracer } from "./tracing.ts";
 type Fiber = ReturnType<Context["plugin"]>;
 interface Entry {
@@ -23,16 +30,20 @@ function tracked(ctx: Context, setup: Parameters<PluginContext["effect"]>[0]): D
   });
   return () => (requested ??= Promise.resolve(dispose()).then(() => cleanup));
 }
+const serviceEntry = (ctx: Context, key: string) => ctx.get(key) as { version: string; value: unknown } | undefined;
+function read(ctx: Context, { key, version }: ReturnType<typeof capability>): unknown {
+  const entry = serviceEntry(ctx, key);
+  return entry && atLeast(entry.version, version) ? entry.value : undefined;
+}
 function contextFor(ctx: Context, caps: FrozenCaps, signal: AbortSignal, tracing: Tracer): PluginContext {
   return {
     get: <T>(token: ServiceToken<T>): T | undefined => {
-      requireCapability(caps, token.name, "read");
-      return ctx.get(token.name) as T | undefined;
+      return read(ctx, requireCapability(caps, token, "read")) as T | undefined;
     },
     provide: <T>(token: ServiceToken<T>, value: T): Disposable => {
-      requireCapability(caps, token.name, "provide");
-      const wrapped = tracing.wrapService(caps.id, token.name, value);
-      return tracked(ctx, () => ctx.provide(token.name, wrapped));
+      const { name, key, version } = requireCapability(caps, token, "provide");
+      const wrapped = tracing.wrapService(caps.id, name, value);
+      return tracked(ctx, () => ctx.provide(key, { version, value: wrapped }));
     },
     effect: (setup): Disposable => tracked(ctx, setup),
     log: tracing.loggerFor(caps.id),
@@ -88,7 +99,7 @@ export class Composition {
     });
     this.fibers.set(id, {
       fiber,
-      provides: [...caps.provide],
+      provides: [...caps.provide.keys()],
       abort: () => {
         controller.abort();
       },
@@ -110,11 +121,11 @@ export class Composition {
   private forget(id: string, operation: Promise<void>): void {
     if (this.operations.get(id) === operation) this.operations.delete(id);
   }
-  has(name: string): boolean {
-    return this.root.get(name) !== undefined;
+  has(name: Capability): boolean {
+    return read(this.root, capability(name)) !== undefined;
   }
   get<T>(token: ServiceToken<T>): T {
-    const value = this.root.get(token.name) as T | undefined;
+    const value = read(this.root, capability(token)) as T | undefined;
     if (value === undefined) throw new Error(`Missing service: ${token.name}`);
     return value;
   }
@@ -132,7 +143,8 @@ export class Composition {
       !this.operations.size &&
       this.fibers.size > 0 &&
       [...this.fibers.values()].every(
-        ({ active, provides }) => active && provides.every((name) => this.root.get(name) !== undefined),
+        ({ active, provides }) =>
+          active && provides.every((name) => serviceEntry(this.root, name)?.value !== undefined),
       )
     );
   }

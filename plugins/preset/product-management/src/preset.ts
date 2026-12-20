@@ -40,7 +40,10 @@ interface ProductSection {
   readonly entityType: ProductEntityType;
 }
 
-export const productManagement: ServiceToken<OperationProvider> = { name: "preset.product-management.v1" };
+export const productManagement: ServiceToken<OperationProvider> = {
+  name: "preset.product-management",
+  version: "1.0.0",
+};
 
 const ENTITY_SPECS: readonly (readonly [ProductEntityType, string])[] = [
   ["task", "Задачи"],
@@ -63,7 +66,7 @@ const ENTITIES: readonly ProductEntityEntry[] = Object.freeze(
     Object.freeze({
       id: `system.entity.${entityType}`,
       entityType,
-      tokenName: `entity.${entityType}.v1`,
+      tokenName: `entity.${entityType}`,
       owner: entityType,
       prefix: entityType,
       readPermission: `${entityType}.read`,
@@ -85,13 +88,17 @@ const sections: readonly ProductSection[] = Object.freeze(
 );
 
 const entityBindings: readonly PresetProviderBinding[] = ENTITIES.map((entry) =>
-  Object.freeze({ token: Object.freeze({ name: entry.tokenName }), owner: entry.owner, prefix: entry.prefix }),
+  Object.freeze({
+    token: Object.freeze({ name: entry.tokenName, version: "1.0.0" }),
+    owner: entry.owner,
+    prefix: entry.prefix,
+  }),
 );
 
 const readPermissions = Object.freeze([...ENTITIES.map((e) => e.readPermission), "template.read"]);
 const writePermissions = Object.freeze([...ENTITIES.map((e) => e.writePermission), "template.write"]);
 const entityGrants = Object.fromEntries(
-  ENTITIES.map((e) => [e.id, Object.freeze({ read: ["graph.v1"], provide: [e.tokenName] })]),
+  ENTITIES.map((e) => [e.id, Object.freeze({ read: ["graph"], provide: [e.tokenName] })]),
 );
 
 const TITLE = "Система управления продуктом";
@@ -118,6 +125,6 @@ export const PRODUCT_MANAGEMENT_PRESET = Object.freeze({
   permissions: Object.freeze([...readPermissions, ...writePermissions]),
   grants: Object.freeze({
     ...entityGrants,
-    "product-management": Object.freeze({ read: ["graph.v1"], provide: [productManagement.name] }),
+    "product-management": Object.freeze({ read: ["graph"], provide: [productManagement.name] }),
   }),
 });

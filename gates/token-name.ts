@@ -83,19 +83,19 @@ export class TokenNames {
     return type.isStringLiteral() ? type.value : undefined;
   }
 
-  private string(node: ts.Expression): string | undefined {
+  string(node: ts.Expression): string | undefined {
     return this.evaluate(node, (expression) => this.evaluatedString(expression));
   }
 
-  private object(node: ts.Expression): string | undefined {
+  object(node: ts.Expression, property = "name"): string | undefined {
     return this.evaluate(node, (expression) => {
-      if (ts.isObjectLiteralExpression(expression)) return this.members(expression.properties);
+      if (ts.isObjectLiteralExpression(expression)) return this.members(expression.properties, property);
       const initializer = this.dereference(expression);
-      return initializer && this.object(initializer);
+      return initializer && this.object(initializer, property);
     });
   }
 
-  private key(name: ts.PropertyName): string | undefined {
+  key(name: ts.PropertyName): string | undefined {
     if (ts.isComputedPropertyName(name)) return this.string(name.expression);
     return ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
   }
@@ -111,12 +111,12 @@ export class TokenNames {
     return undefined;
   }
 
-  members(members: readonly (ts.ObjectLiteralElementLike | ts.ClassElement)[]): string | undefined {
+  members(members: readonly (ts.ObjectLiteralElementLike | ts.ClassElement)[], property = "name"): string | undefined {
     for (const member of [...members].reverse()) {
       if (ts.isSpreadAssignment(member)) {
-        const name = this.object(member.expression);
+        const name = this.object(member.expression, property);
         if (name !== undefined) return name;
-      } else if (member.name && this.key(member.name) === "name") {
+      } else if (member.name && this.key(member.name) === property) {
         const value = this.memberValue(member);
         return value && this.string(value);
       }

@@ -34,7 +34,7 @@ async function setup(permissions: readonly string[] = DEV_WORKSPACE_PRESET.permi
       createMcp({ serverName: "madarch-test", serverVersion: "0.1.0" }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: ["graph.v1"] },
+      "memory-graph": { read: [], provide: ["graph"] },
       ...DEV_WORKSPACE_PRESET.grants,
       operations: {
         read: [entityTask.name, entityAdr.name, entityDiagram.name, entityComponent.name, devWorkspace.name],
@@ -125,7 +125,7 @@ void describe("plugins/interface/mcp", () => {
     }
   });
 
-  void it("delegates list, describe, invoke, and tools/call strictly through operations.v1", async () => {
+  void it("delegates list, describe, invoke, and tools/call strictly through operations", async () => {
     const { kernel, host, withMcp } = await setup();
     try {
       await checkDelegation(withMcp, host);

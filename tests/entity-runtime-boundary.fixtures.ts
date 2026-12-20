@@ -84,9 +84,9 @@ function checkPositive(root: string): void {
         throw new Error("Invalid relation endpoints");
       }
       const ok = from === schema.prefix && schema.relations.out.includes(type);
-      const token = \`entity.\${schema.prefix}.v1\`;
+      const token = \`entity.\${schema.prefix}\`;
       const pluginId = \`system.entity.\${schema.prefix}\`;
-      return { ok, token, pluginId, op: "relation.link", message: "Missing graph.v1" };
+      return { ok, token, pluginId, op: "relation.link", message: "Missing graph" };
     }`,
   );
   assert.deepEqual(checkEntityRuntimeBoundary(root), []);

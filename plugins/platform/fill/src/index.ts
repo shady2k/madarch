@@ -21,7 +21,7 @@ export function createFill(opts: Opts = {}): Plugin {
     manifest,
     setup(ctx) {
       const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
-      if (!ops || !reg) throw new Error("Missing operations.v1");
+      if (!ops || !reg) throw new Error("Missing operations");
       const ac = new AbortController();
       const ps = [...tokens.flatMap((t) => ctx.get(t) ?? []), ...extras];
       const svc = createFillService({ ops, producers: ps, lifecycle: ac.signal, now });

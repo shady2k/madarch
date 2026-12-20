@@ -152,4 +152,4 @@ export interface FillService {
   run(input: FillRunInput, signal: AbortSignal): Promise<FillRunReport>;
   status(graphId: string): FillStatus;
 }
-export const fill: ServiceToken<FillService> = { name: "fill.v1" };
+export const fill: ServiceToken<FillService> = { name: "fill", version: "1.0.0" };

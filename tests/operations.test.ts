@@ -14,8 +14,8 @@ import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 type Change = { readonly workspaceId?: string; readonly principalId?: string };
 type Binding = { readonly token: ServiceToken<OperationProvider>; readonly owner: string; readonly prefix: string };
 
-const echoToken: ServiceToken<OperationProvider> = { name: "echo.operations.v1" };
-const auxToken: ServiceToken<OperationProvider> = { name: "aux.operations.v1" };
+const echoToken: ServiceToken<OperationProvider> = { name: "echo.operations", version: "1.0.0" };
+const auxToken: ServiceToken<OperationProvider> = { name: "aux.operations", version: "1.0.0" };
 const echoBinding: Binding = { token: echoToken, owner: "echo-provider", prefix: "echo" };
 const auxBinding: Binding = { token: auxToken, owner: "aux-provider", prefix: "echo" };
 const noop: OperationSpec["handler"] = async () => Promise.resolve("ok");
@@ -112,8 +112,8 @@ void test("empty registry is ready without graph or db and exposes only client A
     assert.deepEqual(ops.list(), []);
     assert.equal(ops.describe("graph.read"), undefined);
     await assert.rejects(ops.invoke("graph.read", {}));
-    await assert.rejects(ops.invoke("graph.v1", {}));
-    await assert.rejects(ops.invoke("storage.v1", {}));
+    await assert.rejects(ops.invoke("graph", {}));
+    await assert.rejects(ops.invoke("storage", {}));
   });
   await kernel.stop();
 });

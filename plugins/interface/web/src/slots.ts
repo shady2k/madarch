@@ -13,10 +13,10 @@ import { renderNode, renderPage, type ComponentEntry, type ComposeEnv, type Page
 import { alert, element } from "./dom-host.ts";
 
 type BrowserContribution =
-  | (UiContribution & { readonly slot: "renderer.v1"; readonly render: UiSlots["renderer.v1"] })
-  | (UiContribution & { readonly slot: "component.v1"; readonly render: UiSlots["component.v1"] })
-  | (UiContribution & { readonly slot: "page.v1"; readonly render?: UiSlots["page.v1"] })
-  | (UiContribution & { readonly slot: "theme.v1"; readonly render?: UiSlots["theme.v1"] });
+  | (UiContribution & { readonly slot: "renderer"; readonly render: UiSlots["renderer"] })
+  | (UiContribution & { readonly slot: "component"; readonly render: UiSlots["component"] })
+  | (UiContribution & { readonly slot: "page"; readonly render?: UiSlots["page"] })
+  | (UiContribution & { readonly slot: "theme"; readonly render?: UiSlots["theme"] });
 
 interface RenderExtra {
   readonly route?: readonly string[];
@@ -26,7 +26,7 @@ interface RenderExtra {
 type Ops = readonly OperationDescriptor[];
 type Invoke = UiComponentContext["invoke"];
 
-function makeRenderBlock(renderers: ReadonlyMap<string, UiSlots["renderer.v1"]>): Renderer {
+function makeRenderBlock(renderers: ReadonlyMap<string, UiSlots["renderer"]>): Renderer {
   const dispatch: Renderer = (format, source) => {
     try {
       const render = renderers.get(format);
@@ -39,15 +39,15 @@ function makeRenderBlock(renderers: ReadonlyMap<string, UiSlots["renderer.v1"]>)
 }
 
 function addRenderer(
-  renderers: Map<string, UiSlots["renderer.v1"]>,
-  item: Extract<BrowserContribution, { slot: "renderer.v1" }>,
+  renderers: Map<string, UiSlots["renderer"]>,
+  item: Extract<BrowserContribution, { slot: "renderer" }>,
 ): void {
   for (const format of item.formats ?? []) {
     if (!renderers.has(format)) renderers.set(format, item.render);
   }
 }
 
-function addPage(pages: Map<string, PageEntry>, item: Extract<BrowserContribution, { slot: "page.v1" }>): void {
+function addPage(pages: Map<string, PageEntry>, item: Extract<BrowserContribution, { slot: "page" }>): void {
   if (!item.pageId || !item.page || pages.has(item.pageId)) return;
   pages.set(item.pageId, {
     page: item.page,
@@ -59,7 +59,7 @@ function addPage(pages: Map<string, PageEntry>, item: Extract<BrowserContributio
 function addComponent(
   components: Map<string, ComponentEntry>,
   regions: Map<UiComponentRegion, string[]>,
-  item: Extract<BrowserContribution, { slot: "component.v1" }>,
+  item: Extract<BrowserContribution, { slot: "component" }>,
 ): void {
   if (!item.componentId || components.has(item.componentId)) return;
   components.set(item.componentId, { render: item.render, framework: item.framework ?? "dom" });
@@ -121,14 +121,14 @@ function renderRegionNodes(
 }
 
 function collectRegistry(contributions: readonly BrowserContribution[]) {
-  const renderers = new Map<string, UiSlots["renderer.v1"]>();
+  const renderers = new Map<string, UiSlots["renderer"]>();
   const components = new Map<string, ComponentEntry>();
   const regions = new Map<UiComponentRegion, string[]>();
   const pages = new Map<string, PageEntry>();
   for (const item of contributions) {
-    if (item.slot === "renderer.v1") addRenderer(renderers, item);
-    else if (item.slot === "page.v1") addPage(pages, item);
-    else if (item.slot === "component.v1") addComponent(components, regions, item);
+    if (item.slot === "renderer") addRenderer(renderers, item);
+    else if (item.slot === "page") addPage(pages, item);
+    else if (item.slot === "component") addComponent(components, regions, item);
   }
   return { components, regions, pages, renderBlock: makeRenderBlock(renderers) };
 }

@@ -19,7 +19,7 @@ const grants = {
 };
 void test("migration waits for dependency, preserves order and shares start", async () => {
   const state: string[] = [];
-  const token = { name: "store" };
+  const token = { name: "store", version: "1.0.0" };
   const consumer: Plugin = {
     manifest: { id: "consumer", requires: ["store"], provides: [] },
     migrations: [
@@ -49,7 +49,7 @@ void test("migration waits for dependency, preserves order and shares start", as
 });
 
 void test("restoring a dependency reactivates without rerunning migrations", async () => {
-  const token = { name: "service" };
+  const token = { name: "service", version: "1.0.0" };
   let providerContext: PluginContext | undefined;
   let remove: Disposable | undefined;
   const counts = { migrations: 0, setups: 0 };

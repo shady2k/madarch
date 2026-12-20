@@ -30,12 +30,15 @@ async function assertPlatformEndpoints(base: string): Promise<void> {
   assert.match(runtime.headers.get("content-type") ?? "", /javascript/);
 }
 
-void test("web serves shared React platform runtime and replaceable theme.v1 CSS", async () => {
+const reactSlot = { slot: "component", version: "1.0.0", framework: "react" } as const;
+
+void test("web serves shared React platform runtime and replaceable theme CSS", async () => {
   const portA = 17911;
   const portB = 17912;
-  const altToken: UiToken = { name: "ui.theme-alt.v1" };
+  const altToken: UiToken = { name: "ui.theme-alt", version: "1.0.0" };
   const altTheme = uiPlugin(altToken, {
-    slot: "theme.v1",
+    slot: "theme",
+    version: "1.0.0",
     themeId: "alt-contrast",
     css: `:root { --bg-page: #101010; --madarch-alt-theme: "ok"; }`,
   });
@@ -72,13 +75,13 @@ async function assertExternalBundle(base: string, componentId: string): Promise<
   assert.ok(code.length < 2000);
 }
 
-void test("two independent React component.v1 plugins bundle with external PLATFORM_MODULES", async () => {
+void test("two independent React component plugins bundle with external PLATFORM_MODULES", async () => {
   const alphaSrc = `import { useState } from "react";\nimport { Button, Dialog, DialogContent, DialogTitle } from "@madarch/ui-primitives";\nexport default function Alpha() { const [n] = useState(0); return <Dialog><Button>{n}</Button><DialogContent><DialogTitle>A</DialogTitle></DialogContent></Dialog>; }\n`;
   const betaSrc = `import { useState } from "react";\nimport { Button, Tooltip, TooltipTrigger, TooltipContent } from "@madarch/ui-primitives";\nexport default function Beta() { const [n] = useState(0); return <Tooltip><TooltipTrigger asChild><Button>{n}</Button></TooltipTrigger><TooltipContent>B</TooltipContent></Tooltip>; }\n`;
   const alpha = writeTempPlugin("alpha", alphaSrc);
   const beta = writeTempPlugin("beta", betaSrc);
-  const tokenA: UiToken = { name: "ui.test-alpha.v1" };
-  const tokenB: UiToken = { name: "ui.test-beta.v1" };
+  const tokenA: UiToken = { name: "ui.test-alpha", version: "1.0.0" };
+  const tokenB: UiToken = { name: "ui.test-beta", version: "1.0.0" };
   const port = 17913;
   const server = startWebServer(
     port,
@@ -86,8 +89,16 @@ void test("two independent React component.v1 plugins bundle with external PLATF
     themeDefaultUi,
     [tokenA, tokenB],
     [
-      uiPlugin(tokenA, { slot: "component.v1", componentId: "ui.alpha", entry: alpha.file, framework: "react" }),
-      uiPlugin(tokenB, { slot: "component.v1", componentId: "ui.beta", entry: beta.file, framework: "react" }),
+      uiPlugin(tokenA, {
+        ...reactSlot,
+        componentId: "ui.alpha",
+        entry: alpha.file,
+      }),
+      uiPlugin(tokenB, {
+        ...reactSlot,
+        componentId: "ui.beta",
+        entry: beta.file,
+      }),
     ],
   );
   try {
@@ -105,7 +116,8 @@ void test("two independent React component.v1 plugins bundle with external PLATF
 async function mountReactDemoPage(): Promise<HTMLElement> {
   const slots = loadSlots([
     {
-      slot: "page.v1",
+      slot: "page",
+      version: "1.0.0",
       url: "/ui/0.js",
       pageId: "react-demo",
       page: {
@@ -116,8 +128,20 @@ async function mountReactDemoPage(): Promise<HTMLElement> {
         ],
       },
     },
-    { slot: "component.v1", url: "/ui/1.js", componentId: "ui.alpha", framework: "react", render: AlphaWidget },
-    { slot: "component.v1", url: "/ui/2.js", componentId: "ui.beta", framework: "react", render: BetaWidget },
+    {
+      ...reactSlot,
+      url: "/ui/1.js",
+      componentId: "ui.alpha",
+
+      render: AlphaWidget,
+    },
+    {
+      ...reactSlot,
+      url: "/ui/2.js",
+      componentId: "ui.beta",
+
+      render: BetaWidget,
+    },
   ]);
   let pageEl: HTMLElement | undefined;
   await SharedReact.act(async () => {
@@ -128,7 +152,7 @@ async function mountReactDemoPage(): Promise<HTMLElement> {
   return pageEl;
 }
 
-void test("two React component.v1 plugins share one React instance with working hooks and Radix portals", async () => {
+void test("two React component plugins share one React instance with working hooks and Radix portals", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   document.body.replaceChildren();
   const errors: unknown[] = [];

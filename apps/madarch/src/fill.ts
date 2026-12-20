@@ -69,8 +69,8 @@ export function buildFillWiring(disabledEnv?: string) {
     grants: {
       ...extractorGrants,
       "platform.fill": {
-        read: ["operations.v1", "operations.registry.v1", ...producerTokens.map((token) => token.name)],
-        provide: ["fill.v1"],
+        read: ["operations", "operations.registry", ...producerTokens.map((token) => token.name)],
+        provide: ["fill"],
       },
     },
     opReads: [] as string[],

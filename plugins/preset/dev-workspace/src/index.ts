@@ -45,7 +45,7 @@ export function createDevWorkspace(options: DevWorkspaceOptions): Plugin {
     manifest: { id: "dev-workspace", requires: [graph.name], provides: [devWorkspace.name] },
     setup(ctx) {
       const backend = ctx.get(graph);
-      if (!backend) throw new Error("Missing graph.v1");
+      if (!backend) throw new Error("Missing graph");
       const lifecycle = new AbortController();
       let stopped = false;
       ctx.effect(() => () => {

@@ -4,7 +4,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 
 type DynamicSvc = { run(): string; fail(): never; label: string };
-const dynTok: ServiceToken<DynamicSvc> = { name: "dyn.v1" };
+const dynTok: ServiceToken<DynamicSvc> = { name: "dyn", version: "1.0.0" };
 
 void test("wrapped service tracks replaced methods and preserves object transparency", async () => {
   const impl: DynamicSvc = {
@@ -30,9 +30,7 @@ void test("wrapped service tracks replaced methods and preserves object transpar
     kernel.use(dynTok, (s) => s.fail()),
     /secretpass/,
   );
-  const ends = kernel.observability
-    .records()
-    .filter((r) => r.message === "span.end" && r.fields.span === "dyn.v1.fail");
+  const ends = kernel.observability.records().filter((r) => r.message === "span.end" && r.fields.span === "dyn.fail");
   assert.equal(ends.length, 1);
   const end = ends[0];
   assert.ok(end);
@@ -41,7 +39,7 @@ void test("wrapped service tracks replaced methods and preserves object transpar
   assert.equal(JSON.stringify(end).includes("secretpass"), false);
   const runSpans = kernel.observability
     .records()
-    .filter((r) => r.message === "span.end" && r.fields.span === "dyn.v1.run");
+    .filter((r) => r.message === "span.end" && r.fields.span === "dyn.run");
   assert.equal(runSpans.length, 2);
   await kernel.stop();
 });
@@ -87,7 +85,7 @@ void test("observability isolates journal and subscribers from nested record mut
 
 void test("frozen service traces calls via own property descriptor", async () => {
   const frozen = Object.freeze({ run: () => "frozen-ok", label: "const" });
-  const tok: ServiceToken<typeof frozen> = { name: "frozen.v1" };
+  const tok: ServiceToken<typeof frozen> = { name: "frozen", version: "1.0.0" };
   const plugin: Plugin = {
     manifest: { id: "frz", requires: [], provides: [tok.name] },
     setup(ctx) {
@@ -104,9 +102,7 @@ void test("frozen service traces calls via own property descriptor", async () =>
     return (desc.value as () => string)();
   });
   assert.equal(result, "frozen-ok");
-  const ends = kernel.observability
-    .records()
-    .filter((r) => r.message === "span.end" && r.fields.span === "frozen.v1.run");
+  const ends = kernel.observability.records().filter((r) => r.message === "span.end" && r.fields.span === "frozen.run");
   assert.equal(ends.length, 1);
   assert.equal(ends[0]?.fields.status, "ok");
   await kernel.stop();
@@ -131,7 +127,7 @@ void test("error with throwing getters preserves original exception and emits sp
   const syncErr = makeHostileError();
   const asyncErr = makeHostileError();
   type HostileSvc = { syncFail(): never; asyncFail(): Promise<never> };
-  const tok: ServiceToken<HostileSvc> = { name: "hostile.v1" };
+  const tok: ServiceToken<HostileSvc> = { name: "hostile", version: "1.0.0" };
   const plugin: Plugin = {
     manifest: { id: "hst", requires: [], provides: [tok.name] },
     setup(ctx) {
@@ -155,7 +151,7 @@ void test("error with throwing getters preserves original exception and emits sp
   );
   const ends = kernel.observability
     .records()
-    .filter((r) => r.message === "span.end" && String(r.fields.span).startsWith("hostile.v1."));
+    .filter((r) => r.message === "span.end" && String(r.fields.span).startsWith("hostile."));
   assert.equal(ends.length, 2);
   for (const end of ends) {
     assert.equal(end.fields.status, "error");

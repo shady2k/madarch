@@ -41,6 +41,6 @@ async function drawDiagram(node: HTMLElement, source: string): Promise<void> {
   }
 }
 
-const render: UiSlots["renderer.v1"] = (_format, source) => diagram(source);
+const render: UiSlots["renderer"] = (_format, source) => diagram(source);
 
 export default render;

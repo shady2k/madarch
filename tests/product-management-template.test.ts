@@ -58,7 +58,7 @@ const PM_GRANTS = {
   ...PRODUCT_MANAGEMENT_PRESET.grants,
   operations: {
     read: PRODUCT_MANAGEMENT_PRESET.providerBindings.map(({ token }) => token.name),
-    provide: ["operations.v1"],
+    provide: ["operations"],
   },
 };
 export function createProductManagementRuntime(

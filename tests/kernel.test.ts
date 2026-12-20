@@ -21,7 +21,6 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   });
   return { promise, resolve };
 }
-
 void test("pending dependency does not report ready or start setup", async () => {
   let runs = 0;
   const waiting = plugin("waiting", () => {
@@ -34,7 +33,6 @@ void test("pending dependency does not report ready or start setup", async () =>
   await kernel.stop();
   assert.equal(runs, 0);
 });
-
 void test("composition rejects duplicate plugin IDs", async () => {
   const composition = new Composition(createTracing(observability()));
   const g = freezeGrants({ one: {} });
@@ -54,7 +52,7 @@ void test("effect registration fails during dependency unload", async () => {
   let context: PluginContext | undefined;
   let remove: Disposable | undefined;
   const provider = plugin("provider", (ctx) => {
-    remove = ctx.provide({ name: "service" }, true);
+    remove = ctx.provide({ name: "service", version: "1.0.0" }, true);
   });
   provider.manifest.provides = ["service"];
   const consumer = plugin("consumer", (ctx) => {
@@ -130,7 +128,7 @@ void test("startup error releases already registered effects", async () => {
   assert.equal(cleaned, 1);
 });
 void test("declared service token succeeds while undeclared or missing token is rejected", async () => {
-  const okTok = { name: "ok" };
+  const okTok = { name: "ok", version: "1.0.0" };
   let seen = 0;
   const prov = plugin("p", (ctx) => {
     ctx.provide(okTok, 42);
@@ -145,11 +143,14 @@ void test("declared service token succeeds while undeclared or missing token is 
   assert.equal(seen, 42);
   assert.equal(await good.use<number, number>(okTok, (v) => v), 42);
   await assert.rejects(
-    good.use({ name: "wrong" }, (v) => v),
+    good.use({ name: "wrong", version: "1.0.0" }, (v) => v),
     /Missing service: wrong/,
   );
   await good.stop();
-  const bad = createKernel({ plugins: [plugin("a", (ctx) => void ctx.get({ name: "wrong" }))], grants: { a: {} } });
+  const bad = createKernel({
+    plugins: [plugin("a", (ctx) => void ctx.get({ name: "wrong", version: "1.0.0" }))],
+    grants: { a: {} },
+  });
   await assert.rejects(bad.start(), /Undeclared read service: wrong/);
 });
 

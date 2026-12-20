@@ -33,7 +33,7 @@ function plugins(calls: string[]): Plugin[] {
   return [provider, consumer];
 }
 void test("recovery applies migrations that were blocked on an absent service", async () => {
-  const token = { name: "source" };
+  const token = { name: "source", version: "1.0.0" };
   const calls: string[] = [];
   const [provider, consumer] = plugins(calls);
   assert.ok(provider);

@@ -3,7 +3,7 @@ import path from "node:path";
 import { compile } from "tailwindcss";
 import type { UiModule } from "@madarch/contract-ui";
 
-type ThemeModule = Extract<UiModule, { readonly slot: "theme.v1" }>;
+type ThemeModule = Extract<UiModule, { readonly slot: "theme" }>;
 
 const FALLBACK_CSS = `:root { color-scheme: light dark; }\nbody { margin: 0; font-family: system-ui, sans-serif; }\n`;
 const CLASS_TOKEN_RE = /[A-Za-z0-9_:/[\]().%!-]+/g;
@@ -55,7 +55,7 @@ async function compileThemeCss(source: string, baseDir: string, candidateDirs: r
 }
 
 function activeTheme(modules: readonly (UiModule | undefined)[]): ThemeModule | undefined {
-  return modules.find((mod): mod is ThemeModule => mod?.slot === "theme.v1");
+  return modules.find((mod): mod is ThemeModule => mod?.slot === "theme");
 }
 
 function themeKey(theme: ThemeModule): string {

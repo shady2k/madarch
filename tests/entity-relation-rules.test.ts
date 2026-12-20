@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { graph } from "../packages/contracts/graph/src/index.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
@@ -48,8 +49,8 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
 
 function buildGrants(): Record<string, { read: readonly string[]; provide: readonly string[] }> {
   const entries: Array<readonly [string, { read: readonly string[]; provide: readonly string[] }]> = [
-    ["memory-graph", { read: [], provide: ["graph.v1"] }],
-    ...ENTITIES.map(([p, token]) => [`system.entity.${p}`, { read: ["graph.v1"], provide: [token.name] }] as const),
+    ["memory-graph", { read: [], provide: [graph.name] }],
+    ...ENTITIES.map(([p, token]) => [`system.entity.${p}`, { read: [graph.name], provide: [token.name] }] as const),
     ["operations", { read: ENTITIES.map(([, token]) => token.name), provide: [operations.name] }],
   ];
   return Object.fromEntries(entries);

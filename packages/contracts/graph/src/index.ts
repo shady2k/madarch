@@ -62,5 +62,5 @@ export interface Graph {
   /** An aborted read must not return an unfinished result. */
   read(scope: Scope, query: Query, signal: AbortSignal): Promise<Page>;
 }
-export const graphStorage: ServiceToken<GraphStorage> = { name: "graph.storage.v1" };
-export const graph: ServiceToken<Graph> = { name: "graph.v1" };
+export const graphStorage: ServiceToken<GraphStorage> = { name: "graph.storage", version: "1.0.0" };
+export const graph: ServiceToken<Graph> = { name: "graph", version: "1.0.0" };

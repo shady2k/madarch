@@ -12,7 +12,7 @@ import { createRelations, relationsUi } from "../plugins/view/relations/src/inde
 import { createMarkdown, markdownUi } from "../plugins/renderer/markdown/src/index.ts";
 import { createMermaidUi, mermaidUi } from "../plugins/renderer/mermaid/src/index.ts";
 
-const provider = { name: "sample.provider" } as const;
+const provider = { name: "sample.provider", version: "1.0.0" } as const;
 export const sample: OperationProvider = {
   owner: "sample",
   prefix: "sample",
@@ -90,8 +90,8 @@ export function createWebFixture(port: number, renderer = true) {
   const grants = {
     ...Object.fromEntries(tokens.map(({ name }) => [name, { read: [], provide: [name] }])),
     sample: { read: [], provide: [provider.name] },
-    operations: { read: [provider.name], provide: ["operations.v1"] },
-    web: { read: ["operations.v1", ...tokens.map(({ name }) => name)], provide: [] },
+    operations: { read: [provider.name], provide: ["operations"] },
+    web: { read: ["operations", ...tokens.map(({ name }) => name)], provide: [] },
   };
   function compose(enabled: boolean) {
     const contents = enabled ? sample.operations : sample.operations.filter(({ name }) => name !== "sample.list");

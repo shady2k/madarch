@@ -57,21 +57,34 @@ function makeSlots(
   searchFramework: "dom" | "react" = "react",
 ) {
   return loadSlots([
-    { slot: "page.v1", url: "/ui/0.js", pageId: "home", page: HOME_PAGE },
+    { slot: "page", version: "1.0.0", url: "/ui/0.js", pageId: "home", page: HOME_PAGE },
     {
-      slot: "component.v1",
+      ...reactSlot,
       url: "/ui/1.js",
       componentId: "ui.space-switcher",
-      framework: "react",
+
       render: spaceSwitcher,
     },
-    { slot: "component.v1", url: "/ui/2.js", componentId: "ui.search", framework: searchFramework, render: searchImpl },
-    { slot: "component.v1", url: "/ui/3.js", componentId: "ui.tabs", framework: "react", render: tabsComponent },
     {
-      slot: "component.v1",
+      slot: "component",
+      version: "1.0.0",
+      url: "/ui/2.js",
+      componentId: "ui.search",
+      framework: searchFramework,
+      render: searchImpl,
+    },
+    {
+      ...reactSlot,
+      url: "/ui/3.js",
+      componentId: "ui.tabs",
+
+      render: tabsComponent,
+    },
+    {
+      ...reactSlot,
       url: "/ui/4.js",
       componentId: "ui.provenance-badge",
-      framework: "react",
+
       render: provenanceBadge,
     },
   ]);
@@ -85,6 +98,8 @@ async function renderHome(slots: ReturnType<typeof loadSlots>): Promise<HTMLElem
   assert.ok(rendered);
   return rendered;
 }
+
+const reactSlot = { slot: "component", version: "1.0.0", framework: "react" } as const;
 
 void test("renders two instances of the same UI component with distinct bound data", async () => {
   const rendered = await renderHome(makeSlots());
@@ -173,7 +188,8 @@ void test("replacing ui.search changes rendered output and served bundle without
 void test("missing component and unauthorized data binding fail closed without breaking siblings", async () => {
   const slots = loadSlots([
     {
-      slot: "page.v1",
+      slot: "page",
+      version: "1.0.0",
       url: "/ui/0.js",
       pageId: "mixed",
       page: {
@@ -185,12 +201,18 @@ void test("missing component and unauthorized data binding fail closed without b
         ],
       },
     },
-    { slot: "component.v1", url: "/ui/1.js", componentId: "ui.search", framework: "react", render: searchComponent },
     {
-      slot: "component.v1",
+      ...reactSlot,
+      url: "/ui/1.js",
+      componentId: "ui.search",
+
+      render: searchComponent,
+    },
+    {
+      ...reactSlot,
       url: "/ui/2.js",
       componentId: "ui.provenance-badge",
-      framework: "react",
+
       render: provenanceBadge,
     },
   ]);

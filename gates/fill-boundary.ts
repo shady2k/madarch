@@ -36,7 +36,7 @@ function checkProperty(ctx: Context, node: ts.PropertyAssignment | ts.ShorthandP
   const value = ts.isPropertyAssignment(node) ? node.initializer : node.name;
   if (isRawFact(ctx.checker, name, value)) ctx.report(node, "raw graph fact; submit an entity operation");
   if ((name === "requires" || name === "optional") && refersToGraph(ctx.checker, value))
-    ctx.report(node, "manifest cannot request graph.v1");
+    ctx.report(node, "manifest cannot request graph");
   if (name === "produces") checkProduces(ctx, node, value);
   if (name === "entityKind") checkEntityKind(ctx, node, value);
 }
@@ -84,8 +84,8 @@ function refersToGraph(checker: ts.TypeChecker, node: ts.Node, visited = new Set
 
 function isGraphName(checker: ts.TypeChecker, node: ts.Node): boolean {
   return ts.isExpression(node)
-    ? knownStrings(checker, node).includes("graph.v1")
-    : literalStrings(checker.getTypeAtLocation(node)).includes("graph.v1");
+    ? knownStrings(checker, node).includes("graph")
+    : literalStrings(checker.getTypeAtLocation(node)).includes("graph");
 }
 
 function bindingGraphToken(checker: ts.TypeChecker, node: ts.Identifier): boolean {
@@ -103,8 +103,8 @@ function graphInSource(checker: ts.TypeChecker, node: ts.Node, visited: Set<ts.N
 function checkGraphUse(ctx: Context, node: ts.Node): void {
   if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) checkProperty(ctx, node);
   if (ts.isCallExpression(node) && node.arguments.some((arg) => refersToGraph(ctx.checker, arg)))
-    ctx.report(node, "graph.v1 access; use operations.v1");
-  if (isGraphMethod(ctx.checker, node)) ctx.report(node, "direct graph method access; use operations.v1");
+    ctx.report(node, "graph access; use operations");
+  if (isGraphMethod(ctx.checker, node)) ctx.report(node, "direct graph method access; use operations");
 }
 
 function isGraphMethod(checker: ts.TypeChecker, node: ts.Node): boolean {

@@ -64,16 +64,16 @@ void test("serves separately configured canonical slots and omits the disabled r
   assert.deepEqual(
     entries.map(({ slot, componentId, pageId }) => `${slot}:${componentId ?? pageId ?? ""}`),
     [
-      "component.v1:nav.sidebar",
-      "component.v1:view.collection",
-      "page.v1:collection",
-      "component.v1:view.object",
-      "page.v1:object",
-      "component.v1:view.relations",
-      "renderer.v1:",
+      "component:nav.sidebar",
+      "component:view.collection",
+      "page:collection",
+      "component:view.object",
+      "page:object",
+      "component:view.relations",
+      "renderer:",
     ],
   );
-  assert.deepEqual(entries.find(({ slot }) => slot === "renderer.v1")?.formats, ["markdown"]);
+  assert.deepEqual(entries.find(({ slot }) => slot === "renderer")?.formats, ["markdown"]);
   for (const { url } of entries) {
     const module = await request(url);
     assert.equal(module.status, 200);

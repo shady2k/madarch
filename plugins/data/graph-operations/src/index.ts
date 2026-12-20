@@ -5,7 +5,7 @@ import type { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { progressiveReads, snapshotOf } from "@madarch/graph-query";
 import { DEFAULT_KINDS, makeApplySchema, readSchema } from "./schemas.ts";
-export const graphOperations: ServiceToken<OperationProvider> = { name: "graph.operations.v1" };
+export const graphOperations: ServiceToken<OperationProvider> = { name: "graph.operations", version: "1.0.0" };
 interface GraphOperationsOptions {
   readonly resolveScope: (context: OperationContext) => Scope;
   readonly onAccessChange: (listener: (change?: CursorChange) => void) => () => void;
@@ -145,7 +145,7 @@ export function createGraphOperations(options: GraphOperationsOptions): Plugin {
     manifest: { id: "graph-operations", requires: [graph.name], provides: [graphOperations.name] },
     setup(ctx) {
       const backend = ctx.get(graph);
-      if (!backend) throw new Error("Missing graph.v1");
+      if (!backend) throw new Error("Missing graph");
       const { runtime, stop } = wireRuntime(backend, options, maxCursors);
       ctx.effect(() => stop);
       const reads = progressiveReads(async (context) => {

@@ -12,8 +12,8 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 
-const svcTok: ServiceToken<{ run(): Promise<string> }> = { name: "svc.v1" };
-const extraTok: ServiceToken<{ ok(): boolean }> = { name: "extra.v1" };
+const svcTok: ServiceToken<{ run(): Promise<string> }> = { name: "svc", version: "1.0.0" };
+const extraTok: ServiceToken<{ ok(): boolean }> = { name: "extra", version: "1.0.0" };
 
 void test("migration checksum mismatch on replace rejects before side effects and preserves active generation", async () => {
   let applied = 0;
@@ -146,7 +146,7 @@ void test("replace drains active calls before aborting old signal while stop abo
 void test("health.ready enforces required host services with exact reason and preserves empty start", async () => {
   const empty = createKernel({ requiredServices: [svcTok.name] });
   await empty.start();
-  assert.deepEqual(empty.health(), { live: true, ready: false, reason: "Missing required services: svc.v1" });
+  assert.deepEqual(empty.health(), { live: true, ready: false, reason: "Missing required services: svc" });
   await empty.stop();
   let dropSvc: Disposable | undefined;
   const p1: Plugin = {
@@ -164,14 +164,14 @@ void test("health.ready enforces required host services with exact reason and pr
   const grants = { p1: { provide: [svcTok.name] }, p2: { provide: [extraTok.name] } };
   const partial = createKernel({ plugins: [p1], grants, requiredServices: [svcTok.name, extraTok.name] });
   await partial.start();
-  assert.deepEqual(partial.health(), { live: true, ready: false, reason: "Missing required services: extra.v1" });
+  assert.deepEqual(partial.health(), { live: true, ready: false, reason: "Missing required services: extra" });
   await partial.stop();
   const full = createKernel({ plugins: [p1, p2], grants, requiredServices: [svcTok.name, extraTok.name] });
   await full.start();
   assert.deepEqual(full.health(), { live: true, ready: true });
   assert.ok(dropSvc);
   await dropSvc();
-  assert.deepEqual(full.health(), { live: true, ready: false, reason: "Missing required services: svc.v1" });
+  assert.deepEqual(full.health(), { live: true, ready: false, reason: "Missing required services: svc" });
   await full.stop();
 });
 

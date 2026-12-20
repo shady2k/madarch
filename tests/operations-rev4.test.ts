@@ -8,7 +8,7 @@ import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 
 type Change = { readonly workspaceId?: string; readonly principalId?: string };
 type Binding = { readonly token: ServiceToken<OperationProvider>; readonly owner: string; readonly prefix: string };
-const tok: ServiceToken<OperationProvider> = { name: "echo.operations.v1" };
+const tok: ServiceToken<OperationProvider> = { name: "echo.operations", version: "1.0.0" };
 const bind: Binding = { token: tok, owner: "echo-provider", prefix: "echo" };
 const deferred = () => {
   let resolve = () => {};

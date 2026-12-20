@@ -1,3 +1,4 @@
+import type { HostGrants } from "../packages/kernel/src/capabilities.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -11,8 +12,8 @@ import { cli, createCli, runCli } from "../plugins/interface/cli/src/index.ts";
 type AccessChange = { readonly workspaceId?: string; readonly principalId?: string };
 type Binding = { readonly token: ServiceToken<OperationProvider>; readonly owner: string; readonly prefix: string };
 
-const echoToken: ServiceToken<OperationProvider> = { name: "echo.operations.v1" };
-const reqToken: ServiceToken<OperationProvider> = { name: "missing.operations.v1" };
+const echoToken: ServiceToken<OperationProvider> = { name: "echo.operations", version: "1.0.0" };
+const reqToken: ServiceToken<OperationProvider> = { name: "missing.operations", version: "1.0.0" };
 
 function makeHost(perms: string[] = ["echo.read"]) {
   const state = { ws: "ws-1", user: "alice", rev: "1", perms, ctrl: new AbortController() };
@@ -58,7 +59,7 @@ function buildKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"
     if (!holder.kernel) throw new Error("Missing kernel");
     return holder.kernel;
   };
-  const grants: Record<string, { read?: string[]; provide?: string[] }> = {
+  const grants: Record<string, HostGrants[string]> = {
     operations: { read: bindings.map((b) => b.token.name), provide: [operations.name] },
     cli: { read: [operations.name], provide: [cli.name] },
   };
@@ -141,7 +142,7 @@ void test("diagnostics stay usable when a mandatory service is missing", async (
   await kernel.stop();
 });
 
-void test("CLI runs arbitrary provider strictly through operations.v1 and handles errors", async () => {
+void test("CLI runs arbitrary provider strictly through operations and handles errors", async () => {
   const h = makeHost(["echo.read"]);
   const kernel = buildKernel([echoPlugin()], h.host, [{ token: echoToken, owner: "echo", prefix: "echo" }]);
   await kernel.start();
@@ -165,15 +166,15 @@ void test("CLI runs arbitrary provider strictly through operations.v1 and handle
   assert.equal((await saved.run(["status"])).exitCode, 1);
 });
 
-void test("CLI has no direct graph.v1 or storage.v1 grant", async () => {
+void test("CLI has no direct graph or storage grant", async () => {
   const cliPlugin = createCli({
     health: () => ({ live: true, ready: true }),
     observability: createKernel().observability,
   });
   assert.deepEqual(cliPlugin.manifest, { id: "cli", requires: [operations.name], provides: [cli.name] });
   const cases: ReadonlyArray<readonly [string, RegExp]> = [
-    ["graph.v1", /Unauthorized read service: graph\.v1/],
-    ["storage.v1", /Unauthorized read service: storage\.v1/],
+    ["graph", /Unauthorized read service: graph/],
+    ["storage", /Unauthorized read service: storage/],
   ];
   for (const [service, expected] of cases) {
     const rogue: Plugin = { manifest: { id: "cli", requires: [service], provides: [cli.name] }, setup: () => {} };

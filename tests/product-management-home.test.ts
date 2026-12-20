@@ -44,8 +44,8 @@ async function fetchUiSlots(port: number, homeSlot?: readonly [UiToken, ReturnTy
     plugins: [createOperations({ host: emptyHost, providers: [] }), ...slots.map(([, p]) => p), web],
     grants: {
       ...Object.fromEntries(tokens.map(({ name }) => [name, { read: [], provide: [name] }])),
-      operations: { read: [], provide: ["operations.v1"] },
-      web: { read: ["operations.v1", ...tokens.map(({ name }) => name)], provide: [] },
+      operations: { read: [], provide: ["operations"] },
+      web: { read: ["operations", ...tokens.map(({ name }) => name)], provide: [] },
     },
   });
   holder.k = k;
@@ -93,7 +93,7 @@ async function renderPmViews(rt: ReturnType<typeof createProductManagementRuntim
   return { navEl, homeEl };
 }
 
-void test("home plugin renders via UI Kit, is replaceable as page.v1 without editing web, and nav hides Operations/Plugins", async () => {
+void test("home plugin renders via UI Kit, is replaceable as page without editing web, and nav hides Operations/Plugins", async () => {
   const rt = createProductManagementRuntime(createMemoryGraphStorage(), PRODUCT_MANAGEMENT_PRESET.permissions);
   await rt.kernel.start();
   try {
@@ -105,11 +105,12 @@ void test("home plugin renders via UI Kit, is replaceable as page.v1 without edi
   } finally {
     await rt.kernel.stop();
   }
-  const hasHome = (ui: UiContribution[]) => ui.some((c) => c.slot === "page.v1" && c.pageId === "home");
+  const hasHome = (ui: UiContribution[]) => ui.some((c) => c.slot === "page" && c.pageId === "home");
   assert.ok(hasHome(await fetchUiSlots(17841, [homeUi, createHome()])));
-  const customUi: UiToken = { name: "view.custom-home.v1" };
+  const customUi: UiToken = { name: "view.custom-home", version: "1.0.0" };
   const custom = uiPlugin(customUi, {
-    slot: "page.v1",
+    slot: "page",
+    version: "1.0.0",
     pageId: "home",
     page: { id: "home", nodes: [] },
   });

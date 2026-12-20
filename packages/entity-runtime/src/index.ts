@@ -13,12 +13,12 @@ interface Options {
 export function defineEntity(schema: EntitySchema, queries: Readonly<Record<string, EntityQuery>> = {}) {
   const def = validateSchema(structuredClone(schema));
   const { prefix, kind } = def;
-  const token: ServiceToken<OperationProvider> = { name: `entity.${prefix}.v1` };
+  const token: ServiceToken<OperationProvider> = { name: `entity.${prefix}`, version: "1.0.0" };
   const create = (o: Options): Plugin => ({
     manifest: { id: `system.entity.${prefix}`, requires: [graph.name], provides: [token.name] },
     setup(ctx) {
       const backend = ctx.get(graph);
-      if (!backend) throw new Error("Missing graph.v1");
+      if (!backend) throw new Error("Missing graph");
       const life = new AbortController();
       ctx.effect(() => () => {
         life.abort();

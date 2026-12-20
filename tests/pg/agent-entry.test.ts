@@ -16,7 +16,7 @@ function facts(deployed: boolean) {
   const nodes = [
     { id: "scenario", entityType: "use-case", title: "Создание задачи" },
     { id: "requirement", entityType: "requirement", title: "Create a task in the active workspace" },
-    { id: "adr", entityType: "adr", title: "Task writes use operations.v1" },
+    { id: "adr", entityType: "adr", title: "Task writes use operations" },
     { id: "owner", entityType: "person", title: "Alexander" },
     { id: "component", entityType: "component", title: "Task" },
     { id: "file", entityType: "file", title: PATH, key: PATH, evidence },

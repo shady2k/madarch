@@ -76,7 +76,7 @@ void test("watch survives a second manual recovery racing the first failure", as
   signals[2]?.resolve();
 });
 function migrationPlugins(entered: () => void, release: Promise<void>, restore: (f: () => void) => void): Plugin[] {
-  const token = { name: "source" };
+  const token = { name: "source", version: "1.0.0" };
   return [
     {
       manifest: { id: "provider", requires: [], provides: ["source"] },
@@ -126,7 +126,7 @@ void test("old and candidate generations share in-flight migration", async () =>
     {
       ...provider,
       setup(ctx) {
-        ctx.provide({ name: "source" }, true);
+        ctx.provide({ name: "source", version: "1.0.0" }, true);
       },
     },
     async () => {},

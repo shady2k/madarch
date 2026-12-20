@@ -43,7 +43,7 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = []): Plugin
     },
     async setup(ctx) {
       const ops = ctx.get(operations);
-      if (!ops) throw new Error("Missing operations.v1");
+      if (!ops) throw new Error("Missing operations");
       const assets = await (shellAssets ??= buildAssets().catch((error: unknown) => {
         shellAssets = undefined;
         throw error;

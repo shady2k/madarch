@@ -4,7 +4,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { Lifecycle } from "../packages/kernel/src/lifecycle.ts";
 
-const token = { name: "output" };
+const token = { name: "output", version: "1.0.0" };
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve = () => {};
   const promise = new Promise<void>((done) => {
@@ -16,7 +16,7 @@ function provider(version: number, setup?: Plugin["setup"]): Plugin {
   return {
     manifest: { id: "provider", requires: [], provides: ["source"] },
     setup: (ctx) => {
-      ctx.provide({ name: "source" }, version);
+      ctx.provide({ name: "source", version: "1.0.0" }, version);
       return setup?.(ctx);
     },
   };
@@ -25,7 +25,7 @@ function consumer(): Plugin {
   return {
     manifest: { id: "consumer", requires: ["source"], provides: ["output"] },
     setup(ctx) {
-      ctx.provide(token, ctx.get<number>({ name: "source" }));
+      ctx.provide(token, ctx.get<number>({ name: "source", version: "1.0.0" }));
     },
   };
 }
@@ -190,7 +190,7 @@ void test("stop during candidate startup skips later plugins and cleans effects"
   const second = consumer();
   second.setup = (ctx) => {
     setups++;
-    ctx.provide(token, ctx.get<number>({ name: "source" }));
+    ctx.provide(token, ctx.get<number>({ name: "source", version: "1.0.0" }));
   };
   const kernel = createKernel({ plugins: [provider(1), second], grants });
   await kernel.start();

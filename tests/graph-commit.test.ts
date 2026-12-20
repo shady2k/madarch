@@ -171,7 +171,7 @@ async function startStandalone(backend: Graph) {
   return k;
 }
 
-void test("graph-operations requires onAccessChange and runs without operations.v1", async () => {
+void test("graph-operations requires onAccessChange and runs without operations", async () => {
   assert.throws(() =>
     createGraphOperations({ resolveScope: scopeFromCtx } as unknown as Parameters<typeof createGraphOperations>[0]),
   );

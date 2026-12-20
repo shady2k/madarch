@@ -57,11 +57,11 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
       ...rendererGrants,
       operations: {
         read: [...g.opReads, ...start.opReads],
-        provide: allowRegistration ? ["operations.v1", "operations.registry.v1"] : ["operations.v1"],
+        provide: allowRegistration ? ["operations", "operations.registry"] : ["operations"],
       },
-      mcp: { read: ["operations.v1"], provide: [mcp.name] },
-      cli: { read: ["operations.v1"], provide: [cli.name] },
-      ...(pgUrl ? { postgres: { read: [], provide: ["storage.v1"] } } : {}),
+      mcp: { read: ["operations"], provide: [mcp.name] },
+      cli: { read: ["operations"], provide: [cli.name] },
+      ...(pgUrl ? { postgres: { read: [], provide: ["storage"] } } : {}),
     },
   });
   holder.kernel = kernel;

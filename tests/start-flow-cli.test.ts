@@ -20,14 +20,17 @@ async function waitForUrl(proc: ReturnType<typeof spawn>, url: string): Promise<
 async function verifyOnboarding(url: string): Promise<void> {
   const ui = (await (await fetch(`${url}/api/ui`)).json()) as {
     slot: string;
+    version: string;
     url: string;
     pageId?: string;
     componentId?: string;
   }[];
-  const onboarding = ui.find((item) => item.slot === "page.v1" && item.pageId === "onboarding");
-  assert.ok(onboarding && (await fetch(`${url}${onboarding.url}`)).status === 200);
-  const component = ui.find((item) => item.slot === "component.v1" && item.componentId === "view.onboarding");
-  assert.ok(component && (await fetch(`${url}${component.url}`)).status === 200);
+  const onboarding = ui.find((item) => item.slot === "page" && item.pageId === "onboarding");
+  assert.equal(onboarding?.version, "1.0.0");
+  assert.equal((await fetch(`${url}${onboarding.url}`)).status, 200);
+  const component = ui.find((item) => item.slot === "component" && item.componentId === "view.onboarding");
+  assert.equal(component?.version, "1.0.0");
+  assert.equal((await fetch(`${url}${component.url}`)).status, 200);
 }
 
 void test("apps/madarch declares bin.madarch, starts local server without serve, and exposes onboarding", async () => {

@@ -5,7 +5,7 @@ import { buildProvider } from "./ops.ts";
 import { ADR_TYPE_RULE } from "./spec.ts";
 export const adrKind = ADR_TYPE_RULE.kind;
 import type { EntityRuntime } from "./store.ts";
-export const entityAdr: ServiceToken<OperationProvider> = { name: "entity.adr.v1" };
+export const entityAdr: ServiceToken<OperationProvider> = { name: "entity.adr", version: "1.0.0" };
 interface EntityPluginOptions {
   readonly resolveScope: (context: OperationContext) => Scope;
   readonly maxPages?: number;
@@ -22,7 +22,7 @@ export function createEntityAdr(options: EntityPluginOptions): Plugin {
     manifest: { id: "system.entity.adr", requires: [graph.name], provides: [entityAdr.name] },
     setup(ctx) {
       const backend = ctx.get(graph);
-      if (!backend) throw new Error("Missing graph.v1");
+      if (!backend) throw new Error("Missing graph");
       const lifecycle = new AbortController();
       let stopped = false;
       ctx.effect(() => () => {

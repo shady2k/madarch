@@ -91,17 +91,17 @@ const PAIRS: readonly Pair[] = [
     name: "no-legacy-slot-contract",
     rule: "ui-arch/no-legacy-slot",
     passFiles: {
-      "packages/contracts/ui/src/index.ts": `export type UiSlot = "component.v1" | "page.v1" | "renderer.v1" | "theme.v1";\n`,
+      "packages/contracts/ui/src/index.ts": `export type UiSlot = "component" | "page" | "renderer" | "theme";\n`,
     },
     failFiles: {
-      "packages/contracts/ui/src/index.ts": `type LegacySlot = "home" | "onboarding";\nexport type UiSlot = LegacySlot | "page.v1";\n`,
+      "packages/contracts/ui/src/index.ts": `type LegacySlot = "home" | "onboarding";\nexport type UiSlot = LegacySlot | "page";\n`,
     },
   },
   {
     name: "no-legacy-slot-web",
     rule: "ui-arch/no-legacy-slot",
     passFiles: {
-      "plugins/interface/web/src/slots.ts": `export function ok(item: { slot: string }) { return item.slot === "page.v1"; }\n`,
+      "plugins/interface/web/src/slots.ts": `export function ok(item: { slot: string }) { return item.slot === "page"; }\n`,
     },
     failFiles: {
       "plugins/interface/web/src/slots.ts": `export function bad(item: { slot: string }) { return item.slot === "home"; }\n`,

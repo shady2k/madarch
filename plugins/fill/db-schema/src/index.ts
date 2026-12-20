@@ -3,7 +3,7 @@ import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildSchemaBatch, type DbSchemaKinds, type DbSchemaRelations } from "./builder.ts";
 import { readSchemaRepo } from "./files.ts";
 
-export const fillDbSchema: ServiceToken<FillProducer> = { name: "fill.producer.db-schema.v1" };
+export const fillDbSchema: ServiceToken<FillProducer> = { name: "fill.producer.db-schema", version: "1.0.0" };
 
 interface FillDbSchemaOptions {
   readonly kinds: DbSchemaKinds;

@@ -1,16 +1,18 @@
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 
-export const collectionUi: UiToken = { name: "view.collection.v1" };
+export const collectionUi: UiToken = { name: "view.collection", version: "1.0.0" };
 export function createCollection() {
   return uiPlugin(collectionUi, [
     {
-      slot: "component.v1",
+      slot: "component",
+      version: "1.0.0",
       componentId: "view.collection",
       framework: "react",
       entry: new URL("./browser.tsx", import.meta.url).pathname,
     },
     {
-      slot: "page.v1",
+      slot: "page",
+      version: "1.0.0",
       pageId: "collection",
       page: {
         id: "collection",
