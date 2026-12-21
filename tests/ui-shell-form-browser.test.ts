@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.ts";
+import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
 
 const LONG_MILESTONE =
   "Dogfooding madarch kernel-v2: verification milestone with an extremely long title that wraps inside menu";
@@ -28,7 +28,6 @@ interface FormMetrics {
   readonly triggers: readonly { left: number; right: number; text: string }[];
   readonly inputRight: number;
   readonly collectionBtn: { x: number; y: number };
-  readonly targetBtn: { x: number; y: number };
 }
 
 interface MenuMetrics {
@@ -80,23 +79,16 @@ async function measureForm(page: CdpPage, viewportWidth: number): Promise<FormMe
     const pt = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; };
     const triggers = btns.map((b) => { const r = b.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), text: (b.textContent || "").trim() }; });
     return {
-      fieldsetRight: Math.round(fs.getBoundingClientRect().right),
-      fieldsetScrollWidth: Math.round(fs.scrollWidth),
-      fieldsetClientWidth: Math.round(fs.clientWidth),
-      triggers,
-      inputRight: Math.round(fs.querySelector("input").getBoundingClientRect().right),
-      collectionBtn: pt(btns[2]),
-      targetBtn: pt(btns[3]),
+      fieldsetRight: Math.round(fs.getBoundingClientRect().right), fieldsetScrollWidth: Math.round(fs.scrollWidth),
+      fieldsetClientWidth: Math.round(fs.clientWidth), triggers,
+      inputRight: Math.round(fs.querySelector("input").getBoundingClientRect().right), collectionBtn: pt(btns[2]),
     };
   })()`);
-  assert.ok(
-    form.fieldsetRight <= viewportWidth,
-    `fieldset right ${String(form.fieldsetRight)} > ${String(viewportWidth)}`,
-  );
+  assert.ok(form.fieldsetRight <= viewportWidth, `fieldset right ${String(form.fieldsetRight)}`);
   assert.ok(form.fieldsetScrollWidth <= form.fieldsetClientWidth + 1, "fieldset overflows internally");
-  assert.ok(form.inputRight <= viewportWidth, `input right ${String(form.inputRight)} > ${String(viewportWidth)}`);
+  assert.ok(form.inputRight <= viewportWidth, `input right ${String(form.inputRight)}`);
   for (const t of form.triggers) {
-    assert.ok(t.left >= 0 && t.right <= viewportWidth, `trigger "${t.text}" exceeds viewport (${String(t.right)})`);
+    assert.ok(t.left >= 0 && t.right <= viewportWidth, `trigger "${t.text}" (${String(t.right)})`);
   }
   return form;
 }
@@ -116,12 +108,24 @@ async function selectMilestoneCollection(page: CdpPage, pt: { x: number; y: numb
   await page.waitFor(`!document.querySelector("[role='menu']")`);
 }
 
+async function openTargetMenu(page: CdpPage): Promise<void> {
+  await page.waitFor(`!(document.querySelectorAll("fieldset button[aria-haspopup='menu']")[3]?.disabled ?? true)`);
+  const pt = await page.evalJs<{ x: number; y: number }>(`(() => {
+    const btn = document.querySelectorAll("fieldset button[aria-haspopup='menu']")[3];
+    btn.scrollIntoView({ block: "center" });
+    const r = btn.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  })()`);
+  await page.clickPoint(pt.x, pt.y);
+  await page.waitFor(
+    `[...document.querySelectorAll("[role='menu'] [role='menuitemradio']")].some((el) => (el.textContent || "").includes("verification milestone"))`,
+  );
+}
+
 async function measureOpenTargetMenu(page: CdpPage, viewportWidth: number): Promise<void> {
   const form = await measureForm(page, viewportWidth);
   await selectMilestoneCollection(page, form.collectionBtn);
-  await page.waitFor(`!(document.querySelectorAll("fieldset button[aria-haspopup='menu']")[3]?.disabled ?? true)`);
-  await page.clickPoint(form.targetBtn.x, form.targetBtn.y);
-  await page.waitFor(`Boolean(document.querySelector("[role='menu'] [role='menuitemradio']"))`);
+  await openTargetMenu(page);
   const menu = await page.evalJs<MenuMetrics>(`(() => {
     const m = document.querySelector("[role='menu']");
     const mr = m.getBoundingClientRect();
@@ -140,18 +144,12 @@ async function measureOpenTargetMenu(page: CdpPage, viewportWidth: number): Prom
     };
   })()`);
   assert.ok(menu.foundLongItem, "expected long milestone option inside opened target ChoiceMenu");
-  assert.ok(
-    menu.menuLeft >= 0 && menu.menuRight <= viewportWidth,
-    `menu right ${String(menu.menuRight)} > ${String(viewportWidth)}`,
-  );
+  assert.ok(menu.menuLeft >= 0 && menu.menuRight <= viewportWidth, `menu right ${String(menu.menuRight)}`);
   assert.ok(menu.menuWidth <= viewportWidth - 16, `menu width ${String(menu.menuWidth)} exceeds 100vw - 2rem`);
   assert.ok(menu.longItemRight <= menu.menuRight + 1, "long menu item extends past menu box");
   assert.ok(menu.longItemScrollWidth <= menu.longItemClientWidth + 2, "long menu item overflows horizontally");
   if (viewportWidth <= 400) {
-    assert.ok(
-      menu.longItemHeight > 32,
-      `expected long menu item to wrap on 390px, got ${String(menu.longItemHeight)}px`,
-    );
+    assert.ok(menu.longItemHeight > 32, `expected long menu item to wrap, got ${String(menu.longItemHeight)}px`);
   }
 }
 
@@ -166,7 +164,7 @@ async function seedEntities(server: Awaited<ReturnType<typeof startMemoryWebServ
   const tRes = await server.invoke("task.create", {
     requestId: "ui-tk-1",
     id: "tsk-ui-1",
-    title: "Mobile layout verification task",
+    title: "Mobile task",
     status: "todo",
   });
   const pickId = (res: Record<string, unknown>): string => {
@@ -187,10 +185,7 @@ async function assertMobileViewport(page: CdpPage, url: string, ids: { milestone
   assert.equal(home.workspacePadRight, "0px");
   assert.ok(home.h1Left <= 30, `expected single mobile padding (h1Left<=30), got ${String(home.h1Left)}`);
   assert.equal(home.dividerDisplay, "none");
-  assert.ok(
-    home.switcherWidth >= 96 && home.switcherRight <= 390,
-    `switcher squeezed: ${String(home.switcherWidth)}px`,
-  );
+  assert.ok(home.switcherWidth >= 96 && home.switcherRight <= 390, `switcher ${String(home.switcherWidth)}px`);
   assert.ok(home.switcherLabelWidth >= 60, `switcher label unreadable: ${String(home.switcherLabelWidth)}px`);
   await openRoute(page, url, `#collection/milestone.list/${ids.milestoneId}`, MS_SEL);
   assert.equal((await measurePage(page)).h1FontSize, "21px");

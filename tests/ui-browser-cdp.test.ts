@@ -1,8 +1,11 @@
+import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
+import { test } from "node:test";
 
 const CHROME_CANDIDATES = ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
 
@@ -219,3 +222,13 @@ export async function launchCdpPage(): Promise<CdpPage> {
   await send("Runtime.enable");
   return buildCdpPage(send, () => stopProcess(proc));
 }
+
+void test("createPipeRpc frames null-delimited CDP messages without a browser binary", async () => {
+  const [writer, reader] = [new PassThrough(), new PassThrough()];
+  const rpc = createPipeRpc(writer, reader);
+  const req = rpc("Runtime.evaluate", { expression: "1+1" }, "s1");
+  const sent = JSON.parse(String(writer.read()).replace(/\0$/, "")) as { id: number; sessionId?: string };
+  assert.equal(sent.sessionId, "s1");
+  reader.write(`${JSON.stringify({ id: sent.id, result: { ok: true } })}\0`);
+  assert.deepEqual(await req, { ok: true });
+});
