@@ -1,26 +1,13 @@
 import { localization } from "@madarch/contract-i18n";
-import { useState, useSyncExternalStore, type ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
+import { useSyncExternalStore, type ReactElement } from "react";
+import { colorTheme, type UiButtonProps, type UiColorTheme, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-const THEME_KEY = "madarch.color-theme";
 const emptySubscribe = () => () => {};
 const defaultLanguage = () => "en";
+const defaultTheme = (): UiColorTheme => "light";
 const ROW_CLS =
   "grid grid-cols-[115px_1fr] items-center gap-1.5 border-b border-[var(--border-subtle)] py-4 min-[901px]:grid-cols-[minmax(128px,34%)_1fr] min-[901px]:gap-4";
-
-function readInitialTheme(): "light" | "dark" {
-  if (typeof document === "undefined") return "light";
-  const pinned = document.documentElement.dataset.theme;
-  if (pinned === "light" || pinned === "dark") return pinned;
-  const prefersDark = typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  return prefersDark ? "dark" : "light";
-}
-
-function applyTheme(next: "light" | "dark"): void {
-  if (typeof document !== "undefined") document.documentElement.dataset.theme = next;
-  if (typeof localStorage !== "undefined") localStorage.setItem(THEME_KEY, next);
-}
 
 function choiceLabel(code: string): string {
   if (code === "ru") return t("lang-ru");
@@ -74,12 +61,10 @@ function ChoiceRow({
 export function PersonalSettings({ context }: { readonly context: UiComponentContext }): ReactElement {
   const runtime = localization();
   const language = useSyncExternalStore(runtime?.subscribe ?? emptySubscribe, runtime?.language ?? defaultLanguage);
-  const [theme, setTheme] = useState<"light" | "dark">(readInitialTheme);
+  const theme = useSyncExternalStore(colorTheme.subscribe, colorTheme.read, defaultTheme);
   const langs = runtime?.languages() ?? ["ru", "en"];
   const pickTheme = (code: string) => {
-    const next = code === "dark" ? "dark" : "light";
-    applyTheme(next);
-    setTheme(next);
+    colorTheme.set(code === "dark" ? "dark" : "light");
   };
   return (
     <div role="tabpanel" className="pref-personal mt-5 max-w-[630px]">

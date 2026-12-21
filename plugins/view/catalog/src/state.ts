@@ -3,6 +3,8 @@ import type { UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { groupAreas, loadCatalogEntries, matchesQuery, type CatalogEntry } from "./model.ts";
 
+const DESKTOP_MEDIA = "(min-width: 901px)";
+
 export function useCatalogData(context: UiComponentContext) {
   const [entries, setEntries] = useState<readonly CatalogEntry[]>();
   useEffect(() => {
@@ -21,6 +23,19 @@ function defaultSelection(entries: readonly CatalogEntry[]): string {
   return entries.find((item) => item.prefix === "glossary-term")?.listOp ?? entries[0]?.listOp ?? "";
 }
 
+function isDesktopViewport(): boolean {
+  return (
+    typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(DESKTOP_MEDIA).matches
+  );
+}
+
+function initialCatalogState(entries: readonly CatalogEntry[]) {
+  const selectedOp = defaultSelection(entries);
+  const areaId = isDesktopViewport() ? (entries.find((item) => item.listOp === selectedOp)?.areaId ?? "") : "";
+  const expanded: ReadonlySet<string> = areaId ? new Set([areaId]) : new Set();
+  return { areaId, expanded, selectedOp };
+}
+
 function toggleSet(prev: ReadonlySet<string>, id: string): Set<string> {
   const next = new Set(prev);
   if (next.has(id)) next.delete(id);
@@ -37,11 +52,12 @@ function deriveCatalog(entries: readonly CatalogEntry[], query: string, areaId: 
 }
 
 export function useCatalogState(entries: readonly CatalogEntry[]) {
+  const [initial] = useState(() => initialCatalogState(entries));
   const [query, setQuery] = useState("");
-  const [areaId, setAreaId] = useState("");
+  const [areaId, setAreaId] = useState(initial.areaId);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const [selectedOp, setSelectedOp] = useState(() => defaultSelection(entries));
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(initial.expanded);
+  const [selectedOp, setSelectedOp] = useState(initial.selectedOp);
   const [detailOpen, setDetailOpen] = useState(false);
   const derived = useMemo(
     () => deriveCatalog(entries, query, areaId, selectedOp),
@@ -53,7 +69,9 @@ export function useCatalogState(entries: readonly CatalogEntry[]) {
   const pickArea = (next: string) => {
     setAreaId(next);
     setMenuOpen(false);
-    setSelectedOp((next ? derived.queryMatches.find((i) => i.areaId === next) : derived.queryMatches[0])?.listOp ?? "");
+    const nextEntry = next ? derived.queryMatches.find((i) => i.areaId === next) : derived.queryMatches[0];
+    setSelectedOp(nextEntry?.listOp ?? "");
+    if (!next && nextEntry && isDesktopViewport()) setExpanded((prev) => new Set([...prev, nextEntry.areaId]));
   };
   return {
     query,

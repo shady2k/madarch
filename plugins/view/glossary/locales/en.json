@@ -27,6 +27,7 @@
   "identifier": "Key",
   "incoming": "Incoming",
   "loading": "Loading glossary…",
+  "loading-relations": "Loading relations…",
   "name": "Term",
   "no-fields": "No field schema available.",
   "no-relations": "No relations yet.",

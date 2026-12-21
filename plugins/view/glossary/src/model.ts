@@ -11,7 +11,6 @@ export interface GlossaryTerm {
   readonly context?: string;
   readonly ambiguous?: string;
 }
-
 export interface GlossaryRelation {
   readonly id: string;
   readonly relationType: string;
@@ -19,22 +18,23 @@ export interface GlossaryRelation {
   readonly label: string;
   readonly direction: "out" | "in";
 }
-
 export interface GlossarySchema {
   readonly fields: readonly (readonly [string, string])[];
   readonly relations: readonly string[];
+}
+export interface GlossaryPage {
+  readonly terms: readonly GlossaryTerm[];
+  readonly total: number;
 }
 
 const optText = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const strItems = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((i): i is string => typeof i === "string") : [];
 const parseSynonyms = (v: unknown): readonly string[] => strItems(v).filter((item) => item.trim().length > 0);
-
-function optionalTermFields(row: Record<string, unknown>) {
-  const ctx = optText(row.context);
-  const amb = optText(row.ambiguous);
+const optionalTermFields = (row: Record<string, unknown>) => {
+  const [ctx, amb] = [optText(row.context), optText(row.ambiguous)];
   return { ...(ctx ? { context: ctx } : {}), ...(amb ? { ambiguous: amb } : {}) };
-}
+};
 
 function parseTerm(raw: unknown): GlossaryTerm | undefined {
   const row = record(raw);
@@ -51,19 +51,47 @@ function parseTerm(raw: unknown): GlossaryTerm | undefined {
   };
 }
 
-export async function loadGlossary(context: UiComponentContext): Promise<readonly GlossaryTerm[] | null> {
-  if (!context.operations.some(({ name }) => name === "glossary-term.list")) return null;
-  const res = await context.invoke("glossary-term.list", { limit: 500, offset: 0 }, context.signal).catch(() => null);
-  const items: unknown = record(res)?.items ?? res;
+const makePage = (terms: readonly GlossaryTerm[], total: number | undefined): GlossaryPage => ({
+  terms,
+  total: total ?? terms.length,
+});
+const hasMore = (count: number, offset: number, total: number | undefined): boolean =>
+  count > 0 && total !== undefined && offset < total;
+
+async function readGlossaryPage(context: UiComponentContext, offset: number) {
+  const res = await context.invoke("glossary-term.list", { limit: 500, offset }, context.signal).catch(() => null);
+  const rec = record(res);
+  const items: unknown = rec?.items ?? res;
   if (!Array.isArray(items)) return null;
-  return items.map(parseTerm).filter((item): item is GlossaryTerm => item !== undefined);
+  return {
+    count: items.length,
+    terms: items.map(parseTerm).filter((item): item is GlossaryTerm => item !== undefined),
+    ...(typeof rec?.total === "number" ? { total: rec.total } : {}),
+  };
+}
+
+export async function loadGlossary(context: UiComponentContext): Promise<GlossaryPage | null> {
+  if (!context.operations.some(({ name }) => name === "glossary-term.list")) return null;
+  const terms: GlossaryTerm[] = [];
+  let offset = 0;
+  let total: number | undefined;
+  while (offset <= 100000) {
+    const page = await readGlossaryPage(context, offset);
+    if (!page) return offset === 0 ? null : makePage(terms, total);
+    terms.push(...page.terms);
+    offset += page.count;
+    total = page.total ?? total;
+    if (!hasMore(page.count, offset, total)) break;
+  }
+  return makePage(terms, total);
 }
 
 function parseSchemaFields(raw: Record<string, unknown>): readonly (readonly [string, string])[] {
   const rules = record(raw.fieldRules) ?? {};
   const list = strItems(raw.fields);
-  const names = list.length ? list : Object.keys(rules);
-  return names.map((name) => [name, optText(record(rules[name])?.type) ?? "text"] as const);
+  return (list.length ? list : Object.keys(rules)).map(
+    (name) => [name, optText(record(rules[name])?.type) ?? "text"] as const,
+  );
 }
 
 export async function loadGlossarySchema(context: UiComponentContext): Promise<GlossarySchema | null> {
@@ -71,17 +99,14 @@ export async function loadGlossarySchema(context: UiComponentContext): Promise<G
   const raw = record(await context.invoke("glossary-term.schema", {}, context.signal).catch(() => null));
   if (!raw) return null;
   const rel = record(raw.relations) ?? {};
-  const relations = [...new Set([...strItems(rel.out), ...strItems(rel.in)])];
-  return { fields: parseSchemaFields(raw), relations };
+  return { fields: parseSchemaFields(raw), relations: [...new Set([...strItems(rel.out), ...strItems(rel.in)])] };
 }
 
-function relationTarget(row: Record<string, unknown>, direction: "out" | "in"): string | undefined {
-  return optText(direction === "out" ? row.toId : row.fromId) ?? optText(row.targetId);
-}
-
+const targetOf = (row: Record<string, unknown>, dir: "out" | "in") =>
+  optText(dir === "out" ? row.toId : row.fromId) ?? optText(row.targetId);
 function toRelation(item: unknown, idx: number, direction: "out" | "in"): GlossaryRelation | undefined {
   const row = record(item);
-  const targetId = row ? relationTarget(row, direction) : undefined;
+  const targetId = row ? targetOf(row, direction) : undefined;
   if (!row || !targetId) return undefined;
   return {
     id: optText(row.id) ?? `${direction}-${String(idx)}`,
@@ -91,20 +116,18 @@ function toRelation(item: unknown, idx: number, direction: "out" | "in"): Glossa
     direction,
   };
 }
-
-function parseEdgeList(raw: unknown, direction: "out" | "in"): readonly GlossaryRelation[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.map((item, idx) => toRelation(item, idx, direction)).filter((r): r is GlossaryRelation => Boolean(r));
-}
+const parseEdges = (raw: unknown, dir: "out" | "in"): readonly GlossaryRelation[] =>
+  Array.isArray(raw)
+    ? raw.map((item, idx) => toRelation(item, idx, dir)).filter((r): r is GlossaryRelation => Boolean(r))
+    : [];
 
 export async function loadTermRelations(context: UiComponentContext, id: string): Promise<readonly GlossaryRelation[]> {
   if (!context.operations.some(({ name }) => name === "glossary-term.get")) return [];
   const res = record(await context.invoke("glossary-term.get", { id }, context.signal).catch(() => null));
-  return res ? [...parseEdgeList(res.outgoing, "out"), ...parseEdgeList(res.incoming, "in")] : [];
+  return res ? [...parseEdges(res.outgoing, "out"), ...parseEdges(res.incoming, "in")] : [];
 }
 
 export const statusLabel = (s: string): string => (s === "deprecated" ? t("status-deprecated") : t("status-active"));
-
 export function matchesTerm(term: GlossaryTerm, rawQuery: string, statusFilter: string): boolean {
   if (statusFilter && term.status !== statusFilter) return false;
   const q = rawQuery.trim().toLocaleLowerCase();

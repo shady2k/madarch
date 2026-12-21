@@ -1,23 +1,21 @@
 import { t } from "./messages.ts";
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext, UiIconProps, UiSearchProps } from "@madarch/contract-ui";
+import {
+  colorTheme,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiIconProps,
+  type UiSearchProps,
+} from "@madarch/contract-ui";
 import type { ResolvedShellLabels } from "./labels.ts";
 
-const THEME_KEY = "madarch.color-theme";
-
-function toggleColorTheme(): void {
-  const root = document.documentElement;
-  const dark =
-    root.dataset.theme === "dark" || (!root.dataset.theme && window.matchMedia("(prefers-color-scheme: dark)").matches);
-  const next = dark ? "light" : "dark";
-  root.dataset.theme = next;
-  localStorage.setItem(THEME_KEY, next);
+function toggleTheme(): void {
+  colorTheme.toggle();
 }
 
 function useSavedTheme(): void {
   useEffect(() => {
-    const theme = localStorage.getItem(THEME_KEY);
-    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+    colorTheme.sync();
   }, []);
 }
 
@@ -53,7 +51,7 @@ export function ToolbarActions({
         title={labels.switchTheme}
         aria-label={labels.switchTheme}
         data-testid="theme-toggle"
-        onClick={toggleColorTheme}
+        onClick={toggleTheme}
       >
         <Icon name="sun-moon" size={16} />
       </Button>
