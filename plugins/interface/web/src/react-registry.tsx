@@ -1,5 +1,6 @@
 import { t } from "./messages.ts";
 import {
+  Component,
   createContext,
   createElement,
   useCallback,
@@ -7,6 +8,7 @@ import {
   useSyncExternalStore,
   type ComponentType,
   type ReactElement,
+  type ReactNode,
 } from "react";
 import type {
   UiComponentContext,
@@ -17,11 +19,8 @@ import type {
   UiReactComponentProps,
 } from "@madarch/contract-ui";
 
-export interface ComponentEntry {
-  readonly render: UiComponentRender | UiReactComponent;
-  readonly framework: UiFramework;
-}
-
+type ReactRenderFn = (a: UiReactComponentProps) => ReactNode;
+export type ComponentEntry = { readonly render: UiComponentRender | UiReactComponent; readonly framework: UiFramework };
 export interface ComponentRegistry {
   readonly get: (componentId: string) => ComponentEntry | undefined;
   readonly set: (componentId: string, entry: ComponentEntry) => void;
@@ -30,33 +29,28 @@ export interface ComponentRegistry {
 }
 
 export const UiRuntimeContext = createContext<UiComponentContext | undefined>(undefined);
-
 const noopSubscribe = () => () => {};
 
 export function createComponentRegistry(components: Map<string, ComponentEntry>): ComponentRegistry {
   const listeners = new Map<string, Set<() => void>>();
   const versions = new Map<string, number>();
   return {
-    get: (componentId) => components.get(componentId),
-    set: (componentId, entry) => {
-      components.set(componentId, entry);
-      versions.set(componentId, (versions.get(componentId) ?? 0) + 1);
-      const set = listeners.get(componentId);
-      if (set) for (const listener of set) listener();
+    get: (id) => components.get(id),
+    set: (id, entry) => {
+      components.set(id, entry);
+      versions.set(id, (versions.get(id) ?? 0) + 1);
+      for (const listener of listeners.get(id) ?? []) listener();
     },
-    subscribe: (componentId, listener) => {
-      let set = listeners.get(componentId);
-      if (!set) {
-        set = new Set();
-        listeners.set(componentId, set);
-      }
+    subscribe: (id, listener) => {
+      const set = listeners.get(id) ?? new Set();
+      listeners.set(id, set);
       set.add(listener);
       return () => {
         set.delete(listener);
-        if (set.size === 0) listeners.delete(componentId);
+        if (set.size === 0) listeners.delete(id);
       };
     },
-    version: (componentId) => versions.get(componentId) ?? 0,
+    version: (id) => versions.get(id) ?? 0,
   };
 }
 
@@ -67,18 +61,28 @@ function UnavailableComponent({ componentId }: { readonly componentId: string })
     </span>
   );
 }
-
-function stripFallback(rawProps: Record<string, unknown>): Record<string, unknown> {
-  if (!("fallback" in rawProps)) return rawProps;
-  return Object.fromEntries(Object.entries(rawProps).filter(([key]) => key !== "fallback"));
-}
-
-function renderFallback(componentId: string, fallback: unknown): ReactElement {
-  return typeof fallback === "function" ? (
-    (fallback as () => ReactElement)()
-  ) : (
-    <UnavailableComponent componentId={componentId} />
-  );
+const stripFallback = (raw: Record<string, unknown>): Record<string, unknown> =>
+  "fallback" in raw ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== "fallback")) : raw;
+const renderFallback = (id: string, fallback: unknown): ReactElement =>
+  typeof fallback === "function" ? (fallback as () => ReactElement)() : <UnavailableComponent componentId={id} />;
+type BProps = { readonly version: number; readonly id: string; readonly inner: (key: number) => ReactNode };
+type BState = { readonly key: number; readonly retried: number; readonly failed: number };
+class HotReloadBoundary extends Component<BProps, BState> {
+  override state: BState = { key: 0, retried: -1, failed: -1 };
+  static getDerivedStateFromError(): null {
+    return null;
+  }
+  override componentDidCatch(): void {
+    const v = this.props.version;
+    this.setState((p) => (p.retried !== v ? { key: p.key + 1, retried: v, failed: -1 } : { ...p, failed: v }));
+  }
+  override render(): ReactNode {
+    return this.state.failed === this.props.version ? (
+      <UnavailableComponent componentId={this.props.id} />
+    ) : (
+      this.props.inner(this.state.key)
+    );
+  }
 }
 
 function makeAdapter(
@@ -86,27 +90,33 @@ function makeAdapter(
   components: ReadonlyMap<string, ComponentEntry>,
   registry?: ComponentRegistry,
 ): ComponentType<Record<string, unknown>> {
+  const Inner = (p: { readonly fn: ReactRenderFn; readonly args: UiReactComponentProps }): ReactElement =>
+    p.fn(p.args) as ReactElement;
   const Adapter = (rawProps: Record<string, unknown>): ReactElement => {
     const parent = useContext(UiRuntimeContext);
     const subscribe = useCallback(
-      (listener: () => void) => (registry ? registry.subscribe(componentId, listener) : noopSubscribe()),
+      (l: () => void) => (registry ? registry.subscribe(componentId, l) : noopSubscribe()),
       [],
     );
     const getSnapshot = useCallback(() => (registry ? registry.get(componentId) : components.get(componentId)), []);
     const entry = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
     if (!parent) return <UnavailableComponent componentId={componentId} />;
     if (!entry || entry.framework !== "react") return renderFallback(componentId, rawProps.fallback);
-    const componentProps = stripFallback(rawProps);
-    const childContext: UiComponentContext = {
+    const props = stripFallback(rawProps);
+    const context: UiComponentContext = {
       ...parent,
       componentId,
       instanceId: `${parent.instanceId}:${componentId}`,
-      props: componentProps,
+      props,
     };
-    const Component = entry.render as ComponentType<UiReactComponentProps>;
+    const fn = entry.render as ReactRenderFn;
     return (
-      <UiRuntimeContext.Provider value={childContext}>
-        {createElement(Component, { context: childContext, props: componentProps })}
+      <UiRuntimeContext.Provider value={context}>
+        <HotReloadBoundary
+          version={registry ? registry.version(componentId) : 0}
+          id={componentId}
+          inner={(key) => createElement(Inner, { key, fn, args: { context, props } })}
+        />
       </UiRuntimeContext.Provider>
     );
   };
@@ -120,11 +130,8 @@ export function createComponentLookup(
 ): UiComponentContext["component"] {
   const adapters = new Map<string, ComponentType<Record<string, unknown>>>();
   return <P = Readonly<Record<string, unknown>>,>(componentId: string): UiComponentType<P> => {
-    let adapter = adapters.get(componentId);
-    if (!adapter) {
-      adapter = makeAdapter(componentId, components, registry);
-      adapters.set(componentId, adapter);
-    }
+    const adapter = adapters.get(componentId) ?? makeAdapter(componentId, components, registry);
+    adapters.set(componentId, adapter);
     return adapter as unknown as UiComponentType<P>;
   };
 }

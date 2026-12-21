@@ -33,7 +33,7 @@ type Invoke = UiComponentContext["invoke"];
 type EnvFn = (o: Ops, i: Invoke, s: AbortSignal, e?: RenderExtra) => ComposeEnv;
 
 const toPage = (item: Extract<BrowserContribution, { slot: "page" }>): PageEntry | undefined =>
-  item.pageId && item.page
+  item.pageId && item.page && (item.render === undefined || typeof item.render === "function")
     ? {
         pageId: item.pageId,
         page: item.page,

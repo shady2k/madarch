@@ -21,12 +21,17 @@ const themeSlot = (css: string, version = "1.0.0"): UiSlotValue => ({
 function writeModuleFiles(dir: string) {
   const files = {
     shell: path.join(dir, "shell.ts"),
+    helper: path.join(dir, "helper.ts"),
     compA: path.join(dir, "comp-a.ts"),
     compB: path.join(dir, "comp-b.ts"),
     compA2: path.join(dir, "comp-a-v2.ts"),
   };
   fs.writeFileSync(files.shell, "export const ok = true;\n");
-  fs.writeFileSync(files.compA, 'export default () => "<div class=\\"text-sm\\">COMP_A_V1</div>";\n');
+  fs.writeFileSync(files.helper, 'export const label = "HELPER_V1";\n');
+  fs.writeFileSync(
+    files.compA,
+    'import { label } from "./helper.ts";\nexport default () => `<div class="text-sm">${label}</div>`;\n',
+  );
   fs.writeFileSync(files.compB, 'export default () => "COMP_B_V1";\n');
   fs.writeFileSync(files.compA2, 'export default () => "<div class=\\"text-lg\\">COMP_A_V2</div>";\n');
   return files;
@@ -83,45 +88,53 @@ function startSseServer(ui: ReturnType<typeof uiAssets>) {
   });
 }
 
-void test("prebuilt cache invalidates only changed module, updates ?v= hash, and refreshes CSS", async () => {
+async function assertFirstServeInvalidates(
+  files: ReturnType<typeof writeModuleFiles>,
+  slotB: UiSlotValue,
+  theme: UiSlotValue,
+  prebuilt: Awaited<ReturnType<typeof buildPrebuiltUiAssets>>,
+) {
+  const replaced = uiAssets(() => [compSlot("ui.a", "ui.a", files.compA2, "1.0.1"), slotB, theme], [], prebuilt, 0);
+  const firstA = findComp(replaced.list(), "ui.a");
+  assert.match((await (await replaced.asset(firstA.url))?.text()) ?? "", /COMP_A_V2/);
+  replaced.close();
+}
+
+void test("prebuilt invalidates on first-serve mismatch, disk/import edits with same slot object, and preserves unchanged blobs", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-hot-prebuilt-"));
   try {
     const files = writeModuleFiles(dir);
-    let slots = [
-      compSlot("ui.a", "ui.a", files.compA),
-      compSlot("ui.b", "ui.b", files.compB),
-      themeSlot(".v1 { color: red; }"),
-    ];
-    const prebuilt = await buildPrebuiltUiAssets(slots, { shellEntry: files.shell });
+    const slotA = compSlot("ui.a", "ui.a", files.compA);
+    const slotB = compSlot("ui.b", "ui.b", files.compB);
+    const theme = themeSlot(".v1 { color: red; }");
+    const prebuilt = await buildPrebuiltUiAssets([slotA, slotB, theme], { shellEntry: files.shell });
+    await assertFirstServeInvalidates(files, slotB, theme, prebuilt);
+
+    const slots = [slotA, slotB, theme];
     const ui = uiAssets(() => slots, [], prebuilt, 0);
     const [a1, b1] = [findComp(ui.list(), "ui.a"), findComp(ui.list(), "ui.b")];
-    assert.match(a1.url, /^\/ui\/0\.js\?v=[0-9a-f]{12}$/);
-    const [blobA1, blobB1] = [await ui.asset(a1.url), await ui.asset(b1.url)];
-    assert.match((await blobA1?.text()) ?? "", /COMP_A_V1/);
+    assert.match(a1.url, /^\/ui\/[0-9a-f]{12}\.js\?v=[0-9a-f]{12}$/);
+    const blobB1 = await ui.asset(b1.url);
+    assert.match((await (await ui.asset(a1.url))?.text()) ?? "", /HELPER_V1/);
 
-    slots = [compSlot("ui.a", "ui.a", files.compA2, "1.0.1"), slots[1] as UiSlotValue, slots[2] as UiSlotValue];
+    fs.writeFileSync(files.helper, 'export const label = "HELPER_V2_IMPORTED";\n');
+    const ev = await ui.check();
+    assert.ok(ev && ev.changed.some((c) => c.componentId === "ui.a"));
     const [a2, b2] = [findComp(ui.list(), "ui.a"), findComp(ui.list(), "ui.b")];
     assert.notEqual(a2.url, a1.url);
     assert.equal(b2.url, b1.url);
-    assert.match((await (await ui.asset(a2.url))?.text()) ?? "", /COMP_A_V2/);
+    assert.match((await (await ui.asset(a2.url))?.text()) ?? "", /HELPER_V2_IMPORTED/);
     assert.equal(await ui.asset(b2.url), blobB1);
-    assert.match(await (await ui.css()).text(), /\.text-lg\s*\{/);
-
-    fs.writeFileSync(files.compA2, 'export default () => "COMP_A_V3_REPLACED";\n');
-    slots = [compSlot("ui.a", "ui.a", files.compA2, "1.0.1"), slots[1] as UiSlotValue, slots[2] as UiSlotValue];
-    const a3 = findComp(ui.list(), "ui.a");
-    assert.notEqual(a3.url, a2.url);
-    assert.match((await (await ui.asset(a3.url))?.text()) ?? "", /COMP_A_V3_REPLACED/);
     ui.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-void test("SSE /api/ui/events delivers module and theme updates to connected subscribers", async () => {
+void test("SSE ready carries full snapshot and JS-only edit with unchanged theme emits new themeUrl with new Tailwind class", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-hot-sse-"));
   const files = writeModuleFiles(dir);
-  let slots = [compSlot("ui.a", "ui.a", files.compA), themeSlot(".a { color: red; }")];
+  const slots = [compSlot("ui.a", "ui.a", files.compA), themeSlot(".a { color: red; }")];
   const ui = uiAssets(() => slots, [], undefined, 30);
   const server = startSseServer(ui);
   const abort = new AbortController();
@@ -132,24 +145,61 @@ void test("SSE /api/ui/events delivers module and theme updates to connected sub
     assert.match(res.headers.get("content-security-policy") ?? "", /connect-src 'self'/);
     assert.ok(res.body);
     const reader = res.body.getReader();
-    assert.match(await readSseUntil(reader, (b) => b.includes("event: ready")), /event: ready/);
-    slots = [compSlot("ui.a", "ui.a", files.compA2, "1.0.1"), themeSlot(".b { color: blue; }", "1.0.1")];
+    const readyChunk = await readSseUntil(reader, (b) => b.includes("event: ready") && b.includes("\n\n"));
+    const readyLine = readyChunk.split("\n").find((l) => l.startsWith("data: "));
+    assert.ok(readyLine);
+    const readyData = JSON.parse(readyLine.slice(6)) as { changed: UiContribution[]; themeUrl?: string };
+    assert.equal(readyData.changed[0]?.componentId, "ui.a");
+    assert.match(readyData.themeUrl ?? "", /^\/web\.css\?v=[0-9a-f]{12}$/);
+
+    // Edit ONLY JS on disk (theme stays completely unchanged) adding text-lg.
+    fs.writeFileSync(files.compA, 'export default () => "<div class=\\"text-lg\\">JS_ONLY_V2</div>";\n');
     const updateChunk = await readSseUntil(reader, (b) => b.includes("event: ui-update"));
     const dataLine = updateChunk.split("\n").find((l) => l.startsWith("data: ") && l.includes("ui.a"));
     assert.ok(dataLine);
-    const payload = JSON.parse(dataLine.slice(6)) as {
-      changed: { url: string; componentId?: string }[];
-      themeUrl?: string;
-    };
-    const changed = payload.changed[0];
-    assert.ok(changed);
-    assert.equal(changed.componentId, "ui.a");
-    assert.match(changed.url, /^\/ui\/0\.js\?v=[0-9a-f]{12}$/);
-    assert.match(payload.themeUrl ?? "", /^\/web\.css\?v=[0-9a-f]{12}$/);
+    const payload = JSON.parse(dataLine.slice(6)) as { changed: UiContribution[]; themeUrl?: string };
+    assert.equal(payload.changed[0]?.componentId, "ui.a");
+    assert.ok(payload.themeUrl && payload.themeUrl !== readyData.themeUrl);
+    const cssRes = await fetch(`http://127.0.0.1:${String(server.port)}${payload.themeUrl}`);
+    assert.match(await cssRes.text(), /\.text-lg\s*\{/);
   } finally {
     abort.abort();
     ui.close();
     await server.stop(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("stable URLs on slot removal, O(1) workspaceItems read, and shared entry bundle cache reuse", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-hot-urls-"));
+  try {
+    const files = writeModuleFiles(dir);
+    let reads = 0;
+    let slots = [
+      compSlot("ui.a", "ui.a", files.compA),
+      compSlot("ui.b", "ui.b", files.compB),
+      compSlot("ui.c", "ui.c", files.compB),
+    ];
+    const ui = uiAssets(
+      () => {
+        reads += 1;
+        return slots;
+      },
+      [],
+      undefined,
+      0,
+    );
+    const ws = await ui.workspaceItems();
+    assert.equal(reads, 1);
+    const [a, b, c] = [findComp(ws, "ui.a"), findComp(ws, "ui.b"), findComp(ws, "ui.c")];
+    // Shared entry between ui.b and ui.c reuses the exact same Blob without thrashing.
+    assert.equal(await ui.asset(b.url), await ui.asset(c.url));
+    // Removing slot 0 must not shift ui.b's URL or serve ui.b on ui.a's old URL.
+    slots = [slots[1] as UiSlotValue, slots[2] as UiSlotValue];
+    assert.equal(await ui.asset(a.url), undefined);
+    assert.equal(findComp(ui.list(), "ui.b").url, b.url);
+    ui.close();
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

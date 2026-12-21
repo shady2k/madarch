@@ -99,7 +99,7 @@ function read(
   ui: ReturnType<typeof uiAssets>,
 ): Response | Promise<Response> {
   if (url.pathname === "/web.css") return themeAsset(ui);
-  if (url.pathname.startsWith("/ui/")) return uiAsset(ui, url.pathname);
+  if (url.pathname.startsWith("/ui/")) return uiAsset(ui, `${url.pathname}${url.search}`);
   if (url.pathname === "/workspace.js") return workspaceModule(ui, host);
   if (url.pathname === "/api/locales") return localeOverlay(host.localeOverlay, headers);
   if (url.pathname === "/api/ui") return uiList(ui);
@@ -163,18 +163,14 @@ async function uiAsset(ui: ReturnType<typeof uiAssets>, path: string): Promise<R
 }
 
 async function workspaceModule(ui: ReturnType<typeof uiAssets>, host: WebHost): Promise<Response> {
-  let jsItems: ReturnType<typeof ui.list>;
+  let items: ReturnType<typeof ui.list>;
   try {
-    jsItems = ui.list().filter((item) => item.slot !== "theme");
+    items = await ui.workspaceItems();
   } catch (err: unknown) {
     const diagnostic = err instanceof Error ? err.message : "UI registry error";
     const body = `import { boot } from "/web.js";\nboot([], null, ${JSON.stringify(diagnostic)});\n`;
     return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
   }
-  const available = await Promise.all(
-    jsItems.map(async (i) => (i.slot === "renderer" || (await ui.hasAsset(i.url).catch(() => false)) ? i : undefined)),
-  );
-  const items = available.filter((item) => item !== undefined);
   const body = workspaceLoaderScript(items, host.rootComponentId, Boolean(host.localizationEntry));
   return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
 }
