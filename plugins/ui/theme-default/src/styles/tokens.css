@@ -17,8 +17,8 @@
 
   /* 4.1 Font families: shipped faces first, system fallbacks after. */
   --font-serif: "Source Serif 4", Georgia, serif;
-  --font-sans: "Geist", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --font-sans: "Geist", system-ui, -apple-system, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
 
   /* 4.2 Type scale (ALX-3062, the designer's one scale for data screens): one body size for tables, facts,
      filters, lists and the sidebar, a prose size for running text and Markdown, and one code size — never an 18px cell
