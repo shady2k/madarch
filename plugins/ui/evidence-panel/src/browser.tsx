@@ -4,6 +4,15 @@ import { query, str, type Statement } from "./data.ts";
 import { Panel, type Selection } from "./panel.tsx";
 import { t } from "./messages.ts";
 
+type Mode = "lead" | "body";
+type LinkProps = {
+  text: ReactNode;
+  index: number;
+  gap: boolean;
+  proposed: boolean;
+  stale: boolean;
+  onOpen: (e: HTMLElement) => void;
+};
 type Props = {
   page: string;
   sourceId?: string;
@@ -12,49 +21,45 @@ type Props = {
   title?: string;
   sections?: Readonly<Record<string, string>>;
   topic?: { name: string; label: string };
-  Link: ComponentType<{
-    text: ReactNode;
-    index: number;
-    gap: boolean;
-    proposed: boolean;
-    stale: boolean;
-    onOpen: (trigger: HTMLElement) => void;
-  }>;
+  rows?: readonly Statement[] | null;
+  sectionMode?: Mode;
+  indexStart?: number;
+  Link: ComponentType<LinkProps>;
 };
-
-function useStatements(context: UiReactComponentProps["context"], p: Props) {
-  const [groups, setGroups] = useState<{ page: Statement[] | null; dependents: Statement[] | null }>();
-  const { page, sourceId, revision } = p;
+const isLead = (s: string) => s === "" || s === "overview";
+function useStatements(ctx: UiReactComponentProps["context"], p: Props) {
+  const [groups, setGroups] = useState<{ page: readonly Statement[] | null; dependents: Statement[] | null }>();
+  const { page, sourceId, revision, rows } = p;
   useEffect(() => {
+    if (rows !== undefined) return;
     let active = true;
     void Promise.all([
-      query(context, "statement.page", { page, includeRelations: false }),
-      sourceId ? query(context, "statement.dependents", { sourceId, includeRelations: false }) : null,
-    ]).then(([rows, dependents]) => {
-      if (active) setGroups({ page: rows, dependents });
+      query(ctx, "statement.page", { page, includeRelations: false }),
+      sourceId ? query(ctx, "statement.dependents", { sourceId, includeRelations: false }) : null,
+    ]).then(([res, d]) => {
+      if (active) setGroups({ page: res, dependents: d });
     });
     return () => {
       active = false;
     };
-  }, [context.operations, context.invoke, context.signal, page, sourceId, revision]);
-  return groups;
+  }, [ctx.operations, ctx.invoke, ctx.signal, page, sourceId, revision, rows]);
+  return rows !== undefined ? { page: rows, dependents: null } : groups;
 }
-
-function listSections(rows: Statement[]) {
+function listSections(rows: readonly Statement[], mode?: Mode, start = 0) {
   const sections = new Map<string, Statement[]>();
   for (const row of rows) {
-    const section = str(row.entity.section) ?? "";
-    const list = sections.get(section);
+    const s = str(row.entity.section) ?? "";
+    if (mode === "lead" ? !isLead(s) : mode === "body" && isLead(s)) continue;
+    const list = sections.get(s);
     if (list) list.push(row);
-    else sections.set(section, [row]);
+    else sections.set(s, [row]);
   }
-  let index = 0;
+  let index = start;
   return [...sections]
     .sort(([a], [b]) => Number(b === "overview") - Number(a === "overview"))
     .map(([section, items]) => [section, items.map((row) => ({ row, index: ++index }))] as const);
 }
-
-function statementText(topic: Props["topic"], section: string, row: Statement) {
+const stmtText = (topic: Props["topic"], section: string, row: Statement) => {
   const text = section === "overview" ? <span className="text-lg lg:text-xl">{row.text}</span> : row.text;
   return topic && row.entity.name === topic.name ? (
     <>
@@ -63,37 +68,32 @@ function statementText(topic: Props["topic"], section: string, row: Statement) {
   ) : (
     text
   );
-}
-function sectionTitle(sections: Props["sections"], section: string) {
-  const title = sections && Object.hasOwn(sections, section) ? sections[section] : undefined;
-  return title ? <h3 className="text-section">{title}</h3> : null;
-}
-
-function StatementGroups({
-  rows,
-  options,
-  open,
-}: {
-  rows: Statement[];
-  options: Props;
-  open: (selection: Selection) => void;
-}): ReactElement {
+};
+const HEAD_BODY = "m-0 text-[16px] font-semibold leading-[1.35] text-ink [font-family:var(--font-serif)]";
+const sectionTitle = (sections: Props["sections"], section: string, mode?: Mode) => {
+  const title = mode !== "lead" && sections && Object.hasOwn(sections, section) ? sections[section] : undefined;
+  return title ? <h3 className={mode === "body" ? HEAD_BODY : "text-section"}>{title}</h3> : null;
+};
+const GROUP_CLS = { lead: "home-lead", body: "flex flex-col gap-[28px]" } as const;
+function StatementGroups(p: { rows: readonly Statement[]; options: Props; open: (s: Selection) => void }) {
+  const mode = p.options.sectionMode;
+  const cls = mode ? GROUP_CLS[mode] : "statement-groups";
   return (
-    <div className="statement-groups">
-      {listSections(rows).map(([section, items]) => (
-        <section key={section} className="statement-section" data-section={section}>
-          {sectionTitle(options.sections, section)}
+    <div className={cls}>
+      {listSections(p.rows, mode, p.options.indexStart).map(([section, items]) => (
+        <section key={section} className="statement-section min-w-0" data-section={section}>
+          {sectionTitle(p.options.sections, section, mode)}
           <ul className="m-0 list-none p-0">
             {items.map(({ row, index }) => (
               <li key={row.id}>
-                <options.Link
-                  text={statementText(options.topic, section, row)}
+                <p.options.Link
+                  text={stmtText(p.options.topic, section, row)}
                   index={index}
-                  proposed={row.entity.acceptance === "proposed"}
-                  stale={row.entity.freshness === "stale"}
-                  gap={row.entity.availability === "missing" || row.entity.support === "unknown"}
+                  proposed={!mode && row.entity.acceptance === "proposed"}
+                  stale={!mode && row.entity.freshness === "stale"}
+                  gap={!mode && (row.entity.availability === "missing" || row.entity.support === "unknown")}
                   onOpen={(trigger) => {
-                    open({ row, trigger });
+                    p.open({ row, trigger });
                   }}
                 />
               </li>
@@ -104,21 +104,12 @@ function StatementGroups({
     </div>
   );
 }
-
-function PageStatements({
-  rows,
-  options,
-  open,
-}: {
-  rows: Statement[] | null;
-  options: Props;
-  open: (value: Selection) => void;
-}) {
-  if (!rows?.length) return options.fallback ? <p className="text-muted">{options.fallback}</p> : null;
+function PageStatements(p: { rows: readonly Statement[] | null; options: Props; open: (v: Selection) => void }) {
+  if (!p.rows?.length) return p.options.fallback ? <p className="text-muted">{p.options.fallback}</p> : null;
   return (
     <>
-      {options.title ? <h2 className="text-section">{options.title}</h2> : null}
-      <StatementGroups options={options} rows={rows} open={open} />
+      {p.options.title ? <h2 className="text-section">{p.options.title}</h2> : null}
+      <StatementGroups options={p.options} rows={p.rows} open={p.open} />
     </>
   );
 }
@@ -129,17 +120,16 @@ function Contents({ context, options }: { context: UiReactComponentProps["contex
   return (
     <>
       {groups ? <PageStatements rows={groups.page} options={options} open={setSelected} /> : null}
-      {dependents.length > 0 ? (
+      {dependents.length > 0 && (
         <section>
           <h2 className="text-section">{t("dependents")}</h2>
           <StatementGroups options={options} rows={dependents} open={setSelected} />
         </section>
-      ) : null}
+      )}
       <Panel context={context} selected={selected} close={setSelected.bind(null, null)} />
     </>
   );
 }
-
 export default function EvidencePanel({ context, props }: UiReactComponentProps<Props>): ReactElement | null {
   return props ? <Contents key={props.page} context={context} options={props} /> : null;
 }

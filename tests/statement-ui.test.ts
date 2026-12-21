@@ -76,23 +76,27 @@ void test("home opens graph statements, separates statuses and never reads a red
     await act(() => {
       root.append(mountReactComponent(Home, context));
     });
+    const tabsEl = root.querySelector(".ui-tabs");
+    const h1El = root.querySelector("h1");
+    assert.ok(tabsEl && h1El && tabsEl.compareDocumentPosition(h1El) & Node.DOCUMENT_POSITION_FOLLOWING);
     assert.equal(root.querySelector('a[href$="adr-from-graph"]')?.textContent, "Plugin registration");
     await verifyHomeTabs(root, calls);
-    assert.match(button(root, "Why Cordis?").textContent, /Proposed.*Stale.*No evidence/);
-    const trigger = button(root, "How plugins are connected");
+    assert.doesNotMatch(button(root, "Why Cordis?").textContent, /Proposed|Stale|No evidence|Предложено|Нет основания/);
+    assert.match(button(root, "Why Cordis?").textContent, /\[1\]/);
+    assert.doesNotMatch(root.textContent, /How plugins are connected/);
+    const trigger = button(root, "Kernel registers plugins via Cordis");
     await act(() => {
       trigger.click();
     });
     assert.deepEqual(calls.at(-1), ["statement.get", { id: "register" }]);
     verifyStatementDetails();
     await verifySource(calls);
-    // Radix restores focus asynchronously after removing the dialog.
     await Promise.all([
       once(trigger, "focus", { signal: AbortSignal.timeout(1_000) }),
       click(dialog(), "Back to text"),
     ]);
     assert.equal(document.querySelector('[role="dialog"]'), null);
-    assert.equal(button(root, "How plugins are connected"), trigger);
+    assert.equal(button(root, "Kernel registers plugins via Cordis"), trigger);
     assert.equal(document.activeElement, trigger);
     await verifyGapAndPolicy(root);
     assert.ok(calls.every(([, input]) => !JSON.stringify(input).includes("hidden-id")));
@@ -119,7 +123,13 @@ async function verifyHomeTabs(root: HTMLElement, calls: [string, unknown][]) {
     });
     assert.equal(tab.getAttribute("aria-selected"), "true");
     assert.equal(location.hash, "#page/home?tab=" + id);
-    assert.ok(root.querySelector('a[href$="milestone-legacy"]'));
+    const panel = root.querySelector('[role="tabpanel"]');
+    assert.ok(panel && panel.querySelector('a[href$="milestone-legacy"]'));
+    if (id !== "map") {
+      assert.equal(panel.querySelectorAll("section.ui-card").length, 1);
+      assert.equal(panel.querySelector('a[href$="adr-from-graph"]'), null);
+      assert.equal(panel.querySelector(".statement-section"), null);
+    }
   }
   assert.equal(calls.length, before);
 }
@@ -164,7 +174,8 @@ function verifyStatementDetails() {
 
 async function verifyGapAndPolicy(root: HTMLElement) {
   await click(root, "Why Cordis?");
-  assert.match(dialog().textContent, /Missing.*Unknown/);
+  assert.match(dialog().textContent, /Proposed.*Missing.*Unknown|Missing.*Unknown/);
+  assert.match(dialog().textContent, /Proposed/);
   await click(dialog(), "Back to text");
   await click(root, "Cordis import policy");
   await click(dialog(), "gates/policy.ts");
@@ -201,12 +212,18 @@ void test("the Russian project map localizes section headings and keeps the over
       root.append(mountReactComponent(Home, setup().context));
     });
     const sections = [...root.querySelectorAll(".statement-section")];
+    assert.ok(sections[0]);
+    assert.equal(sections[0].querySelector("h3"), null);
+    assert.equal(sections[0].querySelector("sup")?.textContent, "[1]");
     assert.deepEqual(
-      sections.map((section) => section.querySelector("h3")?.textContent),
-      ["Обзор", "Архитектура", "Хранение данных"],
+      sections.slice(1).map((s) => s.querySelector("h3")?.textContent),
+      ["Архитектура", "Хранение данных"],
     );
-    assert.equal(sections[0]?.querySelector("sup")?.textContent, "[1]");
-    assert.doesNotMatch(root.textContent, /overview|storage/);
+    assert.deepEqual(
+      [...root.querySelectorAll("section.ui-card h3")].map((e) => e.textContent),
+      ["Решения", "Открытые вопросы", "Работа", "Файлы"],
+    );
+    assert.doesNotMatch(root.textContent, /overview|storage|Обзор/);
   } finally {
     root.remove();
     installLocalization(prior);

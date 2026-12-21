@@ -3,15 +3,14 @@
   "loading": "Загрузка…",
   "tasks": "Задачи",
   "architecture": "Архитектура",
+  "storage": "Хранение данных",
   "domains": "Домены и сценарии",
   "decisions": "Решения",
   "work": "Работа",
   "files": "Файлы",
-  "overview": "Обзор",
-  "storage": "Хранение данных",
   "changes": "Что изменилось",
-  "plugin-connection": "Как подключается плагин",
   "questions": "Открытые вопросы",
   "board": "Доска задач",
-  "question-evidence": "Основание не указано"
+  "empty-section": "Записей пока нет.",
+  "unavailable-section": "Не удалось загрузить записи."
 }
