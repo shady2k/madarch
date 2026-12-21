@@ -86,8 +86,13 @@ function pickStrings<const K extends string>(obj: JsonRecord, keys: readonly K[]
   }
   return out;
 }
+function pickPartOf(obj: JsonRecord): string | undefined {
+  const [partOf, milestone] = [optString(obj, "partOf"), optString(obj, "milestone")];
+  if (partOf !== undefined && milestone !== undefined) throw new Error("milestone cannot be combined with partOf");
+  return partOf ?? milestone;
+}
 function parseRelationFilter(obj: JsonRecord): Pick<TaskListInput, "relatedTo" | "relationType"> {
-  const partOf = optString(obj, "partOf");
+  const partOf = pickPartOf(obj);
   const relatedTo = optString(obj, "relatedTo");
   const relationType = optEnum(obj, "relationType", RELATION_RULES.out);
   if (partOf !== undefined) {
@@ -113,6 +118,7 @@ export const listTasksSchema: OperationSchema = {
         "tag",
         "relatedTo",
         "partOf",
+        "milestone",
         "relationType",
         "limit",
         "offset",
