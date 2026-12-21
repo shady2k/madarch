@@ -30,7 +30,7 @@
   "this-collection-is-unavailable": "Коллекция недоступна.",
   "yes": "Да",
   "records-tab": "Записи",
-  "about-tab": "О виде",
+  "about-tab": "О типе",
   "shown-count": "Показано {{shown}} из {{total}}",
   "no-matches": "По фильтрам ничего не найдено",
   "reset-filter": "Сбросить фильтры",
@@ -52,5 +52,18 @@
   "folder-count": "{{name}} ({{size}})",
   "related-collection": "Связанная коллекция",
   "choose-collection": "Выбрать коллекцию",
-  "choose-related": "Выбрать связанный объект"
+  "choose-related": "Выбрать связанный объект",
+  "entity-type": "Тип сущности",
+  "about-view": "О виде",
+  "about-view-summary": "Текущее представление: {{view}}. Доступные виды: {{views}}.",
+  "details-title": "Подробности записи",
+  "close-details": "Закрыть подробности",
+  "open-record": "Открыть полностью",
+  "selected-field": "Выбранное значение",
+  "space-label": "Пространство",
+  "columns-label": "Колонки",
+  "description-label": "Описание",
+  "no-description": "Описание не указано.",
+  "outgoing-relations": "Исходящие связи",
+  "incoming-relations": "Входящие связи"
 }

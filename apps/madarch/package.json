@@ -101,7 +101,6 @@
     "@madarch/plugin-source-git": "workspace:*",
     "@madarch/plugin-source-worktree": "workspace:*",
     "@madarch/contract-source": "workspace:*",
-    "@madarch/plugin-fill-sandbox": "workspace:*",
     "@madarch/contract-fill": "workspace:*",
     "@madarch/plugin-ui-disclosure": "workspace:*",
     "@madarch/plugin-ui-dialog": "workspace:*",
@@ -114,8 +113,5 @@
     "@madarch/plugin-runs": "workspace:*",
     "@madarch/plugin-logs": "workspace:*",
     "@madarch/plugin-sources": "workspace:*"
-  },
-  "scripts": {
-    "build:fill-worker": "sh ../../tools/fill-sandbox/build.sh"
   }
 }

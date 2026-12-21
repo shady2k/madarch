@@ -7,12 +7,11 @@ const [CG, CO, CS] = [
   "packages/contracts/operations/src/index.ts",
   "packages/contracts/source/src/index.ts",
 ];
-const [GR, OP, DB_BUILD, APP, APP_FILL, PRESET] = [
+const [GR, OP, DB_BUILD, APP, PRESET] = [
   "plugins/data/graph/src/a.ts",
   "plugins/platform/operations/src/a.ts",
   "plugins/fill/db-schema/src/builder.ts",
   "apps/madarch/src/main.ts",
-  "apps/madarch/src/fill-worker-handler.ts",
   "plugins/preset/product-management/src/preset.ts",
 ];
 const [R_TERM, R_BRANCH] = ["G4/no-domain-term", "G4/no-domain-branch"];
@@ -134,20 +133,6 @@ const DOMAIN_ROWS: Row[] = [
     DB_BUILD,
     'export const f = (k: string) => k === "repo";',
     R_BRANCH,
-  ],
-  [
-    APP_FILL,
-    'export const f = (id: string) => { switch (id) { case "repo": return 1; default: return 0; } };',
-    APP_FILL,
-    "export const scope = { repoId: 'r1' };",
-    R_TERM,
-  ],
-  [
-    APP_FILL,
-    'export const f = (id: string) => { switch (id) { case "repo": return 1; default: return 0; } };',
-    APP_FILL,
-    "export const repo = 'r1';",
-    R_TERM,
   ],
   [PRESET, "export const g = { 'product-management': 1 };", PRESET, "export const g = { productId: 1 };", R_TERM],
 ];

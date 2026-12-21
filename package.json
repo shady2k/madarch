@@ -25,7 +25,7 @@
     "test": "bun test tests/*.test.ts",
     "check": "bun run build && bun run format && bun run lint && bun run types && bun run dependencies && bun run unused && bun run gates && bun run fixtures && bun run test",
     "test:pg": "bun test tests/pg",
-    "build": "sh tools/fill-sandbox/build.sh app",
+    "build": "bun build --compile apps/madarch/src/main.ts --outfile .tmp/madarch",
     "postinstall": "bun run build"
   },
   "devDependencies": {

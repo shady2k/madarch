@@ -52,7 +52,6 @@
         "@madarch/plugin-fill-db-schema": "workspace:*",
         "@madarch/plugin-fill-markdown": "workspace:*",
         "@madarch/plugin-fill-repo": "workspace:*",
-        "@madarch/plugin-fill-sandbox": "workspace:*",
         "@madarch/plugin-glossary-term": "workspace:*",
         "@madarch/plugin-graph": "workspace:*",
         "@madarch/plugin-graph-memory": "workspace:*",
@@ -548,14 +547,6 @@
         "@madarch/contract-ai": "workspace:*",
         "@madarch/contract-fill": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
-        "@madarch/contract-source": "workspace:*",
-        "@madarch/plugin-api": "workspace:*",
-      },
-    },
-    "plugins/platform/fill-sandbox": {
-      "name": "@madarch/plugin-fill-sandbox",
-      "dependencies": {
-        "@madarch/contract-fill": "workspace:*",
         "@madarch/contract-source": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1307,8 +1298,6 @@
     "@madarch/plugin-fill-markdown": ["@madarch/plugin-fill-markdown@workspace:plugins/fill/markdown"],
 
     "@madarch/plugin-fill-repo": ["@madarch/plugin-fill-repo@workspace:plugins/fill/repo"],
-
-    "@madarch/plugin-fill-sandbox": ["@madarch/plugin-fill-sandbox@workspace:plugins/platform/fill-sandbox"],
 
     "@madarch/plugin-glossary-term": ["@madarch/plugin-glossary-term@workspace:plugins/entity/glossary-term"],
 

@@ -51,7 +51,7 @@ function ObjectBody(props: BodyProps): ReactElement {
   const meta = readViewMeta(props.target, props.detail, props.loaded);
 
   return (
-    <div className="ui-object-page flex flex-col gap-3">
+    <div className="ui-object-page flex min-w-0 flex-col gap-3">
       <ObjectHeader
         context={props.context}
         operation={props.target.operation}
