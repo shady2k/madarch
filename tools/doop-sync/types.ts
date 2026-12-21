@@ -1,4 +1,12 @@
 import fs from "node:fs";
+import {
+  CUSTOM_PROP_RE,
+  assertNoControlChars,
+  assertSafeCanvasId,
+  assertSafeJsonObject,
+  assertSafeRelativePath,
+  assertSafeRevision,
+} from "./security.ts";
 
 export type TokenMode = "light" | "dark";
 export type DeclSource = "light-base" | "light-selector" | "dark-media" | "dark-selector";
@@ -47,18 +55,11 @@ export type LoadSnapshotOptions = {
 
 const VALID_STATUSES = new Set<string>(["synced", "draft", "legacy_v1", "unlinked"]);
 
-function asObject(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(`Invalid JSON object for ${label}`);
-  }
-  return value as Record<string, unknown>;
-}
-
 function asString(value: unknown, label: string): string {
   if (typeof value !== "string" || value.trim().length === 0) {
     throw new Error(`Expected non-empty string for ${label}`);
   }
-  return value;
+  return assertNoControlChars(value, label);
 }
 
 function asOptionalString(value: unknown, label: string): string | undefined {
@@ -67,16 +68,10 @@ function asOptionalString(value: unknown, label: string): string | undefined {
   return value;
 }
 
-function asNullableString(value: unknown, label: string): string | null {
+function asNullableString(value: unknown, label: string, allowWhitespace = false): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== "string") throw new Error(`Expected string or null for ${label}`);
-  return value;
-}
-
-function asRevision(value: unknown, label: string): string | number | null | undefined {
-  if (value === undefined || value === null) return value;
-  if (typeof value === "string" || typeof value === "number") return value;
-  throw new Error(`Expected string, number, or null for ${label}`);
+  return assertNoControlChars(value, label, allowWhitespace);
 }
 
 function asArray(value: unknown, label: string): unknown[] {
@@ -85,25 +80,26 @@ function asArray(value: unknown, label: string): unknown[] {
 }
 
 function parseManifestComponent(raw: unknown, index: number): ManifestComponent {
-  const obj = asObject(raw, `manifest.components[${String(index)}]`);
-  const status = asString(obj.status, `manifest.components[${String(index)}].status`);
-  if (!VALID_STATUSES.has(status)) {
-    throw new Error(`Invalid status "${status}" in manifest.components[${String(index)}]`);
-  }
+  const label = `manifest.components[${String(index)}]`;
+  const obj = assertSafeJsonObject(raw, label);
+  const status = asString(obj.status, `${label}.status`);
+  if (!VALID_STATUSES.has(status)) throw new Error(`Invalid status "${status}" in ${label}`);
+  const sourcePath = assertSafeRelativePath(asString(obj.sourcePath, `${label}.sourcePath`), `${label}.sourcePath`);
   return {
-    plugin: asString(obj.plugin, `manifest.components[${String(index)}].plugin`),
-    doopComponentId: asNullableString(obj.doopComponentId, `manifest.components[${String(index)}].doopComponentId`),
-    approvedRevision: asNullableString(obj.approvedRevision, `manifest.components[${String(index)}].approvedRevision`),
-    sourcePath: asString(obj.sourcePath, `manifest.components[${String(index)}].sourcePath`),
+    plugin: asString(obj.plugin, `${label}.plugin`),
+    doopComponentId: asNullableString(obj.doopComponentId, `${label}.doopComponentId`),
+    approvedRevision: asNullableString(obj.approvedRevision, `${label}.approvedRevision`),
+    sourcePath,
     status: status as ComponentStatus,
   };
 }
 
 function parseSnapshotToken(raw: unknown, index: number): SnapshotToken {
   const label = `snapshot.tokens[${String(index)}]`;
-  const obj = asObject(raw, label);
+  const obj = assertSafeJsonObject(raw, label);
   const rawName = asString(obj.name, `${label}.name`).trim();
   const name = rawName.startsWith("--") ? rawName : `--${rawName}`;
+  if (!CUSTOM_PROP_RE.test(name)) throw new Error(`Invalid token name "${name}" in ${label}`);
   const light = asOptionalString(obj.light, `${label}.light`);
   const dark = asOptionalString(obj.dark, `${label}.dark`);
   const value = asOptionalString(obj.value, `${label}.value`);
@@ -114,13 +110,16 @@ function parseSnapshotToken(raw: unknown, index: number): SnapshotToken {
 }
 
 function parseSnapshotComponent(raw: unknown, index: number): SnapshotComponent {
-  const obj = asObject(raw, `snapshot.components[${String(index)}]`);
+  const label = `snapshot.components[${String(index)}]`;
+  const obj = assertSafeJsonObject(raw, label);
+  const rawPath = asNullableString(obj.sourcePath, `${label}.sourcePath`);
+  const sourcePath = rawPath === null ? null : assertSafeRelativePath(rawPath, `${label}.sourcePath`);
   return {
-    id: asString(obj.id, `snapshot.components[${String(index)}].id`),
-    name: asString(obj.name, `snapshot.components[${String(index)}].name`),
-    description: asNullableString(obj.description, `snapshot.components[${String(index)}].description`),
-    sourcePath: asNullableString(obj.sourcePath, `snapshot.components[${String(index)}].sourcePath`),
-    revision: asRevision(obj.revision, `snapshot.components[${String(index)}].revision`),
+    id: asString(obj.id, `${label}.id`),
+    name: asString(obj.name, `${label}.name`),
+    description: asNullableString(obj.description, `${label}.description`, true),
+    sourcePath,
+    revision: assertSafeRevision(obj.revision, `${label}.revision`),
   };
 }
 
@@ -133,29 +132,31 @@ function readRequiredArray(value: unknown, required: boolean, label: string): un
 }
 
 export function assertCanvasId(snapshot: DoopSnapshot, expectedCanvasId: string): void {
-  if (snapshot.canvasId !== expectedCanvasId) {
-    throw new Error(`Snapshot canvasId "${snapshot.canvasId}" does not match expected "${expectedCanvasId}"`);
+  const safeActual = assertSafeCanvasId(snapshot.canvasId);
+  const safeExpected = assertSafeCanvasId(expectedCanvasId);
+  if (safeActual !== safeExpected) {
+    throw new Error(`Snapshot canvasId "${safeActual}" does not match manifest canvasId "${safeExpected}"`);
   }
 }
 
 export function loadManifest(filePath: string): DoopManifest {
-  const raw = asObject(JSON.parse(fs.readFileSync(filePath, "utf8")), "manifest");
+  const raw = assertSafeJsonObject(JSON.parse(fs.readFileSync(filePath, "utf8")), "manifest");
   const version = typeof raw.schemaVersion === "number" ? raw.schemaVersion : NaN;
   if (version !== 1) throw new Error(`Unsupported manifest schemaVersion: ${String(raw.schemaVersion)}`);
   return {
     schemaVersion: version,
-    canvasId: asString(raw.canvasId, "manifest.canvasId"),
+    canvasId: assertSafeCanvasId(asString(raw.canvasId, "manifest.canvasId")),
     components: asArray(raw.components, "manifest.components").map(parseManifestComponent),
   };
 }
 
 export function loadSnapshot(filePath: string, opts: LoadSnapshotOptions): DoopSnapshot {
-  const raw = asObject(JSON.parse(fs.readFileSync(filePath, "utf8")), "snapshot");
+  const raw = assertSafeJsonObject(JSON.parse(fs.readFileSync(filePath, "utf8")), "snapshot");
   const tokens = readRequiredArray(raw.tokens, opts.requireTokens, "snapshot.tokens");
   const components = readRequiredArray(raw.components, opts.requireComponents, "snapshot.components");
   return {
-    canvasId: asString(raw.canvasId, "snapshot.canvasId"),
-    revision: asRevision(raw.revision, "snapshot.revision"),
+    canvasId: assertSafeCanvasId(asString(raw.canvasId, "snapshot.canvasId")),
+    revision: assertSafeRevision(raw.revision, "snapshot.revision"),
     tokens: tokens.map(parseSnapshotToken),
     components: components.map(parseSnapshotComponent),
   };
