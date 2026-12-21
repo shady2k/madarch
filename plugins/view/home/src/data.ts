@@ -24,7 +24,7 @@ function entry(name: string, raw: unknown): Item[] {
 }
 
 async function list(ctx: UiComponentContext, name: string, input: object = {}) {
-  const page = await read(ctx, name, { limit: 5, ...input });
+  const page = await read(ctx, name, input);
   return Array.isArray(page?.items) ? (page.items as unknown[]).flatMap((r) => entry(name, r)) : undefined;
 }
 
@@ -33,10 +33,12 @@ async function card(ctx: UiComponentContext, name: string, title: string, input?
   return { name, title, items: items ?? [], emptyMessage: items ? t("empty-section") : t("unavailable-section") };
 }
 
-async function archCard(ctx: UiComponentContext): Promise<CardData | undefined> {
+const archLabel = (ctx: UiComponentContext, op: string, multi: boolean) =>
+  (multi ? ctx.operations.find((o) => o.name === op)?.collection?.label : undefined) ?? t("architecture");
+
+async function archCards(ctx: UiComponentContext): Promise<CardData[]> {
   const ops = ["component.list", "diagram.list", "service.list"].filter((op) => has(ctx, op));
-  const cards = await Promise.all(ops.map((op) => card(ctx, op, t("architecture"))));
-  return cards.find((c) => c.items.length > 0) ?? cards[0];
+  return Promise.all(ops.map((op) => card(ctx, op, archLabel(ctx, op, ops.length > 1))));
 }
 
 async function readStmts(ctx: UiComponentContext) {
@@ -70,30 +72,22 @@ function projectMeta(ws: Row | undefined, src: Row | undefined) {
 }
 
 export async function loadHome(ctx: UiComponentContext) {
-  const [raw, ws, src, ev, stmts, milestone, arch, domains, decisions, questions] = await Promise.all([
+  const [raw, ws, src, ev, stmts, milestone, arch, domains, decisions, questions, files] = await Promise.all([
     read(ctx, "template.state", {}),
     read(ctx, "workspace.current", {}),
     read(ctx, "repository.list", { limit: 1 }),
     read(ctx, "events.list", { limit: 1 }),
     readStmts(ctx),
     milestoneList(ctx),
-    archCard(ctx),
+    archCards(ctx),
     card(ctx, "use-case.list", t("domains")),
     card(ctx, "adr.list", t("decisions")),
     card(ctx, "open-question.list", t("questions"), { where: { status: "open" } }),
+    card(ctx, "file.list", t("files"), { limit: 5 }),
   ]);
   const hasEvents = Array.isArray(ev?.items) && ev.items.length > 0;
-  return {
-    title: titleOf(raw),
-    ...projectMeta(ws, src),
-    stmts,
-    milestone,
-    arch,
-    domains,
-    decisions,
-    questions,
-    hasEvents,
-  };
+  const meta = { title: titleOf(raw), ...projectMeta(ws, src), stmts, milestone, hasEvents };
+  return { ...meta, arch, domains, decisions, questions, files };
 }
 
 export type HomeData = Awaited<ReturnType<typeof loadHome>>;

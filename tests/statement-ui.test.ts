@@ -81,7 +81,8 @@ void test("home opens graph statements, separates statuses and never reads a red
     assert.ok(tabsEl && h1El && tabsEl.compareDocumentPosition(h1El) & Node.DOCUMENT_POSITION_FOLLOWING);
     assert.equal(root.querySelector('a[href$="adr-from-graph"]')?.textContent, "Plugin registration");
     await verifyHomeTabs(root, calls);
-    assert.match(button(root, "Why Cordis?").textContent, /Proposed.*Stale.*No evidence/);
+    assert.doesNotMatch(button(root, "Why Cordis?").textContent, /Proposed|Stale|No evidence|Предложено|Нет основания/);
+    assert.match(button(root, "Why Cordis?").textContent, /\[1\]/);
     assert.doesNotMatch(root.textContent, /How plugins are connected/);
     const trigger = button(root, "Kernel registers plugins via Cordis");
     await act(() => {
@@ -122,7 +123,13 @@ async function verifyHomeTabs(root: HTMLElement, calls: [string, unknown][]) {
     });
     assert.equal(tab.getAttribute("aria-selected"), "true");
     assert.equal(location.hash, "#page/home?tab=" + id);
-    assert.ok(root.querySelector('a[href$="milestone-legacy"]'));
+    const panel = root.querySelector('[role="tabpanel"]');
+    assert.ok(panel && panel.querySelector('a[href$="milestone-legacy"]'));
+    if (id !== "map") {
+      assert.equal(panel.querySelectorAll("section.ui-card").length, 1);
+      assert.equal(panel.querySelector('a[href$="adr-from-graph"]'), null);
+      assert.equal(panel.querySelector(".statement-section"), null);
+    }
   }
   assert.equal(calls.length, before);
 }
@@ -167,7 +174,8 @@ function verifyStatementDetails() {
 
 async function verifyGapAndPolicy(root: HTMLElement) {
   await click(root, "Why Cordis?");
-  assert.match(dialog().textContent, /Missing.*Unknown/);
+  assert.match(dialog().textContent, /Proposed.*Missing.*Unknown|Missing.*Unknown/);
+  assert.match(dialog().textContent, /Proposed/);
   await click(dialog(), "Back to text");
   await click(root, "Cordis import policy");
   await click(dialog(), "gates/policy.ts");
@@ -213,7 +221,7 @@ void test("the Russian project map localizes section headings and keeps the over
     );
     assert.deepEqual(
       [...root.querySelectorAll("section.ui-card h3")].map((e) => e.textContent),
-      ["Решения", "Открытые вопросы", "Работа"],
+      ["Решения", "Открытые вопросы", "Работа", "Файлы"],
     );
     assert.doesNotMatch(root.textContent, /overview|storage|Обзор/);
   } finally {

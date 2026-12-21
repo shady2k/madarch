@@ -89,9 +89,9 @@ function StatementGroups(p: { rows: readonly Statement[]; options: Props; open: 
                 <p.options.Link
                   text={stmtText(p.options.topic, section, row)}
                   index={index}
-                  proposed={row.entity.acceptance === "proposed"}
-                  stale={row.entity.freshness === "stale"}
-                  gap={row.entity.availability === "missing" || row.entity.support === "unknown"}
+                  proposed={!mode && row.entity.acceptance === "proposed"}
+                  stale={!mode && row.entity.freshness === "stale"}
+                  gap={!mode && (row.entity.availability === "missing" || row.entity.support === "unknown")}
                   onOpen={(trigger) => {
                     p.open({ row, trigger });
                   }}
