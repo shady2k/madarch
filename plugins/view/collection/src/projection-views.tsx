@@ -1,6 +1,5 @@
-import type { PathGroup } from "./path-groups.ts";
 import { usePathGroups } from "./path-group-state.ts";
-import { useMemo, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { enumLabel } from "@madarch/contract-i18n";
 import { hashHref, text, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -151,25 +150,21 @@ function FolderTiles({
 
 function Paths(p: Props): ReactElement {
   const {
+    measure,
     caps: { path, keyEdge },
   } = p.projection;
   const result = usePathGroups(p.context, keyEdge);
-  if (result === null) return <p role="status" className="m-0 text-small text-muted">{t("loading")}</p>;
+  if (result === null) return <p role="status">{t("loading")}</p>;
+  const tree = buildTree(p.rows, path ?? "", measure, result?.groups);
   return (
     <>
-      {result?.incomplete ? <p role="status" className="m-0 text-small text-muted">{t("path-groups-incomplete")}</p> : null}
-      <PathProjection {...p} groups={result?.groups} />
+      {result?.incomplete ? <p role="status">{t("path-groups-incomplete")}</p> : null}
+      {p.projection.view === "tree" ? (
+        <TreeFolder {...p} folder={tree} />
+      ) : (
+        <Treemap key={measure} {...p} folder={tree} />
+      )}
     </>
-  );
-}
-
-function PathProjection(p: Props & { groups: ReadonlyMap<string, PathGroup> | undefined }): ReactElement {
-  const { measure, caps: { path } } = p.projection;
-  const tree = useMemo(() => buildTree(p.rows, path ?? "", measure, p.groups), [p.rows, path, measure, p.groups]);
-  return p.projection.view === "tree" ? (
-    <TreeFolder {...p} folder={tree} />
-  ) : (
-    <Treemap key={p.projection.measure} {...p} folder={tree} />
   );
 }
 
