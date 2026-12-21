@@ -1,7 +1,6 @@
 import { enumLabel } from "@madarch/contract-i18n";
 import { useEffect, useState, type ReactElement } from "react";
-import { hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
-import { objectTitle } from "./sections.tsx";
+import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 type Task = Record<string, unknown>;
@@ -141,40 +140,4 @@ export function MilestoneTabs({
     { id: "relations", label: t("relations-tab", { total: count }) },
   ];
   return <Tabs label={t("milestone-tabs")} activeId={tab} onSelect={setTab} items={items} />;
-}
-
-type Link = { href: string; title: string };
-export type RelatedLinks = ReadonlyMap<string, Link>;
-type CollectionOp = UiComponentContext["operations"][number];
-type Lookup = { ids: Set<string>; links: Map<string, Link> };
-async function scanCollection(context: UiComponentContext, op: CollectionOp, lookup: Lookup) {
-  let offset = 0;
-  while (lookup.ids.size) {
-    const page = record(await context.invoke(op.name, { limit: 500, offset }, context.signal).catch(() => null));
-    const rows = page?.items;
-    if (!Array.isArray(rows) || !rows.length) return;
-    collectLinks(rows, op, lookup);
-    offset += rows.length;
-    if (typeof page?.total !== "number" || offset >= page.total) return;
-  }
-}
-
-function collectLinks(rows: unknown[], { collection, name }: CollectionOp, { ids, links }: Lookup) {
-  if (!collection) return;
-  for (const row of rows.map(record)) {
-    if (typeof row?.id !== "string" || !ids.delete(row.id)) continue;
-    links.set(row.id, {
-      href: hashHref("collection", name, row.id),
-      title: objectTitle(row, collection.detail?.titleField, collection.label),
-    });
-  }
-}
-
-export async function relatedLinks(context: UiComponentContext, ids: readonly string[]): Promise<RelatedLinks> {
-  const lookup = { ids: new Set(ids), links: new Map<string, Link>() };
-  for (const op of context.operations) {
-    if (!lookup.ids.size || context.signal.aborted) break;
-    if (op.collection?.detail && op.name.endsWith(".list")) await scanCollection(context, op, lookup);
-  }
-  return lookup.links;
 }

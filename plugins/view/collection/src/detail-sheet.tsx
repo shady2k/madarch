@@ -1,13 +1,13 @@
 import { enumLabel } from "@madarch/contract-i18n";
-import { useEffect, useState, type MouseEvent, type ReactElement } from "react";
+import { useEffect, useState, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import { hashHref, text, type UiBadgeProps, type UiComponentContext, type UiSheetProps } from "@madarch/contract-ui";
 import {
   extractLoadedDetail,
   orderedFieldItems,
+  parseTags,
   recordId,
   recordTitle,
   stashPrefetchedObject,
-  type DetailRelation,
   type LoadedDetail,
 } from "./detail-data.ts";
 import { t } from "./messages.ts";
@@ -28,61 +28,30 @@ function useDetailRecord(
   const [loaded, setLoaded] = useState<LoadedDetail | null>(null);
   useEffect(() => {
     setLoaded(null);
-    if (!selection) return;
-    const detail = target.metadata.detail;
-    const id = recordId(target, selection.row);
+    const detail = selection ? target.metadata.detail : undefined;
+    const id = selection ? recordId(target, selection.row) : undefined;
     if (!detail || !id) return;
-    let active = true;
+    const controller = new AbortController();
+    const onAbort = () => {
+      controller.abort(context.signal.reason);
+    };
+    if (context.signal.aborted) controller.abort(context.signal.reason);
+    else context.signal.addEventListener("abort", onAbort, { once: true });
     void context
-      .invoke(detail.operation, { [detail.inputField]: id }, context.signal)
+      .invoke(detail.operation, { [detail.inputField]: id }, controller.signal)
       .then((res) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         const parsed = extractLoadedDetail(target, res);
         if (parsed) setLoaded(parsed);
       })
       .catch(() => {});
     return () => {
-      active = false;
+      context.signal.removeEventListener("abort", onAbort);
+      controller.abort();
     };
   }, [context, target, selection]);
   if (loaded) return loaded;
   return selection ? { entity: selection.row, outgoing: [], incoming: [] } : null;
-}
-
-function RelationList({
-  context,
-  title,
-  items,
-}: {
-  readonly context: UiComponentContext;
-  readonly title: string;
-  readonly items: readonly DetailRelation[];
-}): ReactElement | null {
-  if (!items.length) return null;
-  const Card = context.component("ui.card");
-  const Badge = context.component<UiBadgeProps>("ui.badge");
-  return (
-    <Card
-      title={title}
-      content={
-        <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-small">
-          {items.map((edge) => (
-            <li key={edge.id} className="flex flex-wrap items-center gap-2">
-              <Badge>{edge.relationType}</Badge>
-              <span className="break-all text-ink">{edge.targetId}</span>
-              {edge.note ? <span className="text-muted">{`— ${edge.note}`}</span> : null}
-            </li>
-          ))}
-        </ul>
-      }
-    />
-  );
-}
-
-function isModifiedClick(event: MouseEvent<HTMLAnchorElement>): boolean {
-  return (
-    event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
-  );
 }
 
 function OpenFullLink({
@@ -96,9 +65,9 @@ function OpenFullLink({
 }): ReactElement | null {
   if (!id) return null;
   const fullHref = hashHref("collection", target.operation, id);
-  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (isModifiedClick(event)) return;
-    event.preventDefault();
+  const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if ([e.defaultPrevented, e.button !== 0, e.metaKey, e.ctrlKey, e.shiftKey, e.altKey].some(Boolean)) return;
+    e.preventDefault();
     if (response && target.metadata.detail) stashPrefetchedObject(target.metadata.detail.operation, id, response);
     location.hash = recordHref(fullHref);
   };
@@ -109,18 +78,33 @@ function OpenFullLink({
   );
 }
 
-function DetailSheetBody({
-  context,
-  target,
-  selection,
-  detail,
-}: {
+function buildSheetItems(context: UiComponentContext, target: ResolvedCollection, entity: Record<string, unknown>) {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return orderedFieldItems(target, entity).flatMap<{ id: string; label: string; value: ReactNode }>((item) => {
+    const tags = item.id === "tags" ? parseTags(item.raw) : undefined;
+    if (tags === undefined) return [{ id: item.id, label: item.label, value: item.value }];
+    if (!tags.length) return [];
+    const value = (
+      <div className="flex min-w-0 max-w-full flex-wrap gap-1" data-testid="sheet-tags">
+        {tags.map((tag) => (
+          <Badge key={tag} variant="outline" wrap>
+            {tag}
+          </Badge>
+        ))}
+      </div>
+    );
+    return [{ id: item.id, label: item.label, value }];
+  });
+}
+
+interface SheetBodyProps {
   readonly context: UiComponentContext;
   readonly target: ResolvedCollection;
   readonly selection: RecordSelection;
   readonly detail: LoadedDetail;
-}): ReactElement {
-  const DefinitionList = context.component("ui.definition-list");
+}
+
+function SheetHeaderRow({ context, target, selection, detail }: SheetBodyProps): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const id = recordId(target, selection.row);
   const selectedText =
@@ -128,21 +112,36 @@ function DetailSheetBody({
       ? enumLabel(target.prefix, target.metadata.locales, selection.value)
       : text(selection.value);
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-meta text-muted">{t("selected-field")}:</span>
-          <Badge variant="arch">{selectedText || selection.column}</Badge>
-        </div>
-        <OpenFullLink
-          target={target}
-          {...(id ? { id } : {})}
-          {...(detail.response ? { response: detail.response } : {})}
-        />
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-meta text-muted">{t("selected-field")}:</span>
+        <Badge variant="arch" wrap>
+          {selectedText || selection.column}
+        </Badge>
       </div>
-      <DefinitionList items={orderedFieldItems(target, detail.entity)} />
-      <RelationList context={context} title={t("outgoing-relations")} items={detail.outgoing} />
-      <RelationList context={context} title={t("incoming-relations")} items={detail.incoming} />
+      <OpenFullLink
+        target={target}
+        {...(id ? { id } : {})}
+        {...(detail.response ? { response: detail.response } : {})}
+      />
+    </div>
+  );
+}
+
+function DetailSheetBody(p: SheetBodyProps): ReactElement {
+  const DefinitionList = p.context.component("ui.definition-list");
+  const Relations = p.context.component("view.relations");
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <SheetHeaderRow {...p} />
+      <DefinitionList items={buildSheetItems(p.context, p.target, p.detail.entity)} />
+      <Relations
+        outgoingEdges={p.detail.outgoing}
+        incomingEdges={p.detail.incoming}
+        hideEmpty
+        outgoingTitle={t("outgoing-relations")}
+        incomingTitle={t("incoming-relations")}
+      />
     </div>
   );
 }

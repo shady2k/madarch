@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type R
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import { route, type UiComponentContext, type UiShellProps } from "@madarch/contract-ui";
 import type { ComposeEnv, PageEntry } from "./compose.ts";
-import { describe, invoke } from "./operations-client.ts";
+import { createDescriptorsLoader, invoke } from "./operations-client.ts";
 import { UiRuntimeContext } from "./react-registry.tsx";
 import type { loadSlots } from "./slots.ts";
 import { ActivePageView } from "./workspace-page.tsx";
@@ -22,6 +22,7 @@ interface RouteState {
 }
 
 function useWorkspaceOperations(reloadTick: number) {
+  const [loadDescriptors] = useState(createDescriptorsLoader);
   const [state, setState] = useState<{
     readonly operations: readonly OperationDescriptor[];
     readonly loaded: boolean;
@@ -30,7 +31,7 @@ function useWorkspaceOperations(reloadTick: number) {
   }>(() => ({ operations: [], loaded: false, signal: new AbortController().signal }));
   useEffect(() => {
     const controller = new AbortController();
-    void describe()
+    void loadDescriptors({ force: reloadTick > 0 })
       .then((operations) => {
         if (!controller.signal.aborted) setState({ operations, loaded: true, signal: controller.signal });
       })
@@ -47,7 +48,7 @@ function useWorkspaceOperations(reloadTick: number) {
     return () => {
       controller.abort();
     };
-  }, [reloadTick]);
+  }, [loadDescriptors, reloadTick]);
   return state;
 }
 

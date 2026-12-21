@@ -6,6 +6,7 @@ import { mountReactComponent } from "../plugins/interface/web/src/react-mount.ts
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import ObjectPage from "../plugins/view/object-page/src/browser.tsx";
 import Collection from "../plugins/view/collection/src/browser.tsx";
+import RelationsView from "../plugins/view/relations/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
 import Breadcrumb from "../plugins/ui/breadcrumb/src/browser.tsx";
@@ -44,6 +45,7 @@ const incoming = [...rows.map(({ id }) => id), ...other].map((fromId) => ({
 }));
 const registry = {
   "view.collection": Collection,
+  "view.relations": RelationsView,
   "ui.tabs": Tabs,
   "ui.page-header": Header,
   "ui.breadcrumb": Breadcrumb,
@@ -78,14 +80,19 @@ const operations: UiComponentContext["operations"] = ["milestone", "task", ...Ob
     },
   },
 ]);
+function respondExtra(operation: string, id: unknown) {
+  const extraGet = Object.entries(extra).find(([type]) => operation === type + ".get")?.[1];
+  if (extraGet) return { entity: extraGet.find((row) => row.id === id) ?? null };
+  const items = Object.entries(extra).find(([type]) => operation === type + ".list")?.[1] ?? [];
+  return { items, total: items.length };
+}
 function respond(operation: string, input: unknown) {
   const id = record(input)?.id;
   if (operation === "milestone.get")
     return { entity: { title: "Ship work", criterion: "Verify the completed work." }, incoming };
   if (operation === "task.list") return taskPage(input);
   if (operation === "task.get") return { entity: rows.find((row) => row.id === id) };
-  const items = Object.entries(extra).find(([type]) => operation === type + ".list")?.[1] ?? [];
-  return { items, total: items.length };
+  return respondExtra(operation, id);
 }
 
 function taskPage(input: unknown) {
