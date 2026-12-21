@@ -10,6 +10,8 @@ import {
 } from "@madarch/contract-ui";
 import { EventRow, type EventItem } from "./event-row.tsx";
 import { t } from "./messages.ts";
+import { useEntityNames } from "./names.ts";
+
 type Props = { readonly embedded?: boolean; readonly limit?: number };
 type State = {
   readonly items: readonly EventItem[];
@@ -114,6 +116,7 @@ function EventFeedBody(p: {
   readonly ctx: UiComponentContext;
   readonly enabled: boolean;
   readonly feed: ReturnType<typeof useEventFeed>;
+  readonly names: ReadonlyMap<string, string>;
 }): ReactElement {
   const [Skeleton, Alert, Card, Button] = [
     p.ctx.component<{ readonly label: string }>("ui.skeleton"),
@@ -133,9 +136,9 @@ function EventFeedBody(p: {
   const cur = state.cursor;
   return (
     <>
-      <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-2">
         {state.items.map((item) => (
-          <EventRow key={`${item.id}-${String(item.seq)}`} context={p.ctx} item={item} />
+          <EventRow key={`${item.id}-${String(item.seq)}`} context={p.ctx} item={item} names={p.names} />
         ))}
       </div>
       {cur ? (
@@ -151,9 +154,10 @@ export default function EventsView({ context, props }: UiReactComponentProps<Pro
   const embedded = Boolean(opts.embedded);
   const enabled = context.operations.some(({ name }) => name === "events.list");
   const feed = useEventFeed(context, enabled, opts.limit ?? (embedded ? 20 : 50));
+  const names = useEntityNames(context, feed.state.items);
   const FilterBar = context.component("ui.filter-bar");
   return (
-    <section className="flex flex-col gap-3">
+    <section className="flex min-w-0 flex-col gap-3">
       <EventHeader ctx={context} embedded={embedded} onRefresh={() => void feed.load()} />
       {!embedded && feed.state.hasEvents ? (
         <FilterBar
@@ -167,7 +171,7 @@ export default function EventsView({ context, props }: UiReactComponentProps<Pro
           }}
         />
       ) : null}
-      <EventFeedBody ctx={context} enabled={enabled} feed={feed} />
+      <EventFeedBody ctx={context} enabled={enabled} feed={feed} names={names} />
     </section>
   );
 }

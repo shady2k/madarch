@@ -164,7 +164,7 @@ void test("home plugin renders via UI Kit, is replaceable as page without editin
     assert.ok(navEl.querySelector(".ui-search"));
     assert.ok(homeEl.querySelector('a[href="#collection/adr.list"]'));
     assert.ok(homeEl.textContent.includes("No records yet."));
-    assert.ok(!homeEl.textContent.includes("Task board"));
+    assert.ok(homeEl.textContent.includes("Task board"));
     assert.ok(!homeEl.querySelector(".ui-evidence-panel"));
     assert.equal(homeEl.querySelectorAll(".record-section").length, 0);
   } finally {

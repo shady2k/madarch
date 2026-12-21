@@ -8,7 +8,6 @@ import { record, type UiComponentContext } from "../packages/contracts/ui/src/in
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
-import Evidence from "../plugins/ui/evidence-panel/src/browser.tsx";
 import Home from "../plugins/view/home/src/browser.tsx";
 import { setup as baseSetup, source } from "./statement-ui-fixture.ts";
 import { ObjectStatements } from "../plugins/view/object-page/src/statements.tsx";
@@ -61,11 +60,6 @@ const click = (root: ParentNode, label: string) =>
   act(() => {
     button(root, label).click();
   });
-const mountEvidence = (ctx: UiComponentContext, sections?: Readonly<Record<string, string>>) => {
-  const topic = { name: "kernel-cordis-registration", label: "How plugins are connected" };
-  const props = { page: "home", Link: ctx.component("ui.statement-link"), sections, topic };
-  return mountReactComponent(Evidence, { ...ctx, props });
-};
 const dialog = () => {
   const element = document.querySelector('[role="dialog"]');
   assert.ok(element);
@@ -74,42 +68,40 @@ const dialog = () => {
 
 void test("home opens graph statements, separates statuses and never reads a redacted source", async () => {
   const { context, calls } = setup();
-  const [root, panel] = [document.createElement("main"), document.createElement("section")];
-  document.body.append(root, panel);
+  const root = document.createElement("main");
+  document.body.append(root);
   const previous = location.href;
   history.replaceState(null, "", "#page/home");
   try {
     await act(() => {
       root.append(mountReactComponent(Home, context));
     });
+    const tabsEl = root.querySelector(".ui-tabs");
+    const h1El = root.querySelector("h1");
+    assert.ok(tabsEl && h1El && tabsEl.compareDocumentPosition(h1El) & Node.DOCUMENT_POSITION_FOLLOWING);
     assert.equal(root.querySelector('a[href$="adr-from-graph"]')?.textContent, "Plugin registration");
-    assert.equal(root.querySelector(".statement-section"), null);
     await verifyHomeTabs(root, calls);
-    await act(() => {
-      panel.append(mountEvidence(context));
-    });
-    assert.match(button(panel, "Why Cordis?").textContent, /Proposed.*Stale.*No evidence/);
-    const trigger = button(panel, "How plugins are connected");
+    assert.match(button(root, "Why Cordis?").textContent, /Proposed.*Stale.*No evidence/);
+    assert.doesNotMatch(root.textContent, /How plugins are connected/);
+    const trigger = button(root, "Kernel registers plugins via Cordis");
     await act(() => {
       trigger.click();
     });
     assert.deepEqual(calls.at(-1), ["statement.get", { id: "register" }]);
     verifyStatementDetails();
     await verifySource(calls);
-    // Radix restores focus asynchronously after removing the dialog.
     await Promise.all([
       once(trigger, "focus", { signal: AbortSignal.timeout(1_000) }),
       click(dialog(), "Back to text"),
     ]);
     assert.equal(document.querySelector('[role="dialog"]'), null);
-    assert.equal(button(panel, "How plugins are connected"), trigger);
+    assert.equal(button(root, "Kernel registers plugins via Cordis"), trigger);
     assert.equal(document.activeElement, trigger);
-    await verifyGapAndPolicy(panel);
+    await verifyGapAndPolicy(root);
     assert.ok(calls.every(([, input]) => !JSON.stringify(input).includes("hidden-id")));
   } finally {
     history.replaceState(null, "", previous);
     root.remove();
-    panel.remove();
   }
 });
 
@@ -130,7 +122,7 @@ async function verifyHomeTabs(root: HTMLElement, calls: [string, unknown][]) {
     });
     assert.equal(tab.getAttribute("aria-selected"), "true");
     assert.equal(location.hash, "#page/home?tab=" + id);
-    assert.ok(root.querySelector(id === "map" ? 'a[href$="adr-from-graph"]' : 'a[href$="milestone-legacy"]'));
+    assert.ok(root.querySelector('a[href$="milestone-legacy"]'));
   }
   assert.equal(calls.length, before);
 }
@@ -203,33 +195,29 @@ void test("the Russian project map localizes section headings and keeps the over
   const prior = localization();
   const preference = localStorage.getItem("madarch.language");
   const language = document.documentElement.lang;
-  const [root, panel] = [document.createElement("main"), document.createElement("section")];
-  document.body.append(root, panel);
-  const ruSections = { overview: "Обзор", architecture: "Архитектура", storage: "Хранение данных" };
+  const root = document.createElement("main");
+  document.body.append(root);
   try {
     localStorage.setItem("madarch.language", "ru");
     await bootLocalization({});
     await act(() => {
       root.append(mountReactComponent(Home, setup().context));
     });
-    assert.equal(root.querySelector(".statement-section"), null);
+    const sections = [...root.querySelectorAll(".statement-section")];
+    assert.ok(sections[0]);
+    assert.equal(sections[0].querySelector("h3"), null);
+    assert.equal(sections[0].querySelector("sup")?.textContent, "[1]");
+    assert.deepEqual(
+      sections.slice(1).map((s) => s.querySelector("h3")?.textContent),
+      ["Архитектура", "Хранение данных"],
+    );
     assert.deepEqual(
       [...root.querySelectorAll("section.ui-card h3")].map((e) => e.textContent),
-      ["Решения", "Открытые вопросы", "Файлы"],
+      ["Решения", "Открытые вопросы", "Работа"],
     );
-    await act(() => {
-      panel.append(mountEvidence(setup().context, ruSections));
-    });
-    const sections = [...panel.querySelectorAll(".statement-section")];
-    assert.deepEqual(
-      sections.map((s) => s.querySelector("h3")?.textContent),
-      Object.values(ruSections),
-    );
-    assert.equal(sections[0]?.querySelector("sup")?.textContent, "[1]");
-    assert.doesNotMatch(panel.textContent, /overview|storage/);
+    assert.doesNotMatch(root.textContent, /overview|storage|Обзор/);
   } finally {
     root.remove();
-    panel.remove();
     installLocalization(prior);
     document.documentElement.lang = language;
     if (preference === null) localStorage.removeItem("madarch.language");

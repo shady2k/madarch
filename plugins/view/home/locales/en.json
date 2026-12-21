@@ -2,6 +2,8 @@
   "project-map": "Project Map",
   "loading": "Loading…",
   "tasks": "Tasks",
+  "architecture": "Architecture",
+  "storage": "Storage",
   "domains": "Domains and scenarios",
   "decisions": "Decisions",
   "work": "Work",
@@ -10,6 +12,5 @@
   "questions": "Open questions",
   "board": "Task board",
   "empty-section": "No records yet.",
-  "unavailable-section": "Couldn't load records.",
-  "empty-map": "This workspace has no project map sections."
+  "unavailable-section": "Couldn't load records."
 }
