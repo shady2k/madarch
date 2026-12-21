@@ -37,12 +37,12 @@ const WORKSPACE_PAGES: readonly PageSpec[] = [
     },
   },
   {
-    pageId: "runs",
+    pageId: "automations",
     page: {
-      id: "runs",
-      title: "Fill runs",
-      route: { prefix: "runs" },
-      nav: { icon: "history", section: "top", anyOperation: ["fill.status"] },
+      id: "automations",
+      title: "Automations",
+      route: { prefix: "automations" },
+      nav: { icon: "history", section: "top", anyOperation: ["automation.rule.list"] },
       nodes: [],
     },
   },
@@ -182,9 +182,9 @@ async function mountWorkspace(
   };
 }
 
-void test("WorkspaceApp transitions from #runs to conditional default route without flashing fallback title", async (t) => {
+void test("WorkspaceApp transitions from #automations to conditional default route without flashing fallback title", async (t) => {
   const ops: OperationDescriptor[] = [
-    { name: "fill.status", owner: "fill", description: "Fill status" },
+    { name: "automation.rule.list", owner: "automation-operations", description: "Automation rules" },
     { name: "repository.list", owner: "repo", description: "Repositories" },
   ];
   const invokeEntered = deferred<undefined>();
@@ -198,20 +198,20 @@ void test("WorkspaceApp transitions from #runs to conditional default route with
       invokeEntered.resolve(undefined);
       return reposResult.promise;
     },
-    "#runs",
+    "#automations",
   );
   t.after(app.cleanup);
   const tabTitles = () => [...app.host.querySelectorAll('[role="tab"]')].map((el) => el.textContent.trim());
-  assert.deepEqual(tabTitles(), ["Fill runs"]);
+  assert.deepEqual(tabTitles(), ["Automations"]);
 
   await app.navigate("#", invokeEntered.promise);
-  assert.deepEqual(tabTitles(), ["Fill runs"]);
+  assert.deepEqual(tabTitles(), ["Automations"]);
   assert.equal(tabTitles().includes("Project Map"), false);
   await SharedReact.act(async () => {
     reposResult.resolve({ items: [] });
     await drainMicrotasks();
   });
-  assert.deepEqual(tabTitles(), ["Fill runs", "Setup"]);
+  assert.deepEqual(tabTitles(), ["Automations", "Setup"]);
   assert.equal(app.host.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim(), "Setup");
 });
 

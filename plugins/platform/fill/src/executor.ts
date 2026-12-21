@@ -15,6 +15,7 @@ export type RunState = {
   schemas: Map<string, Meta>;
   signal: AbortSignal;
   runPrincipal?: RunPrincipal | undefined;
+  usage?: (usage: NonNullable<F.FillRunReport["usage"]>) => void;
   scopedInvoke?: Operations["invoke"] | undefined;
 };
 const isRec = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v);

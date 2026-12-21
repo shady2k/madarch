@@ -104,10 +104,10 @@ async function executeRun(
   const detIds = selected.filter((p) => p.mode === "deterministic").map((p) => p.id);
   const snap = await rt.resolveSource?.(input.source, signal, detIds);
   const s = mkState(rt, signal, rp, inv);
-  const [reports, problems]: [F.FillProducerReport[], F.FillProblem[]] = [
-    [],
-    skipped.map((id) => ({ producerId: id, message: `Producer not installed: ${id}` })),
-  ];
+  let usage: F.FillRunReport["usage"];
+  s.usage = (snapshot) => (usage = FP.addUsage(usage, snapshot));
+  const reports: F.FillProducerReport[] = [];
+  const problems: F.FillProblem[] = skipped.map((id) => ({ producerId: id, message: `Producer not installed: ${id}` }));
   const acc = FP.createRunAcc(snap?.commitSha ?? input.source.commitSha ?? "");
   for (const p of selected) {
     const res = await runOne(
@@ -121,17 +121,18 @@ async function executeRun(
     if (FP.recordExecResult(acc, res, reports, problems, s.signal.aborted)) break;
   }
   const outcome = FP.resolveFillOutcome(acc.unknown, acc.nodes + acc.edges, acc.cancelled);
-  return FP.buildRunReport(runId, acc, fillReportStatus(reports, outcome), startedAt, rt.now(), reports, problems);
+  return FP.buildRunReport(
+    runId,
+    acc,
+    fillReportStatus(reports, outcome),
+    startedAt,
+    rt.now(),
+    reports,
+    problems,
+    usage,
+  );
 }
-type FillSvcExt = F.FillService & {
-  runWithPrincipal(
-    i: F.FillRunInput,
-    s: AbortSignal,
-    p?: RunPrincipal,
-    inv?: Operations["invoke"],
-  ): Promise<F.FillRunReport>;
-};
-export function createFillService(rt: FillRt): FillSvcExt {
+export function createFillService(rt: FillRt) {
   const states = new Map<string, { running: number; runs: number; lastRun?: F.FillRunReport }>();
   const ordered = FP.sortProducers(rt.producers);
   const active = () => new Set(discoverKinds(rt.ops).writable.keys());
@@ -150,10 +151,10 @@ export function createFillService(rt: FillRt): FillSvcExt {
   }
   return {
     producers: () => Object.freeze(ordered.map((p) => FP.describeProducer(p, active()))),
-    plan: (ids) => FP.buildPlan(ordered, active(), ids),
-    run: (i, s) => runP(i, s),
-    runWithPrincipal: (i, s, p, inv) => runP(i, s, p, inv),
-    status: (gid) =>
+    plan: (ids?: readonly string[]) => FP.buildPlan(ordered, active(), ids),
+    run: (i: F.FillRunInput, s: AbortSignal) => runP(i, s),
+    runWithPrincipal: runP,
+    status: (gid: string) =>
       Object.freeze({
         ...states.get(gid),
         running: Boolean(states.get(gid)?.running),

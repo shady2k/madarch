@@ -26,8 +26,10 @@
       },
       "dependencies": {
         "@madarch/contract-ai": "workspace:*",
+        "@madarch/contract-automation": "workspace:*",
         "@madarch/contract-fill": "workspace:*",
         "@madarch/contract-operation-receipt": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/contract-source": "workspace:*",
         "@madarch/kernel": "workspace:*",
@@ -37,6 +39,10 @@
         "@madarch/plugin-ai-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "@madarch/plugin-archify": "workspace:*",
+        "@madarch/plugin-automation-operations": "workspace:*",
+        "@madarch/plugin-automation-runtime": "workspace:*",
+        "@madarch/plugin-automation-storage": "workspace:*",
+        "@madarch/plugin-automations-view": "workspace:*",
         "@madarch/plugin-catalog": "workspace:*",
         "@madarch/plugin-cli": "workspace:*",
         "@madarch/plugin-collection": "workspace:*",
@@ -79,6 +85,7 @@
         "@madarch/plugin-operation-receipts": "workspace:*",
         "@madarch/plugin-operations": "workspace:*",
         "@madarch/plugin-person": "workspace:*",
+        "@madarch/plugin-pg-boss": "workspace:*",
         "@madarch/plugin-postgres": "workspace:*",
         "@madarch/plugin-product-management": "workspace:*",
         "@madarch/plugin-provenance-badge": "workspace:*",
@@ -87,7 +94,6 @@
         "@madarch/plugin-repository": "workspace:*",
         "@madarch/plugin-requirement": "workspace:*",
         "@madarch/plugin-rule": "workspace:*",
-        "@madarch/plugin-runs": "workspace:*",
         "@madarch/plugin-search": "workspace:*",
         "@madarch/plugin-service": "workspace:*",
         "@madarch/plugin-settings": "workspace:*",
@@ -148,6 +154,12 @@
     "packages/contracts/ai": {
       "name": "@madarch/contract-ai",
       "version": "1.0.0",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "packages/contracts/automation": {
+      "name": "@madarch/contract-automation",
       "dependencies": {
         "@madarch/plugin-api": "workspace:*",
       },
@@ -560,10 +572,20 @@
       },
     },
     "plugins/platform/automation": {
-      "name": "@madarch/plugin-automation",
+      "name": "@madarch/plugin-automation-runtime",
       "dependencies": {
+        "@madarch/contract-automation": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-queue": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+        "cron-parser": "5.10.2",
+      },
+    },
+    "plugins/platform/automation-operations": {
+      "name": "@madarch/plugin-automation-operations",
+      "dependencies": {
+        "@madarch/contract-automation": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "cron-parser": "5.10.2",
       },
@@ -736,10 +758,19 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "plugins/storage/automation": {
+      "name": "@madarch/plugin-automation-storage",
+      "dependencies": {
+        "@madarch/contract-automation": "workspace:*",
+        "@madarch/contract-storage": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/storage/graph": {
       "name": "@madarch/plugin-graph-storage",
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-queue": "workspace:*",
         "@madarch/contract-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1059,6 +1090,15 @@
         "@madarch/contract-ui": "workspace:*",
       },
     },
+    "plugins/view/automations": {
+      "name": "@madarch/plugin-automations-view",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/view/catalog": {
       "name": "@madarch/plugin-catalog",
       "version": "0.1.0",
@@ -1123,15 +1163,6 @@
     },
     "plugins/view/relations": {
       "name": "@madarch/plugin-relations",
-      "version": "0.1.0",
-      "dependencies": {
-        "@madarch/contract-i18n": "workspace:*",
-        "@madarch/contract-ui": "workspace:*",
-        "react": "19.3.0",
-      },
-    },
-    "plugins/view/runs": {
-      "name": "@madarch/plugin-runs",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
@@ -1293,6 +1324,8 @@
 
     "@madarch/contract-ai": ["@madarch/contract-ai@workspace:packages/contracts/ai"],
 
+    "@madarch/contract-automation": ["@madarch/contract-automation@workspace:packages/contracts/automation"],
+
     "@madarch/contract-fill": ["@madarch/contract-fill@workspace:packages/contracts/fill"],
 
     "@madarch/contract-graph": ["@madarch/contract-graph@workspace:packages/contracts/graph"],
@@ -1339,7 +1372,13 @@
 
     "@madarch/plugin-archify": ["@madarch/plugin-archify@workspace:plugins/renderer/archify"],
 
-    "@madarch/plugin-automation": ["@madarch/plugin-automation@workspace:plugins/platform/automation"],
+    "@madarch/plugin-automation-operations": ["@madarch/plugin-automation-operations@workspace:plugins/platform/automation-operations"],
+
+    "@madarch/plugin-automation-runtime": ["@madarch/plugin-automation-runtime@workspace:plugins/platform/automation"],
+
+    "@madarch/plugin-automation-storage": ["@madarch/plugin-automation-storage@workspace:plugins/storage/automation"],
+
+    "@madarch/plugin-automations-view": ["@madarch/plugin-automations-view@workspace:plugins/view/automations"],
 
     "@madarch/plugin-catalog": ["@madarch/plugin-catalog@workspace:plugins/view/catalog"],
 
@@ -1444,8 +1483,6 @@
     "@madarch/plugin-requirement": ["@madarch/plugin-requirement@workspace:plugins/entity/requirement"],
 
     "@madarch/plugin-rule": ["@madarch/plugin-rule@workspace:plugins/entity/rule"],
-
-    "@madarch/plugin-runs": ["@madarch/plugin-runs@workspace:plugins/view/runs"],
 
     "@madarch/plugin-search": ["@madarch/plugin-search@workspace:plugins/ui/search"],
 

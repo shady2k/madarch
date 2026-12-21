@@ -68,6 +68,8 @@ const LOCAL_PERMISSIONS = Object.freeze([
   "database.write",
   "table.read",
   "table.write",
+  "automation.read",
+  "automation.write",
   "fill.read",
   "fill.write",
   "template.read",
