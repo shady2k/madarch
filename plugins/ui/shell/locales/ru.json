@@ -1,0 +1,22 @@
+{
+  "allSpaces": "Все пространства",
+  "brand": "madarch",
+  "brand-mark": "m·",
+  "closeNavigation": "Закрыть",
+  "documentNavigation": "Навигация по документам",
+  "hideSidebar": "Скрыть боковую панель",
+  "mobileNavigation": "Мобильная навигация",
+  "navigation": "Навигация",
+  "openNavigation": "Открыть навигацию",
+  "pages": "Страницы",
+  "refresh": "Обновить",
+  "search": "Поиск",
+  "search-shortcut": "Ctrl K",
+  "searchPlaceholder": "Поиск…",
+  "showSidebar": "Показать боковую панель",
+  "space": "Пространство",
+  "switchTheme": "Переключить цветовую тему",
+  "home": "Главная",
+  "close-tab": "Закрыть {{name}}",
+  "fill-action": "Заполнить…"
+}
