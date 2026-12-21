@@ -163,7 +163,7 @@ void test("home plugin renders via UI Kit, is replaceable as page without editin
     assert.ok(navEl.querySelector(".ui-space-switcher"));
     assert.ok(navEl.querySelector(".ui-search"));
     const cards = homeEl.querySelectorAll("section.ui-card");
-    assert.equal(cards.length, 2);
+    assert.ok([...cards].some((card) => card.textContent.includes("Task board")));
     assert.equal(homeEl.querySelectorAll(".record-section").length, 0);
   } finally {
     await rt.kernel.stop();

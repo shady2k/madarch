@@ -193,3 +193,29 @@ void test("two React component plugins share one React instance with working hoo
     console.error = origError;
   }
 });
+
+void test("served theme CSS includes responsive project heading and overview styles", async () => {
+  const entries = [
+    ["ui.page-header", "../plugins/ui/page-header/src/browser.tsx"],
+    ["ui.evidence-panel", "../plugins/ui/evidence-panel/src/browser.tsx"],
+  ] as const;
+  const tokens: UiToken[] = entries.map(([name]) => ({ name, version: "1.0.0" }));
+  const plugins = tokens.map((token, i) =>
+    uiPlugin(token, {
+      ...reactSlot,
+      componentId: token.name,
+      entry: new URL(entries[i]?.[1] ?? "", import.meta.url).pathname,
+    }),
+  );
+  const server = startWebServer(17918, createThemeDefault(), themeDefaultUi, tokens, plugins);
+  await server.start();
+  try {
+    const css = await (await fetch("http://127.0.0.1:17918/web.css")).text();
+    assert.match(css, /font-size: 21px/);
+    assert.match(css, /font-size: 26px/);
+    assert.ok(css.includes(".text-lg"));
+    assert.ok(css.includes(".lg\\:text-xl"));
+  } finally {
+    await server.stop();
+  }
+});

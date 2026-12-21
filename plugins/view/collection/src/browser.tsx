@@ -1,7 +1,7 @@
+import { useCollectionScroll, selectCollectionTab } from "./record-navigation.ts";
 import { t } from "./messages.ts";
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 import {
-  record,
   type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
@@ -13,7 +13,7 @@ import { CreateEntityForm } from "./create-form.tsx";
 import { resolveCollection, useCollectionRows, type ResolvedCollection } from "./use-collection.ts";
 
 import { ProjectionControls } from "./projection-controls.tsx";
-import { useProjection, type Projection } from "./projection-state.ts";
+import { urlParams, useProjection, type Projection } from "./projection-state.ts";
 
 function CollectionHeader({
   context,
@@ -77,15 +77,6 @@ function createFormProps(context: UiComponentContext, target: ResolvedCollection
   return { context, prefix: target.prefix, label: target.metadata.label, markdownFields: target.metadata.fields ?? {} };
 }
 
-function useCollectionScroll(rows: readonly Record<string, unknown>[] | null): void {
-  useEffect(() => {
-    const top: unknown = record(history.state)?.collectionScroll;
-    if (rows === null || typeof top !== "number") return;
-    document.querySelector(".shell-scroll")?.scrollTo({ top });
-    history.replaceState({ ...record(history.state), collectionScroll: undefined }, "");
-  }, [rows]);
-}
-
 function CollectionRecords({
   context,
   target,
@@ -121,7 +112,7 @@ function CollectionPage({
   readonly context: UiComponentContext;
   readonly target: ResolvedCollection;
 }): ReactElement {
-  const [activeTab, setActiveTab] = useState("records");
+  const [activeTab, setActiveTab] = useState(() => (urlParams().get("tab") === "about" ? "about" : "records"));
   const [creating, setCreating] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const toggle = () => {
@@ -134,8 +125,8 @@ function CollectionPage({
     close();
     setReloadTick((tick) => tick + 1);
   };
-  const header = { context, target, creating, activeTab, onSelect: setActiveTab, onToggle: toggle };
-  const description = context.operations.find(({ name }) => name === target.operation)?.description;
+  const onSelect = selectCollectionTab(setActiveTab);
+  const header = { context, target, creating, activeTab, onSelect, onToggle: toggle };
   return (
     <div className="ui-collection-view flex flex-col gap-3">
       <CollectionHeader {...header} />
@@ -145,7 +136,9 @@ function CollectionPage({
       {activeTab === "records" ? (
         <CollectionRecords context={context} target={target} reloadTick={reloadTick} />
       ) : (
-        <p className="text-small text-secondary">{description}</p>
+        <p className="text-small text-secondary">
+          {context.operations.find(({ name }) => name === target.operation)?.description}
+        </p>
       )}
     </div>
   );
@@ -157,5 +150,21 @@ export default function CollectionView({ context }: UiReactComponentProps): Reac
     const Alert = context.component<UiAlertProps>("ui.alert");
     return <Alert variant="problem">{t("this-collection-is-unavailable")}</Alert>;
   }
+  const rows = context.props?.rows;
+  if (Array.isArray(rows)) return <EmbeddedRecords context={context} target={target} rows={rows} />;
   return <CollectionPage key={target.operation} context={context} target={target} />;
+}
+
+function EmbeddedRecords({
+  context,
+  target,
+  rows,
+}: {
+  context: UiComponentContext;
+  target: ResolvedCollection;
+  rows: readonly Record<string, unknown>[];
+}): ReactElement {
+  const projection = useProjection(context, target.prefix);
+  useCollectionScroll(rows);
+  return <CollectionContent context={context} target={target} rows={rows} error={null} projection={projection} />;
 }

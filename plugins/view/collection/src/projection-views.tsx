@@ -1,3 +1,4 @@
+import { followRecord, recordHref } from "./record-navigation.ts";
 import { usePathGroups } from "./path-group-state.ts";
 import { useState, type ReactElement } from "react";
 import { enumLabel } from "@madarch/contract-i18n";
@@ -25,9 +26,7 @@ function RecordLink({ context, target, row }: Pick<Props, "context" | "target"> 
       size="content"
       className="max-w-full whitespace-normal break-all"
       onClick={() => {
-        const scroll = document.querySelector(".shell-scroll");
-        history.replaceState({ ...history.state, collectionScroll: scroll?.scrollTop }, "");
-        location.hash = hashHref("collection", target.operation, id);
+        location.hash = recordHref(hashHref("collection", target.operation, id));
       }}
     >
       {label}
@@ -172,5 +171,9 @@ export function ProjectionView(p: Props): ReactElement {
   if (p.projection.view === "board") return <Board {...p} />;
   if (p.projection.view !== "list") return <Paths {...p} />;
   const Table = p.context.component("ui.table");
-  return <Table {...buildTableProps(p.target, p.rows)} />;
+  return (
+    <div onClick={followRecord}>
+      <Table {...buildTableProps(p.target, p.rows)} />
+    </div>
+  );
 }

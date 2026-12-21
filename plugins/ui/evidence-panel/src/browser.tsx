@@ -1,7 +1,7 @@
-import { useEffect, useState, type ComponentType, type ReactElement } from "react";
+import { useEffect, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
 import type { UiReactComponentProps } from "@madarch/contract-ui";
 import { query, str, type Statement } from "./data.ts";
-import { Panel } from "./panel.tsx";
+import { Panel, type Selection } from "./panel.tsx";
 import { t } from "./messages.ts";
 
 type Props = {
@@ -11,8 +11,9 @@ type Props = {
   fallback?: string;
   title?: string;
   sections?: Readonly<Record<string, string>>;
+  topic?: { name: string; label: string };
   Link: ComponentType<{
-    text: string;
+    text: ReactNode;
     index: number;
     gap: boolean;
     proposed: boolean;
@@ -20,7 +21,6 @@ type Props = {
     onOpen: (trigger: HTMLElement) => void;
   }>;
 };
-import type { Selection } from "./panel.tsx";
 
 function useStatements(context: UiReactComponentProps["context"], p: Props) {
   const [groups, setGroups] = useState<{ page: Statement[] | null; dependents: Statement[] | null }>();
@@ -41,14 +41,32 @@ function useStatements(context: UiReactComponentProps["context"], p: Props) {
 }
 
 function listSections(rows: Statement[]) {
-  const sections = new Map<string, { row: Statement; index: number }[]>();
-  rows.forEach((row, offset) => {
+  const sections = new Map<string, Statement[]>();
+  for (const row of rows) {
     const section = str(row.entity.section) ?? "";
-    const list = sections.get(section) ?? [];
-    list.push({ row, index: offset + 1 });
-    sections.set(section, list);
-  });
-  return [...sections];
+    const list = sections.get(section);
+    if (list) list.push(row);
+    else sections.set(section, [row]);
+  }
+  let index = 0;
+  return [...sections]
+    .sort(([a], [b]) => Number(b === "overview") - Number(a === "overview"))
+    .map(([section, items]) => [section, items.map((row) => ({ row, index: ++index }))] as const);
+}
+
+function statementText(topic: Props["topic"], section: string, row: Statement) {
+  const text = section === "overview" ? <span className="text-lg lg:text-xl">{row.text}</span> : row.text;
+  return topic && row.entity.name === topic.name ? (
+    <>
+      {topic.label}: {text}
+    </>
+  ) : (
+    text
+  );
+}
+function sectionTitle(sections: Props["sections"], section: string) {
+  const title = sections && Object.hasOwn(sections, section) ? sections[section] : undefined;
+  return title ? <h3 className="text-section">{title}</h3> : null;
 }
 
 function StatementGroups({
@@ -64,12 +82,12 @@ function StatementGroups({
     <div className="statement-groups">
       {listSections(rows).map(([section, items]) => (
         <section key={section} className="statement-section" data-section={section}>
-          {section ? <h3 className="text-section">{options.sections?.[section] ?? section}</h3> : null}
+          {sectionTitle(options.sections, section)}
           <ul className="m-0 list-none p-0">
             {items.map(({ row, index }) => (
               <li key={row.id}>
                 <options.Link
-                  text={row.text}
+                  text={statementText(options.topic, section, row)}
                   index={index}
                   proposed={row.entity.acceptance === "proposed"}
                   stale={row.entity.freshness === "stale"}
@@ -108,9 +126,6 @@ function Contents({ context, options }: { context: UiReactComponentProps["contex
   const groups = useStatements(context, options);
   const [selected, setSelected] = useState<Selection | null>(null);
   const dependents = groups?.dependents ?? [];
-  const close = () => {
-    setSelected(null);
-  };
   return (
     <>
       {groups ? <PageStatements rows={groups.page} options={options} open={setSelected} /> : null}
@@ -120,7 +135,7 @@ function Contents({ context, options }: { context: UiReactComponentProps["contex
           <StatementGroups options={options} rows={dependents} open={setSelected} />
         </section>
       ) : null}
-      <Panel context={context} selected={selected} close={close} />
+      <Panel context={context} selected={selected} close={setSelected.bind(null, null)} />
     </>
   );
 }

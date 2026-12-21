@@ -1,6 +1,7 @@
+import { relatedLinks, type RelatedLinks } from "./summary-card.tsx";
 import { t } from "./messages.ts";
-import { useMemo, type ReactElement } from "react";
-import { hashHref, record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import { AddRelationForm } from "./relation-add-form.tsx";
 import { UnlinkRecovery, useRelationWrite } from "./relation-write.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
@@ -15,14 +16,14 @@ interface EdgeRow {
 
 function parseEdge(item: unknown): EdgeRow | undefined {
   const r = record(item);
-  if (!r) return undefined;
+  if (!r || r.active === false) return undefined;
   const [rel, fromId, toId] = [r.relationType, r.fromId, r.toId];
   if (typeof rel !== "string" || typeof fromId !== "string" || typeof toId !== "string") return undefined;
   const id = typeof r.id === "string" ? r.id : `${rel}:${fromId}:${toId}`;
   return { id, relationType: rel, fromId, toId, ...(typeof r.note === "string" ? { note: r.note } : {}) };
 }
 
-function parseEdges(raw: unknown): EdgeRow[] {
+export function parseEdges(raw: unknown): EdgeRow[] {
   return Array.isArray(raw) ? raw.map(parseEdge).filter((e): e is EdgeRow => e !== undefined) : [];
 }
 
@@ -32,12 +33,9 @@ function EdgeItem({
   side,
   canUnlink,
   onUnlink,
-}: {
-  readonly context: UiComponentContext;
-  readonly edge: EdgeRow;
-  readonly side: "fromId" | "toId";
-  readonly canUnlink: boolean;
-  readonly onUnlink: (edge: EdgeRow) => void;
+  links,
+}: Omit<EdgeListProps, "edges" | "title"> & {
+  edge: EdgeRow;
 }): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
@@ -45,7 +43,7 @@ function EdgeItem({
     <li>
       <div className="flex flex-wrap items-center gap-2">
         <Badge>{edge.relationType}</Badge>
-        <span>{edge[side]}</span>
+        <RelatedRecord link={links.get(edge[side])} id={edge[side]} />
         {edge.note ? <span className="text-muted">{`— ${edge.note}`}</span> : null}
         {canUnlink ? (
           <Button
@@ -65,6 +63,7 @@ function EdgeItem({
 }
 
 interface EdgeListProps {
+  readonly links: RelatedLinks;
   readonly context: UiComponentContext;
   readonly title: string;
   readonly edges: readonly EdgeRow[];
@@ -72,7 +71,7 @@ interface EdgeListProps {
   readonly canUnlink: boolean;
   readonly onUnlink: (edge: EdgeRow) => void;
 }
-function EdgeList({ context, title, edges, side, canUnlink, onUnlink }: EdgeListProps): ReactElement {
+function EdgeList({ context, title, edges, side, canUnlink, onUnlink, links }: EdgeListProps): ReactElement {
   const Card = context.component("ui.card");
   return (
     <Card
@@ -88,6 +87,7 @@ function EdgeList({ context, title, edges, side, canUnlink, onUnlink }: EdgeList
                 side={side}
                 canUnlink={canUnlink}
                 onUnlink={onUnlink}
+                links={links}
               />
             ))}
           </ul>
@@ -119,6 +119,7 @@ export function RelationsEditor(p: EditorProps): ReactElement {
   const canUnlink = !unlink.locked && context.operations.some((op) => op.name === `${prefix}.relation.unlink`);
   const outEdges = useMemo(() => parseEdges(outgoing), [outgoing]);
   const inEdges = useMemo(() => parseEdges(incoming), [incoming]);
+  const links = useRelatedLinks(context, outEdges, inEdges);
   const hasRel = Boolean(schema && (schema.relationsOut.length > 0 || schema.relationsIn.length > 0));
   return (
     <div className="flex flex-col gap-3">
@@ -130,6 +131,7 @@ export function RelationsEditor(p: EditorProps): ReactElement {
         side="toId"
         canUnlink={canUnlink}
         onUnlink={handleUnlink}
+        links={links}
       />
       <EdgeList
         context={context}
@@ -138,13 +140,41 @@ export function RelationsEditor(p: EditorProps): ReactElement {
         side="fromId"
         canUnlink={canUnlink}
         onUnlink={handleUnlink}
+        links={links}
       />
       {canLink && hasRel && schema ? (
         <AddRelationForm context={context} prefix={prefix} entityId={entityId} schema={schema} onLinked={onChanged} />
       ) : null}
-      <a href={hashHref("collection", `${prefix}.list`)} className="text-small text-muted no-underline hover:text-ink">
-        {t("back-to-list")}
-      </a>
     </div>
   );
+}
+
+function RelatedRecord({ link, id }: { link: ReturnType<RelatedLinks["get"]>; id: string }) {
+  return link ? (
+    <a href={link.href} className="break-words underline">
+      {link.title}
+    </a>
+  ) : (
+    <span className="break-all">{id}</span>
+  );
+}
+
+function useRelatedLinks(
+  context: UiComponentContext,
+  outgoing: readonly { toId: string }[],
+  incoming: readonly { fromId: string }[],
+) {
+  const [links, setLinks] = useState<RelatedLinks>(new Map());
+  useEffect(() => {
+    let active = true;
+    void relatedLinks(context, [...outgoing.map(({ toId }) => toId), ...incoming.map(({ fromId }) => fromId)]).then(
+      (next) => {
+        if (active) setLinks(next);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [context, outgoing, incoming]);
+  return links;
 }
