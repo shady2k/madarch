@@ -30,7 +30,7 @@ const topicFacets = () => [
     ],
   },
 ];
-function mergePage(prev: State, raw: unknown, filtered: boolean, cursor?: string): State {
+function mergePage(prev: State, raw: unknown, updatePresence: boolean, cursor?: string): State {
   const rows = record(raw)?.items;
   const next = Array.isArray(rows)
     ? (rows as unknown[]).flatMap((e) => {
@@ -46,7 +46,7 @@ function mergePage(prev: State, raw: unknown, filtered: boolean, cursor?: string
     items: seen ? [...prev.items, ...next.filter((i) => !seen.has(i.seq))] : next,
     ...(typeof nextCursor === "string" ? { cursor: nextCursor } : {}),
     status: "ready",
-    hasEvents: filtered || cursor ? Boolean(prev.hasEvents) : next.length > 0,
+    hasEvents: updatePresence ? next.length > 0 : Boolean(prev.hasEvents),
   };
 }
 const feedInput = (limit: number, topic: string, query: string, cursor?: string) => {
@@ -72,7 +72,7 @@ function useEventFeed(ctx: UiComponentContext, enabled: boolean, limit: number) 
       const raw = await ctx.invoke("events.list", feedInput(limit, topic, query, cursor), sig).catch(() => null);
       if (reqId.current !== id || sig.aborted) return;
       busy.current = false;
-      setState((p) => (raw ? mergePage(p, raw, filtered, cursor) : { ...p, items: [], status: "error" }));
+      setState((p) => (raw ? mergePage(p, raw, !filtered && !cursor, cursor) : { ...p, items: [], status: "error" }));
     },
     [ctx, enabled, filtered, limit, query, topic],
   );
