@@ -31,19 +31,30 @@ function makeAdapter(
   const Adapter = (rawProps: Record<string, unknown>): ReactElement => {
     const parent = useContext(UiRuntimeContext);
     const entry = components.get(componentId);
-    if (!parent || !entry || entry.framework !== "react") {
+    if (!parent) {
       return <UnavailableComponent componentId={componentId} />;
     }
+    if (!entry || entry.framework !== "react") {
+      return typeof rawProps.fallback === "function" ? (
+        (rawProps.fallback as () => ReactElement)()
+      ) : (
+        <UnavailableComponent componentId={componentId} />
+      );
+    }
+    const componentProps =
+      "fallback" in rawProps
+        ? Object.fromEntries(Object.entries(rawProps).filter(([key]) => key !== "fallback"))
+        : rawProps;
     const childContext: UiComponentContext = {
       ...parent,
       componentId,
       instanceId: `${parent.instanceId}:${componentId}`,
-      props: rawProps,
+      props: componentProps,
     };
     const Component = entry.render as ComponentType<UiReactComponentProps>;
     return (
       <UiRuntimeContext.Provider value={childContext}>
-        {createElement(Component, { context: childContext, props: rawProps })}
+        {createElement(Component, { context: childContext, props: componentProps })}
       </UiRuntimeContext.Provider>
     );
   };

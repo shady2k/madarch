@@ -56,6 +56,7 @@ export type UiBadgeVariant = "outline" | "solid" | "neutral" | "arch" | "code" |
 export interface UiBadgeProps extends UiHtmlProps {
   readonly variant?: UiBadgeVariant;
   readonly status?: boolean;
+  readonly wrap?: boolean;
   readonly children?: unknown;
   readonly ref?: UiRef<HTMLSpanElement>;
 }

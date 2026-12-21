@@ -1,100 +1,66 @@
 import type { UiContribution, UiModule } from "@madarch/contract-ui";
 import { PLATFORM_MODULES } from "./platform.ts";
+import {
+  createPrebuiltBlobCache,
+  flattenSlotEntries,
+  hasPrebuiltRef,
+  jsBlob,
+  nativeEntryPath,
+  prebuiltModuleIndex,
+  prebuiltStyle,
+  type IdentifiedUiModule,
+  type PrebuiltUiAssets,
+  type UiSlotValue,
+} from "./prebuilt-assets.ts";
+export type { PrebuiltUiAssets };
 import { createThemeCssProvider, readThemeAsset } from "./theme-assets.ts";
 
-type ModuleSource = () => readonly (UiModule | readonly UiModule[] | undefined)[];
-const THEME_ASSET_PREFIX = "/ui/theme/";
+type ModuleSource = () => readonly (UiSlotValue | UiModule | readonly UiModule[] | undefined)[];
+const THEME_PREFIX = "/ui/theme/";
+const EMPTY_PAGE_MODULE = "export default undefined;\n";
 
 export async function bundle(entry: string): Promise<Blob> {
   const { outputs } = await Bun.build({
-    entrypoints: [entry],
+    entrypoints: [nativeEntryPath(entry)],
     target: "browser",
     minify: true,
     throw: true,
     define: { "process.env.NODE_ENV": '"production"' },
     external: [...PLATFORM_MODULES],
   });
-  const javascript = outputs[0];
-  if (!javascript) throw new Error("Web bundle is missing");
-  return javascript;
+  if (!outputs[0]) throw new Error("Web bundle is missing");
+  return outputs[0];
 }
 
-const EMPTY_PAGE_MODULE = "export default undefined;\n";
+const addOnce = (seen: Set<string>, key: string): boolean => (seen.has(key) ? false : (seen.add(key), true));
 
-function assertUniqueComponents(modules: readonly UiModule[]): void {
-  const seen = new Set<string>();
-  for (const mod of modules) {
-    if (mod.slot !== "component") continue;
-    if (seen.has(mod.componentId)) throw new Error(`Duplicate UI componentId: ${mod.componentId}`);
-    seen.add(mod.componentId);
-  }
-}
-
-function flattenModules(read: ModuleSource): UiModule[] {
-  const out: UiModule[] = [];
-  for (const item of read()) {
-    if (!item) continue;
-    if (Array.isArray(item)) out.push(...(item as readonly UiModule[]));
-    else out.push(item as UiModule);
-  }
-  const valid = out.filter(({ version }) => /^1\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version));
-  assertUniqueComponents(valid);
-  return valid;
-}
-
-function addOnce(seen: Set<string>, key: string): boolean {
-  if (seen.has(key)) return false;
-  seen.add(key);
-  return true;
-}
-
-function componentContribution(
-  module: Extract<UiModule, { readonly slot: "component" }>,
+function namedContribution(
+  mod: Extract<UiModule, { readonly slot: "component" | "page" }>,
   url: string,
   seen: Set<string>,
 ): UiContribution[] {
-  if (!addOnce(seen, `component:${module.componentId}`)) return [];
-  return [
-    {
-      slot: module.slot,
-      version: module.version,
-      url,
-      componentId: module.componentId,
-      ...(module.framework ? { framework: module.framework } : {}),
-    },
-  ];
-}
-
-function pageContribution(
-  module: Extract<UiModule, { readonly slot: "page" }>,
-  url: string,
-  seen: Set<string>,
-): UiContribution[] {
-  if (!addOnce(seen, `page:${module.pageId}`)) return [];
-  return [
-    {
-      slot: module.slot,
-      version: module.version,
-      url,
-      pageId: module.pageId,
-      page: module.page,
-      ...(module.framework ? { framework: module.framework } : {}),
-    },
-  ];
-}
-
-function toContribution(module: UiModule, url: string, seen: Set<string>): UiContribution[] {
-  if (module.slot === "theme") {
-    return addOnce(seen, "theme")
-      ? [{ slot: module.slot, version: module.version, url: "/web.css", themeId: module.themeId }]
+  const fw = mod.framework ? { framework: mod.framework } : {};
+  if (mod.slot === "component") {
+    return addOnce(seen, `component:${mod.componentId}`)
+      ? [{ slot: mod.slot, version: mod.version, url, componentId: mod.componentId, ...fw }]
       : [];
   }
-  if (module.slot === "renderer") {
-    const formats = module.formats.filter((format) => addOnce(seen, `format:${format}`));
-    return formats.length ? [{ slot: module.slot, version: module.version, url, formats }] : [];
+  return addOnce(seen, `page:${mod.pageId}`)
+    ? [{ slot: mod.slot, version: mod.version, url, pageId: mod.pageId, page: mod.page, ...fw }]
+    : [];
+}
+
+function toContribution(mod: UiModule, url: string, seen: Set<string>): UiContribution[] {
+  if (mod.slot === "theme") {
+    return addOnce(seen, "theme")
+      ? [{ slot: mod.slot, version: mod.version, url: "/web.css", themeId: mod.themeId }]
+      : [];
   }
-  if (module.slot === "component") return componentContribution(module, url, seen);
-  return pageContribution(module, url, seen);
+  if (mod.slot === "renderer") {
+    const formats = mod.formats.filter((format) => addOnce(seen, `format:${format}`));
+    return formats.length ? [{ slot: mod.slot, version: mod.version, url, formats }] : [];
+  }
+  return namedContribution(mod, url, seen);
 }
 
 function cachedBundles() {
@@ -112,9 +78,9 @@ function cachedBundles() {
   };
 }
 
-async function bundleStyleSource(entry: string): Promise<string> {
+export async function bundleStyleSource(entry: string): Promise<string> {
   const { outputs } = await Bun.build({
-    entrypoints: [entry],
+    entrypoints: [nativeEntryPath(entry)],
     target: "browser",
     minify: false,
     throw: true,
@@ -123,34 +89,81 @@ async function bundleStyleSource(entry: string): Promise<string> {
   return outputs[0]?.text() ?? "";
 }
 
-function styleSources(mod: UiModule, load: (entry: string) => Promise<Blob>): Promise<string>[] {
+function moduleCodeSource(item: IdentifiedUiModule, load: (e: string) => Promise<Blob>, prebuilt?: PrebuiltUiAssets) {
+  const index = prebuiltModuleIndex(prebuilt, item);
+  const code = index !== undefined ? prebuilt?.modules[index] : undefined;
+  if (code !== undefined) return [Promise.resolve(code)];
+  return item.module.slot !== "theme" && item.module.entry ? [load(item.module.entry).then((f) => f.text())] : [];
+}
+
+function styleSources(item: IdentifiedUiModule, load: (e: string) => Promise<Blob>, prebuilt?: PrebuiltUiAssets) {
+  const mod = item.module;
   if (mod.slot === "theme") return [];
-  if (mod.slot === "renderer") return mod.entry ? [bundleStyleSource(mod.entry).catch(() => "")] : [];
-  const sources = mod.entry ? [load(mod.entry).then((file) => file.text())] : [];
+  if (mod.slot === "renderer") {
+    const pre = prebuiltStyle(prebuilt, item);
+    if (pre !== undefined) return [Promise.resolve(pre)];
+    return mod.entry ? [bundleStyleSource(mod.entry).catch(() => "")] : [];
+  }
+  const sources = moduleCodeSource(item, load, prebuilt);
   if (mod.slot === "page") sources.push(Promise.resolve(JSON.stringify(mod.page)));
   return sources;
 }
 
-export function uiAssets(read: ModuleSource, platformStyles: readonly string[] = []) {
+function createLookup(
+  flatRead: () => IdentifiedUiModule[],
+  load: (e: string) => Promise<Blob>,
+  prebuilt?: PrebuiltUiAssets,
+) {
+  const prebuiltBlob = createPrebuiltBlobCache(prebuilt);
+  const emptyPageBlob = jsBlob(EMPTY_PAGE_MODULE);
+  const entries = () => flatRead().map((item, index) => ({ ...item, url: `/ui/${String(index)}.js` }));
+  const findEntry = (p: string) => entries().find(({ url }) => p === url);
+  const themeFont = (p: string) =>
+    readThemeAsset(
+      flatRead().map((i) => i.module),
+      p.slice(THEME_PREFIX.length),
+    );
+  const hasAsset = async (assetPath: string): Promise<boolean> => {
+    if (assetPath.startsWith(THEME_PREFIX)) return Boolean(themeFont(assetPath));
+    const found = findEntry(assetPath);
+    if (!found || found.module.slot === "theme") return false;
+    if (hasPrebuiltRef(prebuilt, found) || !found.module.entry) return true;
+    return load(found.module.entry).then(
+      () => true,
+      () => false,
+    );
+  };
+  const asset = async (assetPath: string): Promise<Blob | undefined> => {
+    if (assetPath.startsWith(THEME_PREFIX)) return themeFont(assetPath);
+    const found = findEntry(assetPath);
+    if (!found || found.module.slot === "theme") return undefined;
+    const index = prebuiltModuleIndex(prebuilt, found);
+    if (index !== undefined) return prebuiltBlob(index);
+    return found.module.entry ? load(found.module.entry) : emptyPageBlob;
+  };
+  return { entries, hasAsset, asset };
+}
+
+export function uiAssets(read: ModuleSource, platformStyles: readonly string[] = [], prebuilt?: PrebuiltUiAssets) {
   const load = cachedBundles();
-  const flatRead = () => flattenModules(read);
-  const themeCss = createThemeCssProvider(flatRead, async (modules) => [
-    ...platformStyles,
-    ...(await Promise.all(modules.flatMap((mod) => styleSources(mod, load)))),
-  ]);
-  const entries = () => flatRead().map((module, index) => ({ module, url: `/ui/${String(index)}.js` }));
+  let lastItems: IdentifiedUiModule[] = [];
+  const flatRead = () => (lastItems = flattenSlotEntries(read()));
+  const { entries, hasAsset, asset } = createLookup(flatRead, load, prebuilt);
+  const themeCss = createThemeCssProvider(
+    () => flatRead().map((item) => item.module),
+    async (mods) => {
+      const byMod = new Map(lastItems.map((item) => [item.module, item]));
+      const items = mods.map((m, i) => byMod.get(m) ?? { key: `anon:${String(i)}`, module: m });
+      return [...platformStyles, ...(await Promise.all(items.flatMap((item) => styleSources(item, load, prebuilt))))];
+    },
+  );
   return {
-    list(): UiContribution[] {
+    list: (): UiContribution[] => {
       const seen = new Set<string>();
       return entries().flatMap(({ module, url }) => toContribution(module, url, seen));
     },
     css: themeCss,
-    async asset(path: string): Promise<Blob | undefined> {
-      if (path.startsWith(THEME_ASSET_PREFIX)) return readThemeAsset(flatRead(), path.slice(THEME_ASSET_PREFIX.length));
-      const found = entries().find(({ url }) => path === url)?.module;
-      if (!found || found.slot === "theme") return undefined;
-      if (!found.entry) return new Blob([EMPTY_PAGE_MODULE], { type: "text/javascript; charset=utf-8" });
-      return load(found.entry);
-    },
+    hasAsset,
+    asset,
   };
 }

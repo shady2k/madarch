@@ -9,7 +9,7 @@ import {
 } from "@madarch/contract-ui";
 
 const DEFAULT_TRIGGER =
-  "ui-tabs-trigger -mb-px inline-flex min-h-[var(--control-compact)] items-center justify-center whitespace-nowrap rounded-t-[var(--radius-row)] border-b-2 px-3 py-2 text-small font-medium no-underline outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-inset";
+  "ui-tabs-trigger -mb-px inline-flex min-h-[var(--control-compact)] items-center justify-center whitespace-nowrap rounded-t-[var(--radius-row)] border-b-2 px-[7px] py-2 text-small font-medium no-underline outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-inset";
 const CHROME_TRIGGER =
   "ui-tabs-trigger inline-flex min-w-0 grow items-center justify-start px-2 py-1.5 text-small font-medium no-underline outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-inset";
 

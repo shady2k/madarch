@@ -6,15 +6,26 @@ import { handler, type Assets, type WebHost } from "./http.ts";
 import { FACET_CLASSES } from "@madarch/contract-ui";
 import { buildPlatformAssets } from "./platform-assets.ts";
 import { shell } from "./shell.ts";
+import { jsBlob } from "./prebuilt-assets.ts";
 import { bundle, uiAssets } from "./ui-assets.ts";
+import { buildPrebuiltUiAssets } from "./build-prebuilt.ts";
 
-async function buildAssets(localizationEntry?: string): Promise<Assets> {
-  const [javascript, platform] = await Promise.all([
-    bundle(new URL("./browser.ts", import.meta.url).pathname),
-    buildPlatformAssets(),
+const SHELL_ENTRY = new URL("./browser.ts", import.meta.url).pathname;
+
+async function buildLocalization(host: WebHost): Promise<Blob | undefined> {
+  if (host.prebuilt?.localization !== undefined) return jsBlob(host.prebuilt.localization);
+  return host.localizationEntry ? bundle(host.localizationEntry) : undefined;
+}
+
+async function buildAssets(host: WebHost): Promise<Assets> {
+  const shellCode = host.prebuilt?.shell;
+  const [javascript, platform, localization] = await Promise.all([
+    shellCode !== undefined ? Promise.resolve(jsBlob(shellCode)) : bundle(SHELL_ENTRY),
+    buildPlatformAssets(host.prebuilt?.platformRuntime),
+    buildLocalization(host),
   ]);
   const assets = new Map(platform);
-  if (localizationEntry) assets.set("/localization.js", await bundle(localizationEntry));
+  if (localization) assets.set("/localization.js", localization);
   return {
     javascript,
     html: new Blob([shell], { type: "text/html; charset=utf-8" }),
@@ -34,6 +45,23 @@ function bindOrigin(host: WebHost, hostname: string, port: number): string {
   return `http://127.0.0.1:${String(port)}`;
 }
 
+async function collectInto(
+  host: WebHost,
+  slotValues: () => readonly {
+    readonly owner: string;
+    readonly value:
+      | import("@madarch/contract-ui").UiModule
+      | readonly import("@madarch/contract-ui").UiModule[]
+      | undefined;
+  }[],
+): Promise<void> {
+  const built = await buildPrebuiltUiAssets(slotValues(), {
+    shellEntry: SHELL_ENTRY,
+    ...(host.localizationEntry ? { localizationEntry: host.localizationEntry } : {}),
+  });
+  host.collectPrebuilt?.(built);
+}
+
 export function createWeb(host: WebHost, slots: readonly UiToken[] = []): Plugin {
   const tokens = [...slots];
   let shellAssets: Promise<Assets> | undefined;
@@ -48,11 +76,13 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = []): Plugin
     async setup(ctx) {
       const ops = ctx.get(operations);
       if (!ops) throw new Error("Missing operations");
-      const assets = await (shellAssets ??= buildAssets(host.localizationEntry).catch((error: unknown) => {
+      const slotValues = () => tokens.map((token) => ({ owner: token.name, value: ctx.get(token) }));
+      if (host.collectPrebuilt) return collectInto(host, slotValues);
+      const assets = await (shellAssets ??= buildAssets(host).catch((error: unknown) => {
         shellAssets = undefined;
         throw error;
       }));
-      const ui = uiAssets(() => tokens.map((token) => ctx.get(token)), Object.values(FACET_CLASSES));
+      const ui = uiAssets(slotValues, Object.values(FACET_CLASSES), host.prebuilt);
       const hostname = host.hostname ?? "127.0.0.1";
       const origin = bindOrigin(host, hostname, host.port);
       ctx.effect(() => {

@@ -1,8 +1,11 @@
-import { enumLabel, messages } from "@madarch/contract-i18n";
+import { enumLabel, localization, messages } from "@madarch/contract-i18n";
 import { record, text } from "@madarch/contract-ui";
+import { commonFieldLabel } from "./messages.ts";
 import type { ResolvedCollection } from "./use-collection.ts";
 
 const PREFETCH_KEY = "madarch.prefetched-object";
+const DATE_FIELDS = new Set(["createdAt", "created_at", "updatedAt", "updated_at", "date", "target_date", "due_date"]);
+const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
 
 export interface DetailRelation {
   readonly id: string;
@@ -69,7 +72,35 @@ export function extractLoadedDetail(target: ResolvedCollection, res: unknown): L
 function fieldLabel(target: ResolvedCollection, key: string): string {
   const locales = target.metadata.locales;
   const fieldKey = `field-${key}`;
-  return locales?.en?.[fieldKey] ? messages(`entity.${target.prefix}`, locales)(fieldKey) : key;
+  if (locales?.en?.[fieldKey]) return messages(`entity.${target.prefix}`, locales)(fieldKey);
+  return commonFieldLabel(key) ?? key;
+}
+
+export function parseTags(value: unknown): string[] | undefined {
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+  }
+  if (typeof value !== "string" || !value.trim().startsWith("[")) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function formatScalar(target: ResolvedCollection, key: string, value: unknown): string {
+  if (typeof value !== "string") return text(value);
+  if (DATE_FIELDS.has(key) && ISO_TS_RE.test(value)) {
+    const date = new Date(value);
+    if (!Number.isNaN(date.getTime())) {
+      const lang = localization()?.language() ?? "en";
+      return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(date);
+    }
+  }
+  return enumLabel(target.prefix, target.metadata.locales, value);
 }
 
 export function orderedFieldItems(target: ResolvedCollection, entity: Record<string, unknown>) {
@@ -91,6 +122,7 @@ export function orderedFieldItems(target: ResolvedCollection, entity: Record<str
     .map(([key, value]) => ({
       id: key,
       label: fieldLabel(target, key),
-      value: typeof value === "string" ? enumLabel(target.prefix, target.metadata.locales, value) : text(value),
+      raw: value,
+      value: formatScalar(target, key, value),
     }));
 }

@@ -1,3 +1,4 @@
+import { nativeEntryPath } from "./prebuilt-assets.ts";
 import { __modules } from "./platform-runtime.ts";
 import { PLATFORM_IMPORT_MAP, PLATFORM_MODULES, PLATFORM_RUNTIME_PATH, type PlatformModule } from "./platform.ts";
 
@@ -31,8 +32,8 @@ function buildShim(specifier: PlatformModule): Blob {
   return new Blob([`${lines.join("\n")}\n`], { type: "text/javascript; charset=utf-8" });
 }
 
-export async function buildPlatformAssets(): Promise<ReadonlyMap<string, Blob>> {
-  const entry = new URL("./platform-runtime.ts", import.meta.url).pathname;
+export async function buildRuntimeBlob(): Promise<Blob> {
+  const entry = nativeEntryPath(new URL("./platform-runtime.ts", import.meta.url).pathname);
   const { outputs } = await Bun.build({
     entrypoints: [entry],
     target: "browser",
@@ -42,6 +43,14 @@ export async function buildPlatformAssets(): Promise<ReadonlyMap<string, Blob>> 
   });
   const runtime = outputs[0];
   if (!runtime) throw new Error("Platform runtime bundle is missing");
+  return runtime;
+}
+
+export async function buildPlatformAssets(prebuiltRuntime?: string): Promise<ReadonlyMap<string, Blob>> {
+  const runtime =
+    prebuiltRuntime !== undefined
+      ? new Blob([prebuiltRuntime], { type: "text/javascript; charset=utf-8" })
+      : await buildRuntimeBlob();
   const files = new Map<string, Blob>([[PLATFORM_RUNTIME_PATH, runtime]]);
   for (const specifier of PLATFORM_MODULES) {
     files.set(PLATFORM_IMPORT_MAP[specifier], buildShim(specifier));

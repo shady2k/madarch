@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { hashHref, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
+import { FIELD_LABELS, RELATION_LABELS } from "./metadata.ts";
 import type { CatalogArea, CatalogEntry } from "./model.ts";
 
 function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): ReactElement {
@@ -12,7 +13,7 @@ function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): Re
           key={field.name}
           className="grid grid-cols-2 gap-2.5 border-b border-[var(--border-subtle)] py-2 [overflow-wrap:anywhere]"
         >
-          <span className="text-[var(--fs-body)] text-ink">{field.name}</span>
+          <span className="text-[var(--fs-body)] text-ink">{FIELD_LABELS.get(field.name)?.() ?? field.name}</span>
           <span className="text-[var(--fs-small)] text-secondary">{field.kind}</span>
         </div>
       ))}
@@ -20,35 +21,23 @@ function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): Re
   );
 }
 
-function RelationsBadges({
-  context,
-  relations,
-}: {
-  readonly context: UiComponentContext;
-  readonly relations: readonly string[];
-}): ReactElement {
+type RelationsProps = { readonly context: UiComponentContext; readonly relations: readonly string[] };
+function RelationsBadges({ context, relations }: RelationsProps): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   if (!relations.length) return <p className="m-0 text-[var(--fs-small)] text-muted">{t("no-relations")}</p>;
   return (
     <div className="flex flex-wrap items-center gap-2">
       {relations.map((rel) => (
         <Badge key={rel} variant="outline">
-          {rel}
+          {RELATION_LABELS.get(rel)?.() ?? rel}
         </Badge>
       ))}
     </div>
   );
 }
 
-export function CatalogDetail({
-  context,
-  entry,
-  onBack,
-}: {
-  readonly context: UiComponentContext;
-  readonly entry: CatalogEntry;
-  readonly onBack: () => void;
-}): ReactElement {
+type DetailProps = { readonly context: UiComponentContext; readonly entry: CatalogEntry; readonly onBack: () => void };
+export function CatalogDetail({ context, entry, onBack }: DetailProps): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const isGlossary = entry.prefix === "glossary-term";
   const href = isGlossary ? hashHref("glossary") : hashHref("collection", entry.listOp);
@@ -80,47 +69,52 @@ export function CatalogDetail({
   );
 }
 
-const AREA_ON = "h-auto min-h-[35px] w-full justify-between bg-[var(--surface-active)] px-2.5 font-medium text-ink";
-const AREA_OFF = "h-auto min-h-[35px] w-full justify-between px-2.5 text-secondary";
+const AREA_BASE = "grid min-h-[35px] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-1.5 text-left";
+const AREA_ON = `${AREA_BASE} bg-[var(--surface-active)] font-medium text-ink`;
+const AREA_OFF = `${AREA_BASE} text-secondary`;
 const LIST_OPEN =
   "m-0 grid list-none gap-0.5 border-b border-line p-0 pb-2.5 min-[1180px]:sticky min-[1180px]:top-2 min-[1180px]:border-b-0 min-[1180px]:pb-0";
 const LIST_CLOSED = "m-0 hidden list-none gap-0.5 p-0 min-[1180px]:sticky min-[1180px]:top-2 min-[1180px]:grid";
 
-function AreaRow(p: {
+type RowProps = {
   readonly context: UiComponentContext;
   readonly id: string;
   readonly label: string;
   readonly count: number;
   readonly active: boolean;
   readonly onSelect: (id: string) => void;
-}): ReactElement {
+};
+function AreaRow(p: RowProps): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
   return (
     <li>
       <Button
         variant="ghost"
-        size="sm"
+        size="content"
         aria-pressed={p.active}
         onClick={() => {
           p.onSelect(p.id);
         }}
         className={p.active ? AREA_ON : AREA_OFF}
       >
-        <span className="truncate">{p.label}</span>
-        <span className="tabular-nums text-[var(--fs-small)] text-secondary">{String(p.count)}</span>
+        <span className="min-w-0 truncate text-left">{p.label}</span>
+        <span className="shrink-0 text-right tabular-nums text-[var(--fs-small)] text-secondary">
+          {String(p.count)}
+        </span>
       </Button>
     </li>
   );
 }
 
-export function AreaMenu(p: {
+type MenuProps = {
   readonly context: UiComponentContext;
   readonly areas: readonly CatalogArea[];
   readonly allCount: number;
   readonly selectedArea: string;
   readonly open: boolean;
   readonly onSelect: (areaId: string) => void;
-}): ReactElement {
+};
+export function AreaMenu(p: MenuProps): ReactElement {
   const rows = [
     { id: "", label: t("all-areas"), count: p.allCount },
     ...p.areas.map((a) => ({ id: a.id, label: a.label, count: a.items.length })),

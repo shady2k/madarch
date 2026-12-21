@@ -18,8 +18,9 @@ export default function BadgePlugin({ context, props }: UiReactComponentProps<Ui
   const raw = (props ?? context.props ?? {}) as UiBadgeProps;
   const variant: UiBadgeVariant = raw.variant ?? "outline";
   const status = Boolean(raw.status);
-  const { variant: _v, status: _s, className, children, ref, ...rest } = raw;
-  void [_v, _s];
+  const wrap = Boolean(raw.wrap);
+  const { variant: _v, status: _s, wrap: _w, className, children, ref, ...rest } = raw;
+  void [_v, _s, _w];
 
   return createElement(
     "span",
@@ -27,8 +28,12 @@ export default function BadgePlugin({ context, props }: UiReactComponentProps<Ui
       ref,
       "data-variant": variant,
       "data-status": String(status),
+      ...(wrap ? { "data-wrap": "true" } : {}),
       className: cn(
-        "ui-badge inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-[var(--radius-pill)] border px-[6px] text-[var(--fs-badge)] font-medium leading-none",
+        "ui-badge inline-flex items-center rounded-[var(--radius-pill)] border px-[6px] text-[var(--fs-badge)] font-medium",
+        wrap
+          ? "h-auto min-w-0 max-w-full shrink whitespace-normal [overflow-wrap:anywhere] py-0.5 leading-[1.35]"
+          : "h-5 shrink-0 whitespace-nowrap leading-none",
         VARIANT_CLASSES[variant],
         status && "h-auto px-2 py-0.5 text-small leading-[1.35]",
         className,

@@ -8,16 +8,17 @@ import { PassThrough } from "node:stream";
 import { test } from "node:test";
 
 const CHROME_CANDIDATES = ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
+const CHROME_PATHS = [
+  ["chrome-linux64", "chrome"],
+  ["chrome-linux", "chrome"],
+  ["chrome-headless-shell-linux64", "chrome-headless-shell"],
+] as const;
 
 function findInPlaywrightCache(root: string): string | undefined {
   if (!fs.existsSync(root)) return undefined;
   for (const name of fs.readdirSync(root).sort().reverse()) {
     if (!name.startsWith("chromium")) continue;
-    const hit = [
-      path.join(root, name, "chrome-linux64", "chrome"),
-      path.join(root, name, "chrome-linux", "chrome"),
-      path.join(root, name, "chrome-headless-shell-linux64", "chrome-headless-shell"),
-    ].find((p) => fs.existsSync(p));
+    const hit = CHROME_PATHS.map((parts) => path.join(root, name, ...parts)).find((p) => fs.existsSync(p));
     if (hit) return hit;
   }
   return undefined;
@@ -27,9 +28,10 @@ function findChromium(): string {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
   const sysHit = CHROME_CANDIDATES.find((p) => fs.existsSync(p));
   if (sysHit) return sysHit;
+  const homeCache = process.env.HOME ? path.join(process.env.HOME, ".cache", "ms-playwright") : undefined;
   const cacheDirs = [
     process.env.PLAYWRIGHT_BROWSERS_PATH,
-    process.env.HOME ? path.join(process.env.HOME, ".cache", "ms-playwright") : undefined,
+    homeCache,
     "/home/debian.guest/.cache/ms-playwright",
     "/root/.cache/ms-playwright",
   ].filter((d): d is string => Boolean(d));
@@ -37,31 +39,24 @@ function findChromium(): string {
     const hit = findInPlaywrightCache(dir);
     if (hit) return hit;
   }
-  throw new Error("Chromium binary not found for browser regression tests");
+  throw new Error("Chromium binary not found");
 }
 
-function getFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.on("error", reject);
+const getFreePort = (): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const srv = net.createServer().on("error", reject);
     srv.listen(0, "127.0.0.1", () => {
       const addr = srv.address();
-      const port = typeof addr === "object" && addr ? addr.port : 0;
       srv.close(() => {
-        resolve(port);
+        resolve(typeof addr === "object" && addr ? addr.port : 0);
       });
     });
   });
-}
 
 async function waitForHealth(url: string, deadline: number): Promise<void> {
   while (Date.now() < deadline) {
-    try {
-      const res = await fetch(`${url}/health`);
-      if (res.ok && ((await res.json()) as { ready?: boolean }).ready) return;
-    } catch {
-      // Server still starting.
-    }
+    const res = await fetch(`${url}/health`).catch(() => undefined);
+    if (res?.ok && ((await res.json()) as { ready?: boolean }).ready) return;
     await new Promise((r) => setTimeout(r, 150));
   }
   throw new Error(`Timed out waiting for web server at ${url}`);
@@ -116,8 +111,7 @@ export async function startMemoryWebServer(): Promise<MemoryWebServer> {
         body: JSON.stringify(input),
       });
       if (!res.ok) throw new Error(`invoke ${operation} failed: ${String(res.status)}`);
-      const body = (await res.json()) as { value?: Record<string, unknown> };
-      return body.value ?? {};
+      return ((await res.json()) as { value?: Record<string, unknown> }).value ?? {};
     },
     stop: () =>
       stopProcess(proc, () => {
@@ -135,34 +129,44 @@ export interface CdpPage {
   close(): Promise<void>;
 }
 
+type CdpEventFn = (method: string, params: Record<string, unknown>) => void;
+type PendingSlot = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 type RpcFn = (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<unknown>;
 
-function createPipeRpc(writer: NodeJS.WritableStream, reader: NodeJS.ReadableStream): RpcFn {
+function handleRpcLine(raw: string, pending: Map<number, PendingSlot>, onEvent?: CdpEventFn): void {
+  const msg = JSON.parse(raw) as {
+    id?: number;
+    method?: string;
+    params?: Record<string, unknown>;
+    result?: unknown;
+    error?: { message?: string };
+  };
+  if (msg.id === undefined) {
+    if (msg.method) onEvent?.(msg.method, msg.params ?? {});
+    return;
+  }
+  const slot = pending.get(msg.id);
+  if (!slot) return;
+  pending.delete(msg.id);
+  if (msg.error) slot.reject(new Error(msg.error.message ?? "CDP error"));
+  else slot.resolve(msg.result);
+}
+
+function createPipeRpc(writer: NodeJS.WritableStream, reader: NodeJS.ReadableStream, onEvent?: CdpEventFn): RpcFn {
   let nextId = 1;
   let buf = "";
-  const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
-  const dispatch = (raw: string) => {
-    if (!raw) return;
-    const msg = JSON.parse(raw) as { id?: number; result?: unknown; error?: { message?: string } };
-    const slot = msg.id === undefined ? undefined : pending.get(msg.id);
-    if (!slot) return;
-    pending.delete(msg.id as number);
-    if (msg.error) slot.reject(new Error(msg.error.message ?? "CDP error"));
-    else slot.resolve(msg.result);
-  };
+  const pending = new Map<number, PendingSlot>();
   reader.on("data", (chunk: Buffer) => {
-    buf += chunk.toString("utf8");
-    const parts = buf.split("\0");
+    const parts = (buf + chunk.toString("utf8")).split("\0");
     buf = parts.pop() ?? "";
-    for (const part of parts) dispatch(part);
+    for (const raw of parts) if (raw) handleRpcLine(raw, pending, onEvent);
   });
-  return (method, params = {}, sessionId) => {
-    const id = nextId++;
-    return new Promise((resolve, reject) => {
+  return (method, params = {}, sessionId) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++;
       pending.set(id, { resolve, reject });
       writer.write(`${JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })}\0`);
     });
-  };
 }
 
 function buildCdpPage(
@@ -178,8 +182,8 @@ function buildCdpPage(
     return res.result?.value as T;
   };
   return {
-    setViewport: async (width, height) => {
-      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 700 });
+    setViewport: async (w, h) => {
+      await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: w < 700 });
     },
     navigate: async (url) => {
       await send("Page.navigate", { url });
@@ -201,25 +205,25 @@ function buildCdpPage(
   };
 }
 
-export async function launchCdpPage(): Promise<CdpPage> {
-  const proc = spawn(
-    findChromium(),
-    [
-      "--headless=new",
-      "--remote-debugging-pipe",
-      "--no-sandbox",
-      "--disable-gpu",
-      "--disable-dev-shm-usage",
-      "about:blank",
-    ],
-    { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] },
-  );
-  const rpc = createPipeRpc(proc.stdio[3] as NodeJS.WritableStream, proc.stdio[4] as NodeJS.ReadableStream);
+export async function launchCdpPage(onEvent?: CdpEventFn): Promise<CdpPage> {
+  const flags = [
+    "--headless=new",
+    "--remote-debugging-pipe",
+    "--no-sandbox",
+    "--disable-gpu",
+    "--disable-dev-shm-usage",
+    "about:blank",
+  ];
+  const proc = spawn(findChromium(), flags, { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
+  const rpc = createPipeRpc(proc.stdio[3] as NodeJS.WritableStream, proc.stdio[4] as NodeJS.ReadableStream, onEvent);
   const { targetId } = (await rpc("Target.createTarget", { url: "about:blank" })) as { targetId: string };
   const { sessionId } = (await rpc("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
   const send = (method: string, params: Record<string, unknown> = {}) => rpc(method, params, sessionId);
-  await send("Page.enable");
-  await send("Runtime.enable");
+  await Promise.all([
+    send("Page.enable"),
+    send("Runtime.enable"),
+    ...(onEvent ? [send("Log.enable"), send("Network.enable")] : []),
+  ]);
   return buildCdpPage(send, () => stopProcess(proc));
 }
 

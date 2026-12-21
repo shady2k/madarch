@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
-import { workspaceWeb } from "./web.ts";
+import { collectPrebuiltUi, workspaceWeb } from "./web.ts";
+import { builtinCatalogOption } from "./catalog-macro.ts" with { type: "macro" };
+import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 import { createKernel } from "@madarch/kernel";
 import { cli, createCli, runCli } from "@madarch/plugin-cli";
 import { createMcp, mcp } from "@madarch/plugin-mcp";
@@ -17,6 +19,20 @@ import { telemetryWiring } from "./telemetry.ts";
 import { withTranslation } from "./translation.ts";
 type AppKernel = ReturnType<typeof createKernel>;
 type GraphMode = "none" | "memory" | "postgres";
+const COMPILED_WEB = prebuiltWebOption();
+const COMPILED_CATALOG = builtinCatalogOption().builtin;
+const BUILTIN_CATALOG_OPT = COMPILED_CATALOG ? { builtinCatalog: COMPILED_CATALOG } : undefined;
+const isCollectUi = (args: readonly string[]): boolean =>
+  !COMPILED_WEB.prebuilt && args.length === 1 && args[0] === "--collect-prebuilt-ui";
+const webForServe = (
+  serve: boolean,
+  getKernel: () => AppKernel,
+  plugins: readonly { manifest: ReturnType<Parameters<typeof workspaceWeb>[0]["plugins"]>[number] }[],
+) => {
+  if (!serve) return undefined;
+  const host = { health: () => getKernel().health(), plugins: () => plugins.map((p) => p.manifest), ...COMPILED_WEB };
+  return workspaceWeb(host);
+};
 function resolveGraphMode(pgUrl: string | undefined, graphEnv: string | undefined): GraphMode {
   const wantMemory = graphEnv === "memory";
   if (pgUrl && wantMemory) throw new Error("Cannot combine MADARCH_PG_URL with MADARCH_GRAPH=memory");
@@ -64,7 +80,7 @@ async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void
 function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
-  const { g, start, ops, opProvides } = buildRuntimeWiring(host, graphMode, serve);
+  const { g, start, ops, opProvides } = buildRuntimeWiring(host, graphMode, serve, BUILTIN_CATALOG_OPT);
   const extra = optionalWiring(host, pgUrl, process.env);
   const plugins = [
     ...extra.plugins,
@@ -76,9 +92,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ...rendererPlugins(),
     ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
   ];
-  const web = serve
-    ? workspaceWeb({ health: () => getKernel().health(), plugins: () => plugins.map((p) => p.manifest) })
-    : undefined;
+  const web = webForServe(serve, getKernel, plugins);
   plugins.push(...(web?.plugins ?? []));
   const kernel = createKernel({
     plugins,
@@ -162,4 +176,5 @@ async function runApp(args: readonly string[]): Promise<void> {
   return runCliApp(args, pgUrl, graphMode);
 }
 
-await runApp(process.argv.slice(2));
+const cliArgs = process.argv.slice(2);
+await (isCollectUi(cliArgs) ? collectPrebuiltUi() : runApp(cliArgs));

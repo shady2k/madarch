@@ -5,6 +5,8 @@ import { createMarketplace, marketplaceOperations } from "@madarch/plugin-market
 import { createWorkspace, workspaceOperations } from "@madarch/plugin-workspace";
 import type { Host } from "./host.ts";
 
+type BuiltinCatalog = NonNullable<Parameters<typeof createMarketplace>[0]["builtin"]>;
+
 interface ServeOptions {
   readonly open: boolean;
   readonly help: boolean;
@@ -61,10 +63,16 @@ function resolveStateDir(env: NodeJS.ProcessEnv): string {
   return custom || path.join(os.homedir(), ".madarch");
 }
 
-export function buildStartWiring(host: Host, env: NodeJS.ProcessEnv, available: ReadonlySet<string>) {
+export function buildStartWiring(
+  host: Host,
+  env: NodeJS.ProcessEnv,
+  available: ReadonlySet<string>,
+  builtinCatalog?: BuiltinCatalog,
+) {
   const stateDir = resolveStateDir(env);
   const marketplace = createMarketplace({
-    pluginsRoot: new URL("../../../plugins", import.meta.url).pathname,
+    pluginsRoot: path.resolve(import.meta.dirname, "../../../plugins"),
+    ...(builtinCatalog ? { builtin: builtinCatalog } : {}),
     sourcesFile: path.join(stateDir, "marketplace-sources.json"),
   });
   const workspace = createWorkspace({

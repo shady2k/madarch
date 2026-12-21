@@ -49,19 +49,19 @@ const WIDGETS = Object.entries({
 });
 const REPLIES: Readonly<Record<string, unknown>> = {
   "graph.counts": { "task.list": 18, "glossary-term.list": 5 },
-  "glossary-term.schema": { fields: ["identifier", "name"], relations: { out: ["defines"] } },
+  "glossary-term.schema": { fields: ["identifier", "ambiguous", "name"], relations: { out: ["defines"] } },
   "task.schema": { fields: ["title", "status"], relations: { out: ["blocks"] } },
 };
-const I18N: Localization = {
-  language: () => "en",
+const makeI18n = (lang: "en" | "ru"): Localization => ({
+  language: () => lang,
   languages: () => ["ru", "en"],
   select: () => undefined,
   subscribe: () => () => undefined,
   translate: (_ns, dicts, key, vals) =>
-    (dicts.en?.[key] ?? key).replace(/{{\s*([\w-]+)\s*}}/g, (m, k: string) =>
+    (dicts[lang]?.[key] ?? key).replace(/{{\s*([\w-]+)\s*}}/g, (m, k: string) =>
       vals && Object.hasOwn(vals, k) ? String(vals[k]) : m,
     ),
-};
+});
 
 function stubDesktopMatchMedia(): () => void {
   const prev = window.matchMedia;
@@ -81,9 +81,9 @@ function stubDesktopMatchMedia(): () => void {
   };
 }
 
-async function mountDesktopCatalog() {
+async function mountDesktopCatalog(lang: "en" | "ru" = "en") {
   const restore = stubDesktopMatchMedia();
-  installLocalization(I18N);
+  installLocalization(makeI18n(lang));
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
   const slots = loadSlots(
     WIDGETS.map(([componentId, render], i) => ({ ...react, url: `/c${String(i)}.js`, componentId, render })),
@@ -130,6 +130,7 @@ void test("theme compiler emits comma-based catalog grids and action color utili
     "plugins/view/catalog/src/list-parts.tsx",
     "plugins/view/catalog/src/entry-row.tsx",
     "plugins/ui/button/src/browser.tsx",
+    "plugins/ui/tabs/src/tab-item.tsx",
   ].map((file) => readFileSync(file, "utf8"));
   const provider = createThemeCssProvider(
     () => (themeMod ? [themeMod] : []),
@@ -141,6 +142,7 @@ void test("theme compiler emits comma-based catalog grids and action color utili
   assert.match(css, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/);
   assert.match(css, /\.text-action-ink\s*\{\s*color:\s*var\(--action-ink\)/);
   assert.match(css, /\.bg-action-bg\s*\{\s*background-color:\s*var\(--action-bg\)/);
+  assert.match(css, /padding-inline:\s*7px/);
 });
 
 void test("catalog rows keep grid alignment and action links render through ui.button", async () => {
@@ -161,5 +163,29 @@ void test("catalog rows keep grid alignment and action links render through ui.b
     assert.ok(settingsLink.className.includes("focus-visible:ring-2"));
   } finally {
     await desktop.stop();
+  }
+});
+
+void test("catalog area rows align label left/count right and localize field and relation keys", async () => {
+  for (const [lang, expected] of [
+    ["en", ["Key", "Do not confuse with", "Defines"]],
+    ["ru", ["Ключ", "Не путать с", "Определяет"]],
+  ] as const) {
+    const desktop = await mountDesktopCatalog(lang);
+    try {
+      const areaBtn = desktop.host.querySelector<HTMLButtonElement>("ul button[aria-pressed='true']");
+      assert.ok(areaBtn);
+      const areaTokens = new Set(areaBtn.className.split(/\s+/));
+      assert.ok(areaTokens.has("grid") && areaTokens.has("grid-cols-[minmax(0,1fr)_auto]"));
+      assert.equal(areaTokens.has("inline-flex"), false);
+      assert.equal(areaTokens.has("justify-center"), false);
+      const preview = desktop.host.querySelector(".cat-preview")?.textContent ?? "";
+      for (const label of expected) assert.ok(preview.includes(label), `${lang}: missing ${label}`);
+      for (const raw of ["identifier", "ambiguous", "defines"]) {
+        assert.equal(preview.includes(raw), false, `${lang}: raw key leaked: ${raw}`);
+      }
+    } finally {
+      await desktop.stop();
+    }
   }
 });

@@ -17,6 +17,18 @@ export async function invoke(operation: string, input: unknown, signal: AbortSig
   return response.value;
 }
 
-export function describe(): Promise<OperationDescriptor[]> {
-  return json<OperationDescriptor[]>("/api/operations?include=descriptors");
+type DescribeOptions = { readonly force?: boolean };
+
+export function createDescriptorsLoader(): (options?: DescribeOptions) => Promise<OperationDescriptor[]> {
+  let cachedDescriptors: Promise<OperationDescriptor[]> | null = null;
+  return (options) => {
+    if (options?.force || !cachedDescriptors) {
+      const request = json<OperationDescriptor[]>("/api/operations?include=descriptors").catch((err: unknown) => {
+        if (cachedDescriptors === request) cachedDescriptors = null;
+        throw err;
+      });
+      cachedDescriptors = request;
+    }
+    return cachedDescriptors;
+  };
 }
