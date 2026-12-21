@@ -25,7 +25,7 @@ export function GlossaryToolbar(p: {
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-line pb-3">
       <ChoiceMenu
-        className="w-auto min-w-[104px]"
+        className="!w-auto min-w-[104px] shrink-0"
         label={t("view-mode")}
         value={p.view}
         options={VIEW_OPTS()}
@@ -39,7 +39,7 @@ export function GlossaryToolbar(p: {
         className="min-w-[140px] flex-1 min-[741px]:ml-auto min-[741px]:max-w-[280px]"
         onChange={onChange}
       />
-      <Button variant="outline" size="sm" aria-pressed={p.filtersOpen} onClick={p.onToggleFilters}>
+      <Button variant="outline" size="sm" className="shrink-0" aria-pressed={p.filtersOpen} onClick={p.onToggleFilters}>
         {t("filters")}
       </Button>
     </div>
