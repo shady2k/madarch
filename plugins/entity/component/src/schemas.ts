@@ -35,11 +35,15 @@ export const createSchema: OperationSchema = {
 export const updateSchema: OperationSchema = {
   parse(input: unknown) {
     const obj = asRecord(input, "input");
-    assertAllowedKeys(obj, ["requestId", "id", "patch"], "input");
+    assertAllowedKeys(obj, ["requestId", "id", "patch", "expectedVersion"], "input");
     return {
       requestId: reqString(obj, "requestId"),
       id: checkEntityId(reqString(obj, "id")),
       patch: asRecord(obj["patch"], "patch"),
+      expectedVersion:
+        obj["expectedVersion"] === undefined
+          ? undefined
+          : optInt(obj, "expectedVersion", 1, 1, Number.MAX_SAFE_INTEGER),
     };
   },
 };

@@ -120,15 +120,27 @@ function updateOp(rt: EntityRuntime): OperationSpec {
     inputSchema: updateSchema,
     mode: "write",
     handler: async (raw, ctx) => {
-      const i = raw as { requestId: string; id: string; patch: Readonly<Record<string, unknown>> };
+      const i = raw as {
+        requestId: string;
+        id: string;
+        expectedVersion?: number;
+        patch: Readonly<Record<string, unknown>>;
+      };
       const { scope, signal, snapshot } = await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${i.id}`]);
       const ex = snapshot.entities.get(i.id);
-      if (!ex) throw new Error(`Adr not found: ${i.id}`);
-      if (preservesDet(ex, i.patch)) return settle("committed", { entity: ex, unchanged: true });
-      const entity = patchAdr(ex, i.patch, ctx.principal.id, rt.now());
-      return settle(
-        (await safeApply(rt.backend, scope, i.requestId, [{ kind: "node", value: entity }], signal)).outcome,
-        { entity },
+      const { id, expectedVersion, patch, requestId } = i;
+      const condition =
+        expectedVersion === undefined ? undefined : { id, expectedVersion, observedVersion: ex?.version, patch };
+      if (condition?.observedVersion !== expectedVersion)
+        return safeApply(rt.backend, scope, requestId, [], signal, condition);
+      if (!ex) throw new Error(`Adr not found: ${id}`);
+      if (preservesDet(ex, patch))
+        return condition
+          ? safeApply(rt.backend, scope, requestId, [], signal, condition)
+          : settle("committed", { entity: ex, unchanged: true });
+      const entity = patchAdr(ex, patch, ctx.principal.id, rt.now());
+      return safeApply(rt.backend, scope, requestId, [{ kind: "node", value: entity }], signal, condition).then(
+        (res) => (condition ? res : settle(res.outcome, { entity })),
       );
     },
   };

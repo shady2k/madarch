@@ -1,3 +1,7 @@
+import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
+import { createEntityDiagram, entityDiagram } from "../plugins/entity/diagram/src/index.ts";
+import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
+import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
@@ -87,3 +91,38 @@ void test("clearing the last tag sends an empty array through task.update and pe
     assert.deepEqual((await get()).entity.tags, []);
     assert.equal((await get()).entity.title, "Task");
   }));
+
+type EntityReceipt = { outcome: string; value: { entity: { id: string; version: number } } };
+void test("versioned ADR, component and diagram edits replay and protect newer changes", () =>
+  withOperations(
+    [
+      ["adr", entityAdr, createEntityAdr({ resolveScope })],
+      ["component", entityComponent, createEntityComponent({ resolveScope })],
+      ["diagram", entityDiagram, createEntityDiagram({ resolveScope })],
+      ["service", entityService, createEntityService({ resolveScope })],
+    ],
+    async (call) => {
+      const service = await call<EntityReceipt>("service.create", { requestId: "s", name: "core" });
+      const cases = [
+        ["adr", { title: "ADR", context: "C", decision: "D" }],
+        ["component", { title: "Component", name: "core", componentKind: "plugin", ownerId: service.value.entity.id }],
+        ["diagram", { title: "Diagram", format: "mermaid", content: "graph TD;A" }],
+      ] as const;
+      for (const [kind, data] of cases) {
+        const {
+          value: {
+            entity: { id, version },
+          },
+        } = await call<EntityReceipt>(`${kind}.create`, { requestId: kind, ...data });
+        const input = { requestId: `guarded-${kind}`, id, expectedVersion: version, patch: { title: "Draft" } };
+        const written = await call<EntityReceipt>(`${kind}.update`, input);
+        assert.equal(written.outcome, "committed");
+        await call(`${kind}.update`, { requestId: `legacy-${kind}`, id, patch: { title: "Other" } });
+        assert.deepEqual(await call(`${kind}.update`, input), written);
+        assert.deepEqual(await call(`${kind}.update`, { ...input, requestId: `stale-${kind}` }), {
+          outcome: "rolled_back",
+          conflict: "version",
+        });
+      }
+    },
+  ));

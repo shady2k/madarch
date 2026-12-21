@@ -1,8 +1,7 @@
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
-import type { Query } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
-import { assertUniqueExternalKey } from "./external-key.ts";
+import { checkExternalKey } from "./external-key.ts";
 import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
 import { buildTaskSummary, listTasks, searchTasks } from "./query.ts";
 import { TASK_PRIORITIES, TASK_STATUSES, TASK_TYPE_RULE, createTask, listTasksSchema, patchTask } from "./spec.ts";
@@ -18,13 +17,6 @@ function schemaOp(): OperationSpec {
     handler: () => Promise.resolve(TASK_TYPE_RULE),
   };
 }
-const extKeyQuery = (entity: TaskEntity): Query => ({
-  nodeType: "task",
-  nodeFields: [
-    { field: "tracker", value: entity.tracker ?? "", ignoreCase: true },
-    { field: "externalKey", value: entity.externalKey ?? "" },
-  ],
-});
 function getOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.get",
@@ -109,11 +101,7 @@ function createOp(rt: EntityRuntime): OperationSpec {
       const entity = createTask(input.data, input.id, ctx.principal.id, rt.now());
       const { scope, signal, snapshot } = await loadByIds<TaskEntity>(rt, ctx, "task", [`node:${entity.id}`]);
       if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
-      if (entity.tracker !== undefined && entity.externalKey !== undefined)
-        assertUniqueExternalKey(
-          (await loadSnapshot<TaskEntity>(rt, ctx, "task", extKeyQuery(entity))).snapshot,
-          entity,
-        );
+      await checkExternalKey(rt, ctx, entity);
       const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
       return settle(res.outcome, { entity });
     },
@@ -127,17 +115,24 @@ function updateOp(rt: EntityRuntime): OperationSpec {
     inputSchema: updateSchema,
     mode: "write",
     handler: async (raw, ctx) => {
-      const input = raw as { requestId: string; id: string; patch: Readonly<Record<string, unknown>> };
+      const input = raw as {
+        requestId: string;
+        id: string;
+        expectedVersion?: number;
+        patch: Readonly<Record<string, unknown>>;
+      };
       const { scope, signal, snapshot } = await loadByIds<TaskEntity>(rt, ctx, "task", [`node:${input.id}`]);
       const existing = snapshot.entities.get(input.id);
-      if (!existing) throw new Error(`Task not found: ${input.id}`);
-      const entity = patchTask(existing, input.patch, ctx.principal.id, rt.now());
-      if (entity.tracker !== undefined && entity.externalKey !== undefined) {
-        const dup = (await loadSnapshot<TaskEntity>(rt, ctx, "task", extKeyQuery(entity))).snapshot;
-        assertUniqueExternalKey(dup, entity, existing.id);
-      }
-      const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
-      return settle(res.outcome, { entity });
+      const { id, expectedVersion, patch, requestId } = input;
+      const condition =
+        expectedVersion === undefined ? undefined : { id, expectedVersion, observedVersion: existing?.version, patch };
+      if (condition?.observedVersion !== expectedVersion)
+        return safeApply(rt.backend, scope, requestId, [], signal, condition);
+      if (!existing) throw new Error(`Task not found: ${id}`);
+      const entity = patchTask(existing, patch, ctx.principal.id, rt.now());
+      await checkExternalKey(rt, ctx, entity, existing.id);
+      const res = await safeApply(rt.backend, scope, requestId, [{ kind: "node", value: entity }], signal, condition);
+      return condition ? res : settle(res.outcome, { entity });
     },
   };
 }

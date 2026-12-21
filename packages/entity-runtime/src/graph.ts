@@ -65,9 +65,9 @@ export const load = async (rt: Runtime, ctx: OperationContext, filter?: string |
 };
 export async function safeApply(backend: Graph, ...args: Parameters<Graph["apply"]>): Promise<ApplyOutcome> {
   try {
-    const result: unknown = await backend.apply(...args);
-    const outcome = isRecord(result) ? result["outcome"] : undefined;
-    return Object.freeze({ outcome: outcome === "committed" || outcome === "rolled_back" ? outcome : "unknown" });
+    const result = await backend.apply(...args);
+    const committed = result.outcome === "committed" && (!args[4] || isRecord(result.value?.entity));
+    return Object.freeze(committed || result.outcome === "rolled_back" ? result : { outcome: "unknown" });
   } catch {
     return Object.freeze({ outcome: "unknown" });
   }

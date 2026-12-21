@@ -1,15 +1,13 @@
 import { t } from "./messages.ts";
 import { useRef, useState, type ReactElement } from "react";
 import {
-  createRequestId,
-  invokeFormWrite,
   type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiFieldLabelProps,
   type UiFormProps,
 } from "@madarch/contract-ui";
-import { checkUpdate } from "./check-update.ts";
+import { checkUpdate, prepareUpdate, sendUpdate, type UpdateInput } from "./check-update.ts";
 import { EditControl } from "./edit-control.tsx";
 import { buildInitialDraft, buildPatch, type EditableField, type ParsedEditSchema } from "./schema-edit.ts";
 
@@ -20,6 +18,7 @@ const checkMessages = {
 };
 
 const writeMessages = {
+  conflict: () => t("update-conflict"),
   rolled_back: () => t("write-rolled-back"),
   rejected: () => t("update-failed"),
   unknown: () => t("write-unknown"),
@@ -103,44 +102,43 @@ interface EditFormProps {
 }
 
 function useEditSubmit({ context, prefix, id, entity, schema, onSaved }: EditFormProps) {
-  const [draft, setDraft] = useState<Record<string, string>>(() => buildInitialDraft(schema, entity));
+  const original = useRef(entity).current;
+  const [draft, setDraft] = useState(() => buildInitialDraft(schema, original));
   const pending = useRef(false);
-  const attempt = useRef<{ requestId: string; id: string; patch: Record<string, unknown> } | null>(null);
+  const attempt = useRef<UpdateInput | null>(null);
   const [checking, setChecking] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ saving: boolean; error: string | null }>({ saving: false, error: null });
   const send = async (patch: Record<string, unknown>) => {
-    const input = (attempt.current ??= { requestId: createRequestId(), id, patch });
-    const outcome = await invokeFormWrite(() => context.invoke(`${prefix}.update`, input, context.signal));
-    if (outcome !== "unknown") attempt.current = null;
+    const input = (attempt.current ??= prepareUpdate(prefix, id, original.version, patch));
+    const outcome = input ? await sendUpdate(context, prefix, input) : "conflict";
     setChecking(outcome === "unknown");
+    attempt.current = outcome === "unknown" ? input : null;
     if (outcome === "committed") onSaved();
-    else setError(writeMessages[outcome]());
+    else setStatus({ saving: false, error: writeMessages[outcome]() });
   };
   const submit = async () => {
     if (pending.current) return;
-    const patch = attempt.current?.patch ?? buildPatch(schema, entity, draft);
+    const patch = attempt.current?.patch ?? buildPatch(schema, original, draft);
     if (!Object.keys(patch).length) {
-      setError(t("no-changes"));
+      setStatus({ saving: false, error: t("no-changes") });
       return;
     }
     pending.current = true;
-    setSaving(true);
-    setError(null);
+    setStatus({ saving: true, error: null });
     try {
       if (checking) {
-        const check = await checkUpdate(context, prefix, id, entity, patch);
+        const check = await checkUpdate(context, prefix, id, original, patch);
         if (check === "update-absent") setChecking(false);
-        setError(checkMessages[check]());
+        setStatus({ saving: false, error: checkMessages[check]() });
       } else await send(patch);
     } catch {
-      setError(t("write-check-failed"));
+      setStatus({ saving: false, error: t("write-check-failed") });
     } finally {
       pending.current = false;
-      setSaving(false);
+      setStatus((state) => (state.saving ? { ...state, saving: false } : state));
     }
   };
-  return { draft, setDraft, attempt, saving, error, submit, checking };
+  return { draft, setDraft, attempt, ...status, submit, checking };
 }
 
 function ObjectEditFormInner(props: EditFormProps): ReactElement {

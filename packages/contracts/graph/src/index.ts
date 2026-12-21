@@ -44,6 +44,8 @@ export interface Page {
  * or unknown when confirmation is lost (must not be treated as rollback or blindly retried). */
 export interface ApplyOutcome {
   readonly outcome: "rolled_back" | "committed" | "unknown";
+  readonly conflict?: "version";
+  readonly value?: { readonly entity: unknown; readonly unchanged?: true };
 }
 /** A serializable transaction for a single graph with addressable batch I/O. */
 export interface GraphTransaction {
@@ -78,7 +80,18 @@ export interface Graph {
   /** Before COMMIT is passed to the driver, cancellation rolls back and returns { outcome: "rolled_back" }.
    * Confirmed commit returns { outcome: "committed" }. If confirmation is lost after COMMIT is sent,
    * return { outcome: "unknown" } (not cancelled). */
-  apply(scope: Scope, requestId: string, changes: readonly Change[], signal: AbortSignal): Promise<ApplyOutcome>;
+  apply(
+    scope: Scope,
+    requestId: string,
+    changes: readonly Change[],
+    signal: AbortSignal,
+    condition?: {
+      readonly id: string;
+      readonly expectedVersion: number;
+      readonly observedVersion: number | undefined;
+      readonly patch: unknown;
+    },
+  ): Promise<ApplyOutcome>;
   /** An aborted read must not return an unfinished result. */
   read(scope: Scope, query: Query, signal: AbortSignal): Promise<Page>;
   countNodes?(
