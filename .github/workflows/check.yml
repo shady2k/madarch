@@ -1,7 +1,7 @@
 name: kernel-v2-check
 on:
-  push: { branches: [kernel-v2] }
-  pull_request: { branches: [kernel-v2] }
+  push: { branches: [kernel-v2, work/kernel-v2-stand] }
+  pull_request: { branches: [kernel-v2, work/kernel-v2-stand] }
 permissions: { contents: read }
 jobs:
   g5:
