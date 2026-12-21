@@ -1,4 +1,5 @@
 {
+  "back-to-list": "К списку",
   "no-changes": "Нет изменений для сохранения.",
   "write-rolled-back": "Запись отменена. Черновик сохранён в форме. Можно повторить попытку.",
   "write-unknown": "Исход записи неизвестен. Проверьте текущее состояние перед повтором.",
@@ -11,7 +12,6 @@
   "update-present": "Текущая запись уже содержит отправленные изменения. Черновик сохранён в форме.",
   "update-conflict": "Запись изменилась или недоступна. Проверьте текущую запись перед повтором.",
   "add-relation": "Добавить связь",
-  "back-to-list": "К списку",
   "cancel": "Отмена",
   "collection": "Коллекция",
   "delete": "Удалить",
@@ -23,7 +23,6 @@
   "hide-editor": "Скрыть редактор",
   "home": "Главная",
   "incoming": "Входящая",
-  "incoming-count": "Входящие: {{total}}",
   "incoming-links": "Входящие связи",
   "link": "Связать",
   "linking": "Связывание…",
@@ -34,9 +33,7 @@
   "object": "Объект",
   "object-unavailable": "Объект недоступен.",
   "outgoing": "Исходящая",
-  "outgoing-count": "Исходящие: {{total}}",
   "outgoing-links": "Исходящие связи",
-  "overview": "Обзор",
   "relation-add-failed": "Не удалось добавить связь.",
   "relation-type": "Тип связи",
   "save-changes": "Сохранить изменения",
@@ -64,5 +61,15 @@
   "field-criterion": "Критерий",
   "field-goal": "Цель",
   "field-preconditions": "Предусловия",
-  "field-postconditions": "Постусловия"
+  "field-postconditions": "Постусловия",
+  "records-tab": "Записи",
+  "about-tab": "О типе",
+  "milestone-tabs": "Веха",
+  "work-tab": "Ход работ",
+  "milestone-tab": "О вехе",
+  "relations-tab": "Связи {{total}}",
+  "criteria": "Критерии готовности",
+  "task-progress": "Выполнено {{done}} из {{total}} задач",
+  "no-status": "Без статуса",
+  "tasks-unavailable": "Задачи вехи недоступны."
 }

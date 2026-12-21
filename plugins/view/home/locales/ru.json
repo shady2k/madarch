@@ -1,17 +1,18 @@
 {
   "project-map": "Карта проекта",
   "loading": "Загрузка…",
-  "milestone-name": "Веха: {{name}}",
-  "no-open-questions": "Нет открытых вопросов.",
-  "no-tasks-yet": "Задач пока нет.",
-  "open-questions": "Открытые вопросы",
   "tasks": "Задачи",
-  "workspace": "Рабочее пространство",
-  "no-statements": "Для этой страницы пока нет доступных утверждений.",
   "architecture": "Архитектура",
   "domains": "Домены и сценарии",
   "decisions": "Решения",
   "work": "Работа",
-  "revision": "Ревизия {{revision}}",
-  "files": "Файлы"
+  "files": "Файлы",
+  "overview": "Обзор",
+  "storage": "Хранение данных",
+  "changes": "Что изменилось",
+  "plugin-connection": "Как подключается плагин",
+  "no-changes": "Нет изменений с известной датой.",
+  "questions": "Открытые вопросы",
+  "board": "Доска задач",
+  "question-evidence": "Основание не указано"
 }

@@ -1,7 +1,10 @@
+import { ObjectStatements } from "./statements.tsx";
+import { ObjectProvenance } from "./summary-card.tsx";
 import { enumLabel } from "@madarch/contract-i18n";
-import { t } from "./messages.ts";
-import { type ReactElement } from "react";
+import { fieldLabel, t } from "./messages.ts";
+import { type ReactNode, type ReactElement } from "react";
 import {
+  hashHref,
   record,
   text,
   type UiBadgeProps,
@@ -12,36 +15,6 @@ import {
 
 export type CollectionPresentation = NonNullable<UiComponentContext["operations"][number]["collection"]>;
 export type Detail = NonNullable<CollectionPresentation["detail"]>;
-
-function hasProvenance(entity: Readonly<Record<string, unknown>>): boolean {
-  const prov = record(entity.provenance);
-  const keys = ["source", "commit", "verifiedAt", "verified_at", "origin"];
-  return keys.some((k) => typeof entity[k] === "string" || typeof prov?.[k] === "string");
-}
-
-const FIELD_LABELS = new Map<string, () => string>([
-  ["status", () => t("field-status")],
-  ["priority", () => t("field-priority")],
-  ["kind", () => t("field-kind")],
-  ["name", () => t("field-name")],
-  ["title", () => t("field-title")],
-  ["description", () => t("field-description")],
-  ["body", () => t("field-body")],
-  ["summary", () => t("field-summary")],
-  ["context", () => t("field-context")],
-  ["decision", () => t("field-decision")],
-  ["consequences", () => t("field-consequences")],
-  ["rationale", () => t("field-rationale")],
-  ["statement", () => t("field-statement")],
-  ["criterion", () => t("field-criterion")],
-  ["goal", () => t("field-goal")],
-  ["preconditions", () => t("field-preconditions")],
-  ["postconditions", () => t("field-postconditions")],
-]);
-
-function fieldLabel(name: string): string | undefined {
-  return FIELD_LABELS.get(name)?.();
-}
 
 interface FieldsProps {
   readonly context: UiComponentContext;
@@ -93,7 +66,7 @@ function classifyFields(p: FieldsProps) {
   return { items, formatted, technical };
 }
 
-export function ObjectFields(p: FieldsProps): ReactElement {
+function ObjectFields(p: FieldsProps): ReactElement {
   const { context } = p;
   const Disclosure = context.component("ui.disclosure");
   const DefinitionList = context.component("ui.definition-list");
@@ -111,26 +84,6 @@ export function ObjectFields(p: FieldsProps): ReactElement {
   );
 }
 
-export function ObjectProvenance({
-  context,
-  entity,
-}: {
-  readonly context: UiComponentContext;
-  readonly entity: Readonly<Record<string, unknown>>;
-}): ReactElement | null {
-  if (!hasProvenance(entity)) return null;
-  const ProvenanceBadge = context.component("ui.provenance-badge");
-  const provenance = { ...record(entity.provenance), ...entity };
-  return (
-    <ProvenanceBadge
-      source={provenance.source}
-      commit={provenance.commit}
-      verifiedAt={provenance.verifiedAt}
-      verified_at={provenance.verified_at}
-    />
-  );
-}
-
 interface ObjectHeaderProps {
   readonly context: UiComponentContext;
   readonly operation: string;
@@ -140,10 +93,11 @@ interface ObjectHeaderProps {
   readonly canEdit: boolean;
   readonly editing: boolean;
   readonly onToggleEdit: () => void;
+  readonly children?: ReactNode;
 }
 
 export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
-  const { context, operation, label, title, status, canEdit, editing, onToggleEdit } = p;
+  const { context, operation, label, title, status, canEdit, editing, onToggleEdit, children } = p;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
@@ -156,13 +110,67 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
   return (
     <PageHeader
       title={title}
+      data-title-scale={operation === "milestone.list" ? "project" : undefined}
       badge={status ? <Badge>{status}</Badge> : undefined}
-      breadcrumbs={
-        <Breadcrumb
-          items={[{ label: t("home"), href: "#" }, { label, path: ["collection", operation] }, { label: title }]}
-        />
+      breadcrumbs={<Breadcrumb items={[{ label: t("home"), href: "#" }, { label }]} />}
+      actions={
+        <>
+          <a href={returnHref(operation)}>{t("back-to-list")}</a>
+          {actions}
+        </>
       }
-      actions={actions}
-    />
+    >
+      {children}
+    </PageHeader>
   );
+}
+
+function returnHref(operation: string): string {
+  const previous = new URLSearchParams(location.hash.split("?")[1]).get("return");
+  return previous?.startsWith("#collection/") ? previous : hashHref("collection", operation);
+}
+
+export function ObjectDetails(p: FieldsProps & { id: string; revision: number }): ReactElement {
+  const { actors, participants, steps } = p.entity;
+  const Sequence = p.context.component("ui.sequence-view");
+  return (
+    <>
+      <ObjectProvenance context={p.context} entity={p.entity} />
+      {steps != null && (participants ?? actors) != null && (
+        <Sequence participants={participants ?? actors} steps={steps} />
+      )}
+      <ObjectFields {...p} />
+      <ObjectStatements context={p.context} id={p.id} revision={p.revision} />
+    </>
+  );
+}
+
+export async function linkedRecord(context: UiComponentContext, id: string) {
+  const operation = matchingCollection(context, id);
+  if (!operation) return;
+  const { detail, label } = operation.collection;
+  if (!detail || !context.operations.some(({ name }) => name === detail.operation)) return;
+  const response = record(await context.invoke(detail.operation, { [detail.inputField]: id }, context.signal));
+  const entity = detail.entityField ? record(response?.[detail.entityField]) : response;
+  return entity
+    ? { href: hashHref("collection", operation.name, id), title: objectTitle(entity, detail.titleField, label) }
+    : undefined;
+}
+
+function matchingCollection(context: UiComponentContext, id: string) {
+  const namedId = id.startsWith("tsk-") ? id.replace(/^tsk-/, "task-") : id;
+  return context.operations
+    .flatMap(({ name, collection }) =>
+      collection && namedId.startsWith(name.replace(/\.list$/, "-")) ? [{ name, collection }] : [],
+    )
+    .sort((a, b) => b.name.length - a.name.length)[0];
+}
+
+export function objectTitle(
+  entity: Readonly<Record<string, unknown>>,
+  field: string | undefined,
+  fallback: string,
+): string {
+  const title = entity[field ?? "title"] ?? entity.name;
+  return typeof title === "string" && title.trim() ? title : fallback;
 }

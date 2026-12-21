@@ -1,13 +1,12 @@
 import { enumLabel } from "@madarch/contract-i18n";
-import { t } from "./messages.ts";
+import { recordTabs, t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
-import { text, type UiAlertProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
-import { ObjectStatements } from "./statements.tsx";
-import { ObjectEditForm } from "./edit-form.tsx";
-import { RelationsEditor } from "./relations-editor.tsx";
+import { hashHref, type UiAlertProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import { parseEdges, RelationsEditor } from "./relations-editor.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
-import { ObjectFields, ObjectHeader, ObjectProvenance, type Detail } from "./sections.tsx";
-import { EntityOverviewCard } from "./summary-card.tsx";
+import { ObjectDetails, ObjectHeader, objectTitle, type Detail } from "./sections.tsx";
+import { ObjectEditForm } from "./edit-form.tsx";
+import { MilestoneTabs, MilestoneWork } from "./summary-card.tsx";
 import {
   resolveObject,
   useLoadedObject,
@@ -27,54 +26,30 @@ interface BodyProps {
 }
 
 function readViewMeta(target: ResolvedObject, detail: Detail, loaded: LoadedObject) {
-  const skip = detail.entityField ? [] : [detail.outgoingField, detail.incomingField];
-  const title = text(detail.titleField ? (loaded.entity[detail.titleField] ?? target.id) : target.id);
+  const skip = [
+    detail.titleField ?? "title",
+    "status",
+    ...(!detail.entityField ? [detail.outgoingField, detail.incomingField] : []),
+  ];
+  const title = objectTitle(loaded.entity, detail.titleField, target.metadata.label);
   const status =
     typeof loaded.entity.status === "string"
       ? enumLabel(target.prefix, target.metadata.locales, loaded.entity.status)
       : undefined;
-  const outgoing = detail.outgoingField ? loaded.response[detail.outgoingField] : undefined;
-  const incoming = detail.incomingField ? loaded.response[detail.incomingField] : undefined;
+  const outgoing = loaded.response[detail.outgoingField ?? "outgoing"];
+  const incoming = loaded.response[detail.incomingField ?? "incoming"];
   return { skip, title, status, outgoing, incoming };
 }
-
-function EditPanel({
-  editing,
-  schema,
-  context,
-  target,
-  entity,
-  onSaved,
-  onCancel,
-}: {
-  readonly editing: boolean;
-  readonly schema: ParsedEditSchema | null;
-  readonly context: UiComponentContext;
-  readonly target: ResolvedObject;
-  readonly entity: Readonly<Record<string, unknown>>;
-  readonly onSaved: () => void;
-  readonly onCancel: () => void;
-}): ReactElement | null {
-  if (!editing || !schema) return null;
-  return (
-    <ObjectEditForm
-      context={context}
-      prefix={target.prefix}
-      id={target.id}
-      entity={entity}
-      schema={schema}
-      onSaved={onSaved}
-      onCancel={onCancel}
-    />
-  );
-}
-
 function ObjectBody(props: BodyProps): ReactElement {
   const [editing, setEditing] = useState(false);
-  const meta = readViewMeta(props.target, props.detail, props.loaded);
-  const close = () => {
+  const [tab, setTab] = useState("records");
+  const Tabs = props.context.component("ui.tabs");
+  const onClose = () => {
     setEditing(false);
   };
+  const items = recordTabs();
+  const meta = readViewMeta(props.target, props.detail, props.loaded);
+
   return (
     <div className="ui-object-page flex flex-col gap-3">
       <ObjectHeader
@@ -86,19 +61,17 @@ function ObjectBody(props: BodyProps): ReactElement {
         canEdit={Boolean(props.target.canUpdate && props.schema)}
         editing={editing}
         onToggleEdit={() => {
+          setTab("records");
           setEditing((v) => !v);
         }}
-      />
-      <ObjectProvenance context={props.context} entity={props.loaded.entity} />
-      <EntityOverviewCard
-        context={props.context}
-        entity={props.loaded.entity}
-        status={meta.status}
-        outgoing={meta.outgoing}
-        incoming={meta.incoming}
-      />
-      <ObjectDetails {...props} editing={editing} meta={meta} onClose={close} />
-      <ObjectStatements context={props.context} id={props.target.id} revision={props.revision} />
+      >
+        <Tabs label={props.target.metadata.label} activeId={tab} onSelect={setTab} items={items} />
+      </ObjectHeader>
+      {tab === "about" ? (
+        <ObjectType context={props.context} operation={props.target.operation} label={props.target.metadata.label} />
+      ) : (
+        <ObjectRecords {...props} editing={editing} meta={meta} onClose={onClose} />
+      )}
     </div>
   );
 }
@@ -109,43 +82,49 @@ type DetailsProps = BodyProps & {
   readonly onClose: () => void;
 };
 
-function ObjectDetails(p: DetailsProps): ReactElement {
-  const onSaved = () => {
-    p.onClose();
-    p.onChanged();
+function EditPanel(p: DetailsProps): ReactElement | null {
+  if (!p.editing || !p.schema) return null;
+  return (
+    <ObjectEditForm
+      context={p.context}
+      prefix={p.target.prefix}
+      id={p.target.id}
+      entity={p.loaded.entity}
+      schema={p.schema}
+      onCancel={p.onClose}
+      onSaved={() => {
+        p.onClose();
+        p.onChanged();
+      }}
+    />
+  );
+}
+
+function ObjectRecords(p: DetailsProps): ReactElement {
+  const [tab, setTab] = useState("work");
+  const milestone = p.target.prefix === "milestone";
+  const linkCount = new Set([...parseEdges(p.meta.incoming), ...parseEdges(p.meta.outgoing)].map(({ id }) => id)).size;
+  const { context, revision, target, loaded, meta, schema, onChanged } = p;
+  const identity = { context, revision, id: target.id };
+  const fields = { entity: loaded.entity, metadata: target.metadata, owner: target.prefix, skip: meta.skip };
+  const relations = {
+    context,
+    entityId: target.id,
+    prefix: target.prefix,
+    outgoing: meta.outgoing,
+    incoming: meta.incoming,
+    schema,
+    onChanged,
   };
-  const { actors, participants, steps } = p.loaded.entity;
-  const Sequence = p.context.component("ui.sequence-view");
   return (
     <>
-      <EditPanel
-        editing={p.editing}
-        schema={p.schema}
-        context={p.context}
-        target={p.target}
-        entity={p.loaded.entity}
-        onSaved={onSaved}
-        onCancel={p.onClose}
-      />
-      {steps != null && (participants ?? actors) != null && (
-        <Sequence participants={participants ?? actors} steps={steps} />
+      <EditPanel {...p} />
+      {milestone && <MilestoneTabs context={context} tab={tab} setTab={setTab} count={linkCount} />}
+      {milestone && tab === "work" && (
+        <MilestoneWork {...identity} criterion={loaded.entity.criterion} date={loaded.entity.target_date} />
       )}
-      <ObjectFields
-        context={p.context}
-        entity={p.loaded.entity}
-        skip={p.meta.skip}
-        metadata={p.target.metadata}
-        owner={p.target.prefix}
-      />
-      <RelationsEditor
-        context={p.context}
-        prefix={p.target.prefix}
-        entityId={p.target.id}
-        outgoing={p.meta.outgoing}
-        incoming={p.meta.incoming}
-        schema={p.schema}
-        onChanged={p.onChanged}
-      />
+      {(!milestone || tab === "details") && <ObjectDetails {...identity} {...fields} />}
+      {(!milestone || tab === "relations") && <RelationsEditor {...relations} />}
     </>
   );
 }
@@ -172,5 +151,23 @@ export default function ObjectPageView({ context }: UiReactComponentProps): Reac
         setReloadTick((n) => n + 1);
       }}
     />
+  );
+}
+
+function ObjectType({
+  context,
+  operation,
+  label,
+}: {
+  context: UiComponentContext;
+  operation: string;
+  label: string;
+}): ReactElement {
+  const description = context.operations.find(({ name }) => name === operation)?.description;
+  return (
+    <section>
+      {description && <p>{description}</p>}
+      <a href={hashHref("collection", operation) + "?tab=about"}>{label}</a>
+    </section>
   );
 }

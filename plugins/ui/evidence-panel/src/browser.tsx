@@ -11,6 +11,7 @@ type Props = {
   fallback?: string;
   title?: string;
   sections?: Readonly<Record<string, string>>;
+  labelStatement?: (text: string, section: string) => string | undefined;
   Link: ComponentType<{
     text: string;
     index: number;
@@ -41,14 +42,22 @@ function useStatements(context: UiReactComponentProps["context"], p: Props) {
 }
 
 function listSections(rows: Statement[]) {
-  const sections = new Map<string, { row: Statement; index: number }[]>();
-  rows.forEach((row, offset) => {
+  const sections = new Map<string, Statement[]>();
+  rows.forEach((row) => {
     const section = str(row.entity.section) ?? "";
     const list = sections.get(section) ?? [];
-    list.push({ row, index: offset + 1 });
+    list.push(row);
     sections.set(section, list);
   });
-  return [...sections];
+  let index = 0;
+  return [...sections]
+    .sort(([a], [b]) => Number(b === "overview") - Number(a === "overview"))
+    .map(([section, items]) => [section, items.map((row) => ({ row, index: ++index }))] as const);
+}
+
+function sectionTitle(sections: Props["sections"], section: string) {
+  const title = sections && Object.hasOwn(sections, section) ? sections[section] : undefined;
+  return title ? <h3 className="text-section">{title}</h3> : null;
 }
 
 function StatementGroups({
@@ -64,12 +73,12 @@ function StatementGroups({
     <div className="statement-groups">
       {listSections(rows).map(([section, items]) => (
         <section key={section} className="statement-section" data-section={section}>
-          {section ? <h3 className="text-section">{options.sections?.[section] ?? section}</h3> : null}
+          {sectionTitle(options.sections, section)}
           <ul className="m-0 list-none p-0">
             {items.map(({ row, index }) => (
               <li key={row.id}>
                 <options.Link
-                  text={row.text}
+                  text={options.labelStatement?.(row.text, section) ?? row.text}
                   index={index}
                   proposed={row.entity.acceptance === "proposed"}
                   stale={row.entity.freshness === "stale"}

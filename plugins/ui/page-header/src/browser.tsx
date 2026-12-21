@@ -8,13 +8,13 @@ export default function PageHeaderPlugin({ context, props }: UiReactComponentPro
   return createElement(
     "header",
     {
-      className: cn("mb-6 flex flex-col gap-2", className),
+      className: cn("group/page-header mb-6 flex flex-col gap-2", className),
       ...(rest as HTMLAttributes<HTMLElement>),
     },
     breadcrumbs ? (breadcrumbs as ReactNode) : null,
     <div className="page-headline flex flex-wrap items-center justify-between gap-3">
       <div className="page-heading flex flex-wrap items-center gap-2">
-        <h1 className="m-0 text-title font-semibold tracking-tight text-ink [font-family:var(--font-serif)]">
+        <h1 className="m-0 break-words text-title font-semibold tracking-tight text-ink [font-family:var(--font-serif)] group-data-[title-scale=project]/page-header:text-[21px] lg:group-data-[title-scale=project]/page-header:text-[26px]">
           {title}
         </h1>
         {badge ? (badge as ReactNode) : null}

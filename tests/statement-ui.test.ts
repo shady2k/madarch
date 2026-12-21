@@ -1,5 +1,7 @@
 import "../plugins/renderer/mermaid/src/dom-init.ts";
 import assert from "node:assert/strict";
+import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
+import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import { test } from "node:test";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
@@ -33,18 +35,22 @@ void test("home opens graph statements, separates statuses and never reads a red
   const { context, calls } = setup();
   const root = document.createElement("main");
   document.body.append(root);
+  const previous = location.href;
+  history.replaceState(null, "", "#page/home");
   try {
     await act(() => {
       root.append(mountReactComponent(Home, context));
     });
     assert.deepEqual(calls, [
-      ["open-question.list", { where: { status: "open" }, limit: 10 }],
       ["adr.list", { limit: 10 }],
+      ["open-question.list", { where: { status: "open" }, limit: 10 }],
       ["statement.page", { page: "home", includeRelations: false }],
     ]);
     assert.equal(root.querySelector('a[href$="adr-from-graph"]')?.textContent, "Plugin registration");
+    assert.equal(root.querySelector('[role="tab"][href="#page/home?tab=changes"]')?.textContent, "What changed");
+    assert.equal(root.querySelector('[role="tab"][href="#page/home?tab=work"]')?.textContent, "Work");
     assert.match(button(root, "Why Cordis?").textContent, /Proposed.*Stale.*No evidence/);
-    const trigger = button(root, "Kernel registers");
+    const trigger = button(root, "How plugins are connected");
     await act(() => {
       trigger.click();
     });
@@ -53,11 +59,12 @@ void test("home opens graph statements, separates statuses and never reads a red
     await verifySource(calls);
     await click(dialog(), "Back to text");
     assert.equal(document.querySelector('[role="dialog"]'), null);
-    assert.equal(button(root, "Kernel registers"), trigger);
+    assert.equal(button(root, "How plugins are connected"), trigger);
     assert.equal(document.activeElement, trigger);
     await verifyGapAndPolicy(root);
     assert.ok(calls.every(([, input]) => !JSON.stringify(input).includes("hidden-id")));
   } finally {
+    history.replaceState(null, "", previous);
     root.remove();
   }
 });
@@ -124,4 +131,32 @@ void test("object page asks for its own statements and reverse dependencies", as
   ]);
   assert.match(root.textContent, /Where this is used/);
   assert.match(root.textContent, /Cordis import policy/);
+});
+
+void test("the Russian project map localizes section headings and keeps the overview citation first", async () => {
+  const prior = localization();
+  const preference = localStorage.getItem("madarch.language");
+  const language = document.documentElement.lang;
+  const root = document.createElement("main");
+  document.body.append(root);
+  try {
+    localStorage.setItem("madarch.language", "ru");
+    await bootLocalization({});
+    await act(() => {
+      root.append(mountReactComponent(Home, setup().context));
+    });
+    const sections = [...root.querySelectorAll(".statement-section")];
+    assert.deepEqual(
+      sections.map((section) => section.querySelector("h3")?.textContent),
+      ["Обзор", "Архитектура", "Хранение данных"],
+    );
+    assert.equal(sections[0]?.querySelector("sup")?.textContent, "[1]");
+    assert.doesNotMatch(root.textContent, /overview|storage/);
+  } finally {
+    root.remove();
+    installLocalization(prior);
+    document.documentElement.lang = language;
+    if (preference === null) localStorage.removeItem("madarch.language");
+    else localStorage.setItem("madarch.language", preference);
+  }
 });

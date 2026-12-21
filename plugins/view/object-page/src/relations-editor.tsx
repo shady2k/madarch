@@ -1,6 +1,7 @@
+import { linkedRecord } from "./sections.tsx";
 import { t } from "./messages.ts";
-import { useMemo, type ReactElement } from "react";
-import { hashHref, record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import { AddRelationForm } from "./relation-add-form.tsx";
 import { UnlinkRecovery, useRelationWrite } from "./relation-write.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
@@ -15,14 +16,14 @@ interface EdgeRow {
 
 function parseEdge(item: unknown): EdgeRow | undefined {
   const r = record(item);
-  if (!r) return undefined;
+  if (!r || r.active === false) return undefined;
   const [rel, fromId, toId] = [r.relationType, r.fromId, r.toId];
   if (typeof rel !== "string" || typeof fromId !== "string" || typeof toId !== "string") return undefined;
   const id = typeof r.id === "string" ? r.id : `${rel}:${fromId}:${toId}`;
   return { id, relationType: rel, fromId, toId, ...(typeof r.note === "string" ? { note: r.note } : {}) };
 }
 
-function parseEdges(raw: unknown): EdgeRow[] {
+export function parseEdges(raw: unknown): EdgeRow[] {
   return Array.isArray(raw) ? raw.map(parseEdge).filter((e): e is EdgeRow => e !== undefined) : [];
 }
 
@@ -45,7 +46,7 @@ function EdgeItem({
     <li>
       <div className="flex flex-wrap items-center gap-2">
         <Badge>{edge.relationType}</Badge>
-        <span>{edge[side]}</span>
+        <RelatedRecord context={context} id={edge[side]} />
         {edge.note ? <span className="text-muted">{`— ${edge.note}`}</span> : null}
         {canUnlink ? (
           <Button
@@ -142,9 +143,31 @@ export function RelationsEditor(p: EditorProps): ReactElement {
       {canLink && hasRel && schema ? (
         <AddRelationForm context={context} prefix={prefix} entityId={entityId} schema={schema} onLinked={onChanged} />
       ) : null}
-      <a href={hashHref("collection", `${prefix}.list`)} className="text-small text-muted no-underline hover:text-ink">
-        {t("back-to-list")}
-      </a>
     </div>
+  );
+}
+
+function RelatedRecord({ context, id }: { context: UiComponentContext; id: string }): ReactElement {
+  const [link, setLink] = useState<Awaited<ReturnType<typeof linkedRecord>>>();
+  useEffect(() => {
+    let active = true;
+    void linkedRecord(context, id).then(
+      (resolved) => {
+        if (active) setLink(resolved);
+      },
+      () => {
+        if (active) setLink(undefined);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [context, id]);
+  return link ? (
+    <a href={link.href} className="break-words underline">
+      {link.title}
+    </a>
+  ) : (
+    <span className="break-all">{id}</span>
   );
 }
