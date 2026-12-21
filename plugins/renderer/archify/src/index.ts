@@ -1,0 +1,120 @@
+import type { Plugin } from "@madarch/plugin-api";
+import { archifyRenderer } from "@madarch/contract-renderer";
+import type { RenderInput, RenderOutput, Renderer, RendererMetadata } from "@madarch/contract-renderer";
+import { buildArchitectureDocument, buildErdDocument } from "./document.ts";
+import { renderArchifyDocument } from "./engine.ts";
+
+const METADATA: RendererMetadata = Object.freeze({
+  id: "archify",
+  category: "renderer",
+  format: "archify",
+  engine: "archify",
+});
+
+function errorOutput(surface: "card" | "markdown", source: string, code: string, message: string): RenderOutput {
+  return Object.freeze({
+    format: "archify" as const,
+    status: "error" as const,
+    surface,
+    source,
+    diagnostics: Object.freeze([Object.freeze({ severity: "error" as const, code, message })]),
+  });
+}
+
+function parseJsonDocument(raw: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(raw);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("Archify JSON source must be an object");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function resolveDocument(input: RenderInput): { readonly document: Record<string, unknown>; readonly source: string } {
+  if (typeof input.source === "string") return { document: parseJsonDocument(input.source), source: input.source };
+  if (input.erd) {
+    const doc = buildErdDocument(input.erd, input.language);
+    return { document: doc, source: JSON.stringify(doc) };
+  }
+  if (input.nodes) {
+    const doc = buildArchitectureDocument(
+      input.nodes,
+      input.edges ?? [],
+      input.title ?? "Architecture",
+      input.language,
+    );
+    return { document: doc, source: JSON.stringify(doc) };
+  }
+  throw new Error("Archify input requires source, erd, or nodes");
+}
+
+function initialSource(input: RenderInput): string {
+  if (typeof input.source === "string") return input.source;
+  if (input.erd) return JSON.stringify(input.erd);
+  if (input.nodes) return JSON.stringify({ nodes: input.nodes, edges: input.edges ?? [] });
+  return "";
+}
+
+function preflightError(
+  surface: "card" | "markdown",
+  rawSource: string,
+  stopped: () => boolean,
+  signal?: AbortSignal,
+): RenderOutput | undefined {
+  if (stopped()) return errorOutput(surface, rawSource, "RENDERER_STOPPED", "Archify renderer plugin is stopped");
+  if (signal?.aborted) return errorOutput(surface, rawSource, "ABORTED", "Archify render aborted");
+  return undefined;
+}
+
+async function renderOne(
+  input: RenderInput,
+  stopped: () => boolean,
+  pluginSignal: AbortSignal,
+  signal?: AbortSignal,
+): Promise<RenderOutput> {
+  const surface = input.surface ?? "card";
+  const rawSource = initialSource(input);
+  const blocked = preflightError(surface, rawSource, stopped, signal);
+  if (blocked) return blocked;
+  const combined = signal ? AbortSignal.any([pluginSignal, signal]) : pluginSignal;
+  try {
+    const { document, source } = resolveDocument(input);
+    const opts =
+      input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs, signal: combined } : { signal: combined };
+    const rendered = await renderArchifyDocument(document, opts);
+    return Object.freeze({
+      format: "archify" as const,
+      status: "ok" as const,
+      surface,
+      source,
+      mimeType: "text/html" as const,
+      html: rendered.html,
+      ...(rendered.svg !== undefined ? { svg: rendered.svg } : {}),
+      diagnostics: Object.freeze([]),
+    });
+  } catch (err) {
+    return errorOutput(surface, rawSource, "ARCHIFY_RENDER_ERROR", err instanceof Error ? err.message : String(err));
+  }
+}
+
+export function createArchify(): Plugin {
+  return {
+    manifest: {
+      id: "archify",
+      requires: [],
+      provides: [archifyRenderer.name],
+      description: "Archify diagram renderer (category: renderer)",
+    },
+    setup(ctx) {
+      let stopped = false;
+      ctx.effect(() => () => {
+        stopped = true;
+      });
+      const service: Renderer = Object.freeze({
+        metadata: METADATA,
+        render: (input: RenderInput, signal?: AbortSignal) =>
+          renderOne(input, () => stopped || ctx.signal.aborted, ctx.signal, signal),
+      });
+      ctx.provide(archifyRenderer, service);
+    },
+  };
+}
