@@ -2,153 +2,198 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
 
-const PIPELINE = [
-  "flowchart LR",
-  "  A[Source Repository] --> B[Scanner Service]",
-  "  B --> C[AST Analyzer] --> D[Graph Writer]",
-  "  D --> E[Projection Builder] --> F[Search Indexer]",
-  "  F --> G[HTTP API Gateway] --> H[Browser Workspace]",
-].join("\n");
+const PIPELINE =
+  "flowchart LR\n  A[Source Repository] --> B[Scanner Service] --> C[AST Analyzer] --> D[Graph Writer]\n" +
+  "  D --> E[Projection Builder] --> F[Search Indexer] --> G[HTTP API Gateway] --> H[Browser Workspace]";
+const SEQUENCE =
+  "sequenceDiagram\n  participant User as Product Owner\n  participant Web as Web Shell\n" +
+  "  participant Ops as Operations Registry\n  participant Graph as TypeGraph Engine\n" +
+  "  participant Pg as PostgreSQL Store\n  User->>Web: Open diagram collection\n  Web->>Ops: Invoke diagram.get\n" +
+  "  Ops->>Graph: Query visible nodes\n  Graph->>Pg: Execute indexed read\n  Pg-->>User: Render Mermaid SVG";
+const TALL =
+  "flowchart TD\n  S1[Ingest Request] --> S2[Validate Schema] --> S3[Authenticate Actor] --> S4[Authorize Scope]\n" +
+  "  S4 --> S5[Begin Transaction] --> S6[Load Snapshot] --> S7[Evaluate Rules] --> S8[Apply Mutations]\n" +
+  "  S8 --> S9[Emit Events] --> S10[Update Projections] --> S11[Commit Storage] --> S12[Return Response]";
 
-const SEQUENCE = [
-  "sequenceDiagram",
-  "  participant User as Product Owner",
-  "  participant Web as Web Shell",
-  "  participant Ops as Operations Registry",
-  "  participant Graph as TypeGraph Engine",
-  "  participant Pg as PostgreSQL Store",
-  "  User->>Web: Open diagram collection",
-  "  Web->>Ops: Invoke diagram.get",
-  "  Ops->>Graph: Query visible nodes",
-  "  Graph->>Pg: Execute indexed read",
-  "  Pg-->>User: Render Mermaid SVG",
-].join("\n");
+interface DiagramCase {
+  readonly id: string;
+  readonly targets: readonly string[];
+  readonly vertical?: boolean;
+}
 
-interface DiagramMetrics {
+const CASES: readonly DiagramCase[] = [
+  { id: "dgm-pipe", targets: ["Source Repository", "AST Analyzer", "Search Indexer", "Browser Workspace"] },
+  { id: "dgm-seq", targets: ["Product Owner", "Web Shell", "TypeGraph Engine", "PostgreSQL Store"] },
+  { id: "dgm-tall", targets: ["Ingest Request", "Load Snapshot", "Emit Events", "Return Response"], vertical: true },
+];
+
+interface Metrics {
   readonly mode: string;
   readonly output: string;
-  readonly naturalWidth: number;
-  readonly svgWidth: number;
-  readonly boxClientWidth: number;
-  readonly boxScrollWidth: number;
-  readonly labelHeight: number;
-  readonly docScrollWidth: number;
-  readonly viewportWidth: number;
+  readonly natW: number;
+  readonly natH: number;
+  readonly svgW: number;
+  readonly svgH: number;
+  readonly boxW: number;
+  readonly boxScrollW: number;
+  readonly boxH: number;
+  readonly boxScrollH: number;
+  readonly targetHeights: Readonly<Record<string, number>>;
+  readonly docScrollW: number;
   readonly textFill: string;
 }
 
-async function readMetrics(page: CdpPage, scopeSelector: string): Promise<DiagramMetrics> {
-  return page.evalJs<DiagramMetrics>(`(() => {
+async function readMetrics(page: CdpPage, scopeSelector: string, targets: readonly string[]): Promise<Metrics> {
+  return page.evalJs<Metrics>(`(() => {
     const scope = document.querySelector(${JSON.stringify(scopeSelector)});
-    if (!scope) throw new Error("scope not found: " + ${JSON.stringify(scopeSelector)});
-    const box = scope.querySelector(".dg-zoom-box");
+    const box = scope?.querySelector(".dg-zoom-box");
     const svg = box?.querySelector(".diagram-mermaid-browser > svg");
-    const output = scope.querySelector(".dg-zoom-bar output");
+    const output = scope?.querySelector(".dg-zoom-bar output");
     if (!box || !svg || !output) throw new Error("diagram elements missing");
-    const labels = [...svg.querySelectorAll("text")].map((el) => el.getBoundingClientRect().height).filter((h) => h > 0);
-    const firstText = svg.querySelector("text");
+    const texts = [...svg.querySelectorAll("text")].map((el) => {
+      const spans = [...el.querySelectorAll("tspan")].filter((s) => (s.textContent || "").trim().length > 0);
+      const text = (spans.length ? spans.map((s) => (s.textContent || "").trim()).join(" ") : (el.textContent || "").trim()).replace(/\\s+/g, " ");
+      const hs = (spans.length ? spans : [el]).map((n) => n.getBoundingClientRect().height).filter((h) => h > 0);
+      return { text, h: Math.round((hs.length ? Math.min(...hs) : 0) * 10) / 10 };
+    });
+    const targetHeights = Object.fromEntries(${JSON.stringify(targets)}.map((label) => {
+      const ms = texts.filter((t) => t.text.includes(label) && t.h > 0);
+      return [label, ms.length ? Math.min(...ms.map((m) => m.h)) : 0];
+    }));
+    const r = svg.getBoundingClientRect();
+    const t0 = svg.querySelector("text");
     return {
       mode: box.getAttribute("data-diagram-mode") || "",
       output: (output.textContent || "").trim(),
-      naturalWidth: Number(svg.getAttribute("width") || 0),
-      svgWidth: Math.round(svg.getBoundingClientRect().width),
-      boxClientWidth: Math.round(box.clientWidth),
-      boxScrollWidth: Math.round(box.scrollWidth),
-      labelHeight: Math.round((labels.length ? Math.max(...labels) : 0) * 10) / 10,
-      docScrollWidth: Math.round(document.documentElement.scrollWidth),
-      viewportWidth: Math.round(window.innerWidth),
-      textFill: firstText ? getComputedStyle(firstText).fill : "",
+      natW: Number(svg.getAttribute("width") || 0),
+      natH: Number(svg.getAttribute("height") || 0),
+      svgW: Math.round(r.width),
+      svgH: Math.round(r.height),
+      boxW: Math.round(box.clientWidth),
+      boxScrollW: Math.round(box.scrollWidth),
+      boxH: Math.round(box.clientHeight),
+      boxScrollH: Math.round(box.scrollHeight),
+      targetHeights,
+      docScrollW: Math.round(document.documentElement.scrollWidth),
+      textFill: t0 ? getComputedStyle(t0).fill : "",
     };
   })()`);
 }
 
 async function clickScopeButton(page: CdpPage, scopeSelector: string, ariaLabel: string): Promise<void> {
-  const selector = `button[aria-label=${JSON.stringify(ariaLabel)}]`;
-  const ok = await page.evalJs<boolean>(`(() => {
-    const scope = document.querySelector(${JSON.stringify(scopeSelector)});
-    const btn = scope?.querySelector(${JSON.stringify(selector)});
-    if (!btn) return false;
-    btn.click();
-    return true;
-  })()`);
+  const sel = `button[aria-label=${JSON.stringify(ariaLabel)}]`;
+  const ok = await page.evalJs<boolean>(
+    `(() => { const b = document.querySelector(${JSON.stringify(scopeSelector)})?.querySelector(${JSON.stringify(sel)}); if (!b) return false; b.click(); return true; })()`,
+  );
   assert.ok(ok, `button "${ariaLabel}" not found in ${scopeSelector}`);
 }
 
-async function assertActualAndFit(page: CdpPage, scope: string, viewportWidth: number): Promise<void> {
-  const actual = await readMetrics(page, scope);
-  assert.equal(actual.mode, "actual");
-  assert.equal(actual.output, "100%");
-  assert.ok(actual.labelHeight >= 10, `expected readable label >=10px at 100%, got ${String(actual.labelHeight)}px`);
-  assert.ok(actual.naturalWidth > 0, `expected positive natural SVG width: ${JSON.stringify(actual)}`);
-  assert.ok(
-    Math.abs(actual.svgWidth - actual.naturalWidth) <= 2,
-    `expected 1:1 natural width: ${JSON.stringify(actual)}`,
-  );
-  if (actual.naturalWidth > actual.boxClientWidth) {
-    assert.ok(actual.boxScrollWidth > actual.boxClientWidth, `expected internal scroll: ${JSON.stringify(actual)}`);
+function assertLabelsReadable(m: Metrics, targets: readonly string[], tag: string): void {
+  for (const t of targets) {
+    assert.ok((m.targetHeights[t] ?? 0) >= 10, `${tag}: "${t}" < 10px (${String(m.targetHeights[t] ?? 0)})`);
   }
-  assert.ok(actual.docScrollWidth <= viewportWidth + 2, `page overflowed viewport: ${JSON.stringify(actual)}`);
-  assert.ok(actual.textFill && actual.textFill !== "none", `expected visible text fill, got "${actual.textFill}"`);
-
-  await clickScopeButton(page, scope, "Fit");
-  const fit = await readMetrics(page, scope);
-  assert.equal(fit.mode, "fit");
-  assert.equal(fit.output, "Fit");
-  assert.ok(fit.svgWidth <= fit.boxClientWidth + 2, `expected fit SVG <= box width: ${JSON.stringify(fit)}`);
-  assert.ok(
-    fit.boxScrollWidth <= fit.boxClientWidth + 2,
-    `expected no horizontal scroll in fit: ${JSON.stringify(fit)}`,
-  );
-
-  await clickScopeButton(page, scope, "Actual size");
-  const back = await readMetrics(page, scope);
-  assert.equal(back.mode, "actual");
-  assert.equal(back.output, "100%");
-  assert.ok(back.labelHeight >= 10, `expected readable label after Actual size, got ${String(back.labelHeight)}px`);
 }
 
-async function verifyDialog(page: CdpPage, viewportWidth: number): Promise<void> {
-  const opened = await page.evalJs<boolean>(`(() => {
-    const btn = [...document.querySelectorAll("main#workspace .diagram-frame button")].find(
-      (el) => (el.textContent || "").trim() === "Open diagram",
-    );
-    if (!btn) return false;
-    btn.click();
-    return true;
-  })()`);
+async function assertZoomFromFit(page: CdpPage, scope: string, item: DiagramCase, fit: Metrics): Promise<void> {
+  const fitPct = Math.min((fit.svgW / fit.natW) * 100, (fit.svgH / fit.natH) * 100);
+  await clickScopeButton(page, scope, "Zoom out");
+  const out = await readMetrics(page, scope, item.targets);
+  assert.equal(out.mode, "actual");
+  assert.ok(Number.parseInt(out.output, 10) < fitPct && out.svgW <= fit.svgW + 2, `Zoom out grew: ${out.output}`);
+
+  await clickScopeButton(page, scope, "Fit");
+  await clickScopeButton(page, scope, "Zoom in");
+  const inc = await readMetrics(page, scope, item.targets);
+  assert.equal(inc.mode, "actual");
+  assert.ok(Number.parseInt(inc.output, 10) > fitPct && inc.svgW >= fit.svgW - 2, `Zoom in shrank: ${inc.output}`);
+}
+
+function assertActualMetrics(actual: Metrics, viewportW: number, item: DiagramCase): void {
+  assert.equal(actual.mode, "actual");
+  assert.equal(actual.output, "100%");
+  assertLabelsReadable(actual, item.targets, `${item.id} 100%`);
+  assert.ok(actual.natW > 0 && actual.natH > 0);
+  assert.ok(Math.abs(actual.svgW - actual.natW) <= 2 && Math.abs(actual.svgH - actual.natH) <= 2);
+  if (actual.natW > actual.boxW) assert.ok(actual.boxScrollW > actual.boxW);
+  if (item.vertical) assert.ok(actual.boxScrollH > actual.boxH);
+  assert.ok(actual.docScrollW <= viewportW + 2 && actual.textFill && actual.textFill !== "none");
+}
+
+function assertFitMetrics(fit: Metrics): void {
+  assert.equal(fit.mode, "fit");
+  assert.equal(fit.output, "Fit");
+  assert.ok(fit.svgW <= fit.boxW + 2 && fit.svgH <= fit.boxH + 2, `fit exceeded box: ${JSON.stringify(fit)}`);
+  assert.ok(fit.boxScrollW <= fit.boxW + 2 && fit.boxScrollH <= fit.boxH + 2, `scroll in fit: ${JSON.stringify(fit)}`);
+  const ratioDiff = Math.abs(fit.svgW / fit.svgH - fit.natW / fit.natH) / (fit.natW / fit.natH);
+  assert.ok(ratioDiff <= 0.05, `aspect ratio distorted: ${JSON.stringify(fit)}`);
+}
+
+async function assertActualAndFit(page: CdpPage, scope: string, viewportW: number, item: DiagramCase): Promise<void> {
+  assertActualMetrics(await readMetrics(page, scope, item.targets), viewportW, item);
+  await clickScopeButton(page, scope, "Fit");
+  const fit = await readMetrics(page, scope, item.targets);
+  assertFitMetrics(fit);
+  if (viewportW <= 420 && fit.svgW < fit.natW - 10) await assertZoomFromFit(page, scope, item, fit);
+  await clickScopeButton(page, scope, "Actual size");
+  const back = await readMetrics(page, scope, item.targets);
+  assert.equal(back.mode, "actual");
+  assert.equal(back.output, "100%");
+  assertLabelsReadable(back, item.targets, `${item.id} back-to-100%`);
+}
+
+async function verifyDialog(page: CdpPage, viewportW: number, item: DiagramCase): Promise<void> {
+  const opened = await page.evalJs<boolean>(
+    `(() => { const b = [...document.querySelectorAll("main#workspace .diagram-frame button")].find((e) => (e.textContent || "").trim() === "Open diagram"); if (!b) return false; b.click(); return true; })()`,
+  );
   assert.ok(opened, "Open diagram button not found");
   await page.waitFor(`Boolean(document.querySelector('[role="dialog"] .diagram-mermaid-browser > svg'))`);
-  await assertActualAndFit(page, '[role="dialog"]', viewportWidth);
+  await assertActualAndFit(page, '[role="dialog"]', viewportW, item);
   await clickScopeButton(page, '[role="dialog"]', "Close diagram");
   await page.waitFor(`!document.querySelector('[role="dialog"]')`);
 }
 
+async function verifyMarkdownMermaidFitsColumn(page: CdpPage, viewportW: number): Promise<void> {
+  await page.waitFor(`Boolean(document.querySelector("main#workspace article .diagram-mermaid-browser > svg"))`);
+  const md = await page.evalJs<{ svgW: number; colW: number; docW: number }>(`(() => {
+    const a = document.querySelector("main#workspace article");
+    const svg = a?.querySelector(".diagram-mermaid-browser > svg");
+    if (!a || !svg) throw new Error("markdown mermaid svg missing");
+    return { svgW: Math.round(svg.getBoundingClientRect().width), colW: Math.round(a.clientWidth), docW: Math.round(document.documentElement.scrollWidth) };
+  })()`);
+  assert.ok(md.svgW <= md.colW + 2 && md.docW <= viewportW + 2, `markdown mermaid overflowed: ${JSON.stringify(md)}`);
+}
+
 async function verifyViewportAndThemes(page: CdpPage, url: string, width: number, height: number): Promise<void> {
   await page.setViewport(width, height);
-  for (const id of ["dgm-pipe", "dgm-seq"]) {
+  for (const item of CASES) {
     await page.navigate("about:blank");
-    await page.navigate(`${url}/#collection/diagram.list/${id}`);
-    await page.waitFor(`Boolean(document.querySelector("main#workspace .diagram-mermaid-browser > svg"))`);
+    await page.navigate(`${url}/#collection/diagram.list/${item.id}`);
+    await page.waitFor(
+      `Boolean(document.querySelector("main#workspace .diagram-frame .diagram-mermaid-browser > svg"))`,
+    );
+    if (item.id === "dgm-pipe") await verifyMarkdownMermaidFitsColumn(page, width);
     for (const theme of ["light", "dark"] as const) {
       await page.evalJs(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
-      await assertActualAndFit(page, "main#workspace .diagram-frame", width);
+      await assertActualAndFit(page, "main#workspace .diagram-frame", width, item);
+      await verifyDialog(page, width, item);
     }
-    await verifyDialog(page, width);
   }
 }
 
 void test(
   "diagram-frame separates 100% actual size and fit mode across desktop/mobile and light/dark",
-  { timeout: 60_000 },
+  { timeout: 90_000 },
   async () => {
     const srv = await startMemoryWebServer();
-    const page = await launchCdpPage();
+    let page: CdpPage | undefined;
     try {
+      page = await launchCdpPage();
       await srv.invoke("workspace.create", { name: "Diagram Test", template: "product-management", language: "ru" });
       await srv.invoke("diagram.create", {
         requestId: "r-pipe",
         id: "dgm-pipe",
         title: "Build pipeline",
+        description: `Embedded wide diagram:\n\n\`\`\`mermaid\n${PIPELINE}\n\`\`\``,
         format: "mermaid",
         content: PIPELINE,
       });
@@ -159,10 +204,17 @@ void test(
         format: "mermaid",
         content: SEQUENCE,
       });
+      await srv.invoke("diagram.create", {
+        requestId: "r-tall",
+        id: "dgm-tall",
+        title: "Vertical flow",
+        format: "mermaid",
+        content: TALL,
+      });
       await verifyViewportAndThemes(page, srv.url, 1440, 900);
       await verifyViewportAndThemes(page, srv.url, 390, 844);
     } finally {
-      await page.close();
+      await page?.close();
       await srv.stop();
     }
   },

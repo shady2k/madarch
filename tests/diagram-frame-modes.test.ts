@@ -86,8 +86,11 @@ function assertMode(host: Element, mode: "actual" | "fit", readout: string, pres
   assert.equal(output.textContent, readout);
   assert.equal(actualBtn.getAttribute("aria-pressed"), String(pressedLabel === "Actual size"));
   assert.equal(fitBtn.getAttribute("aria-pressed"), String(pressedLabel === "Fit"));
-  const expectedClass = mode === "fit" ? "[--diagram-svg-max-width:100%]" : "[--diagram-svg-max-width:none]";
-  assert.ok(box.firstElementChild?.className.includes(expectedClass));
+  const expectedWidth =
+    mode === "fit" ? "[--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))]" : "[--diagram-svg-max-width:none]";
+  const expectedHeight = mode === "fit" ? "[--diagram-svg-max-height:min(" : "[--diagram-svg-max-height:none]";
+  assert.ok(box.firstElementChild?.className.includes(expectedWidth));
+  assert.ok(box.firstElementChild?.className.includes(expectedHeight));
 }
 
 async function clickLabel(host: Element, label: string): Promise<void> {
@@ -99,16 +102,31 @@ async function clickLabel(host: Element, label: string): Promise<void> {
 }
 
 void describe("mermaid sanitizeDiagram natural sizing", () => {
-  void it("replaces percentage width and max-width with natural viewBox dimensions", () => {
+  void it("replaces percentage width and max-width with natural viewBox dimensions and responsive default", () => {
     const raw =
       '<svg width="100%" style="max-width: 2450.4px; background: transparent" viewBox="-8 -8 2450.4 319.2"><text>Stage</text></svg>';
     const svg = sanitizeDiagram(raw).querySelector("svg");
     assert.ok(svg);
     assert.equal(svg.getAttribute("width"), "2451");
     assert.equal(svg.getAttribute("height"), "320");
-    assert.equal(svg.style.getPropertyValue("max-width"), "var(--diagram-svg-max-width, none)");
+    assert.equal(svg.style.getPropertyValue("--diagram-nat-w"), "2451px");
+    assert.equal(svg.style.getPropertyValue("--diagram-nat-h"), "320px");
+    assert.equal(svg.style.getPropertyValue("width"), "var(--diagram-svg-width, 2451px)");
+    assert.equal(svg.style.getPropertyValue("max-width"), "var(--diagram-svg-max-width, 100%)");
+    assert.equal(svg.style.getPropertyValue("max-height"), "var(--diagram-svg-max-height, none)");
     assert.equal(svg.style.getPropertyValue("height"), "auto");
     assert.equal(svg.style.getPropertyValue("background"), "transparent");
+  });
+
+  void it("parses full SVG numeric syntax including exponents and leading/trailing decimals", () => {
+    const sci = sanitizeDiagram('<svg width="100%" viewBox="0 0 1.2e3 3e2"></svg>').querySelector("svg");
+    assert.ok(sci);
+    assert.equal(sci.getAttribute("width"), "1200");
+    assert.equal(sci.getAttribute("height"), "300");
+    const comma = sanitizeDiagram('<svg width="100%" viewBox="-1e1, +2.5, .5e3, 100."></svg>').querySelector("svg");
+    assert.ok(comma);
+    assert.equal(comma.getAttribute("width"), "500");
+    assert.equal(comma.getAttribute("height"), "100");
   });
 
   void it("leaves svg untouched when viewBox is missing or non-positive", () => {
@@ -127,7 +145,7 @@ void describe("diagram-frame fit vs actual size modes", () => {
     assert.equal(ru["actual-size"], "Исходный размер");
   });
 
-  void it("separates 100% actual size from fit mode and supports zooming from both", async () => {
+  void it("separates 100% actual size from fit mode and steps zoom from the actual fit ratio", async () => {
     const host = await mountFrame();
     try {
       assertMode(host, "actual", "100%", "Actual size");
@@ -137,6 +155,20 @@ void describe("diagram-frame fit vs actual size modes", () => {
       assertMode(host, "actual", "125%", null);
       await clickLabel(host, "Actual size");
       assertMode(host, "actual", "100%", "Actual size");
+
+      const svg = host.querySelector<SVGSVGElement>(".dg-zoom-box svg");
+      assert.ok(svg);
+      svg.setAttribute("width", "1200");
+      svg.setAttribute("height", "300");
+      svg.getBoundingClientRect = () => ({ width: 300, height: 75 }) as DOMRect;
+
+      await clickLabel(host, "Fit");
+      await clickLabel(host, "Zoom out");
+      assertMode(host, "actual", "20%", null);
+
+      await clickLabel(host, "Fit");
+      await clickLabel(host, "Zoom in");
+      assertMode(host, "actual", "32%", null);
     } finally {
       host.remove();
     }
