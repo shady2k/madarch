@@ -25,6 +25,7 @@ async function drawDiagram(node: HTMLElement, source: string, sequence?: RenderI
       USE_PROFILES: { svg: true, svgFilters: true },
       RETURN_DOM_FRAGMENT: true,
     });
+    for (const control of safe.querySelectorAll("[data-diagram-id][tabindex]")) control.setAttribute("role", "button");
     const sourcePanel = document.createElement("details");
     sourcePanel.append(label("summary", "Diagram source"), label("pre", source));
     node.replaceChildren(safe, sourcePanel);

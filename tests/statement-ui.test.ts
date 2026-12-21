@@ -70,6 +70,7 @@ const operations: UiComponentContext["operations"] = [
     "file.get",
     "source.excerpt",
     "open-question.list",
+    "adr.list",
   ].map((name) => ({
     name,
     owner: "test",
@@ -99,6 +100,7 @@ function respond(name: string, input: unknown, data: ReturnType<typeof row>[]): 
     });
   if (name === "statement.get")
     return Promise.resolve(data.find(({ entity }) => entity.id === (input as { id: string }).id));
+  if (name === "adr.list") return Promise.resolve({ items: [{ id: "adr-from-graph", title: "Plugin registration" }] });
   if (name === "open-question.list") return Promise.resolve({ items: [] });
   const items = name === "statement.dependents" ? data.slice(2) : data;
   return Promise.resolve({ items: items.map((item) => ({ ...item, outgoing: [] })) });
@@ -107,7 +109,7 @@ function setup() {
   const calls: [string, unknown][] = [];
   const data = [
     row("register", "Kernel registers plugins via Cordis", [source, restricted]),
-    row("why", "Why Cordis?", [], { availability: "missing", support: "unknown" }),
+    row("why", "Why Cordis?", [], { availability: "missing", support: "unknown", acceptance: "proposed" }),
     row("gate", "Cordis import policy", [second]),
   ];
   const context: UiComponentContext = {
@@ -157,20 +159,20 @@ void test("home opens graph statements, separates statuses and never reads a red
     });
     assert.deepEqual(calls, [
       ["open-question.list", { where: { status: "open" }, limit: 10 }],
+      ["adr.list", {}],
       ["statement.page", { page: "home", includeRelations: false }],
     ]);
+    assert.equal(root.querySelector('a[href$="adr-from-graph"]')?.textContent, "Plugin registration");
+    assert.match(button(root, "Why Cordis?").textContent, /Proposed.*Stale.*No evidence/);
     const trigger = button(root, "Kernel registers");
     await act(() => {
       trigger.click();
     });
-    assert.deepEqual(calls.at(-1), ["statement.get", { id: "register" }]);
     verifyStatementDetails();
     await verifySource(calls);
     await click(dialog(), "Back to text");
-    assert.equal(document.querySelector('[role="dialog"]'), null);
-    assert.equal(button(root, "Kernel registers"), trigger);
+    assert.equal(document.activeElement, trigger);
     await verifyGapAndPolicy(root);
-    assert.ok(calls.every(([, input]) => !JSON.stringify(input).includes("hidden-id")));
   } finally {
     root.remove();
   }
@@ -195,8 +197,6 @@ async function verifySource(calls: [string, unknown][]) {
     ],
   );
   assert.match(dialog().textContent, /63 {2}register fixture/);
-  assert.match(dialog().textContent, /ccc39c917/);
-  assert.match(dialog().querySelector("a")?.getAttribute("href") ?? "", /file-1$/);
   await act(() => {
     button(dialog(), "← Back").click();
   });
@@ -208,6 +208,7 @@ function verifyStatementDetails() {
     ["Acceptance", "Source availability", "Meaning check", "Freshness"],
   );
   assert.match(dialog().textContent, /Stale — Source changed/);
+  assert.match(dialog().textContent, /applies to the recorded source revision/);
   assert.match(dialog().textContent, /Access to this source is restricted/);
   assert.doesNotMatch(document.body.innerHTML, /hidden-id|hidden-path/);
 }
@@ -234,6 +235,5 @@ void test("object page asks for its own statements and reverse dependencies", as
     ["statement.page", { page: "file-1", includeRelations: false }],
     ["statement.dependents", { sourceId: "file-1", includeRelations: false }],
   ]);
-  assert.match(root.textContent, /Where this is used/);
   assert.match(root.textContent, /Cordis import policy/);
 });

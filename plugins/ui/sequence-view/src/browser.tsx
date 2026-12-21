@@ -44,13 +44,12 @@ function SequenceTabs(p: SequenceProps): ReactElement {
         items={[
           { id: "steps", label: t("steps") },
           { id: "diagram", label: t("diagram") },
-          { id: "mermaid", label: t("mermaid") },
         ]}
         activeId={tab}
         label={t("sequence")}
         onSelect={setTab}
       />
-      {tab === "mermaid" ? <MermaidSequence {...p} /> : <InteractiveSequence {...p} diagram={tab === "diagram"} />}
+      {tab === "diagram" ? <MermaidSequence {...p} /> : <InteractiveSequence {...p} />}
     </section>
   );
 }

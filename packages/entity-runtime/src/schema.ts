@@ -30,6 +30,7 @@ export interface EntitySchema {
   readonly key: readonly string[];
   readonly legacyKey?: readonly string[];
   readonly keyEdge?: KeyEdge;
+  readonly pathProjection?: { readonly path: string; readonly measures?: readonly string[] };
   readonly relations: RelationRules;
   readonly template?: { readonly format: "markdown"; readonly source: string };
 }

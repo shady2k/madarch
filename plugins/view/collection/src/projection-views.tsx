@@ -1,3 +1,4 @@
+import { usePathGroups } from "./path-group-state.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import { enumLabel } from "@madarch/contract-i18n";
 import { hashHref, text, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
@@ -70,7 +71,7 @@ function TreeFolder({ folder, ...p }: FolderProps): ReactElement {
   return (
     <div className="flex flex-col gap-2">
       {[...folder.folders.values()].map((child) => (
-        <Disclosure key={child.name} label={t("folder-count", { name: child.name, size: child.count })}>
+        <Disclosure key={child.name} label={t("folder-count", { name: child.label, size: child.count })}>
           <TreeFolder {...p} folder={child} />
         </Disclosure>
       ))}
@@ -131,7 +132,7 @@ function FolderTiles({
               open(child.name);
             }}
           >
-            {t("folder-count", { name: child.name, size: child.count })}
+            {t("folder-count", { name: child.label, size: child.count })}
           </Button>
         </div>
       ))}
@@ -148,7 +149,12 @@ function FolderTiles({
 }
 
 function Paths(p: Props): ReactElement {
-  const tree = useMemo(() => buildTree(p.rows, p.projection.measure), [p.rows, p.projection.measure]);
+  const {
+    measure,
+    caps: { path, keyEdge },
+  } = p.projection;
+  const groups = usePathGroups(p.context, keyEdge);
+  const tree = useMemo(() => buildTree(p.rows, path ?? "", measure, groups), [p.rows, path, measure, groups]);
   return p.projection.view === "tree" ? (
     <TreeFolder {...p} folder={tree} />
   ) : (

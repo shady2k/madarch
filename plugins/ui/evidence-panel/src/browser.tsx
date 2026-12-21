@@ -11,7 +11,14 @@ type Props = {
   fallback?: string;
   title?: string;
   sections?: Readonly<Record<string, string>>;
-  Link: ComponentType<{ text: string; index: number; gap: boolean; onOpen: (trigger: HTMLElement) => void }>;
+  Link: ComponentType<{
+    text: string;
+    index: number;
+    gap: boolean;
+    proposed: boolean;
+    stale: boolean;
+    onOpen: (trigger: HTMLElement) => void;
+  }>;
 };
 import type { Selection } from "./panel.tsx";
 
@@ -64,6 +71,8 @@ function StatementGroups({
                 <options.Link
                   text={row.text}
                   index={index}
+                  proposed={row.entity.acceptance === "proposed"}
+                  stale={row.entity.freshness === "stale"}
                   gap={row.entity.availability === "missing" || row.entity.support === "unknown"}
                   onOpen={(trigger) => {
                     open({ row, trigger });

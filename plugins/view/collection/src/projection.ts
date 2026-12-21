@@ -1,35 +1,43 @@
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
+import { readKeyEdge, type PathGroup } from "./path-groups.ts";
 import { parseEntitySchema } from "./schema-form.ts";
 
 export type Row = Record<string, unknown>;
 type View = "list" | "board" | "tree" | "treemap";
 
-function isPathSchema(schema: unknown): boolean {
-  const path = record(record(record(schema)?.fieldRules)?.path)?.type;
-  return path === "path" || path === "text";
+function pathOptions(schema: unknown) {
+  const config = record(schema);
+  const projection = record(config?.pathProjection);
+  const path = typeof projection?.path === "string" ? projection.path : undefined;
+  const measures: readonly unknown[] = Array.isArray(projection?.measures) ? projection.measures : [];
+  return { path, measures, keyEdge: readKeyEdge(config?.keyEdge) };
 }
 
 export function projectionCapabilities(prefix: string, schema: unknown) {
   const fields = parseEntitySchema(prefix, schema).fields;
-  const measures = isPathSchema(schema)
-    ? fields.filter(({ name, kind }) => kind === "number" && (name === "lines" || name === "bytes"))
+  const { path, measures: configuredMeasures, keyEdge } = pathOptions(schema);
+  const measures = path
+    ? fields.filter(({ name, kind }) => kind === "number" && configuredMeasures.includes(name))
     : [];
   const relation = record(record(schema)?.listRelationFilter);
   const relationKey = relation?.alias ?? relation?.target;
   return {
     columns: fields.filter(({ kind }) => kind === "enum"),
     measures,
+    path,
+    keyEdge: path ? keyEdge : undefined,
     relationKey: typeof relationKey === "string" ? relationKey : undefined,
   };
 }
 
 type Capabilities = ReturnType<typeof projectionCapabilities>;
 
-export function viewOptions({ columns, measures }: Capabilities): View[] {
+export function viewOptions({ columns, measures, path }: Capabilities): View[] {
   const views: View[] = ["list"];
   if (columns.length) views.push("board");
-  if (measures.length) views.push("tree", "treemap");
+  if (path) views.push("tree");
+  if (measures.length) views.push("treemap");
   return views;
 }
 
@@ -64,14 +72,15 @@ export async function readRows(
 
 export interface Folder {
   readonly name: string;
+  readonly label: string;
   readonly folders: Map<string, Folder>;
   readonly rows: Row[];
   count: number;
   weight: number;
 }
 
-function folder(name: string): Folder {
-  return { name, folders: new Map(), rows: [], count: 0, weight: 0 };
+function folder(name: string, label = name): Folder {
+  return { name, label, folders: new Map(), rows: [], count: 0, weight: 0 };
 }
 
 export function measure(row: Row, field: string): number {
@@ -80,14 +89,35 @@ export function measure(row: Row, field: string): number {
   return Number.isFinite(size) && size >= 0 ? size : 0;
 }
 
-export function buildTree(rows: readonly Row[], field: string): Folder {
+function pathGroup(root: Folder, group: PathGroup | undefined): Folder {
+  if (!group) return root;
+  const parent = root.folders.get(group.id) ?? folder(group.id, group.label);
+  root.folders.set(group.id, parent);
+  return parent;
+}
+
+export function buildTree(
+  rows: readonly Row[],
+  path: string,
+  field: string,
+  groups?: ReadonlyMap<string, PathGroup>,
+): Folder {
   const root = folder("");
-  for (const row of rows) addPath(root, row, measure(row, field));
+  for (const row of rows) {
+    const weight = measure(row, field);
+    const parent = pathGroup(root, groups?.get(String(row.id)));
+    const value = row[path];
+    const parts = typeof value === "string" && (!groups || parent !== root) ? value.split("/").filter(Boolean) : [];
+    if (parent !== root) {
+      root.count++;
+      root.weight += weight;
+    }
+    addPath(parent, row, parts, weight);
+  }
   return root;
 }
 
-function addPath(root: Folder, row: Row, weight: number): void {
-  const parts = typeof row.path === "string" ? row.path.split("/").filter(Boolean) : [];
+function addPath(root: Folder, row: Row, parts: string[], weight: number): void {
   let parent = root;
   parent.count++;
   parent.weight += weight;

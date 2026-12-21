@@ -28,14 +28,7 @@ function ParticipantButtons({ context, sequence, select }: SequenceProps): React
   );
 }
 
-export function InteractiveSequence({
-  context,
-  sequence,
-  select,
-  diagram,
-}: SequenceProps & {
-  readonly diagram: boolean;
-}): ReactElement {
+export function InteractiveSequence({ context, sequence, select }: SequenceProps): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <div className="flex flex-col gap-2">
@@ -54,7 +47,7 @@ export function InteractiveSequence({
                 select(step);
               }}
             >
-              {diagram ? `→ ${step.label}` : step.label}
+              {step.label}
             </Button>
             <span className="break-words">{sequence.labels.get(step.to)}</span>
           </li>
@@ -68,9 +61,11 @@ export function MermaidSequence({ context, sequence, select }: SequenceProps): R
   const Frame = context.component("ui.diagram-frame");
   const activate = (target: EventTarget) => {
     if (!(target instanceof Element)) return;
-    const id = target.closest("[data-diagram-id]")?.getAttribute("data-diagram-id");
-    if (!id) return;
-    const item = sequence.steps.find((step) => step.id === id) ?? sequence.participants.find((p) => p.id === id);
+    const bound = target.closest("[data-et][data-diagram-id]");
+    const id = bound?.getAttribute("data-diagram-id");
+    const type = bound?.getAttribute("data-et");
+    const items = type === "participant" ? sequence.participants : sequence.steps;
+    const item = items.find((candidate) => candidate.id === id);
     if (item) select(item);
   };
   return (
@@ -88,7 +83,6 @@ export function MermaidSequence({ context, sequence, select }: SequenceProps): R
           activate(event.target);
         }
       }}
-      className="[&_[data-diagram-id]]:cursor-pointer"
     >
       <Frame
         title={t("sequence")}

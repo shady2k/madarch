@@ -83,7 +83,7 @@ void test("Mermaid renders safe, stable flowchart and sequence bindings", { time
       const sequence = await render({ sequence: { participants, steps: steps.map((step) => ({ ...step, label })) } });
       const actor = sequence.querySelector('[data-et="participant"][data-diagram-id="a-b"]');
       assert.equal(actor?.getAttribute("data-diagram-href"), "/entities/caller");
-      const arrows = [...sequence.querySelectorAll('[data-et="message"]')];
+      const arrows = [...sequence.querySelectorAll('[data-et="message"]:not(.messageText)')];
       assert.deepEqual(
         arrows.map((arrow) => arrow.getAttribute("data-diagram-id")),
         ["request", "reply"],
