@@ -171,7 +171,7 @@ async function workspaceModule(ui: ReturnType<typeof uiAssets>, host: WebHost): 
     return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
   }
   const available = await Promise.all(
-    jsItems.map(async (item) => ((await ui.asset(item.url).catch(() => undefined)) ? item : undefined)),
+    jsItems.map(async (i) => (i.slot === "renderer" || (await ui.asset(i.url).catch(() => undefined)) ? i : undefined)),
   );
   const items = available.filter((item) => item !== undefined);
   const body = workspaceLoaderScript(items, host.rootComponentId, Boolean(host.localizationEntry));
