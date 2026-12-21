@@ -62,23 +62,26 @@ export const load = async (rt: Runtime, ctx: OperationContext, filter?: string |
   const query = base === undefined ? size : { ...base, limit: pages * size };
   return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, base === undefined ? pages : 1, query) };
 };
-function guardedReceipt(outcome: "committed", value: ApplyOutcome["value"]): ApplyOutcome {
-  if (!isRecord(value?.entity)) return { outcome: "unknown" };
-  return {
+const unknown = Object.freeze({ outcome: "unknown" as const });
+const conflictOf = (c: unknown) => (c === "version" || c === "relations" ? ({ conflict: c } as const) : {});
+const isUpdate = (g: Parameters<Graph["apply"]>[4]) => g !== undefined && "patch" in g;
+function normalize({ outcome, value, conflict }: ApplyOutcome, guard: Parameters<Graph["apply"]>[4]): ApplyOutcome {
+  if (outcome === "rolled_back") return Object.freeze({ outcome, ...conflictOf(conflict) });
+  if (outcome !== "committed") return unknown;
+  if (!isUpdate(guard)) return Object.freeze({ outcome });
+  if (!isRecord(value?.entity)) return unknown;
+  return Object.freeze({
     outcome,
     value: Object.freeze({ entity: value.entity, ...(value.unchanged === true && { unchanged: true }) }),
-  };
+  });
 }
-export async function safeApply(backend: Graph, ...args: Parameters<Graph["apply"]>): Promise<ApplyOutcome> {
+export const safeApply = async (backend: Graph, ...args: Parameters<Graph["apply"]>): Promise<ApplyOutcome> => {
   try {
-    const { outcome, value, conflict } = await backend.apply(...args);
-    if (outcome === "rolled_back") return Object.freeze({ outcome, ...(conflict && { conflict }) });
-    if (outcome === "committed" && args[4] && "patch" in args[4]) return Object.freeze(guardedReceipt(outcome, value));
-    return Object.freeze({ outcome: outcome === "committed" ? outcome : "unknown" });
+    return normalize(await backend.apply(...args), args[4]);
   } catch {
-    return Object.freeze({ outcome: "unknown" });
+    return unknown;
   }
-}
+};
 export async function apply(g: Graph, a: Access, req: string, cs: readonly Change[], v: unknown) {
   a.signal.throwIfAborted();
   const { outcome } = await safeApply(g, a.scope, req, cs, a.signal);

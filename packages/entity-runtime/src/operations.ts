@@ -1,5 +1,5 @@
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
-import { createDeleteOp } from "./delete.ts";
+import { deleteEntity, parseDelete } from "./delete.ts";
 import * as G from "./graph.ts";
 import { preparePatch, readNode, resolveWithLegacy } from "./legacy-key.ts";
 import { relationOpHandler, touching } from "./relations.ts";
@@ -67,6 +67,12 @@ const collection = (s: S.EntitySchema) => ({
   detail: { ...top, operation: `${s.prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
   ...(s.locales && { locales: s.locales }),
 });
+const deleteMetadata = {
+  scope: "workspace" as const,
+  inputSchema: { parse: parseDelete },
+  inputDescription: "Use id and version from get/list; retry unknown with identical input only.",
+  inputExample: { id: "entity-id-from-get", requestId: "delete-1", expectedVersion: 1 },
+};
 export function operationsFor(
   rt: G.Runtime,
   s: S.EntitySchema,
@@ -87,7 +93,7 @@ export function operationsFor(
     op(rt, s, "create", "write", writeHandler(rt, s, false)),
     op(rt, s, "upsert", "write", writeHandler(rt, s, true)),
     op(rt, s, "update", "write", (i, a, c) => update(rt, s, i, a, c)),
-    ...(deletable ? [createDeleteOp(rt, s)] : []),
+    ...(deletable ? [{ ...op(rt, s, "delete", "write", deleteEntity(rt, s.prefix)), ...deleteMetadata }] : []),
     rel(true),
     rel(false),
     ...Object.entries(qs).map(([n, q]) => full(rt, s, n, (i, sn) => q(sn, S.string(i["id"])))),

@@ -1,5 +1,5 @@
 import { locales, t } from "./messages.ts";
-import { createDeleteOp, createRelationOps, filterRelations } from "@madarch/entity-runtime";
+import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { checkExternalKey } from "./external-key.ts";
 import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
@@ -138,17 +138,6 @@ function updateOp(rt: EntityRuntime): OperationSpec {
   };
 }
 export function buildProvider(rt: EntityRuntime): OperationProvider {
-  const runtime = {
-    graph: rt.backend,
-    scope: (c: OperationContext) => {
-      rt.assertActive();
-      return rt.resolveScope(c);
-    },
-    signal: rt.lifecycle,
-    now: rt.now,
-    maxPages: rt.maxPages,
-    pageSize: rt.pageSize,
-  };
   const ops = [
     schemaOp(),
     getOp(rt),
@@ -157,8 +146,21 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
     summaryOp(rt),
     createOp(rt),
     updateOp(rt),
-    createDeleteOp(runtime, TASK_TYPE_RULE),
-    ...createRelationOps(runtime, TASK_TYPE_RULE, { edgeId: (r, f, t) => `${r}:${f}:${t}` }),
+    ...createRelationOps(
+      {
+        graph: rt.backend,
+        scope: (c: OperationContext) => {
+          rt.assertActive();
+          return rt.resolveScope(c);
+        },
+        signal: rt.lifecycle,
+        now: rt.now,
+        maxPages: rt.maxPages,
+        pageSize: rt.pageSize,
+      },
+      TASK_TYPE_RULE,
+      { edgeId: (r, f, t) => `${r}:${f}:${t}` },
+    ),
   ];
   return Object.freeze({
     owner: "task",

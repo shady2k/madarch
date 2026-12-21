@@ -5,7 +5,9 @@ import * as S from "./schema.ts";
 async function findByKey(rt: Runtime, a: Access, s: S.EntitySchema, fields: RecordData) {
   const limit = (rt.maxPages ?? 200) * (rt.pageSize ?? 200);
   const { nodes } = await readSnapshot(rt.graph, a.scope, a.signal, 1, { nodeType: s.prefix, limit });
-  return [...nodes.values()].find((n) => n.entityType === s.prefix && s.key.every((k) => Object.is(n[k], fields[k])));
+  for (const n of nodes.values())
+    if (n.entityType === s.prefix && s.key.every((k) => Object.is(n[k], fields[k]))) return n;
+  return undefined;
 }
 export async function readNode(rt: Runtime, a: Access, s: S.EntitySchema, id: string) {
   const entity = (await readByIds(rt.graph, a.scope, [`node:${id}`], a.signal)).nodes.get(id);

@@ -74,3 +74,20 @@ for (const other of ["edge", "update"] as const) {
       }));
   }
 }
+
+void test("PostgreSQL scopes delete to its graph and blocks an incident key relation", () =>
+  withGraph(async (backend) => {
+    const scope = { graphId: crypto.randomUUID(), subject: "fixture", revision: "1" };
+    const foreign = { ...scope, graphId: crypto.randomUUID() };
+    const sig = NO_ABORT();
+    const guard = { id: "target", entityType: "task", expectedVersion: 1 };
+    assert.deepEqual(await backend.apply(scope, "seed", node(1), sig), committed);
+    assert.deepEqual(await backend.apply(foreign, "delete", [], sig, guard), { ...rolledBack, conflict: "version" });
+    const key = {
+      kind: "edge",
+      value: { id: "key", relationType: "partOf", fromId: "target", toId: "owner", active: true },
+    };
+    assert.deepEqual(await backend.apply(scope, "key", [key], sig), committed);
+    assert.deepEqual(await backend.apply(scope, "delete", [], sig, guard), { ...rolledBack, conflict: "relations" });
+    assert.equal((await backend.read(scope, { ids: ["node:target"] }, sig)).items.length, 1);
+  }));
