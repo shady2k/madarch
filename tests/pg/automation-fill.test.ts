@@ -10,7 +10,7 @@ async function waitForRun(ops: Operations, runId: string) {
   while (Date.now() < deadline) {
     const detail = (await ops.invoke("automation.run.get", { id: runId })) as {
       run: AutomationRun;
-      progress: readonly unknown[];
+      progress: ReadonlyArray<{ kind: string; value: unknown }>;
     };
     if (detail.run.finishedAt) return detail;
     await Bun.sleep(50);
@@ -48,7 +48,10 @@ void test(
           const run = await queueFill(ops);
           const detail = await waitForRun(ops, run.runId);
           assert.equal(detail.run.status, "completed");
-          assert.equal(detail.progress.length, 1);
+          assert.deepEqual(detail.progress.find((event) => event.kind === "usage")?.value, {
+            status: "complete",
+            totalTokens: 12,
+          });
           const { items } = (await ops.invoke("events.list", { topic: "operation.receipt" })) as {
             items: Array<{ payload: Record<string, unknown> }>;
           };

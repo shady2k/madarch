@@ -1,4 +1,9 @@
-import { automationRuntime, automationStore, type AutomationRule } from "@madarch/contract-automation";
+import {
+  automationRuntime,
+  automationStore,
+  type AutomationRule,
+  type AutomationProgress,
+} from "@madarch/contract-automation";
 import {
   createAutomationOperations,
   createAutomationRunOperations,
@@ -39,7 +44,7 @@ function executeWith(entityPrefixes: readonly string[]): Parameters<typeof creat
     };
     const authority = { runId, workspaceId, principalId, ruleId, runPrincipal };
     await report({ sequence: 0, at: new Date().toISOString(), kind: "progress", value: { phase: "executing" } });
-    return invokeRule(scoped, authority, rule, AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]));
+    return invokeRule(scoped, authority, rule, AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]), report);
   };
 }
 
@@ -57,17 +62,24 @@ function statusOf(result: unknown, revoked: boolean, aborted: boolean) {
   return receipt?.outcome === "rolled_back" ? "failed" : "completed";
 }
 
+async function recordUsage(result: unknown, report: (event: AutomationProgress) => Promise<void>) {
+  const usage = (result as { value?: { usage?: unknown } } | null)?.value?.usage;
+  if (usage) await report({ sequence: 1, at: new Date().toISOString(), kind: "usage", value: usage });
+}
+
 async function invokeRule(
   scoped: ScopedOperations,
   authority: RuleAuthority,
   rule: AutomationRule,
   signal: AbortSignal,
+  report: (event: AutomationProgress) => Promise<void>,
 ) {
   const revoked = new AbortController();
   try {
     const result = await scoped.invoke(authority, rule.permissions, rule.operation, rule.input, signal, () => {
       revoked.abort();
     });
+    if (rule.operation === "fill.run") await recordUsage(result, report);
     return statusOf(result, revoked.signal.aborted, signal.aborted);
   } catch (error) {
     if (revoked.signal.aborted) return "revoked";

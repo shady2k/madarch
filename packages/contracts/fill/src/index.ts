@@ -133,6 +133,7 @@ export interface FillProducerReport {
 }
 export type FillRunInput = FillProducerInput & { readonly scope: FillScope; readonly producers?: Ss };
 export interface FillRunReport {
+  readonly usage?: { readonly status: "complete" | "partial" | "unknown"; readonly totalTokens: number | null };
   readonly runId: string;
   readonly status: Status;
   readonly commitSha: string;

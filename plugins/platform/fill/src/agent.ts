@@ -75,13 +75,14 @@ export async function runAgentFill<R>(
       readTool(c.tool, c.args, sg),
     ...(i.budget ? { budget: i.budget } : {}),
   };
-  return finish(await rt.ai.open(open, s.signal), sess, s.signal, fn);
+  return finish(await rt.ai.open(open, s.signal), sess, s.signal, fn, s.usage);
 }
 async function finish<R>(
   ai: Awaited<ReturnType<Ai["open"]>>,
   sess: Sess,
   sig: AbortSignal,
   fn: (b: F.FillBatch, s: AbortSignal) => Promise<R>,
+  capture: RunState["usage"],
 ) {
   const [cs, parts] = [AbortSignal.any([sig, ai.signal]), [] as string[]];
   const onEvent = (ev: AiRunEvent) => {
@@ -90,6 +91,7 @@ async function finish<R>(
   let res: AiRunResult;
   try {
     res = await ai.run({ onEvent }, cs);
+    capture?.({ status: res.usage.status, totalTokens: res.usage.totalTokens });
   } finally {
     await ai.close().catch(() => undefined);
   }

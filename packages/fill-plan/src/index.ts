@@ -98,12 +98,14 @@ export function buildRunReport(
   finishedAt: string,
   producers: readonly F.FillProducerReport[],
   problems: readonly F.FillProblem[],
+  usage?: F.FillRunReport["usage"],
 ): F.FillRunReport {
   const outcome = resolveFillOutcome(acc.unknown, acc.nodes + acc.edges, acc.cancelled);
   const skippedKinds = Object.freeze([...new Set(producers.flatMap((r) => r.skippedKinds))].sort());
   const meta = { runId, status, commitSha: acc.sha, outcome, nodesWritten: acc.nodes, edgesWritten: acc.edges };
   return Object.freeze({
     ...meta,
+    ...(usage ? { usage } : {}),
     startedAt,
     finishedAt,
     skippedKinds,
