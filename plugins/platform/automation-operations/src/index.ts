@@ -9,7 +9,7 @@ export const automationOperations: ServiceToken<O.OperationProvider> = {
 };
 
 type ResolvePermissions = (context: O.OperationContext) => readonly string[];
-
+const binding = { owner: "automation-operations", prefix: "automation" };
 function operation<T>(
   name: string,
   description: string,
@@ -110,8 +110,7 @@ export function createAutomationOperations(resolvePermissions: ResolvePermission
       const store = ctx.get(A.automationStore);
       if (!store) throw new Error("Automation storage unavailable");
       ctx.provide(automationOperations, {
-        owner: "automation-operations",
-        prefix: "automation",
+        ...binding,
         operations: [...reads(store), ...writes(store, resolvePermissions)],
       });
     },
@@ -130,7 +129,6 @@ export function createAutomationRunOperations(): Plugin {
       const runtime = ctx.get(A.automationRuntime);
       const store = ctx.get(A.automationStore);
       if (!registry || !runtime || !store) throw new Error("Automation services unavailable");
-      const binding = { owner: "automation-operations", prefix: "automation" };
       const start = async ({ id, revision }: ReturnType<typeof parseRevision>, context: O.OperationContext) => {
         const rule = await ownedRule(store, id, context);
         if (rule.revision !== revision) throw new Error("Automation rule changed");
