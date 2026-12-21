@@ -207,8 +207,9 @@ void test(
   async () => {
     const requests: string[] = [];
     const server = startRetryServer(requests);
-    const page = await launchCdpPage();
+    let page: Awaited<ReturnType<typeof launchCdpPage>> | undefined;
     try {
+      page = await launchCdpPage();
       await page.navigate(server.url.href);
       await page.waitFor("Array.isArray(window.__items) && window.__items.length === 1");
       assert.deepEqual(requests, []);
@@ -219,7 +220,7 @@ void test(
       assert.equal(secondResult, "rendered-after-retry");
       assert.deepEqual(requests, ["/ui/38.js", "/ui/38.js?retry=1"]);
     } finally {
-      await page.close();
+      await page?.close();
       await server.stop(true);
     }
   },
