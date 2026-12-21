@@ -1,13 +1,13 @@
 import { t } from "./messages.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import type {
-  Renderer,
-  UiComponentContext,
-  UiComponentNode,
-  UiContribution,
-  UiPageDefaultRule,
-  UiPageDefinition,
-  UiSlots,
+import {
+  hashHref,
+  type Renderer,
+  type UiComponentContext,
+  type UiComponentNode,
+  type UiContribution,
+  type UiPageDefaultRule,
+  type UiSlots,
 } from "@madarch/contract-ui";
 import { selectPath } from "./binding.ts";
 import { renderNode, renderPage, type ComponentEntry, type ComposeEnv, type PageEntry } from "./compose.ts";
@@ -20,9 +20,11 @@ export type BrowserContribution =
   | (UiContribution & { readonly slot: "page"; readonly render?: UiSlots["page"] })
   | (UiContribution & { readonly slot: "theme"; readonly render?: UiSlots["theme"] });
 
+type NavPages = NonNullable<UiComponentContext["pages"]>;
+
 interface RenderExtra {
   readonly route?: readonly string[];
-  readonly pages?: readonly UiPageDefinition[];
+  readonly pages?: NavPages;
   readonly reload?: () => void;
 }
 
@@ -53,6 +55,7 @@ function addRenderer(
 function addPage(pages: Map<string, PageEntry>, item: Extract<BrowserContribution, { slot: "page" }>): void {
   if (!item.pageId || !item.page || pages.has(item.pageId)) return;
   pages.set(item.pageId, {
+    pageId: item.pageId,
     page: item.page,
     ...(item.render ? { render: item.render } : {}),
     ...(item.framework ? { framework: item.framework } : {}),
@@ -127,10 +130,22 @@ function collectRegistry(contributions: readonly BrowserContribution[]) {
   return { components, pages, renderBlock: makeRenderBlock(renderers) };
 }
 
+function collectNavPages(pages: ReadonlyMap<string, PageEntry>): NavPages {
+  const seen = new Set<string>();
+  const navPages: { readonly pageId: string; readonly href: string; readonly page: PageEntry["page"] }[] = [];
+  for (const entry of pages.values()) {
+    const prefix = entry.page.route?.prefix;
+    if (!prefix || seen.has(prefix) || matchRoutePage(pages, [prefix]) !== entry) continue;
+    seen.add(prefix);
+    navPages.push({ pageId: entry.pageId, href: hashHref(prefix), page: entry.page });
+  }
+  return navPages;
+}
+
 export function loadSlots(contributions: readonly BrowserContribution[]) {
   const { components, pages, renderBlock } = collectRegistry(contributions);
   const component = createComponentLookup(components);
-  const pageList = [...pages.values()].map((entry) => entry.page);
+  const navPages = collectNavPages(pages);
   const envFor = (operations: Ops, invoke: Invoke, signal: AbortSignal, extra?: RenderExtra): ComposeEnv => ({
     components,
     component,
@@ -138,13 +153,14 @@ export function loadSlots(contributions: readonly BrowserContribution[]) {
     operations,
     invoke,
     signal,
-    pages: extra?.pages ?? pageList,
+    pages: extra?.pages ?? navPages,
     ...extra,
   });
   return {
     components,
     component,
     pages,
+    navPages,
     renderBlock,
     envFor,
     renderComponent: (node: UiComponentNode, ops: Ops, invoke: Invoke, signal: AbortSignal, extra?: RenderExtra) =>

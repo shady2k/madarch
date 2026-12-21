@@ -70,7 +70,7 @@ export interface UiComponentContext {
   readonly renderComponent: (node: UiComponentNode, signal?: AbortSignal) => Promise<HTMLElement>;
   readonly component: <P = Readonly<Record<string, unknown>>>(componentId: string) => UiComponentType<P>;
   readonly route?: readonly string[];
-  readonly pages?: readonly UiPageDefinition[];
+  readonly pages?: readonly { readonly pageId: string; readonly href: string; readonly page: UiPageDefinition }[];
   readonly reload?: () => void;
   readonly data?: unknown;
   readonly props?: Readonly<Record<string, unknown>>;

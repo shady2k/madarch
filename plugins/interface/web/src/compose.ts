@@ -21,6 +21,7 @@ export type { ComponentEntry };
 export const MAX_COMPOSE_DEPTH = 16;
 
 export interface PageEntry {
+  readonly pageId: string;
   readonly page: UiPageDefinition;
   readonly render?: UiSlots["page"];
   readonly framework?: UiFramework;
@@ -34,7 +35,7 @@ export interface ComposeEnv {
   readonly invoke: UiComponentContext["invoke"];
   readonly signal: AbortSignal;
   readonly route?: readonly string[];
-  readonly pages?: readonly UiPageDefinition[];
+  readonly pages?: UiComponentContext["pages"];
   readonly reload?: () => void;
 }
 

@@ -21,31 +21,46 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const WORKSPACE_PAGES: readonly UiPageDefinition[] = [
-  { id: "home", title: "Project Map", defaultRoute: { priority: 1 }, nodes: [] },
+interface PageSpec {
+  readonly pageId: string;
+  readonly page: UiPageDefinition;
+}
+
+const WORKSPACE_PAGES: readonly PageSpec[] = [
+  { pageId: "home", page: { id: "home", title: "Project Map", defaultRoute: { priority: 1 }, nodes: [] } },
   {
-    id: "onboarding",
-    title: "Setup",
-    defaultRoute: { priority: 10, when: { operation: "repository.list", select: "items.0", exists: false } },
-    nodes: [],
+    pageId: "onboarding",
+    page: {
+      id: "onboarding",
+      title: "Setup",
+      defaultRoute: { priority: 10, when: { operation: "repository.list", select: "items.0", exists: false } },
+      nodes: [],
+    },
   },
   {
-    id: "runs",
-    title: "Fill runs",
-    route: { prefix: "runs" },
-    nav: { icon: "history", section: "top", anyOperation: ["fill.status"] },
-    nodes: [],
+    pageId: "runs",
+    page: {
+      id: "runs",
+      title: "Fill runs",
+      route: { prefix: "runs" },
+      nav: { icon: "history", section: "top", anyOperation: ["fill.status"] },
+      nodes: [],
+    },
   },
 ];
 
-function makeWorkspaceSlots(pages: readonly UiPageDefinition[] = WORKSPACE_PAGES) {
+function pageSpec(pageId: string, page: Omit<UiPageDefinition, "nodes">): PageSpec {
+  return { pageId, page: { ...page, nodes: [] } };
+}
+
+function makeWorkspaceSlots(pages: readonly PageSpec[] = WORKSPACE_PAGES) {
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
   return loadSlots([
-    ...pages.map((page, i) => ({
+    ...pages.map(({ pageId, page }, i) => ({
       slot: "page" as const,
       version: "1.0.0",
       url: `/ui/p${String(i)}.js`,
-      pageId: page.id,
+      pageId,
       page,
     })),
     { ...react, url: "/ui/0.js", componentId: "ui.shell", render: ShellPlugin },
@@ -62,35 +77,31 @@ function makeWorkspaceSlots(pages: readonly UiPageDefinition[] = WORKSPACE_PAGES
   ]);
 }
 
-const REPORT_PAGES: readonly UiPageDefinition[] = [
-  {
+const REPORT_PAGES: readonly PageSpec[] = [
+  pageSpec("reports-detail-only", {
     id: "reports-detail-only",
     title: "Detail Only",
     route: { prefix: "broken", arity: 2 },
     nav: { icon: "file-text", section: "top" },
-    nodes: [],
-  },
-  {
-    id: "reports-index",
+  }),
+  pageSpec("reports-primary", {
+    id: "reports",
     title: "Reports",
     route: { prefix: "reports", arity: 1 },
     nav: { icon: "file-text", section: "top" },
-    nodes: [],
-  },
-  {
-    id: "reports-shadow",
+  }),
+  pageSpec("reports-duplicate", {
+    id: "reports",
     title: "Reports Shadow",
     route: { prefix: "reports" },
     nav: { icon: "file-text", section: "top" },
-    nodes: [],
-  },
-  {
+  }),
+  pageSpec("reports-item", {
     id: "reports-item",
     title: "Report Item",
     route: { prefix: "reports", arity: 2 },
     nav: { icon: "file-text", section: "top" },
-    nodes: [],
-  },
+  }),
 ];
 
 function stubWorkspaceFetch(
@@ -117,12 +128,20 @@ function stubWorkspaceFetch(
   };
 }
 
-async function flushTicks(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 20));
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+async function drainMicrotasks(turns = 8): Promise<void> {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
 }
 
 async function mountWorkspace(
-  pages: readonly UiPageDefinition[] | undefined,
+  pages: readonly PageSpec[] | undefined,
   ops: readonly OperationDescriptor[],
   onInvoke: (name: string) => Promise<unknown>,
   initialHash: string,
@@ -133,17 +152,22 @@ async function mountWorkspace(
   document.body.append(host);
   const previousHash = location.hash;
   location.hash = initialHash;
-  await SharedReact.act(async () => {
+  await SharedReact.act(() => {
     mountWorkspaceRoot(host, SharedReact.createElement(WorkspaceApp, { slots, rootComponentId: "ui.shell" }));
-    await flushTicks();
+  });
+  await SharedReact.act(async () => {
+    await drainMicrotasks();
   });
   return {
     host,
-    navigate: async (hash: string) => {
-      await SharedReact.act(async () => {
+    navigate: async (hash: string, waitFor?: Promise<unknown>) => {
+      await SharedReact.act(() => {
         location.hash = hash;
         window.dispatchEvent(new Event("hashchange"));
-        await flushTicks();
+      });
+      if (waitFor) await waitFor;
+      await SharedReact.act(async () => {
+        await drainMicrotasks();
       });
     },
     cleanup: () => {
@@ -159,25 +183,29 @@ void test("WorkspaceApp transitions from #runs to conditional default route with
     { name: "fill.status", owner: "fill", description: "Fill status" },
     { name: "repository.list", owner: "repo", description: "Repositories" },
   ];
-  let resolveRepos: ((value: unknown) => void) | undefined;
+  const invokeEntered = deferred<undefined>();
+  const reposResult = deferred<unknown>();
   const app = await mountWorkspace(
     undefined,
     ops,
-    (name) => (name === "repository.list" ? new Promise((r) => (resolveRepos = r)) : Promise.resolve({ items: [] })),
+    (name) => {
+      if (name !== "repository.list") return Promise.resolve({ items: [] });
+      invokeEntered.resolve(undefined);
+      return reposResult.promise;
+    },
     "#runs",
   );
   try {
     const tabTitles = () => [...app.host.querySelectorAll('[role="tab"]')].map((el) => el.textContent.trim());
     assert.deepEqual(tabTitles(), ["Fill runs"]);
 
-    await app.navigate("#");
+    await app.navigate("#", invokeEntered.promise);
+    assert.deepEqual(tabTitles(), ["Fill runs"]);
     assert.equal(tabTitles().includes("Project Map"), false);
 
-    const resolve = resolveRepos;
-    assert.ok(resolve);
     await SharedReact.act(async () => {
-      resolve({ items: [] });
-      await flushTicks();
+      reposResult.resolve({ items: [] });
+      await drainMicrotasks();
     });
     assert.deepEqual(tabTitles(), ["Fill runs", "Setup"]);
     assert.equal(app.host.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim(), "Setup");

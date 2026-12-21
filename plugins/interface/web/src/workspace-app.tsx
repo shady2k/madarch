@@ -1,9 +1,9 @@
-import { translateOperations, translatePages } from "./translate-operations.ts";
+import { translateNavPages, translateOperations, translatePage } from "./translate-operations.ts";
 import { t } from "./messages.ts";
 import { localization } from "@madarch/contract-i18n";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import { route, type UiPageDefinition, type UiShellProps } from "@madarch/contract-ui";
+import { route, type UiComponentContext, type UiShellProps } from "@madarch/contract-ui";
 import type { ComposeEnv, PageEntry } from "./compose.ts";
 import { describe, invoke } from "./operations-client.ts";
 import { UiRuntimeContext } from "./react-registry.tsx";
@@ -55,7 +55,7 @@ function useActiveRoute(
   slots: Slots,
   opsState: ReturnType<typeof useWorkspaceOperations>,
   currentRoute: readonly string[],
-  pages: readonly UiPageDefinition[],
+  pages: NonNullable<UiComponentContext["pages"]>,
   reload: () => void,
 ): RouteState {
   const [pageState, setPageState] = useState<RouteState>({ loading: true, route: currentRoute });
@@ -94,7 +94,7 @@ function renderPageContent(pageState: RouteState, currentRoute: readonly string[
   if (pageState.entry && pageState.env) {
     return (
       <ActivePageView
-        key={`${pageState.entry.page.id}:${currentRoute.join("/")}`}
+        key={`${pageState.entry.pageId}:${currentRoute.join("/")}`}
         entry={pageState.entry}
         env={pageState.env}
       />
@@ -151,13 +151,12 @@ export function WorkspaceApp({
     setReloadTick((n) => n + 1);
   }, []);
   const opsState = useLocalizedOperations(reloadTick, language);
-  const pages = useMemo(() => translatePages([...slots.pages.values()].map((e) => e.page)), [slots.pages, language]);
+  const pages = useMemo(() => translateNavPages(slots.navPages), [slots.navPages, language]);
   const pageState = useActiveRoute(slots, opsState, currentRoute, pages, reload);
   const activePage: UiShellProps["activePage"] = useMemo(() => {
     if (pageState.loading || !pageState.entry) return undefined;
-    const page = pages.find((p) => p.id === pageState.entry?.page.id) ?? pageState.entry.page;
-    return { route: pageState.route, page };
-  }, [pageState.entry, pageState.loading, pageState.route, pages]);
+    return { pageId: pageState.entry.pageId, route: pageState.route, page: translatePage(pageState.entry.page) };
+  }, [pageState.entry, pageState.loading, pageState.route, language]);
   const rootCtx = buildRootContext(slots, rootComponentId, opsState, invoke, { route: currentRoute, pages, reload });
   const Root = slots.component<UiShellProps>(rootComponentId);
   return (

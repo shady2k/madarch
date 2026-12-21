@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import type { UiComponentContext, UiComponentNode, UiPageDefinition } from "@madarch/contract-ui";
+import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
 import type { loadSlots } from "./slots.ts";
 import { resolveBinding } from "./binding.ts";
 import { renderNode, renderNodeChildren, type ComposeEnv } from "./compose.ts";
@@ -12,7 +12,7 @@ export function buildRootContext(
   invoke: UiComponentContext["invoke"],
   extra: {
     readonly route: readonly string[];
-    readonly pages: readonly UiPageDefinition[];
+    readonly pages: NonNullable<UiComponentContext["pages"]>;
     readonly reload: () => void;
   },
 ): UiComponentContext {

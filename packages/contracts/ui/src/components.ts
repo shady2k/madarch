@@ -127,7 +127,7 @@ export interface UiShellLabels {
 export interface UiShellProps {
   readonly children?: unknown;
   readonly route?: readonly string[];
-  readonly activePage?: { readonly route: readonly string[]; readonly page: UiPageDefinition };
+  readonly activePage?: { readonly pageId: string; readonly route: readonly string[]; readonly page: UiPageDefinition };
   readonly title?: string;
   readonly locale?: string;
   readonly labels?: UiShellLabels;

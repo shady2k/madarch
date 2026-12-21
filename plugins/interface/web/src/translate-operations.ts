@@ -1,16 +1,18 @@
 import { messages } from "@madarch/contract-i18n";
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import type { UiPageDefinition } from "@madarch/contract-ui";
+import type { UiComponentContext, UiPageDefinition } from "@madarch/contract-ui";
+
+type NavPages = NonNullable<UiComponentContext["pages"]>;
 
 export function translateOperations(operations: readonly OperationDescriptor[]) {
   return operations.map((operation) => translateOperation(operation));
 }
 
-export function translatePages(pages: readonly UiPageDefinition[]): readonly UiPageDefinition[] {
-  return pages.map((page) => translatePage(page));
+export function translateNavPages(pages: NavPages): NavPages {
+  return pages.map((item) => ({ ...item, page: translatePage(item.page) }));
 }
 
-function translatePage(page: UiPageDefinition): UiPageDefinition {
+export function translatePage(page: UiPageDefinition): UiPageDefinition {
   if (!page.locales?.en?.title) return page;
   const translate = messages(`page.${page.id}`, page.locales);
   return { ...page, title: translate("title") };

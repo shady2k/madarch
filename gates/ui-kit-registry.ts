@@ -45,8 +45,8 @@ export class UiKitRegistry {
   }
 
   owns(file: string, id: string): boolean {
-    const pkg = packageKey(file);
-    return this.providers.some((entry) => entry.id === id && packageKey(entry.file) === pkg);
+    const owners = new Set(this.providers.filter((entry) => entry.id === id).map((entry) => packageKey(entry.file)));
+    return owners.size === 1 && owners.has(packageKey(file));
   }
 
   private isConsumedExternally(id: string, file: string): boolean {
@@ -55,15 +55,25 @@ export class UiKitRegistry {
     return owners !== undefined && [...owners].some((owner) => owner !== providerPkg);
   }
 
-  check(out: Violation[]): void {
+  private allowedCatalog(out: Violation[]): Set<string> {
     const allowed = new Set<string>();
     for (const [id, entry] of Object.entries(catalog)) {
       if (OPTIONAL.has(id) && typeof entry.reason === "string" && entry.reason.trim()) allowed.add(id);
       else add(out, "ui-arch/ui-plugin-registry", "gates/ui-catalog-allowlist.json", 1, `Invalid catalog entry ${id}`);
     }
+    return allowed;
+  }
+
+  check(out: Violation[]): void {
+    const allowed = this.allowedCatalog(out);
+    const seen = new Map<string, string>();
     for (const { id, file, line } of this.providers) {
-      if (allowed.has(id) || this.isConsumedExternally(id, file)) continue;
-      add(out, "ui-arch/ui-plugin-registry", file, line, `${id} has no consumer componentId`);
+      const existing = seen.get(id);
+      if (existing) add(out, "ui-arch/ui-plugin-registry", file, line, `duplicate provider for ${id} (${existing})`);
+      else seen.set(id, file);
+      if (!allowed.has(id) && !this.isConsumedExternally(id, file)) {
+        add(out, "ui-arch/ui-plugin-registry", file, line, `${id} has no consumer componentId`);
+      }
     }
   }
 }

@@ -4,9 +4,10 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiIconProps,
-  type UiPageDefinition,
   type UiSidebarProps,
 } from "@madarch/contract-ui";
+
+type NavPage = NonNullable<UiComponentContext["pages"]>[number];
 
 export function GroupToggle({
   context,
@@ -38,40 +39,17 @@ export function GroupToggle({
   );
 }
 
-function isSingleSegmentRoute(
-  page: UiPageDefinition,
-): page is UiPageDefinition & { readonly route: { readonly prefix: string; readonly arity?: number } } {
-  return Boolean(page.route?.prefix) && (page.route?.arity === undefined || page.route.arity === 1);
-}
-
-function isCanonicalSingleSegmentTarget(pages: readonly UiPageDefinition[], page: UiPageDefinition): boolean {
-  if (!isSingleSegmentRoute(page)) return false;
-  const owner = pages.find(
-    (candidate) => isSingleSegmentRoute(candidate) && candidate.route.prefix === page.route.prefix,
-  );
-  return owner?.id === page.id;
-}
-
-function isPageVisible(
-  pages: readonly UiPageDefinition[],
-  page: UiPageDefinition,
-  operations: UiComponentContext["operations"],
-): boolean {
-  if (!page.nav || page.nav.hidden || !isCanonicalSingleSegmentTarget(pages, page)) return false;
-  const required = page.nav.anyOperation;
+function isPageVisible(item: NavPage, operations: UiComponentContext["operations"]): boolean {
+  const nav = item.page.nav;
+  if (!nav || nav.hidden) return false;
+  const required = nav.anyOperation;
   return !required?.length || required.some((op) => operations.some(({ name }) => name === op));
 }
 
-function isLinkActive(
-  page: UiPageDefinition,
-  prefix: string,
-  route: readonly string[],
-  activePage?: UiSidebarProps["activePage"],
-): boolean {
-  if (activePage && hashHref(...activePage.route) === hashHref(...route)) {
-    return activePage.page.id === page.id;
-  }
-  return route[0] === prefix && (page.route?.arity === undefined || page.route.arity === route.length);
+function isLinkActive(item: NavPage, route: readonly string[], activePage?: UiSidebarProps["activePage"]): boolean {
+  return Boolean(
+    activePage && hashHref(...activePage.route) === hashHref(...route) && activePage.pageId === item.pageId,
+  );
 }
 
 export function PageLinks({
@@ -88,26 +66,24 @@ export function PageLinks({
   readonly onNavigate: (() => void) | undefined;
 }): ReactElement {
   const Icon = context.component<UiIconProps>("ui.icon");
-  const allPages = context.pages ?? [];
-  const pages = allPages.filter(
-    (page) => isPageVisible(allPages, page, context.operations) && (page.nav?.section ?? "top") === section,
+  const pages = (context.pages ?? []).filter(
+    (item) => isPageVisible(item, context.operations) && (item.page.nav?.section ?? "top") === section,
   );
   const extra = section === "bottom" ? "sticky bottom-0 mt-auto border-t border-line bg-chrome" : "";
   return (
     <>
-      {pages.map((page) => {
-        const prefix = page.route?.prefix ?? page.id;
-        const active = isLinkActive(page, prefix, route, activePage);
+      {pages.map((item) => {
+        const active = isLinkActive(item, route, activePage);
         return (
           <a
-            key={page.id}
-            href={hashHref(prefix)}
+            key={item.pageId}
+            href={item.href}
             aria-current={active ? "page" : undefined}
             onClick={onNavigate}
             className={`nav-link flex items-center gap-2.5 rounded-[var(--radius-row)] px-[10px] py-[9px] text-small no-underline ${active ? "nav-current bg-[var(--surface-active)] text-ink" : "text-secondary hover:bg-[var(--surface-hover)] hover:text-ink"} ${extra}`}
           >
-            <Icon name={page.nav?.icon ?? "file-text"} size={16} />
-            {page.title ?? page.id}
+            <Icon name={item.page.nav?.icon ?? "file-text"} size={16} />
+            {item.page.title ?? item.page.id}
           </a>
         );
       })}
