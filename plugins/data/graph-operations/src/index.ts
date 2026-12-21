@@ -52,6 +52,9 @@ const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
   permission: "graph.read",
   mode: "read",
   inputSchema: countsSchema,
+  inputDescription:
+    "Object with a required collections array of up to 256 operation names ending in .list; [] returns {}",
+  inputExample: { collections: ["task.list"] },
   async handler(raw, context) {
     const { scope, signal } = readAccess(rt, context);
     const readable = (ns: readonly string[]) =>
