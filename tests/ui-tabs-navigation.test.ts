@@ -1,8 +1,16 @@
 import "../plugins/renderer/mermaid/src/dom-init.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
-import type { UiPageDefinition, UiTabItem, UiTabsProps } from "../packages/contracts/ui/src/index.ts";
+import type {
+  UiModule,
+  UiPageDefinition,
+  UiTabItem,
+  UiTabsProps,
+  UiToken,
+} from "../packages/contracts/ui/src/index.ts";
 import { mountWorkspaceRoot } from "../plugins/interface/web/src/react-mount.tsx";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
@@ -18,18 +26,12 @@ import SearchPlugin from "../plugins/ui/search/src/browser.tsx";
 import SpaceSwitcherPlugin from "../plugins/ui/space-switcher/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
+import { createSources, sourcesUi } from "../plugins/view/sources/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const DEFAULT_PAGES: readonly UiPageDefinition[] = [
-  { id: "home", title: "Project Map", defaultRoute: { priority: 1 }, nodes: [] },
-  {
-    id: "onboarding",
-    title: "Setup",
-    defaultRoute: { priority: 10, when: { operation: "repository.list", select: "items.0", exists: false } },
-    nodes: [],
-  },
   {
     id: "runs",
     title: "Fill runs",
@@ -39,9 +41,9 @@ const DEFAULT_PAGES: readonly UiPageDefinition[] = [
   },
   { id: "logs", title: "Fill logs", route: { prefix: "logs" }, nodes: [] },
   {
-    id: "sources",
-    title: "Sources",
-    route: { prefix: "sources" },
+    id: "gated",
+    title: "Gated View",
+    route: { prefix: "gated" },
     nav: { icon: "folder-git-2", section: "bottom", anyOperation: ["repository.list", "document.list"] },
     nodes: [],
   },
@@ -187,8 +189,34 @@ void test("ui.tabs closes via middle-click or keyboard close button and restores
   }
 });
 
-void test("nav.sidebar builds links from page contributions, hides stub logs, and shows Sources on document.list", async () => {
-  const slots = makeUiSlots();
+async function readPluginPage(plugin: Plugin, token: UiToken): Promise<UiPageDefinition> {
+  let page: UiPageDefinition | undefined;
+  const reader: Plugin = {
+    manifest: { id: "reader", requires: [token], provides: [] },
+    setup(ctx) {
+      const raw = ctx.get(token);
+      if (!raw) return;
+      const list: readonly UiModule[] = Array.isArray(raw) ? (raw as readonly UiModule[]) : [raw as UiModule];
+      const entry = list.find((item): item is Extract<UiModule, { slot: "page" }> => item.slot === "page");
+      page = entry?.page;
+    },
+  };
+  const kernel = createKernel({
+    plugins: [plugin, reader],
+    grants: { [token.name]: { read: [], provide: [token.name] }, reader: { read: [token.name], provide: [] } },
+  });
+  await kernel.start();
+  await kernel.stop();
+  assert.ok(page);
+  return page;
+}
+
+const hrefs = (links: readonly (readonly [string | null, string])[]) => links.map(([h]) => h);
+
+void test("nav.sidebar hides sources and logs even with source ops and enforces anyOperation", async () => {
+  const sourcesPage = await readPluginPage(createSources(), sourcesUi);
+  assert.equal(sourcesPage.route?.prefix, "sources");
+  const slots = makeUiSlots([...DEFAULT_PAGES, sourcesPage]);
   const signal = new AbortController().signal;
   const renderNav = async (ops: readonly OperationDescriptor[]) => {
     let el: HTMLElement | undefined;
@@ -196,25 +224,16 @@ void test("nav.sidebar builds links from page contributions, hides stub logs, an
       el = await slots.renderComponent({ componentId: "nav.sidebar", instanceId: "nav" }, ops, invoke, signal);
     });
     assert.ok(el);
-    return [...el.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.textContent.trim()]);
+    return [...el.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.textContent.trim()] as const);
   };
-
   const withFill = await renderNav([{ name: "fill.status", owner: "fill", description: "Fill status" }]);
-  assert.ok(withFill.some(([href]) => href === "#runs"));
-  assert.ok(withFill.some(([href, text]) => href === "#custom" && text === "Custom View"));
-  assert.equal(
-    withFill.some(([href]) => href === "#logs"),
-    false,
-  );
-  assert.equal(
-    withFill.some(([href]) => href === "#sources"),
-    false,
-  );
-
-  const withDocs = await renderNav([{ name: "document.list", owner: "document", description: "Docs" }]);
-  assert.ok(withDocs.some(([href, text]) => href === "#sources" && text === "Sources"));
-  assert.equal(
-    withDocs.some(([href]) => href === "#runs"),
-    false,
-  );
+  assert.deepEqual(hrefs(withFill), ["#", "#runs", "#custom"]);
+  assert.ok(withFill.some(([h, text]) => h === "#custom" && text === "Custom View"));
+  const docOp = { name: "document.list", owner: "document", description: "Docs" };
+  const repoOp = { name: "repository.list", owner: "repository", description: "Repos" };
+  for (const ops of [[docOp], [repoOp], [docOp, repoOp]]) {
+    const links = await renderNav(ops);
+    assert.deepEqual(hrefs(links), ["#", "#custom", "#gated"]);
+    assert.ok(links.some(([h, text]) => h === "#gated" && text === "Gated View"));
+  }
 });

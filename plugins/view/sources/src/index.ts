@@ -21,7 +21,6 @@ export function createSources() {
         title: t("title"),
         locales: pageLocales,
         route: { prefix: "sources" },
-        nav: { icon: "folder-git-2", section: "bottom", anyOperation: ["repository.list", "document.list"] },
         nodes: [{ componentId: "view.sources", instanceId: "sources-main" }],
       },
     },
