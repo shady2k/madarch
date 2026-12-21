@@ -72,9 +72,14 @@ export async function readFiles(
   signal: AbortSignal,
 ): Promise<readonly SourceFile[]> {
   if (selection.consumers?.length === 0) return [];
-  const tree = await git(root, ["ls-tree", "-rzl", commitSha], signal);
+  const exact = selection.exactPath;
+  const pathspec = exact === undefined ? [] : ["--", `:(literal)${exact}`];
+  const tree = await git(root, ["ls-tree", exact === undefined ? "-rzl" : "-zl", commitSha, ...pathspec], signal);
+  const blobs = blobsFromTree(tree, selection);
   const files: SourceFile[] = [];
-  for (const { group, byteLimit } of batches(blobsFromTree(tree, selection))) {
+  for (const { group, byteLimit } of batches(
+    exact === undefined ? blobs : blobs.filter(({ path, size }) => path === exact && size <= 1024 * 1024),
+  )) {
     const data = await git(
       root,
       ["cat-file", "--batch"],

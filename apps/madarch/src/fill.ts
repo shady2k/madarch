@@ -4,6 +4,7 @@ import { gitSource, worktreeSource } from "@madarch/contract-source";
 import { createFill } from "@madarch/plugin-fill";
 import { createFillAgent, fillAgent } from "@madarch/plugin-fill-agent";
 import { isolatedProducer, type FillSandbox } from "@madarch/plugin-fill-sandbox";
+import { createSourceExcerpt } from "@madarch/plugin-source-excerpt";
 import { createGitSource } from "@madarch/plugin-source-git";
 import { createWorktreeSource } from "@madarch/plugin-source-worktree";
 import { DB_SCHEMA_KINDS, MARKDOWN_KINDS, REPO_KINDS } from "./fill-kinds.ts";
@@ -45,6 +46,7 @@ function buildFillGrants(active: ReturnType<typeof isolatedProducer>[], useAgent
     ...Object.fromEntries(active.map((entry) => [entry.pluginId, { read: [], provide: [entry.token.name] }])),
     [gitSource.name]: { read: [], provide: [gitSource.name] },
     [worktreeSource.name]: { read: [], provide: [worktreeSource.name] },
+    "source-excerpt": { read: [gitSource.name, "operations", "operations.registry"], provide: [] },
     ...(useAgent ? { "fill.agent": { read: [], provide: [fillAgent.name] } } : {}),
     "platform.fill": {
       read: [
@@ -78,6 +80,7 @@ export function buildFillWiring(
       ...(useAgent ? [createFillAgent()] : []),
       createGitSource(sourceRoot),
       createWorktreeSource(sourceRoot),
+      createSourceExcerpt(),
       createFill({
         producerTokens,
         sourceRoot,
