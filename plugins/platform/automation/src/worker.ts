@@ -61,7 +61,8 @@ async function executeClaim(w: Worker, run: AutomationRun, job: Delivery, signal
       run,
       signal,
       async (event) => {
-        await store.appendProgress(workspaceId, runId, { ...event, sequence: sequence++ }, life);
+        if (!(await store.appendProgress(workspaceId, runId, { ...event, sequence: sequence++ }, life)))
+          throw new Error("Automation progress was not persisted");
       },
       w.scoped,
     );

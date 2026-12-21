@@ -32,6 +32,10 @@ async function verifyCancelled(store: AutomationStore, workspaceId: string, runI
   assert.fail("Cancellation was not persisted");
 }
 
+async function verifyProgress(store: AutomationStore, run: AutomationRun, signal: AbortSignal) {
+  assert.equal((await store.listProgress(run.workspaceId, run.runId, signal)).length, 1);
+}
+
 function worker(entered: () => void) {
   return createQueuedAutomation(async (_rule, run, signal, report) => {
     await report({ at: run.startedAt, kind: "progress", value: "working" });
@@ -100,7 +104,7 @@ void test(
   "PostgreSQL queue dispatches a persisted automation run and records cancellation",
   { timeout: 15000 },
   async () => {
-    const started = Promise.withResolvers<boolean>();
+    const started = Promise.withResolvers<undefined>();
     const signal = NO_ABORT();
     const rule: AutomationRule = {
       workspaceId: crypto.randomUUID(),
@@ -115,7 +119,7 @@ void test(
     };
     const client = fixture(rule);
     const kernel = fixture(rule, () => {
-      started.resolve(true);
+      started.resolve(undefined);
     });
     try {
       await kernel.start();
@@ -124,6 +128,7 @@ void test(
       const run = await startRun(client, rule);
       assert.equal(run.status, "queued");
       await started.promise;
+      await kernel.use(automationStore, (store) => verifyProgress(store, run, signal));
       await kernel.use(automationRuntime, async (runtime) => {
         assert.equal(await runtime.cancel(rule.workspaceId, run.runId, "bob", signal), false);
       });

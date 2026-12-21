@@ -1,4 +1,4 @@
-import { PgBoss } from "pg-boss";
+import { PgBoss, type JobResult, type JobWithMetadata } from "pg-boss";
 import { storage, type StorageTransaction } from "@madarch/contract-storage";
 import { queue, type Delivery, type DeliveryChannel, type DeliveryHandler, type Queue } from "@madarch/contract-queue";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
@@ -14,6 +14,21 @@ const database = (source: StorageTransaction) => ({
   }),
 });
 
+async function deliverJob(
+  ctx: PluginContext,
+  job: JobWithMetadata<Delivery>,
+  handler?: DeliveryHandler,
+): Promise<JobResult> {
+  try {
+    if (!handler) throw new Error("Delivery consumer not registered");
+    const signal = AbortSignal.any([ctx.signal, job.signal]);
+    signal.throwIfAborted();
+    await handler(job.data, signal, job.retryCount);
+    return { id: job.id, status: "completed" };
+  } catch (error) {
+    return { id: job.id, status: "failed", output: error instanceof Error ? error : undefined };
+  }
+}
 function startWorker(
   ctx: PluginContext,
   boss: PgBoss,
@@ -21,17 +36,19 @@ function startWorker(
   handlers: Map<DeliveryChannel, DeliveryHandler>,
 ): void {
   ctx.effect(async () => {
-    const id = await boss.work<Delivery>(
+    const id = await boss.work(
       queueName(channel),
-      { pollingIntervalSeconds: 0.5, batchSize: 1, includeMetadata: true },
-      async (jobs) => {
-        for (const job of jobs) {
-          const handler = handlers.get(channel);
-          if (!handler) throw new Error("Delivery consumer not registered");
-          const signal = AbortSignal.any([ctx.signal, job.signal]);
-          signal.throwIfAborted();
-          await handler(job.data, signal, job.retryCount);
-        }
+      {
+        pollingIntervalSeconds: 0.5,
+        batchSize: 16,
+        includeMetadata: true,
+        burstWhenBatchFull: true,
+        perJobResults: true,
+      },
+      async (jobs: JobWithMetadata<Delivery>[]) => {
+        const results: JobResult[] = [];
+        for (const job of jobs) results.push(await deliverJob(ctx, job, handlers.get(channel)));
+        return results;
       },
     );
     return async () => {

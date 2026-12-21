@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AutomationRun } from "../../packages/contracts/automation/src/index.ts";
 import { operations, type Operations } from "../../packages/contracts/operations/src/index.ts";
+import { queue, type Queue } from "../../packages/contracts/queue/src/index.ts";
 import { seedDoc, withRoot } from "../ai-acp-accept-fx.ts";
 import { prodKernel } from "./operation-receipts-fx.ts";
 
@@ -34,6 +35,17 @@ async function queueFill(ops: Operations) {
   return queued.value;
 }
 
+function queueUnrelatedEvents(broker: Queue) {
+  const workspaceId = crypto.randomUUID();
+  return broker.enqueue(
+    Array.from({ length: 48 }, (_, i) => ({
+      channel: "automation",
+      subscriptionId: "automation.event",
+      event: { id: String(i), workspaceId, topic: "entity.created", payload: null },
+    })),
+  );
+}
+
 void test(
   "a queued rule runs fill through mock ACP and persists receipts under the queue run ID",
   { timeout: 15000 },
@@ -43,6 +55,7 @@ void test(
       const { k } = prodKernel(crypto.randomUUID(), () => doc);
       try {
         await k.start();
+        await k.use(queue, queueUnrelatedEvents);
         doc = await seedDoc(k);
         await k.use(operations, async (ops) => {
           const run = await queueFill(ops);
