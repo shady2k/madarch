@@ -4,38 +4,38 @@
   "components": [
     {
       "plugin": "alert",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cfb0gudotd",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/alert",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "badge",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "caeldyv5ct",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/badge",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "breadcrumb",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cjv846e4b7",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/breadcrumb",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "button",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "csz6hzizrf",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/button",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "card",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cpaceac4ey",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/card",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "charts",
@@ -46,17 +46,17 @@
     },
     {
       "plugin": "choice-menu",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cycv192ncu",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/choice-menu",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "definition-list",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cmgg4ruenj",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/definition-list",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "diagram-frame",
@@ -67,38 +67,38 @@
     },
     {
       "plugin": "dialog",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cdhfwr1dgl",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/dialog",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "disclosure",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cfmu9rp1v1",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/disclosure",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "evidence-panel",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cg7e86ag04",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/evidence-panel",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "file-card",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cdlmg08seh",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/file-card",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "filter-bar",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "c2864n9ge2",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/filter-bar",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "form",
@@ -116,10 +116,10 @@
     },
     {
       "plugin": "input",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "crc253xm5c",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/input",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "language-switcher",
@@ -130,17 +130,17 @@
     },
     {
       "plugin": "log-viewer",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cehjjf7hny",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/log-viewer",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "master-detail",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "c6r8oh2dqr",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/master-detail",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "page-header",
@@ -158,10 +158,10 @@
     },
     {
       "plugin": "reading-content",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cxgvmj5irp",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/reading-content",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "search",
@@ -172,31 +172,31 @@
     },
     {
       "plugin": "sequence-view",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "c01ndihgmu",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/sequence-view",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "sheet",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cb3cfv5lzh",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/sheet",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "shell",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "c3bzlyr5bn",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/shell",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "skeleton",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "crqg34hlwh",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/skeleton",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "space-switcher",
@@ -207,31 +207,31 @@
     },
     {
       "plugin": "statement-link",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cdqswcxq4z",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/statement-link",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "table",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "ca5r1hcvws",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/table",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "tabs",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cy29bf1hne",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/tabs",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "textarea",
-      "doopComponentId": null,
-      "approvedRevision": null,
+      "doopComponentId": "cr96uihs3g",
+      "approvedRevision": "snapshot-2026-12-21T20:35Z",
       "sourcePath": "plugins/ui/textarea",
-      "status": "unlinked"
+      "status": "draft"
     },
     {
       "plugin": "theme-default",
