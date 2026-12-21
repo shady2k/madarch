@@ -1,51 +1,60 @@
 import { assertNoControlChars, assertSafeRelativePath, assertSafeRevision } from "./security.ts";
 import type { SnapshotComponent } from "./types.ts";
 
-const ATTR_RE = /\b(data-doop-(?:id|name|revision|source-path|description))\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
-const META_TAG_RE = /<meta\b([^>]*)>/gi;
-const META_ATTR_RE = /\b(name|content)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+const DATA_KEYS = ["id", "name", "revision", "source-path", "description"] as const;
+const DATA_SELECTOR = DATA_KEYS.map((key) => `[data-doop-${key}]`).join(", ");
 
-function stripScriptBlocks(html: string): string {
-  const lower = html.toLowerCase();
-  let out = "";
-  let pos = 0;
-  while (pos < html.length) {
-    const start = lower.indexOf("<script", pos);
-    if (start === -1) return out + html.slice(pos);
-    out += html.slice(pos, start);
-    const close = lower.indexOf("</script", start);
-    if (close === -1) return out;
-    const end = lower.indexOf(">", close);
-    if (end === -1) return out;
-    pos = end + 1;
+function collectMetaTag(el: HTMLRewriterTypes.Element, metaTags: Map<string, string>, label: string): void {
+  const name = (el.getAttribute("name") ?? "").trim().toLowerCase();
+  const content = el.getAttribute("content");
+  if (!name.startsWith("doop:") || content === null) return;
+  const key = name.slice(5);
+  const existing = metaTags.get(key);
+  if (existing !== undefined && existing !== content) {
+    throw new Error(`Conflicting meta "doop:${key}" in ${label}`);
   }
-  return out;
+  metaTags.set(key, content);
 }
 
-function readTagAttrs(rawAttrs: string): Map<string, string> {
-  const attrs = new Map<string, string>();
-  for (const m of rawAttrs.matchAll(META_ATTR_RE)) {
-    const key = (m[1] ?? "").toLowerCase();
-    attrs.set(key, m[2] ?? m[3] ?? "");
+function collectDataAttrs(el: HTMLRewriterTypes.Element, dataAttrs: Map<string, string>): void {
+  for (const key of DATA_KEYS) {
+    if (dataAttrs.has(key)) continue;
+    const value = el.getAttribute(`data-doop-${key}`);
+    if (value !== null) dataAttrs.set(key, value);
   }
-  return attrs;
 }
 
-function readMetaTag(rawAttrs: string, out: Map<string, string>): void {
-  const attrs = readTagAttrs(rawAttrs);
-  const name = (attrs.get("name") ?? "").toLowerCase();
-  const content = attrs.get("content");
-  if (name.startsWith("doop:") && content !== undefined) out.set(name.slice(5), content);
+function mergeMeta(metaTags: ReadonlyMap<string, string>, dataAttrs: ReadonlyMap<string, string>): Map<string, string> {
+  const merged = new Map<string, string>(dataAttrs);
+  for (const [key, value] of metaTags) merged.set(key, value);
+  return merged;
 }
 
-function collectHtmlMeta(safeHtml: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const tag of safeHtml.matchAll(META_TAG_RE)) readMetaTag(tag[1] ?? "", out);
-  for (const m of safeHtml.matchAll(ATTR_RE)) {
-    const key = (m[1] ?? "").toLowerCase().slice("data-doop-".length);
-    if (!out.has(key)) out.set(key, m[2] ?? m[3] ?? "");
-  }
-  return out;
+function collectHtmlMeta(html: string, label: string): Map<string, string> {
+  const metaTags = new Map<string, string>();
+  const dataAttrs = new Map<string, string>();
+  let inertDepth = 0;
+  new HTMLRewriter()
+    .on("template, noscript", {
+      element(el) {
+        inertDepth += 1;
+        el.onEndTag(() => {
+          inertDepth = Math.max(0, inertDepth - 1);
+        });
+      },
+    })
+    .on("meta[name]", {
+      element(el) {
+        if (inertDepth === 0) collectMetaTag(el, metaTags, label);
+      },
+    })
+    .on(DATA_SELECTOR, {
+      element(el) {
+        if (inertDepth === 0) collectDataAttrs(el, dataAttrs);
+      },
+    })
+    .transform(html);
+  return mergeMeta(metaTags, dataAttrs);
 }
 
 function optionalMetaPath(meta: ReadonlyMap<string, string>, label: string): string | null {
@@ -59,7 +68,7 @@ function optionalMetaRevision(meta: ReadonlyMap<string, string>, label: string):
 }
 
 export function parsePullHtmlMetadata(html: string, label: string): SnapshotComponent | null {
-  const meta = collectHtmlMeta(stripScriptBlocks(html));
+  const meta = collectHtmlMeta(html, label);
   const id = meta.get("id")?.trim();
   const name = meta.get("name")?.trim();
   if (!id || !name) return null;

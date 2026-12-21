@@ -1,5 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
+import {
+  isDoopCliEnvelope,
+  isDoopStateObject,
+  parseDoopStateObject,
+  readSiblingDoopCanvas,
+  tryReadDoopDirState,
+} from "./pull-doop-state.ts";
 import { parsePullHtmlMetadata } from "./pull-html.ts";
 import type { RevisionWarning } from "./revisions.ts";
 import { detectRevisionWarnings } from "./revisions.ts";
@@ -83,18 +90,35 @@ function finalizePull(
   return { canvasId: safeCanvas, revision, components, revisionWarnings: detectRevisionWarnings(components, revision) };
 }
 
-export function parsePullJson(rawText: string): ParsedPullResult {
-  const parsed: unknown = JSON.parse(rawText);
-  if (Array.isArray(parsed)) return finalizePull(null, null, parsed.map(parsePullEntry));
-  const obj = assertSafeJsonObject(parsed, "pull");
-  const canvasId = optionalFieldString(obj, "canvasId", "pull");
+function parseCliEnvelope(obj: Record<string, unknown>): ParsedPullResult {
+  if (obj.ok !== true) throw new Error("Doop CLI pull output reports failure or conflict (ok !== true)");
+  const data = assertSafeJsonObject(obj.data, "pull.data");
+  if (!Array.isArray(data.components)) throw new Error("Expected pull.data.components array");
+  return finalizePull(null, null, data.components.map(parsePullEntry));
+}
+
+function parsePullObject(obj: Record<string, unknown>, fallbackCanvasId: string | null): ParsedPullResult {
+  if (isDoopCliEnvelope(obj)) return parseCliEnvelope(obj);
+  if (isDoopStateObject(obj)) {
+    const state = parseDoopStateObject(obj, fallbackCanvasId);
+    return finalizePull(state.canvasId, null, state.components);
+  }
+  const canvasId = optionalFieldString(obj, "canvasId", "pull") ?? fallbackCanvasId;
   const revision = assertSafeRevision(obj.revision, "pull.revision") ?? null;
   const list = obj.components ?? obj.frames;
   if (!Array.isArray(list)) throw new Error("Expected pull JSON array or object with components/frames array");
   return finalizePull(canvasId, revision, list.map(parsePullEntry));
 }
 
+export function parsePullJson(rawText: string, fallbackCanvasId: string | null = null): ParsedPullResult {
+  const parsed: unknown = JSON.parse(rawText);
+  if (Array.isArray(parsed)) return finalizePull(fallbackCanvasId, null, parsed.map(parsePullEntry));
+  return parsePullObject(assertSafeJsonObject(parsed, "pull"), fallbackCanvasId);
+}
+
 function tryReadManifestInDir(dirPath: string): ParsedPullResult | null {
+  const state = tryReadDoopDirState(dirPath, readBoundedFile);
+  if (state !== null) return finalizePull(state.canvasId, null, state.components);
   for (const candidate of META_CANDIDATES) {
     const full = path.join(dirPath, candidate);
     let stat: fs.Stats;
@@ -139,5 +163,6 @@ export function parsePullOutput(pullPath: string): ParsedPullResult {
     const comp = parsePullHtmlMetadata(readBoundedFile(pullPath), path.basename(pullPath));
     return finalizePull(null, null, comp === null ? [] : [comp]);
   }
-  return parsePullJson(readBoundedFile(pullPath));
+  const canvasId = readSiblingDoopCanvas(pullPath, readBoundedFile);
+  return parsePullJson(readBoundedFile(pullPath), canvasId);
 }

@@ -9,7 +9,7 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_TIMEOUT_MS = 60_000;
 const MIN_TIMEOUT_MS = 100;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
-const ALLOWED_CT_RE = /^(?:text\/css|text\/plain)(?:;|$)/i;
+const ALLOWED_CT_RE = /^(?:text\/css|text\/plain)(?:\s*;|$)/i;
 
 export type FetchLiveOptions = {
   baseUrl: string;
@@ -64,30 +64,73 @@ function assertConsistentDarkBlocks(parsed: ParsedTokensCss): void {
   }
 }
 
+function resolveDarkValue(
+  rawDark: string | undefined,
+  effectiveDarkMap: ReadonlyMap<string, string>,
+  name: string,
+): string | undefined {
+  if (rawDark === undefined) return undefined;
+  assertValidTokenEntry(name, rawDark);
+  const resolved = resolveAliases(rawDark, effectiveDarkMap);
+  if (resolved !== rawDark) assertValidTokenEntry(name, resolved);
+  return resolved;
+}
+
 export function parseTokensCssToSnapshotTokens(css: string): SnapshotToken[] {
   const parsed = parseTokensCss(css);
   assertConsistentDarkBlocks(parsed);
   const lightMap = parsed.effectiveLightMap;
-  const darkMap = new Map<string, string>([...parsed.darkMediaMap, ...parsed.darkSelectorMap]);
-  const names = [...new Set([...lightMap.keys(), ...darkMap.keys()])].sort();
+  const darkOverrides = new Map<string, string>([...parsed.darkMediaMap, ...parsed.darkSelectorMap]);
+  const effectiveDarkMap = new Map<string, string>([...parsed.lightBaseMap, ...darkOverrides]);
+  const names = [...new Set([...lightMap.keys(), ...darkOverrides.keys()])].sort();
   return names.map((name) => {
     const light = lightMap.get(name);
-    const dark = darkMap.get(name);
     if (light !== undefined) assertValidTokenEntry(name, light);
-    if (dark !== undefined) assertValidTokenEntry(name, dark);
+    const dark = resolveDarkValue(darkOverrides.get(name), effectiveDarkMap, name);
     return { name, light, dark };
   });
 }
 
+const oversizedError = (): Error => new Error(`Live tokens response exceeds ${String(MAX_RESPONSE_BYTES)} bytes`);
+
+function concatChunks(chunks: readonly Uint8Array[], total: number): Uint8Array {
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+async function readStreamBounded(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_RESPONSE_BYTES) {
+        await reader.cancel("response too large").catch(() => undefined);
+        throw oversizedError();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return concatChunks(chunks, total);
+}
+
 async function readBoundedText(response: Response): Promise<string> {
-  const declared = response.headers.get("content-length");
+  const declared = response.headers.get("content-length")?.trim() ?? null;
   if (declared !== null && /^\d+$/.test(declared) && Number.parseInt(declared, 10) > MAX_RESPONSE_BYTES) {
-    throw new Error(`Live tokens response exceeds ${String(MAX_RESPONSE_BYTES)} bytes`);
+    throw oversizedError();
   }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > MAX_RESPONSE_BYTES) {
-    throw new Error(`Live tokens response exceeds ${String(MAX_RESPONSE_BYTES)} bytes`);
-  }
+  if (response.body === null) return "";
+  const bytes = await readStreamBounded(response.body);
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
@@ -109,8 +152,8 @@ export async function fetchLiveTokensCss(opts: FetchLiveOptions): Promise<string
   });
   if (!response.ok) throw new Error(`Doop tokens request failed with HTTP ${String(response.status)}`);
   const contentType = response.headers.get("content-type")?.trim() ?? "";
-  if (contentType.length > 0 && !ALLOWED_CT_RE.test(contentType)) {
-    throw new Error(`Unexpected Content-Type "${contentType}" from Doop tokens endpoint`);
+  if (!ALLOWED_CT_RE.test(contentType)) {
+    throw new Error(`Unexpected Content-Type "${contentType || "<missing>"}" from Doop tokens endpoint`);
   }
   return readBoundedText(response);
 }

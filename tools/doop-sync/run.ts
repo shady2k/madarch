@@ -83,7 +83,8 @@ async function runFetchTokens(args: readonly string[], out: Writer, deps: LiveCl
     fetchImpl: deps.fetchImpl,
     token: deps.token,
   });
-  out(v.json ? JSON.stringify({ canvasId, tokens: parseTokensCssToSnapshotTokens(css) }, null, 2) : css);
+  const tokens = parseTokensCssToSnapshotTokens(css);
+  out(v.json ? JSON.stringify({ canvasId, tokens }, null, 2) : css);
   return 0;
 }
 
