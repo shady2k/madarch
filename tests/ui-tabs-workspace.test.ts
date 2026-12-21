@@ -1,11 +1,13 @@
 import "../plugins/renderer/mermaid/src/dom-init.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import type { UiPageDefinition } from "../packages/contracts/ui/src/index.ts";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { mountWorkspaceRoot } from "../plugins/interface/web/src/react-mount.tsx";
 import { WorkspaceApp } from "../plugins/interface/web/src/workspace-app.tsx";
+import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
@@ -21,10 +23,7 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-interface PageSpec {
-  readonly pageId: string;
-  readonly page: UiPageDefinition;
-}
+type PageSpec = Readonly<{ pageId: string; page: UiPageDefinition }>;
 
 const WORKSPACE_PAGES: readonly PageSpec[] = [
   { pageId: "home", page: { id: "home", title: "Project Map", defaultRoute: { priority: 1 }, nodes: [] } },
@@ -86,13 +85,15 @@ const REPORT_PAGES: readonly PageSpec[] = [
   }),
   pageSpec("reports-primary", {
     id: "reports",
-    title: "Reports",
+    title: "Reports fallback",
+    locales: { en: { title: "Reports" } },
     route: { prefix: "reports", arity: 1 },
     nav: { icon: "file-text", section: "top" },
   }),
   pageSpec("reports-duplicate", {
     id: "reports",
-    title: "Reports Shadow",
+    title: "Reports Shadow fallback",
+    locales: { en: { title: "Reports Shadow" } },
     route: { prefix: "reports" },
     nav: { icon: "file-text", section: "top" },
   }),
@@ -214,27 +215,26 @@ void test("WorkspaceApp transitions from #runs to conditional default route with
   }
 });
 
-void test("WorkspaceApp sidebar skips arity>1 nav links and tracks canonical active state across transitions", async () => {
+void test("WorkspaceApp keeps localized titles and sidebar state tied to canonical pages", async (t) => {
+  const previousLocalization = localization();
+  const documentLanguage = document.documentElement.lang;
+  t.after(() => {
+    installLocalization(previousLocalization);
+    document.documentElement.lang = documentLanguage;
+  });
+  await bootLocalization({});
   const app = await mountWorkspace(REPORT_PAGES, [], () => Promise.resolve({ items: [] }), "#reports");
-  try {
-    const nav = app.host.querySelector("aside#app-nav");
-    assert.ok(nav);
-    const links = [...nav.querySelectorAll("a")];
-    assert.equal(
-      links.some((a) => a.getAttribute("href") === "#broken"),
-      false,
-    );
-    const reportLinks = links.filter((a) => a.getAttribute("href") === "#reports");
-    assert.equal(reportLinks.length, 1);
-    const [reportLink] = reportLinks;
-    assert.ok(reportLink);
-    assert.equal(reportLink.textContent.trim(), "Reports");
-    assert.equal(reportLink.getAttribute("aria-current"), "page");
-
-    await app.navigate("#reports/42");
-    assert.equal(nav.querySelector('a[href="#reports"]')?.getAttribute("aria-current"), null);
-    assert.equal(app.host.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim(), "Reports Shadow");
-  } finally {
-    app.cleanup();
-  }
+  t.after(app.cleanup);
+  const activeTitle = () => app.host.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim();
+  const nav = app.host.querySelector("aside#app-nav");
+  assert.ok(nav);
+  assert.equal(nav.querySelector('a[href="#broken"]'), null);
+  const reportLinks = nav.querySelectorAll('a[href="#reports"]');
+  assert.equal(reportLinks.length, 1);
+  assert.equal(reportLinks[0]?.textContent.trim(), "Reports");
+  assert.equal(reportLinks[0].getAttribute("aria-current"), "page");
+  assert.equal(activeTitle(), "Reports");
+  await app.navigate("#reports/42");
+  assert.equal(nav.querySelector('a[href="#reports"]')?.getAttribute("aria-current"), null);
+  assert.equal(activeTitle(), "Reports Shadow");
 });

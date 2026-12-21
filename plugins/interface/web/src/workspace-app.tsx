@@ -155,7 +155,8 @@ export function WorkspaceApp({
   const pageState = useActiveRoute(slots, opsState, currentRoute, pages, reload);
   const activePage: UiShellProps["activePage"] = useMemo(() => {
     if (pageState.loading || !pageState.entry) return undefined;
-    return { pageId: pageState.entry.pageId, route: pageState.route, page: translatePage(pageState.entry.page) };
+    const { pageId, page } = pageState.entry;
+    return { pageId, route: pageState.route, page: translatePage(pageId, page) };
   }, [pageState.entry, pageState.loading, pageState.route, language]);
   const rootCtx = buildRootContext(slots, rootComponentId, opsState, invoke, { route: currentRoute, pages, reload });
   const Root = slots.component<UiShellProps>(rootComponentId);

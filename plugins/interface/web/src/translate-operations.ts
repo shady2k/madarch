@@ -9,12 +9,12 @@ export function translateOperations(operations: readonly OperationDescriptor[]) 
 }
 
 export function translateNavPages(pages: NavPages): NavPages {
-  return pages.map((item) => ({ ...item, page: translatePage(item.page) }));
+  return pages.map((item) => ({ ...item, page: translatePage(item.pageId, item.page) }));
 }
 
-export function translatePage(page: UiPageDefinition): UiPageDefinition {
+export function translatePage(pageId: string, page: UiPageDefinition): UiPageDefinition {
   if (!page.locales?.en?.title) return page;
-  const translate = messages(`page.${page.id}`, page.locales);
+  const translate = messages(`page.${pageId}`, page.locales);
   return { ...page, title: translate("title") };
 }
 

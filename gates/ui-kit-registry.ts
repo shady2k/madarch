@@ -4,6 +4,7 @@ import catalog from "./ui-catalog-allowlist.json";
 import { objectProperty, staticStrings } from "./ui-static-values.ts";
 
 const OPTIONAL = new Set(["ui.master-detail", "ui.charts", "ui.reading-content", "ui.file-card", "ui.log-viewer"]);
+const PLUGIN = /^plugins\//;
 const PROVIDER = /^plugins\/ui\/(?!theme-)[^/]+\//;
 const CONSUMER = /^(?:plugins\/(?:view|nav|interface\/web|preset)\/|apps\/)/;
 
@@ -13,7 +14,7 @@ function packageKey(file: string): string {
 }
 
 export function isRegistrySource(file: string): boolean {
-  return PROVIDER.test(file) || CONSUMER.test(file);
+  return PLUGIN.test(file) || CONSUMER.test(file);
 }
 
 export class UiKitRegistry {
@@ -29,7 +30,7 @@ export class UiKitRegistry {
   collect(node: ts.ObjectLiteralExpression, file: string, checker: ts.TypeChecker): void {
     const slot = objectProperty(node, "slot");
     const ids = staticStrings(objectProperty(node, "componentId"), checker);
-    if (PROVIDER.test(file) && staticStrings(slot, checker).includes("component")) {
+    if (PLUGIN.test(file) && staticStrings(slot, checker).includes("component")) {
       for (const id of ids) this.providers.push({ id, file, line: lineOf(node.getSourceFile(), node.getStart()) });
     }
     if (CONSUMER.test(file) && !slot) {
@@ -39,14 +40,15 @@ export class UiKitRegistry {
   }
 
   collectCall(node: ts.CallExpression, file: string, checker: ts.TypeChecker): void {
-    if (!isRegistrySource(file) || node.arguments.length === 0) return;
+    if (!(PROVIDER.test(file) || CONSUMER.test(file)) || node.arguments.length === 0) return;
     if (!ts.isPropertyAccessExpression(node.expression) || node.expression.name.text !== "component") return;
     for (const id of staticStrings(node.arguments[0], checker)) this.addConsumer(id, file);
   }
 
   owns(file: string, id: string): boolean {
-    const owners = new Set(this.providers.filter((entry) => entry.id === id).map((entry) => packageKey(entry.file)));
-    return owners.size === 1 && owners.has(packageKey(file));
+    const owners = this.providers.filter((entry) => entry.id === id);
+    const [owner] = owners;
+    return owners.length === 1 && !!owner && PROVIDER.test(owner.file) && packageKey(owner.file) === packageKey(file);
   }
 
   private isConsumedExternally(id: string, file: string): boolean {
@@ -71,7 +73,7 @@ export class UiKitRegistry {
       const existing = seen.get(id);
       if (existing) add(out, "ui-arch/ui-plugin-registry", file, line, `duplicate provider for ${id} (${existing})`);
       else seen.set(id, file);
-      if (!allowed.has(id) && !this.isConsumedExternally(id, file)) {
+      if (PROVIDER.test(file) && !allowed.has(id) && !this.isConsumedExternally(id, file)) {
         add(out, "ui-arch/ui-plugin-registry", file, line, `${id} has no consumer componentId`);
       }
     }
