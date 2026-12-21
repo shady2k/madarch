@@ -1,5 +1,5 @@
 import "../plugins/renderer/mermaid/src/dom-init.ts";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
@@ -106,14 +106,20 @@ const REPORT_PAGES: readonly PageSpec[] = [
 ];
 
 function stubWorkspaceFetch(
+  t: TestContext,
   ops: readonly OperationDescriptor[],
   onInvoke: (name: string) => Promise<unknown>,
-): () => void {
+) {
   const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
   globalThis.fetch = (async (input: string | URL | Request) => {
     const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     const url = new URL(rawUrl, "http://localhost");
-    if (url.pathname === "/api/operations") return Response.json(ops.map((op) => op.name));
+    if (url.pathname === "/api/operations") {
+      return Response.json(url.searchParams.get("include") === "descriptors" ? ops : ops.map((op) => op.name));
+    }
     if (url.pathname === "/api/operations/describe") {
       const name = url.searchParams.get("name");
       return Response.json(ops.find((op) => op.name === name));
@@ -124,9 +130,6 @@ function stubWorkspaceFetch(
     }
     return new Response("Not found", { status: 404 });
   }) as typeof fetch;
-  return () => {
-    globalThis.fetch = original;
-  };
 }
 
 function deferred<T>() {
@@ -142,12 +145,13 @@ async function drainMicrotasks(turns = 8): Promise<void> {
 }
 
 async function mountWorkspace(
+  t: TestContext,
   pages: readonly PageSpec[] | undefined,
   ops: readonly OperationDescriptor[],
   onInvoke: (name: string) => Promise<unknown>,
   initialHash: string,
 ) {
-  const restoreFetch = stubWorkspaceFetch(ops, onInvoke);
+  stubWorkspaceFetch(t, ops, onInvoke);
   const slots = makeWorkspaceSlots(pages);
   const host = document.createElement("div");
   document.body.append(host);
@@ -174,12 +178,11 @@ async function mountWorkspace(
     cleanup: () => {
       location.hash = previousHash;
       host.remove();
-      restoreFetch();
     },
   };
 }
 
-void test("WorkspaceApp transitions from #runs to conditional default route without flashing fallback title", async () => {
+void test("WorkspaceApp transitions from #runs to conditional default route without flashing fallback title", async (t) => {
   const ops: OperationDescriptor[] = [
     { name: "fill.status", owner: "fill", description: "Fill status" },
     { name: "repository.list", owner: "repo", description: "Repositories" },
@@ -187,6 +190,7 @@ void test("WorkspaceApp transitions from #runs to conditional default route with
   const invokeEntered = deferred<undefined>();
   const reposResult = deferred<unknown>();
   const app = await mountWorkspace(
+    t,
     undefined,
     ops,
     (name) => {
@@ -196,23 +200,19 @@ void test("WorkspaceApp transitions from #runs to conditional default route with
     },
     "#runs",
   );
-  try {
-    const tabTitles = () => [...app.host.querySelectorAll('[role="tab"]')].map((el) => el.textContent.trim());
-    assert.deepEqual(tabTitles(), ["Fill runs"]);
+  t.after(app.cleanup);
+  const tabTitles = () => [...app.host.querySelectorAll('[role="tab"]')].map((el) => el.textContent.trim());
+  assert.deepEqual(tabTitles(), ["Fill runs"]);
 
-    await app.navigate("#", invokeEntered.promise);
-    assert.deepEqual(tabTitles(), ["Fill runs"]);
-    assert.equal(tabTitles().includes("Project Map"), false);
-
-    await SharedReact.act(async () => {
-      reposResult.resolve({ items: [] });
-      await drainMicrotasks();
-    });
-    assert.deepEqual(tabTitles(), ["Fill runs", "Setup"]);
-    assert.equal(app.host.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim(), "Setup");
-  } finally {
-    app.cleanup();
-  }
+  await app.navigate("#", invokeEntered.promise);
+  assert.deepEqual(tabTitles(), ["Fill runs"]);
+  assert.equal(tabTitles().includes("Project Map"), false);
+  await SharedReact.act(async () => {
+    reposResult.resolve({ items: [] });
+    await drainMicrotasks();
+  });
+  assert.deepEqual(tabTitles(), ["Fill runs", "Setup"]);
+  assert.equal(app.host.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim(), "Setup");
 });
 
 void test("WorkspaceApp keeps localized titles and sidebar state tied to canonical pages", async (t) => {
@@ -223,7 +223,7 @@ void test("WorkspaceApp keeps localized titles and sidebar state tied to canonic
     document.documentElement.lang = documentLanguage;
   });
   await bootLocalization({});
-  const app = await mountWorkspace(REPORT_PAGES, [], () => Promise.resolve({ items: [] }), "#reports");
+  const app = await mountWorkspace(t, REPORT_PAGES, [], () => Promise.resolve({ items: [] }), "#reports");
   t.after(app.cleanup);
   const activeTitle = () => app.host.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim();
   const nav = app.host.querySelector("aside#app-nav");
