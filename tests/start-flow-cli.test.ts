@@ -64,11 +64,13 @@ async function withServer(
   port: number,
   run: (url: string) => Promise<void>,
   graph = "memory",
+  pgUrl?: string,
 ): Promise<void> {
   const url = `http://127.0.0.1:${String(port)}`;
-  const env = { ...process.env, MADARCH_HOME: dir, MADARCH_GRAPH: graph, MADARCH_WEB_PORT: String(port) };
-  delete (env as NodeJS.ProcessEnv).MADARCH_HOST_ACCESS;
-  delete (env as NodeJS.ProcessEnv).MADARCH_PG_URL;
+  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_HOME: dir, MADARCH_WEB_PORT: String(port) };
+  env.MADARCH_GRAPH = graph;
+  env.MADARCH_PG_URL = pgUrl;
+  delete env.MADARCH_HOST_ACCESS;
   const child = spawn(process.execPath, ["apps/madarch/src/main.ts", "--no-open"], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -157,6 +159,45 @@ serveTest("serve restores legacy marketplace template members and persists expli
       await call(url, "workspace.update-plugins", { disable: ["task"] });
       assert.ok(!(await names(url)).includes("task.list"));
     });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+async function createEntity(url: string, name: string, input: unknown): Promise<string> {
+  const receipt = (await call(url, name, input)) as { outcome: string; value: { entity: { id: string } } };
+  assert.equal(receipt.outcome, "committed");
+  return receipt.value.entity.id;
+}
+
+serveTest("product-management components keep their service owner after disabling service", async () => {
+  const dir = makeTempDir("madarch-owner-");
+  const pgUrl = process.env.MADARCH_TEST_PG_URL;
+  const serve = (run: (url: string) => Promise<void>) => withServer(dir, 17934, run, pgUrl ? "" : "memory", pgUrl);
+  const workspace = path.basename(dir).toLowerCase();
+  const component = (title: string, ownerId: string) => ({ requestId: title, title, componentKind: "plugin", ownerId });
+  const state = { ownerId: "", componentId: "" };
+  const verify = async (url: string) => {
+    assert.ok(!(await names(url)).includes("service.create"));
+    const detail = (await call(url, "component.get", { id: state.componentId })) as { entity: { id: string } };
+    assert.equal(detail.entity.id, state.componentId);
+    await createEntity(url, "component.create", component("Second component", state.ownerId));
+  };
+  try {
+    await serve(async (url) => {
+      await call(url, "workspace.create", { name: workspace, template: "product-management" });
+      assert.ok((await names(url)).includes("service.create"), "The template must enable service.create");
+      state.ownerId = await createEntity(url, "service.create", { requestId: "owner", name: "Core" });
+      const wrongKind = await createEntity(url, "task.create", { requestId: "task", title: "Not a service" });
+      await call(url, "component.create", component("Wrong kind", wrongKind), 422);
+      state.componentId = await createEntity(url, "component.create", component("First component", state.ownerId));
+      await call(url, "workspace.create", { name: `${workspace}-other`, template: "product-management" });
+      await call(url, "component.create", component("Foreign owner", state.ownerId), 422);
+      await call(url, "workspace.open", { workspaceId: workspace });
+      await call(url, "workspace.update-plugins", { disable: ["service"] });
+      if (!pgUrl) await verify(url);
+    });
+    if (pgUrl) await serve(verify);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
