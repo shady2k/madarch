@@ -1,0 +1,8 @@
+{
+  "menu": "Environments",
+  "space": "Entities",
+  "title": "Environment",
+  "value-local": "Local",
+  "value-prod": "Production",
+  "value-staging": "Staging"
+}

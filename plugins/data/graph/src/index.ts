@@ -1,0 +1,86 @@
+import type { Plugin } from "@madarch/plugin-api";
+import { graph, graphStorage, type Graph, type GraphStorage } from "@madarch/contract-graph";
+import type { Justification, Page, Query, Scope } from "@madarch/contract-graph";
+import { checkScope, isVisible, write, type Fact } from "./write.ts";
+type CursorEntry = { readonly scopeKey: string; readonly offset: number };
+type FieldSpec = NonNullable<Query["nodeFields"]>[number];
+const isStr = (x: unknown): x is string => typeof x === "string";
+const norm = (v: string, ic?: boolean) => (ic ? v.trim().toLowerCase() : v.trim());
+const badField = (p?: FieldSpec) =>
+  !p?.field || !isStr(p.field) || !isStr(p.value) || !(p.ignoreCase === undefined || typeof p.ignoreCase === "boolean");
+const badFields = (fs: unknown) => fs !== undefined && (!Array.isArray(fs) || fs.some(badField));
+const unwrap = (i: Justification): unknown => (i.id.startsWith("node:") || i.id.startsWith("edge:") ? i.fact : i);
+const mNode = (f: Fact, t?: string) => t === undefined || (f?.kind === "node" && f.value?.entityType === t);
+const mEdge = (f: Fact, i?: string) => !i || (f?.kind === "edge" && (f.value?.fromId === i || f.value?.toId === i));
+const mOne = (v: unknown, p: FieldSpec) => isStr(v) && norm(v, p.ignoreCase) === norm(p.value, p.ignoreCase);
+const mFields = (f: Fact, fs?: Query["nodeFields"]) =>
+  !fs || (f?.kind === "node" && fs.every((p) => mOne(f.value?.[p.field], p)));
+function checkQuery(q: Query): void {
+  if (q.asOf !== undefined && !Number.isFinite(Date.parse(q.asOf))) throw new Error("Invalid asOf");
+  if (q.edgeEndpointId !== undefined && (!q.edgeEndpointId || !isStr(q.edgeEndpointId)))
+    throw new Error("Invalid edgeEndpointId");
+  if (badFields(q.nodeFields)) throw new Error("Invalid nodeFields");
+}
+function readByIds(st: GraphStorage, sc: Scope, ids: readonly string[], sig: AbortSignal) {
+  if (!Array.isArray(ids) || ids.some((id) => !id || !isStr(id))) throw new Error("Invalid ids");
+  const u = [...new Set(ids)];
+  if (!u.length) return Promise.resolve([]);
+  return st.getByIds ? st.getByIds(sc, u, sig) : st.read(sc, sig).then((rs) => rs.filter((i) => u.includes(i.id)));
+}
+function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
+  if (q.ids !== undefined) return readByIds(st, sc, q.ids, sig);
+  if (q.edgeEndpointId !== undefined && st.readEdges) return st.readEdges(sc, q.edgeEndpointId, sig);
+  if (q.nodeType !== undefined && st.readNodes) return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
+  return st.read(sc, sig);
+}
+function resolveOffset(cs: Map<string, CursorEntry>, key: string, cur?: string): number {
+  if (cur === undefined) return 0;
+  const saved = cs.get(cur);
+  cs.delete(cur);
+  if (saved?.scopeKey === key) return saved.offset;
+  throw new Error("Invalid cursor");
+}
+function paginate(cs: Map<string, CursorEntry>, sc: Scope, q: Query, rows: readonly unknown[]): Page {
+  if (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit <= 0)) throw new Error("Invalid limit");
+  const key = JSON.stringify([sc.graphId, sc.subject, sc.revision, q.nodeType, q.edgeEndpointId, q.nodeFields]);
+  const off = resolveOffset(cs, key, q.cursor);
+  const end = q.limit === undefined ? rows.length : off + q.limit;
+  const items = off === 0 && end >= rows.length ? rows : rows.slice(off, end);
+  if (end >= rows.length) return { items };
+  const cursor = crypto.randomUUID();
+  cs.set(cursor, { scopeKey: key, offset: end });
+  return { items, cursor };
+}
+const matchAll = (f: Fact, q: Query) => mNode(f, q.nodeType) && mEdge(f, q.edgeEndpointId) && mFields(f, q.nodeFields);
+function createBackend(st: GraphStorage): Graph {
+  const cs = new Map<string, CursorEntry>();
+  return {
+    async read(sc, q, sig) {
+      sig.throwIfAborted();
+      checkScope(sc);
+      checkQuery(q);
+      const items = await readRows(st, sc, q, sig);
+      sig.throwIfAborted();
+      const at = q.asOf === undefined ? Date.now() : Date.parse(q.asOf);
+      const vis = items.filter((i) => isVisible(i, at) && matchAll(unwrap(i) as Fact, q));
+      const page = paginate(cs, sc, q, q.includeJustifications ? vis : vis.map(unwrap));
+      return Object.isFrozen(items) ? structuredClone(page) : page;
+    },
+    async countNodes(sc, types, at, sig) {
+      checkScope(sc);
+      sig.throwIfAborted();
+      const counts = await st.countNodes?.(sc, types, at, sig);
+      sig.throwIfAborted();
+      return counts;
+    },
+    apply: write(st),
+  };
+}
+export const createGraph = (): Plugin => ({
+  manifest: { id: "system.graph", requires: [graphStorage.name], provides: [graph.name] },
+  setup(ctx) {
+    const store = ctx.get(graphStorage);
+    if (store) ctx.provide(graph, createBackend(store));
+    else throw new Error("Graph storage service unavailable");
+  },
+});
