@@ -21,11 +21,16 @@ function provider(version: number, setup?: Plugin["setup"]): Plugin {
     },
   };
 }
-function consumer(): Plugin {
+function consumer(required = false): Plugin {
   return {
-    manifest: { id: "consumer", requires: ["source"], provides: ["output"] },
+    manifest: {
+      id: "consumer",
+      requires: required ? ["source"] : [],
+      optional: required ? [] : ["source"],
+      provides: ["output"],
+    },
     setup(ctx) {
-      ctx.provide(token, ctx.get<number>({ name: "source", version: "1.0.0" }));
+      ctx.provide(token, () => ctx.get<number>({ name: "source", version: "1.0.0" }));
     },
   };
 }
@@ -55,7 +60,7 @@ void test("concurrent replacements are serialized", async () => {
   release.resolve();
   await Promise.all([first, second]);
   assert.equal(secondStarted, true);
-  assert.equal(await kernel.use<number, number>(token, (value) => value), 3);
+  assert.equal(await kernel.use<number, number>({ name: "source", version: "1.0.0" }, (value) => value), 3);
   await kernel.stop();
 });
 void test("unchanged migration plans do not rerun apply", async () => {
@@ -75,7 +80,7 @@ void test("unchanged migration plans do not rerun apply", async () => {
   second.migrations = [migration];
   await kernel.replace(second);
   assert.equal(applied, 1);
-  assert.equal(await kernel.use<number, number>(token, (value) => value), 2);
+  assert.equal(await kernel.use<number, number>({ name: "source", version: "1.0.0" }, (value) => value), 2);
   await kernel.stop();
 });
 void test("cycles and unavailable dependencies cannot publish candidates", async () => {
@@ -87,7 +92,7 @@ void test("cycles and unavailable dependencies cannot publish candidates", async
   const missing = provider(2);
   missing.manifest.requires = ["missing"];
   await assert.rejects(kernel.replace(missing), /Candidate is not ready/);
-  assert.equal(await kernel.use<number, number>(token, (value) => value), 1);
+  assert.equal(await kernel.use<number, number>({ name: "source", version: "1.0.0" }, (value) => value), 1);
   await kernel.stop();
 });
 function countedProvider(clean: () => void): Plugin {
@@ -102,7 +107,7 @@ function publication(): { promise: Promise<void>; restore: () => void } {
   const original = ready.value as (this: Lifecycle) => boolean;
   Lifecycle.prototype.ready = function () {
     const result = original.call(this);
-    if (result && this.get<number>(token) === 2) queueMicrotask(signal.resolve);
+    if (result && this.get<number>({ name: "source", version: "1.0.0" }) === 2) queueMicrotask(signal.resolve);
     return result;
   };
   return {
@@ -127,7 +132,7 @@ void test("replacement drains a pinned request while publishing the new generati
   const entered = deferred();
   const release = deferred();
   const published = publication();
-  const old = kernel.use<number, number>(token, async (value) => {
+  const old = kernel.use<number, number>({ name: "source", version: "1.0.0" }, async (value) => {
     entered.resolve();
     await release.promise;
     return value;
@@ -139,7 +144,7 @@ void test("replacement drains a pinned request while publishing the new generati
   });
   await published.promise;
   published.restore();
-  assert.equal(await kernel.use<number, number>(token, (value) => value), 2);
+  assert.equal(await kernel.use<number, number>({ name: "source", version: "1.0.0" }, (value) => value), 2);
   assert.equal(cleaned, 0);
   assert.equal(finished, false);
   release.resolve();
@@ -147,7 +152,7 @@ void test("replacement drains a pinned request while publishing the new generati
   await replacement;
   assert.equal(cleaned, 1);
   assert.equal(finished, true);
-  assert.equal(await kernel.use<number, number>(token, (value) => value), 2);
+  assert.equal(await kernel.use<number, number>({ name: "source", version: "1.0.0" }, (value) => value), 2);
   await kernel.stop();
 });
 void test("stop during startup skips remaining setup and migrations", async () => {
@@ -162,7 +167,7 @@ void test("stop during startup skips remaining setup and migrations", async () =
     entered.resolve();
     await release.promise;
   });
-  const second = consumer();
+  const second = consumer(true);
   second.migrations = [
     {
       id: "one",
@@ -183,7 +188,7 @@ void test("stop during startup skips remaining setup and migrations", async () =
   await Promise.all([starting, stopping]);
   assert.deepEqual({ setup, applied, cleaned }, { setup: 0, applied: 0, cleaned: 1 });
 });
-void test("stop during candidate startup skips later plugins and cleans effects", async () => {
+void test("stop during candidate startup does not rerun the optional consumer and cleans effects", async () => {
   const [entered, release] = [deferred(), deferred()];
   let setups = 0,
     cleaned = 0;
@@ -229,6 +234,6 @@ void test("incompatible migration rejects before candidate setup", async () => {
   ];
   await assert.rejects(kernel.replace(next), /Incompatible/);
   assert.equal(setup, 0);
-  assert.equal(await kernel.use<number, number>(token, (value) => value), 1);
+  assert.equal(await kernel.use<number, number>({ name: "source", version: "1.0.0" }, (value) => value), 1);
   await kernel.stop();
 });

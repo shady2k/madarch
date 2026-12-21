@@ -27,7 +27,7 @@ function plans(plugins: readonly AdmittedPlugin[]): Map<string, string> {
   }
   return result;
 }
-function requiredClosure(plugins: readonly AdmittedPlugin[], target: AdmittedPlugin): Set<string> {
+function stagedPlugins(plugins: readonly AdmittedPlugin[], target: AdmittedPlugin, restore: boolean): Set<string> {
   const affected = new Set([target.caps.id]);
   const services = new Set(target.caps.provide.keys());
   let size: number;
@@ -35,6 +35,7 @@ function requiredClosure(plugins: readonly AdmittedPlugin[], target: AdmittedPlu
     size = affected.size;
     for (const { caps } of plugins) {
       if (affected.has(caps.id) || !caps.requires.some((key) => services.has(key))) continue;
+      if (!restore) throw new Error(`Cannot replace ${target.caps.id}: required consumer ${caps.id}`);
       affected.add(caps.id);
       for (const key of caps.provide.keys()) services.add(key);
     }
@@ -110,18 +111,15 @@ export class Activation {
     if (this.closed || !current || (!recovery && !this.ready())) throw new Error("Kernel is not ready");
     return current;
   }
-  private isClosed(): boolean {
-    return this.closed;
-  }
   private async switch(resolve: () => AdmittedPlugin, recovery: boolean): Promise<void> {
-    const old = this.readyGeneration(recovery);
     await this.starting;
-    if (this.closed) throw new Error("Kernel is not ready");
+    const old = this.readyGeneration(recovery);
     const incoming = resolve();
     const plugins = old.plugins.map((item) => (item.caps.id === incoming.caps.id ? incoming : item));
     this.verifyPlugins(old, incoming, plugins);
     validateGraph(plugins);
-    const affected = requiredClosure(plugins, incoming);
+    // Only recovery of an unready kernel may reactivate blocked required consumers.
+    const affected = stagedPlugins(plugins, incoming, recovery && !old.lifecycle.ready());
     const nextPlans = plans(plugins);
     for (const [id, plan] of nextPlans) if (plan !== old.plans.get(id)) throw new Error("Incompatible migrations");
     const candidate: Generation = { lifecycle: old.lifecycle.fork(affected), plugins, plans: nextPlans, users: 0 };
@@ -131,7 +129,7 @@ export class Activation {
         plugins.filter(({ caps }) => affected.has(caps.id)),
         this.applied,
       );
-      if (!candidate.lifecycle.ready() || this.isClosed()) throw new Error("Candidate is not ready");
+      if (!candidate.lifecycle.ready() || this.closed) throw new Error("Candidate is not ready");
     } catch (error) {
       await candidate.lifecycle.stop();
       throw error;

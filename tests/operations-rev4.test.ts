@@ -63,64 +63,29 @@ function mkKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"], 
   for (const b of bindings) grants[b.owner] = { provide: [b.token.name] };
   return createKernel({ plugins: [...plugins, createOperations({ host, providers: bindings })], grants });
 }
-const waitAbort =
-  (entered: ReturnType<typeof deferred>): OperationSpec["handler"] =>
-  (_i, ctx) =>
-    new Promise((_res, rej) => {
+void test("rejected provider replacement leaves both pinned and new calls on the old registry", async () => {
+  const [h, entered, release] = [makeHost(), deferred(), deferred()];
+  const initial = prov([
+    spec("echo.read", async () => {
       entered.resolve();
-      ctx.signal.addEventListener("abort", () => {
-        rej(new Error(ctx.signal.reason instanceof Error ? ctx.signal.reason.message : "aborted"));
-      });
-    });
-
-async function waitPublished(k: ReturnType<typeof mkKernel>, want: string): Promise<void> {
-  for (let i = 0; i < 100; i++) {
-    const desc = await k.use(operations, (ops) => ops.describe("echo.read")?.description).catch(() => undefined);
-    if (desc === want) return;
-    await Promise.resolve();
-  }
-  throw new Error(`Timed out waiting for ${want}`);
-}
-void test("replace aborts signal-waiting in-flight call inside kernel.use without hanging", async () => {
-  const [h, entered] = [makeHost(), deferred()];
-  const k = mkKernel([prov([spec("echo.read", waitAbort(entered))])], h.host, [bind]);
+      await release.promise;
+      return "v1";
+    }),
+  ]);
+  const k = mkKernel([initial], h.host, [bind]);
   await k.start();
   const inFlight = k.use(operations, (ops) => ops.invoke("echo.read", { text: "a" }));
-  await entered.promise;
-  const replacing = k.replace(prov([spec("echo.read", async () => Promise.resolve("v2"))]));
-  await assert.rejects(inFlight, /^Error: Operations registry stopped$/);
-  await replacing;
-  assert.equal(await k.use(operations, (ops) => ops.invoke("echo.read", { text: "b" })), "v2");
-  await k.stop();
-});
-void test("replace preserves call on candidate failure and rejects stale non-abortable result", async () => {
-  const [h, e1, r1, e2, r2] = [makeHost(), deferred(), deferred(), deferred(), deferred()];
-  const v1 = prov([spec("echo.read", async () => (e1.resolve(), await r1.promise, "v1"))]);
-  const v1b = prov([spec("echo.read", async () => (e2.resolve(), await r2.promise, "v1b"))]);
-  const badSetup: Plugin = {
-    manifest: { id: "echo-provider", requires: [], provides: [tok.name] },
-    setup: () => {
-      throw new Error("boom");
-    },
-  };
-  const k = mkKernel([v1], h.host, [bind]);
-  await k.start();
-  const kept = k.use(operations, (ops) => ops.invoke("echo.read", { text: "a" }));
-  await e1.promise;
-  await assert.rejects(k.replace(prov([spec("other.op", async () => Promise.resolve("bad"))])));
-  await assert.rejects(k.replace(badSetup));
-  r1.resolve();
-  assert.equal(await kept, "v1");
-  await k.replace(v1b);
-  const stale = k.use(operations, (ops) => ops.invoke("echo.read", { text: "b" }));
-  await e2.promise;
-  const replacing = k.replace(prov([spec("echo.read", async () => Promise.resolve("v2"), "v2")]));
-  await waitPublished(k, "v2");
-  r2.resolve();
-  await assert.rejects(stale, /^Error: Operations registry stopped$/);
-  await replacing;
-  assert.equal(await k.use(operations, (ops) => ops.invoke("echo.read", { text: "c" })), "v2");
-  await k.stop();
+  try {
+    await entered.promise;
+    const next = prov([spec("echo.read", () => Promise.resolve("v2"))]);
+    await assert.rejects(k.replace(next), /required consumer operations/);
+    release.resolve();
+    assert.equal(await inFlight, "v1");
+    assert.equal(await k.use(operations, (ops) => ops.invoke("echo.read", { text: "b" })), "v1");
+  } finally {
+    release.resolve();
+    await k.stop();
+  }
 });
 void test("missing and invisible ops share error and revoked/valid failures hide provider text", async () => {
   const [h, entered, resume] = [makeHost(["echo.read"]), deferred(), deferred()];
