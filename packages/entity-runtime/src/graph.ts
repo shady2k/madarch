@@ -9,7 +9,8 @@ type ScopeFn = (c: OperationContext) => Scope;
 export type Access = { scope: Scope; signal: AbortSignal };
 type Paging = { maxPages?: number; pageSize?: number };
 export type Runtime = Paging & { graph: Graph; signal: AbortSignal; scope: ScopeFn; now: () => string };
-const isNode = (r: RecordData): r is Node => typeof r["id"] === "string" && typeof r["entityType"] === "string";
+const isNode = (r: RecordData, kind: unknown): r is Node =>
+  kind === "node" && typeof r["id"] === "string" && typeof r["entityType"] === "string";
 const isEdge = (r: RecordData): r is Edge =>
   ["id", "relationType", "fromId", "toId"].every((k) => typeof r[k] === "string") && typeof r["active"] === "boolean";
 const setLatest = <T extends Node | Edge>(m: Map<string, T>, v: T) => {
@@ -18,10 +19,8 @@ const setLatest = <T extends Node | Edge>(m: Map<string, T>, v: T) => {
 function fold(sn: Snapshot, row: unknown): void {
   if (!isRecord(row) || !isRecord(row["value"])) return;
   const v = row["value"];
-  if (row["kind"] === "node" && typeof v["id"] === "string") {
-    sn.nodeIds.add(v["id"]);
-    if (isNode(v)) setLatest(sn.nodes, v);
-  }
+  if (row["kind"] === "node" && typeof v["id"] === "string") sn.nodeIds.add(v["id"]);
+  if (isNode(v, row["kind"])) setLatest(sn.nodes, v);
   if (row["kind"] === "edge" && isEdge(v)) setLatest(sn.edges, v);
 }
 const emptySnap = (): Snapshot => ({ nodeIds: new Set(), nodes: new Map(), edges: new Map() });
@@ -65,9 +64,13 @@ export const load = async (rt: Runtime, ctx: OperationContext, filter?: string |
 };
 export async function safeApply(backend: Graph, ...args: Parameters<Graph["apply"]>): Promise<ApplyOutcome> {
   try {
-    const result: unknown = await backend.apply(...args);
-    const outcome = isRecord(result) ? result["outcome"] : undefined;
-    return Object.freeze({ outcome: outcome === "committed" || outcome === "rolled_back" ? outcome : "unknown" });
+    const { outcome, value, conflict } = await backend.apply(...args);
+    if (outcome === "rolled_back") return Object.freeze(conflict === "version" ? { outcome, conflict } : { outcome });
+    if (outcome !== "committed") return Object.freeze({ outcome: "unknown" });
+    if (!args[4]) return Object.freeze({ outcome });
+    if (!isRecord(value?.entity)) return Object.freeze({ outcome: "unknown" });
+    const unchanged = () => value.unchanged === true && { unchanged: true as const };
+    return Object.freeze({ outcome, value: Object.freeze({ entity: value.entity, ...unchanged() }) });
   } catch {
     return Object.freeze({ outcome: "unknown" });
   }

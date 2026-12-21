@@ -35,3 +35,35 @@ void it("reports unknown when the graph returns an invalid outcome", async () =>
   const graph = backend(() => Promise.resolve(invalid));
   assert.deepEqual(await safeApply(graph, scope, "request", [], signal), { outcome: "unknown" });
 });
+
+void it("copies and freezes only the conditional receipt fields", async () => {
+  const entity = { id: "node", version: 1 };
+  const value = { entity, unchanged: true as const, extra: true };
+  const receipt = { outcome: "committed" as const, value, extra: true };
+  const condition = { id: entity.id, expectedVersion: 1, observedVersion: 1, patch: {} };
+  const result = await safeApply(
+    backend(() => Promise.resolve(receipt)),
+    scope,
+    "request",
+    [],
+    signal,
+    condition,
+  );
+  assert.deepEqual(result, { outcome: "committed", value: { entity, unchanged: true } });
+  assert.ok(Object.isFrozen(result) && Object.isFrozen(result.value));
+  assert.ok(!Object.isFrozen(receipt) && !Object.isFrozen(value));
+});
+
+void it("retains the version conflict without exposing other rollback fields", async () => {
+  const value = { entity: { id: "node" } };
+  const receipt = { outcome: "rolled_back" as const, conflict: "version" as const, value };
+  const result = await safeApply(
+    backend(() => Promise.resolve(receipt)),
+    scope,
+    "request",
+    [],
+    signal,
+  );
+  assert.deepEqual(result, { outcome: "rolled_back", conflict: "version" });
+  assert.ok(Object.isFrozen(result) && !Object.isFrozen(receipt));
+});

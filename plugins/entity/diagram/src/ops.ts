@@ -120,13 +120,23 @@ function updateOp(rt: EntityRuntime): OperationSpec {
     inputSchema: updateSchema,
     mode: "write",
     handler: async (raw, ctx) => {
-      const input = raw as { requestId: string; id: string; patch: Readonly<Record<string, unknown>> };
+      const input = raw as {
+        requestId: string;
+        id: string;
+        expectedVersion?: number;
+        patch: Readonly<Record<string, unknown>>;
+      };
       const { scope, signal, snapshot } = await loadByIds<DiagramEntity>(rt, ctx, "diagram", [`node:${input.id}`]);
       const existing = snapshot.entities.get(input.id);
-      if (!existing) throw new Error(`Diagram not found: ${input.id}`);
-      const entity = patchDiagram(existing, input.patch, ctx.principal.id, rt.now());
-      const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
-      return settle(res.outcome, { entity });
+      const { id, expectedVersion, patch, requestId } = input;
+      const condition =
+        expectedVersion === undefined ? undefined : { id, expectedVersion, observedVersion: existing?.version, patch };
+      if (condition?.observedVersion !== expectedVersion)
+        return safeApply(rt.backend, scope, requestId, [], signal, condition);
+      if (!existing) throw new Error(`Diagram not found: ${id}`);
+      const entity = patchDiagram(existing, patch, ctx.principal.id, rt.now());
+      const res = await safeApply(rt.backend, scope, requestId, [{ kind: "node", value: entity }], signal, condition);
+      return condition ? res : settle(res.outcome, { entity });
     },
   };
 }

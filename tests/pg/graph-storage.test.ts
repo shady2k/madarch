@@ -135,3 +135,82 @@ void test("postgresGraphStorage fails startup cleanly on migration checksum mism
     });
   }
 });
+
+void test("conditional PostgreSQL writes serialize and replay a committed result after another edit", async () => {
+  const sc = scope(`versioned_${crypto.randomUUID()}`);
+  const write = (title: string, version: number) => [{ kind: "node", value: { id: "edit", title, version } }];
+  const guard = (title: string, expectedVersion: number) => ({
+    id: "edit",
+    expectedVersion,
+    observedVersion: expectedVersion,
+    patch: { title },
+  });
+  await withGraph("madarch_gs_versioned", 2, async (svc) => {
+    await svc.apply(sc, "seed", write("Original", 1), NO_ABORT());
+    const results = await Promise.all(
+      ["Draft", "Other"].map((title) => svc.apply(sc, title, write(title, 2), NO_ABORT(), guard(title, 1))),
+    );
+    assert.equal(results.filter((res) => res.outcome === "committed").length, 1);
+    assert.deepEqual(
+      results.find((res) => res.outcome !== "committed"),
+      { outcome: "rolled_back", conflict: "version" },
+    );
+    await svc.apply(sc, "later", write("Later", 3), NO_ABORT());
+    const winner = results[0]?.outcome === "committed" ? "Draft" : "Other";
+    const replay = await svc.apply(sc, winner, [], NO_ABORT(), { ...guard(winner, 1), observedVersion: 3 });
+    assert.deepEqual(
+      replay,
+      results.find((res) => res.outcome === "committed"),
+    );
+    const { items } = await svc.read(sc, { ids: ["node:edit"] }, NO_ABORT());
+    assert.deepEqual(items, write("Later", 3));
+  });
+});
+
+void test("conditional PostgreSQL receipt survives a lost COMMIT reply and a later edit", async () => {
+  const sc = scope(`versioned_lost_${crypto.randomUUID()}`);
+  const node = (title: string, version: number) => ({ kind: "node", value: { id: "edit", title, version } });
+  const guard = { id: "edit", expectedVersion: 1, observedVersion: 1, patch: { title: "Draft" } };
+  const proxy = await startCommitProxy("drop", undefined, false);
+  try {
+    await withGraph(
+      "madarch_gs_versioned_lost",
+      1,
+      async (svc) => {
+        await svc.apply(sc, "seed", [node("Original", 1)], NO_ABORT());
+        proxy.arm();
+        assert.deepEqual(await svc.apply(sc, "edit", [node("Draft", 2)], NO_ABORT(), guard), { outcome: "unknown" });
+      },
+      proxy.url,
+    );
+  } finally {
+    await proxy.close();
+  }
+  await withGraph("madarch_gs_versioned_replay", 1, async (svc) => {
+    await svc.apply(sc, "later", [node("Other", 3)], NO_ABORT());
+    const replay = await svc.apply(sc, "edit", [], NO_ABORT(), { ...guard, observedVersion: 3 });
+    assert.deepEqual(replay, { outcome: "committed", value: { entity: node("Draft", 2).value } });
+    assert.deepEqual((await svc.read(sc, { ids: ["node:edit"] }, NO_ABORT())).items, [node("Other", 3)]);
+  });
+});
+
+void test("a conditional request ID cannot replay a receipt for a different intent or subject", () =>
+  withGraph("madarch_gs_receipt_intent", 1, async (svc) => {
+    const sc = scope(`versioned_intent_${crypto.randomUUID()}`);
+    const target = { kind: "node", value: { id: "edit", title: "Original", version: 1 } };
+    const replacement = { kind: "node", value: { ...target.value, title: "Draft", version: 2 } };
+    const guard = { id: "edit", expectedVersion: 1, observedVersion: 1, patch: { title: "Draft" } };
+    await svc.apply(sc, "seed", [target], NO_ABORT());
+    const accepted = await svc.apply(sc, "edit", [replacement], NO_ABORT(), guard);
+    assert.equal(accepted.outcome, "committed");
+    const conflicting = [
+      [sc, { ...guard, patch: { title: "Other" } }],
+      [{ ...sc, subject: "bob" }, guard],
+      [sc, { ...guard, expectedVersion: 2 }],
+    ] as const;
+    for (const [principal, intent] of conflicting) {
+      await assert.rejects(svc.apply(principal, "edit", [], NO_ABORT(), intent), /request conflict/);
+    }
+    assert.deepEqual((await svc.read(sc, { ids: ["node:edit"] }, NO_ABORT())).items, [replacement]);
+    assert.deepEqual(await svc.apply(sc, "edit", [], NO_ABORT(), guard), accepted);
+  }));
