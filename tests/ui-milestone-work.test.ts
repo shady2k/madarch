@@ -26,7 +26,15 @@ const rows = Array.from({ length: 16 }, (_, index) => ({
   entityType: "task",
   status: index < 7 ? "done" : "open",
 }));
-const other = ["rule-1", "rule-2", "open-question-1", "open-question-2"];
+const extra = {
+  rule: [{ id: "rule-1", title: "Rule" }],
+  component: [{ id: "cmp-1", title: "Component" }],
+  diagram: [{ id: "dgm-1", title: "Diagram" }],
+  "open-question": [{ id: "custom-record", title: "Question" }],
+};
+const other = Object.values(extra)
+  .flat()
+  .map(({ id }) => id);
 const incoming = [...rows.map(({ id }) => id), ...other].map((fromId) => ({
   id: `relation-${fromId}`,
   active: true,
@@ -49,7 +57,7 @@ const registry = {
   "ui.definition-list": Definitions,
 };
 
-const operations: UiComponentContext["operations"] = ["milestone", "task", "rule", "open-question"].flatMap((type) => [
+const operations: UiComponentContext["operations"] = ["milestone", "task", ...Object.keys(extra)].flatMap((type) => [
   { name: `${type}.get`, owner: type, description: "" },
   {
     name: `${type}.list`,
@@ -74,14 +82,19 @@ function respond(operation: string, input: unknown) {
   const id = record(input)?.id;
   if (operation === "milestone.get")
     return { entity: { title: "Ship work", criterion: "Verify the completed work." }, incoming };
-  if (operation === "task.list") {
-    assert.equal(record(input)?.partOf, milestone);
-    return {
-      items: [...rows, ...other.map((id) => ({ id, entityType: "rule", status: "done" }))],
-      total: incoming.length,
-    };
-  }
-  return { entity: rows.find((row) => row.id === id) ?? { title: "Related note" } };
+  if (operation === "task.list") return taskPage(input);
+  if (operation === "task.get") return { entity: rows.find((row) => row.id === id) };
+  const items = Object.entries(extra).find(([type]) => operation === type + ".list")?.[1] ?? [];
+  return { items, total: items.length };
+}
+
+function taskPage(input: unknown) {
+  if (!record(input)?.partOf) return { items: rows, total: rows.length };
+  assert.equal(record(input)?.partOf, milestone);
+  return {
+    items: [...rows, ...other.map((id) => ({ id, entityType: "rule", status: "done" }))],
+    total: incoming.length,
+  };
 }
 
 function context(): UiComponentContext {
@@ -149,5 +162,11 @@ async function verifyMilestone(root: HTMLElement) {
   await tab(root, "Records");
   await tab(root, "Relations 20");
   assert.equal(root.querySelector('a[href="#collection/task.list/tsk-0"]')?.textContent, "Task 0");
+  for (const [type, records] of Object.entries(extra)) {
+    const [row] = records;
+    assert.ok(row);
+    const path = hashHref("collection", type + ".list", row.id);
+    assert.equal(root.querySelector(`a[href="${path}"]`)?.textContent, row.title);
+  }
   await tab(root, "Work progress");
 }

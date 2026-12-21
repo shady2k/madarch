@@ -8,7 +8,6 @@ import Sheet from "../plugins/ui/sheet/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
 import FileCard from "../plugins/ui/file-card/src/browser.tsx";
-import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
 
 const registry: Record<string, UiReactComponent> = {
@@ -20,7 +19,6 @@ const registry: Record<string, UiReactComponent> = {
   "ui.button": Button,
   "ui.icon": Icon,
   "ui.card": Card,
-  "ui.tabs": Tabs,
   "ui.file-card": FileCard,
 };
 export const source = {
@@ -102,15 +100,9 @@ function respond(name: string, input: unknown, data: ReturnType<typeof row>[]): 
 export function setup() {
   const calls: [string, unknown][] = [];
   const data = [
-    row("register", "Kernel registers plugins via Cordis", [source, restricted], { section: "architecture" }),
-    row("why", "Why Cordis?", [], {
-      section: "overview",
-      availability: "missing",
-      support: "unknown",
-      acceptance: "proposed",
-    }),
-    row("gate", "Cordis import policy", [second], { section: "storage" }),
-    row("intro", "Project introduction", [source], { section: "overview" }),
+    row("register", "Kernel registers plugins via Cordis", [source, restricted]),
+    row("why", "Why Cordis?", [], { availability: "missing", support: "unknown", acceptance: "proposed" }),
+    row("gate", "Cordis import policy", [second]),
   ];
   const context: UiComponentContext = {
     instanceId: "test",

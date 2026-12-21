@@ -1,6 +1,7 @@
 import { enumLabel } from "@madarch/contract-i18n";
 import { useEffect, useState, type ReactElement } from "react";
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
+import { objectTitle } from "./sections.tsx";
 import { t } from "./messages.ts";
 
 type Task = Record<string, unknown>;
@@ -142,28 +143,38 @@ export function MilestoneTabs({
   return <Tabs label={t("milestone-tabs")} activeId={tab} onSelect={setTab} items={items} />;
 }
 
-function hasProvenance(entity: Readonly<Record<string, unknown>>): boolean {
-  const prov = record(entity.provenance);
-  const keys = ["source", "commit", "verifiedAt", "verified_at", "origin"];
-  return keys.some((k) => typeof entity[k] === "string" || typeof prov?.[k] === "string");
+type Link = { href: string; title: string };
+export type RelatedLinks = ReadonlyMap<string, Link>;
+type CollectionOp = UiComponentContext["operations"][number];
+type Lookup = { ids: Set<string>; links: Map<string, Link> };
+async function scanCollection(context: UiComponentContext, op: CollectionOp, lookup: Lookup) {
+  let offset = 0;
+  while (lookup.ids.size) {
+    const page = record(await context.invoke(op.name, { limit: 500, offset }, context.signal).catch(() => null));
+    const rows = page?.items;
+    if (!Array.isArray(rows) || !rows.length) return;
+    collectLinks(rows, op, lookup);
+    offset += rows.length;
+    if (typeof page?.total !== "number" || offset >= page.total) return;
+  }
 }
 
-export function ObjectProvenance({
-  context,
-  entity,
-}: {
-  readonly context: UiComponentContext;
-  readonly entity: Readonly<Record<string, unknown>>;
-}): ReactElement | null {
-  if (!hasProvenance(entity)) return null;
-  const ProvenanceBadge = context.component("ui.provenance-badge");
-  const provenance = { ...record(entity.provenance), ...entity };
-  return (
-    <ProvenanceBadge
-      source={provenance.source}
-      commit={provenance.commit}
-      verifiedAt={provenance.verifiedAt}
-      verified_at={provenance.verified_at}
-    />
-  );
+function collectLinks(rows: unknown[], { collection, name }: CollectionOp, { ids, links }: Lookup) {
+  if (!collection) return;
+  for (const row of rows.map(record)) {
+    if (typeof row?.id !== "string" || !ids.delete(row.id)) continue;
+    links.set(row.id, {
+      href: hashHref("collection", name, row.id),
+      title: objectTitle(row, collection.detail?.titleField, collection.label),
+    });
+  }
+}
+
+export async function relatedLinks(context: UiComponentContext, ids: readonly string[]): Promise<RelatedLinks> {
+  const lookup = { ids: new Set(ids), links: new Map<string, Link>() };
+  for (const op of context.operations) {
+    if (!lookup.ids.size || context.signal.aborted) break;
+    if (op.collection?.detail && op.name.endsWith(".list")) await scanCollection(context, op, lookup);
+  }
+  return lookup.links;
 }

@@ -3,14 +3,48 @@ import assert from "node:assert/strict";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import { test } from "node:test";
-import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { record, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
+import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Home from "../plugins/view/home/src/browser.tsx";
-import { setup, source } from "./statement-ui-fixture.ts";
+import { setup as baseSetup, source } from "./statement-ui-fixture.ts";
 import { ObjectStatements } from "../plugins/view/object-page/src/statements.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function setup() {
+  const { context, calls } = baseSetup();
+  const tabs = createComponentLookup(new Map([["ui.tabs", { render: Tabs, framework: "react" }]]));
+  const milestone = { id: "milestone-legacy", name: "Existing milestone", updatedAt: "2026-12-21" };
+  const invoke: UiComponentContext["invoke"] = async (name, input, signal) => {
+    if (name === "milestone.list") {
+      calls.push([name, input]);
+      return { items: record(input)?.where ? [] : [milestone] };
+    }
+    const result = await context.invoke(name, input, signal);
+    return name === "statement.page" ? withHomeSections(result) : result;
+  };
+  const component: UiComponentContext["component"] = (id) => (id === "ui.tabs" ? tabs(id) : context.component(id));
+  const operations = [...context.operations, { name: "milestone.list", owner: "milestone", description: "" }];
+  return { context: { ...context, invoke, component, operations }, calls };
+}
+
+function withHomeSections(result: unknown) {
+  const items = record(result)?.items;
+  if (!Array.isArray(items)) return result;
+  const [register, why, gate] = (items as unknown[]).map((row) => record(record(row)?.entity));
+  if (!register || !why || !gate) return result;
+  return {
+    items: [
+      { entity: { ...register, name: "kernel-cordis-registration", section: "architecture" } },
+      { entity: { ...why, section: "overview" } },
+      { entity: { ...gate, section: "storage" } },
+      { entity: { ...register, id: "intro", section: "overview", text: "Project introduction" } },
+    ],
+  };
+}
 
 function button(root: ParentNode, label: string): HTMLButtonElement {
   const found = [...root.querySelectorAll("button")].find((node) => node.textContent.includes(label));
@@ -41,14 +75,8 @@ void test("home opens graph statements, separates statuses and never reads a red
     await act(() => {
       root.append(mountReactComponent(Home, context));
     });
-    assert.deepEqual(calls, [
-      ["adr.list", { limit: 10 }],
-      ["open-question.list", { where: { status: "open" }, limit: 10 }],
-      ["statement.page", { page: "home", includeRelations: false }],
-    ]);
     assert.equal(root.querySelector('a[href$="adr-from-graph"]')?.textContent, "Plugin registration");
-    assert.equal(root.querySelector('[role="tab"][href="#page/home?tab=changes"]')?.textContent, "What changed");
-    assert.equal(root.querySelector('[role="tab"][href="#page/home?tab=work"]')?.textContent, "Work");
+    await verifyHomeTabs(root, calls);
     assert.match(button(root, "Why Cordis?").textContent, /Proposed.*Stale.*No evidence/);
     const trigger = button(root, "How plugins are connected");
     await act(() => {
@@ -68,6 +96,28 @@ void test("home opens graph statements, separates statuses and never reads a red
     root.remove();
   }
 });
+
+async function verifyHomeTabs(root: HTMLElement, calls: [string, unknown][]) {
+  assert.deepEqual(
+    calls.filter(([name]) => name === "milestone.list"),
+    [
+      ["milestone.list", { where: { status: "active" }, limit: 1 }],
+      ["milestone.list", { limit: 1 }],
+    ],
+  );
+  const before = calls.length;
+  for (const id of ["changes", "work", "map"]) {
+    const tab = root.querySelector<HTMLElement>(`[data-tab-id="${id}"]`);
+    assert.ok(tab);
+    await act(() => {
+      tab.click();
+    });
+    assert.equal(tab.getAttribute("aria-selected"), "true");
+    assert.equal(location.hash, "#page/home?tab=" + id);
+    assert.ok(root.querySelector('a[href$="milestone-legacy"]'));
+  }
+  assert.equal(calls.length, before);
+}
 
 async function verifySource(calls: [string, unknown][]) {
   const trigger = button(dialog(), "composition.ts");

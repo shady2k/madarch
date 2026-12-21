@@ -1,5 +1,4 @@
 import { ObjectStatements } from "./statements.tsx";
-import { ObjectProvenance } from "./summary-card.tsx";
 import { enumLabel } from "@madarch/contract-i18n";
 import { fieldLabel, t } from "./messages.ts";
 import { type ReactNode, type ReactElement } from "react";
@@ -100,7 +99,7 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
   const { context, operation, label, title, status, canEdit, editing, onToggleEdit, children } = p;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const PageHeader = context.component<UiPageHeaderProps & { titleScale?: "project" | undefined }>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
   const actions = canEdit ? (
     <Button type="button" variant="outline" size="default" onClick={onToggleEdit}>
@@ -110,7 +109,7 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
   return (
     <PageHeader
       title={title}
-      data-title-scale={operation === "milestone.list" ? "project" : undefined}
+      titleScale={operation === "milestone.list" ? "project" : undefined}
       badge={status ? <Badge>{status}</Badge> : undefined}
       breadcrumbs={<Breadcrumb items={[{ label: t("home"), href: "#" }, { label }]} />}
       actions={
@@ -145,25 +144,30 @@ export function ObjectDetails(p: FieldsProps & { id: string; revision: number })
   );
 }
 
-export async function linkedRecord(context: UiComponentContext, id: string) {
-  const operation = matchingCollection(context, id);
-  if (!operation) return;
-  const { detail, label } = operation.collection;
-  if (!detail || !context.operations.some(({ name }) => name === detail.operation)) return;
-  const response = record(await context.invoke(detail.operation, { [detail.inputField]: id }, context.signal));
-  const entity = detail.entityField ? record(response?.[detail.entityField]) : response;
-  return entity
-    ? { href: hashHref("collection", operation.name, id), title: objectTitle(entity, detail.titleField, label) }
-    : undefined;
+function hasProvenance(entity: Readonly<Record<string, unknown>>): boolean {
+  const prov = record(entity.provenance);
+  const keys = ["source", "commit", "verifiedAt", "verified_at", "origin"];
+  return keys.some((k) => typeof entity[k] === "string" || typeof prov?.[k] === "string");
 }
 
-function matchingCollection(context: UiComponentContext, id: string) {
-  const namedId = id.startsWith("tsk-") ? id.replace(/^tsk-/, "task-") : id;
-  return context.operations
-    .flatMap(({ name, collection }) =>
-      collection && namedId.startsWith(name.replace(/\.list$/, "-")) ? [{ name, collection }] : [],
-    )
-    .sort((a, b) => b.name.length - a.name.length)[0];
+function ObjectProvenance({
+  context,
+  entity,
+}: {
+  readonly context: UiComponentContext;
+  readonly entity: Readonly<Record<string, unknown>>;
+}): ReactElement | null {
+  if (!hasProvenance(entity)) return null;
+  const ProvenanceBadge = context.component("ui.provenance-badge");
+  const provenance = { ...record(entity.provenance), ...entity };
+  return (
+    <ProvenanceBadge
+      source={provenance.source}
+      commit={provenance.commit}
+      verifiedAt={provenance.verifiedAt}
+      verified_at={provenance.verified_at}
+    />
+  );
 }
 
 export function objectTitle(
