@@ -30,7 +30,7 @@
       "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"]
     },
     "apps/madarch": {
-      "entry": ["src/main.ts!", "src/fill-worker.ts!"],
+      "entry": ["src/main.ts!"],
       "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"]
     }
   }

@@ -28,9 +28,7 @@ const FILL_ACCESS = JSON.stringify({
 function runApp(args: string[], extra: Record<string, string>, compiled = false) {
   const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
   delete env.MADARCH_PG_URL;
-  if (!("MADARCH_FILL_WORKER" in extra)) delete env.MADARCH_FILL_WORKER;
-  if (!("MADARCH_FILL_GUARD" in extra)) delete env.MADARCH_FILL_GUARD;
-  const binary = compiled ? path.resolve(".tmp/fill-worker/madarch") : process.execPath;
+  const binary = compiled ? path.resolve(".tmp/madarch") : process.execPath;
   const argv = compiled ? args : ["apps/madarch/src/main.ts", ...args];
   const res = spawnSync(binary, argv, { env, encoding: "utf8", timeout: CLI_PROCESS_TIMEOUT_MS });
   return { status: res.status, output: JSON.parse(res.stdout.trim()) as unknown };
@@ -124,21 +122,6 @@ void test("apps/madarch rejects client repository locations and commit provenanc
     const result = runApp(["invoke", "fill.run", JSON.stringify({ source })], env);
     assert.equal(result.status, 1);
   }
-});
-
-void test("CLI reports sandbox startup failure with a nonzero status", { timeout: 30_000 }, () => {
-  const env = {
-    MADARCH_GRAPH: "memory",
-    MADARCH_HOST_ACCESS: FILL_ACCESS,
-    MADARCH_FILL_WORKER: "/missing/fill-worker",
-    MADARCH_FILL_GUARD: "/missing/fill-guard",
-  };
-  const output = runApp(
-    ["invoke", "fill.run", JSON.stringify({ source: { include: ["README.md"] }, producers: ["repo"] })],
-    env,
-  );
-  const report = output.output as { value: { status: string; nodesWritten: number } };
-  assert.deepEqual([output.status, report.value.status, report.value.nodesWritten], [1, "failed", 0]);
 });
 
 void test(
