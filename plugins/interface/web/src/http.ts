@@ -1,15 +1,11 @@
 import { localeOverlay } from "./locale-overlay.ts";
-import type { uiAssets } from "./ui-assets.ts";
+import type { PrebuiltUiAssets, uiAssets } from "./ui-assets.ts";
 import type { Operations } from "@madarch/contract-operations";
 import type { PluginManifest } from "@madarch/plugin-api";
 import { importMapHash } from "./shell.ts";
 import { workspaceLoaderScript } from "./workspace-loader.ts";
 
-interface Health {
-  readonly live: boolean;
-  readonly ready: boolean;
-  readonly reason?: string;
-}
+type Health = { readonly live: boolean; readonly ready: boolean; readonly reason?: string };
 
 export interface WebHost {
   readonly health: () => Health;
@@ -20,6 +16,8 @@ export interface WebHost {
   readonly localizationEntry?: string;
   readonly localeOverlay?: string;
   readonly rootComponentId?: string;
+  readonly prebuilt?: PrebuiltUiAssets;
+  readonly collectPrebuilt?: (assets: PrebuiltUiAssets) => void;
 }
 
 export interface Assets {
@@ -171,7 +169,7 @@ async function workspaceModule(ui: ReturnType<typeof uiAssets>, host: WebHost): 
     return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
   }
   const available = await Promise.all(
-    jsItems.map(async (i) => (i.slot === "renderer" || (await ui.asset(i.url).catch(() => undefined)) ? i : undefined)),
+    jsItems.map(async (i) => (i.slot === "renderer" || (await ui.hasAsset(i.url).catch(() => false)) ? i : undefined)),
   );
   const items = available.filter((item) => item !== undefined);
   const body = workspaceLoaderScript(items, host.rootComponentId, Boolean(host.localizationEntry));

@@ -139,14 +139,16 @@ export function buildRuntimeWiring(
     worker = serve,
     ruleHost: override,
     onReceipt,
+    builtinCatalog,
   }: {
     worker?: boolean;
     ruleHost?: (binding: RuleAuthority) => Host | undefined;
     onReceipt?: Parameters<typeof createOperations>[0]["onReceipt"];
+    builtinCatalog?: Parameters<typeof buildStartWiring>[3];
   } = {},
 ) {
   const available = new Set<string>();
-  const start = buildStartWiring(host, process.env, available);
+  const start = buildStartWiring(host, process.env, available, builtinCatalog);
   if (serve) restoreWorkspace(host, start.workspace);
   const graph =
     graphMode === "none" ? EMPTY_WIRING : buildGraphWiring(host, graphMode, start.workspace.contentLanguage);

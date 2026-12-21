@@ -21,7 +21,7 @@ export interface ExternalSource {
   readonly label: string;
 }
 
-interface CatalogSnapshot {
+export interface CatalogSnapshot {
   readonly templates: readonly CatalogItem[];
   readonly plugins: readonly CatalogItem[];
 }
