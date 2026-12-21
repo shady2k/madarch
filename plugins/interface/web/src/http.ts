@@ -3,7 +3,7 @@ import type { PrebuiltUiAssets, uiAssets } from "./ui-assets.ts";
 import type { Operations } from "@madarch/contract-operations";
 import type { PluginManifest } from "@madarch/plugin-api";
 import { importMapHash } from "./shell.ts";
-import { workspaceLoaderScript } from "./workspace-loader.ts";
+import { createUiEventsResponse, workspaceLoaderScript } from "./workspace-loader.ts";
 
 type Health = { readonly live: boolean; readonly ready: boolean; readonly reason?: string };
 
@@ -18,6 +18,7 @@ export interface WebHost {
   readonly rootComponentId?: string;
   readonly prebuilt?: PrebuiltUiAssets;
   readonly collectPrebuilt?: (assets: PrebuiltUiAssets) => void;
+  readonly uiWatchIntervalMs?: number;
 }
 
 export interface Assets {
@@ -85,11 +86,12 @@ export function handler(
     }
     if (url.pathname === "/api/operations/invoke" && request.method === "POST") return invoke(request, url, ops);
     if (request.method !== "GET") return error("Method not allowed", 405);
-    return read(url, host, ops, files, ui);
+    return read(request, url, host, ops, files, ui);
   };
 }
 
 function read(
+  request: Request,
   url: URL,
   host: WebHost,
   ops: Operations,
@@ -97,10 +99,11 @@ function read(
   ui: ReturnType<typeof uiAssets>,
 ): Response | Promise<Response> {
   if (url.pathname === "/web.css") return themeAsset(ui);
-  if (url.pathname.startsWith("/ui/")) return uiAsset(ui, url.pathname);
+  if (url.pathname.startsWith("/ui/")) return uiAsset(ui, `${url.pathname}${url.search}`);
   if (url.pathname === "/workspace.js") return workspaceModule(ui, host);
   if (url.pathname === "/api/locales") return localeOverlay(host.localeOverlay, headers);
   if (url.pathname === "/api/ui") return uiList(ui);
+  if (url.pathname === "/api/ui/events") return createUiEventsResponse(request, ui, headers);
   return readStatic(url, host, ops, files);
 }
 
@@ -160,18 +163,14 @@ async function uiAsset(ui: ReturnType<typeof uiAssets>, path: string): Promise<R
 }
 
 async function workspaceModule(ui: ReturnType<typeof uiAssets>, host: WebHost): Promise<Response> {
-  let jsItems: ReturnType<typeof ui.list>;
+  let items: ReturnType<typeof ui.list>;
   try {
-    jsItems = ui.list().filter((item) => item.slot !== "theme");
+    items = await ui.workspaceItems();
   } catch (err: unknown) {
     const diagnostic = err instanceof Error ? err.message : "UI registry error";
     const body = `import { boot } from "/web.js";\nboot([], null, ${JSON.stringify(diagnostic)});\n`;
     return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
   }
-  const available = await Promise.all(
-    jsItems.map(async (i) => (i.slot === "renderer" || (await ui.hasAsset(i.url).catch(() => false)) ? i : undefined)),
-  );
-  const items = available.filter((item) => item !== undefined);
   const body = workspaceLoaderScript(items, host.rootComponentId, Boolean(host.localizationEntry));
   return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
 }
