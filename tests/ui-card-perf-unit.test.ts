@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
-import { describe as describeOps } from "../plugins/interface/web/src/operations-client.ts";
+import { createDescriptorsLoader } from "../plugins/interface/web/src/operations-client.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
@@ -100,7 +100,7 @@ async function withLocale(lang: "en" | "ru", run: () => Promise<void> | void): P
   }
 }
 
-void test("operations-client describe(): shares in-flight, retries after error, and forces on reload", async () => {
+void test("operations-client loader: shares in-flight, retries after error, forces on reload, and isolates instances", async () => {
   const originalFetch = globalThis.fetch;
   let [calls, shouldFail] = [0, true];
   let releaseFirst!: () => void;
@@ -114,6 +114,7 @@ void test("operations-client describe(): shares in-flight, retries after error, 
     return new Response(JSON.stringify([{ name: `op.${String(calls)}`, description: "d" }]), { status: 200 });
   }) as unknown as typeof fetch;
   try {
+    const describeOps = createDescriptorsLoader();
     await assert.rejects(() => describeOps({ force: true }), /500/);
     shouldFail = false;
     const [p1, p2] = [describeOps(), describeOps()];
@@ -121,6 +122,8 @@ void test("operations-client describe(): shares in-flight, retries after error, 
     const [r1, r2] = await Promise.all([p1, p2]);
     assert.deepEqual([calls, r1, await describeOps()], [2, r2, r1]);
     assert.deepEqual([(await describeOps({ force: true }))[0]?.name, calls], ["op.3", 3]);
+    const isolated = createDescriptorsLoader();
+    assert.deepEqual([(await isolated())[0]?.name, calls], ["op.4", 4]);
   } finally {
     globalThis.fetch = originalFetch;
   }

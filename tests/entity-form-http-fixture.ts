@@ -14,6 +14,7 @@ import { ObjectEditForm } from "../plugins/view/object-page/src/edit-form.tsx";
 import { AddRelationForm } from "../plugins/view/object-page/src/relation-add-form.tsx";
 import { RelationsEditor } from "../plugins/view/object-page/src/relations-editor.tsx";
 import { parseEditSchema } from "../plugins/view/object-page/src/schema-edit.ts";
+import RelationsView from "../plugins/view/relations/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -41,6 +42,7 @@ const widgets = {
   "ui.field-label": Form,
   "ui.form": Form,
   "ui.input": TestInput,
+  "view.relations": RelationsView,
 };
 
 export type Action = keyof typeof forms;

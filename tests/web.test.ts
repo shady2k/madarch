@@ -2,7 +2,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createWebFixture, sample } from "./web-fixture.ts";
 import type { UiContribution } from "../packages/contracts/ui/src/index.ts";
-import { describe as describeOperations } from "../plugins/interface/web/src/operations-client.ts";
+import { createDescriptorsLoader } from "../plugins/interface/web/src/operations-client.ts";
 import { spyOn } from "bun:test";
 
 const port = 17826;
@@ -86,7 +86,7 @@ void test("loads all available operation descriptors in one request", async () =
   );
   try {
     const readsBefore = availabilityReads;
-    assert.deepEqual(await describeOperations(), expected);
+    assert.deepEqual(await createDescriptorsLoader()(), expected);
     assert.equal(fetchSpy.mock.calls.length, 1);
     assert.equal(availabilityReads - readsBefore, 1);
   } finally {

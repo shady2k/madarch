@@ -17,15 +17,18 @@ export async function invoke(operation: string, input: unknown, signal: AbortSig
   return response.value;
 }
 
-let cachedDescriptors: Promise<OperationDescriptor[]> | null = null;
+type DescribeOptions = { readonly force?: boolean };
 
-export function describe(options?: { readonly force?: boolean }): Promise<OperationDescriptor[]> {
-  if (options?.force || !cachedDescriptors) {
-    const request = json<OperationDescriptor[]>("/api/operations?include=descriptors").catch((err: unknown) => {
-      if (cachedDescriptors === request) cachedDescriptors = null;
-      throw err;
-    });
-    cachedDescriptors = request;
-  }
-  return cachedDescriptors;
+export function createDescriptorsLoader(): (options?: DescribeOptions) => Promise<OperationDescriptor[]> {
+  let cachedDescriptors: Promise<OperationDescriptor[]> | null = null;
+  return (options) => {
+    if (options?.force || !cachedDescriptors) {
+      const request = json<OperationDescriptor[]>("/api/operations?include=descriptors").catch((err: unknown) => {
+        if (cachedDescriptors === request) cachedDescriptors = null;
+        throw err;
+      });
+      cachedDescriptors = request;
+    }
+    return cachedDescriptors;
+  };
 }
