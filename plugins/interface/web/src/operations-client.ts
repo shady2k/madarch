@@ -16,9 +16,6 @@ export async function invoke(operation: string, input: unknown, signal: AbortSig
   return response.value;
 }
 
-export async function describe(): Promise<OperationDescriptor[]> {
-  const names = await json<string[]>("/api/operations");
-  return Promise.all(
-    names.map((name) => json<OperationDescriptor>(`/api/operations/describe?name=${encodeURIComponent(name)}`)),
-  );
+export function describe(): Promise<OperationDescriptor[]> {
+  return json<OperationDescriptor[]>("/api/operations?include=descriptors");
 }

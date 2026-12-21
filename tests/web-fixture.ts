@@ -83,7 +83,7 @@ function fixtureWebHost(
   return { health, plugins: () => [samplePlugin([]).manifest], port, ...(localeOverlay ? { localeOverlay } : {}) };
 }
 
-export function createWebFixture(port: number, renderer = true, localeOverlay?: string) {
+export function createWebFixture(port: number, renderer = true, localeOverlay?: string, onAvailabilityRead = () => {}) {
   const contributions = [
     [sidebarUi, createSidebar()],
     [collectionUi, createCollection()],
@@ -107,7 +107,7 @@ export function createWebFixture(port: number, renderer = true, localeOverlay?: 
   function compose(enabled: boolean) {
     const contents = enabled ? sample.operations : sample.operations.filter(({ name }) => name !== "sample.list");
     return createKernel({
-      plugins: [samplePlugin(contents), sampleOperations(), ...contributions.map(([, plugin]) => plugin), web],
+      plugins: [samplePlugin(contents), sampleOperations(onAvailabilityRead), ...contributions.map(([, p]) => p), web],
       grants,
     });
   }
@@ -123,8 +123,12 @@ export function createWebFixture(port: number, renderer = true, localeOverlay?: 
   };
 }
 
-function sampleOperations(): Plugin {
+function sampleOperations(onAvailabilityRead: () => void): Plugin {
   return createOperations({
+    providerAvailability: () => {
+      onAvailabilityRead();
+      return () => true;
+    },
     host: {
       current: () => ({
         principal: { id: "reader" },

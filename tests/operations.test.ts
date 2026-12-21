@@ -105,11 +105,12 @@ void test("empty registry is ready without graph or db and exposes only client A
   await kernel.start();
   assert.deepEqual(kernel.health(), { live: true, ready: true });
   await kernel.use(operations, async (ops) => {
-    assert.deepEqual(Object.keys(ops).sort(), ["describe", "invoke", "list"]);
+    assert.deepEqual(Object.keys(ops).sort(), ["describe", "describeAll", "invoke", "list"]);
     assert.throws(() => {
       (ops as { extra?: unknown }).extra = 1;
     }, TypeError);
     assert.deepEqual(ops.list(), []);
+    assert.deepEqual(ops.describeAll?.(), []);
     assert.equal(ops.describe("graph.read"), undefined);
     await assert.rejects(ops.invoke("graph.read", {}));
     await assert.rejects(ops.invoke("graph", {}));

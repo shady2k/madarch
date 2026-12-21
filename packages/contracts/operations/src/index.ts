@@ -59,6 +59,7 @@ export interface OperationProvider {
 }
 export interface Operations {
   list(): readonly string[];
+  describeAll?(): readonly OperationDescriptor[];
   describe(name: string): OperationDescriptor | undefined;
   invoke(name: string, input: unknown, signal?: AbortSignal): Promise<unknown>;
 }
