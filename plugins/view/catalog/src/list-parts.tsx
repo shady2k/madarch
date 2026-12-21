@@ -60,7 +60,7 @@ export function SectionEntries({
 }
 
 const AREA_BTN =
-  "grid min-h-[52px] w-full grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-none px-1 py-2 text-left";
+  "grid min-h-[52px] w-full grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-none px-0.5 py-2.5 text-left min-[1180px]:px-1.5 min-[1180px]:py-2";
 const HINT_CLS =
   "col-start-2 col-end-4 truncate text-[var(--fs-small)] font-normal text-secondary max-[1179px]:whitespace-normal max-[1179px]:[overflow-wrap:anywhere]";
 

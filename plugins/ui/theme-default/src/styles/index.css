@@ -34,6 +34,8 @@
   --color-muted: var(--text-muted);
   --color-line: var(--border);
   --color-pill: var(--code-bg);
+  --color-action-bg: var(--action-bg);
+  --color-action-ink: var(--action-ink);
   /* Font sizes: the scale tokens. */
   --text-body: var(--fs-body);
   --text-title: var(--fs-h1);
@@ -1202,27 +1204,30 @@ main hr {
 }
 
 /* The mockup's links: ink on a thin, offset, muted rule — a quiet underline,
- * not a full-colour one. */
-main a {
-  color: var(--link);
-  text-decoration: none;
-  border-block-end: 1px solid var(--link-underline);
-  transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    border-radius 140ms ease;
-}
+ * not a full-colour one. Placed in @layer base so Tailwind utilities on action
+ * link buttons (e.g. text-[var(--action-ink)], border-transparent) win. */
+@layer base {
+  main a {
+    color: var(--link);
+    text-decoration: none;
+    border-block-end: 1px solid var(--link-underline);
+    transition:
+      background-color 140ms ease,
+      color 140ms ease,
+      border-radius 140ms ease;
+  }
 
-main a:hover {
-  border-radius: var(--radius-row);
-  background: var(--surface-hover);
-}
+  main a:hover {
+    border-radius: var(--radius-row);
+    background: var(--surface-hover);
+  }
 
-aside.sidebar a,
-main .ui-home-view a,
-main .ui-table a {
-  border-block-end: 0;
-  text-decoration: none;
+  aside.sidebar a,
+  main .ui-home-view a,
+  main .ui-table a {
+    border-block-end: 0;
+    text-decoration: none;
+  }
 }
 
 /* Small text (nav, metadata, footnotes) rides one step under the body:

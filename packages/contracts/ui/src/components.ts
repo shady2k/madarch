@@ -34,6 +34,9 @@ export interface UiButtonProps extends UiHtmlProps {
   readonly variant?: UiButtonVariant;
   readonly size?: UiButtonSize;
   readonly type?: "button" | "submit" | "reset";
+  readonly href?: string;
+  readonly target?: string;
+  readonly rel?: string;
   readonly disabled?: boolean;
   readonly disabledReason?: string;
   readonly fit?: boolean;

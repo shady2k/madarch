@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import {
   hashHref,
+  type UiButtonProps,
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiReactComponentProps,
@@ -11,8 +12,6 @@ import type { CatalogEntry } from "./model.ts";
 import { AreaMenu, CatalogDetail } from "./parts.tsx";
 import { useCatalogData, useCatalogState, type CatalogState } from "./state.ts";
 
-const SETTINGS_LINK =
-  "inline-flex h-[var(--control-compact)] shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-strong)] px-2.5 text-[var(--fs-small)] font-medium text-ink no-underline hover:bg-[var(--surface-hover)]";
 const WIDE_GRID = "grid grid-cols-1 items-start gap-6 min-[901px]:grid-cols-[minmax(0,1.55fr)_minmax(340px,1fr)]";
 const SINGLE_GRID = "grid grid-cols-1 items-start gap-6";
 
@@ -85,7 +84,9 @@ function CatalogBody({
   const listCls = state.detailOpen ? "min-w-0 max-[900px]:hidden" : "min-w-0";
   return (
     <div className="cat-root min-w-0 text-[var(--fs-body)] text-ink">
-      <CatalogToolbar context={context} state={state} total={entries.length} />
+      <div className={listCls}>
+        <CatalogToolbar context={context} state={state} total={entries.length} />
+      </div>
       <div className={state.selected ? WIDE_GRID : SINGLE_GRID}>
         <div className={listCls}>
           <div className="grid grid-cols-1 items-start gap-[22px] min-[1180px]:grid-cols-[175px_minmax(0,1fr)]">
@@ -109,13 +110,14 @@ function CatalogBody({
 }
 
 export default function CatalogView({ context }: UiReactComponentProps): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Skeleton = context.component("ui.skeleton");
   const entries = useCatalogData(context);
   const actions = (
-    <a href={hashHref("settings")} className={SETTINGS_LINK}>
+    <Button href={hashHref("settings")} variant="outline" size="sm" className="shrink-0 px-2.5 font-medium">
       {t("settings")}
-    </a>
+    </Button>
   );
   return (
     <article className="cat-page min-w-0">

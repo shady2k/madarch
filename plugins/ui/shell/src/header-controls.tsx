@@ -66,7 +66,7 @@ function FillAction({ context }: { readonly context: UiComponentContext }): Reac
   return (
     <a
       href="#runs"
-      className="inline-flex h-7 items-center gap-1 rounded px-2 bg-[var(--action-bg)] text-[var(--action-ink)] no-underline"
+      className="inline-flex h-7 items-center gap-1 rounded px-2 bg-action-bg text-action-ink no-underline"
       aria-label={t("fill-action")}
     >
       <Icon name="play" size={14} />

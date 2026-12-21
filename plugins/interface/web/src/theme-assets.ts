@@ -5,7 +5,7 @@ import type { UiModule } from "@madarch/contract-ui";
 type ThemeModule = Extract<UiModule, { readonly slot: "theme" }>;
 
 const FALLBACK_CSS = `:root { color-scheme: light dark; }\nbody { margin: 0; font-family: system-ui, sans-serif; }\n`;
-const CLASS_TOKEN_RE = /[A-Za-z0-9_:/[\]().%!-]+/g;
+const CLASS_TOKEN_RE = /[A-Za-z0-9_:/[\](),.%!-]+/g;
 const ASSET_NAME_RE = /^[A-Za-z0-9._-]+\.woff2$/;
 
 function isBalanced(token: string, open: string, close: string): boolean {
@@ -27,7 +27,8 @@ function isValidCandidate(token: string): boolean {
 function collectCandidates(sources: readonly string[]): string[] {
   const tokens = new Set<string>();
   for (const source of sources) {
-    for (const [token] of source.matchAll(CLASS_TOKEN_RE)) {
+    for (const [raw] of source.matchAll(CLASS_TOKEN_RE)) {
+      const token = raw.replace(/^,+|,+$/g, "");
       if (token && isValidCandidate(token)) tokens.add(token);
     }
   }
