@@ -34,5 +34,13 @@
   "field-updated_at": "Обновлено",
   "field-term": "Термин",
   "field-statement": "Формулировка",
-  "field-releaseVersion": "Версия релиза"
+  "field-releaseVersion": "Версия релиза",
+  "field-tags": "Теги",
+  "field-assignee": "Исполнитель",
+  "field-tracker": "Трекер",
+  "field-externalKey": "Внешний ключ",
+  "field-identifier": "Идентификатор",
+  "field-entityType": "Тип сущности",
+  "field-due_date": "Срок",
+  "field-updatedBy": "Обновил"
 }

@@ -30,7 +30,7 @@ function useWorkspaceOperations(reloadTick: number) {
   }>(() => ({ operations: [], loaded: false, signal: new AbortController().signal }));
   useEffect(() => {
     const controller = new AbortController();
-    void describe()
+    void describe({ force: reloadTick > 0 })
       .then((operations) => {
         if (!controller.signal.aborted) setState({ operations, loaded: true, signal: controller.signal });
       })

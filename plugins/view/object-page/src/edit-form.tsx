@@ -1,4 +1,4 @@
-import { t } from "./messages.ts";
+import { fieldLabel, t } from "./messages.ts";
 import { useRef, useState, type ReactElement } from "react";
 import {
   type UiAlertProps,
@@ -54,7 +54,7 @@ function EditFormBody({
       <div className="flex flex-col gap-3">
         {fields.map((field) => (
           <FieldLabel key={field.name} stacked small emphasis>
-            {field.name}
+            {fieldLabel(field.name) ?? field.name}
             <EditControl
               context={context}
               prefix={prefix}

@@ -227,9 +227,9 @@ void test("Doop detail sheet: relations, 15+ ordered fields, no render replaceSt
     const drawer = [...document.body.querySelectorAll(".sheet-drawer")].at(-1);
     assert.ok(drawer && getCalls === 1);
     assert.equal((history.state as { collectionScroll?: number } | null)?.collectionScroll, undefined);
-    assert.match(drawer.textContent, /Исходящие связи.*part_of.*Входящие связи.*blocks/);
-    const terms = [...drawer.querySelectorAll("dt")].map((el) => el.textContent.trim());
-    assert.deepEqual([terms.length, terms.slice(0, 3), terms.at(-1)], [20, ["title", "status", "priority"], "zField"]);
+    assert.match(drawer.textContent, /Исходящие связи.*Часть.*M1 Release.*Входящие связи.*Блокирует/);
+    const dt = [...drawer.querySelectorAll("dt")].map((el) => el.textContent.trim());
+    assert.deepEqual([dt.length, dt.slice(0, 3), dt.at(-1)], [20, ["Название", "Статус", "Приоритет"], "zField"]);
     await clickByText(drawer, "a", "Открыть полностью");
     await mountView(root, hashHref("collection", "task.list", "t-1"), ObjectPageView, {
       ...taskCtx,

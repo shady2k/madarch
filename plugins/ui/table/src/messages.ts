@@ -31,10 +31,21 @@ const COLUMN_LABELS = new Map<string, () => string>([
   ["value", () => t("field-value")],
   ["source", () => t("field-source")],
   ["created_at", () => t("field-created_at")],
+  ["createdAt", () => t("field-created_at")],
   ["updated_at", () => t("field-updated_at")],
+  ["updatedAt", () => t("field-updated_at")],
+  ["updatedBy", () => t("field-updatedBy")],
+  ["updated_by", () => t("field-updatedBy")],
   ["term", () => t("field-term")],
   ["statement", () => t("field-statement")],
   ["releaseVersion", () => t("field-releaseVersion")],
+  ["tags", () => t("field-tags")],
+  ["assignee", () => t("field-assignee")],
+  ["tracker", () => t("field-tracker")],
+  ["externalKey", () => t("field-externalKey")],
+  ["identifier", () => t("field-identifier")],
+  ["entityType", () => t("field-entityType")],
+  ["due_date", () => t("field-due_date")],
 ]);
 
 export function columnLabel(column: string): string | undefined {

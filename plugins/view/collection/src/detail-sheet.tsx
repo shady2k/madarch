@@ -4,12 +4,13 @@ import { hashHref, text, type UiBadgeProps, type UiComponentContext, type UiShee
 import {
   extractLoadedDetail,
   orderedFieldItems,
+  parseTags,
   recordId,
   recordTitle,
   stashPrefetchedObject,
-  type DetailRelation,
   type LoadedDetail,
 } from "./detail-data.ts";
+import { RelationList, useSheetLinks } from "./detail-relations.tsx";
 import { t } from "./messages.ts";
 import { recordHref } from "./record-navigation.ts";
 import type { ResolvedCollection } from "./use-collection.ts";
@@ -49,36 +50,6 @@ function useDetailRecord(
   return selection ? { entity: selection.row, outgoing: [], incoming: [] } : null;
 }
 
-function RelationList({
-  context,
-  title,
-  items,
-}: {
-  readonly context: UiComponentContext;
-  readonly title: string;
-  readonly items: readonly DetailRelation[];
-}): ReactElement | null {
-  if (!items.length) return null;
-  const Card = context.component("ui.card");
-  const Badge = context.component<UiBadgeProps>("ui.badge");
-  return (
-    <Card
-      title={title}
-      content={
-        <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-small">
-          {items.map((edge) => (
-            <li key={edge.id} className="flex flex-wrap items-center gap-2">
-              <Badge>{edge.relationType}</Badge>
-              <span className="break-all text-ink">{edge.targetId}</span>
-              {edge.note ? <span className="text-muted">{`— ${edge.note}`}</span> : null}
-            </li>
-          ))}
-        </ul>
-      }
-    />
-  );
-}
-
 function isModifiedClick(event: MouseEvent<HTMLAnchorElement>): boolean {
   return (
     event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
@@ -109,6 +80,27 @@ function OpenFullLink({
   );
 }
 
+function buildSheetItems(context: UiComponentContext, target: ResolvedCollection, entity: Record<string, unknown>) {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return orderedFieldItems(target, entity).map((item) => {
+    const tags = item.id === "tags" ? parseTags(item.raw) : undefined;
+    if (!tags?.length) return { id: item.id, label: item.label, value: item.value };
+    return {
+      id: item.id,
+      label: item.label,
+      value: (
+        <div className="flex flex-wrap gap-1">
+          {tags.map((tag) => (
+            <Badge key={tag} variant="outline">
+              {tag}
+            </Badge>
+          ))}
+        </div>
+      ),
+    };
+  });
+}
+
 function DetailSheetBody({
   context,
   target,
@@ -122,6 +114,7 @@ function DetailSheetBody({
 }): ReactElement {
   const DefinitionList = context.component("ui.definition-list");
   const Badge = context.component<UiBadgeProps>("ui.badge");
+  const links = useSheetLinks(context, detail);
   const id = recordId(target, selection.row);
   const selectedText =
     typeof selection.value === "string"
@@ -140,9 +133,9 @@ function DetailSheetBody({
           {...(detail.response ? { response: detail.response } : {})}
         />
       </div>
-      <DefinitionList items={orderedFieldItems(target, detail.entity)} />
-      <RelationList context={context} title={t("outgoing-relations")} items={detail.outgoing} />
-      <RelationList context={context} title={t("incoming-relations")} items={detail.incoming} />
+      <DefinitionList items={buildSheetItems(context, target, detail.entity)} />
+      <RelationList context={context} title={t("outgoing-relations")} items={detail.outgoing} links={links} />
+      <RelationList context={context} title={t("incoming-relations")} items={detail.incoming} links={links} />
     </div>
   );
 }

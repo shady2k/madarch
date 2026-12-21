@@ -1,5 +1,5 @@
-import { relatedLinks, type RelatedLinks } from "./summary-card.tsx";
-import { t } from "./messages.ts";
+import { relatedLinks, type RelatedLinks } from "./related-links.ts";
+import { relationLabel, t } from "./messages.ts";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import { AddRelationForm } from "./relation-add-form.tsx";
@@ -42,7 +42,7 @@ function EdgeItem({
   return (
     <li>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge>{edge.relationType}</Badge>
+        <Badge>{relationLabel(edge.relationType)}</Badge>
         <RelatedRecord link={links.get(edge[side])} id={edge[side]} />
         {edge.note ? <span className="text-muted">{`— ${edge.note}`}</span> : null}
         {canUnlink ? (

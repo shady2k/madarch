@@ -1,6 +1,6 @@
 import { ObjectStatements } from "./statements.tsx";
-import { enumLabel } from "@madarch/contract-i18n";
 import { fieldLabel, t } from "./messages.ts";
+import { classifyEntityFields, SystemMetadataStrip, TagBadges } from "./field-format.tsx";
 import { type ReactNode, type ReactElement } from "react";
 import {
   hashHref,
@@ -47,30 +47,15 @@ function FormattedFields({
   );
 }
 
-function classifyFields(p: FieldsProps) {
-  const { entity, skip, metadata, owner } = p;
-  const readable = Object.entries(entity).filter(([name]) => !skip.includes(name));
-  const formatted: { name: string; format: string; source: string }[] = [];
-  const items: { id: string; label: string; value: string }[] = [];
-  const technical: Record<string, unknown> = {};
-  for (const [name, value] of readable) {
-    const format = metadata.fields?.[name];
-    const label = fieldLabel(name);
-    if (format && typeof value === "string") formatted.push({ name, format, source: value });
-    else if (label && typeof value === "string")
-      items.push({ id: name, label, value: enumLabel(owner, metadata.locales, value) });
-    else technical[name] = value;
-  }
-  return { items, formatted, technical };
-}
-
 function ObjectFields(p: FieldsProps): ReactElement {
   const { context } = p;
   const Disclosure = context.component("ui.disclosure");
   const DefinitionList = context.component("ui.definition-list");
-  const { items, formatted, technical } = classifyFields(p);
+  const { items, system, tags, formatted, technical } = classifyEntityFields(p);
   return (
     <div className="flex flex-col gap-3">
+      <SystemMetadataStrip items={system} />
+      <TagBadges context={context} tags={tags} />
       {items.length ? <DefinitionList items={items} /> : null}
       <FormattedFields context={context} fields={formatted} />
       {Object.keys(technical).length ? (

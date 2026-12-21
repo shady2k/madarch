@@ -22,10 +22,64 @@ const FIELD_LABELS = new Map<string, () => string>([
   ["goal", () => t("field-goal")],
   ["preconditions", () => t("field-preconditions")],
   ["postconditions", () => t("field-postconditions")],
+  ["tags", () => t("field-tags")],
+  ["id", () => t("field-id")],
+  ["entityType", () => t("field-entityType")],
+  ["version", () => t("field-version")],
+  ["createdAt", () => t("field-createdAt")],
+  ["created_at", () => t("field-createdAt")],
+  ["updatedAt", () => t("field-updatedAt")],
+  ["updated_at", () => t("field-updatedAt")],
+  ["updatedBy", () => t("field-updatedBy")],
+  ["updated_by", () => t("field-updatedBy")],
+  ["assignee", () => t("field-assignee")],
+  ["tracker", () => t("field-tracker")],
+  ["externalKey", () => t("field-externalKey")],
+  ["date", () => t("field-date")],
+  ["target_date", () => t("field-target_date")],
+  ["due_date", () => t("field-due_date")],
+  ["identifier", () => t("field-identifier")],
+  ["componentKind", () => t("field-componentKind")],
+  ["path", () => t("field-path")],
+  ["format", () => t("field-format")],
+  ["owner", () => t("field-owner")],
+  ["severity", () => t("field-severity")],
+  ["category", () => t("field-category")],
+  ["term", () => t("field-term")],
+  ["releaseVersion", () => t("field-releaseVersion")],
+]);
+
+const RELATION_LABELS = new Map<string, () => string>([
+  ["partOf", () => t("rel-partOf")],
+  ["part_of", () => t("rel-partOf")],
+  ["implements", () => t("rel-implements")],
+  ["dependsOn", () => t("rel-dependsOn")],
+  ["depends_on", () => t("rel-dependsOn")],
+  ["blocks", () => t("rel-blocks")],
+  ["relatesTo", () => t("rel-relatesTo")],
+  ["relates_to", () => t("rel-relatesTo")],
+  ["satisfies", () => t("rel-satisfies")],
+  ["verifies", () => t("rel-verifies")],
+  ["documents", () => t("rel-documents")],
+  ["owns", () => t("rel-owns")],
+  ["contains", () => t("rel-contains")],
+  ["calls", () => t("rel-calls")],
+  ["references", () => t("rel-references")],
+  ["supersedes", () => t("rel-supersedes")],
+  ["addresses", () => t("rel-addresses")],
+  ["belongsTo", () => t("rel-belongsTo")],
+  ["belongs_to", () => t("rel-belongsTo")],
+  ["uses", () => t("rel-uses")],
+  ["produces", () => t("rel-produces")],
+  ["consumes", () => t("rel-consumes")],
 ]);
 
 export function fieldLabel(name: string): string | undefined {
   return FIELD_LABELS.get(name)?.();
+}
+
+export function relationLabel(type: string): string {
+  return RELATION_LABELS.get(type)?.() ?? type;
 }
 
 export const recordTabs = () => [

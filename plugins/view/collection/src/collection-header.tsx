@@ -6,7 +6,7 @@ import {
   type UiPageHeaderProps,
 } from "@madarch/contract-ui";
 import type { ReactElement } from "react";
-import { t } from "./messages.ts";
+import { commonFieldLabel, t } from "./messages.ts";
 import type { ResolvedCollection } from "./use-collection.ts";
 
 function EntityTypeSwitcher({
@@ -93,7 +93,11 @@ export function CollectionAboutType({
   const items = [
     { id: "description", label: t("description-label"), value: description },
     { id: "space", label: t("space-label"), value: target.metadata.space },
-    { id: "columns", label: t("columns-label"), value: target.metadata.columns.join(", ") },
+    {
+      id: "columns",
+      label: t("columns-label"),
+      value: target.metadata.columns.map((col) => commonFieldLabel(col) ?? col).join(", "),
+    },
   ];
   return <Card title={t("about-tab")} content={<DefinitionList items={items} />} />;
 }

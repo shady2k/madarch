@@ -1,4 +1,4 @@
-import { t } from "./messages.ts";
+import { relationLabel, t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import {
   type UiAlertProps,
@@ -70,7 +70,7 @@ function DirectionControls({
     ...(schema.relationsOut.length ? [{ value: "out", label: t("outgoing") }] : []),
     ...(schema.relationsIn.length ? [{ value: "in", label: t("incoming") }] : []),
   ];
-  const relOpts = relTypes.map((r) => ({ value: r, label: r }));
+  const relOpts = relTypes.map((r) => ({ value: r, label: relationLabel(r) }));
   return (
     <div className="flex min-w-0 w-full max-w-full flex-wrap items-center gap-2">
       <ChoiceMenu
