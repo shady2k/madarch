@@ -25,6 +25,9 @@
         "madarch": "./src/main.ts",
       },
       "dependencies": {
+        "@madarch/contract-automation": "workspace:*",
+        "@madarch/plugin-automation-operations": "workspace:*",
+        "@madarch/plugin-automation-storage": "workspace:*",
         "@madarch/contract-ai": "workspace:*",
         "@madarch/contract-fill": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
@@ -530,6 +533,15 @@
       "dependencies": {
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-queue": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+        "cron-parser": "5.10.2",
+      },
+    },
+    "plugins/platform/automation-operations": {
+      "name": "@madarch/plugin-automation-operations",
+      "dependencies": {
+        "@madarch/contract-automation": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "cron-parser": "5.10.2",
       },
@@ -1284,6 +1296,10 @@
     "@madarch/plugin-document": ["@madarch/plugin-document@workspace:plugins/entity/document"],
 
     "@madarch/plugin-environment": ["@madarch/plugin-environment@workspace:plugins/entity/environment"],
+
+    "@madarch/plugin-automation-operations": ["@madarch/plugin-automation-operations@workspace:plugins/platform/automation-operations"],
+
+    "@madarch/plugin-automation-storage": ["@madarch/plugin-automation-storage@workspace:plugins/storage/automation"],
 
     "@madarch/plugin-events": ["@madarch/plugin-events@workspace:plugins/platform/events"],
 

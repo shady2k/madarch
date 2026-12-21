@@ -35,10 +35,10 @@ export const queuePluginSpecs = (API: string, CS: string, CO: string, TO: { type
       `${API},${CQ},${CO}`,
       { "cron-parser": "5.10.2" },
     ],
-    ...automationStorageSpecs(API, CS, TO),
+    ...automationStorageSpecs(API, CS, CO, TO),
   ] as const;
 
-const automationStorageSpecs = (API: string, CS: string, TO: { typeOnlyInternal: boolean }) =>
+const automationStorageSpecs = (API: string, CS: string, CO: string, TO: { typeOnlyInternal: boolean }) =>
   [
     [
       "packages/contracts/automation",
@@ -47,6 +47,13 @@ const automationStorageSpecs = (API: string, CS: string, TO: { typeOnlyInternal:
       API,
       {},
       TO,
+    ],
+    [
+      "plugins/platform/automation-operations",
+      "@madarch/plugin-automation-operations",
+      "automationOperations,createAutomationOperations",
+      `${API},${CO},packages/contracts/automation`,
+      { "cron-parser": "5.10.2" },
     ],
     [
       "plugins/storage/automation",

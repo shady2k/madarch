@@ -1,0 +1,115 @@
+import { automationStore, type AutomationRule, type AutomationStore } from "@madarch/contract-automation";
+import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import type { Plugin, ServiceToken } from "@madarch/plugin-api";
+import { parseEmpty, parseId, parseRevision, parseRule, parseUpdate } from "./rule-input.ts";
+
+export const automationOperations: ServiceToken<OperationProvider> = {
+  name: "operations.provider.automation",
+  version: "1.0.0",
+};
+
+type ResolvePermissions = (context: OperationContext) => readonly string[];
+
+function operation<T>(
+  name: string,
+  description: string,
+  mode: "read" | "write",
+  parse: (input: unknown) => T,
+  handler: (value: T, context: OperationContext) => Promise<unknown>,
+): OperationSpec {
+  return {
+    name,
+    description,
+    mode,
+    permission: `automation.${mode}`,
+    inputSchema: { parse },
+    handler: (input, context) => handler(input as T, context),
+  };
+}
+
+function reads(store: AutomationStore): readonly OperationSpec[] {
+  return [
+    operation("automation.rule.list", "List automation rules", "read", parseEmpty, async (_, ctx) => ({
+      items: await store.listRules(ctx.workspaceId, ctx.signal),
+    })),
+    operation("automation.rule.get", "Read an automation rule", "read", parseId, async ({ id }, ctx) => ({
+      rule: (await store.getRule(ctx.workspaceId, id, ctx.signal)) ?? null,
+    })),
+    operation("automation.run.list", "List automation runs", "read", parseEmpty, async (_, ctx) => ({
+      items: await store.listRuns(ctx.workspaceId, ctx.signal),
+    })),
+    operation("automation.run.get", "Read an automation run and its progress", "read", parseId, async ({ id }, ctx) => {
+      const run = await store.getRun(ctx.workspaceId, id, ctx.signal);
+      return run ? { run, progress: await store.listProgress(ctx.workspaceId, id, ctx.signal) } : { run: null };
+    }),
+  ];
+}
+
+async function ownedRule(store: AutomationStore, id: string, ctx: OperationContext): Promise<AutomationRule> {
+  const rule = await store.getRule(ctx.workspaceId, id, ctx.signal);
+  if (rule?.principalId !== ctx.principal.id) throw new Error("Automation rule not found");
+  return rule;
+}
+
+async function save(store: AutomationStore, rule: AutomationRule, expected: string | null, signal: AbortSignal) {
+  if (!(await store.saveRule(rule, expected, signal))) throw new Error("Automation rule changed");
+  return { outcome: "committed" as const, value: rule };
+}
+
+function updateRule(store: AutomationStore, resolvePermissions: ResolvePermissions): OperationSpec {
+  return operation("automation.rule.update", "Update an automation rule", "write", parseUpdate, async (input, ctx) => {
+    const { id, revision, ...patch } = input;
+    const current = await ownedRule(store, id, ctx);
+    const live = new Set(resolvePermissions(ctx));
+    const permissions = current.permissions.filter((permission) => live.has(permission));
+    return save(store, { ...current, ...patch, permissions, revision: crypto.randomUUID() }, revision, ctx.signal);
+  });
+}
+
+function writes(store: AutomationStore, resolvePermissions: ResolvePermissions): readonly OperationSpec[] {
+  return [
+    operation("automation.rule.create", "Create an automation rule", "write", parseRule, (input, ctx) =>
+      save(
+        store,
+        {
+          ...input,
+          workspaceId: ctx.workspaceId,
+          principalId: ctx.principal.id,
+          ruleId: crypto.randomUUID(),
+          revision: crypto.randomUUID(),
+          permissions: resolvePermissions(ctx),
+        },
+        null,
+        ctx.signal,
+      ),
+    ),
+    updateRule(store, resolvePermissions),
+    operation(
+      "automation.rule.delete",
+      "Delete an automation rule",
+      "write",
+      parseRevision,
+      async ({ id, revision }, ctx) => {
+        await ownedRule(store, id, ctx);
+        if (!(await store.deleteRule(ctx.workspaceId, id, revision, ctx.signal)))
+          throw new Error("Automation rule changed");
+        return { outcome: "committed", value: { id } };
+      },
+    ),
+  ];
+}
+
+export function createAutomationOperations(resolvePermissions: ResolvePermissions): Plugin {
+  return {
+    manifest: { id: "automation-operations", requires: [automationStore.name], provides: [automationOperations.name] },
+    setup(ctx) {
+      const store = ctx.get(automationStore);
+      if (!store) throw new Error("Automation storage unavailable");
+      ctx.provide(automationOperations, {
+        owner: "automation-operations",
+        prefix: "automation",
+        operations: [...reads(store), ...writes(store, resolvePermissions)],
+      });
+    },
+  };
+}

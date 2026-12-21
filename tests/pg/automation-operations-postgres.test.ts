@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { automationStore, type AutomationRule } from "../../packages/contracts/automation/src/index.ts";
+import { operations, type Operations } from "../../packages/contracts/operations/src/index.ts";
+import { storage } from "../../packages/contracts/storage/src/index.ts";
+import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
+import {
+  automationOperations,
+  createAutomationOperations,
+} from "../../plugins/platform/automation-operations/src/index.ts";
+import { createOperations } from "../../plugins/platform/operations/src/index.ts";
+import { createPostgresAutomationStorage } from "../../plugins/storage/automation/src/index.ts";
+import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
+import { NO_ABORT, PG_GRANTS, PG_URL } from "./pg-helpers.ts";
+
+async function exerciseCrud(ops: Operations, permissions: string[]) {
+  const definition = { name: "Fill", enabled: true, trigger: { topic: "source.changed" }, operation: "fill.run" };
+  const result = (await ops.invoke("automation.rule.create", {
+    ...definition,
+    principalId: "mallory",
+    permissions: ["admin"],
+  })) as { value: AutomationRule };
+  const { ruleId: id, revision } = result.value;
+  assert.equal(result.value.principalId, "alice");
+  assert.deepEqual(result.value.permissions, permissions);
+  const updated = (await ops.invoke("automation.rule.update", { id, revision, ...definition, enabled: false })) as {
+    value: AutomationRule;
+  };
+  assert.equal(updated.value.enabled, false);
+  assert.deepEqual(await ops.invoke("automation.rule.get", { id }), { rule: updated.value });
+  await assert.rejects(() => ops.invoke("automation.rule.delete", { id, revision }), /Operation failed/);
+  permissions.splice(1, 1);
+  await assert.rejects(() => ops.invoke("automation.rule.delete", { id, revision: updated.value.revision }));
+  assert.deepEqual(await ops.invoke("automation.rule.list", {}), { items: [updated.value] });
+  permissions.push("automation.write");
+  await ops.invoke("automation.rule.delete", { id, revision: updated.value.revision });
+  assert.deepEqual(await ops.invoke("automation.rule.list", {}), { items: [] });
+}
+
+void test("automation registry persists rules and rejects unauthorized writes and stale revisions", async () => {
+  const workspaceId = crypto.randomUUID();
+  const permissions = ["automation.read", "automation.write", "fill.write"];
+  const host = {
+    current: () => ({
+      workspaceId,
+      principal: { id: "alice" },
+      revision: "1",
+      permissions,
+      signal: NO_ABORT(),
+      opaque: undefined,
+    }),
+    subscribe: () => () => undefined,
+  };
+  const kernel = createKernel({
+    plugins: [
+      createPostgres({ connectionString: PG_URL }),
+      createPostgresAutomationStorage(),
+      createAutomationOperations(() => permissions),
+      createOperations({
+        host,
+        providers: [{ token: automationOperations, owner: "automation-operations", prefix: "automation" }],
+      }),
+    ],
+    grants: {
+      ...PG_GRANTS,
+      "automation-storage-postgres": { read: [storage.name], provide: [automationStore.name] },
+      "automation-operations": { read: [automationStore.name], provide: [automationOperations.name] },
+      operations: { read: [automationOperations.name], provide: [operations.name] },
+    },
+  });
+  await kernel.start();
+  try {
+    await kernel.use(operations, (ops) => exerciseCrud(ops, permissions));
+  } finally {
+    await kernel.stop();
+  }
+});

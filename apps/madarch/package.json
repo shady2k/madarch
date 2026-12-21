@@ -6,6 +6,9 @@
     "madarch": "./src/main.ts"
   },
   "dependencies": {
+    "@madarch/plugin-automation-storage": "workspace:*",
+    "@madarch/plugin-automation-operations": "workspace:*",
+    "@madarch/contract-automation": "workspace:*",
     "@madarch/kernel": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
     "@madarch/plugin-telemetry": "workspace:*",

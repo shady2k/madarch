@@ -28,8 +28,8 @@ const APP_OK = [
   own("apps/madarch"),
   "packages/kernel/src/bootstrap\\.ts$",
   API,
-  C("(renderer|ai|source|fill)"),
-  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
+  C("(renderer|ai|source|fill|automation)"),
+  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai|automation)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network|automation-operations)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
 const netRule = (n, p, bi) =>
@@ -71,6 +71,11 @@ module.exports = {
     pb("plugin-graph-storage-boundary", "plugins/storage/graph", `${API}|${C("(storage|graph)")}`),
     pb("plugin-graph-memory-boundary", "plugins/storage/graph-memory", `${API}|${GR}`),
     pb("plugin-ai-storage-boundary", "plugins/storage/ai", `${API}|${C("(storage|ai)")}`),
+    pb(
+      "automation-operations-boundary",
+      "plugins/platform/automation-operations",
+      `${API}|${OP}|${C("automation")}|${NM}cron-parser($|/)`,
+    ),
     pb("automation-storage-boundary", "plugins/storage/automation", `${API}|${C("(automation|storage)")}`),
     pb("plugin-ai-platform-boundary", "plugins/platform/ai", `${API}|${AI}`),
     pb("plugin-ai-driver-boundary", "plugins/ai/openai-compatible", `${API}|${AI}|${NM}openai($|/)`),
