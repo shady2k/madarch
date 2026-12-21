@@ -58,11 +58,23 @@ const makeCtx = (invoke: UiComponentContext["invoke"], signal = new AbortControl
   renderBlock: () => document.createElement("div"),
   renderComponent: () => Promise.resolve(document.createElement("div")),
 });
-const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 10));
+async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  await SharedReact.act(async () => {
+    await Promise.resolve();
+  });
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error(`waitFor timed out after ${String(timeoutMs)}ms`);
+    await SharedReact.act(async () => {
+      await tick();
+    });
+  }
+}
 const cleanDrawers = () => {
   for (const el of document.body.querySelectorAll(".sheet-drawer, [data-radix-portal]")) el.remove();
 };
-const mountToggleable = (
+const mountToggleable = async (
   host: HTMLElement,
   render: () => ReturnType<typeof SharedReact.createElement>,
   ctx: UiComponentContext,
@@ -75,11 +87,14 @@ const mountToggleable = (
     };
     return open ? render() : null;
   };
-  host.replaceChildren(mountReactComponent(Wrapper, ctx));
+  await SharedReact.act(async () => {
+    host.replaceChildren(mountReactComponent(Wrapper, ctx));
+    await Promise.resolve();
+  });
   return () =>
     SharedReact.act(async () => {
       close();
-      await flush();
+      await Promise.resolve();
     });
 };
 async function withLocale(lang: "en" | "ru", run: () => Promise<void> | void): Promise<void> {
@@ -167,7 +182,7 @@ void test("view.relations: unavailable target hides bare 64-char ID and unmount 
         seenSignals.push(sig);
         return Promise.reject(new Error("unavailable"));
       });
-      const unmount = mountToggleable(
+      const unmount = await mountToggleable(
         root,
         () =>
           SharedReact.createElement(RelationsView, {
@@ -176,7 +191,7 @@ void test("view.relations: unavailable target hides bare 64-char ID and unmount 
           }),
         ctx,
       );
-      await flush();
+      await waitFor(() => /Развёрнуто в.*Связанная запись недоступна/.test(root.textContent));
       assert.match(root.textContent, /Развёрнуто в.*Связанная запись недоступна/);
       assert.equal(root.textContent.includes(bareId), false);
       assert.equal(root.querySelector(`[data-target-id="${bareId}"]`)?.getAttribute("title"), bareId);
@@ -194,7 +209,7 @@ void test("detail-sheet: empty tags [] is hidden while invalid JSON string falls
     const target = { operation: "task.list", prefix: "task", metadata: TASK_COLLECTION };
     const ctx = makeCtx(() => Promise.resolve(null));
     const check = async (row: Record<string, unknown>) => {
-      const unmount = mountToggleable(
+      const unmount = await mountToggleable(
         root,
         () =>
           SharedReact.createElement(RecordDetailSheet, {
@@ -205,7 +220,7 @@ void test("detail-sheet: empty tags [] is hidden while invalid JSON string falls
           }),
         ctx,
       );
-      await flush();
+      await waitFor(() => Boolean(document.body.querySelector(".sheet-drawer")?.textContent));
       const txt = document.body.querySelector(".sheet-drawer")?.textContent ?? "";
       await unmount();
       cleanDrawers();
