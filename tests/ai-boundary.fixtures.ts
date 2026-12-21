@@ -139,6 +139,53 @@ const CASES: readonly [Record<string, string>, string, string][] = [
     "G1/direct-network-transport",
     "ambient globalThis escape forbidden in plugins/fill/agent",
   ],
+  [
+    {
+      "packages/ai-run-support/src/bad.ts":
+        'import type { Operations } from "@madarch/contract-operations";\nexport type X = Operations;\n',
+    },
+    "G1/ai-support-boundary",
+    "ai-run-support must not depend on operations",
+  ],
+  [
+    {
+      "packages/ai-run-support/src/bad.ts":
+        'import { client } from "@agentclientprotocol/sdk";\nexport const x = client;\n',
+    },
+    "G1/ai-sdk-outside-driver",
+    "ai-run-support must not import ACP SDK",
+  ],
+  [
+    {
+      "packages/ai-run-support/src/bad.ts":
+        'export const send = (emit: (e: unknown) => void) => emit({ kind: "started", token: "abc" });\n',
+    },
+    "G2/no-secret-in-event",
+    "ai-run-support must not emit token literals in events",
+  ],
+  [
+    {
+      "packages/fill-plan/src/bad.ts":
+        'import type { Operations } from "@madarch/contract-operations";\nexport type X = Operations;\n',
+    },
+    "G1/package-boundary",
+    "fill-plan must not depend on operations",
+  ],
+  [
+    {
+      "packages/fill-plan/src/bad.ts": 'import type { Ai } from "@madarch/contract-ai";\nexport type X = Ai;\n',
+    },
+    "G1/package-boundary",
+    "fill-plan must not depend on AI contract",
+  ],
+  [
+    {
+      "packages/operation-spec/src/bad.ts":
+        'import type { Plugin } from "@madarch/plugin-api";\nexport type X = Plugin;\n',
+    },
+    "G1/package-boundary",
+    "operation-spec must not depend on plugin-api",
+  ],
 ];
 
 function assertAiBoundaryPass(files: Record<string, string>, label: string): void {

@@ -10,6 +10,7 @@ export interface OperationContext {
   readonly opaque: unknown;
   readonly signal: AbortSignal;
   readonly runPrincipal?: RunPrincipal;
+  readonly scopedInvoke?: Operations["invoke"];
   readonly describeWorkspaceReads?: (names: readonly string[]) => readonly OperationDescriptor[];
 }
 export interface OperationSchema {
@@ -20,11 +21,8 @@ interface CollectionPresentation {
   readonly label: string;
   readonly locales?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly columns: readonly string[];
-  readonly detail?: {
-    readonly operation: string;
-    readonly idField: string;
-    readonly inputField: string;
-  } & Partial<Record<"entityField" | "titleField" | "outgoingField" | "incomingField", string>>;
+  readonly detail?: Record<"operation" | "idField" | "inputField", string> &
+    Partial<Record<"entityField" | "titleField" | "outgoingField" | "incomingField", string>>;
   readonly fields?: Readonly<Record<string, string>>;
 }
 export interface OperationSpec extends OperationMetadata {

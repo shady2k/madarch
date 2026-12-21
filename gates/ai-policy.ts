@@ -6,7 +6,10 @@ import type { Violation } from "./scan.ts";
 const CA = "packages/contracts/ai";
 const SA = "plugins/storage/ai";
 const PA = "plugins/platform/ai";
+const RS = "packages/ai-run-support";
 const ACP = "plugins/ai/acp";
+const RS_S =
+  "mergeOut,resolveBudget,resolvePolicyAndDriver,settle,createDispatcher,redactValue,ObsCfg,createUsageTracker";
 const CA_S =
   "AiBudget,AiTool,RunPrincipal,AiUsageStatus,AiUsageMode,AiUsageSample,AiUsage,AiRunOutcome,AiEventKind,AiAuditReceipt,AiRunEvent,AiRunObserver,AiRunResult,AiErrorCode,AiError,AiToolExecutor,AiToolGateway,AiOpenInput,AiProviderSession,AiSession,Ai,AiProviderOpenInput,AiProvider,AiPolicy,AiReserveInput,AiReserveResult,AiSettleInput,AiStore,aiStore,aiFor,aiProvider";
 export const AI_APP_INT = `${CA},${SA},${PA},${ACP}`;
@@ -20,8 +23,15 @@ export function aiPluginSpecs(api: string, cs: string, typeOnly: Readonly<{ type
   return [
     [CA, "@madarch/contract-ai", CA_S, api, {}, typeOnly],
     [SA, "@madarch/plugin-ai-storage", "createPostgresAiStorage,createMemoryAiStorage", `${api},${cs},${CA}`, {}],
-    [PA, "@madarch/plugin-ai", "createAiPlatform", `${api},${CA}`, {}],
-    [ACP, "@madarch/plugin-ai-acp", "AcpProfile,DEFAULT_ACP_DRIVER_ID,createAcpProvider", `${api},${CA}`, acpDeps],
+    [RS, "@madarch/ai-run-support", RS_S, CA, {}],
+    [PA, "@madarch/plugin-ai", "createAiPlatform", `${api},${CA},${RS}`, {}],
+    [
+      ACP,
+      "@madarch/plugin-ai-acp",
+      "AcpProfile,DEFAULT_ACP_DRIVER_ID,createAcpProvider",
+      `${api},${CA},${RS}`,
+      acpDeps,
+    ],
   ] as const;
 }
 const AI_SDKS = new Set([
@@ -62,23 +72,41 @@ const AGENT_AMBIENT = new Set([
 ]);
 const RAW_AI_TOKEN = /^ai\.(?:use\.[^\s]+|provider\.[^\s]+|store)$/;
 const ACP_BANNED = new Set(["@madarch/contract-storage", "@madarch/contract-graph", "node:fs"]);
+const RS_BANNED = new Set([
+  "@madarch/contract-operations",
+  "@madarch/contract-storage",
+  "@madarch/contract-graph",
+  "@madarch/plugin-api",
+  "node:fs",
+  "node:child_process",
+]);
 const isNetOk = (f: string) =>
   f.startsWith("plugins/interface/web/") ||
   f.startsWith("plugins/platform/network/") ||
   f.startsWith("plugins/platform/marketplace/") ||
   f === "plugins/renderer/mermaid/src/dom-init.ts";
 const isAiSurface = (f: string) =>
-  f.startsWith(`${CA}/`) || f.startsWith(`${PA}/`) || f.startsWith("plugins/ai/") || f === "apps/madarch/src/ai.ts";
+  f.startsWith(`${CA}/`) ||
+  f.startsWith(`${RS}/`) ||
+  f.startsWith(`${PA}/`) ||
+  f.startsWith("plugins/ai/") ||
+  f === "apps/madarch/src/ai.ts";
 const pkgOf = (s: string) => (s.startsWith("@") ? s.split("/").slice(0, 2).join("/") : (s.split("/")[0] ?? s));
 const modSpec = (n: ts.Node) =>
   (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier && ts.isStringLiteral(n.moduleSpecifier)
     ? n.moduleSpecifier.text
     : undefined;
+const bannedFor = (file: string, spec: string, pkg: string) =>
+  file.startsWith(`${ACP}/`) && (ACP_BANNED.has(spec) || pkg === "pg")
+    ? "G1/acp-operations-only"
+    : file.startsWith(`${RS}/`) && (RS_BANNED.has(spec) || pkg === "pg")
+      ? "G1/ai-support-boundary"
+      : undefined;
 function checkAiPkg(file: string, line: number, spec: string, pkg: string, out: Violation[]) {
   if (pkg === "openai" || spec.includes("openai-compatible")) S.add(out, "G1/no-openai-driver", file, line, spec);
   if (!file.startsWith(`${ACP}/`) && AI_SDKS.has(pkg)) S.add(out, "G1/ai-sdk-outside-driver", file, line, pkg);
-  if (file.startsWith(`${ACP}/`) && (ACP_BANNED.has(spec) || pkg === "pg"))
-    S.add(out, "G1/acp-operations-only", file, line, spec);
+  const rule = bannedFor(file, spec, pkg);
+  if (rule) S.add(out, rule, file, line, spec);
 }
 function checkAiImport(file: string, sf: ts.SourceFile, node: ts.Node, out: Violation[]): void {
   const spec = modSpec(node);

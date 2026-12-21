@@ -24,11 +24,13 @@ const [CG, CO, CR] = ["packages/contracts/graph", "packages/contracts/operations
 const APP = "apps/madarch";
 const [PG, GS, GM] = ["plugins/storage/postgres", "plugins/storage/graph", "plugins/storage/graph-memory"];
 const [GR, GOP] = ["plugins/data/graph", "plugins/data/graph-operations"];
-const [OP, CLI, WEB] = ["plugins/platform/operations", "plugins/interface/cli", "plugins/interface/web"];
+const [OP, OS] = ["plugins/platform/operations", "packages/operation-spec"];
+const [CLI, WEB] = ["plugins/interface/cli", "plugins/interface/web"];
 const UI = "packages/contracts/ui";
 const UI_S =
   "cn,colorTheme,UiColorTheme,createRequestId,invokeFormWrite,FACET_CLASSES,facetForGroup,UiFacet,hashHref,record,route,text,UiAlertProps,UiAlertVariant,UiAriaBool,UiBadgeProps,UiBadgeVariant,UiButtonProps,UiButtonSize,UiButtonVariant,UiChoiceMenuOption,UiChoiceMenuProps,UiFieldLabelProps,UiFormProps,UiHtmlProps,UiIconProps,UiInputChangeEvent,UiInputProps,UiInputType,UiPageHeaderProps,UiRef,UiSearchProps,UiSheetProps,UiSheetSide,UiShellLabels,UiShellProps,UiSidebarProps,UiSpaceSwitcherProps,UiTabItem,UiTabsProps,UiTextareaProps,Renderer,RelationReference,UiDataBinding,UiComponentNode,UiPageRoute,UiPageDefaultRule,UiPageNavigation,UiPageDefinition,UiComponentRegion,UiComponentType,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiComponentRender,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
 const [MARKDOWN, RM, RR] = ["plugins/renderer/markdown", "plugins/renderer/mermaid", "plugins/renderer/registry"];
+const GP_S = "graphOperations,createGraphOperations,progressiveReadToolSchemas";
 const K_EX = {
   entry: `${K}/src/bootstrap.ts`,
   exports: { ".": "./src/bootstrap.ts" },
@@ -62,15 +64,10 @@ const SPECS: readonly Spec[] = [
   [GS, "@madarch/plugin-graph-storage", "createPostgresGraphStorage", `${API},${CS},${CG}`, {}],
   [GM, "@madarch/plugin-graph-memory", "MemoryGraphSeed,createMemoryGraphStorage", `${API},${CG}`, {}],
   [GR, "@madarch/plugin-graph", "createGraph", `${API},${CG}`, {}],
-  [
-    GOP,
-    "@madarch/plugin-graph-operations",
-    "graphOperations,createGraphOperations,progressiveReadToolSchemas",
-    `${API},${CG},${CO},${GQ}`,
-    GOP_NPM,
-  ],
+  [GOP, "@madarch/plugin-graph-operations", GP_S, `${API},${CG},${CO},${GQ}`, GOP_NPM],
   [GQ, "@madarch/graph-query", "progressiveReads,progressiveReadToolSchemas,snapshotOf", `${CG},${CO}`, GOP_NPM],
-  [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO}`, {}],
+  [OS, "@madarch/operation-spec", "OperationBase,CompiledOperation,assertBindingId,compileSpec", CO, {}, TO],
+  [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO},${OS}`, {}],
   ["plugins/platform/telemetry", "@madarch/plugin-telemetry", "createTelemetry", API, {}, TO],
   ...aiPluginSpecs(API, CS, TO),
   ...fillPluginSpecs(API, CO, TO),
@@ -104,8 +101,8 @@ const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, ext
   external,
   ...extra,
 }));
-export const POLICY_BY_DIR: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.dir, p]));
-const POLICY_BY_NAME: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.name, p]));
+export const POLICY_BY_DIR = new Map(PACKAGES.map((p) => [p.dir, p]));
+const POLICY_BY_NAME = new Map(PACKAGES.map((p) => [p.name, p]));
 export const POLICY_BY_ENTRY = new Map(PACKAGES.flatMap((p) => (p.entry ? [[p.entry, p] as const] : [])));
 export const isProductPath = (rel: string): boolean =>
   /^(packages|plugins|apps)\//.test(rel) && !rel.includes("/node_modules/");

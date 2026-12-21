@@ -7,6 +7,7 @@ import { operations, type Operations } from "../packages/contracts/operations/sr
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { fillAgent } from "../plugins/fill/agent/src/index.ts";
 import { makeKWithHost, makeMdFixture } from "./fill-agent-fixture.ts";
+import { wrapScopedOps } from "./fill-agent-harness.ts";
 type Inv = { kinds: { kind: string; schema: { prefix?: string } }[] };
 const serviceKindOf = (text: string) => {
   const kind = (JSON.parse(text) as { inventory: Inv }).inventory.kinds.find(
@@ -96,12 +97,12 @@ const defaultFillMock =
 void test("default fill spends 0 tokens, reads workspace.update-settings contentLanguage, and passes tool contracts", async () => {
   const fx = makeMdFixture();
   const state: LangState = { calls: 0, inst: "", tools: [] };
-  const { kernel } = makeKWithHost(defaultFillMock(state), {
+  const { kernel, host } = makeKWithHost(defaultFillMock(state), {
     workspaceStateFile: path.join(fx.dir, ".workspaces.json"),
   });
   await kernel.start();
   try {
-    await kernel.use(operations, (ops) => assertDefaultAndLanguage(ops, fx.dir, state));
+    await kernel.use(operations, (ops) => assertDefaultAndLanguage(wrapScopedOps(kernel, host, ops), fx.dir, state));
   } finally {
     await kernel.stop();
     fx.cleanup();
@@ -136,7 +137,7 @@ async function assertWriteGuards(ops: Operations, dir: string, st: GuardState) {
   [st.docId, st.sc] = [docId, "revoke"];
   assertRolledBack(await runAgent(), st.validated, 1);
   assert.ok(st.host);
-  st.host.update({ permissions: [...st.host.current().permissions, "ai.use"] });
+  st.host.update({ permissions: [...st.host.current().permissions, "service.write"] });
   const timeoutAc = new AbortController();
   [st.sc, st.ac] = ["timeout", timeoutAc];
   assertRolledBack(await runAgent(timeoutAc.signal), st.validated, 2);
@@ -205,11 +206,12 @@ const guardRunner =
     };
   };
 function makeGuardKernel(st: GuardState) {
-  const revokeAi = () => st.host?.update({ permissions: st.host.current().permissions.filter((p) => p !== "ai.use") });
+  const revokeWrite = () =>
+    st.host?.update({ permissions: st.host.current().permissions.filter((p) => p !== "service.write") });
   const afterValidated = (sig: AbortSignal, intents: number) => {
     assert.equal(intents, 1);
     st.validated += 1;
-    if (st.sc === "revoke") revokeAi();
+    if (st.sc === "revoke") revokeWrite();
     else if (st.sc === "timeout") {
       st.ac?.abort(new DOMException("Timed out", "TimeoutError"));
       assert.equal(sig.aborted, true);
@@ -223,7 +225,7 @@ void test("post-citation revoke or controlled timeout stops proposals before wri
   st.host = host;
   await kernel.start();
   try {
-    await kernel.use(operations, (ops) => assertWriteGuards(ops, fx.dir, st));
+    await kernel.use(operations, (ops) => assertWriteGuards(wrapScopedOps(kernel, host, ops), fx.dir, st));
   } finally {
     await kernel.stop();
     fx.cleanup();

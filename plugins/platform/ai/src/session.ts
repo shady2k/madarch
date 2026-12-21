@@ -1,9 +1,7 @@
+import { createDispatcher, createUsageTracker, mergeOut, settle, type ObsCfg } from "@madarch/ai-run-support";
 import { AiError } from "@madarch/contract-ai";
 import type * as A from "@madarch/contract-ai";
 import { assertAccessValid, type AccessSnapshot, type AiHost } from "./access.ts";
-import { mergeOut, settle } from "./budget.ts";
-import { createDispatcher, type ObsCfg } from "./observer.ts";
-import { createUsageTracker } from "./usage.ts";
 export type { ObsCfg };
 export type SessionRuntime = {
   host: AiHost;
@@ -75,14 +73,16 @@ const outOf = async (
   usage: A.AiUsage,
   d: ReturnType<typeof createDispatcher>,
   r?: string,
-) =>
-  Object.freeze({
+) => {
+  const td = await d.emitTerminal(outcome, r);
+  return Object.freeze({
     runId: id,
-    outcome,
-    ...(r ? { reason: r } : {}),
+    outcome: td.outcome,
+    ...(td.reason ? { reason: td.reason } : {}),
     usage,
-    finalSequence: await d.emitTerminal(outcome, r),
+    finalSequence: td.sequence,
   });
+};
 async function executeRun(a: Active, obs: A.AiRunObserver, cSig: AbortSignal): Promise<A.AiRunResult> {
   const [rSig, disp] = [
     AbortSignal.any([a.sig, cSig]),

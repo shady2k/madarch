@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
-import { makeK, makeMdFixture, type MockRunFn } from "./fill-agent-fixture.ts";
+import { makeKWithHost, makeMdFixture, type MockRunFn } from "./fill-agent-fixture.ts";
 import type { AiRunObserver, AiUsageSample } from "../packages/contracts/ai/src/index.ts";
-import { withMdFixture } from "./fill-agent-harness.ts";
+import { withMdFixture, wrapScopedOps } from "./fill-agent-harness.ts";
 type Inv = { kinds: { kind: string; schema: { prefix?: string }; observedCount?: number }[] };
 const parseInv = (ctx: Readonly<Record<string, unknown>>) =>
   (JSON.parse(String(ctx.initialMessage)) as { inventory: Inv }).inventory;
@@ -100,10 +100,11 @@ function mockRunner(repo: string): MockRunFn {
 }
 void test("agent reads deterministic sources and fills semantic gaps through owner operations", async () => {
   const fx = makeMdFixture();
-  const k = makeK(mockRunner(path.basename(fx.dir)));
+  const { kernel: k, host } = makeKWithHost(mockRunner(path.basename(fx.dir)));
   await k.start();
   try {
-    await k.use(operations, async (ops) => {
+    await k.use(operations, async (base) => {
+      const ops = wrapScopedOps(k, host, base);
       const report = (await ops.invoke("fill.run", {
         source: { kind: "git-repo", path: fx.dir },
         producers: ["repo", "markdown", "db-schema", "agent"],

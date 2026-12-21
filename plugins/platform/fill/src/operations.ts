@@ -46,12 +46,14 @@ const rd = (name: string, description: string, inputSchema: O.OperationSchema, h
     inputSchema,
     handler: (r, c) => Promise.resolve(h(r, c)),
   });
-export function buildFillProvider(
-  svc: F.FillService & {
-    runWithPrincipal?: (i: F.FillRunInput, s: AbortSignal, p?: O.RunPrincipal) => Promise<F.FillRunReport>;
-  },
-  sourceRoot?: string,
-): O.OperationProvider {
+type RWP = (
+  i: F.FillRunInput,
+  s: AbortSignal,
+  p?: O.RunPrincipal,
+  inv?: O.Operations["invoke"],
+) => Promise<F.FillRunReport>;
+type FillSvcExt = F.FillService & { runWithPrincipal?: RWP };
+export function buildFillProvider(svc: FillSvcExt, sourceRoot?: string): O.OperationProvider {
   const runOp = Object.freeze<O.OperationSpec>({
     name: "fill.run",
     description: "Run deterministic or agent fill producers",
@@ -63,7 +65,7 @@ export function buildFillProvider(
     async handler(r, c) {
       const inp = { ...(r as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) };
       const rep = await (svc.runWithPrincipal
-        ? svc.runWithPrincipal(inp, c.signal, c.runPrincipal)
+        ? svc.runWithPrincipal(inp, c.signal, c.runPrincipal, c.scopedInvoke)
         : svc.run(inp, c.signal));
       return Object.freeze({ outcome: rep.outcome, value: rep });
     },

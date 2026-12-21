@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defer, sig, withAcp } from "./ai-acp-helpers.ts";
+import { defer, mkPrincipal, sig, withAcp } from "./ai-acp-helpers.ts";
 
 const lateUsageBehavior = async ({ notify, signal }: Parameters<Parameters<typeof withAcp>[0]>[0]) => {
   await notify({
@@ -31,7 +31,7 @@ const lateUsageBehavior = async ({ notify, signal }: Parameters<Parameters<typeo
 };
 void test("late usage emitted during graceful cancel is preserved without zeroing", async () => {
   await withAcp(lateUsageBehavior, { ignoreGrace: true }, async (ai, mock) => {
-    const s = await ai.open({ runId: "late-1", goal: "g", tools: [] }, sig());
+    const s = await ai.open({ runId: "late-1", goal: "g", tools: [], principal: mkPrincipal("late-1") }, sig());
     const runP = s.run({ onEvent: () => undefined }, sig());
     await new Promise((r) => setTimeout(r, 30));
     await s.cancel("stop");
@@ -46,7 +46,7 @@ void test("close during run settles as cancelled and reaps child", async () => {
     async () => new Promise(() => undefined),
     {},
     async (ai, mock) => {
-      const s = await ai.open({ runId: "close-1", goal: "g", tools: [] }, sig());
+      const s = await ai.open({ runId: "close-1", goal: "g", tools: [], principal: mkPrincipal("close-1") }, sig());
       const runP = s.run({ onEvent: () => undefined }, sig());
       await new Promise((r) => setTimeout(r, 20));
       await s.close();
@@ -62,7 +62,10 @@ void test("startup abort cancels run before dispatch", async () => {
     {},
     async (ai, mock) => {
       const ac = new AbortController();
-      const s = await ai.open({ runId: "start-abort", goal: "g", tools: [] }, sig());
+      const s = await ai.open(
+        { runId: "start-abort", goal: "g", tools: [], principal: mkPrincipal("start-abort") },
+        sig(),
+      );
       ac.abort();
       const res = await s.run({ onEvent: () => undefined }, ac.signal);
       assert.deepEqual([res.outcome, mock.seenPrompts.length], ["cancelled", 0]);
@@ -80,7 +83,7 @@ void test("unexpected child exit settles as transport_error and handler throw se
     },
     {},
     async (ai, mock) => {
-      const s = await ai.open({ runId: "crash-1", goal: "g", tools: [] }, sig());
+      const s = await ai.open({ runId: "crash-1", goal: "g", tools: [], principal: mkPrincipal("crash-1") }, sig());
       const runP = s.run({ onEvent: () => undefined }, sig());
       await started.promise;
       mock.children[0]?.forceExit(1);
@@ -93,7 +96,7 @@ void test("unexpected child exit settles as transport_error and handler throw se
     () => Promise.reject(new Error("boom")),
     {},
     async (ai) => {
-      const s = await ai.open({ runId: "exit-1", goal: "g", tools: [] }, sig());
+      const s = await ai.open({ runId: "exit-1", goal: "g", tools: [], principal: mkPrincipal("exit-1") }, sig());
       const res = await s.run({ onEvent: () => undefined }, sig());
       assert.deepEqual([res.outcome, res.reason], ["failed", "protocol_error"]);
       await s.close();

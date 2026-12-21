@@ -23,6 +23,7 @@ const computeDelta = (s: A.AiUsageSample, lastCum: number | undefined): [number,
       : [s.totalTokens - (lastCum ?? 0), s.totalTokens];
 type State = {
   src: string;
+  mode?: A.AiUsageMode | undefined;
   seq: number;
   cum?: number | undefined;
   total: number;
@@ -36,9 +37,11 @@ type State = {
   accepted: A.AiUsageSample[];
   seen: Set<string>;
 };
-const canStep = (st: State, r: A.AiUsageSample) => (!st.src || st.src === r.source) && r.sequence > st.seq;
+const canStep = (st: State, r: A.AiUsageSample) =>
+  (!st.src || st.src === r.source) && (!st.mode || st.mode === r.mode) && r.sequence > st.seq;
 const commitSample = (st: State, raw: A.AiUsageSample, step: [number, number | undefined], k: string) => {
-  [st.src, st.seq, st.valid, st.total, st.cum] = [raw.source, raw.sequence, true, st.total + step[0], step[1]];
+  [st.src, st.mode, st.seq, st.valid] = [raw.source, raw.mode, raw.sequence, true];
+  [st.total, st.cum] = [st.total + step[0], step[1]];
   [st.input, st.output] = [addB(st.input, raw.inputTokens, raw.mode), addB(st.output, raw.outputTokens, raw.mode)];
   [st.hasIn, st.hasOut] = [st.hasIn || raw.inputTokens !== undefined, st.hasOut || raw.outputTokens !== undefined];
   st.seen.add(k);

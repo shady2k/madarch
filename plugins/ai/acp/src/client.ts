@@ -1,13 +1,12 @@
+import { redactValue } from "@madarch/ai-run-support";
 import { AiError } from "@madarch/contract-ai";
 import type * as A from "@madarch/contract-ai";
 import * as ACP from "@agentclientprotocol/sdk/unstable";
 import { adaptSessionUpdate, type EventDraft, extractUsageSample } from "./events.ts";
 import { createScopedMcp } from "./mcp.ts";
 import * as P from "./process.ts";
-const SK =
-  /password|passwd|passphrase|secret|authorization|api.?key|cookie|credential|private.?key|access.?token|auth.?token|refresh.?token|session.?token|bearer|capability|grant/i;
 const safePrompt = (goal: string, ctx: Readonly<Record<string, unknown>>) =>
-  JSON.stringify({ goal, context: ctx }, (k, v: unknown) => (k && SK.test(k) ? "[REDACTED]" : v));
+  JSON.stringify(redactValue({ goal, context: ctx }));
 const deny = () => Promise.reject(ACP.RequestError.methodNotFound("denied"));
 const raceAbort = <T>(work: Promise<T>, sig: AbortSignal): Promise<T> => {
   if (sig.aborted) return Promise.reject(new AiError("cancelled", "ACP session cancelled"));
@@ -28,7 +27,7 @@ export type RunCtx = {
   obs: A.AiRunObserver;
   seq: () => number;
   chain: Promise<void>;
-  updateErr: unknown;
+  fatalErr: unknown;
   sessionId?: string;
   child?: P.AcpChildProcess;
   mcpClose?: () => Promise<void>;
@@ -50,13 +49,19 @@ const push = (s: RunCtx, ac: AbortController, params: unknown) => {
       if (sample) s.samples.push(sample);
       if (draft) await emit(s, draft);
     } catch (e) {
-      s.updateErr ??= e;
+      s.fatalErr ??= e;
       ac.abort(e);
     }
   });
 };
 const openConn = (s: RunCtx, mcp: ACP.McpOverAcpProvider, ac: AbortController, sp?: P.AcpProcessSpawner) => {
-  s.child = P.spawnAcpChild(s.profile, sp);
+  s.child = P.spawnAcpChild(s.profile, sp, (err) => {
+    const code =
+      (err as NodeJS.ErrnoException | undefined)?.code === "ENOENT" ? "provider_unavailable" : "transport_error";
+    const fail = new AiError(code, "ACP child spawn failed");
+    s.fatalErr ??= fail;
+    ac.abort(fail);
+  });
   const st = P.toWebStreams(s.child);
   const conn = ACP.client({ name: "madarch-acp" })
     .onRequest(ACP.MCP_MESSAGE_METHOD, mcp.handleRequest)
@@ -85,10 +90,7 @@ export async function executeAcpPrompt(
     conn.agent.request(ACP.methods.agent.initialize, { protocolVersion: 1, clientCapabilities: {} }),
     sig,
   );
-  const onR = (r: A.AiAuditReceipt) => {
-    s.chain = s.chain.then(() => emit(s, { kind: "tool-update", tool: r.tool, receipt: r }));
-  };
-  const scoped = createScopedMcp(mcp, conn.agent, s.input.tools, s.input.mcpGrant, () => s.sessionId, onR);
+  const scoped = createScopedMcp(mcp, conn.agent, s.input.tools, s.input.mcpGrant, () => s.sessionId);
   s.mcpClose = scoped.close;
   const mcpServers = [scoped.registration.declaration as unknown as ACP.McpServer];
   const created = await raceAbort(

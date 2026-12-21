@@ -10,6 +10,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/ai-run-support": "workspace:*",
     "@madarch/contract-ai": "workspace:*",
     "@madarch/plugin-api": "workspace:*"
   }

@@ -105,14 +105,14 @@ for (const [label, badText] of [
   ["missing-status", '{"proposals":[]}'],
   ["forbids-tokens-field", '{"tokens":5,"proposals":[],"status":"complete"}'],
 ] as const) {
-  void test(`agent rejects invalid response (${label}) while keeping prior intents`, () =>
+  void test(`agent rejects invalid buffered response (${label}) without writing partial proposals`, () =>
     withMdFixture(invalidTurnRunner(badText), async (ops, dir) => {
       const rep = (await ops.invoke("fill.run", {
         source: { kind: "git-repo", path: dir },
         producers: ["repo", "markdown", "agent"],
         budget: { maxTurns: 4 },
       })) as Report;
-      assert.deepEqual([rep.value.status, rep.value.producers.at(-1)?.nodes], ["partial", 1]);
+      assert.deepEqual([rep.value.status, rep.value.producers.at(-1)?.nodes], ["partial", 0]);
       assert.ok(rep.value.problems.some((p) => p.message.startsWith("Invalid agent response:")));
     }));
 }

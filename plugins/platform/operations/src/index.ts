@@ -2,65 +2,80 @@ import type { Plugin } from "@madarch/plugin-api";
 import * as O from "@madarch/contract-operations";
 import * as A from "./access.ts";
 import * as R from "./registry.ts";
-interface OperationsOptions {
-  readonly host: A.Host;
-  readonly ruleHost?: (authority: O.RuleAuthority) => A.Host | undefined;
-  readonly providers?: readonly R.ProviderBinding[];
-  readonly allowRegistration?: boolean;
-  readonly providerAvailability?: (workspaceId: string) => (owner: string) => boolean;
-}
-async function parseInput(parse: (i: unknown) => unknown, input: unknown, signal: AbortSignal, check: () => void) {
+import * as S from "./scope.ts";
+type Opts = {
+  host: A.Host;
+  ruleHost?: (a: O.RuleAuthority) => A.Host | undefined;
+  providers?: readonly R.ProviderBinding[];
+  allowRegistration?: boolean;
+  providerAvailability?: (ws: string) => (o: string) => boolean;
+  onReceipt?: S.ReceiptSink;
+};
+type ScopeCtx = { binding: O.RuleAuthority; onRevoked: () => void; childInvoke: O.Operations["invoke"] };
+type OpState = A.GenerationState & { onReceipt?: S.ReceiptSink | undefined };
+type InvokeCtx = { opt: Opts; state: OpState; scope?: ScopeCtx };
+async function parseInput(parse: (i: unknown) => unknown, input: unknown, sig: AbortSignal, check: () => void) {
   try {
-    return await A.awaitWithSignal(parse(input), signal);
+    return await A.awaitWithSignal(parse(input), sig);
   } catch {
     check();
     throw new Error(A.ERR_INVALID_INPUT);
   }
 }
-type Checks = { verify: () => void; check: () => void; caller?: AbortSignal | undefined };
-async function invokeHandler(entry: R.CompiledOperation, parsed: unknown, ctx: O.OperationContext, checks: Checks) {
-  const { verify, check, caller } = checks;
-  let result: unknown;
+const outcomeOf = (failed: boolean, settled: unknown) =>
+  failed ? "rolled_back" : (R.readOutcome(settled) ?? "committed");
+async function invokeHandler(
+  ic: InvokeCtx,
+  e: R.CompiledOperation,
+  parsed: unknown,
+  ctx: O.OperationContext,
+  c: { verify: () => void; check: () => void; caller?: AbortSignal | undefined },
+) {
+  let [failed, settled]: [boolean, unknown] = [false, null];
   try {
-    result = await entry.handler(parsed, ctx);
+    const raw = await e.handler(parsed, ctx);
+    settled = e.mode === "write" ? R.settleWrite(raw, c.verify, c.caller) : (c.check(), raw);
   } catch {
-    check();
+    failed = true;
+  }
+  if (ic.scope && e.mode === "write" && ic.state.onReceipt)
+    await S.emitReceipt(
+      ic.state.onReceipt,
+      ic.scope.binding,
+      e.descriptor.name,
+      parsed,
+      settled,
+      outcomeOf(failed, settled),
+    );
+  if (failed) {
+    c.check();
     throw new Error(A.ERR_FAILED);
   }
-  if (entry.mode === "write") return R.settleWrite(result, verify, caller);
-  check();
-  return result;
+  return settled;
 }
-type DR = NonNullable<O.OperationContext["describeWorkspaceReads"]>;
-const contextFor = (a: A.HostAccess, signal: AbortSignal, describeWorkspaceReads: DR, runPrincipal?: O.RunPrincipal) =>
-  Object.freeze({
-    principal: Object.freeze({ id: a.principal.id }),
-    workspaceId: a.workspaceId,
-    revision: a.revision,
-    opaque: a.opaque,
-    signal,
-    describeWorkspaceReads,
-    ...(runPrincipal ? { runPrincipal } : {}),
-  });
-type Invocation = [...Parameters<O.Operations["invoke"]>, onRevoked?: () => void, runPrincipal?: O.RunPrincipal];
-async function execute(options: OperationsOptions, state: A.GenerationState, ...args: Invocation): Promise<unknown> {
-  const [name, input, signal, onRevoked, runPrincipal] = args;
-  const host = options.host;
-  A.assertActive(state);
-  const entry = state.table.get(name);
-  if (!entry || (onRevoked && entry.scope === "app")) throw new Error(A.ERR_NOT_FOUND);
-  const access = A.readAuthorized(host, entry.permission, entry.scope);
-  const watcher = A.watch(host, entry.scope, access);
-  if (onRevoked) {
-    if (watcher.signal.aborted) onRevoked();
-    else watcher.signal.addEventListener("abort", onRevoked, { once: true });
-  }
-  const sigs = [state.abort.signal, state.pluginSignal, access.signal, watcher.signal, signal ?? watcher.signal];
-  const combined = AbortSignal.any(sigs);
+const lookupOp = (ic: InvokeCtx, name: string) => {
+  A.assertActive(ic.state);
+  const e = ic.state.table.get(name);
+  if (!e || (ic.scope && (e.scope === "app" || !S.canOp(ic.scope.binding.runPrincipal, name, e.mode))))
+    throw new Error(A.ERR_NOT_FOUND);
+  return e;
+};
+const watchScope = (watcher: ReturnType<typeof A.watch>, scope?: ScopeCtx) => {
+  if (!scope) return;
+  if (watcher.signal.aborted) scope.onRevoked();
+  else watcher.signal.addEventListener("abort", scope.onRevoked, { once: true });
+};
+async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSignal): Promise<unknown> {
+  const { opt, state, scope } = ic;
+  const e = lookupOp(ic, name);
+  const access = A.readAuthorized(opt.host, e.permission, e.scope);
+  const watcher = A.watch(opt.host, e.scope, access);
+  watchScope(watcher, scope);
+  const sigs = [state.abort.signal, state.pluginSignal, access.signal, watcher.signal, ...(signal ? [signal] : [])];
+  const sig = AbortSignal.any(sigs);
   const verify = () => {
-    A.verifyAccess(host, state, entry.permission, entry.scope, access, watcher.signal);
-    if (options.providerAvailability?.(access.workspaceId)(entry.descriptor.owner) === false)
-      throw new Error(A.ERR_NOT_FOUND);
+    A.verifyAccess(opt.host, state, e.permission, e.scope, access, watcher.signal);
+    if (opt.providerAvailability?.(access.workspaceId)(e.descriptor.owner) === false) throw new Error(A.ERR_NOT_FOUND);
   };
   const check = () => {
     verify();
@@ -68,89 +83,82 @@ async function execute(options: OperationsOptions, state: A.GenerationState, ...
   };
   try {
     check();
-    const parsed = await parseInput(entry.parse, input, combined, check);
+    const parsed = await parseInput(e.parse, input, sig, check);
     check();
-    const context = contextFor(access, combined, (ns) => (check(), discover(options, state, ns, true)), runPrincipal);
-    return await invokeHandler(entry, parsed, context, { verify, check, caller: signal });
+    const sc = scope ? { runPrincipal: scope.binding.runPrincipal, scopedInvoke: scope.childInvoke } : {};
+    const describeWorkspaceReads = (ns: readonly string[]) => (
+      check(),
+      S.discover(opt.host, opt.providerAvailability, state, ns, true)
+    );
+    const ctx = Object.freeze({
+      principal: Object.freeze({ id: access.principal.id }),
+      workspaceId: access.workspaceId,
+      revision: access.revision,
+      opaque: access.opaque,
+      signal: sig,
+      describeWorkspaceReads,
+      ...sc,
+    });
+    return await invokeHandler(ic, e, parsed, ctx, { verify, check, caller: signal });
   } finally {
-    if (onRevoked) watcher.signal.removeEventListener("abort", onRevoked);
+    if (scope) watcher.signal.removeEventListener("abort", scope.onRevoked);
     watcher.stop();
   }
 }
-const isWorkspaceRead = ({ scope, mode }: R.CompiledOperation) => scope === "workspace" && mode === "read";
-function discover(opt: OperationsOptions, state: A.GenerationState, names: Iterable<string>, scoped = false) {
-  A.assertActive(state);
-  const availability = (id: string) => opt.providerAvailability?.(id) ?? (() => true);
-  const enabled = new Map<string, (owner: string) => boolean>();
-  return [...names].flatMap((name) => {
-    const e = state.table.get(name);
-    if (!e || (scoped && !isWorkspaceRead(e))) return [];
-    try {
-      const { workspaceId } = A.readAuthorized(opt.host, e.permission, e.scope);
-      const allowed = enabled.get(workspaceId) ?? availability(workspaceId);
-      enabled.set(workspaceId, allowed);
-      return allowed(e.descriptor.owner) ? [e.descriptor] : [];
-    } catch {
-      return [];
-    }
+const makeApi = (opt: Opts, state: OpState): O.Operations =>
+  Object.freeze({
+    list: () => S.discover(opt.host, opt.providerAvailability, state, state.table.keys()).map((e) => e.name),
+    describeAll: () => S.discover(opt.host, opt.providerAvailability, state, state.table.keys()),
+    describe: (name: string) => S.discover(opt.host, opt.providerAvailability, state, [name])[0],
+    invoke: (name: string, input: unknown, signal?: AbortSignal) => execute({ opt, state }, name, input, signal),
   });
-}
-function makeApi(options: OperationsOptions, state: A.GenerationState): O.Operations {
-  return Object.freeze({
-    list: () => discover(options, state, state.table.keys()).map((e) => e.name),
-    describeAll: () => discover(options, state, state.table.keys()),
-    describe: (name: string) => discover(options, state, [name])[0],
-    invoke: (name: string, input: unknown, signal?: AbortSignal) => execute(options, state, name, input, signal),
-  });
-}
-function scopedHost(host: A.Host, authority: O.RuleAuthority, permissions: readonly string[]): A.Host {
-  const ceiling = new Set(permissions);
-  return {
-    subscribe: (listener) => host.subscribe(listener),
-    current() {
-      const access = host.current();
-      if (access.workspaceId !== authority.workspaceId || access.principal.id !== authority.principalId)
-        throw new Error(A.ERR_NOT_FOUND);
-      return { ...access, permissions: access.permissions.filter((p) => ceiling.has(p)) };
-    },
-  };
-}
-const strList = (v: unknown): readonly string[] | undefined =>
-  Array.isArray(v) && v.every((s) => typeof s === "string") ? Object.freeze(v.slice()) : undefined;
-const matchesAuth = (a: O.RuleAuthority, rp: O.RunPrincipal) =>
-  [a.ruleId, a.workspaceId, a.principalId, a.runId].every((v) => typeof v === "string" && v.length > 0) &&
-  [rp.runId === a.runId, rp.workspaceId === a.workspaceId, rp.principalId === a.principalId].every(Boolean);
-function bindAuthority(a: O.RuleAuthority): O.RuleAuthority | undefined {
-  const rp = a.runPrincipal as O.RunPrincipal | null | undefined;
-  if (!rp || typeof rp !== "object" || ![rp.automationId, rp.expiresAt].every((v) => typeof v === "string")) return;
-  const [allowedOperations, writeOperations] = [strList(rp.allowedOperations), strList(rp.writeOperations)];
-  if (!allowedOperations || !writeOperations || !matchesAuth(a, rp)) return;
-  const { runId, workspaceId, automationId, principalId, expiresAt } = rp;
-  const p = { runId, workspaceId, automationId, principalId, expiresAt, allowedOperations, writeOperations };
-  return Object.freeze({ ruleId: a.ruleId, workspaceId, principalId, runId, runPrincipal: Object.freeze(p) });
-}
-function scopedApi(options: OperationsOptions, state: A.GenerationState): O.ScopedOperations {
+function scopedApi(opt: Opts, state: OpState): O.ScopedOperations {
   const invoke: O.ScopedOperations["invoke"] = async (authority, permissions, name, input, signal, onRevoked) => {
-    const binding = bindAuthority(authority);
-    const host = binding && options.ruleHost?.(binding);
+    const binding = S.bindAuthority(authority);
+    const host = binding && opt.ruleHost?.(binding);
     if (!binding || !host) throw new Error(A.ERR_NOT_FOUND);
-    const opts = { ...options, host: scopedHost(host, binding, permissions) };
-    return execute(opts, state, name, input, signal, onRevoked, binding.runPrincipal);
+    const run = (h: A.Host, n: string, inp: unknown, sg: AbortSignal) =>
+      execute(
+        {
+          opt: { ...opt, host: S.scopedHost(h, binding, permissions) },
+          state,
+          scope: { binding, onRevoked, childInvoke },
+        },
+        n,
+        inp,
+        sg,
+      );
+    const childInvoke: O.Operations["invoke"] = async (cn, ci, cs) => {
+      const live = S.isLive(binding.runPrincipal) && !signal.aborted && !cs?.aborted && opt.ruleHost?.(binding);
+      if (!live) throw new Error(A.ERR_NOT_FOUND);
+      return run(live, cn, ci, cs ? AbortSignal.any([signal, cs]) : signal);
+    };
+    return run(host, name, input, signal);
   };
   return Object.freeze({ invoke });
 }
-export function createOperations(options: OperationsOptions): Plugin {
+export function createOperations(options: Opts): Plugin {
   const bindings = R.validateBindings(options.providers ?? []);
-  const requires = bindings.map((b) => b.token.name);
-  const provides = [O.operations.name];
-  if (options.allowRegistration) provides.push(O.operationRegistry.name);
-  if (options.ruleHost) provides.push(O.scopedOperations.name);
+  const provides = [
+    O.operations.name,
+    ...(options.allowRegistration ? [O.operationRegistry.name] : []),
+    ...(options.ruleHost ? [O.scopedOperations.name] : []),
+  ];
   let active: A.GenerationState | undefined;
   return {
-    manifest: { id: "operations", requires, provides },
+    manifest: {
+      id: "operations",
+      requires: bindings.map((b) => b.token.name),
+      provides,
+    },
     setup(ctx) {
-      const table = R.buildTable(bindings, (token) => ctx.get(token));
-      const state = { abort: new AbortController(), pluginSignal: ctx.signal, table };
+      const table = R.buildTable(bindings, (t) => ctx.get(t));
+      const state: OpState = {
+        abort: new AbortController(),
+        pluginSignal: ctx.signal,
+        table,
+        onReceipt: options.onReceipt,
+      };
       A.assertActive(state);
       active?.abort.abort(new Error(A.ERR_STOPPED));
       active = state;

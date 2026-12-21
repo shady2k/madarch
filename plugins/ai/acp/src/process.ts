@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 export type AcpProfile = Readonly<{
   id: string;
@@ -22,17 +22,28 @@ export interface AcpChildProcess {
 type Opts = { cwd: string; env: NodeJS.ProcessEnv; stdio: ["pipe", "pipe", "pipe"] };
 export type AcpProcessSpawner = (cmd: string, args: readonly string[], opts: Opts) => AcpChildProcess;
 const SAFE = ["PATH", "HOME", "TMPDIR", "TEMP", "LANG", "LC_ALL"];
+const failed = new WeakSet<AcpChildProcess>();
 const pickEnv = (extra: readonly string[] = []) =>
   Object.fromEntries(
     [...new Set([...SAFE, ...extra])].flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]]])),
   );
-export function spawnAcpChild(p: AcpProfile, custom?: AcpProcessSpawner): AcpChildProcess {
+const realSpawn = (p: AcpProfile, opts: Opts) => {
+  const raw = spawn(p.command, [...(p.args ?? [])], opts);
+  raw.stderr.resume();
+  return raw;
+};
+export function spawnAcpChild(
+  p: AcpProfile,
+  custom?: AcpProcessSpawner,
+  onError?: (err: unknown) => void,
+): AcpChildProcess {
   const opts: Opts = { cwd: p.cwd ?? process.cwd(), env: pickEnv(p.envAllowlist), stdio: ["pipe", "pipe", "pipe"] };
-  if (custom) return custom(p.command, p.args ?? [], opts);
-  const c: ChildProcess = spawn(p.command, [...(p.args ?? [])], opts);
-  if (!c.stdin || !c.stdout) throw new Error("ACP child stdio unavailable");
-  c.stderr?.resume();
-  return c as unknown as AcpChildProcess;
+  const child = (custom ? custom(p.command, p.args ?? [], opts) : realSpawn(p, opts)) as unknown as AcpChildProcess;
+  child.once("error", (err) => {
+    failed.add(child);
+    onError?.(err);
+  });
+  return child;
 }
 export function toWebStreams(child: AcpChildProcess) {
   const [stdin, stdout] = [child.stdin as Writable, child.stdout as Readable];
@@ -43,20 +54,26 @@ export function toWebStreams(child: AcpChildProcess) {
     readable: Readable.toWeb(stdout) as unknown as ReadableStream<Uint8Array>,
   };
 }
-const done = (c: AcpChildProcess) => c.exitCode !== null || c.signalCode !== null;
+const done = (c: AcpChildProcess) => c.exitCode !== null || c.signalCode !== null || failed.has(c);
 const wait = (c: AcpChildProcess, ms: number): Promise<boolean> =>
   done(c)
     ? Promise.resolve(true)
     : new Promise((r) => {
-        const on = () => {
+        const clean = () => {
           clearTimeout(t);
+          c.off("exit", on);
+          c.off("error", on);
+        };
+        const on = () => {
+          clean();
           r(true);
         };
         const t = setTimeout(() => {
-          c.off("exit", on);
+          clean();
           r(done(c));
         }, ms).unref();
         c.once("exit", on);
+        c.once("error", on);
       });
 export async function reapChild(c: AcpChildProcess, g = 400, tm = 400, k = 400): Promise<boolean> {
   const steps = [

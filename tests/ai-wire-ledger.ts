@@ -10,7 +10,7 @@ export async function assertLedger(
 ) {
   const receipt = await k.use(aiStore, (store) =>
     store.reserve(
-      { workspaceId, consumerId: "probe", requestId: `${mode}:agent`, reservationId: "probe", tokens: 0, limitTokens },
+      { workspaceId, consumerId: "probe", requestId: mode, reservationId: "probe", tokens: 0, limitTokens },
       new AbortController().signal,
     ),
   );

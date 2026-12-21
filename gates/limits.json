@@ -52,9 +52,9 @@
     "packages/contracts/source": 130,
     "plugins/source/git": 275,
     "plugins/source/worktree": 105,
-    "plugins/platform/fill": 666,
+    "plugins/platform/fill": 580,
     "plugins/platform/source-excerpt": 155,
-    "plugins/platform/ai": 737,
+    "plugins/platform/ai": 450,
     "plugins/storage/ai": 300,
     "plugins/fill/repo": 740,
     "plugins/fill/markdown": 520,
@@ -68,7 +68,10 @@
     "plugins/view/catalog": 980,
     "plugins/view/glossary": 1260,
     "plugins/view/settings": 1020,
-    "plugins/ai/acp": 500
+    "plugins/ai/acp": 500,
+    "packages/ai-run-support": 340,
+    "packages/fill-plan": 180,
+    "packages/operation-spec": 145
   },
   "kernelFileLimits": {
     "bootstrap.ts": 80,
@@ -196,6 +199,9 @@
     "plugins/view/catalog": ["react@19.3.0"],
     "plugins/view/glossary": ["react@19.3.0"],
     "plugins/view/settings": ["react@19.3.0"],
-    "plugins/ai/acp": ["@agentclientprotocol/sdk@2.15.0", "@modelcontextprotocol/server@2.6.0", "zod@4.6.7"]
+    "plugins/ai/acp": ["@agentclientprotocol/sdk@2.15.0", "@modelcontextprotocol/server@2.6.0", "zod@4.6.7"],
+    "packages/ai-run-support": [],
+    "packages/fill-plan": [],
+    "packages/operation-spec": []
   }
 }

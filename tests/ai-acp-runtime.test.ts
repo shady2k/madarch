@@ -53,10 +53,10 @@ function assertMultiStep(events: AiRunEvent[], seen: string[], secret: string) {
     [...seqs].sort((a, b) => a - b),
   );
   assert.equal(events.filter((e) => e.kind === "completed").length, 1);
-  const receipt = events.find((e) => e.receipt)?.receipt;
-  assert.deepEqual([receipt?.runId, receipt?.actorId, receipt?.tool], ["acp-1", "alice", "entity.write"]);
-  assert.equal((receipt?.args as Record<string, unknown>).apiKey, "[REDACTED]");
-  assert.match(receipt?.resultDigest ?? "", /^[a-f0-9]{64}$/);
+  assert.equal(
+    events.find((e) => e.receipt),
+    undefined,
+  );
 }
 async function runMultiStep(ai: Ai, seen: string[], envs: NodeJS.ProcessEnv[], secret: string) {
   const [calls, events]: [string[], AiRunEvent[]] = [[], []];
@@ -104,6 +104,18 @@ void test("ACP multi-step run executes scoped MCP read/write, emits ordered even
       },
     },
     (ai, mock) => runMultiStep(ai, mock.seenPrompts, envs, secret),
+  );
+});
+void test("open rejects missing RunPrincipal fail-closed", async () => {
+  await withAcp(
+    () => Promise.resolve({ stopReason: "end_turn" }),
+    {},
+    async (ai) => {
+      await assert.rejects(
+        () => ai.open({ runId: "no-rp", goal: "g", tools: TOOLS }, sig()),
+        (e: unknown) => e instanceof AiError && e.code === "forbidden",
+      );
+    },
   );
 });
 void test("open rejects RunPrincipal runId mismatch and expired principal", async () => {

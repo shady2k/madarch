@@ -90,8 +90,17 @@ async function runWithAppAi(
   }
 }
 
-async function runOneSession(ai: Ai, runId: string): Promise<void> {
-  const s = await ai.open({ runId, goal: "hi", tools: [], budget: { maxTokens: 10 } }, NO_ABORT());
+async function runOneSession(ai: Ai, runId: string, workspaceId: string): Promise<void> {
+  const principal = {
+    runId,
+    workspaceId,
+    automationId: "pg-rule",
+    principalId: "alice",
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    allowedOperations: [],
+    writeOperations: [],
+  };
+  const s = await ai.open({ runId, goal: "hi", tools: [], principal, budget: { maxTokens: 10 } }, NO_ABORT());
   try {
     const res = await s.run({ onEvent: () => undefined }, NO_ABORT());
     assert.equal(res.outcome, "cancelled");
@@ -124,7 +133,7 @@ void test("PostgreSQL AI storage syncs MADARCH_AI_POLICIES authoritatively for A
   await runWithAppAi(wid, { MADARCH_AI_PROFILES: profiles }, hits, (ai) => expectDisabled(ai, "r0"));
   assert.equal(hits.n, 0);
   await runWithAppAi(wid, { MADARCH_AI_PROFILES: profiles, MADARCH_AI_POLICIES: enabled }, hits, (ai) =>
-    runOneSession(ai, "r1"),
+    runOneSession(ai, "r1", wid),
   );
   assert.equal(hits.n, 1);
   assert.equal(await queryCount(sql, [wid]), 1);

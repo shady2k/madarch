@@ -4,7 +4,12 @@ import { McpOverAcpCaller } from "../plugins/ai/acp/node_modules/@agentclientpro
 import { buildAiWiring } from "../apps/madarch/src/ai.ts";
 import { buildRuntimeWiring } from "../apps/madarch/src/graph-wiring.ts";
 import { readHost } from "../apps/madarch/src/host.ts";
-import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
+import {
+  operations,
+  scopedOperations,
+  type Operations,
+  type RuleAuthority,
+} from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createAcpProvider } from "../plugins/ai/acp/src/index.ts";
 import { createMockAcpSpawner } from "./ai-acp-fixture.ts";
@@ -69,9 +74,31 @@ function makeScenarioBehavior(mode: "success" | "overspend" | "unknown", docId: 
   };
 }
 
+const WIRE_PREFIXES = ["service", "document", "repository", "file"] as const;
+const wireAuth = (host: ReturnType<typeof wireHost>, runId: string): RuleAuthority => {
+  const a = host.current();
+  const runPrincipal = {
+    runId,
+    workspaceId: a.workspaceId,
+    automationId: "rule-wire",
+    principalId: a.principal.id,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    allowedOperations: [
+      "fill.run",
+      "graph.schema",
+      "graph.search",
+      "graph.show",
+      "graph.text",
+      ...WIRE_PREFIXES.flatMap((p) => [`${p}.schema`, `${p}.resolve`, `${p}.upsert`, `${p}.relation.link`]),
+    ],
+    writeOperations: ["fill.run", ...WIRE_PREFIXES.flatMap((p) => [`${p}.upsert`, `${p}.relation.link`])],
+  };
+  return { ruleId: "rule-wire", workspaceId: a.workspaceId, principalId: a.principal.id, runId, runPrincipal };
+};
 async function runWireCase(
   mode: "success" | "overspend" | "unknown",
   k: ReturnType<typeof createKernel>,
+  host: ReturnType<typeof wireHost>,
   setDoc: (d: string) => void,
 ) {
   await k.start();
@@ -85,12 +112,21 @@ async function runWireCase(
       ).items[0]?.id ?? "";
     assert.ok(d);
     setDoc(d);
-    const res = (await svc.invoke("fill.run", {
-      source: { kind: "git-repo" },
-      requestId: mode,
-      producers: ["agent"],
-      budget: mode === "overspend" ? { maxTokens: 5 } : budget,
-    })) as { value: { nodesWritten: number; status: string; problems: unknown[] } };
+    const res = (await k.use(scopedOperations, (sc) =>
+      sc.invoke(
+        wireAuth(host, mode),
+        host.current().permissions,
+        "fill.run",
+        {
+          source: { kind: "git-repo" },
+          requestId: mode,
+          producers: ["agent"],
+          budget: mode === "overspend" ? { maxTokens: 5 } : budget,
+        },
+        new AbortController().signal,
+        () => undefined,
+      ),
+    )) as { value: { nodesWritten: number; status: string; problems: unknown[] } };
     assert.equal(res.value.nodesWritten, mode === "unknown" ? 0 : 1, JSON.stringify(res));
     if (mode === "overspend") assert.match(JSON.stringify(res.value.problems), /token budget/i);
     if (mode === "unknown") await assertLedger(k, mode, ws, 24_000, 16);
@@ -103,7 +139,7 @@ for (const mode of ["success", "overspend", "unknown"] as const) {
     process.env.MADARCH_FILL_SOURCE_ROOT = fx.dir;
     let doc = "";
     const host = wireHost();
-    const { g, start, ops } = buildRuntimeWiring(host, "memory", false);
+    const { g, start, ops } = buildRuntimeWiring(host, "memory", false, { ruleHost: () => host });
     const profile = { id: "p-acp", command: "mock-acp", graceMs: 40, termMs: 40, killMs: 40 };
     const ai = buildAiWiring(host, undefined, {
       MADARCH_AI_PROFILES: JSON.stringify([profile]),
@@ -119,11 +155,14 @@ for (const mode of ["success", "overspend", "unknown"] as const) {
         ...ai.grants,
         ...g.grants,
         ...start.grants,
-        operations: { read: [...g.opReads, ...start.opReads], provide: ["operations", "operations.registry"] },
+        operations: {
+          read: [...g.opReads, ...start.opReads],
+          provide: ["operations", "operations.registry", "operations.scoped"],
+        },
       },
     });
     try {
-      await runWireCase(mode, k, (d) => {
+      await runWireCase(mode, k, host, (d) => {
         doc = d;
       });
     } finally {

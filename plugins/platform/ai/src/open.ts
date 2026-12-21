@@ -1,9 +1,8 @@
+import { resolveBudget, resolvePolicyAndDriver, type ObsCfg } from "@madarch/ai-run-support";
 import { AiError } from "@madarch/contract-ai";
 import type * as A from "@madarch/contract-ai";
 import { isAccessValid, requireAccess, watchAccess, type AccessSnapshot, type AiHost } from "./access.ts";
-import { resolveBudget, resolvePolicyAndDriver } from "./budget.ts";
-import { buildPrincipal, createToolGateway } from "./grant.ts";
-import type { ObsCfg } from "./observer.ts";
+import { createToolGateway, validatePrincipal } from "./grant.ts";
 import { checkReady, closeP, wrapSession, type SessionRuntime } from "./session.ts";
 const openDriver = (d: A.AiProvider, i: A.AiProviderOpenInput, sig: AbortSignal) =>
   d.open(i, sig).catch((e: unknown) => {
@@ -41,13 +40,7 @@ export async function openManagedSession(
   checkReady(rt.host, snap, base);
   const { store, policy, profileId, driver } = await resolvePolicyAndDriver(rt, snap.workspaceId, base);
   const budget = resolveBudget(i.budget, policy);
-  const grant = createToolGateway(
-    rt.host,
-    snap,
-    buildPrincipal(i, cid, snap, budget.timeoutMs),
-    i.tools,
-    i.executeTool,
-  );
+  const grant = createToolGateway(rt.host, snap, validatePrincipal(i, snap), i.tools, i.executeTool);
   const w = watchRun(rt.host, snap, base, budget.timeoutMs);
   try {
     checkReady(rt.host, snap, w.sig);

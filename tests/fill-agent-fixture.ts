@@ -12,7 +12,7 @@ import { makeMdFixture } from "./fill-md-fixture.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 export { makeMdFixture };
 import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
-import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
+import { operationRegistry, operations, scopedOperations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import {
@@ -87,13 +87,13 @@ const act = [
   ["service", entityService, createEntityService],
   ["component", entityComponent, createEntityComponent],
 ] as const;
+export const AGENT_PREFIXES: readonly string[] = act.map(([p]) => p);
 const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: string }) => ({
   graphId: c.workspaceId,
   subject: c.principal.id,
   revision: c.revision,
 });
-const MOCK_DRIVER = aiProvider("mock");
-const AGENT_AI = aiFor("fill.agent");
+const [MOCK_DRIVER, AGENT_AI] = [aiProvider("mock"), aiFor("fill.agent")];
 function mockDriverPlugin(runFn: MockRunFn, close = () => Promise.resolve()): Plugin {
   const provider: AiProvider = {
     driverId: "mock",
@@ -137,7 +137,7 @@ const grantsOf = (hasWs: boolean) => ({
   },
   operations: {
     read: [graphOperations.name, ...(hasWs ? [workspaceOperations.name] : []), ...act.map(([, t]) => t.name)],
-    provide: [operations.name, operationRegistry.name],
+    provide: [operations.name, operationRegistry.name, scopedOperations.name],
   },
 });
 function makeHost(opts?: { readonly permissions?: readonly string[] }) {
@@ -224,6 +224,7 @@ export function makeKWithHost(runFn: MockRunFn, opts?: KOpts) {
       ...act.map(([p, , cr]) => wrapSvc(p, cr({ resolveScope: scopeOf, now: NOW }), settings.wrapService)),
       createOperations({
         host,
+        ruleHost: () => host,
         providers,
         allowRegistration: true,
         providerAvailability: () => settings.providerAvailability ?? (() => true),
@@ -237,4 +238,3 @@ export function makeKWithHost(runFn: MockRunFn, opts?: KOpts) {
   });
   return { kernel, host };
 }
-export const makeK = (runFn: MockRunFn, opts?: KOpts) => makeKWithHost(runFn, opts).kernel;

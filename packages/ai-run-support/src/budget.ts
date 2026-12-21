@@ -28,7 +28,6 @@ export const resolveBudget = (req: Partial<A.AiBudget> | undefined, policy: A.Ai
     ...(maxTurns !== undefined ? { maxTurns: posInt(maxTurns, 1, "maxTurns") } : {}),
   });
 };
-
 export async function settle(store: A.AiStore, ws: string, id: string, usage: A.AiUsage) {
   const ac = new AbortController();
   const t = setTimeout(() => {

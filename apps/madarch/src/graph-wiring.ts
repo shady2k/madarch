@@ -76,7 +76,15 @@ function restoreWorkspace(host: Host, workspace: ReturnType<typeof buildStartWir
     host.setWorkspace(workspace.lastWorkspaceId() ?? "");
 }
 
-export function buildRuntimeWiring(host: Host, graphMode: "none" | "memory" | "postgres", serve: boolean) {
+export function buildRuntimeWiring(
+  host: Host,
+  graphMode: "none" | "memory" | "postgres",
+  serve: boolean,
+  opts?: {
+    ruleHost?: Parameters<typeof createOperations>[0]["ruleHost"];
+    onReceipt?: Parameters<typeof createOperations>[0]["onReceipt"];
+  },
+) {
   const available = new Set<string>();
   const start = buildStartWiring(host, process.env, available);
   if (serve) restoreWorkspace(host, start.workspace);
@@ -88,6 +96,8 @@ export function buildRuntimeWiring(host: Host, graphMode: "none" | "memory" | "p
     host,
     providers: [...g.providers, ...start.providers],
     allowRegistration,
+    ...(opts?.ruleHost ? { ruleHost: opts.ruleHost } : {}),
+    ...(opts?.onReceipt ? { onReceipt: opts.onReceipt } : {}),
     providerAvailability: (workspaceId) => {
       const enabled = start.workspace.enabledPlugins(workspaceId);
       return (owner) => {

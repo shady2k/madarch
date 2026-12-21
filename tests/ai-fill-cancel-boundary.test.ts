@@ -10,6 +10,7 @@ import {
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { entityService } from "../plugins/entity/service/src/index.ts";
 import { makeKWithHost, makeMdFixture } from "./fill-agent-fixture.ts";
+import { wrapScopedOps } from "./fill-agent-harness.ts";
 
 type Inv = { kinds: { kind: string; schema: { prefix?: string } }[] };
 type FillRes = {
@@ -138,7 +139,7 @@ void test("AI deadline expiring after last confirmed upsert preserves write coun
   const fx = makeMdFixture();
   let docId = "";
   let held = false;
-  const { kernel } = makeKWithHost(
+  const { kernel, host } = makeKWithHost(
     lastWriteMock(() => docId),
     {
       close: () => Promise.reject(new Error("private close detail")),
@@ -152,7 +153,7 @@ void test("AI deadline expiring after last confirmed upsert preserves write coun
   await kernel.start();
   try {
     await kernel.use(operations, (ops) =>
-      runLastWriteBoundary(ops, fx.dir, (id) => {
+      runLastWriteBoundary(wrapScopedOps(kernel, host, ops), fx.dir, (id) => {
         docId = id;
       }),
     );

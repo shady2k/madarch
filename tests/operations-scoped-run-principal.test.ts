@@ -25,7 +25,7 @@ const makePrincipal = (overrides: Partial<RunPrincipal> = {}): RunPrincipal => (
   automationId: "rule-9",
   principalId: "worker-1",
   expiresAt: "2027-01-01T00:00:00.000Z",
-  allowedOperations: ["graph.search", "fixture.read"],
+  allowedOperations: ["fill.run", "graph.search", "fixture.read"],
   writeOperations: ["fill.run"],
   ...overrides,
 });
@@ -135,9 +135,8 @@ function harness(
 }
 const invokeScoped = (k: ReturnType<typeof harness>, auth: RuleAuthority, perm: string, name: string, input: unknown) =>
   k.use(scopedOperations, (api) => api.invoke(auth, [perm], name, input, new AbortController().signal, () => {}));
-
 void test("scoped invoke forwards a deeply frozen RunPrincipal copy to ruleHost and handler", async () => {
-  const [allowed, writes] = [["graph.search", "fixture.read"], ["fill.run"]];
+  const [allowed, writes] = [["fill.run", "graph.search", "fixture.read"], ["fill.run"]];
   const rp = makePrincipal({ allowedOperations: allowed, writeOperations: writes });
   let ruleBinding: RuleAuthority | undefined;
   let seen: RunPrincipal | undefined;
@@ -157,7 +156,7 @@ void test("scoped invoke forwards a deeply frozen RunPrincipal copy to ruleHost 
     assert.notEqual(seen.writeOperations, writes);
     assert.deepEqual(seen, {
       ...rp,
-      allowedOperations: ["graph.search", "fixture.read"],
+      allowedOperations: ["fill.run", "graph.search", "fixture.read"],
       writeOperations: ["fill.run"],
     });
     assert.ok(
@@ -167,7 +166,6 @@ void test("scoped invoke forwards a deeply frozen RunPrincipal copy to ruleHost 
     await kernel.stop();
   }
 });
-
 void test("scoped fill.run forwards OperationContext.runPrincipal into ai.open()", async () => {
   const rp = makePrincipal();
   let seen: AiOpenInput | undefined;
@@ -191,12 +189,15 @@ void test("scoped fill.run forwards OperationContext.runPrincipal into ai.open()
     await kernel.stop();
   }
 });
-
 void test("scoped invoke fails closed without calling ruleHost or handler when authority disagrees with runPrincipal", async () => {
   const cases: RuleAuthority[] = [
     makeAuthority(makePrincipal({ runId: "other-run" })),
     makeAuthority(makePrincipal({ workspaceId: "other-ws" })),
     makeAuthority(makePrincipal({ principalId: "other-worker" })),
+    makeAuthority(makePrincipal({ automationId: "other-rule" })),
+    makeAuthority(makePrincipal({ expiresAt: "2020-01-01T00:00:00.000Z" })),
+    makeAuthority(makePrincipal({ expiresAt: "not-a-date" })),
+    makeAuthority(makePrincipal({ allowedOperations: ["*"] })),
     makeAuthority(makePrincipal(), { runId: "" }),
     { ...makeAuthority(), runPrincipal: undefined as unknown as RunPrincipal },
     makeAuthority({ ...makePrincipal(), allowedOperations: "bad" as unknown as readonly string[] }),
@@ -220,7 +221,6 @@ void test("scoped invoke fails closed without calling ruleHost or handler when a
     await kernel.stop();
   }
 });
-
 void test("plain operations.invoke leaves OperationContext.runPrincipal undefined", async () => {
   let called = false;
   let seen: RunPrincipal | undefined = makePrincipal();
@@ -231,8 +231,7 @@ void test("plain operations.invoke leaves OperationContext.runPrincipal undefine
   await kernel.start();
   try {
     await kernel.use(operations, (api) => api.invoke("fixture.read", {}));
-    assert.equal(called, true);
-    assert.equal(seen, undefined);
+    assert.deepEqual([called, seen], [true, undefined]);
   } finally {
     await kernel.stop();
   }

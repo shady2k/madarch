@@ -20,6 +20,15 @@ import { createMemoryAiStorage } from "../plugins/storage/ai/src/index.ts";
 
 const sig = () => new AbortController().signal;
 const ts = () => new Date().toISOString();
+const rp = (runId: string) => ({
+  runId,
+  workspaceId: "ws-1",
+  automationId: "rule-1",
+  principalId: "alice",
+  expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  allowedOperations: [],
+  writeOperations: [],
+});
 const smp = (
   sequence: number,
   totalTokens: number,
@@ -96,7 +105,7 @@ const usageMock = async (id: string, obs: { onEvent(e: AiRunEvent): void | Promi
     smp(3, 10, "cumulative"),
     smp(4, -5, "delta"),
     smp(5, 30, "delta", "other"),
-    smp(6, 60, "delta"),
+    smp(6, 115, "cumulative"),
   ];
   for (const [idx, u] of seqs.entries())
     await obs.onEvent({ runId: id, sequence: idx + 1, kind: "usage", timestamp: ts(), usage: u as AiUsageSample });
@@ -107,7 +116,7 @@ const usageMock = async (id: string, obs: { onEvent(e: AiRunEvent): void | Promi
     usage: {
       status: "partial" as const,
       totalTokens: 115,
-      samples: [smp(1, 20, "cumulative"), smp(2, 55, "cumulative"), smp(6, 60, "delta")],
+      samples: [smp(1, 20, "cumulative"), smp(2, 55, "cumulative"), smp(6, 115, "cumulative")],
     },
     finalSequence: 7,
   };
@@ -119,7 +128,10 @@ void test("sequence-aware usage deduplicates replay, rejects reset/negative/fore
   await k.start();
   try {
     await k.use(aiFor("consumer-a"), async (ai: Ai) => {
-      const s = await ai.open({ runId: "u-1", goal: "g", tools: [], budget: { maxTokens: 100 } }, sig());
+      const s = await ai.open(
+        { runId: "u-1", goal: "g", tools: [], principal: rp("u-1"), budget: { maxTokens: 100 } },
+        sig(),
+      );
       const res = await s.run(
         {
           onEvent: (e) => {
@@ -164,7 +176,7 @@ void test("observer failure and backpressure terminate deterministically without
   await k.start();
   try {
     await k.use(aiFor("consumer-a"), async (ai: Ai) => {
-      const s = await ai.open({ runId: "obs-fail", goal: "g", tools: [] }, sig());
+      const s = await ai.open({ runId: "obs-fail", goal: "g", tools: [], principal: rp("obs-fail") }, sig());
       const res = await s.run(
         {
           onEvent: () => {

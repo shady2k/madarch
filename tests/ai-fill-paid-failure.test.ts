@@ -4,6 +4,7 @@ import { aiStore, type AiStore, type AiUsageSample } from "../packages/contracts
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { makeKWithHost, makeMdFixture } from "./fill-agent-fixture.ts";
+import { wrapScopedOps } from "./fill-agent-harness.ts";
 
 type Report = { value: { nodesWritten: number; status: string; problems: unknown[] } };
 const marker = "sensitive-driver-detail-4866";
@@ -85,13 +86,14 @@ for (const mode of ["unknown", "overspend", "settle", "driver"] as const) {
   void test(`paid fill handles earlier validated proposals after ${mode}`, async () => {
     const fx = makeMdFixture();
     let doc = "";
-    const { kernel } = makeKWithHost(
+    const { kernel, host } = makeKWithHost(
       paidMock(mode, () => doc),
       mode === "settle" ? { wrapStore: rejectSettlement } : undefined,
     );
     await kernel.start();
     try {
-      await kernel.use(operations, async (ops) => {
+      await kernel.use(operations, async (base) => {
+        const ops = wrapScopedOps(kernel, host, base);
         const source = { kind: "git-repo", path: fx.dir };
         doc = await documentId(ops, source);
         const rep = (await ops.invoke("fill.run", {

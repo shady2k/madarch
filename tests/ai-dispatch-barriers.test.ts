@@ -40,18 +40,28 @@ function stubDeps(
   return [driver, store] as const;
 }
 
+const TEST_RP = {
+  runId: "r",
+  workspaceId: "ws",
+  automationId: "auto",
+  principalId: "alice",
+  expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  allowedOperations: [] as string[],
+  writeOperations: [] as string[],
+};
+const mkAccess = (signal: AbortSignal) => ({
+  workspaceId: "ws",
+  principal: { id: "alice" },
+  revision: "1",
+  permissions: ["ai.use"],
+  signal,
+});
 function fixture(stage: "load" | "reserve") {
   const held = Promise.withResolvers<undefined>();
   const entered = Promise.withResolvers<undefined>();
   const counts = { open: 0, run: 0, load: 0, settled: 0 };
   const original = new AbortController();
-  const access = {
-    workspaceId: "ws",
-    principal: { id: "alice" },
-    revision: "1",
-    permissions: ["ai.use"],
-    signal: original.signal,
-  };
+  const access = mkAccess(original.signal);
   const [driver, store] = stubDeps(counts, stage, () => {
     entered.resolve(undefined);
     return held.promise;
@@ -62,7 +72,12 @@ function fixture(stage: "load" | "reserve") {
     openManagedSession(
       { host, store, providers: new Map([["mock", driver]]), lifecycle },
       "test",
-      { runId: "r", goal: "g", tools: [] },
+      {
+        runId: "r",
+        goal: "g",
+        tools: [],
+        principal: TEST_RP,
+      },
       lifecycle,
     );
   return {
