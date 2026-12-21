@@ -79,14 +79,9 @@ function mergeInto<V>(targetMap: Map<string, Map<string, V>>, graphId: string, p
 const live = (row: Justification, at: number) =>
   !(Date.parse(row.validFrom) > at || (row.revokedAt && Date.parse(row.revokedAt) <= at));
 function liveEdge(row: Justification, id: string, at: number): boolean {
-  const { kind, value } = (row.fact ?? {}) as { kind?: unknown; value?: Record<string, unknown> };
-  return Boolean(
-    kind === "edge" &&
-    value &&
-    value["active"] !== false &&
-    [value["fromId"], value["toId"]].includes(id) &&
-    live(row, at),
-  );
+  const fact = row.fact as { kind?: unknown; value?: Record<string, unknown> } | null;
+  const { active, fromId, toId } = fact?.value ?? {};
+  return fact?.kind === "edge" && active !== false && (fromId === id || toId === id) && live(row, at);
 }
 function makeTx(
   committedRows: Map<string, Justification> | undefined,
