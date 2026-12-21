@@ -3,9 +3,6 @@ import { hashHref, type UiBadgeProps, type UiButtonProps, type UiComponentContex
 import { t } from "./messages.ts";
 import type { CatalogArea, CatalogEntry } from "./model.ts";
 
-const LINK_BTN =
-  "inline-flex h-[var(--control-compact)] shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-transparent bg-[var(--action-bg)] px-3 text-[var(--fs-small)] font-semibold text-[var(--action-ink)] no-underline hover:opacity-90";
-
 function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): ReactElement {
   if (!fields.length) return <p className="m-0 text-[var(--fs-small)] text-muted">{t("no-fields")}</p>;
   return (
@@ -66,9 +63,9 @@ export function CatalogDetail({
         <h2 className="m-0 text-[21px] font-semibold leading-[1.25] text-ink [font-family:var(--font-serif)]">
           {entry.label}
         </h2>
-        <a href={href} className={LINK_BTN}>
+        <Button href={href} className="shrink-0">
           {isGlossary ? t("open-glossary") : t("open-records")}
-        </a>
+        </Button>
       </div>
       <p className="mb-0 mt-2.5 text-[var(--fs-body)] text-secondary">{entry.about}</p>
       <h3 className="mb-1.5 mt-5 text-[var(--fs-h2)] font-semibold text-ink [font-family:var(--font-serif)]">
