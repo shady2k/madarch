@@ -44,7 +44,7 @@ const automationStorageSpecs = (API: string, CS: string, TO: { typeOnlyInternal:
       "packages/contracts/automation",
       "@madarch/contract-automation",
       "automationStore,automationRuntime,AutomationStore,AutomationRuntime,AutomationRule,AutomationRun,AutomationOutcome,AutomationProgress",
-      `${API},packages/contracts/queue`,
+      API,
       {},
       TO,
     ],

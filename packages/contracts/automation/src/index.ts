@@ -1,4 +1,3 @@
-import type { JsonValue } from "@madarch/contract-queue";
 import type { ServiceToken } from "@madarch/plugin-api";
 
 export interface AutomationRule {
@@ -11,7 +10,7 @@ export interface AutomationRule {
   readonly trigger: { readonly topic: string } | { readonly cron: string; readonly timeZone: string };
   readonly operation: string;
   readonly permissions: readonly string[];
-  readonly input?: JsonValue;
+  readonly input?: unknown;
   readonly retryLimit?: number;
 }
 
@@ -21,7 +20,7 @@ export interface AutomationProgress {
   readonly sequence: number;
   readonly at: string;
   readonly kind: "progress" | "usage";
-  readonly value: JsonValue;
+  readonly value: unknown;
 }
 
 export interface AutomationRun {

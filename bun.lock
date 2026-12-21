@@ -145,7 +145,6 @@
     "packages/contracts/automation": {
       "name": "@madarch/contract-automation",
       "dependencies": {
-        "@madarch/contract-queue": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },

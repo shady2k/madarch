@@ -71,7 +71,6 @@ module.exports = {
     pb("plugin-graph-storage-boundary", "plugins/storage/graph", `${API}|${C("(storage|graph)")}`),
     pb("plugin-graph-memory-boundary", "plugins/storage/graph-memory", `${API}|${GR}`),
     pb("plugin-ai-storage-boundary", "plugins/storage/ai", `${API}|${C("(storage|ai)")}`),
-    pb("automation-contract-boundary", "packages/contracts/automation", `${API}|${C("queue")}`),
     pb("automation-storage-boundary", "plugins/storage/automation", `${API}|${C("(automation|storage)")}`),
     pb("plugin-ai-platform-boundary", "plugins/platform/ai", `${API}|${AI}`),
     pb("plugin-ai-driver-boundary", "plugins/ai/openai-compatible", `${API}|${AI}|${NM}openai($|/)`),
