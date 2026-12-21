@@ -42,6 +42,17 @@ async function clickCenter(page: CdpPage, selectorJs: string): Promise<void> {
   await page.clickPoint(pt.x, pt.y);
 }
 
+async function assertFocusReturned(page: CdpPage, label: string): Promise<void> {
+  await page.waitFor(
+    `document.activeElement === document.querySelector("[data-testid='catalog-row-requirement'] button")`,
+    3_000,
+  );
+  const focused = await page.evalJs<boolean>(
+    `document.activeElement === document.querySelector("[data-testid='catalog-row-requirement'] button")`,
+  );
+  assert.equal(focused, true, `expected focus to return to About type button after ${label}`);
+}
+
 async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   await page.setViewport(1440, 900);
   await page.navigate(`${url}/#catalog`);
@@ -65,6 +76,14 @@ async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   assert.ok((await measureActionLinkContrast(page, "dark")) >= 15, "dark theme action link contrast < 15:1");
   await clickCenter(page, `document.querySelector("[role='dialog'] button[aria-label]")`);
   await page.waitFor(`!document.querySelector("[role='dialog']")`);
+  await assertFocusReturned(page, "desktop Close click");
+  await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button")`);
+  await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .cat-preview"))`);
+  await page.evalJs(
+    `document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true }))`,
+  );
+  await page.waitFor(`!document.querySelector("[role='dialog']")`);
+  await assertFocusReturned(page, "desktop Escape");
 }
 
 async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
@@ -98,6 +117,7 @@ async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
   assert.ok(dialogW >= 388, `mobile sheet must span viewport width, got ${String(dialogW)}`);
   await clickCenter(page, `document.querySelector("[role='dialog'] button[aria-label]")`);
   await page.waitFor(`!document.querySelector("[role='dialog']")`);
+  await assertFocusReturned(page, "mobile Close click");
 }
 
 void test(

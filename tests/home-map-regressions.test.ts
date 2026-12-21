@@ -59,7 +59,12 @@ void test("ProjectMap renders Files card for populated, empty, error and omits w
     const populated = await mountHome(ops, (name) =>
       Promise.resolve(name === "file.list" ? { items: [{ id: "f-1", path: "src/app.ts" }] } : { items: [] }),
     );
-    assert.ok(cardByTitle(populated, "Files")?.textContent.includes("src/app.ts"));
+    const filesCard = cardByTitle(populated, "Files");
+    assert.ok(filesCard);
+    assert.ok(filesCard.textContent.includes("src/app.ts"));
+    assert.equal(filesCard.getAttribute("data-variant"), "reading");
+    assert.equal(filesCard.classList.contains("ui-card"), false);
+    assert.ok(filesCard.querySelector('a[href^="#collection/file.list/"] svg'));
 
     const empty = await mountHome(ops, () => Promise.resolve({ items: [] }));
     assert.ok(cardByTitle(empty, "Files")?.textContent.includes("No records yet."));

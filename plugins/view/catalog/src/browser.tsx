@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useRef, type ReactElement } from "react";
 import {
   hashHref,
   type UiButtonProps,
@@ -19,7 +19,7 @@ function CatalogRows({
 }: {
   readonly context: UiComponentContext;
   readonly state: CatalogState;
-  readonly onInspect: (entry: CatalogEntry) => void;
+  readonly onInspect: (entry: CatalogEntry, trigger: HTMLElement | null) => void;
 }): ReactElement {
   if (!state.visible.length) return <p className="m-0 text-[var(--fs-small)] text-muted">{t("empty")}</p>;
   if (state.areaId) {
@@ -43,16 +43,28 @@ function CatalogRows({
   );
 }
 
-function CatalogBody({
-  context,
-  entries,
-}: {
-  readonly context: UiComponentContext;
-  readonly entries: readonly CatalogEntry[];
-}): ReactElement {
+function useInspectFocus(setDetailOp: (op: string) => void) {
+  const ref = useRef<HTMLElement | null>(null);
+  const inspect = (entry: CatalogEntry, trigger: HTMLElement | null) => {
+    ref.current = trigger;
+    setDetailOp(entry.listOp);
+  };
+  const restore = (event: Event) => {
+    const target = ref.current;
+    ref.current = null;
+    if (!target?.isConnected) return;
+    event.preventDefault();
+    target.focus({ preventScroll: true });
+  };
+  return { inspect, restore };
+}
+
+type CatalogBodyProps = { readonly context: UiComponentContext; readonly entries: readonly CatalogEntry[] };
+function CatalogBody({ context, entries }: CatalogBodyProps): ReactElement {
   const state = useCatalogState(entries);
-  const inspect = (entry: CatalogEntry) => {
-    state.setDetailOp(entry.listOp);
+  const { inspect, restore } = useInspectFocus(state.setDetailOp);
+  const close = () => {
+    state.setDetailOp("");
   };
   return (
     <div className="cat-root min-w-0 text-[var(--fs-body)] text-ink">
@@ -70,13 +82,7 @@ function CatalogBody({
           <CatalogRows context={context} state={state} onInspect={inspect} />
         </div>
       </div>
-      <CatalogDetailSheet
-        context={context}
-        entry={state.detailEntry}
-        onClose={() => {
-          state.setDetailOp("");
-        }}
-      />
+      <CatalogDetailSheet context={context} entry={state.detailEntry} onCloseAutoFocus={restore} onClose={close} />
     </div>
   );
 }

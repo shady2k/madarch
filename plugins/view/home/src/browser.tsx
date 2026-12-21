@@ -1,23 +1,37 @@
 import { useEffect, useState } from "react";
-import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import { hashHref, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { has, loadHome, workItems, type CardData, type HomeData } from "./data.ts";
 import { t } from "./messages.ts";
-import { ReadingGroup } from "./reading.tsx";
 
 type Props = { readonly context: UiComponentContext; readonly data: HomeData };
 
-function mapGroup(context: UiComponentContext, c: CardData | undefined) {
-  if (!c || !has(context, c.name)) return null;
+function readingGroup(
+  context: UiComponentContext,
+  title: string,
+  items: readonly { readonly label: string; readonly href: string; readonly description?: string }[],
+  opts?: { readonly key?: string; readonly href?: string; readonly emptyMessage?: string },
+) {
+  const Card = context.component("ui.card");
   return (
-    <ReadingGroup
-      key={c.name}
-      context={context}
-      title={c.title}
-      path={["collection", c.name]}
-      items={c.items.slice(0, 5)}
-      emptyMessage={c.emptyMessage}
+    <Card
+      {...(opts?.key ? { key: opts.key } : {})}
+      variant="reading"
+      className="home-reading-group"
+      title={title}
+      {...(opts?.href ? { href: opts.href } : {})}
+      items={items}
+      {...(opts?.emptyMessage ? { emptyMessage: opts.emptyMessage } : {})}
     />
   );
+}
+
+function mapGroup(context: UiComponentContext, c: CardData | undefined) {
+  if (!c || !has(context, c.name)) return null;
+  return readingGroup(context, c.title, c.items.slice(0, 5), {
+    key: c.name,
+    href: hashHref("collection", c.name),
+    emptyMessage: c.emptyMessage,
+  });
 }
 
 function ProjectMap({ context, data }: Props) {
@@ -44,7 +58,7 @@ function ProjectMap({ context, data }: Props) {
         <div className="flex min-w-0 flex-col gap-[28px]">
           {group(data.decisions)}
           {group(data.questions)}
-          {work.length > 0 && <ReadingGroup context={context} title={t("work")} items={work} />}
+          {work.length > 0 && readingGroup(context, t("work"), work)}
         </div>
       </div>
       {group(data.files)}
@@ -104,14 +118,14 @@ function HomePage({ context, data }: Props) {
 }
 
 function Activity({ context, data, changes }: Props & { readonly changes: boolean }) {
-  if (!changes) return <ReadingGroup context={context} title={t("work")} items={workItems(context, data)} />;
+  if (!changes) return readingGroup(context, t("work"), workItems(context, data));
   const all = [...data.arch, data.domains, data.decisions, data.questions].flatMap((c) => c.items);
   const items = [...all, ...data.milestone].filter((i) => i.date).sort((a, b) => b.date.localeCompare(a.date));
   if (has(context, "events.list") && (data.hasEvents || !items.length)) {
     const Events = context.component<{ readonly embedded?: boolean; readonly limit?: number }>("view.events");
     return <Events embedded limit={20} />;
   }
-  return <ReadingGroup context={context} title={t("changes")} items={items} emptyMessage={t("empty-section")} />;
+  return readingGroup(context, t("changes"), items, { emptyMessage: t("empty-section") });
 }
 
 export default function HomeView({ context }: UiReactComponentProps) {

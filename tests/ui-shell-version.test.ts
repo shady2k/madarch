@@ -49,16 +49,20 @@ async function mountShell(ops: readonly OperationDescriptor[], invoke: (op: stri
   return el;
 }
 
-void test("ui.shell shows v2 with shortSha on desktop, v2 on mobile, and no sidebar version duplicate", async () => {
+void test("ui.shell shows v2 on desktop and mobile without leaking indexed repo tree_snapshot or duplicating in sidebar", async () => {
   const ops: readonly OperationDescriptor[] = [
     { name: "repository.list", owner: "repository", description: "Repositories" },
   ];
-  const withSha = await mountShell(ops, () =>
-    Promise.resolve({ items: [{ id: "repo-1", tree_snapshot: "f54188b6e9dffe063f07c2a3247fd4da9fb29653" }] }),
-  );
-  assert.equal(withSha.querySelector('[data-testid="nav-brand-version-desktop"]')?.textContent, "v2 · f54188b");
-  assert.equal(withSha.querySelector('[data-testid="nav-brand-version-mobile"]')?.textContent, "v2");
-  assert.equal(withSha.querySelector("aside#app-nav")?.textContent.includes("v2"), false);
+  const invoked: string[] = [];
+  const withRepo = await mountShell(ops, (op) => {
+    invoked.push(op);
+    return Promise.resolve({ items: [{ id: "repo-1", tree_snapshot: "f54188b6e9dffe063f07c2a3247fd4da9fb29653" }] });
+  });
+  assert.deepEqual(invoked, []);
+  assert.equal(withRepo.querySelector('[data-testid="nav-brand-version-desktop"]')?.textContent, "v2");
+  assert.equal(withRepo.querySelector('[data-testid="nav-brand-version-mobile"]')?.textContent, "v2");
+  assert.equal(withRepo.querySelector('[data-testid="nav-brand"]')?.textContent.includes("f54188b"), false);
+  assert.equal(withRepo.querySelector("aside#app-nav")?.textContent.includes("v2"), false);
 
   const withoutRepo = await mountShell([], () => Promise.resolve({ items: [] }));
   assert.equal(withoutRepo.querySelector('[data-testid="nav-brand-version-desktop"]')?.textContent, "v2");

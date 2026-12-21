@@ -35,29 +35,29 @@ const SAMPLE_ENTITIES = [
 ] as const;
 
 const RU_ORDER = [
-  ["tasks", "Задачи"],
-  ["requirements", "Требования"],
-  ["rnd", "НИОКР"],
-  ["organization", "Организация"],
-  ["documentation", "Документация"],
-  ["architecture", "Архитектура"],
-  ["code", "Код"],
-  ["data", "Данные"],
-  ["infrastructure", "Инфраструктура"],
-  ["other", "Прочее"],
+  ["area:tasks", "Задачи"],
+  ["area:requirements", "Требования"],
+  ["area:rnd", "НИОКР"],
+  ["area:organization", "Организация"],
+  ["area:documentation", "Документация"],
+  ["area:architecture", "Архитектура"],
+  ["area:code", "Код"],
+  ["area:data", "Данные"],
+  ["area:infrastructure", "Инфраструктура"],
+  ["area:other", "Прочее"],
 ] as const;
 
 const EN_ORDER = [
-  ["tasks", "Tasks"],
-  ["requirements", "Requirements"],
-  ["rnd", "R&D"],
-  ["organization", "Organization"],
-  ["documentation", "Documentation"],
-  ["architecture", "Architecture"],
-  ["code", "Code"],
-  ["data", "Data"],
-  ["infrastructure", "Infrastructure"],
-  ["other", "Other"],
+  ["area:tasks", "Tasks"],
+  ["area:requirements", "Requirements"],
+  ["area:rnd", "R&D"],
+  ["area:organization", "Organization"],
+  ["area:documentation", "Documentation"],
+  ["area:architecture", "Architecture"],
+  ["area:code", "Code"],
+  ["area:data", "Data"],
+  ["area:infrastructure", "Infrastructure"],
+  ["area:other", "Other"],
 ] as const;
 
 function makeSlots() {
@@ -133,15 +133,15 @@ void test("nav.sidebar groups Russian entities by area instead of Entities", asy
     assert.equal(mounted.el.textContent.includes("Сущности"), false);
     assert.equal(mounted.el.textContent.includes("ENTITIES"), false);
     assert.equal(mounted.el.textContent.includes("Tasks"), false);
-    const taskSection = mounted.el.querySelector('section[data-space="tasks"]');
+    const taskSection = mounted.el.querySelector('section[data-space="area:tasks"]');
     const taskLinks = [...(taskSection?.querySelectorAll("a.nav-link") ?? [])].map((a) => a.textContent.trim());
     assert.deepEqual(taskLinks, ["Вехи", "Задачи"]);
     const facet = (key: string) =>
       mounted.el.querySelector(`section[data-space="${key}"] .nav-count`)?.getAttribute("data-facet");
-    assert.equal(facet("requirements"), "key");
-    assert.equal(facet("architecture"), "arch");
-    assert.equal(facet("code"), "code");
-    assert.equal(facet("data"), "code");
+    assert.equal(facet("area:requirements"), "key");
+    assert.equal(facet("area:architecture"), "arch");
+    assert.equal(facet("area:code"), "code");
+    assert.equal(facet("area:data"), "code");
   } finally {
     mounted.restore();
   }
@@ -158,12 +158,15 @@ void test("nav.sidebar groups English entities, omits empty areas, and toggles i
     const sections = readSections(mounted.el);
     assert.deepEqual(
       sections.map((s) => [s.key, s.label]),
-      EN_ORDER.filter(([k]) => k === "tasks" || k === "rnd" || k === "documentation").map(([k, l]) => [k, l]),
+      EN_ORDER.filter(([k]) => k === "area:tasks" || k === "area:rnd" || k === "area:documentation").map(([k, l]) => [
+        k,
+        l,
+      ]),
     );
     assert.equal(mounted.el.textContent.includes("Entities"), false);
-    const btn = mounted.el.querySelector<HTMLButtonElement>('section[data-space="tasks"] button.nav-group');
-    const list = mounted.el.querySelector<HTMLUListElement>('section[data-space="tasks"] ul');
-    const rndList = mounted.el.querySelector<HTMLUListElement>('section[data-space="rnd"] ul');
+    const btn = mounted.el.querySelector<HTMLButtonElement>('section[data-space="area:tasks"] button.nav-group');
+    const list = mounted.el.querySelector<HTMLUListElement>('section[data-space="area:tasks"] ul');
+    const rndList = mounted.el.querySelector<HTMLUListElement>('section[data-space="area:rnd"] ul');
     assert.ok(btn && list && rndList);
     assert.equal(list.hidden, false);
     await SharedReact.act(() => {
@@ -177,32 +180,38 @@ void test("nav.sidebar groups English entities, omits empty areas, and toggles i
   }
 });
 
-async function assertSelectedKeys(
+async function assertSelected(
   ops: readonly OperationDescriptor[],
   selectedSpace: string | undefined,
-  expected: readonly string[],
+  expected: readonly (readonly [string, string, readonly string[]])[],
 ) {
-  const props = selectedSpace ? { selectedSpace } : {};
-  const mounted = await mountSidebar(ops, "ru", props);
+  const mounted = await mountSidebar(ops, "ru", selectedSpace ? { selectedSpace } : {});
   try {
-    assert.deepEqual(
-      readSections(mounted.el).map((s) => s.key),
-      expected,
-    );
+    const sections = readSections(mounted.el).map((s) => [s.key ?? "", s.label ?? "", s.items] as const);
+    assert.deepEqual(sections, expected);
   } finally {
     mounted.restore();
   }
 }
 
-void test("nav.sidebar preserves custom spaces and filters by space or area", async () => {
-  const ops = [
+void test("nav.sidebar keeps custom spaces distinct from colliding area keys", async () => {
+  const fileOp = makeOp("file.list", "Entities", "Files");
+  const customOp = makeOp("custom.code", "code", "Snippets");
+  const all = [
+    ["area:code", "Код", ["#collection/file.list"]],
+    ["space:code", "code", ["#collection/custom.code"]],
+  ] as const;
+  await assertSelected([customOp, fileOp], undefined, all);
+  await assertSelected([fileOp, customOp], undefined, all);
+  await assertSelected([fileOp, customOp], "code", [["space:code", "code", ["#collection/custom.code"]]]);
+  await assertSelected([fileOp, customOp], "area:code", [["area:code", "Код", ["#collection/file.list"]]]);
+  await assertSelected([fileOp, customOp], "Entities", [["area:code", "Код", ["#collection/file.list"]]]);
+  const mixed = [
     makeOp("task.list", "Сущности", "Задачи"),
-    makeOp("adr.list", "Сущности", "ADR"),
     makeOp("fixture.entities", "Core", "Entities"),
     makeOp("docs.list", "Docs", "Guides"),
   ];
-  await assertSelectedKeys(ops, undefined, ["tasks", "rnd", "Core", "Docs"]);
-  await assertSelectedKeys(ops, "Сущности", ["tasks", "rnd"]);
-  await assertSelectedKeys(ops, "Core", ["Core"]);
-  await assertSelectedKeys(ops, "tasks", ["tasks"]);
+  await assertSelected(mixed, "Сущности", [["area:tasks", "Задачи", ["#collection/task.list"]]]);
+  await assertSelected(mixed, "Core", [["space:Core", "Core", ["#collection/fixture.entities"]]]);
+  await assertSelected(mixed, "tasks", [["area:tasks", "Задачи", ["#collection/task.list"]]]);
 });

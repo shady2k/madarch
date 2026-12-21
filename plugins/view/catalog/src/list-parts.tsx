@@ -31,7 +31,7 @@ export function SectionEntries({
 }: {
   readonly context: UiComponentContext;
   readonly items: readonly CatalogEntry[];
-  readonly onInspect: (entry: CatalogEntry) => void;
+  readonly onInspect: (entry: CatalogEntry, trigger: HTMLElement | null) => void;
 }): ReactElement {
   return (
     <>
@@ -45,8 +45,8 @@ export function SectionEntries({
               key={entry.listOp}
               context={context}
               entry={entry}
-              onInspect={() => {
-                onInspect(entry);
+              onInspect={(trigger) => {
+                onInspect(entry, trigger);
               }}
             />
           ))}
@@ -72,7 +72,7 @@ export function AreaDisclosure({
   readonly area: CatalogArea;
   readonly open: boolean;
   readonly onToggle: () => void;
-  readonly onInspect: (entry: CatalogEntry) => void;
+  readonly onInspect: (entry: CatalogEntry, trigger: HTMLElement | null) => void;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   return (

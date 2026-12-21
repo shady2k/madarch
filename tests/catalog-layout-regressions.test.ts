@@ -182,9 +182,13 @@ void test("catalog shows separate counts, direct link, About type sheet, and loc
   await verifyLocale(
     "en",
     ["1 type · 5 records", "Open 5 records", "About type"],
-    ["Key", "Do not confuse with", "Defines"],
+    ["Identifier", "Do not confuse with", "Defines"],
   );
-  await verifyLocale("ru", ["1 тип · 5 записей", "Открыть 5 записей", "О типе"], ["Ключ", "Не путать с", "Определяет"]);
+  await verifyLocale(
+    "ru",
+    ["1 тип · 5 записей", "Открыть 5 записей", "О типе"],
+    ["Идентификатор", "Не путать с", "Определяет"],
+  );
 });
 void test("catalog area rows align label left/count right and persist search and filter on return", async () => {
   sessionStorage.clear();

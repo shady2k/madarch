@@ -44,21 +44,28 @@ const AREA_ORDER = [...AREA_LABELS.keys()];
 
 const GENERIC_SPACES = new Set(["", "entities", "сущности"]);
 
-export function groupRank(key: string): number {
-  const index = AREA_ORDER.indexOf(key);
+export type NavGroupKind = "area" | "space";
+
+interface NavGroupTarget {
+  readonly key: string;
+  readonly kind: NavGroupKind;
+  readonly id: string;
+  readonly label: string;
+}
+
+export function groupRank(group: Pick<NavGroupTarget, "kind" | "id">): number {
+  if (group.kind !== "area") return AREA_ORDER.length;
+  const index = AREA_ORDER.indexOf(group.id);
   return index === -1 ? AREA_ORDER.length : index;
 }
 
-export function resolveNavGroup(
-  operationName: string,
-  rawSpace: string,
-): { readonly key: string; readonly label: string } {
+export function resolveNavGroup(operationName: string, rawSpace: string): NavGroupTarget {
   const space = rawSpace.trim();
   if (!GENERIC_SPACES.has(space.toLowerCase())) {
-    return { key: space, label: space };
+    return { key: `space:${space}`, kind: "space", id: space, label: space };
   }
   const prefix = operationName.endsWith(".list") ? operationName.slice(0, -5) : operationName;
   const areaId = ENTITY_AREAS.get(prefix) ?? "other";
   const label = AREA_LABELS.get(areaId)?.() ?? t("area-other");
-  return { key: areaId, label };
+  return { key: `area:${areaId}`, kind: "area", id: areaId, label };
 }

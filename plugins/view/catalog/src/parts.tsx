@@ -36,45 +36,47 @@ function RelationsBadges({ context, relations }: RelationsProps): ReactElement {
   );
 }
 
+const DETAIL_H3 = "mt-5 text-[var(--fs-h2)] font-semibold text-ink [font-family:var(--font-serif)]";
+function DetailBody({ context, entry }: { readonly context: UiComponentContext; readonly entry: CatalogEntry }) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <section className="cat-preview min-w-0">
+      <p className="m-0 text-[var(--fs-body)] text-secondary">{entry.about}</p>
+      <div className="mt-3">
+        <Button href={entryHref(entry)} className="shrink-0">
+          {openEntryLabel(entry)}
+        </Button>
+      </div>
+      <h3 className={`mb-1.5 ${DETAIL_H3}`}>{t("fields")}</h3>
+      <FieldsList fields={entry.fields} />
+      <h3 className={`mb-2 ${DETAIL_H3}`}>{t("relations")}</h3>
+      <RelationsBadges context={context} relations={entry.relations} />
+    </section>
+  );
+}
+
 type DetailProps = {
   readonly context: UiComponentContext;
   readonly entry: CatalogEntry | undefined;
   readonly onClose: () => void;
+  readonly onCloseAutoFocus: (event: Event) => void;
 };
-export function CatalogDetailSheet({ context, entry, onClose }: DetailProps): ReactElement | null {
-  if (!entry) return null;
+export function CatalogDetailSheet({ context, entry, onClose, onCloseAutoFocus }: DetailProps): ReactElement {
   const Sheet = context.component<UiSheetProps>("ui.sheet");
-  const Button = context.component<UiButtonProps>("ui.button");
-  return (
-    <Sheet
-      open
-      side="right"
-      variant="detail"
-      title={entry.label}
-      closeLabel={t("close")}
-      showCloseLabel
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <section className="cat-preview min-w-0">
-        <p className="m-0 text-[var(--fs-body)] text-secondary">{entry.about}</p>
-        <div className="mt-3">
-          <Button href={entryHref(entry)} className="shrink-0">
-            {openEntryLabel(entry)}
-          </Button>
-        </div>
-        <h3 className="mb-1.5 mt-5 text-[var(--fs-h2)] font-semibold text-ink [font-family:var(--font-serif)]">
-          {t("fields")}
-        </h3>
-        <FieldsList fields={entry.fields} />
-        <h3 className="mb-2 mt-5 text-[var(--fs-h2)] font-semibold text-ink [font-family:var(--font-serif)]">
-          {t("relations")}
-        </h3>
-        <RelationsBadges context={context} relations={entry.relations} />
-      </section>
-    </Sheet>
-  );
+  const handleChange = (open: boolean) => {
+    if (!open) onClose();
+  };
+  const props = {
+    open: Boolean(entry),
+    side: "right" as const,
+    variant: "detail" as const,
+    title: entry?.label ?? t("title"),
+    closeLabel: t("close"),
+    showCloseLabel: true,
+    onCloseAutoFocus,
+    onOpenChange: handleChange,
+  };
+  return <Sheet {...props}>{entry ? <DetailBody context={context} entry={entry} /> : null}</Sheet>;
 }
 
 const AREA_BASE = "grid min-h-[35px] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-1.5 text-left";

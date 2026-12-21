@@ -65,7 +65,7 @@ interface SectionProps {
 
 function SpaceSection({ context, group, counts, activeOp, onNavigate }: SectionProps): ReactElement {
   const [open, setOpen] = useState(true);
-  const facet = facetForGroup(group.key.toLowerCase());
+  const facet = facetForGroup(group.id.toLowerCase());
   return (
     <section data-space={group.key} className="mb-1 space-y-0.5">
       <GroupToggle
@@ -127,11 +127,13 @@ function routeInfo(routeParts: readonly string[]) {
 
 function visibleGroups(groups: readonly SpaceGroup[], selected: unknown): readonly SpaceGroup[] {
   if (typeof selected !== "string" || !selected) return groups;
-  return groups.flatMap((group) => {
-    if (group.key === selected) return [group];
+  const exact = groups.filter((group) => group.key === selected);
+  if (exact.length) return exact;
+  const bySpace = groups.flatMap((group) => {
     const items = group.items.filter((item) => item.space === selected);
     return items.length ? [{ ...group, items }] : [];
   });
+  return bySpace.length ? bySpace : groups.filter((group) => group.kind === "area" && group.id === selected);
 }
 
 function sidebarExtras(raw: UiSidebarProps, activeOp?: string) {
