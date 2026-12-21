@@ -94,7 +94,8 @@ async function runOneSession(ai: Ai, runId: string): Promise<void> {
   const s = await ai.open({ runId, goal: "hi", tools: [], budget: { maxTokens: 10 } }, NO_ABORT());
   try {
     const res = await s.run({ onEvent: () => undefined }, NO_ABORT());
-    assert.equal(res.outcome, "completed");
+    assert.equal(res.outcome, "cancelled");
+    assert.equal(res.reason, "token_budget_exceeded");
     assert.equal(res.usage.totalTokens, 15);
     assert.equal(res.usage.overshoot, 5);
     await assert.rejects(
