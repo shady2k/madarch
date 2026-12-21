@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { graph, type Graph } from "../../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, type Graph } from "../../packages/contracts/graph/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
+import { createMemoryGraphStorage } from "../../plugins/storage/graph-memory/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
 import { NO_ABORT, PG_URL } from "./pg-helpers.ts";
@@ -91,3 +92,60 @@ void test("PostgreSQL scopes delete to its graph and blocks an incident key rela
     assert.deepEqual(await backend.apply(scope, "delete", [], sig, guard), { ...rolledBack, conflict: "relations" });
     assert.equal((await backend.read(scope, { ids: ["node:target"] }, sig)).items.length, 1);
   }));
+
+void test("incident edge visibility agrees at both sub-millisecond boundaries", async () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const fraction = "2026-01-01T00:00:00.000500Z";
+  const plugins = [
+    [createMemoryGraphStorage()],
+    [createPostgres({ connectionString: PG_URL }), createPostgresGraphStorage()],
+  ];
+  for (const adapters of plugins) {
+    const fixture = [...adapters, createGraph()];
+    const grants = Object.fromEntries(
+      fixture.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
+    );
+    const kernel = createKernel({ plugins: fixture, grants });
+    await kernel.start();
+    try {
+      await assertEdgeBoundary(kernel, at, fraction, false);
+      await assertEdgeBoundary(kernel, at, fraction, true);
+    } finally {
+      await kernel.stop();
+    }
+  }
+});
+
+async function assertEdgeBoundary(
+  kernel: ReturnType<typeof createKernel>,
+  at: string,
+  fraction: string,
+  revoked: boolean,
+) {
+  const scope = { graphId: crypto.randomUUID(), subject: "fixture", revision: "1" };
+  const sig = NO_ABORT();
+  const id = "edge:fraction";
+  const fact = { kind: "edge", value: { id: "fraction", fromId: "from", toId: "to", active: true } };
+  const validFrom = revoked ? "2025-01-01T00:00:00Z" : fraction;
+  await kernel.use(graph, async (svc) => {
+    assert.deepEqual(
+      await svc.apply(scope, "link", [{ kind: "support", value: { id, fact, validFrom } }], sig),
+      committed,
+    );
+    if (revoked)
+      assert.deepEqual(
+        await svc.apply(scope, "unlink", [{ kind: "revoke", value: { id, revokedAt: fraction } }], sig),
+        committed,
+      );
+    const { items } = await svc.read(scope, { asOf: at, edgeEndpointId: "to" }, sig);
+    assert.equal(items.length, revoked ? 0 : 1);
+  });
+  const matches: (boolean | undefined)[] = [];
+  await kernel.use(graphStorage, async (svc) => {
+    const result = await svc.transaction(scope, sig, async (tx) => {
+      for (const endpoint of ["from", "to"]) matches.push(await tx.hasLiveEdges?.(endpoint, at));
+    });
+    assert.deepEqual(result, committed);
+  });
+  assert.deepEqual(matches, [!revoked, !revoked]);
+}
