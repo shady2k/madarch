@@ -1,8 +1,6 @@
-import { readByIds, readSnapshot, type Node, type RecordData, type Runtime } from "./graph.ts";
+import { readByIds, readSnapshot, type Access, type Node, type RecordData, type Runtime } from "./graph.ts";
 import { entityId, keyId } from "./identity.ts";
 import * as S from "./schema.ts";
-
-type Access = { scope: ReturnType<Runtime["scope"]>; signal: AbortSignal };
 
 const hasMissingKey = (s: S.EntitySchema, node: Node): boolean =>
   Boolean(s.legacyKey && s.key.some((k) => node[k] === undefined));

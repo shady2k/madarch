@@ -4,8 +4,7 @@ import { preparePatch, resolveWithLegacy } from "./legacy-key.ts";
 import { relationOpHandler, touching } from "./relations.ts";
 import * as S from "./schema.ts";
 import { writeHandler } from "./writes.ts";
-type Access = { scope: ReturnType<Runtime["scope"]>; signal: AbortSignal };
-type Direct = (i: RecordData, a: Access, c: OperationContext) => Promise<unknown>;
+type Direct = (i: RecordData, a: ReturnType<typeof checkAccess>, c: OperationContext) => Promise<unknown>;
 export type EntityQuery = (snapshot: Snapshot, id: string) => unknown;
 const op = (rt: Runtime, s: S.EntitySchema, n: string, mode: "read" | "write", fn: Direct): OperationSpec => ({
   name: `${s.prefix}.${n}`,
@@ -26,8 +25,7 @@ const typeNode = (sn: Snapshot, s: S.EntitySchema, id: string) => {
 };
 function list(sn: Snapshot, s: S.EntitySchema, i: RecordData, q?: string) {
   const [off, lim] = [S.integer(i["offset"], 0, 0, 100000), S.integer(i["limit"], 100, 1, 500)];
-  const [wh, h] = [S.record(i["where"] ?? {}), q?.toLowerCase()];
-  const filters = Object.entries(wh);
+  const [filters, h] = [Object.entries(S.record(i["where"] ?? {})), q?.toLowerCase()];
   const items = [...sn.nodes.values()]
     .filter((n) => n.entityType === s.prefix && filters.every(([f, v]) => Object.is(n[f], v)))
     .filter((n) => h === undefined || JSON.stringify(n).toLowerCase().includes(h))

@@ -1,9 +1,8 @@
 import type { OperationContext } from "@madarch/contract-operations";
-import { apply, readByIds, type Node, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
+import { apply, readByIds, type Access, type Node, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
 import { edgeId, keyId, keyOwner, keyRelation } from "./identity.ts";
 import { resolveWriteTarget } from "./legacy-key.ts";
 import * as S from "./schema.ts";
-type Access = { scope: ReturnType<Runtime["scope"]>; signal: AbortSignal };
 type Meta = { updatedAt: string; updatedBy: string };
 const chkOwner = (s: S.EntitySchema, o: unknown) => {
   const r = o === undefined ? undefined : S.string(o);
