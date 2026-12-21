@@ -1,0 +1,12 @@
+{
+  "name": "@madarch/contract-automation",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-queue": "workspace:*"
+  }
+}

@@ -5,7 +5,11 @@ import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
 
 const PG = "plugins/storage/postgres";
-const SQL_FILES = new Set(["plugins/storage/graph/src/statements.ts", "plugins/storage/ai/src/statements.ts"]);
+const SQL_FILES = new Set([
+  "plugins/storage/graph/src/statements.ts",
+  "plugins/storage/ai/src/statements.ts",
+  "plugins/storage/automation/src/statements.ts",
+]);
 const EXTRACTOR_INPUT_RE = /^plugins\/fill\/(?:db-schema|markdown)\/src\/(?:builder|index)\.ts$/;
 const SQL_RE =
   /\b(SELECT\s+[\s\S]+?\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|(?:CREATE|DROP|ALTER)\s+(?:TABLE|INDEX|VIEW)|MERGE\s+INTO|TRUNCATE\s+TABLE|PRAGMA\s+\w+)\b/i;

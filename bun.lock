@@ -142,6 +142,13 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "packages/contracts/automation": {
+      "name": "@madarch/contract-automation",
+      "dependencies": {
+        "@madarch/contract-queue": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "packages/contracts/fill": {
       "name": "@madarch/contract-fill",
       "dependencies": {
@@ -700,6 +707,14 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "plugins/storage/automation": {
+      "name": "@madarch/plugin-automation-storage",
+      "dependencies": {
+        "@madarch/contract-automation": "workspace:*",
+        "@madarch/contract-storage": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/storage/graph": {
       "name": "@madarch/plugin-graph-storage",
       "dependencies": {
@@ -1217,6 +1232,8 @@
     "@madarch/app": ["@madarch/app@workspace:apps/madarch"],
 
     "@madarch/contract-ai": ["@madarch/contract-ai@workspace:packages/contracts/ai"],
+
+    "@madarch/contract-automation": ["@madarch/contract-automation@workspace:packages/contracts/automation"],
 
     "@madarch/contract-fill": ["@madarch/contract-fill@workspace:packages/contracts/fill"],
 
