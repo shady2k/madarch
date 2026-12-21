@@ -10,9 +10,13 @@ interface Options {
   readonly resolveScope: (c: OperationContext) => Scope;
   readonly now?: () => string;
 }
-export function defineEntity(schema: EntitySchema, queries: Readonly<Record<string, EntityQuery>> = {}) {
-  const def = validateSchema(structuredClone(schema));
-  const { prefix, kind } = def;
+export function defineEntity(
+  schema: EntitySchema & { readonly deletable?: true },
+  queries: Readonly<Record<string, EntityQuery>> = {},
+) {
+  const { deletable, ...shape } = structuredClone(schema);
+  const def = validateSchema(shape),
+    prefix = def.prefix;
   const token: ServiceToken<OperationProvider> = { name: `entity.${prefix}`, version: "1.0.0" };
   const create = (o: Options): Plugin => ({
     manifest: { id: `system.entity.${prefix}`, requires: [graph.name], provides: [token.name] },
@@ -27,9 +31,9 @@ export function defineEntity(schema: EntitySchema, queries: Readonly<Record<stri
         signal: life.signal,
         now: o.now ?? (() => new Date().toISOString()),
       };
-      const operations = Object.freeze(operationsFor(rt, def, queries).map((op) => Object.freeze(op)));
-      ctx.provide(token, Object.freeze({ owner: prefix, prefix, operations }));
+      const operations = operationsFor(rt, def, queries, deletable).map((op) => Object.freeze(op));
+      ctx.provide(token, Object.freeze({ owner: prefix, prefix, operations: Object.freeze(operations) }));
     },
   });
-  return { token, kind, create };
+  return { token, kind: def.kind, create };
 }

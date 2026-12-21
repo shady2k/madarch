@@ -5,27 +5,27 @@ import { checkScope, isVisible, write, type Fact } from "./write.ts";
 type CursorEntry = { readonly scopeKey: string; readonly offset: number };
 type FieldSpec = NonNullable<Query["nodeFields"]>[number];
 const isStr = (x: unknown): x is string => typeof x === "string";
+const nonempty = (x: unknown) => isStr(x) && x.length > 0;
 const norm = (v: string, ic?: boolean) => (ic ? v.trim().toLowerCase() : v.trim());
 const badField = (p?: FieldSpec) =>
-  !p?.field || !isStr(p.field) || !isStr(p.value) || !(p.ignoreCase === undefined || typeof p.ignoreCase === "boolean");
+  !p || !nonempty(p.field) || !isStr(p.value) || !(p.ignoreCase === undefined || typeof p.ignoreCase === "boolean");
 const badFields = (fs: unknown) => fs !== undefined && (!Array.isArray(fs) || fs.some(badField));
 const unwrap = (i: Justification): unknown => (i.id.startsWith("node:") || i.id.startsWith("edge:") ? i.fact : i);
-const mNode = (f: Fact, t?: string) => t === undefined || (f?.kind === "node" && f.value?.entityType === t);
-const mEdge = (f: Fact, i?: string) => !i || (f?.kind === "edge" && (f.value?.fromId === i || f.value?.toId === i));
+function checkQuery(q: Query) {
+  if (q.asOf !== undefined && !Number.isFinite(Date.parse(q.asOf))) throw new Error("Invalid asOf");
+  if (q.edgeEndpointId !== undefined && !nonempty(q.edgeEndpointId)) throw new Error("Invalid edgeEndpointId");
+  if (badFields(q.nodeFields)) throw new Error("Invalid nodeFields");
+}
+const mNode = (f: Fact, type?: string) => type === undefined || (f?.kind === "node" && f.value?.entityType === type);
+const mEdge = (f: Fact, id?: string) => !id || (f?.kind === "edge" && [f.value?.fromId, f.value?.toId].includes(id));
 const mOne = (v: unknown, p: FieldSpec) => isStr(v) && norm(v, p.ignoreCase) === norm(p.value, p.ignoreCase);
 const mFields = (f: Fact, fs?: Query["nodeFields"]) =>
   !fs || (f?.kind === "node" && fs.every((p) => mOne(f.value?.[p.field], p)));
-function checkQuery(q: Query): void {
-  if (q.asOf !== undefined && !Number.isFinite(Date.parse(q.asOf))) throw new Error("Invalid asOf");
-  if (q.edgeEndpointId !== undefined && (!q.edgeEndpointId || !isStr(q.edgeEndpointId)))
-    throw new Error("Invalid edgeEndpointId");
-  if (badFields(q.nodeFields)) throw new Error("Invalid nodeFields");
-}
 function readByIds(st: GraphStorage, sc: Scope, ids: readonly string[], sig: AbortSignal) {
-  if (!Array.isArray(ids) || ids.some((id) => !id || !isStr(id))) throw new Error("Invalid ids");
-  const u = [...new Set(ids)];
-  if (!u.length) return Promise.resolve([]);
-  return st.getByIds ? st.getByIds(sc, u, sig) : st.read(sc, sig).then((rs) => rs.filter((i) => u.includes(i.id)));
+  if (!Array.isArray(ids) || !ids.every(nonempty)) throw new Error("Invalid ids");
+  const u = new Set(ids);
+  if (!u.size) return Promise.resolve([]);
+  return st.getByIds?.(sc, [...u], sig) ?? st.read(sc, sig).then((rs) => rs.filter((i) => u.has(i.id)));
 }
 function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
   if (q.ids !== undefined) return readByIds(st, sc, q.ids, sig);
@@ -33,23 +33,22 @@ function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
   if (q.nodeType !== undefined && st.readNodes) return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
   return st.read(sc, sig);
 }
-function resolveOffset(cs: Map<string, CursorEntry>, key: string, cur?: string): number {
+function offset(cs: Map<string, CursorEntry>, key: string, cur?: string) {
   if (cur === undefined) return 0;
   const saved = cs.get(cur);
   cs.delete(cur);
-  if (saved?.scopeKey === key) return saved.offset;
-  throw new Error("Invalid cursor");
+  if (saved?.scopeKey !== key) throw new Error("Invalid cursor");
+  return saved.offset;
 }
 function paginate(cs: Map<string, CursorEntry>, sc: Scope, q: Query, rows: readonly unknown[]): Page {
   if (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit <= 0)) throw new Error("Invalid limit");
   const key = JSON.stringify([sc.graphId, sc.subject, sc.revision, q.nodeType, q.edgeEndpointId, q.nodeFields]);
-  const off = resolveOffset(cs, key, q.cursor);
-  const end = q.limit === undefined ? rows.length : off + q.limit;
-  const items = off === 0 && end >= rows.length ? rows : rows.slice(off, end);
-  if (end >= rows.length) return { items };
+  const start = offset(cs, key, q.cursor);
+  const end = q.limit === undefined ? rows.length : start + q.limit;
+  if (end >= rows.length) return { items: rows.slice(start) };
   const cursor = crypto.randomUUID();
   cs.set(cursor, { scopeKey: key, offset: end });
-  return { items, cursor };
+  return { cursor, items: rows.slice(start, end) };
 }
 const matchAll = (f: Fact, q: Query) => mNode(f, q.nodeType) && mEdge(f, q.edgeEndpointId) && mFields(f, q.nodeFields);
 function runScoped<T>(sc: Scope, sig: AbortSignal, fn: () => Promise<T>): Promise<T> {

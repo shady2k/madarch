@@ -1,15 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { RevisionMismatch, RevisionWarning } from "./revisions.ts";
+import { checkRevision, detectRevisionWarnings, normalizeRevision } from "./revisions.ts";
 import type { ComponentStatus, DoopManifest, DoopSnapshot, ManifestComponent, SnapshotComponent } from "./types.ts";
 
+export type { RevisionMismatch } from "./revisions.ts";
 export type ClassifiedComponent = {
   id: string;
   name: string;
   status: ComponentStatus;
   plugin: string | null;
   sourcePath: string | null;
+  revision: string | null;
 };
-export type RevisionMismatch = { id: string; plugin: string; approvedRevision: string; snapshotRevision: string };
 export type ComponentDrift = {
   synced: ClassifiedComponent[];
   draft: ClassifiedComponent[];
@@ -19,6 +22,7 @@ export type ComponentDrift = {
   missingPluginTargets: string[];
   missingInSnapshot: string[];
   revisionMismatches: RevisionMismatch[];
+  revisionWarnings: RevisionWarning[];
   unlinkedPlugins: string[];
 };
 
@@ -43,20 +47,6 @@ function listPluginDirs(pluginsDir: string): string[] {
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
-}
-
-function checkRevision(comp: SnapshotComponent, entry: ManifestComponent, out: RevisionMismatch[]): void {
-  if (entry.approvedRevision === null) return;
-  const rawRev = comp.revision === undefined || comp.revision === null ? "" : String(comp.revision).trim();
-  const snapRev = rawRev.length > 0 ? rawRev : "<missing>";
-  if (snapRev !== entry.approvedRevision) {
-    out.push({
-      id: comp.id,
-      plugin: entry.plugin,
-      approvedRevision: entry.approvedRevision,
-      snapshotRevision: snapRev,
-    });
-  }
 }
 
 function targetProblem(entry: ManifestComponent, pluginsDir: string): string | null {
@@ -110,6 +100,17 @@ function indexManifest(manifest: DoopManifest): IndexAcc & { linked: Set<string>
   return { ...acc, linked: new Set([...acc.byId.values()].map((item) => item.plugin)) };
 }
 
+function classifyNonSynced(
+  comp: SnapshotComponent,
+  entry: ManifestComponent,
+  base: Pick<ClassifiedComponent, "id" | "name" | "revision">,
+  revisionMismatches: RevisionMismatch[],
+): ClassifiedComponent {
+  if (entry.status === "draft") checkRevision(comp, entry, revisionMismatches);
+  const status = entry.status === "unlinked" && isLegacyV1(comp) ? "legacy_v1" : entry.status;
+  return { ...base, status, plugin: entry.plugin, sourcePath: entry.sourcePath };
+}
+
 function classifyComponent(
   comp: SnapshotComponent,
   entry: ManifestComponent | undefined,
@@ -117,7 +118,7 @@ function classifyComponent(
   missingPluginTargets: string[],
   revisionMismatches: RevisionMismatch[],
 ): ClassifiedComponent {
-  const base = { id: comp.id, name: comp.name };
+  const base = { id: comp.id, name: comp.name, revision: normalizeRevision(comp.revision) };
   if (!entry) {
     return {
       ...base,
@@ -126,10 +127,7 @@ function classifyComponent(
       sourcePath: comp.sourcePath ?? null,
     };
   }
-  if (entry.status !== "synced") {
-    const status = entry.status === "unlinked" && isLegacyV1(comp) ? "legacy_v1" : entry.status;
-    return { ...base, status, plugin: entry.plugin, sourcePath: entry.sourcePath };
-  }
+  if (entry.status !== "synced") return classifyNonSynced(comp, entry, base, revisionMismatches);
   const problem = targetProblem(entry, pluginsDir);
   if (problem !== null) {
     missingPluginTargets.push(problem);
@@ -165,12 +163,14 @@ export function bucketComponents(snapshot: DoopSnapshot, manifest: DoopManifest,
     .filter((entry) => entry.status === "synced" && !seen.has(entry.doopComponentId ?? ""))
     .map((entry) => `${entry.plugin} (${entry.doopComponentId ?? ""})`);
   const unlinkedPlugins = listPluginDirs(pluginsDir).filter((plugin) => !idx.linked.has(plugin));
+  const revisionWarnings = detectRevisionWarnings(snapshot.components, snapshot.revision);
   return {
     ...buckets,
     duplicateBindings: idx.duplicateBindings,
     missingPluginTargets,
     missingInSnapshot,
     revisionMismatches,
+    revisionWarnings,
     unlinkedPlugins,
   };
 }
