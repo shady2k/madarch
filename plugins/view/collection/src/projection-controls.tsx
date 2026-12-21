@@ -9,6 +9,23 @@ interface Props {
   readonly projection: Projection;
 }
 
+const viewLabels = () => ({ list: t("list"), board: t("board"), tree: t("tree"), treemap: t("treemap") });
+
+function AboutViewSection({ context, projection: p }: Props): ReactElement {
+  const Disclosure = context.component("ui.disclosure");
+  const views = viewLabels();
+  return (
+    <Disclosure label={t("about-view")}>
+      <p className="m-0 text-small text-secondary">
+        {t("about-view-summary", {
+          view: views[p.view],
+          views: p.views.map((id) => views[id]).join(", "),
+        })}
+      </p>
+    </Disclosure>
+  );
+}
+
 function Options({ context, projection: p }: Props): ReactElement {
   const Choice = context.component<UiChoiceMenuProps>("ui.choice-menu");
   const labels: Record<string, string> = {
@@ -20,38 +37,40 @@ function Options({ context, projection: p }: Props): ReactElement {
   const options = (fields: readonly { name: string }[]) =>
     fields.map(({ name }) => ({ value: name, label: labels[name] ?? name }));
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {p.caps.columns.length > 0 && (
-        <Choice
-          label={t("column-field")}
-          value={p.column}
-          options={options(p.caps.columns)}
-          onChange={(value) => {
-            p.change("column", value);
-          }}
-        />
-      )}
-      {p.caps.measures.length > 0 && (
-        <Choice
-          label={t("area-measure")}
-          value={p.measure}
-          options={options(p.caps.measures)}
-          onChange={(value) => {
-            p.change("measure", value);
-          }}
-        />
-      )}
-      {p.caps.relationKey && <RelatedFilter key={p.related} context={context} projection={p} />}
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {p.caps.columns.length > 0 && (
+          <Choice
+            label={t("column-field")}
+            value={p.column}
+            options={options(p.caps.columns)}
+            onChange={(value) => {
+              p.change("column", value);
+            }}
+          />
+        )}
+        {p.caps.measures.length > 0 && (
+          <Choice
+            label={t("area-measure")}
+            value={p.measure}
+            options={options(p.caps.measures)}
+            onChange={(value) => {
+              p.change("measure", value);
+            }}
+          />
+        )}
+        {p.caps.relationKey && <RelatedFilter key={p.related} context={context} projection={p} />}
+      </div>
+      <AboutViewSection context={context} projection={p} />
     </div>
   );
 }
 
-export function ProjectionControls({ context, projection: p }: Props): ReactElement | null {
+export function ProjectionControls({ context, projection: p }: Props): ReactElement {
   const [open, setOpen] = useState(false);
   const Tabs = context.component("ui.tabs");
   const Button = context.component<UiButtonProps>("ui.button");
-  const labels = { list: t("list"), board: t("board"), tree: t("tree"), treemap: t("treemap") };
-  if (p.views.length === 1 && !p.caps.relationKey) return null;
+  const labels = viewLabels();
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">

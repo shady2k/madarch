@@ -14,6 +14,9 @@ const SIDE_CLASSES: Readonly<Record<UiSheetSide, string>> = {
   right: "inset-y-0 right-0 rounded-l-[var(--radius-panel)] border-l border-line",
 };
 
+const DETAIL_CLASS =
+  "inset-0 w-full max-w-full rounded-none border-0 sm:inset-y-0 sm:left-auto sm:right-0 sm:w-[min(560px,_92vw)] sm:rounded-l-[var(--radius-panel)] sm:border-l sm:border-line";
+
 function buildRootProps(raw: UiSheetProps) {
   return {
     ...(raw.open !== undefined ? { open: raw.open } : {}),
@@ -32,6 +35,7 @@ const closeFocus = (raw: UiSheetProps) => (raw.onCloseAutoFocus ? { onCloseAutoF
 export default function SheetPlugin({ context, props }: UiReactComponentProps<UiSheetProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSheetProps;
   const side: UiSheetSide = raw.side ?? "left";
+  const layoutClass = raw.variant === "detail" ? DETAIL_CLASS : cn("w-[min(280px,_82vw)]", SIDE_CLASSES[side]);
   const title = raw.title ?? "Navigation";
   const close = resolveClose(raw);
   const Button = context.component<UiButtonProps>("ui.button");
@@ -44,13 +48,15 @@ export default function SheetPlugin({ context, props }: UiReactComponentProps<Ui
         <DialogPrimitive.Content
           {...closeFocus(raw)}
           className={cn(
-            "sheet-drawer fixed wiki-modal-layer flex min-h-0 overflow-hidden w-[min(280px,_82vw)] flex-col bg-[var(--surface-menu)] text-ink shadow-[var(--nav-shadow)] outline-none",
-            SIDE_CLASSES[side],
+            "sheet-drawer fixed wiki-modal-layer flex min-h-0 overflow-hidden flex-col bg-[var(--surface-menu)] text-ink shadow-[var(--nav-shadow)] outline-none",
+            layoutClass,
             raw.className,
           )}
         >
           <div className="relative flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
-            <DialogPrimitive.Title className="m-0 text-body font-semibold">{title}</DialogPrimitive.Title>
+            <DialogPrimitive.Title className="m-0 min-w-0 truncate text-body font-semibold">
+              {title}
+            </DialogPrimitive.Title>
             <DialogPrimitive.Close asChild>
               <Button variant="ghost" size={close.size} className="shrink-0" aria-label={close.label}>
                 {close.text}

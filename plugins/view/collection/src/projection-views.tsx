@@ -13,6 +13,7 @@ interface Props {
   readonly target: ResolvedCollection;
   readonly projection: Projection;
   readonly rows: readonly Row[];
+  readonly onInspect?: (selection: { row: Row; column: string; value: unknown }) => void;
 }
 
 function RecordLink({ context, target, row }: Pick<Props, "context" | "target"> & { readonly row: Row }): ReactElement {
@@ -172,8 +173,8 @@ export function ProjectionView(p: Props): ReactElement {
   if (p.projection.view !== "list") return <Paths {...p} />;
   const Table = p.context.component("ui.table");
   return (
-    <div onClick={followRecord}>
-      <Table {...buildTableProps(p.target, p.rows)} />
+    <div className="min-w-0 w-full" onClick={followRecord}>
+      <Table {...buildTableProps(p.target, p.rows)} {...(p.onInspect ? { onInspect: p.onInspect } : {})} />
     </div>
   );
 }

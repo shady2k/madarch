@@ -99,6 +99,7 @@ export interface UiSheetProps {
   readonly defaultOpen?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly side?: UiSheetSide;
+  readonly variant?: "nav" | "detail";
   readonly title?: string;
   readonly closeLabel?: string;
   readonly showCloseLabel?: boolean;
@@ -161,6 +162,8 @@ export interface UiSidebarProps {
 
 export interface UiPageHeaderProps extends UiHtmlProps {
   readonly title: string;
+  readonly variant?: "default" | "entity";
+  readonly titleControl?: unknown;
   readonly description?: string;
   readonly badge?: unknown;
   readonly breadcrumbs?: unknown;

@@ -397,11 +397,19 @@
 
   .shell-product-switcher {
     min-inline-size: 96px;
+    flex: 1 1 136px;
+  }
+
+  .shell-product-switcher button {
+    padding-inline: 6px;
+    gap: 2px;
+    font-size: var(--fs-meta);
   }
 
   .shell-toolbar .shell-language-slot {
-    padding-inline: 6px;
+    padding-inline: 5px;
     gap: 2px;
+    font-size: var(--fs-meta);
   }
 
   .shell-actions a[href="#runs"] {
@@ -682,38 +690,41 @@ main p:first-child {
   margin-block: 0 0.95em;
 }
 
-/* 4.4 Lists: the mockup's gap and lead, one step of the body grid per item. */
-main ul,
-main ol {
-  margin-block: 1em;
-  padding-inline-start: 1.4em;
-}
+/* 4.4 Lists: the mockup's gap and lead, one step of the body grid per item.
+ * Placed in @layer base so Tailwind utility classes (e.g. list-none, m-0, p-0) win. */
+@layer base {
+  main ul,
+  main ol {
+    margin-block: 1em;
+    padding-inline-start: 1.4em;
+  }
 
-/* Tailwind's preflight removes the markers; the document puts them back,
- * nested lists reading as circle inside disc (the checkpoint's defect). */
-main ul {
-  list-style: disc;
-}
+  /* Tailwind's preflight removes the markers; the document puts them back,
+   * nested lists reading as circle inside disc (the checkpoint's defect). */
+  main ul {
+    list-style: disc;
+  }
 
-main ol {
-  list-style: decimal;
-}
+  main ol {
+    list-style: decimal;
+  }
 
-main ul ul {
-  list-style: circle;
-}
+  main ul ul {
+    list-style: circle;
+  }
 
-main ol ol,
-main ol ul {
-  list-style: lower-alpha;
-}
+  main ol ol,
+  main ol ul {
+    list-style: lower-alpha;
+  }
 
-main ol ul {
-  list-style: circle;
-}
+  main ol ul {
+    list-style: circle;
+  }
 
-main li {
-  margin-block: 0.35em;
+  main li {
+    margin-block: 0.35em;
+  }
 }
 
 /* 4.3/4.4 Blockquote: Zettlr's 0.25em inline-start rule with the theme colour
@@ -3148,6 +3159,24 @@ a.graph-diagram-element-label:hover {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 10px;
+}
+.page-header-entity {
+  min-block-size: 94px;
+  justify-content: space-between;
+  gap: 6px;
+  margin-block-end: 12px;
+}
+.page-header-entity .page-headline {
+  align-items: center;
+}
+.table-scroll {
+  max-inline-size: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+@media (width < 700px) {
+  .page-header-entity {
+    min-block-size: 84px;
+  }
 }
 .page-headline > h1 {
   margin-block-end: 0;

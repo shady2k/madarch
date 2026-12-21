@@ -52,5 +52,16 @@
   "folder-count": "{{name}} ({{size}})",
   "related-collection": "Related collection",
   "choose-collection": "Choose collection",
-  "choose-related": "Choose related object"
+  "choose-related": "Choose related object",
+  "entity-type": "Entity type",
+  "about-view": "About this view",
+  "about-view-summary": "Current projection: {{view}}. Available views: {{views}}.",
+  "details-title": "Record details",
+  "close-details": "Close details",
+  "open-record": "Open full page",
+  "selected-field": "Selected value",
+  "space-label": "Space",
+  "columns-label": "Columns",
+  "description-label": "Description",
+  "no-description": "No description provided."
 }

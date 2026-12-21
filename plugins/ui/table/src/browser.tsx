@@ -1,6 +1,5 @@
-import { enumLabel } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
-import { readConfig } from "./table-config.ts";
+import { displayValue, headerLabel, readConfig, type TableInspectEvent } from "./table-config.ts";
 import { useMemo, type ReactElement } from "react";
 import {
   cn,
@@ -8,12 +7,13 @@ import {
   text,
   type UiBadgeProps,
   type UiBadgeVariant,
+  type UiButtonProps,
   type UiComponentContext,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 
 const TABLE_SCROLL =
-  "table-scroll overflow-x-auto rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]";
+  "table-scroll w-full max-w-full min-w-0 overflow-x-auto overscroll-x-contain rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]";
 const TABLE_HEAD = "border-b border-line bg-[var(--surface-subtle)] text-meta uppercase tracking-wide text-muted";
 
 const BADGE_COLS = new Set(["status", "state", "priority", "severity", "kind", "type"]);
@@ -44,15 +44,23 @@ interface TableCellProps {
   readonly row: Record<string, unknown>;
   readonly operation?: string;
   readonly idField?: string;
+  readonly onInspect?: (selection: TableInspectEvent) => void;
 }
 
-function displayValue(context: UiComponentContext, operation: string | undefined, label: string): string {
-  const descriptor = context.operations.find(({ name }) => name === operation);
-  return descriptor ? enumLabel(descriptor.owner, descriptor.collection?.locales, label) : label;
+function renderCellContent(p: TableCellProps, label: string): ReactElement | string {
+  if (label && BADGE_COLS.has(p.column.toLowerCase())) {
+    const Badge = p.context.component<UiBadgeProps>("ui.badge");
+    return (
+      <Badge variant={badgeVariant(label)} status>
+        {displayValue(p.context, p.operation, label)}
+      </Badge>
+    );
+  }
+  return label;
 }
 
 function TableCellValue(p: TableCellProps): ReactElement | string {
-  const { context, column, value, isPrimary, row, operation, idField } = p;
+  const { context, column, value, isPrimary, row, operation, idField, onInspect } = p;
   const label = text(value);
   const id = isPrimary && operation && idField ? row[idField] : undefined;
   if (typeof id === "string" && operation) {
@@ -65,15 +73,22 @@ function TableCellValue(p: TableCellProps): ReactElement | string {
       </a>
     );
   }
-  if (label && BADGE_COLS.has(column.toLowerCase())) {
-    const Badge = context.component<UiBadgeProps>("ui.badge");
-    return (
-      <Badge variant={badgeVariant(label)} status>
-        {displayValue(context, operation, label)}
-      </Badge>
-    );
-  }
-  return label;
+  const content = renderCellContent(p, label);
+  if (!onInspect || !label) return content;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="content"
+      className="max-w-full cursor-pointer text-left hover:underline"
+      onClick={() => {
+        onInspect({ row, column, value });
+      }}
+    >
+      {content}
+    </Button>
+  );
 }
 
 interface TableRowProps {
@@ -82,9 +97,10 @@ interface TableRowProps {
   readonly columns: readonly string[];
   readonly operation?: string;
   readonly idField?: string;
+  readonly onInspect?: (selection: TableInspectEvent) => void;
 }
 
-function TableDataRow({ context, row, columns, operation, idField }: TableRowProps): ReactElement {
+function TableDataRow({ context, row, columns, operation, idField, onInspect }: TableRowProps): ReactElement {
   return (
     <tr className="transition-colors hover:bg-[var(--surface-hover)]">
       {columns.map((column, colIdx) => (
@@ -104,6 +120,7 @@ function TableDataRow({ context, row, columns, operation, idField }: TableRowPro
             row={row}
             {...(operation ? { operation } : {})}
             {...(idField ? { idField } : {})}
+            {...(onInspect ? { onInspect } : {})}
           />
         </td>
       ))}
@@ -112,20 +129,20 @@ function TableDataRow({ context, row, columns, operation, idField }: TableRowPro
 }
 
 export default function TableComponent({ context }: UiReactComponentProps): ReactElement {
-  const { columns, rows, operation, idField, emptyMessage, stickyHeader } = useMemo(
+  const { columns, columnLabels, rows, operation, idField, emptyMessage, stickyHeader, onInspect } = useMemo(
     () => readConfig(context),
     [context],
   );
   if (!rows.length) return <p className="m-0 text-small text-muted">{emptyMessage}</p>;
   return (
-    <div className="ui-table-wrap flex flex-col gap-2">
+    <div className="ui-table-wrap flex min-w-0 w-full max-w-full flex-col gap-2">
       <div className={cn(TABLE_SCROLL, stickyHeader && "max-h-[65dvh] overflow-y-auto")}>
         <table className="ui-table w-full border-collapse text-left text-small">
           <thead className={cn(TABLE_HEAD, stickyHeader && "sticky top-0 z-10")}>
             <tr>
               {columns.map((column, colIdx) => (
                 <th key={column} scope="col" className={cn("px-3 py-2 font-medium", cellVisibility(column, colIdx))}>
-                  {column}
+                  {headerLabel(context, operation, column, columnLabels)}
                 </th>
               ))}
             </tr>
@@ -139,6 +156,7 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
                 columns={columns}
                 {...(operation ? { operation } : {})}
                 {...(idField ? { idField } : {})}
+                {...(onInspect ? { onInspect } : {})}
               />
             ))}
           </tbody>
