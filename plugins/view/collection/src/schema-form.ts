@@ -11,6 +11,8 @@ export interface ParsedField {
 
 export interface ParsedSchema {
   readonly prefix: string;
+  readonly key: readonly string[];
+  readonly ownerKey: "required" | "optional" | undefined;
   readonly fields: readonly ParsedField[];
 }
 
@@ -72,14 +74,12 @@ export function parseEntitySchema(
 ): ParsedSchema {
   const raw = record(rawSchema) ?? {};
   const rules = record(raw.fieldRules);
-  if (rules) {
-    const fields = Object.entries(rules).map(([name, rule]) =>
-      parseRuleField(name, rule, markdownFields[name] === "markdown"),
-    );
-    return { prefix, fields };
-  }
-  const fields = strArray(raw.fields).map((name) => parseLegacyField(name, raw, markdownFields));
-  return { prefix, fields };
+  const keyEdge = record(raw.keyEdge);
+  const fields = rules
+    ? Object.entries(rules).map(([name, rule]) => parseRuleField(name, rule, markdownFields[name] === "markdown"))
+    : strArray(raw.fields).map((name) => parseLegacyField(name, raw, markdownFields));
+  const ownerKey = keyEdge ? (keyEdge.optional === true ? "optional" : "required") : undefined;
+  return { prefix, key: strArray(raw.key), ownerKey, fields };
 }
 
 function coerceFieldValue(field: ParsedField, raw: string): unknown {

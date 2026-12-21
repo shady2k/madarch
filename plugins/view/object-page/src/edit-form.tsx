@@ -109,10 +109,9 @@ function useEditSubmit({ context, prefix, id, entity, schema, onSaved }: EditFor
     const input = { requestId: crypto.randomUUID(), id, patch };
     const receipt = record(await context.invoke(`${prefix}.update`, input, context.signal));
     if (!receipt || !Object.hasOwn(receipt, "outcome") || receipt.outcome === "committed") onSaved();
-    else if (receipt.outcome === "rolled_back") setError(t("write-rolled-back"));
     else {
-      setUncertain(patch);
-      setError(t("write-unknown"));
+      if (receipt.outcome !== "rolled_back") setUncertain(patch);
+      setError(receipt.outcome === "rolled_back" ? t("write-rolled-back") : t("write-unknown"));
     }
   };
   const submit = async () => {
@@ -124,6 +123,7 @@ function useEditSubmit({ context, prefix, id, entity, schema, onSaved }: EditFor
     }
     pending.current = true;
     setSaving(true);
+    setError(null);
     try {
       if (uncertain) {
         const check = await checkUpdate(context, prefix, id, entity, uncertain);

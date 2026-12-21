@@ -60,9 +60,10 @@ function useCreateDraft(context: UiComponentContext, schema: ParsedSchema, onCre
     if (pending.current) return;
     pending.current = true;
     setSaving(true);
+    setSubmitError(null);
     try {
       if (uncertain) {
-        const check = await checkCreate(context, prefix, uncertain);
+        const check = await checkCreate(context, schema, uncertain);
         if (check === "create-absent") setUncertain(null);
         setSubmitError(checkMessages[check]());
         return;

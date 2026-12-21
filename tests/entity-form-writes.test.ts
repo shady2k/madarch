@@ -30,17 +30,27 @@ function readContext(invoke: UiComponentContext["invoke"]) {
 }
 
 void test("create reconciliation reads the public key resolver or collection without submitting a write", async () => {
-  const keyed = readContext((name, input) => {
-    assert.equal(name, "milestone.resolve");
-    assert.deepEqual(input, { identifier: "M-12" });
-    return Promise.resolve({ entity: { id: "found" } });
-  });
-  const legacy = readContext((name) => {
-    assert.equal(name, "task.list");
-    return Promise.resolve({ items: [], total: 0 });
-  });
-  assert.equal(await checkCreate(keyed, "milestone", { requestId: "create", identifier: "M-12" }), "create-present");
-  assert.equal(await checkCreate(legacy, "task", { requestId: "create", title: "Draft" }), "create-unconfirmed");
+  const schema = { prefix: "milestone", key: ["identifier"], ownerKey: undefined };
+  const input = { requestId: "create", identifier: "M-12", name: "Draft" };
+  for (const result of [null, { entity: { id: "found" } }]) {
+    const keyed = readContext((name, key) => {
+      assert.equal(name, "milestone.resolve");
+      assert.deepEqual(key, { identifier: "M-12" });
+      return Promise.resolve(result);
+    });
+    assert.equal(await checkCreate(keyed, schema, input), result ? "create-present" : "create-absent");
+  }
+  const listSchema = { prefix: "task", key: [], ownerKey: undefined };
+  for (const items of [[], [{ title: "Draft" }]]) {
+    const legacy = readContext((name) => {
+      assert.equal(name, "task.list");
+      return Promise.resolve({ items, total: items.length });
+    });
+    assert.equal(
+      await checkCreate(legacy, listSchema, { requestId: "create", title: "Draft" }),
+      items.length ? "create-present" : "create-unconfirmed",
+    );
+  }
 });
 
 void test("edit reconciliation distinguishes applied changes, unchanged state and a conflict", async () => {
