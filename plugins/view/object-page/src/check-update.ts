@@ -28,9 +28,7 @@ function compareUpdate(
   return "update-conflict";
 }
 
-const versionedEntities = new Set(["task", "adr", "component", "diagram"]);
-export function prepareUpdate(prefix: string, id: string, version: unknown, patch: Record<string, unknown>) {
-  if (!versionedEntities.has(prefix)) return { requestId: createRequestId(), id, patch };
+export function prepareUpdate(_prefix: string, id: string, version: unknown, patch: Record<string, unknown>) {
   if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) return null;
   return { requestId: createRequestId(), id, expectedVersion: version, patch };
 }

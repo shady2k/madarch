@@ -53,9 +53,9 @@ export const string = (v: unknown): string => {
   if (typeof v !== "string" || !v.trim()) throw new Error("Expected string");
   return v;
 };
-export const integer = (v: unknown, fb: number, min: number, max: number): number => {
+export const integer = (v: unknown, fb: number, min: number, max: number, label = "pagination"): number => {
   if (v === undefined) return fb;
-  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) throw new Error("Invalid pagination");
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) throw new Error(`Invalid ${label}`);
   return v;
 };
 const EV_KEYS = ["source", "path", "commitSha", "digest", "verifiedAt"];
