@@ -1,0 +1,10 @@
+{
+  "home": "Home",
+  "loading": "Loading…",
+  "milestone-name": "Milestone: {{name}}",
+  "no-open-questions": "No open questions.",
+  "no-tasks-yet": "No tasks yet.",
+  "open-questions": "Open Questions",
+  "tasks": "Tasks",
+  "workspace": "Workspace"
+}
