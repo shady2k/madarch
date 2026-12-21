@@ -6,23 +6,21 @@ import { runUiArchitectureFixtures } from "./ui-architecture.fixtures.ts";
 import { assertPass, assertRule, copyBase, withTempDir } from "./harness.ts";
 
 const UI = ["disclosure", "dialog", "skeleton", "definition-list", "diagram-frame"];
-const VIEWS = ["runs", "logs", "sources"];
-const PACKAGES = [
-  ...UI.map((slug) => [slug, "ui", "plugin-ui-"] as const),
-  ...VIEWS.map((slug) => [slug, "view", "plugin-"] as const),
-];
+const VIEWS = {
+  "@madarch/plugin-automations-view": "plugins/view/automations",
+  "@madarch/plugin-logs": "plugins/view/logs",
+  "@madarch/plugin-sources": "plugins/view/sources",
+};
 const APP = "apps/madarch/src/web.ts";
 const SHEET = "plugins/ui/sheet/src/browser.tsx";
 const DIALOG = "plugins/ui/dialog/src/browser.tsx";
 const RADIX = 'import "@radix-ui/react-dialog";\n';
 const read = (path: string) => readFileSync(path, "utf8");
 
-const entries = Object.fromEntries(
-  PACKAGES.map(([slug, kind, prefix]) => {
-    const root = `plugins/${kind}/${slug}`;
-    return [`@madarch/${prefix}${slug}`, root];
-  }),
-);
+const entries = {
+  ...Object.fromEntries(UI.map((slug) => [`@madarch/plugin-ui-${slug}`, `plugins/ui/${slug}`])),
+  ...VIEWS,
+};
 
 function passFiles(): Record<string, string> {
   const paths = Object.fromEntries(Object.entries(entries).map(([pkg, dir]) => [pkg, [`./${dir}/src/index.ts`]]));
