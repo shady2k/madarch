@@ -79,16 +79,25 @@ async function assertExternalBundle(base: string, componentId: string): Promise<
   assert.ok(code.length < 2000);
 }
 
-void test("two independent React component plugins bundle with external PLATFORM_MODULES", async () => {
-  const alphaSrc = `import { useState } from "react";\nimport { cn } from "@madarch/contract-ui";\nexport default function Alpha() { const [n] = useState(0); return <div className={cn("a")}>{n}</div>; }\n`;
-  const betaSrc = `import { useState } from "react";\nimport { cn } from "@madarch/contract-ui";\nexport default function Beta() { const [n] = useState(0); return <div className={cn("b")}>{n}</div>; }\n`;
+async function assertConnectedCss(base: string): Promise<void> {
+  const res = await fetch(`${base}/web.css`);
+  assert.equal(res.status, 200);
+  const css = await res.text();
+  assert.match(css, /width: 137px;/);
+  assert.match(css, /width: 139px;/);
+  assert.doesNotMatch(css, /width: 149px;/);
+}
+
+void test("CSS includes only connected browser modules and keeps platform imports external", async () => {
+  const alphaSrc = `import { useState } from "react";\nimport { cn } from "@madarch/contract-ui";\nexport default function Alpha() { const [n] = useState(0); return <div className={cn("w-[137px]")}>{n}</div>; }\n`;
+  const betaSrc = `import { useState } from "react";\nimport { cn } from "@madarch/contract-ui";\nexport default function Beta() { const [n] = useState(0); return <div className={cn("w-[139px]")}>{n}</div>; }\n`;
   const alpha = writeTempPlugin("alpha", alphaSrc);
   const beta = writeTempPlugin("beta", betaSrc);
   const tokenA: UiToken = { name: "ui.test-alpha", version: "1.1.0" };
   const tokenB: UiToken = { name: "ui.test-beta", version: "2.0.0" };
-  const port = 17913;
+  const unused = writeTempPlugin("unused", 'export default () => <div className="w-[149px]" />;', "plugins");
   const server = startWebServer(
-    port,
+    17913,
     createThemeDefault(),
     themeDefaultUi,
     [tokenA, tokenB],
@@ -108,13 +117,15 @@ void test("two independent React component plugins bundle with external PLATFORM
   );
   try {
     await server.start();
-    const base = `http://127.0.0.1:${String(port)}`;
+    const base = "http://127.0.0.1:17913";
     await assertExternalBundle(base, "ui.alpha");
+    await assertConnectedCss(base);
     await assertExternalBundle(base, "ui.beta");
   } finally {
     await server.stop().catch(() => {});
     alpha.cleanup();
     beta.cleanup();
+    unused.cleanup();
   }
 });
 

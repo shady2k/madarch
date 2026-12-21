@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { checkUiFilesystem } from "./ui-filesystem-boundary.ts";
 import { isProductPath, packageDirOf, resolveTargetDir } from "./policy.ts";
 import { add, CODE_EXTS, lineOf, loadTsOptions, parseTs, resolveSpec, walkFiles } from "./scan.ts";
 import type { Violation } from "./scan.ts";
@@ -41,8 +42,10 @@ function scanImports(root: string, file: string, options: ts.CompilerOptions, ou
           lineOf(sf, spec.getStart(sf)),
           `${spec.text} is forbidden here; use a UI plugin through @madarch/contract-ui`,
         );
+        return;
       }
     }
+    checkUiFilesystem(sf, node, spec, out);
     ts.forEachChild(node, visit);
   };
   visit(sf);

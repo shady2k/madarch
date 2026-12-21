@@ -66,8 +66,8 @@ export function startWebServer(
   return { start: () => kernel.start(), stop: () => kernel.stop() };
 }
 
-export function writeTempPlugin(name: string, source: string): { readonly file: string; readonly cleanup: () => void } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `madarch-${name}-`));
+export function writeTempPlugin(name: string, source: string, parent = os.tmpdir()) {
+  const dir = fs.mkdtempSync(path.resolve(parent, `madarch-${name}-`));
   const file = path.join(dir, `${name}.tsx`);
   fs.writeFileSync(file, source, "utf8");
   return {

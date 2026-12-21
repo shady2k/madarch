@@ -97,10 +97,35 @@ function toContribution(module: UiModule, url: string, seen: Set<string>): UiCon
   return pageContribution(module, url, seen);
 }
 
-export function uiAssets(read: ModuleSource) {
+function cachedBundles() {
   const cache = new Map<string, Promise<Blob>>();
+  return (entry: string): Promise<Blob> => {
+    let built = cache.get(entry);
+    if (!built) {
+      built = bundle(entry).catch((error: unknown) => {
+        cache.delete(entry);
+        throw error;
+      });
+      cache.set(entry, built);
+    }
+    return built;
+  };
+}
+
+function styleSources(mod: UiModule, load: (entry: string) => Promise<Blob>): Promise<string>[] {
+  if (mod.slot === "theme") return [];
+  const sources = mod.entry ? [load(mod.entry).then((file) => file.text())] : [];
+  if (mod.slot === "page") sources.push(Promise.resolve(JSON.stringify(mod.page)));
+  return sources;
+}
+
+export function uiAssets(read: ModuleSource, platformStyles: readonly string[] = []) {
+  const load = cachedBundles();
   const flatRead = () => flattenModules(read);
-  const themeCss = createThemeCssProvider(flatRead);
+  const themeCss = createThemeCssProvider(flatRead, async (modules) => [
+    ...platformStyles,
+    ...(await Promise.all(modules.flatMap((mod) => styleSources(mod, load)))),
+  ]);
   const entries = () => flatRead().map((module, index) => ({ module, url: `/ui/${String(index)}.js` }));
   return {
     list(): UiContribution[] {
@@ -109,21 +134,11 @@ export function uiAssets(read: ModuleSource) {
     },
     css: themeCss,
     async asset(path: string): Promise<Blob | undefined> {
-      if (path.startsWith(THEME_ASSET_PREFIX)) {
-        return readThemeAsset(flatRead(), path.slice(THEME_ASSET_PREFIX.length));
-      }
+      if (path.startsWith(THEME_ASSET_PREFIX)) return readThemeAsset(flatRead(), path.slice(THEME_ASSET_PREFIX.length));
       const found = entries().find(({ url }) => path === url)?.module;
       if (!found || found.slot === "theme") return undefined;
       if (!found.entry) return new Blob([EMPTY_PAGE_MODULE], { type: "text/javascript; charset=utf-8" });
-      let built = cache.get(found.entry);
-      if (!built) {
-        built = bundle(found.entry).catch((error: unknown) => {
-          cache.delete(found.entry ?? "");
-          throw error;
-        });
-        cache.set(found.entry, built);
-      }
-      return built;
+      return load(found.entry);
     },
   };
 }
