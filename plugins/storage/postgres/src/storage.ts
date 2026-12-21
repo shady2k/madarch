@@ -1,3 +1,4 @@
+import { createEventLog, eventLogSchema } from "./event-log.ts";
 import { createOutbox, outboxSchema, runActive } from "./outbox.ts";
 import type { Pool, PoolClient } from "pg";
 import { MigrationChecksumMismatchError, type Storage, type StorageTransaction } from "@madarch/contract-storage";
@@ -105,7 +106,6 @@ async function executeTx<T>(
   }
   return runBodyAndCommit(client, signal, work, abort);
 }
-
 async function runWithClient<T>(
   pool: Pool,
   connectionString: string,
@@ -130,7 +130,6 @@ async function runWithClient<T>(
     client.release(destroy);
   }
 }
-
 async function applyMigration(
   client: PoolClient,
   tx: StorageTx,
@@ -141,10 +140,8 @@ async function applyMigration(
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["madarch_migrations"]);
   await client.query(MIGRATIONS_DDL);
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [id]);
-  const existing = await client.query<{ checksum: string }>("SELECT checksum FROM madarch_migrations WHERE id = $1", [
-    id,
-  ]);
-  const current = existing.rows[0];
+  const sql = "SELECT checksum FROM madarch_migrations WHERE id = $1";
+  const current = (await client.query<{ checksum: string }>(sql, [id])).rows[0];
   if (current) {
     if (current.checksum !== checksum) throw new MigrationChecksumMismatchError(id);
     return;
@@ -152,20 +149,15 @@ async function applyMigration(
   await work(tx);
   await client.query("INSERT INTO madarch_migrations (id, checksum) VALUES ($1, $2)", [id, checksum]);
 }
-
 export function createStorage(pool: Pool, connectionString: string): Storage {
   const activeTransactions = new WeakSet<StorageTransaction>();
+  const txRun: Storage["transaction"] = (signal, work) =>
+    runWithClient(pool, connectionString, signal, async (_client, tx) => runActive(activeTransactions, tx, work));
+  const mig = (id: string, ddl: string) => () => service.migrate(id, id, async (tx) => void (await tx.query(ddl)));
   const service: Storage = {
-    outbox: createOutbox(pool, activeTransactions, () =>
-      service.migrate("storage.outbox.1", "storage.outbox.1", async (tx) => {
-        await tx.query(outboxSchema);
-      }),
-    ),
-    transaction<T>(signal: AbortSignal, work: (tx: StorageTx) => Promise<T>): Promise<TxResult<T>> {
-      return runWithClient(pool, connectionString, signal, async (_client, tx) =>
-        runActive(activeTransactions, tx, work),
-      );
-    },
+    outbox: createOutbox(pool, activeTransactions, mig("storage.outbox.1", outboxSchema)),
+    eventLog: createEventLog({ transaction: txRun }, activeTransactions, mig("storage.events.1", eventLogSchema)),
+    transaction: txRun,
     async migrate(id: string, checksum: string, work: (tx: StorageTx) => Promise<void>): Promise<void> {
       const res = await runWithClient(pool, connectionString, undefined, (client, tx) =>
         applyMigration(client, tx, id, checksum, work),

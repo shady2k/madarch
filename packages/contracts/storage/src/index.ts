@@ -1,17 +1,36 @@
 import type { ServiceToken } from "@madarch/plugin-api";
-
 export interface StorageTransaction {
   query(
     statement: string,
     params?: readonly unknown[],
   ): Promise<{ readonly rows: ReadonlyArray<Readonly<Record<string, unknown>>> }>;
 }
-
 export interface OutboxEntry {
   readonly key: string;
   readonly payload: string;
 }
-
+interface EventLogEntry {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly topic: string;
+  readonly entityType?: string;
+  readonly entityId?: string;
+  readonly actor?: string;
+  readonly summary?: string;
+  readonly payload: unknown;
+  readonly occurredAt: string;
+}
+interface EventLogQuery {
+  readonly workspaceId: string;
+  readonly topic?: string | undefined;
+  readonly entityType?: string | undefined;
+  readonly entityId?: string | undefined;
+  readonly search?: string | undefined;
+  readonly since?: string | undefined;
+  readonly cursor?: string | undefined;
+  readonly limit?: number | undefined;
+}
+type EventLogRecord = EventLogEntry & { readonly seq: number };
 export interface Storage {
   transaction<T>(
     signal: AbortSignal,
@@ -25,18 +44,22 @@ export interface Storage {
     initialize(): Promise<void>;
     stage(transaction: object, entries: readonly OutboxEntry[]): Promise<void>;
     relay(tx: StorageTransaction, deliver: (payloads: readonly string[]) => Promise<void>): Promise<number>;
-    /** Broker-owned statements, using the storage pool without wrapping broker-managed transactions. */
     execute(statement: string, params?: readonly unknown[]): ReturnType<StorageTransaction["query"]>;
+  };
+  readonly eventLog?: {
+    initialize(): Promise<void>;
+    append(tx: StorageTransaction | undefined, entries: readonly EventLogEntry[], signal?: AbortSignal): Promise<void>;
+    list(
+      q: EventLogQuery,
+      signal?: AbortSignal,
+    ): Promise<{ readonly items: readonly EventLogRecord[]; readonly cursor?: string }>;
   };
   migrate(id: string, checksum: string, work: (tx: StorageTransaction) => Promise<void>): Promise<void>;
 }
-
 export class MigrationChecksumMismatchError extends Error {
   readonly code = "MIGRATION_CHECKSUM_MISMATCH";
-
   constructor(readonly migrationId: string) {
     super(`Migration checksum mismatch: ${migrationId}`);
   }
 }
-
 export const storage: ServiceToken<Storage> = { name: "storage", version: "1.0.0" };

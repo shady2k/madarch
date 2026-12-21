@@ -1,11 +1,4 @@
-import {
-  graphStorage,
-  type ApplyOutcome,
-  type GraphStorage,
-  type GraphTransaction,
-  type Justification,
-  type Scope,
-} from "@madarch/contract-graph";
+import { graphStorage, type GraphStorage, type GraphTransaction, type Justification } from "@madarch/contract-graph";
 import { MigrationChecksumMismatchError, storage, type Storage } from "@madarch/contract-storage";
 import type { Plugin } from "@madarch/plugin-api";
 import * as SQL from "./statements.ts";
@@ -66,11 +59,10 @@ function createSnapshotReader(svc: Storage): GraphStorage["read"] {
     }
   };
 }
-function makeGraphTx(tx: StorageTx, graphId: string): GraphTransaction {
+function makeGraphTx(tx: StorageTx, graphId: string, eventLog?: Storage["eventLog"]): GraphTransaction {
   return {
-    async getByIds(ids) {
-      return ids.length === 0 ? [] : (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification);
-    },
+    getByIds: async (ids) =>
+      ids.length === 0 ? [] : (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification),
     async upsert(items) {
       if (items.length === 0) return;
       await tx.query(SQL.UPSERT_BATCH, [
@@ -85,14 +77,14 @@ function makeGraphTx(tx: StorageTx, graphId: string): GraphTransaction {
       const payload = (await tx.query(SQL.SELECT_RECEIPT, [graphId, requestId])).rows[0]?.payload;
       return typeof payload === "string" ? payload : undefined;
     },
-    async record(requestId, payload) {
+    async record(requestId, payload, events) {
       await tx.query(SQL.INSERT_RECEIPT, [graphId, requestId, payload]);
+      if (events?.length && eventLog) await eventLog.append(tx, events);
     },
   };
 }
-function isRolledBackError(cause: unknown): cause is Error {
-  return cause instanceof Error && (cause as { outcome?: unknown }).outcome === "rolled_back";
-}
+const isRolledBackError = (cause: unknown): cause is Error =>
+  cause instanceof Error && (cause as { outcome?: unknown }).outcome === "rolled_back";
 const SQL_DATE =
   "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?(Z|[+-](0[0-9]|1[0-5]):[0-5][0-9])$";
 async function query(svc: Storage, sig: AbortSignal, sql: string, params: unknown[]) {
@@ -111,14 +103,10 @@ function createPgGraphStorage(svc: Storage): GraphStorage {
   const readTx = async (sig: AbortSignal, sql: string, params: unknown[]) =>
     (await query(svc, sig, sql, params)).map(toJustification);
   return {
-    async transaction(
-      scope: Scope,
-      signal: AbortSignal,
-      work: (tx: GraphTransaction) => Promise<void>,
-    ): Promise<ApplyOutcome> {
+    async transaction(scope, signal, work) {
       const res = await svc.transaction(signal, async (tx) => {
         await tx.query(SQL.LOCK_GRAPH, [LOCK_NAMESPACE, scope.graphId]);
-        await work(makeGraphTx(tx, scope.graphId));
+        await work(makeGraphTx(tx, scope.graphId, svc.eventLog));
       });
       if (res.outcome === "committed") return { outcome: "committed" };
       if (res.outcome === "unknown") return { outcome: "unknown" };
@@ -142,7 +130,9 @@ function createPgGraphStorage(svc: Storage): GraphStorage {
     },
     readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),
     getByIds: (scope, ids, signal) =>
-      ids.length === 0 ? Promise.resolve([]) : readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]),
+      ids.length ? readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]) : Promise.resolve([]),
+    listEvents: (sc, q, sig) =>
+      svc.eventLog ? svc.eventLog.list({ workspaceId: sc.graphId, ...q }, sig) : Promise.resolve({ items: [] }),
   };
 }
 export function createPostgresGraphStorage(): Plugin {
@@ -151,25 +141,27 @@ export function createPostgresGraphStorage(): Plugin {
     async setup(ctx) {
       const svc = ctx.get(storage);
       if (!svc) throw new Error("Storage service unavailable");
+      const run = (id: string, sum: string, ddls: readonly string[]) =>
+        svc.migrate(id, sum, async (tx) => {
+          for (const d of ddls) await tx.query(d);
+        });
       try {
-        await svc.migrate(SQL.MIGRATION_ID, SQL.MIGRATION_CHECKSUM, async (tx) => {
-          await tx.query(SQL.CREATE_JUSTIFICATIONS_DDL);
-          await tx.query(SQL.CREATE_RECEIPTS_DDL);
-        });
-        await svc.migrate(SQL.REVISION_MIGRATION_ID, SQL.REVISION_MIGRATION_CHECKSUM, async (tx) => {
-          await tx.query(SQL.CREATE_REVISIONS_DDL);
-          await tx.query(SQL.CREATE_REVISION_FUNCTION_DDL);
-          await tx.query(SQL.TRACK_INSERT_DDL);
-          await tx.query(SQL.TRACK_UPDATE_DDL);
-          await tx.query(SQL.TRACK_DELETE_DDL);
-          await tx.query(SQL.INDEX_NODE_TYPE_DDL);
-        });
-        await svc.migrate(SQL.LOOKUP_INDEX_MIGRATION_ID, SQL.LOOKUP_INDEX_MIGRATION_CHECKSUM, async (tx) => {
-          await tx.query(SQL.INDEX_EDGE_FROM_DDL);
-          await tx.query(SQL.INDEX_EDGE_TO_DDL);
-          await tx.query(SQL.NODE_FIELDS_FN_DDL);
-          await tx.query(SQL.INDEX_NODE_FIELDS_DDL);
-        });
+        await run(SQL.MIGRATION_ID, SQL.MIGRATION_CHECKSUM, [SQL.CREATE_JUSTIFICATIONS_DDL, SQL.CREATE_RECEIPTS_DDL]);
+        await run(SQL.REVISION_MIGRATION_ID, SQL.REVISION_MIGRATION_CHECKSUM, [
+          SQL.CREATE_REVISIONS_DDL,
+          SQL.CREATE_REVISION_FUNCTION_DDL,
+          SQL.TRACK_INSERT_DDL,
+          SQL.TRACK_UPDATE_DDL,
+          SQL.TRACK_DELETE_DDL,
+          SQL.INDEX_NODE_TYPE_DDL,
+        ]);
+        await run(SQL.LOOKUP_INDEX_MIGRATION_ID, SQL.LOOKUP_INDEX_MIGRATION_CHECKSUM, [
+          SQL.INDEX_EDGE_FROM_DDL,
+          SQL.INDEX_EDGE_TO_DDL,
+          SQL.NODE_FIELDS_FN_DDL,
+          SQL.INDEX_NODE_FIELDS_DDL,
+        ]);
+        await svc.eventLog?.initialize();
       } catch (error) {
         if (error instanceof MigrationChecksumMismatchError) throw error;
         throw new Error("Graph storage migration failed", { cause: error });
