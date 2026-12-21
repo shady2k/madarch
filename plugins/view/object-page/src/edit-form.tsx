@@ -1,14 +1,22 @@
 import { t } from "./messages.ts";
-import { useState, type ReactElement } from "react";
-import type {
-  UiAlertProps,
-  UiButtonProps,
-  UiComponentContext,
-  UiFieldLabelProps,
-  UiFormProps,
+import { useRef, useState, type ReactElement } from "react";
+import {
+  record,
+  type UiAlertProps,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiFieldLabelProps,
+  type UiFormProps,
 } from "@madarch/contract-ui";
+import { checkUpdate } from "./check-update.ts";
 import { EditControl } from "./edit-control.tsx";
 import { buildInitialDraft, buildPatch, type EditableField, type ParsedEditSchema } from "./schema-edit.ts";
+
+const checkMessages = {
+  "update-absent": () => t("update-absent"),
+  "update-present": () => t("update-present"),
+  "update-conflict": () => t("update-conflict"),
+};
 
 interface EditBodyProps {
   readonly prefix: string;
@@ -16,6 +24,7 @@ interface EditBodyProps {
   readonly fields: readonly EditableField[];
   readonly draft: Readonly<Record<string, string>>;
   readonly saving: boolean;
+  readonly checking: boolean;
   readonly onField: (name: string, next: string) => void;
   readonly onSubmit: (event: { preventDefault: () => void }) => void;
   readonly onCancel: () => void;
@@ -27,6 +36,7 @@ function EditFormBody({
   fields,
   draft,
   saving,
+  checking,
   onField,
   onSubmit,
   onCancel,
@@ -50,18 +60,23 @@ function EditFormBody({
             />
           </FieldLabel>
         ))}
-        <EditActions context={context} saving={saving} onCancel={onCancel} />
+        <EditActions context={context} saving={saving} checking={checking} onCancel={onCancel} />
       </div>
     </Form>
   );
 }
 
-function EditActions({ context, saving, onCancel }: Pick<EditBodyProps, "context" | "saving" | "onCancel">) {
+function EditActions({
+  context,
+  saving,
+  checking,
+  onCancel,
+}: Pick<EditBodyProps, "context" | "saving" | "checking" | "onCancel">) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button type="submit" variant="default" size="default" disabled={saving} disabledReason={t("saving")}>
-        {saving ? t("saving") : t("save-changes")}
+        {saving ? t("saving") : checking ? t("check-write") : t("save-changes")}
       </Button>
       <Button type="button" variant="outline" size="default" onClick={onCancel}>
         {t("cancel")}
@@ -80,31 +95,49 @@ interface EditFormProps {
   readonly onCancel: () => void;
 }
 
-function useEditSubmit({ context, prefix, id, entity, schema, onSaved, onCancel }: EditFormProps) {
+function updateError(error: unknown): string {
+  return error instanceof Error ? error.message : t("update-failed");
+}
+
+function useEditSubmit({ context, prefix, id, entity, schema, onSaved }: EditFormProps) {
   const [draft, setDraft] = useState<Record<string, string>>(() => buildInitialDraft(schema, entity));
+  const pending = useRef(false);
+  const [uncertain, setUncertain] = useState<Record<string, unknown> | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const handleSubmit = (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    const patch = buildPatch(schema, entity, draft);
+  const send = async (patch: Record<string, unknown>) => {
+    const input = { requestId: crypto.randomUUID(), id, patch };
+    const receipt = record(await context.invoke(`${prefix}.update`, input, context.signal));
+    if (!receipt || !Object.hasOwn(receipt, "outcome") || receipt.outcome === "committed") onSaved();
+    else {
+      if (receipt.outcome !== "rolled_back") setUncertain(patch);
+      setError(receipt.outcome === "rolled_back" ? t("write-rolled-back") : t("write-unknown"));
+    }
+  };
+  const submit = async () => {
+    if (pending.current) return;
+    const patch = uncertain ?? buildPatch(schema, entity, draft);
     if (!Object.keys(patch).length) {
-      onCancel();
+      setError(t("no-changes"));
       return;
     }
+    pending.current = true;
     setSaving(true);
     setError(null);
-    void context
-      .invoke(`${prefix}.update`, { requestId: crypto.randomUUID(), id, patch }, context.signal)
-      .then(() => {
-        setSaving(false);
-        onSaved();
-      })
-      .catch((err: unknown) => {
-        setSaving(false);
-        setError(err instanceof Error ? err.message : t("update-failed"));
-      });
+    try {
+      if (uncertain) {
+        const check = await checkUpdate(context, prefix, id, entity, uncertain);
+        if (check === "update-absent") setUncertain(null);
+        setError(checkMessages[check]());
+      } else await send(patch);
+    } catch (err) {
+      setError(uncertain ? t("write-check-failed") : updateError(err));
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
   };
-  return { draft, setDraft, saving, error, handleSubmit };
+  return { draft, setDraft, saving, error, submit, checking: uncertain !== null };
 }
 
 function ObjectEditFormInner(props: EditFormProps): ReactElement {
@@ -123,7 +156,11 @@ function ObjectEditFormInner(props: EditFormProps): ReactElement {
         onField={(name, next) => {
           state.setDraft((prev) => ({ ...prev, [name]: next }));
         }}
-        onSubmit={state.handleSubmit}
+        checking={state.checking}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void state.submit();
+        }}
         onCancel={props.onCancel}
       />
     </div>

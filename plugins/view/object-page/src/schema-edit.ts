@@ -98,7 +98,7 @@ export function buildInitialDraft(
 
 function coerce(field: EditableField, raw: string): unknown {
   const trimmed = raw.trim();
-  if (!trimmed) return undefined;
+  if (!trimmed && field.kind !== "list") return undefined;
   if (field.kind === "number") return Number(trimmed);
   if (field.kind === "boolean") return trimmed === "true";
   if (field.kind === "list") {
@@ -119,8 +119,8 @@ export function buildPatch(
   for (const field of schema.fields) {
     if (field.immutable) continue;
     const prev = valueToDraft(entity[field.name]);
-    const next = draft[field.name] ?? "";
-    if (next === prev) continue;
+    const next = draft[field.name];
+    if (next === undefined || next === prev) continue;
     const coerced = coerce(field, next);
     if (coerced !== undefined) patch[field.name] = coerced;
   }

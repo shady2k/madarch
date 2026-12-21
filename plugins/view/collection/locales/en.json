@@ -1,4 +1,11 @@
 {
+  "write-rolled-back": "The write was rolled back. Your draft is still here. You can retry.",
+  "write-unknown": "The write outcome is unknown. Check the current state before trying again.",
+  "check-write": "Check current state",
+  "write-check-failed": "Could not check the current state. Try checking again.",
+  "create-absent": "No record was found for the submitted key. You can try saving again.",
+  "create-present": "A matching record exists. Your draft is still here. Close the form to review the collection.",
+  "create-unconfirmed": "The collection could not confirm whether this record was created. Review the collection before starting another create.",
   "cancel": "Cancel",
   "collection": "Collection",
   "collection-load-failed": "Failed to load collection.",

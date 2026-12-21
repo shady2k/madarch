@@ -1,4 +1,12 @@
 {
+  "no-changes": "There are no changes to save.",
+  "write-rolled-back": "The write was rolled back. Your draft is still here. You can retry.",
+  "write-unknown": "The write outcome is unknown. Check the current state before trying again.",
+  "check-write": "Check current state",
+  "write-check-failed": "Could not check the current state. Try checking again.",
+  "update-absent": "The submitted fields are unchanged. You can try saving again.",
+  "update-present": "The current record already contains the submitted changes. Your draft is still here.",
+  "update-conflict": "The record changed or is unavailable. Review the current record before trying again.",
   "add-relation": "Add relation",
   "back-to-list": "Back to list",
   "cancel": "Cancel",
