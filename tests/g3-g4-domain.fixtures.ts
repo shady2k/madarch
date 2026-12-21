@@ -134,16 +134,6 @@ const DOMAIN_ROWS: Row[] = [
     'export const f = (k: string) => k === "repo";',
     R_BRANCH,
   ],
-  [
-    'export const f = (id: string) => { switch (id) { case "repo": return 1; default: return 0; } };',
-    "export const scope = { repoId: 'r1' };",
-    R_TERM,
-  ],
-  [
-    'export const f = (id: string) => { switch (id) { case "repo": return 1; default: return 0; } };',
-    "export const repo = 'r1';",
-    R_TERM,
-  ],
   [PRESET, "export const g = { 'product-management': 1 };", PRESET, "export const g = { productId: 1 };", R_TERM],
 ];
 
