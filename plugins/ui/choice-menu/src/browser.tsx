@@ -10,10 +10,10 @@ import {
 } from "@madarch/contract-ui";
 
 const CONTENT_CLASS =
-  "wiki-menu-layer min-w-[10rem] max-h-80 overflow-auto rounded-[var(--radius-menu)] border border-line bg-[var(--surface-menu)] p-1 text-small text-ink shadow-[var(--shadow-low)] outline-none";
+  "wiki-menu-layer min-w-[10rem] max-w-[calc(100vw-2rem)] max-h-80 overflow-auto rounded-[var(--radius-menu)] border border-line bg-[var(--surface-menu)] p-1 text-small text-ink shadow-[var(--shadow-low)] outline-none";
 
 const ITEM_CLASS =
-  "relative flex cursor-pointer select-none items-center gap-2 rounded-[var(--radius-control)] py-1.5 pl-7 pr-2.5 text-small text-ink outline-none focus:bg-[var(--surface-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50";
+  "relative flex min-w-0 cursor-pointer select-none items-start gap-2 rounded-[var(--radius-control)] py-1.5 pl-7 pr-2.5 text-small text-ink whitespace-normal break-words [overflow-wrap:anywhere] outline-none focus:bg-[var(--surface-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50";
 
 function ChoiceMenuList({
   context,
@@ -38,10 +38,10 @@ function ChoiceMenuList({
               data-testid={raw.testId === undefined ? undefined : `${raw.testId}-${option.value}`}
               className={ITEM_CLASS}
             >
-              <DropdownMenuPrimitive.ItemIndicator className="absolute left-2 inline-flex items-center">
+              <DropdownMenuPrimitive.ItemIndicator className="absolute left-2 top-2 inline-flex items-center">
                 <Icon name="check" size={14} />
               </DropdownMenuPrimitive.ItemIndicator>
-              {option.label}
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">{option.label}</span>
             </DropdownMenuPrimitive.RadioItem>
           ))}
         </DropdownMenuPrimitive.RadioGroup>
@@ -77,11 +77,11 @@ export default function ChoiceMenuPlugin({ context, props }: UiReactComponentPro
           size="default"
           disabled={meta.disabled}
           disabledReason={raw.disabledReason ?? ""}
-          className={cn("w-full min-w-0 justify-between gap-2", raw.className ?? "sm:w-48")}
+          className={cn("w-full max-w-full min-w-0 justify-between gap-2 overflow-hidden", raw.className ?? "sm:w-48")}
           aria-label={`${raw.label}: ${meta.currentLabel}`}
           {...meta.testAttr}
         >
-          <span className="min-w-0 truncate">{meta.triggerText}</span>
+          <span className="min-w-0 flex-1 truncate text-left">{meta.triggerText}</span>
           <Icon name="chevron-down" size={15} className="shrink-0 text-muted" />
         </Button>
       </DropdownMenuPrimitive.Trigger>

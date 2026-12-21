@@ -29,6 +29,11 @@
   --fs-title: 26px;
   --fs-h1: var(--fs-title); /* the page h1 is the title; stage 5's markup uses it */
   --fs-h1-line: 1.2;
+  /* Shared Doop title scale for home "Project Map" and milestone pages: 26/21 px title, 20/18 px home lead. */
+  --fs-home-title: 26px;
+  --fs-home-title-mobile: 21px;
+  --fs-home-lead: 20px;
+  --fs-home-lead-mobile: 18px;
   --fs-h2: 17px;
   --fs-h2-line: 1.3;
   --fs-h3: 14px;

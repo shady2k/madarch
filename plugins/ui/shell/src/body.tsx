@@ -79,6 +79,8 @@ function MobileNav({
 }
 
 export function ShellBody(props: ShellBodyProps): ReactElement {
+  const routeScope = props.currentRoute?.slice(0, 2).join("/") || "home";
+  const pageId = props.activePage?.pageId ?? "";
   return (
     <div className="shell-row relative flex min-h-0 flex-1 overflow-hidden">
       <DesktopNav {...props} />
@@ -91,7 +93,7 @@ export function ShellBody(props: ShellBodyProps): ReactElement {
         />
         <div className="shell-scroll min-h-0 flex-1 overflow-y-auto">
           <div className="shell-document">
-            <main id="workspace" aria-live="polite">
+            <main id="workspace" aria-live="polite" data-page={pageId} data-route={routeScope}>
               {props.children as ReactNode}
             </main>
           </div>

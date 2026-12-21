@@ -182,7 +182,7 @@
     }
 
     main#workspace {
-      padding: 16px;
+      padding: 0;
       max-width: 100%;
       overflow-x: hidden;
     }
@@ -392,6 +392,22 @@
   .shell-toolbar {
     grid-template-columns: minmax(0, 1fr) auto auto;
     column-gap: 4px;
+    padding-inline: 8px;
+  }
+
+  .shell-product-switcher {
+    min-inline-size: 96px;
+  }
+
+  .shell-toolbar .shell-language-slot {
+    padding-inline: 6px;
+    gap: 2px;
+  }
+
+  .shell-actions a[href="#runs"] {
+    inline-size: 28px;
+    padding-inline: 0;
+    justify-content: center;
   }
 
   .shell-toolbar-start,
@@ -4468,6 +4484,37 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+}
+
+.home-project-map h1,
+main#workspace[data-page="object"][data-route="collection/milestone.list"] h1 {
+  font-size: var(--fs-home-title);
+}
+
+.home-project-map h1 {
+  line-height: 1.15;
+}
+
+.home-project-map .home-lead,
+.home-project-map .home-lead .statement-link,
+.home-project-map .statement-section[data-section=""] :is(p, li, .statement-link),
+.home-project-map .statement-section[data-section="overview"] :is(p, li, .statement-link) {
+  font-size: var(--fs-home-lead);
+  line-height: 1.5;
+}
+
+@media (max-width: 700px) {
+  .home-project-map h1,
+  main#workspace[data-page="object"][data-route="collection/milestone.list"] h1 {
+    font-size: var(--fs-home-title-mobile);
+  }
+
+  .home-project-map .home-lead,
+  .home-project-map .home-lead .statement-link,
+  .home-project-map .statement-section[data-section=""] :is(p, li, .statement-link),
+  .home-project-map .statement-section[data-section="overview"] :is(p, li, .statement-link) {
+    font-size: var(--fs-home-lead-mobile);
+  }
 }
 
 .home-project-cards,

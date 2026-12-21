@@ -55,12 +55,12 @@ export default function SpaceSwitcherComponent({
   ];
 
   return (
-    <div className="ui-space-switcher w-full" data-selected-space={selected}>
+    <div className="ui-space-switcher min-w-0 w-full max-w-full" data-selected-space={selected}>
       <ChoiceMenu
         label={labelText}
         value={selected}
         options={options}
-        className="w-full"
+        className="w-full max-w-full min-w-0 px-2 gap-1 sm:px-3 sm:gap-2"
         testId={`space-switcher-${context.instanceId}`}
         onChange={(next) => {
           if (!controlled) setInternal(next);
