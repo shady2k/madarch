@@ -112,8 +112,20 @@ function cachedBundles() {
   };
 }
 
+async function bundleStyleSource(entry: string): Promise<string> {
+  const { outputs } = await Bun.build({
+    entrypoints: [entry],
+    target: "browser",
+    minify: false,
+    throw: true,
+    packages: "external",
+  });
+  return outputs[0]?.text() ?? "";
+}
+
 function styleSources(mod: UiModule, load: (entry: string) => Promise<Blob>): Promise<string>[] {
   if (mod.slot === "theme") return [];
+  if (mod.slot === "renderer") return mod.entry ? [bundleStyleSource(mod.entry).catch(() => "")] : [];
   const sources = mod.entry ? [load(mod.entry).then((file) => file.text())] : [];
   if (mod.slot === "page") sources.push(Promise.resolve(JSON.stringify(mod.page)));
   return sources;

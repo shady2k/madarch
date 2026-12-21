@@ -1,0 +1,222 @@
+import "../plugins/renderer/mermaid/src/dom-init.ts";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import type { UiSlots } from "../packages/contracts/ui/src/index.ts";
+import { loadSlots } from "../plugins/interface/web/src/slots.ts";
+import { uiAssets } from "../plugins/interface/web/src/ui-assets.ts";
+import { workspaceLoaderScript } from "../plugins/interface/web/src/workspace-loader.ts";
+import { launchCdpPage } from "./ui-browser-cdp.test.ts";
+
+function flushMicrotasks(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+function makeRendererEl(tag: string, text: string, cls: string): HTMLElement {
+  const el = document.createElement(tag);
+  el.className = cls;
+  el.textContent = text;
+  return el;
+}
+
+function mountHost(tag = "div"): HTMLElement {
+  const host = document.createElement(tag);
+  document.body.append(host);
+  return host;
+}
+
+void test("workspaceLoaderScript defers renderer imports and cache-busts retries", () => {
+  const script = workspaceLoaderScript(
+    [
+      { slot: "component", componentId: "ui.shell", url: "/ui/0.js" },
+      { slot: "renderer", formats: ["mermaid", "mermaid-sequence"], url: "/ui/38.js" },
+    ],
+    "ui.shell",
+  );
+  assert.match(script, /item\.slot === "renderer"/);
+  assert.match(script, /lazyLoader\(item\.url\)/);
+  assert.match(script, /retry=/);
+});
+
+void test("uiAssets css skips bundling renderer modules while preserving renderer styles", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-lazy-css-"));
+  const rendererEntry = path.join(dir, "renderer.ts");
+  fs.writeFileSync(
+    rendererEntry,
+    'import "unresolvable-heavy-mermaid";\nexport default () => "<div class=\\"text-sm diagram-mermaid-browser\\"></div>";\n',
+  );
+  try {
+    const ui = uiAssets(() => [
+      { slot: "theme", version: "1.0.0", themeId: "t", css: ".diagram-mermaid-browser { display: block; }" },
+      { slot: "renderer", version: "1.0.0", entry: rendererEntry, formats: ["mermaid"] },
+    ]);
+    const css = await (await ui.css()).text();
+    assert.match(css, /\.text-sm\s*\{/);
+    assert.match(css, /\.diagram-mermaid-browser\s*\{/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("loadSlots does not invoke lazy renderer loaders until renderBlock requests their format", async () => {
+  let [mermaidLoads, markdownLoads] = [0, 0];
+  const slots = loadSlots([
+    {
+      slot: "renderer",
+      version: "1.0.0",
+      url: "/ui/markdown.js",
+      formats: ["markdown"],
+      load: () => {
+        markdownLoads += 1;
+        return Promise.resolve((_fmt, src) => makeRendererEl("article", src, "rendered-md"));
+      },
+    },
+    {
+      slot: "renderer",
+      version: "1.0.0",
+      url: "/ui/38.js",
+      formats: ["mermaid", "mermaid-sequence"],
+      load: () => {
+        mermaidLoads += 1;
+        return Promise.resolve((fmt, src) => makeRendererEl("div", `${fmt}:${src}`, "rendered-mermaid"));
+      },
+    },
+  ]);
+
+  assert.deepEqual([markdownLoads, mermaidLoads], [0, 0]);
+  const host = mountHost();
+  try {
+    host.append(slots.renderBlock("markdown", "Plain text without diagrams"));
+    assert.equal(host.firstElementChild?.tagName, "PRE");
+    await flushMicrotasks();
+    assert.deepEqual([markdownLoads, mermaidLoads], [1, 0]);
+    assert.ok(host.querySelector(".rendered-md"));
+  } finally {
+    host.remove();
+  }
+});
+
+void test("lazy renderer deduplicates concurrent loads across formats and renders synchronously once cached", async () => {
+  let loads = 0;
+  let resolveLoader: ((fn: UiSlots["renderer"]) => void) | undefined;
+  const slots = loadSlots([
+    {
+      slot: "renderer",
+      version: "1.0.0",
+      url: "/ui/38.js",
+      formats: ["mermaid", "mermaid-sequence"],
+      load: () => {
+        loads += 1;
+        return new Promise((resolve) => {
+          resolveLoader = resolve;
+        });
+      },
+    },
+  ]);
+
+  const [first, second] = [mountHost(), mountHost()];
+  try {
+    first.append(slots.renderBlock("mermaid", "graph TD; A-->B;"));
+    second.append(slots.renderBlock("mermaid-sequence", "{}"));
+    assert.equal(loads, 1);
+    assert.equal(first.firstElementChild?.tagName, "PRE");
+    assert.equal(second.firstElementChild?.tagName, "PRE");
+
+    resolveLoader?.((fmt, src) => makeRendererEl("div", `${fmt}:${src}`, "diagram-mermaid-browser"));
+    await flushMicrotasks();
+
+    assert.equal(first.querySelector(".diagram-mermaid-browser")?.textContent, "mermaid:graph TD; A-->B;");
+    assert.equal(second.querySelector(".diagram-mermaid-browser")?.textContent, "mermaid-sequence:{}");
+
+    const third = slots.renderBlock("mermaid", "graph LR; C-->D;");
+    assert.equal(loads, 1);
+    assert.equal(third.className, "diagram-mermaid-browser");
+  } finally {
+    first.remove();
+    second.remove();
+  }
+});
+
+void test("lazy renderer skips removed ancestor containers before import resolves without invoking renderer", async () => {
+  let renderCalls = 0;
+  let resolveLoader: ((fn: UiSlots["renderer"]) => void) | undefined;
+  const slots = loadSlots([
+    {
+      slot: "renderer",
+      version: "1.0.0",
+      url: "/ui/38.js",
+      formats: ["mermaid"],
+      load: () =>
+        new Promise((resolve) => {
+          resolveLoader = resolve;
+        }),
+    },
+  ]);
+
+  const article = mountHost("article");
+  const placeholder = slots.renderBlock("mermaid", "graph TD; X-->Y;");
+  article.append(placeholder);
+  article.remove();
+  assert.equal(placeholder.parentNode, article);
+  assert.equal(placeholder.isConnected, false);
+
+  resolveLoader?.((_fmt, src) => {
+    renderCalls += 1;
+    return makeRendererEl("div", src, "diagram-mermaid-browser");
+  });
+  await flushMicrotasks();
+  assert.equal(renderCalls, 0);
+  assert.equal(article.firstElementChild?.tagName, "PRE");
+});
+
+function startRetryServer(requests: string[]) {
+  const loaderScript = workspaceLoaderScript([
+    { slot: "renderer", version: "1.0.0", url: "/ui/38.js", formats: ["mermaid"] },
+  ]);
+  const js = { headers: { "content-type": "text/javascript; charset=utf-8" } };
+  const routes: Record<string, () => Response> = {
+    "/": () =>
+      new Response('<!doctype html><script type="module" src="/workspace.js"></script>', {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      }),
+    "/web.js": () => new Response("export function boot(items) { window.__items = items; }", js),
+    "/workspace.js": () => new Response(loaderScript, js),
+  };
+  return Bun.serve({
+    port: 0,
+    fetch(req) {
+      const url = new URL(req.url);
+      if (url.pathname === "/ui/38.js") {
+        requests.push(`${url.pathname}${url.search}`);
+        return requests.length === 1
+          ? new Response("unavailable", { status: 503 })
+          : new Response('export default () => "rendered-after-retry";', js);
+      }
+      return routes[url.pathname]?.() ?? new Response("not found", { status: 404 });
+    },
+  });
+}
+
+void test("real browser import recovers from HTTP 503 on first renderer load and succeeds on 200 retry", async () => {
+  const requests: string[] = [];
+  const server = startRetryServer(requests);
+  const page = await launchCdpPage();
+  try {
+    await page.navigate(server.url.href);
+    await page.waitFor("Array.isArray(window.__items) && window.__items.length === 1");
+    assert.deepEqual(requests, []);
+
+    const firstOk = await page.evalJs<boolean>("window.__items[0].load().then(() => true, () => false)");
+    assert.equal(firstOk, false);
+    const secondResult = await page.evalJs<string>("window.__items[0].load().then((fn) => fn())");
+    assert.equal(secondResult, "rendered-after-retry");
+    assert.deepEqual(requests, ["/ui/38.js", "/ui/38.js?retry=1"]);
+  } finally {
+    await page.close();
+    await server.stop(true);
+  }
+});

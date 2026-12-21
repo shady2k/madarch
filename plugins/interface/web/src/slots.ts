@@ -2,7 +2,6 @@ import { t } from "./messages.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import {
   hashHref,
-  type Renderer,
   type UiComponentContext,
   type UiComponentNode,
   type UiContribution,
@@ -11,11 +10,12 @@ import {
 } from "@madarch/contract-ui";
 import { selectPath } from "./binding.ts";
 import { renderNode, renderPage, type ComponentEntry, type ComposeEnv, type PageEntry } from "./compose.ts";
-import { alert, element } from "./dom-host.ts";
+import { alert } from "./dom-host.ts";
 import { createComponentLookup } from "./react-registry.tsx";
+import { addRenderer, makeRenderBlock, type RendererContribution, type RendererEntry } from "./render-block.ts";
 
 export type BrowserContribution =
-  | (UiContribution & { readonly slot: "renderer"; readonly render: UiSlots["renderer"] })
+  | RendererContribution
   | (UiContribution & { readonly slot: "component"; readonly render: UiSlots["component"] })
   | (UiContribution & { readonly slot: "page"; readonly render?: UiSlots["page"] })
   | (UiContribution & { readonly slot: "theme"; readonly render?: UiSlots["theme"] });
@@ -30,27 +30,6 @@ interface RenderExtra {
 
 type Ops = readonly OperationDescriptor[];
 type Invoke = UiComponentContext["invoke"];
-
-function makeRenderBlock(renderers: ReadonlyMap<string, UiSlots["renderer"]>): Renderer {
-  const dispatch: Renderer = (format, source) => {
-    try {
-      const render = renderers.get(format);
-      return render ? render(format, source, dispatch) : element("pre", source);
-    } catch {
-      return element("pre", source);
-    }
-  };
-  return dispatch;
-}
-
-function addRenderer(
-  renderers: Map<string, UiSlots["renderer"]>,
-  item: Extract<BrowserContribution, { slot: "renderer" }>,
-): void {
-  for (const format of item.formats ?? []) {
-    if (!renderers.has(format)) renderers.set(format, item.render);
-  }
-}
 
 function addPage(pages: Map<string, PageEntry>, item: Extract<BrowserContribution, { slot: "page" }>): void {
   if (!item.pageId || !item.page || pages.has(item.pageId)) return;
@@ -119,7 +98,7 @@ async function resolveRoute(
 }
 
 function collectRegistry(contributions: readonly BrowserContribution[]) {
-  const renderers = new Map<string, UiSlots["renderer"]>();
+  const renderers = new Map<string, RendererEntry>();
   const components = new Map<string, ComponentEntry>();
   const pages = new Map<string, PageEntry>();
   for (const item of contributions) {
