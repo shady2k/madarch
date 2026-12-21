@@ -127,7 +127,7 @@ export interface UiShellLabels {
 export interface UiShellProps {
   readonly children?: unknown;
   readonly route?: readonly string[];
-  readonly activePage?: UiPageDefinition;
+  readonly activePage?: { readonly route: readonly string[]; readonly page: UiPageDefinition };
   readonly title?: string;
   readonly locale?: string;
   readonly labels?: UiShellLabels;
@@ -155,6 +155,7 @@ export interface UiSpaceSwitcherProps {
 export interface UiSidebarProps {
   readonly selectedSpace?: string;
   readonly route?: readonly string[];
+  readonly activePage?: UiShellProps["activePage"];
   readonly onNavigate?: () => void;
 }
 

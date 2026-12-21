@@ -5,6 +5,7 @@ import {
   type UiComponentContext,
   type UiIconProps,
   type UiPageDefinition,
+  type UiSidebarProps,
 } from "@madarch/contract-ui";
 
 export function GroupToggle({
@@ -37,33 +38,66 @@ export function GroupToggle({
   );
 }
 
-function isPageVisible(page: UiPageDefinition, operations: UiComponentContext["operations"]): boolean {
-  if (!page.nav || page.nav.hidden || !page.route?.prefix) return false;
+function isSingleSegmentRoute(
+  page: UiPageDefinition,
+): page is UiPageDefinition & { readonly route: { readonly prefix: string; readonly arity?: number } } {
+  return Boolean(page.route?.prefix) && (page.route?.arity === undefined || page.route.arity === 1);
+}
+
+function isCanonicalSingleSegmentTarget(pages: readonly UiPageDefinition[], page: UiPageDefinition): boolean {
+  if (!isSingleSegmentRoute(page)) return false;
+  const owner = pages.find(
+    (candidate) => isSingleSegmentRoute(candidate) && candidate.route.prefix === page.route.prefix,
+  );
+  return owner?.id === page.id;
+}
+
+function isPageVisible(
+  pages: readonly UiPageDefinition[],
+  page: UiPageDefinition,
+  operations: UiComponentContext["operations"],
+): boolean {
+  if (!page.nav || page.nav.hidden || !isCanonicalSingleSegmentTarget(pages, page)) return false;
   const required = page.nav.anyOperation;
   return !required?.length || required.some((op) => operations.some(({ name }) => name === op));
+}
+
+function isLinkActive(
+  page: UiPageDefinition,
+  prefix: string,
+  route: readonly string[],
+  activePage?: UiSidebarProps["activePage"],
+): boolean {
+  if (activePage && hashHref(...activePage.route) === hashHref(...route)) {
+    return activePage.page.id === page.id;
+  }
+  return route[0] === prefix && (page.route?.arity === undefined || page.route.arity === route.length);
 }
 
 export function PageLinks({
   context,
   section,
   route,
+  activePage,
   onNavigate,
 }: {
   readonly context: UiComponentContext;
   readonly section: "top" | "bottom";
   readonly route: readonly string[];
+  readonly activePage?: UiSidebarProps["activePage"];
   readonly onNavigate: (() => void) | undefined;
 }): ReactElement {
   const Icon = context.component<UiIconProps>("ui.icon");
-  const pages = (context.pages ?? []).filter(
-    (page) => isPageVisible(page, context.operations) && (page.nav?.section ?? "top") === section,
+  const allPages = context.pages ?? [];
+  const pages = allPages.filter(
+    (page) => isPageVisible(allPages, page, context.operations) && (page.nav?.section ?? "top") === section,
   );
   const extra = section === "bottom" ? "sticky bottom-0 mt-auto border-t border-line bg-chrome" : "";
   return (
     <>
       {pages.map((page) => {
         const prefix = page.route?.prefix ?? page.id;
-        const active = route[0] === prefix;
+        const active = isLinkActive(page, prefix, route, activePage);
         return (
           <a
             key={page.id}

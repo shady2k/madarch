@@ -2,8 +2,11 @@ import "../plugins/renderer/mermaid/src/dom-init.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
-import type { UiPageDefinition } from "../packages/contracts/ui/src/index.ts";
+import type { UiPageDefinition, UiTabItem, UiTabsProps } from "../packages/contracts/ui/src/index.ts";
+import { mountWorkspaceRoot } from "../plugins/interface/web/src/react-mount.tsx";
+import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
+import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
@@ -19,9 +22,14 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const PAGES: readonly UiPageDefinition[] = [
+const DEFAULT_PAGES: readonly UiPageDefinition[] = [
   { id: "home", title: "Project Map", defaultRoute: { priority: 1 }, nodes: [] },
-  { id: "onboarding", title: "Setup", defaultRoute: { priority: 10 }, nodes: [] },
+  {
+    id: "onboarding",
+    title: "Setup",
+    defaultRoute: { priority: 10, when: { operation: "repository.list", select: "items.0", exists: false } },
+    nodes: [],
+  },
   {
     id: "runs",
     title: "Fill runs",
@@ -46,7 +54,7 @@ const PAGES: readonly UiPageDefinition[] = [
   },
 ];
 
-function makeSlots(pages: readonly UiPageDefinition[] = PAGES) {
+function makeUiSlots(pages: readonly UiPageDefinition[] = DEFAULT_PAGES) {
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
   return loadSlots([
     ...pages.map((page, i) => ({
@@ -72,86 +80,115 @@ function makeSlots(pages: readonly UiPageDefinition[] = PAGES) {
 
 const invoke = () => Promise.resolve({ items: [] });
 
-async function renderTabs(props: Readonly<Record<string, unknown>>): Promise<HTMLElement> {
-  const slots = makeSlots([]);
-  let el: HTMLElement | undefined;
-  await SharedReact.act(async () => {
-    el = await slots.renderComponent(
-      { componentId: "ui.tabs", instanceId: "tabs-test", props },
-      [],
-      invoke,
-      new AbortController().signal,
-    );
+function StatefulTabsHost({ slots }: { readonly slots: ReturnType<typeof loadSlots> }) {
+  const [items, setItems] = SharedReact.useState<readonly UiTabItem[]>([
+    { id: "a", label: "Alpha", href: "#a" },
+    { id: "b", label: "Beta", href: "#b" },
+    { id: "c", label: "Gamma", href: "#c" },
+  ]);
+  const [activeId, setActiveId] = SharedReact.useState("a");
+  const Tabs = slots.component<UiTabsProps>("ui.tabs");
+  const onClose = (closed: string) => {
+    const idx = items.findIndex((item) => item.id === closed);
+    const next = items[idx + 1] ?? items[idx - 1];
+    if (!next) return;
+    setItems(items.filter((item) => item.id !== closed));
+    if (closed === activeId) setActiveId(next.id);
+  };
+  return SharedReact.createElement(Tabs, {
+    variant: "chrome",
+    activeId,
+    label: "Pages",
+    items,
+    closeLabel: (name: string) => `Close ${name}`,
+    onSelect: setActiveId,
+    onClose,
   });
-  assert.ok(el);
-  return el;
 }
 
-void test("ui.tabs supports close button, middle-click close, and keyboard navigation", async () => {
-  const closed: string[] = [];
-  const selected: string[] = [];
-  const el = await renderTabs({
-    variant: "chrome",
-    activeId: "a",
-    label: "Pages",
-    items: [
-      { id: "a", label: "Alpha", href: "#a" },
-      { id: "b", label: "Beta", href: "#b" },
-    ],
-    closeLabel: (name: string) => `Close ${name}`,
-    onSelect: (id: string) => selected.push(id),
-    onClose: (id: string) => closed.push(id),
+async function mountStatefulTabs(): Promise<{ readonly host: HTMLElement; readonly cleanup: () => void }> {
+  const slots = makeUiSlots([]);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const rootCtx = buildRootContext(slots, "ui.tabs", { operations: [], signal: new AbortController().signal }, invoke, {
+    route: [],
+    pages: [],
+    reload: () => {},
   });
-  const tabs = el.querySelectorAll<HTMLAnchorElement>('[role="tab"]');
-  assert.equal(tabs.length, 2);
-  assert.equal(tabs[0]?.getAttribute("aria-selected"), "true");
   await SharedReact.act(() => {
-    tabs[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-  });
-  assert.deepEqual(selected, ["b"]);
-  await SharedReact.act(() => {
-    tabs[1]?.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true }));
-  });
-  assert.deepEqual(closed, ["b"]);
-  const closeAlpha = el.querySelector<HTMLButtonElement>('button[aria-label="Close Alpha"]');
-  assert.ok(closeAlpha);
-  await SharedReact.act(() => {
-    closeAlpha.click();
-  });
-  assert.deepEqual(closed, ["b", "a"]);
-});
-
-void test("ui.tabs hides close button when only one tab is open", async () => {
-  const slots = makeSlots([]);
-  const closed: string[] = [];
-  let el: HTMLElement | undefined;
-  await SharedReact.act(async () => {
-    el = await slots.renderComponent(
-      {
-        componentId: "ui.tabs",
-        instanceId: "tabs-single",
-        props: {
-          variant: "chrome",
-          activeId: "only",
-          items: [{ id: "only", label: "Only", href: "#only" }],
-          onClose: (id: string) => closed.push(id),
-        },
-      },
-      [],
-      invoke,
-      new AbortController().signal,
+    mountWorkspaceRoot(
+      host,
+      SharedReact.createElement(
+        UiRuntimeContext.Provider,
+        { value: rootCtx },
+        SharedReact.createElement(StatefulTabsHost, { slots }),
+      ),
     );
   });
-  assert.ok(el);
-  assert.equal(el.querySelector("button"), null);
-  await SharedReact.act(() => {
-    el?.querySelector('[role="tab"]')?.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true }));
-  });
-  assert.deepEqual(closed, []);
+  return {
+    host,
+    cleanup: () => {
+      host.remove();
+    },
+  };
+}
+
+void test("ui.tabs activates on Space and ArrowRight with actual focus and selection", async () => {
+  const { host, cleanup } = await mountStatefulTabs();
+  try {
+    const tabs = () => [...host.querySelectorAll<HTMLAnchorElement>('[role="tab"]')];
+    assert.equal(tabs()[0]?.getAttribute("aria-selected"), "true");
+    const second = tabs()[1];
+    assert.ok(second);
+    second.focus();
+    const space = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    await SharedReact.act(() => {
+      second.dispatchEvent(space);
+    });
+    assert.equal(space.defaultPrevented, true);
+    assert.equal(tabs()[1]?.getAttribute("aria-selected"), "true");
+    assert.equal(tabs()[0]?.getAttribute("aria-selected"), "false");
+
+    await SharedReact.act(() => {
+      tabs()[1]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    });
+    assert.equal(document.activeElement, tabs()[2]);
+    assert.equal(tabs()[2]?.getAttribute("aria-selected"), "true");
+  } finally {
+    cleanup();
+  }
+});
+
+void test("ui.tabs closes via middle-click or keyboard close button and restores focus to remaining tab", async () => {
+  const { host, cleanup } = await mountStatefulTabs();
+  try {
+    const tabs = () => [...host.querySelectorAll<HTMLAnchorElement>('[role="tab"]')];
+    tabs()[2]?.focus();
+    await SharedReact.act(() => {
+      tabs()[2]?.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true }));
+    });
+    assert.equal(tabs().length, 2);
+    assert.equal(document.activeElement, tabs()[1]);
+
+    const closeAlpha = host.querySelector<HTMLButtonElement>('button[aria-label="Close Alpha"]');
+    assert.ok(closeAlpha);
+    closeAlpha.focus();
+    assert.equal(document.activeElement, closeAlpha);
+    await SharedReact.act(() => {
+      closeAlpha.click();
+    });
+    assert.equal(tabs().length, 1);
+    assert.equal(tabs()[0]?.dataset.tabId, "b");
+    assert.equal(tabs()[0]?.getAttribute("aria-selected"), "true");
+    assert.equal(document.activeElement, tabs()[0]);
+    assert.equal(host.querySelector("button"), null);
+  } finally {
+    cleanup();
+  }
 });
 
 void test("nav.sidebar builds links from page contributions, hides stub logs, and shows Sources on document.list", async () => {
-  const slots = makeSlots();
+  const slots = makeUiSlots();
   const signal = new AbortController().signal;
   const renderNav = async (ops: readonly OperationDescriptor[]) => {
     let el: HTMLElement | undefined;
@@ -180,30 +217,4 @@ void test("nav.sidebar builds links from page contributions, hides stub logs, an
     withDocs.some(([href]) => href === "#runs"),
     false,
   );
-});
-
-void test("ui.shell open page tabs derive titles from contributed pages and operations without a hardcoded map", async () => {
-  const slots = makeSlots();
-  const signal = new AbortController().signal;
-  const ops: OperationDescriptor[] = [
-    {
-      name: "adr.list",
-      owner: "adr",
-      description: "ADRs",
-      collection: { space: "Architecture", label: "ADRs", columns: ["title"] },
-    },
-  ];
-  const renderShell = async (route: readonly string[]) => {
-    let el: HTMLElement | undefined;
-    await SharedReact.act(async () => {
-      el = await slots.renderComponent({ componentId: "ui.shell", instanceId: "sh" }, ops, invoke, signal, { route });
-    });
-    assert.ok(el);
-    return el.querySelector('[role="tab"]')?.textContent.trim();
-  };
-
-  assert.equal(await renderShell(["custom"]), "Custom View");
-  assert.equal(await renderShell(["sources"]), "Sources");
-  assert.equal(await renderShell(["collection", "adr.list", "adr-1"]), "ADRs · adr-1");
-  assert.equal(await renderShell([]), "Project Map");
 });

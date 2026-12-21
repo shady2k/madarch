@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { hashHref, type UiComponentContext, type UiPageDefinition, type UiTabsProps } from "@madarch/contract-ui";
+import { hashHref, type UiComponentContext, type UiShellProps, type UiTabsProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 interface OpenPage {
@@ -8,42 +8,24 @@ interface OpenPage {
   readonly route: readonly string[];
 }
 
-function defaultPage(pages: readonly UiPageDefinition[]): UiPageDefinition | undefined {
-  return (
-    pages.find((page) => page.defaultRoute !== undefined && !page.defaultRoute.when) ??
-    pages.find((page) => page.defaultRoute !== undefined)
-  );
-}
-
-function matchRoutePage(pages: readonly UiPageDefinition[], route: readonly string[]): UiPageDefinition | undefined {
-  const [head] = route;
-  return pages.find(({ route: rule }) => {
-    if (!rule || rule.prefix !== head) return false;
-    return rule.arity === undefined || rule.arity === route.length;
-  });
-}
-
-function namedPageTitle(pages: readonly UiPageDefinition[], id: string | undefined): string | undefined {
-  if (!id) return undefined;
-  return pages.find((page) => page.id === id)?.title ?? id;
-}
-
-function findPageTitle(
-  pages: readonly UiPageDefinition[],
-  route: readonly string[],
-  activePage?: UiPageDefinition,
-): string | undefined {
-  const [head, second] = route;
-  if (!head) return activePage?.title ?? defaultPage(pages)?.title;
-  if (head === "page") return namedPageTitle(pages, second);
-  return matchRoutePage(pages, route)?.title ?? head;
-}
-
-function resolvePage(context: UiComponentContext, route: readonly string[], activePage?: UiPageDefinition): OpenPage {
-  const [, operation, id] = route;
+function resolveOpenPage(
+  context: UiComponentContext,
+  routeKey: string,
+  activePage?: UiShellProps["activePage"],
+): OpenPage | undefined {
+  if (!activePage || hashHref(...activePage.route) !== routeKey) return undefined;
+  const [, operation, id] = activePage.route;
   const collection = context.operations.find(({ name }) => name === operation)?.collection;
-  const title = collection?.label ?? findPageTitle(context.pages ?? [], route, activePage) ?? t("home");
-  return { key: hashHref(...route), title: id ? `${title} · ${id}` : title, route };
+  const baseTitle = collection?.label ?? activePage.page.title ?? activePage.page.id;
+  return { key: routeKey, title: id ? `${baseTitle} · ${id}` : baseTitle, route: activePage.route };
+}
+
+function upsertTab(previous: readonly OpenPage[], next: OpenPage): readonly OpenPage[] {
+  const existing = previous.find((item) => item.key === next.key);
+  if (!existing) return [...previous, next];
+  return existing.title === next.title
+    ? previous
+    : previous.map((item) => (item.key === next.key ? { ...item, title: next.title } : item));
 }
 
 function activate(next: string): void {
@@ -62,31 +44,26 @@ export function OpenPageTabs({
 }: {
   readonly context: UiComponentContext;
   readonly route: readonly string[];
-  readonly activePage?: UiPageDefinition;
+  readonly activePage?: UiShellProps["activePage"];
 }): ReactElement {
   const Tabs = context.component<UiTabsProps>("ui.tabs");
-  const active = resolvePage(context, route, activePage);
-  const { key, title } = active;
+  const routeKey = hashHref(...route);
+  const active = resolveOpenPage(context, routeKey, activePage);
   const [tabs, setTabs] = useState<readonly OpenPage[]>([]);
   useEffect(() => {
-    setTabs((previous) => {
-      const existing = previous.find((item) => item.key === key);
-      if (!existing) return [...previous, { key, title, route }];
-      return existing.title === title
-        ? previous
-        : previous.map((item) => (item.key === key ? { ...item, title } : item));
-    });
-  }, [key, title, route]);
+    if (!active) return;
+    setTabs((previous) => upsertTab(previous, active));
+  }, [active]);
   const onClose = (closed: string) => {
     const next = adjacentTab(tabs, closed);
     if (!next) return;
     setTabs(tabs.filter((item) => item.key !== closed));
-    if (closed === key) activate(next.key);
+    if (closed === routeKey) activate(next.key);
   };
   return (
     <Tabs
       items={tabs.map((item) => ({ id: item.key, label: item.title, href: item.key }))}
-      activeId={key}
+      activeId={routeKey}
       label={t("pages")}
       variant="chrome"
       closeLabel={(name: string) => t("close-tab", { name })}

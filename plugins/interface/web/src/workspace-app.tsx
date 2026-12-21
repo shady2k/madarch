@@ -15,6 +15,7 @@ type Slots = ReturnType<typeof loadSlots>;
 
 interface RouteState {
   readonly loading: boolean;
+  readonly route: readonly string[];
   readonly entry?: PageEntry;
   readonly error?: string;
   readonly env?: ComposeEnv;
@@ -57,26 +58,28 @@ function useActiveRoute(
   pages: readonly UiPageDefinition[],
   reload: () => void,
 ): RouteState {
-  const [pageState, setPageState] = useState<RouteState>({ loading: true });
+  const [pageState, setPageState] = useState<RouteState>({ loading: true, route: currentRoute });
   useEffect(() => {
     if (opsState.error) {
-      setPageState({ loading: false, error: opsState.error });
+      setPageState({ loading: false, route: currentRoute, error: opsState.error });
       return;
     }
     if (!opsState.loaded) return;
     const controller = new AbortController();
     const extra = { route: currentRoute, pages, reload };
     const env = slots.envFor(opsState.operations, invoke, controller.signal, extra);
-    setPageState({ loading: true, env });
+    setPageState({ loading: true, route: currentRoute, env });
     void slots
       .resolveRouteEntry(currentRoute, opsState.operations, invoke, controller.signal, extra)
       .then((entry) => {
-        if (!controller.signal.aborted) setPageState({ loading: false, ...(entry ? { entry } : {}), env });
+        if (!controller.signal.aborted) {
+          setPageState({ loading: false, route: currentRoute, ...(entry ? { entry } : {}), env });
+        }
       })
       .catch((err: unknown) => {
-        if (!controller.signal.aborted) {
-          setPageState({ loading: false, error: err instanceof Error ? err.message : t("loading-failed"), env });
-        }
+        if (controller.signal.aborted) return;
+        const error = err instanceof Error ? err.message : t("loading-failed");
+        setPageState({ loading: false, route: currentRoute, error, env });
       });
     return () => {
       controller.abort();
@@ -150,7 +153,11 @@ export function WorkspaceApp({
   const opsState = useLocalizedOperations(reloadTick, language);
   const pages = useMemo(() => translatePages([...slots.pages.values()].map((e) => e.page)), [slots.pages, language]);
   const pageState = useActiveRoute(slots, opsState, currentRoute, pages, reload);
-  const activePage = pageState.entry ? pages.find((p) => p.id === pageState.entry?.page.id) : undefined;
+  const activePage: UiShellProps["activePage"] = useMemo(() => {
+    if (pageState.loading || !pageState.entry) return undefined;
+    const page = pages.find((p) => p.id === pageState.entry?.page.id) ?? pageState.entry.page;
+    return { route: pageState.route, page };
+  }, [pageState.entry, pageState.loading, pageState.route, pages]);
   const rootCtx = buildRootContext(slots, rootComponentId, opsState, invoke, { route: currentRoute, pages, reload });
   const Root = slots.component<UiShellProps>(rootComponentId);
   return (

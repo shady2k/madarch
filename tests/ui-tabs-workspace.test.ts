@@ -1,0 +1,212 @@
+import "../plugins/renderer/mermaid/src/dom-init.ts";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
+import type { UiPageDefinition } from "../packages/contracts/ui/src/index.ts";
+import { loadSlots } from "../plugins/interface/web/src/slots.ts";
+import { mountWorkspaceRoot } from "../plugins/interface/web/src/react-mount.tsx";
+import { WorkspaceApp } from "../plugins/interface/web/src/workspace-app.tsx";
+import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
+import InputPlugin from "../plugins/ui/input/src/browser.tsx";
+import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
+import ChoiceMenuPlugin from "../plugins/ui/choice-menu/src/browser.tsx";
+import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import ShellPlugin from "../plugins/ui/shell/src/browser.tsx";
+import SearchPlugin from "../plugins/ui/search/src/browser.tsx";
+import SpaceSwitcherPlugin from "../plugins/ui/space-switcher/src/browser.tsx";
+import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
+import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
+import { SharedReact } from "./ui-platform-widgets.ts";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const WORKSPACE_PAGES: readonly UiPageDefinition[] = [
+  { id: "home", title: "Project Map", defaultRoute: { priority: 1 }, nodes: [] },
+  {
+    id: "onboarding",
+    title: "Setup",
+    defaultRoute: { priority: 10, when: { operation: "repository.list", select: "items.0", exists: false } },
+    nodes: [],
+  },
+  {
+    id: "runs",
+    title: "Fill runs",
+    route: { prefix: "runs" },
+    nav: { icon: "history", section: "top", anyOperation: ["fill.status"] },
+    nodes: [],
+  },
+];
+
+function makeWorkspaceSlots(pages: readonly UiPageDefinition[] = WORKSPACE_PAGES) {
+  const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
+  return loadSlots([
+    ...pages.map((page, i) => ({
+      slot: "page" as const,
+      version: "1.0.0",
+      url: `/ui/p${String(i)}.js`,
+      pageId: page.id,
+      page,
+    })),
+    { ...react, url: "/ui/0.js", componentId: "ui.shell", render: ShellPlugin },
+    { ...react, url: "/ui/1.js", componentId: "ui.button", render: ButtonPlugin },
+    { ...react, url: "/ui/2.js", componentId: "ui.badge", render: BadgePlugin },
+    { ...react, url: "/ui/3.js", componentId: "ui.input", render: InputPlugin },
+    { ...react, url: "/ui/4.js", componentId: "ui.icon", render: IconPlugin },
+    { ...react, url: "/ui/5.js", componentId: "ui.search", render: SearchPlugin },
+    { ...react, url: "/ui/6.js", componentId: "ui.space-switcher", render: SpaceSwitcherPlugin },
+    { ...react, url: "/ui/7.js", componentId: "nav.sidebar", render: SidebarPlugin },
+    { ...react, url: "/ui/8.js", componentId: "ui.sheet", render: SheetPlugin },
+    { ...react, url: "/ui/9.js", componentId: "ui.choice-menu", render: ChoiceMenuPlugin },
+    { ...react, url: "/ui/10.js", componentId: "ui.tabs", render: TabsPlugin },
+  ]);
+}
+
+const REPORT_PAGES: readonly UiPageDefinition[] = [
+  {
+    id: "reports-detail-only",
+    title: "Detail Only",
+    route: { prefix: "broken", arity: 2 },
+    nav: { icon: "file-text", section: "top" },
+    nodes: [],
+  },
+  {
+    id: "reports-index",
+    title: "Reports",
+    route: { prefix: "reports", arity: 1 },
+    nav: { icon: "file-text", section: "top" },
+    nodes: [],
+  },
+  {
+    id: "reports-shadow",
+    title: "Reports Shadow",
+    route: { prefix: "reports" },
+    nav: { icon: "file-text", section: "top" },
+    nodes: [],
+  },
+  {
+    id: "reports-item",
+    title: "Report Item",
+    route: { prefix: "reports", arity: 2 },
+    nav: { icon: "file-text", section: "top" },
+    nodes: [],
+  },
+];
+
+function stubWorkspaceFetch(
+  ops: readonly OperationDescriptor[],
+  onInvoke: (name: string) => Promise<unknown>,
+): () => void {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const url = new URL(rawUrl, "http://localhost");
+    if (url.pathname === "/api/operations") return Response.json(ops.map((op) => op.name));
+    if (url.pathname === "/api/operations/describe") {
+      const name = url.searchParams.get("name");
+      return Response.json(ops.find((op) => op.name === name));
+    }
+    if (url.pathname === "/api/operations/invoke") {
+      const name = url.searchParams.get("name") ?? "";
+      return Response.json({ value: await onInvoke(name) });
+    }
+    return new Response("Not found", { status: 404 });
+  }) as typeof fetch;
+  return () => {
+    globalThis.fetch = original;
+  };
+}
+
+async function flushTicks(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 20));
+}
+
+async function mountWorkspace(
+  pages: readonly UiPageDefinition[] | undefined,
+  ops: readonly OperationDescriptor[],
+  onInvoke: (name: string) => Promise<unknown>,
+  initialHash: string,
+) {
+  const restoreFetch = stubWorkspaceFetch(ops, onInvoke);
+  const slots = makeWorkspaceSlots(pages);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const previousHash = location.hash;
+  location.hash = initialHash;
+  await SharedReact.act(async () => {
+    mountWorkspaceRoot(host, SharedReact.createElement(WorkspaceApp, { slots, rootComponentId: "ui.shell" }));
+    await flushTicks();
+  });
+  return {
+    host,
+    navigate: async (hash: string) => {
+      await SharedReact.act(async () => {
+        location.hash = hash;
+        window.dispatchEvent(new Event("hashchange"));
+        await flushTicks();
+      });
+    },
+    cleanup: () => {
+      location.hash = previousHash;
+      host.remove();
+      restoreFetch();
+    },
+  };
+}
+
+void test("WorkspaceApp transitions from #runs to conditional default route without flashing fallback title", async () => {
+  const ops: OperationDescriptor[] = [
+    { name: "fill.status", owner: "fill", description: "Fill status" },
+    { name: "repository.list", owner: "repo", description: "Repositories" },
+  ];
+  let resolveRepos: ((value: unknown) => void) | undefined;
+  const app = await mountWorkspace(
+    undefined,
+    ops,
+    (name) => (name === "repository.list" ? new Promise((r) => (resolveRepos = r)) : Promise.resolve({ items: [] })),
+    "#runs",
+  );
+  try {
+    const tabTitles = () => [...app.host.querySelectorAll('[role="tab"]')].map((el) => el.textContent.trim());
+    assert.deepEqual(tabTitles(), ["Fill runs"]);
+
+    await app.navigate("#");
+    assert.equal(tabTitles().includes("Project Map"), false);
+
+    const resolve = resolveRepos;
+    assert.ok(resolve);
+    await SharedReact.act(async () => {
+      resolve({ items: [] });
+      await flushTicks();
+    });
+    assert.deepEqual(tabTitles(), ["Fill runs", "Setup"]);
+    assert.equal(app.host.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim(), "Setup");
+  } finally {
+    app.cleanup();
+  }
+});
+
+void test("WorkspaceApp sidebar skips arity>1 nav links and tracks canonical active state across transitions", async () => {
+  const app = await mountWorkspace(REPORT_PAGES, [], () => Promise.resolve({ items: [] }), "#reports");
+  try {
+    const nav = app.host.querySelector("aside#app-nav");
+    assert.ok(nav);
+    const links = [...nav.querySelectorAll("a")];
+    assert.equal(
+      links.some((a) => a.getAttribute("href") === "#broken"),
+      false,
+    );
+    const reportLinks = links.filter((a) => a.getAttribute("href") === "#reports");
+    assert.equal(reportLinks.length, 1);
+    const [reportLink] = reportLinks;
+    assert.ok(reportLink);
+    assert.equal(reportLink.textContent.trim(), "Reports");
+    assert.equal(reportLink.getAttribute("aria-current"), "page");
+
+    await app.navigate("#reports/42");
+    assert.equal(nav.querySelector('a[href="#reports"]')?.getAttribute("aria-current"), null);
+    assert.equal(app.host.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim(), "Reports Shadow");
+  } finally {
+    app.cleanup();
+  }
+});

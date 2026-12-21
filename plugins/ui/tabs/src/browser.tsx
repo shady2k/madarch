@@ -1,5 +1,5 @@
 import { t } from "./messages.ts";
-import { useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactElement } from "react";
 import {
   cn,
   hashHref,
@@ -10,7 +10,7 @@ import {
   type UiTabItem,
   type UiTabsProps,
 } from "@madarch/contract-ui";
-import { TabRow, tabHref } from "./tab-item.tsx";
+import { TabRow, adjacentTabId, findTabElement, moveTabFocus, tabHref } from "./tab-item.tsx";
 
 const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 
@@ -54,24 +54,6 @@ function resolveCloseLabel(closeLabel: UiTabsProps["closeLabel"], name: string):
   return nonEmpty(closeLabel) ?? t("close-tab", { name });
 }
 
-function moveTabFocus(event: KeyboardEvent, nav: HTMLElement | null): void {
-  const tabs = Array.from(nav?.querySelectorAll<HTMLAnchorElement>('[role="tab"]') ?? []);
-  const current = tabs.findIndex((tab) => tab === event.target);
-  if (current < 0) return;
-  const positions: Readonly<Record<string, number>> = {
-    ArrowLeft: (current + tabs.length - 1) % tabs.length,
-    ArrowRight: (current + 1) % tabs.length,
-    Home: 0,
-    End: tabs.length - 1,
-  };
-  const position = positions[event.key];
-  const next = position === undefined ? undefined : tabs[position];
-  if (!next) return;
-  event.preventDefault();
-  next.focus();
-  next.click();
-}
-
 const DEFAULT_LIST =
   "ui-tabs ui-tabs-list inline-flex max-w-full flex-wrap items-center gap-1 border-b border-line text-secondary";
 const CHROME_LIST =
@@ -101,6 +83,30 @@ function rawTabsProps(context: UiComponentContext, props?: UiTabsProps): UiTabsP
   return (props ?? context.props ?? {}) as UiTabsProps;
 }
 
+function useCloseFocus(
+  navRef: { readonly current: HTMLElement | null },
+  tabs: readonly UiTabItem[],
+  active: string | undefined,
+  onClose: UiTabsProps["onClose"],
+): (tabId: string) => void {
+  const pendingFocus = useRef<{ readonly closedId: string; readonly nextId?: string } | null>(null);
+  useEffect(() => {
+    const pending = pendingFocus.current;
+    if (!pending || tabs.some((tab) => tab.id === pending.closedId)) return;
+    pendingFocus.current = null;
+    const targetId = tabs.some((tab) => tab.id === pending.nextId) ? pending.nextId : active;
+    findTabElement(navRef.current, targetId)?.focus();
+  }, [active, navRef, tabs]);
+  return (tabId: string) => {
+    if (!onClose) return;
+    if (navRef.current?.contains(document.activeElement)) {
+      const nextId = adjacentTabId(tabs, tabId);
+      pendingFocus.current = nextId ? { closedId: tabId, nextId } : { closedId: tabId };
+    }
+    onClose(tabId);
+  };
+}
+
 export default function TabsComponent({ context, props }: UiReactComponentProps<UiTabsProps>): ReactElement | null {
   const raw = rawTabsProps(context, props);
   const tabs = resolveTabs(context, raw);
@@ -108,8 +114,8 @@ export default function TabsComponent({ context, props }: UiReactComponentProps<
   const active = nonEmpty(raw.activeId) ?? local;
   const navRef = useRef<HTMLElement>(null);
   const chrome = raw.variant === "chrome";
+  const closeTab = useCloseFocus(navRef, tabs, active, raw.onClose);
   if (chrome && !tabs.length) return null;
-  const onClose = raw.onClose;
   return (
     <nav
       ref={navRef}
@@ -132,7 +138,7 @@ export default function TabsComponent({ context, props }: UiReactComponentProps<
           closeLabel={resolveCloseLabel(raw.closeLabel, tab.label)}
           onSelect={makeSelectHandler(tab, raw.onSelect, setLocal)}
           onClose={() => {
-            if (onClose) onClose(tab.id);
+            closeTab(tab.id);
           }}
         />
       ))}

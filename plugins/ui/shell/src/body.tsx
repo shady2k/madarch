@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import type { UiComponentContext, UiPageDefinition, UiSheetProps, UiSidebarProps } from "@madarch/contract-ui";
+import type { UiComponentContext, UiSheetProps, UiShellProps, UiSidebarProps } from "@madarch/contract-ui";
 import { OpenPageTabs } from "./page-tabs.tsx";
 import type { ResolvedShellLabels } from "./labels.ts";
 
@@ -8,14 +8,21 @@ interface ShellBodyProps {
   readonly labels: ResolvedShellLabels;
   readonly selectedSpace: string;
   readonly currentRoute?: readonly string[];
-  readonly activePage?: UiPageDefinition;
+  readonly activePage?: UiShellProps["activePage"];
   readonly collapsed: boolean;
   readonly mobileOpen: boolean;
   readonly onMobileChange: (open: boolean) => void;
   readonly children?: unknown;
 }
 
-function DesktopNav({ context, labels, selectedSpace, currentRoute, collapsed }: ShellBodyProps): ReactElement {
+function DesktopNav({
+  context,
+  labels,
+  selectedSpace,
+  currentRoute,
+  activePage,
+  collapsed,
+}: ShellBodyProps): ReactElement {
   const Sidebar = context.component<UiSidebarProps>("nav.sidebar");
   return (
     <aside
@@ -26,7 +33,11 @@ function DesktopNav({ context, labels, selectedSpace, currentRoute, collapsed }:
     >
       <div className="flex min-h-0 h-full w-full flex-col px-[14px] wide:px-[18px]">
         <nav className="min-h-0 flex-1 overflow-y-auto pb-4 pr-2 [scrollbar-gutter:stable]" aria-label={labels.pages}>
-          <Sidebar selectedSpace={selectedSpace} {...(currentRoute ? { route: currentRoute } : {})} />
+          <Sidebar
+            selectedSpace={selectedSpace}
+            {...(currentRoute ? { route: currentRoute } : {})}
+            {...(activePage ? { activePage } : {})}
+          />
         </nav>
       </div>
     </aside>
@@ -38,6 +49,7 @@ function MobileNav({
   labels,
   selectedSpace,
   currentRoute,
+  activePage,
   mobileOpen,
   onMobileChange,
 }: ShellBodyProps): ReactElement {
@@ -56,6 +68,7 @@ function MobileNav({
         <Sidebar
           selectedSpace={selectedSpace}
           {...(currentRoute ? { route: currentRoute } : {})}
+          {...(activePage ? { activePage } : {})}
           onNavigate={() => {
             onMobileChange(false);
           }}

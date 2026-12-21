@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactElement } from "react";
+import type { KeyboardEvent, MouseEvent, ReactElement } from "react";
 import {
   cn,
   hashHref,
@@ -15,6 +15,53 @@ const CHROME_TRIGGER =
 
 export function tabHref(tab: UiTabItem): string {
   return tab.path ? hashHref(...tab.path) : (tab.href ?? `#${encodeURIComponent(tab.id)}`);
+}
+
+function nextTabIndex(key: string, current: number, length: number): number | undefined {
+  const positions: Readonly<Record<string, number>> = {
+    ArrowLeft: (current + length - 1) % length,
+    ArrowRight: (current + 1) % length,
+    Home: 0,
+    End: length - 1,
+  };
+  return positions[key];
+}
+
+function selectTabByKey(
+  key: string,
+  tabs: readonly HTMLAnchorElement[],
+  current: number,
+): HTMLAnchorElement | undefined {
+  const position = nextTabIndex(key, current, tabs.length);
+  return position === undefined ? undefined : tabs[position];
+}
+
+export function moveTabFocus(event: KeyboardEvent, nav: HTMLElement | null): void {
+  if (!nav) return;
+  const tabs = Array.from(nav.querySelectorAll<HTMLAnchorElement>('[role="tab"]'));
+  const current = tabs.findIndex((tab) => tab === event.target);
+  const activeTab = tabs[current];
+  if (!activeTab) return;
+  if (event.key === " ") {
+    event.preventDefault();
+    activeTab.click();
+    return;
+  }
+  const next = selectTabByKey(event.key, tabs, current);
+  if (!next) return;
+  event.preventDefault();
+  next.focus();
+  next.click();
+}
+
+export function adjacentTabId(tabs: readonly UiTabItem[], closedId: string): string | undefined {
+  const index = tabs.findIndex((item) => item.id === closedId);
+  return index < 0 ? undefined : (tabs[index + 1] ?? tabs[index - 1])?.id;
+}
+
+export function findTabElement(nav: HTMLElement | null, id: string | undefined): HTMLAnchorElement | undefined {
+  if (!nav || !id) return undefined;
+  return Array.from(nav.querySelectorAll<HTMLAnchorElement>('[role="tab"]')).find((el) => el.dataset.tabId === id);
 }
 
 function CloseTab({
@@ -73,6 +120,7 @@ function TabAnchor({ context, tab, selected, chrome, closable, onSelect, onClose
   return (
     <a
       id={`tab-${context.instanceId}-${tab.id}`}
+      data-tab-id={tab.id}
       role="tab"
       href={tabHref(tab)}
       aria-selected={selected ? "true" : "false"}
@@ -93,9 +141,7 @@ export function TabRow(props: TabRowProps): ReactElement {
   return (
     <div className={rowClass(props.chrome, props.selected)}>
       {anchor}
-      {props.closable ? (
-        <CloseTab context={props.context} label={props.closeLabel} onClose={props.onClose} />
-      ) : null}
+      {props.closable ? <CloseTab context={props.context} label={props.closeLabel} onClose={props.onClose} /> : null}
     </div>
   );
 }
