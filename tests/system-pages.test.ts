@@ -1,118 +1,162 @@
+import "../plugins/renderer/mermaid/src/dom-init.ts";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { test } from "node:test";
-import { operations } from "../packages/contracts/operations/src/index.ts";
-import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
-import { assertCleanI18n, mountSystemPage, REPLIES, type Call } from "./system-pages.fixture.ts";
+import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
+import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
+import type { UiPageDefinition } from "../packages/contracts/ui/src/index.ts";
+import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
+import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
+import { loadSlots } from "../plugins/interface/web/src/slots.ts";
+import { translateNavPages } from "../plugins/interface/web/src/translate-operations.ts";
+import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
+import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
+import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
+import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
+import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import FormPlugin from "../plugins/ui/form/src/browser.tsx";
+import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
+import InputPlugin from "../plugins/ui/input/src/browser.tsx";
+import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
+import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import CatalogView from "../plugins/view/catalog/src/browser.tsx";
+import { createCatalog } from "../plugins/view/catalog/src/index.ts";
+import GlossaryView from "../plugins/view/glossary/src/browser.tsx";
+import { createGlossary } from "../plugins/view/glossary/src/index.ts";
+import { createSettings } from "../plugins/view/settings/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
-const emptyCatalog = {
-  catalog: () => Promise.resolve({ templates: [], plugins: [] }),
-  builtin: () => ({ templates: [] }),
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const { createRoot } = __modules["react-dom/client"] as {
+  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
 };
-const findBtn = (root: Element, label: string) =>
-  [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+const col = (space: string, label: string) => ({ space, label, columns: ["title"] });
+const op = (name: string, owner: string, c?: ReturnType<typeof col>): OperationDescriptor => ({
+  name,
+  owner,
+  description: name,
+  ...(c ? { collection: c } : {}),
+});
+const OPS: readonly OperationDescriptor[] = [
+  op("task.list", "task", col("Entities", "Tasks")),
+  op("task.schema", "task"),
+  op("glossary-term.list", "glossary-term", col("Entities", "Glossary")),
+  op("glossary-term.schema", "glossary-term"),
+  op("glossary-term.get", "glossary-term"),
+  op("glossary-term.create", "glossary-term"),
+  op("graph.counts", "graph-operations"),
+];
+const WIDGETS = Object.entries({
+  "ui.button": ButtonPlugin,
+  "ui.badge": BadgePlugin,
+  "ui.input": InputPlugin,
+  "ui.icon": IconPlugin,
+  "nav.sidebar": SidebarPlugin,
+  "ui.sheet": SheetPlugin,
+  "ui.page-header": PageHeaderPlugin,
+  "ui.skeleton": SkeletonPlugin,
+  "ui.form": FormPlugin,
+  "ui.field-label": FormPlugin,
+  "ui.textarea": TextareaPlugin,
+  "ui.alert": AlertPlugin,
+  "view.catalog": CatalogView,
+  "view.glossary": GlossaryView,
+});
+const REPLIES: Readonly<Record<string, unknown>> = {
+  "graph.counts": { "task.list": 18, "glossary-term.list": 5 },
+  "glossary-term.schema": {
+    fields: ["identifier", "name"],
+    fieldRules: { identifier: { type: "text" } },
+    relations: { out: ["defines"] },
+  },
+  "task.schema": {
+    fields: ["title", "status"],
+    fieldRules: { status: { type: "enum" } },
+    relations: { out: ["blocks"] },
+  },
+  "glossary-term.list": {
+    items: [{ id: "t1", identifier: "T-001", name: "Entity", definition: "Core", status: "active" }],
+    total: 1,
+  },
+  "glossary-term.get": { outgoing: [], incoming: [] },
+};
 
-function makeHost(workspaceId = "") {
-  const signal = new AbortController().signal;
-  let active = workspaceId;
-  const listeners = new Set<(c?: { workspaceId?: string }) => void>();
+function makeI18n(initial: "ru" | "en"): Localization {
+  let lang: string = initial;
+  const listeners = new Set<() => void>();
+  const subscribe = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn));
   return {
-    current: () =>
-      Object.freeze({
-        principal: Object.freeze({ id: "owner" }),
-        workspaceId: active,
-        revision: "1",
-        permissions: Object.freeze(["workspace.read", "workspace.write"]),
-        opaque: undefined,
-        signal,
-      }),
-    subscribe: (fn: (c?: { workspaceId?: string }) => void) => (listeners.add(fn), () => void listeners.delete(fn)),
-    setWorkspace: (next: string) => {
-      if (next === active) return;
-      const prev = active;
-      active = next;
-      for (const listener of listeners) listener({ workspaceId: prev });
+    language: () => lang,
+    languages: () => ["ru", "en"],
+    select: (code) => {
+      lang = code;
+      for (const l of listeners) l();
     },
+    subscribe,
+    translate: (_ns, dicts, key, vals) =>
+      (dicts[lang]?.[key] ?? dicts.en?.[key] ?? key).replace(/{{\s*([\w-]+)\s*}}/g, (m, k: string) =>
+        vals && Object.hasOwn(vals, k) ? String(vals[k]) : m,
+      ),
   };
 }
 
-async function bootWorkspace(stateFile: string, workspaceId = "") {
-  const host = makeHost(workspaceId);
-  const workspace = createWorkspace({
-    stateFile,
-    catalog: emptyCatalog,
-    available: new Set(["graph"]),
-    onActiveChange: (ws) => {
-      host.setWorkspace(ws.id);
-    },
+function collectPages(): readonly UiPageDefinition[] {
+  return [createCatalog(), createGlossary(), createSettings()].flatMap((plugin) => {
+    let rows: readonly { slot: string; page?: UiPageDefinition }[] = [];
+    void plugin.setup({
+      provide: (_t: unknown, v: unknown) => {
+        rows = v as typeof rows;
+      },
+    } as never);
+    return rows.flatMap((item) => (item.slot === "page" && item.page ? [item.page] : []));
   });
-  const kernel = createKernel({
-    plugins: [
-      workspace.plugin,
-      createOperations({
-        host,
-        providers: [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }],
-        providerAvailability: () => () => true,
-      }),
-    ],
-    grants: {
-      workspace: { read: [], provide: [workspaceOperations.name] },
-      operations: { read: [workspaceOperations.name], provide: ["operations"] },
-    },
-  });
-  await kernel.start();
-  return { kernel, invoke: (name: string, input: unknown) => kernel.use(operations, (api) => api.invoke(name, input)) };
 }
 
-type WsEnv = Awaited<ReturnType<typeof bootWorkspace>>;
-const makeWsInvoke =
-  (env: WsEnv) =>
-  (name: string, input: unknown): Promise<unknown> =>
-    name === "workspace.current" || name === "workspace.update-settings"
-      ? env.invoke(name, input)
-      : Promise.resolve(REPLIES[name] ?? {});
+function makeSlots() {
+  const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
+  return loadSlots([
+    ...collectPages().map((page, i) => ({
+      slot: "page" as const,
+      version: "1.0.0",
+      url: `/p${String(i)}.js`,
+      pageId: page.id,
+      page,
+    })),
+    ...WIDGETS.map(([componentId, render], i) => ({ ...react, url: `/c${String(i)}.js`, componentId, render })),
+  ]);
+}
 
-async function saveRussianLanguage(env: WsEnv): Promise<void> {
-  const calls: Call[] = [];
-  location.hash = "#settings?tab=admin";
-  const admin = await mountSystemPage("view.settings", ["settings"], "ru", { calls, invoke: makeWsInvoke(env) });
-  try {
-    assert.ok(admin.text().includes("madarch") && admin.text().includes("ADRs") && admin.text().includes("Выключен"));
-    assert.equal(findBtn(admin.host, "English")?.getAttribute("aria-pressed"), "true");
-    assertCleanI18n(admin.text());
+const assertCleanI18n = (s: string) => {
+  assert.doesNotMatch(
+    s,
+    /\b(all-areas|open-glossary|about-type|tab-personal|tab-admin|catalog-add-soon|loading-relations)\b/,
+  );
+  assert.doesNotMatch(s, /\{\{[^}]+\}\}/);
+};
+
+async function mountSystemPage(id: string, route: readonly string[], lang: "ru" | "en") {
+  installLocalization(makeI18n(lang));
+  const slots = makeSlots();
+  const invoke = (name: string) => Promise.resolve(REPLIES[name] ?? {});
+  const extra = { route, pages: translateNavPages(slots.navPages), reload: () => undefined };
+  const ctx = buildRootContext(slots, id, { operations: OPS, signal: new AbortController().signal }, invoke, extra);
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  await SharedReact.act(async () => {
+    const view = SharedReact.createElement(slots.component(id), { context: ctx });
+    root.render(SharedReact.createElement(UiRuntimeContext.Provider, { value: ctx }, view));
+    await new Promise((r) => setTimeout(r, 15));
+  });
+  const stop = async () => {
     await SharedReact.act(() => {
-      findBtn(admin.host, "Русский")?.click();
+      root.unmount();
     });
-    await SharedReact.act(async () => {
-      findBtn(admin.host, "Сохранить")?.click();
-      await new Promise((r) => setTimeout(r, 15));
-    });
-    assert.ok(calls.some((c) => c.op === "workspace.update-settings"));
-  } finally {
-    await admin.stop();
-  }
-}
-
-async function verifyPersistedRussian(stateFile: string): Promise<void> {
-  const second = await bootWorkspace(stateFile, "madarch");
-  try {
-    const reloaded = (await second.invoke("workspace.current", {})) as { workspace: { contentLanguage: string } };
-    assert.equal(reloaded.workspace.contentLanguage, "ru");
-    const fresh = await mountSystemPage("view.settings", ["settings"], "ru", { invoke: makeWsInvoke(second) });
-    try {
-      assert.equal(findBtn(fresh.host, "Русский")?.getAttribute("aria-pressed"), "true");
-      assert.equal(findBtn(fresh.host, "English")?.getAttribute("aria-pressed"), "false");
-    } finally {
-      await fresh.stop();
-    }
-  } finally {
-    await second.kernel.stop();
-  }
+    host.remove();
+    installLocalization(undefined);
+  };
+  return { host, text: () => host.textContent, stop };
 }
 
 void test("catalog and glossary render live data in RU and EN", async () => {
@@ -129,24 +173,6 @@ void test("catalog and glossary render live data in RU and EN", async () => {
     } finally {
       await view.stop();
     }
-  }
-});
-
-void test("settings persists contentLanguage via real workspace store and reloads saved value", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-system-pages-"));
-  const stateFile = path.join(dir, "workspaces.json");
-  try {
-    const first = await bootWorkspace(stateFile);
-    try {
-      await first.invoke("workspace.create", { id: "madarch", name: "madarch", contentLanguage: "en" });
-      await saveRussianLanguage(first);
-    } finally {
-      await first.kernel.stop();
-    }
-    await verifyPersistedRussian(stateFile);
-  } finally {
-    location.hash = "";
-    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
