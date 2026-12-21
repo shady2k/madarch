@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { Composition } from "../packages/kernel/src/composition.ts";
 import { admitPlugin, freezeGrants } from "../packages/kernel/src/lifecycle.ts";
+import { observability } from "../packages/kernel/src/observability.ts";
+import { createTracing } from "../packages/kernel/src/tracing.ts";
 import type { Plugin, PluginContext, Disposable } from "../packages/plugin-api/src/index.ts";
 
 const allow = (ps: readonly Plugin[]) =>
@@ -21,7 +23,7 @@ function deferred() {
 }
 
 void test("failed instance can be replaced", async () => {
-  const composition = new Composition();
+  const composition = new Composition(createTracing(observability()));
   const g = freezeGrants({ a: {} });
   await assert.rejects(
     composition.start(
@@ -46,7 +48,7 @@ void test("failed instance can be replaced", async () => {
 
 void test("dependent startup settles and propagates errors", async () => {
   const provider = plugin("provider", (ctx) => {
-    ctx.provide({ name: "service" }, true);
+    ctx.provide({ name: "service", version: "1.0.0" }, true);
   });
   provider.manifest.provides = ["service"];
   const consumer = plugin("consumer", () => {});
@@ -103,7 +105,7 @@ void test("repeated service disposal waits for dependent cleanup", async () => {
   const entered = deferred();
   let remove: Disposable | undefined;
   const provider = plugin("provider", (ctx) => {
-    remove = ctx.provide({ name: "service" }, true);
+    remove = ctx.provide({ name: "service", version: "1.0.0" }, true);
   });
   provider.manifest.provides = ["service"];
   const consumer = plugin("consumer", (ctx) => {
@@ -134,7 +136,7 @@ void test("undeclared provision is rejected", async () => {
     grants: { a: { provide: ["service"] }, b: { read: ["service"] } },
     plugins: [
       plugin("a", (ctx) => {
-        ctx.provide({ name: "x" }, true);
+        ctx.provide({ name: "x", version: "1.0.0" }, true);
       }),
     ],
   });
@@ -147,13 +149,13 @@ function reverseChain(cSetup: (ctx: PluginContext) => void | Promise<void>) {
   const a = plugin("a", async (ctx) => {
     entered.a.resolve();
     await gate.a.promise;
-    ctx.provide({ name: "svcA" }, true);
+    ctx.provide({ name: "svcA", version: "1.0.0" }, true);
   });
   a.manifest.provides = ["svcA"];
   const b = plugin("b", async (ctx) => {
     entered.b.resolve();
     await gate.b.promise;
-    ctx.provide({ name: "svcB" }, true);
+    ctx.provide({ name: "svcB", version: "1.0.0" }, true);
   });
   b.manifest.requires = ["svcA"];
   b.manifest.provides = ["svcB"];
