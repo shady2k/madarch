@@ -1,7 +1,7 @@
 import fs from "node:fs";
 
 export type TokenMode = "light" | "dark";
-export type DarkSource = "media" | "selector";
+export type DeclSource = "light-base" | "light-selector" | "dark-media" | "dark-selector";
 export type ComponentStatus = "synced" | "draft" | "legacy_v1" | "unlinked";
 
 export type ManifestComponent = {
@@ -34,10 +34,15 @@ export type SnapshotComponent = {
 };
 
 export type DoopSnapshot = {
-  canvasId?: string | undefined;
+  canvasId: string;
   revision?: string | number | null | undefined;
   tokens: SnapshotToken[];
   components: SnapshotComponent[];
+};
+
+export type LoadSnapshotOptions = {
+  requireTokens: boolean;
+  requireComponents: boolean;
 };
 
 const VALID_STATUSES = new Set<string>(["synced", "draft", "legacy_v1", "unlinked"]);
@@ -74,6 +79,11 @@ function asRevision(value: unknown, label: string): string | number | null | und
   throw new Error(`Expected string, number, or null for ${label}`);
 }
 
+function asArray(value: unknown, label: string): unknown[] {
+  if (!Array.isArray(value)) throw new Error(`Expected array for ${label}`);
+  return value;
+}
+
 function parseManifestComponent(raw: unknown, index: number): ManifestComponent {
   const obj = asObject(raw, `manifest.components[${String(index)}]`);
   const status = asString(obj.status, `manifest.components[${String(index)}].status`);
@@ -90,15 +100,17 @@ function parseManifestComponent(raw: unknown, index: number): ManifestComponent 
 }
 
 function parseSnapshotToken(raw: unknown, index: number): SnapshotToken {
-  const obj = asObject(raw, `snapshot.tokens[${String(index)}]`);
-  const rawName = asString(obj.name, `snapshot.tokens[${String(index)}].name`).trim();
+  const label = `snapshot.tokens[${String(index)}]`;
+  const obj = asObject(raw, label);
+  const rawName = asString(obj.name, `${label}.name`).trim();
   const name = rawName.startsWith("--") ? rawName : `--${rawName}`;
-  return {
-    name,
-    light: asOptionalString(obj.light, `snapshot.tokens[${String(index)}].light`),
-    dark: asOptionalString(obj.dark, `snapshot.tokens[${String(index)}].dark`),
-    value: asOptionalString(obj.value, `snapshot.tokens[${String(index)}].value`),
-  };
+  const light = asOptionalString(obj.light, `${label}.light`);
+  const dark = asOptionalString(obj.dark, `${label}.dark`);
+  const value = asOptionalString(obj.value, `${label}.value`);
+  if (light === undefined && dark === undefined && value === undefined) {
+    throw new Error(`Token "${name}" in ${label} must define light, dark, or value`);
+  }
+  return { name, light, dark, value };
 }
 
 function parseSnapshotComponent(raw: unknown, index: number): SnapshotComponent {
@@ -112,9 +124,18 @@ function parseSnapshotComponent(raw: unknown, index: number): SnapshotComponent 
   };
 }
 
-function asArray(value: unknown, label: string): unknown[] {
-  if (!Array.isArray(value)) throw new Error(`Expected array for ${label}`);
-  return value;
+function readRequiredArray(value: unknown, required: boolean, label: string): unknown[] {
+  if (value === undefined) {
+    if (required) throw new Error(`Missing required array for ${label}`);
+    return [];
+  }
+  return asArray(value, label);
+}
+
+export function assertCanvasId(snapshot: DoopSnapshot, expectedCanvasId: string): void {
+  if (snapshot.canvasId !== expectedCanvasId) {
+    throw new Error(`Snapshot canvasId "${snapshot.canvasId}" does not match expected "${expectedCanvasId}"`);
+  }
 }
 
 export function loadManifest(filePath: string): DoopManifest {
@@ -128,12 +149,12 @@ export function loadManifest(filePath: string): DoopManifest {
   };
 }
 
-export function loadSnapshot(filePath: string): DoopSnapshot {
+export function loadSnapshot(filePath: string, opts: LoadSnapshotOptions): DoopSnapshot {
   const raw = asObject(JSON.parse(fs.readFileSync(filePath, "utf8")), "snapshot");
-  const tokens = raw.tokens === undefined ? [] : asArray(raw.tokens, "snapshot.tokens");
-  const components = raw.components === undefined ? [] : asArray(raw.components, "snapshot.components");
+  const tokens = readRequiredArray(raw.tokens, opts.requireTokens, "snapshot.tokens");
+  const components = readRequiredArray(raw.components, opts.requireComponents, "snapshot.components");
   return {
-    canvasId: asOptionalString(raw.canvasId, "snapshot.canvasId"),
+    canvasId: asString(raw.canvasId, "snapshot.canvasId"),
     revision: asRevision(raw.revision, "snapshot.revision"),
     tokens: tokens.map(parseSnapshotToken),
     components: components.map(parseSnapshotComponent),

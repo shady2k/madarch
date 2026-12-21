@@ -33,9 +33,13 @@ Doop webhooks do **not** emit `frame.updated`, `component.updated`, or `tokens.u
 }
 ```
 
-Leading `--` in token names is optional and normalized automatically. Single-mode tokens may pass `value` instead of `light`.
+- `canvasId` is required and must match the manifest canvas (`drift` checks `--manifest`; `sync-tokens` checks `design/doop-manifest.json`).
+- `tokens` is required in both `drift` and `sync-tokens`; each token must define at least one of `light`, `dark`, or `value`. Leading `--` is optional and normalized automatically.
+- `components` is required in `drift` and optional in `sync-tokens`.
 
 ## Commands
+
+CLI argument parsing uses `node:util.parseArgs` in strict mode with per-subcommand option lists (`drift` rejects `--write`/`--dry-run`; `sync-tokens` rejects `--manifest`/`--plugins-dir`).
 
 ```bash
 # Check token and component drift (exit 0 = clean, exit 1 = drift)
@@ -55,7 +59,9 @@ bun tools/doop-sync/run.ts sync-tokens --snapshot snapshot.json --write
 
 ## Semantics
 
-- **CSS parser:** tracks nested `@media (prefers-color-scheme: dark)` and `[data-theme="dark"]` / `[data-doop-theme="dark"]` blocks with exact declaration spans (no flat regex). Reports `dark_block_mismatch` if both dark blocks disagree semantically.
+- **CSS scanning:** tracks nested `:root`, `:root[data-theme="light"]`, `@media (prefers-color-scheme: dark)`, and `[data-theme="dark"]` / `[data-doop-theme="dark"]` blocks, skipping comments/strings and tracking parenthesis/bracket depth (so unquoted `;` inside `url(data:image/png;base64,...)` stays inside the value). Leading and trailing comments around declaration values are preserved on `--write`. Unclosed quotes, comments, braces, or parentheses fail closed. Because root `package.json`, `bun.lock`, and `gates/limits.json` are fixed in this PR (and importing transitive `postcss` is disallowed), CSS scanning stays within a minimal scoped scanner rather than a third-party dependency; adopting `postcss` requires a follow-up change covering those files.
+- **Separate theme contexts:** light checks `:root` and (when it defines custom properties) `:root[data-theme="light"]`; dark evaluates `@media (prefers-color-scheme: dark)` and `[data-theme="dark"]` independently, each inheriting only from `:root`, and flags `dark_block_mismatch` when effective dark values disagree.
 - **Colors & aliases:** normalizes `#RGB`/`#RGBA`/`#RRGGBB`/`#RRGGBBAA` and `rgb()`/`rgba()` (8-bit alpha rounding, so `#19171417` equals `rgba(25, 23, 20, 0.09)` and `#fffcf514` equals `rgba(255, 252, 245, 0.08)`), and resolves `var(--...)` aliases recursively with cycle protection.
+- **Safe writes:** `sync-tokens` validates the entire plan before writing (rejects malformed syntax, control chars/newlines, unbalanced delimiters, top-level `;`/`{`/`}`, non-color values for color tokens, and unresolved aliases), re-parses the resulting CSS to confirm declaration structure is unchanged, and refuses to write on errors. If a token exists only in `:root` with a different value from Doop's `dark` value, `sync-tokens` reports `missing_dark_override` and exits `1` instead of silently succeeding.
 - **`code_only` tokens:** CSS tokens absent from the Doop snapshot are listed under `codeOnly` and are **not** treated as drift or deletion errors.
-- **Component classes:** `synced` (in manifest with existing `plugins/ui/*` directory), `draft` (marked in manifest), `legacy_v1` (path `src/components/` or description containing `Storybook:`), and `unlinked` (no manifest link). Unlinked `plugins/ui/*` directories, missing targets, missing snapshot entries for `synced` items, and revision mismatches are reported as drift.
+- **Component classes:** `synced` (unique manifest binding with `sourcePath === "plugins/ui/<plugin>"` and existing directory), `draft` (marked in manifest), `legacy_v1` (path `src/components/` or description containing `Storybook:`), and `unlinked` (no valid manifest link). Unlinked `plugins/ui/*` directories, duplicate `doopComponentId`/`plugin` entries, `sourcePath` mismatches, `synced` entries missing `doopComponentId`, missing snapshot entries, missing pinned revisions, and revision mismatches are reported as drift.

@@ -1,5 +1,6 @@
-import { advanceTrivia, stripLeadingTrivia, trimValueRange } from "./css-lex.ts";
-import type { DarkSource } from "./types.ts";
+import type { NestDepth } from "./css-lex.ts";
+import { advanceTrivia, stripComments, stripLeadingTrivia, trimValueRange, updateNest } from "./css-lex.ts";
+import type { DeclSource } from "./types.ts";
 
 export type CssDeclaration = {
   name: string;
@@ -7,95 +8,124 @@ export type CssDeclaration = {
   valueStart: number;
   valueEnd: number;
   mode: "light" | "dark";
-  darkSource?: DarkSource | undefined;
+  source: DeclSource;
 };
-
 export type ParsedTokensCss = {
   declarations: CssDeclaration[];
-  lightMap: Map<string, string>;
+  lightBaseMap: Map<string, string>;
+  lightSelectorMap: Map<string, string>;
+  effectiveLightMap: Map<string, string>;
   darkMediaMap: Map<string, string>;
   darkSelectorMap: Map<string, string>;
-  effectiveDarkMap: Map<string, string>;
+  effectiveDarkMediaMap: Map<string, string>;
+  effectiveDarkSelectorMap: Map<string, string>;
+  hasLightSelector: boolean;
+  hasDarkMedia: boolean;
+  hasDarkSelector: boolean;
   allNames: string[];
 };
+type BlockContext = { mode: "light" | "dark"; source: DeclSource } | { mode: "other" };
 
-type BlockContext = { mode: "light" | "dark" | "other"; darkSource?: DarkSource | undefined };
-
-const DARK_ATTR_RE = /\[\s*data-(?:doop-)?theme\s*=\s*(?:"dark"|'dark'|dark)\s*\]/i;
-const LIGHT_ATTR_RE = /\[\s*data-(?:doop-)?theme\s*=\s*(?:"light"|'light'|light)\s*\]/i;
+const CUSTOM_PROP_RE = /^--[a-zA-Z0-9_-]+$/;
+const DARK_ATTR_SEL_RE = /^(?::root)?\[\s*data-(?:doop-)?theme\s*=\s*(?:"dark"|'dark'|dark)\s*\]$/i;
+const LIGHT_ATTR_SEL_RE = /^(?::root)?\[\s*data-(?:doop-)?theme\s*=\s*(?:"light"|'light'|light)\s*\]$/i;
 const DARK_MEDIA_RE = /^@media\b.*prefers-color-scheme\s*:\s*dark\b/is;
+const stripNot = (sel: string): string => sel.replace(/:not\([^)]*\)/gi, "").trim();
+const isTopDelim = (ch: string, n: NestDepth): boolean =>
+  n.paren === 0 && n.bracket === 0 && (ch === "{" || ch === ";");
 
 function findMatchingBrace(css: string, openIdx: number): number {
   let depth = 0;
   for (let i = openIdx; i < css.length; ) {
-    const next = advanceTrivia(css, i);
+    const next = advanceTrivia(css, i, css.length);
     if (next !== -1) {
       i = next;
       continue;
     }
-    if (css[i] === "{") depth += 1;
-    else if (css[i] === "}") depth -= 1;
+    depth += css[i] === "{" ? 1 : css[i] === "}" ? -1 : 0;
     if (depth === 0) return i;
     i += 1;
   }
-  return css.length;
+  throw new Error("Unclosed CSS block");
 }
 
 function splitSelectors(prelude: string): string[] {
   const parts: string[] = [];
-  let [start, nest] = [0, 0];
-  for (let i = 0; i < prelude.length; i += 1) {
-    const ch = prelude[i];
-    if (ch === "(" || ch === "[") nest += 1;
-    else if (ch === ")" || ch === "]") nest = Math.max(0, nest - 1);
-    else if (ch === "," && nest === 0) {
+  const nest: NestDepth = { paren: 0, bracket: 0 };
+  let start = 0;
+  for (let i = 0; i < prelude.length; ) {
+    const next = advanceTrivia(prelude, i, prelude.length);
+    if (next !== -1) {
+      i = next;
+      continue;
+    }
+    const ch = prelude[i] ?? "";
+    if (ch === "," && nest.paren === 0 && nest.bracket === 0) {
       parts.push(prelude.slice(start, i).trim());
       start = i + 1;
-    }
+    } else updateNest(ch, nest);
+    i += 1;
   }
   return [...parts, prelude.slice(start).trim()].filter(Boolean);
 }
 
-const stripNot = (sel: string): string => sel.replace(/:not\([^)]*\)/gi, "").trim();
-const isDarkSel = (p: string): boolean => splitSelectors(p).some((s) => DARK_ATTR_RE.test(stripNot(s)));
-const isLightSel = (p: string): boolean =>
-  splitSelectors(p).some((s) => stripNot(s) === ":root" && !LIGHT_ATTR_RE.test(stripNot(s)));
+const matchSel = (p: string, fn: (s: string) => boolean): boolean => splitSelectors(p).some((s) => fn(stripNot(s)));
+const isDarkSel = (p: string): boolean => matchSel(p, (s) => DARK_ATTR_SEL_RE.test(s));
+const isLightAttrSel = (p: string): boolean => matchSel(p, (s) => LIGHT_ATTR_SEL_RE.test(s));
+const isBaseRootSel = (p: string): boolean => matchSel(p, (s) => s === ":root");
+const mediaLeafCtx = (leaf: string): BlockContext =>
+  isBaseRootSel(leaf) || isDarkSel(leaf) ? { mode: "dark", source: "dark-media" } : { mode: "other" };
 
 function classifyContext(stack: readonly string[]): BlockContext {
   const leaf = stack[stack.length - 1] ?? "";
   if (leaf.startsWith("@")) return { mode: "other" };
-  if (stack.some((p) => DARK_MEDIA_RE.test(p))) {
-    return isLightSel(leaf) || isDarkSel(leaf) ? { mode: "dark", darkSource: "media" } : { mode: "other" };
-  }
-  if (isDarkSel(leaf)) return { mode: "dark", darkSource: "selector" };
-  return isLightSel(leaf) ? { mode: "light" } : { mode: "other" };
+  if (isLightAttrSel(leaf)) return { mode: "light", source: "light-selector" };
+  if (stack.some((p) => DARK_MEDIA_RE.test(p))) return mediaLeafCtx(leaf);
+  if (isDarkSel(leaf)) return { mode: "dark", source: "dark-selector" };
+  return isBaseRootSel(leaf) ? { mode: "light", source: "light-base" } : { mode: "other" };
 }
 
 function scanStatementEnd(css: string, start: number, limit: number): number {
+  const nest: NestDepth = { paren: 0, bracket: 0 };
   for (let i = start; i < limit; ) {
-    const next = advanceTrivia(css, i);
-    if (next !== -1) i = next;
-    else if (css[i] === "{" || css[i] === ";") return i;
-    else i += 1;
+    const next = advanceTrivia(css, i, limit);
+    if (next !== -1) {
+      i = next;
+      continue;
+    }
+    const ch = css[i] ?? "";
+    if (!updateNest(ch, nest)) throw new Error(`Unexpected "${ch}" in CSS`);
+    if (isTopDelim(ch, nest)) return i;
+    i += 1;
   }
+  if (nest.paren !== 0 || nest.bracket !== 0) throw new Error("Unclosed parenthesis or bracket in CSS");
   return limit;
+}
+
+function findDeclColon(css: string, start: number, end: number): number {
+  const nest: NestDepth = { paren: 0, bracket: 0 };
+  for (let i = start; i < end; ) {
+    const next = advanceTrivia(css, i, end);
+    if (next !== -1) {
+      i = next;
+      continue;
+    }
+    const ch = css[i] ?? "";
+    if (ch === ":" && nest.paren === 0 && nest.bracket === 0) return i;
+    if (!updateNest(ch, nest)) throw new Error(`Unexpected "${ch}" in CSS`);
+    i += 1;
+  }
+  return -1;
 }
 
 function parseDeclaration(css: string, start: number, end: number, ctx: BlockContext): CssDeclaration | null {
   if (ctx.mode === "other") return null;
-  const colon = css.indexOf(":", start);
-  if (colon === -1 || colon >= end) return null;
-  const name = css.slice(start, colon).trim();
-  if (!name.startsWith("--")) return null;
+  const colon = findDeclColon(css, start, end);
+  if (colon === -1) return null;
+  const name = stripComments(css.slice(start, colon)).trim();
+  if (!CUSTOM_PROP_RE.test(name)) return null;
   const r = trimValueRange(css, colon + 1, end);
-  return {
-    name,
-    value: css.slice(r.start, r.end),
-    valueStart: r.start,
-    valueEnd: r.end,
-    mode: ctx.mode,
-    darkSource: ctx.darkSource,
-  };
+  return { name, value: css.slice(r.start, r.end), valueStart: r.start, valueEnd: r.end, ...ctx };
 }
 
 function parseBlock(css: string, start: number, end: number, stack: readonly string[], out: CssDeclaration[]): void {
@@ -106,11 +136,7 @@ function parseBlock(css: string, start: number, end: number, stack: readonly str
     const stop = scanStatementEnd(css, stmtStart, end);
     if (css[stop] === "{") {
       const close = findMatchingBrace(css, stop);
-      const prelude = css
-        .slice(stmtStart, stop)
-        .replace(/\/\*[\s\S]*?\*\//g, " ")
-        .trim()
-        .replace(/\s+/g, " ");
+      const prelude = stripComments(css.slice(stmtStart, stop)).trim().replace(/\s+/g, " ");
       parseBlock(css, stop + 1, Math.min(close, end), [...stack, prelude], out);
       idx = close + 1;
     } else {
@@ -124,15 +150,30 @@ function parseBlock(css: string, start: number, end: number, stack: readonly str
 export function parseTokensCss(css: string): ParsedTokensCss {
   const declarations: CssDeclaration[] = [];
   parseBlock(css, 0, css.length, [], declarations);
-  const lightMap = new Map<string, string>();
-  const darkMediaMap = new Map<string, string>();
-  const darkSelectorMap = new Map<string, string>();
+  const [lb, ls, dm, ds] = [
+    new Map<string, string>(),
+    new Map<string, string>(),
+    new Map<string, string>(),
+    new Map<string, string>(),
+  ];
+  const bySource = { "light-base": lb, "light-selector": ls, "dark-media": dm, "dark-selector": ds };
   const names = new Set<string>();
   for (const decl of declarations) {
     names.add(decl.name);
-    if (decl.mode === "light") lightMap.set(decl.name, decl.value);
-    else (decl.darkSource === "media" ? darkMediaMap : darkSelectorMap).set(decl.name, decl.value);
+    bySource[decl.source].set(decl.name, decl.value);
   }
-  const effectiveDarkMap = new Map([...lightMap, ...darkMediaMap, ...darkSelectorMap]);
-  return { declarations, lightMap, darkMediaMap, darkSelectorMap, effectiveDarkMap, allNames: [...names].sort() };
+  return {
+    declarations,
+    lightBaseMap: lb,
+    lightSelectorMap: ls,
+    effectiveLightMap: new Map([...lb, ...ls]),
+    darkMediaMap: dm,
+    darkSelectorMap: ds,
+    effectiveDarkMediaMap: new Map([...lb, ...dm]),
+    effectiveDarkSelectorMap: new Map([...lb, ...ds]),
+    hasLightSelector: ls.size > 0,
+    hasDarkMedia: dm.size > 0,
+    hasDarkSelector: ds.size > 0,
+    allNames: [...names].sort(),
+  };
 }

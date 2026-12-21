@@ -1,3 +1,5 @@
+import { validateCssDeclarationValue } from "./css-lex.ts";
+
 export type RgbaColor = {
   r: number;
   g: number;
@@ -6,8 +8,12 @@ export type RgbaColor = {
 };
 
 const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const RGB_COMMA_RE = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+)(%?))?\s*\)$/i;
-const RGB_SPACE_RE = /^rgba?\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+)(%?))?\s*\)$/i;
+const NUM = "(\\d+(?:\\.\\d+)?)";
+const RGB_COMMA_RE = new RegExp(
+  `^rgba?\\(\\s*${NUM}\\s*,\\s*${NUM}\\s*,\\s*${NUM}(?:\\s*,\\s*${NUM}(%?))?\\s*\\)$`,
+  "i",
+);
+const RGB_SPACE_RE = new RegExp(`^rgba?\\(\\s*${NUM}\\s+${NUM}\\s+${NUM}(?:\\s*\\/\\s*${NUM}(%?))?\\s*\\)$`, "i");
 const VAR_RE = /var\(\s*(--[a-zA-Z0-9_-]+)(?:\s*,\s*([^()]+))?\s*\)/g;
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
@@ -21,8 +27,7 @@ function parseHex(value: string): RgbaColor | null {
   const match = HEX_RE.exec(value);
   const digits = match?.[1];
   if (!digits) return null;
-  const short = digits.length === 3 || digits.length === 4;
-  const step = short ? 1 : 2;
+  const step = digits.length === 3 || digits.length === 4 ? 1 : 2;
   const r = parseHexByte(digits.slice(0, step));
   const g = parseHexByte(digits.slice(step, step * 2));
   const b = parseHexByte(digits.slice(step * 2, step * 3));
@@ -69,12 +74,18 @@ export function formatRgba(color: RgbaColor): string {
   return `rgba(${String(color.r)}, ${String(color.g)}, ${String(color.b)}, ${String(alpha)})`;
 }
 
-export function formatReplacementValue(existingCss: string, doopValue: string): string {
+export function resolveReplacementValue(existingCss: string, doopValue: string): { value: string } | { error: string } {
   const trimmed = doopValue.trim();
+  const syntaxError = validateCssDeclarationValue(trimmed);
+  if (syntaxError !== null) return { error: syntaxError };
   const parsed = parseColor(trimmed);
-  if (!parsed) return trimmed;
-  if (/^rgba?\(/i.test(existingCss.trim()) && parsed.a8 < 255) return formatRgba(parsed);
-  return HEX_RE.test(trimmed) ? trimmed.toLowerCase() : formatCanonicalColor(parsed);
+  if (parsed) {
+    if (/^rgba?\(/i.test(existingCss.trim()) && parsed.a8 < 255) return { value: formatRgba(parsed) };
+    return { value: HEX_RE.test(trimmed) ? trimmed.toLowerCase() : formatCanonicalColor(parsed) };
+  }
+  if (parseColor(existingCss) !== null) return { error: `unsupported non-color value "${trimmed}" for color token` };
+  if (isAliasValue(trimmed)) return { error: `unresolved alias "${trimmed}" in snapshot value` };
+  return { value: trimmed };
 }
 
 function replaceVarMatches(value: string, lookup: ReadonlyMap<string, string>, seen: ReadonlySet<string>): string {
