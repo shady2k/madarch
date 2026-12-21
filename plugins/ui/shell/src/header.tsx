@@ -66,19 +66,21 @@ function ToolbarStart(props: ShellHeaderProps): ReactElement {
         <span aria-hidden="true">{t("brand-mark")}</span>
       </a>
       <NavToggles {...props} />
-      <span className="shell-product-divider" aria-hidden="true">
-        /
-      </span>
       {props.spaces.length > 0 ? (
-        <div className="shell-product-switcher min-w-0 max-w-[220px]">
-          <SpaceSwitcher
-            spaces={props.spaces}
-            value={props.selectedSpace}
-            onChange={props.onSpaceChange}
-            label={props.labels.space}
-            allLabel={props.labels.allSpaces}
-          />
-        </div>
+        <>
+          <span className="shell-product-divider hidden md:inline" aria-hidden="true">
+            /
+          </span>
+          <div className="shell-product-switcher min-w-0 flex-1 max-w-[220px]">
+            <SpaceSwitcher
+              spaces={props.spaces}
+              value={props.selectedSpace}
+              onChange={props.onSpaceChange}
+              label={props.labels.space}
+              allLabel={props.labels.allSpaces}
+            />
+          </div>
+        </>
       ) : null}
     </div>
   );

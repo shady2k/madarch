@@ -72,7 +72,7 @@ function DirectionControls({
   ];
   const relOpts = relTypes.map((r) => ({ value: r, label: r }));
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-w-0 w-full max-w-full flex-wrap items-center gap-2">
       <ChoiceMenu
         label={t("direction")}
         value={dir}
@@ -108,10 +108,10 @@ function AddRelationFormInner(props: AddRelProps): ReactElement {
   const Form = props.context.component<UiFormProps>("ui.form");
   const Button = props.context.component<UiButtonProps>("ui.button");
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex min-w-0 w-full max-w-full flex-col gap-2">
       {state.error ? <Alert variant="problem">{state.error}</Alert> : null}
-      <Form onSubmit={state.submit}>
-        <fieldset className="flex flex-col gap-2" disabled={state.locked}>
+      <Form onSubmit={state.submit} className="min-w-0 w-full max-w-full">
+        <fieldset className="flex min-w-0 w-full max-w-full flex-col gap-2" disabled={state.locked}>
           <DirectionControls
             context={props.context}
             schema={props.schema}

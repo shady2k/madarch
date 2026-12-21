@@ -50,7 +50,7 @@ interface PickerProps {
   readonly onTarget: (next: string) => void;
 }
 
-export function TargetPicker({
+function TargetMenus({
   context,
   colOptions,
   targetCol,
@@ -60,25 +60,44 @@ export function TargetPicker({
   onTarget,
 }: PickerProps): ReactElement {
   const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
-  const FieldLabel = context.component<UiFieldLabelProps>("ui.field-label");
-  const Input = context.component<UiInputProps>("ui.input");
   const itemOptions = candidates.map((c) => ({ value: c.id, label: c.label }));
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        {colOptions.length ? (
-          <ChoiceMenu label={t("collection")} value={targetCol} options={colOptions} onChange={onCol} />
-        ) : null}
-        {itemOptions.length ? (
-          <ChoiceMenu label={t("object")} value={targetId} options={itemOptions} onChange={onTarget} />
-        ) : null}
-      </div>
-      <FieldLabel stacked small muted>
+    <div className="flex min-w-0 w-full max-w-full flex-wrap items-center gap-2">
+      {colOptions.length ? (
+        <ChoiceMenu
+          label={t("collection")}
+          value={targetCol}
+          options={colOptions}
+          onChange={onCol}
+          className="w-full max-w-full sm:w-48"
+        />
+      ) : null}
+      {itemOptions.length ? (
+        <ChoiceMenu
+          label={t("object")}
+          value={targetId}
+          options={itemOptions}
+          onChange={onTarget}
+          className="w-full max-w-full sm:min-w-[12rem] sm:flex-1"
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export function TargetPicker(props: PickerProps): ReactElement {
+  const FieldLabel = props.context.component<UiFieldLabelProps>("ui.field-label");
+  const Input = props.context.component<UiInputProps>("ui.input");
+  return (
+    <div className="flex min-w-0 w-full max-w-full flex-col gap-2">
+      <TargetMenus {...props} />
+      <FieldLabel stacked small muted className="min-w-0 w-full max-w-full [overflow-wrap:anywhere]">
         {t("target-object-id")}
         <Input
-          value={targetId}
+          value={props.targetId}
+          className="w-full max-w-full min-w-0"
           onChange={(e) => {
-            onTarget(e.target.value);
+            props.onTarget(e.target.value);
           }}
           placeholder={t("entity-id")}
         />
