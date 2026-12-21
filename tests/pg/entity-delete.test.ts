@@ -1,26 +1,98 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { graph, graphStorage, type Graph } from "../../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, type Graph, type GraphStorage } from "../../packages/contracts/graph/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createMemoryGraphStorage } from "../../plugins/storage/graph-memory/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
-import { NO_ABORT, PG_URL } from "./pg-helpers.ts";
+import { gate, NO_ABORT, PG_URL } from "./pg-helpers.ts";
 
 const node = (version: number) => [{ kind: "node", value: { id: "target", entityType: "task", version } }];
 const edge = [{ kind: "edge", value: { id: "edge", fromId: "another", toId: "target", active: true } }];
 const committed = { outcome: "committed" };
 const rolledBack = { outcome: "rolled_back" };
-async function withGraph(run: (graph: Graph) => Promise<void>) {
-  const plugins = [createPostgres({ connectionString: PG_URL, max: 4 }), createPostgresGraphStorage(), createGraph()];
+function orderedWrites() {
+  const locked = gate(),
+    contender = gate(),
+    release = gate();
+  let armed = false,
+    calls = 0;
+  const plugin = createPostgresGraphStorage();
+  let original: GraphStorage["transaction"];
+  function capture(ctx: Parameters<typeof plugin.setup>[0]) {
+    return plugin.setup({
+      ...ctx,
+      provide(token, value) {
+        const backend = value as GraphStorage;
+        original = backend.transaction.bind(backend);
+        return ctx.provide(token, { ...value, transaction });
+      },
+    });
+  }
+  const transaction: GraphStorage["transaction"] = (scope, signal, work) => {
+    if (!armed) return original(scope, signal, work);
+    calls += 1;
+    if (calls === 1)
+      return original(scope, signal, async (tx) => {
+        locked.resolve();
+        await release.promise;
+        await work(tx);
+      });
+    const pending = original(scope, signal, work);
+    contender.resolve();
+    armed = false;
+    return pending;
+  };
+  return {
+    storage: { ...plugin, setup: capture },
+    run: raceWithLock(locked, contender, release, () => {
+      armed = true;
+    }),
+  };
+}
+
+function raceWithLock(
+  locked: ReturnType<typeof gate>,
+  contender: ReturnType<typeof gate>,
+  release: ReturnType<typeof gate>,
+  arm: () => void,
+) {
+  return async function run<T>(first: () => Promise<T>, second: () => Promise<T>) {
+    arm();
+    const a = first();
+    try {
+      await Promise.race([
+        locked.promise,
+        a.then(() => {
+          throw new Error("First write did not acquire lock");
+        }),
+      ]);
+      const b = second();
+      await Promise.race([
+        contender.promise,
+        b.then(() => {
+          throw new Error("Second write did not enter storage");
+        }),
+      ]);
+      release.resolve();
+      return await Promise.all([a, b]);
+    } finally {
+      release.resolve();
+    }
+  };
+}
+
+async function withGraph(run: (graph: Graph, race: ReturnType<typeof orderedWrites>["run"]) => Promise<void>) {
+  const ordered = orderedWrites();
+  const plugins = [createPostgres({ connectionString: PG_URL, max: 4 }), ordered.storage, createGraph()];
   const grants = Object.fromEntries(
     plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
   );
   const kernel = createKernel({ plugins, grants });
   await kernel.start();
   try {
-    await kernel.use(graph, run);
+    await kernel.use(graph, (backend) => run(backend, ordered.run));
   } finally {
     await kernel.stop();
   }
@@ -46,7 +118,7 @@ function rejection(other: "edge" | "update", deleteFirst: boolean) {
 for (const other of ["edge", "update"] as const) {
   for (const deleteFirst of [true, false]) {
     void test(`PostgreSQL serializes delete and ${other} (delete first: ${String(deleteFirst)})`, () =>
-      withGraph(async (backend) => {
+      withGraph(async (backend, race) => {
         const scope = { graphId: crypto.randomUUID(), subject: "fixture", revision: "1" };
         const sig = NO_ABORT();
         assert.deepEqual(await backend.apply(scope, "seed", node(1), sig), committed);
@@ -61,8 +133,7 @@ for (const other of ["edge", "update"] as const) {
                 observedVersion: 1,
                 patch: {},
               });
-        const [first, second] = deleteFirst ? [del(), write()] : [write(), del()];
-        const [winner, loser] = await Promise.all([first, second]);
+        const [winner, loser] = await (deleteFirst ? race(del, write) : race(write, del));
         assert.equal(winner.outcome, "committed");
         assert.deepEqual(loser, rejection(other, deleteFirst));
         const events = await backend.listEvents?.(scope, { topic: "entity.deleted" }, sig);
