@@ -26,7 +26,6 @@ export const act = (run: () => void) =>
 const schema = { fields: ["title"], key: ["title"], relations: { out: ["blocks"] } };
 const parsed = parseEditSchema(schema);
 export const edge = { relationType: "blocks", fromId: "source", toId: "target" };
-
 const common = { prefix: "entry", onCancel: () => {} };
 
 function TestInput({ props }: UiReactComponentProps<UiInputProps>) {
