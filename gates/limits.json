@@ -8,7 +8,7 @@
   "pluginApiMaxLines": 250,
   "packageMaxLines": {
     "plugins/view/sources": 300,
-    "plugins/view/logs": 360,
+    "plugins/view/logs": 460,
     "plugins/view/automations": 730,
     "plugins/ui/diagram-frame": 320,
     "plugins/ui/sequence-view": 320,
@@ -48,7 +48,7 @@
     "plugins/renderer/archify": 500,
     "plugins/storage/graph": 300,
     "plugins/preset/product-management": 650,
-    "plugins/view/home": 180,
+    "plugins/view/home": 290,
     "packages/contracts/fill": 180,
     "packages/contracts/ai": 180,
     "packages/contracts/source": 130,

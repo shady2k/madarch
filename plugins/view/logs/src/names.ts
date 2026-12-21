@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 
-export interface NamedEvent {
+interface NamedEvent {
   readonly entityType?: string;
   readonly entityId?: string;
   readonly summary?: string;

@@ -2,8 +2,8 @@ import { translateDefault } from "@madarch/contract-i18n";
 import { hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-export type Row = Readonly<Record<string, unknown>>;
-export type Stmt = { id: string; text: string; entity: Row; outgoing: readonly unknown[] };
+type Row = Readonly<Record<string, unknown>>;
+type Stmt = { id: string; text: string; entity: Row; outgoing: readonly unknown[] };
 export type Item = { label: string; description?: string; date: string; href: string };
 export type CardData = { name: string; title: string; items: Item[]; emptyMessage: string };
 export const has = (ctx: UiComponentContext, name: string) => ctx.operations.some((op) => op.name === name);
