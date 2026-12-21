@@ -11,6 +11,12 @@ const checkMessages = {
   "create-unconfirmed": () => t("create-unconfirmed"),
 };
 
+const writeMessages = {
+  rolled_back: () => t("write-rolled-back"),
+  rejected: () => t("create-failed"),
+  unknown: () => t("write-unknown"),
+};
+
 interface CreateFormProps {
   readonly context: UiComponentContext;
   readonly prefix: string;
@@ -51,10 +57,10 @@ function useCreateDraft(context: UiComponentContext, schema: ParsedSchema, onCre
   const send = async (input: Record<string, unknown>) => {
     attempt.current = input;
     const outcome = await invokeFormWrite(() => context.invoke(`${prefix}.create`, input, context.signal));
-    if (outcome === "rolled_back") attempt.current = null;
+    if (outcome !== "unknown") attempt.current = null;
     setChecking(outcome === "unknown");
     if (outcome === "committed") onCreated();
-    else setSubmitError(outcome === "rolled_back" ? t("write-rolled-back") : t("write-unknown"));
+    else setSubmitError(writeMessages[outcome]());
   };
   const submit = async () => {
     if (pending.current) return;
@@ -101,7 +107,8 @@ function CreateEntityFormInner(p: CreateFormProps & { readonly schema: ParsedSch
         draft={state.draft}
         saving={state.saving}
         onField={(name, next) => {
-          if (state.attempt.current) return;
+          if (state.checking || state.saving) return;
+          state.attempt.current = null;
           state.setDraft((prev) => ({ ...prev, [name]: next }));
         }}
         checking={state.checking}

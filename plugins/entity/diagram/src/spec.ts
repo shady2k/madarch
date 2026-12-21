@@ -36,6 +36,7 @@ export const DIAGRAM_TYPE_RULE = Object.freeze({
   title: t("title"),
   owner: "diagram",
   prefix: "diagram",
+  createIdPrefix: "dgm-",
   sourceField: "content",
   formatField: "format",
   fields: FIELDS,

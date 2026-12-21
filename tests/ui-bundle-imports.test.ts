@@ -66,6 +66,9 @@ async function assertCleanBundle(base: string, urlPath: string): Promise<void> {
   assert.equal(res.status, 200, `${urlPath} returned ${String(res.status)}`);
   const code = await res.text();
   assert.equal(code.includes("react/jsx-dev-runtime"), false, `${urlPath} leaked react/jsx-dev-runtime`);
+  // The bundled uuid dependency checks for native support before using its fallback.
+  const withoutGuardedUuid = code.replaceAll(/&&crypto\.randomUUID\)return crypto\.randomUUID\(\);/g, "");
+  assert.doesNotMatch(withoutGuardedUuid, /randomUUID/, urlPath);
   const unmapped = unmappedBareImports(code);
   assert.deepEqual(unmapped, [], `${urlPath} has unmapped bare imports: ${unmapped.join(", ")}`);
 }
@@ -91,14 +94,6 @@ void test("all bundled UI modules, web.js, and platform assets use only mapped b
     assert.deepEqual(await locales.json(), {});
     assert.ok(jsPaths.length > 10, "expected full workspace UI contributions");
     for (const urlPath of jsPaths) await assertCleanBundle(base, urlPath);
-    const writeViews = list.filter(
-      (item) => item.slot === "component" && ["view.collection", "view.object"].includes(item.componentId ?? ""),
-    );
-    assert.equal(writeViews.length, 2);
-    for (const { url } of writeViews) {
-      const code = await (await fetch(base + url)).text();
-      assert.doesNotMatch(code, /randomUUID/, url);
-    }
   } finally {
     await kernel.stop().catch(() => {});
     restoreEnv();

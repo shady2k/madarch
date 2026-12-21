@@ -75,10 +75,14 @@ function formWriteOutcome(result: unknown): "committed" | "rolled_back" | "unkno
   return typeof record(receipt.entity)?.id === "string" ? "committed" : "unknown";
 }
 
-export async function invokeFormWrite(write: () => Promise<unknown>): Promise<"committed" | "rolled_back" | "unknown"> {
+const rejectedWriteStatuses = new Set<unknown>([400, 403, 404, 415, 422]);
+
+export async function invokeFormWrite(
+  write: () => Promise<unknown>,
+): Promise<"committed" | "rolled_back" | "rejected" | "unknown"> {
   try {
     return formWriteOutcome(await write());
-  } catch {
-    return "unknown";
+  } catch (error) {
+    return rejectedWriteStatuses.has(record(error)?.status) ? "rejected" : "unknown";
   }
 }
