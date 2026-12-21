@@ -7,6 +7,8 @@
   },
   "dependencies": {
     "@madarch/plugin-automation-storage": "workspace:*",
+    "@madarch/plugin-automation-runtime": "workspace:*",
+    "@madarch/plugin-pg-boss": "workspace:*",
     "@madarch/plugin-automation-operations": "workspace:*",
     "@madarch/contract-automation": "workspace:*",
     "@madarch/kernel": "workspace:*",
@@ -114,7 +116,6 @@
     "@madarch/plugin-ui-sequence-view": "workspace:*",
     "@madarch/plugin-ui-diagram-frame": "workspace:*",
     "@madarch/plugin-automations-view": "workspace:*",
-    "@madarch/plugin-runs": "workspace:*",
     "@madarch/plugin-logs": "workspace:*",
     "@madarch/plugin-sources": "workspace:*"
   }

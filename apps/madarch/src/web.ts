@@ -4,7 +4,6 @@ import { createStatementLink, statementLinkUi } from "@madarch/plugin-ui-stateme
 import { createSequenceView, sequenceViewUi } from "@madarch/plugin-ui-sequence-view";
 import { createSources, sourcesUi } from "@madarch/plugin-sources";
 import { createLogs, logsUi } from "@madarch/plugin-logs";
-import { createRuns, runsUi } from "@madarch/plugin-runs";
 import { createDiagramFrame, diagramFrameUi } from "@madarch/plugin-ui-diagram-frame";
 import { createDefinitionList, definitionListUi } from "@madarch/plugin-ui-definition-list";
 import { createSkeleton, skeletonUi } from "@madarch/plugin-ui-skeleton";
@@ -94,7 +93,6 @@ const UI_SLOTS = [
   mermaidUi,
   sourcesUi,
   logsUi,
-  runsUi,
   automationsUi,
   diagramFrameUi,
   sequenceViewUi,
@@ -109,7 +107,6 @@ const UI_SLOTS = [
 const UI_PLUGINS = [
   createSources,
   createLogs,
-  createRuns,
   createAutomationsView,
   createDiagramFrame,
   createSequenceView,

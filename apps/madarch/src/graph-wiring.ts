@@ -1,6 +1,4 @@
-import { automationStore } from "@madarch/contract-automation";
-import { automationOperations, createAutomationOperations } from "@madarch/plugin-automation-operations";
-import { createPostgresAutomationStorage } from "@madarch/plugin-automation-storage";
+import { automationWiring } from "./automation.ts";
 import { createOperations } from "@madarch/plugin-operations";
 import { buildStartWiring } from "./start-flow.ts";
 import { createGraph } from "@madarch/plugin-graph";
@@ -75,31 +73,6 @@ const EMPTY_WIRING = {
 function restoreWorkspace(host: Host, workspace: ReturnType<typeof buildStartWiring>["workspace"]): void {
   if (!host.current().workspaceId && !process.env.MADARCH_HOST_ACCESS?.trim())
     host.setWorkspace(workspace.lastWorkspaceId() ?? "");
-}
-
-function automationWiring(host: Host, enabled: boolean) {
-  if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as string[] };
-  return {
-    plugins: [
-      createPostgresAutomationStorage(),
-      createAutomationOperations((context) => {
-        const access = host.current();
-        if (
-          access.principal.id !== context.principal.id ||
-          access.workspaceId !== context.workspaceId ||
-          access.revision !== context.revision
-        )
-          throw new Error("Automation authority changed");
-        return access.permissions;
-      }),
-    ],
-    providers: [{ token: automationOperations, owner: "automation-operations", prefix: "automation" }],
-    grants: {
-      "automation-storage-postgres": { read: ["storage"], provide: [automationStore.name] },
-      "automation-operations": { read: [automationStore.name], provide: [automationOperations.name] },
-    },
-    opReads: [automationOperations.name],
-  };
 }
 
 export function buildRuntimeWiring(host: Host, graphMode: "none" | "memory" | "postgres", serve: boolean) {

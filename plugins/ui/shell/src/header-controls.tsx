@@ -64,10 +64,10 @@ export function ToolbarActions({
 
 function FillAction({ context }: { readonly context: UiComponentContext }): ReactElement | null {
   const Icon = context.component<UiIconProps>("ui.icon");
-  if (!context.operations.some(({ name }) => name === "fill.run")) return null;
+  if (!context.operations.some(({ name }) => name === "automation.run.start")) return null;
   return (
     <a
-      href="#runs"
+      href="#automations"
       className="inline-flex h-7 items-center gap-1 rounded px-2 bg-[var(--action-bg)] text-[var(--action-ink)] no-underline"
       aria-label={t("fill-action")}
     >
