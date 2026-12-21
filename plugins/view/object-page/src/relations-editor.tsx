@@ -1,15 +1,8 @@
 import { t } from "./messages.ts";
-import { useMemo, useState, type ReactElement } from "react";
-import {
-  hashHref,
-  createRequestId,
-  record,
-  type UiAlertProps,
-  type UiBadgeProps,
-  type UiButtonProps,
-  type UiComponentContext,
-} from "@madarch/contract-ui";
+import { useMemo, type ReactElement } from "react";
+import { hashHref, record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import { AddRelationForm } from "./relation-add-form.tsx";
+import { UnlinkRecovery, useRelationWrite } from "./relation-write.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
 
 interface EdgeRow {
@@ -106,26 +99,6 @@ function EdgeList({ context, title, edges, side, canUnlink, onUnlink }: EdgeList
   );
 }
 
-function useUnlink(context: UiComponentContext, prefix: string, onChanged: () => void) {
-  const [unlinkError, setUnlinkError] = useState<string | null>(null);
-  const handleUnlink = (edge: EdgeRow) => {
-    setUnlinkError(null);
-    const input = {
-      requestId: createRequestId(),
-      relationType: edge.relationType,
-      fromId: edge.fromId,
-      toId: edge.toId,
-    };
-    void context
-      .invoke(`${prefix}.relation.unlink`, input, context.signal)
-      .then(onChanged)
-      .catch((err: unknown) => {
-        setUnlinkError(err instanceof Error ? err.message : t("unlink-failed"));
-      });
-  };
-  return { unlinkError, handleUnlink };
-}
-
 interface EditorProps {
   readonly context: UiComponentContext;
   readonly prefix: string;
@@ -138,16 +111,18 @@ interface EditorProps {
 
 export function RelationsEditor(p: EditorProps): ReactElement {
   const { context, prefix, entityId, outgoing, incoming, schema, onChanged } = p;
-  const { unlinkError, handleUnlink } = useUnlink(context, prefix, onChanged);
+  const unlink = useRelationWrite({ context, prefix, entityId, action: "unlink", onCommitted: onChanged });
+  const handleUnlink = ({ relationType, fromId, toId }: EdgeRow) => {
+    void unlink.run({ relationType, fromId, toId });
+  };
   const canLink = context.operations.some((op) => op.name === `${prefix}.relation.link`);
-  const canUnlink = context.operations.some((op) => op.name === `${prefix}.relation.unlink`);
+  const canUnlink = !unlink.locked && context.operations.some((op) => op.name === `${prefix}.relation.unlink`);
   const outEdges = useMemo(() => parseEdges(outgoing), [outgoing]);
   const inEdges = useMemo(() => parseEdges(incoming), [incoming]);
   const hasRel = Boolean(schema && (schema.relationsOut.length > 0 || schema.relationsIn.length > 0));
-  const Alert = context.component<UiAlertProps>("ui.alert");
   return (
     <div className="flex flex-col gap-3">
-      {unlinkError ? <Alert variant="problem">{unlinkError}</Alert> : null}
+      <UnlinkRecovery context={context} unlink={unlink} />
       <EdgeList
         context={context}
         title={t("outgoing-links")}

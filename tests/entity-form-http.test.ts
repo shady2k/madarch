@@ -1,129 +1,21 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  createRequestId,
-  invokeFormWrite,
-  record,
-  type UiComponentContext,
-  type UiInputProps,
-  type UiReactComponentProps,
-} from "../packages/contracts/ui/src/index.ts";
+import { createRequestId, invokeFormWrite, record } from "../packages/contracts/ui/src/index.ts";
 import { invoke } from "../plugins/interface/web/src/operations-client.ts";
-import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
-import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
-import Alert from "../plugins/ui/alert/src/browser.tsx";
-import Badge from "../plugins/ui/badge/src/browser.tsx";
-import Button from "../plugins/ui/button/src/browser.tsx";
-import Card from "../plugins/ui/card/src/browser.tsx";
-import ChoiceMenu from "../plugins/ui/choice-menu/src/browser.tsx";
-import Form from "../plugins/ui/form/src/browser.tsx";
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
 import { checkCreate } from "../plugins/view/collection/src/check-create.ts";
 import { buildCreateInput, parseEntitySchema } from "../plugins/view/collection/src/schema-form.ts";
 import { resolveScope, withOperations } from "./wiki-data-operations.ts";
-import { CreateEntityForm } from "../plugins/view/collection/src/create-form.tsx";
-import { ObjectEditForm } from "../plugins/view/object-page/src/edit-form.tsx";
-import { AddRelationForm } from "../plugins/view/object-page/src/relation-add-form.tsx";
-import { RelationsEditor } from "../plugins/view/object-page/src/relations-editor.tsx";
-import { parseEditSchema } from "../plugins/view/object-page/src/schema-edit.ts";
-import { SharedReact } from "./ui-platform-widgets.ts";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const h = SharedReact.createElement;
-const act = (run: () => void) =>
-  SharedReact.act(async () => {
-    run();
-    await Promise.resolve();
-  });
-const schema = { fields: ["title"], key: ["title"], relations: { out: ["blocks"] } };
-const parsed = parseEditSchema(schema);
-const edge = { relationType: "blocks", fromId: "source", toId: "target" };
-const noop = () => {};
-const common = { prefix: "entry", onCancel: noop };
-
-function TestInput({ props }: UiReactComponentProps<UiInputProps>) {
-  const { onChange, ...attributes } = props ?? {};
-  return h("input", { ...attributes, onInput: onChange });
-}
-
-const widgets = {
-  "ui.alert": Alert,
-  "ui.badge": Badge,
-  "ui.button": Button,
-  "ui.card": Card,
-  "ui.choice-menu": ChoiceMenu,
-  "ui.field-label": Form,
-  "ui.form": Form,
-  "ui.input": TestInput,
-};
-
-type Action = keyof typeof forms;
-const forms = {
-  create: (context: UiComponentContext) =>
-    h(CreateEntityForm, { ...common, context, label: "Entries", markdownFields: {}, onCreated: noop }),
-  update: (context: UiComponentContext) =>
-    h(ObjectEditForm, {
-      ...common,
-      context,
-      id: "source",
-      entity: { title: "Original" },
-      schema: parsed,
-      onSaved: noop,
-    }),
-  "relation.link": (context: UiComponentContext) =>
-    h(AddRelationForm, { ...common, context, entityId: "source", schema: parsed, onLinked: noop }),
-  "relation.unlink": (context: UiComponentContext) =>
-    h(RelationsEditor, { ...common, context, entityId: "source", schema: null, outgoing: [edge], onChanged: noop }),
-};
-
-function mount(action: Action, transport: UiComponentContext["invoke"]) {
-  const context: UiComponentContext = {
-    instanceId: "http-test",
-    componentId: "http-test",
-    signal: new AbortController().signal,
-    component: createComponentLookup(
-      new Map(Object.entries(widgets).map(([id, render]) => [id, { render, framework: "react" }])),
-    ),
-    operations: ["entry.relation.unlink", "entry.resolve"].map((name) => ({ name, owner: "entry", description: "" })),
-    invoke: (name, input, signal) =>
-      name === "entry.schema" ? Promise.resolve(schema) : transport(name, input, signal),
-    renderBlock: () => document.createElement("div"),
-    renderComponent: () => Promise.resolve(document.createElement("div")),
-  };
-  return document.body.appendChild(mountReactComponent(({ context: ctx }) => forms[action](ctx), context));
-}
-
-function fill(host: HTMLElement, selector: string, value: string) {
-  const input = host.querySelector<HTMLInputElement>(selector);
-  assert.ok(input);
-  input.value = value;
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
-function click(host: HTMLElement, selector = 'button[type="submit"]') {
-  const button = host.querySelector<HTMLButtonElement>(selector);
-  assert.ok(button);
-  button.click();
-}
-
-async function withAction(
-  action: Action,
-  transport: UiComponentContext["invoke"],
-  check: (host: HTMLElement) => Promise<void>,
-) {
-  const parent = document.body;
-  await act(() => {
-    mount(action, transport);
-  });
-  const host = parent.lastElementChild;
-  assert.ok(host instanceof HTMLElement);
-  try {
-    await check(host);
-  } finally {
-    host.remove();
-  }
-}
+import {
+  act,
+  click,
+  clickAction,
+  edge,
+  fill,
+  submitRelation,
+  withAction,
+  type Action,
+} from "./entity-form-http-fixture.ts";
 
 async function exerciseWrite(action: Action, ids: Set<string>) {
   const calls: [string, unknown][] = [];
@@ -238,3 +130,67 @@ void test("task creation reconciles the submitted ID even when an unrelated task
     await dispatch("task.create", input);
     assert.equal(await checkCreate(context, schema, input), "create-present");
   }));
+
+function relationResponse(value: string | number | null) {
+  if (typeof value === "number") return Promise.resolve(new Response(null, { status: value }));
+  if (value === "timeout") return Promise.reject(new DOMException("Timed out", "TimeoutError"));
+  return Promise.resolve(Response.json({ value: value === null ? null : { outcome: value } }));
+}
+
+function assertDistinctRelationRetry(writes: unknown[], linking: boolean) {
+  const [first, second] = writes.map(record);
+  assert.ok(first?.requestId && second?.requestId);
+  assert.notEqual(first.requestId, second.requestId);
+  if (linking) assert.equal(second.toId, "corrected");
+}
+
+for (const action of ["relation.link", "relation.unlink"] as const) {
+  const linking = action === "relation.link";
+  async function verifyReadOrRetry(host: HTMLElement, rejected: boolean, writes: unknown[], reads: unknown[]) {
+    if (rejected) {
+      await submitRelation(host, action, "corrected");
+      assert.equal(reads.length, 0);
+      assert.equal(writes.length, 2);
+      assertDistinctRelationRetry(writes, linking);
+      return;
+    }
+    await clickAction(host, "Check current state");
+    assert.deepEqual(reads, [{ id: edge.fromId }]);
+    assert.equal(writes.length, 1);
+  }
+  for (const initial of [null, "unknown", "rolled_back", 422, 503, "timeout"] as const) {
+    void test(`${action} handles ${String(initial)} without treating it as committed`, async (t) => {
+      const writes: unknown[] = [];
+      const reads: unknown[] = [];
+      const rejected = initial === 422 || initial === "rolled_back";
+      let committed = 0;
+      t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+        assert.ok(typeof init.body === "string");
+        const payload: unknown = JSON.parse(init.body);
+        if (url.endsWith("entry.get")) {
+          reads.push(payload);
+          return Promise.resolve(Response.json({ value: { outgoing: linking ? [edge] : [], incoming: [] } }));
+        }
+        assert.ok(url.endsWith(`entry.${action}`));
+        writes.push(payload);
+        return writes.length === 1 ? relationResponse(initial) : relationResponse("committed");
+      });
+      await withAction(
+        action,
+        invoke,
+        async (host) => {
+          await submitRelation(host, action);
+          assert.equal(committed, 0);
+          assert.equal(writes.length, 1);
+          if (linking) assert.equal(host.querySelector("input")?.value, edge.toId);
+          await verifyReadOrRetry(host, rejected, writes, reads);
+          assert.equal(committed, 1);
+          if (linking) assert.equal(host.querySelector("input")?.value, "");
+        },
+        () => {
+          committed++;
+        },
+      );
+    });
+  }
+}
