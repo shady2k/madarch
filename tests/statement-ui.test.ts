@@ -1,5 +1,6 @@
 import "../plugins/renderer/mermaid/src/dom-init.ts";
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import { test } from "node:test";
@@ -85,7 +86,11 @@ void test("home opens graph statements, separates statuses and never reads a red
     assert.deepEqual(calls.at(-1), ["statement.get", { id: "register" }]);
     verifyStatementDetails();
     await verifySource(calls);
-    await click(dialog(), "Back to text");
+    // Radix restores focus asynchronously after removing the dialog.
+    await Promise.all([
+      once(trigger, "focus", { signal: AbortSignal.timeout(1_000) }),
+      click(dialog(), "Back to text"),
+    ]);
     assert.equal(document.querySelector('[role="dialog"]'), null);
     assert.equal(button(root, "How plugins are connected"), trigger);
     assert.equal(document.activeElement, trigger);
