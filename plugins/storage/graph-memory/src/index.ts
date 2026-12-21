@@ -76,6 +76,14 @@ function mergeInto<V>(targetMap: Map<string, Map<string, V>>, graphId: string, p
   for (const [k, v] of pending) inner.set(k, v);
 }
 
+const live = (row: Justification, at: number) =>
+  !(Date.parse(row.validFrom) > at || (row.revokedAt && Date.parse(row.revokedAt) <= at));
+function liveEdge(row: Justification, id: string, at: number): boolean {
+  const { kind, value = {} } = (row.fact ?? {}) as { kind?: unknown; value?: Record<string, unknown> };
+  return (
+    kind === "edge" && value["active"] !== false && (value["fromId"] === id || value["toId"] === id) && live(row, at)
+  );
+}
 function makeTx(
   committedRows: Map<string, Justification> | undefined,
   committedReceipts: Map<string, string> | undefined,
@@ -84,6 +92,12 @@ function makeTx(
   pendingEvents: EventEntry[],
 ): GraphTransaction {
   return {
+    hasLiveEdges: (id, at) =>
+      Promise.resolve(
+        Array.from(committedRows?.values() ?? []).some(
+          (r) => (r.id.startsWith("edge:") || r.id.startsWith("node:")) && liveEdge(r, id, Date.parse(at)),
+        ),
+      ),
     getByIds: (ids) => {
       const found: Justification[] = [];
       for (const id of ids) {
@@ -111,9 +125,7 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
   const receipts = new Map<string, Map<string, string>>();
   const events = new Map<string, EventRecord[]>();
   let seq = 0;
-  if (seed && seed.items.length > 0) {
-    rows.set(seed.graphId, new Map(seed.items.map((item) => [item.id, item])));
-  }
+  if (seed?.items.length) rows.set(seed.graphId, new Map(seed.items.map((item) => [item.id, item])));
   return {
     async transaction(scope, signal, work) {
       const release = await acquire(scope.graphId);
@@ -138,10 +150,7 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
       }
     },
     read: (scope) => Promise.resolve([...(rows.get(scope.graphId)?.values() ?? [])]),
-    getByIds: (scope, ids) => {
-      const bucket = rows.get(scope.graphId);
-      return Promise.resolve(bucket ? ids.map((id) => bucket.get(id)).filter((e) => e !== undefined) : []);
-    },
+    getByIds: ({ graphId }, ids) => Promise.resolve(ids.flatMap((id) => rows.get(graphId)?.get(id) ?? [])),
     listEvents: (scope, q) => Promise.resolve(queryEvents(events.get(scope.graphId), q)),
   };
 }
@@ -150,7 +159,7 @@ export function createMemoryGraphStorage(seed?: MemoryGraphSeed): Plugin {
   const store = createMemoryStorage(seed);
   return {
     manifest: { id: "graph-storage-memory", requires: [], provides: [graphStorage.name] },
-    setup(ctx) {
+    setup: (ctx) => {
       ctx.provide(graphStorage, store);
     },
   };

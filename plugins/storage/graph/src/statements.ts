@@ -78,6 +78,10 @@ SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE graph_id = $1 AND (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'edge'
   AND (fact #>> '{value,fromId}' = $2 OR fact #>> '{value,toId}' = $2)
 ORDER BY id`;
+export const HAS_LIVE_EDGES = `SELECT EXISTS (SELECT 1 FROM (${SELECT_EDGES}) AS edge
+WHERE fact #> '{value,active}' IS DISTINCT FROM 'false'::jsonb
+AND CASE WHEN pg_input_is_valid(valid_from, 'timestamptz') THEN valid_from::timestamptz <= $3::timestamptz ELSE true END
+AND CASE WHEN pg_input_is_valid(revoked_at, 'timestamptz') THEN revoked_at::timestamptz > $3::timestamptz ELSE true END) AS live`;
 export const SELECT_NODES_BY_FIELDS = `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'

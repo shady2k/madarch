@@ -2,7 +2,7 @@ import { defineEntity } from "@madarch/entity-runtime";
 import { validateDiagramFields } from "./diagram-fields.ts";
 import { schema } from "./schema.ts";
 
-const { token: entityUseCase, create } = defineEntity(schema);
+const { token: entityUseCase, create } = defineEntity({ ...schema, deletable: true });
 export { entityUseCase };
 
 type Provider = NonNullable<typeof entityUseCase.type>;

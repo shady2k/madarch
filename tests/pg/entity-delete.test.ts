@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { graph, type Graph } from "../../packages/contracts/graph/src/index.ts";
+import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
+import { createGraph } from "../../plugins/data/graph/src/index.ts";
+import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
+import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
+import { NO_ABORT, PG_URL } from "./pg-helpers.ts";
+
+const node = (version: number) => [{ kind: "node", value: { id: "target", entityType: "task", version } }];
+const edge = [{ kind: "edge", value: { id: "edge", fromId: "another", toId: "target", active: true } }];
+const committed = { outcome: "committed" };
+const rolledBack = { outcome: "rolled_back" };
+async function withGraph(run: (graph: Graph) => Promise<void>) {
+  const plugins = [createPostgres({ connectionString: PG_URL, max: 4 }), createPostgresGraphStorage(), createGraph()];
+  const grants = Object.fromEntries(
+    plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
+  );
+  const kernel = createKernel({ plugins, grants });
+  await kernel.start();
+  try {
+    await kernel.use(graph, run);
+  } finally {
+    await kernel.stop();
+  }
+}
+
+async function assertHistory(backend: Graph, scope: Parameters<Graph["apply"]>[0], sig: AbortSignal) {
+  const events = await backend.listEvents?.(scope, { topic: "entity.deleted" }, sig);
+  assert.equal(events?.items.length, 1);
+  const event = events.items[0];
+  assert.ok(event);
+  assert.equal(event.actor, "fixture");
+  assert.equal(event.entityId, "target");
+  const { revokedAt, version } = event.payload as { revokedAt: string; version: number };
+  assert.equal(version, 1);
+  const earlier = new Date(Date.parse(revokedAt) - 1).toISOString();
+  assert.deepEqual((await backend.read(scope, { asOf: revokedAt }, sig)).items, []);
+  assert.equal((await backend.read(scope, { asOf: earlier }, sig)).items.length, 1);
+}
+function rejection(other: "edge" | "update", deleteFirst: boolean) {
+  if (other === "update") return { ...rolledBack, conflict: "version" };
+  return deleteFirst ? rolledBack : { ...rolledBack, conflict: "relations" };
+}
+for (const other of ["edge", "update"] as const) {
+  for (const deleteFirst of [true, false]) {
+    void test(`PostgreSQL serializes delete and ${other} (delete first: ${String(deleteFirst)})`, () =>
+      withGraph(async (backend) => {
+        const scope = { graphId: crypto.randomUUID(), subject: "fixture", revision: "1" };
+        const sig = NO_ABORT();
+        assert.deepEqual(await backend.apply(scope, "seed", node(1), sig), committed);
+        const del = (req = "delete", expectedVersion = 1) =>
+          backend.apply(scope, req, [], sig, { id: "target", entityType: "task", expectedVersion });
+        const write = () =>
+          other === "edge"
+            ? backend.apply(scope, "link", edge, sig)
+            : backend.apply(scope, "update", node(2), sig, {
+                id: "target",
+                expectedVersion: 1,
+                observedVersion: 1,
+                patch: {},
+              });
+        const [first, second] = deleteFirst ? [del(), write()] : [write(), del()];
+        const [winner, loser] = await Promise.all([first, second]);
+        assert.equal(winner.outcome, "committed");
+        assert.deepEqual(loser, rejection(other, deleteFirst));
+        const events = await backend.listEvents?.(scope, { topic: "entity.deleted" }, sig);
+        assert.equal(events?.items.length, deleteFirst ? 1 : 0);
+        if (!deleteFirst) return;
+        assert.deepEqual(await del(), committed);
+        assert.deepEqual(await del("delete", 2), rolledBack);
+        assert.deepEqual(await backend.apply(scope, "recreate", node(1), sig), rolledBack);
+        await assertHistory(backend, scope, sig);
+      }));
+  }
+}

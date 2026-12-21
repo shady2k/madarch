@@ -4,7 +4,6 @@ import { checkId, relationOpHandler, type EdgeIdFn, type RelationRule } from "./
 import { record, string } from "./schema.ts";
 type Dir = "out" | "in" | "both";
 type ListIn = { entityId?: string; relationType?: string; direction: Dir; includeInactive: boolean };
-type Opts = { readonly edgeId?: EdgeIdFn };
 const REL_KEYS = ["requestId", "relationType", "fromId", "toId"];
 const LINK_KEYS = [...REL_KEYS, "note", "evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"];
 const LIST_KEYS = ["entityId", "relationType", "direction", "includeInactive"];
@@ -73,19 +72,33 @@ const mk = (r: RelationRule, n: string, mode: "read" | "write", p: (x: unknown) 
   inputSchema: { parse: p },
   handler,
 });
-export function createRelationOps(rt: Runtime, r: RelationRule, opts?: Opts): OperationSpec[] {
+export function createRelationOps(
+  rt: Runtime,
+  r: RelationRule,
+  opts?: { readonly edgeId?: EdgeIdFn },
+): OperationSpec[] {
   const allowed = relTypes(r);
-  const run =
-    (on: boolean): OpFn =>
-    (x, c) =>
-      relationOpHandler(rt, r, on, opts?.edgeId)(x as RecordData, c);
+  const link = relationOpHandler(rt, r, true, opts?.edgeId);
+  const unlink = relationOpHandler(rt, r, false, opts?.edgeId);
   const listFn: OpFn = async (x, c) => {
     const items = filterRelations((await load(rt, c)).snapshot, x as ListIn, allowed);
     return { items, total: items.length };
   };
   return [
     mk(r, "list", "read", (x) => parseList(x, allowed), listFn),
-    mk(r, "link", "write", (x) => parseWrite(x, allowed, LINK_KEYS), run(true)),
-    mk(r, "unlink", "write", (x) => parseWrite(x, allowed, REL_KEYS), run(false)),
+    mk(
+      r,
+      "link",
+      "write",
+      (x) => parseWrite(x, allowed, LINK_KEYS),
+      (x, c) => link(record(x), c),
+    ),
+    mk(
+      r,
+      "unlink",
+      "write",
+      (x) => parseWrite(x, allowed, REL_KEYS),
+      (x, c) => unlink(record(x), c),
+    ),
   ];
 }

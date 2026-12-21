@@ -24,14 +24,18 @@ function fold(sn: Snapshot, row: unknown): void {
   if (row["kind"] === "edge" && isEdge(v)) setLatest(sn.edges, v);
 }
 const emptySnap = (): Snapshot => ({ nodeIds: new Set(), nodes: new Map(), edges: new Map() });
+async function readInto(sn: Snapshot, g: Graph, sc: Scope, query: Query, sig: AbortSignal) {
+  sig.throwIfAborted();
+  const { items, cursor } = await g.read(sc, query, sig);
+  sig.throwIfAborted();
+  for (const row of items) fold(sn, row);
+  return cursor;
+}
 export async function readSnapshot(g: Graph, sc: Scope, sig: AbortSignal, max = 200, size: number | Query = 200) {
   const [sn, seen] = [emptySnap(), new Set<string>()];
   let query: Query = typeof size === "number" ? { limit: size } : size;
   for (let p = 0; p < max; p++) {
-    sig.throwIfAborted();
-    const { items, cursor } = await g.read(sc, query, sig);
-    sig.throwIfAborted();
-    for (const row of items) fold(sn, row);
+    const cursor = await readInto(sn, g, sc, query, sig);
     if (cursor === undefined) return sn;
     if (seen.has(cursor)) throw new Error("Repeated graph cursor");
     seen.add(cursor);
@@ -41,18 +45,14 @@ export async function readSnapshot(g: Graph, sc: Scope, sig: AbortSignal, max = 
 }
 export async function readByIds(g: Graph, sc: Scope, ids: readonly string[], sig: AbortSignal): Promise<Snapshot> {
   const [sn, uniq] = [emptySnap(), [...new Set(ids)]];
-  for (let i = 0; i < uniq.length; i += 200) {
-    sig.throwIfAborted();
-    for (const row of (await g.read(sc, { ids: uniq.slice(i, i + 200) }, sig)).items) fold(sn, row);
-    sig.throwIfAborted();
-  }
+  for (let i = 0; i < uniq.length; i += 200) await readInto(sn, g, sc, { ids: uniq.slice(i, i + 200) }, sig);
   return sn;
 }
-export function checkAccess(rt: Runtime, ctx: OperationContext) {
-  const signal = AbortSignal.any([ctx.signal, rt.signal]);
+export function checkAccess(rt: Pick<Runtime, "scope" | "signal">, ctx: OperationContext) {
+  const signal = AbortSignal.any([ctx.signal, rt.signal]),
+    scope = rt.scope(ctx);
   signal.throwIfAborted();
-  const scope = rt.scope(ctx);
-  if (!scope.graphId || !scope.subject || !scope.revision) throw new Error("Forbidden");
+  if (![scope.graphId, scope.subject, scope.revision].every(Boolean)) throw new Error("Forbidden");
   return { scope, signal };
 }
 export const load = async (rt: Runtime, ctx: OperationContext, filter?: string | Query) => {
@@ -62,15 +62,19 @@ export const load = async (rt: Runtime, ctx: OperationContext, filter?: string |
   const query = base === undefined ? size : { ...base, limit: pages * size };
   return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, base === undefined ? pages : 1, query) };
 };
+function guardedReceipt(outcome: "committed", value: ApplyOutcome["value"]): ApplyOutcome {
+  if (!isRecord(value?.entity)) return { outcome: "unknown" };
+  return {
+    outcome,
+    value: Object.freeze({ entity: value.entity, ...(value.unchanged === true && { unchanged: true }) }),
+  };
+}
 export async function safeApply(backend: Graph, ...args: Parameters<Graph["apply"]>): Promise<ApplyOutcome> {
   try {
     const { outcome, value, conflict } = await backend.apply(...args);
-    if (outcome === "rolled_back") return Object.freeze(conflict === "version" ? { outcome, conflict } : { outcome });
-    if (outcome !== "committed") return Object.freeze({ outcome: "unknown" });
-    if (!args[4]) return Object.freeze({ outcome });
-    if (!isRecord(value?.entity)) return Object.freeze({ outcome: "unknown" });
-    const unchanged = () => value.unchanged === true && { unchanged: true as const };
-    return Object.freeze({ outcome, value: Object.freeze({ entity: value.entity, ...unchanged() }) });
+    if (outcome === "rolled_back") return Object.freeze({ outcome, ...(conflict && { conflict }) });
+    if (outcome === "committed" && args[4] && "patch" in args[4]) return Object.freeze(guardedReceipt(outcome, value));
+    return Object.freeze({ outcome: outcome === "committed" ? outcome : "unknown" });
   } catch {
     return Object.freeze({ outcome: "unknown" });
   }

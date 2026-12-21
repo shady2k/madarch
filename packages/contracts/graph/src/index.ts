@@ -71,11 +71,13 @@ interface GraphEventPage {
  * or unknown when confirmation is lost (must not be treated as rollback or blindly retried). */
 export interface ApplyOutcome {
   readonly outcome: "rolled_back" | "committed" | "unknown";
-  readonly conflict?: "version";
+  readonly conflict?: "version" | "relations";
   readonly value?: { readonly entity: unknown; readonly unchanged?: true };
 }
 /** A serializable transaction for a single graph with addressable batch I/O. */
 export interface GraphTransaction {
+  /** Check live incident edges under the same graph lock as upsert. */
+  hasLiveEdges?(id: string, at: string): Promise<boolean>;
   getByIds(ids: readonly string[]): Promise<readonly Justification[]>;
   upsert(items: readonly Justification[]): Promise<void>;
   receipt(requestId: string): Promise<string | undefined>;
@@ -113,12 +115,10 @@ export interface Graph {
     requestId: string,
     changes: readonly Change[],
     signal: AbortSignal,
-    condition?: {
-      readonly id: string;
-      readonly expectedVersion: number;
-      readonly observedVersion: number | undefined;
-      readonly patch: unknown;
-    },
+    condition?: { readonly id: string; readonly expectedVersion: number } & (
+      | { readonly observedVersion: number | undefined; readonly patch: unknown }
+      | { readonly entityType: string }
+    ),
   ): Promise<ApplyOutcome>;
   /** An aborted read must not return an unfinished result. */
   read(scope: Scope, query: Query, signal: AbortSignal): Promise<Page>;

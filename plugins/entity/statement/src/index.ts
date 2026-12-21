@@ -7,7 +7,7 @@ import { get, page, dependents } from "./queries.ts";
 import { invalidate } from "./invalidate.ts";
 import { object, publicNode, record, string, type Access, type Data } from "./sources.ts";
 
-const base = defineEntity(schema);
+const base = defineEntity({ ...schema, deletable: true });
 export const entityStatement = base.token;
 type Options = Parameters<typeof base.create>[0];
 type Handler = (a: Access, i: Data) => Promise<unknown>;
@@ -61,7 +61,7 @@ function prepareLink(i: Data, now: () => string): Data {
 }
 function decorate(ctx: PluginContext, o: Options, op: OperationSpec): OperationSpec {
   if (op.name === "statement.get") return { ...op, handler: query(ctx, o, get) };
-  if (op.name === "statement.schema") return op;
+  if (["statement.schema", "statement.delete"].includes(op.name)) return op;
   if (op.mode === "read") return { ...op, handler: (raw, c) => simpleRead(op, raw, c) };
   return {
     ...op,

@@ -5,4 +5,4 @@ export const {
   token: entityGlossaryTerm,
   create: createEntityGlossaryTerm,
   kind: glossaryTermKind,
-} = defineEntity(schema);
+} = defineEntity({ ...schema, deletable: true });
