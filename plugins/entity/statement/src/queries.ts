@@ -1,15 +1,5 @@
 import type { Edge, Node } from "@madarch/entity-runtime";
-import {
-  canRead,
-  details,
-  edgesAt,
-  grounds,
-  restricted,
-  snapshot,
-  sourceNodes,
-  string,
-  visibleTypes,
-} from "./sources.ts";
+import * as src from "./sources.ts";
 import type { Access, Data } from "./sources.ts";
 
 const stmt = (n: Node | undefined): n is Node => n?.entityType === "statement";
@@ -23,7 +13,7 @@ const ordered = (a: Node, b: Node) =>
 
 function pageFilters(i: Data) {
   const nodeFields = ["page", "section", "language"].flatMap((field) =>
-    i[field] === undefined ? [] : [{ field, value: string(i[field]) }],
+    i[field] === undefined ? [] : [{ field, value: src.string(i[field]) }],
   );
   const stale = i["includeStale"];
   if (stale !== undefined && typeof stale !== "boolean") throw new Error("Expected includeStale boolean");
@@ -36,32 +26,44 @@ async function loadEdges(a: Access, nodes: readonly Node[]) {
   const rows = [];
   for (let i = 0; i < nodes.length; i += 16) {
     rows.push(
-      ...(await Promise.all(nodes.slice(i, i + 16).map(async (node) => ({ node, edges: await edgesAt(a, node.id) })))),
+      ...(await Promise.all(
+        nodes.slice(i, i + 16).map(async (node) => ({ node, edges: await src.edgesAt(a, node.id) })),
+      )),
     );
   }
   return rows;
 }
 export async function get(a: Access, i: Data) {
-  const id = string(i["id"]);
-  const node = (await sourceNodes(a, [id])).get(id);
+  const id = src.string(i["id"]);
+  const node = (await src.sourceNodes(a, [id])).get(id);
   if (!stmt(node)) return null;
-  return (await details(a, [{ node, edges: await edgesAt(a, id) }]))[0];
+  return (await src.details(a, [{ node, edges: await src.edgesAt(a, id) }]))[0];
+}
+const thin = (nodes: readonly Node[]) => ({
+  items: nodes.map((node) => ({ entity: src.publicNode(node), outgoing: [], incoming: [] })),
+});
+function includeRelations(i: Data): boolean {
+  const value = i["includeRelations"];
+  if (value !== undefined && typeof value !== "boolean") throw new Error("Expected includeRelations boolean");
+  return value !== false;
 }
 export async function page(a: Access, i: Data, orphans = false) {
-  if (!orphans) string(i["page"]);
+  if (!orphans) src.string(i["page"]);
   const { nodeFields, matches } = pageFilters(i);
-  const { nodes } = await snapshot(a, { nodeType: "statement", nodeFields });
-  const rows = await loadEdges(a, [...nodes.values()].filter(matches).sort(ordered));
+  const { nodes } = await src.snapshot(a, { nodeType: "statement", nodeFields });
+  const orderedNodes = [...nodes.values()].filter(matches).sort(ordered);
+  if (!orphans && !includeRelations(i)) return thin(orderedNodes);
+  const rows = await loadEdges(a, orderedNodes);
   return {
-    items: await details(
+    items: await src.details(
       a,
-      orphans ? rows.filter(({ node, edges }) => !grounds(edges).some((edge) => edge.fromId === node.id)) : rows,
+      orphans ? rows.filter(({ node, edges }) => !src.grounds(edges).some((edge) => edge.fromId === node.id)) : rows,
     ),
   };
 }
 export async function dependentRows(a: Access, source: string, edges: readonly Edge[]) {
-  const links = grounds(edges).filter((e) => e.toId === source);
-  const nodes = await sourceNodes(
+  const links = src.grounds(edges).filter((e) => e.toId === source);
+  const nodes = await src.sourceNodes(
     a,
     links.map((e) => e.fromId),
   );
@@ -71,10 +73,11 @@ export async function dependentRows(a: Access, source: string, edges: readonly E
   });
 }
 export async function dependents(a: Access, i: Data) {
-  const id = string(i["sourceId"]);
-  const nodes = await sourceNodes(a, [id]);
-  if (!canRead(visibleTypes(a, [...nodes.values()]), nodes.get(id))) return { items: [], source: restricted };
-  const rows = await dependentRows(a, id, await edgesAt(a, id));
+  const id = src.string(i["sourceId"]);
+  const nodes = await src.sourceNodes(a, [id]);
+  if (!src.canRead(src.visibleTypes(a, [...nodes.values()]), nodes.get(id)))
+    return { items: [], source: src.restricted };
+  const rows = await dependentRows(a, id, await src.edgesAt(a, id));
   const nodesInOrder = rows.map(({ node }) => node).sort(ordered);
-  return { items: await details(a, await loadEdges(a, nodesInOrder)) };
+  return includeRelations(i) ? { items: await src.details(a, await loadEdges(a, nodesInOrder)) } : thin(nodesInOrder);
 }

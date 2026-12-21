@@ -92,6 +92,8 @@ const COMPOSITE_UI_PLUGINS = [
   ["sequence-view", "SequenceView", "sequenceViewUi"],
   ["diagram-frame", "DiagramFrame", "diagramFrameUi"],
   ["definition-list", "DefinitionList", "definitionListUi"],
+  ["evidence-panel", "EvidencePanel", "evidencePanelUi"],
+  ["statement-link", "StatementLink", "statementLinkUi"],
   ["skeleton", "Skeleton", "skeletonUi"],
   ["disclosure", "Disclosure", "disclosureUi"],
   ["page-tabs", "PageTabs", "pageTabsUi"],
@@ -155,7 +157,7 @@ export function uiKitPluginSpecs(ui: string) {
 }
 
 export const UI_KIT_APP_INT =
-  "plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/page-tabs,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/diagram-frame,plugins/ui/sequence-view";
+  "plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/page-tabs,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view";
 
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",

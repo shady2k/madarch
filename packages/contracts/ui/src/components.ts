@@ -97,6 +97,8 @@ export interface UiSheetProps {
   readonly side?: UiSheetSide;
   readonly title?: string;
   readonly closeLabel?: string;
+  readonly showCloseLabel?: boolean;
+  readonly onCloseAutoFocus?: (event: Event) => void;
   readonly className?: string;
   readonly children?: unknown;
 }

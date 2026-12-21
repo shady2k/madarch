@@ -5,7 +5,7 @@ export function createHome() {
   const entry = new URL("./browser.tsx", import.meta.url).pathname;
   const page = {
     id: "home",
-    title: t("home"),
+    title: t("project-map"),
     defaultRoute: { priority: 1 },
     nodes: [{ componentId: "view.home", instanceId: "home-main" }],
   };

@@ -28,6 +28,15 @@ const FIELD_LABELS = new Map<string, () => string>([
   ["description", () => t("field-description")],
   ["body", () => t("field-body")],
   ["summary", () => t("field-summary")],
+  ["context", () => t("field-context")],
+  ["decision", () => t("field-decision")],
+  ["consequences", () => t("field-consequences")],
+  ["rationale", () => t("field-rationale")],
+  ["statement", () => t("field-statement")],
+  ["criterion", () => t("field-criterion")],
+  ["goal", () => t("field-goal")],
+  ["preconditions", () => t("field-preconditions")],
+  ["postconditions", () => t("field-postconditions")],
 ]);
 
 function fieldLabel(name: string): string | undefined {

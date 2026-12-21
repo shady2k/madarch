@@ -4463,3 +4463,73 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
     animation: none;
   }
 }
+
+.home-project-map {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.home-project-cards,
+.home-project-map .statement-groups {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home-project-map .statement-section[data-section=""],
+.home-project-map .statement-section[data-section="overview"] {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+
+@media (min-width: 64rem) {
+  .home-project-cards,
+  .home-project-map .statement-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ui-button.statement-link {
+  display: inline;
+  text-decoration: none;
+  text-align: start;
+}
+
+.statement-link > span:first-child {
+  text-decoration: underline dotted var(--text-muted);
+  text-underline-offset: 0.2em;
+}
+
+.statement-link:hover > span:first-child {
+  text-decoration-style: solid;
+}
+
+.statement-link > sup {
+  color: var(--facet-arch);
+  font-family: var(--font-mono);
+  margin-inline-start: 0.3em;
+}
+
+.statement-gap {
+  color: var(--text-muted);
+  margin-inline-start: 0.5em;
+}
+
+.sheet-drawer.evidence-panel {
+  width: min(36rem, 100vw);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 40rem) {
+  .sheet-drawer.evidence-panel {
+    width: 100vw;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+.diagram-mermaid-browser > svg :is(.cluster rect, .er.entityBox, .er.attributeBoxOdd, .er.attributeBoxEven) {
+  fill: var(--surface-card) !important;
+  stroke: var(--text-secondary) !important;
+}

@@ -3,7 +3,6 @@ const K = "^packages/kernel/src/";
 const E = "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$";
 const API = "packages/plugin-api/src/index\\.ts$";
 const APP = "^apps/madarch/";
-const FS = "^(?:node:)?fs$";
 const NM = "(?:^|.*/)node_modules/";
 const NC = "packages/contracts/network/src/index\\.ts$";
 const own = (p) => `${p}/(?!node_modules/)`;
@@ -97,6 +96,7 @@ module.exports = {
       "source",
       "|(?:node:)?(fs|crypto|path)$",
     ),
+    contractBoundary("source-excerpt-boundary", "plugins/platform/source-excerpt", "(operations|source)"),
     contractBoundary("plugin-fill-boundary", "plugins/platform/fill", "(fill|operations|source)"),
     b(
       "plugin-fill-extractor-boundary",
@@ -156,11 +156,11 @@ module.exports = {
       `^(${own("plugins/renderer/archify")}|${API}|packages/contracts/renderer/src/index\\.ts$|(?:node:)?(fs|path|os|child_process|url)$)`,
     ),
     contractBoundary("plugin-renderer-registry-boundary", "plugins/renderer/registry", "renderer"),
-    err("app-fs-telemetry-only", { path: APP, pathNot: `${APP}src/telemetry\\.ts$` }, { path: FS }),
+    err("app-fs-telemetry-only", { path: APP, pathNot: `${APP}src/telemetry\\.ts$` }, { path: "^(?:node:)?fs$" }),
     b(
       "apps-madarch-boundary",
       "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/(renderer|source|fill)/src/index\\.ts$|plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(i18n|operations|workspace|marketplace|fill|fill-sandbox|telemetry|translation|network)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|page-tabs|disclosure|dialog|skeleton|definition-list|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
+      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|packages/contracts/(renderer|source|fill)/src/index\\.ts$|plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|fill-sandbox|telemetry|translation|network)|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|page-tabs|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$|(?:node:)?(child_process|os|path|fs)$)`,
     ),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     err(

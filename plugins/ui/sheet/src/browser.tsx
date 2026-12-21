@@ -22,11 +22,18 @@ function buildRootProps(raw: UiSheetProps) {
   };
 }
 
+function resolveClose(raw: UiSheetProps) {
+  const label = raw.closeLabel ?? "Close";
+  return raw.showCloseLabel ? { label, size: "sm" as const, text: label } : { label, size: "icon" as const };
+}
+
+const closeFocus = (raw: UiSheetProps) => (raw.onCloseAutoFocus ? { onCloseAutoFocus: raw.onCloseAutoFocus } : {});
+
 export default function SheetPlugin({ context, props }: UiReactComponentProps<UiSheetProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSheetProps;
   const side: UiSheetSide = raw.side ?? "left";
   const title = raw.title ?? "Navigation";
-  const closeLabel = raw.closeLabel ?? "Close";
+  const close = resolveClose(raw);
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
 
@@ -35,6 +42,7 @@ export default function SheetPlugin({ context, props }: UiReactComponentProps<Ui
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75" />
         <DialogPrimitive.Content
+          {...closeFocus(raw)}
           className={cn(
             "sheet-drawer fixed wiki-modal-layer flex min-h-0 overflow-hidden w-[min(280px,_82vw)] flex-col bg-[var(--surface-menu)] text-ink shadow-[var(--nav-shadow)] outline-none",
             SIDE_CLASSES[side],
@@ -44,7 +52,8 @@ export default function SheetPlugin({ context, props }: UiReactComponentProps<Ui
           <div className="relative flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
             <DialogPrimitive.Title className="m-0 text-body font-semibold">{title}</DialogPrimitive.Title>
             <DialogPrimitive.Close asChild>
-              <Button variant="ghost" size="icon" className="absolute right-2 top-2" aria-label={closeLabel}>
+              <Button variant="ghost" size={close.size} className="shrink-0" aria-label={close.label}>
+                {close.text}
                 <Icon name="x" size={16} />
               </Button>
             </DialogPrimitive.Close>
