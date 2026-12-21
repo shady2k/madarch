@@ -44,7 +44,11 @@ const parseDisabled = (raw?: string): Set<string> =>
 function createExtractor(entry: FillExtractor): ActiveExtractor {
   switch (entry.id) {
     case "repo":
-      return { token: fillRepo, plugin: createFillRepo({ kinds: REPO_KINDS, relations: { moduleFolder: moduleFolderRelation } }), pluginId: "fill.repo" };
+      return {
+        token: fillRepo,
+        plugin: createFillRepo({ kinds: REPO_KINDS, relations: { moduleFolder: moduleFolderRelation } }),
+        pluginId: "fill.repo",
+      };
     case "markdown":
       return { token: fillMarkdown, plugin: createFillMarkdown({ kinds: MARKDOWN_KINDS }), pluginId: "fill.markdown" };
     case "db-schema":
