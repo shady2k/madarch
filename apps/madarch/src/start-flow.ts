@@ -65,7 +65,7 @@ function resolveStateDir(env: NodeJS.ProcessEnv): string {
 export function buildStartWiring(host: Host, env: NodeJS.ProcessEnv, available: ReadonlySet<string>) {
   const stateDir = resolveStateDir(env);
   const marketplace = createMarketplace({
-    pluginsRoot: new URL("../../../plugins", import.meta.url).pathname,
+    pluginsRoot: path.resolve(import.meta.dirname, "../../../plugins"),
     ...builtinCatalogOption(),
     sourcesFile: path.join(stateDir, "marketplace-sources.json"),
   });
