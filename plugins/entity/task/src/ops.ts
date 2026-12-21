@@ -40,7 +40,8 @@ function getOp(rt: EntityRuntime): OperationSpec {
 function listOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.list",
-    description: "List tasks filtered by fields, tag, or outgoing relation (relatedTo and relationType, or partOf)",
+    description:
+      "List tasks filtered by fields, tag, or outgoing relation (relatedTo and relationType, partOf, or milestone)",
     permission: "task.read",
     inputSchema: listTasksSchema,
     inputExample: { partOf: "milestone-id", limit: 20, offset: 0 },
