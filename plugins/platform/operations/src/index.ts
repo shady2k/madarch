@@ -17,16 +17,12 @@ async function parseInput(parse: (i: unknown) => unknown, input: unknown, signal
     throw new Error(A.ERR_INVALID_INPUT);
   }
 }
-async function invokeHandler(
-  entry: R.CompiledOperation,
-  parsed: unknown,
-  context: O.OperationContext,
-  checks: { verify: () => void; check: () => void; caller?: AbortSignal | undefined },
-): Promise<unknown> {
+type Checks = { verify: () => void; check: () => void; caller?: AbortSignal | undefined };
+async function invokeHandler(entry: R.CompiledOperation, parsed: unknown, ctx: O.OperationContext, checks: Checks) {
   const { verify, check, caller } = checks;
   let result: unknown;
   try {
-    result = await entry.handler(parsed, context);
+    result = await entry.handler(parsed, ctx);
   } catch {
     check();
     throw new Error(A.ERR_FAILED);
@@ -35,22 +31,20 @@ async function invokeHandler(
   check();
   return result;
 }
-const contextFor = (
-  { principal, workspaceId, revision, opaque }: A.HostAccess,
-  signal: AbortSignal,
-  describeWorkspaceReads: NonNullable<O.OperationContext["describeWorkspaceReads"]>,
-): O.OperationContext =>
+type DR = NonNullable<O.OperationContext["describeWorkspaceReads"]>;
+const contextFor = (a: A.HostAccess, signal: AbortSignal, describeWorkspaceReads: DR, runPrincipal?: O.RunPrincipal) =>
   Object.freeze({
-    principal: Object.freeze({ id: principal.id }),
-    workspaceId,
-    revision,
-    opaque,
+    principal: Object.freeze({ id: a.principal.id }),
+    workspaceId: a.workspaceId,
+    revision: a.revision,
+    opaque: a.opaque,
     signal,
     describeWorkspaceReads,
+    ...(runPrincipal ? { runPrincipal } : {}),
   });
-type Invocation = [...Parameters<O.Operations["invoke"]>, onRevoked?: () => void];
+type Invocation = [...Parameters<O.Operations["invoke"]>, onRevoked?: () => void, runPrincipal?: O.RunPrincipal];
 async function execute(options: OperationsOptions, state: A.GenerationState, ...args: Invocation): Promise<unknown> {
-  const [name, input, signal, onRevoked] = args;
+  const [name, input, signal, onRevoked, runPrincipal] = args;
   const host = options.host;
   A.assertActive(state);
   const entry = state.table.get(name);
@@ -61,13 +55,8 @@ async function execute(options: OperationsOptions, state: A.GenerationState, ...
     if (watcher.signal.aborted) onRevoked();
     else watcher.signal.addEventListener("abort", onRevoked, { once: true });
   }
-  const combined = AbortSignal.any([
-    state.abort.signal,
-    state.pluginSignal,
-    access.signal,
-    watcher.signal,
-    signal ?? watcher.signal,
-  ]);
+  const sigs = [state.abort.signal, state.pluginSignal, access.signal, watcher.signal, signal ?? watcher.signal];
+  const combined = AbortSignal.any(sigs);
   const verify = () => {
     A.verifyAccess(host, state, entry.permission, entry.scope, access, watcher.signal);
     if (options.providerAvailability?.(access.workspaceId)(entry.descriptor.owner) === false)
@@ -81,7 +70,7 @@ async function execute(options: OperationsOptions, state: A.GenerationState, ...
     check();
     const parsed = await parseInput(entry.parse, input, combined, check);
     check();
-    const context = contextFor(access, combined, (names) => (check(), discover(options, state, names, true)));
+    const context = contextFor(access, combined, (ns) => (check(), discover(options, state, ns, true)), runPrincipal);
     return await invokeHandler(entry, parsed, context, { verify, check, caller: signal });
   } finally {
     if (onRevoked) watcher.signal.removeEventListener("abort", onRevoked);
@@ -126,12 +115,27 @@ function scopedHost(host: A.Host, authority: O.RuleAuthority, permissions: reado
     },
   };
 }
+const strList = (v: unknown): readonly string[] | undefined =>
+  Array.isArray(v) && v.every((s) => typeof s === "string") ? Object.freeze(v.slice()) : undefined;
+const matchesAuth = (a: O.RuleAuthority, rp: O.RunPrincipal) =>
+  [a.ruleId, a.workspaceId, a.principalId, a.runId].every((v) => typeof v === "string" && v.length > 0) &&
+  [rp.runId === a.runId, rp.workspaceId === a.workspaceId, rp.principalId === a.principalId].every(Boolean);
+function bindAuthority(a: O.RuleAuthority): O.RuleAuthority | undefined {
+  const rp = a.runPrincipal as O.RunPrincipal | null | undefined;
+  if (!rp || typeof rp !== "object" || ![rp.automationId, rp.expiresAt].every((v) => typeof v === "string")) return;
+  const [allowedOperations, writeOperations] = [strList(rp.allowedOperations), strList(rp.writeOperations)];
+  if (!allowedOperations || !writeOperations || !matchesAuth(a, rp)) return;
+  const { runId, workspaceId, automationId, principalId, expiresAt } = rp;
+  const p = { runId, workspaceId, automationId, principalId, expiresAt, allowedOperations, writeOperations };
+  return Object.freeze({ ruleId: a.ruleId, workspaceId, principalId, runId, runPrincipal: Object.freeze(p) });
+}
 function scopedApi(options: OperationsOptions, state: A.GenerationState): O.ScopedOperations {
   const invoke: O.ScopedOperations["invoke"] = async (authority, permissions, name, input, signal, onRevoked) => {
-    const binding = Object.freeze({ ...authority });
-    const host = binding.ruleId && binding.workspaceId && binding.principalId && options.ruleHost?.(binding);
-    if (!host) throw new Error(A.ERR_NOT_FOUND);
-    return execute({ ...options, host: scopedHost(host, binding, permissions) }, state, name, input, signal, onRevoked);
+    const binding = bindAuthority(authority);
+    const host = binding && options.ruleHost?.(binding);
+    if (!binding || !host) throw new Error(A.ERR_NOT_FOUND);
+    const opts = { ...options, host: scopedHost(host, binding, permissions) };
+    return execute(opts, state, name, input, signal, onRevoked, binding.runPrincipal);
   };
   return Object.freeze({ invoke });
 }
@@ -156,12 +160,8 @@ export function createOperations(options: OperationsOptions): Plugin {
       });
       ctx.provide(O.operations, makeApi(options, state));
       if (options.ruleHost) ctx.provide(O.scopedOperations, scopedApi(options, state));
-      if (options.allowRegistration) {
-        const registry: O.OperationRegistry = {
-          register: (p, b) => (A.assertActive(state), R.registerProvider(table, b, p)),
-        };
-        ctx.provide(O.operationRegistry, Object.freeze(registry));
-      }
+      const reg: O.OperationRegistry["register"] = (p, b) => (A.assertActive(state), R.registerProvider(table, b, p));
+      if (options.allowRegistration) ctx.provide(O.operationRegistry, Object.freeze({ register: reg }));
     },
   };
 }

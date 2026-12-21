@@ -72,6 +72,7 @@ export interface RunPrincipal {
 }
 export interface RuleAuthority extends Pick<RunPrincipal, "workspaceId" | "principalId" | "runId"> {
   readonly ruleId: string;
+  readonly runPrincipal: RunPrincipal;
 }
 export interface ScopedOperations {
   invoke(
