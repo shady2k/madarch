@@ -18,5 +18,7 @@
   "switchTheme": "Переключить цветовую тему",
   "home": "Главная",
   "close-tab": "Закрыть {{name}}",
-  "fill-action": "Заполнить…"
+  "fill-action": "Заполнить…",
+  "version": "v2",
+  "version-sha": "v2 · {{sha}}"
 }

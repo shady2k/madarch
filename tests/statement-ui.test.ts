@@ -126,7 +126,7 @@ async function verifyHomeTabs(root: HTMLElement, calls: [string, unknown][]) {
     const panel = root.querySelector('[role="tabpanel"]');
     assert.ok(panel && panel.querySelector('a[href$="milestone-legacy"]'));
     if (id !== "map") {
-      assert.equal(panel.querySelectorAll("section.ui-card").length, 1);
+      assert.equal(panel.querySelectorAll("section.home-reading-group").length, 1);
       assert.equal(panel.querySelector('a[href$="adr-from-graph"]'), null);
       assert.equal(panel.querySelector(".statement-section"), null);
     }
@@ -220,7 +220,7 @@ void test("the Russian project map localizes section headings and keeps the over
       ["Архитектура", "Хранение данных"],
     );
     assert.deepEqual(
-      [...root.querySelectorAll("section.ui-card h3")].map((e) => e.textContent),
+      [...root.querySelectorAll("section.home-reading-group h3")].map((e) => e.textContent),
       ["Решения", "Открытые вопросы", "Работа", "Файлы"],
     );
     assert.doesNotMatch(root.textContent, /overview|storage|Обзор/);

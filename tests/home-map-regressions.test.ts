@@ -49,7 +49,7 @@ async function mountHome(operations: UiComponentContext["operations"], invoke: U
 }
 
 const cardByTitle = (root: HTMLElement, title: string) =>
-  [...root.querySelectorAll("section.ui-card")].find((s) => s.querySelector("h3")?.textContent === title);
+  [...root.querySelectorAll("section.home-reading-group")].find((s) => s.querySelector("h3")?.textContent === title);
 
 void test("ProjectMap renders Files card for populated, empty, error and omits when unregistered", async () => {
   const prev = location.hash;

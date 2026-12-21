@@ -1,45 +1,47 @@
 import type { ReactElement } from "react";
-import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiIconProps } from "@madarch/contract-ui";
-import type { CatalogEntry } from "./model.ts";
+import type { UiButtonProps, UiComponentContext, UiIconProps } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
+import { entryHref, openEntryLabel, type CatalogEntry } from "./model.ts";
 
-const ROW_ON =
-  "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-[var(--radius-row)] border-b border-[var(--border-subtle)] bg-[var(--surface-active)] px-1.5 py-3 text-left text-ink min-[741px]:px-2.5 min-[741px]:py-2.5";
-const ROW_OFF =
-  "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-[var(--radius-row)] border-b border-[var(--border-subtle)] px-1.5 py-3 text-left hover:bg-[var(--surface-hover)] min-[741px]:px-2.5 min-[741px]:py-2.5";
+const ROW_CLS =
+  "grid w-full grid-cols-1 items-center gap-2 border-b border-[var(--border-subtle)] px-1.5 py-3 text-left transition-colors duration-150 hover:bg-[var(--surface-hover)] min-[741px]:grid-cols-[minmax(0,1fr)_auto] min-[741px]:gap-3 min-[741px]:px-2.5 min-[741px]:py-2.5";
 
 export function EntryRow({
   context,
   entry,
-  selected,
-  onSelect,
+  onInspect,
 }: {
   readonly context: UiComponentContext;
   readonly entry: CatalogEntry;
-  readonly selected: boolean;
-  readonly onSelect: () => void;
+  readonly onInspect: () => void;
 }): ReactElement {
-  const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <Button
-      variant="ghost"
-      size="content"
-      {...(selected ? { "aria-current": "true" as const } : {})}
-      onClick={onSelect}
-      className={selected ? ROW_ON : ROW_OFF}
-    >
-      <span className="min-w-0">
-        <span className="block text-[var(--fs-body)] font-medium text-ink">{entry.label}</span>
-        <span className="block text-[var(--fs-small)] font-normal text-secondary [overflow-wrap:anywhere]">
-          {entry.about}
-        </span>
-      </span>
-      {entry.count !== undefined ? (
-        <Badge variant="outline" className="tabular-nums">
-          {String(entry.count)}
-        </Badge>
-      ) : null}
-    </Button>
+    <div className={ROW_CLS} data-testid={`catalog-row-${entry.prefix}`}>
+      <div className="min-w-0">
+        <div className="text-[var(--fs-body)] font-medium text-ink">{entry.label}</div>
+        <div className="text-[var(--fs-small)] font-normal text-secondary [overflow-wrap:anywhere]">{entry.about}</div>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 min-[741px]:flex-nowrap">
+        <Button
+          href={entryHref(entry)}
+          variant="outline"
+          size="sm"
+          className="shrink-0 whitespace-nowrap font-medium tabular-nums"
+        >
+          {openEntryLabel(entry)}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={t("about-type-label", { name: entry.label })}
+          onClick={onInspect}
+          className="shrink-0 whitespace-nowrap text-secondary"
+        >
+          {t("about-type")}
+        </Button>
+      </div>
+    </div>
   );
 }
 

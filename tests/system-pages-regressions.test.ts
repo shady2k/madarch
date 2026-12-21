@@ -176,37 +176,36 @@ void test("header theme toggle and personal settings stay synchronized", async (
   }
 });
 
-void test("catalog shows selected area and entry on desktop and keeps areas collapsed on mobile", async () => {
-  const restoreDesktop = makeMediaStub(true);
-  const desktop = await mountPage("view.catalog", ["catalog"]);
-  try {
-    assert.equal(findBtn(desktop.host, "Requirements1")?.getAttribute("aria-pressed"), "true");
-    assert.ok(desktop.host.querySelector('a[href="#glossary"]'));
-    assert.equal(desktop.host.querySelectorAll("[aria-expanded='false']").length, 1);
-    const areaBtn = [...desktop.host.querySelectorAll("button")].find((b) => b.textContent.startsWith("All areas"));
-    assert.ok(areaBtn);
-    await SharedReact.act(() => {
-      areaBtn.click();
-    });
-    assert.equal(areaBtn.getAttribute("aria-pressed"), "true");
-    assert.ok(desktop.host.querySelector("[aria-expanded='true']"));
-  } finally {
-    restoreDesktop();
-    await desktop.stop();
-  }
-  const restoreMobile = makeMediaStub(false);
-  const mobile = await mountPage("view.catalog", ["catalog"]);
-  try {
-    const allAreas = [...mobile.host.querySelectorAll("button[aria-pressed]")].find((b) =>
-      b.textContent.startsWith("All areas"),
-    );
-    assert.equal(allAreas?.getAttribute("aria-pressed"), "true");
-    const disclosures = [...mobile.host.querySelectorAll("[aria-expanded]")].filter((el) =>
-      el.className.includes("min-h-[52px]"),
-    );
-    assert.ok(disclosures.length > 0 && disclosures.every((el) => el.getAttribute("aria-expanded") === "false"));
-  } finally {
-    restoreMobile();
-    await mobile.stop();
+void test("catalog keeps areas collapsed without permanent detail column on desktop and mobile", async () => {
+  for (const isDesktop of [true, false]) {
+    sessionStorage.clear();
+    const restore = makeMediaStub(isDesktop);
+    const view = await mountPage("view.catalog", ["catalog"]);
+    try {
+      assert.equal(document.querySelector(".cat-preview"), null);
+      const allAreas = [...view.host.querySelectorAll("button[aria-pressed]")].find((b) =>
+        b.textContent.startsWith("All areas"),
+      );
+      assert.equal(allAreas?.getAttribute("aria-pressed"), "true");
+      const disclosures = [...view.host.querySelectorAll("[aria-expanded]")].filter((el) =>
+        el.className.includes("min-h-[52px]"),
+      );
+      assert.ok(disclosures.length > 0 && disclosures.every((el) => el.getAttribute("aria-expanded") === "false"));
+      const req = view.host.querySelector<HTMLButtonElement>('[data-testid="catalog-area-requirements"] button');
+      assert.ok(req);
+      await SharedReact.act(() => {
+        req.click();
+      });
+      const aboutBtn = findBtn(view.host, "About type");
+      assert.ok(aboutBtn);
+      await SharedReact.act(() => {
+        aboutBtn.click();
+      });
+      assert.ok(document.querySelector('[role="dialog"] a[href="#glossary"]'));
+    } finally {
+      restore();
+      await view.stop();
+      sessionStorage.clear();
+    }
   }
 });

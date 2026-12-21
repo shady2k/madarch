@@ -9,24 +9,21 @@ import {
 import { AreaDisclosure, CatalogToolbar, SectionEntries } from "./list-parts.tsx";
 import { t } from "./messages.ts";
 import type { CatalogEntry } from "./model.ts";
-import { AreaMenu, CatalogDetail } from "./parts.tsx";
+import { AreaMenu, CatalogDetailSheet } from "./parts.tsx";
 import { useCatalogData, useCatalogState, type CatalogState } from "./state.ts";
-
-const WIDE_GRID = "grid grid-cols-1 items-start gap-6 min-[901px]:grid-cols-[minmax(0,1.55fr)_minmax(340px,1fr)]";
-const SINGLE_GRID = "grid grid-cols-1 items-start gap-6";
 
 function CatalogRows({
   context,
   state,
-  onSelect,
+  onInspect,
 }: {
   readonly context: UiComponentContext;
   readonly state: CatalogState;
-  readonly onSelect: (entry: CatalogEntry) => void;
+  readonly onInspect: (entry: CatalogEntry) => void;
 }): ReactElement {
   if (!state.visible.length) return <p className="m-0 text-[var(--fs-small)] text-muted">{t("empty")}</p>;
   if (state.areaId) {
-    return <SectionEntries context={context} items={state.visible} selectedOp={state.selectedOp} onSelect={onSelect} />;
+    return <SectionEntries context={context} items={state.visible} onInspect={onInspect} />;
   }
   return (
     <>
@@ -36,36 +33,13 @@ function CatalogRows({
           context={context}
           area={area}
           open={Boolean(state.query.trim()) || state.expanded.has(area.id)}
-          selectedOp={state.selectedOp}
           onToggle={() => {
             state.toggleArea(area.id);
           }}
-          onSelect={onSelect}
+          onInspect={onInspect}
         />
       ))}
     </>
-  );
-}
-
-function CatalogDetailPane({
-  context,
-  state,
-}: {
-  readonly context: UiComponentContext;
-  readonly state: CatalogState;
-}): ReactElement | null {
-  if (!state.selected) return null;
-  const cls = state.detailOpen ? "block min-w-0" : "hidden min-w-0 min-[901px]:block";
-  return (
-    <div className={cls}>
-      <CatalogDetail
-        context={context}
-        entry={state.selected}
-        onBack={() => {
-          state.setDetailOpen(false);
-        }}
-      />
-    </div>
   );
 }
 
@@ -77,34 +51,32 @@ function CatalogBody({
   readonly entries: readonly CatalogEntry[];
 }): ReactElement {
   const state = useCatalogState(entries);
-  const select = (entry: CatalogEntry) => {
-    state.setSelectedOp(entry.listOp);
-    state.setDetailOpen(true);
+  const inspect = (entry: CatalogEntry) => {
+    state.setDetailOp(entry.listOp);
   };
-  const listCls = state.detailOpen ? "min-w-0 max-[900px]:hidden" : "min-w-0";
   return (
     <div className="cat-root min-w-0 text-[var(--fs-body)] text-ink">
-      <div className={listCls}>
-        <CatalogToolbar context={context} state={state} total={entries.length} />
-      </div>
-      <div className={state.selected ? WIDE_GRID : SINGLE_GRID}>
-        <div className={listCls}>
-          <div className="grid grid-cols-1 items-start gap-[22px] min-[1180px]:grid-cols-[175px_minmax(0,1fr)]">
-            <AreaMenu
-              context={context}
-              areas={state.allAreas}
-              allCount={state.queryMatches.length}
-              selectedArea={state.areaId}
-              open={state.menuOpen}
-              onSelect={state.pickArea}
-            />
-            <div className="min-w-0">
-              <CatalogRows context={context} state={state} onSelect={select} />
-            </div>
-          </div>
+      <CatalogToolbar context={context} state={state} />
+      <div className="grid grid-cols-1 items-start gap-[22px] min-[1180px]:grid-cols-[175px_minmax(0,1fr)]">
+        <AreaMenu
+          context={context}
+          areas={state.allAreas}
+          allCount={state.queryMatches.length}
+          selectedArea={state.areaId}
+          open={state.menuOpen}
+          onSelect={state.pickArea}
+        />
+        <div className="min-w-0">
+          <CatalogRows context={context} state={state} onInspect={inspect} />
         </div>
-        <CatalogDetailPane context={context} state={state} />
       </div>
+      <CatalogDetailSheet
+        context={context}
+        entry={state.detailEntry}
+        onClose={() => {
+          state.setDetailOp("");
+        }}
+      />
     </div>
   );
 }
