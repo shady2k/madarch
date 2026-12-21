@@ -7,10 +7,10 @@ interface SvgProto {
 }
 
 if (typeof globalThis.document === "undefined") {
-  const primitives = ["fetch", "Request", "Response", "Headers", "Blob", "File"] as const;
+  const primitives = ["fetch", "Request", "Response", "Headers", "Blob", "File", "AbortController", "AbortSignal"] as const;
   const nativeHttp = primitives.map((key) => [key, globalThis[key]] as const);
   GlobalRegistrator.register();
-  // Keep Bun's HTTP and Blob primitives so Bun.serve and native fetch keep working.
+  // Keep Bun's HTTP primitives and abort signals compatible with native fetch and Bun.serve.
   for (const [key, value] of nativeHttp)
     Object.defineProperty(globalThis, key, { value, writable: true, configurable: true });
 }
