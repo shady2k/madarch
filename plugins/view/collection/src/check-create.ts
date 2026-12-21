@@ -7,7 +7,8 @@ export async function checkCreate(
   input: Readonly<Record<string, unknown>>,
 ) {
   const resolve = `${prefix}.resolve`;
-  const { requestId: _requestId, ...fields } = input;
+  const fields = { ...input };
+  delete fields.requestId;
   if (context.operations.some(({ name }) => name === resolve)) {
     const result = await context.invoke(resolve, fields, context.signal);
     if (result === null) return "create-absent";

@@ -2,17 +2,7 @@ import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { UiComponentNode, UiPageDefinition } from "./page.ts";
 
-export {
-  cn,
-  FACET_CLASSES,
-  facetForGroup,
-  hashHref,
-  record,
-  route,
-  text,
-  writeOutcome,
-  type UiFacet,
-} from "./helpers.ts";
+export { cn, FACET_CLASSES, facetForGroup, hashHref, record, route, text, type UiFacet } from "./helpers.ts";
 export type { UiComponentNode, UiDataBinding, UiPageDefaultRule, UiPageDefinition, UiPageRoute } from "./page.ts";
 export type {
   UiAlertProps,

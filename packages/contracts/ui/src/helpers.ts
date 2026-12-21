@@ -53,9 +53,3 @@ const FACET_GROUPS: Readonly<Record<string, UiFacet>> = {
 export function facetForGroup(name: string | null | undefined): UiFacet | undefined {
   return name == null || name === "" ? undefined : FACET_GROUPS[name.split(".")[0] ?? ""];
 }
-
-export function writeOutcome(value: unknown): "committed" | "rolled_back" | "unknown" {
-  const receipt = record(value);
-  if (!receipt || !Object.hasOwn(receipt, "outcome") || receipt.outcome === "committed") return "committed";
-  return receipt.outcome === "rolled_back" ? "rolled_back" : "unknown";
-}

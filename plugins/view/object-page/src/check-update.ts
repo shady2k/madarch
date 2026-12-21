@@ -12,6 +12,14 @@ export async function checkUpdate(
   const response = record(await context.invoke(detail.operation, { [detail.inputField]: id }, context.signal));
   const current = detail.entityField ? record(response?.[detail.entityField]) : response;
   if (!current) return "update-conflict";
+  return compareUpdate(current, original, patch);
+}
+
+function compareUpdate(
+  current: Readonly<Record<string, unknown>>,
+  original: Readonly<Record<string, unknown>>,
+  patch: Readonly<Record<string, unknown>>,
+) {
   const fields = Object.keys(patch);
   const equal = (source: Readonly<Record<string, unknown>>, field: string) =>
     JSON.stringify(current[field]) === JSON.stringify(source[field]);

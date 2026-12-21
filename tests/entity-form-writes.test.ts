@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { writeOutcome, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
 import { checkCreate } from "../plugins/view/collection/src/check-create.ts";
 import { checkUpdate } from "../plugins/view/object-page/src/check-update.ts";
@@ -28,15 +28,6 @@ function readContext(invoke: UiComponentContext["invoke"]) {
     ],
   };
 }
-
-void test("write receipts permit completion only for committed or legacy unwrapped responses", () => {
-  assert.equal(writeOutcome({ outcome: "committed" }), "committed");
-  assert.equal(writeOutcome({ outcome: "rolled_back" }), "rolled_back");
-  assert.equal(writeOutcome({ outcome: "unknown" }), "unknown");
-  assert.equal(writeOutcome({ outcome: "unexpected" }), "unknown");
-  assert.equal(writeOutcome({ entity: {} }), "committed");
-  assert.equal(writeOutcome(null), "committed");
-});
 
 void test("create reconciliation reads the public key resolver or collection without submitting a write", async () => {
   const keyed = readContext((name, input) => {
@@ -81,7 +72,8 @@ void test("clearing the last tag sends an empty array through task.update and pe
     const schema = parseEditSchema(await invoke("task.schema", {}));
     const patch = buildPatch(schema, entity, { tags: "", title: "" });
     assert.deepEqual(patch, { tags: [] });
-    assert.equal(writeOutcome(await invoke("task.update", { requestId: "update", id, patch })), "committed");
+    const result = await invoke<{ outcome: string }>("task.update", { requestId: "update", id, patch });
+    assert.equal(result.outcome, "committed");
     assert.deepEqual((await get()).entity.tags, []);
     assert.equal((await get()).entity.title, "Task");
   }));
