@@ -1,7 +1,8 @@
 import type { Migration, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
+import type { Observability } from "./observability.ts";
+import type { Tracer } from "./tracing.ts";
 import { Composition } from "./composition.ts";
 import { incompatible, type AdmittedPlugin, type Capability, type FrozenCaps } from "./capabilities.ts";
-import type { Tracer } from "./tracing.ts";
 export { admitPlugin, admitPlugins, freezeGrants, manifestChecksum } from "./capabilities.ts";
 export type { AdmittedPlugin, Capability, FrozenGrants, HostGrants } from "./capabilities.ts";
 type AppliedMap = Map<string, Promise<void>>;
@@ -23,7 +24,7 @@ function applyMigration(migration: Migration, context: PluginContext, applied: A
     throw error;
   });
 }
-function validateGraph(plugins: readonly AdmittedPlugin[]): void {
+export function validateGraph(plugins: readonly AdmittedPlugin[]): void {
   const providers = new Map<string, FrozenCaps>();
   for (const { caps } of plugins)
     for (const key of caps.provide.keys()) {
@@ -48,11 +49,11 @@ function validateGraph(plugins: readonly AdmittedPlugin[]): void {
   };
   for (const { caps } of plugins) visit(caps);
 }
-function withMigrations(plugin: Plugin, applied: AppliedMap, stopped: () => boolean): Plugin {
+function withMigrations(plugin: Plugin, applied: AppliedMap): Plugin {
   let attempt: Promise<void> | undefined;
   const migrate = async (context: PluginContext): Promise<void> => {
     for (const migration of validatedMigrations(plugin)) {
-      if (stopped()) break;
+      if (context.signal.aborted) break;
       await applyMigration(migration, context, applied);
     }
   };
@@ -60,33 +61,43 @@ function withMigrations(plugin: Plugin, applied: AppliedMap, stopped: () => bool
     ...plugin,
     async setup(context) {
       await (attempt ??= migrate(context));
-      if (!stopped()) await plugin.setup(context);
+      if (!context.signal.aborted) await plugin.setup(context);
     },
   };
 }
 export class Lifecycle {
-  private readonly composition: Composition;
   private starting: Promise<void> | undefined;
   private stopping: Promise<void> | undefined;
   private stopped = false;
-  constructor(tracing: Tracer, logs?: NonNullable<PluginContext["logs"]>) {
-    this.composition = new Composition(tracing, logs);
+  constructor(
+    tracing: Tracer,
+    logs?: Observability["subscribeWhen"],
+    private readonly composition = new Composition(tracing, logs),
+    private stoppingIds?: ReadonlySet<string>,
+  ) {}
+  fork(ids: ReadonlySet<string>): Lifecycle {
+    return new Lifecycle(this.composition.tracer, undefined, this.composition.fork(ids), ids);
+  }
+  publish(previous?: Lifecycle): void {
+    if (previous) previous.stoppingIds = this.stoppingIds;
+    this.composition.publish(this.stoppingIds, previous?.composition);
+    this.stoppingIds = undefined;
   }
   start(plugins: readonly AdmittedPlugin[], applied: AppliedStore = new Map()): Promise<void> {
+    if (!this.stoppingIds) validateGraph(plugins);
     return (this.starting ??= this.load(plugins, applied));
   }
   private async load(plugins: readonly AdmittedPlugin[], applied: AppliedStore): Promise<void> {
     try {
-      validateGraph(plugins);
       for (const { plugin, caps } of plugins) {
         if (this.stopped) break;
         const ids = applied.get(caps.id) ?? new Map<string, Promise<void>>();
         applied.set(caps.id, ids);
-        await this.composition.start({ plugin: withMigrations(plugin, ids, () => this.stopped), caps });
+        await this.composition.start({ plugin: withMigrations(plugin, ids), caps });
       }
       if (!this.stopped) await this.composition.settle();
     } catch (error) {
-      await this.composition.stop();
+      await this.composition.stop(this.stoppingIds);
       throw error;
     }
   }
@@ -101,7 +112,7 @@ export class Lifecycle {
   }
   halt(): void {
     this.stopped = true;
-    this.composition.halt();
+    this.composition.halt(this.stoppingIds);
   }
   stop(): Promise<void> {
     this.halt();
@@ -109,6 +120,6 @@ export class Lifecycle {
   }
   private async finish(): Promise<void> {
     await Promise.allSettled([this.starting]);
-    await this.composition.stop();
+    await this.composition.stop(this.stoppingIds);
   }
 }

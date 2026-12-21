@@ -5,30 +5,41 @@ import {
   admitPlugins,
   manifestChecksum,
   validatedMigrations,
+  validateGraph,
   type AdmittedPlugin,
   type Capability,
   type FrozenGrants,
 } from "./lifecycle.ts";
 import type { Observability } from "./observability.ts";
 import type { Tracer } from "./tracing.ts";
-type MigrationPlan = readonly [string, string][];
 interface Generation {
   lifecycle: Lifecycle;
   plugins: readonly AdmittedPlugin[];
-  plans: Map<string, MigrationPlan>;
+  plans: Map<string, string>;
   users: number;
   drained?: () => void;
 }
-function plans(plugins: readonly AdmittedPlugin[]): Map<string, MigrationPlan> {
-  const result = new Map<string, MigrationPlan>();
+function plans(plugins: readonly AdmittedPlugin[]): Map<string, string> {
+  const result = new Map<string, string>();
   for (const { plugin, caps } of plugins) {
     if (result.has(caps.id)) throw new Error("Duplicate plugin ID");
-    result.set(
-      caps.id,
-      validatedMigrations(plugin).map(({ id, checksum }) => [id, checksum]),
-    );
+    result.set(caps.id, JSON.stringify(validatedMigrations(plugin).map(({ id, checksum }) => [id, checksum])));
   }
   return result;
+}
+function requiredClosure(plugins: readonly AdmittedPlugin[], target: AdmittedPlugin): Set<string> {
+  const affected = new Set([target.caps.id]);
+  const services = new Set(target.caps.provide.keys());
+  let size: number;
+  do {
+    size = affected.size;
+    for (const { caps } of plugins) {
+      if (affected.has(caps.id) || !caps.requires.some((key) => services.has(key))) continue;
+      affected.add(caps.id);
+      for (const key of caps.provide.keys()) services.add(key);
+    }
+  } while (size !== affected.size);
+  return affected;
 }
 export class Activation {
   private current: Generation | undefined;
@@ -52,13 +63,17 @@ export class Activation {
   private async load(plugins: readonly Plugin[]): Promise<void> {
     if (this.closed) throw new Error("Kernel is stopped");
     const admitted = admitPlugins(plugins, this.grants);
-    const generation = { lifecycle: this.createLifecycle(), plugins: admitted, plans: plans(admitted), users: 0 };
+    const logs: Observability["subscribeWhen"] = (listener, active) =>
+      this.subscribeWhen(listener, () => !this.closed && this.logReady === true && active());
+    const lifecycle = new Lifecycle(this.tracing, logs);
+    const generation = { lifecycle, plugins: admitted, plans: plans(admitted), users: 0 };
     this.current = generation;
     await generation.lifecycle.start(admitted, this.applied);
-    this.logReady = generation.lifecycle.ready();
+    lifecycle.publish();
+    this.logReady = lifecycle.ready();
   }
   ready(): boolean {
-    const ready = !this.closed && Boolean(this.current?.lifecycle.ready());
+    const ready = !this.closed && (this.current?.lifecycle.ready() ?? false);
     if (ready && this.logReady !== undefined) this.logReady = true;
     return ready;
   }
@@ -98,24 +113,24 @@ export class Activation {
   private isClosed(): boolean {
     return this.closed;
   }
-  private createLifecycle(): Lifecycle {
-    const active = (): boolean => !this.closed && this.current?.lifecycle === lifecycle && this.logReady === true;
-    const lifecycle = new Lifecycle(this.tracing, { subscribe: (listener) => this.subscribeWhen(listener, active) });
-    return lifecycle;
-  }
   private async switch(resolve: () => AdmittedPlugin, recovery: boolean): Promise<void> {
     const old = this.readyGeneration(recovery);
     await this.starting;
-    if (this.isClosed()) throw new Error("Kernel is not ready");
+    if (this.closed) throw new Error("Kernel is not ready");
     const incoming = resolve();
     const plugins = old.plugins.map((item) => (item.caps.id === incoming.caps.id ? incoming : item));
     this.verifyPlugins(old, incoming, plugins);
+    validateGraph(plugins);
+    const affected = requiredClosure(plugins, incoming);
     const nextPlans = plans(plugins);
-    this.validatePlans(old.plans, nextPlans);
-    const candidate: Generation = { lifecycle: this.createLifecycle(), plugins, plans: nextPlans, users: 0 };
+    for (const [id, plan] of nextPlans) if (plan !== old.plans.get(id)) throw new Error("Incompatible migrations");
+    const candidate: Generation = { lifecycle: old.lifecycle.fork(affected), plugins, plans: nextPlans, users: 0 };
     this.candidate = candidate;
     try {
-      await candidate.lifecycle.start(plugins, this.applied);
+      await candidate.lifecycle.start(
+        plugins.filter(({ caps }) => affected.has(caps.id)),
+        this.applied,
+      );
       if (!candidate.lifecycle.ready() || this.isClosed()) throw new Error("Candidate is not ready");
     } catch (error) {
       await candidate.lifecycle.stop();
@@ -123,6 +138,7 @@ export class Activation {
     } finally {
       this.candidate = undefined;
     }
+    candidate.lifecycle.publish(old.lifecycle);
     this.current = candidate;
     this.logReady = true;
     this.retiring = old;
@@ -133,23 +149,19 @@ export class Activation {
     }
   }
   private verifyPlugins(old: Generation, incoming: AdmittedPlugin, plugins: readonly AdmittedPlugin[]): void {
-    if (!old.plans.has(incoming.caps.id)) throw new Error("Unknown plugin");
-    for (const item of plugins) {
-      if (manifestChecksum(item.plugin.manifest) !== item.caps.checksum) {
-        throw new Error(`Manifest checksum mismatch: ${item.caps.id}`);
-      }
-    }
-  }
-  private validatePlans(old: Map<string, MigrationPlan>, next: Map<string, MigrationPlan>): void {
-    for (const [id, entries] of next) {
-      if (JSON.stringify(entries) !== JSON.stringify(old.get(id))) throw new Error("Incompatible migrations");
-    }
+    const previous = old.plugins.find(({ caps }) => caps.id === incoming.caps.id);
+    if (!previous) throw new Error("Unknown plugin");
+    if (
+      previous.caps.provide.size !== incoming.caps.provide.size ||
+      [...previous.caps.provide].some(([key, version]) => incoming.caps.provide.get(key) !== version)
+    )
+      throw new Error("Incompatible provides");
+    for (const { plugin, caps } of plugins)
+      if (manifestChecksum(plugin.manifest) !== caps.checksum)
+        throw new Error(`Manifest checksum mismatch: ${caps.id}`);
   }
   private async drain(generation: Generation): Promise<void> {
-    if (generation.users)
-      await new Promise<void>((resolve) => {
-        generation.drained = resolve;
-      });
+    if (generation.users) await new Promise<void>((resolve) => (generation.drained = resolve));
     await generation.lifecycle.stop();
   }
   stop(): Promise<void> {

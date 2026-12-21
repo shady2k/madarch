@@ -8,12 +8,12 @@ import {
   type FrozenCaps,
   type Capability,
 } from "./capabilities.ts";
+import type { Observability } from "./observability.ts";
 import type { Tracer } from "./tracing.ts";
 type Fiber = ReturnType<Context["plugin"]>;
 interface Entry {
   fiber: Fiber;
-  cleanup?: Promise<void>;
-  active: boolean;
+  state: { active: boolean; published: boolean };
   provides: readonly string[];
   abort: () => void;
 }
@@ -41,10 +41,12 @@ function contextFor(
   signal: AbortSignal,
   tracing: Tracer,
   logs: PluginContext["logs"],
+  optionalScope: () => Context,
 ): PluginContext {
   return {
     get: <T>(token: ServiceToken<T>): T | undefined => {
-      return read(ctx, requireCapability(caps, token, "read")) as T | undefined;
+      const service = requireCapability(caps, token, "read");
+      return read(caps.requires.includes(service.key) ? ctx : optionalScope(), service) as T | undefined;
     },
     provide: <T>(token: ServiceToken<T>, value: T): Disposable => {
       const { name, key, version } = requireCapability(caps, token, "provide");
@@ -60,76 +62,84 @@ function contextFor(
   };
 }
 export class Composition {
-  private readonly root = new Context();
   private readonly fibers = new Map<string, Entry>();
-  private readonly operations = new Map<string, Promise<void>>();
   private stopped = false;
   constructor(
-    private readonly tracing: Tracer,
-    private readonly logs?: PluginContext["logs"],
-  ) {}
+    readonly tracer: Tracer,
+    private readonly logs?: Observability["subscribeWhen"],
+    private readonly base = new Context(),
+    private readonly labels = new Map<string, symbol>(),
+    private readonly live = { scope: base },
+  ) {
+    this.scope = [...labels].reduce((ctx, [key, label]) => ctx.isolate(key, label), base);
+  }
+  private readonly scope: Context;
+  fork(ids: ReadonlySet<string>): Composition {
+    // Only staged providers get new Cordis slots; unchanged injections keep their identity.
+    const labels = new Map(this.labels);
+    for (const [id, entry] of this.fibers)
+      if (ids.has(id)) for (const key of entry.provides) labels.set(key, Symbol(key));
+    const next = new Composition(this.tracer, this.logs, this.base, labels, this.live);
+    for (const [id, entry] of this.fibers) if (!ids.has(id)) next.fibers.set(id, entry);
+    return next;
+  }
+  publish(ids?: ReadonlySet<string>, previous?: Composition): void {
+    previous?.select(ids).forEach((entry) => {
+      entry.state.published = false;
+    });
+    this.select(ids).forEach((entry) => {
+      entry.state.published = true;
+    });
+    this.live.scope = this.scope;
+  }
+  private select(ids?: ReadonlySet<string>): Entry[] {
+    return [...this.fibers].flatMap(([id, entry]) => (!ids || ids.has(id) ? [entry] : []));
+  }
   private dispose(entry: Entry): Promise<void> {
     entry.abort();
-    entry.cleanup ??= Promise.resolve(entry.fiber.dispose());
-    return entry.cleanup;
+    return Promise.resolve(entry.fiber.dispose());
   }
-  start({ plugin, caps }: AdmittedPlugin): Promise<void> {
+  async start({ plugin, caps }: AdmittedPlugin): Promise<void> {
     const id = caps.id;
-    const previous = this.operations.get(id) ?? Promise.resolve();
-    const operation = previous.catch(() => {}).then(async () => this.mount(id, plugin, caps));
-    this.operations.set(id, operation);
-    const forget = this.forget.bind(this, id, operation);
-    void operation.then(forget, forget);
-    return operation;
-  }
-  private async mount(id: string, plugin: AdmittedPlugin["plugin"], caps: FrozenCaps): Promise<void> {
     if (this.stopped) return;
     if (this.fibers.has(id)) throw new Error("Duplicate plugin ID");
-    let active = false;
-    let controller = new AbortController();
-    const fiber = this.root.plugin({
+    const state = { active: false, published: false, halted: false, controller: new AbortController() };
+    const subscribe = this.logs;
+    const logs: PluginContext["logs"] = subscribe && {
+      subscribe: (listener) => subscribe(listener, () => state.published),
+    };
+    // Optional consumers read the published slots without remounting.
+    const optionalScope = () => (state.published ? this.live.scope : this.scope);
+    const fiber = this.scope.plugin({
       inject: [...caps.requires],
       apply: async (ctx: Context) => {
         const local = new AbortController();
-        controller = local;
-        if (this.stopped) local.abort();
-        await plugin.setup(contextFor(ctx, caps, local.signal, this.tracing, this.logs));
+        state.controller = local;
+        if (state.halted) local.abort();
+        await plugin.setup(contextFor(ctx, caps, local.signal, this.tracer, logs, optionalScope));
         ctx.effect(() => () => {
-          active = false;
+          state.active = false;
           local.abort();
         });
-        active = !this.stopped;
+        state.active = !state.halted;
       },
     });
     this.fibers.set(id, {
       fiber,
+      state,
       provides: [...caps.provide.keys()],
       abort: () => {
-        controller.abort();
-      },
-      get active() {
-        return active;
+        state.halted = true;
+        state.controller.abort();
       },
     });
-    await fiber.await().catch(async (error: unknown) => this.failed(id, fiber, controller, error));
-  }
-  private async failed(id: string, fiber: Entry["fiber"], controller: AbortController, error: unknown): Promise<never> {
-    controller.abort();
-    try {
-      await fiber.dispose();
-    } finally {
-      this.fibers.delete(id);
-    }
-    throw error;
-  }
-  private forget(id: string, operation: Promise<void>): void {
-    if (this.operations.get(id) === operation) this.operations.delete(id);
+    await fiber.await();
   }
   has(name: Capability): boolean {
-    return read(this.root, capability(name)) !== undefined;
+    return read(this.scope, capability(name)) !== undefined;
   }
   get<T>(token: ServiceToken<T>): T {
-    const value = read(this.root, capability(token)) as T | undefined;
+    const value = read(this.scope, capability(token)) as T | undefined;
     if (value === undefined) throw new Error(`Missing service: ${token.name}`);
     return value;
   }
@@ -144,23 +154,22 @@ export class Composition {
   ready(): boolean {
     return (
       !this.stopped &&
-      !this.operations.size &&
       this.fibers.size > 0 &&
       [...this.fibers.values()].every(
-        ({ active, provides }) =>
-          active && provides.every((name) => serviceEntry(this.root, name)?.value !== undefined),
+        ({ state, provides }) =>
+          state.active && provides.every((name) => serviceEntry(this.scope, name)?.value !== undefined),
       )
     );
   }
-  halt(): void {
+  halt(ids?: ReadonlySet<string>): void {
     this.stopped = true;
-    for (const entry of this.fibers.values()) entry.abort();
+    for (const entry of this.select(ids)) entry.abort();
   }
-  async stop(): Promise<void> {
-    this.halt();
-    await Promise.allSettled(this.operations.values());
-    const fibers = [...this.fibers.values()].reverse();
+  async stop(ids?: ReadonlySet<string>): Promise<void> {
+    this.halt(ids);
+    const fibers = this.select(ids).reverse();
     const results = await Promise.allSettled(fibers.map(async (entry) => this.dispose(entry)));
+    this.fibers.clear();
     const failed = results.find((result) => result.status === "rejected");
     if (failed?.status === "rejected") throw failed.reason as unknown;
   }
