@@ -103,7 +103,6 @@
     "@madarch/contract-source": "workspace:*",
     "@madarch/plugin-fill-sandbox": "workspace:*",
     "@madarch/contract-fill": "workspace:*",
-    "@madarch/plugin-ui-page-tabs": "workspace:*",
     "@madarch/plugin-ui-disclosure": "workspace:*",
     "@madarch/plugin-ui-dialog": "workspace:*",
     "@madarch/plugin-ui-skeleton": "workspace:*",

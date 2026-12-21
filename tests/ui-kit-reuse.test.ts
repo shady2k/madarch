@@ -145,3 +145,26 @@ test("recognizes context.component calls and rootComponentId across packages whi
     }),
   ).toEqual(["ui-arch/ui-plugin-registry"]);
 });
+
+test("allows role=tablist in ui.tabs owner but rejects duplicate tablist in other plugins/ui packages", () => {
+  expect(
+    rules({
+      "plugins/ui/tabs/src/index.ts": 'const t = { slot: "component", componentId: "ui.tabs" };',
+      "plugins/ui/tabs/src/browser.tsx": '<nav role="tablist" />;',
+      "plugins/ui/shell/src/page-tabs.tsx": 'const Tabs = context.component("ui.tabs");',
+    }),
+  ).toEqual([]);
+  expect(
+    rules({
+      "plugins/ui/tabs/src/index.ts": 'const t = { slot: "component", componentId: "ui.tabs" };',
+      "plugins/ui/tabs/src/browser.tsx": '<nav role="tablist" />;',
+      "plugins/ui/page-tabs/src/browser.tsx": '<div role="tablist" />;',
+      [HOME]: 'const Tabs = context.component("ui.tabs");',
+    }),
+  ).toEqual(["ui-arch/no-handrolled-widget"]);
+  expect(
+    rules({
+      "plugins/ui/shell/src/page-tabs.tsx": '<div role="tablist" />;',
+    }),
+  ).toEqual(["ui-arch/no-handrolled-widget"]);
+});

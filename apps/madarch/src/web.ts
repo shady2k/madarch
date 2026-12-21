@@ -9,7 +9,6 @@ import { createDefinitionList, definitionListUi } from "@madarch/plugin-ui-defin
 import { createSkeleton, skeletonUi } from "@madarch/plugin-ui-skeleton";
 import { createDialog, dialogUi } from "@madarch/plugin-ui-dialog";
 import { createDisclosure, disclosureUi } from "@madarch/plugin-ui-disclosure";
-import { createPageTabs, pageTabsUi } from "@madarch/plugin-ui-page-tabs";
 import { localizationEntry } from "@madarch/plugin-i18n";
 import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
 import { createWeb } from "@madarch/plugin-web";
@@ -103,7 +102,6 @@ const UI_SLOTS = [
   skeletonUi,
   dialogUi,
   disclosureUi,
-  pageTabsUi,
 ];
 
 const UI_PLUGINS = [
@@ -118,7 +116,6 @@ const UI_PLUGINS = [
   createSkeleton,
   createDialog,
   createDisclosure,
-  createPageTabs,
   createSidebar,
   createHome,
   createSpaceSwitcher,

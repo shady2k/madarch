@@ -17,10 +17,6 @@
   "space": "Space",
   "switchTheme": "Switch color theme",
   "home": "Home",
-  "runs": "Fill runs",
-  "logs": "Fill logs",
-  "sources": "Sources",
-  "onboarding": "Setup",
   "close-tab": "Close {{name}}",
   "fill-action": "Fill…"
 }

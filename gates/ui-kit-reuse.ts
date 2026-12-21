@@ -6,6 +6,7 @@ import { isRegistrySource, UiKitRegistry } from "./ui-kit-registry.ts";
 import { isChoiceMenu, jsxAttribute, staticStrings } from "./ui-static-values.ts";
 
 const SURFACE = /^plugins\/(?:view|nav)\//;
+const UI_PLUGIN = /^plugins\/ui\/(?!theme-)[^/]+\//;
 const CARD_TAGS = new Set(["section", "div", "article"]);
 const SPACE_BUTTON = /\b(?:space|spaces|selectedSpace|setSelectedSpace|spaceOptions)\b/i;
 const CARD_MARKER = /^record-section$|--radius-card\b|--surface-card\b|shadow-\[var\(--shadow-low\)\]/;
@@ -53,34 +54,62 @@ function checkSurface(
   }
 }
 
+function checkUiPlugin(
+  node: ts.JsxOpeningLikeElement,
+  file: string,
+  checker: ts.TypeChecker,
+  registry: UiKitRegistry,
+  out: Violation[],
+): void {
+  const className = jsxAttribute(node, "className");
+  const classes = staticStrings(className?.initializer, checker).flatMap((value) => value.split(/\s+/));
+  const tag = node.tagName.getText();
+  const substitute = widget(node, tag, classes, checker);
+  if (substitute && !registry.owns(file, substitute)) {
+    add(out, "ui-arch/no-handrolled-widget", file, lineOf(node.getSourceFile(), node.getStart()), `use ${substitute}`);
+  }
+}
+
+function collectSources(
+  parsed: readonly { file: string; source: ts.SourceFile }[],
+  registry: UiKitRegistry,
+  checker: ts.TypeChecker,
+): void {
+  for (const { file, source } of parsed) {
+    const collect = (node: ts.Node): void => {
+      if (ts.isObjectLiteralExpression(node)) registry.collect(node, file, checker);
+      else if (ts.isCallExpression(node)) registry.collectCall(node, file, checker);
+      ts.forEachChild(node, collect);
+    };
+    collect(source);
+  }
+}
+
 export function runUiKitReuse(root: string): Violation[] {
   const files = walkFiles(root, new Set([...CODE_EXTS, ".css"]));
   const sources = files.filter((file) => CODE_EXTS.has(path.extname(file)) && isRegistrySource(file));
   const program = ts.createProgram(
     sources.map((file) => path.resolve(root, file)),
-    {
-      jsx: ts.JsxEmit.Preserve,
-      allowJs: true,
-      noResolve: true,
-      noLib: true,
-      types: [],
-    },
+    { jsx: ts.JsxEmit.Preserve, allowJs: true, noResolve: true, noLib: true, types: [] },
   );
   const checker = program.getTypeChecker();
   const css = themeClasses(root, files);
   const registry = new UiKitRegistry();
   const out: Violation[] = [];
-  for (const file of sources) {
+  const parsed = sources.flatMap((file) => {
     const source = program.getSourceFile(path.resolve(root, file));
+    return source ? [{ file, source }] : [];
+  });
+  collectSources(parsed, registry, checker);
+  for (const { file, source } of parsed) {
     const visit = (node: ts.Node): void => {
-      if (ts.isObjectLiteralExpression(node)) registry.collect(node, file, checker);
-      else if (ts.isCallExpression(node)) registry.collectCall(node, file, checker);
-      if (SURFACE.test(file) && (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))) {
-        checkSurface(node, file, checker, css, out);
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        if (SURFACE.test(file)) checkSurface(node, file, checker, css, out);
+        else if (UI_PLUGIN.test(file)) checkUiPlugin(node, file, checker, registry, out);
       }
       ts.forEachChild(node, visit);
     };
-    if (source) visit(source);
+    visit(source);
   }
   registry.check(out);
   return out;

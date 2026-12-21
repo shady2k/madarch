@@ -34,6 +34,7 @@ export interface ComposeEnv {
   readonly invoke: UiComponentContext["invoke"];
   readonly signal: AbortSignal;
   readonly route?: readonly string[];
+  readonly pages?: readonly UiPageDefinition[];
   readonly reload?: () => void;
 }
 
@@ -86,6 +87,7 @@ function buildContext(
     renderComponent,
     component: env.component,
     ...(env.route ? { route: env.route } : {}),
+    ...(env.pages ? { pages: env.pages } : {}),
     ...(env.reload ? { reload: env.reload } : {}),
     ...(resolved.data !== undefined ? { data: resolved.data } : {}),
     ...(node.props !== undefined ? { props: node.props } : {}),

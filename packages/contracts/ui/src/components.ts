@@ -1,3 +1,5 @@
+import type { UiPageDefinition } from "./page.ts";
+
 export type UiRef<T> = ((instance: T | null) => void) | { current: T | null } | null;
 
 export type UiAriaBool = boolean | "true" | "false";
@@ -15,6 +17,7 @@ export interface UiHtmlProps {
   readonly "aria-hidden"?: UiAriaBool;
   readonly "aria-expanded"?: UiAriaBool;
   readonly "aria-pressed"?: UiAriaBool;
+  readonly "aria-selected"?: UiAriaBool;
   readonly "aria-controls"?: string;
   readonly "aria-haspopup"?: boolean | "dialog" | "menu" | "listbox" | "tree" | "grid" | "true" | "false";
   readonly "aria-current"?: boolean | "page" | "step" | "location" | "date" | "time" | "true" | "false";
@@ -36,6 +39,7 @@ export interface UiButtonProps extends UiHtmlProps {
   readonly fit?: boolean;
   readonly children?: unknown;
   readonly onClick?: (event: unknown) => void;
+  readonly onAuxClick?: (event: unknown) => void;
   readonly onMouseEnter?: (event: unknown) => void;
   readonly onMouseLeave?: (event: unknown) => void;
   readonly onFocus?: (event: unknown) => void;
@@ -123,6 +127,7 @@ export interface UiShellLabels {
 export interface UiShellProps {
   readonly children?: unknown;
   readonly route?: readonly string[];
+  readonly activePage?: UiPageDefinition;
   readonly title?: string;
   readonly locale?: string;
   readonly labels?: UiShellLabels;

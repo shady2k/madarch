@@ -1,4 +1,4 @@
-import { t } from "./messages.ts";
+import { pageLocales, t } from "./messages.ts";
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 
 export const runsUi: UiToken = { name: "view.runs", version: "1.0.0" };
@@ -19,7 +19,9 @@ export function createRuns() {
       page: {
         id: "runs",
         title: t("title"),
+        locales: pageLocales,
         route: { prefix: "runs" },
+        nav: { icon: "history", section: "top", anyOperation: ["fill.status"] },
         nodes: [{ componentId: "view.runs", instanceId: "runs-main" }],
       },
     },

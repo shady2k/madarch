@@ -44,6 +44,11 @@ export class UiKitRegistry {
     for (const id of staticStrings(node.arguments[0], checker)) this.addConsumer(id, file);
   }
 
+  owns(file: string, id: string): boolean {
+    const pkg = packageKey(file);
+    return this.providers.some((entry) => entry.id === id && packageKey(entry.file) === pkg);
+  }
+
   private isConsumedExternally(id: string, file: string): boolean {
     const providerPkg = packageKey(file);
     const owners = this.consumers.get(id);

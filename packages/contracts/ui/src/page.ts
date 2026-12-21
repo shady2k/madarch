@@ -27,10 +27,19 @@ export interface UiPageDefaultRule {
   };
 }
 
+export interface UiPageNavigation {
+  readonly icon?: string;
+  readonly section?: "top" | "bottom";
+  readonly anyOperation?: readonly string[];
+  readonly hidden?: boolean;
+}
+
 export interface UiPageDefinition {
   readonly id: string;
   readonly title?: string;
+  readonly locales?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly route?: UiPageRoute;
   readonly defaultRoute?: UiPageDefaultRule;
+  readonly nav?: UiPageNavigation;
   readonly nodes: readonly UiComponentNode[];
 }

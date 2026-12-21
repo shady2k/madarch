@@ -1,6 +1,11 @@
 import type { ReactElement } from "react";
-import { hashHref, type UiButtonProps, type UiComponentContext, type UiIconProps } from "@madarch/contract-ui";
-import { t } from "./messages.ts";
+import {
+  hashHref,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiIconProps,
+  type UiPageDefinition,
+} from "@madarch/contract-ui";
 
 export function GroupToggle({
   context,
@@ -32,41 +37,46 @@ export function GroupToggle({
   );
 }
 
-const SYSTEM = {
-  runs: { operation: "fill.status", icon: "history", text: () => t("runs"), className: "" },
-  logs: { operation: "fill.status", icon: "scroll-text", text: () => t("logs"), className: "" },
-  sources: {
-    operation: "repository.list",
-    icon: "folder-git-2",
-    text: () => t("sources"),
-    className: "sticky bottom-0 mt-auto border-t border-line bg-chrome",
-  },
-} as const;
+function isPageVisible(page: UiPageDefinition, operations: UiComponentContext["operations"]): boolean {
+  if (!page.nav || page.nav.hidden || !page.route?.prefix) return false;
+  const required = page.nav.anyOperation;
+  return !required?.length || required.some((op) => operations.some(({ name }) => name === op));
+}
 
-export function SystemLink({
+export function PageLinks({
   context,
-  id,
+  section,
   route,
   onNavigate,
 }: {
   readonly context: UiComponentContext;
-  readonly id: keyof typeof SYSTEM;
+  readonly section: "top" | "bottom";
   readonly route: readonly string[];
   readonly onNavigate: (() => void) | undefined;
-}): ReactElement | null {
-  const item = SYSTEM[id];
+}): ReactElement {
   const Icon = context.component<UiIconProps>("ui.icon");
-  if (!context.operations.some(({ name }) => name === item.operation)) return null;
-  const active = route[0] === id;
+  const pages = (context.pages ?? []).filter(
+    (page) => isPageVisible(page, context.operations) && (page.nav?.section ?? "top") === section,
+  );
+  const extra = section === "bottom" ? "sticky bottom-0 mt-auto border-t border-line bg-chrome" : "";
   return (
-    <a
-      href={hashHref(id)}
-      aria-current={active ? "page" : undefined}
-      onClick={onNavigate}
-      className={`nav-link flex items-center gap-2.5 rounded-[var(--radius-row)] px-[10px] py-[9px] text-small no-underline ${active ? "nav-current bg-[var(--surface-active)] text-ink" : "text-secondary hover:bg-[var(--surface-hover)] hover:text-ink"} ${item.className}`}
-    >
-      <Icon name={item.icon} size={16} />
-      {item.text()}
-    </a>
+    <>
+      {pages.map((page) => {
+        const prefix = page.route?.prefix ?? page.id;
+        const active = route[0] === prefix;
+        return (
+          <a
+            key={page.id}
+            href={hashHref(prefix)}
+            aria-current={active ? "page" : undefined}
+            onClick={onNavigate}
+            className={`nav-link flex items-center gap-2.5 rounded-[var(--radius-row)] px-[10px] py-[9px] text-small no-underline ${active ? "nav-current bg-[var(--surface-active)] text-ink" : "text-secondary hover:bg-[var(--surface-hover)] hover:text-ink"} ${extra}`}
+          >
+            <Icon name={page.nav?.icon ?? "file-text"} size={16} />
+            {page.title ?? page.id}
+          </a>
+        );
+      })}
+    </>
   );
 }

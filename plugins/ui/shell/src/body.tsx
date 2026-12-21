@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import type { UiComponentContext, UiSheetProps, UiSidebarProps } from "@madarch/contract-ui";
+import type { UiComponentContext, UiPageDefinition, UiSheetProps, UiSidebarProps } from "@madarch/contract-ui";
 import { OpenPageTabs } from "./page-tabs.tsx";
 import type { ResolvedShellLabels } from "./labels.ts";
 
@@ -8,6 +8,7 @@ interface ShellBodyProps {
   readonly labels: ResolvedShellLabels;
   readonly selectedSpace: string;
   readonly currentRoute?: readonly string[];
+  readonly activePage?: UiPageDefinition;
   readonly collapsed: boolean;
   readonly mobileOpen: boolean;
   readonly onMobileChange: (open: boolean) => void;
@@ -70,7 +71,11 @@ export function ShellBody(props: ShellBodyProps): ReactElement {
       <DesktopNav {...props} />
       <MobileNav {...props} />
       <div className="shell-main flex min-w-0 flex-1 flex-col">
-        <OpenPageTabs context={props.context} route={props.currentRoute ?? []} />
+        <OpenPageTabs
+          context={props.context}
+          route={props.currentRoute ?? []}
+          {...(props.activePage ? { activePage: props.activePage } : {})}
+        />
         <div className="shell-scroll min-h-0 flex-1 overflow-y-auto">
           <div className="shell-document">
             <main id="workspace" aria-live="polite">

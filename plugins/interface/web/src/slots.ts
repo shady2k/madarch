@@ -6,6 +6,7 @@ import type {
   UiComponentNode,
   UiContribution,
   UiPageDefaultRule,
+  UiPageDefinition,
   UiSlots,
 } from "@madarch/contract-ui";
 import { selectPath } from "./binding.ts";
@@ -21,6 +22,7 @@ export type BrowserContribution =
 
 interface RenderExtra {
   readonly route?: readonly string[];
+  readonly pages?: readonly UiPageDefinition[];
   readonly reload?: () => void;
 }
 
@@ -128,6 +130,7 @@ function collectRegistry(contributions: readonly BrowserContribution[]) {
 export function loadSlots(contributions: readonly BrowserContribution[]) {
   const { components, pages, renderBlock } = collectRegistry(contributions);
   const component = createComponentLookup(components);
+  const pageList = [...pages.values()].map((entry) => entry.page);
   const envFor = (operations: Ops, invoke: Invoke, signal: AbortSignal, extra?: RenderExtra): ComposeEnv => ({
     components,
     component,
@@ -135,6 +138,7 @@ export function loadSlots(contributions: readonly BrowserContribution[]) {
     operations,
     invoke,
     signal,
+    pages: extra?.pages ?? pageList,
     ...extra,
   });
   return {

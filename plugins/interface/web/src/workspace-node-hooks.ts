@@ -1,7 +1,33 @@
 import { useEffect, useState } from "react";
-import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
+import type { OperationDescriptor } from "@madarch/contract-operations";
+import type { UiComponentContext, UiComponentNode, UiPageDefinition } from "@madarch/contract-ui";
+import type { loadSlots } from "./slots.ts";
 import { resolveBinding } from "./binding.ts";
 import { renderNode, renderNodeChildren, type ComposeEnv } from "./compose.ts";
+
+export function buildRootContext(
+  slots: ReturnType<typeof loadSlots>,
+  rootComponentId: string,
+  ops: { readonly operations: readonly OperationDescriptor[]; readonly signal: AbortSignal },
+  invoke: UiComponentContext["invoke"],
+  extra: {
+    readonly route: readonly string[];
+    readonly pages: readonly UiPageDefinition[];
+    readonly reload: () => void;
+  },
+): UiComponentContext {
+  return {
+    instanceId: "root",
+    componentId: rootComponentId,
+    operations: ops.operations,
+    invoke,
+    signal: ops.signal,
+    renderBlock: slots.renderBlock,
+    renderComponent: (node, sig) => slots.renderComponent(node, ops.operations, invoke, sig ?? ops.signal, extra),
+    component: slots.component,
+    ...extra,
+  };
+}
 
 export function buildNodeContext(
   node: UiComponentNode,
@@ -22,6 +48,7 @@ export function buildNodeContext(
     renderComponent: (child, sig) => renderNode(child, env, sig ?? env.signal, depth + 1, next),
     component: env.component,
     ...(env.route ? { route: env.route } : {}),
+    ...(env.pages ? { pages: env.pages } : {}),
     ...(env.reload ? { reload: env.reload } : {}),
     ...(resolved.data !== undefined ? { data: resolved.data } : {}),
     ...(node.props !== undefined ? { props: node.props } : {}),

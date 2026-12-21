@@ -10,7 +10,7 @@ import {
   type UiReactComponentProps,
   type UiSidebarProps,
 } from "@madarch/contract-ui";
-import { GroupToggle, SystemLink } from "./nav-controls.tsx";
+import { GroupToggle, PageLinks } from "./nav-controls.tsx";
 import { groupBySpace, useSectionCounts, type SpaceGroup, type SpaceItem } from "./spaces.ts";
 
 const NAV_ACTIVE =
@@ -145,12 +145,11 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
   return (
     <div className="ui-sidebar flex min-h-full flex-col gap-1">
       <HomeLink context={context} isHome={isHome} {...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {})} />
-      <SystemLink context={context} id="runs" route={route} onNavigate={raw.onNavigate} />
-      <SystemLink context={context} id="logs" route={route} onNavigate={raw.onNavigate} />
+      <PageLinks context={context} section="top" route={route} onNavigate={raw.onNavigate} />
       {visible.map((group) => (
         <SpaceSection key={group.space} context={context} group={group} counts={counts} {...navExtra} />
       ))}
-      <SystemLink context={context} id="sources" route={route} onNavigate={raw.onNavigate} />
+      <PageLinks context={context} section="bottom" route={route} onNavigate={raw.onNavigate} />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { t } from "./messages.ts";
+import { pageLocales, t } from "./messages.ts";
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 
 export const sourcesUi: UiToken = { name: "view.sources", version: "1.0.0" };
@@ -19,7 +19,9 @@ export function createSources() {
       page: {
         id: "sources",
         title: t("title"),
+        locales: pageLocales,
         route: { prefix: "sources" },
+        nav: { icon: "folder-git-2", section: "bottom", anyOperation: ["repository.list", "document.list"] },
         nodes: [{ componentId: "view.sources", instanceId: "sources-main" }],
       },
     },
