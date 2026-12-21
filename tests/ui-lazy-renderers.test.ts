@@ -201,22 +201,27 @@ function startRetryServer(requests: string[]) {
   });
 }
 
-void test("real browser import recovers from HTTP 503 on first renderer load and succeeds on 200 retry", async () => {
-  const requests: string[] = [];
-  const server = startRetryServer(requests);
-  const page = await launchCdpPage();
-  try {
-    await page.navigate(server.url.href);
-    await page.waitFor("Array.isArray(window.__items) && window.__items.length === 1");
-    assert.deepEqual(requests, []);
+void test(
+  "real browser import recovers from HTTP 503 on first renderer load and succeeds on 200 retry",
+  { timeout: 60_000 },
+  async () => {
+    const requests: string[] = [];
+    const server = startRetryServer(requests);
+    let page: Awaited<ReturnType<typeof launchCdpPage>> | undefined;
+    try {
+      page = await launchCdpPage();
+      await page.navigate(server.url.href);
+      await page.waitFor("Array.isArray(window.__items) && window.__items.length === 1");
+      assert.deepEqual(requests, []);
 
-    const firstOk = await page.evalJs<boolean>("window.__items[0].load().then(() => true, () => false)");
-    assert.equal(firstOk, false);
-    const secondResult = await page.evalJs<string>("window.__items[0].load().then((fn) => fn())");
-    assert.equal(secondResult, "rendered-after-retry");
-    assert.deepEqual(requests, ["/ui/38.js", "/ui/38.js?retry=1"]);
-  } finally {
-    await page.close();
-    await server.stop(true);
-  }
-});
+      const firstOk = await page.evalJs<boolean>("window.__items[0].load().then(() => true, () => false)");
+      assert.equal(firstOk, false);
+      const secondResult = await page.evalJs<string>("window.__items[0].load().then((fn) => fn())");
+      assert.equal(secondResult, "rendered-after-retry");
+      assert.deepEqual(requests, ["/ui/38.js", "/ui/38.js?retry=1"]);
+    } finally {
+      await page?.close();
+      await server.stop(true);
+    }
+  },
+);
