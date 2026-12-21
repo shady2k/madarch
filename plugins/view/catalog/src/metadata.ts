@@ -2,19 +2,6 @@ import { t } from "./messages.ts";
 
 type AreaMeta = readonly [areaId: string, sectionKey: () => string, descKey: () => string];
 
-export const AREA_ORDER = [
-  "tasks",
-  "requirements",
-  "rnd",
-  "organization",
-  "documentation",
-  "architecture",
-  "code",
-  "data",
-  "infrastructure",
-  "other",
-] as const;
-
 export const AREA_LABELS = new Map<string, () => string>([
   ["tasks", () => t("area-tasks")],
   ["requirements", () => t("area-requirements")],
@@ -69,3 +56,12 @@ export const FIELD_KINDS = new Map<string, () => string>([
   ["path", () => t("kind-path")],
   ["json", () => t("kind-json")],
 ]);
+
+export const AREA_ORDER = [...AREA_LABELS.keys()];
+
+export const FIELD_LABELS = new Map<string, () => string>([
+  ["identifier", () => t("field-identifier")],
+  ["ambiguous", () => t("field-ambiguous")],
+]);
+
+export const RELATION_LABELS = new Map<string, () => string>([["defines", () => t("rel-defines")]]);

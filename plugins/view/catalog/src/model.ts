@@ -1,6 +1,6 @@
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 type OpDesc = UiComponentContext["operations"][number];
-import { AREA_LABELS, AREA_ORDER, ENTITY_META, FIELD_KINDS } from "./metadata.ts";
+import { AREA_LABELS, AREA_ORDER, ENTITY_META, FIELD_KINDS, FIELD_LABELS, RELATION_LABELS } from "./metadata.ts";
 import { t } from "./messages.ts";
 
 export interface FieldEntry {
@@ -50,8 +50,8 @@ function parseRelations(raw: Record<string, unknown>): readonly string[] {
 }
 
 function compareEntries(a: CatalogEntry, b: CatalogEntry): number {
-  const ai = AREA_ORDER.indexOf(a.areaId as (typeof AREA_ORDER)[number]);
-  const bi = AREA_ORDER.indexOf(b.areaId as (typeof AREA_ORDER)[number]);
+  const ai = AREA_ORDER.indexOf(a.areaId);
+  const bi = AREA_ORDER.indexOf(b.areaId);
   return ai !== bi ? ai - bi : a.label.localeCompare(b.label);
 }
 
@@ -126,8 +126,8 @@ export function matchesQuery(entry: CatalogEntry, rawQuery: string): boolean {
     entry.areaLabel,
     entry.section,
     entry.about,
-    ...entry.fields.flatMap((field) => [field.name, field.kind]),
-    ...entry.relations,
+    ...entry.fields.flatMap((field) => [field.name, FIELD_LABELS.get(field.name)?.() ?? "", field.kind]),
+    ...entry.relations.flatMap((rel) => [rel, RELATION_LABELS.get(rel)?.() ?? ""]),
   ];
   return parts.some((part) => part.toLocaleLowerCase().includes(term));
 }
