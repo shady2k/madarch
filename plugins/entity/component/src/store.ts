@@ -1,6 +1,7 @@
 import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
-import type { ApplyOutcome, Change, Graph, Query, Scope } from "@madarch/contract-graph";
+import type { ApplyOutcome, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
+export { safeApply } from "@madarch/entity-runtime";
 export const RELATION_RULES = Object.freeze({
   out: Object.freeze(["depends_on", "blocks"] as const),
   in: Object.freeze([
@@ -56,7 +57,6 @@ export interface EntityRuntime {
   readonly pageSize: number;
   readonly now: () => string;
 }
-const OUTCOMES = new Set<string>(["rolled_back", "committed", "unknown"]);
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -148,25 +148,6 @@ export async function loadByIds<T extends EntityBase>(
   for (const item of page.items) foldItem(state, item, expectedType);
   rt.assertActive();
   return { scope, signal, snapshot: { nodeIds, nodes, entities, edges } };
-}
-function extractOutcome(value: unknown): ApplyOutcome {
-  if (isRecord(value) && typeof value["outcome"] === "string" && OUTCOMES.has(value["outcome"])) {
-    return Object.freeze({ outcome: value["outcome"] as ApplyOutcome["outcome"] });
-  }
-  return Object.freeze({ outcome: "unknown" as const });
-}
-export async function safeApply(
-  backend: Graph,
-  scope: Scope,
-  requestId: string,
-  changes: readonly Change[],
-  signal: AbortSignal,
-): Promise<ApplyOutcome> {
-  try {
-    return extractOutcome(await backend.apply(scope, requestId, changes, signal));
-  } catch {
-    return Object.freeze({ outcome: "unknown" as const });
-  }
 }
 export function settle(outcome: ApplyOutcome["outcome"], value: unknown) {
   return outcome === "committed" ? Object.freeze({ outcome, value }) : Object.freeze({ outcome });
