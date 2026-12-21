@@ -1,6 +1,26 @@
 import { enumLabel, messages } from "@madarch/contract-i18n";
-import { record, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import { record, type UiBadgeVariant, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { columnLabel, t } from "./messages.ts";
+
+export const BADGE_COLS = new Set(["status", "state", "priority", "severity", "kind", "type"]);
+const MOBILE_KEEP = new Set(["status", "state", "priority"]);
+const DONE_STATES = new Set(["done", "completed", "closed", "active", "verified", "approved"]);
+const ACTIVE_STATES = new Set(["in_progress", "in_review", "open", "proposed", "review"]);
+const RISK_STATES = new Set(["blocked", "rejected", "failed", "deprecated", "urgent", "critical", "p0", "high"]);
+const KEY_STATES = new Set(["medium", "p1", "normal", "warning"]);
+
+export function badgeVariant(value: string): UiBadgeVariant {
+  const key = value.trim().toLowerCase();
+  if (DONE_STATES.has(key)) return "code";
+  if (ACTIVE_STATES.has(key)) return "arch";
+  if (RISK_STATES.has(key)) return "attention";
+  if (KEY_STATES.has(key)) return "key";
+  return "neutral";
+}
+
+export function cellVisibility(column: string, colIdx: number): string {
+  return colIdx === 0 || MOBILE_KEEP.has(column.toLowerCase()) ? "" : "hidden md:table-cell";
+}
 
 export interface TableInspectEvent {
   readonly row: Record<string, unknown>;

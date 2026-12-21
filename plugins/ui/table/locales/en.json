@@ -1,5 +1,6 @@
 {
   "no-matching-records": "No matching records.",
+  "details": "Details",
   "records_one": "{{count}} record",
   "records_other": "{{count}} records",
   "field-title": "Title",
@@ -29,5 +30,7 @@
   "field-source": "Source",
   "field-created_at": "Created",
   "field-updated_at": "Updated",
-  "field-term": "Term"
+  "field-term": "Term",
+  "field-statement": "Statement",
+  "field-releaseVersion": "Release version"
 }

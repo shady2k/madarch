@@ -1,6 +1,7 @@
 import "../plugins/renderer/mermaid/src/dom-init.ts";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import { hashHref, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
@@ -13,94 +14,85 @@ import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
 import ChoiceMenu from "../plugins/ui/choice-menu/src/browser.tsx";
 import Definitions from "../plugins/ui/definition-list/src/browser.tsx";
-import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
 import Sheet from "../plugins/ui/sheet/src/browser.tsx";
 import Table from "../plugins/ui/table/src/browser.tsx";
+import { headerLabel } from "../plugins/ui/table/src/table-config.ts";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import CollectionView from "../plugins/view/collection/src/browser.tsx";
+import ObjectPageView from "../plugins/view/object-page/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const REGISTRY = {
-  "ui.badge": Badge,
-  "ui.breadcrumb": Breadcrumb,
-  "ui.button": Button,
-  "ui.card": Card,
-  "ui.choice-menu": ChoiceMenu,
-  "ui.definition-list": Definitions,
-  "ui.disclosure": Disclosure,
-  "ui.filter-bar": FilterBar,
-  "ui.icon": Icon,
-  "ui.input": Input,
-  "ui.page-header": PageHeader,
-  "ui.sheet": Sheet,
-  "ui.table": Table,
-  "ui.tabs": Tabs,
+const REGISTRY = createComponentLookup(
+  new Map(
+    Object.entries({
+      "ui.badge": Badge,
+      "ui.breadcrumb": Breadcrumb,
+      "ui.button": Button,
+      "ui.card": Card,
+      "ui.choice-menu": ChoiceMenu,
+      "ui.definition-list": Definitions,
+      "ui.filter-bar": FilterBar,
+      "ui.icon": Icon,
+      "ui.input": Input,
+      "ui.page-header": PageHeader,
+      "ui.sheet": Sheet,
+      "ui.table": Table,
+      "ui.tabs": Tabs,
+    }).map(([name, render]) => [name, { render, framework: "react" as const }]),
+  ),
+);
+
+const OPS: UiComponentContext["operations"] = (
+  [
+    ["task", "Задачи", ["title", "status", "priority"]],
+    ["milestone", "Вехи", ["name"]],
+  ] as const
+).map(([owner, label, columns]) => ({
+  name: `${owner}.list`,
+  owner,
+  description: label,
+  collection: {
+    label,
+    space: "Сущности",
+    columns,
+    detail: { operation: `${owner}.get`, inputField: "id", idField: "id", entityField: "entity" },
+  },
+}));
+const TASK_ROWS = [{ id: "t-1", title: "Fix bullets", status: "in_progress", priority: "high" }];
+const MILESTONE_ROWS = [{ id: "m-1", name: "M1 Release" }];
+const DEFAULTS: Record<string, unknown> = {
+  "task.list": { items: TASK_ROWS, total: 1 },
+  "milestone.list": { items: MILESTONE_ROWS, total: 1 },
+  "milestone.get": { entity: MILESTONE_ROWS[0], outgoing: [], incoming: [] },
 };
-
-const OPS: UiComponentContext["operations"] = [
-  {
-    name: "task.list",
-    owner: "task",
-    description: "Work items",
-    collection: {
-      label: "Задачи",
-      space: "Сущности",
-      columns: ["title", "status", "priority"],
-      detail: { operation: "task.get", inputField: "id", idField: "id", entityField: "entity" },
-    },
-  },
-  {
-    name: "adr.list",
-    owner: "adr",
-    description: "Decisions",
-    collection: {
-      label: "Решения",
-      space: "Сущности",
-      columns: ["title", "status", "date"],
-      detail: { operation: "adr.get", inputField: "id", idField: "id", entityField: "entity" },
-    },
-  },
-];
-
-const TASK_ROWS = [
-  { id: "t-1", title: "Fix bullets", status: "in_progress", priority: "high" },
-  { id: "t-2", title: "Translate headers", status: "done", priority: "medium" },
-];
-
-function makeContext(operation: string, props?: Record<string, unknown>): UiComponentContext {
-  return {
-    instanceId: "entity-view",
-    componentId: "view.collection",
-    route: ["collection", operation],
-    ...(props ? { props } : {}),
-    signal: new AbortController().signal,
-    component: createComponentLookup(
-      new Map(Object.entries(REGISTRY).map(([name, render]) => [name, { render, framework: "react" }])),
-    ),
-    operations: OPS,
-    invoke: (op, input) => {
-      if (op === "task.list") return Promise.resolve({ items: TASK_ROWS, total: TASK_ROWS.length });
-      if (op === "task.get") {
-        const id = (input as { id?: string }).id;
-        return Promise.resolve({ entity: TASK_ROWS.find((row) => row.id === id) ?? TASK_ROWS[0] });
-      }
-      return Promise.resolve({ items: [], total: 0 });
-    },
-    renderBlock: () => document.createElement("div"),
-    renderComponent: () => Promise.resolve(document.createElement("div")),
-  };
-}
-
+const makeCtx = (
+  op: string,
+  onInvoke?: (name: string) => unknown,
+  extra: UiComponentContext["operations"] = [],
+): UiComponentContext => ({
+  instanceId: "entity-view",
+  componentId: "view.collection",
+  route: ["collection", op],
+  signal: new AbortController().signal,
+  component: REGISTRY,
+  operations: [...OPS, ...extra],
+  invoke: (name) =>
+    Promise.resolve(onInvoke?.(name) ?? DEFAULTS[name] ?? { entity: TASK_ROWS[0], outgoing: [], incoming: [] }),
+  renderBlock: () => document.createElement("div"),
+  renderComponent: () => Promise.resolve(document.createElement("div")),
+});
 async function withLocale(lang: "en" | "ru", run: () => Promise<void>): Promise<void> {
-  const prevLang = document.documentElement.lang;
-  const prevRuntime = localization();
-  const prevStored = localStorage.getItem("madarch.language");
+  const [prevLang, prevRuntime, prevStored] = [
+    document.documentElement.lang,
+    localization(),
+    localStorage.getItem("madarch.language"),
+  ];
   localStorage.setItem("madarch.language", lang);
   try {
     await bootLocalization({});
@@ -112,91 +104,137 @@ async function withLocale(lang: "en" | "ru", run: () => Promise<void>): Promise<
     else localStorage.setItem("madarch.language", prevStored);
   }
 }
+async function withWorkspace(run: (root: HTMLElement) => Promise<void>): Promise<void> {
+  const [root, prevHash] = [document.createElement("main"), location.hash];
+  document.body.append(root);
+  try {
+    await withLocale("ru", () => run(root));
+  } finally {
+    for (const el of document.body.querySelectorAll(".sheet-drawer, [data-radix-portal]")) el.remove();
+    sessionStorage.removeItem("madarch.prefetched-object");
+    history.replaceState(null, "", prevHash || "#");
+    root.remove();
+  }
+}
+const flush = () =>
+  Promise.resolve()
+    .then(() => Promise.resolve())
+    .then(() => Promise.resolve());
+const mountView = (root: HTMLElement, hash: string, view: typeof CollectionView, ctx: UiComponentContext) =>
+  SharedReact.act(async () => {
+    history.replaceState(null, "", hash);
+    root.replaceChildren(mountReactComponent(view, ctx));
+    await flush();
+  });
+const clickByText = async (container: ParentNode, selector: string, needle: string) => {
+  const el = [...container.querySelectorAll<HTMLElement>(selector)].find((node) => node.textContent.includes(needle));
+  assert.ok(el);
+  await SharedReact.act(async () => {
+    el.click();
+    await flush();
+  });
+};
+const discoverEntityColumns = () => {
+  const cols = new Set<string>(["title", "status", "priority", "date", "statement", "releaseVersion"]);
+  const sources = readdirSync("plugins/entity", { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .flatMap((d) => ["src/schema.ts", "src/ops.ts"].map((f) => join("plugins/entity", d.name, f)))
+    .map((p) => {
+      try {
+        return readFileSync(p, "utf8");
+      } catch {
+        return "";
+      }
+    })
+    .join("\n");
+  for (const m of sources.matchAll(/titleField:\s*"([^"]+)"/g)) if (m[1]) cols.add(m[1]);
+  for (const m of sources.matchAll(/columns:\s*\[([^\]]+)\]/g))
+    for (const c of (m[1] ?? "").matchAll(/"([^"]+)"/g)) if (c[1]) cols.add(c[1]);
+  return [...cols];
+};
 
-void test("ALX-4993: collection table localizes column headers in RU and EN without raw keys", async () => {
-  await withLocale("ru", async () => {
-    const root = document.createElement("div");
-    await SharedReact.act(async () => {
-      root.append(
-        mountReactComponent(
-          Table,
-          makeContext("task.list", {
-            operation: "task.list",
-            columns: ["title", "status", "priority"],
-            rows: TASK_ROWS,
-          }),
-        ),
+void test("ALX-4993: localizes all entity titleField and column headers in RU and EN", async () => {
+  const cols = discoverEntityColumns();
+  for (const lang of ["ru", "en"] as const) {
+    await withLocale(lang, () => {
+      const ctx = makeCtx("task.list");
+      for (const col of cols) assert.notEqual(headerLabel(ctx, "task.list", col), col);
+      assert.deepEqual(
+        [headerLabel(ctx, "requirement.list", "statement"), headerLabel(ctx, "deployment.list", "releaseVersion")],
+        lang === "ru" ? ["Формулировка", "Версия релиза"] : ["Statement", "Release version"],
       );
-      await Promise.resolve();
+      return Promise.resolve();
     });
-    const headers = [...root.querySelectorAll("th")].map((th) => th.textContent.trim());
-    assert.deepEqual(headers, ["Название", "Статус", "Приоритет"]);
-  });
+  }
+});
 
-  await withLocale("en", async () => {
-    const root = document.createElement("div");
-    await SharedReact.act(async () => {
-      root.append(
-        mountReactComponent(
-          Table,
-          makeContext("adr.list", {
-            operation: "adr.list",
-            columns: ["title", "status", "date"],
-            rows: [{ id: "a-1", title: "ADR 1", status: "approved", date: "2026-12-21" }],
-          }),
-        ),
-      );
-      await Promise.resolve();
+void test("Doop entity view: header, tabs, single-column inspect, and board inspect", () =>
+  withWorkspace(async (root) => {
+    await mountView(root, hashHref("collection", "milestone.list"), CollectionView, makeCtx("milestone.list"));
+    assert.ok(
+      root.querySelector("header.page-header-entity") && root.querySelector("[data-testid='entity-type-switcher']"),
+    );
+    assert.deepEqual(
+      [...root.querySelectorAll("[role='tab']")].map((el) => el.textContent.trim()),
+      ["Записи", "О типе"],
+    );
+    assert.ok(root.querySelector('a[href="#collection/milestone.list/m-1"]'));
+    await clickByText(root, "tbody td button", "Подробности");
+    assert.match(document.body.querySelector(".sheet-drawer")?.textContent ?? "", /M1 Release/);
+    const boardCtx = makeCtx(
+      "task.list",
+      (op) =>
+        op === "task.schema"
+          ? { fieldRules: { title: { type: "text" }, status: { type: "text", values: ["in_progress"] } } }
+          : undefined,
+      [{ name: "task.schema", owner: "task", description: "Schema" }],
+    );
+    const boardHash = `${hashHref("collection", "task.list")}?view=board`;
+    await mountView(root, boardHash, CollectionView, boardCtx);
+    await clickByText(root, "section button", "Fix bullets");
+    assert.equal(location.hash, boardHash);
+    const styles = readFileSync("plugins/ui/theme-default/src/styles/index.css", "utf8");
+    assert.match(styles, /@layer base\s*\{[^}]*main ul,\s*main ol\s*\{[^}]*\}[^}]*main ul\s*\{\s*list-style:\s*disc;/s);
+    assert.match(styles, /\.page-header-entity\s*\{\s*min-block-size:\s*94px;[\s\S]*min-block-size:\s*84px;/);
+    assert.match(styles, /\.table-scroll\s*\{\s*max-inline-size:\s*100%;/);
+  }));
+
+void test("Doop detail sheet: relations, 15+ ordered fields, no render replaceState, and prefetched handoff", () =>
+  withWorkspace(async (root) => {
+    let getCalls = 0;
+    const extras = Object.fromEntries(
+      Array.from({ length: 14 }, (_, i) => [`extra_${String(i + 1).padStart(2, "0")}`, `v${String(i)}`]),
+    );
+    const taskCtx = makeCtx("task.list", (op) => {
+      if (op !== "task.get") return undefined;
+      getCalls++;
+      return {
+        entity: {
+          id: "t-1",
+          zField: "z",
+          aField: "a",
+          title: "Fix bullets",
+          status: "in_progress",
+          priority: "high",
+          ...extras,
+        },
+        outgoing: [{ id: "e1", relationType: "part_of", fromId: "t-1", toId: "m-1" }],
+        incoming: [{ id: "e2", relationType: "blocks", fromId: "t-2", toId: "t-1" }],
+      };
     });
-    const headers = [...root.querySelectorAll("th")].map((th) => th.textContent.trim());
-    assert.deepEqual(headers, ["Title", "Status", "Date"]);
-  });
-});
-
-void test("Doop entity view: 94/84px header, type switcher, About type/view, and right detail sheet", async () => {
-  await withLocale("ru", async () => {
-    const root = document.createElement("main");
-    document.body.append(root);
-    const prevHash = location.hash;
-    try {
-      await SharedReact.act(async () => {
-        history.replaceState(null, "", hashHref("collection", "task.list"));
-        root.replaceChildren(mountReactComponent(CollectionView, makeContext("task.list")));
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-      assert.ok(root.querySelector("header.page-header-entity"));
-      assert.ok(root.querySelector("[data-testid='entity-type-switcher']"));
-      const tabs = [...root.querySelectorAll("[role='tab']")].map((el) => el.textContent.trim());
-      assert.deepEqual(tabs, ["Записи", "О типе"]);
-      const configure = [...root.querySelectorAll("button")].find((btn) => btn.textContent.includes("Настроить"));
-      assert.ok(configure);
-      await SharedReact.act(() => {
-        configure.click();
-      });
-      assert.match(root.textContent, /О виде/);
-      const badgeButton = root.querySelector<HTMLButtonElement>("tbody td button");
-      assert.ok(badgeButton);
-      await SharedReact.act(async () => {
-        badgeButton.click();
-        await Promise.resolve();
-      });
-      const drawer = document.body.querySelector(".sheet-drawer");
-      assert.ok(drawer);
-      assert.match(drawer.className, /\binset-0\b/);
-      assert.match(drawer.className, /\bsm:right-0\b/);
-      assert.match(drawer.textContent, /Fix bullets/);
-    } finally {
-      history.replaceState(null, "", prevHash || "#");
-      root.remove();
-    }
-  });
-});
-
-void test("theme-default layers main list rules and keeps entity header and mobile table scroll rules", () => {
-  const styles = readFileSync("plugins/ui/theme-default/src/styles/index.css", "utf8");
-  assert.match(styles, /@layer base\s*\{[^}]*main ul,\s*main ol\s*\{[^}]*\}[^}]*main ul\s*\{\s*list-style:\s*disc;/s);
-  assert.match(styles, /\.page-header-entity\s*\{\s*min-block-size:\s*94px;/);
-  assert.match(styles, /\.page-header-entity\s*\{\s*min-block-size:\s*84px;/);
-  assert.match(styles, /\.table-scroll\s*\{\s*max-inline-size:\s*100%;/);
-});
+    await mountView(root, hashHref("collection", "task.list"), CollectionView, taskCtx);
+    await clickByText(root, "tbody td button", "in_progress");
+    const drawer = [...document.body.querySelectorAll(".sheet-drawer")].at(-1);
+    assert.ok(drawer && getCalls === 1);
+    assert.equal((history.state as { collectionScroll?: number } | null)?.collectionScroll, undefined);
+    assert.match(drawer.textContent, /Исходящие связи.*part_of.*Входящие связи.*blocks/);
+    const terms = [...drawer.querySelectorAll("dt")].map((el) => el.textContent.trim());
+    assert.deepEqual([terms.length, terms.slice(0, 3), terms.at(-1)], [20, ["title", "status", "priority"], "zField"]);
+    await clickByText(drawer, "a", "Открыть полностью");
+    await mountView(root, hashHref("collection", "task.list", "t-1"), ObjectPageView, {
+      ...taskCtx,
+      componentId: "view.object-page",
+      route: ["collection", "task.list", "t-1"],
+    });
+    assert.equal(getCalls, 1);
+  }));

@@ -33,6 +33,8 @@ const COLUMN_LABELS = new Map<string, () => string>([
   ["created_at", () => t("field-created_at")],
   ["updated_at", () => t("field-updated_at")],
   ["term", () => t("field-term")],
+  ["statement", () => t("field-statement")],
+  ["releaseVersion", () => t("field-releaseVersion")],
 ]);
 
 export function columnLabel(column: string): string | undefined {

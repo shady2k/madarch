@@ -16,19 +16,28 @@ interface Props {
   readonly onInspect?: (selection: { row: Row; column: string; value: unknown }) => void;
 }
 
-function RecordLink({ context, target, row }: Pick<Props, "context" | "target"> & { readonly row: Row }): ReactElement {
+type RecordLinkProps = Pick<Props, "context" | "target" | "onInspect"> & { readonly row: Row };
+
+function rowLabel(row: Row, column: string, id: unknown): string {
+  return text(row[column] ?? row.title ?? row.path ?? id);
+}
+
+function RecordLink({ context, target, row, onInspect }: RecordLinkProps): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
+  const column = target.metadata.columns[0] ?? "title";
   const id = row[target.metadata.detail?.idField ?? "id"];
-  const label = text(row[target.metadata.columns[0] ?? "title"] ?? row.title ?? row.path ?? id);
-  if (typeof id !== "string") return <span className="break-all">{label}</span>;
+  const label = rowLabel(row, column, id);
+  if (typeof id !== "string" && !onInspect) return <span className="break-all">{label}</span>;
+  const onClick = () => {
+    if (onInspect) onInspect({ row, column, value: row[column] ?? label });
+    else if (typeof id === "string") location.hash = recordHref(hashHref("collection", target.operation, id));
+  };
   return (
     <Button
       variant="ghost"
       size="content"
-      className="max-w-full whitespace-normal break-all"
-      onClick={() => {
-        location.hash = recordHref(hashHref("collection", target.operation, id));
-      }}
+      className="max-w-full whitespace-normal break-all text-left"
+      onClick={onClick}
     >
       {label}
     </Button>
@@ -39,7 +48,7 @@ function keys(target: ResolvedCollection, row: Row, index: number): string {
   return text(row[target.metadata.detail?.idField ?? "id"] ?? index);
 }
 
-function Board({ context, target, projection, rows }: Props): ReactElement {
+function Board({ context, target, projection, rows, onInspect }: Props): ReactElement {
   const buckets = new Map<string, Row[]>();
   for (const row of rows) {
     const key = text(row[projection.column] ?? "");
@@ -50,13 +59,14 @@ function Board({ context, target, projection, rows }: Props): ReactElement {
   const column = projection.caps.columns.find(({ name }) => name === projection.column);
   const columns = new Set([...(column?.values ?? []), ...buckets.keys()]);
   const Card = context.component("ui.card");
+  const linkBase = { context, target, ...(onInspect ? { onInspect } : {}) };
   return (
     <div className="flex gap-3 overflow-x-auto">
       {[...columns].map((value) => (
         <section key={value} className="flex min-w-56 flex-1 flex-col gap-2 rounded-md border border-line p-3">
           <h3>{value ? enumLabel(target.prefix, target.metadata.locales, value) : t("unassigned")}</h3>
           {buckets.get(value)?.map((row, index) => (
-            <Card key={keys(target, row, index)} content={<RecordLink context={context} target={target} row={row} />} />
+            <Card key={keys(target, row, index)} content={<RecordLink {...linkBase} row={row} />} />
           ))}
         </section>
       ))}
@@ -86,25 +96,20 @@ function Treemap({ folder, ...p }: FolderProps): ReactElement {
   const [path, setPath] = useState<readonly string[]>([]);
   const current = path.reduce<Folder | undefined>((parent, name) => parent?.folders.get(name), folder) ?? folder;
   const Button = p.context.component<UiButtonProps>("ui.button");
+  const goUp = () => {
+    setPath(path.slice(0, -1));
+  };
+  const open = (name: string) => {
+    setPath([...path, name]);
+  };
   return (
     <div className="flex flex-col gap-2">
       {path.length > 0 && (
-        <Button
-          variant="outline"
-          onClick={() => {
-            setPath(path.slice(0, -1));
-          }}
-        >
+        <Button variant="outline" onClick={goUp}>
           {t("parent-folder")}
         </Button>
       )}
-      <FolderTiles
-        {...p}
-        folder={current}
-        open={(name) => {
-          setPath([...path, name]);
-        }}
-      />
+      <FolderTiles {...p} folder={current} open={open} />
     </div>
   );
 }
@@ -113,17 +118,13 @@ function FolderTiles({
   folder: current,
   open,
   ...p
-}: FolderProps & {
-  readonly open: (name: string) => void;
-}): ReactElement {
+}: FolderProps & { readonly open: (name: string) => void }): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
+  const cls = "min-w-0 rounded-md border border-line p-1";
   return (
     <div className="grid grid-cols-12 gap-1">
       {[...current.folders.values()].map((child) => (
-        <div
-          key={child.name}
-          className={`min-w-0 rounded-md border border-line p-1 ${tileSpan(child.weight, current.weight)}`}
-        >
+        <div key={child.name} className={`${cls} ${tileSpan(child.weight, current.weight)}`}>
           <Button
             variant="ghost"
             size="content"
@@ -139,7 +140,7 @@ function FolderTiles({
       {current.rows.map((row, index) => (
         <div
           key={keys(p.target, row, index)}
-          className={`min-w-0 rounded-md border border-line p-1 ${tileSpan(measure(row, p.projection.measure), current.weight)}`}
+          className={`${cls} ${tileSpan(measure(row, p.projection.measure), current.weight)}`}
         >
           <RecordLink {...p} row={row} />
         </div>
@@ -150,20 +151,16 @@ function FolderTiles({
 
 function Paths(p: Props): ReactElement {
   const {
-    measure,
+    measure: m,
     caps: { path, keyEdge },
   } = p.projection;
   const result = usePathGroups(p.context, keyEdge);
   if (result === null) return <p role="status">{t("loading")}</p>;
-  const tree = buildTree(p.rows, path ?? "", measure, result?.groups);
+  const tree = buildTree(p.rows, path ?? "", m, result?.groups);
   return (
     <>
       {result?.incomplete ? <p role="status">{t("path-groups-incomplete")}</p> : null}
-      {p.projection.view === "tree" ? (
-        <TreeFolder {...p} folder={tree} />
-      ) : (
-        <Treemap key={measure} {...p} folder={tree} />
-      )}
+      {p.projection.view === "tree" ? <TreeFolder {...p} folder={tree} /> : <Treemap key={m} {...p} folder={tree} />}
     </>
   );
 }

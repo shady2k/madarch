@@ -63,5 +63,7 @@
   "space-label": "Space",
   "columns-label": "Columns",
   "description-label": "Description",
-  "no-description": "No description provided."
+  "no-description": "No description provided.",
+  "outgoing-relations": "Outgoing relations",
+  "incoming-relations": "Incoming relations"
 }

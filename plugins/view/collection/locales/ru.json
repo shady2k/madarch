@@ -63,5 +63,7 @@
   "space-label": "Пространство",
   "columns-label": "Колонки",
   "description-label": "Описание",
-  "no-description": "Описание не указано."
+  "no-description": "Описание не указано.",
+  "outgoing-relations": "Исходящие связи",
+  "incoming-relations": "Входящие связи"
 }
