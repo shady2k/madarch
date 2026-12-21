@@ -91,6 +91,7 @@ export interface AiProviderOpenInput {
 }
 
 export interface AiProviderSession {
+  /** Remaining token budget before dispatch. The provider may report a higher cost for this turn. */
   turn(input: AiTurnInput, options: { readonly maxTotalTokens: number }, signal: AbortSignal): Promise<AiTurnResult>;
   close(): Promise<void>;
 }

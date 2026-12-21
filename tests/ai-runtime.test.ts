@@ -142,7 +142,10 @@ async function checkBudgetCases(ai: Ai, store: AiStore, release: (v: undefined) 
   await su.close();
   setMode("overspend");
   const so = await openReq(ai, "over-req");
-  await assert.rejects(() => so.turn(textIn("1"), sig()), isErr("budget_exceeded"));
+  const over = await so.turn(textIn("1"), sig());
+  assert.equal(over.output.kind, "text");
+  assert.deepEqual(over.usage, { kind: "reported", totalTokens: 150 });
+  await assert.rejects(() => so.turn(textIn("2"), sig()), isErr("provider_error"));
   assert.equal(await probeRemaining(store, "over-req", 200), 50);
   await so.close();
 }

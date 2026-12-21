@@ -92,10 +92,7 @@ async function dispatchTurn(
   const usage = normalizeUsage(result.usage);
   await settleUsage(st, reservationId, usage);
   if (usage.kind === "unknown") throw new AiError("usage_unknown", "AI provider did not report token usage", usage);
-  if (usage.totalTokens > maxTotalTokens) {
-    st.stopped = true;
-    throw new AiError("budget_exceeded", "AI provider exceeded reserved token budget", usage);
-  }
+  if (usage.totalTokens > maxTotalTokens) st.stopped = true;
   assertAccessValid(st.host, st.snap);
   if (signal.aborted) throw new AiError("cancelled", "AI turn cancelled", result.usage);
   return { output: result.output, usage };
@@ -129,6 +126,9 @@ async function stepSessionTurn(
 }
 const isBudgetStopErr = (err: unknown): err is AiError =>
   err instanceof AiError && err.code === "budget_exceeded" && err.usage === undefined;
+function notifyBudgetStop(st: SessionState, next: AiTurnInput | undefined, handlers: RunHandlers): void {
+  if (next) handlers.onStop?.(st.stopped ? "AI provider exceeded reserved token budget" : "Agent turn budget reached");
+}
 export async function runSessionTurns(
   st: SessionState,
   initialText: string,
@@ -142,8 +142,9 @@ export async function runSessionTurns(
     for (let i = 0; i < st.budget.maxTurns && next; i++) {
       sig.throwIfAborted();
       next = await stepSessionTurn(st, next, handlers, sig, seen);
+      if (st.stopped) break;
     }
-    if (next) handlers.onStop?.("Agent turn budget reached");
+    notifyBudgetStop(st, next, handlers);
   } catch (err) {
     if (!isBudgetStopErr(err)) throw err;
     handlers.onStop?.(err.message);

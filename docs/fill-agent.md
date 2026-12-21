@@ -11,14 +11,14 @@ Token usage is accounted by `plugins/platform/ai` and `plugins/storage/ai` via a
 Default budgets and batch limits:
 
 - `maxTurns`: default `24` (hard ceiling `24`).
-- `maxTokens`: default `24000` (hard ceiling `24000`).
+- `maxTokens`: default `24000` (maximum reservation budget, based on reported usage).
 - `timeoutMs`: default `120000` (hard ceiling `120000`).
 - Proposals per turn: max `32`.
 - Total accepted proposals per run: max `128`.
 - Lines per citation: max `100` inclusive (`lineEnd - lineStart < 100`).
 
-## OpenAI-compatible budget assurance
+## OpenAI-compatible profiles and token budget
 
-No production profile currently has a verified input + output ceiling. A profile declared in `MADARCH_AI_PROFILES` cannot certify its own budget or supply SDK default headers. Until a profile is verified in trusted application code, its first turn returns `unsupported_budget` with no HTTP request.
+A profile can reference a host API key through `apiKeyRef`. The value names an environment variable. Use `allowNoKey` for endpoints that require no key.
 
-A trusted entry binds a profile ID, exact endpoint, and model to a documented input upper bound (including the gateway's template/prefix, history and tool serialization) and confirmed enforcement of `max_completion_tokens`. An arbitrary OpenAI-compatible API does not promise either property. The byte-based estimate is applicable only to a server separately verified to satisfy that bound; the test-only entries are for local mocks with controlled requests and scripted responses, not evidence about a public provider. Never add a production entry without evidence for that exact deployment.
+The driver sends the remaining budget as `max_completion_tokens`, a limit on the requested completion length. Prompt tokens, including conversation history and tool definitions, count toward the reported total. An already dispatched turn can exceed the remaining budget. The runtime settles its full reported cost and processes a valid response. If the response requests another turn, the runtime stops with a token budget message. Agent fill retains proposals that passed validation.

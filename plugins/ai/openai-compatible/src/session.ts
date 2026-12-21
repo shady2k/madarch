@@ -9,13 +9,12 @@ import {
 } from "@madarch/contract-ai";
 import OpenAI from "openai";
 import type { ChatCompletion, ChatCompletionMessageParam, ChatCompletionTool } from "openai/resources/chat/completions";
-import { compileTools, upperBoundInputTokens, type OpenAiTokenBound } from "./codec.ts";
+import { compileTools } from "./codec.ts";
 
 interface SessionConfig {
   readonly baseURL: string;
   readonly model: string;
   readonly apiKey: string;
-  readonly tokenBound: OpenAiTokenBound | undefined;
   readonly fetch?: typeof fetch;
   readonly instructions: string;
   readonly tools: readonly AiTool[];
@@ -87,7 +86,6 @@ function toProviderError(err: unknown, signal: AbortSignal, usage: AiUsage): AiE
 type OpenAiState = {
   readonly client: OpenAI;
   readonly model: string;
-  readonly tokenBound: OpenAiTokenBound | undefined;
   readonly toolDefs: readonly ChatCompletionTool[];
   readonly toInternal: ReadonlyMap<string, string>;
   readonly messages: ChatCompletionMessageParam[];
@@ -101,25 +99,16 @@ async function runOpenAiTurn(
   signal: AbortSignal,
 ): Promise<AiTurnResult> {
   if (st.closed || signal.aborted) throw new AiError("cancelled", "Provider turn cancelled", ZERO_USAGE);
-  if (!st.tokenBound)
-    throw new AiError("unsupported_budget", "Profile lacks verified hard total token ceiling", ZERO_USAGE);
-  const nextMsg = toMessage(input);
-  const maxCompletionTokens =
-    maxTotalTokens - upperBoundInputTokens([...st.messages, nextMsg], st.toolDefs, st.tokenBound);
-  if (!Number.isSafeInteger(maxTotalTokens) || maxCompletionTokens < 1)
-    throw new AiError(
-      "unsupported_budget",
-      "Remaining token budget cannot guarantee prompt and completion",
-      ZERO_USAGE,
-    );
-  st.messages.push(nextMsg);
+  st.messages.push(toMessage(input));
   let usage: AiUsage = { kind: "unknown" };
   try {
     const res = await st.client.chat.completions.create(
       {
         model: st.model,
         messages: st.messages,
-        max_completion_tokens: maxCompletionTokens,
+        ...(Number.isSafeInteger(maxTotalTokens) && maxTotalTokens > 0
+          ? { max_completion_tokens: Math.max(1, maxTotalTokens) }
+          : {}),
         ...(st.toolDefs.length > 0 ? { tools: [...st.toolDefs], parallel_tool_calls: false } : {}),
       },
       { signal },
@@ -144,7 +133,6 @@ export function createOpenAiSession(cfg: SessionConfig): AiProviderSession {
   const st: OpenAiState = {
     client,
     model: cfg.model,
-    tokenBound: cfg.tokenBound,
     toolDefs,
     toInternal,
     messages: [{ role: "system", content: cfg.instructions }],

@@ -6,6 +6,7 @@ import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { makeKWithHost, makeMdFixture } from "./fill-agent-fixture.ts";
 
 type Report = { value: { nodesWritten: number; status: string; problems: unknown[] } };
+const continueWithoutProposals = JSON.stringify({ status: "continue", proposals: [] });
 const marker = "sensitive-driver-detail-4866";
 const rejectSecondSettlement = (plugin: Plugin): Plugin => ({
   ...plugin,
@@ -49,11 +50,10 @@ async function documentId(ops: Operations, source: object) {
   return items[0].id;
 }
 for (const mode of ["unknown", "overspend", "settle", "driver"] as const) {
-  void test(`a ${mode} failure on the second paid turn discards earlier validated proposals`, async () => {
+  void test(`paid fill handles earlier validated proposals after ${mode}`, async () => {
     const fx = makeMdFixture();
     let calls = 0;
     let doc = "";
-    const source = { kind: "git-repo", path: fx.dir };
     const { kernel } = makeKWithHost(
       ({ input, maxTotalTokens }) => {
         assert.equal(input.kind, "text");
@@ -61,22 +61,29 @@ for (const mode of ["unknown", "overspend", "settle", "driver"] as const) {
         assert.match(input.text, /"accepted":1/);
         if (mode === "driver") return Promise.reject(new Error(marker));
         if (mode === "unknown") return Promise.resolve({ ...text("", 0), usage: { kind: "unknown" } });
-        return Promise.resolve(text("", mode === "overspend" ? maxTotalTokens + 1 : 5));
+        if (mode === "overspend") return Promise.resolve(text(continueWithoutProposals, maxTotalTokens + 1));
+        return Promise.resolve(text("", 5));
       },
       mode === "settle" ? { wrapStore: rejectSecondSettlement } : undefined,
     );
     await kernel.start();
     try {
       await kernel.use(operations, async (ops) => {
+        const source = { kind: "git-repo", path: fx.dir };
         doc = await documentId(ops, source);
         const rep = (await ops.invoke("fill.run", {
           source,
           producers: ["agent"],
           budget: { maxTokens: 40 },
         })) as Report;
-        assert.deepEqual([calls, rep.value.nodesWritten, rep.value.status], [2, 0, "failed"]);
+        const soft = mode === "overspend";
+        assert.deepEqual(
+          [calls, rep.value.nodesWritten, rep.value.status],
+          soft ? [2, 1, "partial"] : [2, 0, "failed"],
+        );
+        if (soft) assert.match(JSON.stringify(rep.value.problems), /token budget/i);
         assert.doesNotMatch(JSON.stringify([rep, await ops.invoke("fill.status", {})]), new RegExp(marker));
-        assert.deepEqual(((await ops.invoke("service.list", {})) as { items: unknown[] }).items, []);
+        assert.equal(((await ops.invoke("service.list", {})) as { items: unknown[] }).items.length, soft ? 1 : 0);
       });
     } finally {
       await kernel.stop();
