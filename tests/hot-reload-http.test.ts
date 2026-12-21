@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { Lifecycle, admitPlugins, freezeGrants } from "../packages/kernel/src/lifecycle.ts";
+import { observability } from "../packages/kernel/src/observability.ts";
+import { createTracing } from "../packages/kernel/src/tracing.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 
 const slot: ServiceToken<string> = { name: "example.slot", version: "1.0.0" };
@@ -102,4 +105,43 @@ void test("hot replacement preserves the listener and in-flight HTTP request", a
     await kernel.stop();
   }
   assert.deepEqual(fixture.counts(), [1, 1]);
+});
+
+void test("recovery reactivates a required consumer blocked by an unavailable slot", async () => {
+  let setups = 0;
+  const dependent: Plugin = {
+    manifest: { id: "dependent", requires: [slot], provides: [] },
+    setup(ctx) {
+      assert.equal(ctx.get(slot), "restored");
+      setups++;
+    },
+  };
+  const missing = { ...contribution("unused"), setup() {} };
+  const kernel = createKernel({
+    plugins: [dependent, missing],
+    grants: { dependent: { read: [slot] }, contribution: { provide: [slot] } },
+  });
+  await kernel.start();
+  try {
+    assert.equal(kernel.health().ready, false);
+    assert.equal(setups, 0);
+    await kernel.recover(contribution("restored"), () => Promise.resolve(), 1);
+    assert.equal(kernel.health().ready, true);
+    assert.equal(setups, 1);
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("invalid dependency graph rejects Lifecycle.start asynchronously", async () => {
+  const tracing = createTracing(observability());
+  const lifecycle = new Lifecycle(tracing);
+  const plugin = contribution("unused");
+  plugin.manifest.requires = [slot];
+  const plugins = admitPlugins([plugin], freezeGrants({ contribution: { read: [slot], provide: [slot] } }));
+  try {
+    await assert.rejects(lifecycle.start(plugins), /Dependency cycle/);
+  } finally {
+    await lifecycle.stop();
+  }
 });

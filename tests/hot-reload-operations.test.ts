@@ -130,3 +130,15 @@ void test("unsafe replacement leaves an in-flight and later HTTP operation on th
     await kernel.stop();
   }
 });
+
+void test("kernel stop invalidates a retained operations registry", async () => {
+  const kernel = createFixture(
+    await freePort(),
+    provider(() => Promise.resolve("original")),
+  );
+  await kernel.start();
+  const registry = await kernel.use(operations, (value) => value);
+  await kernel.stop();
+  assert.throws(() => registry.list(), /Operations registry stopped/);
+  await assert.rejects(registry.invoke("sample.read", null), /Operations registry stopped/);
+});

@@ -84,23 +84,18 @@ export class Composition {
     return next;
   }
   publish(ids?: ReadonlySet<string>, previous?: Composition): void {
-    previous?.select(ids).forEach((entry) => {
-      entry.state.published = false;
-    });
-    this.select(ids).forEach((entry) => {
-      entry.state.published = true;
-    });
+    previous?.markPublished(false, ids);
+    this.markPublished(true, ids);
     this.live.scope = this.scope;
   }
   private select(ids?: ReadonlySet<string>): Entry[] {
     return [...this.fibers].flatMap(([id, entry]) => (!ids || ids.has(id) ? [entry] : []));
   }
-  private dispose(entry: Entry): Promise<void> {
-    entry.abort();
-    return Promise.resolve(entry.fiber.dispose());
+  private markPublished(published: boolean, ids?: ReadonlySet<string>): void {
+    for (const { state } of this.select(ids)) state.published = published;
   }
   async start({ plugin, caps }: AdmittedPlugin): Promise<void> {
-    const id = caps.id;
+    const { id } = caps;
     if (this.stopped) return;
     if (this.fibers.has(id)) throw new Error("Duplicate plugin ID");
     const state = { active: false, published: false, halted: false, controller: new AbortController() };
@@ -124,16 +119,20 @@ export class Composition {
         state.active = !state.halted;
       },
     });
-    this.fibers.set(id, {
-      fiber,
-      state,
-      provides: [...caps.provide.keys()],
-      abort: () => {
-        state.halted = true;
-        state.controller.abort();
-      },
+    const abort = () => {
+      state.halted = true;
+      state.controller.abort();
+    };
+    this.fibers.set(id, { fiber, state, provides: [...caps.provide.keys()], abort });
+    await fiber.await().catch(async (error: unknown) => {
+      abort();
+      try {
+        await fiber.dispose();
+      } finally {
+        this.fibers.delete(id);
+      }
+      throw error;
     });
-    await fiber.await();
   }
   has(name: Capability): boolean {
     return read(this.scope, capability(name)) !== undefined;
@@ -168,7 +167,7 @@ export class Composition {
   async stop(ids?: ReadonlySet<string>): Promise<void> {
     this.halt(ids);
     const fibers = this.select(ids).reverse();
-    const results = await Promise.allSettled(fibers.map(async (entry) => this.dispose(entry)));
+    const results = await Promise.allSettled(fibers.map(async ({ fiber }) => fiber.dispose()));
     this.fibers.clear();
     const failed = results.find((result) => result.status === "rejected");
     if (failed?.status === "rejected") throw failed.reason as unknown;

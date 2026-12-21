@@ -214,16 +214,26 @@ void test("build validation rejects duplicates, foreign prefix, owner mismatch, 
   }
 });
 
-void test("required provider replacement is refused and stop cancels the retained registry", async () => {
+void test("replace swaps validly, keeps old generation on failure, and stop cancels retained ref", async () => {
   const h = makeHost();
   const kernel = makeKernel([echoPlugin(async () => Promise.resolve("v1"))], h.host, [echoBinding]);
   await kernel.start();
   const oldRef = await kernel.use(operations, (ops) => ops);
-  await assert.rejects(kernel.replace(echoPlugin(async () => Promise.resolve("v2"))), /required consumer operations/);
+  const bad = provPlugin(echoToken, "echo-provider", {
+    owner: "echo-provider",
+    prefix: "echo",
+    operations: [spec("other.op")],
+  });
+  await assert.rejects(kernel.replace(bad));
   assert.equal(await oldRef.invoke("echo.read", { text: "keep" }), "v1");
-  assert.equal(h.listeners.size, 0);
-  await kernel.stop();
+  await kernel.replace(echoPlugin(async () => Promise.resolve("v2")));
   assert.throws(() => oldRef.list());
   assert.throws(() => oldRef.describe("echo.read"));
-  await assert.rejects(oldRef.invoke("echo.read", { text: "stopped" }));
+  await assert.rejects(oldRef.invoke("echo.read", { text: "old" }));
+  assert.equal(await kernel.use(operations, (ops) => ops.invoke("echo.read", { text: "new" })), "v2");
+  const curRef = await kernel.use(operations, (ops) => ops);
+  assert.equal(h.listeners.size, 0);
+  await kernel.stop();
+  assert.throws(() => curRef.list());
+  await assert.rejects(curRef.invoke("echo.read", { text: "stopped" }));
 });

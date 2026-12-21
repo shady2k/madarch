@@ -84,11 +84,11 @@ export class Lifecycle {
     this.stoppingIds = undefined;
   }
   start(plugins: readonly AdmittedPlugin[], applied: AppliedStore = new Map()): Promise<void> {
-    if (!this.stoppingIds) validateGraph(plugins);
     return (this.starting ??= this.load(plugins, applied));
   }
   private async load(plugins: readonly AdmittedPlugin[], applied: AppliedStore): Promise<void> {
     try {
+      if (!this.stoppingIds) validateGraph(plugins);
       for (const { plugin, caps } of plugins) {
         if (this.stopped) break;
         const ids = applied.get(caps.id) ?? new Map<string, Promise<void>>();

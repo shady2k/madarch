@@ -11,6 +11,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 function product(prefix: string, offset = 0) {
   const source = { name: `${prefix}.source`, version: "1.0.0" };
+  const output = { name: `${prefix}.output`, version: "1.0.0" };
   let active = 0,
     cleaned = 0;
   const listeners = new Set<() => void>();
@@ -29,8 +30,9 @@ function product(prefix: string, offset = 0) {
     },
   });
   const consumer: Plugin = {
-    manifest: { id: "consumer", requires: [], optional: [source.name], provides: [] },
+    manifest: { id: "consumer", requires: [source.name], provides: [output.name] },
     setup(ctx) {
+      ctx.provide(output, ctx.get<number>(source));
       ctx.effect(() => {
         const listener = () => {};
         listeners.add(listener);
@@ -40,13 +42,7 @@ function product(prefix: string, offset = 0) {
       });
     },
   };
-  return {
-    provider,
-    consumer,
-    source,
-    counts: () => ({ active, cleaned }),
-    subscriptions: () => listeners.size,
-  };
+  return { provider, consumer, output, counts: () => ({ active, cleaned }), subscriptions: () => listeners.size };
 }
 function requests(kernel: ReturnType<typeof createKernel>, output: { name: string; version: string }) {
   const sent: number[] = [],
@@ -74,12 +70,12 @@ function requests(kernel: ReturnType<typeof createKernel>, output: { name: strin
 }
 const grantsOf = (prefix: string) => ({
   provider: { provide: [`${prefix}.source`] },
-  consumer: { read: [`${prefix}.source`] },
+  consumer: { read: [`${prefix}.source`], provide: [`${prefix}.output`] },
 });
 function session(prefix: string, offset: number) {
   const p = product(prefix, offset);
   const kernel = createKernel({ plugins: [p.provider(0), p.consumer], grants: grantsOf(prefix) });
-  const { request, verify } = requests(kernel, p.source);
+  const { request, verify } = requests(kernel, p.output);
   return { p, kernel, request, verify, value: (version: number) => offset + version };
 }
 async function holdRound(s: ReturnType<typeof session>, version: number) {
@@ -123,12 +119,12 @@ async function exercisePair(): Promise<void> {
   const [a, b] = [session("first", 0), session("second", 1000)];
   await Promise.all([a.kernel.start(), b.kernel.start()]);
   await assert.rejects(
-    a.kernel.use<number, number>(b.p.source, (v) => v),
-    /Missing service: second\.source/,
+    a.kernel.use<number, number>(b.p.output, (v) => v),
+    /Missing service: second\.output/,
   );
   await assert.rejects(
-    b.kernel.use<number, number>(a.p.source, (v) => v),
-    /Missing service: first\.source/,
+    b.kernel.use<number, number>(a.p.output, (v) => v),
+    /Missing service: first\.output/,
   );
   for (let version = 1; version <= 25; version++) {
     const [roundA, roundB] = await Promise.all([holdRound(a, version), holdRound(b, version)]);
@@ -145,7 +141,7 @@ async function exercisePair(): Promise<void> {
   await a.kernel.stop();
   assert.deepEqual(a.p.counts(), { active: 0, cleaned: 26 });
   assert.equal(a.p.subscriptions(), 0);
-  assert.equal(await b.kernel.use<number, number>(b.p.source, (v) => v), b.value(25));
+  assert.equal(await b.kernel.use<number, number>(b.p.output, (v) => v), b.value(25));
   assert.deepEqual(b.p.counts(), { active: 1, cleaned: 25 });
   assert.equal(b.p.subscriptions(), 1);
   await b.kernel.stop();
@@ -176,13 +172,13 @@ void test("failed candidate is cleaned while old generation serves", async () =>
     }),
   );
   await entered.promise;
-  assert.equal(await kernel.use<number, number>(p.source, (value) => value), 1);
+  assert.equal(await kernel.use<number, number>(p.output, (value) => value), 1);
   release.resolve();
   assert.equal(subscriptions.size, 1);
   await assert.rejects(next, /broken/);
   assert.equal(subscriptions.size, 0);
   assert.deepEqual(p.counts(), { active: 1, cleaned: 1 });
-  assert.equal(await kernel.use<number, number>(p.source, (value) => value), 1);
+  assert.equal(await kernel.use<number, number>(p.output, (value) => value), 1);
   await kernel.stop();
   assert.deepEqual(p.counts(), { active: 0, cleaned: 2 });
 });
