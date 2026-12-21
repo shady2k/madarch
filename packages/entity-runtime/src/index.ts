@@ -15,8 +15,8 @@ export function defineEntity(
   queries: Readonly<Record<string, EntityQuery>> = {},
 ) {
   const { deletable, ...shape } = structuredClone(schema);
-  const def = validateSchema(shape);
-  const { prefix, kind } = def;
+  const def = validateSchema(shape),
+    prefix = def.prefix;
   const token: ServiceToken<OperationProvider> = { name: `entity.${prefix}`, version: "1.0.0" };
   const create = (o: Options): Plugin => ({
     manifest: { id: `system.entity.${prefix}`, requires: [graph.name], provides: [token.name] },
@@ -31,9 +31,9 @@ export function defineEntity(
         signal: life.signal,
         now: o.now ?? (() => new Date().toISOString()),
       };
-      const operations = Object.freeze(operationsFor(rt, def, queries, deletable).map((op) => Object.freeze(op)));
-      ctx.provide(token, Object.freeze({ owner: prefix, prefix, operations }));
+      const operations = operationsFor(rt, def, queries, deletable).map((op) => Object.freeze(op));
+      ctx.provide(token, Object.freeze({ owner: prefix, prefix, operations: Object.freeze(operations) }));
     },
   });
-  return { token, kind, create };
+  return { token, kind: def.kind, create };
 }

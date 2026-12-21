@@ -63,25 +63,22 @@ export const load = async (rt: Runtime, ctx: OperationContext, filter?: string |
   return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, base === undefined ? pages : 1, query) };
 };
 const unknown = Object.freeze({ outcome: "unknown" as const });
-const conflictOf = (c: unknown) => (c === "version" || c === "relations" ? ({ conflict: c } as const) : {});
-const isUpdate = (g: Parameters<Graph["apply"]>[4]) => g !== undefined && "patch" in g;
-function normalize({ outcome, value, conflict }: ApplyOutcome, guard: Parameters<Graph["apply"]>[4]): ApplyOutcome {
-  if (outcome === "rolled_back") return Object.freeze({ outcome, ...conflictOf(conflict) });
+function receipt({ outcome, conflict, value }: ApplyOutcome, update: boolean): ApplyOutcome {
+  if (outcome === "rolled_back")
+    return Object.freeze({ outcome, ...(["version", "relations"].some((x) => x === conflict) && { conflict }) });
   if (outcome !== "committed") return unknown;
-  if (!isUpdate(guard)) return Object.freeze({ outcome });
+  if (!update) return Object.freeze({ outcome });
   if (!isRecord(value?.entity)) return unknown;
-  return Object.freeze({
-    outcome,
-    value: Object.freeze({ entity: value.entity, ...(value.unchanged === true && { unchanged: true }) }),
-  });
+  const v = { entity: value.entity, ...(value.unchanged === true && { unchanged: true as const }) };
+  return Object.freeze({ outcome, value: Object.freeze(v) });
 }
-export const safeApply = async (backend: Graph, ...args: Parameters<Graph["apply"]>): Promise<ApplyOutcome> => {
+export async function safeApply(g: Graph, ...a: Parameters<Graph["apply"]>): Promise<ApplyOutcome> {
   try {
-    return normalize(await backend.apply(...args), args[4]);
+    return receipt(await g.apply(...a), Boolean(a[4] && "patch" in a[4]));
   } catch {
     return unknown;
   }
-};
+}
 export async function apply(g: Graph, a: Access, req: string, cs: readonly Change[], v: unknown) {
   a.signal.throwIfAborted();
   const { outcome } = await safeApply(g, a.scope, req, cs, a.signal);

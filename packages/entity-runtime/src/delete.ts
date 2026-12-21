@@ -2,7 +2,7 @@ import { safeApply, type Access, type Runtime } from "./graph.ts";
 import { integer, record, string } from "./schema.ts";
 export function parseDelete(raw: unknown) {
   const { id, requestId, expectedVersion, ...extra } = record(raw);
-  const version = integer(expectedVersion, 0, 1, Number.MAX_SAFE_INTEGER);
+  const version = integer(expectedVersion, 0, 1, Number.MAX_SAFE_INTEGER, "expectedVersion");
   if (!version || Object.keys(extra).length) throw new Error("Invalid delete input");
   return { id: string(id), requestId: string(requestId), expectedVersion: version };
 }

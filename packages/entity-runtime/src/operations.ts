@@ -67,25 +67,19 @@ const collection = (s: S.EntitySchema) => ({
   detail: { ...top, operation: `${s.prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
   ...(s.locales && { locales: s.locales }),
 });
-const deleteMetadata = {
-  scope: "workspace" as const,
-  inputSchema: { parse: parseDelete },
-  inputDescription: "Use id and version from get/list; retry unknown with identical input only.",
-  inputExample: { id: "entity-id-from-get", requestId: "delete-1", expectedVersion: 1 },
-};
-export function operationsFor(
-  rt: G.Runtime,
-  s: S.EntitySchema,
-  qs: Readonly<Record<string, EntityQuery>>,
-  deletable?: true,
-) {
+type Queries = Readonly<Record<string, EntityQuery>>;
+export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, deletable?: true) {
   const describe = () => Promise.resolve(S.schemaView(s));
-  const schemaOp = { ...op(rt, s, "schema", "read", describe), description: `Describe ${s.prefix}`, handler: describe };
   const rel = (on: boolean) =>
     op(rt, s, on ? "relation.link" : "relation.unlink", "write", (i, _a, c) => relationOpHandler(rt, s, on)(i, c));
-
+  const removal = {
+    ...op(rt, s, "delete", "write", deleteEntity(rt, s.prefix)),
+    inputSchema: { parse: parseDelete },
+    inputDescription: "Use id and version from get/list; retry unknown with identical input only.",
+    inputExample: { id: "entity-id-from-get", requestId: "delete-1", expectedVersion: 1 },
+  };
   return [
-    schemaOp,
+    { ...op(rt, s, "schema", "read", describe), description: `Describe ${s.prefix}`, handler: describe },
     op(rt, s, "resolve", "read", (i, a) => resolve(rt, s, i, a)),
     op(rt, s, "get", "read", (i, a, c) => get(rt, s, a, c, S.string(i["id"]))),
     { ...full(rt, s, "list", (i, sn) => list(sn, s, i)), collection: collection(s) },
@@ -93,7 +87,7 @@ export function operationsFor(
     op(rt, s, "create", "write", writeHandler(rt, s, false)),
     op(rt, s, "upsert", "write", writeHandler(rt, s, true)),
     op(rt, s, "update", "write", (i, a, c) => update(rt, s, i, a, c)),
-    ...(deletable ? [{ ...op(rt, s, "delete", "write", deleteEntity(rt, s.prefix)), ...deleteMetadata }] : []),
+    ...(deletable ? [removal] : []),
     rel(true),
     rel(false),
     ...Object.entries(qs).map(([n, q]) => full(rt, s, n, (i, sn) => q(sn, S.string(i["id"])))),
