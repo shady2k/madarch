@@ -86,6 +86,13 @@ function fixture(rule: AutomationRule, entered: () => void) {
   });
 }
 
+async function startRun(kernel: ReturnType<typeof createKernel>, rule: AutomationRule): Promise<AutomationRun> {
+  const receipt = await kernel.use(operations, (ops) =>
+    ops.invoke("automation.run.start", { id: rule.ruleId, revision: rule.revision }),
+  );
+  return (receipt as { value: AutomationRun }).value;
+}
+
 void test(
   "PostgreSQL queue dispatches a persisted automation run and records cancellation",
   { timeout: 15000 },
@@ -109,13 +116,7 @@ void test(
     try {
       await kernel.start();
       await kernel.use(automationStore, (store) => store.saveRule(rule, null, signal));
-      const { value: run } = await kernel.use(
-        operations,
-        async (ops) =>
-          (await ops.invoke("automation.run.start", { id: rule.ruleId, revision: rule.revision })) as {
-            value: AutomationRun;
-          },
-      );
+      const run = await startRun(kernel, rule);
       assert.equal(run.status, "queued");
       await started.promise;
       await kernel.use(automationRuntime, async (runtime) => {
