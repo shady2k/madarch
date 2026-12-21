@@ -2,6 +2,8 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createWebFixture, sample } from "./web-fixture.ts";
 import type { UiContribution } from "../packages/contracts/ui/src/index.ts";
+import { describe as describeOperations } from "../plugins/interface/web/src/operations-client.ts";
+import { spyOn } from "bun:test";
 
 const port = 17826;
 const origin = `http://127.0.0.1:${String(port)}`;
@@ -42,6 +44,8 @@ void test("makes collection metadata available from a newly configured provider 
     collection: sample.operations[0]?.collection,
   });
   assert.equal((await request("/api/operations/describe?name=sample.hidden")).status, 404);
+  assert.equal((await request("/api/operations/describe?name=sample.missing")).status, 404);
+  assert.equal((await request("/api/operations/describe")).status, 404);
   assert.equal((await post("sample.hidden")).status, 404);
   const detail = sample.operations.find(({ name }) => name === "sample.show");
   assert.ok(detail);
@@ -57,6 +61,31 @@ void test("makes collection metadata available from a newly configured provider 
       },
     ),
   });
+});
+
+void test("loads all available operation descriptors in one request", async () => {
+  const names = ["sample.list", "sample.show"];
+  const expected: unknown[] = [];
+  for (const name of names) {
+    const response = await request(`/api/operations/describe?name=${name}`);
+    assert.equal(response.status, 200);
+    expected.push(await response.json());
+  }
+
+  const realFetch = globalThis.fetch;
+  const fetchFromFixture = (...[path, init]: Parameters<typeof fetch>) => {
+    assert.ok(typeof path === "string");
+    return realFetch(new URL(path, origin), init);
+  };
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(fetchFromFixture, { preconnect: realFetch.preconnect }),
+  );
+  try {
+    assert.deepEqual(await describeOperations(), expected);
+    assert.equal(fetchSpy.mock.calls.length, 1);
+  } finally {
+    fetchSpy.mockRestore();
+  }
 });
 
 void test("serves separately configured canonical slots and omits the disabled renderer", async () => {

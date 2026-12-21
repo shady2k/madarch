@@ -115,6 +115,10 @@ function readStatic(url: URL, host: WebHost, ops: Operations, files: ReadonlyMap
     case "/api/plugins":
       return json(publicPlugins(host));
     case "/api/operations":
+      if (url.searchParams.get("include") === "descriptors") {
+        const descriptors = ops.list().map((name) => ops.describe(name));
+        return json(descriptors.filter((descriptor) => descriptor !== undefined));
+      }
       return json(ops.list());
     case "/api/operations/describe":
       return describe(url, ops);
