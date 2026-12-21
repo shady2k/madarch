@@ -3,6 +3,5 @@
   "diagram": "Diagram",
   "sequence": "Sequence",
   "close": "Close",
-  "open-target": "Open linked object",
-  "mermaid": "Mermaid"
+  "open-target": "Open linked object"
 }

@@ -30,6 +30,7 @@ export interface EntitySchema {
   readonly key: readonly string[];
   readonly legacyKey?: readonly string[];
   readonly keyEdge?: KeyEdge;
+  readonly pathProjection?: { readonly path: string; readonly measures?: readonly string[] };
   readonly relations: RelationRules;
   readonly template?: { readonly format: "markdown"; readonly source: string };
 }
@@ -128,15 +129,16 @@ function checkRelations(r: RelationRules): void {
   if (!okStrs(r.out) || !okStrs(r.in) || !okStrs(r.keyOnly ?? [])) throw new Error("Invalid relations");
   checkEndpoints(r.endpoints);
 }
-function checkLegacyKey(s: EntitySchema): void {
-  const lk = s.legacyKey;
-  if (lk !== undefined && (!lk.length || new Set(lk).size !== lk.length || s.keyEdge))
+function checkKeyFields(s: EntitySchema): void {
+  const { legacyKey: lk, keyEdge, pathProjection, fields } = s;
+  if (lk !== undefined && (!lk.length || new Set(lk).size !== lk.length || keyEdge))
     throw new Error("Invalid legacyKey");
+  if (pathProjection && fields[string(pathProjection.path)]?.type !== "path") throw new Error("Invalid path field");
 }
 export function validateSchema(s: EntitySchema): EntitySchema {
   if (!/^[a-z][a-z0-9-]*$/.test(s.prefix) || !s.key.length || new Set(s.key).size !== s.key.length)
     throw new Error("Invalid entity");
-  checkLegacyKey(s);
+  checkKeyFields(s);
   for (const f of [...s.key, ...(s.legacyKey ?? []), s.titleField])
     if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
   for (const [n, f] of Object.entries(s.fields)) checkField(n, f);

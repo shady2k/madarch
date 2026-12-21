@@ -17,6 +17,7 @@ const label = {
   lineStart: () => t("lineStart"),
   lineEnd: () => t("lineEnd"),
   commitSha: () => t("commitSha"),
+  verifiedAt: () => t("verifiedAt"),
   digest: () => t("digest"),
   note: () => t("note"),
 };
@@ -78,6 +79,7 @@ export function StatementDetails(props: StatementProps): ReactElement {
       <p className="text-body">{row.text}</p>
       <List items={[...statusItems(row), ...metaItems(row)]} />
       <h3 className="text-section">{t("grounds")}</h3>
+      <p className="text-muted">{t("recorded-check")}</p>
       {detail ? (
         <Grounds {...props} row={detail} />
       ) : (
@@ -138,7 +140,7 @@ function SourceButton({
 
 function coordinates(source: OpenSource) {
   const evidence = source.evidence;
-  const fields = ["path", "lineStart", "lineEnd", "commitSha", "digest"] as const;
+  const fields = ["path", "lineStart", "lineEnd", "commitSha", "digest", "verifiedAt"] as const;
   return [...fields.map((id) => ({ id, value: evidence?.[id] })), { id: "note" as const, value: source.note }]
     .filter(({ value }) => typeof value === "number" || str(value))
     .map(({ id, value }) => ({ id, label: label[id](), value: String(value) }));

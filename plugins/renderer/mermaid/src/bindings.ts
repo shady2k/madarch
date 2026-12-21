@@ -5,6 +5,7 @@ import { safeHref } from "./text.ts";
 
 function bind(element: Element, binding: Pick<GraphNodeData, "id" | "href" | "title">): void {
   element.setAttribute("data-diagram-id", binding.id);
+  if (element.matches('[data-et="participant"], .messageText')) element.setAttribute("tabindex", "0");
   const href = safeHref(binding.href);
   if (href) element.setAttribute("data-diagram-href", href);
   if (binding.title !== undefined) element.setAttribute("data-diagram-title", binding.title);
@@ -45,8 +46,7 @@ function bindSequence(root: Element, sequence: NonNullable<RenderInput["sequence
     const label = labels.length === arrows.length ? labels[index] : undefined;
     if (label) {
       bind(label, step);
-      label.setAttribute("tabindex", "0");
-      label.setAttribute("role", "button");
+      label.setAttribute("data-et", "message");
     }
   });
 }

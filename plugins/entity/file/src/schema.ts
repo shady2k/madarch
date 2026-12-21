@@ -61,6 +61,7 @@ export const schema = {
     },
   },
   key: ["path"],
+  pathProjection: { path: "path", measures: ["lines", "bytes"] },
   keyEdge: {
     role: "code.file-repository",
     relationType: "code.file-repository",

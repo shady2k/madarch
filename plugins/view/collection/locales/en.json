@@ -13,6 +13,7 @@
   "loading": "Loading…",
   "loading-form": "Loading form…",
   "no": "No",
+  "path-groups-incomplete": "Some repository groups could not be loaded.",
   "priority": "Priority",
   "save": "Save",
   "saving": "Saving…",

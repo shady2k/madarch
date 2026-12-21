@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { usePathGroups } from "./path-group-state.ts";
+import { useState, type ReactElement } from "react";
 import { enumLabel } from "@madarch/contract-i18n";
 import { hashHref, text, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -70,7 +71,7 @@ function TreeFolder({ folder, ...p }: FolderProps): ReactElement {
   return (
     <div className="flex flex-col gap-2">
       {[...folder.folders.values()].map((child) => (
-        <Disclosure key={child.name} label={t("folder-count", { name: child.name, size: child.count })}>
+        <Disclosure key={child.name} label={t("folder-count", { name: child.label, size: child.count })}>
           <TreeFolder {...p} folder={child} />
         </Disclosure>
       ))}
@@ -131,7 +132,7 @@ function FolderTiles({
               open(child.name);
             }}
           >
-            {t("folder-count", { name: child.name, size: child.count })}
+            {t("folder-count", { name: child.label, size: child.count })}
           </Button>
         </div>
       ))}
@@ -148,11 +149,22 @@ function FolderTiles({
 }
 
 function Paths(p: Props): ReactElement {
-  const tree = useMemo(() => buildTree(p.rows, p.projection.measure), [p.rows, p.projection.measure]);
-  return p.projection.view === "tree" ? (
-    <TreeFolder {...p} folder={tree} />
-  ) : (
-    <Treemap key={p.projection.measure} {...p} folder={tree} />
+  const {
+    measure,
+    caps: { path, keyEdge },
+  } = p.projection;
+  const result = usePathGroups(p.context, keyEdge);
+  if (result === null) return <p role="status">{t("loading")}</p>;
+  const tree = buildTree(p.rows, path ?? "", measure, result?.groups);
+  return (
+    <>
+      {result?.incomplete ? <p role="status">{t("path-groups-incomplete")}</p> : null}
+      {p.projection.view === "tree" ? (
+        <TreeFolder {...p} folder={tree} />
+      ) : (
+        <Treemap key={measure} {...p} folder={tree} />
+      )}
+    </>
   );
 }
 

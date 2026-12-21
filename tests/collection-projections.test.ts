@@ -14,9 +14,11 @@ void test("an unfamiliar schema selects every supported projection by field capa
   const caps = projectionCapabilities("unfamiliar", {
     fieldRules: {
       lane: { type: "text", values: ["open", "closed"] },
-      path: { type: "path" },
+      location: { type: "path" },
+      size: { type: "bigint" },
       bytes: { type: "bigint" },
     },
+    pathProjection: { path: "location", measures: ["size"] },
     listRelationFilter: { target: "relatedTo", alias: "belongsTo" },
   });
   assert.deepEqual(viewOptions(caps), ["list", "board", "tree", "treemap"]);
@@ -26,7 +28,7 @@ void test("an unfamiliar schema selects every supported projection by field capa
   );
   assert.deepEqual(
     caps.measures.map(({ name }) => name),
-    ["bytes"],
+    ["size"],
   );
   assert.deepEqual(relationInput(caps.relationKey, " parent "), { belongsTo: "parent" });
   assert.deepEqual(viewOptions(projectionCapabilities("task", {})), ["list"]);
@@ -57,7 +59,7 @@ void test("each page receives the relation filter and all 1012 records enter the
     relationInput("partOf", "milestone"),
     true,
   );
-  const tree = buildTree(rows, "bytes");
+  const tree = buildTree(rows, "path", "bytes");
   const src = tree.folders.get("src");
   assert.deepEqual(offsets, [0, 500, 1000]);
   assert.equal(tree.count, 1012);
@@ -95,4 +97,22 @@ void test("structured participants and steps retain link and panel details", () 
   assert.equal(sequence.steps[0]?.targetRef, "demo.read");
   assert.equal(sequence.steps[0].href, undefined);
   assert.equal(sequence.steps[1]?.note, "Result");
+});
+
+void test("tree needs only a path and separates owners with identical names and paths", () => {
+  const caps = projectionCapabilities("entry", {
+    fieldRules: { location: { type: "path" } },
+    keyEdge: { relationType: "entry-owner", target: "owner", side: "from" },
+    pathProjection: { path: "location" },
+  });
+  assert.deepEqual(viewOptions(caps), ["list", "tree"]);
+  assert.ok(caps.path && caps.keyEdge);
+  const rows = ["one", "two"].map((id) => ({ id, location: "src/index" }));
+  const groups = new Map(rows.map(({ id }) => [id, { id, label: "Shared title" }]));
+  const orphan = { id: "orphan", location: "src/index" };
+  const tree = buildTree([...rows, orphan], caps.path, "", groups);
+  assert.deepEqual([...tree.folders.keys()], ["one", "two"]);
+  assert.deepEqual(tree.folders.get("one")?.folders.get("src")?.rows, [rows[0]]);
+  assert.deepEqual(tree.folders.get("two")?.folders.get("src")?.rows, [rows[1]]);
+  assert.deepEqual(tree.rows, [orphan]);
 });

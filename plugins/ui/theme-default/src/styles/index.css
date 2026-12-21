@@ -4533,3 +4533,12 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   fill: var(--surface-card) !important;
   stroke: var(--text-secondary) !important;
 }
+
+.diagram-mermaid-browser [data-et][data-diagram-id] {
+  cursor: pointer;
+}
+
+.diagram-mermaid-browser [data-et][data-diagram-id]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

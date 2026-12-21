@@ -1,1 +1,5 @@
-{ "gap": "Evidence gap" }
+{
+  "gap": "No evidence",
+  "proposed": "Proposed",
+  "stale": "Stale"
+}
