@@ -98,7 +98,7 @@ function hashNonThemeParts(hasher: Hasher, mod: Exclude<UiModule, { readonly slo
   hasher.update(`\0e:${mod.entry ? nativeEntryPath(mod.entry) : ""}`);
 }
 
-export function moduleFingerprint(item: IdentifiedUiModule, hash = "", generation = 0): string {
+function moduleFingerprint(item: IdentifiedUiModule, hash = "", generation = 0): string {
   const { module: mod } = item;
   const hasher = new Bun.CryptoHasher("sha256");
   hasher.update(`${item.key}\0${mod.slot}\0${uiModuleId(mod)}\0${mod.version}\0c:${hash}\0g:${String(generation)}\0`);

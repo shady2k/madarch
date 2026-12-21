@@ -1,9 +1,9 @@
 import type { UiContribution, UiModule } from "@madarch/contract-ui";
-import { bundle, bundleStyleSource, createBundleStore, styleSources, type BundleStore } from "./build-prebuilt.ts";
+import { bundle, createBundleStore, styleSources, type BundleStore } from "./build-prebuilt.ts";
 import * as pre from "./prebuilt-assets.ts";
 import { createThemeCssProvider, readThemeAsset } from "./theme-assets.ts";
 import { createUiEventHub } from "./workspace-loader.ts";
-export { bundle, bundleStyleSource };
+export { bundle };
 export type PrebuiltUiAssets = pre.PrebuiltUiAssets;
 
 type ModuleSource = () => readonly (pre.UiSlotValue | UiModule | readonly UiModule[] | undefined)[];
