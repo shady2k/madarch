@@ -23,11 +23,7 @@ export function selectProducers(ps: readonly AnyProducer[], req?: readonly strin
   const [w, a] = [new Set(req), new Set(ord.map((p) => p.id))];
   return { selected: ord.filter((p) => w.has(p.id)), skipped: [...w].filter((id) => !a.has(id)).sort() };
 }
-export function buildPlan(
-  ps: readonly AnyProducer[],
-  active: ReadonlySet<string>,
-  ids?: readonly string[],
-): F.FillPlan {
+export function buildPlan(ps: readonly AnyProducer[], active: ReadonlySet<string>, ids?: readonly string[]) {
   const { selected, skipped } = selectProducers(ps, ids);
   const steps = Object.freeze(selected.map((p, order) => Object.freeze({ ...describeProducer(p, active), order })));
   const uniq = (fn: (s: F.FillPlanStep) => readonly string[]) => Object.freeze([...new Set(steps.flatMap(fn))].sort());
@@ -98,12 +94,14 @@ export function buildRunReport(
   finishedAt: string,
   producers: readonly F.FillProducerReport[],
   problems: readonly F.FillProblem[],
+  usage?: F.FillRunReport["usage"],
 ): F.FillRunReport {
   const outcome = resolveFillOutcome(acc.unknown, acc.nodes + acc.edges, acc.cancelled);
   const skippedKinds = Object.freeze([...new Set(producers.flatMap((r) => r.skippedKinds))].sort());
   const meta = { runId, status, commitSha: acc.sha, outcome, nodesWritten: acc.nodes, edgesWritten: acc.edges };
   return Object.freeze({
     ...meta,
+    ...(usage ? { usage } : {}),
     startedAt,
     finishedAt,
     skippedKinds,
@@ -156,9 +154,16 @@ export const recordWriteOutcome = (t: WriteTracker, outcome: F.FillOutcome, chan
   t.stopped = true;
   return false;
 };
-
 export function failProducerResult(p: AnyProducer, req: string, msg: string, cancelled: boolean): ExecResult {
   const t = makeTracker(p, req, cancelled && msg === "Cancelled" ? [] : [{ producerId: p.id, message: msg }]);
   t.cancelled = cancelled;
   return buildProducerReport(p, { ...t, commitSha: "", error: msg });
+}
+const addTokens = (a: number | null, b: number | null) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
+export function addUsage(a: F.FillRunReport["usage"], b: NonNullable<F.FillRunReport["usage"]>) {
+  if (!a) return b;
+  const totalTokens = addTokens(a.totalTokens, b.totalTokens);
+  const status =
+    totalTokens === null ? "unknown" : a.status === "complete" && b.status === "complete" ? "complete" : "partial";
+  return { totalTokens, status } as const;
 }

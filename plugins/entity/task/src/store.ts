@@ -23,7 +23,7 @@ export interface EntityBase {
 export type RelationEdge = Edge & {
   readonly relationType: RelationType;
   readonly note?: string;
-  readonly version: number;
+  readonly version?: number;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly updatedBy: string;
@@ -50,11 +50,15 @@ interface MutableSnapshot<T extends EntityBase> {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function shouldReplace(current: { readonly version: number } | undefined, next: { readonly version: number }): boolean {
-  return !current || next.version >= current.version;
+function shouldReplace(
+  current: { readonly version?: number } | undefined,
+  next: { readonly version?: number },
+): boolean {
+  return !current || (next.version ?? 0) >= (current.version ?? 0);
 }
 function isRelationEdge(val: Record<string, unknown>): val is Record<string, unknown> & RelationEdge {
   const relationType = val["relationType"];
+  const version = val["version"];
   return (
     typeof val["id"] === "string" &&
     typeof relationType === "string" &&
@@ -62,7 +66,7 @@ function isRelationEdge(val: Record<string, unknown>): val is Record<string, unk
     typeof val["fromId"] === "string" &&
     typeof val["toId"] === "string" &&
     typeof val["active"] === "boolean" &&
-    typeof val["version"] === "number"
+    (version === undefined || typeof version === "number")
   );
 }
 function foldNode<T extends EntityBase>(state: MutableSnapshot<T>, val: Record<string, unknown>, kind: string): void {

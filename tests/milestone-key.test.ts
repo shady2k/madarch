@@ -89,9 +89,15 @@ async function verifyRenameAndUpsert(env: MsEnv, id: string, ruleId: string): Pr
   );
   assert.deepEqual(relPairs(await env.call<MsView>("milestone.get", { id })), [["partOf", ruleId]]);
   await env.call("milestone.upsert", { requestId: "m-3", identifier: "MS-STAGE-2", name: "Stage 2 (EN)" });
-  const list = await env.call<{ total: number; items: { id: string; name: string }[] }>("milestone.list", {});
+  const list = await env.call<{ total: number; items: { id: string; identifier: string; name: string }[] }>(
+    "milestone.list",
+    {},
+  );
   assert.equal(list.total, 1);
-  assert.deepEqual([list.items[0]?.id, list.items[0]?.name], [id, "Stage 2 (EN)"]);
+  assert.deepEqual(
+    [list.items[0]?.id, list.items[0]?.identifier, list.items[0]?.name],
+    [id, "MS-STAGE-2", "Stage 2 (EN)"],
+  );
 }
 
 async function verifyBoundLegacy(env: MsEnv, legacyId: string, ruleId: string): Promise<void> {
@@ -106,9 +112,15 @@ async function verifyBoundLegacy(env: MsEnv, legacyId: string, ruleId: string): 
   await assert.rejects(() =>
     env.call("milestone.create", { requestId: "dup", identifier: "MS-STAGE-2", name: "Duplicate" }),
   );
-  const list = await env.call<{ total: number; items: { id: string; name: string }[] }>("milestone.list", {});
+  const list = await env.call<{ total: number; items: { id: string; identifier: string; name: string }[] }>(
+    "milestone.list",
+    {},
+  );
   assert.equal(list.total, 1);
-  assert.deepEqual([list.items[0]?.id, list.items[0]?.name], [legacyId, "Stage 2 (EN)"]);
+  assert.deepEqual(
+    [list.items[0]?.id, list.items[0]?.identifier, list.items[0]?.name],
+    [legacyId, "MS-STAGE-2", "Stage 2 (EN)"],
+  );
   assert.deepEqual(relPairs(await env.call<MsView>("milestone.get", { id: legacyId })), [["partOf", ruleId]]);
 }
 

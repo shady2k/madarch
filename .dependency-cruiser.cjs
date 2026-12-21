@@ -15,6 +15,8 @@ const to = (n, d, t) => err(n, { path: `^${d}/` }, { path: `^${t}`, dependencyTy
 const [OP, AI, GR, RN, UI, NC] = [C("operations"), C("ai"), C("graph"), C("renderer"), C("(ui|i18n)"), C("network")];
 const noDep = (n, allow, dep) =>
   err(n, { path: "^(packages|plugins|apps)/", pathNot: allow }, { path: `${NM}${dep}($|/)` });
+const appBuiltin = (n, owner, bi) =>
+  err(n, { path: APP, pathNot: `${APP}src/${owner}\\.ts$` }, { path: `^(?:node:)?${bi}$` });
 const platOps = (n, bi) =>
   pb(`plugin-${n}-boundary`, `plugins/platform/${n}`, `${API}|${OP}${bi ? `|(?:node:)?${bi}$` : ""}`);
 const netRule = (n, p, bi) => pb(`plugin-${n}-boundary`, `plugins/${p}`, `${API}|${NC}|${OP}|(?:node:)?${bi}$`);
@@ -23,7 +25,9 @@ const DAGS =
     .split(",")
     .map((r) => r.split(":"));
 const CONTRACTS = [
-  ..."storage,queue,graph,operations,operation-receipt,renderer,ai,network,source".split(",").map((n) => [n]),
+  ..."storage,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source"
+    .split(",")
+    .map((n) => [n]),
   ["ui", OP],
   ["fill", C("source")],
   ["i18n", UI],
@@ -38,13 +42,13 @@ const APP_OK = [
   own("apps/madarch"),
   "packages/kernel/src/bootstrap\\.ts$",
   API,
-  C("(renderer|ai|source|fill|operation-receipt)"),
-  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai|operation-receipts)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network)|ai/acp|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources|catalog|glossary|settings)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
+  C("(renderer|ai|source|fill|operation-receipt|automation|operations)"),
+  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai|operation-receipts|automation)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network|automation-operations|automation)|queue/pg-boss|ai/acp|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|automations|logs|sources|catalog|glossary|settings)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
 const PLUGINS = [
   `plugin-postgres-boundary|plugins/storage/postgres|${API}|${C("storage")}|${NM}pg($|/)`,
-  `plugin-graph-storage-boundary|plugins/storage/graph|${API}|${C("(storage|graph)")}`,
+  `plugin-graph-storage-boundary|plugins/storage/graph|${API}|${C("(storage|graph|queue)")}`,
   `plugin-graph-memory-boundary|plugins/storage/graph-memory|${API}|${GR}`,
   `plugin-ai-storage-boundary|plugins/storage/ai|${API}|${C("(storage|ai)")}`,
   `plugin-operation-receipts-boundary|plugins/storage/operation-receipts|${API}|${C("(storage|operation-receipt)")}`,
@@ -55,8 +59,10 @@ const PLUGINS = [
   `plugin-translation-boundary|plugins/platform/translation|${API}|${AI}`,
   `plugin-operations-boundary|plugins/platform/operations|${API}|${OP}|${C("operation-receipt")}|${P("operation-spec")}|${P("operation-scope")}`,
   `plugin-pg-boss-boundary|plugins/queue/pg-boss|${API}|${C("(queue|storage)")}|${NM}pg-boss($|/)`,
+  `automation-operations-boundary|plugins/platform/automation-operations|${API}|${OP}|${C("automation")}|${NM}cron-parser($|/)`,
+  `automation-runtime-boundary|plugins/platform/automation|${API}|${C("(automation|queue|operations)")}|${NM}cron-parser($|/)`,
+  `automation-storage-boundary|plugins/storage/automation|${API}|${C("(automation|storage)")}`,
   `plugin-events-boundary|plugins/platform/events|${API}|${C("queue")}`,
-  `plugin-automation-boundary|plugins/platform/automation|${API}|${C("(queue|operations)")}|${NM}cron-parser($|/)`,
   `plugin-i18n-boundary|plugins/platform/i18n|${API}|${UI}|${NM}i18next($|/)`,
   `plugin-source-git-boundary|plugins/source/git|${API}|${C("source")}|(?:node:)?(child_process|crypto|path)$`,
   `plugin-source-worktree-boundary|plugins/source/worktree|${API}|${C("source")}|(?:node:)?(fs|crypto|path)$`,
@@ -150,12 +156,8 @@ module.exports = {
       `^(${own("plugins/$1")}|${UI}|${NM}react($|/))`,
     ),
     ...UI_OWN.map(([n, d]) => pb(`ui-${n}-boundary`, `plugins/ui/${n}`, `${UI}|${NM}(react|${d})($|/)`)),
-    err("app-fs-telemetry-only", { path: APP, pathNot: `${APP}src/telemetry\\.ts$` }, { path: "^(?:node:)?fs$" }),
-    err(
-      "app-child-process-start-flow-only",
-      { path: APP, pathNot: `${APP}src/start-flow\\.ts$` },
-      { path: "^(?:node:)?child_process$" },
-    ),
+    appBuiltin("app-fs-telemetry-only", "telemetry", "fs"),
+    appBuiltin("app-child-process-start-flow-only", "start-flow", "child_process"),
     b("apps-madarch-boundary", APP, `^(${APP_OK})`),
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     noDep(
@@ -163,11 +165,7 @@ module.exports = {
       "^plugins/ai/acp/",
       "(openai|@anthropic-ai/sdk|@google/genai|@agentclientprotocol/sdk|@modelcontextprotocol/sdk|@modelcontextprotocol/server)",
     ),
-    err(
-      "no-storage-deps-other",
-      { path: "^(packages|plugins|apps)/" },
-      { path: `${NM}(postgres|better-sqlite3|sqlite|typegraph|@nicia-ai/typegraph)($|/)` },
-    ),
+    noDep("no-storage-deps-other", "(?!)", "(postgres|better-sqlite3|sqlite|typegraph|@nicia-ai/typegraph)"),
     err("no-storage-deps-drizzle", { path: "^(packages|plugins|apps)/" }, { path: `${NM}drizzle-orm($|/)` }),
   ],
   options: {

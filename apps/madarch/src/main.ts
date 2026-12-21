@@ -64,7 +64,7 @@ async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void
 function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
-  const { g, start, ops, allowRegistration } = buildRuntimeWiring(host, graphMode, serve);
+  const { g, start, ops, opProvides } = buildRuntimeWiring(host, graphMode, serve);
   const extra = optionalWiring(host, pgUrl, process.env);
   const plugins = [
     ...extra.plugins,
@@ -90,7 +90,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
       ...rendererGrants,
       operations: {
         read: [...g.opReads, ...start.opReads],
-        provide: allowRegistration ? ["operations", "operations.registry"] : ["operations"],
+        provide: opProvides,
       },
       mcp: { read: ["operations"], provide: [mcp.name] },
       cli: { read: ["operations"], provide: [cli.name] },
