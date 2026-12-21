@@ -115,11 +115,7 @@ function readStatic(url: URL, host: WebHost, ops: Operations, files: ReadonlyMap
     case "/api/plugins":
       return json(publicPlugins(host));
     case "/api/operations":
-      if (url.searchParams.get("include") === "descriptors") {
-        const descriptors = ops.list().map((name) => ops.describe(name));
-        return json(descriptors.filter((descriptor) => descriptor !== undefined));
-      }
-      return json(ops.list());
+      return url.searchParams.get("include") === "descriptors" ? describeAll(ops) : json(ops.list());
     case "/api/operations/describe":
       return describe(url, ops);
     default: {
@@ -127,6 +123,12 @@ function readStatic(url: URL, host: WebHost, ops: Operations, files: ReadonlyMap
       return file ? new Response(file, { headers }) : error("Not found", 404);
     }
   }
+}
+
+function describeAll(ops: Operations): Response {
+  if (ops.describeAll) return json(ops.describeAll());
+  const descriptors = ops.list().map((name) => ops.describe(name));
+  return json(descriptors.filter((descriptor) => descriptor !== undefined));
 }
 
 function describe(url: URL, ops: Operations): Response {

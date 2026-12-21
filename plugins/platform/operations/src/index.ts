@@ -109,6 +109,7 @@ function discover(opt: OperationsOptions, state: A.GenerationState, names: Itera
 function makeApi(options: OperationsOptions, state: A.GenerationState): O.Operations {
   return Object.freeze({
     list: () => discover(options, state, state.table.keys()).map((e) => e.name),
+    describeAll: () => discover(options, state, state.table.keys()),
     describe: (name: string) => discover(options, state, [name])[0],
     invoke: (name: string, input: unknown, signal?: AbortSignal) => execute(options, state, name, input, signal),
   });
@@ -134,7 +135,6 @@ function scopedApi(options: OperationsOptions, state: A.GenerationState): O.Scop
   };
   return Object.freeze({ invoke });
 }
-
 export function createOperations(options: OperationsOptions): Plugin {
   const bindings = R.validateBindings(options.providers ?? []);
   const requires = bindings.map((b) => b.token.name);

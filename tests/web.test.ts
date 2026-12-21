@@ -7,7 +7,10 @@ import { spyOn } from "bun:test";
 
 const port = 17826;
 const origin = `http://127.0.0.1:${String(port)}`;
-const { start, stop, enableCollection } = createWebFixture(port, false);
+let availabilityReads = 0;
+const { start, stop, enableCollection } = createWebFixture(port, false, undefined, () => {
+  availabilityReads += 1;
+});
 before(start);
 after(stop);
 
@@ -64,6 +67,7 @@ void test("makes collection metadata available from a newly configured provider 
 });
 
 void test("loads all available operation descriptors in one request", async () => {
+  await enableCollection();
   const names = ["sample.list", "sample.show"];
   const expected: unknown[] = [];
   for (const name of names) {
@@ -81,8 +85,10 @@ void test("loads all available operation descriptors in one request", async () =
     Object.assign(fetchFromFixture, { preconnect: realFetch.preconnect }),
   );
   try {
+    const readsBefore = availabilityReads;
     assert.deepEqual(await describeOperations(), expected);
     assert.equal(fetchSpy.mock.calls.length, 1);
+    assert.equal(availabilityReads - readsBefore, 1);
   } finally {
     fetchSpy.mockRestore();
   }
