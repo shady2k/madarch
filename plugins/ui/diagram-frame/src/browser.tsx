@@ -1,11 +1,18 @@
 import { useState, type ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import { cn, type UiButtonProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 interface DiagramProps {
   readonly title: string;
   readonly format: string;
   readonly source: string;
+}
+
+type ZoomMode = "actual" | "fit";
+
+interface ZoomState {
+  readonly mode: ZoomMode;
+  readonly step: number;
 }
 
 const ZOOM = [
@@ -26,35 +33,69 @@ const ZOOM = [
   [400, "[zoom:4]"],
 ] as const;
 const NORMAL = 7;
+const INITIAL: ZoomState = { mode: "actual", step: NORMAL };
+
+function stepButtons(state: ZoomState) {
+  const base = state.mode === "fit" ? NORMAL : state.step;
+  const isActualNormal = state.mode === "actual" && state.step === NORMAL;
+  const isFit = state.mode === "fit";
+  return [
+    {
+      label: t("zoom-out"),
+      text: "−",
+      next: { mode: "actual" as const, step: Math.max(0, base - 1) },
+      disabled: state.mode === "actual" && state.step === 0,
+      pressed: undefined,
+    },
+    {
+      label: t("zoom-in"),
+      text: "+",
+      next: { mode: "actual" as const, step: Math.min(ZOOM.length - 1, base + 1) },
+      disabled: state.mode === "actual" && state.step === ZOOM.length - 1,
+      pressed: undefined,
+    },
+    {
+      label: t("actual-size"),
+      text: t("actual-size"),
+      next: INITIAL,
+      disabled: false,
+      pressed: isActualNormal,
+    },
+    {
+      label: t("fit"),
+      text: t("fit"),
+      next: { mode: "fit" as const, step: NORMAL },
+      disabled: false,
+      pressed: isFit,
+    },
+  ];
+}
 
 function ZoomToolbar({
   context,
-  step,
-  setStep,
+  state,
+  setState,
 }: {
   readonly context: UiComponentContext;
-  readonly step: number;
-  readonly setStep: (step: number) => void;
+  readonly state: ZoomState;
+  readonly setState: (state: ZoomState) => void;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
-  const [percent] = ZOOM[step] ?? ZOOM[NORMAL];
-  const buttons = [
-    { label: t("zoom-out"), text: "−", next: step - 1, disabled: step === 0 },
-    { label: t("zoom-in"), text: "+", next: step + 1, disabled: step === ZOOM.length - 1 },
-    { label: t("actual-size"), text: t("actual-size"), next: NORMAL, disabled: false },
-  ];
+  const [percent] = ZOOM[state.step] ?? ZOOM[NORMAL];
+  const readout = state.mode === "fit" ? t("fit") : `${String(percent)}%`;
   return (
     <div className="dg-zoom-bar flex items-center gap-1">
-      <output className="tabular-nums">{percent}%</output>
-      {buttons.map(({ label, text, next, disabled }) => (
+      <output className="tabular-nums">{readout}</output>
+      {stepButtons(state).map(({ label, text, next, disabled, pressed }) => (
         <Button
           key={label}
-          variant="ghost"
+          variant={pressed ? "outline" : "ghost"}
           size="sm"
           aria-label={label}
+          {...(pressed !== undefined ? { "aria-pressed": pressed } : {})}
           disabled={disabled}
           onClick={() => {
-            setStep(next);
+            setState(next);
           }}
         >
           {text}
@@ -66,13 +107,17 @@ function ZoomToolbar({
 
 function ZoomPane({ context, format, source }: DiagramProps & { readonly context: UiComponentContext }): ReactElement {
   const ReadingContent = context.component("ui.reading-content");
-  const [step, setStep] = useState(NORMAL);
-  const [, className] = ZOOM[step] ?? ZOOM[NORMAL];
+  const [state, setState] = useState<ZoomState>(INITIAL);
+  const [, zoomClass] = ZOOM[state.step] ?? ZOOM[NORMAL];
+  const contentClass =
+    state.mode === "fit"
+      ? "w-full! [--diagram-svg-max-width:100%]"
+      : cn(zoomClass, "w-max! min-w-full [--diagram-svg-max-width:none]");
   return (
     <div className="min-w-0">
-      <ZoomToolbar context={context} step={step} setStep={setStep} />
-      <div className="dg-zoom-box max-h-[72vh] overflow-auto">
-        <div className={className}>
+      <ZoomToolbar context={context} state={state} setState={setState} />
+      <div className="dg-zoom-box max-h-[72vh] overflow-auto" data-diagram-mode={state.mode}>
+        <div className={contentClass}>
           <ReadingContent format={format} source={source} />
         </div>
       </div>
