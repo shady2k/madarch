@@ -414,7 +414,7 @@
     font-size: var(--fs-meta);
   }
 
-  .shell-actions a[href="#runs"] {
+  .shell-actions a[href="#automations"] {
     inline-size: 28px;
     padding-inline: 0;
     justify-content: center;

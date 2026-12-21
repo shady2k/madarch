@@ -34,6 +34,8 @@ const hostFor = (ws: string, actor = "pg-auto-actor") =>
       revision: "1",
       permissions: [
         "ai.use",
+        "automation.read",
+        "automation.write",
         "fill.read",
         "fill.write",
         "graph.read",
@@ -61,7 +63,7 @@ export const authFor = (
 };
 export function prodKernel(ws: string, docRef: () => string, omitAdapter = false) {
   const host = hostFor(ws);
-  const { g, start, ops } = buildRuntimeWiring(host, "postgres", false, { ruleHost: () => host });
+  const { g, start, ops } = buildRuntimeWiring(host, "postgres", false);
   const profile = { id: "p-acp", command: "mock-acp", graceMs: 40, termMs: 40, killMs: 40 };
   const ai = buildAiWiring(host, PG_URL, {
     MADARCH_AI_PROFILES: JSON.stringify([profile]),

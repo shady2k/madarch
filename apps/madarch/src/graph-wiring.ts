@@ -1,5 +1,7 @@
+import type { RuleAuthority } from "@madarch/contract-operations";
 import { operationReceipts } from "@madarch/contract-operation-receipt";
 import { createPostgresOperationReceipts } from "@madarch/plugin-operation-receipts";
+import { automationWiring, resolveAutomationHost } from "./automation.ts";
 import { createOperations } from "@madarch/plugin-operations";
 import { buildStartWiring } from "./start-flow.ts";
 import { createGraph } from "@madarch/plugin-graph";
@@ -98,36 +100,66 @@ function restoreWorkspace(host: Host, workspace: ReturnType<typeof buildStartWir
     host.setWorkspace(workspace.lastWorkspaceId() ?? "");
 }
 
+function mergeAutomation(
+  graph: ReturnType<typeof buildGraphWiring> | typeof EMPTY_WIRING,
+  auto: ReturnType<typeof automationWiring>,
+) {
+  return {
+    ...graph,
+    plugins: [...graph.plugins, ...auto.plugins],
+    grants: { ...graph.grants, ...auto.grants },
+    opReads: [...graph.opReads, ...auto.opReads],
+  };
+}
+function operationsProvided(registration: boolean, scoped: boolean) {
+  return ["operations", ...(registration ? ["operations.registry"] : []), ...(scoped ? ["operations.scoped"] : [])];
+}
+
+function availability(
+  ids: ReadonlyMap<string, string>,
+  enabled: ReadonlySet<string> | undefined,
+  serve: boolean,
+  legacy: ReadonlySet<string>,
+) {
+  return (owner: string) => {
+    const id = ids.get(owner);
+    if (!id) return true;
+    return enabled ? enabled.has(id) : !serve && legacy.has(owner);
+  };
+}
 export function buildRuntimeWiring(
   host: Host,
   graphMode: "none" | "memory" | "postgres",
   serve: boolean,
   opts?: {
-    ruleHost?: Parameters<typeof createOperations>[0]["ruleHost"];
+    ruleHost?: (binding: RuleAuthority) => Host | undefined;
     onReceipt?: Parameters<typeof createOperations>[0]["onReceipt"];
   },
 ) {
   const available = new Set<string>();
   const start = buildStartWiring(host, process.env, available);
   if (serve) restoreWorkspace(host, start.workspace);
-  const g = graphMode === "none" ? EMPTY_WIRING : buildGraphWiring(host, graphMode, start.workspace.contentLanguage);
+  const graph =
+    graphMode === "none" ? EMPTY_WIRING : buildGraphWiring(host, graphMode, start.workspace.contentLanguage);
+  const isPg = graphMode === "postgres";
+  const auto = automationWiring(
+    host,
+    isPg,
+    graph.providers.flatMap(({ prefix }) => (["graph", "dev", "template"].includes(prefix) ? [] : [prefix])),
+  );
+  const ruleHost = opts?.ruleHost ?? (isPg ? (binding) => resolveAutomationHost(host, binding) : undefined);
+  const g = mergeAutomation(graph, auto);
   const ids = new Map(g.providers.map(({ owner }) => [owner, owner === "graph-operations" ? "graph" : owner]));
   for (const id of ids.values()) available.add(id);
   const allowRegistration = graphMode !== "none";
   const ops = createOperations({
     host,
-    providers: [...g.providers, ...start.providers],
+    providers: [...g.providers, ...start.providers, ...auto.providers],
     allowRegistration,
     ...receiptOpt(graphMode, opts),
-    ...(opts?.ruleHost ? { ruleHost: opts.ruleHost } : {}),
-    providerAvailability: (workspaceId) => {
-      const enabled = start.workspace.enabledPlugins(workspaceId);
-      return (owner) => {
-        const id = ids.get(owner);
-        if (!id) return true;
-        return enabled ? enabled.has(id) : !serve && g.legacyOwners.has(owner);
-      };
-    },
+    ...(ruleHost ? { ruleHost } : {}),
+    providerAvailability: (workspaceId) =>
+      availability(ids, start.workspace.enabledPlugins(workspaceId), serve, g.legacyOwners),
   });
-  return { g, start, ops, allowRegistration };
+  return { g, start, ops, opProvides: operationsProvided(allowRegistration, Boolean(ruleHost)) };
 }

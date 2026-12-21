@@ -6,6 +6,12 @@
     "madarch": "./src/main.ts"
   },
   "dependencies": {
+    "@madarch/plugin-automation-storage": "workspace:*",
+    "@madarch/plugin-automation-runtime": "workspace:*",
+    "@madarch/plugin-pg-boss": "workspace:*",
+    "@madarch/plugin-automation-operations": "workspace:*",
+    "@madarch/contract-automation": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
     "@madarch/kernel": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
     "@madarch/plugin-telemetry": "workspace:*",
@@ -109,7 +115,7 @@
     "@madarch/plugin-ui-statement-link": "workspace:*",
     "@madarch/plugin-ui-sequence-view": "workspace:*",
     "@madarch/plugin-ui-diagram-frame": "workspace:*",
-    "@madarch/plugin-runs": "workspace:*",
+    "@madarch/plugin-automations-view": "workspace:*",
     "@madarch/plugin-logs": "workspace:*",
     "@madarch/plugin-sources": "workspace:*",
     "@madarch/plugin-ai-acp": "workspace:*",
