@@ -1,0 +1,16 @@
+{
+  "name": "@madarch/plugin-postgres",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-storage": "workspace:*",
+    "@madarch/plugin-api": "workspace:*",
+    "pg": "8.23.1"
+  },
+  "madarch": {
+    "id": "postgres"
+  }
+}
