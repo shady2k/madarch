@@ -14,7 +14,6 @@ import { parseEditSchema } from "../plugins/view/object-page/src/schema-edit.ts"
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const schema = { key: ["identifier"], fields: ["identifier", "title"] };
 const original = { identifier: "K-1", title: "Original", version: 1 };
 function TestInput({ props }: UiReactComponentProps<UiInputProps>) {
@@ -192,7 +191,6 @@ for (const kind of ["create", "update"] as const) {
     });
   });
 }
-
 const cases = [
   ["create", "absent", null, "entry.resolve"],
   ["create", "present", { entity: original }, "entry.resolve"],
