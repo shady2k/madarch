@@ -10,8 +10,8 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 function product(prefix: string, offset = 0) {
-  const source = { name: `${prefix}.source` };
-  const output = { name: `${prefix}.output` };
+  const source = { name: `${prefix}.source`, version: "1.0.0" };
+  const output = { name: `${prefix}.output`, version: "1.0.0" };
   let active = 0,
     cleaned = 0;
   const listeners = new Set<() => void>();
@@ -44,7 +44,7 @@ function product(prefix: string, offset = 0) {
   };
   return { provider, consumer, output, counts: () => ({ active, cleaned }), subscriptions: () => listeners.size };
 }
-function requests(kernel: ReturnType<typeof createKernel>, output: { name: string }) {
+function requests(kernel: ReturnType<typeof createKernel>, output: { name: string; version: string }) {
   const sent: number[] = [],
     completed: number[] = [];
   const seen = new Map<number, number>();

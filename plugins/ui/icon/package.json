@@ -1,0 +1,17 @@
+{
+  "name": "@madarch/plugin-ui-icon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "lucide-react": "1.55.0",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-icon"
+  }
+}

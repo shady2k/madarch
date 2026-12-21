@@ -1,0 +1,10 @@
+import type { PluginContext } from "@madarch/plugin-api";
+declare const other: { provide(...args: Parameters<PluginContext["provide"]>): void };
+export function compose(...args: Parameters<PluginContext["provide"]>) {
+  const alias = other;
+  alias.provide(...args);
+  const send = alias["provide"];
+  send(...args);
+  const { provide: register } = alias;
+  register(...args);
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@madarch/plugin-ai-openai-compatible",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "madarch": {
+    "id": "ai.openai-compatible"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ai": "workspace:*",
+    "@madarch/plugin-api": "workspace:*",
+    "openai": "7.80.0"
+  }
+}
