@@ -1,3 +1,13 @@
 {
+  "area-architecture": "Architecture",
+  "area-code": "Code",
+  "area-data": "Data",
+  "area-documentation": "Documentation",
+  "area-infrastructure": "Infrastructure",
+  "area-organization": "Organization",
+  "area-other": "Other",
+  "area-requirements": "Requirements",
+  "area-rnd": "R&D",
+  "area-tasks": "Tasks",
   "home": "Home"
 }

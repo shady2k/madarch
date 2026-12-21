@@ -74,7 +74,8 @@ const makeI18n = (lang: "en" | "ru"): Localization => ({
 });
 function wrappedInput(p: Parameters<typeof InputPlugin>[0]) {
   const { onChange, ...rest } = (p.props ?? {}) as Record<string, unknown>;
-  return InputPlugin({ ...p, props: { ...rest, onInput: onChange } as Parameters<typeof InputPlugin>[0]["props"] });
+  const props = { ...rest, onInput: onChange } as NonNullable<Parameters<typeof InputPlugin>[0]["props"]>;
+  return InputPlugin({ ...p, props });
 }
 async function mountCatalog(lang: "en" | "ru" = "en", hash = "#catalog") {
   location.hash = hash;
@@ -158,7 +159,8 @@ async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string, 
   try {
     assert.equal(document.querySelector(".cat-preview"), null);
     const areaBtn = view.host.querySelector<HTMLButtonElement>('[data-testid="catalog-area-requirements"] button');
-    assert.ok(areaBtn?.textContent.includes(texts[0]));
+    assert.ok(areaBtn);
+    assert.ok(areaBtn.textContent.includes(texts[0]));
     await SharedReact.act(() => {
       areaBtn.click();
     });
