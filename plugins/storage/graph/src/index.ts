@@ -161,7 +161,6 @@ export function createPostgresGraphStorage(): Plugin {
           SQL.NODE_FIELDS_FN_DDL,
           SQL.INDEX_NODE_FIELDS_DDL,
         ]);
-        await svc.eventLog?.initialize();
       } catch (error) {
         if (error instanceof MigrationChecksumMismatchError) throw error;
         throw new Error("Graph storage migration failed", { cause: error });

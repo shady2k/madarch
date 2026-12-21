@@ -71,7 +71,10 @@
     "plugins/ai/acp": 500,
     "packages/ai-run-support": 340,
     "packages/fill-plan": 180,
-    "packages/operation-spec": 145
+    "packages/operation-spec": 145,
+    "packages/contracts/operation-receipt": 60,
+    "packages/operation-scope": 180,
+    "plugins/storage/operation-receipts": 65
   },
   "kernelFileLimits": {
     "bootstrap.ts": 80,
@@ -202,6 +205,9 @@
     "plugins/ai/acp": ["@agentclientprotocol/sdk@2.15.0", "@modelcontextprotocol/server@2.6.0", "zod@4.6.7"],
     "packages/ai-run-support": [],
     "packages/fill-plan": [],
-    "packages/operation-spec": []
+    "packages/operation-spec": [],
+    "packages/contracts/operation-receipt": [],
+    "packages/operation-scope": [],
+    "plugins/storage/operation-receipts": []
   }
 }

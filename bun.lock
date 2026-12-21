@@ -27,6 +27,7 @@
       "dependencies": {
         "@madarch/contract-ai": "workspace:*",
         "@madarch/contract-fill": "workspace:*",
+        "@madarch/contract-operation-receipt": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/contract-source": "workspace:*",
         "@madarch/kernel": "workspace:*",
@@ -75,6 +76,7 @@
         "@madarch/plugin-object-page": "workspace:*",
         "@madarch/plugin-onboarding": "workspace:*",
         "@madarch/plugin-open-question": "workspace:*",
+        "@madarch/plugin-operation-receipts": "workspace:*",
         "@madarch/plugin-operations": "workspace:*",
         "@madarch/plugin-person": "workspace:*",
         "@madarch/plugin-postgres": "workspace:*",
@@ -172,6 +174,12 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "packages/contracts/operation-receipt": {
+      "name": "@madarch/contract-operation-receipt",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "packages/contracts/operations": {
       "name": "@madarch/contract-operations",
       "dependencies": {
@@ -237,6 +245,13 @@
       "dependencies": {
         "@deepseek-ai/cordis": "4.2.1",
         "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "packages/operation-scope": {
+      "name": "@madarch/operation-scope",
+      "dependencies": {
+        "@madarch/contract-operation-receipt": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
       },
     },
     "packages/operation-spec": {
@@ -595,8 +610,9 @@
     "plugins/platform/operations": {
       "name": "@madarch/plugin-operations",
       "dependencies": {
+        "@madarch/contract-operation-receipt": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
-        "@madarch/contract-storage": "workspace:*",
+        "@madarch/operation-scope": "workspace:*",
         "@madarch/operation-spec": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -732,6 +748,14 @@
       "name": "@madarch/plugin-graph-memory",
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/storage/operation-receipts": {
+      "name": "@madarch/plugin-operation-receipts",
+      "dependencies": {
+        "@madarch/contract-operation-receipt": "workspace:*",
+        "@madarch/contract-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -1277,6 +1301,8 @@
 
     "@madarch/contract-network": ["@madarch/contract-network@workspace:packages/contracts/network"],
 
+    "@madarch/contract-operation-receipt": ["@madarch/contract-operation-receipt@workspace:packages/contracts/operation-receipt"],
+
     "@madarch/contract-operations": ["@madarch/contract-operations@workspace:packages/contracts/operations"],
 
     "@madarch/contract-queue": ["@madarch/contract-queue@workspace:packages/contracts/queue"],
@@ -1296,6 +1322,8 @@
     "@madarch/graph-query": ["@madarch/graph-query@workspace:packages/graph-query"],
 
     "@madarch/kernel": ["@madarch/kernel@workspace:packages/kernel"],
+
+    "@madarch/operation-scope": ["@madarch/operation-scope@workspace:packages/operation-scope"],
 
     "@madarch/operation-spec": ["@madarch/operation-spec@workspace:packages/operation-spec"],
 
@@ -1392,6 +1420,8 @@
     "@madarch/plugin-onboarding": ["@madarch/plugin-onboarding@workspace:plugins/view/onboarding"],
 
     "@madarch/plugin-open-question": ["@madarch/plugin-open-question@workspace:plugins/entity/open-question"],
+
+    "@madarch/plugin-operation-receipts": ["@madarch/plugin-operation-receipts@workspace:plugins/storage/operation-receipts"],
 
     "@madarch/plugin-operations": ["@madarch/plugin-operations@workspace:plugins/platform/operations"],
 

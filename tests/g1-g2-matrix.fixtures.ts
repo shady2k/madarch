@@ -1,3 +1,4 @@
+import { runOperationReceiptFixtures } from "./operation-receipt.fixtures.ts";
 import { runG1G2 } from "../gates/g1-g2.ts";
 import { POLICY_BY_DIR } from "../gates/policy.ts";
 import * as H from "./harness.ts";
@@ -222,4 +223,6 @@ const matPair = ([pf, pc, ff, fc, r]: [string, string, string, string, string]):
     () => H.withTempDir(H.copyBase({ ...BASE_PKG, [ff]: `${fc}\n` }), (d) => H.assertRule(runG1G2(d), r, ff, 1, r)),
   );
 export const runMatrixFixtures = (): number =>
-  MATRIX.reduce((n, r) => n + matPair(r), 0) + DEP_CASES.reduce((n, c) => n + depPair(c), 0);
+  MATRIX.reduce((n, r) => n + matPair(r), 0) +
+  DEP_CASES.reduce((n, c) => n + depPair(c), 0) +
+  runOperationReceiptFixtures();

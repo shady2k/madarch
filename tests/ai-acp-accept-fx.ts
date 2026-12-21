@@ -3,6 +3,7 @@ import { McpOverAcpCaller } from "../plugins/ai/acp/node_modules/@agentclientpro
 import { buildAiWiring } from "../apps/madarch/src/ai.ts";
 import { buildRuntimeWiring } from "../apps/madarch/src/graph-wiring.ts";
 import { readHost } from "../apps/madarch/src/host.ts";
+import type { OperationReceipt } from "../packages/contracts/operation-receipt/src/index.ts";
 import {
   operations,
   scopedOperations,
@@ -17,14 +18,7 @@ import { createAcpProvider } from "../plugins/ai/acp/src/index.ts";
 import { createMockAcpSpawner } from "./ai-acp-fixture.ts";
 import { makeMdFixture } from "./fill-md-fixture.ts";
 
-type LogItem = {
-  id: string;
-  workspaceId: string;
-  topic: string;
-  payload: unknown;
-  occurredAt: string;
-  seq: number;
-};
+type LogItem = { id: string; workspaceId: string; topic: string; payload: unknown; occurredAt: string; seq: number };
 const WS = "ai-accept-ws";
 const PREFIXES = ["service", "document", "repository", "file"] as const;
 const ALLOW = [
@@ -51,6 +45,27 @@ const acceptHost = () =>
       ],
     }),
   });
+const toEvent = (r: OperationReceipt) => ({
+  id: r.id,
+  workspaceId: r.workspaceId,
+  topic: "operation.receipt",
+  entityType: "automation.run",
+  entityId: r.runId,
+  actor: r.actorId,
+  summary: `${r.operation} (${r.outcome})`,
+  payload: {
+    runId: r.runId,
+    automationId: r.automationId,
+    actorId: r.actorId,
+    operation: r.operation,
+    mode: r.mode,
+    args: r.safeArgs,
+    resultDigest: r.resultDigest,
+    outcome: r.outcome,
+    timestamp: r.occurredAt,
+  },
+  occurredAt: r.occurredAt,
+});
 const makeEventLog = (rows: LogItem[], failAppend: () => boolean): NonNullable<Storage["eventLog"]> => ({
   initialize: () => Promise.resolve(),
   append(_tx, entries) {
@@ -154,10 +169,10 @@ export async function setupAcceptKernel(
   behavior: Parameters<typeof createMockAcpSpawner>[0],
   failAppend = () => false,
 ) {
-  const host = acceptHost();
-  const st = mockStorage(failAppend);
-  const onReceipt = (e: Parameters<typeof st.eventLog.append>[1][number], sig: AbortSignal) =>
-    st.eventLog.append(undefined, [e], sig);
+  const [host, st] = [acceptHost(), mockStorage(failAppend)];
+  const onReceipt = {
+    append: (r: OperationReceipt, sig: AbortSignal) => st.eventLog.append(undefined, [toEvent(r)], sig),
+  };
   const { g, start, ops } = buildRuntimeWiring(host, "memory", false, { ruleHost: () => host, onReceipt });
   const profile = { id: "p-acp", command: "mock-acp", graceMs: 40, termMs: 40, killMs: 40 };
   const ai = buildAiWiring(host, undefined, {
@@ -168,19 +183,17 @@ export async function setupAcceptKernel(
   const plugins = ai.plugins.map((p) =>
     p.manifest.id === "ai.acp" ? createAcpProvider({ profiles: [profile], spawn: mock.spawn }) : p,
   );
-  const k = createKernel({
-    plugins: [st.plugin, ...plugins, ...g.plugins, ...start.plugins, ops],
-    grants: {
-      ...ai.grants,
-      ...g.grants,
-      ...start.grants,
-      "mock-storage": { read: [], provide: [storage.name] },
-      operations: {
-        read: [...g.opReads, ...start.opReads],
-        provide: ["operations", "operations.registry", "operations.scoped"],
-      },
+  const grants = {
+    ...ai.grants,
+    ...g.grants,
+    ...start.grants,
+    "mock-storage": { read: [], provide: [storage.name] },
+    operations: {
+      read: [...g.opReads, ...start.opReads],
+      provide: ["operations", "operations.registry", "operations.scoped"],
     },
-  });
+  };
+  const k = createKernel({ plugins: [st.plugin, ...plugins, ...g.plugins, ...start.plugins, ops], grants });
   await k.start();
   return { k, host, rows: st.rows };
 }
@@ -196,8 +209,7 @@ export const seedDoc = (k: ReturnType<typeof createKernel>) =>
     return d;
   });
 export const withRoot = async (fn: () => Promise<void>) => {
-  const fx = makeMdFixture();
-  const prev = process.env.MADARCH_FILL_SOURCE_ROOT;
+  const [fx, prev] = [makeMdFixture(), process.env.MADARCH_FILL_SOURCE_ROOT];
   process.env.MADARCH_FILL_SOURCE_ROOT = fx.dir;
   try {
     await fn();

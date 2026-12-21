@@ -115,6 +115,8 @@
     "@madarch/plugin-ai-acp": "workspace:*",
     "@madarch/plugin-catalog": "workspace:*",
     "@madarch/plugin-glossary": "workspace:*",
-    "@madarch/plugin-settings": "workspace:*"
+    "@madarch/plugin-settings": "workspace:*",
+    "@madarch/contract-operation-receipt": "workspace:*",
+    "@madarch/plugin-operation-receipts": "workspace:*"
   }
 }

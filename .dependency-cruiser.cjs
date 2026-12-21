@@ -1,8 +1,6 @@
 const err = (name, from, to) => ({ name, severity: "error", from, to });
-const K = "^packages/kernel/src/";
-const E = "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$";
-const API = "packages/plugin-api/src/index\\.ts$";
-const APP = "^apps/madarch/";
+const [K, E] = ["^packages/kernel/src/", "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$"];
+const [API, APP] = ["packages/plugin-api/src/index\\.ts$", "^apps/madarch/"];
 const NM = "(?:^|.*/)node_modules/";
 const own = (p) => `${p}/(?!node_modules/)`;
 const dag = (s, ok) => {
@@ -25,7 +23,7 @@ const DAGS =
     .split(",")
     .map((r) => r.split(":"));
 const CONTRACTS = [
-  ..."storage,queue,graph,operations,renderer,ai,network,source".split(",").map((n) => [n]),
+  ..."storage,queue,graph,operations,operation-receipt,renderer,ai,network,source".split(",").map((n) => [n]),
   ["ui", OP],
   ["fill", C("source")],
   ["i18n", UI],
@@ -40,8 +38,8 @@ const APP_OK = [
   own("apps/madarch"),
   "packages/kernel/src/bootstrap\\.ts$",
   API,
-  C("(renderer|ai|source|fill)"),
-  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network)|ai/acp|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources|catalog|glossary|settings)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
+  C("(renderer|ai|source|fill|operation-receipt)"),
+  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai|operation-receipts)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network)|ai/acp|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources|catalog|glossary|settings)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
 const PLUGINS = [
@@ -49,12 +47,13 @@ const PLUGINS = [
   `plugin-graph-storage-boundary|plugins/storage/graph|${API}|${C("(storage|graph)")}`,
   `plugin-graph-memory-boundary|plugins/storage/graph-memory|${API}|${GR}`,
   `plugin-ai-storage-boundary|plugins/storage/ai|${API}|${C("(storage|ai)")}`,
+  `plugin-operation-receipts-boundary|plugins/storage/operation-receipts|${API}|${C("(storage|operation-receipt)")}`,
   `plugin-ai-platform-boundary|plugins/platform/ai|${API}|${AI}|${P("ai-run-support")}`,
   `plugin-ai-driver-boundary|plugins/ai/acp|${API}|${AI}|${P("ai-run-support")}|${NM}(@agentclientprotocol/sdk|@modelcontextprotocol/server|zod)($|/)|(?:node:)?(child_process|stream)$`,
   `plugin-graph-boundary|plugins/data/graph|${API}|${GR}`,
   `plugin-graph-operations-boundary|plugins/data/graph-operations|${API}|${C("(graph|operations|i18n)")}|${P("graph-query")}|${NM}zod($|/)`,
   `plugin-translation-boundary|plugins/platform/translation|${API}|${AI}`,
-  `plugin-operations-boundary|plugins/platform/operations|${API}|${OP}|${P("operation-spec")}`,
+  `plugin-operations-boundary|plugins/platform/operations|${API}|${OP}|${C("operation-receipt")}|${P("operation-spec")}|${P("operation-scope")}`,
   `plugin-pg-boss-boundary|plugins/queue/pg-boss|${API}|${C("(queue|storage)")}|${NM}pg-boss($|/)`,
   `plugin-events-boundary|plugins/platform/events|${API}|${C("queue")}`,
   `plugin-automation-boundary|plugins/platform/automation|${API}|${C("(queue|operations)")}|${NM}cron-parser($|/)`,
@@ -114,6 +113,8 @@ module.exports = {
     to("fill-plan-type-only", "packages/fill-plan", C("fill")),
     pb("operation-spec-boundary", "packages/operation-spec", OP),
     to("operation-spec-type-only", "packages/operation-spec", OP),
+    pb("operation-scope-boundary", "packages/operation-scope", `${OP}|${C("operation-receipt")}`),
+    to("operation-scope-type-only", "packages/operation-scope", "packages/contracts/(operations|operation-receipt)"),
     err("plugins-isolated", { path: "^plugins/([^/]+/[^/]+)/" }, { path: "^(packages/kernel/|apps/|plugins/(?!$1/))" }),
     ...PLUGINS,
     err("single-ai-provider-surface", { path: "^plugins/ai/(?!acp/)" }, { path: "." }),

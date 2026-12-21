@@ -78,6 +78,7 @@ function fixtureOperations(changed: EventTarget, allowed: () => boolean): Plugin
     permissions,
   });
   return createOperations({
+    onReceipt: { append: () => undefined },
     providers: [{ token: provider, owner: "fixture", prefix: "fixture" }],
     host: { current: () => access("beta", ["write"]), subscribe: () => () => {} },
     ruleHost: (binding: RuleAuthority) => ({

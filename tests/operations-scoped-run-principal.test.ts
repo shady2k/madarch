@@ -93,37 +93,38 @@ const makeFillOps = (onAi: (i: AiOpenInput) => void) =>
       readTools: [{ name: "graph.search", description: "s", mode: "read" }],
     }),
   );
+const mkRead = (onRead: (c: OperationContext) => void) => ({
+  name: "fixture.read",
+  description: "Inspect",
+  permission: "fixture.read",
+  mode: "read" as const,
+  inputSchema: { parse: (i: unknown) => i },
+  handler: (_i: unknown, c: OperationContext) => (onRead(c), Promise.resolve({ ok: true })),
+});
 function harness(
   onRead: (c: OperationContext) => void,
   onAi: (i: AiOpenInput) => void,
   onHost?: (a: RuleAuthority) => void,
 ) {
-  const readOp = {
-    name: "fixture.read",
-    description: "Inspect OperationContext.runPrincipal",
-    permission: "fixture.read",
-    mode: "read" as const,
-    inputSchema: { parse: (i: unknown) => i },
-    handler: (_i: unknown, c: OperationContext) => (onRead(c), Promise.resolve({ ok: true })),
-  };
   const fixture: Plugin = {
     manifest: { id: "fixture", requires: [], provides: [fixtureToken.name, fillToken.name] },
-    setup: (ctx) => {
-      ctx.provide(fillToken, makeFillOps(onAi));
-      ctx.provide(fixtureToken, { owner: "fixture", prefix: "fixture", operations: [readOp] });
-    },
+    setup: (ctx) =>
+      void (ctx.provide(fillToken, makeFillOps(onAi)),
+      ctx.provide(fixtureToken, { owner: "fixture", prefix: "fixture", operations: [mkRead(onRead)] })),
   };
   const perms = ["fixture.read", "fill.write"];
+  const providers = [
+    { token: fixtureToken, owner: "fixture", prefix: "fixture" },
+    { token: fillToken, owner: "fill", prefix: "fill" },
+  ];
   const opsPlugin = createOperations({
-    providers: [
-      { token: fixtureToken, owner: "fixture", prefix: "fixture" },
-      { token: fillToken, owner: "fill", prefix: "fill" },
-    ],
+    onReceipt: { append: () => undefined },
+    providers,
     host: { current: () => makeAccess("ws-1", "worker-1", perms), subscribe: () => () => {} },
-    ruleHost: (b) => {
-      onHost?.(b);
-      return { current: () => makeAccess(b.workspaceId, b.principalId, perms), subscribe: () => () => {} };
-    },
+    ruleHost: (b) => (
+      onHost?.(b),
+      { current: () => makeAccess(b.workspaceId, b.principalId, perms), subscribe: () => () => {} }
+    ),
   });
   return createKernel({
     plugins: [fixture, opsPlugin],

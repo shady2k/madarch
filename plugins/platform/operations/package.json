@@ -8,7 +8,9 @@
   "dependencies": {
     "@madarch/plugin-api": "workspace:*",
     "@madarch/contract-operations": "workspace:*",
-    "@madarch/operation-spec": "workspace:*"
+    "@madarch/contract-operation-receipt": "workspace:*",
+    "@madarch/operation-spec": "workspace:*",
+    "@madarch/operation-scope": "workspace:*"
   },
   "madarch": {
     "id": "operations"

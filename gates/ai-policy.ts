@@ -71,9 +71,15 @@ const AGENT_AMBIENT = new Set([
   "navigator",
 ]);
 const RAW_AI_TOKEN = /^ai\.(?:use\.[^\s]+|provider\.[^\s]+|store)$/;
-const ACP_BANNED = new Set(["@madarch/contract-storage", "@madarch/contract-graph", "node:fs"]);
+const ACP_BANNED = new Set([
+  "@madarch/contract-storage",
+  "@madarch/contract-graph",
+  "@madarch/contract-operation-receipt",
+  "node:fs",
+]);
 const RS_BANNED = new Set([
   "@madarch/contract-operations",
+  "@madarch/contract-operation-receipt",
   "@madarch/contract-storage",
   "@madarch/contract-graph",
   "@madarch/plugin-api",

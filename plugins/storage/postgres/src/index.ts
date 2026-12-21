@@ -50,13 +50,15 @@ export function createPostgres(config: PostgresConfig): Plugin {
         await pool.end();
       };
       ctx.effect(() => closePool);
+      const svc = createStorage(pool, config.connectionString);
       try {
         await verifyPool(pool);
+        await svc.eventLog?.initialize();
       } catch (error) {
         await closePool();
         throw error;
       }
-      ctx.provide(storage, createStorage(pool, config.connectionString));
+      ctx.provide(storage, svc);
     },
   };
 }

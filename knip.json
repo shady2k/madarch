@@ -45,6 +45,10 @@
     "packages/operation-spec": {
       "entry": ["src/index.ts!"],
       "project": ["src/**/*.ts!"]
+    },
+    "packages/operation-scope": {
+      "entry": ["src/index.ts!"],
+      "project": ["src/**/*.ts!"]
     }
   }
 }

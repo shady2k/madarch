@@ -139,7 +139,8 @@ for (const mode of ["success", "overspend", "unknown"] as const) {
     process.env.MADARCH_FILL_SOURCE_ROOT = fx.dir;
     let doc = "";
     const host = wireHost();
-    const { g, start, ops } = buildRuntimeWiring(host, "memory", false, { ruleHost: () => host });
+    const onReceipt = { append: () => undefined };
+    const { g, start, ops } = buildRuntimeWiring(host, "memory", false, { ruleHost: () => host, onReceipt });
     const profile = { id: "p-acp", command: "mock-acp", graceMs: 40, termMs: 40, killMs: 40 };
     const ai = buildAiWiring(host, undefined, {
       MADARCH_AI_PROFILES: JSON.stringify([profile]),

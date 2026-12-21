@@ -203,18 +203,15 @@ const fillPlugins = (lang?: (ws: string) => string | undefined, wrapAgent?: (plu
 ];
 const wrapSvc = (p: string, pl: Plugin, fn?: (plugin: Plugin) => Plugin) => (p === "service" && fn ? fn(pl) : pl);
 function createStore(opts: KOpts) {
-  const store = createMemoryAiStorage([opts.policy ?? DEFAULT_POLICY]);
-  return opts.wrapStore?.(store) ?? store;
+  const s = createMemoryAiStorage([opts.policy ?? DEFAULT_POLICY]);
+  return opts.wrapStore?.(s) ?? s;
 }
 export function makeKWithHost(runFn: MockRunFn, opts?: KOpts) {
-  const settings = opts ?? {};
-  const [host, ws] = [makeHost(settings), makeWs(settings.workspaceStateFile)];
+  const [settings, host] = [opts ?? {}, makeHost(opts ?? {})];
+  const ws = makeWs(settings.workspaceStateFile);
   const gOps = createGraphOperations({ resolveScope: scopeOf, onAccessChange: () => () => {} });
-  const providers = [
-    { token: graphOperations, owner: "graph-operations", prefix: "graph" },
-    ...ws.providers,
-    ...act.map(([p, token]) => ({ token, owner: p, prefix: p })),
-  ];
+  const actP = act.map(([p, token]) => ({ token, owner: p, prefix: p }));
+  const providers = [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...ws.providers, ...actP];
   const kernel = createKernel({
     plugins: [
       createMemoryGraphStorage(),
@@ -225,6 +222,7 @@ export function makeKWithHost(runFn: MockRunFn, opts?: KOpts) {
       createOperations({
         host,
         ruleHost: () => host,
+        onReceipt: { append: () => undefined },
         providers,
         allowRegistration: true,
         providerAvailability: () => settings.providerAvailability ?? (() => true),

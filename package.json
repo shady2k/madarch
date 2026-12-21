@@ -13,6 +13,7 @@
     "packages/ai-run-support",
     "packages/fill-plan",
     "packages/operation-spec",
+    "packages/operation-scope",
     "packages/contracts/*",
     "plugins/*/*",
     "apps/madarch"
