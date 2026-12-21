@@ -2,61 +2,60 @@ import { translateDefault } from "@madarch/contract-i18n";
 import { useEffect, useState } from "react";
 import { hashHref, record, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-const has = (context: UiComponentContext, name: string) => context.operations.some((op) => op.name === name);
-async function read(context: UiComponentContext, name: string, input: object) {
-  return has(context, name) ? record(await context.invoke(name, input, context.signal).catch(() => null)) : undefined;
+
+const has = (ctx: UiComponentContext, name: string) => ctx.operations.some((op) => op.name === name);
+async function read(ctx: UiComponentContext, name: string, input: object) {
+  return has(ctx, name) ? record(await ctx.invoke(name, input, ctx.signal).catch(() => null)) : undefined;
 }
-async function entries(context: UiComponentContext, name: string, input: object = {}) {
-  const rows = (await read(context, name, { limit: 10, ...input }))?.items;
-  if (!Array.isArray(rows)) return [];
-  return (rows as unknown[]).map(record).flatMap((row) => {
-    if (typeof row?.id !== "string") return [];
-    const nameValue = row.title ?? row.name;
-    const label = typeof nameValue === "string" ? nameValue : row.id;
-    const date = typeof row.updatedAt === "string" ? row.updatedAt : "";
-    const meta = name === "open-question.list" && !row.evidence ? t("question-evidence") : undefined;
-    return [{ label, date, meta, href: hashHref("collection", name, row.id) }];
-  });
+function entry(name: string, item: unknown) {
+  const row = record(item);
+  if (typeof row?.id !== "string") return [];
+  const label = row.title ?? row.name ?? row.path;
+  const date = typeof row.updatedAt === "string" ? row.updatedAt : "";
+  return typeof label === "string" ? [{ label, date, href: hashHref("collection", name, row.id) }] : [];
 }
-const titleOf = (raw: Readonly<Record<string, unknown>> | undefined) => {
+async function list(ctx: UiComponentContext, name: string, input: object = {}) {
+  const page = await read(ctx, name, { limit: 5, ...input });
+  const rows = page?.items;
+  const items = Array.isArray(rows) ? (rows as unknown[]).flatMap((row) => entry(name, row)) : undefined;
+  return { items, badge: typeof page?.total === "number" ? String(page.total) : undefined };
+}
+async function card(ctx: UiComponentContext, name: string, title: string, input?: object) {
+  const { items, badge } = await list(ctx, name, input);
+  const emptyMessage = items ? t("empty-section") : t("unavailable-section");
+  return { items: items ?? [], badge, emptyMessage, title, name };
+}
+function titleOf(raw: Awaited<ReturnType<typeof read>>) {
   const preset = record(raw?.preset);
   const title = record(raw?.state)?.title ?? preset?.title;
   return translateDefault(preset?.presentation, "title", typeof title === "string" ? title : t("project-map"));
-};
-async function load(context: UiComponentContext) {
-  const [raw, milestones, decisions, questions, scenarios, ev] = await Promise.all([
-    read(context, "template.state", {}),
-    entries(context, "milestone.list", { where: { status: "active" }, limit: 1 }),
-    entries(context, "adr.list"),
-    entries(context, "open-question.list", { where: { status: "open" } }),
-    entries(context, "use-case.list"),
-    read(context, "events.list", { limit: 1 }),
+}
+async function load(ctx: UiComponentContext) {
+  const [raw, events, milestone, ...cards] = await Promise.all([
+    read(ctx, "template.state", {}),
+    read(ctx, "events.list", { limit: 1 }),
+    list(ctx, "milestone.list", { limit: 1 }),
+    card(ctx, "use-case.list", t("domains")),
+    card(ctx, "adr.list", t("decisions")),
+    card(ctx, "open-question.list", t("questions"), { where: { status: "open" } }),
+    card(ctx, "file.list", t("files")),
   ]);
-  if (!milestones.length) milestones.push(...(await entries(context, "milestone.list", { limit: 1 })));
-  const hasEvents = Array.isArray(ev?.items) && ev.items.length > 0;
-  return { title: titleOf(raw), milestones, decisions, questions, scenarios, hasEvents };
+  return {
+    title: titleOf(raw),
+    cards: cards.filter(({ name }) => has(ctx, name)),
+    milestone: milestone.items ?? [],
+    hasEvents: Array.isArray(events?.items) && events.items.length > 0,
+  };
 }
 type Props = { context: UiComponentContext; data: Awaited<ReturnType<typeof load>> };
-function ProjectMap({ context, data, hidden }: Props & { hidden: boolean }) {
-  const Evidence = context.component("ui.evidence-panel");
+function ProjectMap({ context, data }: Props) {
   const Card = context.component("ui.card");
-  const [a, d, q, w] = [t("architecture"), t("decisions"), t("questions"), t("work")];
-  const s1 = { overview: t("overview"), storage: t("storage"), architecture: a, kernel: a };
-  const sections = { ...s1, domains: t("domains"), decisions: d, questions: q, work: w };
+  if (!data.cards.length) return <p className="text-muted">{t("empty-map")}</p>;
   return (
-    <div hidden={hidden}>
-      <Evidence
-        page="home"
-        Link={context.component("ui.statement-link")}
-        sections={sections}
-        topic={{ name: "kernel-cordis-registration", label: t("plugin-connection") }}
-      />
-      <div className="home-project-cards">
-        <Card title={t("domains")} path={["collection", "use-case.list"]} items={data.scenarios} />
-        <Card title={t("decisions")} path={["collection", "adr.list"]} items={data.decisions} />
-        <Card title={t("questions")} path={["collection", "open-question.list"]} items={data.questions} />
-      </div>
-      {has(context, "file.list") && <a href={hashHref("collection", "file.list")}>{t("files")}</a>}
+    <div className="home-project-cards">
+      {data.cards.map(({ name, ...card }) => (
+        <Card key={name} path={["collection", name]} {...card} />
+      ))}
     </div>
   );
 }
@@ -64,10 +63,12 @@ function HomePage({ context, data }: Props) {
   const Header = context.component("ui.page-header");
   const Tabs = context.component("ui.tabs");
   const [path = "#", query] = (location.hash || "#").split("?");
-  const [tab, select] = useState(() => new URLSearchParams(query).get("tab") ?? "map");
-  const items = Object.entries({ map: t("project-map"), changes: t("changes"), work: t("work") }).map(
-    ([id, label]) => ({ id, label }),
-  );
+  const [tab, select] = useState(new URLSearchParams(query).get("tab") ?? "map");
+  const items = [
+    { id: "map", label: t("project-map") },
+    { id: "changes", label: t("changes") },
+    { id: "work", label: t("work") },
+  ];
   const onSelect = (id: string) => {
     history.replaceState(history.state, "", `${path}?tab=${id}`);
     select(id);
@@ -77,15 +78,18 @@ function HomePage({ context, data }: Props) {
       <Header title={data.title} titleScale="project">
         <Tabs activeId={tab} label={t("project-map")} items={items} onSelect={onSelect} />
       </Header>
-      <ProjectMap context={context} data={data} hidden={tab !== "map"} />
-      <Activity context={context} data={data} changes={tab === "changes"} />
+      {tab === "map" ? (
+        <ProjectMap context={context} data={data} />
+      ) : (
+        <Activity context={context} data={data} changes={tab === "changes"} />
+      )}
     </div>
   );
 }
 function Activity({ context, data, changes }: Props & { changes: boolean }) {
   const Card = context.component("ui.card");
   if (changes) {
-    const items = [...data.decisions, ...data.questions, ...data.milestones]
+    const items = [...data.cards.flatMap(({ items }) => items), ...data.milestone]
       .filter(({ date }) => date)
       .sort((a, b) => b.date.localeCompare(a.date));
     if (has(context, "events.list") && (data.hasEvents || !items.length)) {
@@ -99,13 +103,13 @@ function Activity({ context, data, changes }: Props & { changes: boolean }) {
     { label: t("tasks"), href: list },
     { label: t("board"), href: list + "?view=board" },
   ];
-  return <Card title={t("work")} items={(has(context, "task.list") ? items : []).concat(data.milestones)} />;
+  return <Card title={t("work")} items={(has(context, "task.list") ? items : []).concat(data.milestone)} />;
 }
 export default function HomeView({ context }: UiReactComponentProps) {
-  const [data, setData] = useState<Props["data"]>();
+  const [data, save] = useState<Props["data"]>();
   useEffect(() => {
     void load(context).then((next) => {
-      if (!context.signal.aborted) setData(next);
+      if (!context.signal.aborted) save(next);
     });
   }, [context]);
   return data ? <HomePage context={context} data={data} /> : <p role="status">{t("loading")}</p>;

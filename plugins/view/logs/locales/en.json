@@ -1,11 +1,12 @@
 {
   "title": "Fill logs",
   "unavailable": "Live logs are unavailable in this workspace",
-  "events-title": "Event Feed",
+  "events-title": "Events",
   "events-description": "Persistent log of workspace entity and graph changes",
   "events-unavailable": "Event feed is unavailable in this workspace",
   "events-empty-title": "No events yet",
   "events-empty": "Changes to entities and relations will appear here automatically.",
+  "events-no-matches": "No matching events",
   "search-placeholder": "Search events by summary, entity, or topic…",
   "filter-topic": "Event type",
   "topic-created": "Created",

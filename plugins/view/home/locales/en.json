@@ -2,16 +2,14 @@
   "project-map": "Project Map",
   "loading": "Loading…",
   "tasks": "Tasks",
-  "architecture": "Architecture",
   "domains": "Domains and scenarios",
   "decisions": "Decisions",
   "work": "Work",
   "files": "Files",
-  "overview": "Overview",
-  "storage": "Storage",
   "changes": "What changed",
-  "plugin-connection": "How plugins are connected",
   "questions": "Open questions",
   "board": "Task board",
-  "question-evidence": "No evidence recorded"
+  "empty-section": "No records yet.",
+  "unavailable-section": "Couldn't load records.",
+  "empty-map": "This workspace has no project map sections."
 }

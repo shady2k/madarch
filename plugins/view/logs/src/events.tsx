@@ -5,7 +5,6 @@ import {
   type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
-  type UiIconProps,
   type UiPageHeaderProps,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
@@ -15,6 +14,7 @@ type Props = { readonly embedded?: boolean; readonly limit?: number };
 type State = {
   readonly items: readonly EventItem[];
   readonly cursor?: string;
+  readonly hasEvents?: boolean;
   readonly status: "loading" | "loadingMore" | "ready" | "error";
 };
 const topicFacets = () => [
@@ -30,7 +30,7 @@ const topicFacets = () => [
     ],
   },
 ];
-function mergePage(prev: State, raw: unknown, cursor?: string): State {
+function mergePage(prev: State, raw: unknown, filtered: boolean, cursor?: string): State {
   const rows = record(raw)?.items;
   const next = Array.isArray(rows)
     ? (rows as unknown[]).flatMap((e) => {
@@ -46,6 +46,7 @@ function mergePage(prev: State, raw: unknown, cursor?: string): State {
     items: seen ? [...prev.items, ...next.filter((i) => !seen.has(i.seq))] : next,
     ...(typeof nextCursor === "string" ? { cursor: nextCursor } : {}),
     status: "ready",
+    hasEvents: filtered || cursor ? Boolean(prev.hasEvents) : next.length > 0,
   };
 }
 const feedInput = (limit: number, topic: string, query: string, cursor?: string) => {
@@ -57,6 +58,7 @@ function useEventFeed(ctx: UiComponentContext, enabled: boolean, limit: number) 
   const [topic, setTopic] = useState("");
   const [state, setState] = useState<State>({ items: [], status: "loading" });
   const [reqId, ctrl, busy] = [useRef(0), useRef<AbortController | null>(null), useRef(false)];
+  const filtered = Boolean(topic || query.trim());
   const load = useCallback(
     async (cursor?: string) => {
       if (!enabled || (cursor && busy.current)) return;
@@ -65,14 +67,14 @@ function useEventFeed(ctx: UiComponentContext, enabled: boolean, limit: number) 
       const nextCtrl = new AbortController();
       ctrl.current = nextCtrl;
       busy.current = true;
-      setState((p) => (cursor ? { ...p, status: "loadingMore" } : { items: p.items, status: "loading" }));
+      setState((p) => ({ ...p, status: cursor ? "loadingMore" : "loading" }));
       const sig = AbortSignal.any([ctx.signal, nextCtrl.signal]);
       const raw = await ctx.invoke("events.list", feedInput(limit, topic, query, cursor), sig).catch(() => null);
       if (reqId.current !== id || sig.aborted) return;
       busy.current = false;
-      setState((p) => (raw ? mergePage(p, raw, cursor) : { items: [], status: "error" }));
+      setState((p) => (raw ? mergePage(p, raw, filtered, cursor) : { ...p, items: [], status: "error" }));
     },
-    [ctx, enabled, limit, query, topic],
+    [ctx, enabled, filtered, limit, query, topic],
   );
   useEffect(() => {
     void load();
@@ -81,22 +83,20 @@ function useEventFeed(ctx: UiComponentContext, enabled: boolean, limit: number) 
       busy.current = false;
     };
   }, [load]);
-  return { query, topic, setQuery, setTopic, state, load };
+  return { query, topic, setQuery, setTopic, state, load, filtered };
 }
 function EventHeader(p: {
   readonly ctx: UiComponentContext;
   readonly embedded: boolean;
   readonly onRefresh: () => void;
 }): ReactElement {
-  const [PageHeader, Button, Icon] = [
+  const [PageHeader, Button] = [
     p.ctx.component<UiPageHeaderProps>("ui.page-header"),
     p.ctx.component<UiButtonProps>("ui.button"),
-    p.ctx.component<UiIconProps>("ui.icon"),
   ];
   const refresh = (
     <Button variant="outline" size="sm" onClick={p.onRefresh}>
-      <Icon name="refresh-cw" size={14} />
-      <span>{t("refresh")}</span>
+      {t("refresh")}
     </Button>
   );
   if (!p.embedded)
@@ -113,8 +113,7 @@ function EventHeader(p: {
 function EventFeedBody(p: {
   readonly ctx: UiComponentContext;
   readonly enabled: boolean;
-  readonly state: State;
-  readonly onMore: (c: string) => void;
+  readonly feed: ReturnType<typeof useEventFeed>;
 }): ReactElement {
   const [Skeleton, Alert, Card, Button] = [
     p.ctx.component<{ readonly label: string }>("ui.skeleton"),
@@ -122,27 +121,25 @@ function EventFeedBody(p: {
     p.ctx.component("ui.card"),
     p.ctx.component<UiButtonProps>("ui.button"),
   ];
-  if (!p.enabled || p.state.status === "error")
-    return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
-  if (!p.state.items.length)
-    return p.state.status === "loading" ? (
-      <Skeleton label={t("loading")} />
+  const { state, filtered, load } = p.feed;
+  if (!p.enabled || state.status === "error") return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
+  if (state.status === "loading") return <Skeleton label={t("loading")} />;
+  if (!state.items.length)
+    return filtered ? (
+      <Card title={t("events-no-matches")} />
     ) : (
       <Card title={t("events-empty-title")} description={t("events-empty")} />
     );
-  const cur = p.state.status === "loading" ? undefined : p.state.cursor;
-  const loadMore = () => {
-    if (cur) p.onMore(cur);
-  };
+  const cur = state.cursor;
   return (
     <>
       <div className="flex flex-col gap-2">
-        {p.state.items.map((item) => (
+        {state.items.map((item) => (
           <EventRow key={`${item.id}-${String(item.seq)}`} context={p.ctx} item={item} />
         ))}
       </div>
       {cur ? (
-        <Button variant="outline" disabled={p.state.status === "loadingMore"} onClick={loadMore}>
+        <Button variant="outline" disabled={state.status === "loadingMore"} onClick={() => void load(cur)}>
           {t("load-more")}
         </Button>
       ) : null}
@@ -158,7 +155,7 @@ export default function EventsView({ context, props }: UiReactComponentProps<Pro
   return (
     <section className="flex flex-col gap-3">
       <EventHeader ctx={context} embedded={embedded} onRefresh={() => void feed.load()} />
-      {!embedded && enabled ? (
+      {!embedded && feed.state.hasEvents ? (
         <FilterBar
           placeholder={t("search-placeholder")}
           facets={topicFacets()}
@@ -170,7 +167,7 @@ export default function EventsView({ context, props }: UiReactComponentProps<Pro
           }}
         />
       ) : null}
-      <EventFeedBody ctx={context} enabled={enabled} state={feed.state} onMore={(c) => void feed.load(c)} />
+      <EventFeedBody ctx={context} enabled={enabled} feed={feed} />
     </section>
   );
 }

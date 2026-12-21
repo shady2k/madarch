@@ -24,7 +24,6 @@ import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import EventsView from "../plugins/view/logs/src/events.tsx";
 import HomeView from "../plugins/view/home/src/browser.tsx";
-import { createLogs } from "../plugins/view/logs/src/index.ts";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 function makeHost(workspaceId: string) {
   let ws = workspaceId;
@@ -161,7 +160,6 @@ void test("events.list classifies created/updated, filters, paginates, isolates,
     );
     assert.equal(((await invoke("events.list", { search: "100%" })) as { items: unknown[] }).items.length, 1);
     await assert.rejects(() => invoke("events.list", { cursor: "99999999999999999999999999" }));
-    assert.equal(createLogs().manifest.id, "view.logs");
     const el = await mountView(EventsView, "events", invoke, { limit: 2 });
     assert.ok(el.textContent.includes("Ship events v2"));
     const more = [...el.querySelectorAll("button")].find((b) => b.textContent.includes("Load more"));
@@ -212,6 +210,9 @@ const actResolve = (fn: ((v: unknown) => void) | undefined, val: unknown) =>
 void test("EventsView guards double-click Load more and stale filter races", async () => {
   const pending: Array<(v: unknown) => void> = [];
   const el = await mountView(EventsView, "events", () => new Promise((r) => void pending.push(r)));
+  await actResolve(pending.shift(), { items: [] });
+  assert.ok(el.textContent.includes("No events yet") && !el.querySelector("input"));
+  await actClick(el, "Refresh");
   await actResolve(pending.shift(), { items: [evItem(2, "First page")], cursor: "2" });
   await actClick(el, "Load more", "Load more");
   assert.equal(pending.length, 1);
