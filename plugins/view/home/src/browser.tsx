@@ -16,8 +16,7 @@ function entry(name: string, item: unknown) {
 }
 async function list(ctx: UiComponentContext, name: string, input: object = {}) {
   const page = await read(ctx, name, { limit: 5, ...input });
-  const rows = page?.items;
-  const items = Array.isArray(rows) ? (rows as unknown[]).flatMap((row) => entry(name, row)) : undefined;
+  const items = Array.isArray(page?.items) ? (page.items as unknown[]).flatMap((r) => entry(name, r)) : undefined;
   return { items, badge: typeof page?.total === "number" ? String(page.total) : undefined };
 }
 async function card(ctx: UiComponentContext, name: string, title: string, input?: object) {
@@ -30,11 +29,15 @@ function titleOf(raw: Awaited<ReturnType<typeof read>>) {
   const title = record(raw?.state)?.title ?? preset?.title;
   return translateDefault(preset?.presentation, "title", typeof title === "string" ? title : t("project-map"));
 }
+async function milestoneList(ctx: UiComponentContext) {
+  const active = await list(ctx, "milestone.list", { where: { status: "active" }, limit: 1 });
+  return active.items && !active.items.length ? list(ctx, "milestone.list", { limit: 1 }) : active;
+}
 async function load(ctx: UiComponentContext) {
   const [raw, events, milestone, ...cards] = await Promise.all([
     read(ctx, "template.state", {}),
     read(ctx, "events.list", { limit: 1 }),
-    list(ctx, "milestone.list", { limit: 1 }),
+    milestoneList(ctx),
     card(ctx, "use-case.list", t("domains")),
     card(ctx, "adr.list", t("decisions")),
     card(ctx, "open-question.list", t("questions"), { where: { status: "open" } }),
@@ -51,13 +54,8 @@ type Props = { context: UiComponentContext; data: Awaited<ReturnType<typeof load
 function ProjectMap({ context, data }: Props) {
   const Card = context.component("ui.card");
   if (!data.cards.length) return <p className="text-muted">{t("empty-map")}</p>;
-  return (
-    <div className="home-project-cards">
-      {data.cards.map(({ name, ...card }) => (
-        <Card key={name} path={["collection", name]} {...card} />
-      ))}
-    </div>
-  );
+  const cards = data.cards.map(({ name, ...c }) => <Card key={name} path={["collection", name]} {...c} />);
+  return <div className="home-project-cards">{cards}</div>;
 }
 function HomePage({ context, data }: Props) {
   const Header = context.component("ui.page-header");

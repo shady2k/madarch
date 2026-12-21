@@ -8,6 +8,7 @@ import { record, type UiComponentContext } from "../packages/contracts/ui/src/in
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
+import Evidence from "../plugins/ui/evidence-panel/src/browser.tsx";
 import Home from "../plugins/view/home/src/browser.tsx";
 import { setup as baseSetup, source } from "./statement-ui-fixture.ts";
 import { ObjectStatements } from "../plugins/view/object-page/src/statements.tsx";
@@ -60,6 +61,11 @@ const click = (root: ParentNode, label: string) =>
   act(() => {
     button(root, label).click();
   });
+const mountEvidence = (ctx: UiComponentContext, sections?: Readonly<Record<string, string>>) => {
+  const topic = { name: "kernel-cordis-registration", label: "How plugins are connected" };
+  const props = { page: "home", Link: ctx.component("ui.statement-link"), sections, topic };
+  return mountReactComponent(Evidence, { ...ctx, props });
+};
 const dialog = () => {
   const element = document.querySelector('[role="dialog"]');
   assert.ok(element);
@@ -68,8 +74,8 @@ const dialog = () => {
 
 void test("home opens graph statements, separates statuses and never reads a redacted source", async () => {
   const { context, calls } = setup();
-  const root = document.createElement("main");
-  document.body.append(root);
+  const [root, panel] = [document.createElement("main"), document.createElement("section")];
+  document.body.append(root, panel);
   const previous = location.href;
   history.replaceState(null, "", "#page/home");
   try {
@@ -77,9 +83,13 @@ void test("home opens graph statements, separates statuses and never reads a red
       root.append(mountReactComponent(Home, context));
     });
     assert.equal(root.querySelector('a[href$="adr-from-graph"]')?.textContent, "Plugin registration");
+    assert.equal(root.querySelector(".statement-section"), null);
     await verifyHomeTabs(root, calls);
-    assert.match(button(root, "Why Cordis?").textContent, /Proposed.*Stale.*No evidence/);
-    const trigger = button(root, "How plugins are connected");
+    await act(() => {
+      panel.append(mountEvidence(context));
+    });
+    assert.match(button(panel, "Why Cordis?").textContent, /Proposed.*Stale.*No evidence/);
+    const trigger = button(panel, "How plugins are connected");
     await act(() => {
       trigger.click();
     });
@@ -92,13 +102,14 @@ void test("home opens graph statements, separates statuses and never reads a red
       click(dialog(), "Back to text"),
     ]);
     assert.equal(document.querySelector('[role="dialog"]'), null);
-    assert.equal(button(root, "How plugins are connected"), trigger);
+    assert.equal(button(panel, "How plugins are connected"), trigger);
     assert.equal(document.activeElement, trigger);
-    await verifyGapAndPolicy(root);
+    await verifyGapAndPolicy(panel);
     assert.ok(calls.every(([, input]) => !JSON.stringify(input).includes("hidden-id")));
   } finally {
     history.replaceState(null, "", previous);
     root.remove();
+    panel.remove();
   }
 });
 
@@ -119,7 +130,7 @@ async function verifyHomeTabs(root: HTMLElement, calls: [string, unknown][]) {
     });
     assert.equal(tab.getAttribute("aria-selected"), "true");
     assert.equal(location.hash, "#page/home?tab=" + id);
-    assert.ok(root.querySelector('a[href$="milestone-legacy"]'));
+    assert.ok(root.querySelector(id === "map" ? 'a[href$="adr-from-graph"]' : 'a[href$="milestone-legacy"]'));
   }
   assert.equal(calls.length, before);
 }
@@ -192,23 +203,33 @@ void test("the Russian project map localizes section headings and keeps the over
   const prior = localization();
   const preference = localStorage.getItem("madarch.language");
   const language = document.documentElement.lang;
-  const root = document.createElement("main");
-  document.body.append(root);
+  const [root, panel] = [document.createElement("main"), document.createElement("section")];
+  document.body.append(root, panel);
+  const ruSections = { overview: "Обзор", architecture: "Архитектура", storage: "Хранение данных" };
   try {
     localStorage.setItem("madarch.language", "ru");
     await bootLocalization({});
     await act(() => {
       root.append(mountReactComponent(Home, setup().context));
     });
-    const sections = [...root.querySelectorAll(".statement-section")];
+    assert.equal(root.querySelector(".statement-section"), null);
     assert.deepEqual(
-      sections.map((section) => section.querySelector("h3")?.textContent),
-      ["Обзор", "Архитектура", "Хранение данных"],
+      [...root.querySelectorAll("section.ui-card h3")].map((e) => e.textContent),
+      ["Решения", "Открытые вопросы", "Файлы"],
+    );
+    await act(() => {
+      panel.append(mountEvidence(setup().context, ruSections));
+    });
+    const sections = [...panel.querySelectorAll(".statement-section")];
+    assert.deepEqual(
+      sections.map((s) => s.querySelector("h3")?.textContent),
+      Object.values(ruSections),
     );
     assert.equal(sections[0]?.querySelector("sup")?.textContent, "[1]");
-    assert.doesNotMatch(root.textContent, /overview|storage/);
+    assert.doesNotMatch(panel.textContent, /overview|storage/);
   } finally {
     root.remove();
+    panel.remove();
     installLocalization(prior);
     document.documentElement.lang = language;
     if (preference === null) localStorage.removeItem("madarch.language");
