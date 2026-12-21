@@ -1,7 +1,6 @@
 import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import {
-  createRequestId,
   type UiAlertProps,
   type UiButtonProps,
   type UiChoiceMenuProps,
@@ -9,6 +8,7 @@ import {
   type UiFormProps,
 } from "@madarch/contract-ui";
 import { TargetPicker, useTargetCandidates } from "./relation-picker.tsx";
+import { useRelationWrite } from "./relation-write.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
 
 interface AddRelProps {
@@ -24,29 +24,28 @@ function useAddRelation({ context, prefix, entityId, schema, onLinked }: AddRelP
   const relTypes = dir === "out" ? schema.relationsOut : schema.relationsIn;
   const [relType, setRelType] = useState<string>(relTypes[0] ?? "");
   const [targetId, setTargetId] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const write = useRelationWrite({
+    context,
+    prefix,
+    entityId,
+    action: "link",
+    onCommitted: () => {
+      setTargetId("");
+      onLinked();
+    },
+  });
   const activeRel = relTypes.includes(relType) ? relType : (relTypes[0] ?? "");
   const submit = (event: { preventDefault: () => void }) => {
     event.preventDefault();
-    if (!activeRel || !targetId.trim() || saving) return;
-    setSaving(true);
-    setError(null);
+    if (write.phase !== "idle") {
+      void write.run();
+      return;
+    }
+    if (!activeRel || !targetId.trim()) return;
     const [fromId, toId] = dir === "out" ? [entityId, targetId.trim()] : [targetId.trim(), entityId];
-    const input = { requestId: createRequestId(), relationType: activeRel, fromId, toId };
-    void context
-      .invoke(`${prefix}.relation.link`, input, context.signal)
-      .then(() => {
-        setSaving(false);
-        setTargetId("");
-        onLinked();
-      })
-      .catch((err: unknown) => {
-        setSaving(false);
-        setError(err instanceof Error ? err.message : t("relation-add-failed"));
-      });
+    void write.run({ relationType: activeRel, fromId, toId });
   };
-  return { dir, setDir, relTypes, activeRel, setRelType, targetId, setTargetId, saving, error, submit };
+  return { dir, setDir, relTypes, activeRel, setRelType, targetId, setTargetId, ...write, submit };
 }
 
 function DirectionControls({
@@ -112,7 +111,7 @@ function AddRelationFormInner(props: AddRelProps): ReactElement {
     <div className="flex flex-col gap-2">
       {state.error ? <Alert variant="problem">{state.error}</Alert> : null}
       <Form onSubmit={state.submit}>
-        <div className="flex flex-col gap-2">
+        <fieldset className="flex flex-col gap-2" disabled={state.locked}>
           <DirectionControls
             context={props.context}
             schema={props.schema}
@@ -131,13 +130,19 @@ function AddRelationFormInner(props: AddRelProps): ReactElement {
             onCol={picker.setTargetCol}
             onTarget={state.setTargetId}
           />
-          <Button type="submit" variant="default" size="default" disabled={state.saving} disabledReason={t("linking")}>
-            {state.saving ? t("linking") : t("link")}
-          </Button>
-        </div>
+        </fieldset>
+        <Button type="submit" variant="default" size="default" disabled={state.saving} disabledReason={t("linking")}>
+          {relationActionLabel(state)}
+        </Button>
       </Form>
     </div>
   );
+}
+
+function relationActionLabel({ saving, phase }: ReturnType<typeof useRelationWrite>) {
+  if (saving) return t("saving");
+  if (phase === "check") return t("check-write");
+  return phase === "retry" ? t("retry-link") : t("link");
 }
 
 export function AddRelationForm(props: AddRelProps): ReactElement {
