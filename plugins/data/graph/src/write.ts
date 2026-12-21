@@ -22,23 +22,25 @@ function canonical(v: unknown): string {
     .filter((k) => o[k] !== undefined);
   return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(",")}}`;
 }
-function parse({ kind, value }: G.Change) {
+function parse({ kind, value }: G.Change): Action {
   const { id, fact, validFrom, revokedAt } = obj(value);
   if (!text(id)) throw bad("Invalid justification");
   if (kind === "node" || kind === "edge")
     return { action: "upsert", id: `${kind}:${id}`, fact: { kind, value }, validFrom: epoch };
   return support(kind, id, Object.keys(obj(value)).length, fact, validFrom, revokedAt);
 }
-function support(action: string, id: string, n: number, fact: unknown, start: unknown, end: unknown) {
+function support(action: string, id: string, n: number, fact: unknown, start: unknown, end: unknown): G.SupportChange {
   if (action === "revoke" && n === 2 && date(end)) return { action, id, revokedAt: end };
   if (action === "support" && n === 3 && fact !== undefined && date(start))
     return { action, id, fact, validFrom: start };
   throw bad("Invalid justification");
 }
-type Action = ReturnType<typeof parse>;
+type Action =
+  | G.SupportChange
+  | (Omit<Extract<G.SupportChange, { action: "support" }>, "action"> & { action: "upsert" });
 function change(prior: G.Justification | undefined, c: Action): G.Justification {
   if (c.action === "support" && prior) throw bad("Support already exists");
-  if (c.validFrom !== undefined) return { id: c.id, fact: c.fact, validFrom: c.validFrom };
+  if (c.action !== "revoke") return { id: c.id, fact: c.fact, validFrom: c.validFrom };
   if (!prior || prior.revokedAt || Date.parse(c.revokedAt) < Date.parse(prior.validFrom))
     throw bad("Invalid retraction");
   return { ...prior, revokedAt: c.revokedAt };
@@ -59,7 +61,9 @@ function intent(g: Guard, cs: Action[], actor: string) {
     ? ["delete", actor, g.entityType, g.id, g.expectedVersion]
     : [actor, g.id, g.expectedVersion, g.patch];
 }
-function keys({ id, fact }: Action | G.Justification) {
+function keys(row: Action | G.Justification) {
+  const { id } = row;
+  const fact = "fact" in row ? row.fact : null;
   const f = fact as Fact;
   if (f?.kind !== "edge" || !f.value || f.value.active === false) return [id];
   return [id, ...[f.value.fromId, f.value.toId].filter(text).map(nodeId)];
@@ -130,7 +134,7 @@ async function prepare(tx: G.GraphTransaction, cs: Action[], prior: readonly G.J
   if ("patch" in g) return cs;
   const revokedAt = new Date(at).toISOString();
   return (await tx.hasLiveEdges?.(g.id, revokedAt)) === false
-    ? [{ action: "revoke", id: r.id, revokedAt }]
+    ? [{ action: "revoke" as const, id: r.id, revokedAt }]
     : deny("relations");
 }
 export const write =
