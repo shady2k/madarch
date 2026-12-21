@@ -1,4 +1,5 @@
 {
+  "no-changes": "There are no changes to save.",
   "write-rolled-back": "The write was rolled back. Your draft is still here. You can retry.",
   "write-unknown": "The write outcome is unknown. Check the current state before trying again.",
   "check-write": "Check current state",

@@ -99,7 +99,7 @@ function updateError(error: unknown): string {
   return error instanceof Error ? error.message : t("update-failed");
 }
 
-function useEditSubmit({ context, prefix, id, entity, schema, onSaved, onCancel }: EditFormProps) {
+function useEditSubmit({ context, prefix, id, entity, schema, onSaved }: EditFormProps) {
   const [draft, setDraft] = useState<Record<string, string>>(() => buildInitialDraft(schema, entity));
   const pending = useRef(false);
   const [uncertain, setUncertain] = useState<Record<string, unknown> | null>(null);
@@ -119,7 +119,7 @@ function useEditSubmit({ context, prefix, id, entity, schema, onSaved, onCancel 
     if (pending.current) return;
     const patch = uncertain ?? buildPatch(schema, entity, draft);
     if (!Object.keys(patch).length) {
-      onCancel();
+      setError(t("no-changes"));
       return;
     }
     pending.current = true;
