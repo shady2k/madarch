@@ -4,6 +4,7 @@ import path from "node:path";
 import { createMarketplace, marketplaceOperations } from "@madarch/plugin-marketplace";
 import { createWorkspace, workspaceOperations } from "@madarch/plugin-workspace";
 import type { Host } from "./host.ts";
+import { builtinCatalogOption } from "./catalog-macro.ts" with { type: "macro" };
 
 interface ServeOptions {
   readonly open: boolean;
@@ -65,6 +66,7 @@ export function buildStartWiring(host: Host, env: NodeJS.ProcessEnv, available: 
   const stateDir = resolveStateDir(env);
   const marketplace = createMarketplace({
     pluginsRoot: new URL("../../../plugins", import.meta.url).pathname,
+    ...builtinCatalogOption(),
     sourcesFile: path.join(stateDir, "marketplace-sources.json"),
   });
   const workspace = createWorkspace({

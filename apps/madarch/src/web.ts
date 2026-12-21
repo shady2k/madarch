@@ -48,6 +48,7 @@ import { createRelations, relationsUi } from "@madarch/plugin-relations";
 import { createOnboarding, onboardingUi } from "@madarch/plugin-onboarding";
 import { createMarkdown, markdownUi } from "@madarch/plugin-markdown";
 import { createMermaidUi, mermaidUi } from "@madarch/plugin-mermaid";
+import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 
 type Host = Parameters<typeof createWeb>[0];
 type Slot = NonNullable<Parameters<typeof createWeb>[1]>[number];
@@ -171,6 +172,7 @@ export function workspaceWeb(host: Pick<Host, "health" | "plugins">) {
       hostname: process.env.MADARCH_WEB_HOST ?? "127.0.0.1",
       rootComponentId: "ui.shell",
       ...(process.env.MADARCH_WEB_ORIGIN ? { origin: process.env.MADARCH_WEB_ORIGIN } : {}),
+      ...prebuiltWebOption(),
     },
     UI_SLOTS,
   );

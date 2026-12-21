@@ -1,5 +1,5 @@
 import { localeOverlay } from "./locale-overlay.ts";
-import type { uiAssets } from "./ui-assets.ts";
+import type { PrebuiltUiAssets, uiAssets } from "./ui-assets.ts";
 import type { Operations } from "@madarch/contract-operations";
 import type { PluginManifest } from "@madarch/plugin-api";
 import { importMapHash } from "./shell.ts";
@@ -20,6 +20,7 @@ export interface WebHost {
   readonly localizationEntry?: string;
   readonly localeOverlay?: string;
   readonly rootComponentId?: string;
+  readonly prebuilt?: PrebuiltUiAssets;
 }
 
 export interface Assets {

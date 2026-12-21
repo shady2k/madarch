@@ -1,5 +1,7 @@
 import type { UiContribution, UiModule } from "@madarch/contract-ui";
 import { PLATFORM_MODULES } from "./platform.ts";
+import { jsBlob, prebuiltModule, prebuiltStyle, type PrebuiltUiAssets } from "./prebuilt-assets.ts";
+export type { PrebuiltUiAssets };
 import { createThemeCssProvider, readThemeAsset } from "./theme-assets.ts";
 
 type ModuleSource = () => readonly (UiModule | readonly UiModule[] | undefined)[];
@@ -123,20 +125,30 @@ async function bundleStyleSource(entry: string): Promise<string> {
   return outputs[0]?.text() ?? "";
 }
 
-function styleSources(mod: UiModule, load: (entry: string) => Promise<Blob>): Promise<string>[] {
+function styleSources(
+  mod: UiModule,
+  load: (entry: string) => Promise<Blob>,
+  prebuilt?: PrebuiltUiAssets,
+): Promise<string>[] {
   if (mod.slot === "theme") return [];
-  if (mod.slot === "renderer") return mod.entry ? [bundleStyleSource(mod.entry).catch(() => "")] : [];
-  const sources = mod.entry ? [load(mod.entry).then((file) => file.text())] : [];
+  if (mod.slot === "renderer") {
+    const pre = prebuiltStyle(prebuilt, mod);
+    if (pre !== undefined) return [Promise.resolve(pre)];
+    return mod.entry ? [bundleStyleSource(mod.entry).catch(() => "")] : [];
+  }
+  const pre = prebuiltModule(prebuilt, mod);
+  const sources =
+    pre !== undefined ? [Promise.resolve(pre)] : mod.entry ? [load(mod.entry).then((file) => file.text())] : [];
   if (mod.slot === "page") sources.push(Promise.resolve(JSON.stringify(mod.page)));
   return sources;
 }
 
-export function uiAssets(read: ModuleSource, platformStyles: readonly string[] = []) {
+export function uiAssets(read: ModuleSource, platformStyles: readonly string[] = [], prebuilt?: PrebuiltUiAssets) {
   const load = cachedBundles();
   const flatRead = () => flattenModules(read);
   const themeCss = createThemeCssProvider(flatRead, async (modules) => [
     ...platformStyles,
-    ...(await Promise.all(modules.flatMap((mod) => styleSources(mod, load)))),
+    ...(await Promise.all(modules.flatMap((mod) => styleSources(mod, load, prebuilt)))),
   ]);
   const entries = () => flatRead().map((module, index) => ({ module, url: `/ui/${String(index)}.js` }));
   return {
@@ -149,7 +161,9 @@ export function uiAssets(read: ModuleSource, platformStyles: readonly string[] =
       if (path.startsWith(THEME_ASSET_PREFIX)) return readThemeAsset(flatRead(), path.slice(THEME_ASSET_PREFIX.length));
       const found = entries().find(({ url }) => path === url)?.module;
       if (!found || found.slot === "theme") return undefined;
-      if (!found.entry) return new Blob([EMPTY_PAGE_MODULE], { type: "text/javascript; charset=utf-8" });
+      const pre = prebuiltModule(prebuilt, found);
+      if (pre !== undefined) return jsBlob(pre);
+      if (!found.entry) return jsBlob(EMPTY_PAGE_MODULE);
       return load(found.entry);
     },
   };

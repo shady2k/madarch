@@ -6,15 +6,25 @@ import { handler, type Assets, type WebHost } from "./http.ts";
 import { FACET_CLASSES } from "@madarch/contract-ui";
 import { buildPlatformAssets } from "./platform-assets.ts";
 import { shell } from "./shell.ts";
+import { jsBlob } from "./prebuilt-assets.ts";
 import { bundle, uiAssets } from "./ui-assets.ts";
 
-async function buildAssets(localizationEntry?: string): Promise<Assets> {
-  const [javascript, platform] = await Promise.all([
-    bundle(new URL("./browser.ts", import.meta.url).pathname),
-    buildPlatformAssets(),
+async function buildLocalization(host: WebHost): Promise<Blob | undefined> {
+  if (host.prebuilt?.localization !== undefined) return jsBlob(host.prebuilt.localization);
+  return host.localizationEntry ? bundle(host.localizationEntry) : undefined;
+}
+
+async function buildAssets(host: WebHost): Promise<Assets> {
+  const shellCode = host.prebuilt?.shell;
+  const [javascript, platform, localization] = await Promise.all([
+    shellCode !== undefined
+      ? Promise.resolve(jsBlob(shellCode))
+      : bundle(new URL("./browser.ts", import.meta.url).pathname),
+    buildPlatformAssets(host.prebuilt?.platformRuntime),
+    buildLocalization(host),
   ]);
   const assets = new Map(platform);
-  if (localizationEntry) assets.set("/localization.js", await bundle(localizationEntry));
+  if (localization) assets.set("/localization.js", localization);
   return {
     javascript,
     html: new Blob([shell], { type: "text/html; charset=utf-8" }),
@@ -48,11 +58,11 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = []): Plugin
     async setup(ctx) {
       const ops = ctx.get(operations);
       if (!ops) throw new Error("Missing operations");
-      const assets = await (shellAssets ??= buildAssets(host.localizationEntry).catch((error: unknown) => {
+      const assets = await (shellAssets ??= buildAssets(host).catch((error: unknown) => {
         shellAssets = undefined;
         throw error;
       }));
-      const ui = uiAssets(() => tokens.map((token) => ctx.get(token)), Object.values(FACET_CLASSES));
+      const ui = uiAssets(() => tokens.map((token) => ctx.get(token)), Object.values(FACET_CLASSES), host.prebuilt);
       const hostname = host.hostname ?? "127.0.0.1";
       const origin = bindOrigin(host, hostname, host.port);
       ctx.effect(() => {

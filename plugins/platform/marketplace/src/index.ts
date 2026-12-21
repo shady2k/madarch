@@ -7,6 +7,7 @@ import {
   readSources,
   writeSources,
   type CatalogItem,
+  type CatalogSnapshot,
   type ExternalSource,
 } from "./catalog.ts";
 
@@ -17,6 +18,7 @@ export const marketplaceOperations: ServiceToken<OperationProvider> = {
 
 interface MarketplaceOptions {
   readonly pluginsRoot: string;
+  readonly builtin?: CatalogSnapshot;
   readonly sourcesFile?: string;
   readonly initialSources?: readonly ExternalSource[];
 }
@@ -44,11 +46,11 @@ function parseAddSource(input: unknown): ExternalSource {
 }
 
 async function collectCatalog(
-  pluginsRoot: string,
+  options: MarketplaceOptions,
   sources: readonly ExternalSource[],
   signal: AbortSignal,
 ): Promise<{ templates: CatalogItem[]; plugins: CatalogItem[] }> {
-  const builtin = readBuiltinCatalog(pluginsRoot);
+  const builtin = options.builtin ?? readBuiltinCatalog(options.pluginsRoot);
   const templates = [...builtin.templates];
   const plugins = [...builtin.plugins];
   for (const source of sources) {
@@ -75,7 +77,7 @@ function listOp(options: MarketplaceOptions, sources: ExternalSource[]): Operati
     inputExample: { kind: "all" },
     handler: async (input, ctx) => {
       const parsed = input as ReturnType<typeof parseList>;
-      const all = await collectCatalog(options.pluginsRoot, sources, ctx.signal);
+      const all = await collectCatalog(options, sources, ctx.signal);
       return {
         templates: parsed.kind === "plugins" ? [] : filterItems(all.templates, parsed.source),
         plugins: parsed.kind === "templates" ? [] : filterItems(all.plugins, parsed.source),
@@ -99,7 +101,7 @@ function addSourceOp(options: MarketplaceOptions, sources: ExternalSource[]): Op
       const source = input as ExternalSource;
       const previous = [...sources];
       const next = [...previous.filter((item) => item.id !== source.id), source];
-      const catalog = await collectCatalog(options.pluginsRoot, next, ctx.signal);
+      const catalog = await collectCatalog(options, next, ctx.signal);
       ctx.signal.throwIfAborted();
       if (previous.length !== sources.length || previous.some((item, i) => item !== sources[i]))
         throw new Error("Catalog sources changed. Retry the request.");
@@ -136,11 +138,11 @@ export function createMarketplace(options: MarketplaceOptions) {
     plugin,
     catalog: async (signal: AbortSignal) => {
       const previous = [...sources];
-      const snapshot = await collectCatalog(options.pluginsRoot, previous, signal);
+      const snapshot = await collectCatalog(options, previous, signal);
       if (previous.length !== sources.length || previous.some((item, i) => item !== sources[i]))
         throw new Error("Catalog sources changed. Retry the request.");
       return snapshot;
     },
-    builtin: () => (builtin ??= readBuiltinCatalog(options.pluginsRoot)),
+    builtin: () => (builtin ??= options.builtin ?? readBuiltinCatalog(options.pluginsRoot)),
   };
 }
