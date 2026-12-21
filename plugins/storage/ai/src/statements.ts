@@ -48,6 +48,6 @@ WHERE workspace_id = $1 AND request_id = $2`;
 export const INSERT_RESERVATION = `
 INSERT INTO ai_budget_reservations (reservation_id, workspace_id, consumer_id, request_id, reserved_tokens)
 VALUES ($1, $2, $3, $4, $5)`;
-export const SETTLE_REPORTED = `UPDATE ai_budget_reservations SET settled_tokens = $3, usage_kind = reported, settled_at = NOW() WHERE workspace_id = $1 AND reservation_id = $2`;
-export const SETTLE_PARTIAL = `UPDATE ai_budget_reservations SET settled_tokens = GREATEST(reserved_tokens, $3), usage_kind = partial, settled_at = NOW() WHERE workspace_id = $1 AND reservation_id = $2`;
-export const SETTLE_UNKNOWN = `UPDATE ai_budget_reservations SET settled_tokens = reserved_tokens, usage_kind = unknown, settled_at = NOW() WHERE workspace_id = $1 AND reservation_id = $2`;
+export const SETTLE_REPORTED = `UPDATE ai_budget_reservations SET settled_tokens = $3, usage_kind = 'reported', settled_at = NOW() WHERE workspace_id = $1 AND reservation_id = $2`;
+export const SETTLE_PARTIAL = `UPDATE ai_budget_reservations SET settled_tokens = GREATEST(reserved_tokens, $3), usage_kind = 'partial', settled_at = NOW() WHERE workspace_id = $1 AND reservation_id = $2`;
+export const SETTLE_UNKNOWN = `UPDATE ai_budget_reservations SET settled_tokens = reserved_tokens, usage_kind = 'unknown', settled_at = NOW() WHERE workspace_id = $1 AND reservation_id = $2`;
