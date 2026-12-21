@@ -207,7 +207,6 @@ void test("WorkspaceApp transitions from #runs to conditional default route with
   await app.navigate("#", invokeEntered.promise);
   assert.deepEqual(tabTitles(), ["Fill runs"]);
   assert.equal(tabTitles().includes("Project Map"), false);
-
   await SharedReact.act(async () => {
     reposResult.resolve({ items: [] });
     await drainMicrotasks();
