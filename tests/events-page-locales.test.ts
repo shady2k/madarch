@@ -1,5 +1,6 @@
 import "../plugins/renderer/mermaid/src/dom-init.ts";
 import assert from "node:assert/strict";
+import net from "node:net";
 import { test } from "node:test";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import type { UiContribution, UiPageDefinition } from "../packages/contracts/ui/src/index.ts";
@@ -15,8 +16,27 @@ function findPage(entries: readonly UiContribution[], pageId: string): UiPageDef
   return entry.page;
 }
 
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      server.close((error) => {
+        if (error) reject(error);
+        else if (port > 0) resolve(port);
+        else reject(new Error("Failed to allocate ephemeral port"));
+      });
+    });
+  });
+}
+
 void test("/api/ui exposes separate EN/RU titles for logs and events pages without cross-leakage", async () => {
-  const port = 17945;
+  const prior = localization();
+  const preference = localStorage.getItem("madarch.language");
+  const language = document.documentElement.lang;
+  const port = await getFreePort();
   const server = startWebServer(port, createThemeDefault(), themeDefaultUi, [logsUi], [createLogs()]);
   await server.start();
   try {
@@ -42,9 +62,10 @@ void test("/api/ui exposes separate EN/RU titles for logs and events pages witho
     assert.equal(translatePage("logs", logsPage).title, "Логи заполнения");
     assert.equal(translatePage("events", eventsPage).title, "Лента событий");
   } finally {
-    localStorage.removeItem("madarch.language");
-    document.documentElement.lang = "";
-    installLocalization(undefined);
+    installLocalization(prior);
+    document.documentElement.lang = language;
+    if (preference === null) localStorage.removeItem("madarch.language");
+    else localStorage.setItem("madarch.language", preference);
     await server.stop();
   }
 });
