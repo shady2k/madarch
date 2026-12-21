@@ -1,0 +1,8 @@
+{
+  "menu": "Open Questions",
+  "space": "Entities",
+  "title": "Open Question",
+  "value-deferred": "Deferred",
+  "value-open": "Open",
+  "value-resolved": "Resolved"
+}

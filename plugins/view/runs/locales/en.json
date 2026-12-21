@@ -1,0 +1,19 @@
+{
+  "title": "Fill runs",
+  "unavailable": "Run status is unavailable",
+  "loading": "Loading runs…",
+  "empty": "No completed runs yet",
+  "running": "Fill is running",
+  "last": "Latest run",
+  "facts": "Records: {{nodes}} · Links: {{edges}}",
+  "completed": "Completed",
+  "partial": "Partially completed",
+  "failed": "Failed",
+  "cancelled": "Cancelled",
+  "unknown": "Unknown status",
+  "source-revision": "Git revision (HEAD by default)",
+  "start-run": "Start fill",
+  "starting": "Running…",
+  "run-finished": "Fill request finished",
+  "run-request-failed": "The fill request failed"
+}

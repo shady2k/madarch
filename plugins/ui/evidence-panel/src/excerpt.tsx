@@ -1,0 +1,76 @@
+import { useEffect, useState } from "react";
+import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { str, type Source } from "./data.ts";
+import { t } from "./messages.ts";
+
+type OpenSource = Extract<Source, { restricted: false }>;
+function citedLines(note?: string): number[] | undefined {
+  if (!note || !/^\d+(?:[-–]\d+)?(?:,\s*\d+(?:[-–]\d+)?)*$/.test(note)) return undefined;
+  const lines = new Set<number>();
+  for (const part of note.split(",")) {
+    const range = parseRange(part);
+    if (!range) return undefined;
+    const [first, last] = range;
+    for (let n = first; n <= last; n++) lines.add(n);
+    if (lines.size > 200) return undefined;
+  }
+  return [...lines];
+}
+function parseRange(part: string) {
+  const [first, last = first] = part.trim().split(/[-–]/).map(Number);
+  return first && last && Number.isSafeInteger(last) && first <= last && last - first < 200
+    ? ([first, last] as const)
+    : null;
+}
+function selectionFor(source: OpenSource) {
+  const lines = citedLines(source.note);
+  return lines ? { lines } : { lineStart: source.evidence?.lineStart, lineEnd: source.evidence?.lineEnd };
+}
+async function fetchExcerpt(ctx: UiComponentContext, source: OpenSource) {
+  const { evidence, statementId, target } = source;
+  const path = str(evidence?.path);
+  const commitSha = str(evidence?.commitSha);
+  if (!path || !commitSha || !ctx.operations.some(({ name }) => name === "source.excerpt")) return null;
+  const selection = selectionFor(source);
+  return (
+    record(
+      await ctx
+        .invoke("source.excerpt", { path, commitSha, statementId, sourceId: target, ...selection }, ctx.signal)
+        .catch(() => null),
+    ) ?? null
+  );
+}
+function numbered(content: string, lines: readonly unknown[]): string {
+  return content
+    .split("\n")
+    .map((text, i) => `${typeof lines[i] === "number" ? String(lines[i]) : ""}  ${text}`)
+    .join("\n");
+}
+export function Excerpt({ context, source }: { context: UiComponentContext; source: OpenSource }) {
+  const [value, setValue] = useState<Awaited<ReturnType<typeof fetchExcerpt>>>();
+  useEffect(() => {
+    let active = true;
+    void fetchExcerpt(context, source).then((next) => {
+      if (active) setValue(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [context.operations, context.invoke, context.signal, source]);
+  const File = context.component("ui.file-card");
+  if (value === undefined) return <p>{t("loading")}</p>;
+  if (value?.binary === true) return <p>{t("binary")}</p>;
+  if (typeof value?.content !== "string" || !Array.isArray(value.lines)) return <p>{t("excerpt-unavailable")}</p>;
+  const List = context.component("ui.definition-list");
+  return (
+    <>
+      <File path={value.path} content={numbered(value.content, value.lines)} />
+      <List
+        items={[
+          { id: "commit", label: t("excerpt-commit"), value: value.commitSha },
+          { id: "digest", label: t("excerpt-digest"), value: value.digest },
+        ]}
+      />
+    </>
+  );
+}

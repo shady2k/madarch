@@ -1,0 +1,17 @@
+{
+  "project-map": "Project Map",
+  "loading": "Loading…",
+  "milestone-name": "Milestone: {{name}}",
+  "no-open-questions": "No open questions.",
+  "no-tasks-yet": "No tasks yet.",
+  "open-questions": "Open Questions",
+  "tasks": "Tasks",
+  "workspace": "Workspace",
+  "no-statements": "No wiki statements have been recorded or made available for this page.",
+  "architecture": "Architecture",
+  "domains": "Domains and scenarios",
+  "decisions": "Decisions",
+  "work": "Work",
+  "revision": "Revision {{revision}}",
+  "files": "Files"
+}

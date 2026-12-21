@@ -1,0 +1,16 @@
+{
+  "name": "@madarch/plugin-likec4",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-renderer": "workspace:*",
+    "likec4": "1.59.4"
+  },
+  "madarch": {
+    "id": "likec4"
+  }
+}
