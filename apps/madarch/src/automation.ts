@@ -43,13 +43,14 @@ function executeWith(entityPrefixes: readonly string[]): Parameters<typeof creat
       writeOperations,
     };
     const authority = { runId, workspaceId, principalId, ruleId, runPrincipal };
-    await report({ sequence: 0, at: new Date().toISOString(), kind: "progress", value: { phase: "executing" } });
+    await report({ at: new Date().toISOString(), kind: "progress", value: { phase: "executing" } });
     return invokeRule(scoped, authority, rule, AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]), report);
   };
 }
 
 function committedStatus(value?: { status?: unknown }) {
-  return value?.status === "failed" ? "failed" : "completed";
+  const status = value?.status;
+  return status === "failed" || status === "partial" || status === "cancelled" ? status : "completed";
 }
 
 const stopStatus = (revoked: boolean, aborted: boolean) => (revoked ? "revoked" : aborted ? "cancelled" : undefined);
@@ -57,14 +58,14 @@ function statusOf(result: unknown, revoked: boolean, aborted: boolean) {
   const stopped = stopStatus(revoked, aborted);
   const receipt = result as { outcome?: unknown; value?: { status?: unknown } } | null | undefined;
   if (receipt?.outcome === "unknown") return "unknown";
-  if (receipt?.outcome === "committed") return committedStatus(receipt.value);
   if (stopped) return stopped;
+  if (receipt?.outcome === "committed") return committedStatus(receipt.value);
   return receipt?.outcome === "rolled_back" ? "failed" : "completed";
 }
 
-async function recordUsage(result: unknown, report: (event: AutomationProgress) => Promise<void>) {
+async function recordUsage(result: unknown, report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>) {
   const usage = (result as { value?: { usage?: unknown } } | null)?.value?.usage;
-  if (usage) await report({ sequence: 1, at: new Date().toISOString(), kind: "usage", value: usage });
+  if (usage) await report({ at: new Date().toISOString(), kind: "usage", value: usage });
 }
 
 async function invokeRule(
@@ -72,7 +73,7 @@ async function invokeRule(
   authority: RuleAuthority,
   rule: AutomationRule,
   signal: AbortSignal,
-  report: (event: AutomationProgress) => Promise<void>,
+  report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
 ) {
   const revoked = new AbortController();
   try {
@@ -88,12 +89,12 @@ async function invokeRule(
   }
 }
 
-export function automationWiring(host: Host, enabled: boolean, fillPrefixes: readonly string[]) {
+export function automationWiring(host: Host, enabled: boolean, worker: boolean, fillPrefixes: readonly string[]) {
   if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as string[] };
   return {
     plugins: [
       createPostgresAutomationStorage(),
-      createPgBossQueue(),
+      createPgBossQueue(worker),
       createAutomationOperations((context) => {
         const access = host.current();
         if (
@@ -104,7 +105,7 @@ export function automationWiring(host: Host, enabled: boolean, fillPrefixes: rea
           throw new Error("Automation authority changed");
         return access.permissions;
       }),
-      createQueuedAutomation(executeWith(fillPrefixes)),
+      createQueuedAutomation(worker ? executeWith(fillPrefixes) : undefined),
       createAutomationRunOperations(),
     ],
     providers: [{ token: automationOperations, owner: "automation-operations", prefix: "automation" }],
@@ -113,7 +114,7 @@ export function automationWiring(host: Host, enabled: boolean, fillPrefixes: rea
       "automation-operations": { read: [automationStore.name], provide: [automationOperations.name] },
       "pg-boss": { read: ["storage"], provide: ["queue"] },
       "automation-runtime": {
-        read: [automationStore.name, "queue", scopedOperations.name],
+        read: [automationStore.name, "queue", ...(worker ? [scopedOperations.name] : [])],
         provide: [automationRuntime.name],
       },
       "automation-run-operations": {

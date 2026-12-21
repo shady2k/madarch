@@ -37,9 +37,9 @@ function storageWiring(isPg: boolean, seed: ReturnType<typeof buildSeedRows>) {
     };
   }
   return {
-    plugins: [createPostgresGraphStorage(), createPostgresOperationReceipts()],
+    plugins: [createPostgresGraphStorage(true), createPostgresOperationReceipts()],
     grants: {
-      "graph-storage-postgres": { read: ["storage"], provide: ["graph.storage"] },
+      "graph-storage-postgres": { read: ["storage", "queue"], provide: ["graph.storage"] },
       "operation-receipts-postgres": { read: ["storage"], provide: [operationReceipts.name] },
     },
     opReads: [operationReceipts.name],
@@ -47,10 +47,10 @@ function storageWiring(isPg: boolean, seed: ReturnType<typeof buildSeedRows>) {
 }
 const receiptOpt = (
   mode: "none" | "memory" | "postgres",
-  opts?: { onReceipt?: Parameters<typeof createOperations>[0]["onReceipt"] },
+  onReceipt?: Parameters<typeof createOperations>[0]["onReceipt"],
 ) => ({
   ...(mode === "postgres" ? { receiptSinkToken: operationReceipts } : {}),
-  ...(opts?.onReceipt ? { onReceipt: opts.onReceipt } : {}),
+  ...(onReceipt ? { onReceipt } : {}),
 });
 function buildGraphWiring(host: Host, mode: "memory" | "postgres", lang: (ws: string) => string | undefined) {
   const onAccessChange = (listener: () => void) => host.subscribe(listener);
@@ -127,14 +127,23 @@ function availability(
     return enabled ? enabled.has(id) : !serve && legacy.has(owner);
   };
 }
+const fillPrefixes = (providers: readonly { prefix: string }[]) =>
+  providers.flatMap(({ prefix }) => (["graph", "dev", "template"].includes(prefix) ? [] : [prefix]));
+const resolveRuleHost = (host: Host, pg: boolean, override?: (binding: RuleAuthority) => Host | undefined) =>
+  override ?? (pg ? (binding: RuleAuthority) => resolveAutomationHost(host, binding) : undefined);
 export function buildRuntimeWiring(
   host: Host,
   graphMode: "none" | "memory" | "postgres",
   serve: boolean,
-  opts?: {
+  {
+    worker = serve,
+    ruleHost: override,
+    onReceipt,
+  }: {
+    worker?: boolean;
     ruleHost?: (binding: RuleAuthority) => Host | undefined;
     onReceipt?: Parameters<typeof createOperations>[0]["onReceipt"];
-  },
+  } = {},
 ) {
   const available = new Set<string>();
   const start = buildStartWiring(host, process.env, available);
@@ -142,12 +151,8 @@ export function buildRuntimeWiring(
   const graph =
     graphMode === "none" ? EMPTY_WIRING : buildGraphWiring(host, graphMode, start.workspace.contentLanguage);
   const isPg = graphMode === "postgres";
-  const auto = automationWiring(
-    host,
-    isPg,
-    graph.providers.flatMap(({ prefix }) => (["graph", "dev", "template"].includes(prefix) ? [] : [prefix])),
-  );
-  const ruleHost = opts?.ruleHost ?? (isPg ? (binding) => resolveAutomationHost(host, binding) : undefined);
+  const auto = automationWiring(host, isPg, worker, fillPrefixes(graph.providers));
+  const ruleHost = resolveRuleHost(host, isPg, override);
   const g = mergeAutomation(graph, auto);
   const ids = new Map(g.providers.map(({ owner }) => [owner, owner === "graph-operations" ? "graph" : owner]));
   for (const id of ids.values()) available.add(id);
@@ -156,7 +161,7 @@ export function buildRuntimeWiring(
     host,
     providers: [...g.providers, ...start.providers, ...auto.providers],
     allowRegistration,
-    ...receiptOpt(graphMode, opts),
+    ...receiptOpt(graphMode, onReceipt),
     ...(ruleHost ? { ruleHost } : {}),
     providerAvailability: (workspaceId) =>
       availability(ids, start.workspace.enabledPlugins(workspaceId), serve, g.legacyOwners),

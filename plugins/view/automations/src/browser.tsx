@@ -1,4 +1,5 @@
 import {
+  type UiAlertProps,
   type UiButtonProps,
   type UiComponentType,
   type UiComponentContext,
@@ -11,7 +12,6 @@ import { RuleEditor } from "./editor.tsx";
 import { usePage, type Page } from "./model.ts";
 import { t } from "./messages.ts";
 import { available, RuleRow, RunRow, ruleDescription, text, type Row } from "./rows.tsx";
-
 function Toolbar({
   context,
   page,
@@ -27,7 +27,7 @@ function Toolbar({
   const Button = context.component<UiButtonProps>("ui.button");
   const label = page.tab === "rules" ? t("find-rule") : t("find-run");
   return (
-    <div className="my-4 flex items-center gap-2">
+    <div className="my-4 flex flex-wrap items-center gap-2">
       <div className="min-w-0 flex-1 max-w-md">
         <Input
           type="search"
@@ -39,12 +39,13 @@ function Toolbar({
           }}
         />
       </div>
-      <span className="text-sm opacity-75">{t("count", { shown: String(shown), total: String(total) })}</span>
+      <span className="shrink-0 whitespace-nowrap text-sm opacity-75">
+        {t("count", { shown: String(shown), total: String(total) })}
+      </span>
       <RunFilter Button={Button} page={page} />
     </div>
   );
 }
-
 function RunFilter({ Button, page }: { readonly Button: UiComponentType<UiButtonProps>; readonly page: Page }) {
   return (
     <div className="ml-auto">
@@ -61,17 +62,17 @@ function RunFilter({ Button, page }: { readonly Button: UiComponentType<UiButton
     </div>
   );
 }
-
 function visible(row: Row, page: Page): boolean {
-  const active = page.tab === "rules" ? row.enabled === true : row.status === "running";
+  const active = page.tab === "rules" ? row.enabled === true : row.status === "running" || row.status === "queued";
   const haystack = [text(row.name), ruleDescription(row)].join(" ").toLowerCase();
   return (!page.filter || active) && haystack.includes(page.query.trim().toLowerCase());
 }
-
 function Rows({ context, page }: { readonly context: UiComponentContext; readonly page: Page }) {
   const data = page.data;
-  if (data === undefined) return <p role="status">{t("loading")}</p>;
-  if (data === null) return <p role="alert">{t("load-error")}</p>;
+  const Skeleton = context.component<{ label: string }>("ui.skeleton");
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  if (data === undefined) return <Skeleton label={t("loading")} />;
+  if (data === null) return <Alert variant="problem">{t("load-error")}</Alert>;
   const all = data[page.tab];
   const shown = all.filter((row) => visible(row, page));
   return (
@@ -82,7 +83,6 @@ function Rows({ context, page }: { readonly context: UiComponentContext; readonl
     </>
   );
 }
-
 function latestRuns(runs: readonly Row[]) {
   const latest = new Map<string, Row>();
   for (const run of runs) {
@@ -91,7 +91,6 @@ function latestRuns(runs: readonly Row[]) {
   }
   return latest;
 }
-
 function Items({
   context,
   page,
@@ -112,11 +111,10 @@ function Items({
               key={text(row.ruleId)}
               row={row}
               context={context}
+              pending={page.pending}
               latest={latest.get(text(row.ruleId))}
               edit={page.edit}
-              start={(rule) => {
-                void page.invoke("automation.run.start", { id: rule.ruleId, revision: rule.revision });
-              }}
+              start={(rule) => void page.invoke("automation.run.start", { id: rule.ruleId, revision: rule.revision })}
             />
           ))
         : shown.map((run) => (
@@ -124,26 +122,24 @@ function Items({
               key={text(run.runId)}
               run={run}
               context={context}
-              cancel={(row) => {
-                void page.invoke("automation.run.cancel", { id: row.runId });
-              }}
+              pending={page.pending}
+              cancel={(row) => void page.invoke("automation.run.cancel", { id: row.runId })}
             />
           ))}
     </ul>
   );
 }
-
 function tabItems() {
   return [
     { id: "rules", label: t("rules") },
     { id: "runs", label: t("runs") },
   ];
 }
-
 export default function Automations({ context }: UiReactComponentProps) {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const Tabs = context.component<UiTabsProps>("ui.tabs");
   const Button = context.component<UiButtonProps>("ui.button");
+  const Alert = context.component<UiAlertProps>("ui.alert");
   const page = usePage(context);
   const create = available(context, "automation.rule.create") ? (
     <Button
@@ -160,7 +156,7 @@ export default function Automations({ context }: UiReactComponentProps) {
       <Header title={t("title")} actions={create}>
         <Tabs activeId={page.tab} label={t("title")} onSelect={page.select} items={tabItems()} />
       </Header>
-      {page.failed && <p role="alert">{t("write-error")}</p>}
+      {page.failed && <Alert variant="problem">{t("write-error")}</Alert>}
       <Rows context={context} page={page} />
       {page.editor && (
         <RuleEditor

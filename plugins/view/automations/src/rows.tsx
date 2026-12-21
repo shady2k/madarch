@@ -8,6 +8,7 @@ export const available = (context: UiComponentContext, action: string): boolean 
 const statuses = {
   queued: () => t("queued"),
   running: () => t("running"),
+  partial: () => t("partial"),
   completed: () => t("completed"),
   failed: () => t("failed"),
   cancelled: () => t("cancelled"),
@@ -28,6 +29,7 @@ interface RuleProps {
   readonly context: UiComponentContext;
   readonly edit: (row: Row) => void;
   readonly start: (row: Row) => void;
+  readonly pending: boolean;
   readonly latest?: Row | undefined;
 }
 
@@ -53,7 +55,7 @@ function RuleName({ context, row, edit }: Pick<RuleProps, "context" | "row" | "e
   );
 }
 
-export function RuleRow({ row, context, edit, start, latest }: RuleProps) {
+export function RuleRow({ row, context, edit, start, latest, pending }: RuleProps) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <li className="flex flex-col gap-2 border-b border-[var(--border)] px-2 py-4 sm:flex-row sm:items-center">
@@ -75,6 +77,7 @@ export function RuleRow({ row, context, edit, start, latest }: RuleProps) {
         <Button
           variant="outline"
           size="sm"
+          disabled={pending}
           onClick={() => {
             start(row);
           }}
@@ -107,9 +110,11 @@ export function RunRow({
   context,
   run,
   cancel,
+  pending,
 }: {
   readonly context: UiComponentContext;
   readonly run: Row;
+  readonly pending: boolean;
   readonly cancel: (run: Row) => void;
 }) {
   const Button = context.component<UiButtonProps>("ui.button");
@@ -126,6 +131,7 @@ export function RunRow({
         <Button
           variant="outline"
           size="sm"
+          disabled={pending}
           onClick={() => {
             cancel(run);
           }}

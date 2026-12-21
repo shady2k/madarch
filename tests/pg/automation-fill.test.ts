@@ -64,3 +64,44 @@ void test(
       }
     }),
 );
+
+async function waitForRuleRuns(ops: Operations, ids: readonly string[]) {
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    const { items } = (await ops.invoke("automation.run.list", {})) as { items: AutomationRun[] };
+    if (ids.every((id) => items.some((run) => run.ruleId === id && run.status === "completed"))) return items;
+    await Bun.sleep(50);
+  }
+  assert.fail(JSON.stringify({ ids, runs: await ops.invoke("automation.run.list", {}) }));
+}
+
+void test("PostgreSQL rules react to committed graph events and cron without a manual start", { timeout: 30000 }, () =>
+  withRoot(async () => {
+    const { k } = prodKernel(crypto.randomUUID(), () => "");
+    try {
+      await k.start();
+      await k.use(operations, async (ops) => {
+        const ids: string[] = [];
+        for (const trigger of [{ topic: "entity.created" }, { cron: "*/2 * * * * *", timeZone: "UTC" }]) {
+          const result = (await ops.invoke("automation.rule.create", {
+            name: "Check fill status",
+            trigger,
+            enabled: true,
+            operation: "fill.status",
+            input: {},
+          })) as { value: { ruleId: string } };
+          ids.push(result.value.ruleId);
+        }
+        await ops.invoke("service.upsert", { name: "Trigger fixture", requestId: "trigger-fixture" });
+        const results = await waitForRuleRuns(ops, ids);
+        assert.ok(results.every((run) => ids.includes(run.ruleId)));
+        for (const id of ids) {
+          const { rule } = (await ops.invoke("automation.rule.get", { id })) as { rule: { revision: string } };
+          await ops.invoke("automation.rule.delete", { id, revision: rule.revision });
+        }
+      });
+    } finally {
+      await k.stop();
+    }
+  }),
+);

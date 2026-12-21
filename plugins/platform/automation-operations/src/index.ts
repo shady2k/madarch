@@ -23,10 +23,12 @@ function operation<T>(
     mode,
     permission: `automation.${mode}`,
     inputSchema: { parse },
-    handler: (input, context) => handler(input as T, context),
+    handler: (input, context) => {
+      if (mode === "write" && context.runPrincipal) throw new Error("Automation management requires direct access");
+      return handler(input as T, context);
+    },
   };
 }
-
 function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
   return [
     operation("automation.rule.list", "List automation rules", "read", parseEmpty, async (_, ctx) => ({
@@ -55,17 +57,16 @@ async function save(store: A.AutomationStore, rule: A.AutomationRule, expected: 
   if (!(await store.saveRule(rule, expected, signal))) throw new Error("Automation rule changed");
   return { outcome: "committed" as const, value: rule };
 }
-
 function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermissions): O.OperationSpec {
   return operation("automation.rule.update", "Update an automation rule", "write", parseUpdate, async (input, ctx) => {
     const { id, revision, ...patch } = input;
-    const current = await ownedRule(store, id, ctx);
+    const { input: previousInput, ...current } = await ownedRule(store, id, ctx);
+    void previousInput;
     const live = new Set(resolvePermissions(ctx));
     const permissions = current.permissions.filter((permission) => live.has(permission));
     return save(store, { ...current, ...patch, permissions, revision: crypto.randomUUID() }, revision, ctx.signal);
   });
 }
-
 function writes(store: A.AutomationStore, resolvePermissions: ResolvePermissions): readonly O.OperationSpec[] {
   return [
     operation("automation.rule.create", "Create an automation rule", "write", parseRule, (input, ctx) =>
@@ -98,7 +99,6 @@ function writes(store: A.AutomationStore, resolvePermissions: ResolvePermissions
     ),
   ];
 }
-
 export function createAutomationOperations(resolvePermissions: ResolvePermissions): Plugin {
   return {
     manifest: {
@@ -116,7 +116,6 @@ export function createAutomationOperations(resolvePermissions: ResolvePermission
     },
   };
 }
-
 export function createAutomationRunOperations(): Plugin {
   return {
     manifest: {

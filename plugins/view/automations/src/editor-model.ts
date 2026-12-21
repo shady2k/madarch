@@ -60,5 +60,9 @@ export function useEditor({ context, rule, saved }: Props) {
       setPending(false);
     }
   }
-  return { fields, set, pending, failed, confirm, setConfirm, id, write };
+  function change(key: Exclude<keyof typeof fields, "enabled">, value: string) {
+    const opposite = key === "topic" ? { cron: "", zone: "" } : key === "cron" ? { topic: "" } : {};
+    set((current) => ({ ...current, ...(value.trim() ? opposite : {}), [key]: value }));
+  }
+  return { fields, set, change, pending, failed, confirm, setConfirm, id, write };
 }

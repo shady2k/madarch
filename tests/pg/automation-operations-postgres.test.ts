@@ -17,6 +17,7 @@ async function exerciseCrud(ops: Operations, permissions: string[]) {
   const definition = { name: "Fill", enabled: true, trigger: { topic: "source.changed" }, operation: "fill.run" };
   const result = (await ops.invoke("automation.rule.create", {
     ...definition,
+    input: { revision: "HEAD" },
     principalId: "mallory",
     permissions: ["admin"],
   })) as { value: AutomationRule };
@@ -27,6 +28,7 @@ async function exerciseCrud(ops: Operations, permissions: string[]) {
     value: AutomationRule;
   };
   assert.equal(updated.value.enabled, false);
+  assert.equal(Object.hasOwn(updated.value, "input"), false);
   assert.deepEqual(await ops.invoke("automation.rule.get", { id }), { rule: updated.value });
   await assert.rejects(() => ops.invoke("automation.rule.delete", { id, revision }), /Operation failed/);
   permissions.splice(1, 1);

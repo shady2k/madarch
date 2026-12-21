@@ -1,7 +1,6 @@
 const CQ = "packages/contracts/queue";
 const QB = "plugins/queue/pg-boss";
 const EV = "plugins/platform/events";
-const AUTO = "plugins/platform/automation";
 export const queuePluginSpecs = (API: string, CS: string, CO: string, TO: { typeOnlyInternal: boolean }) =>
   [
     [
@@ -28,14 +27,14 @@ export const queuePluginSpecs = (API: string, CS: string, CO: string, TO: { type
       { "pg-boss": "12.38.0" },
     ],
     [EV, "@madarch/plugin-events", "createEventService,createEvents", `${API},${CQ}`, {}],
-    [
-      AUTO,
-      "@madarch/plugin-automation",
-      "createAutomation,automation",
-      `${API},${CQ},${CO}`,
-      { "cron-parser": "5.10.2" },
-    ],
     ...automationStorageSpecs(API, CS, CO, TO),
+    [
+      "plugins/storage/graph",
+      "@madarch/plugin-graph-storage",
+      "createPostgresGraphStorage",
+      `${API},${CS},packages/contracts/graph,packages/contracts/queue`,
+      {},
+    ],
   ] as const;
 
 const automationStorageSpecs = (API: string, CS: string, CO: string, TO: { typeOnlyInternal: boolean }) =>
@@ -56,11 +55,11 @@ const automationStorageSpecs = (API: string, CS: string, CO: string, TO: { typeO
       { "cron-parser": "5.10.2" },
     ],
     [
-      "plugins/platform/automation-runtime",
+      "plugins/platform/automation",
       "@madarch/plugin-automation-runtime",
       "createQueuedAutomation",
       `${API},${CQ},${CO},packages/contracts/automation`,
-      {},
+      { "cron-parser": "5.10.2" },
     ],
     [
       "plugins/storage/automation",

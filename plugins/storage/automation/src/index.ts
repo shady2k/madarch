@@ -10,11 +10,19 @@ import type { Plugin } from "@madarch/plugin-api";
 import * as SQL from "./statements.ts";
 
 function queueRun(svc: Storage): AutomationStore["queueRun"] {
-  return async (run, stage, signal) => {
+  return async (run, stage, signal, triggeredAt) => {
     const result = await svc.transaction(signal, async (tx) => {
-      const rule = await tx.query(SQL.lockRuleRevision, [run.workspaceId, run.ruleId, run.ruleRevision]);
+      const rule = await tx.query(SQL.lockRuleRevision, [
+        run.workspaceId,
+        run.ruleId,
+        run.ruleRevision,
+        triggeredAt ?? null,
+      ]);
       if (rule.rows.length !== 1) return false;
-      await tx.query(SQL.createRun, [run.workspaceId, run.runId, run.startedAt, JSON.stringify(run)]);
+      if (
+        !(await tx.query(SQL.createRun, [run.workspaceId, run.runId, run.startedAt, JSON.stringify(run)])).rows.length
+      )
+        return true;
       await stage(tx);
       return true;
     });
@@ -35,6 +43,9 @@ function createStore(svc: Storage): AutomationStore {
   const changed = async (signal: AbortSignal, statement: string, ...params: readonly unknown[]) =>
     (await query(signal, statement, params)).length > 0;
   return {
+    schedules: (ws, signal) =>
+      records<Awaited<ReturnType<AutomationStore["schedules"]>>[number]>(signal, SQL.schedules, ws),
+    cancelRunningRun: (ws, id, signal) => changed(signal, SQL.cancelRunning, ws, id),
     listRules: (ws, signal) => records<AutomationRule>(signal, SQL.listRules, ws),
     getRule: async (ws, id, signal) => (await records<AutomationRule>(signal, SQL.getRule, ws, id))[0],
     saveRule: (rule, expected, signal) => {
@@ -67,6 +78,9 @@ export function createPostgresAutomationStorage(): Plugin {
       if (!svc) throw new Error("Storage service unavailable");
       await svc.migrate("automation_storage_v1", "automation-storage-v1-20261221", async (tx) => {
         for (const statement of SQL.migration) await tx.query(statement);
+      });
+      await svc.migrate("automation_triggers_v1", "automation-triggers-v1-20261221", async (tx) => {
+        await tx.query(SQL.triggerMigration);
       });
       ctx.provide(automationStore, createStore(svc));
     },

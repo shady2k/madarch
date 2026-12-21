@@ -105,7 +105,7 @@ async function executeRun(
   const snap = await rt.resolveSource?.(input.source, signal, detIds);
   const s = mkState(rt, signal, rp, inv);
   let usage: F.FillRunReport["usage"];
-  s.usage = (snapshot) => (usage = snapshot);
+  s.usage = (snapshot) => (usage = FP.addUsage(usage, snapshot));
   const reports: F.FillProducerReport[] = [];
   const problems: F.FillProblem[] = skipped.map((id) => ({ producerId: id, message: `Producer not installed: ${id}` }));
   const acc = FP.createRunAcc(snap?.commitSha ?? input.source.commitSha ?? "");

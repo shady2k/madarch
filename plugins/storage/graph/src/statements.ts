@@ -13,9 +13,9 @@ export const SELECT_RECEIPT = "SELECT payload FROM madarch_graph_receipts WHERE 
 export const INSERT_RECEIPT = "INSERT INTO madarch_graph_receipts (graph_id, request_id, payload) VALUES ($1, $2, $3)";
 export const REVISION_MIGRATION_ID = "graph.v1.schema.2";
 export const REVISION_MIGRATION_CHECKSUM = "sha256:graph-v1-snapshot-revisions-2";
-export const CREATE_REVISIONS_DDL =
-  "CREATE TABLE madarch_graph_revisions (graph_id TEXT PRIMARY KEY, revision TEXT NOT NULL)";
-export const CREATE_REVISION_FUNCTION_DDL = `
+export const REVISION_DDL = [
+  "CREATE TABLE madarch_graph_revisions (graph_id TEXT PRIMARY KEY, revision TEXT NOT NULL)",
+  `
 CREATE FUNCTION madarch_bump_graph_revision() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   INSERT INTO madarch_graph_revisions (graph_id, revision)
@@ -24,13 +24,14 @@ BEGIN
   WHERE madarch_graph_revisions.revision <> EXCLUDED.revision;
   RETURN NULL;
 END;
-$$`;
-export const TRACK_INSERT_DDL =
-  "CREATE TRIGGER madarch_graph_insert AFTER INSERT ON madarch_graph_justifications REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION madarch_bump_graph_revision()";
-export const TRACK_UPDATE_DDL =
-  "CREATE TRIGGER madarch_graph_update AFTER UPDATE ON madarch_graph_justifications REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION madarch_bump_graph_revision()";
-export const TRACK_DELETE_DDL =
-  "CREATE TRIGGER madarch_graph_delete AFTER DELETE ON madarch_graph_justifications REFERENCING OLD TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION madarch_bump_graph_revision()";
+$$`,
+  "CREATE TRIGGER madarch_graph_insert AFTER INSERT ON madarch_graph_justifications REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION madarch_bump_graph_revision()",
+  "CREATE TRIGGER madarch_graph_update AFTER UPDATE ON madarch_graph_justifications REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION madarch_bump_graph_revision()",
+  "CREATE TRIGGER madarch_graph_delete AFTER DELETE ON madarch_graph_justifications REFERENCING OLD TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION madarch_bump_graph_revision()",
+  `
+CREATE INDEX madarch_graph_node_type ON madarch_graph_justifications (graph_id, (fact #>> '{value,entityType}'), id)
+WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'`,
+];
 export const READ_SNAPSHOT = `
 WITH current_revision AS (
   SELECT COALESCE((SELECT revision FROM madarch_graph_revisions WHERE graph_id = $1), '0') AS revision
@@ -43,9 +44,6 @@ LEFT JOIN LATERAL (
   OFFSET 0
 ) AS graph ON true
 ORDER BY graph.id`;
-export const INDEX_NODE_TYPE_DDL = `
-CREATE INDEX madarch_graph_node_type ON madarch_graph_justifications (graph_id, (fact #>> '{value,entityType}'), id)
-WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'`;
 export const SELECT_NODES = `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE graph_id = $1 AND (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'
@@ -53,13 +51,14 @@ WHERE graph_id = $1 AND (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind'
 ORDER BY id`;
 export const LOOKUP_INDEX_MIGRATION_ID = "graph.v1.schema.3";
 export const LOOKUP_INDEX_MIGRATION_CHECKSUM = "sha256:graph-v1-edge-and-field-indexes-3";
-export const INDEX_EDGE_FROM_DDL = `
+export const LOOKUP_DDL = [
+  `
 CREATE INDEX madarch_graph_edge_from ON madarch_graph_justifications (graph_id, (fact #>> '{value,fromId}'), id)
-WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'edge'`;
-export const INDEX_EDGE_TO_DDL = `
+WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'edge'`,
+  `
 CREATE INDEX madarch_graph_edge_to ON madarch_graph_justifications (graph_id, (fact #>> '{value,toId}'), id)
-WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'edge'`;
-export const NODE_FIELDS_FN_DDL = `
+WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'edge'`,
+  `
 CREATE FUNCTION madarch_node_fields(gid text, val jsonb) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
   SELECT COALESCE(array_agg(tag), ARRAY[]::text[])
   FROM jsonb_each_text(CASE WHEN jsonb_typeof(val) = 'object' THEN val ELSE '{}'::jsonb END) AS kv(k, v)
@@ -68,11 +67,12 @@ CREATE FUNCTION madarch_node_fields(gid text, val jsonb) RETURNS text[] LANGUAGE
     (CASE WHEN length(lower(btrim(v))) <= 256 THEN jsonb_build_array(gid, val->>'entityType', 'i', k, lower(btrim(v)))::text END)
   ) AS tags(tag)
   WHERE jsonb_typeof(val->k) = 'string' AND tag IS NOT NULL
-$$`;
-export const INDEX_NODE_FIELDS_DDL = `
+$$`,
+  `
 CREATE INDEX madarch_graph_node_fields ON madarch_graph_justifications
 USING gin (madarch_node_fields(graph_id, fact->'value')) WITH (fastupdate = off)
-WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'`;
+WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'`,
+];
 export const SELECT_EDGES = `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE graph_id = $1 AND (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'edge'
@@ -87,7 +87,6 @@ WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'
   )
   AND graph_id || '' = $1 AND (fact #>> '{value,entityType}') || '' = $2
 ORDER BY id`;
-
 // Nonstandard timestamps stay on the portable Date.parse path rather than changing read semantics.
 export const COUNT_NODES = `
 WITH times AS (

@@ -21,7 +21,7 @@ function startWorker(
   handlers: Map<DeliveryChannel, DeliveryHandler>,
 ): void {
   ctx.effect(async () => {
-    await boss.work<Delivery>(
+    const id = await boss.work<Delivery>(
       queueName(channel),
       { pollingIntervalSeconds: 0.5, batchSize: 1, includeMetadata: true },
       async (jobs) => {
@@ -34,8 +34,8 @@ function startWorker(
         }
       },
     );
-    return () => {
-      handlers.delete(channel);
+    return async () => {
+      await boss.offWork(queueName(channel), { id, wait: true });
     };
   });
 }
@@ -60,13 +60,13 @@ function makeQueue(ctx: PluginContext, boss: PgBoss, store: NonNullable<ReturnTy
     const result = await store.transaction(combined, (tx) => stage(tx, deliveries));
     if (result.outcome !== "committed") throw new Error(`Outbox staging: ${result.outcome}`, { cause: result.cause });
   };
-  for (const channel of channels) startWorker(ctx, boss, channel, handlers);
   return {
     enqueue,
     stage,
     consume(channel, handler) {
       if (handlers.has(channel)) throw new Error(`Duplicate consumer: ${channel}`);
       handlers.set(channel, handler);
+      startWorker(ctx, boss, channel, handlers);
       return () => {
         if (handlers.get(channel) === handler) handlers.delete(channel);
       };
@@ -76,7 +76,7 @@ function makeQueue(ctx: PluginContext, boss: PgBoss, store: NonNullable<ReturnTy
 
 const resolveStorage = (ctx: PluginContext) => ctx.get(storage);
 
-async function setup(ctx: PluginContext): Promise<void> {
+async function setup(ctx: PluginContext, relayEnabled: boolean): Promise<void> {
   const store = resolveStorage(ctx);
   if (!store) throw new Error("Missing storage service");
   const boss = new PgBoss({
@@ -104,7 +104,7 @@ async function setup(ctx: PluginContext): Promise<void> {
     return 0;
   };
   ctx.provide(queue, makeQueue(ctx, boss, store));
-  ctx.effect(() => startRelay(relay));
+  if (relayEnabled) ctx.effect(() => startRelay(relay));
 }
 
 async function forwardBatch(boss: PgBoss, tx: StorageTransaction, payloads: readonly string[]): Promise<void> {
@@ -142,7 +142,7 @@ function startRelay(forward: () => Promise<number>): () => Promise<void> {
 }
 
 /** @public */
-export const createPgBossQueue = (): Plugin => ({
+export const createPgBossQueue = (relay = true): Plugin => ({
   manifest: { id: "pg-boss", requires: [storage.name], provides: [queue.name] },
-  setup,
+  setup: (ctx) => setup(ctx, relay),
 });

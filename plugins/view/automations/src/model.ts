@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import type { Row } from "./rows.tsx";
 
@@ -42,6 +42,8 @@ export function usePage(context: UiComponentContext) {
   const [query, setQuery] = useState("");
   const [editor, edit] = useState<Row>();
   const [filter, setFilter] = useState(false);
+  const writing = useRef(false);
+  const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   function select(id: string) {
     setTab(id === "runs" ? "runs" : "rules");
@@ -49,15 +51,21 @@ export function usePage(context: UiComponentContext) {
     setFilter(false);
   }
   async function invoke(action: string, input: Readonly<Record<string, unknown>>) {
+    if (writing.current) return;
+    writing.current = true;
+    setPending(true);
     setFailed(false);
     try {
       await context.invoke(action, input, context.signal);
       if (!context.signal.aborted) lists.refresh();
     } catch {
       if (!context.signal.aborted) setFailed(true);
+    } finally {
+      writing.current = false;
+      setPending(false);
     }
   }
-  return { ...lists, tab, select, query, setQuery, editor, edit, filter, setFilter, failed, invoke };
+  return { ...lists, tab, select, query, setQuery, editor, edit, filter, setFilter, pending, failed, invoke };
 }
 
 export type Page = ReturnType<typeof usePage>;

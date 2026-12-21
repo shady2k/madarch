@@ -14,7 +14,15 @@ export interface AutomationRule {
   readonly retryLimit?: number;
 }
 
-export type AutomationOutcome = "completed" | "failed" | "cancelled" | "skipped" | "denied" | "revoked" | "unknown";
+export type AutomationOutcome =
+  | "completed"
+  | "partial"
+  | "failed"
+  | "cancelled"
+  | "skipped"
+  | "denied"
+  | "revoked"
+  | "unknown";
 
 export interface AutomationProgress {
   readonly sequence: number;
@@ -33,9 +41,15 @@ export interface AutomationRun {
   readonly startedAt: string;
   readonly status: "queued" | "running" | AutomationOutcome;
   readonly finishedAt?: string;
+  readonly cancelRequested?: boolean;
 }
 
 export interface AutomationStore {
+  schedules(
+    workspaceId: string,
+    signal: AbortSignal,
+  ): Promise<readonly (AutomationRule & { readonly savedAt: string })[]>;
+  cancelRunningRun(workspaceId: string, runId: string, signal: AbortSignal): Promise<boolean>;
   listRules(workspaceId: string, signal: AbortSignal): Promise<readonly AutomationRule[]>;
   getRule(workspaceId: string, ruleId: string, signal: AbortSignal): Promise<AutomationRule | undefined>;
   saveRule(rule: AutomationRule, expectedRevision: string | null, signal: AbortSignal): Promise<boolean>;
@@ -47,6 +61,7 @@ export interface AutomationStore {
     run: AutomationRun & { readonly status: "queued" },
     stage: (transaction: object) => Promise<void>,
     signal: AbortSignal,
+    triggeredAt?: string,
   ): Promise<boolean>;
   claimRun(workspaceId: string, runId: string, signal: AbortSignal): Promise<AutomationRun | undefined>;
   cancelQueuedRun(workspaceId: string, runId: string, finishedAt: string, signal: AbortSignal): Promise<boolean>;

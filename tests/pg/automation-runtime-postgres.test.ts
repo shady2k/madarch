@@ -12,7 +12,7 @@ import { queue } from "../../packages/contracts/queue/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { createAutomationRunOperations } from "../../plugins/platform/automation-operations/src/index.ts";
-import { createQueuedAutomation } from "../../plugins/platform/automation-runtime/src/index.ts";
+import { createQueuedAutomation } from "../../plugins/platform/automation/src/index.ts";
 import { createOperations } from "../../plugins/platform/operations/src/index.ts";
 import { createPgBossQueue } from "../../plugins/queue/pg-boss/src/index.ts";
 import { createPostgresAutomationStorage } from "../../plugins/storage/automation/src/index.ts";
@@ -34,7 +34,7 @@ async function verifyCancelled(store: AutomationStore, workspaceId: string, runI
 
 function worker(entered: () => void) {
   return createQueuedAutomation(async (_rule, run, signal, report) => {
-    await report({ sequence: 0, at: run.startedAt, kind: "progress", value: "working" });
+    await report({ at: run.startedAt, kind: "progress", value: "working" });
     entered();
     if (!signal.aborted) {
       await new Promise<void>((resolve) => {
@@ -51,7 +51,7 @@ function worker(entered: () => void) {
   });
 }
 
-function fixture(rule: AutomationRule, entered: () => void) {
+function fixture(rule: AutomationRule, entered?: () => void) {
   const host = {
     current: () => ({
       workspaceId: rule.workspaceId,
@@ -67,8 +67,8 @@ function fixture(rule: AutomationRule, entered: () => void) {
     plugins: [
       createPostgres({ connectionString: PG_URL }),
       createPostgresAutomationStorage(),
-      createPgBossQueue(),
-      worker(entered),
+      createPgBossQueue(Boolean(entered)),
+      entered ? worker(entered) : createQueuedAutomation(),
       createOperations({ host, ruleHost: () => host, allowRegistration: true }),
       createAutomationRunOperations(),
     ],
@@ -113,24 +113,27 @@ void test(
       operation: "fill.run",
       permissions: [],
     };
+    const client = fixture(rule);
     const kernel = fixture(rule, () => {
       started.resolve(true);
     });
     try {
       await kernel.start();
+      await client.start();
       await kernel.use(automationStore, (store) => store.saveRule(rule, null, signal));
-      const run = await startRun(kernel, rule);
+      const run = await startRun(client, rule);
       assert.equal(run.status, "queued");
       await started.promise;
       await kernel.use(automationRuntime, async (runtime) => {
         assert.equal(await runtime.cancel(rule.workspaceId, run.runId, "bob", signal), false);
       });
-      await kernel.use(operations, (ops) => ops.invoke("automation.run.cancel", { id: run.runId }));
+      await client.use(operations, (ops) => ops.invoke("automation.run.cancel", { id: run.runId }));
       await kernel.use(automationStore, async (store) => {
         await verifyCancelled(store, rule.workspaceId, run.runId);
         assert.equal((await store.listProgress(rule.workspaceId, run.runId, signal)).length, 1);
       });
     } finally {
+      await client.stop();
       await kernel.stop();
     }
   },

@@ -7,6 +7,7 @@
   },
   "dependencies": {
     "@madarch/contract-graph": "workspace:*",
+    "@madarch/contract-queue": "workspace:*",
     "@madarch/contract-storage": "workspace:*",
     "@madarch/plugin-api": "workspace:*"
   },

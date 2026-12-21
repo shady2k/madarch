@@ -1,4 +1,5 @@
 import {
+  type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiFormProps,
@@ -14,6 +15,7 @@ export function RuleEditor(props: Props) {
   const { context, close } = props;
   const state = useEditor(props);
   const Sheet = context.component<UiSheetProps>("ui.sheet");
+  const Alert = context.component<UiAlertProps>("ui.alert");
   const Form = context.component<UiFormProps>("ui.form");
   return (
     <Sheet
@@ -33,7 +35,7 @@ export function RuleEditor(props: Props) {
         }}
       >
         <Fields context={context} state={state} />
-        {state.failed && <p role="alert">{t("write-error")}</p>}
+        {state.failed && <Alert variant="problem">{t("write-error")}</Alert>}
         <Actions context={context} state={state} />
       </Form>
     </Sheet>
@@ -110,7 +112,7 @@ function Fields({
             disabled={state.pending}
             value={state.fields[key]}
             onChange={({ target }) => {
-              state.set((previous) => ({ ...previous, [key]: target.value }));
+              state.change(key, target.value);
             }}
           />
         </Label>
