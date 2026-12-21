@@ -136,7 +136,7 @@ function domainPatterns(pkgDir: string | null): RegExp[] {
 }
 const allowBranch = (file: string, text: string): boolean =>
   (file === "packages/contracts/source/src/index.ts" && text === "git-repo") ||
-  (file === "apps/madarch/src/fill-worker-handler.ts" && text === "repo");
+
 const allowDecl = (file: string, text: string): boolean =>
   (EXTRACTOR_INPUT_RE.test(file) && text === "repo") ||
   (file === "plugins/preset/product-management/src/preset.ts" && text === "product-management");

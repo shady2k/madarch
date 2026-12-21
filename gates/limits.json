@@ -52,7 +52,6 @@
     "packages/contracts/source": 130,
     "plugins/source/git": 275,
     "plugins/source/worktree": 105,
-    "plugins/platform/fill-sandbox": 155,
     "plugins/platform/fill": 580,
     "plugins/platform/source-excerpt": 155,
     "plugins/platform/ai": 450,

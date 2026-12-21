@@ -3,20 +3,9 @@ import path from "node:path";
 import ts from "typescript";
 import * as S from "./scan.ts";
 
-function isWorkerEntry(sf: ts.SourceFile, node: ts.CallExpression): boolean {
-  const [arg] = node.arguments;
-  return (
-    sf.fileName === "apps/madarch/src/fill-worker.ts" &&
-    node.arguments.length === 1 &&
-    arg !== undefined &&
-    ts.isStringLiteral(arg) &&
-    arg.text === "./fill-worker-handler.ts"
-  );
-}
-
 export function checkDynamic(sf: ts.SourceFile, out: S.Violation[]): void {
   const visit = (n: ts.Node): void => {
-    const dyn = ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && !isWorkerEntry(sf, n);
+    const dyn = ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword;
     const req = ts.isIdentifier(n) && n.text === "require";
     const importEquals = ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference);
     if (dyn || req || importEquals)

@@ -4,7 +4,7 @@ import ts from "typescript";
 import { isAppBuiltinOk } from "./ai-policy.ts";
 import { checkAppsBoundary } from "./apps-boundary.ts";
 import { NODE_BUILTINS, NODE_BUILTIN_DIRS } from "./entity-policy.ts";
-import { isFillDigestBuiltin, isSandboxBuiltinAllowed, isSourceBuiltinAllowed } from "./fill-policy.ts";
+import { isFillDigestBuiltin, isSourceBuiltinAllowed } from "./fill-policy.ts";
 import { checkDynamic, checkExtractorGlobals, checkExtractorIo } from "./io-boundary.ts";
 import * as P from "./policy.ts";
 import * as S from "./scan.ts";
@@ -43,7 +43,7 @@ const isAllowedNodeBuiltin = (pol: P.PackagePolicy, f: string, spec: string): bo
   (spec === "node:async_hooks" && f === "packages/kernel/src/tracing.ts") ||
   (NODE_BUILTIN_DIRS.has(pol.dir) && NODE_BUILTINS.has(spec) && isAppBuiltinOk(pol.dir, f, spec));
 const isTrustedBuiltin = (file: string, spec: string): boolean =>
-  isFillDigestBuiltin(file, spec) || isSourceBuiltinAllowed(file, spec) || isSandboxBuiltinAllowed(file, spec);
+  isFillDigestBuiltin(file, spec) || isSourceBuiltinAllowed(file, spec);
 function checkExternal(ctx: Ctx, f: string, pol: P.PackagePolicy, spec: string, res: string | null, ln: number): void {
   if (isAllowedNodeBuiltin(pol, f, spec) || isTrustedBuiltin(f, spec)) return;
   if (P.isSdkOrContract(pol.dir) && `${spec} ${res ?? ""}`.includes("cordis")) {

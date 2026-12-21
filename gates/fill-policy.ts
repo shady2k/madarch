@@ -10,19 +10,15 @@ const [PF, FR, FM, FD] = [
   "plugins/fill/db-schema",
 ];
 const EX = "plugins/platform/source-excerpt";
-const FS = "plugins/platform/fill-sandbox";
 const FA = "plugins/fill/agent";
 const CF_S =
   "FillMode,FillCoverage,FillOutcome,FillSource,FillEvidence,FillBudget,FillScope,FillOwnerRef,FillEntityIntent,FillRelationIntent,FillIntent,FillProblem,FillBatch,FillProducerInput,FillProducerContext,FillProducer,FillAgentCitation,FillAgentFact,FillAgentProposal,FillAgentTask,FillAgentParseResult,FillAgentProducer,FillProducerDescriptor,FillPlanStep,FillPlan,FillProducerReport,FillRunInput,FillRunReport,FillStatus,FillService,fill,fillReportStatus";
 const digestModules = new Set([`${FR}/src/git.ts`, `${FD}/src/files.ts`]);
 
-export const FILL_APP_INT = `${PF},${EX},${FR},${FM},${FD},${FA},${FS},${CF},${CS},${SG},${SW}`;
+export const FILL_APP_INT = `${PF},${EX},${FR},${FM},${FD},${FA},${CF},${CS},${SG},${SW}`;
 
 export const isFillDigestBuiltin = (file: string, spec: string): boolean =>
   digestModules.has(file) && spec === "node:crypto";
-
-export const isSandboxBuiltinAllowed = (file: string, spec: string): boolean =>
-  file === `${FS}/src/sandbox.ts` && (spec === "node:child_process" || spec === "node:path");
 
 export const isSourceBuiltinAllowed = (file: string, spec: string): boolean =>
   (file === `${SG}/src/index.ts` && spec === "node:path") ||
@@ -48,7 +44,6 @@ export function fillPluginSpecs(api: string, co: string, typeOnly: Readonly<{ ty
     [FR, "@madarch/plugin-fill-repo", "fillRepo,createFillRepo", `${api},${CF},${CS}`, {}],
     [FM, "@madarch/plugin-fill-markdown", "fillMarkdown,createFillMarkdown", `${api},${CF},${CS}`, {}],
     [FD, "@madarch/plugin-fill-db-schema", "fillDbSchema,createFillDbSchema", `${api},${CF},${CS}`, {}],
-    [FS, "@madarch/plugin-fill-sandbox", "isolatedProducer,FillSandbox,fillWorkerContext", `${api},${CF},${CS}`, {}],
     [FA, "@madarch/plugin-fill-agent", "fillAgent,createFillAgent", `${api},${CF}`, {}],
   ] as const;
 }
