@@ -20,22 +20,20 @@ import {
 
 const FILL_AGENT_AI = aiFor("fill.agent");
 const FILL_EXTRACTORS = [
-  { id: "repo", name: "Repository & Code Extractor", produces: Object.values(REPO_KINDS) },
-  { id: "markdown", name: "Markdown, ADR & Glossary Extractor", produces: Object.values(MARKDOWN_KINDS) },
+  {
+    id: "repo",
+    token: fillRepo,
+    create: () => createFillRepo({ kinds: REPO_KINDS, relations: { moduleFolder: moduleFolderRelation } }),
+  },
+  { id: "markdown", token: fillMarkdown, create: () => createFillMarkdown({ kinds: MARKDOWN_KINDS }) },
   {
     id: "db-schema",
-    name: "SQL & Drizzle Schema Extractor",
-    produces: [DB_SCHEMA_KINDS.database, DB_SCHEMA_KINDS.table],
-    reads: [DB_SCHEMA_KINDS.repository, DB_SCHEMA_KINDS.file],
+    token: fillDbSchema,
+    create: () => createFillDbSchema({ kinds: DB_SCHEMA_KINDS, relations: { writesTable: writesTableRelation } }),
   },
-] as const;
+];
 
-type FillExtractor = (typeof FILL_EXTRACTORS)[number];
-type ActiveExtractor = {
-  readonly token: ServiceToken<FillProducer>;
-  readonly plugin: Plugin;
-  readonly pluginId: string;
-};
+type ActiveExtractor = { readonly token: ServiceToken<FillProducer>; readonly plugin: Plugin };
 
 const parseDisabled = (raw?: string): Set<string> =>
   new Set(
@@ -47,29 +45,10 @@ const parseDisabled = (raw?: string): Set<string> =>
       : [],
   );
 
-function createExtractor(entry: FillExtractor): ActiveExtractor {
-  switch (entry.id) {
-    case "repo":
-      return {
-        token: fillRepo,
-        plugin: createFillRepo({ kinds: REPO_KINDS, relations: { moduleFolder: moduleFolderRelation } }),
-        pluginId: "fill.repo",
-      };
-    case "markdown":
-      return { token: fillMarkdown, plugin: createFillMarkdown({ kinds: MARKDOWN_KINDS }), pluginId: "fill.markdown" };
-    case "db-schema":
-      return {
-        token: fillDbSchema,
-        plugin: createFillDbSchema({ kinds: DB_SCHEMA_KINDS, relations: { writesTable: writesTableRelation } }),
-        pluginId: "fill.db-schema",
-      };
-  }
-}
-
 function buildFillGrants(active: readonly ActiveExtractor[], useAgent: boolean) {
   const producerNames = active.map((entry) => entry.token.name);
   return {
-    ...Object.fromEntries(active.map((entry) => [entry.pluginId, { read: [], provide: [entry.token.name] }])),
+    ...Object.fromEntries(active.map((entry) => [entry.plugin.manifest.id, { read: [], provide: [entry.token.name] }])),
     [gitSource.name]: { read: [], provide: [gitSource.name] },
     [worktreeSource.name]: { read: [], provide: [worktreeSource.name] },
     "source-excerpt": { read: [gitSource.name, "operations", "operations.registry"], provide: [] },
@@ -96,7 +75,10 @@ export function buildFillWiring(
   const sourceRoot = env.MADARCH_FILL_SOURCE_ROOT?.trim() || cwd;
   const disabled = parseDisabled(env.MADARCH_FILL_DISABLED);
   const useAgent = !disabled.has("agent");
-  const active = FILL_EXTRACTORS.filter((entry) => !disabled.has(entry.id)).map(createExtractor);
+  const active = FILL_EXTRACTORS.filter((entry) => !disabled.has(entry.id)).map(({ token, create }) => ({
+    token,
+    plugin: create(),
+  }));
   const producerTokens = active.map((entry) => entry.token);
   return {
     plugins: [
