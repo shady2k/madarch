@@ -11,6 +11,7 @@ export interface CardListItem {
   readonly label: string;
   readonly href?: string;
   readonly meta?: string;
+  readonly description?: string;
   readonly badge?: string;
 }
 
@@ -23,6 +24,7 @@ export interface CardProps {
   readonly href?: string;
   readonly items?: readonly CardListItem[];
   readonly emptyMessage?: string;
+  readonly variant?: "map";
   readonly element?: HTMLElement;
   readonly content?: ReactNode;
 }
@@ -49,10 +51,14 @@ function parseItem(raw: unknown): CardListItem | undefined {
   const row = record(raw);
   const label = str(row?.label);
   if (!row || !label) return undefined;
-  const href = resolvePathHref(row);
-  const meta = str(row.meta);
-  const badge = str(row.badge);
-  return { label, ...(href ? { href } : {}), ...(meta ? { meta } : {}), ...(badge ? { badge } : {}) };
+  const [href, meta, description, badge] = [resolvePathHref(row), str(row.meta), str(row.description), str(row.badge)];
+  const opt = {
+    ...(href ? { href } : {}),
+    ...(meta ? { meta } : {}),
+    ...(description ? { description } : {}),
+    ...(badge ? { badge } : {}),
+  };
+  return { label, ...opt };
 }
 
 function parseList<T>(raw: unknown, parse: (item: unknown) => T | undefined): readonly T[] | undefined {
@@ -97,9 +103,11 @@ function readRichFields(
   data: Readonly<Record<string, unknown>>,
 ): Omit<CardProps, (typeof STR_KEYS)[number]> {
   const out: Record<string, unknown> = {};
+  const variant = pickVal(props, data, "variant");
   assignOpt(out, "href", resolvePathHref(props) ?? resolvePathHref(data));
   assignOpt(out, "badges", parseList(pickVal(props, data, "badges"), parseBadge));
   assignOpt(out, "items", parseList(pickVal(props, data, "items"), parseItem));
+  assignOpt(out, "variant", variant === "map" ? "map" : undefined);
   assignOpt(out, "element", isDomElement(props.element) ? props.element : undefined);
   assignOpt(out, "content", props.content as ReactNode | undefined);
   return out;

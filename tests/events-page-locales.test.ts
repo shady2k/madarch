@@ -47,7 +47,7 @@ void test("/api/ui exposes separate EN/RU titles for logs and events pages witho
     const eventsPage = findPage(entries, "events");
 
     assert.deepEqual(logsPage.locales, { en: { title: "Fill logs" }, ru: { title: "Логи заполнения" } });
-    assert.deepEqual(eventsPage.locales, { en: { title: "Event Feed" }, ru: { title: "Лента событий" } });
+    assert.deepEqual(eventsPage.locales, { en: { title: "Events" }, ru: { title: "События" } });
     assert.deepEqual(eventsPage.nav, { icon: "activity", section: "top", anyOperation: ["events.list"] });
 
     await bootLocalization({});
@@ -56,11 +56,11 @@ void test("/api/ui exposes separate EN/RU titles for logs and events pages witho
 
     i18n.select("en");
     assert.equal(translatePage("logs", logsPage).title, "Fill logs");
-    assert.equal(translatePage("events", eventsPage).title, "Event Feed");
+    assert.equal(translatePage("events", eventsPage).title, "Events");
 
     i18n.select("ru");
     assert.equal(translatePage("logs", logsPage).title, "Логи заполнения");
-    assert.equal(translatePage("events", eventsPage).title, "Лента событий");
+    assert.equal(translatePage("events", eventsPage).title, "События");
   } finally {
     installLocalization(prior);
     document.documentElement.lang = language;
