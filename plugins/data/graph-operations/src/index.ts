@@ -164,3 +164,5 @@ export function createGraphOperations(options: GraphOperationsOptions): Plugin {
     },
   };
 }
+
+export { progressiveReadToolSchemas } from "@madarch/graph-query";

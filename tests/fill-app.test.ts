@@ -1,7 +1,7 @@
-import fs from "node:fs";
-import os from "node:os";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
@@ -44,11 +44,12 @@ function assertFragmentRun(env: Record<string, string>): void {
   assert.equal(ran.status, 0);
   const report = ran.output as {
     outcome: string;
-    value: { status: string; nodesWritten: number; edgesWritten: number };
+    value: { status: string; nodesWritten: number; edgesWritten: number; producers: { producerId: string }[] };
   };
   assert.equal(report.outcome, "committed");
   assert.equal(report.value.status, "completed");
   assert.ok(report.value.nodesWritten > 0 && report.value.edgesWritten > 0);
+  assert.ok(report.value.producers.every((p) => p.producerId !== "agent"));
 }
 void test(
   "apps/madarch fills from a real madarch repository fragment and respects MADARCH_FILL_DISABLED",
@@ -61,12 +62,17 @@ void test(
       assert.ok((listed.output as string[]).includes(name), `expected ${name}`);
     const producers = runApp(["invoke", "fill.producers", "{}"], env);
     assert.equal(producers.status, 0);
-    const items = (producers.output as { items: Array<{ id: string; produces: string[] }> }).items;
+    const items = (producers.output as { items: Array<{ id: string; produces: string[] | "*" }> }).items;
     assert.deepEqual(
       items.map((item) => item.id),
+      ["repo", "db-schema", "agent"],
+    );
+    const plan = runApp(["invoke", "fill.plan", "{}"], env);
+    const steps = (plan.output as { steps: Array<{ id: string }> }).steps;
+    assert.deepEqual(
+      steps.map((s) => s.id),
       ["repo", "db-schema"],
     );
-    assert.ok(items.flatMap((item) => item.produces).every((k) => k.includes(".")));
     assertFragmentRun(env);
   },
 );
@@ -89,42 +95,24 @@ function commitFixture(dir: string, add = false): void {
   if (add) git("add", ".");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "fixture");
 }
-cliTest("apps/madarch runs the configured executable agent through fill.run", () => {
+cliTest("apps/madarch rejects explicit agent fill when ai.use or workspace profile is absent", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-agent-cli-"));
   try {
     commitFixture(dir);
-    const runner = path.join(dir, "runner");
-    fs.writeFileSync(
-      runner,
-      `#!/bin/sh
-cat >/dev/null
-echo '{"tokens":1,"proposals":[],"status":"partial"}'
-`,
-      { mode: 0o700 },
-    );
     const env = {
       MADARCH_GRAPH: "memory",
       MADARCH_HOST_ACCESS: FILL_ACCESS,
       MADARCH_FILL_DISABLED: "",
-      MADARCH_FILL_AGENT_RUNNER: runner,
       MADARCH_FILL_SOURCE_ROOT: dir,
     };
     const ran = runApp(
-      [
-        "invoke",
-        "fill.run",
-        JSON.stringify({
-          producers: ["agent"],
-          budget: { timeoutMs: 2000 },
-          source: { revision: "HEAD" },
-        }),
-      ],
+      ["invoke", "fill.run", JSON.stringify({ producers: ["agent"], source: { revision: "HEAD" } })],
       env,
     );
-    assert.equal(ran.status, 0);
+    assert.equal(ran.status, 1);
     const report = ran.output as { value: { status: string; problems: { producerId: string; message: string }[] } };
-    assert.equal(report.value.status, "partial", JSON.stringify(report.value.problems));
-    assert.deepEqual(report.value.problems, [{ producerId: "agent", message: "Agent reported unresolved gaps" }]);
+    assert.equal(report.value.status, "failed");
+    assert.match(report.value.problems[0]?.message ?? "", /ai\.use|disabled/i);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

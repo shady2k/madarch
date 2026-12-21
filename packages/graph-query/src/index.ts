@@ -7,7 +7,6 @@ interface CursorStore {
   resolve(query: Query, scope: Scope): Query;
   save(page: Page, scope: Scope, signal: AbortSignal): Page;
 }
-
 interface Access {
   readonly snapshot: Snapshot;
   readonly scope: Scope;
@@ -40,13 +39,38 @@ const textInput = z
     lineEnd: line.optional(),
   })
   .refine((input) => input.lineEnd === undefined || input.lineEnd >= input.lineStart);
-
+const define = <T>(name: string, description: string, schema: z.ZodType<T>) =>
+  Object.freeze({ name, description, schema });
+const READS = Object.freeze({
+  schema: define("graph.schema", "List observed node types, fields, counts and relation types. Takes {}.", schemaInput),
+  search: define(
+    "graph.search",
+    "Search nodes with query, type, fields, limit and cursor (all optional).",
+    searchInput,
+  ),
+  show: define(
+    "graph.show",
+    "Read id or key. Optional include (fields, edges, backlinks, evidence), depth (1–3), direction.",
+    showInput,
+  ),
+  text: define(
+    "graph.text",
+    "Read text by id or key. Optional field, lineStart and lineEnd (inclusive, 1-based). If supplied, lineEnd must be at least lineStart (defaults to 1).",
+    textInput,
+  ),
+});
+export function progressiveReadToolSchemas() {
+  return Object.freeze(
+    Object.values(READS).map(({ name, description, schema }) =>
+      Object.freeze({ name, description, parameters: z.toJSONSchema(schema, { io: "input" }) }),
+    ),
+  );
+}
 function snippet(text: string, query: string): string {
   const start = Math.max(0, text.toLowerCase().indexOf(query) - 36);
   const fragment = text.slice(start, start + 120);
   return (start ? "…" : "") + fragment + (start + fragment.length < text.length ? "…" : "");
 }
-
 function matches(snapshot: Snapshot, input: z.infer<typeof searchInput>) {
   const query = input.query?.toLowerCase() ?? "";
   const filters = Object.entries(input.fields ?? {});
@@ -61,7 +85,6 @@ function matches(snapshot: Snapshot, input: z.infer<typeof searchInput>) {
     return [{ ...item, snippet: snippet(matching ?? String(item.title), query) }];
   });
 }
-
 const compareId = (a: string, b: string): number => (a < b ? -1 : Number(a !== b));
 
 function continuation(access: Access, input: z.infer<typeof searchInput>, cursors: CursorStore) {
@@ -98,9 +121,7 @@ function search(access: Access, input: z.infer<typeof searchInput>, cursors: Cur
 
 function read<T>(
   load: Load,
-  name: string,
-  description: string,
-  schema: z.ZodType<T>,
+  { name, description, schema }: ReturnType<typeof define<T>>,
   run: (access: Access, input: T) => unknown,
 ): OperationSpec {
   return Object.freeze({
@@ -118,34 +139,10 @@ function read<T>(
 
 export function progressiveReads(load: Load, cursors: CursorStore): OperationSpec[] {
   return [
-    read(
-      load,
-      "graph.schema",
-      "List observed node types, fields, counts and relation types. Takes {}.",
-      schemaInput,
-      ({ snapshot }) => schemaFor(snapshot),
-    ),
-    read(
-      load,
-      "graph.search",
-      "Search nodes with query, type, fields, limit and cursor (all optional).",
-      searchInput,
-      (access, input) => search(access, input, cursors),
-    ),
-    read(
-      load,
-      "graph.show",
-      "Read id or key. Optional include (fields, edges, backlinks, evidence), depth (1–3), direction.",
-      showInput,
-      ({ snapshot }, input) => showNode(snapshot, input),
-    ),
-    read(
-      load,
-      "graph.text",
-      "Read text by id or key. Optional field, lineStart and lineEnd (inclusive, 1-based).",
-      textInput,
-      ({ snapshot }, input) => readText(snapshot, input),
-    ),
+    read(load, READS.schema, ({ snapshot }) => schemaFor(snapshot)),
+    read(load, READS.search, (access, input) => search(access, input, cursors)),
+    read(load, READS.show, ({ snapshot }, input) => showNode(snapshot, input)),
+    read(load, READS.text, ({ snapshot }, input) => readText(snapshot, input)),
   ];
 }
 

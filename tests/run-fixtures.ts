@@ -1,3 +1,4 @@
+import { runAiBoundaryFixtures } from "./ai-boundary.fixtures.ts";
 import { runAppsBoundaryFixtures } from "./apps-boundary.fixtures.ts";
 import { runEntityRuntimeBoundaryFixtures } from "./entity-runtime-boundary.fixtures.ts";
 import { runFillBoundaryFixtures } from "./fill-boundary.fixtures.ts";
@@ -17,6 +18,7 @@ console.log(
   `All ${String(totalPairs)} paired G1-G6 + UI-architecture fixtures passed (${String(g5AndG6.guards)} parse-error guard)`,
 );
 console.log(`Fill boundary fixtures passed (${String(runFillBoundaryFixtures())} negative files)`);
+console.log(`AI boundary fixtures passed (${String(runAiBoundaryFixtures())} negative cases)`);
 
 console.log(`UI import boundary fixtures passed (${String(runUiImportBoundaryFixtures())} pairs)`);
 runAppsBoundaryFixtures();

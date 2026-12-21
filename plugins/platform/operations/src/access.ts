@@ -20,7 +20,7 @@ export interface GenerationState {
 }
 export const ERR_NOT_FOUND = "Operation not found";
 export const ERR_STOPPED = "Operations registry stopped";
-const ERR_ABORTED = "Aborted";
+export const ERR_ABORTED = "Aborted";
 export const ERR_INVALID_INPUT = "Invalid input";
 export const ERR_FAILED = "Operation failed";
 export function assertActive(state: GenerationState): void {
@@ -47,23 +47,18 @@ function matchesChange(access: HostAccess, scope: OperationScope, change?: Acces
   if (scope === "app") return change.principalId !== undefined ? principalOk : change.workspaceId === undefined;
   return principalOk && (change.workspaceId === undefined || change.workspaceId === access.workspaceId);
 }
-type AccessCheck = [Host, GenerationState, string, OperationScope, HostAccess, AbortSignal, AbortSignal?];
-export function verifyAccess(...[host, state, perm, scope, initial, watcherSignal, callerSignal]: AccessCheck): void {
+type AccessCheck = [Host, GenerationState, string, OperationScope, HostAccess, AbortSignal];
+export function verifyAccess(...[host, state, perm, scope, initial, watcherSignal]: AccessCheck): void {
   assertActive(state);
   if (watcherSignal.aborted || initial.signal.aborted) throw new Error(ERR_NOT_FOUND);
   if (!sameAccess(initial, readAuthorized(host, perm, scope), scope)) throw new Error(ERR_NOT_FOUND);
-  if (callerSignal?.aborted) throw new Error(ERR_ABORTED);
 }
-export function watch(host: Host, state: GenerationState, perm: string, scope: OperationScope, initial: HostAccess) {
+export function watch(host: Host, scope: OperationScope, initial: HostAccess) {
   const controller = new AbortController();
   const stop = host.subscribe((change) => {
     if (matchesChange(initial, scope, change)) controller.abort(new Error(ERR_NOT_FOUND));
   });
-  try {
-    verifyAccess(host, state, perm, scope, initial, controller.signal);
-  } catch (error) {
-    controller.abort(error);
-  }
+  // Invocation verifies access synchronously after installing the watcher.
   return { signal: controller.signal, stop };
 }
 const isPromiseLike = (v: unknown): v is PromiseLike<unknown> =>

@@ -159,6 +159,7 @@ export function createWorkspace(options: Omit<WorkspaceOptions, "store"> & { rea
   return {
     plugin: workspacePlugin({ ...options, store }),
     lastWorkspaceId: () => store.lastWorkspaceId(),
+    contentLanguage: (workspaceId: string) => (workspaceId ? store.get(workspaceId)?.contentLanguage : undefined),
     enabledPlugins: (workspaceId: string) => {
       const record = workspaceId ? store.get(workspaceId) : undefined;
       return record ? new Set(selectedPlugins(record, options.catalog)) : undefined;

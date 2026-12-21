@@ -53,10 +53,10 @@ const mkNode = (s: S.EntitySchema, p: PW, id: string, cand: RecordData, meta: Me
   createdAt: cur?.["createdAt"] ?? meta.updatedAt,
   version: cur ? Number(cur["version"] ?? 0) + 1 : 1,
 });
-const idsOf = (p: PW) => [
-  `node:${p.id}`,
-  ...(p.ro ? [`node:${p.ro}`] : []),
-  ...(p.keyEdgeId ? [`edge:${p.keyEdgeId}`] : []),
+const idsOf = ({ id, ro, keyEdgeId }: PW) => [
+  `node:${id}`,
+  ...(ro ? [`node:${ro}`] : []),
+  ...(keyEdgeId ? [`edge:${keyEdgeId}`] : []),
 ];
 const unchanged = (entity: Node) => ({ outcome: "committed" as const, value: { entity, unchanged: true } });
 const det = (c: Node | undefined, v: unknown) => (c?.["fillMode"] === "deterministic" && v === "agent" ? c : undefined);
@@ -74,8 +74,9 @@ export const writeHandler =
     const meta = { updatedAt: rt.now(), updatedBy: c.principal.id };
     const [links, cand] = [await ownerLink(s, p, owner, meta), { ...p.fields, ...p.prov }];
     const ok = sameEdge(upsert, snap, links[0], p.prov);
-    if (ok && hit.cur && S.sameProps(hit.cur, cand, [...Object.keys(s.fields), ...Object.keys(p.prov)]))
-      return unchanged(hit.cur);
+    const fields = [...Object.keys(s.fields), ...Object.keys(p.prov)];
+    if (ok && hit.cur && S.sameProps(hit.cur, cand, fields)) return unchanged(hit.cur);
     const entity = mkNode(s, p, hit.id, cand, meta, hit.cur);
-    return apply(rt.graph, a, p.requestId, [{ kind: "node", value: entity }, ...(ok ? [] : links)], { entity });
+    const changes = [{ kind: "node" as const, value: entity }, ...(ok ? [] : links)];
+    return apply(rt.graph, a, p.requestId, changes, { entity, unchanged: false });
   };

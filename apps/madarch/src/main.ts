@@ -8,6 +8,7 @@ import { waitForShutdown } from "./shutdown.ts";
 import { runMcpApp } from "./mcp.ts";
 import { createNetwork } from "@madarch/plugin-network";
 import { createPostgres } from "@madarch/plugin-postgres";
+import { buildAiWiring } from "./ai.ts";
 import { createWebhooks, webhooks } from "@madarch/plugin-webhooks";
 import { buildRuntimeWiring } from "./graph-wiring.ts";
 import { readHost, type Host } from "./host.ts";
@@ -47,14 +48,15 @@ function webhooksWiring(raw: string | undefined) {
     },
   };
 }
-function optionalWiring(env: NodeJS.ProcessEnv) {
+function optionalWiring(host: Host, pgUrl: string | undefined, env: NodeJS.ProcessEnv) {
   const telemetry = telemetryWiring(env.MADARCH_TELEMETRY_FILE);
+  const ai = buildAiWiring(host, pgUrl, env);
   const hook = webhooksWiring(env.MADARCH_WEBHOOKS);
-  return {
-    webhooksEnabled: hook.enabled,
-    plugins: [...telemetry.plugins, ...hook.plugins],
-    grants: { ...telemetry.grants, ...hook.grants },
+  const base = {
+    plugins: [...telemetry.plugins, ...ai.plugins, ...hook.plugins],
+    grants: { ...telemetry.grants, ...ai.grants, ...hook.grants },
   };
+  return { webhooksEnabled: hook.enabled, ...withTranslation(base) };
 }
 async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void> {
   if (enabled && kernel.health().ready) await kernel.use(webhooks, () => undefined);
@@ -63,10 +65,9 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
   const { g, start, ops, allowRegistration } = buildRuntimeWiring(host, graphMode, serve);
-  const optional = optionalWiring(process.env);
-  const { plugins: optionalPlugins, grants: optionalGrants } = withTranslation(optional);
+  const extra = optionalWiring(host, pgUrl, process.env);
   const plugins = [
-    ...optionalPlugins,
+    ...extra.plugins,
     ...g.plugins,
     ...start.plugins,
     ops,
@@ -82,7 +83,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const kernel = createKernel({
     plugins,
     grants: {
-      ...optionalGrants,
+      ...extra.grants,
       ...g.grants,
       ...start.grants,
       ...web?.grants,
@@ -97,7 +98,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     },
   });
   holder.kernel = kernel;
-  return { kernel, catalog: start.catalog, webhooksEnabled: optional.webhooksEnabled };
+  return { kernel, catalog: start.catalog, webhooksEnabled: extra.webhooksEnabled };
 }
 function formatOutput(result: { readonly format?: "text"; readonly output: unknown }): string {
   if (result.format === "text") return String(result.output);

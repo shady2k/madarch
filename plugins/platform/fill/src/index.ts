@@ -1,41 +1,54 @@
-import { gitSource, type SourceSnapshot } from "@madarch/contract-source";
-import { fill, type FillSource, type FillProducer } from "@madarch/contract-fill";
+import { aiFor, type AiTool } from "@madarch/contract-ai";
+import { fill, type FillAgentProducer, type FillProducer, type FillSource } from "@madarch/contract-fill";
 import { operationRegistry, operations } from "@madarch/contract-operations";
-import type { Plugin, ServiceToken } from "@madarch/plugin-api";
+import { gitSource, type SourceSnapshot } from "@madarch/contract-source";
+import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { buildFillProvider } from "./operations.ts";
 import { createFillService } from "./orchestrator.ts";
+import type { AnyProducer } from "./plan.ts";
+const AGENT_AI = aiFor("fill.agent");
+type ResolveSrc = (source: FillSource, signal: AbortSignal, consumers: readonly string[]) => Promise<SourceSnapshot>;
 type Opts = {
   sourceRoot?: string;
-  resolveSource?: (source: FillSource, signal: AbortSignal, consumers: readonly string[]) => Promise<SourceSnapshot>;
+  readTools?: readonly AiTool[];
+  resolveSource?: ResolveSrc;
   requiredProducerTokens?: readonly ServiceToken<FillProducer>[];
   producerTokens?: readonly ServiceToken<FillProducer>[];
-  producers?: readonly FillProducer[];
+  agentToken?: ServiceToken<FillAgentProducer>;
+  producers?: readonly AnyProducer[];
   now?: () => string;
+  resolveContentLanguage?: (ws: string) => string | undefined;
 };
-export function createFill(opts: Opts = {}): Plugin {
-  const { producerTokens: tokens = [], producers: extras = [], requiredProducerTokens: required = [] } = opts;
-  const now = opts.now ?? (() => new Date().toISOString());
-  const requires = [operations, operationRegistry, ...required, ...(opts.sourceRoot ? [gitSource] : [])];
-  const manifest = {
-    id: "platform.fill",
-    requires: requires.map((token) => token.name),
-    optional: tokens.map((t) => t.name),
-    provides: [fill.name],
-  };
+function sourceResolver(o: Opts, ctx: PluginContext): ResolveSrc | undefined {
+  if (!o.sourceRoot) return o.resolveSource;
+  const git = ctx.get(gitSource);
+  if (!git) throw new Error("Missing fill source providers");
+  return (source, signal, consumers) => git.snapshot({ ...source, consumers }, signal);
+}
+function collectProducers(o: Opts, ctx: PluginContext): AnyProducer[] {
+  const toks = [...(o.producerTokens ?? []), ...(o.requiredProducerTokens ?? [])];
+  const agent = o.agentToken ? ctx.get(o.agentToken) : undefined;
+  return [...toks.flatMap((t) => ctx.get(t) ?? []), ...(agent ? [agent] : []), ...(o.producers ?? [])];
+}
+export function createFill(o: Opts = {}): Plugin {
+  const [toks, req, ag] = [o.producerTokens ?? [], o.requiredProducerTokens ?? [], o.agentToken];
+  const requires = [operations.name, operationRegistry.name, ...req.map((t) => t.name)];
+  if (o.sourceRoot) requires.push(gitSource.name);
+  const optional = toks.map((t) => t.name);
+  if (ag) optional.push(ag.name, AGENT_AI.name);
   return {
-    manifest,
+    manifest: { id: "platform.fill", requires, optional, provides: [fill.name] },
     setup(ctx) {
       const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
       if (!ops || !reg) throw new Error("Missing operations");
-      const ac = new AbortController();
-      const ps = [...[...tokens, ...required].flatMap((t) => ctx.get(t) ?? []), ...extras];
-      const git = opts.sourceRoot ? ctx.get(gitSource) : undefined;
-      if (opts.sourceRoot && !git) throw new Error("Missing fill source providers");
-      const resolveSource: Opts["resolveSource"] = git
-        ? (source, signal, consumers) => git.snapshot({ ...source, consumers }, signal)
-        : opts.resolveSource;
-      const svc = createFillService({ ops, producers: ps, lifecycle: ac.signal, now, resolveSource });
-      const off = reg.register(buildFillProvider(svc, opts.sourceRoot), { owner: "fill", prefix: "fill" });
+      const [ac, ai] = [new AbortController(), ag ? ctx.get(AGENT_AI) : undefined];
+      const now = o.now ?? (() => new Date().toISOString());
+      const producers = collectProducers(o, ctx);
+      const resolveSource = sourceResolver(o, ctx);
+      const lang = o.resolveContentLanguage;
+      const readTools = o.readTools ?? [];
+      const svc = createFillService({ ops, producers, lifecycle: ac.signal, now, ai, readTools, lang, resolveSource });
+      const off = reg.register(buildFillProvider(svc, o.sourceRoot), { owner: "fill", prefix: "fill" });
       ctx.effect(() => () => {
         ac.abort(new Error("Fill plugin stopped"));
         off();

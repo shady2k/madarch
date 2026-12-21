@@ -1,17 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { executableAgentRunner } from "../apps/madarch/src/fill-agent-runner.ts";
-import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
-import type { AgentRunner } from "../plugins/fill/agent/src/index.ts";
-import { makeK, makeMdFixture } from "./fill-agent-fixture.ts";
+import { type Operations } from "../packages/contracts/operations/src/index.ts";
+import { type MockTurnFn } from "./fill-agent-fixture.ts";
+import { withMdFixture } from "./fill-agent-harness.ts";
 
-type Turn = Awaited<ReturnType<AgentRunner>>;
+type Inv = { kinds: { kind: string; schema: { prefix?: string } }[] };
 type Report = { value: { status: string; producers: { nodes: number }[]; problems: { message: string }[] } };
-type Ctx = Parameters<AgentRunner>[0];
 
 async function withCwd<T>(dir: string, fn: () => Promise<T>): Promise<T> {
   const prev = process.cwd();
@@ -23,7 +20,8 @@ async function withCwd<T>(dir: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-const kindOf = (inv: Ctx["inventory"], prefix: string) => {
+const parseInv = (text: string) => (JSON.parse(text) as { inventory: Inv }).inventory;
+const kindOf = (inv: Inv, prefix: string) => {
   const found = inv.kinds.find(({ schema }) => schema.prefix === prefix);
   assert.ok(found, prefix);
   return found.kind;
@@ -32,195 +30,202 @@ const reqProp = (kind: string, ref: string, id: string, lineEnd = 1) => ({
   fact: { intent: "entity" as const, entityKind: kind, ref, fields: { identifier: ref, statement: "Valid" } },
   citation: { id, lineStart: 1, lineEnd },
 });
-const readDoc: Turn = { tokens: 1, read: { name: "graph.search", input: { type: "document", query: "README" } } };
 const firstId = (obs: unknown) => (obs as { items?: { id: string }[] } | undefined)?.items?.[0]?.id ?? "";
+const searchReadme = () => ({
+  output: {
+    kind: "toolCall" as const,
+    callId: "c1",
+    name: "graph.search",
+    input: { type: "document", query: "README" },
+  },
+  usage: { kind: "reported" as const, totalTokens: 1 },
+});
+
+function relPathRunner(): MockTurnFn {
+  let inv: Inv | undefined;
+  return ({ input }) => {
+    if (input.kind === "text") {
+      inv = parseInv(input.text);
+      return Promise.resolve(searchReadme());
+    }
+    const text = JSON.stringify({
+      status: "complete",
+      proposals: [reqProp(kindOf(inv ?? { kinds: [] }, "requirement"), "R-1", firstId(input.value))],
+    });
+    return Promise.resolve({ output: { kind: "text", text }, usage: { kind: "reported", totalTokens: 1 } });
+  };
+}
 
 for (const [label, rel, standalone] of [
   [". combined", ".", false],
   [". standalone", ".", true],
   [".. standalone", "..", true],
 ] as const) {
-  void test(`agent resolves relative source.path (${label})`, async () => {
-    const fx = makeMdFixture();
-    const runDir = rel === ".." ? path.join(fx.dir, "sub") : fx.dir;
-    if (rel === "..") fs.mkdirSync(runDir);
-    let step = 0;
-    const k = makeK(({ inventory, observation }) =>
-      ++step === 1
-        ? Promise.resolve(readDoc)
-        : Promise.resolve({
-            tokens: 1,
-            status: "complete",
-            proposals: [reqProp(kindOf(inventory, "requirement"), `R-${String(step)}`, firstId(observation))],
-          }),
-    );
-    await k.start();
-    try {
-      await withCwd(runDir, () =>
-        k.use(operations, async (ops) => {
-          const src = { kind: "git-repo", path: rel };
-          if (standalone) await ops.invoke("fill.run", { source: src, producers: ["repo", "markdown"] });
-          const req = { source: src, ...(standalone ? { producers: ["agent"] } : {}) };
-          const rep = (await ops.invoke("fill.run", req)) as Report;
-          assert.equal(rep.value.status, "completed", JSON.stringify(rep.value.problems));
-          assert.equal(rep.value.producers.at(-1)?.nodes, 1);
+  void test(`agent resolves relative source.path (${label})`, () =>
+    withMdFixture(relPathRunner(), async (ops, dir) => {
+      const runDir = rel === ".." ? path.join(dir, "sub") : dir;
+      if (rel === "..") fs.mkdirSync(runDir);
+      await withCwd(runDir, async () => {
+        const src = { kind: "git-repo", path: rel };
+        if (standalone) await ops.invoke("fill.run", { source: src, producers: ["repo", "markdown"] });
+        const rep = (await ops.invoke("fill.run", {
+          source: src,
+          producers: standalone ? ["agent"] : ["repo", "markdown", "agent"],
+        })) as Report;
+        assert.equal(rep.value.status, "completed", JSON.stringify(rep.value.problems));
+        assert.equal(rep.value.producers.at(-1)?.nodes, 1);
+      });
+    }));
+}
+
+function invalidTurnRunner(badText: string): MockTurnFn {
+  let step = 0;
+  let inv: Inv | undefined;
+  return ({ input }) => {
+    step++;
+    if (step === 1 && input.kind === "text") {
+      inv = parseInv(input.text);
+      return Promise.resolve(searchReadme());
+    }
+    if (step === 2 && input.kind === "toolResult") {
+      const text = JSON.stringify({
+        status: "continue",
+        proposals: [reqProp(kindOf(inv ?? { kinds: [] }, "requirement"), "R-KEEP", firstId(input.value))],
+      });
+      return Promise.resolve({ output: { kind: "text", text }, usage: { kind: "reported", totalTokens: 2 } });
+    }
+    return Promise.resolve({ output: { kind: "text", text: badText }, usage: { kind: "reported", totalTokens: 2 } });
+  };
+}
+
+for (const [label, badText] of [
+  ["not-json", "not-json"],
+  ["empty-object", "{}"],
+  ["invalid-status", '{"proposals":[],"status":"done"}'],
+  ["missing-status", '{"proposals":[]}'],
+  ["forbids-tokens-field", '{"tokens":5,"proposals":[],"status":"complete"}'],
+] as const) {
+  void test(`agent rejects invalid response (${label}) while keeping prior intents`, () =>
+    withMdFixture(invalidTurnRunner(badText), async (ops, dir) => {
+      const rep = (await ops.invoke("fill.run", {
+        source: { kind: "git-repo", path: dir },
+        producers: ["repo", "markdown", "agent"],
+        budget: { maxTurns: 4 },
+      })) as Report;
+      assert.deepEqual([rep.value.status, rep.value.producers.at(-1)?.nodes], ["partial", 1]);
+      assert.ok(rep.value.problems.some((p) => p.message.startsWith("Invalid agent turn:")));
+    }));
+}
+
+function mixedProposals(rk: string, id: string) {
+  const cit = { id, lineStart: 1, lineEnd: 1 };
+  return [
+    reqProp(rk, "R-GOOD", id),
+    {},
+    { fact: { intent: "entity", entityKind: rk, ref: "no-fields" }, citation: cit },
+    { fact: { intent: "bogus", fromKind: rk, toKind: rk }, citation: cit },
+    { fact: { intent: "relation", fromKind: rk, toKind: rk }, citation: cit },
+    reqProp(rk, "R-SPAN", id, 101),
+  ];
+}
+
+const okTurn = (text: string) =>
+  Promise.resolve({ output: { kind: "text" as const, text }, usage: { kind: "reported" as const, totalTokens: 1 } });
+
+function malformedRunner(): MockTurnFn {
+  let step = 0;
+  let inv: Inv = { kinds: [] };
+  return ({ input }) => {
+    step++;
+    if (step === 1 && input.kind === "text") {
+      inv = parseInv(input.text);
+      return Promise.resolve(searchReadme());
+    }
+    if (step === 2 && input.kind === "toolResult") {
+      return okTurn(
+        JSON.stringify({
+          status: "continue",
+          proposals: mixedProposals(kindOf(inv, "requirement"), firstId(input.value)),
         }),
       );
-    } finally {
-      await k.stop();
-      fx.cleanup();
     }
-  });
+    if (step === 3) {
+      return Promise.resolve({
+        output: { kind: "toolCall", callId: "c2", name: "graph.search", input: { limit: 101 } },
+        usage: { kind: "reported", totalTokens: 1 },
+      });
+    }
+    throw new Error("Invalid tool input must end the agent session");
+  };
 }
 
-for (const [label, badTurn] of [
-  ["empty", { tokens: 1 }],
-  ["null-read", { tokens: 1, read: null }],
-  ["bad-read-name", { tokens: 1, read: { name: "bad.op", input: {} } }],
-  ["both-read-and-proposals", { tokens: 1, read: { name: "graph.schema", input: {} }, proposals: [] }],
-  ["invalid-status", { tokens: 1, proposals: [], status: "done" }],
-  ["missing-status", { tokens: 1, proposals: [] }],
-  ["zero-tokens", { tokens: 0, proposals: [], status: "complete" }],
-] as const) {
-  void test(`agent rejects invalid turn (${label}) while keeping prior intents`, async () => {
-    const fx = makeMdFixture();
-    let step = 0;
-    const k = makeK(({ inventory, observation }) => {
-      if (++step === 1) return Promise.resolve(readDoc);
-      if (step === 2) {
-        return Promise.resolve({
-          tokens: 1,
-          status: "continue",
-          proposals: [reqProp(kindOf(inventory, "requirement"), "R-KEEP", firstId(observation))],
-        });
-      }
-      return Promise.resolve(badTurn as unknown as Turn);
-    });
-    await k.start();
-    try {
-      const rep = (await k.use(operations, (ops) =>
-        ops.invoke("fill.run", { source: { kind: "git-repo", path: fx.dir }, budget: { maxTurns: 4 } }),
-      )) as Report;
-      assert.equal(rep.value.status, "partial");
-      assert.equal(rep.value.producers.at(-1)?.nodes, 1);
-      assert.ok(rep.value.problems.some((p) => p.message.startsWith("Invalid agent turn:")));
-    } finally {
-      await k.stop();
-      fx.cleanup();
-    }
+void test("an invalid graph tool input ends the agent session without writing buffered proposals", async () => {
+  await withMdFixture(malformedRunner(), async (ops, dir) => {
+    const rep = (await ops.invoke("fill.run", {
+      source: { kind: "git-repo", path: dir },
+      producers: ["repo", "markdown", "agent"],
+      budget: { maxTurns: 5 },
+    })) as Report;
+    assert.deepEqual([rep.value.status, rep.value.producers.at(-1)?.nodes], ["partial", 0]);
+    assert.ok(rep.value.problems.some((p) => p.message === "Fill producer or write failed"));
   });
-}
-
-void test("agent drops malformed proposals and returns read validation errors in observation", async () => {
-  const fx = makeMdFixture();
-  let [step, seenErr] = [0, ""];
-  const k = makeK(({ inventory, observation }) => {
-    if (++step === 1) return Promise.resolve(readDoc);
-    if (step === 2) {
-      const [id, rk] = [firstId(observation), kindOf(inventory, "requirement")];
-      const cit = { id, lineStart: 1, lineEnd: 1 };
-      const proposals = [
-        reqProp(rk, "R-GOOD", id),
-        {},
-        { fact: { intent: "entity", entityKind: rk, ref: "no-fields" }, citation: cit },
-        { fact: { intent: "bogus", fromKind: rk, toKind: rk }, citation: cit },
-        { fact: { intent: "relation", fromKind: rk, toKind: rk }, citation: cit },
-        reqProp(rk, "R-SPAN", id, 101),
-      ];
-      return Promise.resolve({ tokens: 1, status: "continue", proposals: proposals as unknown as [] });
-    }
-    if (step === 3) return Promise.resolve({ tokens: 1, read: { name: "graph.search", input: { limit: 101 } } });
-    const err = (observation as { error?: unknown } | undefined)?.error;
-    seenErr = typeof err === "string" ? err : "";
-    return Promise.resolve({ tokens: 1, status: "complete", proposals: [] });
-  });
-  await k.start();
-  try {
-    const rep = (await k.use(operations, (ops) =>
-      ops.invoke("fill.run", { source: { kind: "git-repo", path: fx.dir }, budget: { maxTurns: 5 } }),
-    )) as Report;
-    assert.equal(rep.value.status, "partial");
-    assert.equal(rep.value.producers.at(-1)?.nodes, 1);
-    assert.ok(seenErr.length > 0);
-    assert.ok(rep.value.problems.some((p) => p.message.startsWith("Agent graph read failed:")));
-  } finally {
-    await k.stop();
-    fx.cleanup();
-  }
 });
 
 type IdOut = { value: { entity: { id: string } } };
 async function seedSyntheticNodes(ops: Operations, dir: string): Promise<string[]> {
   const sha = execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const [source, verifiedAt] = [path.basename(dir), "2026-12-20T00:00:00.000Z"];
   const ev = {
-    source,
+    source: path.basename(dir),
     path: "README.md",
     lineStart: 5,
     lineEnd: 5,
     commitSha: sha,
     digest: "0".repeat(64),
-    verifiedAt,
+    verifiedAt: "2026-12-20T00:00:00.000Z",
   };
   await ops.invoke("fill.run", { source: { kind: "git-repo", path: dir }, producers: ["repo", "markdown"] });
   const svc = (await ops.invoke("service.upsert", { requestId: "svc", name: "App" })) as IdOut;
   const base = { fillMode: "agent", evidence: ev };
-  const cmpIn = { requestId: "fc", ownerId: svc.value.entity.id, name: "s", title: "S", componentKind: "plugin" };
-  const cmp = (await ops.invoke("component.upsert", { ...cmpIn, description: "Agent text", ...base })) as IdOut;
-  const docIn = { requestId: "fd", identifier: "fd", kind: "note", title: "F", content: "A", path: "README.md" };
-  const doc = (await ops.invoke("document.upsert", { ...docIn, sourceRef: `${sha}:README.md:5-5`, ...base })) as IdOut;
+  const cmp = (await ops.invoke("component.upsert", {
+    requestId: "fc",
+    ownerId: svc.value.entity.id,
+    name: "s",
+    title: "S",
+    componentKind: "plugin",
+    description: "Agent text",
+    ...base,
+  })) as IdOut;
+  const doc = (await ops.invoke("document.upsert", {
+    requestId: "fd",
+    identifier: "fd",
+    kind: "note",
+    title: "F",
+    content: "A",
+    path: "README.md",
+    sourceRef: `${sha}:README.md:5-5`,
+    ...base,
+  })) as IdOut;
   return [cmp.value.entity.id, doc.value.entity.id];
 }
-void test("agent refuses to cite synthetic nodes from previous agent runs", async () => {
-  const fx = makeMdFixture();
-  let fakeIds: string[] = [];
-  const k = makeK(({ inventory }) =>
-    Promise.resolve({
-      tokens: 1,
-      status: "complete",
-      proposals: fakeIds.map((id, i) => reqProp(kindOf(inventory, "requirement"), `R-FAKE-${String(i)}`, id)),
-    }),
-  );
-  await k.start();
-  try {
-    await k.use(operations, async (ops) => {
-      fakeIds = await seedSyntheticNodes(ops, fx.dir);
-      const rep = (await ops.invoke("fill.run", {
-        source: { kind: "git-repo", path: fx.dir },
-        producers: ["agent"],
-        budget: { maxTurns: 2 },
-      })) as Report;
-      assert.equal(rep.value.status, "partial");
-      assert.equal(rep.value.producers.at(-1)?.nodes, 0);
-    });
-  } finally {
-    await k.stop();
-    fx.cleanup();
-  }
-});
 
-void test("executableAgentRunner rejects invalid turn envelopes explicitly", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-exec-val-"));
-  const runCase = async (body: string, pattern: RegExp) => {
-    const script = path.join(dir, "runner.sh");
-    fs.writeFileSync(script, `#!/bin/sh\ncat >/dev/null\nprintf '%s' '${body}'\n`, { mode: 0o700 });
-    const req = {
-      requestId: "r1",
-      prompt: "",
-      index: "",
-      inventory: { kinds: [], observed: {} },
-      observation: undefined,
-      remainingTokens: 10,
-      signal: new AbortController().signal,
-    };
-    await assert.rejects(() => executableAgentRunner(script)(req), pattern);
+void test("agent refuses to cite synthetic nodes from previous agent runs", async () => {
+  let fakeIds: string[] = [];
+  const turnFn: MockTurnFn = ({ input }) => {
+    const inv = input.kind === "text" ? parseInv(input.text) : { kinds: [] };
+    return okTurn(
+      JSON.stringify({
+        status: "complete",
+        proposals: fakeIds.map((id, i) => reqProp(kindOf(inv, "requirement"), `R-FAKE-${String(i)}`, id)),
+      }),
+    );
   };
-  try {
-    await runCase("not-json", /invalid JSON/);
-    await runCase('{"tokens":5}', /Invalid fill agent runner result/);
-    await runCase('{"tokens":5,"read":null}', /Invalid fill agent runner result/);
-    await runCase('{"tokens":5,"proposals":[],"status":"done"}', /Invalid fill agent runner result/);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  await withMdFixture(turnFn, async (ops, dir) => {
+    fakeIds = await seedSyntheticNodes(ops, dir);
+    const rep = (await ops.invoke("fill.run", {
+      source: { kind: "git-repo", path: dir },
+      producers: ["agent"],
+      budget: { maxTurns: 2 },
+    })) as Report;
+    assert.deepEqual([rep.value.status, rep.value.producers.at(-1)?.nodes], ["partial", 0]);
+  });
 });
