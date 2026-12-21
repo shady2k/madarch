@@ -1,0 +1,17 @@
+{
+  "project-map": "Карта проекта",
+  "loading": "Загрузка…",
+  "tasks": "Задачи",
+  "architecture": "Архитектура",
+  "domains": "Домены и сценарии",
+  "decisions": "Решения",
+  "work": "Работа",
+  "files": "Файлы",
+  "overview": "Обзор",
+  "storage": "Хранение данных",
+  "changes": "Что изменилось",
+  "plugin-connection": "Как подключается плагин",
+  "questions": "Открытые вопросы",
+  "board": "Доска задач",
+  "question-evidence": "Основание не указано"
+}

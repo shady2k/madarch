@@ -1,0 +1,16 @@
+{
+  "name": "@madarch/plugin-fill-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "madarch": {
+    "id": "fill.agent"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-fill": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  }
+}
