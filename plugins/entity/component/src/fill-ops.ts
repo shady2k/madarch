@@ -1,9 +1,9 @@
-import { entityId, keyRelation, safeApply } from "@madarch/entity-runtime";
+import { entityId, keyRelation } from "@madarch/entity-runtime";
 import type { OperationSpec } from "@madarch/contract-operations";
 import { pickProv } from "./meta.ts";
 import { createSchema } from "./schemas.ts";
 import { COMPONENT_SERVICE_KEY, createComponent, type ComponentEntity } from "./spec.ts";
-import { checkedScope, loadByIds, settle, type EntityRuntime, type EntitySnapshot } from "./store.ts";
+import { checkedScope, loadByIds, safeApply, settle, type EntityRuntime, type EntitySnapshot } from "./store.ts";
 export const componentId = (name: unknown, ownerId: unknown) => entityId("component", [name, ownerId]);
 
 type CreateInput = { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };

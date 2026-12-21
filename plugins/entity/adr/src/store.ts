@@ -1,6 +1,7 @@
 import type { Edge } from "@madarch/entity-runtime";
 import type { ApplyOutcome, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
+export { safeApply } from "@madarch/entity-runtime";
 export const RELATION_RULES = Object.freeze({
   out: Object.freeze(["decides", "blocks", "depends_on"] as const),
   in: Object.freeze(["implements", "blocks", "describes", "depends_on"] as const),

@@ -1,6 +1,7 @@
 import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
 import type { ApplyOutcome, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
+export { safeApply } from "@madarch/entity-runtime";
 export const RELATION_RULES = Object.freeze({
   out: Object.freeze(["depends_on", "blocks"] as const),
   in: Object.freeze([

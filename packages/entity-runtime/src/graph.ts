@@ -6,7 +6,7 @@ export type Node = RecordData & { id: string; entityType: string };
 export type Edge = RecordData & { id: string; relationType: string; fromId: string; toId: string; active: boolean };
 export type Snapshot = { nodeIds: Set<string>; nodes: Map<string, Node>; edges: Map<string, Edge> };
 type ScopeFn = (c: OperationContext) => Scope;
-type Access = { scope: Scope; signal: AbortSignal };
+export type Access = { scope: Scope; signal: AbortSignal };
 type Paging = { maxPages?: number; pageSize?: number };
 export type Runtime = Paging & { graph: Graph; signal: AbortSignal; scope: ScopeFn; now: () => string };
 const isNode = (r: RecordData): r is Node => typeof r["id"] === "string" && typeof r["entityType"] === "string";
@@ -63,22 +63,13 @@ export const load = async (rt: Runtime, ctx: OperationContext, filter?: string |
   const query = base === undefined ? size : { ...base, limit: pages * size };
   return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, base === undefined ? pages : 1, query) };
 };
-function extractOutcome(value: unknown): ApplyOutcome {
-  const outcome = isRecord(value) ? value["outcome"] : undefined;
-  if (outcome === "committed" || outcome === "rolled_back") return Object.freeze({ outcome });
-  return Object.freeze({ outcome: "unknown" });
-}
-export async function safeApply(
-  backend: Graph,
-  scope: Scope,
-  requestId: string,
-  changes: readonly Change[],
-  signal: AbortSignal,
-): Promise<ApplyOutcome> {
+export async function safeApply(backend: Graph, ...args: Parameters<Graph["apply"]>): Promise<ApplyOutcome> {
   try {
-    return extractOutcome(await backend.apply(scope, requestId, changes, signal));
+    const result: unknown = await backend.apply(...args);
+    const outcome = isRecord(result) ? result["outcome"] : undefined;
+    return Object.freeze({ outcome: outcome === "committed" || outcome === "rolled_back" ? outcome : "unknown" });
   } catch {
-    return extractOutcome(undefined);
+    return Object.freeze({ outcome: "unknown" });
   }
 }
 export async function apply(g: Graph, a: Access, req: string, cs: readonly Change[], v: unknown) {

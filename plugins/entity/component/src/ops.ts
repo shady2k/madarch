@@ -1,5 +1,5 @@
 import { locales, t } from "./messages.ts";
-import { createRelationOps, filterRelations, safeApply } from "@madarch/entity-runtime";
+import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import { componentId, createOp } from "./fill-ops.ts";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { emptySchema, idSchema, keySchema, searchSchema, updateSchema } from "./schemas.ts";
@@ -13,7 +13,7 @@ import {
   type ComponentEntity,
   type ComponentListInput,
 } from "./spec.ts";
-import { checkedScope, loadByIds, loadSnapshot, settle, type EntityRuntime } from "./store.ts";
+import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 function componentRead(
   name: string,
   description: string,

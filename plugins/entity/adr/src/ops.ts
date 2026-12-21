@@ -1,5 +1,5 @@
 import { locales, t } from "./messages.ts";
-import { createRelationOps, filterRelations, safeApply } from "@madarch/entity-runtime";
+import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { preservesDet } from "./meta.ts";
 import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
@@ -14,7 +14,7 @@ import {
   type AdrEntity,
   type AdrListInput,
 } from "./spec.ts";
-import { checkedScope, loadByIds, loadSnapshot, settle, type EntityRuntime } from "./store.ts";
+import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 import { upsertOp } from "./upsert.ts";
 const schemaOp = (): OperationSpec => ({
   name: "adr.schema",
