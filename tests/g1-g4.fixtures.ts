@@ -2,6 +2,7 @@ import { runG1G2 } from "../gates/g1-g2.ts";
 import { runG3G4 } from "../gates/g3-g4.ts";
 import type { Violation } from "../gates/scan.ts";
 import { runMatrixFixtures } from "./g1-g2-matrix.fixtures.ts";
+import { runG3G4DomainFixtures } from "./g3-g4-domain.fixtures.ts";
 import { runG3G4StorageFixtures } from "./g3-g4-storage.fixtures.ts";
 import * as H from "./harness.ts";
 
@@ -231,6 +232,7 @@ export function runG1ToG4Fixtures(): number {
     runDepcruisePairs() +
     runBoundaryExtPairs() +
     runMatrixFixtures() +
-    runG3G4StorageFixtures()
+    runG3G4StorageFixtures() +
+    runG3G4DomainFixtures()
   );
 }
