@@ -1,0 +1,73 @@
+import type { ReactElement } from "react";
+import type { UiIconProps, UiReactComponentProps } from "@madarch/contract-ui";
+import {
+  AlertTriangle,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  FileText,
+  Folder,
+  FolderGit2,
+  Globe,
+  History,
+  Home,
+  LayoutGrid,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Play,
+  RefreshCw,
+  Search,
+  ScrollText,
+  Settings,
+  SunMoon,
+  UserRound,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+
+const ICONS: Readonly<Record<string, LucideIcon>> = {
+  "alert-triangle": AlertTriangle,
+  "book-open": BookOpen,
+  check: Check,
+  "chevron-down": ChevronDown,
+  "chevron-right": ChevronRight,
+  "file-text": FileText,
+  folder: Folder,
+  "folder-git-2": FolderGit2,
+  globe: Globe,
+  history: History,
+  home: Home,
+  "layout-grid": LayoutGrid,
+  menu: Menu,
+  "panel-left-close": PanelLeftClose,
+  "panel-left-open": PanelLeftOpen,
+  play: Play,
+  "refresh-cw": RefreshCw,
+  search: Search,
+  "scroll-text": ScrollText,
+  settings: Settings,
+  "sun-moon": SunMoon,
+  "user-round": UserRound,
+  x: X,
+};
+
+export default function IconPlugin({ context, props }: UiReactComponentProps<UiIconProps>): ReactElement {
+  const raw = (props ?? context.props ?? { name: "" }) as UiIconProps;
+  const Glyph = ICONS[raw.name] ?? Circle;
+  const size = raw.size ?? 16;
+  const decorative = raw.decorative ?? !raw.label;
+  return (
+    <Glyph
+      size={size}
+      className={raw.className}
+      data-icon={raw.name}
+      data-testid={raw["data-testid"]}
+      {...(decorative
+        ? { "aria-hidden": true }
+        : { role: "img", "aria-label": raw.label, "aria-hidden": raw["aria-hidden"] ?? false })}
+    />
+  );
+}

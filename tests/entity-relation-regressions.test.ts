@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { graph } from "../packages/contracts/graph/src/index.ts";
+import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
+import { validateSchema, type EntitySchema } from "../packages/entity-runtime/src/schema.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
+import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
+import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
+import { createEntityRepository, entityRepository } from "../plugins/entity/repository/src/index.ts";
+import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
+import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
+
+const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
+  graphId: ctx.workspaceId,
+  subject: ctx.principal.id,
+  revision: ctx.revision,
+});
+
+const PERMS = ["task", "adr", "component", "service", "repository", "file"].flatMap((p) => [`${p}.read`, `${p}.write`]);
+
+type ListOut = { items: Array<{ id: string; relationType: string }>; total: number };
+type EntityOut = { outcome: string; value?: { entity: { id: string } } };
+type Grant = { read: readonly string[]; provide: readonly string[] };
+
+async function boot(taskPaging?: { maxPages?: number; pageSize?: number }) {
+  const graphHarness = createMemoryGraph();
+  const host = createTestHost("alice", "graph-rel-reg", PERMS);
+  const plugins = [
+    ["task", entityTask, () => createEntityTask({ resolveScope, ...taskPaging })],
+    ["adr", entityAdr, () => createEntityAdr({ resolveScope })],
+    ["component", entityComponent, () => createEntityComponent({ resolveScope })],
+    ["service", entityService, () => createEntityService({ resolveScope })],
+    ["repository", entityRepository, () => createEntityRepository({ resolveScope })],
+    ["file", entityFile, () => createEntityFile({ resolveScope })],
+  ] as const;
+  const grantEntries: Array<readonly [string, Grant]> = [
+    ["memory-graph", { read: [], provide: [graph.name] }],
+    ...plugins.map(([p, token]) => [`system.entity.${p}`, { read: [graph.name], provide: [token.name] }] as const),
+    ["operations", { read: plugins.map(([, token]) => token.name), provide: [operations.name] }],
+  ];
+  const kernel = createKernel({
+    plugins: [
+      graphHarness.plugin,
+      ...plugins.map(([, , make]) => make()),
+      createOperations({ host, providers: plugins.map(([p, token]) => ({ token, owner: p, prefix: p })) }),
+    ],
+    grants: Object.fromEntries(grantEntries),
+  });
+  await kernel.start();
+  const call = <T>(name: string, input: unknown) =>
+    kernel.use(operations, (ops: Operations) => ops.invoke(name, input)) as Promise<T>;
+  return { kernel, call };
+}
+
+function baseSchema(endpoints: unknown): EntitySchema {
+  return {
+    prefix: "widget",
+    catalogId: "acme.widget",
+    kind: "acme.widget",
+    title: "Widget",
+    menu: "Widgets",
+    titleField: "name",
+    key: ["name"],
+    fields: { name: { type: "text" } },
+    relations: { out: ["x.y"], in: [], endpoints } as EntitySchema["relations"],
+  };
+}
+
+async function assertMixedList(): Promise<void> {
+  const env = await boot();
+  try {
+    const repo = (await env.call<EntityOut>("repository.create", { requestId: "r1", name: "repo" })).value?.entity.id;
+    await env.call<EntityOut>("file.create", { requestId: "r2", path: "a.ts", ownerId: repo });
+    const svc = (await env.call<EntityOut>("service.create", { requestId: "r3", name: "core" })).value?.entity.id;
+    const comp = (
+      await env.call<EntityOut>("component.create", {
+        requestId: "r4",
+        title: "Comp",
+        name: "comp",
+        componentKind: "plugin",
+        ownerId: svc,
+      })
+    ).value?.entity.id;
+    await env.call<EntityOut>("task.create", { requestId: "r5", id: "tsk-1", title: "Task" });
+    await env.call("task.relation.link", {
+      requestId: "r6",
+      relationType: "implements",
+      fromId: "tsk-1",
+      toId: comp,
+    });
+    const listed = await env.call<ListOut>("task.relation.list", {});
+    assert.deepEqual(
+      listed.items.map((e) => e.relationType),
+      ["implements"],
+    );
+    assert.equal(listed.total, 1);
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
+async function assertPaging(): Promise<void> {
+  const env = await boot({ pageSize: 1, maxPages: 2 });
+  const envWide = await boot({ pageSize: 1, maxPages: 10 });
+  try {
+    for (const id of ["t1", "t2", "t3"]) {
+      await env.call("task.create", { requestId: `a-${id}`, id, title: id });
+      await envWide.call("task.create", { requestId: `b-${id}`, id, title: id });
+    }
+    await assert.rejects(() => env.call("task.relation.list", {}), /Operation failed/);
+    assert.equal((await envWide.call<ListOut>("task.relation.list", {})).total, 0);
+  } finally {
+    await env.kernel.stop();
+    await envWide.kernel.stop();
+  }
+}
+
+async function assertRequestId(): Promise<void> {
+  const env = await boot();
+  try {
+    await env.call("adr.create", { requestId: "a1", id: "adr-1", title: "A", context: "C", decision: "D" });
+    await env.call("task.create", { requestId: "t1", id: "tsk-1", title: "T" });
+    await env.call("adr.relation.link", {
+      requestId: "l1",
+      relationType: "decides",
+      fromId: "adr-1",
+      toId: "tsk-1",
+      note: "same",
+    });
+    for (const bad of [{}, { requestId: "   " }]) {
+      await assert.rejects(
+        () =>
+          env.call("adr.relation.link", {
+            ...bad,
+            relationType: "decides",
+            fromId: "adr-1",
+            toId: "tsk-1",
+            note: "same",
+          }),
+        /Operation failed/,
+      );
+    }
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
+function assertEndpoints(): void {
+  for (const bad of [
+    [],
+    null,
+    "bad",
+    { "x.y": [["a"], ["b"], ["c"]] },
+    { "x.y": [["a"]] },
+    { "x.y": "bad" },
+    { "x.y": [[], ["b"]] },
+    { "x.y": [["a"], [""]] },
+  ]) {
+    assert.throws(() => validateSchema(baseSchema(bad)));
+  }
+  assert.doesNotThrow(() => validateSchema(baseSchema({ "x.y": [["a"], ["b"]] })));
+}
+
+void describe("ALX-4810 review regressions", () => {
+  void it("filters relation.list({}) by declared types on a mixed graph", assertMixedList);
+  void it("forwards plugin maxPages and pageSize to relation.list", assertPaging);
+  void it("rejects repeated link without valid requestId before unchanged branch", assertRequestId);
+  void it("rejects malformed endpoints declarations in validateSchema", assertEndpoints);
+});
