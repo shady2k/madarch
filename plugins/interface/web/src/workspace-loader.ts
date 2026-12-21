@@ -1,9 +1,19 @@
+const BUILD_SHA_RE = /^[0-9a-f]{7,40}$/i;
+
+function bootBuildShaArg(raw: string | undefined): string {
+  const trimmed = raw?.trim();
+  const sha = trimmed && BUILD_SHA_RE.test(trimmed) ? trimmed.slice(0, 7).toLowerCase() : undefined;
+  return sha ? `, undefined, ${JSON.stringify(sha)}` : "";
+}
+
 export function workspaceLoaderScript(
   items: readonly unknown[],
   rootComponentId?: string,
   localization = false,
+  buildSha?: string,
 ): string {
   const rootArg = JSON.stringify(rootComponentId ?? null);
+  const bootExtra = bootBuildShaArg(buildSha);
   return [
     `import { boot } from "/web.js";`,
     localization ? `import { bootLocalization } from "/localization.js";` : "",
@@ -30,7 +40,7 @@ export function workspaceLoaderScript(
     `    boot([], rootId, msg);`,
     `    return;`,
     `  }`,
-    `  boot(res.filter((r) => r.ok).map((r) => r.item), rootId);`,
+    `  boot(res.filter((r) => r.ok).map((r) => r.item), rootId${bootExtra});`,
     `}, (err) => {`,
     `  boot([], rootId, err instanceof Error ? err.message : "Workspace load failed");`,
     `});`,

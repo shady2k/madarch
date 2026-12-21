@@ -14,9 +14,20 @@ interface ShellHeaderProps {
   readonly onToggleCollapse: () => void;
   readonly mobileOpen: boolean;
   readonly onOpenMobile: () => void;
+  readonly buildSha?: string;
 }
 
-function BrandMark(): ReactElement {
+const BUILD_SHA_RE = /^[0-9a-f]{7,40}$/i;
+
+function shortBuildSha(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  return trimmed && BUILD_SHA_RE.test(trimmed) ? trimmed.slice(0, 7).toLowerCase() : undefined;
+}
+
+function BrandMark({ buildSha }: { readonly buildSha?: string }): ReactElement {
+  const version = t("version");
+  const sha = shortBuildSha(buildSha);
+  const desktopVersion = sha ? `${version} · ${sha}` : version;
   return (
     <a
       className="shell-brand flex flex-col justify-center leading-none"
@@ -32,13 +43,13 @@ function BrandMark(): ReactElement {
         className="mt-0.5 hidden font-mono text-[10px] font-normal leading-none tracking-normal text-muted tabular-nums min-[700px]:block"
         data-testid="nav-brand-version-desktop"
       >
-        {t("version")}
+        {desktopVersion}
       </small>
       <small
         className="mt-0.5 block font-mono text-[10px] font-normal leading-none tracking-normal text-muted tabular-nums min-[700px]:hidden"
         data-testid="nav-brand-version-mobile"
       >
-        {t("version")}
+        {version}
       </small>
     </a>
   );
@@ -89,7 +100,7 @@ function ToolbarStart(props: ShellHeaderProps): ReactElement {
   const SpaceSwitcher = props.context.component<UiSpaceSwitcherProps>("ui.space-switcher");
   return (
     <div className="shell-toolbar-start">
-      <BrandMark />
+      <BrandMark {...(props.buildSha ? { buildSha: props.buildSha } : {})} />
       <NavToggles {...props} />
       {props.spaces.length > 0 ? (
         <>

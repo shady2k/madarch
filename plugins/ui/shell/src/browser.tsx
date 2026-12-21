@@ -26,7 +26,22 @@ function useShellState(operations: UiComponentContext["operations"], routeKey: s
     setMobileOpen(false);
   }, [routeKey]);
 
-  return { spaces, selectedSpace, setSelectedSpace, collapsed, setCollapsed, mobileOpen, setMobileOpen };
+  const onToggleCollapse = () => {
+    setCollapsed((v) => !v);
+  };
+  const onOpenMobile = () => {
+    setMobileOpen(true);
+  };
+  return {
+    spaces,
+    selectedSpace,
+    setSelectedSpace,
+    collapsed,
+    mobileOpen,
+    setMobileOpen,
+    onToggleCollapse,
+    onOpenMobile,
+  };
 }
 
 export default function ShellPlugin({ context, props }: UiReactComponentProps<UiShellProps>): ReactElement {
@@ -49,14 +64,11 @@ export default function ShellPlugin({ context, props }: UiReactComponentProps<Ui
     >
       <ShellHeader
         {...shared}
+        {...(raw.buildSha ? { buildSha: raw.buildSha } : {})}
         spaces={state.spaces}
         onSpaceChange={state.setSelectedSpace}
-        onToggleCollapse={() => {
-          state.setCollapsed((v) => !v);
-        }}
-        onOpenMobile={() => {
-          state.setMobileOpen(true);
-        }}
+        onToggleCollapse={state.onToggleCollapse}
+        onOpenMobile={state.onOpenMobile}
       />
       <ShellBody
         {...shared}

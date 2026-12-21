@@ -18,6 +18,7 @@ export interface WebHost {
   readonly rootComponentId?: string;
   readonly prebuilt?: PrebuiltUiAssets;
   readonly collectPrebuilt?: (assets: PrebuiltUiAssets) => void;
+  readonly buildSha?: string;
 }
 
 export interface Assets {
@@ -172,6 +173,6 @@ async function workspaceModule(ui: ReturnType<typeof uiAssets>, host: WebHost): 
     jsItems.map(async (i) => (i.slot === "renderer" || (await ui.hasAsset(i.url).catch(() => false)) ? i : undefined)),
   );
   const items = available.filter((item) => item !== undefined);
-  const body = workspaceLoaderScript(items, host.rootComponentId, Boolean(host.localizationEntry));
+  const body = workspaceLoaderScript(items, host.rootComponentId, Boolean(host.localizationEntry), host.buildSha);
   return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
 }

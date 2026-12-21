@@ -16,6 +16,7 @@ export function boot(
   contributions: readonly BrowserContribution[],
   rootComponentId?: string | null,
   diagnostic?: string,
+  buildSha?: string,
 ): void {
   const app = mount("#app");
   if (diagnostic) {
@@ -33,7 +34,7 @@ export function boot(
       renderUnavailable(app, `Root component unavailable or unsupported: ${rootComponentId}`);
       return;
     }
-    mountWorkspaceRoot(app, createElement(WorkspaceApp, { slots, rootComponentId }));
+    mountWorkspaceRoot(app, createElement(WorkspaceApp, { slots, rootComponentId, ...(buildSha ? { buildSha } : {}) }));
   } catch (err: unknown) {
     renderUnavailable(app, err instanceof Error ? err.message : "Workspace boot failed");
   }
