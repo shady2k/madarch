@@ -148,7 +148,7 @@ module.exports = {
     pb("plugin-likec4-boundary", "plugins/renderer/likec4", `${API}|${RN}|${NM}likec4($|/)`),
     pb("plugin-archify-boundary", "plugins/renderer/archify", `${API}|${RN}|(?:node:)?(fs|path|os|child_process|url)$`),
     pb("plugin-renderer-registry-boundary", "plugins/renderer/registry", `${API}|${RN}`),
-    err("app-fs-telemetry-only", { path: APP, pathNot: `${APP}src/telemetry\\.ts$` }, { path: FS }),
+    err("app-fs-telemetry-only", { path: APP, pathNot: `${APP}src/telemetry\\.ts$` }, { path: "^(?:node:)?fs$" }),
     err(
       "app-child-process-start-flow-only",
       { path: APP, pathNot: `${APP}src/start-flow\\.ts$` },
