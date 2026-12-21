@@ -25,11 +25,11 @@
      beside a 12px badge or two sizes inside one row. */
   --fs-body: 14px;
   --fs-body-line: 1.45;
-  /* The page h1: 26px on desktop, 21px on narrow mobile screens (Doop reference). */
+  /* The page h1: 26px at every width; a long identifier breaks inside the word instead of opening a 40px line. */
   --fs-title: 26px;
   --fs-h1: var(--fs-title); /* the page h1 is the title; stage 5's markup uses it */
   --fs-h1-line: 1.2;
-  /* Home "Project Map" (Карта проекта) scale per Doop reference: 26/21 px title, 20/18 px lead. */
+  /* Shared Doop title scale for home "Project Map" and milestone pages: 26/21 px title, 20/18 px home lead. */
   --fs-home-title: 26px;
   --fs-home-title-mobile: 21px;
   --fs-home-lead: 20px;
@@ -302,8 +302,5 @@
   --chart-cat-7: #c69f4e;
 }
 
-@media (max-width: 700px) {
-  :root {
-    --fs-title: 21px;
-  }
-}
+/* The title keeps one size at every width (ALX-3062: 26px): a narrower screen changes
+   the measure, not the type scale. */

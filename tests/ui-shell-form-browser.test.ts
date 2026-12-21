@@ -1,0 +1,235 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.ts";
+
+const LONG_MILESTONE =
+  "Dogfooding madarch kernel-v2: verification milestone with an extremely long title that wraps inside menu";
+const MS_SEL = "main#workspace[data-page='object'][data-route='collection/milestone.list'] h1";
+const COL_SEL = "main#workspace[data-page='collection'][data-route='collection/milestone.list'] h1";
+const TASK_SEL = "main#workspace[data-page='object'][data-route='collection/task.list'] h1";
+
+interface PageMetrics {
+  readonly h1FontSize: string;
+  readonly h1Left: number;
+  readonly workspacePadLeft: string;
+  readonly workspacePadRight: string;
+  readonly switcherWidth: number;
+  readonly switcherRight: number;
+  readonly switcherLabelWidth: number;
+  readonly switcherLabelScrollWidth: number;
+  readonly switcherLabelClientWidth: number;
+  readonly dividerDisplay: string;
+}
+
+interface FormMetrics {
+  readonly fieldsetRight: number;
+  readonly fieldsetScrollWidth: number;
+  readonly fieldsetClientWidth: number;
+  readonly triggers: readonly { left: number; right: number; text: string }[];
+  readonly inputRight: number;
+  readonly collectionBtn: { x: number; y: number };
+  readonly targetBtn: { x: number; y: number };
+}
+
+interface MenuMetrics {
+  readonly foundLongItem: boolean;
+  readonly menuLeft: number;
+  readonly menuRight: number;
+  readonly menuWidth: number;
+  readonly longItemRight: number;
+  readonly longItemHeight: number;
+  readonly longItemScrollWidth: number;
+  readonly longItemClientWidth: number;
+}
+
+async function openRoute(page: CdpPage, baseUrl: string, hash: string, readySelector: string): Promise<void> {
+  if (hash) await page.evalJs(`location.hash = ${JSON.stringify(hash)}`);
+  else await page.navigate(`${baseUrl}/`);
+  await page.waitFor(`Boolean(document.querySelector(${JSON.stringify(readySelector)}))`);
+}
+
+async function measurePage(page: CdpPage): Promise<PageMetrics> {
+  return page.evalJs<PageMetrics>(`(() => {
+    const h1 = document.querySelector("main#workspace h1");
+    const ws = document.querySelector("main#workspace");
+    const btn = document.querySelector(".shell-product-switcher button[aria-haspopup='menu']");
+    const label = btn.querySelector("span");
+    const divider = document.querySelector(".shell-product-divider");
+    const wsStyle = getComputedStyle(ws);
+    return {
+      h1FontSize: getComputedStyle(h1).fontSize,
+      h1Left: Math.round(h1.getBoundingClientRect().left),
+      workspacePadLeft: wsStyle.paddingLeft,
+      workspacePadRight: wsStyle.paddingRight,
+      switcherWidth: Math.round(btn.getBoundingClientRect().width),
+      switcherRight: Math.round(btn.getBoundingClientRect().right),
+      switcherLabelWidth: Math.round(label.getBoundingClientRect().width),
+      switcherLabelScrollWidth: Math.round(label.scrollWidth),
+      switcherLabelClientWidth: Math.round(label.clientWidth),
+      dividerDisplay: divider ? getComputedStyle(divider).display : "none",
+    };
+  })()`);
+}
+
+async function measureForm(page: CdpPage, viewportWidth: number): Promise<FormMetrics> {
+  await page.waitFor(`document.querySelectorAll("fieldset button[aria-haspopup='menu']").length >= 4`);
+  const form = await page.evalJs<FormMetrics>(`(() => {
+    const fs = document.querySelector("fieldset");
+    const btns = [...fs.querySelectorAll("button[aria-haspopup='menu']")];
+    btns[2].scrollIntoView({ block: "center" });
+    const pt = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; };
+    const triggers = btns.map((b) => { const r = b.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), text: (b.textContent || "").trim() }; });
+    return {
+      fieldsetRight: Math.round(fs.getBoundingClientRect().right),
+      fieldsetScrollWidth: Math.round(fs.scrollWidth),
+      fieldsetClientWidth: Math.round(fs.clientWidth),
+      triggers,
+      inputRight: Math.round(fs.querySelector("input").getBoundingClientRect().right),
+      collectionBtn: pt(btns[2]),
+      targetBtn: pt(btns[3]),
+    };
+  })()`);
+  assert.ok(
+    form.fieldsetRight <= viewportWidth,
+    `fieldset right ${String(form.fieldsetRight)} > ${String(viewportWidth)}`,
+  );
+  assert.ok(form.fieldsetScrollWidth <= form.fieldsetClientWidth + 1, "fieldset overflows internally");
+  assert.ok(form.inputRight <= viewportWidth, `input right ${String(form.inputRight)} > ${String(viewportWidth)}`);
+  for (const t of form.triggers) {
+    assert.ok(t.left >= 0 && t.right <= viewportWidth, `trigger "${t.text}" exceeds viewport (${String(t.right)})`);
+  }
+  return form;
+}
+
+async function selectMilestoneCollection(page: CdpPage, pt: { x: number; y: number }): Promise<void> {
+  await page.clickPoint(pt.x, pt.y);
+  await page.waitFor(`Boolean(document.querySelector("[role='menu'] [role='menuitemradio']"))`);
+  const itemPt = await page.evalJs<{ x: number; y: number } | null>(`(() => {
+    const items = [...document.querySelectorAll("[role='menu'] [role='menuitemradio']")];
+    const el = items.find((n) => /Вехи|Milestone/i.test(n.textContent || ""));
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  })()`);
+  assert.ok(itemPt, "Milestone collection option not found in collection ChoiceMenu");
+  await page.clickPoint(itemPt.x, itemPt.y);
+  await page.waitFor(`!document.querySelector("[role='menu']")`);
+}
+
+async function measureOpenTargetMenu(page: CdpPage, viewportWidth: number): Promise<void> {
+  const form = await measureForm(page, viewportWidth);
+  await selectMilestoneCollection(page, form.collectionBtn);
+  await page.waitFor(`!(document.querySelectorAll("fieldset button[aria-haspopup='menu']")[3]?.disabled ?? true)`);
+  await page.clickPoint(form.targetBtn.x, form.targetBtn.y);
+  await page.waitFor(`Boolean(document.querySelector("[role='menu'] [role='menuitemradio']"))`);
+  const menu = await page.evalJs<MenuMetrics>(`(() => {
+    const m = document.querySelector("[role='menu']");
+    const mr = m.getBoundingClientRect();
+    const items = [...m.querySelectorAll("[role='menuitemradio']")];
+    const longItem = items.find((el) => (el.textContent || "").includes("verification milestone"));
+    const ir = (longItem || m).getBoundingClientRect();
+    return {
+      foundLongItem: Boolean(longItem),
+      menuLeft: Math.round(mr.left),
+      menuRight: Math.round(mr.right),
+      menuWidth: Math.round(mr.width),
+      longItemRight: Math.round(ir.right),
+      longItemHeight: Math.round(ir.height),
+      longItemScrollWidth: Math.round((longItem || m).scrollWidth),
+      longItemClientWidth: Math.round((longItem || m).clientWidth),
+    };
+  })()`);
+  assert.ok(menu.foundLongItem, "expected long milestone option inside opened target ChoiceMenu");
+  assert.ok(
+    menu.menuLeft >= 0 && menu.menuRight <= viewportWidth,
+    `menu right ${String(menu.menuRight)} > ${String(viewportWidth)}`,
+  );
+  assert.ok(menu.menuWidth <= viewportWidth - 16, `menu width ${String(menu.menuWidth)} exceeds 100vw - 2rem`);
+  assert.ok(menu.longItemRight <= menu.menuRight + 1, "long menu item extends past menu box");
+  assert.ok(menu.longItemScrollWidth <= menu.longItemClientWidth + 2, "long menu item overflows horizontally");
+  if (viewportWidth <= 400) {
+    assert.ok(
+      menu.longItemHeight > 32,
+      `expected long menu item to wrap on 390px, got ${String(menu.longItemHeight)}px`,
+    );
+  }
+}
+
+async function seedEntities(server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
+  await server.invoke("workspace.create", { name: "UI Test", template: "product-management", language: "ru" });
+  const mRes = await server.invoke("milestone.create", {
+    requestId: "ui-ms-1",
+    identifier: "M-UI-1",
+    name: LONG_MILESTONE,
+    status: "active",
+  });
+  const tRes = await server.invoke("task.create", {
+    requestId: "ui-tk-1",
+    id: "tsk-ui-1",
+    title: "Mobile layout verification task",
+    status: "todo",
+  });
+  const pickId = (res: Record<string, unknown>): string => {
+    const val = (res.value ?? res) as { entity?: { id?: unknown }; id?: unknown };
+    return typeof val.entity?.id === "string" ? val.entity.id : typeof val.id === "string" ? val.id : "";
+  };
+  const [milestoneId, taskId] = [pickId(mRes), pickId(tRes)];
+  assert.ok(milestoneId && taskId, "seeded ids missing");
+  return { milestoneId, taskId };
+}
+
+async function assertMobileViewport(page: CdpPage, url: string, ids: { milestoneId: string; taskId: string }) {
+  await page.setViewport(390, 844);
+  await openRoute(page, url, "", ".home-project-map h1");
+  const home = await measurePage(page);
+  assert.equal(home.h1FontSize, "21px");
+  assert.equal(home.workspacePadLeft, "0px");
+  assert.equal(home.workspacePadRight, "0px");
+  assert.ok(home.h1Left <= 30, `expected single mobile padding (h1Left<=30), got ${String(home.h1Left)}`);
+  assert.equal(home.dividerDisplay, "none");
+  assert.ok(
+    home.switcherWidth >= 96 && home.switcherRight <= 390,
+    `switcher squeezed: ${String(home.switcherWidth)}px`,
+  );
+  assert.ok(home.switcherLabelWidth >= 60, `switcher label unreadable: ${String(home.switcherLabelWidth)}px`);
+  await openRoute(page, url, `#collection/milestone.list/${ids.milestoneId}`, MS_SEL);
+  assert.equal((await measurePage(page)).h1FontSize, "21px");
+  await openRoute(page, url, "#collection/milestone.list", COL_SEL);
+  assert.equal((await measurePage(page)).h1FontSize, "26px");
+  await openRoute(page, url, `#collection/task.list/${ids.taskId}`, TASK_SEL);
+  assert.equal((await measurePage(page)).h1FontSize, "26px");
+  await measureOpenTargetMenu(page, 390);
+}
+
+async function assertDesktopViewport(page: CdpPage, url: string, ids: { milestoneId: string; taskId: string }) {
+  await page.setViewport(1440, 900);
+  await openRoute(page, url, "", ".home-project-map h1");
+  const home = await measurePage(page);
+  assert.equal(home.h1FontSize, "26px");
+  assert.ok(home.switcherLabelScrollWidth <= home.switcherLabelClientWidth + 1, "desktop switcher label truncated");
+  await openRoute(page, url, `#collection/milestone.list/${ids.milestoneId}`, MS_SEL);
+  assert.equal((await measurePage(page)).h1FontSize, "26px");
+  await openRoute(page, url, `#collection/task.list/${ids.taskId}`, TASK_SEL);
+  assert.equal((await measurePage(page)).h1FontSize, "26px");
+  await measureOpenTargetMenu(page, 1440);
+}
+
+void test(
+  "browser regression: mobile/desktop title scale, shell padding, space-switcher, and open ChoiceMenu bounds",
+  { timeout: 60_000 },
+  async () => {
+    const server = await startMemoryWebServer();
+    const page = await launchCdpPage();
+    try {
+      const ids = await seedEntities(server);
+      await page.navigate(server.url);
+      await page.waitFor(`Boolean(document.querySelector(".shell-product-switcher"))`);
+      await page.evalJs(`localStorage.setItem("madarch.language", "ru")`);
+      await assertMobileViewport(page, server.url, ids);
+      await assertDesktopViewport(page, server.url, ids);
+    } finally {
+      await page.close();
+      await server.stop();
+    }
+  },
+);

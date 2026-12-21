@@ -149,19 +149,25 @@ void test("ui.shell expands space-switcher on narrow screens and hides divider o
   assert.match(trigger.className, /\bmax-w-full\b/);
 });
 
-void test("theme-default removes duplicate mobile workspace padding and defines home typography tokens", () => {
+void test("theme-default removes duplicate mobile workspace padding and scopes 21px mobile title to home and milestone", () => {
   const tokens = readFileSync("plugins/ui/theme-default/src/styles/tokens.css", "utf8");
   const styles = readFileSync("plugins/ui/theme-default/src/styles/index.css", "utf8");
   assert.match(tokens, /--fs-title:\s*26px;/);
-  assert.match(tokens, /--fs-title:\s*21px;/);
+  assert.doesNotMatch(tokens, /--fs-title:\s*21px;/);
   assert.match(tokens, /--fs-home-title:\s*26px;/);
   assert.match(tokens, /--fs-home-title-mobile:\s*21px;/);
   assert.match(tokens, /--fs-home-lead:\s*20px;/);
   assert.match(tokens, /--fs-home-lead-mobile:\s*18px;/);
   assert.match(styles, /main#workspace\s*\{\s*padding:\s*0;/);
   assert.match(styles, /\.shell-product-switcher\s*\{\s*min-inline-size:\s*96px;/);
-  assert.match(styles, /\.home-project-map h1\s*\{[^}]*var\(--fs-home-title\)/);
-  assert.match(styles, /\.home-project-map h1\s*\{[^}]*var\(--fs-home-title-mobile\)/);
+  assert.match(
+    styles,
+    /main#workspace\[data-page="object"\]\[data-route="collection\/milestone\.list"\] h1\s*\{[^}]*var\(--fs-home-title\)/,
+  );
+  assert.match(
+    styles,
+    /main#workspace\[data-page="object"\]\[data-route="collection\/milestone\.list"\] h1\s*\{[^}]*var\(--fs-home-title-mobile\)/,
+  );
 });
 
 void test("ru locales use concise Решения and Правила menu labels", () => {
