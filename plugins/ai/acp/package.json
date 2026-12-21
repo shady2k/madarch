@@ -1,17 +1,20 @@
 {
-  "name": "@madarch/plugin-ai-openai-compatible",
+  "name": "@madarch/plugin-ai-acp",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "madarch": {
-    "id": "ai.openai-compatible"
+    "id": "ai.acp"
   },
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
+    "@madarch/ai-run-support": "workspace:*",
     "@madarch/contract-ai": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
-    "openai": "7.80.0"
+    "@modelcontextprotocol/server": "2.6.0",
+    "zod": "4.6.7"
   }
 }

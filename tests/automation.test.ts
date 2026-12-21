@@ -4,6 +4,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import {
   type OperationProvider,
   type RuleAuthority,
+  type RunPrincipal,
   scopedOperations,
 } from "../packages/contracts/operations/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
@@ -14,7 +15,22 @@ import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { platformEvents, queue, type Queue } from "../packages/contracts/queue/src/index.ts";
 
 const provider: ServiceToken<OperationProvider> = { name: "fixture.operations", version: "1.0.0" };
-const authority: RuleAuthority = { ruleId: "audit", workspaceId: "alpha", principalId: "worker" };
+const runPrincipal: RunPrincipal = {
+  runId: "run-1",
+  workspaceId: "alpha",
+  automationId: "audit",
+  principalId: "worker",
+  expiresAt: "2027-01-01T00:00:00.000Z",
+  allowedOperations: ["fixture.write"],
+  writeOperations: ["fixture.write"],
+};
+const authority: RuleAuthority = {
+  ruleId: "audit",
+  workspaceId: "alpha",
+  principalId: "worker",
+  runId: "run-1",
+  runPrincipal,
+};
 const event = (id: string) => ({ id, workspaceId: "alpha", topic: "updated", payload: null });
 
 function fixture(broker: Queue, enter: (workspaceId: string) => void): Plugin {
@@ -62,6 +78,7 @@ function fixtureOperations(changed: EventTarget, allowed: () => boolean): Plugin
     permissions,
   });
   return createOperations({
+    onReceipt: { append: () => undefined },
     providers: [{ token: provider, owner: "fixture", prefix: "fixture" }],
     host: { current: () => access("beta", ["write"]), subscribe: () => () => {} },
     ruleHost: (binding: RuleAuthority) => ({
@@ -149,7 +166,14 @@ void test("queued work cannot use ambient rights; revocation aborts the explicit
 
 void test("pending jobs cannot adopt a replacement rule's principal, permissions or revision", async () => {
   for (const replacement of [
-    { ...rule, authority: { ...authority, principalId: "new-worker" } },
+    {
+      ...rule,
+      authority: {
+        ...authority,
+        principalId: "new-worker",
+        runPrincipal: { ...runPrincipal, principalId: "new-worker" },
+      },
+    },
     { ...rule, permissions: ["write", "extra"] },
     { ...rule, revision: "2" },
   ]) {

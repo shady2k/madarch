@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aiStore, type AiStore } from "../packages/contracts/ai/src/index.ts";
+import { aiStore, type AiStore, type AiUsageSample } from "../packages/contracts/ai/src/index.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { makeKWithHost, makeMdFixture } from "./fill-agent-fixture.ts";
+import { wrapScopedOps } from "./fill-agent-harness.ts";
 
 type Report = { value: { nodesWritten: number; status: string; problems: unknown[] } };
-const continueWithoutProposals = JSON.stringify({ status: "continue", proposals: [] });
 const marker = "sensitive-driver-detail-4866";
-const rejectSecondSettlement = (plugin: Plugin): Plugin => ({
+const rejectSettlement = (plugin: Plugin): Plugin => ({
   ...plugin,
   setup: (ctx) =>
     plugin.setup({
@@ -16,18 +16,10 @@ const rejectSecondSettlement = (plugin: Plugin): Plugin => ({
       provide(token, val) {
         if (token !== aiStore) return ctx.provide(token, val);
         const store = val as AiStore;
-        let count = 0;
-        const wrapped: AiStore = {
-          ...store,
-          settle: (input, signal) => (++count === 2 ? Promise.reject(new Error(marker)) : store.settle(input, signal)),
-        };
+        const wrapped: AiStore = { ...store, settle: () => Promise.reject(new Error(marker)) };
         return ctx.provide(token, wrapped as typeof val);
       },
     }),
-});
-const text = (t: string, totalTokens: number) => ({
-  output: { kind: "text" as const, text: t },
-  usage: { kind: "reported" as const, totalTokens },
 });
 function firstProposal(input: string, id: string) {
   const { inventory } = JSON.parse(input) as { inventory: { kinds: { kind: string; schema: { prefix: string } }[] } };
@@ -49,26 +41,59 @@ async function documentId(ops: Operations, source: object) {
   assert.ok(items[0]);
   return items[0].id;
 }
+const paidMock =
+  (mode: "unknown" | "overspend" | "settle" | "driver", getDoc: () => string) =>
+  async ({ open, observer }: Parameters<Parameters<typeof makeKWithHost>[0]>[0]) => {
+    const text = firstProposal(String(open.context.initialMessage), getDoc());
+    await observer.onEvent({
+      runId: open.runId,
+      sequence: 1,
+      kind: "message",
+      timestamp: new Date().toISOString(),
+      text,
+    });
+    if (mode === "driver") throw new Error(marker);
+    if (mode === "unknown")
+      return {
+        runId: open.runId,
+        outcome: "completed" as const,
+        usage: { status: "unknown" as const, totalTokens: null },
+        finalSequence: 1,
+      };
+    const s1: AiUsageSample = {
+      scope: "run",
+      sequence: 1,
+      source: "mock",
+      mode: "delta",
+      totalTokens: mode === "overspend" ? 45 : 5,
+    };
+    await observer.onEvent({
+      runId: open.runId,
+      sequence: 2,
+      kind: "usage",
+      timestamp: new Date().toISOString(),
+      usage: s1,
+    });
+    return {
+      runId: open.runId,
+      outcome: mode === "overspend" ? ("cancelled" as const) : ("completed" as const),
+      ...(mode === "overspend" ? { reason: "token_budget_exceeded" } : {}),
+      usage: { status: "complete" as const, totalTokens: s1.totalTokens, samples: [s1] },
+      finalSequence: 2,
+    };
+  };
 for (const mode of ["unknown", "overspend", "settle", "driver"] as const) {
   void test(`paid fill handles earlier validated proposals after ${mode}`, async () => {
     const fx = makeMdFixture();
-    let calls = 0;
     let doc = "";
-    const { kernel } = makeKWithHost(
-      ({ input, maxTotalTokens }) => {
-        assert.equal(input.kind, "text");
-        if (++calls === 1) return Promise.resolve(text(firstProposal(input.text, doc), 5));
-        assert.match(input.text, /"accepted":1/);
-        if (mode === "driver") return Promise.reject(new Error(marker));
-        if (mode === "unknown") return Promise.resolve({ ...text("", 0), usage: { kind: "unknown" } });
-        if (mode === "overspend") return Promise.resolve(text(continueWithoutProposals, maxTotalTokens + 1));
-        return Promise.resolve(text("", 5));
-      },
-      mode === "settle" ? { wrapStore: rejectSecondSettlement } : undefined,
+    const { kernel, host } = makeKWithHost(
+      paidMock(mode, () => doc),
+      mode === "settle" ? { wrapStore: rejectSettlement } : undefined,
     );
     await kernel.start();
     try {
-      await kernel.use(operations, async (ops) => {
+      await kernel.use(operations, async (base) => {
+        const ops = wrapScopedOps(kernel, host, base);
         const source = { kind: "git-repo", path: fx.dir };
         doc = await documentId(ops, source);
         const rep = (await ops.invoke("fill.run", {
@@ -77,10 +102,7 @@ for (const mode of ["unknown", "overspend", "settle", "driver"] as const) {
           budget: { maxTokens: 40 },
         })) as Report;
         const soft = mode === "overspend";
-        assert.deepEqual(
-          [calls, rep.value.nodesWritten, rep.value.status],
-          soft ? [2, 1, "partial"] : [2, 0, "failed"],
-        );
+        assert.deepEqual([rep.value.nodesWritten, rep.value.status], soft ? [1, "partial"] : [0, "failed"]);
         if (soft) assert.match(JSON.stringify(rep.value.problems), /token budget/i);
         assert.doesNotMatch(JSON.stringify([rep, await ops.invoke("fill.status", {})]), new RegExp(marker));
         assert.equal(((await ops.invoke("service.list", {})) as { items: unknown[] }).items.length, soft ? 1 : 0);

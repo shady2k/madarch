@@ -4,7 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { type Operations } from "../packages/contracts/operations/src/index.ts";
-import { type MockTurnFn } from "./fill-agent-fixture.ts";
+import { type MockRunFn } from "./fill-agent-fixture.ts";
+import type { AiRunObserver, AiUsageSample } from "../packages/contracts/ai/src/index.ts";
 import { withMdFixture } from "./fill-agent-harness.ts";
 
 type Inv = { kinds: { kind: string; schema: { prefix?: string } }[] };
@@ -20,7 +21,21 @@ async function withCwd<T>(dir: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-const parseInv = (text: string) => (JSON.parse(text) as { inventory: Inv }).inventory;
+const parseInv = (ctx: Readonly<Record<string, unknown>>) =>
+  (JSON.parse(String(ctx.initialMessage)) as { inventory: Inv }).inventory;
+const emit = (o: AiRunObserver, id: string, seq: number, text: string) =>
+  o.onEvent({ runId: id, sequence: seq, kind: "message", timestamp: new Date().toISOString(), text });
+const use = async (o: AiRunObserver, id: string, seq: number, n: number) => {
+  const s: AiUsageSample = { scope: "run", sequence: seq, source: "mock", mode: "delta", totalTokens: n };
+  await o.onEvent({ runId: id, sequence: seq, kind: "usage", timestamp: new Date().toISOString(), usage: s });
+  return s;
+};
+const okRun = (id: string, samples: AiUsageSample[], seq: number) => ({
+  runId: id,
+  outcome: "completed" as const,
+  usage: { status: "complete" as const, totalTokens: samples.reduce((a, b) => a + b.totalTokens, 0), samples },
+  finalSequence: seq,
+});
 const kindOf = (inv: Inv, prefix: string) => {
   const found = inv.kinds.find(({ schema }) => schema.prefix === prefix);
   assert.ok(found, prefix);
@@ -31,28 +46,18 @@ const reqProp = (kind: string, ref: string, id: string, lineEnd = 1) => ({
   citation: { id, lineStart: 1, lineEnd },
 });
 const firstId = (obs: unknown) => (obs as { items?: { id: string }[] } | undefined)?.items?.[0]?.id ?? "";
-const searchReadme = () => ({
-  output: {
-    kind: "toolCall" as const,
-    callId: "c1",
-    name: "graph.search",
-    input: { type: "document", query: "README" },
-  },
-  usage: { kind: "reported" as const, totalTokens: 1 },
-});
 
-function relPathRunner(): MockTurnFn {
-  let inv: Inv | undefined;
-  return ({ input }) => {
-    if (input.kind === "text") {
-      inv = parseInv(input.text);
-      return Promise.resolve(searchReadme());
-    }
-    const text = JSON.stringify({
-      status: "complete",
-      proposals: [reqProp(kindOf(inv ?? { kinds: [] }, "requirement"), "R-1", firstId(input.value))],
-    });
-    return Promise.resolve({ output: { kind: "text", text }, usage: { kind: "reported", totalTokens: 1 } });
+function relPathRunner(): MockRunFn {
+  return async ({ open, observer, signal }) => {
+    const inv = parseInv(open.context);
+    const out = (await open.mcpGrant?.call("graph.search", { type: "document", query: "README" }, signal))?.output;
+    await emit(
+      observer,
+      open.runId,
+      1,
+      JSON.stringify({ status: "complete", proposals: [reqProp(kindOf(inv, "requirement"), "R-1", firstId(out))] }),
+    );
+    return okRun(open.runId, [await use(observer, open.runId, 2, 2)], 2);
   };
 }
 
@@ -78,23 +83,18 @@ for (const [label, rel, standalone] of [
     }));
 }
 
-function invalidTurnRunner(badText: string): MockTurnFn {
-  let step = 0;
-  let inv: Inv | undefined;
-  return ({ input }) => {
-    step++;
-    if (step === 1 && input.kind === "text") {
-      inv = parseInv(input.text);
-      return Promise.resolve(searchReadme());
-    }
-    if (step === 2 && input.kind === "toolResult") {
-      const text = JSON.stringify({
-        status: "continue",
-        proposals: [reqProp(kindOf(inv ?? { kinds: [] }, "requirement"), "R-KEEP", firstId(input.value))],
-      });
-      return Promise.resolve({ output: { kind: "text", text }, usage: { kind: "reported", totalTokens: 2 } });
-    }
-    return Promise.resolve({ output: { kind: "text", text: badText }, usage: { kind: "reported", totalTokens: 2 } });
+function invalidTurnRunner(badText: string): MockRunFn {
+  return async ({ open, observer, signal }) => {
+    const inv = parseInv(open.context);
+    const out = (await open.mcpGrant?.call("graph.search", { type: "document", query: "README" }, signal))?.output;
+    await emit(
+      observer,
+      open.runId,
+      1,
+      JSON.stringify({ status: "continue", proposals: [reqProp(kindOf(inv, "requirement"), "R-KEEP", firstId(out))] }),
+    );
+    await emit(observer, open.runId, 2, badText);
+    return okRun(open.runId, [await use(observer, open.runId, 3, 4)], 3);
   };
 }
 
@@ -105,15 +105,15 @@ for (const [label, badText] of [
   ["missing-status", '{"proposals":[]}'],
   ["forbids-tokens-field", '{"tokens":5,"proposals":[],"status":"complete"}'],
 ] as const) {
-  void test(`agent rejects invalid response (${label}) while keeping prior intents`, () =>
+  void test(`agent rejects invalid buffered response (${label}) without writing partial proposals`, () =>
     withMdFixture(invalidTurnRunner(badText), async (ops, dir) => {
       const rep = (await ops.invoke("fill.run", {
         source: { kind: "git-repo", path: dir },
         producers: ["repo", "markdown", "agent"],
         budget: { maxTurns: 4 },
       })) as Report;
-      assert.deepEqual([rep.value.status, rep.value.producers.at(-1)?.nodes], ["partial", 1]);
-      assert.ok(rep.value.problems.some((p) => p.message.startsWith("Invalid agent turn:")));
+      assert.deepEqual([rep.value.status, rep.value.producers.at(-1)?.nodes], ["partial", 0]);
+      assert.ok(rep.value.problems.some((p) => p.message.startsWith("Invalid agent response:")));
     }));
 }
 
@@ -129,32 +129,17 @@ function mixedProposals(rk: string, id: string) {
   ];
 }
 
-const okTurn = (text: string) =>
-  Promise.resolve({ output: { kind: "text" as const, text }, usage: { kind: "reported" as const, totalTokens: 1 } });
-
-function malformedRunner(): MockTurnFn {
-  let step = 0;
-  let inv: Inv = { kinds: [] };
-  return ({ input }) => {
-    step++;
-    if (step === 1 && input.kind === "text") {
-      inv = parseInv(input.text);
-      return Promise.resolve(searchReadme());
-    }
-    if (step === 2 && input.kind === "toolResult") {
-      return okTurn(
-        JSON.stringify({
-          status: "continue",
-          proposals: mixedProposals(kindOf(inv, "requirement"), firstId(input.value)),
-        }),
-      );
-    }
-    if (step === 3) {
-      return Promise.resolve({
-        output: { kind: "toolCall", callId: "c2", name: "graph.search", input: { limit: 101 } },
-        usage: { kind: "reported", totalTokens: 1 },
-      });
-    }
+function malformedRunner(): MockRunFn {
+  return async ({ open, observer, signal }) => {
+    const inv = parseInv(open.context);
+    const out = (await open.mcpGrant?.call("graph.search", { type: "document", query: "README" }, signal))?.output;
+    await emit(
+      observer,
+      open.runId,
+      1,
+      JSON.stringify({ status: "continue", proposals: mixedProposals(kindOf(inv, "requirement"), firstId(out)) }),
+    );
+    await open.mcpGrant?.call("graph.search", { limit: 101 }, signal);
     throw new Error("Invalid tool input must end the agent session");
   };
 }
@@ -167,7 +152,7 @@ void test("an invalid graph tool input ends the agent session without writing bu
       budget: { maxTurns: 5 },
     })) as Report;
     assert.deepEqual([rep.value.status, rep.value.producers.at(-1)?.nodes], ["partial", 0]);
-    assert.ok(rep.value.problems.some((p) => p.message === "Fill producer or write failed"));
+    assert.ok(rep.value.problems.some((p) => p.message === "AI request failed (provider_error)"));
   });
 });
 
@@ -210,16 +195,20 @@ async function seedSyntheticNodes(ops: Operations, dir: string): Promise<string[
 
 void test("agent refuses to cite synthetic nodes from previous agent runs", async () => {
   let fakeIds: string[] = [];
-  const turnFn: MockTurnFn = ({ input }) => {
-    const inv = input.kind === "text" ? parseInv(input.text) : { kinds: [] };
-    return okTurn(
+  const runFn: MockRunFn = async ({ open, observer }) => {
+    const inv = parseInv(open.context);
+    await emit(
+      observer,
+      open.runId,
+      1,
       JSON.stringify({
         status: "complete",
         proposals: fakeIds.map((id, i) => reqProp(kindOf(inv, "requirement"), `R-FAKE-${String(i)}`, id)),
       }),
     );
+    return okRun(open.runId, [await use(observer, open.runId, 2, 1)], 2);
   };
-  await withMdFixture(turnFn, async (ops, dir) => {
+  await withMdFixture(runFn, async (ops, dir) => {
     fakeIds = await seedSyntheticNodes(ops, dir);
     const rep = (await ops.invoke("fill.run", {
       source: { kind: "git-repo", path: dir },

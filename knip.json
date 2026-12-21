@@ -3,7 +3,8 @@
   "workspaces": {
     ".": {
       "entry": ["gates/run.ts", "tests/run-fixtures.ts", "tests/**/*.test.{ts,tsx,mts,cts}"],
-      "project": ["gates/**/*.ts", "tests/**/*.{ts,tsx,mts,cts}"]
+      "project": ["gates/**/*.ts", "tests/**/*.{ts,tsx,mts,cts}"],
+      "ignoreDependencies": ["@agentclientprotocol/sdk"]
     },
     "packages/kernel": {
       "entry": ["src/bootstrap.ts!"],
@@ -32,6 +33,22 @@
     "apps/madarch": {
       "entry": ["src/main.ts!"],
       "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}!"]
+    },
+    "packages/ai-run-support": {
+      "entry": ["src/index.ts!"],
+      "project": ["src/**/*.ts!"]
+    },
+    "packages/fill-plan": {
+      "entry": ["src/index.ts!"],
+      "project": ["src/**/*.ts!"]
+    },
+    "packages/operation-spec": {
+      "entry": ["src/index.ts!"],
+      "project": ["src/**/*.ts!"]
+    },
+    "packages/operation-scope": {
+      "entry": ["src/index.ts!"],
+      "project": ["src/**/*.ts!"]
     }
   }
 }

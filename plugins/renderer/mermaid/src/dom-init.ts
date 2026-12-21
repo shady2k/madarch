@@ -8,11 +8,11 @@ interface SvgProto {
 
 if (typeof globalThis.document === "undefined") {
   const keys = ["fetch", "Request", "Response", "Headers", "Blob", "File", "AbortController", "AbortSignal"] as const;
-  const nativeHttp = keys.map((key) => [key, globalThis[key]] as const);
+  const streams = ["ReadableStream", "WritableStream", "TransformStream"] as const;
+  const native = [...keys, ...streams].map((key) => [key, globalThis[key]] as const);
   GlobalRegistrator.register();
-  // Keep Bun's HTTP primitives and abort signals compatible with native fetch and Bun.serve.
-  for (const [key, value] of nativeHttp)
-    Object.defineProperty(globalThis, key, { value, writable: true, configurable: true });
+  // Keep Bun's HTTP, abort, and Web Stream primitives compatible with native fetch, Bun.serve, and ACP stdio.
+  for (const [k, value] of native) Object.defineProperty(globalThis, k, { value, writable: true, configurable: true });
 }
 
 function patchProto(ctorName: string): void {

@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { AiError, type AiProvider, type AiStore } from "../packages/contracts/ai/src/index.ts";
 import { openManagedSession } from "../plugins/platform/ai/src/open.ts";
 
-function stubDependencies(
-  counts: { open: number; turn: number; load: number; released: number },
+function stubDeps(
+  counts: { open: number; run: number; load: number; settled: number },
   stage: string,
   barrier: () => Promise<undefined>,
 ) {
@@ -13,11 +13,12 @@ function stubDependencies(
     open() {
       counts.open++;
       return Promise.resolve({
-        turn: () => {
-          counts.turn++;
-          return Promise.reject(new Error("unexpected turn"));
+        run: () => {
+          counts.run++;
+          return Promise.reject(new Error("unexpected run"));
         },
-        close: () => Promise.resolve(undefined),
+        cancel: () => Promise.resolve(),
+        close: () => Promise.resolve(),
       });
     },
   };
@@ -31,35 +32,52 @@ function stubDependencies(
       if (stage === "reserve") await barrier();
       return { outcome: "reserved", remainingTokens: 0 };
     },
-    settle({ usage }) {
-      assert.deepEqual(usage, { kind: "reported", totalTokens: 0 });
-      counts.released++;
-      return Promise.resolve(undefined);
+    settle() {
+      counts.settled++;
+      return Promise.resolve();
     },
   };
   return [driver, store] as const;
 }
+
+const TEST_RP = {
+  runId: "r",
+  workspaceId: "ws",
+  automationId: "auto",
+  principalId: "alice",
+  expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  allowedOperations: [] as string[],
+  writeOperations: [] as string[],
+};
+const mkAccess = (signal: AbortSignal) => ({
+  workspaceId: "ws",
+  principal: { id: "alice" },
+  revision: "1",
+  permissions: ["ai.use"],
+  signal,
+});
 function fixture(stage: "load" | "reserve") {
   const held = Promise.withResolvers<undefined>();
   const entered = Promise.withResolvers<undefined>();
-  const barrier = () => (entered.resolve(undefined), held.promise);
-  const counts = { open: 0, turn: 0, load: 0, released: 0 };
+  const counts = { open: 0, run: 0, load: 0, settled: 0 };
   const original = new AbortController();
-  const access = {
-    workspaceId: "ws",
-    principal: { id: "alice" },
-    revision: "1",
-    permissions: ["ai.use"],
-    signal: original.signal,
-  };
-  const [driver, store] = stubDependencies(counts, stage, barrier);
+  const access = mkAccess(original.signal);
+  const [driver, store] = stubDeps(counts, stage, () => {
+    entered.resolve(undefined);
+    return held.promise;
+  });
   const lifecycle = new AbortController().signal;
-  const host = { current: () => access, subscribe: () => () => {} };
+  const host = { current: () => access, subscribe: () => () => undefined };
   const open = () =>
     openManagedSession(
       { host, store, providers: new Map([["mock", driver]]), lifecycle },
       "test",
-      { requestId: "r", instructions: "i", tools: [] },
+      {
+        runId: "r",
+        goal: "g",
+        tools: [],
+        principal: TEST_RP,
+      },
       lifecycle,
     );
   return {
@@ -80,7 +98,7 @@ for (const stage of ["load", "reserve"] as const) {
     void test(`no dispatch after ${change} changes during ${stage}`, async () => {
       const f = fixture(stage);
       const start = f.open();
-      const pending = stage === "load" ? start : start.then((s) => s.turn({ kind: "text", text: "x" }, f.lifecycle));
+      const pending = stage === "load" ? start : start.then((s) => s.run({ onEvent: () => undefined }, f.lifecycle));
       await f.entered;
       if (change === "workspace") f.access.workspaceId = "other";
       if (change === "permission") f.access.permissions = [];
@@ -89,12 +107,18 @@ for (const stage of ["load", "reserve"] as const) {
         f.original.abort();
       }
       f.release();
-      await assert.rejects(pending, (e: unknown) => e instanceof AiError && e.code === "access_revoked");
+      if (stage === "load") {
+        await assert.rejects(pending, (e: unknown) => e instanceof AiError && e.code === "access_revoked");
+      } else {
+        const res = await pending;
+        assert.equal((res as { outcome: string }).outcome, "cancelled");
+        assert.equal((res as { reason?: string }).reason, "access_revoked");
+      }
       assert.deepEqual(f.counts, {
         open: Number(stage === "reserve"),
-        turn: 0,
+        run: 0,
         load: 1,
-        released: Number(stage === "reserve"),
+        settled: Number(stage === "reserve"),
       });
       if (stage === "reserve") await (await start).close();
     });

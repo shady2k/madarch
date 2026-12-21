@@ -1,29 +1,59 @@
-import { AiError, type Ai, type AiSession, type AiTool } from "@madarch/contract-ai";
+import { AiError, type Ai, type AiRunEvent, type AiRunResult, type AiTool } from "@madarch/contract-ai";
 import type * as F from "@madarch/contract-fill";
+import type { Operations, RunPrincipal } from "@madarch/contract-operations";
 import type { RunState } from "./executor.ts";
 const READ = new Set(["graph.schema", "graph.search", "graph.show", "graph.text"]);
-type Setup = F.FillAgentProducer["createSession"];
-type AgentSession = Awaited<ReturnType<Setup>>;
-type ReadTool = Parameters<Setup>[0]["readTool"];
-type Lang = (ws: string) => string | undefined;
-export type AgentRt = { ai: Ai | undefined; now: () => string; lang: Lang | undefined; readTools: readonly AiTool[] };
-type Commit<R> = (b: F.FillBatch, sig: AbortSignal) => Promise<R>;
+type Sess = Awaited<ReturnType<F.FillAgentProducer["createSession"]>>;
+export type AgentRt = {
+  ai?: Ai | undefined;
+  now: () => string;
+  lang?: ((w: string) => string | undefined) | undefined;
+  readTools: readonly AiTool[];
+};
+const stopText = (r: AiRunResult) =>
+  r.usage.overshoot
+    ? `AI token budget exceeded (overshoot ${String(r.usage.overshoot)})`
+    : r.reason === "token_budget_exceeded"
+      ? "AI token budget exceeded"
+      : r.usage.status === "unknown"
+        ? "AI provider did not report token usage"
+        : (r.reason ?? r.outcome);
+const ERRS: Record<string, AiError["code"]> = { cleanup_failed: "cleanup_failed", access_revoked: "access_revoked" };
+const errOf = (r: AiRunResult) => ERRS[r.reason ?? ""] ?? (r.outcome === "failed" ? "provider_error" : "cancelled");
+const hasStop = (r: AiRunResult) =>
+  Boolean(r.usage.overshoot) || r.usage.status === "unknown" || r.outcome !== "completed";
+function checkDone(r: AiRunResult, onStop: (m: string) => void): void {
+  const stop = hasStop(r) ? stopText(r) : undefined;
+  if (stop) onStop(stop);
+  if (r.outcome !== "completed" && r.reason !== "token_budget_exceeded")
+    throw new AiError(errOf(r), stop ?? "AI failed");
+  if (r.usage.status === "unknown") throw new AiError("usage_unknown", stop ?? "Unknown usage", r.usage);
+}
+const readToolsFor = (rt: AgentRt, ops: RunState["ops"], allowedOps: ReadonlySet<string>) => {
+  const names = new Set(ops.list());
+  return rt.readTools
+    .filter((t) => READ.has(t.name) && names.has(t.name) && allowedOps.has(t.name) && ops.describe(t.name))
+    .map((t) => ({ ...t, mode: "read" as const }));
+};
+const requireScoped = (s: RunState): { rp: RunPrincipal; inv: Operations["invoke"] } => {
+  if (!s.runPrincipal || !s.scopedInvoke) throw new AiError("forbidden", "Agent fill requires RunPrincipal");
+  return { rp: s.runPrincipal, inv: s.scopedInvoke };
+};
 export async function runAgentFill<R>(
   rt: AgentRt,
   s: RunState,
   p: F.FillAgentProducer,
   i: F.FillRunInput,
-  fn: Commit<R>,
+  fn: (b: F.FillBatch, sg: AbortSignal) => Promise<R>,
 ) {
+  const { rp, inv } = requireScoped(s);
   if (!rt.ai) throw new AiError("provider_unavailable", "AI runtime unavailable");
-  const { ops, signal } = s;
-  const names = new Set(ops.list());
-  const tools = rt.readTools.filter(({ name }) => READ.has(name) && names.has(name) && ops.describe(name));
-  const allowed = new Set(tools.map(({ name }) => name));
-  const denied = () => Promise.reject(new AiError("forbidden", "Graph read unavailable"));
-  const readTool: ReadTool = (name, input, sig) => (allowed.has(name) ? ops.invoke(name, input, sig) : denied());
+  const tools = readToolsFor(rt, s.ops, new Set(rp.allowedOperations));
+  const allow = new Set(tools.map((t) => t.name));
+  const readTool = (n: string, a: unknown, sg: AbortSignal) =>
+    allow.has(n) ? inv(n, a, sg) : Promise.reject(new AiError("forbidden", "Graph read unavailable"));
   const schemas = await Promise.all(
-    [...s.catalog.writable].map(async ([k, pf]) => [k, pf, await ops.invoke(`${pf}.schema`, {}, signal)] as const),
+    [...s.catalog.writable].map(async ([k, pf]) => [k, pf, await inv(`${pf}.schema`, {}, s.signal)] as const),
   );
   const sess = await p.createSession({
     schemas,
@@ -32,21 +62,42 @@ export async function runAgentFill<R>(
     allowedKinds: new Set(s.catalog.writable.keys()),
     now: rt.now,
     readTool,
-    signal,
+    signal: s.signal,
   });
-  const config = { requestId: i.requestId ?? "", instructions: sess.task.instructions, tools };
-  const ai = await rt.ai.open(i.budget ? { ...config, budget: i.budget } : config, signal);
-  return finishAgent({ ai, sess, readTool, signal }, fn);
+  const open = {
+    runId: rp.runId,
+    automationId: rp.automationId,
+    goal: sess.task.instructions,
+    context: { initialMessage: sess.task.initialMessage },
+    tools,
+    principal: rp,
+    executeTool: (c: { tool: string; args: Readonly<Record<string, unknown>> }, sg: AbortSignal) =>
+      readTool(c.tool, c.args, sg),
+    ...(i.budget ? { budget: i.budget } : {}),
+  };
+  return finish(await rt.ai.open(open, s.signal), sess, s.signal, fn);
 }
-type Dispatch = { ai: AiSession; sess: AgentSession; readTool: ReadTool; signal: AbortSignal };
-async function finishAgent<R>({ ai, sess, readTool, signal }: Dispatch, fn: Commit<R>) {
+async function finish<R>(
+  ai: Awaited<ReturnType<Ai["open"]>>,
+  sess: Sess,
+  sig: AbortSignal,
+  fn: (b: F.FillBatch, s: AbortSignal) => Promise<R>,
+) {
+  const [cs, parts] = [AbortSignal.any([sig, ai.signal]), [] as string[]];
+  const onEvent = (ev: AiRunEvent) => {
+    if (ev.kind === "message" && ev.text) parts.push(ev.text);
+  };
+  let res: AiRunResult;
   try {
-    const sig = AbortSignal.any([signal, ai.signal]);
-    if (typeof ai.run !== "function") throw new AiError("provider_error", "Incompatible AI session");
-    const onToolCall = (_id: string, n: string, a: unknown, sg: AbortSignal) => readTool(n, a, sg);
-    await ai.run(sess.task.initialMessage, { ...sess.handlers, onToolCall }, sig);
-    return await fn(sess.finish(), sig);
+    res = await ai.run({ onEvent }, cs);
   } finally {
-    await ai.close().catch(() => {});
+    await ai.close().catch(() => undefined);
   }
+  // Apply validated batch only after successful ACP terminal while Automation signal remains alive.
+  checkDone(res, (m) => {
+    sess.handlers.onStop(m);
+  });
+  const full = parts.join("");
+  if (full.trim()) await sess.handlers.onText(full, sig);
+  return fn(sess.finish(), sig);
 }

@@ -10,9 +10,9 @@ export async function assertLedger(
 ) {
   const receipt = await k.use(aiStore, (store) =>
     store.reserve(
-      { workspaceId, consumerId: "probe", requestId: `${mode}:agent`, reservationId: "probe", tokens: 0, limitTokens },
+      { workspaceId, consumerId: "probe", requestId: mode, reservationId: "probe", tokens: 0, limitTokens },
       new AbortController().signal,
     ),
   );
-  assert.equal(receipt.remainingTokens, mode === "http error" ? 0 : limitTokens - cost);
+  assert.equal(receipt.remainingTokens, mode === "unknown" ? 0 : Math.max(0, limitTokens - cost));
 }

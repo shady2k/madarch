@@ -1,3 +1,5 @@
+import { operationReceipts } from "@madarch/contract-operation-receipt";
+import { createPostgresOperationReceipts } from "@madarch/plugin-operation-receipts";
 import { createOperations } from "@madarch/plugin-operations";
 import { buildStartWiring } from "./start-flow.ts";
 import { createGraph } from "@madarch/plugin-graph";
@@ -24,6 +26,30 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
   revision: ctx.revision,
 });
 
+function storageWiring(isPg: boolean, seed: ReturnType<typeof buildSeedRows>) {
+  if (!isPg) {
+    return {
+      plugins: [createMemoryGraphStorage(seed)],
+      grants: { "graph-storage-memory": { read: [], provide: ["graph.storage"] } },
+      opReads: [] as string[],
+    };
+  }
+  return {
+    plugins: [createPostgresGraphStorage(), createPostgresOperationReceipts()],
+    grants: {
+      "graph-storage-postgres": { read: ["storage"], provide: ["graph.storage"] },
+      "operation-receipts-postgres": { read: ["storage"], provide: [operationReceipts.name] },
+    },
+    opReads: [operationReceipts.name],
+  };
+}
+const receiptOpt = (
+  mode: "none" | "memory" | "postgres",
+  opts?: { onReceipt?: Parameters<typeof createOperations>[0]["onReceipt"] },
+) => ({
+  ...(mode === "postgres" ? { receiptSinkToken: operationReceipts } : {}),
+  ...(opts?.onReceipt ? { onReceipt: opts.onReceipt } : {}),
+});
 function buildGraphWiring(host: Host, mode: "memory" | "postgres", lang: (ws: string) => string | undefined) {
   const onAccessChange = (listener: () => void) => host.subscribe(listener);
   const seed = buildSeedRows(host, process.env.MADARCH_SEED);
@@ -33,29 +59,25 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres", lang: (ws: st
     buildEntityWiring(resolveScope, "dev-workspace"),
   );
   const fill = buildFillWiring(process.env, process.cwd(), progressiveReadToolSchemas(), lang);
-  const isPg = mode === "postgres";
-  const store = isPg ? createPostgresGraphStorage() : createMemoryGraphStorage(seed);
+  const sw = storageWiring(mode === "postgres", seed);
   const gOps = createGraphOperations({ resolveScope, onAccessChange });
   const evOps = createGraphOperations({ resolveScope, onAccessChange, mode: "events" });
-  const storageGrant = isPg
-    ? { "graph-storage-postgres": { read: ["storage"], provide: ["graph.storage"] } }
-    : { "graph-storage-memory": { read: [], provide: ["graph.storage"] } };
   return {
-    plugins: [store, createGraph(), gOps, evOps, ...entities.plugins, ...fill.plugins],
+    plugins: [...sw.plugins, createGraph(), gOps, evOps, ...entities.plugins, ...fill.plugins],
     providers: [
       { token: graphOperations, owner: "graph-operations", prefix: "graph" },
       ...entities.providers,
       ...fill.providers,
     ],
     grants: {
-      ...storageGrant,
+      ...sw.grants,
       "system.graph": { read: ["graph.storage"], provide: ["graph"] },
       "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
       "events-operations": { read: ["graph", "operations.registry"], provide: [] },
       ...entities.grants,
       ...fill.grants,
     },
-    opReads: [graphOperations.name, ...entities.opReads, ...fill.opReads],
+    opReads: [...sw.opReads, graphOperations.name, ...entities.opReads, ...fill.opReads],
     legacyOwners: new Set([
       "graph-operations",
       ...legacy.providers.map(({ owner }) => owner),
@@ -76,7 +98,15 @@ function restoreWorkspace(host: Host, workspace: ReturnType<typeof buildStartWir
     host.setWorkspace(workspace.lastWorkspaceId() ?? "");
 }
 
-export function buildRuntimeWiring(host: Host, graphMode: "none" | "memory" | "postgres", serve: boolean) {
+export function buildRuntimeWiring(
+  host: Host,
+  graphMode: "none" | "memory" | "postgres",
+  serve: boolean,
+  opts?: {
+    ruleHost?: Parameters<typeof createOperations>[0]["ruleHost"];
+    onReceipt?: Parameters<typeof createOperations>[0]["onReceipt"];
+  },
+) {
   const available = new Set<string>();
   const start = buildStartWiring(host, process.env, available);
   if (serve) restoreWorkspace(host, start.workspace);
@@ -88,6 +118,8 @@ export function buildRuntimeWiring(host: Host, graphMode: "none" | "memory" | "p
     host,
     providers: [...g.providers, ...start.providers],
     allowRegistration,
+    ...receiptOpt(graphMode, opts),
+    ...(opts?.ruleHost ? { ruleHost: opts.ruleHost } : {}),
     providerAvailability: (workspaceId) => {
       const enabled = start.workspace.enabledPlugins(workspaceId);
       return (owner) => {

@@ -1,10 +1,10 @@
 import { runFillBoundary } from "./fill-boundary.ts";
 import path from "node:path";
 import ts from "typescript";
-import { isAppBuiltinOk } from "./ai-policy.ts";
+import { isAcpBuiltinAllowed, isAppBuiltinOk } from "./ai-policy.ts";
 import { checkAppsBoundary } from "./apps-boundary.ts";
 import { NODE_BUILTINS, NODE_BUILTIN_DIRS } from "./entity-policy.ts";
-import { isFillDigestBuiltin, isSourceBuiltinAllowed } from "./fill-policy.ts";
+import * as FP from "./fill-policy.ts";
 import { checkDynamic, checkExtractorGlobals, checkExtractorIo } from "./io-boundary.ts";
 import * as P from "./policy.ts";
 import * as S from "./scan.ts";
@@ -43,7 +43,7 @@ const isAllowedNodeBuiltin = (pol: P.PackagePolicy, f: string, spec: string): bo
   (spec === "node:async_hooks" && f === "packages/kernel/src/tracing.ts") ||
   (NODE_BUILTIN_DIRS.has(pol.dir) && NODE_BUILTINS.has(spec) && isAppBuiltinOk(pol.dir, f, spec));
 const isTrustedBuiltin = (file: string, spec: string): boolean =>
-  isFillDigestBuiltin(file, spec) || isSourceBuiltinAllowed(file, spec);
+  FP.isFillDigestBuiltin(file, spec) || FP.isSourceBuiltinAllowed(file, spec) || isAcpBuiltinAllowed(file, spec);
 function checkExternal(ctx: Ctx, f: string, pol: P.PackagePolicy, spec: string, res: string | null, ln: number): void {
   if (isAllowedNodeBuiltin(pol, f, spec) || isTrustedBuiltin(f, spec)) return;
   if (P.isSdkOrContract(pol.dir) && `${spec} ${res ?? ""}`.includes("cordis")) {
@@ -138,10 +138,9 @@ function checkTsFile(ctx: Ctx, f: string): void {
   checkDynamic(sf, ctx.out);
   checkExtractorIo(sf, ctx.out);
   if (!P.isProductPath(f)) return;
-  const dir = P.packageDirOf(f);
-  const pol = dir ? P.POLICY_BY_DIR.get(dir) : undefined;
-  if (!pol) S.add(ctx.out, "G1/unknown-package", f, 1, dir ?? f);
-  else checkStatements(ctx, f, sf, pol);
+  const [dir, pol] = [P.packageDirOf(f), P.POLICY_BY_DIR.get(P.packageDirOf(f) ?? "")];
+  if (pol) checkStatements(ctx, f, sf, pol);
+  else S.add(ctx.out, "G1/unknown-package", f, 1, dir ?? f);
 }
 function checkCycles(edges: Map<string, Edge[]>, out: S.Violation[]): void {
   const state = new Map<string, 1 | 2>();
@@ -157,12 +156,9 @@ function checkCycles(edges: Map<string, Edge[]>, out: S.Violation[]): void {
   for (const f of [...edges.keys()].sort()) if (state.get(f) === undefined) dfs(f);
 }
 function checkPkgJson(ctx: Ctx, f: string): void {
-  const dir = path.dirname(f);
-  const pol = P.POLICY_BY_DIR.get(dir);
+  const [dir, pol] = [path.dirname(f), P.POLICY_BY_DIR.get(path.dirname(f))];
   if (!pol) S.add(ctx.out, "G1/unknown-package", f, 1, dir);
-  else
-    for (const [rule, msg] of P.checkManifest(f, S.readJson(path.join(ctx.root, f)), pol))
-      S.add(ctx.out, rule, f, 1, msg);
+  else for (const [r, m] of P.checkManifest(f, S.readJson(path.join(ctx.root, f)), pol)) S.add(ctx.out, r, f, 1, m);
 }
 export function runG1G2(root: string, requireIoCoverage = false): S.Violation[] {
   const ctx: Ctx = { root, opts: S.loadTsOptions(root), out: [], edges: new Map() };
@@ -171,9 +167,6 @@ export function runG1G2(root: string, requireIoCoverage = false): S.Violation[] 
   checkCycles(ctx.edges, ctx.out);
   for (const f of S.walkFiles(root, new Set([".json"])))
     if (path.basename(f) === "package.json" && f !== "package.json") checkPkgJson(ctx, f);
-  return ctx.out.concat(
-    checkAppsBoundary(root, files, ctx.opts),
-    runFillBoundary(root, files),
-    checkExtractorGlobals(root, files, ctx.opts, requireIoCoverage),
-  );
+  const b = [...checkAppsBoundary(root, files, ctx.opts), ...runFillBoundary(root, files)];
+  return [...ctx.out, ...b, ...checkExtractorGlobals(root, files, ctx.opts, requireIoCoverage)];
 }

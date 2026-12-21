@@ -2,6 +2,9 @@ const CS = "packages/contracts/source";
 const SG = "plugins/source/git";
 const SW = "plugins/source/worktree";
 const CF = "packages/contracts/fill";
+const FP = "packages/fill-plan";
+const FP_S =
+  "ExecResult,AnyProducer,sortProducers,describeProducer,selectProducers,buildPlan,splitIntents,resolveFillOutcome,WriteTracker,makeTracker,noteProblem,recordWriteOutcome,buildProducerReport,failProducerResult,createRunAcc,recordExecResult,buildRunReport";
 const CA = "packages/contracts/ai";
 const [PF, FR, FM, FD] = [
   "plugins/platform/fill",
@@ -40,7 +43,8 @@ export function fillPluginSpecs(api: string, co: string, typeOnly: Readonly<{ ty
     [SW, "@madarch/plugin-source-worktree", "createWorktreeSource", `${api},${CS}`, {}],
     [CF, "@madarch/contract-fill", CF_S, `${api},${CS}`, {}, typeOnly],
     [EX, "@madarch/plugin-source-excerpt", "createSourceExcerpt", `${api},${co},${CS}`, {}],
-    [PF, "@madarch/plugin-fill", "createFill", `${api},${CF},${co},${CA},${CS}`, {}],
+    [FP, "@madarch/fill-plan", FP_S, CF, {}, typeOnly],
+    [PF, "@madarch/plugin-fill", "createFill", `${api},${CF},${FP},${co},${CA},${CS}`, {}],
     [FR, "@madarch/plugin-fill-repo", "fillRepo,createFillRepo", `${api},${CF},${CS}`, {}],
     [FM, "@madarch/plugin-fill-markdown", "fillMarkdown,createFillMarkdown", `${api},${CF},${CS}`, {}],
     [FD, "@madarch/plugin-fill-db-schema", "fillDbSchema,createFillDbSchema", `${api},${CF},${CS}`, {}],

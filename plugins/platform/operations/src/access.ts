@@ -18,64 +18,65 @@ export interface GenerationState {
   readonly pluginSignal: AbortSignal;
   readonly table: OperationTable;
 }
-export const ERR_NOT_FOUND = "Operation not found";
-export const ERR_STOPPED = "Operations registry stopped";
-export const ERR_ABORTED = "Aborted";
-export const ERR_INVALID_INPUT = "Invalid input";
-export const ERR_FAILED = "Operation failed";
-export function assertActive(state: GenerationState): void {
+export const [ERR_NOT_FOUND, ERR_STOPPED, ERR_ABORTED] = [
+  "Operation not found",
+  "Operations registry stopped",
+  "Aborted",
+];
+export const [ERR_INVALID_INPUT, ERR_FAILED] = ["Invalid input", "Operation failed"];
+export const assertActive = (state: GenerationState): void => {
   if (state.abort.signal.aborted || state.pluginSignal.aborted) throw new Error(ERR_STOPPED);
-}
-const sameAccess = (a: HostAccess, b: HostAccess, scope: OperationScope): boolean =>
-  a.principal.id === b.principal.id &&
-  a.revision === b.revision &&
-  (scope === "app" || a.workspaceId === b.workspaceId);
-const hasIdentity = (a: HostAccess, scope: OperationScope): boolean =>
-  Boolean(a.principal.id && a.revision && (scope === "app" || a.workspaceId));
-export function readAuthorized(host: Host, permission: string, scope: OperationScope = "workspace"): HostAccess {
+};
+const sameAccess = (a: HostAccess, b: HostAccess, s: OperationScope) =>
+  a.principal.id === b.principal.id && a.revision === b.revision && (s === "app" || a.workspaceId === b.workspaceId);
+const hasId = (a: HostAccess, s: OperationScope) =>
+  Boolean(a.principal.id && a.revision && (s === "app" || a.workspaceId));
+export function readAuthorized(host: Host, perm: string, scope: OperationScope = "workspace"): HostAccess {
   try {
-    const access = host.current();
-    if (!access.signal.aborted && hasIdentity(access, scope) && access.permissions.includes(permission)) return access;
+    const a = host.current();
+    if (!a.signal.aborted && hasId(a, scope) && a.permissions.includes(perm)) return a;
   } catch {
     throw new Error(ERR_NOT_FOUND);
   }
   throw new Error(ERR_NOT_FOUND);
 }
-function matchesChange(access: HostAccess, scope: OperationScope, change?: AccessChange): boolean {
-  if (!change) return true;
-  const principalOk = change.principalId === undefined || change.principalId === access.principal.id;
-  if (scope === "app") return change.principalId !== undefined ? principalOk : change.workspaceId === undefined;
-  return principalOk && (change.workspaceId === undefined || change.workspaceId === access.workspaceId);
+function matchesChange(a: HostAccess, scope: OperationScope, c?: AccessChange): boolean {
+  if (!c) return true;
+  const pOk = c.principalId === undefined || c.principalId === a.principal.id;
+  if (scope === "app") return c.principalId !== undefined ? pOk : c.workspaceId === undefined;
+  return pOk && (c.workspaceId === undefined || c.workspaceId === a.workspaceId);
 }
-type AccessCheck = [Host, GenerationState, string, OperationScope, HostAccess, AbortSignal];
-export function verifyAccess(...[host, state, perm, scope, initial, watcherSignal]: AccessCheck): void {
+type CheckArgs = [Host, GenerationState, string, OperationScope, HostAccess, AbortSignal];
+export function verifyAccess(...[host, state, perm, scope, init, wSig]: CheckArgs): void {
   assertActive(state);
-  if (watcherSignal.aborted || initial.signal.aborted) throw new Error(ERR_NOT_FOUND);
-  if (!sameAccess(initial, readAuthorized(host, perm, scope), scope)) throw new Error(ERR_NOT_FOUND);
+  if (wSig.aborted || init.signal.aborted || !sameAccess(init, readAuthorized(host, perm, scope), scope))
+    throw new Error(ERR_NOT_FOUND);
 }
 export function watch(host: Host, scope: OperationScope, initial: HostAccess) {
-  const controller = new AbortController();
-  const stop = host.subscribe((change) => {
-    if (matchesChange(initial, scope, change)) controller.abort(new Error(ERR_NOT_FOUND));
+  const ac = new AbortController();
+  const stop = host.subscribe((c) => {
+    if (matchesChange(initial, scope, c)) ac.abort(new Error(ERR_NOT_FOUND));
   });
-  // Invocation verifies access synchronously after installing the watcher.
-  return { signal: controller.signal, stop };
+  return { signal: ac.signal, stop };
 }
-const isPromiseLike = (v: unknown): v is PromiseLike<unknown> =>
-  v !== null && (typeof v === "object" || typeof v === "function") && "then" in v && typeof v.then === "function";
-export async function awaitWithSignal(value: unknown, signal: AbortSignal): Promise<unknown> {
-  if (!isPromiseLike(value)) return value;
-  const pending = Promise.resolve(value);
+export async function awaitWithSignal(v: unknown, sig: AbortSignal): Promise<unknown> {
+  if (
+    v === null ||
+    (typeof v !== "object" && typeof v !== "function") ||
+    typeof (v as PromiseLike<unknown>).then !== "function"
+  )
+    return v;
+  const pending = Promise.resolve(v);
   void pending.catch(() => {});
-  if (signal.aborted) throw new Error(ERR_ABORTED);
-  const { promise: aborted, reject } = Promise.withResolvers<never>();
+  if (sig.aborted) throw new Error(ERR_ABORTED);
+  const { promise: ab, reject } = Promise.withResolvers<never>();
   const onAbort = () => {
     reject(new Error(ERR_ABORTED));
   };
-  signal.addEventListener("abort", onAbort, { once: true });
+  sig.addEventListener("abort", onAbort, { once: true });
   try {
-    return await Promise.race([pending, aborted]);
+    return await Promise.race([pending, ab]);
   } finally {
-    signal.removeEventListener("abort", onAbort);
+    sig.removeEventListener("abort", onAbort);
   }
 }

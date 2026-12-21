@@ -8,14 +8,19 @@ void test("late abort after COMMIT sent still returns committed", async () => {
     svc.transaction(NO_ABORT(), (tx) => tx.query(`CREATE TABLE ${tbl} (id INT PRIMARY KEY)`)),
   );
   const ctrl = new AbortController();
-  const proxy = await startCommitProxy("delay", () => {
-    ctrl.abort(new Error("late-abort"));
-  });
+  const proxy = await startCommitProxy(
+    "delay",
+    () => {
+      ctrl.abort(new Error("late-abort"));
+    },
+    false,
+  );
   try {
     await withStorage(
       "madarch_late_abort",
       1,
       async (svc) => {
+        proxy.arm();
         const res = await svc.transaction(ctrl.signal, async (tx) => {
           await tx.query(`INSERT INTO ${tbl} (id) VALUES ($1)`, [7]);
           return "ok";
@@ -63,12 +68,13 @@ void test("lost confirmation after COMMIT returns unknown, destroys bad conn, an
   await withStorage("madarch_unk_setup", 1, (svc) =>
     svc.transaction(NO_ABORT(), (tx) => tx.query(`CREATE TABLE ${tbl} (id INT PRIMARY KEY)`)),
   );
-  const proxy = await startCommitProxy("drop");
+  const proxy = await startCommitProxy("drop", undefined, false);
   try {
     await withStorage(
       "madarch_unk_drop",
       1,
       async (svc) => {
+        proxy.arm();
         const res = await svc.transaction(NO_ABORT(), async (tx) => {
           await tx.query(`INSERT INTO ${tbl} (id) VALUES ($1)`, [42]);
         });

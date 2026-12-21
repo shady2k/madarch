@@ -27,12 +27,13 @@
       "dependencies": {
         "@madarch/contract-ai": "workspace:*",
         "@madarch/contract-fill": "workspace:*",
+        "@madarch/contract-operation-receipt": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/contract-source": "workspace:*",
         "@madarch/kernel": "workspace:*",
         "@madarch/plugin-adr": "workspace:*",
         "@madarch/plugin-ai": "workspace:*",
-        "@madarch/plugin-ai-openai-compatible": "workspace:*",
+        "@madarch/plugin-ai-acp": "workspace:*",
         "@madarch/plugin-ai-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "@madarch/plugin-archify": "workspace:*",
@@ -75,6 +76,7 @@
         "@madarch/plugin-object-page": "workspace:*",
         "@madarch/plugin-onboarding": "workspace:*",
         "@madarch/plugin-open-question": "workspace:*",
+        "@madarch/plugin-operation-receipts": "workspace:*",
         "@madarch/plugin-operations": "workspace:*",
         "@madarch/plugin-person": "workspace:*",
         "@madarch/plugin-postgres": "workspace:*",
@@ -137,6 +139,12 @@
         "@madarch/plugin-workspace": "workspace:*",
       },
     },
+    "packages/ai-run-support": {
+      "name": "@madarch/ai-run-support",
+      "dependencies": {
+        "@madarch/contract-ai": "workspace:*",
+      },
+    },
     "packages/contracts/ai": {
       "name": "@madarch/contract-ai",
       "version": "1.0.0",
@@ -162,6 +170,12 @@
     },
     "packages/contracts/network": {
       "name": "@madarch/contract-network",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "packages/contracts/operation-receipt": {
+      "name": "@madarch/contract-operation-receipt",
       "dependencies": {
         "@madarch/plugin-api": "workspace:*",
       },
@@ -212,6 +226,12 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "packages/fill-plan": {
+      "name": "@madarch/fill-plan",
+      "dependencies": {
+        "@madarch/contract-fill": "workspace:*",
+      },
+    },
     "packages/graph-query": {
       "name": "@madarch/graph-query",
       "dependencies": {
@@ -227,16 +247,32 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "packages/operation-scope": {
+      "name": "@madarch/operation-scope",
+      "dependencies": {
+        "@madarch/contract-operation-receipt": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+      },
+    },
+    "packages/operation-spec": {
+      "name": "@madarch/operation-spec",
+      "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
+      },
+    },
     "packages/plugin-api": {
       "name": "@madarch/plugin-api",
     },
-    "plugins/ai/openai-compatible": {
-      "name": "@madarch/plugin-ai-openai-compatible",
+    "plugins/ai/acp": {
+      "name": "@madarch/plugin-ai-acp",
       "version": "1.0.0",
       "dependencies": {
+        "@agentclientprotocol/sdk": "2.15.0",
+        "@madarch/ai-run-support": "workspace:*",
         "@madarch/contract-ai": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
-        "openai": "7.80.0",
+        "@modelcontextprotocol/server": "2.6.0",
+        "zod": "4.6.7",
       },
     },
     "plugins/data/graph": {
@@ -518,6 +554,7 @@
       "name": "@madarch/plugin-ai",
       "version": "1.0.0",
       "dependencies": {
+        "@madarch/ai-run-support": "workspace:*",
         "@madarch/contract-ai": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -545,6 +582,7 @@
         "@madarch/contract-fill": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-source": "workspace:*",
+        "@madarch/fill-plan": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -572,7 +610,10 @@
     "plugins/platform/operations": {
       "name": "@madarch/plugin-operations",
       "dependencies": {
+        "@madarch/contract-operation-receipt": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/operation-scope": "workspace:*",
+        "@madarch/operation-spec": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -593,6 +634,7 @@
     "plugins/platform/translation": {
       "name": "@madarch/plugin-translation",
       "dependencies": {
+        "@madarch/contract-ai": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -706,6 +748,14 @@
       "name": "@madarch/plugin-graph-memory",
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/storage/operation-receipts": {
+      "name": "@madarch/plugin-operation-receipts",
+      "dependencies": {
+        "@madarch/contract-operation-receipt": "workspace:*",
+        "@madarch/contract-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -1109,6 +1159,8 @@
     },
   },
   "packages": {
+    "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.15.0", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-mB6TH8bRutv8sIO6/nfUzPbTGU+8wYgrK/YCl77CZppBw+LJngYIWVqho5W5ZdkUc7gApjw973HrRIAwfu6Cbg=="],
+
     "@antfu/install-pkg": ["@antfu/install-pkg@2.1.0", "", { "dependencies": { "package-manager-detector": "^1.8.0", "tinyexec": "^1.3.1" } }, "sha512-sdg9NxU3zR4Mnawfbc/x6GB5Wf17WYud5qOuEuxXjaKpYpMkISSJEjItGebXJ2bQ4DIcly4NYH23mtkGJjvKUw=="],
 
     "@babel/runtime": ["@babel/runtime@7.29.20", "", {}, "sha512-Q7uQeXR2XfuvErVZpkPQR71QDIuQ7jNCDgERD8JWLWyREcNj3MGHnt8DMstJPlCnwx5SwNcDsg7ZB/5GqcW+LQ=="],
@@ -1235,6 +1287,8 @@
 
     "@likec4/icons": ["@likec4/icons@1.46.4", "", { "peerDependencies": { "react": "^18.x || ^19.x", "react-dom": "^18.x || ^19.x" } }, "sha512-GAL7aW53Mq3RnbFGK8BxHi/vGf73F7ODqgf7yPqfv/Kslt7KxHoxr/ZDIHcSo0oF4tXhpL7GYlpsgY71UJseqw=="],
 
+    "@madarch/ai-run-support": ["@madarch/ai-run-support@workspace:packages/ai-run-support"],
+
     "@madarch/app": ["@madarch/app@workspace:apps/madarch"],
 
     "@madarch/contract-ai": ["@madarch/contract-ai@workspace:packages/contracts/ai"],
@@ -1246,6 +1300,8 @@
     "@madarch/contract-i18n": ["@madarch/contract-i18n@workspace:packages/contracts/i18n"],
 
     "@madarch/contract-network": ["@madarch/contract-network@workspace:packages/contracts/network"],
+
+    "@madarch/contract-operation-receipt": ["@madarch/contract-operation-receipt@workspace:packages/contracts/operation-receipt"],
 
     "@madarch/contract-operations": ["@madarch/contract-operations@workspace:packages/contracts/operations"],
 
@@ -1261,15 +1317,21 @@
 
     "@madarch/entity-runtime": ["@madarch/entity-runtime@workspace:packages/entity-runtime"],
 
+    "@madarch/fill-plan": ["@madarch/fill-plan@workspace:packages/fill-plan"],
+
     "@madarch/graph-query": ["@madarch/graph-query@workspace:packages/graph-query"],
 
     "@madarch/kernel": ["@madarch/kernel@workspace:packages/kernel"],
+
+    "@madarch/operation-scope": ["@madarch/operation-scope@workspace:packages/operation-scope"],
+
+    "@madarch/operation-spec": ["@madarch/operation-spec@workspace:packages/operation-spec"],
 
     "@madarch/plugin-adr": ["@madarch/plugin-adr@workspace:plugins/entity/adr"],
 
     "@madarch/plugin-ai": ["@madarch/plugin-ai@workspace:plugins/platform/ai"],
 
-    "@madarch/plugin-ai-openai-compatible": ["@madarch/plugin-ai-openai-compatible@workspace:plugins/ai/openai-compatible"],
+    "@madarch/plugin-ai-acp": ["@madarch/plugin-ai-acp@workspace:plugins/ai/acp"],
 
     "@madarch/plugin-ai-storage": ["@madarch/plugin-ai-storage@workspace:plugins/storage/ai"],
 
@@ -1358,6 +1420,8 @@
     "@madarch/plugin-onboarding": ["@madarch/plugin-onboarding@workspace:plugins/view/onboarding"],
 
     "@madarch/plugin-open-question": ["@madarch/plugin-open-question@workspace:plugins/entity/open-question"],
+
+    "@madarch/plugin-operation-receipts": ["@madarch/plugin-operation-receipts@workspace:plugins/storage/operation-receipts"],
 
     "@madarch/plugin-operations": ["@madarch/plugin-operations@workspace:plugins/platform/operations"],
 
@@ -1483,6 +1547,10 @@
 
     "@mermaid-js/parser": ["@mermaid-js/parser@2.0.1", "", { "dependencies": { "@chevrotain/types": "~13.2.0" } }, "sha512-j37dj/h6p6pots1L7pLPPNuABEEu9WP4OYg9pW1g+nYG331j0+3canE9OagtYdytYvdSAMG+2fKU5cxep6LgjA=="],
 
+    "@modelcontextprotocol/core": ["@modelcontextprotocol/core@2.6.0", "", { "dependencies": { "zod": "^4.2.0" } }, "sha512-FQ6rdYfD52Nn+wQCUYi+QpHNvFfiBobEcWyUYsWCo4gbmwHoaDwaTTjRQccRW7d4MtfQgdG1JlNlkGh5OzR5bA=="],
+
+    "@modelcontextprotocol/server": ["@modelcontextprotocol/server@2.6.0", "", { "dependencies": { "@modelcontextprotocol/core": "2.6.0", "@opentelemetry/api": "~1.9.0", "zod": "^4.2.0" } }, "sha512-pNAHpwuJ7EhB70XxG3EQOiRSe7/LMA70OaHzK38xnoUaSl/tVxTlqE2OR3fHDcwJsPyS6wNqLMlT4pvWiG7iFg=="],
+
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.7", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3", "@emnapi/runtime": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3" } }, "sha512-zJccwplOAbgfZju95IUHazLnx9RAPtPN2YGJXI6UbrgeaR9QfPjGrQL6ERkSAtnVCA4Q+83ApGyaX5zdpCaKkQ=="],
 
     "@nodelib/fs.scandir": ["@nodelib/fs.scandir@2.1.5", "", { "dependencies": { "@nodelib/fs.stat": "2.0.5", "run-parallel": "^1.1.9" } }, "sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g=="],
@@ -1491,7 +1559,7 @@
 
     "@nodelib/fs.walk": ["@nodelib/fs.walk@1.2.8", "", { "dependencies": { "@nodelib/fs.scandir": "2.1.5", "fastq": "^1.6.0" } }, "sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg=="],
 
-    "@opentelemetry/api": ["@opentelemetry/api@1.10.0", "", {}, "sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ=="],
+    "@opentelemetry/api": ["@opentelemetry/api@1.9.1", "", {}, "sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q=="],
 
     "@oxc-project/types": ["@oxc-project/types@0.163.0", "", {}, "sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w=="],
 
@@ -2092,8 +2160,6 @@
     "natural-compare": ["natural-compare@1.4.0", "", {}, "sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw=="],
 
     "non-error": ["non-error@0.1.0", "", {}, "sha512-TMB1uHiGsHRGv1uYclfhivcnf0/PdFp2pNqRxXjncaAsjYMoisaQJI+SSZCqRq+VliwRTC8tsMQfmrWjDMhkPQ=="],
-
-    "openai": ["openai@7.80.0", "", { "peerDependencies": { "@aws-sdk/credential-provider-node": ">=3.972.0 <4", "@smithy/hash-node": ">=4.3.0 <5", "@smithy/signature-v4": ">=5.4.0 <6", "google-auth-library": ">=9.15.1 <12", "undici": ">=5 <9", "ws": "^8.21.0", "zod": "^3.25 || ^4.0" }, "optionalPeers": ["@aws-sdk/credential-provider-node", "@smithy/hash-node", "@smithy/signature-v4", "google-auth-library", "undici", "ws", "zod"] }, "sha512-rC8hHxlGzmoMkXXA9W+2yGTvUev4tc4BxdFJA5y7Lv0PSP3r/4Smdok/acY2qD9W4kGMjteNaQzBIDHxLBkuUg=="],
 
     "optionator": ["optionator@0.9.4", "", { "dependencies": { "deep-is": "^0.1.3", "fast-levenshtein": "^2.0.6", "levn": "^0.4.1", "prelude-ls": "^1.2.1", "type-check": "^0.4.0", "word-wrap": "^1.2.5" } }, "sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g=="],
 

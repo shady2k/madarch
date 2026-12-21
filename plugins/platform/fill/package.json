@@ -9,6 +9,7 @@
     "@madarch/contract-ai": "workspace:*",
     "@madarch/contract-fill": "workspace:*",
     "@madarch/contract-operations": "workspace:*",
+    "@madarch/fill-plan": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
     "@madarch/contract-source": "workspace:*"
   },

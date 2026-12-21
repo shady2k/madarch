@@ -10,6 +10,10 @@
     "packages/plugin-api",
     "packages/entity-runtime",
     "packages/graph-query",
+    "packages/ai-run-support",
+    "packages/fill-plan",
+    "packages/operation-spec",
+    "packages/operation-scope",
     "packages/contracts/*",
     "plugins/*/*",
     "apps/madarch"

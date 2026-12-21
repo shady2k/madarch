@@ -56,7 +56,6 @@
     "plugins/platform/source-excerpt": 155,
     "plugins/platform/ai": 450,
     "plugins/storage/ai": 300,
-    "plugins/ai/openai-compatible": 300,
     "plugins/fill/repo": 740,
     "plugins/fill/markdown": 520,
     "plugins/fill/db-schema": 460,
@@ -68,7 +67,14 @@
     "plugins/ui/language-switcher": 80,
     "plugins/view/catalog": 980,
     "plugins/view/glossary": 1260,
-    "plugins/view/settings": 1020
+    "plugins/view/settings": 1020,
+    "plugins/ai/acp": 500,
+    "packages/ai-run-support": 340,
+    "packages/fill-plan": 180,
+    "packages/operation-spec": 145,
+    "packages/contracts/operation-receipt": 60,
+    "packages/operation-scope": 180,
+    "plugins/storage/operation-receipts": 65
   },
   "kernelFileLimits": {
     "bootstrap.ts": 80,
@@ -185,7 +191,6 @@
     "plugins/platform/fill": [],
     "plugins/platform/ai": [],
     "plugins/storage/ai": [],
-    "plugins/ai/openai-compatible": ["openai@7.80.0"],
     "plugins/fill/repo": [],
     "plugins/fill/markdown": [],
     "plugins/fill/db-schema": [],
@@ -196,6 +201,13 @@
     "plugins/ui/language-switcher": ["react@19.3.0"],
     "plugins/view/catalog": ["react@19.3.0"],
     "plugins/view/glossary": ["react@19.3.0"],
-    "plugins/view/settings": ["react@19.3.0"]
+    "plugins/view/settings": ["react@19.3.0"],
+    "plugins/ai/acp": ["@agentclientprotocol/sdk@2.15.0", "@modelcontextprotocol/server@2.6.0", "zod@4.6.7"],
+    "packages/ai-run-support": [],
+    "packages/fill-plan": [],
+    "packages/operation-spec": [],
+    "packages/contracts/operation-receipt": [],
+    "packages/operation-scope": [],
+    "plugins/storage/operation-receipts": []
   }
 }

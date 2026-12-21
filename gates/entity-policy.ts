@@ -64,9 +64,8 @@ export function startPluginSpecs(api: string, co: string, ui: string) {
       "plugins/platform/translation",
       "@madarch/plugin-translation",
       "translation,createTranslation",
-      api,
+      `${api},packages/contracts/ai`,
       {},
-      { typeOnlyInternal: true },
     ],
     ["plugins/view/onboarding", "@madarch/plugin-onboarding", "createOnboarding,onboardingUi", ui, { react: "19.3.0" }],
   ] as const;

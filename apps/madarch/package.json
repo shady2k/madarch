@@ -91,7 +91,6 @@
     "@madarch/contract-ai": "workspace:*",
     "@madarch/plugin-ai": "workspace:*",
     "@madarch/plugin-ai-storage": "workspace:*",
-    "@madarch/plugin-ai-openai-compatible": "workspace:*",
     "@madarch/plugin-i18n": "workspace:*",
     "@madarch/plugin-language-switcher": "workspace:*",
     "@madarch/plugin-network": "workspace:*",
@@ -113,8 +112,11 @@
     "@madarch/plugin-runs": "workspace:*",
     "@madarch/plugin-logs": "workspace:*",
     "@madarch/plugin-sources": "workspace:*",
+    "@madarch/plugin-ai-acp": "workspace:*",
     "@madarch/plugin-catalog": "workspace:*",
     "@madarch/plugin-glossary": "workspace:*",
-    "@madarch/plugin-settings": "workspace:*"
+    "@madarch/plugin-settings": "workspace:*",
+    "@madarch/contract-operation-receipt": "workspace:*",
+    "@madarch/plugin-operation-receipts": "workspace:*"
   }
 }

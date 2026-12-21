@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import type { FillAgentProducer } from "../packages/contracts/fill/src/index.ts";
+import type { AiUsageSample } from "../packages/contracts/ai/src/index.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { fillAgent } from "../plugins/fill/agent/src/index.ts";
 import { makeKWithHost, makeMdFixture } from "./fill-agent-fixture.ts";
+import { wrapScopedOps } from "./fill-agent-harness.ts";
 type Inv = { kinds: { kind: string; schema: { prefix?: string } }[] };
 const serviceKindOf = (text: string) => {
   const kind = (JSON.parse(text) as { inventory: Inv }).inventory.kinds.find(
@@ -51,7 +53,7 @@ async function assertDefaultAndLanguage(ops: Operations, dir: string, state: Lan
     budget: { maxTurns: 3, maxTokens: 100 },
   })) as { value: { status: string; problems: { message: string }[] } };
   assert.equal(ag.value.status, "partial");
-  assert.ok(ag.value.problems.some((p) => p.message.includes("Invalid agent turn")));
+  assert.ok(ag.value.problems.some((p) => p.message.includes("Invalid agent response")));
   assert.ok(
     !state.inst.includes("Use the language of its sources") &&
       state.inst.includes('"ru-u-nu-latn"') &&
@@ -62,34 +64,45 @@ async function assertDefaultAndLanguage(ops: Operations, dir: string, state: Lan
   assert.deepEqual(state.tools.find((t) => t.name === "graph.text")?.parameters?.required, ["id"]);
 }
 
+const defaultFillMock =
+  (state: LangState) =>
+  async ({ open, observer, signal }: Parameters<Parameters<typeof makeKWithHost>[0]>[0]) => {
+    state.calls++;
+    [state.inst, state.tools] = [open.goal, open.tools];
+    const reqKey = (open.tools.find((t) => t.name === "graph.show")?.parameters?.required as string[] | undefined)?.[0];
+    assert.equal(reqKey, "id");
+    await open.mcpGrant?.call("graph.show", { [reqKey]: "missing-id" }, signal).catch(() => undefined);
+    const s1: AiUsageSample = { scope: "run", sequence: 1, source: "mock", mode: "delta", totalTokens: 20 };
+    await observer.onEvent({
+      runId: open.runId,
+      sequence: 1,
+      kind: "message",
+      timestamp: new Date().toISOString(),
+      text: "not-valid-json",
+    });
+    await observer.onEvent({
+      runId: open.runId,
+      sequence: 2,
+      kind: "usage",
+      timestamp: new Date().toISOString(),
+      usage: s1,
+    });
+    return {
+      runId: open.runId,
+      outcome: "completed" as const,
+      usage: { status: "complete" as const, totalTokens: 20, samples: [s1] },
+      finalSequence: 2,
+    };
+  };
 void test("default fill spends 0 tokens, reads workspace.update-settings contentLanguage, and passes tool contracts", async () => {
   const fx = makeMdFixture();
   const state: LangState = { calls: 0, inst: "", tools: [] };
-  const { kernel } = makeKWithHost(
-    ({ open, input }) => {
-      state.calls++;
-      [state.inst, state.tools] = [open.instructions, open.tools];
-      if (state.calls === 1) {
-        const reqKey = (
-          open.tools.find((t) => t.name === "graph.show")?.parameters?.required as string[] | undefined
-        )?.[0];
-        assert.equal(reqKey, "id");
-        return Promise.resolve({
-          output: { kind: "toolCall", callId: "c1", name: "graph.show", input: { [reqKey]: "missing-id" } },
-          usage: { kind: "reported", totalTokens: 10 },
-        });
-      }
-      assert.equal(input.kind, "toolResult");
-      return Promise.resolve({
-        output: { kind: "text", text: "not-valid-json" },
-        usage: { kind: "reported", totalTokens: 10 },
-      });
-    },
-    { workspaceStateFile: path.join(fx.dir, ".workspaces.json") },
-  );
+  const { kernel, host } = makeKWithHost(defaultFillMock(state), {
+    workspaceStateFile: path.join(fx.dir, ".workspaces.json"),
+  });
   await kernel.start();
   try {
-    await kernel.use(operations, (ops) => assertDefaultAndLanguage(ops, fx.dir, state));
+    await kernel.use(operations, (ops) => assertDefaultAndLanguage(wrapScopedOps(kernel, host, ops), fx.dir, state));
   } finally {
     await kernel.stop();
     fx.cleanup();
@@ -124,7 +137,7 @@ async function assertWriteGuards(ops: Operations, dir: string, st: GuardState) {
   [st.docId, st.sc] = [docId, "revoke"];
   assertRolledBack(await runAgent(), st.validated, 1);
   assert.ok(st.host);
-  st.host.update({ permissions: [...st.host.current().permissions, "ai.use"] });
+  st.host.update({ permissions: [...st.host.current().permissions, "service.write"] });
   const timeoutAc = new AbortController();
   [st.sc, st.ac] = ["timeout", timeoutAc];
   assertRolledBack(await runAgent(timeoutAc.signal), st.validated, 2);
@@ -159,29 +172,52 @@ const wrapAgent = (plugin: Plugin, after: (sig: AbortSignal, n: number) => void)
       },
     }),
 });
+const guardRunner =
+  (st: GuardState) =>
+  async ({ open, observer }: Parameters<Parameters<typeof makeKWithHost>[0]>[0]) => {
+    const text = makeProposal(serviceKindOf(String(open.context.initialMessage)), st.docId);
+    await observer.onEvent({
+      runId: open.runId,
+      sequence: 1,
+      kind: "message",
+      timestamp: new Date().toISOString(),
+      text,
+    });
+    if (st.sc === "unknown")
+      return {
+        runId: open.runId,
+        outcome: "completed" as const,
+        usage: { status: "unknown" as const, totalTokens: null },
+        finalSequence: 1,
+      };
+    const s1: AiUsageSample = { scope: "run", sequence: 1, source: "mock", mode: "delta", totalTokens: 15 };
+    await observer.onEvent({
+      runId: open.runId,
+      sequence: 2,
+      kind: "usage",
+      timestamp: new Date().toISOString(),
+      usage: s1,
+    });
+    return {
+      runId: open.runId,
+      outcome: "completed" as const,
+      usage: { status: "complete" as const, totalTokens: 15, samples: [s1] },
+      finalSequence: 2,
+    };
+  };
 function makeGuardKernel(st: GuardState) {
-  const revokeAi = () => st.host?.update({ permissions: st.host.current().permissions.filter((p) => p !== "ai.use") });
+  const revokeWrite = () =>
+    st.host?.update({ permissions: st.host.current().permissions.filter((p) => p !== "service.write") });
   const afterValidated = (sig: AbortSignal, intents: number) => {
     assert.equal(intents, 1);
     st.validated += 1;
-    if (st.sc === "revoke") revokeAi();
+    if (st.sc === "revoke") revokeWrite();
     else if (st.sc === "timeout") {
       st.ac?.abort(new DOMException("Timed out", "TimeoutError"));
       assert.equal(sig.aborted, true);
     }
   };
-  return makeKWithHost(
-    ({ input }) => {
-      assert.equal(input.kind, "text");
-      const usage =
-        st.sc === "unknown" ? ({ kind: "unknown" } as const) : ({ kind: "reported", totalTokens: 15 } as const);
-      return Promise.resolve({
-        output: { kind: "text", text: makeProposal(serviceKindOf(input.text), st.docId) },
-        usage,
-      });
-    },
-    { wrapAgent: (p) => wrapAgent(p, afterValidated) },
-  );
+  return makeKWithHost(guardRunner(st), { wrapAgent: (p) => wrapAgent(p, afterValidated) });
 }
 void test("post-citation revoke or controlled timeout stops proposals before write, while control pass commits", async () => {
   const [fx, st] = [makeMdFixture(), { docId: "", sc: "revoke" as GuardScenario, validated: 0 } as GuardState];
@@ -189,7 +225,7 @@ void test("post-citation revoke or controlled timeout stops proposals before wri
   st.host = host;
   await kernel.start();
   try {
-    await kernel.use(operations, (ops) => assertWriteGuards(ops, fx.dir, st));
+    await kernel.use(operations, (ops) => assertWriteGuards(wrapScopedOps(kernel, host, ops), fx.dir, st));
   } finally {
     await kernel.stop();
     fx.cleanup();

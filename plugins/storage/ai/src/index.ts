@@ -101,8 +101,10 @@ function createPgAiStore(svc: Storage): AiStore {
     reserve: (input, signal) => reservePg(svc, input, signal),
     async settle(input: AiSettleInput, signal): Promise<void> {
       const res = await svc.transaction(signal, async (tx) => {
-        if (input.usage.kind === "reported") {
+        if (input.usage.status === "complete" && input.usage.totalTokens !== null) {
           await tx.query(SQL.SETTLE_REPORTED, [input.workspaceId, input.reservationId, input.usage.totalTokens]);
+        } else if (input.usage.status === "partial" && input.usage.totalTokens !== null) {
+          await tx.query(SQL.SETTLE_PARTIAL, [input.workspaceId, input.reservationId, input.usage.totalTokens]);
         } else {
           await tx.query(SQL.SETTLE_UNKNOWN, [input.workspaceId, input.reservationId]);
         }

@@ -9,27 +9,20 @@ export interface OperationContext {
   readonly revision: string;
   readonly opaque: unknown;
   readonly signal: AbortSignal;
-  /** Discover readable workspace operations under this invocation's current authority. */
+  readonly runPrincipal?: RunPrincipal;
+  readonly scopedInvoke?: Operations["invoke"];
   readonly describeWorkspaceReads?: (names: readonly string[]) => readonly OperationDescriptor[];
 }
 export interface OperationSchema {
   parse(input: unknown): unknown;
 }
-/** Optional presentation of a read operation. Each collection returns an array or an object containing items. */
 interface CollectionPresentation {
   readonly space: string;
   readonly label: string;
   readonly locales?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly columns: readonly string[];
-  readonly detail?: {
-    readonly operation: string;
-    readonly idField: string;
-    readonly inputField: string;
-    readonly entityField?: string;
-    readonly titleField?: string;
-    readonly outgoingField?: string;
-    readonly incomingField?: string;
-  };
+  readonly detail?: Record<"operation" | "idField" | "inputField", string> &
+    Partial<Record<"entityField" | "titleField" | "outgoingField" | "incomingField", string>>;
   readonly fields?: Readonly<Record<string, string>>;
 }
 export interface OperationSpec extends OperationMetadata {
@@ -66,10 +59,18 @@ export interface Operations {
 export interface OperationRegistry {
   register(provider: OperationProvider, binding: { readonly owner: string; readonly prefix: string }): () => void;
 }
-export interface RuleAuthority {
-  readonly ruleId: string;
+export interface RunPrincipal {
+  readonly runId: string;
   readonly workspaceId: string;
+  readonly automationId: string;
   readonly principalId: string;
+  readonly expiresAt: string;
+  readonly allowedOperations: readonly string[];
+  readonly writeOperations: readonly string[];
+}
+export interface RuleAuthority extends Pick<RunPrincipal, "workspaceId" | "principalId" | "runId"> {
+  readonly ruleId: string;
+  readonly runPrincipal: RunPrincipal;
 }
 export interface ScopedOperations {
   invoke(

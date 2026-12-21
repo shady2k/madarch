@@ -1,237 +1,175 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { McpOverAcpCaller } from "../plugins/ai/acp/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/acp.js";
 import { buildAiWiring } from "../apps/madarch/src/ai.ts";
 import { buildRuntimeWiring } from "../apps/madarch/src/graph-wiring.ts";
 import { readHost } from "../apps/madarch/src/host.ts";
-import { assertLedger } from "./ai-wire-ledger.ts";
-import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
+import {
+  operations,
+  scopedOperations,
+  type Operations,
+  type RuleAuthority,
+} from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createAcpProvider } from "../plugins/ai/acp/src/index.ts";
+import { createMockAcpSpawner } from "./ai-acp-fixture.ts";
+import { assertLedger } from "./ai-wire-ledger.ts";
 import { makeMdFixture } from "./fill-md-fixture.ts";
-type Scenario = "success" | "nested" | "range" | "undeclared" | "no graph" | "http error" | "bad payload" | "overspend";
-type Fn = { name: string; parameters: { properties: Record<string, unknown>; required?: string[] } };
-type Input = {
-  max_completion_tokens: number;
-  messages: { role: string; content: string; tool_call_id?: string }[];
-  tools: { function: Fn }[];
-};
-const ws = "ai-wire-fixture";
-const marker = "fake-private-gateway-message";
-const fakeKey = "app-wire-test-key";
-const usage = { total_tokens: 16, prompt_tokens: 13, completion_tokens: 3 };
-const call = (name: string, args: unknown, id: string) => ({
-  content: null,
-  tool_calls: [
-    { id, type: "function", function: { name, arguments: typeof args === "string" ? args : JSON.stringify(args) } },
-  ],
-});
-function consume(req: Input, id: string): unknown {
-  const message = req.messages.at(-1);
-  assert.deepEqual([message?.role, message?.tool_call_id], ["tool", id]);
-  return JSON.parse(message?.content ?? "null") as unknown;
-}
-function first(req: Input, mode: Scenario, doc: string) {
-  const graph = new Map(req.tools.map(({ function: fn }) => [fn.name, fn.parameters]));
-  assert.deepEqual([...graph.keys()].sort(), ["graph_schema", "graph_search", "graph_show", "graph_text"]);
-  assert.deepEqual(graph.get("graph_text")?.required, ["id"]);
-  assert.ok(graph.get("graph_text")?.properties.lineEnd);
-  assert.ok(graph.get("graph_search")?.properties.fields);
-  if (mode === "range") return call("graph_text", { id: doc, lineStart: 2, lineEnd: 1 }, "read-range");
-  if (mode === "undeclared") return call(marker, {}, "bad-name");
-  if (mode === "bad payload") return call("graph_text", "invalid JSON", "bad-json");
-  return call(
-    "graph_search",
-    { type: "document", fields: { title: mode === "nested" ? { bad: "README" } : "README" } },
-    "search",
-  );
-}
-function proposal(req: Input, doc: string) {
-  const { text } = consume(req, "text") as { text: string };
-  assert.ok(text.includes("The graph stores nodes"));
-  const prompt = req.messages.find((m) => m.role === "user");
-  const inv = JSON.parse(prompt?.content ?? "null") as {
-    inventory: { kinds: { kind: string; schema: { prefix: string } }[] };
-  };
-  const service = inv.inventory.kinds.find((k) => k.schema.prefix === "service");
-  assert.ok(service);
-  return {
-    content: JSON.stringify({
-      status: "complete",
-      proposals: [
-        {
-          fact: { intent: "entity", ref: "service", entityKind: service.kind, fields: { name: "Wire Service" } },
-          citation: { id: doc, lineStart: 1, lineEnd: 1 },
-        },
-      ],
-    }),
-  };
-}
-function startMock(mode: Scenario, docId: () => string) {
-  const hits: Input[] = [];
-  let failure: unknown;
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(req) {
-      try {
-        assert.equal(req.headers.get("x-should-not-pass"), null);
-        assert.equal(req.headers.get("authorization"), `Bearer ${fakeKey}`);
-        const input = (await req.json()) as Input;
-        hits.push(input);
-        if (mode === "http error")
-          return Response.json({ error: { message: marker } }, { status: 502, headers: { "x-fixture-info": marker } });
-        const message = mockMessage(input, hits.length, mode, docId());
-        return Response.json({ choices: [{ message }], usage });
-      } catch (err) {
-        failure = err;
-        return Response.json({}, { status: 500 });
-      }
-    },
-  });
-  return {
-    hits,
-    assertWire: () => {
-      assert.equal(failure, undefined);
-    },
-    baseURL: new URL("v1", server.url).href,
-    stop: () => server.stop(true),
-  };
-}
-function mockMessage(req: Input, n: number, mode: Scenario, doc: string) {
-  if (n === 1 && mode === "overspend") return call("graph_schema", {}, "schema");
-  if (n === 1) return first(req, mode, doc);
-  if (n === 2) {
-    const result = consume(req, "search") as { items: { id: string }[] };
-    assert.equal(result.items[0]?.id, doc);
-    return call("graph_text", { id: doc }, "text");
-  }
-  assert.equal(n, 3);
-  return proposal(req, doc);
-}
-function driverWiring(host: ReturnType<typeof readHost>, baseURL: string) {
-  const profile = {
-    id: "fixture",
-    model: "scripted",
-    baseURL,
-    apiKeyRef: "MADARCH_AI_WIRE_TEST_KEY",
-    defaultHeaders: { "x-should-not-pass": marker },
-  };
-  const policy = { workspaceId: ws, enabled: true, profileId: profile.id, driverId: "openai-compatible" };
-  return buildAiWiring(host, undefined, {
-    MADARCH_AI_PROFILES: JSON.stringify([profile]),
-    MADARCH_AI_POLICIES: JSON.stringify([policy]),
-  });
-}
-function kernelFor(mode: Scenario, baseURL: string) {
-  const permissions = [
-    "ai.use",
-    "fill.read",
-    "fill.write",
-    ...["service", "document", "repository", "file"].flatMap((p) => [`${p}.read`, `${p}.write`]),
-  ];
-  if (mode !== "no graph") permissions.push("graph.read");
-  const host = readHost({
+
+const ws = "ai-wire-acp";
+const budget = { maxTokens: 24_000 };
+const wireHost = () =>
+  readHost({
     MADARCH_HOST_ACCESS: JSON.stringify({
       workspaceId: ws,
       principal: { id: "local-test" },
       revision: "1",
-      permissions,
+      permissions: [
+        "ai.use",
+        "fill.read",
+        "fill.write",
+        "graph.read",
+        ...["service", "document", "repository", "file"].flatMap((p) => [`${p}.read`, `${p}.write`]),
+      ],
     }),
   });
-  const { g, start, ops } = buildRuntimeWiring(host, "memory", false);
-  const ai = driverWiring(host, baseURL);
-  return createKernel({
-    plugins: [...ai.plugins, ...g.plugins, ...start.plugins, ops],
-    grants: {
-      ...ai.grants,
-      ...g.grants,
-      ...start.grants,
-      operations: { read: [...g.opReads, ...start.opReads], provide: ["operations", "operations.registry"] },
-    },
+
+function makeScenarioBehavior(mode: "success" | "overspend" | "unknown", docId: () => string) {
+  return async ({
+    promptText,
+    client,
+    mcpServerId,
+    sessionId,
+    notify,
+  }: Parameters<Parameters<typeof createMockAcpSpawner>[0]>[0]) => {
+    const ctx = (JSON.parse(promptText) as { context: { initialMessage: string } }).context;
+    const inv = (
+      JSON.parse(ctx.initialMessage) as { inventory: { kinds: { kind: string; schema: { prefix: string } }[] } }
+    ).inventory;
+    const caller = new McpOverAcpCaller({ clientInfo: { name: "wire-agent", version: "1" } });
+    const search = await caller.request(
+      client,
+      mcpServerId,
+      "tools/call",
+      { name: "graph.search", arguments: { type: "document", fields: { title: "README" } } },
+      { sessionId },
+    );
+    assert.match(JSON.stringify(search), new RegExp(docId()));
+    const svc = inv.kinds.find((k) => k.schema.prefix === "service");
+    assert.ok(svc);
+    const prop = {
+      fact: { intent: "entity", ref: "service", entityKind: svc.kind, fields: { name: "Wire ACP Service" } },
+      citation: { id: docId(), lineStart: 1, lineEnd: 1 },
+    };
+    const text = JSON.stringify({ status: "complete", proposals: [prop] });
+    await notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+    if (mode !== "unknown")
+      await notify({
+        sessionUpdate: "usage_update",
+        used: 16,
+        size: 1000,
+        _meta: { madarchUsage: { scope: "run", sequence: 1, source: "acp", mode: "delta", totalTokens: 16 } },
+      });
+    return { stopReason: mode === "overspend" ? "cancelled" : "end_turn" };
+  };
+}
+
+const WIRE_PREFIXES = ["service", "document", "repository", "file"] as const;
+const wireAuth = (host: ReturnType<typeof wireHost>, runId: string): RuleAuthority => {
+  const a = host.current();
+  const runPrincipal = {
+    runId,
+    workspaceId: a.workspaceId,
+    automationId: "rule-wire",
+    principalId: a.principal.id,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    allowedOperations: [
+      "fill.run",
+      "graph.schema",
+      "graph.search",
+      "graph.show",
+      "graph.text",
+      ...WIRE_PREFIXES.flatMap((p) => [`${p}.schema`, `${p}.resolve`, `${p}.upsert`, `${p}.relation.link`]),
+    ],
+    writeOperations: ["fill.run", ...WIRE_PREFIXES.flatMap((p) => [`${p}.upsert`, `${p}.relation.link`])],
+  };
+  return { ruleId: "rule-wire", workspaceId: a.workspaceId, principalId: a.principal.id, runId, runPrincipal };
+};
+async function runWireCase(
+  mode: "success" | "overspend" | "unknown",
+  k: ReturnType<typeof createKernel>,
+  host: ReturnType<typeof wireHost>,
+  setDoc: (d: string) => void,
+) {
+  await k.start();
+  await k.use(operations, async (svc: Operations) => {
+    await svc.invoke("fill.run", { source: { kind: "git-repo" } });
+    const d =
+      (
+        (await svc.invoke("graph.search", { type: "document", fields: { title: "README" } })) as {
+          items: { id: string }[];
+        }
+      ).items[0]?.id ?? "";
+    assert.ok(d);
+    setDoc(d);
+    const res = (await k.use(scopedOperations, (sc) =>
+      sc.invoke(
+        wireAuth(host, mode),
+        host.current().permissions,
+        "fill.run",
+        {
+          source: { kind: "git-repo" },
+          requestId: mode,
+          producers: ["agent"],
+          budget: mode === "overspend" ? { maxTokens: 5 } : budget,
+        },
+        new AbortController().signal,
+        () => undefined,
+      ),
+    )) as { value: { nodesWritten: number; status: string; problems: unknown[] } };
+    assert.equal(res.value.nodesWritten, mode === "unknown" ? 0 : 1, JSON.stringify(res));
+    if (mode === "overspend") assert.match(JSON.stringify(res.value.problems), /token budget/i);
+    if (mode === "unknown") await assertLedger(k, mode, ws, 24_000, 16);
   });
 }
-const budget = { maxTokens: 24_000, maxTurns: 4 };
-async function exercise(ops: Operations, mode: Scenario, setDoc: (id: string) => void, requests: () => number) {
-  const source = { kind: "git-repo" };
-  const def = (await ops.invoke("fill.run", { source })) as { value: { nodesWritten: number } };
-  assert.ok(def.value.nodesWritten > 0);
-  assert.equal(requests(), 0);
-  if (mode !== "no graph") {
-    const { items } = (await ops.invoke("graph.search", { type: "document", fields: { title: "README" } })) as {
-      items: { id: string }[];
-    };
-    assert.ok(items[0]);
-    setDoc(items[0].id);
-  }
-  const result = (await ops.invoke("fill.run", {
-    source,
-    requestId: mode,
-    producers: ["agent"],
-    budget: mode === "overspend" ? { ...budget, maxTokens: 5 } : budget,
-  })) as {
-    value: { nodesWritten: number; status: string; problems: unknown[] };
-  };
-  const expected = mode === "success" ? 1 : 0;
-  assert.equal(result.value.nodesWritten, expected, JSON.stringify(result));
-  assert.equal(((await ops.invoke("service.list", {})) as { items: unknown[] }).items.length, expected);
-  assert.doesNotMatch(JSON.stringify([result, await ops.invoke("fill.status", {})]), new RegExp(marker));
-  return result;
-}
-async function assertOutcome(
-  k: ReturnType<typeof kernelFor>,
-  mock: ReturnType<typeof startMock>,
-  mode: Scenario,
-  result: Awaited<ReturnType<typeof exercise>>,
-) {
-  mock.assertWire();
-  const expectedLimits =
-    mode === "success" ? [24_000, 23_984, 23_968] : mode === "no graph" ? [] : [mode === "overspend" ? 5 : 24_000];
-  assert.deepEqual(
-    mock.hits.map((req) => req.max_completion_tokens),
-    expectedLimits,
-  );
-  if (mode === "overspend") assert.match(JSON.stringify(result.value.problems), /token budget/i);
-  if (mode === "http error" || mode === "bad payload" || mode === "overspend")
-    await assertLedger(k, mode, ws, budget.maxTokens, usage.total_tokens);
-}
-for (const mode of [
-  "success",
-  "nested",
-  "range",
-  "undeclared",
-  "no graph",
-  "http error",
-  "bad payload",
-  "overspend",
-] as const) {
-  void test(`app fill + official driver + HTTP gateway: ${mode}`, async () => {
+for (const mode of ["success", "overspend", "unknown"] as const) {
+  void test(`app fill + ACP provider + scoped MCP: ${mode}`, async () => {
     const fx = makeMdFixture();
     const prev = process.env.MADARCH_FILL_SOURCE_ROOT;
-    const previousKey = process.env.MADARCH_AI_WIRE_TEST_KEY;
-    process.env.MADARCH_AI_WIRE_TEST_KEY = fakeKey;
     process.env.MADARCH_FILL_SOURCE_ROOT = fx.dir;
     let doc = "";
-    const mock = startMock(mode, () => doc);
-    const k = kernelFor(mode, mock.baseURL);
+    const host = wireHost();
+    const onReceipt = { append: () => undefined };
+    const { g, start, ops } = buildRuntimeWiring(host, "memory", false, { ruleHost: () => host, onReceipt });
+    const profile = { id: "p-acp", command: "mock-acp", graceMs: 40, termMs: 40, killMs: 40 };
+    const ai = buildAiWiring(host, undefined, {
+      MADARCH_AI_PROFILES: JSON.stringify([profile]),
+      MADARCH_AI_POLICIES: JSON.stringify([{ workspaceId: ws, enabled: true, profileId: "p-acp", driverId: "acp" }]),
+    });
+    const mock = createMockAcpSpawner(makeScenarioBehavior(mode, () => doc));
+    const plugins = ai.plugins.map((p) =>
+      p.manifest.id === "ai.acp" ? createAcpProvider({ profiles: [profile], spawn: mock.spawn }) : p,
+    );
+    const k = createKernel({
+      plugins: [...plugins, ...g.plugins, ...start.plugins, ops],
+      grants: {
+        ...ai.grants,
+        ...g.grants,
+        ...start.grants,
+        operations: {
+          read: [...g.opReads, ...start.opReads],
+          provide: ["operations", "operations.registry", "operations.scoped"],
+        },
+      },
+    });
     try {
-      await k.start();
-      const result = await k.use(operations, (ops) =>
-        exercise(
-          ops,
-          mode,
-          (id) => {
-            doc = id;
-          },
-          () => mock.hits.length,
-        ),
-      );
-      await assertOutcome(k, mock, mode, result);
+      await runWireCase(mode, k, host, (d) => {
+        doc = d;
+      });
     } finally {
       await k.stop();
-      await mock.stop();
       if (prev === undefined) delete process.env.MADARCH_FILL_SOURCE_ROOT;
       else process.env.MADARCH_FILL_SOURCE_ROOT = prev;
-      if (previousKey === undefined) delete process.env.MADARCH_AI_WIRE_TEST_KEY;
-      else process.env.MADARCH_AI_WIRE_TEST_KEY = previousKey;
       fx.cleanup();
     }
   });

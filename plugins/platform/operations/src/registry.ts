@@ -1,89 +1,23 @@
 import type { ServiceToken } from "@madarch/plugin-api";
-import type {
-  OperationDescriptor as D,
-  OperationProvider as Prov,
-  OperationScope,
-  OperationSpec,
-} from "@madarch/contract-operations";
+import type { OperationProvider as Prov } from "@madarch/contract-operations";
+import { assertBindingId, compileSpec, type CompiledOperation, type OperationBase } from "@madarch/operation-spec";
+export type { CompiledOperation };
 export type ProviderBinding = { token: ServiceToken<Prov>; owner: string; prefix: string };
-export type CompiledOperation = Pick<OperationSpec, "permission" | "handler"> & {
-  scope: OperationScope;
-  mode: "read" | "write";
-  parse: (i: unknown) => unknown;
-  descriptor: D;
-};
 export type OperationTable = Map<string, CompiledOperation>;
-type Base = Pick<ProviderBinding, "owner" | "prefix">;
-const [IDENT_RE, OP_RE] = [/^[a-z][a-z0-9-]*$/, /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/];
-const assertId = (b: Base) => {
-  if (!IDENT_RE.test(b.owner) || !IDENT_RE.test(b.prefix)) throw new Error(`Invalid provider binding: ${b.owner}`);
-};
-const assertStr = (v: unknown, l: string, n: string, ns = false) => {
-  if (typeof v !== "string" || !v.trim() || (ns && /\s/.test(v))) throw new Error(`Invalid operation ${l}: ${n}`);
-};
-function compileValidator(name: string, schema: unknown): (input: unknown) => unknown {
-  if (!schema || typeof schema !== "object") throw new Error(`Invalid input schema for operation: ${name}`);
-  const raw = (schema as { parse?: unknown }).parse;
-  if (typeof raw !== "function") throw new Error(`Invalid input schema for operation: ${name}`);
-  return (input: unknown): unknown => (raw as (this: unknown, i: unknown) => unknown).call(schema, input);
-}
-const jsonReplacer = (_k: string, v: unknown): unknown => {
-  if (typeof v === "function" || typeof v === "symbol" || typeof v === "bigint") throw new Error("Non-JSON value");
-  return v;
-};
-const freeze = (v: unknown): unknown =>
-  v !== null && typeof v === "object"
-    ? (Object.values(v as Record<string, unknown>).forEach(freeze), Object.freeze(v))
-    : v;
-const cloneEx = (name: string, value: unknown): unknown => {
-  const raw = JSON.stringify(value, jsonReplacer);
-  if (typeof raw !== "string") throw new Error(`Invalid operation inputExample: ${name}`);
-  return freeze(JSON.parse(raw) as unknown);
-};
-function buildDescriptor(b: Base, s: OperationSpec): D {
-  if (s.inputDescription !== undefined) assertStr(s.inputDescription, "inputDescription", s.name);
-  if (s.entityKind !== undefined) assertStr(s.entityKind, "entityKind", s.name, true);
-  const ex = s.inputExample === undefined ? undefined : cloneEx(s.name, s.inputExample);
-  const col = s.collection && s.mode !== "write" ? cloneEx(s.name, s.collection) : undefined;
-  const optional = {
-    entityKind: s.entityKind,
-    inputDescription: s.inputDescription,
-    inputExample: ex,
-    collection: col,
-  };
-  const present = Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined));
-  return Object.freeze({ name: s.name, owner: b.owner, description: s.description, ...present });
-}
-function compileSpec(b: Base, s: OperationSpec): CompiledOperation {
-  if (!s.name.startsWith(`${b.prefix}.`) || !OP_RE.test(s.name)) throw new Error(`Invalid operation name: ${s.name}`);
-  assertStr(s.description, "description", s.name);
-  assertStr(s.permission, "permission", s.name, true);
-  if (typeof s.handler !== "function") throw new Error(`Invalid operation handler: ${s.name}`);
-  const scope: unknown = s.scope ?? "workspace";
-  if (scope !== "app" && scope !== "workspace") throw new Error(`Invalid operation scope: ${s.name}`);
-  const mode = s.mode === "write" ? "write" : "read";
-  const parse = compileValidator(s.name, s.inputSchema);
-  const descriptor = buildDescriptor(b, s);
-  return Object.freeze({ permission: s.permission, scope, mode, parse, handler: s.handler, descriptor });
-}
-export function validateBindings(bindings: readonly ProviderBinding[]): readonly ProviderBinding[] {
-  const [o, p, t] = [new Set<string>(), new Set<string>(), new Set<string>()];
-  for (const b of bindings) {
-    assertId(b);
-    if (!b.token.name.trim()) throw new Error(`Invalid provider binding: ${b.owner}`);
-    if (o.has(b.owner) || p.has(b.prefix) || t.has(b.token.name))
-      throw new Error(`Duplicate provider binding: ${b.owner}`);
-    o.add(b.owner);
-    p.add(b.prefix);
-    t.add(b.token.name);
+export function validateBindings(bs: readonly ProviderBinding[]): readonly ProviderBinding[] {
+  const seen = new Set<string>();
+  for (const b of bs) {
+    assertBindingId(b);
+    const ks = [`o:${b.owner}`, `p:${b.prefix}`, `t:${b.token.name}`];
+    if (!b.token.name.trim() || ks.some((k) => seen.has(k)))
+      throw new Error(`Invalid or duplicate provider binding: ${b.owner}`);
+    ks.forEach((k) => seen.add(k));
   }
-  return Object.freeze(bindings.map((b) => Object.freeze({ ...b })));
+  return Object.freeze(bs.map((b) => Object.freeze({ ...b })));
 }
-function addProvider(table: OperationTable, b: Base, provider: Prov): CompiledOperation[] {
-  if (provider.owner !== b.owner) throw new Error(`Provider owner mismatch: ${provider.owner}`);
-  if (provider.prefix !== b.prefix) throw new Error(`Provider prefix mismatch: ${provider.prefix}`);
-  const added = provider.operations.map((s) => compileSpec(b, s));
-  const seen = new Set(table.keys());
+function addProvider(table: OperationTable, b: OperationBase, p: Prov): CompiledOperation[] {
+  if (p.owner !== b.owner || p.prefix !== b.prefix) throw new Error(`Provider binding mismatch: ${p.owner}`);
+  const [added, seen] = [p.operations.map((s) => compileSpec(b, s)), new Set(table.keys())];
   for (const c of added) {
     if (seen.has(c.descriptor.name)) throw new Error(`Duplicate operation: ${c.descriptor.name}`);
     seen.add(c.descriptor.name);
@@ -91,47 +25,41 @@ function addProvider(table: OperationTable, b: Base, provider: Prov): CompiledOp
   for (const c of added) table.set(c.descriptor.name, c);
   return added;
 }
-export function registerProvider(table: OperationTable, b: Base, p: Prov): () => void {
-  assertId(b);
+export function registerProvider(table: OperationTable, b: OperationBase, p: Prov): () => void {
+  assertBindingId(b);
   const added = addProvider(table, b, p);
   return () => {
     for (const c of added) if (table.get(c.descriptor.name) === c) table.delete(c.descriptor.name);
   };
 }
-type Resolve = (token: ServiceToken<Prov>) => Prov | undefined;
-export function buildTable(bindings: readonly ProviderBinding[], resolve: Resolve): OperationTable {
+export function buildTable(bs: readonly ProviderBinding[], resolve: (t: ServiceToken<Prov>) => Prov | undefined) {
   const table: OperationTable = new Map();
-  for (const b of bindings) {
+  for (const b of bs) {
     const p = resolve(b.token);
     if (!p) throw new Error(`Missing operation provider: ${b.owner}`);
     addProvider(table, b, p);
   }
   return table;
 }
-const readOut = (r: unknown) => {
+export const readOutcome = (r: unknown) => {
   const o = r && typeof r === "object" && Object.hasOwn(r, "outcome") ? (r as { outcome: unknown }).outcome : undefined;
   return o === "committed" || o === "rolled_back" || o === "unknown" ? o : undefined;
 };
-function explicitUnchanged(result: unknown): boolean | undefined {
-  const value = (result as { value?: unknown }).value;
-  if (!value || typeof value !== "object" || !Object.hasOwn(value, "unchanged")) return undefined;
-  const flag = (value as { unchanged: unknown }).unchanged;
-  return typeof flag === "boolean" ? flag : undefined;
-}
-const cancelledReceipt = (outcome: "committed" | "rolled_back", result: unknown) => {
-  const flag = outcome === "committed" ? explicitUnchanged(result) : undefined;
-  return Object.freeze(flag === undefined ? { outcome } : { outcome, unchanged: flag });
+const abortReceipt = (out: "committed" | "rolled_back", res: unknown) => {
+  const v = (res as { value?: unknown }).value as Record<string, unknown> | undefined;
+  const has = out === "committed" && Boolean(v && Object.hasOwn(v, "unchanged") && typeof v.unchanged === "boolean");
+  return Object.freeze(has ? { outcome: out, unchanged: v?.unchanged } : { outcome: out });
 };
-export function settleWrite(result: unknown, verify: () => void, callerSignal?: AbortSignal): unknown {
-  const outcome = readOut(result);
-  if (outcome === "unknown") return Object.freeze({ outcome: "unknown" as const });
+export function settleWrite(res: unknown, verify: () => void, sig?: AbortSignal): unknown {
+  const out = readOutcome(res);
+  if (out === "unknown") return Object.freeze({ outcome: out });
   try {
     verify();
-  } catch (error) {
-    if (outcome === undefined) throw error;
-    return Object.freeze({ outcome });
+  } catch (err) {
+    if (out === undefined) throw err;
+    return Object.freeze({ outcome: out });
   }
-  if (!callerSignal?.aborted) return result;
-  if (outcome === undefined) throw new Error("Aborted");
-  return cancelledReceipt(outcome, result);
+  if (!sig?.aborted) return res;
+  if (out === undefined) throw new Error("Aborted");
+  return abortReceipt(out, res);
 }

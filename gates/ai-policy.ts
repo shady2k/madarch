@@ -1,38 +1,48 @@
 import ts from "typescript";
+import { checkEventSecret, checkExtractor, checkTurnBan, keyText } from "./ai-syntax-rules.ts";
 import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
 
 const CA = "packages/contracts/ai";
 const SA = "plugins/storage/ai";
 const PA = "plugins/platform/ai";
-const OA = "plugins/ai/openai-compatible";
-
+const RS = "packages/ai-run-support";
+const ACP = "plugins/ai/acp";
+const RS_S =
+  "mergeOut,resolveBudget,resolvePolicyAndDriver,settle,createDispatcher,redactValue,ObsCfg,createUsageTracker";
 const CA_S =
-  "AiBudget,AiTool,AiTurnInput,AiTurnOutput,AiUsage,AiTurnResult,AiError,AiOpenInput,AiSession,Ai,AiProviderOpenInput,AiProviderSession,AiProvider,AiPolicy,AiReserveInput,AiReserveResult,AiSettleInput,AiStore,aiStore,aiFor,aiProvider";
-
-export const AI_APP_INT = `${CA},${SA},${PA},${OA}`;
-
+  "AiBudget,AiTool,RunPrincipal,AiUsageStatus,AiUsageMode,AiUsageSample,AiUsage,AiRunOutcome,AiEventKind,AiAuditReceipt,AiRunEvent,AiRunObserver,AiRunResult,AiErrorCode,AiError,AiToolExecutor,AiToolGateway,AiOpenInput,AiProviderSession,AiSession,Ai,AiProviderOpenInput,AiProvider,AiPolicy,AiReserveInput,AiReserveResult,AiSettleInput,AiStore,aiStore,aiFor,aiProvider";
+export const AI_APP_INT = `${CA},${SA},${PA},${ACP}`;
 export const isAppBuiltinOk = (dir: string, file: string, spec: string): boolean =>
   dir !== "apps/madarch" ||
   (spec !== "node:fs" && (spec !== "node:child_process" || file === "apps/madarch/src/start-flow.ts"));
-
+export const isAcpBuiltinAllowed = (file: string, spec: string): boolean =>
+  file === `${ACP}/src/process.ts` && (spec === "node:child_process" || spec === "node:stream");
 export function aiPluginSpecs(api: string, cs: string, typeOnly: Readonly<{ typeOnlyInternal: boolean }>) {
+  const acpDeps = { "@agentclientprotocol/sdk": "2.15.0", "@modelcontextprotocol/server": "2.6.0", zod: "4.6.7" };
   return [
     [CA, "@madarch/contract-ai", CA_S, api, {}, typeOnly],
     [SA, "@madarch/plugin-ai-storage", "createPostgresAiStorage,createMemoryAiStorage", `${api},${cs},${CA}`, {}],
-    [PA, "@madarch/plugin-ai", "createAiPlatform", `${api},${CA}`, {}],
+    [RS, "@madarch/ai-run-support", RS_S, CA, {}],
+    [PA, "@madarch/plugin-ai", "createAiPlatform", `${api},${CA},${RS}`, {}],
     [
-      OA,
-      "@madarch/plugin-ai-openai-compatible",
-      "OpenAiProfile,DEFAULT_OPENAI_DRIVER_ID,createOpenAiCompatible",
-      `${api},${CA}`,
-      { openai: "7.80.0" },
+      ACP,
+      "@madarch/plugin-ai-acp",
+      "AcpProfile,DEFAULT_ACP_DRIVER_ID,createAcpProvider",
+      `${api},${CA},${RS}`,
+      acpDeps,
     ],
   ] as const;
 }
-
-const AI_SDKS = new Set(["openai", "@anthropic-ai/sdk", "@google/genai", "@agentclientprotocol/sdk"]);
-const NETWORK_MODULES = new Set([
+const AI_SDKS = new Set([
+  "openai",
+  "@anthropic-ai/sdk",
+  "@google/genai",
+  "@agentclientprotocol/sdk",
+  "@modelcontextprotocol/sdk",
+  "@modelcontextprotocol/server",
+]);
+const NET_MODS = new Set([
   "http",
   "https",
   "http2",
@@ -47,7 +57,7 @@ const NETWORK_MODULES = new Set([
   "node:dgram",
   "undici",
 ]);
-const NETWORK_GLOBALS = new Set(["fetch", "WebSocket", "XMLHttpRequest", "EventSource"]);
+const NET_GLOBALS = new Set(["fetch", "WebSocket", "XMLHttpRequest", "EventSource"]);
 const AGENT_AMBIENT = new Set([
   "globalThis",
   "global",
@@ -61,90 +71,94 @@ const AGENT_AMBIENT = new Set([
   "navigator",
 ]);
 const RAW_AI_TOKEN = /^ai\.(?:use\.[^\s]+|provider\.[^\s]+|store)$/;
-
-const isNetworkAllowed = (file: string): boolean =>
-  file.startsWith("plugins/ai/") ||
-  file.startsWith("plugins/interface/web/") ||
-  file.startsWith("plugins/platform/network/") ||
-  file.startsWith("plugins/platform/marketplace/") ||
-  file === "plugins/renderer/mermaid/src/dom-init.ts";
-
-const pkgNameOf = (spec: string): string =>
-  spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : (spec.split("/")[0] ?? spec);
-
-function moduleSpec(node: ts.Node): string | undefined {
-  if (!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) return undefined;
-  return node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : undefined;
+const ACP_BANNED = new Set([
+  "@madarch/contract-storage",
+  "@madarch/contract-graph",
+  "@madarch/contract-operation-receipt",
+  "node:fs",
+]);
+const RS_BANNED = new Set([
+  "@madarch/contract-operations",
+  "@madarch/contract-operation-receipt",
+  "@madarch/contract-storage",
+  "@madarch/contract-graph",
+  "@madarch/plugin-api",
+  "node:fs",
+  "node:child_process",
+]);
+const isNetOk = (f: string) =>
+  f.startsWith("plugins/interface/web/") ||
+  f.startsWith("plugins/platform/network/") ||
+  f.startsWith("plugins/platform/marketplace/") ||
+  f === "plugins/renderer/mermaid/src/dom-init.ts";
+const isAiSurface = (f: string) =>
+  f.startsWith(`${CA}/`) ||
+  f.startsWith(`${RS}/`) ||
+  f.startsWith(`${PA}/`) ||
+  f.startsWith("plugins/ai/") ||
+  f === "apps/madarch/src/ai.ts";
+const pkgOf = (s: string) => (s.startsWith("@") ? s.split("/").slice(0, 2).join("/") : (s.split("/")[0] ?? s));
+const modSpec = (n: ts.Node) =>
+  (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier && ts.isStringLiteral(n.moduleSpecifier)
+    ? n.moduleSpecifier.text
+    : undefined;
+const bannedFor = (file: string, spec: string, pkg: string) =>
+  file.startsWith(`${ACP}/`) && (ACP_BANNED.has(spec) || pkg === "pg")
+    ? "G1/acp-operations-only"
+    : file.startsWith(`${RS}/`) && (RS_BANNED.has(spec) || pkg === "pg")
+      ? "G1/ai-support-boundary"
+      : undefined;
+function checkAiPkg(file: string, line: number, spec: string, pkg: string, out: Violation[]) {
+  if (pkg === "openai" || spec.includes("openai-compatible")) S.add(out, "G1/no-openai-driver", file, line, spec);
+  if (!file.startsWith(`${ACP}/`) && AI_SDKS.has(pkg)) S.add(out, "G1/ai-sdk-outside-driver", file, line, pkg);
+  const rule = bannedFor(file, spec, pkg);
+  if (rule) S.add(out, rule, file, line, spec);
 }
-
 function checkAiImport(file: string, sf: ts.SourceFile, node: ts.Node, out: Violation[]): void {
-  const spec = moduleSpec(node);
+  const spec = modSpec(node);
   if (!spec) return;
-  const pkg = pkgNameOf(spec);
-  if (!file.startsWith("plugins/ai/") && AI_SDKS.has(pkg))
-    S.add(out, "G1/ai-sdk-outside-driver", file, S.lineOf(sf, node.getStart(sf)), pkg);
-  if (!isNetworkAllowed(file) && (NETWORK_MODULES.has(spec) || NETWORK_MODULES.has(pkg)))
-    S.add(out, "G1/direct-network-transport", file, S.lineOf(sf, node.getStart(sf)), spec);
+  const [line, pkg] = [S.lineOf(sf, node.getStart(sf)), pkgOf(spec)];
+  checkAiPkg(file, line, spec, pkg, out);
+  if (!isNetOk(file) && (NET_MODS.has(spec) || NET_MODS.has(pkg)))
+    S.add(out, "G1/direct-network-transport", file, line, spec);
 }
-
 function checkDirectNetwork(file: string, sf: ts.SourceFile, node: ts.Node, out: Violation[]): void {
   if (!ts.isIdentifier(node)) return;
   const line = S.lineOf(sf, node.getStart(sf));
-  if (!isNetworkAllowed(file) && NETWORK_GLOBALS.has(node.text))
-    S.add(out, "G1/direct-network-transport", file, line, node.text);
+  if (!isNetOk(file) && NET_GLOBALS.has(node.text)) S.add(out, "G1/direct-network-transport", file, line, node.text);
   if (file.startsWith("plugins/fill/agent/") && AGENT_AMBIENT.has(node.text))
     S.add(out, "G1/direct-network-transport", file, line, node.text);
 }
-
-const propKey = (prop: ts.PropertyAssignment): string | undefined =>
-  ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : undefined;
-
-const rawAiName = (prop: ts.PropertyAssignment): string | undefined =>
-  propKey(prop) === "name" && ts.isStringLiteralLike(prop.initializer) && RAW_AI_TOKEN.test(prop.initializer.text)
-    ? prop.initializer.text
+const rawAiName = (p: ts.PropertyAssignment) =>
+  keyText(p.name) === "name" && ts.isStringLiteralLike(p.initializer) && RAW_AI_TOKEN.test(p.initializer.text)
+    ? p.initializer.text
     : undefined;
-
 function isRawAiTokenLiteral(node: ts.ObjectLiteralExpression): string | undefined {
-  let nameVal: string | undefined;
-  let hasVersion = false;
-  for (const prop of node.properties) {
-    if (!ts.isPropertyAssignment(prop)) continue;
-    nameVal ??= rawAiName(prop);
-    if (propKey(prop) === "version") hasVersion = true;
+  let [nameVal, hasVersion] = [undefined as string | undefined, false];
+  for (const p of node.properties) {
+    if (!ts.isPropertyAssignment(p)) continue;
+    nameVal ??= rawAiName(p);
+    if (keyText(p.name) === "version") hasVersion = true;
   }
   return nameVal && hasVersion ? nameVal : undefined;
 }
-
-const SCHEMA_KEYS = new Set([
-  "parameters",
-  "properties",
-  "required",
-  "additionalProperties",
-  "$schema",
-  "anyOf",
-  "inputSchema",
-  "tools",
-]);
-function checkExtractor(file: string, sf: ts.SourceFile, node: ts.Node, out: Violation[]): void {
-  if (!file.startsWith("plugins/fill/agent/")) return;
-  if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node)) return;
-  const name = node.name;
-  const key = ts.isComputedPropertyName(name) ? name.expression : name;
-  if ((ts.isIdentifier(key) || ts.isStringLiteralLike(key)) && SCHEMA_KEYS.has(key.text))
-    S.add(out, "G2/agent-tool-schema", file, S.lineOf(sf, node.getStart(sf)), key.text);
-}
-
 export function checkAiBoundary(root: string, files: readonly string[]): Violation[] {
   const out: Violation[] = [];
   for (const file of files) {
     if (!/^(apps|packages|plugins)\//.test(file)) continue;
-    const sf = S.parseTs(root, file);
-    const inContract = file.startsWith(`${CA}/`);
+    if (file.startsWith("plugins/ai/") && !file.startsWith(`${ACP}/`))
+      S.add(out, file.includes("openai-compatible") ? "G1/no-openai-driver" : "G1/single-ai-provider", file, 1, file);
+    const [sf, inContract, aiSurface] = [S.parseTs(root, file), file.startsWith(`${CA}/`), isAiSurface(file)];
     const visit = (node: ts.Node): void => {
-      if (ts.isTypeNode(node)) return;
+      checkTurnBan(file, sf, node, aiSurface, out);
+      if (ts.isTypeNode(node)) {
+        ts.forEachChild(node, visit);
+        return;
+      }
       checkExtractor(file, sf, node, out);
       checkAiImport(file, sf, node, out);
       checkDirectNetwork(file, sf, node, out);
+      checkEventSecret(file, sf, node, aiSurface, out);
       if (!inContract && ts.isObjectLiteralExpression(node)) {
         const raw = isRawAiTokenLiteral(node);
         if (raw) S.add(out, "G2/no-ai-token-copy", file, S.lineOf(sf, node.getStart(sf)), raw);

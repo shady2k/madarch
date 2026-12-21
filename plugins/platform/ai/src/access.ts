@@ -1,22 +1,21 @@
 import { AiError } from "@madarch/contract-ai";
-
-export interface AiHostAccess {
-  readonly principal: { readonly id: string };
-  readonly workspaceId: string;
-  readonly revision: string;
-  readonly permissions: readonly string[];
-  readonly signal: AbortSignal;
-}
+export type AiHostAccess = Readonly<{
+  principal: Readonly<{ id: string }>;
+  workspaceId: string;
+  revision: string;
+  permissions: readonly string[];
+  signal: AbortSignal;
+}>;
 export interface AiHost {
   current(): AiHostAccess;
-  subscribe(listener: (change?: { readonly workspaceId?: string; readonly principalId?: string }) => void): () => void;
+  subscribe(listener: (change?: Readonly<{ workspaceId?: string; principalId?: string }>) => void): () => void;
 }
-export interface AccessSnapshot {
-  readonly signal: AbortSignal;
-  readonly workspaceId: string;
-  readonly principalId: string;
-  readonly revision: string;
-}
+export type AccessSnapshot = Readonly<{
+  signal: AbortSignal;
+  workspaceId: string;
+  principalId: string;
+  revision: string;
+}>;
 const AI_PERMISSION = "ai.use";
 export function requireAccess(host: AiHost): AccessSnapshot {
   const cur = host.current();
@@ -30,7 +29,7 @@ export function requireAccess(host: AiHost): AccessSnapshot {
     revision: cur.revision,
   });
 }
-export function isAccessValid(host: AiHost, snap: AccessSnapshot): boolean {
+export const isAccessValid = (host: AiHost, snap: AccessSnapshot): boolean => {
   const cur = host.current();
   return (
     cur.workspaceId === snap.workspaceId &&
@@ -40,12 +39,11 @@ export function isAccessValid(host: AiHost, snap: AccessSnapshot): boolean {
     !snap.signal.aborted &&
     !cur.signal.aborted
   );
-}
-export function assertAccessValid(host: AiHost, snap: AccessSnapshot): void {
+};
+export const assertAccessValid = (host: AiHost, snap: AccessSnapshot): void => {
   if (!isAccessValid(host, snap)) throw new AiError("access_revoked", "AI access or workspace changed");
-}
-export function watchAccess(host: AiHost, snap: AccessSnapshot, onRevoked: () => void): () => void {
-  return host.subscribe(() => {
+};
+export const watchAccess = (host: AiHost, snap: AccessSnapshot, onRevoked: () => void): (() => void) =>
+  host.subscribe(() => {
     if (!isAccessValid(host, snap)) onRevoked();
   });
-}

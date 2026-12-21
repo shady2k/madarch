@@ -2,27 +2,11 @@ export const MIGRATION_ID = "ai_storage_v1";
 export const MIGRATION_CHECKSUM = "ai-storage-v1-20261220";
 
 export const CREATE_POLICIES_DDL = `
-CREATE TABLE IF NOT EXISTS ai_workspace_policies (
-  workspace_id TEXT PRIMARY KEY,
-  enabled BOOLEAN NOT NULL DEFAULT FALSE,
-  profile_id TEXT,
-  driver_id TEXT,
-  max_turns INTEGER,
-  max_tokens INTEGER,
-  timeout_ms INTEGER,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+CREATE TABLE IF NOT EXISTS ai_workspace_policies ( workspace_id TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL DEFAULT FALSE, profile_id TEXT, driver_id TEXT, max_turns INTEGER, max_tokens INTEGER, timeout_ms INTEGER, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 )`;
 
 export const CREATE_RESERVATIONS_DDL = `
-CREATE TABLE IF NOT EXISTS ai_budget_reservations (
-  reservation_id TEXT PRIMARY KEY,
-  workspace_id TEXT NOT NULL,
-  consumer_id TEXT NOT NULL,
-  request_id TEXT NOT NULL,
-  reserved_tokens INTEGER NOT NULL,
-  settled_tokens INTEGER,
-  usage_kind TEXT NOT NULL DEFAULT 'pending',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+CREATE TABLE IF NOT EXISTS ai_budget_reservations ( reservation_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, consumer_id TEXT NOT NULL, request_id TEXT NOT NULL, reserved_tokens INTEGER NOT NULL, settled_tokens INTEGER, usage_kind TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   settled_at TIMESTAMPTZ
 )`;
 
@@ -64,13 +48,6 @@ WHERE workspace_id = $1 AND request_id = $2`;
 export const INSERT_RESERVATION = `
 INSERT INTO ai_budget_reservations (reservation_id, workspace_id, consumer_id, request_id, reserved_tokens)
 VALUES ($1, $2, $3, $4, $5)`;
-
-export const SETTLE_REPORTED = `
-UPDATE ai_budget_reservations
-SET settled_tokens = $3, usage_kind = 'reported', settled_at = NOW()
-WHERE workspace_id = $1 AND reservation_id = $2`;
-
-export const SETTLE_UNKNOWN = `
-UPDATE ai_budget_reservations
-SET settled_tokens = reserved_tokens, usage_kind = 'unknown', settled_at = NOW()
-WHERE workspace_id = $1 AND reservation_id = $2`;
+export const SETTLE_REPORTED = `UPDATE ai_budget_reservations SET settled_tokens = $3, usage_kind = 'reported', settled_at = NOW() WHERE workspace_id = $1 AND reservation_id = $2`;
+export const SETTLE_PARTIAL = `UPDATE ai_budget_reservations SET settled_tokens = GREATEST(reserved_tokens, $3), usage_kind = 'partial', settled_at = NOW() WHERE workspace_id = $1 AND reservation_id = $2`;
+export const SETTLE_UNKNOWN = `UPDATE ai_budget_reservations SET settled_tokens = reserved_tokens, usage_kind = 'unknown', settled_at = NOW() WHERE workspace_id = $1 AND reservation_id = $2`;

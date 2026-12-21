@@ -5,7 +5,7 @@ import { gitSource, type SourceSnapshot } from "@madarch/contract-source";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { buildFillProvider } from "./operations.ts";
 import { createFillService } from "./orchestrator.ts";
-import type { AnyProducer } from "./plan.ts";
+import type { AnyProducer } from "@madarch/fill-plan";
 const AGENT_AI = aiFor("fill.agent");
 type ResolveSrc = (source: FillSource, signal: AbortSignal, consumers: readonly string[]) => Promise<SourceSnapshot>;
 type Opts = {
@@ -45,8 +45,7 @@ export function createFill(o: Opts = {}): Plugin {
       const now = o.now ?? (() => new Date().toISOString());
       const producers = collectProducers(o, ctx);
       const resolveSource = sourceResolver(o, ctx);
-      const lang = o.resolveContentLanguage;
-      const readTools = o.readTools ?? [];
+      const [lang, readTools] = [o.resolveContentLanguage, o.readTools ?? []];
       const svc = createFillService({ ops, producers, lifecycle: ac.signal, now, ai, readTools, lang, resolveSource });
       const off = reg.register(buildFillProvider(svc, o.sourceRoot), { owner: "fill", prefix: "fill" });
       ctx.effect(() => () => {

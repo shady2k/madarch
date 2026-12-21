@@ -63,7 +63,51 @@ const CASES: readonly [Record<string, string>, string, string][] = [
   [
     { "plugins/platform/ai/src/bad.ts": 'import OpenAI from "openai";\nexport const x = OpenAI;\n' },
     "G1/ai-sdk-outside-driver",
-    "openai SDK forbidden outside plugins/ai/*",
+    "openai SDK forbidden outside plugins/ai/acp",
+  ],
+  [
+    {
+      "plugins/platform/ai/src/bad.ts":
+        'import { client } from "@agentclientprotocol/sdk";\nexport const x = client;\n',
+    },
+    "G1/ai-sdk-outside-driver",
+    "ACP SDK forbidden outside plugins/ai/acp",
+  ],
+  [
+    { "plugins/ai/openai-compatible/src/bad.ts": "export const x = 1;\n" },
+    "G1/no-openai-driver",
+    "openai-compatible plugin forbidden",
+  ],
+  [
+    { "plugins/ai/second/src/bad.ts": "export const x = 1;\n" },
+    "G1/single-ai-provider",
+    "second AI provider surface forbidden",
+  ],
+  [
+    { "plugins/platform/ai/src/bad.ts": "export type X = { turn(a: string): void };\n" },
+    "G2/no-ai-turn",
+    "turn() forbidden on AI surface",
+  ],
+  [
+    { "plugins/platform/fill/src/bad.ts": "export type AiTurnResult = string;\n" },
+    "G2/no-ai-turn",
+    "AiTurnResult forbidden everywhere",
+  ],
+  [
+    {
+      "plugins/ai/acp/src/bad.ts":
+        'import type { Storage } from "@madarch/contract-storage";\nexport type X = Storage;\n',
+    },
+    "G1/acp-operations-only",
+    "ACP plugin must not bypass operations via storage",
+  ],
+  [
+    {
+      "plugins/ai/acp/src/bad.ts":
+        'export const send = (emit: (e: unknown) => void) => emit({ kind: "started", token: "abc" });\n',
+    },
+    "G2/no-secret-in-event",
+    "token literal forbidden in AI event payload",
   ],
   [
     { "plugins/platform/fill/src/bad.ts": 'export const fake = { name: "ai.use.fill.agent", version: "1.0.0" };\n' },
@@ -95,6 +139,53 @@ const CASES: readonly [Record<string, string>, string, string][] = [
     "G1/direct-network-transport",
     "ambient globalThis escape forbidden in plugins/fill/agent",
   ],
+  [
+    {
+      "packages/ai-run-support/src/bad.ts":
+        'import type { Operations } from "@madarch/contract-operations";\nexport type X = Operations;\n',
+    },
+    "G1/ai-support-boundary",
+    "ai-run-support must not depend on operations",
+  ],
+  [
+    {
+      "packages/ai-run-support/src/bad.ts":
+        'import { client } from "@agentclientprotocol/sdk";\nexport const x = client;\n',
+    },
+    "G1/ai-sdk-outside-driver",
+    "ai-run-support must not import ACP SDK",
+  ],
+  [
+    {
+      "packages/ai-run-support/src/bad.ts":
+        'export const send = (emit: (e: unknown) => void) => emit({ kind: "started", token: "abc" });\n',
+    },
+    "G2/no-secret-in-event",
+    "ai-run-support must not emit token literals in events",
+  ],
+  [
+    {
+      "packages/fill-plan/src/bad.ts":
+        'import type { Operations } from "@madarch/contract-operations";\nexport type X = Operations;\n',
+    },
+    "G1/package-boundary",
+    "fill-plan must not depend on operations",
+  ],
+  [
+    {
+      "packages/fill-plan/src/bad.ts": 'import type { Ai } from "@madarch/contract-ai";\nexport type X = Ai;\n',
+    },
+    "G1/package-boundary",
+    "fill-plan must not depend on AI contract",
+  ],
+  [
+    {
+      "packages/operation-spec/src/bad.ts":
+        'import type { Plugin } from "@madarch/plugin-api";\nexport type X = Plugin;\n',
+    },
+    "G1/package-boundary",
+    "operation-spec must not depend on plugin-api",
+  ],
 ];
 
 function assertAiBoundaryPass(files: Record<string, string>, label: string): void {
@@ -111,11 +202,12 @@ export function runAiBoundaryFixtures(): number {
   for (const [files, rule, label] of CASES) assertGateFail(files, rule, label);
   assertAiBoundaryPass(
     {
-      "plugins/ai/openai-compatible/src/ok.ts": 'export const call = () => fetch("https://example.invalid");\n',
+      "plugins/ai/acp/src/ok.ts":
+        'import { client } from "@agentclientprotocol/sdk/unstable";\nexport const x = client;\n',
       "plugins/interface/web/src/ok.ts": 'export const call = () => fetch("/api/locales");\n',
       "plugins/platform/network/src/ok.ts": 'import { request } from "node:https";\nexport const x = request;\n',
     },
-    "legitimate transport components remain allowed",
+    "legitimate ACP and transport components remain allowed",
   );
   return CASES.length + 1;
 }
