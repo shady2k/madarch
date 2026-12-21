@@ -5,7 +5,7 @@ import { runG6 } from "../gates/g6.ts";
 import { runUiArchitectureFixtures } from "./ui-architecture.fixtures.ts";
 import { assertPass, assertRule, copyBase, withTempDir } from "./harness.ts";
 
-const UI = ["page-tabs", "disclosure", "dialog", "skeleton", "definition-list", "diagram-frame"];
+const UI = ["disclosure", "dialog", "skeleton", "definition-list", "diagram-frame"];
 const VIEWS = ["runs", "logs", "sources"];
 const PACKAGES = [
   ...UI.map((slug) => [slug, "ui", "plugin-ui-"] as const),
@@ -59,16 +59,16 @@ void test(
   "Wave 2 rejects deep entries, neighboring UI imports, extra exports and dependencies",
   { timeout: 180000 },
   () => {
-    const pageTabs = "plugins/ui/page-tabs/src/index.ts";
+    const disclosure = "plugins/ui/disclosure/src/index.ts";
     const dialog = "plugins/ui/dialog/package.json";
     const good = passFiles();
     const importSibling = 'import "@madarch/plugin-ui-dialog";\n';
     const importDeep = 'import "@madarch/plugin-ui-dialog/src/index.ts";\n';
     const cases = [
       [DIALOG.replace("dialog/", "disclosure/"), RADIX, "G1/external-dep", 1],
-      [pageTabs, importSibling + (good[pageTabs] ?? ""), "G1/package-boundary", 1],
+      [disclosure, importSibling + (good[disclosure] ?? ""), "G1/package-boundary", 1],
       [APP, importDeep + (good[APP] ?? ""), "G2/no-deep-import", 1],
-      [pageTabs, "export const extra = 1;\n" + (good[pageTabs] ?? ""), "G2/public-surface", 1],
+      [disclosure, "export const extra = 1;\n" + (good[disclosure] ?? ""), "G2/public-surface", 1],
     ] as const;
     for (const [file, content, rule, line] of cases) {
       withTempDir(copyBase({ ...good, [file]: content }), (dir) => {

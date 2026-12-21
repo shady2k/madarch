@@ -3,7 +3,14 @@ import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { UiComponentNode, UiPageDefinition } from "./page.ts";
 
 export { cn, FACET_CLASSES, facetForGroup, hashHref, record, route, text, type UiFacet } from "./helpers.ts";
-export type { UiComponentNode, UiDataBinding, UiPageDefaultRule, UiPageDefinition, UiPageRoute } from "./page.ts";
+export type {
+  UiComponentNode,
+  UiDataBinding,
+  UiPageDefaultRule,
+  UiPageDefinition,
+  UiPageNavigation,
+  UiPageRoute,
+} from "./page.ts";
 export type {
   UiAlertProps,
   UiAlertVariant,
@@ -11,6 +18,8 @@ export type {
   UiChoiceMenuProps,
   UiFieldLabelProps,
   UiFormProps,
+  UiTabItem,
+  UiTabsProps,
   UiTextareaProps,
 } from "./form-components.ts";
 export type {
@@ -61,6 +70,7 @@ export interface UiComponentContext {
   readonly renderComponent: (node: UiComponentNode, signal?: AbortSignal) => Promise<HTMLElement>;
   readonly component: <P = Readonly<Record<string, unknown>>>(componentId: string) => UiComponentType<P>;
   readonly route?: readonly string[];
+  readonly pages?: readonly { readonly pageId: string; readonly href: string; readonly page: UiPageDefinition }[];
   readonly reload?: () => void;
   readonly data?: unknown;
   readonly props?: Readonly<Record<string, unknown>>;

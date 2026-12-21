@@ -10,7 +10,7 @@ import {
   type UiReactComponentProps,
   type UiSidebarProps,
 } from "@madarch/contract-ui";
-import { GroupToggle, SystemLink } from "./nav-controls.tsx";
+import { GroupToggle, PageLinks } from "./nav-controls.tsx";
 import { groupBySpace, useSectionCounts, type SpaceGroup, type SpaceItem } from "./spaces.ts";
 
 const NAV_ACTIVE =
@@ -129,28 +129,30 @@ function visibleGroups(groups: readonly SpaceGroup[], selected: unknown): readon
   return typeof selected === "string" && selected ? groups.filter((g) => g.space === selected) : groups;
 }
 
+function sidebarExtras(raw: UiSidebarProps, activeOp?: string) {
+  return {
+    navExtra: { ...(activeOp ? { activeOp } : {}), ...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {}) },
+    pageLinksExtra: raw.activePage ? { activePage: raw.activePage } : {},
+  };
+}
+
 export default function SidebarNavigation({ context, props }: UiReactComponentProps<UiSidebarProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSidebarProps;
   const groups = useMemo(() => groupBySpace(context.operations), [context.operations]);
   const counts = useSectionCounts(context, groups);
   const route = raw.route ?? context.route ?? [];
   const { isHome, activeOp } = routeInfo(route);
-
   const visible = visibleGroups(groups, raw.selectedSpace);
-  const navExtra = {
-    ...(activeOp ? { activeOp } : {}),
-    ...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {}),
-  };
+  const { navExtra, pageLinksExtra } = sidebarExtras(raw, activeOp);
 
   return (
     <div className="ui-sidebar flex min-h-full flex-col gap-1">
       <HomeLink context={context} isHome={isHome} {...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {})} />
-      <SystemLink context={context} id="runs" route={route} onNavigate={raw.onNavigate} />
-      <SystemLink context={context} id="logs" route={route} onNavigate={raw.onNavigate} />
+      <PageLinks context={context} section="top" route={route} onNavigate={raw.onNavigate} {...pageLinksExtra} />
       {visible.map((group) => (
         <SpaceSection key={group.space} context={context} group={group} counts={counts} {...navExtra} />
       ))}
-      <SystemLink context={context} id="sources" route={route} onNavigate={raw.onNavigate} />
+      <PageLinks context={context} section="bottom" route={route} onNavigate={raw.onNavigate} {...pageLinksExtra} />
     </div>
   );
 }

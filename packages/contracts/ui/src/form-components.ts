@@ -55,3 +55,23 @@ export interface UiAlertProps extends UiHtmlProps {
   readonly title?: string;
   readonly children?: unknown;
 }
+
+export interface UiTabItem {
+  readonly id: string;
+  readonly label: string;
+  readonly path?: readonly string[];
+  readonly href?: string;
+  readonly active?: boolean;
+  readonly closable?: boolean;
+}
+
+export interface UiTabsProps extends UiHtmlProps {
+  readonly items?: readonly UiTabItem[];
+  readonly tabs?: readonly UiTabItem[];
+  readonly activeId?: string;
+  readonly label?: string;
+  readonly variant?: "default" | "chrome";
+  readonly closeLabel?: string | ((label: string) => string);
+  readonly onSelect?: (id: string) => void;
+  readonly onClose?: (id: string) => void;
+}

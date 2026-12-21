@@ -1,14 +1,16 @@
 import { t } from "./messages.ts";
-import { useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
-import { cn, hashHref, record, route, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
-
-interface TabItem {
-  readonly id: string;
-  readonly label: string;
-  readonly path?: readonly string[];
-  readonly href?: string;
-  readonly active?: boolean;
-}
+import { useEffect, useRef, useState, type MouseEvent, type ReactElement } from "react";
+import {
+  cn,
+  hashHref,
+  record,
+  route,
+  type UiComponentContext,
+  type UiReactComponentProps,
+  type UiTabItem,
+  type UiTabsProps,
+} from "@madarch/contract-ui";
+import { TabRow, adjacentTabId, findTabElement, moveTabFocus, tabHref } from "./tab-item.tsx";
 
 const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 
@@ -19,23 +21,20 @@ function optionalTabProps(row: Record<string, unknown>) {
     ...(parts.length ? { path: parts } : {}),
     ...(href ? { href } : {}),
     ...(row.active === true ? { active: true } : {}),
+    ...(typeof row.closable === "boolean" ? { closable: row.closable } : {}),
   };
 }
 
-function parseTab(raw: unknown): TabItem | undefined {
+function parseTab(raw: unknown): UiTabItem | undefined {
   const row = record(raw);
   const label = row ? nonEmpty(row.label)?.trim() : undefined;
   if (!row || !label) return undefined;
   return { id: nonEmpty(row.id) ?? label, label, ...optionalTabProps(row) };
 }
 
-function resolveTabs(ctx: UiComponentContext): TabItem[] {
-  const raw = ctx.props?.items ?? ctx.props?.tabs ?? record(ctx.data)?.items ?? ctx.data;
-  return Array.isArray(raw) ? raw.map(parseTab).filter((item): item is TabItem => item !== undefined) : [];
-}
-
-function tabHref(tab: TabItem): string {
-  return tab.path ? hashHref(...tab.path) : (tab.href ?? `#${encodeURIComponent(tab.id)}`);
+function resolveTabs(ctx: UiComponentContext, rawProps: UiTabsProps): UiTabItem[] {
+  const raw = rawProps.items ?? rawProps.tabs ?? record(ctx.data)?.items ?? ctx.data;
+  return Array.isArray(raw) ? raw.map(parseTab).filter((item): item is UiTabItem => item !== undefined) : [];
 }
 
 function currentRouteHash(): string {
@@ -43,101 +42,104 @@ function currentRouteHash(): string {
   return view === "collection" || view === "page" ? hashHref(view, name ?? "") : hashHref(view || "operations");
 }
 
-function initialActiveId(ctx: UiComponentContext, tabs: readonly TabItem[]): string {
-  const explicit = nonEmpty(ctx.props?.activeId);
+function initialActiveId(rawProps: UiTabsProps, tabs: readonly UiTabItem[]): string {
+  const explicit = nonEmpty(rawProps.activeId);
   if (explicit) return explicit;
   const activeHash = currentRouteHash();
-  return tabs.find((t) => t.active === true || tabHref(t) === activeHash)?.id ?? "";
+  return tabs.find((item) => item.active === true || tabHref(item) === activeHash)?.id ?? "";
 }
 
-const TAB_TRIGGER_CLS =
-  "ui-tabs-trigger -mb-px inline-flex min-h-[var(--control-compact)] items-center justify-center whitespace-nowrap rounded-t-[var(--radius-row)] border-b-2 px-3 py-2 text-small font-medium no-underline outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-inset";
-
-function TabLink({
-  tab,
-  instanceId,
-  selected,
-  onSelect,
-}: {
-  tab: TabItem;
-  instanceId: string;
-  selected: boolean;
-  onSelect: (event: MouseEvent<HTMLAnchorElement>) => void;
-}): ReactElement {
-  return (
-    <a
-      id={`tab-${instanceId}-${tab.id}`}
-      role="tab"
-      href={tabHref(tab)}
-      aria-selected={selected ? "true" : "false"}
-      tabIndex={selected ? 0 : -1}
-      aria-current={selected ? "page" : undefined}
-      onClick={onSelect}
-      className={cn(
-        TAB_TRIGGER_CLS,
-        selected
-          ? "border-ink font-semibold text-ink"
-          : "border-transparent hover:bg-[var(--surface-hover)] hover:text-ink",
-      )}
-    >
-      {tab.label}
-    </a>
-  );
+function resolveCloseLabel(closeLabel: UiTabsProps["closeLabel"], name: string): string {
+  if (typeof closeLabel === "function") return closeLabel(name);
+  return nonEmpty(closeLabel) ?? t("close-tab", { name });
 }
 
-function moveTabFocus(event: KeyboardEvent, nav: HTMLElement | null): void {
-  const tabs = Array.from(nav?.querySelectorAll<HTMLAnchorElement>('[role="tab"]') ?? []);
-  const current = tabs.findIndex((tab) => tab === event.target);
-  if (current < 0) return;
-  const positions: Readonly<Record<string, number>> = {
-    ArrowLeft: (current + tabs.length - 1) % tabs.length,
-    ArrowRight: (current + 1) % tabs.length,
-    Home: 0,
-    End: tabs.length - 1,
-  };
-  const position = positions[event.key];
-  const next = position === undefined ? undefined : tabs[position];
-  if (!next) return;
-  event.preventDefault();
-  next.focus();
-  next.click();
+const DEFAULT_LIST =
+  "ui-tabs ui-tabs-list inline-flex max-w-full flex-wrap items-center gap-1 border-b border-line text-secondary";
+const CHROME_LIST =
+  "ui-tabs ui-tabs-list flex min-h-[38px] items-end gap-1 overflow-x-auto border-b border-line bg-chrome px-3 pt-1.5 wide:px-[27px]";
+
+function isClosable(raw: UiTabsProps, tab: UiTabItem, count: number): boolean {
+  return typeof raw.onClose === "function" && (tab.closable ?? count > 1);
 }
 
-export default function TabsComponent({ context }: UiReactComponentProps): ReactElement {
-  const tabs = resolveTabs(context);
-  const [local, setLocal] = useState(() => initialActiveId(context, tabs) || tabs[0]?.id);
-  const active = nonEmpty(context.props?.activeId) ?? local;
-  const navRef = useRef<HTMLElement>(null);
-  const label = nonEmpty(context.props?.label) ?? t("workspace-tabs");
-  const onSelect = context.props?.onSelect;
-  const select = (id: string) => {
-    if (typeof onSelect === "function") (onSelect as (id: string) => void)(id);
-    else setLocal(id);
-  };
-
-  const handleSelect = (tab: TabItem) => (event: MouseEvent<HTMLAnchorElement>) => {
+function makeSelectHandler(
+  tab: UiTabItem,
+  onSelect: UiTabsProps["onSelect"],
+  setLocal: (id: string) => void,
+): (event: MouseEvent<HTMLAnchorElement>) => void {
+  return (event) => {
     if (!tab.path && !tab.href) event.preventDefault();
-    select(tab.id);
+    if (typeof onSelect === "function") onSelect(tab.id);
+    else setLocal(tab.id);
   };
+}
 
+function listClasses(chrome: boolean, extra?: string): string {
+  return cn(chrome ? CHROME_LIST : DEFAULT_LIST, extra);
+}
+
+function rawTabsProps(context: UiComponentContext, props?: UiTabsProps): UiTabsProps {
+  return (props ?? context.props ?? {}) as UiTabsProps;
+}
+
+function useCloseFocus(
+  navRef: { readonly current: HTMLElement | null },
+  tabs: readonly UiTabItem[],
+  active: string | undefined,
+  onClose: UiTabsProps["onClose"],
+): (tabId: string) => void {
+  const pendingFocus = useRef<{ readonly closedId: string; readonly nextId?: string } | null>(null);
+  useEffect(() => {
+    const pending = pendingFocus.current;
+    if (!pending || tabs.some((tab) => tab.id === pending.closedId)) return;
+    pendingFocus.current = null;
+    const targetId = tabs.some((tab) => tab.id === pending.nextId) ? pending.nextId : active;
+    findTabElement(navRef.current, targetId)?.focus();
+  }, [active, navRef, tabs]);
+  return (tabId: string) => {
+    if (!onClose) return;
+    if (navRef.current?.contains(document.activeElement)) {
+      const nextId = adjacentTabId(tabs, tabId);
+      pendingFocus.current = nextId ? { closedId: tabId, nextId } : { closedId: tabId };
+    }
+    onClose(tabId);
+  };
+}
+
+export default function TabsComponent({ context, props }: UiReactComponentProps<UiTabsProps>): ReactElement | null {
+  const raw = rawTabsProps(context, props);
+  const tabs = resolveTabs(context, raw);
+  const [local, setLocal] = useState(() => initialActiveId(raw, tabs) || tabs[0]?.id);
+  const active = nonEmpty(raw.activeId) ?? local;
+  const navRef = useRef<HTMLElement>(null);
+  const chrome = raw.variant === "chrome";
+  const closeTab = useCloseFocus(navRef, tabs, active, raw.onClose);
+  if (chrome && !tabs.length) return null;
   return (
     <nav
       ref={navRef}
       role="tablist"
-      aria-label={label}
+      aria-label={nonEmpty(raw.label) ?? t("workspace-tabs")}
       onKeyDown={(event) => {
         moveTabFocus(event, navRef.current);
       }}
       data-active-tab={active || undefined}
-      className="ui-tabs ui-tabs-list inline-flex max-w-full flex-wrap items-center gap-1 border-b border-line text-secondary"
+      className={listClasses(chrome, raw.className)}
     >
       {tabs.map((tab) => (
-        <TabLink
+        <TabRow
           key={tab.id}
+          context={context}
           tab={tab}
-          instanceId={context.instanceId}
           selected={tab.id === active}
-          onSelect={handleSelect(tab)}
+          chrome={chrome}
+          closable={isClosable(raw, tab, tabs.length)}
+          closeLabel={resolveCloseLabel(raw.closeLabel, tab.label)}
+          onSelect={makeSelectHandler(tab, raw.onSelect, setLocal)}
+          onClose={() => {
+            closeTab(tab.id);
+          }}
         />
       ))}
     </nav>

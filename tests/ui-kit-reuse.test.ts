@@ -106,7 +106,7 @@ test("provider definitions and unstructured strings do not count as consumers", 
       [ORPHAN]: PROVIDER,
       [NAV]: 'const duplicate = { slot: "component", componentId: "ui.orphan" }; const text = "ui.orphan";',
     }),
-  ).toEqual(["ui-arch/ui-plugin-registry"]);
+  ).toEqual(["ui-arch/ui-plugin-registry", "ui-arch/ui-plugin-registry"]);
 });
 
 test("permits kit ownership, entity field controls, theme selectors, root hooks and catalog widgets", () => {
@@ -144,4 +144,50 @@ test("recognizes context.component calls and rootComponentId across packages whi
       [ORPHAN]: `${PROVIDER}\nconst Self = context.component("ui.orphan");`,
     }),
   ).toEqual(["ui-arch/ui-plugin-registry"]);
+});
+
+test("allows role=tablist in ui.tabs owner but rejects duplicate tablist in other plugins/ui packages", () => {
+  expect(
+    rules({
+      "plugins/ui/tabs/src/index.ts": 'const t = { slot: "component", componentId: "ui.tabs" };',
+      "plugins/ui/tabs/src/browser.tsx": '<nav role="tablist" />;',
+      "plugins/ui/shell/src/page-tabs.tsx": 'const Tabs = context.component("ui.tabs");',
+    }),
+  ).toEqual([]);
+  expect(
+    rules({
+      "plugins/ui/tabs/src/index.ts": 'const t = { slot: "component", componentId: "ui.tabs" };',
+      "plugins/ui/tabs/src/browser.tsx": '<nav role="tablist" />;',
+      "plugins/ui/page-tabs/src/browser.tsx": '<div role="tablist" />;',
+      [HOME]: 'const Tabs = context.component("ui.tabs");',
+    }),
+  ).toEqual(["ui-arch/no-handrolled-widget"]);
+  expect(
+    rules({
+      "plugins/ui/shell/src/page-tabs.tsx": '<div role="tablist" />;',
+    }),
+  ).toEqual(["ui-arch/no-handrolled-widget"]);
+});
+
+test("rejects duplicate componentId owners even with an external consumer and grants neither tablist exemption", () => {
+  expect(
+    rules({
+      "plugins/ui/tabs/src/index.ts": 'const t = { slot: "component", componentId: "ui.tabs" };',
+      "plugins/ui/tabs/src/browser.tsx": '<nav role="tablist" />;',
+      "plugins/ui/page-tabs/src/index.ts": 'const p = { slot: "component", componentId: "ui.tabs" };',
+      "plugins/ui/page-tabs/src/browser.tsx": '<div role="tablist" />;',
+      "plugins/ui/shell/src/page-tabs.tsx": 'const Tabs = context.component("ui.tabs");',
+    }),
+  ).toEqual(["ui-arch/no-handrolled-widget", "ui-arch/no-handrolled-widget", "ui-arch/ui-plugin-registry"]);
+});
+
+test("rejects a view registration colliding with ui.tabs without granting a tablist exemption", () => {
+  expect(
+    rules({
+      "plugins/ui/tabs/src/index.ts": 'const t = { slot: "component", componentId: "ui.tabs" };',
+      "plugins/ui/tabs/src/browser.tsx": '<nav role="tablist" />;',
+      "plugins/ui/shell/src/page-tabs.tsx": 'const Tabs = context.component("ui.tabs");',
+      [HOME]: 'const duplicate = { slot: "component", componentId: "ui.tabs" }; <nav role="tablist" />;',
+    }),
+  ).toEqual(["ui-arch/no-handrolled-widget", "ui-arch/no-handrolled-widget", "ui-arch/ui-plugin-registry"]);
 });

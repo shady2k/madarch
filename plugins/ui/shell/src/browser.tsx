@@ -58,7 +58,12 @@ export default function ShellPlugin({ context, props }: UiReactComponentProps<Ui
           state.setMobileOpen(true);
         }}
       />
-      <ShellBody {...shared} onMobileChange={state.setMobileOpen} {...(currentRoute ? { currentRoute } : {})}>
+      <ShellBody
+        {...shared}
+        onMobileChange={state.setMobileOpen}
+        {...(currentRoute ? { currentRoute } : {})}
+        {...(raw.activePage ? { activePage: raw.activePage } : {})}
+      >
         {raw.children}
       </ShellBody>
     </div>

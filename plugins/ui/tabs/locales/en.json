@@ -1,4 +1,5 @@
 {
+  "close-tab": "Close {{name}}",
   "operations": "Operations",
   "plugins": "Plugins",
   "workspace-tabs": "Workspace tabs"

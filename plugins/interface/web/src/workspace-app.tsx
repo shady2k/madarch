@@ -1,4 +1,4 @@
-import { translateOperations } from "./translate-operations.ts";
+import { translateNavPages, translateOperations, translatePage } from "./translate-operations.ts";
 import { t } from "./messages.ts";
 import { localization } from "@madarch/contract-i18n";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
@@ -9,11 +9,13 @@ import { describe, invoke } from "./operations-client.ts";
 import { UiRuntimeContext } from "./react-registry.tsx";
 import type { loadSlots } from "./slots.ts";
 import { ActivePageView } from "./workspace-page.tsx";
+import { buildRootContext } from "./workspace-node-hooks.ts";
 
 type Slots = ReturnType<typeof loadSlots>;
 
 interface RouteState {
   readonly loading: boolean;
+  readonly route: readonly string[];
   readonly entry?: PageEntry;
   readonly error?: string;
   readonly env?: ComposeEnv;
@@ -53,32 +55,36 @@ function useActiveRoute(
   slots: Slots,
   opsState: ReturnType<typeof useWorkspaceOperations>,
   currentRoute: readonly string[],
+  pages: NonNullable<UiComponentContext["pages"]>,
   reload: () => void,
 ): RouteState {
-  const [pageState, setPageState] = useState<RouteState>({ loading: true });
+  const [pageState, setPageState] = useState<RouteState>({ loading: true, route: currentRoute });
   useEffect(() => {
     if (opsState.error) {
-      setPageState({ loading: false, error: opsState.error });
+      setPageState({ loading: false, route: currentRoute, error: opsState.error });
       return;
     }
     if (!opsState.loaded) return;
     const controller = new AbortController();
-    const env = slots.envFor(opsState.operations, invoke, controller.signal, { route: currentRoute, reload });
-    setPageState({ loading: true, env });
+    const extra = { route: currentRoute, pages, reload };
+    const env = slots.envFor(opsState.operations, invoke, controller.signal, extra);
+    setPageState({ loading: true, route: currentRoute, env });
     void slots
-      .resolveRouteEntry(currentRoute, opsState.operations, invoke, controller.signal, { route: currentRoute, reload })
+      .resolveRouteEntry(currentRoute, opsState.operations, invoke, controller.signal, extra)
       .then((entry) => {
-        if (!controller.signal.aborted) setPageState({ loading: false, ...(entry ? { entry } : {}), env });
+        if (!controller.signal.aborted) {
+          setPageState({ loading: false, route: currentRoute, ...(entry ? { entry } : {}), env });
+        }
       })
       .catch((err: unknown) => {
-        if (!controller.signal.aborted) {
-          setPageState({ loading: false, error: err instanceof Error ? err.message : t("loading-failed"), env });
-        }
+        if (controller.signal.aborted) return;
+        const error = err instanceof Error ? err.message : t("loading-failed");
+        setPageState({ loading: false, route: currentRoute, error, env });
       });
     return () => {
       controller.abort();
     };
-  }, [currentRoute, opsState.error, opsState.loaded, opsState.operations, reload, slots]);
+  }, [currentRoute, opsState.error, opsState.loaded, opsState.operations, pages, reload, slots]);
   return pageState;
 }
 
@@ -88,7 +94,7 @@ function renderPageContent(pageState: RouteState, currentRoute: readonly string[
   if (pageState.entry && pageState.env) {
     return (
       <ActivePageView
-        key={`${pageState.entry.page.id}:${currentRoute.join("/")}`}
+        key={`${pageState.entry.pageId}:${currentRoute.join("/")}`}
         entry={pageState.entry}
         env={pageState.env}
       />
@@ -145,25 +151,20 @@ export function WorkspaceApp({
     setReloadTick((n) => n + 1);
   }, []);
   const opsState = useLocalizedOperations(reloadTick, language);
-  const pageState = useActiveRoute(slots, opsState, currentRoute, reload);
-  const rootSignal = opsState.signal;
-  const rootCtx: UiComponentContext = {
-    instanceId: "root",
-    componentId: rootComponentId,
-    operations: opsState.operations,
-    invoke,
-    signal: rootSignal,
-    renderBlock: slots.renderBlock,
-    renderComponent: (node, sig) =>
-      slots.renderComponent(node, opsState.operations, invoke, sig ?? rootSignal, { route: currentRoute, reload }),
-    component: slots.component,
-    route: currentRoute,
-    reload,
-  };
+  const pages = useMemo(() => translateNavPages(slots.navPages), [slots.navPages, language]);
+  const pageState = useActiveRoute(slots, opsState, currentRoute, pages, reload);
+  const activePage: UiShellProps["activePage"] = useMemo(() => {
+    if (pageState.loading || !pageState.entry) return undefined;
+    const { pageId, page } = pageState.entry;
+    return { pageId, route: pageState.route, page: translatePage(pageId, page) };
+  }, [pageState.entry, pageState.loading, pageState.route, language]);
+  const rootCtx = buildRootContext(slots, rootComponentId, opsState, invoke, { route: currentRoute, pages, reload });
   const Root = slots.component<UiShellProps>(rootComponentId);
   return (
     <UiRuntimeContext.Provider value={rootCtx}>
-      <Root route={currentRoute}>{renderPageContent(pageState, currentRoute)}</Root>
+      <Root route={currentRoute} {...(activePage ? { activePage } : {})}>
+        {renderPageContent(pageState, currentRoute)}
+      </Root>
     </UiRuntimeContext.Provider>
   );
 }
