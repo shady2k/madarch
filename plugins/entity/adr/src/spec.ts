@@ -62,6 +62,7 @@ export const ADR_TYPE_RULE = Object.freeze({
   title: t("title"),
   owner: "adr",
   prefix: "adr",
+  createIdPrefix: "adr-",
   fields: FIELDS,
   statuses: ADR_STATUSES,
   relationTypes: RELATION_TYPES,

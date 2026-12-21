@@ -1,4 +1,4 @@
-import { record } from "@madarch/contract-ui";
+import { createRequestId, record } from "@madarch/contract-ui";
 
 export type FieldKind = "text" | "multiline" | "enum" | "number" | "boolean" | "list";
 
@@ -11,6 +11,7 @@ export interface ParsedField {
 
 export interface ParsedSchema {
   readonly prefix: string;
+  readonly createIdPrefix?: string;
   readonly key: readonly string[];
   readonly ownerKey: "required" | "optional" | undefined;
   readonly fields: readonly ParsedField[];
@@ -79,7 +80,8 @@ export function parseEntitySchema(
     ? Object.entries(rules).map(([name, rule]) => parseRuleField(name, rule, markdownFields[name] === "markdown"))
     : strArray(raw.fields).map((name) => parseLegacyField(name, raw, markdownFields));
   const ownerKey = keyEdge ? (keyEdge.optional === true ? "optional" : "required") : undefined;
-  return { prefix, key: strArray(raw.key), ownerKey, fields };
+  const createIdPrefix = typeof raw.createIdPrefix === "string" ? raw.createIdPrefix : undefined;
+  return { prefix, key: strArray(raw.key), ownerKey, fields, ...(createIdPrefix ? { createIdPrefix } : {}) };
 }
 
 function coerceFieldValue(field: ParsedField, raw: string): unknown {
@@ -100,7 +102,11 @@ export function buildCreateInput(
   schema: ParsedSchema,
   draft: Readonly<Record<string, string>>,
 ): Record<string, unknown> {
-  const values: Record<string, unknown> = { requestId: crypto.randomUUID() };
+  const requestId = createRequestId();
+  const values: Record<string, unknown> = {
+    requestId,
+    ...(schema.createIdPrefix ? { id: schema.createIdPrefix + requestId } : {}),
+  };
   for (const field of schema.fields) {
     const coerced = coerceFieldValue(field, draft[field.name] ?? "");
     if (coerced !== undefined) values[field.name] = coerced;

@@ -68,6 +68,7 @@ export const TASK_TYPE_RULE = Object.freeze({
   owner: "task",
   prefix: "task",
   idField: "id",
+  createIdPrefix: "tsk-",
   fields: FIELDS,
   uniqueKeys: UNIQUE_KEYS,
   statuses: TASK_STATUSES,

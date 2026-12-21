@@ -15,7 +15,8 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const schema = { key: ["identifier"], fields: ["identifier", "title"] };
-const original = { identifier: "K-1", title: "Original", version: 1 };
+const lostResponse = Symbol("lost response");
+const original = { id: "entry-1", identifier: "K-1", title: "Original", version: 1 };
 function TestInput({ props }: UiReactComponentProps<UiInputProps>) {
   const { onChange, ...attributes } = props ?? {};
   // Happy DOM dispatches the native input event without React’s text-input change wiring.
@@ -64,7 +65,9 @@ function setup(kind: Kind, receipt: unknown, read: unknown = null, resolver = tr
     invoke: (name, input) => {
       calls.push([name, input]);
       if (name === "entry.schema") return Promise.resolve(schema);
-      return Promise.resolve(name === `entry.${kind}` ? next : read);
+      if (name !== `entry.${kind}`) return Promise.resolve(read);
+      if (next === lostResponse) return Promise.reject(new Error("connection lost after write"));
+      return Promise.resolve(next);
     },
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
@@ -79,7 +82,6 @@ function setup(kind: Kind, receipt: unknown, read: unknown = null, resolver = tr
     },
   };
 }
-
 type Fixture = ReturnType<typeof setup>;
 const h = SharedReact.createElement;
 const act = (run: () => void) =>
@@ -138,7 +140,6 @@ async function withForm(kind: Kind, fixture: Fixture, run: (root: HTMLElement) =
     root.remove();
   }
 }
-
 const submitButton = (root: HTMLElement) => {
   const button = root.querySelector<HTMLButtonElement>('button[type="submit"]');
   assert.ok(button);
@@ -206,31 +207,31 @@ const readInputs = {
 };
 
 for (const [kind, name, read, operation] of cases) {
-  const key = readInputs[operation];
   void test(`${kind} checks an unknown write and finds ${name}`, () => {
-    const fixture = setup(kind, { outcome: "unknown" }, read, operation === "entry.resolve");
+    const receipt = name === "absent" ? null : { outcome: "unknown" };
+    const fixture = setup(kind, receipt, read, operation === "entry.resolve");
+    if (name === "present") fixture.setReceipt(lostResponse);
     return withForm(kind, fixture, async (root) => {
       await submit(root);
       assertDraft(root, fixture, /write outcome is unknown/i);
       assert.match(submitButton(root).textContent, /check current state/i);
       await submit(root);
-      assert.deepEqual(fixture.calls.at(-1), [operation, key]);
-      assertDraft(
-        root,
-        fixture,
-        /try saving again|already contains|matching record exists|could not confirm|record changed/i,
-      );
+      assert.deepEqual(fixture.calls.at(-1), [operation, readInputs[operation]]);
+      const message = /try saving again|already contains|matching record exists|could not confirm|record changed/i;
+      assertDraft(root, fixture, message);
       assert.equal(fixture.calls.filter(([call]) => call === `entry.${kind}`).length, 1);
       fixture.setReceipt({ outcome: "committed" });
       if (name === "absent") {
         assert.match(submitButton(root).textContent, /^Save/);
         await submit(root);
         assert.equal(fixture.completed.mock.callCount(), 1);
-        assert.equal(fixture.calls.filter(([call]) => call === `entry.${kind}`).length, 2);
+        const payloads = fixture.calls.filter(([call]) => call === `entry.${kind}`).map(([, input]) => input);
+        assert.equal(payloads.length, 2);
+        assert.deepEqual(payloads[0], payloads[1]);
       } else {
         assert.match(submitButton(root).textContent, /check current state/i);
         await submit(root);
-        assert.deepEqual(fixture.calls.at(-1), [operation, key]);
+        assert.deepEqual(fixture.calls.at(-1), [operation, readInputs[operation]]);
         assert.equal(fixture.calls.filter(([call]) => call === `entry.${kind}`).length, 1);
         assert.equal(fixture.completed.mock.callCount(), 0);
       }

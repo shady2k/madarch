@@ -12,12 +12,32 @@ function resolveInput(schema: CreateIdentity, input: Readonly<Record<string, unk
   return Object.fromEntries(keys.map((key) => [key, input[key]]));
 }
 
+function detailOf(context: Pick<UiComponentContext, "operations">, prefix: string) {
+  return context.operations.find(({ name }) => name === `${prefix}.list`)?.collection?.detail;
+}
+
+async function checkAssignedId(
+  context: Pick<UiComponentContext, "invoke" | "operations" | "signal">,
+  prefix: string,
+  id: string,
+) {
+  const detail = detailOf(context, prefix);
+  if (!detail) return "create-unconfirmed";
+  const result = await context.invoke(detail.operation, { [detail.inputField]: id }, context.signal);
+  if (result === null) return "create-absent";
+  const response = record(result);
+  if (!response) return "create-unconfirmed";
+  const entity = detail.entityField ? record(response[detail.entityField]) : response;
+  return entity?.[detail.idField] === id ? "create-present" : "create-unconfirmed";
+}
+
 export async function checkCreate(
   context: Pick<UiComponentContext, "invoke" | "operations" | "signal">,
   schema: CreateIdentity,
   input: Readonly<Record<string, unknown>>,
 ) {
   const { prefix } = schema;
+  if (typeof input.id === "string") return checkAssignedId(context, prefix, input.id);
   const resolve = `${prefix}.resolve`;
   const fields = { ...input };
   delete fields.requestId;

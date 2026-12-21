@@ -1,11 +1,12 @@
 import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
-import type {
-  UiAlertProps,
-  UiButtonProps,
-  UiChoiceMenuProps,
-  UiComponentContext,
-  UiFormProps,
+import {
+  createRequestId,
+  type UiAlertProps,
+  type UiButtonProps,
+  type UiChoiceMenuProps,
+  type UiComponentContext,
+  type UiFormProps,
 } from "@madarch/contract-ui";
 import { TargetPicker, useTargetCandidates } from "./relation-picker.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
@@ -32,7 +33,7 @@ function useAddRelation({ context, prefix, entityId, schema, onLinked }: AddRelP
     setSaving(true);
     setError(null);
     const [fromId, toId] = dir === "out" ? [entityId, targetId.trim()] : [targetId.trim(), entityId];
-    const input = { requestId: crypto.randomUUID(), relationType: activeRel, fromId, toId };
+    const input = { requestId: createRequestId(), relationType: activeRel, fromId, toId };
     void context
       .invoke(`${prefix}.relation.link`, input, context.signal)
       .then(() => {
