@@ -106,10 +106,10 @@ function useEditSubmit({ context, prefix, id, entity, schema, onSaved }: EditFor
   const send = async (patch: Record<string, unknown>) => {
     const input = (attempt.current ??= { requestId: createRequestId(), id, patch });
     const outcome = await invokeFormWrite(() => context.invoke(`${prefix}.update`, input, context.signal));
-    if (outcome === "committed") return onSaved();
     if (outcome === "rolled_back") attempt.current = null;
     setChecking(outcome === "unknown");
-    setError(outcome === "rolled_back" ? t("write-rolled-back") : t("write-unknown"));
+    if (outcome === "committed") onSaved();
+    else setError(outcome === "rolled_back" ? t("write-rolled-back") : t("write-unknown"));
   };
   const submit = async () => {
     if (pending.current) return;

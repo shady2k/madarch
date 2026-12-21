@@ -51,10 +51,10 @@ function useCreateDraft(context: UiComponentContext, schema: ParsedSchema, onCre
   const send = async (input: Record<string, unknown>) => {
     attempt.current = input;
     const outcome = await invokeFormWrite(() => context.invoke(`${prefix}.create`, input, context.signal));
-    if (outcome === "committed") return onCreated();
     if (outcome === "rolled_back") attempt.current = null;
     setChecking(outcome === "unknown");
-    setSubmitError(outcome === "rolled_back" ? t("write-rolled-back") : t("write-unknown"));
+    if (outcome === "committed") onCreated();
+    else setSubmitError(outcome === "rolled_back" ? t("write-rolled-back") : t("write-unknown"));
   };
   const submit = async () => {
     if (pending.current) return;

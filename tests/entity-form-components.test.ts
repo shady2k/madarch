@@ -15,6 +15,7 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const schema = { key: ["identifier"], fields: ["identifier", "title"] };
+const lostResponse = Symbol("lost response");
 const original = { id: "entry-1", identifier: "K-1", title: "Original", version: 1 };
 function TestInput({ props }: UiReactComponentProps<UiInputProps>) {
   const { onChange, ...attributes } = props ?? {};
@@ -65,8 +66,7 @@ function setup(kind: Kind, receipt: unknown, read: unknown = null, resolver = tr
       calls.push([name, input]);
       if (name === "entry.schema") return Promise.resolve(schema);
       if (name !== `entry.${kind}`) return Promise.resolve(read);
-      if (typeof next === "object" && next !== null && "lost" in next)
-        return Promise.reject(new Error("connection lost after write"));
+      if (next === lostResponse) return Promise.reject(new Error("connection lost after write"));
       return Promise.resolve(next);
     },
     renderBlock: () => document.createElement("div"),
@@ -82,7 +82,6 @@ function setup(kind: Kind, receipt: unknown, read: unknown = null, resolver = tr
     },
   };
 }
-
 type Fixture = ReturnType<typeof setup>;
 const h = SharedReact.createElement;
 const act = (run: () => void) =>
@@ -141,7 +140,6 @@ async function withForm(kind: Kind, fixture: Fixture, run: (root: HTMLElement) =
     root.remove();
   }
 }
-
 const submitButton = (root: HTMLElement) => {
   const button = root.querySelector<HTMLButtonElement>('button[type="submit"]');
   assert.ok(button);
@@ -209,22 +207,18 @@ const readInputs = {
 };
 
 for (const [kind, name, read, operation] of cases) {
-  const key = readInputs[operation];
   void test(`${kind} checks an unknown write and finds ${name}`, () => {
     const receipt = name === "absent" ? null : { outcome: "unknown" };
     const fixture = setup(kind, receipt, read, operation === "entry.resolve");
-    if (name === "present") fixture.setReceipt({ lost: true });
+    if (name === "present") fixture.setReceipt(lostResponse);
     return withForm(kind, fixture, async (root) => {
       await submit(root);
       assertDraft(root, fixture, /write outcome is unknown/i);
       assert.match(submitButton(root).textContent, /check current state/i);
       await submit(root);
-      assert.deepEqual(fixture.calls.at(-1), [operation, key]);
-      assertDraft(
-        root,
-        fixture,
-        /try saving again|already contains|matching record exists|could not confirm|record changed/i,
-      );
+      assert.deepEqual(fixture.calls.at(-1), [operation, readInputs[operation]]);
+      const message = /try saving again|already contains|matching record exists|could not confirm|record changed/i;
+      assertDraft(root, fixture, message);
       assert.equal(fixture.calls.filter(([call]) => call === `entry.${kind}`).length, 1);
       fixture.setReceipt({ outcome: "committed" });
       if (name === "absent") {
@@ -237,7 +231,7 @@ for (const [kind, name, read, operation] of cases) {
       } else {
         assert.match(submitButton(root).textContent, /check current state/i);
         await submit(root);
-        assert.deepEqual(fixture.calls.at(-1), [operation, key]);
+        assert.deepEqual(fixture.calls.at(-1), [operation, readInputs[operation]]);
         assert.equal(fixture.calls.filter(([call]) => call === `entry.${kind}`).length, 1);
         assert.equal(fixture.completed.mock.callCount(), 0);
       }
