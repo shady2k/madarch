@@ -2,16 +2,20 @@ import { createKernel } from "@madarch/kernel";
 import { localizationEntry } from "@madarch/plugin-i18n";
 import { createOperations } from "@madarch/plugin-operations";
 import { createWeb } from "@madarch/plugin-web";
+import { buildShaOption } from "./build-info-macro.ts" with { type: "macro" };
 import { readHost } from "./host.ts";
 import { workspaceUiPlugins } from "./web-plugins.ts";
 
 type Host = Parameters<typeof createWeb>[0];
 type PrebuiltUiAssets = NonNullable<Host["prebuilt"]>;
 
-export function workspaceWeb(host: Pick<Host, "health" | "plugins" | "prebuilt">) {
+const COMPILED_BUILD_SHA = buildShaOption();
+
+export function workspaceWeb(host: Pick<Host, "health" | "plugins" | "prebuilt" | "buildSha">) {
   const { plugins, slots, grants } = workspaceUiPlugins();
   const webPlugin = createWeb(
     {
+      ...COMPILED_BUILD_SHA,
       ...host,
       localizationEntry,
       ...(process.env.MADARCH_LOCALE_OVERLAY ? { localeOverlay: process.env.MADARCH_LOCALE_OVERLAY } : {}),

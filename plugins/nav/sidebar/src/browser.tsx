@@ -65,12 +65,12 @@ interface SectionProps {
 
 function SpaceSection({ context, group, counts, activeOp, onNavigate }: SectionProps): ReactElement {
   const [open, setOpen] = useState(true);
-  const facet = facetForGroup(group.space.toLowerCase());
+  const facet = facetForGroup(group.id.toLowerCase());
   return (
-    <section data-space={group.space} className="mb-1 space-y-0.5">
+    <section data-space={group.key} className="mb-1 space-y-0.5">
       <GroupToggle
         context={context}
-        label={group.space}
+        label={group.label}
         open={open}
         onToggle={() => {
           setOpen(!open);
@@ -126,7 +126,14 @@ function routeInfo(routeParts: readonly string[]) {
 }
 
 function visibleGroups(groups: readonly SpaceGroup[], selected: unknown): readonly SpaceGroup[] {
-  return typeof selected === "string" && selected ? groups.filter((g) => g.space === selected) : groups;
+  if (typeof selected !== "string" || !selected) return groups;
+  const exact = groups.filter((group) => group.key === selected);
+  if (exact.length) return exact;
+  const bySpace = groups.flatMap((group) => {
+    const items = group.items.filter((item) => item.space === selected);
+    return items.length ? [{ ...group, items }] : [];
+  });
+  return bySpace.length ? bySpace : groups.filter((group) => group.kind === "area" && group.id === selected);
 }
 
 function sidebarExtras(raw: UiSidebarProps, activeOp?: string) {
@@ -150,7 +157,7 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
       <HomeLink context={context} isHome={isHome} {...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {})} />
       <PageLinks context={context} section="top" route={route} onNavigate={raw.onNavigate} {...pageLinksExtra} />
       {visible.map((group) => (
-        <SpaceSection key={group.space} context={context} group={group} counts={counts} {...navExtra} />
+        <SpaceSection key={group.key} context={context} group={group} counts={counts} {...navExtra} />
       ))}
       <PageLinks context={context} section="bottom" route={route} onNavigate={raw.onNavigate} {...pageLinksExtra} />
     </div>

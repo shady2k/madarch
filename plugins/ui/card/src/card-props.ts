@@ -15,6 +15,8 @@ export interface CardListItem {
   readonly badge?: string;
 }
 
+export type CardVariant = "map" | "reading";
+
 export interface CardProps {
   readonly title?: string;
   readonly description?: string;
@@ -24,13 +26,14 @@ export interface CardProps {
   readonly href?: string;
   readonly items?: readonly CardListItem[];
   readonly emptyMessage?: string;
-  readonly variant?: "map";
+  readonly variant?: CardVariant;
+  readonly className?: string;
   readonly element?: HTMLElement;
   readonly content?: ReactNode;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
-const STR_KEYS = ["title", "description", "meta", "badge", "emptyMessage"] as const;
+const STR_KEYS = ["title", "description", "meta", "badge", "emptyMessage", "className"] as const;
 
 function resolvePathHref(raw: Readonly<Record<string, unknown>> | undefined): string | undefined {
   const path = Array.isArray(raw?.path) ? raw.path.filter((p): p is string => typeof p === "string") : [];
@@ -103,11 +106,12 @@ function readRichFields(
   data: Readonly<Record<string, unknown>>,
 ): Omit<CardProps, (typeof STR_KEYS)[number]> {
   const out: Record<string, unknown> = {};
-  const variant = pickVal(props, data, "variant");
+  const rawVariant = pickVal(props, data, "variant");
+  const variant: CardVariant | undefined = rawVariant === "map" || rawVariant === "reading" ? rawVariant : undefined;
   assignOpt(out, "href", resolvePathHref(props) ?? resolvePathHref(data));
   assignOpt(out, "badges", parseList(pickVal(props, data, "badges"), parseBadge));
   assignOpt(out, "items", parseList(pickVal(props, data, "items"), parseItem));
-  assignOpt(out, "variant", variant === "map" ? "map" : undefined);
+  assignOpt(out, "variant", variant);
   assignOpt(out, "element", isDomElement(props.element) ? props.element : undefined);
   assignOpt(out, "content", props.content as ReactNode | undefined);
   return out;

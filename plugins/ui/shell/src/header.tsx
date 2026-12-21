@@ -1,8 +1,8 @@
-import { t } from "./messages.ts";
 import type { ReactElement } from "react";
 import type { UiButtonProps, UiComponentContext, UiIconProps, UiSpaceSwitcherProps } from "@madarch/contract-ui";
 import { SearchBox, ToolbarActions } from "./header-controls.tsx";
 import type { ResolvedShellLabels } from "./labels.ts";
+import { t } from "./messages.ts";
 
 interface ShellHeaderProps {
   readonly context: UiComponentContext;
@@ -14,6 +14,45 @@ interface ShellHeaderProps {
   readonly onToggleCollapse: () => void;
   readonly mobileOpen: boolean;
   readonly onOpenMobile: () => void;
+  readonly buildSha?: string;
+}
+
+const BUILD_SHA_RE = /^[0-9a-f]{7,40}$/i;
+
+function shortBuildSha(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  return trimmed && BUILD_SHA_RE.test(trimmed) ? trimmed.slice(0, 7).toLowerCase() : undefined;
+}
+
+function BrandMark({ buildSha }: { readonly buildSha?: string }): ReactElement {
+  const version = t("version");
+  const sha = shortBuildSha(buildSha);
+  const desktopVersion = sha ? `${version} · ${sha}` : version;
+  return (
+    <a
+      className="shell-brand flex flex-col justify-center leading-none"
+      aria-label={t("brand")}
+      href="#"
+      data-testid="nav-brand"
+    >
+      <strong className="leading-[1.1]">{t("brand")}</strong>
+      <span aria-hidden="true" className="leading-[1.1]">
+        {t("brand-mark")}
+      </span>
+      <small
+        className="mt-0.5 hidden font-mono text-[10px] font-normal leading-none tracking-normal text-muted tabular-nums min-[700px]:block"
+        data-testid="nav-brand-version-desktop"
+      >
+        {desktopVersion}
+      </small>
+      <small
+        className="mt-0.5 block font-mono text-[10px] font-normal leading-none tracking-normal text-muted tabular-nums min-[700px]:hidden"
+        data-testid="nav-brand-version-mobile"
+      >
+        {version}
+      </small>
+    </a>
+  );
 }
 
 function NavToggles({
@@ -61,10 +100,7 @@ function ToolbarStart(props: ShellHeaderProps): ReactElement {
   const SpaceSwitcher = props.context.component<UiSpaceSwitcherProps>("ui.space-switcher");
   return (
     <div className="shell-toolbar-start">
-      <a className="shell-brand" aria-label={t("brand")} href="#" data-testid="nav-brand">
-        <strong>{t("brand")}</strong>
-        <span aria-hidden="true">{t("brand-mark")}</span>
-      </a>
+      <BrandMark {...(props.buildSha ? { buildSha: props.buildSha } : {})} />
       <NavToggles {...props} />
       {props.spaces.length > 0 ? (
         <>

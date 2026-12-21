@@ -19,6 +19,7 @@ export interface WebHost {
   readonly prebuilt?: PrebuiltUiAssets;
   readonly collectPrebuilt?: (assets: PrebuiltUiAssets) => void;
   readonly uiWatchIntervalMs?: number;
+  readonly buildSha?: string;
 }
 
 export interface Assets {
@@ -171,6 +172,6 @@ async function workspaceModule(ui: ReturnType<typeof uiAssets>, host: WebHost): 
     const body = `import { boot } from "/web.js";\nboot([], null, ${JSON.stringify(diagnostic)});\n`;
     return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
   }
-  const body = workspaceLoaderScript(items, host.rootComponentId, Boolean(host.localizationEntry));
+  const body = workspaceLoaderScript(items, host.rootComponentId, Boolean(host.localizationEntry), host.buildSha);
   return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
 }

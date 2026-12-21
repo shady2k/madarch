@@ -15,6 +15,7 @@ import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import { createThemeDefault } from "../plugins/ui/theme-default/src/index.ts";
 import CatalogView from "../plugins/view/catalog/src/browser.tsx";
@@ -44,6 +45,7 @@ const WIDGETS = Object.entries({
   "ui.input": InputPlugin,
   "ui.icon": IconPlugin,
   "ui.page-header": PageHeaderPlugin,
+  "ui.sheet": SheetPlugin,
   "ui.skeleton": SkeletonPlugin,
   "view.catalog": CatalogView,
 });
@@ -52,41 +54,40 @@ const REPLIES: Readonly<Record<string, unknown>> = {
   "glossary-term.schema": { fields: ["identifier", "ambiguous", "name"], relations: { out: ["defines"] } },
   "task.schema": { fields: ["title", "status"], relations: { out: ["blocks"] } },
 };
+function translatePlural(lang: "en" | "ru", dict: Readonly<Record<string, string>>, key: string, count: number) {
+  const form = new Intl.PluralRules(lang).select(count);
+  return dict[`${key}_${form}`] ?? dict[`${key}_other`] ?? dict[key] ?? key;
+}
 const makeI18n = (lang: "en" | "ru"): Localization => ({
   language: () => lang,
   languages: () => ["ru", "en"],
   select: () => undefined,
   subscribe: () => () => undefined,
-  translate: (_ns, dicts, key, vals) =>
-    (dicts[lang]?.[key] ?? key).replace(/{{\s*([\w-]+)\s*}}/g, (m, k: string) =>
+  translate: (_ns, dicts, key, vals) => {
+    const dict = dicts[lang] ?? {};
+    const template =
+      vals && typeof vals.count === "number" ? translatePlural(lang, dict, key, vals.count) : (dict[key] ?? key);
+    return template.replace(/{{\s*([\w-]+)\s*}}/g, (m, k: string) =>
       vals && Object.hasOwn(vals, k) ? String(vals[k]) : m,
-    ),
+    );
+  },
 });
-
-function stubDesktopMatchMedia(): () => void {
-  const prev = window.matchMedia;
-  window.matchMedia = (media: string) =>
-    ({
-      matches: media.includes("901px"),
-      media,
-      onchange: null,
-      addListener: () => undefined,
-      removeListener: () => undefined,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-      dispatchEvent: () => false,
-    }) as MediaQueryList;
-  return () => {
-    window.matchMedia = prev;
-  };
+function wrappedInput(p: Parameters<typeof InputPlugin>[0]) {
+  const { onChange, ...rest } = (p.props ?? {}) as Record<string, unknown>;
+  const props = { ...rest, onInput: onChange } as NonNullable<Parameters<typeof InputPlugin>[0]["props"]>;
+  return InputPlugin({ ...p, props });
 }
-
-async function mountDesktopCatalog(lang: "en" | "ru" = "en") {
-  const restore = stubDesktopMatchMedia();
+async function mountCatalog(lang: "en" | "ru" = "en", hash = "#catalog") {
+  location.hash = hash;
   installLocalization(makeI18n(lang));
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
   const slots = loadSlots(
-    WIDGETS.map(([componentId, render], i) => ({ ...react, url: `/c${String(i)}.js`, componentId, render })),
+    WIDGETS.map(([componentId, r], i) => ({
+      ...react,
+      url: `/c${String(i)}.js`,
+      componentId,
+      render: componentId === "ui.input" ? wrappedInput : r,
+    })),
   );
   const ctx = buildRootContext(
     slots,
@@ -105,18 +106,16 @@ async function mountDesktopCatalog(lang: "en" | "ru" = "en") {
   });
   return {
     host,
-    async stop() {
+    stop: async () => {
       await SharedReact.act(() => {
         root.unmount();
       });
       host.remove();
       installLocalization(undefined);
-      restore();
     },
   };
 }
-
-void test("theme compiler emits comma-based catalog grids and action color utilities", async () => {
+void test("theme compiler emits single-column catalog grids without permanent detail split", async () => {
   let themeMod: UiModule | undefined;
   void createThemeDefault().setup({
     provide: (_t: unknown, v: unknown) => {
@@ -124,68 +123,105 @@ void test("theme compiler emits comma-based catalog grids and action color utili
     },
   } as never);
   assert.ok(themeMod);
-  const sources = [
+  const files = [
     "plugins/view/catalog/src/browser.tsx",
     "plugins/view/catalog/src/parts.tsx",
     "plugins/view/catalog/src/list-parts.tsx",
     "plugins/view/catalog/src/entry-row.tsx",
     "plugins/ui/button/src/browser.tsx",
     "plugins/ui/tabs/src/tab-item.tsx",
-  ].map((file) => readFileSync(file, "utf8"));
+  ];
   const provider = createThemeCssProvider(
     () => (themeMod ? [themeMod] : []),
-    () => Promise.resolve(sources),
+    () => Promise.resolve(files.map((file) => readFileSync(file, "utf8"))),
   );
   const css = await (await provider()).text();
-  assert.match(css, /grid-template-columns:\s*minmax\(0,\s*1\.55fr\)\s+minmax\(340px,\s*1fr\)/);
+  assert.doesNotMatch(css, /grid-template-columns:\s*minmax\(0,\s*1\.55fr\)\s+minmax\(340px,\s*1fr\)/);
   assert.match(css, /grid-template-columns:\s*175px\s+minmax\(0,\s*1fr\)/);
   assert.match(css, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/);
   assert.match(css, /\.text-action-ink\s*\{\s*color:\s*var\(--action-ink\)/);
   assert.match(css, /\.bg-action-bg\s*\{\s*background-color:\s*var\(--action-bg\)/);
   assert.match(css, /padding-inline:\s*7px/);
 });
-
-void test("catalog rows keep grid alignment and action links render through ui.button", async () => {
-  const desktop = await mountDesktopCatalog();
-  try {
-    const row = desktop.host.querySelector<HTMLButtonElement>("button[aria-current='true']");
-    assert.ok(row);
-    const tokens = new Set(row.className.split(/\s+/));
-    assert.ok(tokens.has("grid") && tokens.has("text-left"));
-    assert.equal(tokens.has("inline-flex"), false);
-    assert.equal(tokens.has("justify-center"), false);
-    const openLink = desktop.host.querySelector<HTMLAnchorElement>('a.ui-button[href="#glossary"]');
-    assert.ok(openLink);
-    assert.ok(openLink.className.includes("bg-action-bg") && openLink.className.includes("text-action-ink"));
-    assert.ok(openLink.className.includes("focus-visible:ring-2"));
-    const settingsLink = desktop.host.querySelector<HTMLAnchorElement>('a.ui-button[href="#settings"]');
-    assert.ok(settingsLink);
-    assert.ok(settingsLink.className.includes("focus-visible:ring-2"));
-  } finally {
-    await desktop.stop();
+function assertDetailSheet(lang: "en" | "ru", expected: readonly string[]): void {
+  const preview = document.querySelector(".cat-preview");
+  assert.ok(preview);
+  const openLink = preview.querySelector<HTMLAnchorElement>('a.ui-button[href="#glossary"]');
+  assert.ok(openLink?.className.includes("bg-action-bg") && openLink.className.includes("text-action-ink"));
+  for (const label of expected) assert.ok(preview.textContent.includes(label), `${lang}: missing ${label}`);
+  for (const raw of ["identifier", "ambiguous", "defines"]) {
+    assert.equal(preview.textContent.includes(raw), false, `${lang}: raw key leaked: ${raw}`);
   }
+}
+async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string, string], expected: readonly string[]) {
+  sessionStorage.clear();
+  const view = await mountCatalog(lang);
+  try {
+    assert.equal(document.querySelector(".cat-preview"), null);
+    const areaBtn = view.host.querySelector<HTMLButtonElement>('[data-testid="catalog-area-requirements"] button');
+    assert.ok(areaBtn);
+    assert.ok(areaBtn.textContent.includes(texts[0]));
+    await SharedReact.act(() => {
+      areaBtn.click();
+    });
+    const row = view.host.querySelector('[data-testid="catalog-row-glossary-term"]');
+    assert.ok(row?.querySelector('a.ui-button[href="#glossary"]')?.textContent.includes(texts[1]));
+    const inspectBtn = [...(row?.querySelectorAll("button") ?? [])].find((b) => b.textContent === texts[2]);
+    assert.ok(inspectBtn);
+    await SharedReact.act(() => {
+      inspectBtn.click();
+    });
+    assertDetailSheet(lang, expected);
+  } finally {
+    await view.stop();
+    sessionStorage.clear();
+    location.hash = "";
+  }
+}
+void test("catalog shows separate counts, direct link, About type sheet, and localized labels", async () => {
+  await verifyLocale(
+    "en",
+    ["1 type · 5 records", "Open 5 records", "About type"],
+    ["Identifier", "Do not confuse with", "Defines"],
+  );
+  await verifyLocale(
+    "ru",
+    ["1 тип · 5 записей", "Открыть 5 записей", "О типе"],
+    ["Идентификатор", "Не путать с", "Определяет"],
+  );
 });
-
-void test("catalog area rows align label left/count right and localize field and relation keys", async () => {
-  for (const [lang, expected] of [
-    ["en", ["Key", "Do not confuse with", "Defines"]],
-    ["ru", ["Ключ", "Не путать с", "Определяет"]],
-  ] as const) {
-    const desktop = await mountDesktopCatalog(lang);
-    try {
-      const areaBtn = desktop.host.querySelector<HTMLButtonElement>("ul button[aria-pressed='true']");
-      assert.ok(areaBtn);
-      const areaTokens = new Set(areaBtn.className.split(/\s+/));
-      assert.ok(areaTokens.has("grid") && areaTokens.has("grid-cols-[minmax(0,1fr)_auto]"));
-      assert.equal(areaTokens.has("inline-flex"), false);
-      assert.equal(areaTokens.has("justify-center"), false);
-      const preview = desktop.host.querySelector(".cat-preview")?.textContent ?? "";
-      for (const label of expected) assert.ok(preview.includes(label), `${lang}: missing ${label}`);
-      for (const raw of ["identifier", "ambiguous", "defines"]) {
-        assert.equal(preview.includes(raw), false, `${lang}: raw key leaked: ${raw}`);
-      }
-    } finally {
-      await desktop.stop();
-    }
+void test("catalog area rows align label left/count right and persist search and filter on return", async () => {
+  sessionStorage.clear();
+  const first = await mountCatalog("ru", "#catalog");
+  try {
+    const areaBtn = [...first.host.querySelectorAll<HTMLButtonElement>("ul button[aria-pressed]")].find((b) =>
+      b.textContent.startsWith("Задачи"),
+    );
+    assert.ok(areaBtn);
+    const tokens = new Set(areaBtn.className.split(/\s+/));
+    assert.ok(tokens.has("grid") && tokens.has("grid-cols-[minmax(0,1fr)_auto]"));
+    assert.equal(tokens.has("inline-flex"), false);
+    await SharedReact.act(() => {
+      areaBtn.click();
+    });
+    const input = first.host.querySelector<HTMLInputElement>('input[type="search"]');
+    assert.ok(input);
+    await SharedReact.act(() => {
+      input.value = "статус";
+      input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+  } finally {
+    await first.stop();
+  }
+  const returned = await mountCatalog("ru", "#catalog");
+  try {
+    assert.equal(returned.host.querySelector<HTMLInputElement>('input[type="search"]')?.value, "статус");
+    const active = returned.host.querySelector<HTMLButtonElement>('ul button[aria-pressed="true"]');
+    assert.ok(active?.textContent.startsWith("Задачи"));
+    assert.ok(returned.host.querySelector('[data-testid="catalog-row-task"]'));
+  } finally {
+    await returned.stop();
+    sessionStorage.clear();
+    location.hash = "";
   }
 });

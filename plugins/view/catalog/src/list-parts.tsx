@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import type { UiButtonProps, UiComponentContext, UiInputProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import type { CatalogArea, CatalogEntry } from "./model.ts";
+import { formatAreaCounts, type CatalogArea, type CatalogEntry } from "./model.ts";
 import { AreaChevron, EntryRow } from "./entry-row.tsx";
 import type { CatalogState } from "./state.ts";
 
@@ -27,13 +27,11 @@ function sectionGroups(items: readonly CatalogEntry[]): readonly (readonly [stri
 export function SectionEntries({
   context,
   items,
-  selectedOp,
-  onSelect,
+  onInspect,
 }: {
   readonly context: UiComponentContext;
   readonly items: readonly CatalogEntry[];
-  readonly selectedOp: string;
-  readonly onSelect: (entry: CatalogEntry) => void;
+  readonly onInspect: (entry: CatalogEntry, trigger: HTMLElement | null) => void;
 }): ReactElement {
   return (
     <>
@@ -47,9 +45,8 @@ export function SectionEntries({
               key={entry.listOp}
               context={context}
               entry={entry}
-              selected={entry.listOp === selectedOp}
-              onSelect={() => {
-                onSelect(entry);
+              onInspect={(trigger) => {
+                onInspect(entry, trigger);
               }}
             />
           ))}
@@ -68,29 +65,29 @@ export function AreaDisclosure({
   context,
   area,
   open,
-  selectedOp,
   onToggle,
-  onSelect,
+  onInspect,
 }: {
   readonly context: UiComponentContext;
   readonly area: CatalogArea;
   readonly open: boolean;
-  readonly selectedOp: string;
   readonly onToggle: () => void;
-  readonly onSelect: (entry: CatalogEntry) => void;
+  readonly onInspect: (entry: CatalogEntry, trigger: HTMLElement | null) => void;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <div className="border-b border-line">
+    <div className="border-b border-line" data-testid={`catalog-area-${area.id}`}>
       <Button variant="ghost" size="content" aria-expanded={open} onClick={onToggle} className={AREA_BTN}>
         <AreaChevron context={context} open={open} />
         <span className="text-[var(--fs-body)] font-medium text-ink">{area.label}</span>
-        <span className="tabular-nums text-[var(--fs-small)] text-secondary">{String(area.items.length)}</span>
+        <span className="shrink-0 whitespace-nowrap tabular-nums text-[var(--fs-small)] text-secondary">
+          {formatAreaCounts(area.items)}
+        </span>
         {!open ? <span className={HINT_CLS}>{areaHint(area.items)}</span> : null}
       </Button>
       {open ? (
         <div className="pb-3.5 pl-3 min-[1180px]:pl-5">
-          <SectionEntries context={context} items={area.items} selectedOp={selectedOp} onSelect={onSelect} />
+          <SectionEntries context={context} items={area.items} onInspect={onInspect} />
         </div>
       ) : null}
     </div>
@@ -120,16 +117,13 @@ function AreaToggleButton(p: { readonly context: UiComponentContext; readonly st
 export function CatalogToolbar({
   context,
   state,
-  total,
 }: {
   readonly context: UiComponentContext;
   readonly state: CatalogState;
-  readonly total: number;
 }): ReactElement {
   const Input = context.component<UiInputProps>("ui.input");
   const searchChange = (event: { target: { value: string } }) => {
     state.setQuery(event.target.value);
-    state.setDetailOpen(false);
   };
   return (
     <div className={BAR_CLS}>
@@ -142,8 +136,11 @@ export function CatalogToolbar({
         onChange={searchChange}
       />
       <AreaToggleButton context={context} state={state} />
-      <span className="justify-self-end whitespace-nowrap tabular-nums text-[var(--fs-small)] text-secondary">
-        {t("count-summary", { shown: state.visible.length, total })}
+      <span
+        className="justify-self-end whitespace-nowrap tabular-nums text-[var(--fs-small)] text-secondary"
+        data-testid="catalog-summary"
+      >
+        {formatAreaCounts(state.visible)}
       </span>
     </div>
   );

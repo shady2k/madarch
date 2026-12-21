@@ -1,5 +1,8 @@
 import { t } from "./messages.ts";
 
+export { FIELD_LABELS } from "./field-labels.ts";
+export { RELATION_LABELS } from "./relation-labels.ts";
+
 type AreaMeta = readonly [areaId: string, sectionKey: () => string, descKey: () => string];
 
 export const AREA_LABELS = new Map<string, () => string>([
@@ -58,10 +61,3 @@ export const FIELD_KINDS = new Map<string, () => string>([
 ]);
 
 export const AREA_ORDER = [...AREA_LABELS.keys()];
-
-export const FIELD_LABELS = new Map<string, () => string>([
-  ["identifier", () => t("field-identifier")],
-  ["ambiguous", () => t("field-ambiguous")],
-]);
-
-export const RELATION_LABELS = new Map<string, () => string>([["defines", () => t("rel-defines")]]);

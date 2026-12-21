@@ -1,8 +1,8 @@
 import type { ReactElement } from "react";
-import { hashHref, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiSheetProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { FIELD_LABELS, RELATION_LABELS } from "./metadata.ts";
-import type { CatalogArea, CatalogEntry } from "./model.ts";
+import { entryHref, openEntryLabel, type CatalogArea, type CatalogEntry } from "./model.ts";
 
 function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): ReactElement {
   if (!fields.length) return <p className="m-0 text-[var(--fs-small)] text-muted">{t("no-fields")}</p>;
@@ -36,37 +36,47 @@ function RelationsBadges({ context, relations }: RelationsProps): ReactElement {
   );
 }
 
-type DetailProps = { readonly context: UiComponentContext; readonly entry: CatalogEntry; readonly onBack: () => void };
-export function CatalogDetail({ context, entry, onBack }: DetailProps): ReactElement {
+const DETAIL_H3 = "mt-5 text-[var(--fs-h2)] font-semibold text-ink [font-family:var(--font-serif)]";
+function DetailBody({ context, entry }: { readonly context: UiComponentContext; readonly entry: CatalogEntry }) {
   const Button = context.component<UiButtonProps>("ui.button");
-  const isGlossary = entry.prefix === "glossary-term";
-  const href = isGlossary ? hashHref("glossary") : hashHref("collection", entry.listOp);
   return (
-    <section className="cat-preview min-w-0 min-[901px]:sticky min-[901px]:top-3 min-[901px]:border-l min-[901px]:border-line min-[901px]:pl-[22px]">
-      <div className="mb-3 min-[901px]:hidden">
-        <Button variant="ghost" size="sm" onClick={onBack}>
-          {t("back")}
+    <section className="cat-preview min-w-0">
+      <p className="m-0 text-[var(--fs-body)] text-secondary">{entry.about}</p>
+      <div className="mt-3">
+        <Button href={entryHref(entry)} className="shrink-0">
+          {openEntryLabel(entry)}
         </Button>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <h2 className="m-0 text-[21px] font-semibold leading-[1.25] text-ink [font-family:var(--font-serif)]">
-          {entry.label}
-        </h2>
-        <Button href={href} className="shrink-0">
-          {isGlossary ? t("open-glossary") : t("open-records")}
-        </Button>
-      </div>
-      <p className="mb-0 mt-2.5 text-[var(--fs-body)] text-secondary">{entry.about}</p>
-      <h3 className="mb-1.5 mt-5 text-[var(--fs-h2)] font-semibold text-ink [font-family:var(--font-serif)]">
-        {t("fields")}
-      </h3>
+      <h3 className={`mb-1.5 ${DETAIL_H3}`}>{t("fields")}</h3>
       <FieldsList fields={entry.fields} />
-      <h3 className="mb-2 mt-5 text-[var(--fs-h2)] font-semibold text-ink [font-family:var(--font-serif)]">
-        {t("relations")}
-      </h3>
+      <h3 className={`mb-2 ${DETAIL_H3}`}>{t("relations")}</h3>
       <RelationsBadges context={context} relations={entry.relations} />
     </section>
   );
+}
+
+type DetailProps = {
+  readonly context: UiComponentContext;
+  readonly entry: CatalogEntry | undefined;
+  readonly onClose: () => void;
+  readonly onCloseAutoFocus: (event: Event) => void;
+};
+export function CatalogDetailSheet({ context, entry, onClose, onCloseAutoFocus }: DetailProps): ReactElement {
+  const Sheet = context.component<UiSheetProps>("ui.sheet");
+  const handleChange = (open: boolean) => {
+    if (!open) onClose();
+  };
+  const props = {
+    open: Boolean(entry),
+    side: "right" as const,
+    variant: "detail" as const,
+    title: entry?.label ?? t("title"),
+    closeLabel: t("close"),
+    showCloseLabel: true,
+    onCloseAutoFocus,
+    onOpenChange: handleChange,
+  };
+  return <Sheet {...props}>{entry ? <DetailBody context={context} entry={entry} /> : null}</Sheet>;
 }
 
 const AREA_BASE = "grid min-h-[35px] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-1.5 text-left";

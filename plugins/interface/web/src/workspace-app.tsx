@@ -142,9 +142,11 @@ function useLocalizedOperations(reloadTick: number, language: string) {
 export function WorkspaceApp({
   slots,
   rootComponentId,
+  buildSha,
 }: {
   readonly slots: Slots;
   readonly rootComponentId: string;
+  readonly buildSha?: string;
 }): ReactElement {
   const language = useWorkspaceLanguage();
   const currentRoute = useHashRoute();
@@ -165,7 +167,7 @@ export function WorkspaceApp({
   const Root = slots.component<UiShellProps>(rootComponentId);
   return (
     <UiRuntimeContext.Provider value={rootCtx}>
-      <Root route={currentRoute} {...(activePage ? { activePage } : {})}>
+      <Root route={currentRoute} {...(activePage ? { activePage } : {})} {...(buildSha ? { buildSha } : {})}>
         {renderPageContent(pageState, currentRoute)}
       </Root>
     </UiRuntimeContext.Provider>

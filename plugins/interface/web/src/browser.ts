@@ -20,6 +20,7 @@ export function boot(
   contributions: readonly BrowserContribution[],
   rootComponentId?: string | null,
   diagnostic?: string,
+  buildSha?: string,
 ): BootHandle | undefined {
   const app = mount("#app");
   if (diagnostic) {
@@ -37,7 +38,7 @@ export function boot(
       renderUnavailable(app, `Root component unavailable or unsupported: ${rootComponentId}`);
       return undefined;
     }
-    mountWorkspaceRoot(app, createElement(WorkspaceApp, { slots, rootComponentId }));
+    mountWorkspaceRoot(app, createElement(WorkspaceApp, { slots, rootComponentId, ...(buildSha ? { buildSha } : {}) }));
     return {
       applyUpdate(changed) {
         try {

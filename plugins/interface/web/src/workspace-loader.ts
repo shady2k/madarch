@@ -151,11 +151,19 @@ const HOT_RELOAD_LINES = [
   `const attachLiveReload = (handle, loaded) => { if (!handle || typeof handle.applyUpdate !== "function" || typeof EventSource !== "function") return; const applied = new Map(loaded.map((it) => [itemKey(it), it.url])); const pending = new Map(loaded.map((it) => [itemKey(it), { seq: 0, url: it.url }])); let seq = 0; const onEvent = (ev) => { let data; try { data = JSON.parse(ev.data); } catch (err) { console.error("[madarch:hot-reload] Bad event:", err); return; } if (data && typeof data.themeUrl === "string") swapCss(data.themeUrl); const batch = []; for (const it of Array.isArray(data?.changed) ? data.changed : []) { const k = itemKey(it); if (pending.get(k)?.url === it.url) continue; const id = ++seq; pending.set(k, { seq: id, url: it.url }); batch.push({ it, k, id }); } if (!batch.length) return; Promise.all(batch.map(({ it, k, id }) => loadItem(it).then((r) => ({ ...r, k, id })))).then((res) => { const ok = []; for (const r of res) { if (pending.get(r.k)?.seq !== r.id) continue; if (r.ok) { applied.set(r.k, r.item.url); ok.push(r.item); } else { pending.set(r.k, { seq: r.id, url: applied.get(r.k) }); console.error("[madarch:hot-reload] Module reload failed, keeping previous:", r.item.url, r.err); } } if (ok.length) handle.applyUpdate(ok); }); }; const es = new EventSource("/api/ui/events"); es.addEventListener("ready", onEvent); es.addEventListener("ui-update", onEvent); };`,
 ];
 
+function bootBuildShaArg(raw: string | undefined): string {
+  const trimmed = raw?.trim();
+  const sha = trimmed && /^[0-9a-f]{7,40}$/i.test(trimmed) ? trimmed.slice(0, 7).toLowerCase() : undefined;
+  return sha ? `, undefined, ${JSON.stringify(sha)}` : "";
+}
+
 export function workspaceLoaderScript(
   items: readonly unknown[],
   rootComponentId?: string,
   localization = false,
+  buildSha?: string,
 ): string {
+  const bootExtra = bootBuildShaArg(buildSha);
   return [
     `import { boot } from "/web.js";`,
     localization ? `import { bootLocalization } from "/localization.js";` : "",
@@ -167,6 +175,6 @@ export function workspaceLoaderScript(
     `const badExport = (it, mod) => it.slot === "component" ? typeof mod.default !== "function" : mod.default !== undefined && typeof mod.default !== "function";`,
     `const loadItem = (item) => item.slot === "renderer" ? Promise.resolve({ ok: true, item: { ...item, load: lazyLoader(item.url) } }) : import(item.url).then((mod) => badExport(item, mod) ? { ok: false, item, err: new Error("Invalid UI module export") } : { ok: true, item: { ...item, render: mod.default } }, (err) => ({ ok: false, item, err }));`,
     ...HOT_RELOAD_LINES,
-    `Promise.all(items.map(loadItem)).then((res) => { const rootFail = res.find((r) => !r.ok && rootId && r.item.slot === "component" && r.item.componentId === rootId); if (rootFail) { boot([], rootId, rootFail.err instanceof Error ? rootFail.err.message : "Root UI module failed to load"); return; } const loaded = res.filter((r) => r.ok).map((r) => r.item); attachLiveReload(boot(loaded, rootId), loaded); }, (err) => { boot([], rootId, err instanceof Error ? err.message : "Workspace load failed"); });`,
+    `Promise.all(items.map(loadItem)).then((res) => { const rootFail = res.find((r) => !r.ok && rootId && r.item.slot === "component" && r.item.componentId === rootId); if (rootFail) { boot([], rootId, rootFail.err instanceof Error ? rootFail.err.message : "Root UI module failed to load"); return; } const loaded = res.filter((r) => r.ok).map((r) => r.item); attachLiveReload(boot(loaded, rootId${bootExtra}), loaded); }, (err) => { boot([], rootId, err instanceof Error ? err.message : "Workspace load failed"); });`,
   ].join("\n");
 }

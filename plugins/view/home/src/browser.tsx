@@ -1,26 +1,48 @@
 import { useEffect, useState } from "react";
-import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import { hashHref, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { has, loadHome, workItems, type CardData, type HomeData } from "./data.ts";
 import { t } from "./messages.ts";
 
 type Props = { readonly context: UiComponentContext; readonly data: HomeData };
 
+function readingGroup(
+  context: UiComponentContext,
+  title: string,
+  items: readonly { readonly label: string; readonly href: string; readonly description?: string }[],
+  opts?: { readonly key?: string; readonly href?: string; readonly emptyMessage?: string },
+) {
+  const Card = context.component("ui.card");
+  return (
+    <Card
+      {...(opts?.key ? { key: opts.key } : {})}
+      variant="reading"
+      className="home-reading-group"
+      title={title}
+      {...(opts?.href ? { href: opts.href } : {})}
+      items={items}
+      {...(opts?.emptyMessage ? { emptyMessage: opts.emptyMessage } : {})}
+    />
+  );
+}
+
+function mapGroup(context: UiComponentContext, c: CardData | undefined) {
+  if (!c || !has(context, c.name)) return null;
+  return readingGroup(context, c.title, c.items.slice(0, 5), {
+    key: c.name,
+    href: hashHref("collection", c.name),
+    emptyMessage: c.emptyMessage,
+  });
+}
+
 function ProjectMap({ context, data }: Props) {
-  const [Card, Evidence, Link] = [
-    context.component("ui.card"),
-    context.component("ui.evidence-panel"),
-    context.component("ui.statement-link"),
-  ];
+  const Evidence = context.component("ui.evidence-panel");
+  const Link = context.component("ui.statement-link");
   const ev = {
     page: "home",
     Link,
     sections: { architecture: t("architecture"), kernel: t("architecture"), storage: t("storage") },
   };
-  const mapCard = (c: CardData | undefined) => {
-    if (!c || !has(context, c.name)) return null;
-    const { name, items, ...rest } = c;
-    return <Card key={name} variant="map" path={["collection", name]} items={items.slice(0, 5)} {...rest} />;
-  };
+  const group = (c: CardData | undefined) => mapGroup(context, c);
   const work = workItems(context, data);
   return (
     <div className="flex flex-col gap-[28px]">
@@ -30,16 +52,16 @@ function ProjectMap({ context, data }: Props) {
           {data.stmts.body.length > 0 && (
             <Evidence {...ev} sectionMode="body" rows={data.stmts.body} indexStart={data.stmts.lead.length} />
           )}
-          {data.arch.map(mapCard)}
-          {mapCard(data.domains)}
+          {data.arch.map(group)}
+          {group(data.domains)}
         </div>
         <div className="flex min-w-0 flex-col gap-[28px]">
-          {mapCard(data.decisions)}
-          {mapCard(data.questions)}
-          {work.length > 0 && <Card variant="map" title={t("work")} items={work} />}
+          {group(data.decisions)}
+          {group(data.questions)}
+          {work.length > 0 && readingGroup(context, t("work"), work)}
         </div>
       </div>
-      {mapCard(data.files)}
+      {group(data.files)}
     </div>
   );
 }
@@ -96,15 +118,14 @@ function HomePage({ context, data }: Props) {
 }
 
 function Activity({ context, data, changes }: Props & { readonly changes: boolean }) {
-  const Card = context.component("ui.card");
-  if (!changes) return <Card variant="map" title={t("work")} items={workItems(context, data)} />;
+  if (!changes) return readingGroup(context, t("work"), workItems(context, data));
   const all = [...data.arch, data.domains, data.decisions, data.questions].flatMap((c) => c.items);
   const items = [...all, ...data.milestone].filter((i) => i.date).sort((a, b) => b.date.localeCompare(a.date));
   if (has(context, "events.list") && (data.hasEvents || !items.length)) {
     const Events = context.component<{ readonly embedded?: boolean; readonly limit?: number }>("view.events");
     return <Events embedded limit={20} />;
   }
-  return <Card title={t("changes")} items={items} />;
+  return readingGroup(context, t("changes"), items, { emptyMessage: t("empty-section") });
 }
 
 export default function HomeView({ context }: UiReactComponentProps) {
