@@ -18,10 +18,9 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const h = SharedReact.createElement;
-export const act = (run: () => void) =>
+export const act = (run: () => void | Promise<void>) =>
   SharedReact.act(async () => {
-    run();
-    await Promise.resolve();
+    await run();
   });
 const schema = { fields: ["title"], key: ["title"], relations: { out: ["blocks"] } };
 const parsed = parseEditSchema(schema);
@@ -57,20 +56,20 @@ const forms = {
       schema: parsed,
       onSaved: onSuccess,
     }),
-  "relation.link": (context: UiComponentContext, onSuccess: () => void) =>
-    h(AddRelationForm, { ...common, context, entityId: "source", schema: parsed, onLinked: onSuccess }),
-  "relation.unlink": (context: UiComponentContext, onSuccess: () => void) =>
+  "relation.link": (context: UiComponentContext, onSuccess: () => void, relation: typeof edge) =>
+    h(AddRelationForm, { ...common, context, entityId: relation.fromId, schema: parsed, onLinked: onSuccess }),
+  "relation.unlink": (context: UiComponentContext, onSuccess: () => void, relation: typeof edge) =>
     h(RelationsEditor, {
       ...common,
       context,
-      entityId: "source",
+      entityId: relation.fromId,
       schema: null,
-      outgoing: [edge],
+      outgoing: [relation],
       onChanged: onSuccess,
     }),
 };
 
-function mount(action: Action, transport: UiComponentContext["invoke"], onSuccess: () => void) {
+function mount(action: Action, transport: UiComponentContext["invoke"], onSuccess: () => void, relation: typeof edge) {
   const context: UiComponentContext = {
     instanceId: "http-test",
     componentId: "http-test",
@@ -84,7 +83,9 @@ function mount(action: Action, transport: UiComponentContext["invoke"], onSucces
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
   };
-  return document.body.appendChild(mountReactComponent(({ context: ctx }) => forms[action](ctx, onSuccess), context));
+  return document.body.appendChild(
+    mountReactComponent(({ context: ctx }) => forms[action](ctx, onSuccess, relation), context),
+  );
 }
 
 export function fill(host: HTMLElement, selector: string, value: string) {
@@ -105,10 +106,11 @@ export async function withAction(
   transport: UiComponentContext["invoke"],
   check: (host: HTMLElement) => Promise<void>,
   onSuccess = () => {},
+  relation = edge,
 ) {
   const parent = document.body;
   await act(() => {
-    mount(action, transport, onSuccess);
+    mount(action, transport, onSuccess, relation);
   });
   const host = parent.lastElementChild;
   assert.ok(host instanceof HTMLElement);

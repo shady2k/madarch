@@ -131,7 +131,7 @@ function AddRelationFormInner(props: AddRelProps): ReactElement {
             onTarget={state.setTargetId}
           />
         </fieldset>
-        <Button type="submit" variant="default" size="default" disabled={state.saving} disabledReason={t("linking")}>
+        <Button type="submit" variant="default" size="default" disabled={state.saving} disabledReason={t("saving")}>
           {relationActionLabel(state)}
         </Button>
       </Form>

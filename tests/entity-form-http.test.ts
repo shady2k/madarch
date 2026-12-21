@@ -155,7 +155,7 @@ for (const action of ["relation.link", "relation.unlink"] as const) {
       return;
     }
     await clickAction(host, "Check current state");
-    assert.deepEqual(reads, [{ entityId: edge.fromId, direction: "out", relationType: edge.relationType }]);
+    assert.deepEqual(reads, [{ id: edge.fromId }]);
     assert.equal(writes.length, 1);
   }
   for (const initial of [null, "unknown", "rolled_back", 422, 503, "timeout"] as const) {
@@ -167,9 +167,9 @@ for (const action of ["relation.link", "relation.unlink"] as const) {
       t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
         assert.ok(typeof init.body === "string");
         const payload: unknown = JSON.parse(init.body);
-        if (url.endsWith("entry.relation.list")) {
+        if (url.endsWith("entry.get")) {
           reads.push(payload);
-          return Promise.resolve(Response.json({ value: { items: linking ? [edge] : [] } }));
+          return Promise.resolve(Response.json({ value: { outgoing: linking ? [edge] : [], incoming: [] } }));
         }
         assert.ok(url.endsWith(`entry.${action}`));
         writes.push(payload);

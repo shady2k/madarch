@@ -24,16 +24,18 @@ interface RelationWriteOptions {
 }
 
 async function relationExists({ context, prefix, entityId }: RelationWriteOptions, relation: Relation) {
-  const direction = relation.fromId === entityId ? "out" : "in";
+  const detail = context.operations.find(({ name }) => name === `${prefix}.list`)?.collection?.detail;
   const result = record(
     await context.invoke(
-      `${prefix}.relation.list`,
-      { entityId, direction, relationType: relation.relationType },
+      detail?.operation ?? `${prefix}.get`,
+      { [detail?.inputField ?? "id"]: entityId },
       context.signal,
     ),
   );
-  if (!Array.isArray(result?.items)) throw new Error("Missing relation list");
-  const rows: readonly unknown[] = result.items;
+  const outgoing = result?.[detail?.outgoingField ?? "outgoing"];
+  const incoming = result?.[detail?.incomingField ?? "incoming"];
+  if (!Array.isArray(outgoing) || !Array.isArray(incoming)) throw new Error("Missing relation fields");
+  const rows: readonly unknown[] = relation.fromId === entityId ? outgoing : incoming;
   return rows.map(readRelation).some((edge) => sameRelation(edge, relation));
 }
 
