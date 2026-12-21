@@ -18,35 +18,31 @@ async function entries(context: UiComponentContext, name: string, input: object 
     return [{ label, date, meta, href: hashHref("collection", name, row.id) }];
   });
 }
+const titleOf = (raw: Readonly<Record<string, unknown>> | undefined) => {
+  const preset = record(raw?.preset);
+  const title = record(raw?.state)?.title ?? preset?.title;
+  return translateDefault(preset?.presentation, "title", typeof title === "string" ? title : t("project-map"));
+};
 async function load(context: UiComponentContext) {
-  const [raw, milestones, decisions, questions, scenarios] = await Promise.all([
+  const [raw, milestones, decisions, questions, scenarios, ev] = await Promise.all([
     read(context, "template.state", {}),
     entries(context, "milestone.list", { where: { status: "active" }, limit: 1 }),
     entries(context, "adr.list"),
     entries(context, "open-question.list", { where: { status: "open" } }),
     entries(context, "use-case.list"),
+    read(context, "events.list", { limit: 1 }),
   ]);
-  const { preset, state } = raw ?? {};
-  const title = record(state)?.title ?? record(preset)?.title;
-  const label = typeof title === "string" ? title : t("project-map");
-  const heading = translateDefault(record(preset)?.presentation, "title", label);
   if (!milestones.length) milestones.push(...(await entries(context, "milestone.list", { limit: 1 })));
-  return { title: heading, milestones, decisions, questions, scenarios };
+  const hasEvents = Array.isArray(ev?.items) && ev.items.length > 0;
+  return { title: titleOf(raw), milestones, decisions, questions, scenarios, hasEvents };
 }
 type Props = { context: UiComponentContext; data: Awaited<ReturnType<typeof load>> };
 function ProjectMap({ context, data, hidden }: Props & { hidden: boolean }) {
   const Evidence = context.component("ui.evidence-panel");
   const Card = context.component("ui.card");
-  const sections = {
-    overview: t("overview"),
-    storage: t("storage"),
-    architecture: t("architecture"),
-    kernel: t("architecture"),
-    domains: t("domains"),
-    decisions: t("decisions"),
-    questions: t("questions"),
-    work: t("work"),
-  };
+  const [a, d, q, w] = [t("architecture"), t("decisions"), t("questions"), t("work")];
+  const s1 = { overview: t("overview"), storage: t("storage"), architecture: a, kernel: a };
+  const sections = { ...s1, domains: t("domains"), decisions: d, questions: q, work: w };
   return (
     <div hidden={hidden}>
       <Evidence
@@ -90,8 +86,12 @@ function Activity({ context, data, changes }: Props & { changes: boolean }) {
   const Card = context.component("ui.card");
   if (changes) {
     const items = [...data.decisions, ...data.questions, ...data.milestones]
-      .sort((a, b) => b.date.localeCompare(a.date))
-      .filter(({ date }) => date);
+      .filter(({ date }) => date)
+      .sort((a, b) => b.date.localeCompare(a.date));
+    if (has(context, "events.list") && (data.hasEvents || !items.length)) {
+      const Events = context.component<{ readonly embedded?: boolean; readonly limit?: number }>("view.events");
+      return <Events embedded limit={20} />;
+    }
     return <Card title={t("changes")} items={items} />;
   }
   const list = hashHref("collection", "task.list");

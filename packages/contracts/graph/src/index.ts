@@ -40,6 +40,33 @@ export interface Page {
   readonly items: readonly unknown[];
   readonly cursor?: string;
 }
+interface GraphEventQuery {
+  readonly topic?: string | undefined;
+  readonly entityType?: string | undefined;
+  readonly entityId?: string | undefined;
+  readonly search?: string | undefined;
+  readonly since?: string | undefined;
+  readonly cursor?: string | undefined;
+  readonly limit?: number | undefined;
+}
+interface GraphEventEntry {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly topic: string;
+  readonly entityType?: string;
+  readonly entityId?: string;
+  readonly actor?: string;
+  readonly summary?: string;
+  readonly payload: unknown;
+  readonly occurredAt: string;
+}
+interface GraphEventRecord extends GraphEventEntry {
+  readonly seq: number;
+}
+interface GraphEventPage {
+  readonly items: readonly GraphEventRecord[];
+  readonly cursor?: string;
+}
 /** Machine-readable result of Graph.apply: rolled_back before COMMIT, committed after confirmation,
  * or unknown when confirmation is lost (must not be treated as rollback or blindly retried). */
 export interface ApplyOutcome {
@@ -52,7 +79,7 @@ export interface GraphTransaction {
   getByIds(ids: readonly string[]): Promise<readonly Justification[]>;
   upsert(items: readonly Justification[]): Promise<void>;
   receipt(requestId: string): Promise<string | undefined>;
-  record(requestId: string, payload: string): Promise<void>;
+  record(requestId: string, payload: string, events?: readonly GraphEventEntry[]): Promise<void>;
 }
 /** Implementations serialize per graph and commit changed justifications and one receipt atomically.
  * Cancellation before commit rolls back; loss of commit confirmation returns unknown.
@@ -75,6 +102,7 @@ export interface GraphStorage {
   ): Promise<readonly Justification[]>;
   readEdges?(scope: Scope, endpointId: string, signal: AbortSignal): Promise<readonly Justification[]>;
   getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;
+  listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
 }
 export interface Graph {
   /** Before COMMIT is passed to the driver, cancellation rolls back and returns { outcome: "rolled_back" }.
@@ -100,6 +128,7 @@ export interface Graph {
     at: number,
     signal: AbortSignal,
   ): Promise<ReadonlyMap<string, number> | undefined>;
+  listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
 }
 export const graphStorage: ServiceToken<GraphStorage> = { name: "graph.storage", version: "1.0.0" };
 export const graph: ServiceToken<Graph> = { name: "graph", version: "1.0.0" };

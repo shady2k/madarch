@@ -52,27 +52,24 @@ function paginate(cs: Map<string, CursorEntry>, sc: Scope, q: Query, rows: reado
   return { items, cursor };
 }
 const matchAll = (f: Fact, q: Query) => mNode(f, q.nodeType) && mEdge(f, q.edgeEndpointId) && mFields(f, q.nodeFields);
+function runScoped<T>(sc: Scope, sig: AbortSignal, fn: () => Promise<T>): Promise<T> {
+  checkScope(sc);
+  sig.throwIfAborted();
+  return fn().then((out) => (sig.throwIfAborted(), out));
+}
 function createBackend(st: GraphStorage): Graph {
   const cs = new Map<string, CursorEntry>();
   return {
     async read(sc, q, sig) {
-      sig.throwIfAborted();
-      checkScope(sc);
       checkQuery(q);
-      const items = await readRows(st, sc, q, sig);
-      sig.throwIfAborted();
+      const items = await runScoped(sc, sig, () => readRows(st, sc, q, sig));
       const at = q.asOf === undefined ? Date.now() : Date.parse(q.asOf);
       const vis = items.filter((i) => isVisible(i, at) && matchAll(unwrap(i) as Fact, q));
       const page = paginate(cs, sc, q, q.includeJustifications ? vis : vis.map(unwrap));
       return Object.isFrozen(items) ? structuredClone(page) : page;
     },
-    async countNodes(sc, types, at, sig) {
-      checkScope(sc);
-      sig.throwIfAborted();
-      const counts = await st.countNodes?.(sc, types, at, sig);
-      sig.throwIfAborted();
-      return counts;
-    },
+    countNodes: (sc, types, at, sig) => runScoped(sc, sig, () => Promise.resolve(st.countNodes?.(sc, types, at, sig))),
+    listEvents: (sc, q, sig) => runScoped(sc, sig, async () => (await st.listEvents?.(sc, q, sig)) ?? { items: [] }),
     apply: write(st),
   };
 }

@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
 
-const GRAPH_READS = ["graph.schema", "graph.search", "graph.show", "graph.text"];
+const GRAPH_READS = ["graph.schema", "graph.search", "graph.show", "graph.text", "events.list"];
 
 const DEV_ACCESS = JSON.stringify({
   principal: { id: "alice" },
