@@ -23,17 +23,18 @@ interface RelationWriteOptions {
   readonly onCommitted: () => void;
 }
 
-async function relationExists({ context, prefix, entityId }: RelationWriteOptions, relation: Relation) {
+function relationDetail(context: UiComponentContext, prefix: string) {
   const detail = context.operations.find(({ name }) => name === `${prefix}.list`)?.collection?.detail;
-  const result = record(
-    await context.invoke(
-      detail?.operation ?? `${prefix}.get`,
-      { [detail?.inputField ?? "id"]: entityId },
-      context.signal,
-    ),
+  return (
+    detail ?? { operation: `${prefix}.get`, inputField: "id", outgoingField: "outgoing", incomingField: "incoming" }
   );
-  const outgoing = result?.[detail?.outgoingField ?? "outgoing"];
-  const incoming = result?.[detail?.incomingField ?? "incoming"];
+}
+
+async function relationExists({ context, prefix, entityId }: RelationWriteOptions, relation: Relation) {
+  const detail = relationDetail(context, prefix);
+  const result = record(await context.invoke(detail.operation, { [detail.inputField]: entityId }, context.signal));
+  const outgoing = result?.[detail.outgoingField ?? "outgoing"];
+  const incoming = result?.[detail.incomingField ?? "incoming"];
   if (!Array.isArray(outgoing) || !Array.isArray(incoming)) throw new Error("Missing relation fields");
   const rows: readonly unknown[] = relation.fromId === entityId ? outgoing : incoming;
   return rows.map(readRelation).some((edge) => sameRelation(edge, relation));
