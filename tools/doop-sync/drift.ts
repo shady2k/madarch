@@ -9,8 +9,8 @@ import type { DoopManifest, DoopSnapshot, TokenMode } from "./types.ts";
 export type TokenDriftItem = {
   name: string;
   mode: TokenMode;
-  context?: string | undefined;
   kind: "changed" | "missing_in_code" | "dark_block_mismatch";
+  context?: string | undefined;
   doopValue: string | null;
   codeValue: string | null;
   normalizedDoop: string | null;
@@ -145,6 +145,7 @@ export function buildDriftReport(
     components.missingPluginTargets.length,
     components.missingInSnapshot.length,
     components.revisionMismatches.length,
+    components.revisionWarnings.length,
     components.unlinkedPlugins.length,
   ];
   return {
