@@ -90,3 +90,23 @@ export function sourcePathForConsumer(path: string, consumer: string): boolean {
     !path.split("/").some((part) => part === "gates" || part === "tests")
   );
 }
+
+export function sourceLineRange(start: unknown, end: unknown): number[] | undefined {
+  if (typeof start !== "number" || typeof end !== "number") return undefined;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start || end - start >= 200)
+    return undefined;
+  return Array.from({ length: end - start + 1 }, (_, i) => start + i);
+}
+export function evidenceLines(note: unknown, start: unknown, end: unknown): number[] | undefined {
+  if (typeof note !== "string" || !/^\d+(?:[-–]\d+)?(?:,\s*\d+(?:[-–]\d+)?)*$/.test(note))
+    return sourceLineRange(start, end);
+  const lines = new Set<number>();
+  for (const part of note.split(",")) {
+    const [first, last = first] = part.split(/[-–]/).map(Number);
+    const range = sourceLineRange(first, last);
+    if (!range) return undefined;
+    for (const line of range) lines.add(line);
+    if (lines.size > 200) return undefined;
+  }
+  return [...lines].sort((a, b) => a - b);
+}

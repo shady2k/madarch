@@ -24,12 +24,12 @@ const describe = (prefix: string, value: unknown): OperationProvider => ({
     },
   ],
 });
-async function start() {
+async function start(git = createGitSource(process.cwd())) {
   const host = createTestHost("fixture", "excerpt", ["file.read", "statement.read"]);
   let fileEnabled = true;
   const k = createKernel({
     plugins: [
-      createGitSource(process.cwd()),
+      git,
       createSourceExcerpt(),
       createOperations({
         host,
@@ -62,7 +62,8 @@ async function registerFixtures(k: ReturnType<typeof createKernel>) {
         outgoing: [request.commitSha, "ffffffff"].map((commitSha) => ({
           relationType: "grounded-in",
           toId: request.sourceId,
-          evidence: { path, commitSha },
+          note: "1,63,90–96",
+          evidence: { path, commitSha, lineStart: 1, lineEnd: 96 },
         })),
       }),
       { owner: "statement", prefix: "statement" },
@@ -72,23 +73,48 @@ async function registerFixtures(k: ReturnType<typeof createKernel>) {
 void test("Git excerpts enforce workspace read access, evidence, and exact bounded lines", async () => {
   const { k, read, deny } = await start();
   try {
-    const range = (await read({ ...request, lineStart: 1, lineEnd: 3 })) as {
+    const range = (await read({ ...request, lineStart: 1, lineEnd: 1 })) as {
       status: string;
       lines: number[];
       content: string;
     };
     assert.equal(range.status, "found");
-    assert.deepEqual(range.lines, [1, 2, 3]);
+    assert.deepEqual(range.lines, [1]);
     assert.match(range.content, /import/);
     const lines = [1, 63, 90, 91, 92, 93, 94, 95, 96];
     const sparse = (await read({ ...request, lines })) as typeof range;
     assert.deepEqual(sparse.lines, lines);
+    assert.deepEqual(await read(request), sparse);
     assert.equal(sparse.content.split("\n").length, lines.length);
+    await assert.rejects(read({ ...request, lines: [1, 5] }), /operation failed/i);
+    await assert.rejects(read({ ...request, lineStart: 1, lineEnd: 2 }), /operation failed/i);
     assert.deepEqual(await read({ ...request, commitSha: "ffffffff" }), { status: "missing" });
     await assert.rejects(read({ ...request, path: "../outside" }), /invalid input/i);
     await assert.rejects(read({ ...request, sourceId: "different-file" }), /operation failed/i);
     deny();
     await assert.rejects(read(request), /operation failed/i);
+  } finally {
+    await k.stop();
+  }
+});
+
+void test("an unrelated resolved commit cannot supply the requested excerpt", async () => {
+  const { k, read } = await start({
+    manifest: { id: gitSource.name, requires: [], provides: [gitSource.name] },
+    setup(ctx) {
+      ctx.provide(gitSource, {
+        snapshot: () =>
+          Promise.resolve({
+            kind: "git",
+            repository: "fixture",
+            commitSha: "a".repeat(40),
+            files: [{ path, content: "not the cited revision", bytes: 22, binary: false, digest: "fixture" }],
+          }),
+      });
+    },
+  });
+  try {
+    assert.deepEqual(await read({ ...request, lines: [1] }), { status: "missing" });
   } finally {
     await k.stop();
   }

@@ -34,7 +34,7 @@ export function fillPluginSpecs(api: string, co: string, typeOnly: Readonly<{ ty
     [
       CS,
       "@madarch/contract-source",
-      "SourceFile,SourceCommit,SourceSnapshot,SourceSelection,SourceProvider,gitSource,worktreeSource,includesSourcePath,sourceInput,sourcePathForConsumer",
+      "SourceFile,SourceCommit,SourceSnapshot,SourceSelection,SourceProvider,gitSource,worktreeSource,includesSourcePath,sourceInput,sourcePathForConsumer,sourceLineRange,evidenceLines",
       api,
       {},
       typeOnly,
