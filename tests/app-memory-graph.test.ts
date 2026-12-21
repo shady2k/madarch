@@ -206,3 +206,27 @@ cliTest("graph.counts returns counts only for readable and enabled collections",
   assert.deepEqual(run(["graph.read"]), { status: 0, output: {} });
   assert.equal(run(["task.read"]).status, 1);
 });
+
+cliTest("graph.counts publishes an executable CLI example", () => {
+  const env = {
+    MADARCH_GRAPH: "memory",
+    MADARCH_HOST_ACCESS: JSON.stringify({
+      principal: { id: "alice" },
+      workspaceId: "counts-example",
+      revision: "1",
+      permissions: ["graph.read", "task.read"],
+    }),
+  };
+  const listed = runApp(["list"], env);
+  assert.equal(listed.status, 0);
+  assert.ok((listed.output as string[]).includes("graph.counts"));
+  const described = runApp(["describe", "graph.counts"], env);
+  assert.equal(described.status, 0);
+  const { inputDescription, inputExample } = described.output as { inputDescription: string; inputExample: unknown };
+  assert.match(inputDescription, /collections/);
+  assert.deepEqual(inputExample, { collections: ["task.list"] });
+  assert.deepEqual(runApp(["invoke", "graph.counts", JSON.stringify(inputExample)], env), {
+    status: 0,
+    output: { "task.list": 0 },
+  });
+});

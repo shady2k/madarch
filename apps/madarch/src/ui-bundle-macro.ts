@@ -1,10 +1,5 @@
 import path from "node:path";
-import { createKernel } from "@madarch/kernel";
-import { localizationEntry } from "@madarch/plugin-i18n";
-import { createOperations } from "@madarch/plugin-operations";
-import { createWeb } from "@madarch/plugin-web";
-import { readHost } from "./host.ts";
-import { workspaceUiPlugins } from "./web-plugins.ts";
+import type { createWeb } from "@madarch/plugin-web";
 
 type PrebuiltUiAssets = NonNullable<Parameters<typeof createWeb>[0]["prebuilt"]>;
 
@@ -37,37 +32,15 @@ function isPrebuiltPayload(value: unknown): value is PrebuiltUiAssets {
   return stringsOk && isRefRecord(value.byKey, value.modules.length) && isStringRecord(value.styles);
 }
 
-async function runCollector(): Promise<void> {
-  const { plugins, slots, grants } = workspaceUiPlugins();
-  let collected: PrebuiltUiAssets | undefined;
-  const ops = createOperations({ host: readHost({}), providers: [] });
-  const web = createWeb(
-    {
-      health: () => ({ live: true, ready: true }),
-      plugins: () => [],
-      port: 0,
-      localizationEntry,
-      collectPrebuilt: (assets) => {
-        collected = assets;
-      },
-    },
-    slots,
-  );
-  const kernel = createKernel({
-    plugins: [ops, ...plugins, web],
-    grants: { ...grants, operations: { read: [], provide: ["operations"] } },
-  });
-  await kernel.start();
-  await kernel.stop();
-  if (!collected) throw new Error("Web asset collector produced no output");
-  process.stdout.write(JSON.stringify(collected));
-}
-
 function buildPrebuiltUi(): PrebuiltUiAssets | undefined {
   if (Bun.main !== "") return undefined;
   const root = path.resolve(import.meta.dirname, "../../..");
-  const script = path.join(import.meta.dirname, "ui-bundle-macro.ts");
-  const proc = Bun.spawnSync([process.execPath, script], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const entry = path.join(import.meta.dirname, "main.ts");
+  const proc = Bun.spawnSync([process.execPath, entry, "--collect-prebuilt-ui"], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   if (proc.exitCode !== 0) {
     throw new Error(`UI asset bundling failed (exit ${String(proc.exitCode)}): ${proc.stderr.toString("utf8").trim()}`);
   }
@@ -79,8 +52,4 @@ function buildPrebuiltUi(): PrebuiltUiAssets | undefined {
 export function prebuiltWebOption(): { readonly prebuilt?: PrebuiltUiAssets } {
   const prebuilt = buildPrebuiltUi();
   return prebuilt ? { prebuilt } : {};
-}
-
-if (import.meta.main) {
-  await runCollector();
 }

@@ -4,7 +4,7 @@ const SW = "plugins/source/worktree";
 const CF = "packages/contracts/fill";
 const FP = "packages/fill-plan";
 const FP_S =
-  "ExecResult,AnyProducer,sortProducers,describeProducer,selectProducers,buildPlan,splitIntents,resolveFillOutcome,WriteTracker,makeTracker,noteProblem,recordWriteOutcome,buildProducerReport,failProducerResult,createRunAcc,recordExecResult,buildRunReport";
+  "ExecResult,AnyProducer,sortProducers,describeProducer,selectProducers,buildPlan,splitIntents,resolveFillOutcome,WriteTracker,makeTracker,noteProblem,recordWriteOutcome,buildProducerReport,failProducerResult,createRunAcc,recordExecResult,buildRunReport,addUsage";
 const CA = "packages/contracts/ai";
 const [PF, FR, FM, FD] = [
   "plugins/platform/fill",

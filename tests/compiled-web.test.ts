@@ -30,10 +30,8 @@ const freePort = (): Promise<number> =>
 
 function compileFreshBinary(dir: string): string {
   const target = path.join(dir, "madarch");
-  const env: NodeJS.ProcessEnv = { ...process.env, MADARCH_UI_MACRO_COLLECT: "1" };
   const res = spawnSync(process.execPath, ["build", "--compile", "apps/madarch/src/main.ts", "--outfile", target], {
     encoding: "utf8",
-    env,
     timeout: 30_000,
   });
   assert.equal(res.status, 0, res.stdout + res.stderr);

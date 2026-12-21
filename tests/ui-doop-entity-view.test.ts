@@ -24,10 +24,9 @@ import { headerLabel } from "../plugins/ui/table/src/table-config.ts";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import CollectionView from "../plugins/view/collection/src/browser.tsx";
 import ObjectPageView from "../plugins/view/object-page/src/browser.tsx";
+import RelationsView from "../plugins/view/relations/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const REGISTRY = createComponentLookup(
   new Map(
     Object.entries({
@@ -44,6 +43,7 @@ const REGISTRY = createComponentLookup(
       "ui.sheet": Sheet,
       "ui.table": Table,
       "ui.tabs": Tabs,
+      "view.relations": RelationsView,
     }).map(([name, render]) => [name, { render, framework: "react" as const }]),
   ),
 );
@@ -73,7 +73,7 @@ const DEFAULTS: Record<string, unknown> = {
 };
 const makeCtx = (
   op: string,
-  onInvoke?: (name: string) => unknown,
+  onInvoke?: (name: string, input?: unknown) => unknown,
   extra: UiComponentContext["operations"] = [],
 ): UiComponentContext => ({
   instanceId: "entity-view",
@@ -82,8 +82,8 @@ const makeCtx = (
   signal: new AbortController().signal,
   component: REGISTRY,
   operations: [...OPS, ...extra],
-  invoke: (name) =>
-    Promise.resolve(onInvoke?.(name) ?? DEFAULTS[name] ?? { entity: TASK_ROWS[0], outgoing: [], incoming: [] }),
+  invoke: (name, input) =>
+    Promise.resolve(onInvoke?.(name, input) ?? DEFAULTS[name] ?? { entity: TASK_ROWS[0], outgoing: [], incoming: [] }),
   renderBlock: () => document.createElement("div"),
   renderComponent: () => Promise.resolve(document.createElement("div")),
 });
@@ -134,25 +134,24 @@ const clickByText = async (container: ParentNode, selector: string, needle: stri
     await flush();
   });
 };
+const readOpt = (p: string) => {
+  try {
+    return readFileSync(p, "utf8");
+  } catch {
+    return "";
+  }
+};
 const discoverEntityColumns = () => {
   const cols = new Set<string>(["title", "status", "priority", "date", "statement", "releaseVersion"]);
   const sources = readdirSync("plugins/entity", { withFileTypes: true })
     .filter((d) => d.isDirectory())
-    .flatMap((d) => ["src/schema.ts", "src/ops.ts"].map((f) => join("plugins/entity", d.name, f)))
-    .map((p) => {
-      try {
-        return readFileSync(p, "utf8");
-      } catch {
-        return "";
-      }
-    })
+    .flatMap((d) => ["src/schema.ts", "src/ops.ts"].map((f) => readOpt(join("plugins/entity", d.name, f))))
     .join("\n");
   for (const m of sources.matchAll(/titleField:\s*"([^"]+)"/g)) if (m[1]) cols.add(m[1]);
   for (const m of sources.matchAll(/columns:\s*\[([^\]]+)\]/g))
     for (const c of (m[1] ?? "").matchAll(/"([^"]+)"/g)) if (c[1]) cols.add(c[1]);
   return [...cols];
 };
-
 void test("ALX-4993: localizes all entity titleField and column headers in RU and EN", async () => {
   const cols = discoverEntityColumns();
   for (const lang of ["ru", "en"] as const) {
@@ -167,7 +166,6 @@ void test("ALX-4993: localizes all entity titleField and column headers in RU an
     });
   }
 });
-
 void test("Doop entity view: header, tabs, single-column inspect, and board inspect", () =>
   withWorkspace(async (root) => {
     await mountView(root, hashHref("collection", "milestone.list"), CollectionView, makeCtx("milestone.list"));
@@ -205,8 +203,9 @@ void test("Doop detail sheet: relations, 15+ ordered fields, no render replaceSt
     const extras = Object.fromEntries(
       Array.from({ length: 14 }, (_, i) => [`extra_${String(i + 1).padStart(2, "0")}`, `v${String(i)}`]),
     );
-    const taskCtx = makeCtx("task.list", (op) => {
+    const taskCtx = makeCtx("task.list", (op, input) => {
       if (op !== "task.get") return undefined;
+      if ((input as { id?: string } | undefined)?.id !== "t-1") return null;
       getCalls++;
       return {
         entity: {
@@ -227,9 +226,9 @@ void test("Doop detail sheet: relations, 15+ ordered fields, no render replaceSt
     const drawer = [...document.body.querySelectorAll(".sheet-drawer")].at(-1);
     assert.ok(drawer && getCalls === 1);
     assert.equal((history.state as { collectionScroll?: number } | null)?.collectionScroll, undefined);
-    assert.match(drawer.textContent, /Исходящие связи.*part_of.*Входящие связи.*blocks/);
-    const terms = [...drawer.querySelectorAll("dt")].map((el) => el.textContent.trim());
-    assert.deepEqual([terms.length, terms.slice(0, 3), terms.at(-1)], [20, ["title", "status", "priority"], "zField"]);
+    assert.match(drawer.textContent, /Исходящие связи.*Часть.*M1 Release.*Входящие связи.*Блокирует/);
+    const dt = [...drawer.querySelectorAll("dt")].map((el) => el.textContent.trim());
+    assert.deepEqual([dt.length, dt.slice(0, 3), dt.at(-1)], [20, ["Название", "Статус", "Приоритет"], "zField"]);
     await clickByText(drawer, "a", "Открыть полностью");
     await mountView(root, hashHref("collection", "task.list", "t-1"), ObjectPageView, {
       ...taskCtx,

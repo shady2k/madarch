@@ -1,27 +1,23 @@
 ## Queue, events and automation
 
-These are opt-in kernel plugins, not enabled by the default application composition. Grant `pg-boss` access to
-`storage`; grant `events` access to `queue`; grant `automation` access to `queue`, `events` and `operations.scoped`.
-The host enables `operations.scoped` only by supplying `createOperations({ host, ruleHost, ... })`. `ruleHost` must
-resolve current access and revocation notifications for the exact rule, principal and workspace binding. Never use
-the interactive workspace as the rule's host. The effective permissions are the intersection of live rights and the
-rule's configured ceiling. Scoped automation cannot invoke application-wide operations.
+The PostgreSQL application stages automation deliveries through the `storage.v1` outbox. Only `serve` starts
+its relay and automation consumer; short-lived CLI clients can save rules, queue runs and request cancellation
+without taking work from the server. Run one serving process per database for this worker configuration.
 
-- `events.emit` stages one delivery per matching system subscription in the explicit workspace. Keep event IDs stable
-  across retries and subscription IDs stable across restarts. Register subscriptions before emitting; this is not an
-  event store with replay to future subscribers. Use `await events.stage(tx, event)` inside the transaction that changes
-  domain state; `emit` owns a separate transaction and is for standalone events only. Use the same system registrations
-  on all replicas sharing the queue.
-- PostgreSQL commits broker insertion and outbox acknowledgement together through the same `storage.v1` transaction.
-  Process loss before acknowledgement leaves the outbox entry pending. Sent entries retain a deduplication key but
-  drop the payload. Keys are not automatically expired. Fan-out is staged in one statement and forwarded in batches
-  of up to 100. Events and automation use separate workers on the same PostgreSQL pool.
-- Broker execution is at least once, not exactly once: consumers must make their own effects idempotent. Automation
-  does not retry a reported `unknown` write outcome. A revocation aborts the operation signal; it does not undo a
-  committed effect or forcibly terminate an operation handler that ignores cancellation.
-- Persist each rule's `revision` and change it whenever the definition changes. Jobs bind the revision, principal and
-  permission ceiling at enqueue time. A stale job does not execute under a replacement rule.
-- Cron expressions use an explicit IANA time zone. The next occurrence is delivered by the same queue, with the
-  embedded pg-boss scheduler disabled. An existing scheduled occurrence can survive process restart. There is no
-  history backfill before a rule is installed. Automation keeps the last 1,000 attempt outcomes in process memory,
-  filtered by workspace; this is not a persistent audit log.
+Rules, revision timestamps, run history and cancellation requests are persisted in PostgreSQL. A graph event is
+staged in the same transaction as its graph mutation. Event rules match the exact workspace and topic; deliveries
+cannot pick up a revision saved after the event. Schedule rules use `cron-parser` with an explicit IANA time zone.
+The worker discovers new schedule revisions and stages the next occurrence through the same outbox. After downtime
+an already queued occurrence can run once; subsequent scheduling skips past missed intervals. Old revisions do
+not acquire the authority of their replacements. A repeated delivery cannot create a second run for the same
+rule revision and event or occurrence.
+
+The scoped operations registry still resolves live access for the exact workspace and principal and intersects it
+with the stored permission ceiling. If that binding is not available on the server, execution is denied. Scoped
+runs cannot mutate automation definitions or start more automations. Cancellation requests survive process
+boundaries; they stop further work, but do not undo effects already committed. An uncertain write remains
+`unknown` and is not replayed. Progress and aggregate ACP usage use one per-run sequence.
+
+`platformEvents` is a separate opt-in service for explicitly registered system subscribers. Register before
+emitting; it does not replay to future subscribers. Stage a delivery inside the caller's transaction when it
+must commit together with a domain change (`events.stage`); use `events.emit` for standalone events.

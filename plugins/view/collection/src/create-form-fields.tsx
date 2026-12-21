@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import type { UiButtonProps, UiComponentContext, UiFieldLabelProps, UiFormProps } from "@madarch/contract-ui";
-import { t } from "./messages.ts";
+import { commonFieldLabel, t } from "./messages.ts";
 import { FieldControl } from "./field-control.tsx";
 import type { ParsedSchema } from "./schema-form.ts";
 
@@ -23,20 +23,23 @@ export function CreateFormFields(props: FieldsProps): ReactElement {
   return (
     <Form onSubmit={onSubmit}>
       <div className="flex flex-col gap-3">
-        {schema.fields.map((field) => (
-          <FieldLabel key={field.name} stacked small emphasis>
-            {field.required ? `${field.name} *` : field.name}
-            <FieldControl
-              context={context}
-              prefix={schema.prefix}
-              field={field}
-              value={draft[field.name] ?? ""}
-              onChange={(next) => {
-                onField(field.name, next);
-              }}
-            />
-          </FieldLabel>
-        ))}
+        {schema.fields.map((field) => {
+          const label = commonFieldLabel(field.name) ?? field.name;
+          return (
+            <FieldLabel key={field.name} stacked small emphasis>
+              {field.required ? `${label} *` : label}
+              <FieldControl
+                context={context}
+                prefix={schema.prefix}
+                field={field}
+                value={draft[field.name] ?? ""}
+                onChange={(next) => {
+                  onField(field.name, next);
+                }}
+              />
+            </FieldLabel>
+          );
+        })}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" variant="default" size="default" disabled={saving} disabledReason={t("saving")}>
             {saving ? t("saving") : checking ? t("check-write") : t("save")}

@@ -33,10 +33,10 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 const DEFAULT_PAGES: readonly UiPageDefinition[] = [
   {
-    id: "runs",
-    title: "Fill runs",
-    route: { prefix: "runs" },
-    nav: { icon: "history", section: "top", anyOperation: ["fill.status"] },
+    id: "automations",
+    title: "Automations",
+    route: { prefix: "automations" },
+    nav: { icon: "history", section: "top", anyOperation: ["automation.rule.list"] },
     nodes: [],
   },
   { id: "logs", title: "Fill logs", route: { prefix: "logs" }, nodes: [] },
@@ -226,9 +226,9 @@ void test("nav.sidebar hides sources and logs even with source ops and enforces 
     assert.ok(el);
     return [...el.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.textContent.trim()] as const);
   };
-  const withFill = await renderNav([{ name: "fill.status", owner: "fill", description: "Fill status" }]);
-  assert.deepEqual(hrefs(withFill), ["#", "#runs", "#custom"]);
-  assert.ok(withFill.some(([h, text]) => h === "#custom" && text === "Custom View"));
+  const visible = await renderNav([{ name: "automation.rule.list", owner: "automation", description: "Rules" }]);
+  assert.deepEqual(hrefs(visible), ["#", "#automations", "#custom"]);
+  assert.ok(visible.some(([h, text]) => h === "#custom" && text === "Custom View"));
   const docOp = { name: "document.list", owner: "document", description: "Docs" };
   const repoOp = { name: "repository.list", owner: "repository", description: "Repos" };
   for (const ops of [[docOp], [repoOp], [docOp, repoOp]]) {
