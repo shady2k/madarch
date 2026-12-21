@@ -31,6 +31,10 @@ function resolveClose(raw: UiSheetProps) {
 }
 
 const closeFocus = (raw: UiSheetProps) => (raw.onCloseAutoFocus ? { onCloseAutoFocus: raw.onCloseAutoFocus } : {});
+const overlayClass = (variant: UiSheetProps["variant"]) =>
+  variant === "detail"
+    ? "fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75 md:bg-[var(--surface-ground)]/15"
+    : "fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75";
 
 export default function SheetPlugin({ context, props }: UiReactComponentProps<UiSheetProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSheetProps;
@@ -44,7 +48,7 @@ export default function SheetPlugin({ context, props }: UiReactComponentProps<Ui
   return (
     <DialogPrimitive.Root {...buildRootProps(raw)}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75" />
+        <DialogPrimitive.Overlay className={overlayClass(raw.variant)} />
         <DialogPrimitive.Content
           {...closeFocus(raw)}
           className={cn(

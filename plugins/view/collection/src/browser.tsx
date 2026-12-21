@@ -5,56 +5,60 @@ import type { UiAlertProps, UiComponentContext, UiReactComponentProps } from "@m
 import { CollectionBody } from "./collection-body.tsx";
 import { CollectionAboutType, CollectionHeader } from "./collection-header.tsx";
 import { CreateEntityForm } from "./create-form.tsx";
-import { resolveCollection, useCollectionRows, type ResolvedCollection } from "./use-collection.ts";
+import {
+  resolveCollection,
+  useCollectionRows,
+  useFilterController,
+  type ResolvedCollection,
+} from "./use-collection.ts";
 import { ProjectionControls } from "./projection-controls.tsx";
 import { urlParams, useProjection, type Projection } from "./projection-state.ts";
 
-function CollectionContent({
-  rows,
-  error,
-  target,
-  context,
-  projection,
-}: {
+interface ContentProps {
   readonly projection: Projection;
   readonly rows: readonly Record<string, unknown>[] | null;
+  readonly state: ReturnType<typeof useFilterController>;
   readonly error: string | null;
   readonly target: ResolvedCollection;
   readonly context: UiComponentContext;
-}): ReactElement {
+}
+
+function CollectionContent({ rows, state, error, target, context, projection }: ContentProps): ReactElement {
   if (error) {
     const Alert = context.component<UiAlertProps>("ui.alert");
     return <Alert variant="problem">{error}</Alert>;
   }
   if (rows === null) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
   if (!rows.length) return <p className="m-0 text-small text-muted">{t("this-collection-is-empty")}</p>;
-  return <CollectionBody rows={rows} target={target} context={context} projection={projection} />;
+  const { matches, filter, facets, onFilterChange } = state;
+  const props = { rows, matches, filter, facets, onFilterChange, target, context, projection };
+  return <CollectionBody {...props} />;
 }
 
-function CollectionRecords({
-  context,
-  target,
-  reloadTick,
-}: {
+interface RecordsProps {
   readonly context: UiComponentContext;
   readonly target: ResolvedCollection;
   readonly reloadTick: number;
-}): ReactElement {
+  readonly onOpenAboutType: () => void;
+}
+
+function CollectionRecords({ context, target, reloadTick, onOpenAboutType }: RecordsProps): ReactElement {
   const projection = useProjection(context, target.prefix);
-  const all = projection.view !== "list";
   const { rows, error } = useCollectionRows(
     context,
     projection.pending ? undefined : target.operation,
     reloadTick,
     projection.caps.relationKey,
     projection.related,
-    all,
+    projection.view !== "list",
   );
+  const state = useFilterController(rows, target);
   useCollectionScroll(rows);
+  const count = { shown: rows ? state.matches.length : null, total: rows ? rows.length : null };
   return (
     <>
-      <ProjectionControls context={context} projection={projection} />
-      <CollectionContent rows={rows} error={error} target={target} context={context} projection={projection} />
+      <ProjectionControls {...{ context, target, projection, ...state, ...count, onOpenAboutType }} />
+      <CollectionContent {...{ rows, state, error, target, context, projection }} />
     </>
   );
 }
@@ -63,20 +67,52 @@ function createFormProps(context: UiComponentContext, target: ResolvedCollection
   return { context, prefix: target.prefix, label: target.metadata.label, markdownFields: target.metadata.fields ?? {} };
 }
 
-interface PageProps {
+function CollectionTabBody(p: {
+  readonly activeTab: string;
   readonly context: UiComponentContext;
   readonly target: ResolvedCollection;
+  readonly reloadTick: number;
+  readonly onSelect: (tab: string) => void;
+}): ReactElement {
+  if (p.activeTab !== "records") {
+    return (
+      <CollectionAboutType
+        context={p.context}
+        target={p.target}
+        onBack={() => {
+          p.onSelect("records");
+        }}
+      />
+    );
+  }
+  return (
+    <CollectionRecords
+      context={p.context}
+      target={p.target}
+      reloadTick={p.reloadTick}
+      onOpenAboutType={() => {
+        p.onSelect("about");
+      }}
+    />
+  );
 }
 
-function CollectionPage({ context, target }: PageProps): ReactElement {
+function CollectionPage({
+  context,
+  target,
+}: {
+  readonly context: UiComponentContext;
+  readonly target: ResolvedCollection;
+}) {
   const [activeTab, setActiveTab] = useState(() => (urlParams().get("tab") === "about" ? "about" : "records"));
   const [creating, setCreating] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
-  const close = () => {
+  const onSelect = selectCollectionTab(setActiveTab);
+  const closeCreate = () => {
     setCreating(false);
   };
   const onCreated = () => {
-    close();
+    closeCreate();
     setReloadTick((tick) => tick + 1);
   };
   const header = {
@@ -84,35 +120,20 @@ function CollectionPage({ context, target }: PageProps): ReactElement {
     target,
     creating,
     activeTab,
-    onSelect: selectCollectionTab(setActiveTab),
+    onSelect,
     onToggle: () => {
       setCreating((open) => !open);
     },
   };
   return (
-    <div className="ui-collection-view flex min-w-0 flex-col gap-3">
+    <div className="ui-collection-view flex min-w-0 flex-col gap-1.5 md:gap-3">
       <CollectionHeader {...header} />
       {creating && target.canCreate ? (
-        <CreateEntityForm {...createFormProps(context, target)} onCreated={onCreated} onCancel={close} />
+        <CreateEntityForm {...createFormProps(context, target)} onCreated={onCreated} onCancel={closeCreate} />
       ) : null}
-      {activeTab === "records" ? (
-        <CollectionRecords context={context} target={target} reloadTick={reloadTick} />
-      ) : (
-        <CollectionAboutType context={context} target={target} />
-      )}
+      <CollectionTabBody {...{ activeTab, context, target, reloadTick, onSelect }} />
     </div>
   );
-}
-
-export default function CollectionView({ context }: UiReactComponentProps): ReactElement {
-  const target = useMemo(() => resolveCollection(context), [context]);
-  if (!target) {
-    const Alert = context.component<UiAlertProps>("ui.alert");
-    return <Alert variant="problem">{t("this-collection-is-unavailable")}</Alert>;
-  }
-  const rows = context.props?.rows;
-  if (Array.isArray(rows)) return <EmbeddedRecords context={context} target={target} rows={rows} />;
-  return <CollectionPage key={target.operation} context={context} target={target} />;
 }
 
 function EmbeddedRecords({
@@ -125,6 +146,18 @@ function EmbeddedRecords({
   rows: readonly Record<string, unknown>[];
 }): ReactElement {
   const projection = useProjection(context, target.prefix);
+  const state = useFilterController(rows, target);
   useCollectionScroll(rows);
-  return <CollectionContent context={context} target={target} rows={rows} error={null} projection={projection} />;
+  return <CollectionContent {...{ context, target, rows, state, error: null, projection }} />;
+}
+
+export default function CollectionView({ context }: UiReactComponentProps): ReactElement {
+  const target = useMemo(() => resolveCollection(context), [context]);
+  if (!target) {
+    const Alert = context.component<UiAlertProps>("ui.alert");
+    return <Alert variant="problem">{t("this-collection-is-unavailable")}</Alert>;
+  }
+  const rows = context.props?.rows;
+  if (Array.isArray(rows)) return <EmbeddedRecords context={context} target={target} rows={rows} />;
+  return <CollectionPage key={target.operation} context={context} target={target} />;
 }

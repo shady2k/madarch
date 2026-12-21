@@ -69,7 +69,7 @@ export function extractLoadedDetail(target: ResolvedCollection, res: unknown): L
   };
 }
 
-function fieldLabel(target: ResolvedCollection, key: string): string {
+export function fieldLabel(target: ResolvedCollection, key: string): string {
   const locales = target.metadata.locales;
   const fieldKey = `field-${key}`;
   if (locales?.en?.[fieldKey]) return messages(`entity.${target.prefix}`, locales)(fieldKey);

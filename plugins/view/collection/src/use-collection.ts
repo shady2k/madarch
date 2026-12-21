@@ -1,6 +1,6 @@
 import { enumLabel } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { route, text, type UiComponentContext } from "@madarch/contract-ui";
 
 import { updateParams, urlParams } from "./projection-state.ts";
@@ -20,7 +20,7 @@ export interface FilterState {
   readonly facets: Readonly<Record<string, string>>;
 }
 
-export function readFilter(): FilterState {
+function readFilter(): FilterState {
   const params = urlParams();
   const facets = Object.fromEntries(
     [...params].filter(([key]) => key.startsWith("facet.")).map(([key, value]) => [key.slice(6), value]),
@@ -28,7 +28,7 @@ export function readFilter(): FilterState {
   return { query: params.get("q") ?? "", facets };
 }
 
-export function writeFilter(state: FilterState): void {
+function writeFilter(state: FilterState): void {
   const params = urlParams();
   params.delete("q");
   for (const key of [...params.keys()]) if (key.startsWith("facet.")) params.delete(key);
@@ -89,7 +89,7 @@ export function useCollectionRows(
   return { rows, error };
 }
 
-export function buildFacets(rows: readonly Record<string, unknown>[], target: ResolvedCollection) {
+function buildFacets(rows: readonly Record<string, unknown>[], target: ResolvedCollection) {
   return facetFields().flatMap(({ id, label }) => {
     const vals = [...new Set(rows.map((r) => (typeof r[id] === "string" ? r[id].trim() : "")).filter(Boolean))];
     return vals.length
@@ -106,13 +106,24 @@ export function buildFacets(rows: readonly Record<string, unknown>[], target: Re
   });
 }
 
-export function filterRows(rows: readonly Record<string, unknown>[], state: FilterState) {
+function filterRows(rows: readonly Record<string, unknown>[], state: FilterState) {
   const needle = state.query.trim().toLowerCase();
   const activeFacets = Object.entries(state.facets).filter(([, v]) => Boolean(v));
   return rows.filter((row) => {
     if (needle && !text(row).toLowerCase().includes(needle)) return false;
     return activeFacets.every(([k, v]) => typeof row[k] === "string" && row[k].trim() === v);
   });
+}
+
+export function useFilterController(rows: readonly Record<string, unknown>[] | null, target: ResolvedCollection) {
+  const [filter, setFilter] = useState<FilterState>(readFilter);
+  const facets = useMemo(() => (rows ? buildFacets(rows, target) : []), [rows, target]);
+  const matches = useMemo(() => (rows ? filterRows(rows, filter) : []), [rows, filter]);
+  const onFilterChange = (next: FilterState) => {
+    setFilter(next);
+    writeFilter(next);
+  };
+  return { filter, facets, matches, onFilterChange };
 }
 
 export function buildTableProps(target: ResolvedCollection, matches: readonly Record<string, unknown>[]) {

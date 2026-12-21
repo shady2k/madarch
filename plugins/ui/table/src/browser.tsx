@@ -4,10 +4,10 @@ import {
   badgeVariant,
   cellVisibility,
   displayValue,
-  headerLabel,
   readConfig,
   type TableInspectEvent,
 } from "./table-config.ts";
+import { TableHeaderRow } from "./table-header.tsx";
 import { useMemo, type ReactElement } from "react";
 import {
   cn,
@@ -21,7 +21,6 @@ import {
 
 const TABLE_SCROLL =
   "table-scroll w-full max-w-full min-w-0 overflow-x-auto overscroll-x-contain rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]";
-const TABLE_HEAD = "border-b border-line bg-[var(--surface-subtle)] text-meta uppercase tracking-wide text-muted";
 
 interface TableCellProps {
   readonly context: UiComponentContext;
@@ -115,8 +114,8 @@ function TableDataRow({ context, row, columns, operation, idField, onInspect }: 
         <td
           key={column}
           className={cn(
-            "px-3 py-2 align-top text-ink",
-            colIdx === 0 ? "min-w-0 break-words" : "whitespace-nowrap",
+            "px-2 py-2 align-top text-ink md:px-3",
+            colIdx === 0 ? "min-w-0 break-words" : "whitespace-normal md:whitespace-nowrap",
             cellVisibility(column, colIdx),
           )}
         >
@@ -143,30 +142,25 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
     [context],
   );
   if (!rows.length) return <p className="m-0 text-small text-muted">{emptyMessage}</p>;
+  const opt = {
+    ...(operation ? { operation } : {}),
+    ...(idField ? { idField } : {}),
+    ...(onInspect ? { onInspect } : {}),
+  };
   return (
     <div className="ui-table-wrap flex min-w-0 w-full max-w-full flex-col gap-2">
       <div className={cn(TABLE_SCROLL, stickyHeader && "max-h-[65dvh] overflow-y-auto")}>
         <table className="ui-table w-full border-collapse text-left text-small">
-          <thead className={cn(TABLE_HEAD, stickyHeader && "sticky top-0 z-10")}>
-            <tr>
-              {columns.map((column, colIdx) => (
-                <th key={column} scope="col" className={cn("px-3 py-2 font-medium", cellVisibility(column, colIdx))}>
-                  {headerLabel(context, operation, column, columnLabels)}
-                </th>
-              ))}
-            </tr>
-          </thead>
+          <TableHeaderRow
+            context={context}
+            columns={columns}
+            stickyHeader={stickyHeader}
+            {...(operation ? { operation } : {})}
+            {...(columnLabels ? { columnLabels } : {})}
+          />
           <tbody className="divide-y divide-line">
             {rows.map((row, rowIdx) => (
-              <TableDataRow
-                key={String(rowIdx)}
-                context={context}
-                row={row}
-                columns={columns}
-                {...(operation ? { operation } : {})}
-                {...(idField ? { idField } : {})}
-                {...(onInspect ? { onInspect } : {})}
-              />
+              <TableDataRow key={String(rowIdx)} context={context} row={row} columns={columns} {...opt} />
             ))}
           </tbody>
         </table>

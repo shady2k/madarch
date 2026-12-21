@@ -1,14 +1,8 @@
-import { useMemo, useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
-import {
-  buildFacets,
-  filterRows,
-  readFilter,
-  writeFilter,
-  type FilterState,
-  type ResolvedCollection,
-} from "./use-collection.ts";
+import type { FilterState, ResolvedCollection } from "./use-collection.ts";
 import { RecordDetailSheet, type RecordSelection } from "./detail-sheet.tsx";
+import type { FacetGroup } from "./projection-filters-sheet.tsx";
 import { ProjectionView } from "./projection-views.tsx";
 import type { Projection } from "./projection-state.ts";
 import { t } from "./messages.ts";
@@ -33,36 +27,44 @@ function useInspectState() {
 interface BodyProps {
   readonly projection: Projection;
   readonly rows: readonly Record<string, unknown>[];
+  readonly matches: readonly Record<string, unknown>[];
+  readonly filter: FilterState;
+  readonly facets: readonly FacetGroup[];
+  readonly onFilterChange: (next: FilterState) => void;
   readonly target: ResolvedCollection;
   readonly context: UiComponentContext;
 }
 
-export function CollectionBody({ rows, target, context, projection }: BodyProps): ReactElement {
-  const [filter, setFilter] = useState<FilterState>(readFilter);
+export function CollectionBody({
+  rows,
+  matches,
+  filter,
+  facets,
+  onFilterChange,
+  target,
+  context,
+  projection,
+}: BodyProps): ReactElement {
   const { selection, onInspect, onClose } = useInspectState();
-  const facets = useMemo(() => buildFacets(rows, target), [rows, target]);
   const FilterBar = context.component("ui.filter-bar");
-  const onChange = (next: FilterState) => {
-    setFilter(next);
-    writeFilter(next);
-  };
-  const matches = useMemo(() => filterRows(rows, filter), [rows, filter]);
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <FilterBar
-        placeholder={t("filter-records")}
-        facets={facets}
-        query={filter.query}
-        selected={filter.facets}
-        onChange={onChange}
-      />
+    <div className="flex min-w-0 flex-col gap-1.5 md:gap-2">
+      <div className="hidden md:block">
+        <FilterBar
+          placeholder={t("filter-records")}
+          facets={facets}
+          query={filter.query}
+          selected={filter.facets}
+          onChange={onFilterChange}
+        />
+      </div>
       <CollectionMatches
         context={context}
         target={target}
         matches={matches}
         total={rows.length}
         projection={projection}
-        onChange={onChange}
+        onChange={onFilterChange}
         onInspect={onInspect}
       />
       <RecordDetailSheet context={context} target={target} selection={selection} onClose={onClose} />
@@ -109,7 +111,7 @@ function CollectionMatches({
 }: MatchesProps): ReactElement {
   return (
     <>
-      <p className="m-0 text-small text-muted tabular-nums" role="status">
+      <p className="!m-0 text-meta leading-none text-muted tabular-nums md:hidden" role="status">
         {t("shown-count", { shown: matches.length, total })}
       </p>
       {matches.length ? (

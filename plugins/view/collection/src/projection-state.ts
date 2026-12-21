@@ -52,7 +52,10 @@ export function useProjection(context: UiComponentContext, prefix: string) {
   }, []);
   const caps = projectionCapabilities(prefix, schema);
   const views = viewOptions(caps);
-  const view = views.find((item) => item === params.get("view")) ?? "list";
+  const requestedView = params.get("view");
+  const matchedView = views.find((item) => item === requestedView);
+  const explicitView = matchedView !== undefined;
+  const view = matchedView ?? "list";
   const column = fieldPreference(params, "column", caps.columns);
   const measure = fieldPreference(params, "measure", caps.measures);
   const related = caps.relationKey ? (params.get("related") ?? "") : "";
@@ -67,7 +70,7 @@ export function useProjection(context: UiComponentContext, prefix: string) {
     schema === undefined &&
     context.operations.some(({ name }) => name === `${prefix}.schema`) &&
     (params.has("related") || params.has("view"));
-  return { caps, views, view, column, measure, related, pending, change };
+  return { caps, views, view, explicitView, column, measure, related, pending, change };
 }
 
 export type Projection = ReturnType<typeof useProjection>;
