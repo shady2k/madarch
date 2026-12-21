@@ -65,7 +65,10 @@
     "plugins/storage/graph-memory": 180,
     "packages/contracts/i18n": 70,
     "plugins/platform/i18n": 130,
-    "plugins/ui/language-switcher": 80
+    "plugins/ui/language-switcher": 80,
+    "plugins/view/catalog": 980,
+    "plugins/view/glossary": 1260,
+    "plugins/view/settings": 1020
   },
   "kernelFileLimits": {
     "bootstrap.ts": 80,
@@ -190,6 +193,9 @@
     "plugins/renderer/registry": [],
     "plugins/storage/graph-memory": [],
     "plugins/platform/i18n": ["i18next@25.8.18"],
-    "plugins/ui/language-switcher": ["react@19.3.0"]
+    "plugins/ui/language-switcher": ["react@19.3.0"],
+    "plugins/view/catalog": ["react@19.3.0"],
+    "plugins/view/glossary": ["react@19.3.0"],
+    "plugins/view/settings": ["react@19.3.0"]
   }
 }

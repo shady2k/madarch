@@ -1,6 +1,9 @@
 import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidence-panel";
 import { createStatementLink, statementLinkUi } from "@madarch/plugin-ui-statement-link";
 import { createSequenceView, sequenceViewUi } from "@madarch/plugin-ui-sequence-view";
+import { createCatalog, catalogUi } from "@madarch/plugin-catalog";
+import { createGlossary, glossaryUi } from "@madarch/plugin-glossary";
+import { createSettings, settingsUi } from "@madarch/plugin-settings";
 import { createSources, sourcesUi } from "@madarch/plugin-sources";
 import { createLogs, logsUi } from "@madarch/plugin-logs";
 import { createRuns, runsUi } from "@madarch/plugin-runs";
@@ -59,6 +62,9 @@ function webGrants(slots: readonly Slot[]) {
 const UI_SLOTS = [
   sidebarUi,
   homeUi,
+  catalogUi,
+  glossaryUi,
+  settingsUi,
   spaceSwitcherUi,
   searchUi,
   tabsUi,
@@ -105,6 +111,9 @@ const UI_SLOTS = [
 ];
 
 const UI_PLUGINS = [
+  createCatalog,
+  createGlossary,
+  createSettings,
   createSources,
   createLogs,
   createRuns,
