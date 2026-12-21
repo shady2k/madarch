@@ -1,7 +1,6 @@
 import type { UiContribution } from "@madarch/contract-ui";
 import { diffSnapshot, type UiUpdateEvent } from "./build-prebuilt.ts";
 import { contributionKey } from "./prebuilt-assets.ts";
-export type { UiUpdateEvent };
 
 type UiEventsSource = {
   readonly readyEvent: () => UiUpdateEvent;
