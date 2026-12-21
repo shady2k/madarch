@@ -1,12 +1,13 @@
 import { pageLocales, t } from "./messages.ts";
 import { uiPlugin, type UiModule, type UiPageNavigation, type UiToken } from "@madarch/contract-ui";
 export const logsUi: UiToken = { name: "view.logs", version: "1.0.0" };
-function pair(id: string, title: string, entry: string, nav?: UiPageNavigation): readonly UiModule[] {
+const localesById = { logs: pageLocales("title"), events: pageLocales("events-title") };
+function pair(id: "logs" | "events", title: string, entry: string, nav?: UiPageNavigation): readonly UiModule[] {
   const componentId = `view.${id}`;
   const page = {
     id,
     title,
-    locales: pageLocales,
+    locales: localesById[id],
     route: { prefix: id },
     ...(nav ? { nav } : {}),
     nodes: [{ componentId, instanceId: `${id}-main` }],
