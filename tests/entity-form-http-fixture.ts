@@ -52,7 +52,7 @@ const forms = {
       ...common,
       context,
       id: "source",
-      entity: { title: "Original" },
+      entity: { title: "Original", version: 1 },
       schema: parsed,
       onSaved: onSuccess,
     }),
