@@ -1,14 +1,22 @@
 import { t } from "./messages.ts";
-import { useEffect, useState, type ReactElement } from "react";
-import type {
-  UiAlertProps,
-  UiButtonProps,
-  UiComponentContext,
-  UiFieldLabelProps,
-  UiFormProps,
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  writeOutcome,
+  type UiAlertProps,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiFieldLabelProps,
+  type UiFormProps,
 } from "@madarch/contract-ui";
+import { checkCreate } from "./check-create.ts";
 import { FieldControl } from "./field-control.tsx";
 import { buildCreateInput, initialDraft, parseEntitySchema, type ParsedSchema } from "./schema-form.ts";
+
+const checkMessages = {
+  "create-absent": () => t("create-absent"),
+  "create-present": () => t("create-present"),
+  "create-unconfirmed": () => t("create-unconfirmed"),
+};
 
 interface CreateFormProps {
   readonly context: UiComponentContext;
@@ -46,28 +54,44 @@ function useCreateDraft(
   onCreated: () => void,
 ) {
   const [draft, setDraft] = useState<Record<string, string>>({});
+  const pending = useRef(false);
+  const [uncertain, setUncertain] = useState<Record<string, unknown> | null>(null);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   useEffect(() => {
     if (schema) setDraft(initialDraft(schema));
   }, [schema]);
-  const handleSubmit = (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    if (!schema || saving) return;
-    setSaving(true);
-    setSubmitError(null);
-    void context
-      .invoke(`${prefix}.create`, buildCreateInput(schema, draft), context.signal)
-      .then(() => {
-        setSaving(false);
-        onCreated();
-      })
-      .catch((err: unknown) => {
-        setSaving(false);
-        setSubmitError(err instanceof Error ? err.message : t("create-failed"));
-      });
+  const send = async (input: Record<string, unknown>) => {
+    const outcome = writeOutcome(await context.invoke(`${prefix}.create`, input, context.signal));
+    if (outcome === "committed") {
+      onCreated();
+      return;
+    }
+    if (outcome === "unknown") setUncertain(input);
+    setSubmitError(outcome === "unknown" ? t("write-unknown") : t("write-rolled-back"));
   };
-  return { draft, setDraft, saving, submitError, handleSubmit };
+  const reportError = (err: unknown) =>
+    setSubmitError(uncertain ? t("write-check-failed") : err instanceof Error ? err.message : t("create-failed"));
+  const submit = async () => {
+    if (!schema || pending.current) return;
+    pending.current = true;
+    setSaving(true);
+    try {
+      if (uncertain) {
+        const check = await checkCreate(context, prefix, uncertain);
+        if (check === "create-absent") setUncertain(null);
+        setSubmitError(checkMessages[check]());
+        return;
+      }
+      await send(buildCreateInput(schema, draft));
+    } catch (err) {
+      reportError(err);
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
+  };
+  return { draft, setDraft, saving, submitError, submit, checking: uncertain !== null };
 }
 
 interface FieldsProps {
@@ -75,12 +99,22 @@ interface FieldsProps {
   readonly schema: ParsedSchema;
   readonly draft: Readonly<Record<string, string>>;
   readonly saving: boolean;
+  readonly checking: boolean;
   readonly onField: (name: string, next: string) => void;
   readonly onSubmit: (event: { preventDefault: () => void }) => void;
   readonly onCancel: () => void;
 }
 
-function CreateFormFields({ context, schema, draft, saving, onField, onSubmit, onCancel }: FieldsProps): ReactElement {
+function CreateFormFields({
+  context,
+  schema,
+  draft,
+  saving,
+  checking,
+  onField,
+  onSubmit,
+  onCancel,
+}: FieldsProps): ReactElement {
   const Form = context.component<UiFormProps>("ui.form");
   const FieldLabel = context.component<UiFieldLabelProps>("ui.field-label");
   const Button = context.component<UiButtonProps>("ui.button");
@@ -103,7 +137,7 @@ function CreateFormFields({ context, schema, draft, saving, onField, onSubmit, o
         ))}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" variant="default" size="default" disabled={saving} disabledReason={t("saving")}>
-            {saving ? t("saving") : t("save")}
+            {saving ? t("saving") : checking ? t("check-write") : t("save")}
           </Button>
           <Button type="button" variant="outline" size="default" onClick={onCancel}>
             {t("cancel")}
@@ -138,7 +172,11 @@ function CreateEntityFormInner(p: CreateFormProps & { readonly schema: ParsedSch
         onField={(name, next) => {
           state.setDraft((prev) => ({ ...prev, [name]: next }));
         }}
-        onSubmit={state.handleSubmit}
+        checking={state.checking}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void state.submit();
+        }}
         onCancel={p.onCancel}
       />
     </div>
