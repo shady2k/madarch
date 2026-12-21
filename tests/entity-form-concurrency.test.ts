@@ -70,6 +70,11 @@ function mountEdit(invoke: UiComponentContext["invoke"], onSaved: () => void) {
   );
 }
 
+const submit = (host: HTMLElement) =>
+  act(() => {
+    click(host);
+  });
+
 void test("retry after a 503 and a read of v1 preserves a concurrent task edit", () =>
   withOperations([["task", entityTask, createEntityTask({ resolveScope })]], async (invoke) => {
     const { id } = original;
@@ -88,18 +93,12 @@ void test("retry after a 503 and a read of v1 preserves a concurrent task edit",
       await act(() => {
         fill(host, "input", "Draft");
       });
-      await act(() => {
-        click(host);
-      });
+      await submit(host);
       assert.match(host.textContent, /write outcome is unknown/i);
-      await act(() => {
-        click(host);
-      });
+      await submit(host);
       assert.match(host.textContent, /try saving again/i);
       await invoke("task.update", { requestId: "other", id, patch: { title: "Other" } });
-      await act(() => {
-        click(host);
-      });
+      await submit(host);
       const { entity } = await invoke<{ entity: { title: string; version: number } }>("task.get", { id });
       assert.equal(entity.title, "Other");
       assert.equal(entity.version, 2);
