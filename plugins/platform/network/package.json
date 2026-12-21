@@ -1,0 +1,15 @@
+{
+  "name": "@madarch/plugin-network",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-network": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "network"
+  }
+}

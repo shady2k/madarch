@@ -1,0 +1,177 @@
+import { useRef, useState, type ReactElement, type RefObject } from "react";
+import { cn, type UiButtonProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
+
+interface DiagramProps {
+  readonly title: string;
+  readonly format: string;
+  readonly source: string;
+}
+
+interface ZoomState {
+  readonly mode: "actual" | "fit";
+  readonly step: number;
+}
+
+const ZOOM = [
+  [5, "[zoom:0.05]"],
+  [10, "[zoom:0.1]"],
+  [20, "[zoom:0.2]"],
+  [32, "[zoom:0.32]"],
+  [51, "[zoom:0.51]"],
+  [64, "[zoom:0.64]"],
+  [80, "[zoom:0.8]"],
+  [100, "[zoom:1]"],
+  [125, "[zoom:1.25]"],
+  [156, "[zoom:1.56]"],
+  [195, "[zoom:1.95]"],
+  [244, "[zoom:2.44]"],
+  [305, "[zoom:3.05]"],
+  [381, "[zoom:3.81]"],
+  [400, "[zoom:4]"],
+] as const;
+const NORMAL = 7;
+const INITIAL: ZoomState = { mode: "actual", step: NORMAL };
+
+function ratioPct(rendered: number, natural: number): number | null {
+  return rendered > 0 && natural > 0 ? (rendered / natural) * 100 : null;
+}
+
+function measureFitPercent(box: HTMLElement | null): number {
+  const svg = box?.querySelector<SVGSVGElement>("svg");
+  if (!svg) return 100;
+  const rect = svg.getBoundingClientRect();
+  const scaleW = ratioPct(rect.width, Number(svg.getAttribute("width")));
+  if (scaleW === null) return 100;
+  const scaleH = ratioPct(rect.height, Number(svg.getAttribute("height")));
+  return scaleH === null ? scaleW : Math.min(scaleW, scaleH);
+}
+
+function neighborStep(percent: number, dir: -1 | 1): number {
+  if (dir < 0) {
+    for (let i = ZOOM.length - 1; i >= 0; i -= 1) if ((ZOOM[i]?.[0] ?? 0) < percent - 0.5) return i;
+    return 0;
+  }
+  const idx = ZOOM.findIndex(([p]) => p > percent + 0.5);
+  return idx >= 0 ? idx : ZOOM.length - 1;
+}
+
+function stepButtons(state: ZoomState, boxRef: RefObject<HTMLDivElement | null>) {
+  const isActualNormal = state.mode === "actual" && state.step === NORMAL;
+  const isFit = state.mode === "fit";
+  const nextZoom = (dir: -1 | 1): ZoomState => ({
+    mode: "actual",
+    step: isFit
+      ? neighborStep(measureFitPercent(boxRef.current), dir)
+      : Math.max(0, Math.min(ZOOM.length - 1, state.step + dir)),
+  });
+  return [
+    {
+      label: t("zoom-out"),
+      text: "−",
+      resolve: () => nextZoom(-1),
+      disabled: state.mode === "actual" && state.step === 0,
+      pressed: undefined,
+    },
+    {
+      label: t("zoom-in"),
+      text: "+",
+      resolve: () => nextZoom(1),
+      disabled: state.mode === "actual" && state.step === ZOOM.length - 1,
+      pressed: undefined,
+    },
+    {
+      label: t("actual-size"),
+      text: t("actual-size"),
+      resolve: () => INITIAL,
+      disabled: false,
+      pressed: isActualNormal,
+    },
+    {
+      label: t("fit"),
+      text: t("fit"),
+      resolve: () => ({ mode: "fit" as const, step: NORMAL }),
+      disabled: false,
+      pressed: isFit,
+    },
+  ];
+}
+
+function ZoomToolbar({
+  context,
+  state,
+  setState,
+  boxRef,
+}: {
+  readonly context: UiComponentContext;
+  readonly state: ZoomState;
+  readonly setState: (state: ZoomState) => void;
+  readonly boxRef: RefObject<HTMLDivElement | null>;
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const [percent] = ZOOM[state.step] ?? ZOOM[NORMAL];
+  const readout = state.mode === "fit" ? t("fit") : `${String(percent)}%`;
+  return (
+    <div className="dg-zoom-bar flex items-center gap-1">
+      <output className="tabular-nums">{readout}</output>
+      {stepButtons(state, boxRef).map(({ label, text, resolve, disabled, pressed }) => (
+        <Button
+          key={label}
+          variant={pressed ? "outline" : "ghost"}
+          size="sm"
+          aria-label={label}
+          {...(pressed !== undefined ? { "aria-pressed": pressed } : {})}
+          disabled={disabled}
+          onClick={() => {
+            setState(resolve());
+          }}
+        >
+          {text}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+function ZoomPane({ context, format, source }: DiagramProps & { readonly context: UiComponentContext }): ReactElement {
+  const ReadingContent = context.component("ui.reading-content");
+  const [state, setState] = useState<ZoomState>(INITIAL);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [, zoomClass] = ZOOM[state.step] ?? ZOOM[NORMAL];
+  const contentClass =
+    state.mode === "fit"
+      ? "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(calc(72vh_-_2.5rem),var(--diagram-nat-h,72vh))]"
+      : cn(zoomClass, "w-max! min-w-full [--diagram-svg-max-width:none] [--diagram-svg-max-height:none]");
+  return (
+    <div className="min-w-0">
+      <ZoomToolbar context={context} state={state} setState={setState} boxRef={boxRef} />
+      <div ref={boxRef} className="dg-zoom-box max-h-[72vh] overflow-auto" data-diagram-mode={state.mode}>
+        <div className={contentClass}>
+          <ReadingContent format={format} source={source} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function DiagramFrame({ context, props }: UiReactComponentProps<DiagramProps>): ReactElement | null {
+  const Dialog = context.component("ui.dialog");
+  const Button = context.component<UiButtonProps>("ui.button");
+  if (!props) return null;
+  return (
+    <div className="diagram-frame min-w-0">
+      <ZoomPane context={context} {...props} />
+      <Dialog
+        title={props.title}
+        closeLabel={t("close")}
+        trigger={
+          <Button variant="outline" size="sm">
+            {t("fullscreen")}
+          </Button>
+        }
+      >
+        <ZoomPane context={context} {...props} />
+      </Dialog>
+    </div>
+  );
+}

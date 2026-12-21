@@ -1,0 +1,124 @@
+import { record, type UiComponentContext } from "@madarch/contract-ui";
+
+export interface WorkspaceInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly template?: string;
+  readonly contentLanguage: string;
+  readonly plugins: readonly string[];
+}
+
+export interface TemplateInfo {
+  readonly applied: boolean;
+  readonly title: string;
+  readonly description: string;
+  readonly presetId: string;
+}
+
+export interface PluginEntry {
+  readonly id: string;
+  readonly label: string;
+  readonly enabled: boolean;
+}
+
+export interface CatalogSource {
+  readonly id: string;
+  readonly label: string;
+  readonly url: string;
+}
+
+export interface SettingsData {
+  readonly workspace: WorkspaceInfo | null;
+  readonly template: TemplateInfo | null;
+  readonly plugins: readonly PluginEntry[];
+  readonly sources: readonly CatalogSource[];
+}
+
+const optStr = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() ? value.trim() : undefined;
+
+const hasOp = (context: UiComponentContext, op: string) => context.operations.some(({ name }) => name === op);
+const pickText = (a: unknown, b: unknown) => optStr(a) ?? optStr(b) ?? "";
+
+function parseWorkspace(raw: unknown): WorkspaceInfo | null {
+  const ws = record(record(raw)?.workspace);
+  if (!ws || typeof ws.id !== "string") return null;
+  const template = optStr(ws.template);
+  const plugins = Array.isArray(ws.plugins) ? ws.plugins.filter((p): p is string => typeof p === "string") : [];
+  return {
+    id: ws.id,
+    name: optStr(ws.name) ?? ws.id,
+    contentLanguage: optStr(ws.contentLanguage) ?? "en",
+    plugins,
+    ...(template ? { template } : {}),
+  };
+}
+
+function parseTemplate(raw: unknown): TemplateInfo | null {
+  const data = record(raw);
+  if (!data) return null;
+  const state = record(data.state);
+  const preset = record(data.preset);
+  return {
+    applied: data.applied === true,
+    title: pickText(state?.title, preset?.title),
+    description: pickText(state?.description, preset?.description),
+    presetId: optStr(preset?.id) ?? "",
+  };
+}
+
+function parseSources(raw: unknown): readonly CatalogSource[] {
+  const items = record(raw)?.sources;
+  if (!Array.isArray(items)) return [];
+  return items.flatMap((item) => {
+    const row = record(item);
+    const id = optStr(row?.id);
+    const url = optStr(row?.url);
+    return id && url ? [{ id, label: optStr(row?.label) ?? id, url }] : [];
+  });
+}
+
+function addCatalogPlugin(map: Map<string, PluginEntry>, item: unknown): void {
+  const row = record(item);
+  const rawId = optStr(row?.id);
+  if (!rawId || row?.category !== "entity") return;
+  const id = rawId.replace(/^system\.entity\./, "");
+  if (!map.has(id)) map.set(id, { id, label: optStr(row.title) ?? id, enabled: false });
+}
+
+function parsePlugins(context: UiComponentContext, rawCatalog: unknown): readonly PluginEntry[] {
+  const map = new Map<string, PluginEntry>();
+  for (const op of context.operations) {
+    if (!op.collection || !op.name.endsWith(".list")) continue;
+    const id = op.name.slice(0, -5);
+    map.set(id, { id, label: op.collection.label, enabled: true });
+  }
+  const catalogItems = record(rawCatalog)?.plugins;
+  if (Array.isArray(catalogItems)) {
+    for (const item of catalogItems) addCatalogPlugin(map, item);
+  }
+  return [...map.values()];
+}
+
+async function readOp(context: UiComponentContext, op: string, input: object): Promise<unknown> {
+  if (!hasOp(context, op)) return null;
+  return context.invoke(op, input, context.signal).catch(() => null);
+}
+
+export async function loadSettingsData(context: UiComponentContext): Promise<SettingsData> {
+  const [wsRaw, tplRaw, catRaw] = await Promise.all([
+    readOp(context, "workspace.current", {}),
+    readOp(context, "template.state", {}),
+    readOp(context, "marketplace.list", { kind: "plugins" }),
+  ]);
+  return {
+    workspace: parseWorkspace(wsRaw),
+    template: parseTemplate(tplRaw),
+    plugins: parsePlugins(context, catRaw),
+    sources: parseSources(catRaw),
+  };
+}
+
+export function templateDisplayName(templateId: string | undefined, info: TemplateInfo | null): string {
+  return info?.title || templateId || "—";
+}
