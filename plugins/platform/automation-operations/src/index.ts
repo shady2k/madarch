@@ -131,23 +131,19 @@ export function createAutomationRunOperations(): Plugin {
       const store = ctx.get(A.automationStore);
       if (!registry || !runtime || !store) throw new Error("Automation services unavailable");
       const binding = { owner: "automation-operations", prefix: "automation" };
+      const start = async ({ id, revision }: ReturnType<typeof parseRevision>, context: O.OperationContext) => {
+        const rule = await ownedRule(store, id, context);
+        if (rule.revision !== revision) throw new Error("Automation rule changed");
+        return { outcome: "committed", value: await runtime.start(rule, context.signal) };
+      };
+      const cancel = async ({ id }: ReturnType<typeof parseId>, context: O.OperationContext) => {
+        if (!(await runtime.cancel(context.workspaceId, id, context.principal.id, context.signal)))
+          throw new Error("Automation run cannot be cancelled");
+        return { outcome: "committed", value: { id } };
+      };
       const operations = [
-        operation(
-          "automation.run.start",
-          "Queue an automation run",
-          "write",
-          parseRevision,
-          async ({ id, revision }, context) => {
-            const rule = await ownedRule(store, id, context);
-            if (rule.revision !== revision) throw new Error("Automation rule changed");
-            return { outcome: "committed", value: await runtime.start(rule, context.signal) };
-          },
-        ),
-        operation("automation.run.cancel", "Cancel an automation run", "write", parseId, async ({ id }, context) => {
-          const accepted = await runtime.cancel(context.workspaceId, id, context.principal.id, context.signal);
-          if (!accepted) throw new Error("Automation run cannot be cancelled");
-          return { outcome: "committed", value: { id } };
-        }),
+        operation("automation.run.start", "Queue a run", "write", parseRevision, start),
+        operation("automation.run.cancel", "Cancel a run", "write", parseId, cancel),
       ];
       ctx.effect(() => registry.register({ ...binding, operations }, binding));
     },
