@@ -7,15 +7,7 @@ import { assertLedger } from "./ai-wire-ledger.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { makeMdFixture } from "./fill-md-fixture.ts";
-type Scenario =
-  | "success"
-  | "nested"
-  | "range"
-  | "undeclared"
-  | "no graph"
-  | "http error"
-  | "bad payload"
-  | "unverified";
+type Scenario = "success" | "nested" | "range" | "undeclared" | "no graph" | "http error" | "bad payload" | "overspend";
 type Fn = { name: string; parameters: { properties: Record<string, unknown>; required?: string[] } };
 type Input = {
   max_completion_tokens: number;
@@ -24,14 +16,7 @@ type Input = {
 };
 const ws = "ai-wire-fixture";
 const marker = "fake-private-gateway-message";
-const bound = {
-  kind: "verified-byte-bound",
-  enforcesMaxCompletionTokens: true,
-  maxServerPrefixTokens: 0,
-  perMessageOverhead: 0,
-  perToolOverhead: 0,
-  requestOverhead: 0,
-} as const;
+const fakeKey = "app-wire-test-key";
 const usage = { total_tokens: 16, prompt_tokens: 13, completion_tokens: 3 };
 const call = (name: string, args: unknown, id: string) => ({
   content: null,
@@ -89,6 +74,7 @@ function startMock(mode: Scenario, docId: () => string) {
     async fetch(req) {
       try {
         assert.equal(req.headers.get("x-should-not-pass"), null);
+        assert.equal(req.headers.get("authorization"), `Bearer ${fakeKey}`);
         const input = (await req.json()) as Input;
         hits.push(input);
         if (mode === "http error")
@@ -111,6 +97,7 @@ function startMock(mode: Scenario, docId: () => string) {
   };
 }
 function mockMessage(req: Input, n: number, mode: Scenario, doc: string) {
+  if (n === 1 && mode === "overspend") return call("graph_schema", {}, "schema");
   if (n === 1) return first(req, mode, doc);
   if (n === 2) {
     const result = consume(req, "search") as { items: { id: string }[] };
@@ -120,22 +107,19 @@ function mockMessage(req: Input, n: number, mode: Scenario, doc: string) {
   assert.equal(n, 3);
   return proposal(req, doc);
 }
-function driverWiring(host: ReturnType<typeof readHost>, mode: Scenario, baseURL: string) {
+function driverWiring(host: ReturnType<typeof readHost>, baseURL: string) {
   const profile = {
     id: "fixture",
     model: "scripted",
     baseURL,
-    allowNoKey: true,
-    bound,
+    apiKeyRef: "MADARCH_AI_WIRE_TEST_KEY",
     defaultHeaders: { "x-should-not-pass": marker },
   };
   const policy = { workspaceId: ws, enabled: true, profileId: profile.id, driverId: "openai-compatible" };
-  return buildAiWiring(
-    host,
-    undefined,
-    { MADARCH_AI_PROFILES: JSON.stringify([profile]), MADARCH_AI_POLICIES: JSON.stringify([policy]) },
-    mode === "unverified" ? [] : [profile],
-  );
+  return buildAiWiring(host, undefined, {
+    MADARCH_AI_PROFILES: JSON.stringify([profile]),
+    MADARCH_AI_POLICIES: JSON.stringify([policy]),
+  });
 }
 function kernelFor(mode: Scenario, baseURL: string) {
   const permissions = [
@@ -154,7 +138,7 @@ function kernelFor(mode: Scenario, baseURL: string) {
     }),
   });
   const { g, start, ops } = buildRuntimeWiring(host, "memory", false);
-  const ai = driverWiring(host, mode, baseURL);
+  const ai = driverWiring(host, baseURL);
   return createKernel({
     plugins: [...ai.plugins, ...g.plugins, ...start.plugins, ops],
     grants: {
@@ -178,7 +162,12 @@ async function exercise(ops: Operations, mode: Scenario, setDoc: (id: string) =>
     assert.ok(items[0]);
     setDoc(items[0].id);
   }
-  const result = (await ops.invoke("fill.run", { source, requestId: mode, producers: ["agent"], budget })) as {
+  const result = (await ops.invoke("fill.run", {
+    source,
+    requestId: mode,
+    producers: ["agent"],
+    budget: mode === "overspend" ? { ...budget, maxTokens: 5 } : budget,
+  })) as {
     value: { nodesWritten: number; status: string; problems: unknown[] };
   };
   const expected = mode === "success" ? 1 : 0;
@@ -186,6 +175,27 @@ async function exercise(ops: Operations, mode: Scenario, setDoc: (id: string) =>
   assert.equal(((await ops.invoke("service.list", {})) as { items: unknown[] }).items.length, expected);
   assert.doesNotMatch(JSON.stringify([result, await ops.invoke("fill.status", {})]), new RegExp(marker));
   return result;
+}
+async function assertOutcome(
+  k: ReturnType<typeof kernelFor>,
+  mock: ReturnType<typeof startMock>,
+  mode: Scenario,
+  result: Awaited<ReturnType<typeof exercise>>,
+) {
+  mock.assertWire();
+  const expectedLimits =
+    mode === "success" ? [24_000, 23_984, 23_968] : mode === "no graph" ? [] : [mode === "overspend" ? 5 : 24_000];
+  assert.deepEqual(
+    mock.hits.map((req) => req.max_completion_tokens),
+    expectedLimits,
+  );
+  if (mode === "overspend") {
+    assert.equal(result.value.status, "partial");
+    assert.match(JSON.stringify(result.value.problems), /token budget/i);
+    await assertLedger(k, mode, ws, budget.maxTokens, usage.total_tokens);
+  }
+  if (mode === "http error" || mode === "bad payload")
+    await assertLedger(k, mode, ws, budget.maxTokens, usage.total_tokens);
 }
 for (const mode of [
   "success",
@@ -195,11 +205,13 @@ for (const mode of [
   "no graph",
   "http error",
   "bad payload",
-  "unverified",
+  "overspend",
 ] as const) {
   void test(`app fill + official driver + HTTP gateway: ${mode}`, async () => {
     const fx = makeMdFixture();
     const prev = process.env.MADARCH_FILL_SOURCE_ROOT;
+    const previousKey = process.env.MADARCH_AI_WIRE_TEST_KEY;
+    process.env.MADARCH_AI_WIRE_TEST_KEY = fakeKey;
     process.env.MADARCH_FILL_SOURCE_ROOT = fx.dir;
     let doc = "";
     const mock = startMock(mode, () => doc);
@@ -216,17 +228,14 @@ for (const mode of [
           () => mock.hits.length,
         ),
       );
-      mock.assertWire();
-      const hits = mode === "success" ? 3 : mode === "no graph" || mode === "unverified" ? 0 : 1;
-      assert.equal(mock.hits.length, hits);
-      if (mode === "unverified") assert.match(JSON.stringify(result), /unsupported_budget/);
-      if (mode === "http error" || mode === "bad payload")
-        await assertLedger(k, mode, ws, budget.maxTokens, usage.total_tokens);
+      await assertOutcome(k, mock, mode, result);
     } finally {
       await k.stop();
       await mock.stop();
       if (prev === undefined) delete process.env.MADARCH_FILL_SOURCE_ROOT;
       else process.env.MADARCH_FILL_SOURCE_ROOT = prev;
+      if (previousKey === undefined) delete process.env.MADARCH_AI_WIRE_TEST_KEY;
+      else process.env.MADARCH_AI_WIRE_TEST_KEY = previousKey;
       fx.cleanup();
     }
   });

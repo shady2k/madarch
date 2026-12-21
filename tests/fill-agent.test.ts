@@ -125,6 +125,7 @@ void test("agent reads deterministic sources and fills semantic gaps through own
 for (const [label, budgets, cost] of [
   ["turn", { maxTurns: 1, maxTokens: 10 }, 1],
   ["token", { maxTurns: 4, maxTokens: 2 }, 2],
+  ["token", { maxTurns: 1, maxTokens: 2 }, 3],
 ] as const) {
   void test(`agent exhausts its ${label} budget with a partial result`, async () => {
     let calls = 0;
