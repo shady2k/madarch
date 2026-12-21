@@ -2,6 +2,7 @@ import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import {
   hashHref,
+  createRequestId,
   record,
   type UiAlertProps,
   type UiBadgeProps,
@@ -110,7 +111,7 @@ function useUnlink(context: UiComponentContext, prefix: string, onChanged: () =>
   const handleUnlink = (edge: EdgeRow) => {
     setUnlinkError(null);
     const input = {
-      requestId: crypto.randomUUID(),
+      requestId: createRequestId(),
       relationType: edge.relationType,
       fromId: edge.fromId,
       toId: edge.toId,

@@ -1,7 +1,8 @@
 import { t } from "./messages.ts";
 import { useRef, useState, type ReactElement } from "react";
 import {
-  record,
+  createRequestId,
+  invokeFormWrite,
   type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
@@ -95,28 +96,24 @@ interface EditFormProps {
   readonly onCancel: () => void;
 }
 
-function updateError(error: unknown): string {
-  return error instanceof Error ? error.message : t("update-failed");
-}
-
 function useEditSubmit({ context, prefix, id, entity, schema, onSaved }: EditFormProps) {
   const [draft, setDraft] = useState<Record<string, string>>(() => buildInitialDraft(schema, entity));
   const pending = useRef(false);
-  const [uncertain, setUncertain] = useState<Record<string, unknown> | null>(null);
+  const attempt = useRef<{ requestId: string; id: string; patch: Record<string, unknown> } | null>(null);
+  const [checking, setChecking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const send = async (patch: Record<string, unknown>) => {
-    const input = { requestId: crypto.randomUUID(), id, patch };
-    const receipt = record(await context.invoke(`${prefix}.update`, input, context.signal));
-    if (!receipt || !Object.hasOwn(receipt, "outcome") || receipt.outcome === "committed") onSaved();
-    else {
-      if (receipt.outcome !== "rolled_back") setUncertain(patch);
-      setError(receipt.outcome === "rolled_back" ? t("write-rolled-back") : t("write-unknown"));
-    }
+    const input = (attempt.current ??= { requestId: createRequestId(), id, patch });
+    const outcome = await invokeFormWrite(() => context.invoke(`${prefix}.update`, input, context.signal));
+    if (outcome === "committed") return onSaved();
+    if (outcome === "rolled_back") attempt.current = null;
+    setChecking(outcome === "unknown");
+    setError(outcome === "rolled_back" ? t("write-rolled-back") : t("write-unknown"));
   };
   const submit = async () => {
     if (pending.current) return;
-    const patch = uncertain ?? buildPatch(schema, entity, draft);
+    const patch = attempt.current?.patch ?? buildPatch(schema, entity, draft);
     if (!Object.keys(patch).length) {
       setError(t("no-changes"));
       return;
@@ -125,19 +122,19 @@ function useEditSubmit({ context, prefix, id, entity, schema, onSaved }: EditFor
     setSaving(true);
     setError(null);
     try {
-      if (uncertain) {
-        const check = await checkUpdate(context, prefix, id, entity, uncertain);
-        if (check === "update-absent") setUncertain(null);
+      if (checking) {
+        const check = await checkUpdate(context, prefix, id, entity, patch);
+        if (check === "update-absent") setChecking(false);
         setError(checkMessages[check]());
       } else await send(patch);
-    } catch (err) {
-      setError(uncertain ? t("write-check-failed") : updateError(err));
+    } catch {
+      setError(t("write-check-failed"));
     } finally {
       pending.current = false;
       setSaving(false);
     }
   };
-  return { draft, setDraft, saving, error, submit, checking: uncertain !== null };
+  return { draft, setDraft, attempt, saving, error, submit, checking };
 }
 
 function ObjectEditFormInner(props: EditFormProps): ReactElement {
@@ -154,6 +151,7 @@ function ObjectEditFormInner(props: EditFormProps): ReactElement {
         draft={state.draft}
         saving={state.saving}
         onField={(name, next) => {
+          if (state.attempt.current) return;
           state.setDraft((prev) => ({ ...prev, [name]: next }));
         }}
         checking={state.checking}

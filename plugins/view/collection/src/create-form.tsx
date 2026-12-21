@@ -1,6 +1,6 @@
 import { t } from "./messages.ts";
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { record, type UiAlertProps, type UiComponentContext } from "@madarch/contract-ui";
+import { invokeFormWrite, type UiAlertProps, type UiComponentContext } from "@madarch/contract-ui";
 import { checkCreate } from "./check-create.ts";
 import { CreateFormFields } from "./create-form-fields.tsx";
 import { buildCreateInput, initialDraft, parseEntitySchema, type ParsedSchema } from "./schema-form.ts";
@@ -44,17 +44,17 @@ function useCreateDraft(context: UiComponentContext, schema: ParsedSchema, onCre
   const { prefix } = schema;
   const [draft, setDraft] = useState(() => initialDraft(schema));
   const pending = useRef(false);
-  const [uncertain, setUncertain] = useState<Record<string, unknown> | null>(null);
+  const attempt = useRef<Record<string, unknown> | null>(null);
+  const [checking, setChecking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const send = async (input: Record<string, unknown>) => {
-    const receipt = record(await context.invoke(`${prefix}.create`, input, context.signal));
-    if (!receipt || !Object.hasOwn(receipt, "outcome") || receipt.outcome === "committed") onCreated();
-    else if (receipt.outcome === "rolled_back") setSubmitError(t("write-rolled-back"));
-    else {
-      setUncertain(input);
-      setSubmitError(t("write-unknown"));
-    }
+    attempt.current = input;
+    const outcome = await invokeFormWrite(() => context.invoke(`${prefix}.create`, input, context.signal));
+    if (outcome === "committed") return onCreated();
+    if (outcome === "rolled_back") attempt.current = null;
+    setChecking(outcome === "unknown");
+    setSubmitError(outcome === "rolled_back" ? t("write-rolled-back") : t("write-unknown"));
   };
   const submit = async () => {
     if (pending.current) return;
@@ -62,21 +62,21 @@ function useCreateDraft(context: UiComponentContext, schema: ParsedSchema, onCre
     setSaving(true);
     setSubmitError(null);
     try {
-      if (uncertain) {
-        const check = await checkCreate(context, schema, uncertain);
-        if (check === "create-absent") setUncertain(null);
+      if (checking && attempt.current) {
+        const check = await checkCreate(context, schema, attempt.current);
+        if (check === "create-absent") setChecking(false);
         setSubmitError(checkMessages[check]());
         return;
       }
-      await send(buildCreateInput(schema, draft));
-    } catch (err) {
-      setSubmitError(uncertain ? t("write-check-failed") : err instanceof Error ? err.message : t("create-failed"));
+      await send(attempt.current ?? buildCreateInput(schema, draft));
+    } catch {
+      setSubmitError(t("write-check-failed"));
     } finally {
       pending.current = false;
       setSaving(false);
     }
   };
-  return { draft, setDraft, saving, submitError, submit, checking: uncertain !== null };
+  return { draft, setDraft, attempt, saving, submitError, submit, checking };
 }
 
 function ErrorBox({
@@ -101,6 +101,7 @@ function CreateEntityFormInner(p: CreateFormProps & { readonly schema: ParsedSch
         draft={state.draft}
         saving={state.saving}
         onField={(name, next) => {
+          if (state.attempt.current) return;
           state.setDraft((prev) => ({ ...prev, [name]: next }));
         }}
         checking={state.checking}

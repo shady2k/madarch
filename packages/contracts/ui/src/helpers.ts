@@ -53,3 +53,32 @@ const FACET_GROUPS: Readonly<Record<string, UiFacet>> = {
 export function facetForGroup(name: string | null | undefined): UiFacet | undefined {
   return name == null || name === "" ? undefined : FACET_GROUPS[name.split(".")[0] ?? ""];
 }
+
+let fallbackSequence = 0;
+
+/** Generate a write correlation ID, including on ordinary HTTP. Not an authentication token. */
+export function createRequestId(): string {
+  const { crypto: source } = globalThis as { readonly crypto?: Crypto };
+  if (typeof source?.getRandomValues === "function") {
+    const bytes = source.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  return `local-${Date.now().toString(36)}-${(++fallbackSequence).toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function formWriteOutcome(result: unknown): "committed" | "rolled_back" | "unknown" {
+  const receipt = record(result);
+  if (!receipt) return "unknown";
+  const outcome = receipt.outcome;
+  if (outcome === "rolled_back" || outcome === "committed") return outcome;
+  if (Object.hasOwn(receipt, "outcome")) return "unknown";
+  return typeof record(receipt.entity)?.id === "string" ? "committed" : "unknown";
+}
+
+export async function invokeFormWrite(write: () => Promise<unknown>): Promise<"committed" | "rolled_back" | "unknown"> {
+  try {
+    return formWriteOutcome(await write());
+  } catch {
+    return "unknown";
+  }
+}
