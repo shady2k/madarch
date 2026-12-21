@@ -42,7 +42,12 @@ const operations: UiComponentContext["operations"] = [
     },
   },
 ];
-function mountEdit(invoke: UiComponentContext["invoke"], onSaved: () => void) {
+function mountEdit(
+  invoke: UiComponentContext["invoke"],
+  onSaved: () => void,
+  prefix = "task",
+  entity: Readonly<Record<string, unknown>> = original,
+) {
   const context: UiComponentContext = {
     instanceId: "concurrent-edit",
     componentId: "test",
@@ -59,9 +64,9 @@ function mountEdit(invoke: UiComponentContext["invoke"], onSaved: () => void) {
     ({ context: ctx }) =>
       h(ObjectEditForm, {
         context: ctx,
-        prefix: "task",
+        prefix,
         id: original.id,
-        entity: original,
+        entity,
         onSaved,
         onCancel: () => {},
         schema: parseEditSchema({ fields: ["title"] }),
@@ -111,3 +116,29 @@ void test("retry after a 503 and a read of v1 preserves a concurrent task edit",
       host.remove();
     }
   }));
+
+for (const prefix of ["task", "adr", "component", "diagram"]) {
+  void test(`${prefix} form refuses a write without a valid original version`, async () => {
+    for (const version of [undefined, "1", 0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      const onSaved = test.mock.fn();
+      const invoke = test.mock.fn(() => Promise.resolve({ outcome: "committed" }));
+      const entity = version === undefined ? { title: original.title } : { title: original.title, version };
+      const host = mountEdit(invoke, onSaved, prefix, entity);
+      try {
+        await act(() => {
+          document.body.append(host);
+        });
+        await act(() => {
+          fill(host, "input", "Draft");
+        });
+        await submit(host);
+        assert.equal(invoke.mock.callCount(), 0);
+        assert.equal(onSaved.mock.callCount(), 0);
+        assert.equal(host.querySelector("input")?.value, "Draft");
+        assert.match(host.textContent, /record changed/i);
+      } finally {
+        host.remove();
+      }
+    }
+  });
+}

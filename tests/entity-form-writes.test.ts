@@ -126,3 +126,25 @@ void test("versioned ADR, component and diagram edits replay and protect newer c
       }
     },
   ));
+
+void test("a protected deterministic ADR edit records and replays the unchanged entity", () =>
+  withOperations([["adr", entityAdr, createEntityAdr({ resolveScope })]], async (call) => {
+    const id = "deterministic-adr";
+    const initial = await call<EntityReceipt>("adr.create", {
+      id,
+      requestId: "create",
+      title: "Original",
+      context: "C",
+      decision: "D",
+      fillMode: "deterministic",
+    });
+    const update = { id, requestId: "agent-edit", expectedVersion: 1, patch: { title: "Draft", fillMode: "agent" } };
+    const expected = { outcome: "committed", value: { entity: initial.value.entity, unchanged: true } };
+    assert.deepEqual(await call("adr.update", update), expected);
+    assert.deepEqual((await call<{ entity: unknown }>("adr.get", { id })).entity, initial.value.entity);
+    await call("adr.update", { id, requestId: "other-edit", patch: { title: "Other" } });
+    assert.deepEqual(await call("adr.update", update), expected);
+    const { entity } = await call<{ entity: { title: string; version: number } }>("adr.get", { id });
+    assert.equal(entity.title, "Other");
+    assert.equal(entity.version, 2);
+  }));

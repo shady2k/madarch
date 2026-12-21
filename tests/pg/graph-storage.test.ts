@@ -193,3 +193,24 @@ void test("conditional PostgreSQL receipt survives a lost COMMIT reply and a lat
     assert.deepEqual((await svc.read(sc, { ids: ["node:edit"] }, NO_ABORT())).items, [node("Other", 3)]);
   });
 });
+
+void test("a conditional request ID cannot replay a receipt for a different intent or subject", () =>
+  withGraph("madarch_gs_receipt_intent", 1, async (svc) => {
+    const sc = scope(`versioned_intent_${crypto.randomUUID()}`);
+    const target = { kind: "node", value: { id: "edit", title: "Original", version: 1 } };
+    const replacement = { kind: "node", value: { ...target.value, title: "Draft", version: 2 } };
+    const guard = { id: "edit", expectedVersion: 1, observedVersion: 1, patch: { title: "Draft" } };
+    await svc.apply(sc, "seed", [target], NO_ABORT());
+    const accepted = await svc.apply(sc, "edit", [replacement], NO_ABORT(), guard);
+    assert.equal(accepted.outcome, "committed");
+    const conflicting = [
+      [sc, { ...guard, patch: { title: "Other" } }],
+      [{ ...sc, subject: "bob" }, guard],
+      [sc, { ...guard, expectedVersion: 2 }],
+    ] as const;
+    for (const [principal, intent] of conflicting) {
+      await assert.rejects(svc.apply(principal, "edit", [], NO_ABORT(), intent), /request conflict/);
+    }
+    assert.deepEqual((await svc.read(sc, { ids: ["node:edit"] }, NO_ABORT())).items, [replacement]);
+    assert.deepEqual(await svc.apply(sc, "edit", [], NO_ABORT(), guard), accepted);
+  }));
