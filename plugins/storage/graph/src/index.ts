@@ -5,7 +5,6 @@ import type { Plugin } from "@madarch/plugin-api";
 import { stageAutomationEvents } from "./automation-events.ts";
 import * as SQL from "./statements.ts";
 type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
-const LOCK_NAMESPACE = "madarch_graph";
 type Snapshot = { readonly revision: string; readonly items: readonly Justification[] };
 const MAX_CACHED_GRAPHS = 4;
 const MAX_CACHED_ROWS = 20_000;
@@ -62,10 +61,13 @@ function createSnapshotReader(svc: Storage): GraphStorage["read"] {
 }
 function makeGraphTx(tx: StorageTx, graphId: string, eventLog?: Storage["eventLog"], broker?: Queue): GraphTransaction {
   return {
-    getByIds: async (ids) =>
-      ids.length === 0 ? [] : (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification),
+    async hasLiveEdges(id, at) {
+      const time = Date.parse(at);
+      const { rows } = await tx.query(SQL.SELECT_ACTIVE_EDGE_TIMES, [graphId, id]);
+      return rows.some((r) => !(Date.parse(String(r.valid_from)) > time || Date.parse(String(r.revoked_at)) <= time));
+    },
+    getByIds: async (ids) => (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification),
     async upsert(items) {
-      if (items.length === 0) return;
       await tx.query(SQL.UPSERT_BATCH, [
         graphId,
         items.map((i) => i.id),
@@ -107,13 +109,11 @@ function createPgGraphStorage(svc: Storage, broker?: Queue): GraphStorage {
   return {
     async transaction(scope, signal, work) {
       const res = await svc.transaction(signal, async (tx) => {
-        await tx.query(SQL.LOCK_GRAPH, [LOCK_NAMESPACE, scope.graphId]);
+        await tx.query(SQL.LOCK_GRAPH, ["madarch_graph", scope.graphId]);
         await work(makeGraphTx(tx, scope.graphId, svc.eventLog, broker));
       });
-      if (res.outcome === "committed") return { outcome: "committed" };
-      if (res.outcome === "unknown") return { outcome: "unknown" };
-      if (isRolledBackError(res.cause)) throw res.cause;
-      return { outcome: "rolled_back" };
+      if (res.outcome === "rolled_back" && isRolledBackError(res.cause)) throw res.cause;
+      return { outcome: res.outcome };
     },
     read: createSnapshotReader(svc),
     countNodes: createCounter(svc),

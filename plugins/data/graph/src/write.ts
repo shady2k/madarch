@@ -1,120 +1,154 @@
-import type { ApplyOutcome, Change, Graph, GraphStorage } from "@madarch/contract-graph";
-import type { Justification, Scope, SupportChange } from "@madarch/contract-graph";
-type Sup = Extract<SupportChange, { action: "support" }>;
-type GraphAction = SupportChange | (Omit<Sup, "action"> & { action: "upsert" });
-const [SUPPORT_KEYS, REVOKE_KEYS] = [new Set(["id", "fact", "validFrom"]), new Set(["id", "revokedAt"])];
+import type * as G from "@madarch/contract-graph";
 export type Fact = { kind?: unknown; value?: Record<string, unknown> } | null;
-const rolledBack = (msg: string): Error => Object.assign(new Error(msg), { outcome: "rolled_back" as const });
-function canonicalize(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map((x) => (x === undefined ? "null" : canonicalize(x))).join(",")}]`;
-  if (v === null || typeof v !== "object") return JSON.stringify(v);
-  const f = v as Record<string, unknown>;
-  const ks = Object.keys(f).sort();
-  return `{${ks.flatMap((k) => (f[k] === undefined ? [] : [`${JSON.stringify(k)}:${canonicalize(f[k])}`])).join(",")}}`;
+type Guard = NonNullable<Parameters<G.Graph["apply"]>[4]>;
+type Value = G.ApplyOutcome["value"];
+const nodeId = (id: string) => `node:${id}`;
+const bad = (msg: string) => Object.assign(new Error(msg), { outcome: "rolled_back" as const });
+const text = (x: unknown): x is string => typeof x === "string" && Boolean(x);
+const obj = (x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : {});
+const date = (x: unknown): x is string => text(x) && Number.isFinite(Date.parse(x));
+const rollback = { outcome: "rolled_back" } as const;
+function canonical(v: unknown): string {
+  if (!v || typeof v !== "object") return JSON.stringify(v);
+  if (Array.isArray(v)) return `[${v.map((x) => canonical(x ?? null)).join(",")}]`;
+  const o = obj(v);
+  const keys = Object.keys(o)
+    .sort()
+    .filter((k) => o[k] !== undefined);
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(",")}}`;
 }
-const asRecord = (v: unknown, allowed?: ReadonlySet<string>): Rec => {
-  if (!v || typeof v !== "object" || Array.isArray(v) || (allowed && Object.keys(v).some((k) => !allowed.has(k))))
-    throw rolledBack("Invalid justification");
-  return v as Rec;
-};
-const reqString = (v: unknown, check: (s: string) => boolean = Boolean): string => {
-  if (typeof v !== "string" || !check(v)) throw rolledBack("Invalid justification");
-  return v;
-};
-const reqDate = (v: unknown) => reqString(v, (s) => Number.isFinite(Date.parse(s)));
-function parseChange(c: Change): GraphAction {
-  if (c.kind === "support" || c.kind === "revoke") {
-    const r = asRecord(c.value, c.kind === "support" ? SUPPORT_KEYS : REVOKE_KEYS);
-    if (c.kind === "revoke") return { action: "revoke", id: reqString(r.id), revokedAt: reqDate(r.revokedAt) };
-    if (r.fact === undefined) throw rolledBack("Missing fact");
-    return { action: "support", id: reqString(r.id), fact: r.fact, validFrom: reqDate(r.validFrom) };
+type Action = G.SupportChange | (G.Justification & { action: "upsert" });
+const keysAre = (v: object, keys: string[]) =>
+  Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
+const supportKeys = (v: Record<string, unknown>) => v.fact !== undefined && keysAre(v, ["id", "fact", "validFrom"]);
+const revokeDate = (v: Record<string, unknown>, at: unknown): at is string =>
+  date(at) && keysAre(v, ["id", "revokedAt"]);
+function parse({ kind: action, value }: G.Change): Action {
+  const v = obj(value);
+  const { id, fact, validFrom, revokedAt } = v;
+  if (!text(id)) throw bad("Invalid justification");
+  if (["node", "edge"].includes(action))
+    return {
+      action: "upsert",
+      id: `${action}:${id}`,
+      fact: { kind: action, value },
+      validFrom: "1970-01-01T00:00:00.000Z",
+    };
+  if (action === "revoke" && revokeDate(v, revokedAt)) return { action, id, revokedAt };
+  if (action === "support" && date(validFrom) && supportKeys(v)) return { action, id, fact, validFrom };
+  throw bad("Invalid justification");
+}
+export function checkScope({ graphId, subject, revision }: G.Scope) {
+  if (![graphId, subject, revision].every(Boolean)) throw bad("Invalid graph scope");
+}
+export const isVisible = (r: G.Justification, at: number) =>
+  Date.parse(r.validFrom) <= at && (r.revokedAt === undefined || Date.parse(r.revokedAt) > at);
+const body = (r?: G.Justification) => (r?.fact as Fact)?.value;
+const intent = (g: Guard, actor: string) =>
+  "patch" in g ? [actor, g.id, g.expectedVersion, g.patch] : ["delete", actor, g.entityType, g.id, g.expectedVersion];
+function ids(cs: Action[], g?: Guard) {
+  if (!g) return [...new Set(cs.flatMap((c) => [c.id, ...endpoints(c)]))];
+  const id = nodeId(g.id),
+    c = cs[0];
+  if (c && !("patch" in g && cs.length === 1 && c.action === "upsert" && c.id === id))
+    throw bad("Invalid conditional graph change");
+  return [id];
+}
+function endpoints(row: Action | G.Justification) {
+  const f = ("fact" in row ? row.fact : null) as Fact;
+  const v = f?.value;
+  return f?.kind === "edge" && v && v.active !== false ? [v.fromId, v.toId].filter(text).map(nodeId) : [];
+}
+function batch(cs: Action[], prior: readonly G.Justification[]) {
+  const state = new Map(prior.map((r) => [r.id, r]));
+  const retired = (id: string) => id.startsWith("node:") && Boolean(state.get(id)?.revokedAt);
+  for (const c of cs) {
+    const row = state.get(c.id);
+    if (c.action === "upsert" && retired(c.id)) return undefined;
+    state.set(c.id, transition(c, row));
   }
-  if (c.kind !== "node" && c.kind !== "edge") throw rolledBack("Unsupported graph change");
-  const id = `${c.kind}:${reqString(asRecord(c.value).id)}`;
-  return { action: "upsert", id, fact: { kind: c.kind, value: c.value }, validFrom: "1970-01-01T00:00:00.000Z" };
+  const rows = [...new Set(cs.map((c) => state.get(c.id)))].filter((r) => r !== undefined);
+  return rows.some((r) => !r.revokedAt && endpoints(r).some(retired)) ? undefined : rows;
 }
-function applyOne(state: Map<string, Justification>, c: GraphAction): Justification {
-  if (c.action === "support" && state.has(c.id)) throw rolledBack("Support already exists");
+function transition(c: Action, row?: G.Justification): G.Justification {
+  if (c.action === "support" && row) throw bad("Support already exists");
   if (c.action !== "revoke") return { id: c.id, fact: c.fact, validFrom: c.validFrom };
-  const p = state.get(c.id);
-  if (!p || p.revokedAt || Date.parse(c.revokedAt) < Date.parse(p.validFrom)) throw rolledBack("Invalid retraction");
-  return { ...p, revokedAt: c.revokedAt };
+  if (!row || row.revokedAt || Date.parse(c.revokedAt) < Date.parse(row.validFrom)) throw bad("Invalid retraction");
+  return { ...row, revokedAt: c.revokedAt };
 }
-function applyChanges(existing: readonly Justification[], cs: readonly GraphAction[]): Justification[] {
-  const state = new Map(existing.map((e) => [e.id, e]));
-  for (const c of cs) state.set(c.id, applyOne(state, c));
-  return [...new Set(cs.map((c) => state.get(c.id)))].filter((row) => row !== undefined);
+function topic(k: unknown, revoked: boolean, exists: boolean) {
+  if (k === "node") return revoked ? "entity.deleted" : exists ? "entity.updated" : "entity.created";
+  if (k === "edge") return revoked ? "relation.deleted" : "relation.created";
+  return revoked ? "graph.revoked" : "graph.supported";
 }
-export const checkScope = ({ graphId, subject, revision }: Scope): void => {
-  if (!(graphId && subject && revision)) throw rolledBack("Invalid graph scope");
-};
-export const isVisible = ({ validFrom, revokedAt }: Justification, at: number) =>
-  Date.parse(validFrom) <= at && (revokedAt === undefined || Date.parse(revokedAt) > at);
-type Value = ApplyOutcome["value"];
-const replay = (prior: string, intent: string, guarded: boolean): Value => {
-  const saved = guarded ? (JSON.parse(prior) as { intent: string; value: Value }) : undefined;
-  if ((saved?.intent ?? prior) !== intent) throw rolledBack("request conflict");
-  return saved?.value;
-};
-const matchesVersion = (row: Justification | undefined, exp: number, obs: number | undefined): boolean => {
-  const f = row?.fact as Fact;
-  return exp === obs && Boolean(row && isVisible(row, Date.now()) && f?.kind === "node" && f.value?.version === exp);
-};
-type Rec = Record<string, unknown>;
-const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : undefined);
-const pick = (r: Rec | undefined, ks: readonly string[]) =>
-  ks.map((k) => r?.[k]).find((v): v is string => typeof v === "string" && Boolean(v));
-const clean = (r: Rec) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined));
-function topicOf(k: string | undefined, rev: boolean, ex: boolean) {
-  if (k === "node") return rev ? "entity.deleted" : ex ? "entity.updated" : "entity.created";
-  if (k === "edge") return rev ? "relation.deleted" : "relation.created";
-  return rev ? "graph.revoked" : "graph.supported";
-}
-function buildEvents(sc: Scope, reqId: string, prev: readonly Justification[], items: readonly Justification[]) {
-  if (!items.length) return undefined;
-  const [ex, at] = [new Set(prev.filter((r) => !r.revokedAt).map((r) => r.id)), new Date().toISOString()];
-  return items.map((it, i) => {
-    const f = obj(it.fact);
-    const [k, v] = [pick(f, ["kind"]), obj(f?.value)];
-    const [et, eid] = [pick(v, ["entityType", "type"]), pick(v, ["id"]) ?? it.id];
-    const payload = clean({ id: it.id, kind: k, entityType: et, version: v?.version, revokedAt: it.revokedAt });
-    const topic = topicOf(k, Boolean(it.revokedAt), ex.has(it.id));
-    const base = { id: `${reqId}:${String(i)}`, workspaceId: sc.graphId, topic, entityId: eid, actor: sc.subject };
-    const summary = pick(v, ["title", "name"]) ?? eid;
-    return { ...base, ...(et ? { entityType: et } : {}), summary, payload, occurredAt: at };
+function events(sc: G.Scope, req: string, prior: readonly G.Justification[], rows: readonly G.Justification[]) {
+  const live = new Set(prior.filter((r) => !r.revokedAt).map((r) => r.id));
+  const base = { workspaceId: sc.graphId, actor: sc.subject, occurredAt: new Date().toISOString() };
+  return rows.map((row, i) => {
+    const { id, revokedAt } = row,
+      { kind, value } = obj(row.fact),
+      v = obj(value);
+    const entityType = [v.entityType, v.type].find(text),
+      entityId = [v.id, id].find(text) ?? id;
+    const name = topic(kind, Boolean(revokedAt), live.has(id)),
+      summary = [v.title, v.name].find(text) ?? entityId;
+    const payload = { id, kind: [kind].find(text), entityType, version: v.version, revokedAt };
+    const fields = Object.fromEntries(Object.entries(payload).filter(([, x]) => x !== undefined));
+    const entry = { ...base, id: `${req}:${String(i)}`, topic: name, entityId, summary, payload: fields };
+    return entityType ? { ...entry, entityType } : entry;
   });
 }
-const guardedIds = (cs: readonly Change[], parsed: readonly GraphAction[], id: string) => {
-  if (cs.length && !(cs.length === 1 && cs[0]?.kind === "node" && parsed[0]?.id === `node:${id}`))
-    throw rolledBack("Invalid conditional node replacement");
-  return [`node:${id}`];
-};
-const guardedValue = (u: readonly Justification[], rows: readonly Justification[]): Value => ({
-  entity: ((u[0] ?? rows[0])?.fact as Fact | undefined)?.value,
-  ...(!u.length && { unchanged: true }),
-});
+function current(r: G.Justification | undefined, at: number) {
+  const f = r?.fact as Fact;
+  return r && !r.revokedAt && isVisible(r, at) && f?.kind === "node" ? f.value : undefined;
+}
+async function guard(tx: G.GraphTransaction, g: Guard, row: G.Justification | undefined, cs: Action[]) {
+  const at = Date.now(),
+    v = current(row, at);
+  if (!v || v.version !== g.expectedVersion) return "version";
+  if ("patch" in g) return g.observedVersion === g.expectedVersion ? undefined : "version";
+  if (![v.entityType === g.entityType, v.id === g.id].every(Boolean)) return "version";
+  const revokedAt = new Date(at).toISOString();
+  if ((await tx.hasLiveEdges?.(g.id, revokedAt)) !== false) return "relations";
+  cs.push({ action: "revoke", id: nodeId(g.id), revokedAt });
+  return undefined;
+}
 export const write =
-  (st: GraphStorage): Graph["apply"] =>
-  async (sc, reqId, changes, sig, g) => {
+  (st: G.GraphStorage): G.Graph["apply"] =>
+  async (sc, id, raw, sig, g) => {
     checkScope(sc);
-    if (!reqId) throw rolledBack("Invalid graph request");
-    if (sig.aborted) return { outcome: "rolled_back" };
-    const parsed = changes.map(parseChange);
-    const ids = g ? guardedIds(changes, parsed, g.id) : [...new Set(parsed.map((c) => c.id))];
-    const intent = canonicalize(g ? [sc.subject, g.id, g.expectedVersion, g.patch] : parsed);
-    const receipt: { value?: Value; conflict?: true } = {};
-    const res = await st.transaction(sc, sig, async (tx) => {
-      const prior = await tx.receipt(reqId);
-      if (prior !== undefined) return void (receipt.value = replay(prior, intent, Boolean(g)));
-      const rows = ids.length ? await tx.getByIds(ids) : [];
-      if (g && !matchesVersion(rows[0], g.expectedVersion, g.observedVersion)) return void (receipt.conflict = true);
-      const updated = applyChanges(rows, parsed);
+    if (!id) throw bad("Invalid graph request");
+    if (sig.aborted) return rollback;
+    const cs = raw.map(parse),
+      keys = ids(cs, g),
+      key = canonical(g ? intent(g, sc.subject) : cs);
+    const updating = Boolean(g && "patch" in g);
+    let decision: G.ApplyOutcome | undefined;
+    const out = await st.transaction(sc, sig, async (tx) => {
+      const prev = await tx.receipt(id);
+      if (prev !== undefined) return void (decision = replay(prev, key, updating, Boolean(g)));
+      const prior = keys.length ? await tx.getByIds(keys) : [];
+      const conflict = g && (await guard(tx, g, prior[0], cs));
+      if (conflict) return void (decision = { ...rollback, conflict });
+      const rows = batch(cs, prior);
+      if (!rows) return void (decision = rollback);
       sig.throwIfAborted();
-      if (updated.length) await tx.upsert(updated);
-      if (g) receipt.value = guardedValue(updated, rows);
-      const rec = g ? canonicalize({ intent, value: receipt.value }) : intent;
-      await tx.record(reqId, rec, buildEvents(sc, reqId, rows, updated));
+      if (rows.length) await tx.upsert(rows);
+      const value = updating ? updateValue(rows, prior[0]) : undefined;
+      await tx.record(id, encode(key, value), events(sc, id, prior, rows));
+      decision = committed(value);
     });
-    if (receipt.conflict) return { outcome: "rolled_back", conflict: "version" };
-    return receipt.value && res.outcome === "committed" ? { ...res, value: receipt.value } : res;
+    return out.outcome === "committed" ? (decision ?? out) : out;
   };
+const updateValue = (rows: G.Justification[], prior?: G.Justification): Value => ({
+  entity: body(rows[0] ?? prior),
+  ...(!rows.length && { unchanged: true }),
+});
+const encode = (intent: string, value: Value) => (value ? canonical({ intent, value }) : intent);
+const committed = (value?: Value) => value && { outcome: "committed" as const, value };
+function replay(prev: string, key: string, updating: boolean, guarded: boolean) {
+  const saved = updating ? (JSON.parse(prev) as { intent: string; value?: Value }) : { intent: prev, value: undefined };
+  if (saved.intent === key) return committed(saved.value);
+  if (guarded && !updating) return rollback;
+  throw bad("request conflict");
+}

@@ -4,11 +4,7 @@ import { edgeId, keyId, keyOwner, keyRelation } from "./identity.ts";
 import { resolveWriteTarget } from "./legacy-key.ts";
 import * as S from "./schema.ts";
 type Meta = { updatedAt: string; updatedBy: string };
-const chkOwner = (s: S.EntitySchema, o: unknown) => {
-  const r = o === undefined ? undefined : S.string(o);
-  if (!s.keyEdge && r !== undefined) throw new Error("Unexpected ownerId");
-  return r;
-};
+
 const keyEid = (s: S.EntitySchema, id: string, o?: string) =>
   !s.keyEdge || !o
     ? undefined
@@ -16,7 +12,8 @@ const keyEid = (s: S.EntitySchema, id: string, o?: string) =>
 async function parseWrite(s: S.EntitySchema, input: RecordData) {
   const { requestId, ownerId, ownerEvidence, ...rest } = input;
   const { fields: raw, prov } = S.splitProvenance(rest, s);
-  const [fields, ro] = [S.validateFields(s, raw, false), chkOwner(s, ownerId)];
+  const fields = S.validateFields(s, raw, false);
+  const ro = S.parseOwner(s, ownerId);
   const id = await keyId(
     s,
     s.key.map((k) => fields[k]),
