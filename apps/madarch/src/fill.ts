@@ -10,7 +10,13 @@ import { createGitSource } from "@madarch/plugin-source-git";
 import { createWorktreeSource } from "@madarch/plugin-source-worktree";
 import type { FillProducer } from "@madarch/contract-fill";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
-import { DB_SCHEMA_KINDS, MARKDOWN_KINDS, REPO_KINDS, moduleFolderRelation, writesTableRelation } from "./fill-kinds.ts";
+import {
+  DB_SCHEMA_KINDS,
+  MARKDOWN_KINDS,
+  REPO_KINDS,
+  moduleFolderRelation,
+  writesTableRelation,
+} from "./fill-kinds.ts";
 
 const FILL_AGENT_AI = aiFor("fill.agent");
 const FILL_EXTRACTORS = [
