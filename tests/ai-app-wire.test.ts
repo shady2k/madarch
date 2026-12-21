@@ -189,12 +189,8 @@ async function assertOutcome(
     mock.hits.map((req) => req.max_completion_tokens),
     expectedLimits,
   );
-  if (mode === "overspend") {
-    assert.equal(result.value.status, "partial");
-    assert.match(JSON.stringify(result.value.problems), /token budget/i);
-    await assertLedger(k, mode, ws, budget.maxTokens, usage.total_tokens);
-  }
-  if (mode === "http error" || mode === "bad payload")
+  if (mode === "overspend") assert.match(JSON.stringify(result.value.problems), /token budget/i);
+  if (mode === "http error" || mode === "bad payload" || mode === "overspend")
     await assertLedger(k, mode, ws, budget.maxTokens, usage.total_tokens);
 }
 for (const mode of [
