@@ -36,6 +36,7 @@
         "@madarch/plugin-ai-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "@madarch/plugin-archify": "workspace:*",
+        "@madarch/plugin-catalog": "workspace:*",
         "@madarch/plugin-cli": "workspace:*",
         "@madarch/plugin-collection": "workspace:*",
         "@madarch/plugin-component": "workspace:*",
@@ -52,6 +53,7 @@
         "@madarch/plugin-fill-db-schema": "workspace:*",
         "@madarch/plugin-fill-markdown": "workspace:*",
         "@madarch/plugin-fill-repo": "workspace:*",
+        "@madarch/plugin-glossary": "workspace:*",
         "@madarch/plugin-glossary-term": "workspace:*",
         "@madarch/plugin-graph": "workspace:*",
         "@madarch/plugin-graph-memory": "workspace:*",
@@ -86,6 +88,7 @@
         "@madarch/plugin-runs": "workspace:*",
         "@madarch/plugin-search": "workspace:*",
         "@madarch/plugin-service": "workspace:*",
+        "@madarch/plugin-settings": "workspace:*",
         "@madarch/plugin-sidebar": "workspace:*",
         "@madarch/plugin-source-excerpt": "workspace:*",
         "@madarch/plugin-source-git": "workspace:*",
@@ -1006,8 +1009,26 @@
         "@madarch/contract-ui": "workspace:*",
       },
     },
+    "plugins/view/catalog": {
+      "name": "@madarch/plugin-catalog",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/view/collection": {
       "name": "@madarch/plugin-collection",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/view/glossary": {
+      "name": "@madarch/plugin-glossary",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
@@ -1061,6 +1082,15 @@
     },
     "plugins/view/runs": {
       "name": "@madarch/plugin-runs",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/view/settings": {
+      "name": "@madarch/plugin-settings",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
@@ -1249,6 +1279,8 @@
 
     "@madarch/plugin-automation": ["@madarch/plugin-automation@workspace:plugins/platform/automation"],
 
+    "@madarch/plugin-catalog": ["@madarch/plugin-catalog@workspace:plugins/view/catalog"],
+
     "@madarch/plugin-cli": ["@madarch/plugin-cli@workspace:plugins/interface/cli"],
 
     "@madarch/plugin-collection": ["@madarch/plugin-collection@workspace:plugins/view/collection"],
@@ -1282,6 +1314,8 @@
     "@madarch/plugin-fill-markdown": ["@madarch/plugin-fill-markdown@workspace:plugins/fill/markdown"],
 
     "@madarch/plugin-fill-repo": ["@madarch/plugin-fill-repo@workspace:plugins/fill/repo"],
+
+    "@madarch/plugin-glossary": ["@madarch/plugin-glossary@workspace:plugins/view/glossary"],
 
     "@madarch/plugin-glossary-term": ["@madarch/plugin-glossary-term@workspace:plugins/entity/glossary-term"],
 
@@ -1352,6 +1386,8 @@
     "@madarch/plugin-search": ["@madarch/plugin-search@workspace:plugins/ui/search"],
 
     "@madarch/plugin-service": ["@madarch/plugin-service@workspace:plugins/entity/service"],
+
+    "@madarch/plugin-settings": ["@madarch/plugin-settings@workspace:plugins/view/settings"],
 
     "@madarch/plugin-sidebar": ["@madarch/plugin-sidebar@workspace:plugins/nav/sidebar"],
 

@@ -112,6 +112,9 @@
     "@madarch/plugin-ui-diagram-frame": "workspace:*",
     "@madarch/plugin-runs": "workspace:*",
     "@madarch/plugin-logs": "workspace:*",
-    "@madarch/plugin-sources": "workspace:*"
+    "@madarch/plugin-sources": "workspace:*",
+    "@madarch/plugin-catalog": "workspace:*",
+    "@madarch/plugin-glossary": "workspace:*",
+    "@madarch/plugin-settings": "workspace:*"
   }
 }

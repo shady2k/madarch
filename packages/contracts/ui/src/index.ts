@@ -14,6 +14,7 @@ export {
   text,
   type UiFacet,
 } from "./helpers.ts";
+export { colorTheme, type UiColorTheme } from "./theme.ts";
 export type {
   UiComponentNode,
   UiDataBinding,
