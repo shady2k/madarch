@@ -86,6 +86,7 @@
         "@madarch/plugin-repository": "workspace:*",
         "@madarch/plugin-requirement": "workspace:*",
         "@madarch/plugin-rule": "workspace:*",
+        "@madarch/plugin-automations-view": "workspace:*",
         "@madarch/plugin-runs": "workspace:*",
         "@madarch/plugin-search": "workspace:*",
         "@madarch/plugin-service": "workspace:*",
@@ -544,6 +545,14 @@
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "cron-parser": "5.10.2",
+      },
+    },
+    "plugins/platform/automation-runtime": {
+      "name": "@madarch/plugin-automation-runtime",
+      "dependencies": {
+        "@madarch/contract-automation": "workspace:*",
+        "@madarch/contract-queue": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "plugins/platform/events": {
@@ -1085,6 +1094,16 @@
         "react": "19.3.0",
       },
     },
+    "plugins/view/automations": {
+      "name": "@madarch/plugin-automations-view",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+
     "plugins/view/runs": {
       "name": "@madarch/plugin-runs",
       "version": "0.1.0",
@@ -1299,6 +1318,8 @@
 
     "@madarch/plugin-automation-operations": ["@madarch/plugin-automation-operations@workspace:plugins/platform/automation-operations"],
 
+    "@madarch/plugin-automation-runtime": ["@madarch/plugin-automation-runtime@workspace:plugins/platform/automation-runtime"],
+
     "@madarch/plugin-automation-storage": ["@madarch/plugin-automation-storage@workspace:plugins/storage/automation"],
 
     "@madarch/plugin-events": ["@madarch/plugin-events@workspace:plugins/platform/events"],
@@ -1378,6 +1399,8 @@
     "@madarch/plugin-requirement": ["@madarch/plugin-requirement@workspace:plugins/entity/requirement"],
 
     "@madarch/plugin-rule": ["@madarch/plugin-rule@workspace:plugins/entity/rule"],
+
+    "@madarch/plugin-automations-view": ["@madarch/plugin-automations-view@workspace:plugins/view/automations"],
 
     "@madarch/plugin-runs": ["@madarch/plugin-runs@workspace:plugins/view/runs"],
 

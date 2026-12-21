@@ -28,9 +28,10 @@ export interface AutomationRun {
   readonly runId: string;
   readonly ruleId: string;
   readonly ruleRevision: string;
+  readonly principalId?: string;
   readonly name: string;
   readonly startedAt: string;
-  readonly status: "running" | AutomationOutcome;
+  readonly status: "queued" | "running" | AutomationOutcome;
   readonly finishedAt?: string;
 }
 
@@ -42,6 +43,13 @@ export interface AutomationStore {
   listRuns(workspaceId: string, signal: AbortSignal): Promise<readonly AutomationRun[]>;
   getRun(workspaceId: string, runId: string, signal: AbortSignal): Promise<AutomationRun | undefined>;
   createRun(run: AutomationRun & { readonly status: "running" }, signal: AbortSignal): Promise<void>;
+  queueRun(
+    run: AutomationRun & { readonly status: "queued" },
+    stage: (transaction: object) => Promise<void>,
+    signal: AbortSignal,
+  ): Promise<boolean>;
+  claimRun(workspaceId: string, runId: string, signal: AbortSignal): Promise<AutomationRun | undefined>;
+  cancelQueuedRun(workspaceId: string, runId: string, finishedAt: string, signal: AbortSignal): Promise<boolean>;
   finishRun(
     run: AutomationRun & { readonly status: AutomationOutcome; readonly finishedAt: string },
     signal: AbortSignal,
@@ -51,8 +59,8 @@ export interface AutomationStore {
 }
 
 export interface AutomationRuntime {
-  start(workspaceId: string, ruleId: string, signal: AbortSignal): Promise<AutomationRun>;
-  cancel(workspaceId: string, runId: string): boolean;
+  start(rule: AutomationRule, signal: AbortSignal): Promise<AutomationRun>;
+  cancel(workspaceId: string, runId: string, principalId: string, signal: AbortSignal): Promise<boolean>;
 }
 
 export const automationStore: ServiceToken<AutomationStore> = { name: "automation.storage", version: "1.0.0" };

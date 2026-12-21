@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  automationRuntime,
+  automationStore,
+  type AutomationRule,
+  type AutomationRun,
+  type AutomationStore,
+} from "../../packages/contracts/automation/src/index.ts";
+import { operations, operationRegistry } from "../../packages/contracts/operations/src/index.ts";
+import { queue } from "../../packages/contracts/queue/src/index.ts";
+import { storage } from "../../packages/contracts/storage/src/index.ts";
+import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
+import { createAutomationRunOperations } from "../../plugins/platform/automation-operations/src/index.ts";
+import { createQueuedAutomation } from "../../plugins/platform/automation-runtime/src/index.ts";
+import { createOperations } from "../../plugins/platform/operations/src/index.ts";
+import { createPgBossQueue } from "../../plugins/queue/pg-boss/src/index.ts";
+import { createPostgresAutomationStorage } from "../../plugins/storage/automation/src/index.ts";
+import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
+import { NO_ABORT, PG_GRANTS, PG_URL } from "./pg-helpers.ts";
+
+async function verifyCancelled(store: AutomationStore, workspaceId: string, runId: string) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const run = await store.getRun(workspaceId, runId, NO_ABORT());
+    if (run?.finishedAt) {
+      assert.equal(run.status, "cancelled");
+      return;
+    }
+    await Bun.sleep(25);
+  }
+  assert.fail("Cancellation was not persisted");
+}
+
+function worker(entered: () => void) {
+  return createQueuedAutomation(async (_rule, run, signal, report) => {
+    await report({ sequence: 0, at: run.startedAt, kind: "progress", value: "working" });
+    entered();
+    if (!signal.aborted) {
+      await new Promise<void>((resolve) => {
+        signal.addEventListener(
+          "abort",
+          () => {
+            resolve();
+          },
+          { once: true },
+        );
+      });
+    }
+    return "cancelled";
+  });
+}
+
+function fixture(rule: AutomationRule, entered: () => void) {
+  const host = {
+    current: () => ({
+      workspaceId: rule.workspaceId,
+      principal: { id: rule.principalId },
+      revision: "1",
+      permissions: ["automation.write"],
+      signal: NO_ABORT(),
+      opaque: undefined,
+    }),
+    subscribe: () => () => undefined,
+  };
+  return createKernel({
+    plugins: [
+      createPostgres({ connectionString: PG_URL }),
+      createPostgresAutomationStorage(),
+      createPgBossQueue(),
+      worker(entered),
+      createOperations({ host, allowRegistration: true }),
+      createAutomationRunOperations(),
+    ],
+    grants: {
+      ...PG_GRANTS,
+      "automation-storage-postgres": { read: [storage.name], provide: [automationStore.name] },
+      "pg-boss": { read: [storage.name], provide: [queue.name] },
+      "automation-runtime": { read: [automationStore.name, queue.name], provide: [automationRuntime.name] },
+      operations: { read: [], provide: [operations.name, operationRegistry.name] },
+      "automation-run-operations": {
+        read: [operationRegistry.name, automationRuntime.name, automationStore.name],
+        provide: [],
+      },
+    },
+  });
+}
+
+void test(
+  "PostgreSQL queue dispatches a persisted automation run and records cancellation",
+  { timeout: 15000 },
+  async () => {
+    const started = Promise.withResolvers<boolean>();
+    const signal = NO_ABORT();
+    const rule: AutomationRule = {
+      workspaceId: crypto.randomUUID(),
+      ruleId: "fill",
+      revision: "1",
+      name: "Fill",
+      principalId: "alice",
+      enabled: true,
+      trigger: { topic: "source.changed" },
+      operation: "fill.run",
+      permissions: [],
+    };
+    const kernel = fixture(rule, () => {
+      started.resolve(true);
+    });
+    try {
+      await kernel.start();
+      await kernel.use(automationStore, (store) => store.saveRule(rule, null, signal));
+      const { value: run } = await kernel.use(
+        operations,
+        async (ops) =>
+          (await ops.invoke("automation.run.start", { id: rule.ruleId, revision: rule.revision })) as {
+            value: AutomationRun;
+          },
+      );
+      assert.equal(run.status, "queued");
+      await started.promise;
+      await kernel.use(automationRuntime, async (runtime) => {
+        assert.equal(await runtime.cancel(rule.workspaceId, run.runId, "bob", signal), false);
+      });
+      await kernel.use(operations, (ops) => ops.invoke("automation.run.cancel", { id: run.runId }));
+      await kernel.use(automationStore, async (store) => {
+        await verifyCancelled(store, rule.workspaceId, run.runId);
+        assert.equal((await store.listProgress(rule.workspaceId, run.runId, signal)).length, 1);
+      });
+    } finally {
+      await kernel.stop();
+    }
+  },
+);

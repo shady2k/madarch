@@ -1,3 +1,4 @@
+import { createAutomationsView, automationsUi } from "@madarch/plugin-automations-view";
 import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidence-panel";
 import { createStatementLink, statementLinkUi } from "@madarch/plugin-ui-statement-link";
 import { createSequenceView, sequenceViewUi } from "@madarch/plugin-ui-sequence-view";
@@ -94,6 +95,7 @@ const UI_SLOTS = [
   sourcesUi,
   logsUi,
   runsUi,
+  automationsUi,
   diagramFrameUi,
   sequenceViewUi,
   evidencePanelUi,
@@ -108,6 +110,7 @@ const UI_PLUGINS = [
   createSources,
   createLogs,
   createRuns,
+  createAutomationsView,
   createDiagramFrame,
   createSequenceView,
   createEvidencePanel,

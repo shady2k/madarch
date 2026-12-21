@@ -51,9 +51,16 @@ const automationStorageSpecs = (API: string, CS: string, CO: string, TO: { typeO
     [
       "plugins/platform/automation-operations",
       "@madarch/plugin-automation-operations",
-      "automationOperations,createAutomationOperations",
+      "automationOperations,createAutomationOperations,createAutomationRunOperations",
       `${API},${CO},packages/contracts/automation`,
       { "cron-parser": "5.10.2" },
+    ],
+    [
+      "plugins/platform/automation-runtime",
+      "@madarch/plugin-automation-runtime",
+      "createQueuedAutomation",
+      `${API},${CQ},packages/contracts/automation`,
+      {},
     ],
     [
       "plugins/storage/automation",

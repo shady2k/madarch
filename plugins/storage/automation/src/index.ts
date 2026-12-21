@@ -9,6 +9,20 @@ import { storage, type Storage } from "@madarch/contract-storage";
 import type { Plugin } from "@madarch/plugin-api";
 import * as SQL from "./statements.ts";
 
+function queueRun(svc: Storage): AutomationStore["queueRun"] {
+  return async (run, stage, signal) => {
+    const result = await svc.transaction(signal, async (tx) => {
+      const rule = await tx.query(SQL.lockRuleRevision, [run.workspaceId, run.ruleId, run.ruleRevision]);
+      if (rule.rows.length !== 1) return false;
+      await tx.query(SQL.createRun, [run.workspaceId, run.runId, run.startedAt, JSON.stringify(run)]);
+      await stage(tx);
+      return true;
+    });
+    if (result.outcome !== "committed") throw new Error(`Automation queue: ${result.outcome}`, { cause: result.cause });
+    return result.value;
+  };
+}
+
 function createStore(svc: Storage): AutomationStore {
   const query = async (signal: AbortSignal, statement: string, params: readonly unknown[]) => {
     const result = await svc.transaction(signal, (tx) => tx.query(statement, params));
@@ -35,6 +49,9 @@ function createStore(svc: Storage): AutomationStore {
     async createRun(run, signal) {
       await query(signal, SQL.createRun, [run.workspaceId, run.runId, run.startedAt, JSON.stringify(run)]);
     },
+    queueRun: queueRun(svc),
+    claimRun: async (ws, id, signal) => (await records<AutomationRun>(signal, SQL.claimRun, ws, id))[0],
+    cancelQueuedRun: (ws, id, at, signal) => changed(signal, SQL.cancelQueuedRun, ws, id, at),
     finishRun: (run, signal) => changed(signal, SQL.finishRun, run.workspaceId, run.runId, run.finishedAt, run.status),
     appendProgress: (ws, id, event, signal) =>
       changed(signal, SQL.appendProgress, ws, id, event.sequence, JSON.stringify(event)),

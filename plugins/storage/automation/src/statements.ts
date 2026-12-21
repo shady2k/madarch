@@ -38,6 +38,14 @@ export const listRuns = `SELECT record FROM automation_runs WHERE workspace_id =
 export const getRun = `SELECT record FROM automation_runs WHERE workspace_id = $1 AND run_id = $2`;
 export const createRun = `INSERT INTO automation_runs (workspace_id, run_id, started_at, record)
   VALUES ($1, $2, $3, $4)`;
+export const lockRuleRevision = `SELECT rule_id FROM automation_rules
+  WHERE workspace_id = $1 AND rule_id = $2 AND revision = $3 AND record->>'enabled' = 'true'
+  FOR SHARE`;
+export const claimRun = `UPDATE automation_runs SET record = record || '{"status":"running"}'::jsonb
+  WHERE workspace_id = $1 AND run_id = $2 AND record->>'status' = 'queued' RETURNING record`;
+export const cancelQueuedRun = `UPDATE automation_runs SET finished_at = $3::text::timestamptz,
+  record = record || jsonb_build_object('finishedAt', $3::text, 'status', 'cancelled')
+  WHERE workspace_id = $1 AND run_id = $2 AND record->>'status' = 'queued' RETURNING run_id`;
 export const finishRun = `UPDATE automation_runs SET finished_at = $3::text::timestamptz,
   record = record || jsonb_build_object('finishedAt', $3::text, 'status', $4::text)
   WHERE workspace_id = $1 AND run_id = $2 AND finished_at IS NULL RETURNING run_id`;

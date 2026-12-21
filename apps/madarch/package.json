@@ -113,6 +113,7 @@
     "@madarch/plugin-ui-statement-link": "workspace:*",
     "@madarch/plugin-ui-sequence-view": "workspace:*",
     "@madarch/plugin-ui-diagram-frame": "workspace:*",
+    "@madarch/plugin-automations-view": "workspace:*",
     "@madarch/plugin-runs": "workspace:*",
     "@madarch/plugin-logs": "workspace:*",
     "@madarch/plugin-sources": "workspace:*"
