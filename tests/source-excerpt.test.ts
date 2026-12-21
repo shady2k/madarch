@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations, operationRegistry, type OperationProvider } from "../packages/contracts/operations/src/index.ts";
@@ -10,6 +11,12 @@ import { createTestHost } from "./dev-workspace-graph.ts";
 
 const path = "packages/kernel/src/composition.ts";
 const request = { path, commitSha: "ccc39c917", statementId: "statement-fixture", sourceId: "file-fixture" };
+
+void test("Git uses a fixed system PATH that includes NixOS", () => {
+  const source = readFileSync(new URL("../plugins/source/git/src/git-io.ts", import.meta.url), "utf8");
+  assert.match(source, /^\s*PATH: "\/usr\/bin:\/bin:\/run\/current-system\/sw\/bin",$/m);
+});
+
 const describe = (prefix: string, value: unknown): OperationProvider => ({
   owner: prefix,
   prefix,

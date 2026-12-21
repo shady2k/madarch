@@ -14,7 +14,7 @@ export function git(
       ["--no-replace-objects", "-c", "safe.directory=" + root, "-C", root, ...args],
       {
         env: {
-          PATH: "/usr/bin:/bin",
+          PATH: "/usr/bin:/bin:/run/current-system/sw/bin",
           GIT_CONFIG_NOSYSTEM: "1",
           GIT_CONFIG_GLOBAL: "/dev/null",
           GIT_NO_LAZY_FETCH: "1",
