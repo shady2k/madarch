@@ -1,5 +1,5 @@
 import { locales, t } from "./messages.ts";
-import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
+import { createRelationOps, filterRelations, safeApply } from "@madarch/entity-runtime";
 import type { Query } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { assertUniqueExternalKey } from "./external-key.ts";
@@ -7,7 +7,7 @@ import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from 
 import { buildTaskSummary, listTasks, searchTasks } from "./query.ts";
 import { TASK_PRIORITIES, TASK_STATUSES, TASK_TYPE_RULE, createTask, listTasksSchema, patchTask } from "./spec.ts";
 import type { TaskEntity, TaskListInput } from "./spec.ts";
-import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+import { checkedScope, loadByIds, loadSnapshot, settle, type EntityRuntime } from "./store.ts";
 function schemaOp(): OperationSpec {
   return {
     name: "task.schema",

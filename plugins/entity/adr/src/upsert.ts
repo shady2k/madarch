@@ -1,8 +1,9 @@
+import { safeApply } from "@madarch/entity-runtime";
 import type { OperationSpec } from "@madarch/contract-operations";
 import { derivedId, pickProv, preservesDet, sameProps } from "./meta.ts";
 import { createSchema } from "./schemas.ts";
 import { ADR_TYPE_RULE, createAdr, patchAdr, type AdrEntity } from "./spec.ts";
-import { loadByIds, safeApply, settle, type EntityRuntime } from "./store.ts";
+import { loadByIds, settle, type EntityRuntime } from "./store.ts";
 type Rec = Record<string, unknown>;
 type Raw = { requestId: string; id?: string; data: Readonly<Rec> };
 const body = (d: Readonly<Rec>) => Object.fromEntries(Object.entries(d).filter(([k]) => !/^(id|requestId)$/.test(k)));

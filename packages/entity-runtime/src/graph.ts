@@ -1,4 +1,4 @@
-import type { Change, Graph, Query, Scope } from "@madarch/contract-graph";
+import type { ApplyOutcome, Change, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 export type RecordData = Readonly<Record<string, unknown>>;
 export const isRecord = (v: unknown): v is RecordData => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -63,13 +63,26 @@ export const load = async (rt: Runtime, ctx: OperationContext, filter?: string |
   const query = base === undefined ? size : { ...base, limit: pages * size };
   return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, base === undefined ? pages : 1, query) };
 };
+function extractOutcome(value: unknown): ApplyOutcome {
+  const outcome = isRecord(value) ? value["outcome"] : undefined;
+  if (outcome === "committed" || outcome === "rolled_back") return Object.freeze({ outcome });
+  return Object.freeze({ outcome: "unknown" });
+}
+export async function safeApply(
+  backend: Graph,
+  scope: Scope,
+  requestId: string,
+  changes: readonly Change[],
+  signal: AbortSignal,
+): Promise<ApplyOutcome> {
+  try {
+    return extractOutcome(await backend.apply(scope, requestId, changes, signal));
+  } catch {
+    return extractOutcome(undefined);
+  }
+}
 export async function apply(g: Graph, a: Access, req: string, cs: readonly Change[], v: unknown) {
   a.signal.throwIfAborted();
-  try {
-    const { outcome } = await g.apply(a.scope, req, cs, a.signal);
-    const value = outcome === "committed" ? { outcome, value: v } : { outcome };
-    return outcome === "unknown" ? { outcome: "unknown" as const } : value;
-  } catch {
-    return { outcome: "unknown" as const };
-  }
+  const { outcome } = await safeApply(g, a.scope, req, cs, a.signal);
+  return outcome === "committed" ? { outcome, value: v } : { outcome };
 }
