@@ -1,47 +1,45 @@
 import type { ReactElement } from "react";
 import type { UiButtonProps, UiChoiceMenuProps, UiComponentContext, UiSheetProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import type { Projection } from "./projection-state.ts";
+import { restoreSheetFocus, type Projection } from "./projection-state.ts";
 import { RelatedFilter } from "./related-filter.tsx";
 import { AboutViewSheet, type AboutViewProps } from "./about-view-sheet.tsx";
 import type { FilterState, ResolvedCollection } from "./use-collection.ts";
 
-function filtersSheetProps(p: AllSheetsProps): SheetProps {
-  return {
-    open: p.filtersOpen,
-    context: p.context,
-    projection: p.projection,
-    filter: p.filter,
-    facets: p.facets,
-    onFilterChange: p.onFilterChange,
-    onClose: p.onCloseFilters,
-    onReset: p.onReset,
-    ...(p.onOpenAboutType ? { onOpenAboutType: p.onOpenAboutType } : {}),
-  };
-}
-
-interface AllSheetsProps {
-  readonly filtersOpen: boolean;
-  readonly aboutOpen: boolean;
-  readonly onCloseFilters: () => void;
-  readonly onCloseAbout: () => void;
+interface SheetSharedProps {
   readonly context: UiComponentContext;
-  readonly target: ResolvedCollection;
   readonly projection: Projection;
   readonly filter: FilterState;
   readonly facets: readonly FacetGroup[];
-  readonly shown: number | null;
-  readonly total: number | null;
   readonly onFilterChange: (next: FilterState) => void;
   readonly onReset: () => void;
   readonly onOpenAboutType?: () => void;
 }
+interface SheetProps extends SheetSharedProps {
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly onReturnFocus?: () => HTMLElement | null;
+}
+export interface AllSheetsProps extends SheetSharedProps {
+  readonly filtersOpen: boolean;
+  readonly aboutOpen: boolean;
+  readonly onCloseFilters: () => void;
+  readonly onCloseAbout: () => void;
+  readonly onReturnFiltersFocus?: () => HTMLElement | null;
+  readonly onReturnAboutFocus?: () => HTMLElement | null;
+  readonly target: ResolvedCollection;
+  readonly shown: number | null;
+  readonly total: number | null;
+}
 
 export function ProjectionSheets(p: AllSheetsProps): ReactElement {
   const { context, target, projection, filter, shown, total, onReset } = p;
+  const retF = p.onReturnFiltersFocus ? { onReturnFocus: p.onReturnFiltersFocus } : {};
+  const retA = p.onReturnAboutFocus ? { onReturnFocus: p.onReturnAboutFocus } : {};
   const about: AboutViewProps = {
     open: p.aboutOpen,
     onClose: p.onCloseAbout,
+    ...retA,
     context,
     target,
     projection,
@@ -52,7 +50,7 @@ export function ProjectionSheets(p: AllSheetsProps): ReactElement {
   };
   return (
     <>
-      <MobileFiltersSheet {...filtersSheetProps(p)} />
+      <MobileFiltersSheet {...p} open={p.filtersOpen} onClose={p.onCloseFilters} {...retF} />
       <AboutViewSheet {...about} />
     </>
   );
@@ -115,18 +113,6 @@ export function ProjectionOptions({
   );
 }
 
-interface SheetProps {
-  readonly open: boolean;
-  readonly context: UiComponentContext;
-  readonly projection: Projection;
-  readonly filter: FilterState;
-  readonly facets: readonly FacetGroup[];
-  readonly onFilterChange: (next: FilterState) => void;
-  readonly onClose: () => void;
-  readonly onReset: () => void;
-  readonly onOpenAboutType?: () => void;
-}
-
 function FiltersSheetBody(p: SheetProps): ReactElement {
   const FilterBar = p.context.component("ui.filter-bar");
   const Button = p.context.component<UiButtonProps>("ui.button");
@@ -158,17 +144,19 @@ function FiltersSheetBody(p: SheetProps): ReactElement {
   );
 }
 
-function MobileFiltersSheet(p: SheetProps): ReactElement | null {
-  if (!p.open) return null;
+function MobileFiltersSheet(p: SheetProps): ReactElement {
   const Sheet = p.context.component<UiSheetProps>("ui.sheet");
   return (
     <Sheet
-      open
+      open={p.open}
       side="right"
       variant="detail"
       title={t("filters-title")}
       closeLabel={t("close-filters")}
       showCloseLabel
+      onCloseAutoFocus={(event) => {
+        restoreSheetFocus(event, p.onReturnFocus);
+      }}
       onOpenChange={(open) => {
         if (!open) p.onClose();
       }}

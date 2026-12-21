@@ -1,23 +1,34 @@
 import { t } from "./messages.ts";
-import {
-  BADGE_COLS,
-  badgeVariant,
-  cellVisibility,
-  displayValue,
-  readConfig,
-  type TableInspectEvent,
-} from "./table-config.ts";
-import { TableHeaderRow } from "./table-header.tsx";
-import { useMemo, type ReactElement } from "react";
+import { cellVisibility, readConfig, type TableInspectEvent } from "./table-config.ts";
+import { MobileRecordList, renderBadgeOrText, TableHeaderRow } from "./table-views.tsx";
+import { useMemo, useSyncExternalStore, type ReactElement } from "react";
 import {
   cn,
   hashHref,
   text,
-  type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
+
+const DESKTOP_MEDIA = "(min-width: 700px)";
+const getIsDesktop = () =>
+  typeof window === "undefined" || typeof window.matchMedia !== "function" || window.matchMedia(DESKTOP_MEDIA).matches;
+function subscribeDesktop(onChange: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const mql = window.matchMedia(DESKTOP_MEDIA);
+  mql.addEventListener("change", onChange);
+  return () => {
+    mql.removeEventListener("change", onChange);
+  };
+}
+const useIsDesktop = () => useSyncExternalStore(subscribeDesktop, getIsDesktop, () => true);
+
+const tableOpt = (operation?: string, idField?: string, onInspect?: (s: TableInspectEvent) => void) => ({
+  ...(operation ? { operation } : {}),
+  ...(idField ? { idField } : {}),
+  ...(onInspect ? { onInspect } : {}),
+});
 
 const TABLE_SCROLL =
   "table-scroll w-full max-w-full min-w-0 overflow-x-auto overscroll-x-contain rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]";
@@ -32,18 +43,6 @@ interface TableCellProps {
   readonly operation?: string;
   readonly idField?: string;
   readonly onInspect?: (selection: TableInspectEvent) => void;
-}
-
-function renderCellContent(p: TableCellProps, label: string): ReactElement | string {
-  if (label && BADGE_COLS.has(p.column.toLowerCase())) {
-    const Badge = p.context.component<UiBadgeProps>("ui.badge");
-    return (
-      <Badge variant={badgeVariant(label)} status>
-        {displayValue(p.context, p.operation, label)}
-      </Badge>
-    );
-  }
-  return label;
 }
 
 function PrimaryCell(
@@ -79,7 +78,7 @@ function TableCellValue(p: TableCellProps): ReactElement | string {
   const label = text(p.value);
   const id = p.isPrimary && p.operation && p.idField ? p.row[p.idField] : undefined;
   if (typeof id === "string" && p.operation) return <PrimaryCell {...p} id={id} op={p.operation} label={label} />;
-  const content = renderCellContent(p, label);
+  const content = renderBadgeOrText(p.context, p.operation, p.column, label);
   if (!p.onInspect || !label) return content;
   const Button = p.context.component<UiButtonProps>("ui.button");
   const inspect = p.onInspect;
@@ -141,12 +140,10 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
     () => readConfig(context),
     [context],
   );
+  const isDesktop = useIsDesktop();
   if (!rows.length) return <p className="m-0 text-small text-muted">{emptyMessage}</p>;
-  const opt = {
-    ...(operation ? { operation } : {}),
-    ...(idField ? { idField } : {}),
-    ...(onInspect ? { onInspect } : {}),
-  };
+  const opt = tableOpt(operation, idField, onInspect);
+  if (!isDesktop) return <MobileRecordList context={context} columns={columns} rows={rows} {...opt} />;
   return (
     <div className="ui-table-wrap flex min-w-0 w-full max-w-full flex-col gap-2">
       <div className={cn(TABLE_SCROLL, stickyHeader && "max-h-[65dvh] overflow-y-auto")}>

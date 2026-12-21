@@ -3,12 +3,13 @@ import { enumLabel } from "@madarch/contract-i18n";
 import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiSheetProps } from "@madarch/contract-ui";
 import { fieldLabel } from "./detail-data.ts";
 import { t } from "./messages.ts";
-import type { Projection } from "./projection-state.ts";
+import { restoreSheetFocus, type Projection } from "./projection-state.ts";
 import type { FilterState, ResolvedCollection } from "./use-collection.ts";
 
 export interface AboutViewProps {
   readonly open: boolean;
   readonly onClose: () => void;
+  readonly onReturnFocus?: () => HTMLElement | null;
   readonly context: UiComponentContext;
   readonly target: ResolvedCollection;
   readonly projection: Projection;
@@ -142,18 +143,20 @@ function AboutViewDetails(p: AboutViewProps): ReactElement {
   );
 }
 
-export function AboutViewSheet(p: AboutViewProps): ReactElement | null {
-  if (!p.open) return null;
+export function AboutViewSheet(p: AboutViewProps): ReactElement {
   const Sheet = p.context.component<UiSheetProps>("ui.sheet");
   return (
     <Sheet
-      open
+      open={p.open}
       side="right"
       variant="detail"
       title={t("about-view")}
       closeLabel={t("about-view-close")}
       showCloseLabel
-      className="about-view-sheet sm:!w-[min(420px,_92vw)]"
+      className="about-view-sheet sheet-overlay-subtle sm:!w-[min(420px,_92vw)]"
+      onCloseAutoFocus={(event) => {
+        restoreSheetFocus(event, p.onReturnFocus);
+      }}
       onOpenChange={(open) => {
         if (!open) p.onClose();
       }}

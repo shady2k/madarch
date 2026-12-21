@@ -1,71 +1,83 @@
-import { useState, type ReactElement } from "react";
-import type {
-  UiButtonProps,
-  UiChoiceMenuProps,
-  UiComponentContext,
-  UiIconProps,
-  UiInputProps,
-} from "@madarch/contract-ui";
+import { useRef, useState, type ReactElement, type RefObject } from "react";
+import type { UiButtonProps, UiChoiceMenuProps, UiIconProps, UiInputProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { hasConfigOptions, ProjectionOptions, ProjectionSheets, type FacetGroup } from "./projection-filters-sheet.tsx";
-import type { Projection } from "./projection-state.ts";
-import type { FilterState, ResolvedCollection } from "./use-collection.ts";
+import {
+  hasConfigOptions,
+  ProjectionOptions,
+  ProjectionSheets,
+  type AllSheetsProps,
+} from "./projection-filters-sheet.tsx";
+import {
+  ABOUT_VIEW_OPTION,
+  activeFilterCount,
+  filterAriaLabel,
+  viewMenuOptions,
+  visibleViewTrigger,
+} from "./projection-state.ts";
 
-const ABOUT_VIEW_OPTION = "__about__";
-
-interface Props {
-  readonly context: UiComponentContext;
-  readonly target: ResolvedCollection;
-  readonly projection: Projection;
-  readonly filter: FilterState;
-  readonly facets: readonly FacetGroup[];
-  readonly shown: number | null;
-  readonly total: number | null;
-  readonly onFilterChange: (next: FilterState) => void;
-  readonly onOpenAboutType?: () => void;
-}
-
-const viewLabels = () => ({ list: t("list"), board: t("board"), tree: t("tree"), treemap: t("treemap") });
-const activeFilterCount = (filter: FilterState, related: string) =>
-  Object.values(filter.facets).filter(Boolean).length + (related ? 1 : 0);
-const viewMenuOptions = (p: Projection) => {
-  const labels = viewLabels();
-  return [
-    ...p.views.map((id) => ({ value: id, label: labels[id] })),
-    { value: ABOUT_VIEW_OPTION, label: t("about-view") },
-  ];
-};
-
-function ViewMenu(p: {
-  readonly context: UiComponentContext;
-  readonly projection: Projection;
+type Panel = "none" | "filters" | "about";
+type Props = Pick<
+  AllSheetsProps,
+  "context" | "target" | "projection" | "filter" | "facets" | "shown" | "total" | "onFilterChange" | "onOpenAboutType"
+>;
+type ViewMenuArgs = Pick<Props, "context" | "projection"> & {
   readonly testId: string;
   readonly className: string;
   readonly onAbout: () => void;
-}): ReactElement {
-  const ChoiceMenu = p.context.component<UiChoiceMenuProps>("ui.choice-menu");
+};
+function ViewMenu({ context, projection, testId, className, onAbout }: ViewMenuArgs): ReactElement {
+  const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  const onChange = (next: string) => {
+    if (next === ABOUT_VIEW_OPTION) onAbout();
+    else if (next) projection.change("view", next);
+  };
   return (
     <ChoiceMenu
       label={t("views")}
-      value={p.projection.view}
-      options={viewMenuOptions(p.projection)}
-      className={p.className}
-      testId={p.testId}
-      onChange={(next) => {
-        if (next === ABOUT_VIEW_OPTION) p.onAbout();
-        else if (next) p.projection.change("view", next);
-      }}
+      value={projection.view}
+      options={viewMenuOptions(projection)}
+      className={className}
+      testId={testId}
+      onChange={onChange}
     />
   );
 }
 
-function MobileToolbar(
-  p: Props & { readonly onOpenFilters: () => void; readonly onOpenAbout: () => void },
-): ReactElement {
+type MobileArgs = Props & {
+  readonly triggerRef: RefObject<HTMLButtonElement | null>;
+  readonly setPanel: (n: Panel) => void;
+};
+function FiltersBtn({ context, filter, projection, triggerRef, setPanel }: MobileArgs): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const Icon = context.component<UiIconProps>("ui.icon");
+  const count = activeFilterCount(filter.facets, projection.related);
+  const aria = filterAriaLabel(t("filters-button"), count);
+  const open = () => {
+    setPanel("filters");
+  };
+  return (
+    <Button
+      ref={triggerRef}
+      variant={count > 0 ? "default" : "outline"}
+      size="sm"
+      className="h-8 shrink-0 gap-1 px-2"
+      aria-label={aria}
+      data-testid="mobile-filters-trigger"
+      onClick={open}
+    >
+      <Icon name="settings" size={14} decorative />
+      {count > 0 ? <span className="tabular-nums">{count}</span> : null}
+    </Button>
+  );
+}
+function MobileToolbar(p: MobileArgs): ReactElement {
   const Input = p.context.component<UiInputProps>("ui.input");
-  const Button = p.context.component<UiButtonProps>("ui.button");
-  const Icon = p.context.component<UiIconProps>("ui.icon");
-  const count = activeFilterCount(p.filter, p.projection.related);
+  const onChange = (e: { readonly target: { readonly value: string } }) => {
+    p.onFilterChange({ query: e.target.value, facets: p.filter.facets });
+  };
+  const onAbout = () => {
+    p.setPanel("about");
+  };
   return (
     <div className="flex min-w-0 items-center gap-1.5 md:hidden" data-testid="collection-mobile-toolbar">
       <Input
@@ -74,37 +86,29 @@ function MobileToolbar(
         placeholder={t("filter-records")}
         value={p.filter.query}
         className="h-8 min-w-0 flex-1"
-        onChange={(e) => {
-          p.onFilterChange({ query: e.target.value, facets: p.filter.facets });
-        }}
+        onChange={onChange}
       />
-      <Button
-        variant={count > 0 ? "default" : "outline"}
-        size="sm"
-        className="h-8 shrink-0 gap-1 px-2"
-        aria-label={count > 0 ? `${t("filters-button")} (${String(count)})` : t("filters-button")}
-        data-testid="mobile-filters-trigger"
-        onClick={p.onOpenFilters}
-      >
-        <Icon name="settings" size={14} decorative />
-        {count > 0 ? <span className="tabular-nums">{count}</span> : null}
-      </Button>
+      <FiltersBtn {...p} />
       <ViewMenu
         context={p.context}
         projection={p.projection}
         testId="view-menu-mobile"
         className="h-8 !w-auto min-w-[78px] max-w-[116px] shrink-0 px-2"
-        onAbout={p.onOpenAbout}
+        onAbout={onAbout}
       />
     </div>
   );
 }
 
-function DesktopToolbar(
-  p: Props & { readonly configOpen: boolean; readonly onToggleConfig: () => void; readonly onOpenAbout: () => void },
-): ReactElement {
+type DesktopArgs = Props & {
+  readonly configOpen: boolean;
+  readonly onToggleConfig: () => void;
+  readonly onAbout: () => void;
+};
+function DesktopToolbar(p: DesktopArgs): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
   const hasOpts = hasConfigOptions(p.projection);
+  const count = p.shown !== null && p.total !== null ? t("shown-count", { shown: p.shown, total: p.total }) : null;
   return (
     <div className="hidden flex-col gap-2 md:flex">
       <div className="flex flex-wrap items-center gap-2">
@@ -113,16 +117,16 @@ function DesktopToolbar(
           projection={p.projection}
           testId="view-menu"
           className="!w-auto min-w-[120px] max-w-[200px]"
-          onAbout={p.onOpenAbout}
+          onAbout={p.onAbout}
         />
         {hasOpts ? (
           <Button variant="outline" aria-expanded={p.configOpen} onClick={p.onToggleConfig}>
             {t("configure")}
           </Button>
         ) : null}
-        {p.shown !== null && p.total !== null ? (
+        {count ? (
           <span className="ml-auto text-small text-muted tabular-nums" role="status">
-            {t("shown-count", { shown: p.shown, total: p.total })}
+            {count}
           </span>
         ) : null}
       </div>
@@ -133,39 +137,36 @@ function DesktopToolbar(
 
 export function ProjectionControls(p: Props): ReactElement {
   const [configOpen, setConfigOpen] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [aboutOpen, setAboutOpen] = useState(false);
+  const [panel, setPanel] = useState<Panel>("none");
+  const controlsRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const close = () => {
+    setPanel("none");
+  };
   const onReset = () => {
     p.onFilterChange({ query: "", facets: {} });
     if (p.projection.related) p.projection.change("related", "");
   };
-  const showFilters = () => {
-    setFiltersOpen(true);
+  const toggle = () => {
+    setConfigOpen(!configOpen);
   };
-  const showAbout = () => {
-    setAboutOpen(true);
+  const about = () => {
+    setPanel("about");
   };
+  const retF = () => triggerRef.current;
+  const retA = () => visibleViewTrigger(controlsRef.current);
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <MobileToolbar {...p} onOpenFilters={showFilters} onOpenAbout={showAbout} />
-      <DesktopToolbar
-        {...p}
-        configOpen={configOpen}
-        onToggleConfig={() => {
-          setConfigOpen(!configOpen);
-        }}
-        onOpenAbout={showAbout}
-      />
+    <div ref={controlsRef} className="flex min-w-0 flex-col gap-2">
+      <MobileToolbar {...p} triggerRef={triggerRef} setPanel={setPanel} />
+      <DesktopToolbar {...p} configOpen={configOpen} onToggleConfig={toggle} onAbout={about} />
       <ProjectionSheets
         {...p}
-        filtersOpen={filtersOpen}
-        aboutOpen={aboutOpen}
-        onCloseFilters={() => {
-          setFiltersOpen(false);
-        }}
-        onCloseAbout={() => {
-          setAboutOpen(false);
-        }}
+        filtersOpen={panel === "filters"}
+        aboutOpen={panel === "about"}
+        onReturnFiltersFocus={retF}
+        onReturnAboutFocus={retA}
+        onCloseFilters={close}
+        onCloseAbout={close}
         onReset={onReset}
       />
     </div>

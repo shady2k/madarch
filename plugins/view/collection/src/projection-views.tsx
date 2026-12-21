@@ -1,6 +1,5 @@
 import { followRecord, recordHref } from "./record-navigation.ts";
 import { usePathGroups } from "./path-group-state.ts";
-import { MobileRecordList } from "./mobile-record-list.tsx";
 import { useState, type ReactElement } from "react";
 import { enumLabel } from "@madarch/contract-i18n";
 import { hashHref, text, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
@@ -168,11 +167,8 @@ export function ProjectionView(p: Props): ReactElement {
   const Table = p.context.component("ui.table");
   const inspect = p.onInspect ? { onInspect: p.onInspect } : {};
   return (
-    <>
-      <MobileRecordList context={p.context} target={p.target} rows={p.rows} {...inspect} />
-      <div className="hidden min-w-0 w-full md:block" onClick={followRecord}>
-        <Table {...buildTableProps(p.target, p.rows)} {...inspect} />
-      </div>
-    </>
+    <div className="min-w-0 w-full" onClick={followRecord}>
+      <Table {...buildTableProps(p.target, p.rows)} {...inspect} />
+    </div>
   );
 }

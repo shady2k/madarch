@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { type UiComponentContext } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
 import { projectionCapabilities, viewOptions } from "./projection.ts";
 
 export function urlParams(): URLSearchParams {
@@ -72,5 +73,37 @@ export function useProjection(context: UiComponentContext, prefix: string) {
     (params.has("related") || params.has("view"));
   return { caps, views, view, explicitView, column, measure, related, pending, change };
 }
+
+export function restoreSheetFocus(event: Event, getTarget?: () => HTMLElement | null): void {
+  const target = getTarget?.();
+  if (!target?.isConnected) return;
+  event.preventDefault();
+  target.focus();
+}
+
+export function visibleViewTrigger(root: HTMLElement | null): HTMLElement | null {
+  if (!root) return null;
+  const desktop =
+    typeof window === "undefined" || typeof window.matchMedia !== "function"
+      ? true
+      : window.matchMedia("(min-width: 700px)").matches;
+  const [first, second] = desktop ? ["view-menu", "view-menu-mobile"] : ["view-menu-mobile", "view-menu"];
+  return (
+    root.querySelector<HTMLElement>(`[data-testid='${first}']`) ??
+    root.querySelector<HTMLElement>(`[data-testid='${second}']`)
+  );
+}
+
+export const ABOUT_VIEW_OPTION = "__about__";
+export const activeFilterCount = (facets: Readonly<Record<string, string>>, related: string) =>
+  Object.values(facets).filter(Boolean).length + Number(Boolean(related));
+export const filterAriaLabel = (base: string, count: number) => (count > 0 ? `${base} (${String(count)})` : base);
+export const viewMenuOptions = (p: Projection) => {
+  const labels = { list: t("list"), board: t("board"), tree: t("tree"), treemap: t("treemap") };
+  return [
+    ...p.views.map((id) => ({ value: id, label: labels[id] })),
+    { value: ABOUT_VIEW_OPTION, label: t("about-view") },
+  ];
+};
 
 export type Projection = ReturnType<typeof useProjection>;

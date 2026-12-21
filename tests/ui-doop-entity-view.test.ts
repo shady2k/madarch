@@ -44,7 +44,7 @@ const REGISTRY = createComponentLookup(
       "ui.table": Table,
       "ui.tabs": Tabs,
       "view.relations": RelationsView,
-    }).map(([name, render]) => [name, { render, framework: "react" as const }]),
+    }).map(([n, r]) => [n, { render: r, framework: "react" as const }]),
   ),
 );
 
@@ -110,6 +110,11 @@ async function withWorkspace(run: (root: HTMLElement) => Promise<void>): Promise
   try {
     await withLocale("ru", () => run(root));
   } finally {
+    const closeBtns = document.body.querySelectorAll<HTMLButtonElement>(".sheet-drawer button[aria-label^='Закрыть']");
+    await SharedReact.act(async () => {
+      for (const btn of closeBtns) btn.click();
+      await flush();
+    });
     for (const el of document.body.querySelectorAll(".sheet-drawer, [data-radix-portal]")) el.remove();
     sessionStorage.removeItem("madarch.prefetched-object");
     history.replaceState(null, "", prevHash || "#");
@@ -208,15 +213,7 @@ void test("Doop detail sheet: relations, 15+ ordered fields, no render replaceSt
       if ((input as { id?: string } | undefined)?.id !== "t-1") return null;
       getCalls++;
       return {
-        entity: {
-          id: "t-1",
-          zField: "z",
-          aField: "a",
-          title: "Fix bullets",
-          status: "in_progress",
-          priority: "high",
-          ...extras,
-        },
+        entity: { ...TASK_ROWS[0], zField: "z", aField: "a", ...extras },
         outgoing: [{ id: "e1", relationType: "part_of", fromId: "t-1", toId: "m-1" }],
         incoming: [{ id: "e2", relationType: "blocks", fromId: "t-2", toId: "t-1" }],
       };

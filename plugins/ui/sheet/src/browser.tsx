@@ -30,11 +30,13 @@ function resolveClose(raw: UiSheetProps) {
   return raw.showCloseLabel ? { label, size: "sm" as const, text: label } : { label, size: "icon" as const };
 }
 
+const BASE_OVERLAY = "fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75";
+const SUBTLE_OVERLAY_CLASS = "sheet-overlay-subtle";
 const closeFocus = (raw: UiSheetProps) => (raw.onCloseAutoFocus ? { onCloseAutoFocus: raw.onCloseAutoFocus } : {});
-const overlayClass = (variant: UiSheetProps["variant"]) =>
-  variant === "detail"
-    ? "fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75 md:bg-[var(--surface-ground)]/15"
-    : "fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75";
+const overlayClass = (className?: string) =>
+  className?.split(/\s+/).includes(SUBTLE_OVERLAY_CLASS)
+    ? `${BASE_OVERLAY} md:bg-[var(--surface-ground)]/15`
+    : BASE_OVERLAY;
 
 export default function SheetPlugin({ context, props }: UiReactComponentProps<UiSheetProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSheetProps;
@@ -48,7 +50,7 @@ export default function SheetPlugin({ context, props }: UiReactComponentProps<Ui
   return (
     <DialogPrimitive.Root {...buildRootProps(raw)}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className={overlayClass(raw.variant)} />
+        <DialogPrimitive.Overlay className={overlayClass(raw.className)} />
         <DialogPrimitive.Content
           {...closeFocus(raw)}
           className={cn(

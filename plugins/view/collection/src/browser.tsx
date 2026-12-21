@@ -17,22 +17,30 @@ import { urlParams, useProjection, type Projection } from "./projection-state.ts
 interface ContentProps {
   readonly projection: Projection;
   readonly rows: readonly Record<string, unknown>[] | null;
+  readonly total?: number | null;
+  readonly inlineFilters?: boolean;
   readonly state: ReturnType<typeof useFilterController>;
   readonly error: string | null;
   readonly target: ResolvedCollection;
   readonly context: UiComponentContext;
 }
 
-function CollectionContent({ rows, state, error, target, context, projection }: ContentProps): ReactElement {
-  if (error) {
-    const Alert = context.component<UiAlertProps>("ui.alert");
-    return <Alert variant="problem">{error}</Alert>;
+function CollectionContent(p: ContentProps): ReactElement {
+  if (p.error) {
+    const Alert = p.context.component<UiAlertProps>("ui.alert");
+    return <Alert variant="problem">{p.error}</Alert>;
   }
-  if (rows === null) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
-  if (!rows.length) return <p className="m-0 text-small text-muted">{t("this-collection-is-empty")}</p>;
-  const { matches, filter, facets, onFilterChange } = state;
-  const props = { rows, matches, filter, facets, onFilterChange, target, context, projection };
-  return <CollectionBody {...props} />;
+  if (p.rows === null) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  if (!p.rows.length) return <p className="m-0 text-small text-muted">{t("this-collection-is-empty")}</p>;
+  const { matches, filter, facets, onFilterChange } = p.state;
+  return (
+    <CollectionBody
+      rows={p.rows}
+      total={p.total ?? p.rows.length}
+      {...(p.inlineFilters ? { inlineFilters: p.inlineFilters } : {})}
+      {...{ matches, filter, facets, onFilterChange, target: p.target, context: p.context, projection: p.projection }}
+    />
+  );
 }
 
 interface RecordsProps {
@@ -44,7 +52,7 @@ interface RecordsProps {
 
 function CollectionRecords({ context, target, reloadTick, onOpenAboutType }: RecordsProps): ReactElement {
   const projection = useProjection(context, target.prefix);
-  const { rows, error } = useCollectionRows(
+  const { rows, total, error } = useCollectionRows(
     context,
     projection.pending ? undefined : target.operation,
     reloadTick,
@@ -54,11 +62,11 @@ function CollectionRecords({ context, target, reloadTick, onOpenAboutType }: Rec
   );
   const state = useFilterController(rows, target);
   useCollectionScroll(rows);
-  const count = { shown: rows ? state.matches.length : null, total: rows ? rows.length : null };
+  const count = { shown: rows ? state.matches.length : null, total: rows ? (total ?? rows.length) : null };
   return (
     <>
       <ProjectionControls {...{ context, target, projection, ...state, ...count, onOpenAboutType }} />
-      <CollectionContent {...{ rows, state, error, target, context, projection }} />
+      <CollectionContent {...{ rows, total, state, error, target, context, projection }} />
     </>
   );
 }
@@ -148,7 +156,11 @@ function EmbeddedRecords({
   const projection = useProjection(context, target.prefix);
   const state = useFilterController(rows, target);
   useCollectionScroll(rows);
-  return <CollectionContent {...{ context, target, rows, state, error: null, projection }} />;
+  return (
+    <CollectionContent
+      {...{ context, target, rows, total: rows.length, inlineFilters: true, state, error: null, projection }}
+    />
+  );
 }
 
 export default function CollectionView({ context }: UiReactComponentProps): ReactElement {

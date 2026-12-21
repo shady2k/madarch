@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { route, text, type UiComponentContext } from "@madarch/contract-ui";
 
 import { updateParams, urlParams } from "./projection-state.ts";
-import { readRows, relationInput } from "./projection.ts";
+import { readCollectionPage, relationInput } from "./projection.ts";
 
 type CollectionPresentation = NonNullable<UiComponentContext["operations"][number]["collection"]>;
 
@@ -67,16 +67,16 @@ export function useCollectionRows(
   related: string,
   all: boolean,
 ) {
-  const [rows, setRows] = useState<readonly Record<string, unknown>[] | null>(null);
+  const [page, setPage] = useState<{ rows: readonly Record<string, unknown>[]; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!operation) return;
     let active = true;
-    void readRows(context, operation, relationInput(relationKey, related), all)
+    void readCollectionPage(context, operation, relationInput(relationKey, related), all)
       .then((res) => {
         if (active) {
           setError(null);
-          setRows(res);
+          setPage(res);
         }
       })
       .catch((err: unknown) => {
@@ -86,7 +86,7 @@ export function useCollectionRows(
       active = false;
     };
   }, [context, operation, reloadTick, relationKey, related, all]);
-  return { rows, error };
+  return { rows: page?.rows ?? null, total: page?.total ?? null, error };
 }
 
 function buildFacets(rows: readonly Record<string, unknown>[], target: ResolvedCollection) {

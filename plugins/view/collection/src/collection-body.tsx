@@ -27,6 +27,8 @@ function useInspectState() {
 interface BodyProps {
   readonly projection: Projection;
   readonly rows: readonly Record<string, unknown>[];
+  readonly total?: number;
+  readonly inlineFilters?: boolean;
   readonly matches: readonly Record<string, unknown>[];
   readonly filter: FilterState;
   readonly facets: readonly FacetGroup[];
@@ -37,6 +39,8 @@ interface BodyProps {
 
 export function CollectionBody({
   rows,
+  total,
+  inlineFilters,
   matches,
   filter,
   facets,
@@ -47,22 +51,23 @@ export function CollectionBody({
 }: BodyProps): ReactElement {
   const { selection, onInspect, onClose } = useInspectState();
   const FilterBar = context.component("ui.filter-bar");
+  const filterBar = (
+    <FilterBar
+      placeholder={t("filter-records")}
+      facets={facets}
+      query={filter.query}
+      selected={filter.facets}
+      onChange={onFilterChange}
+    />
+  );
   return (
     <div className="flex min-w-0 flex-col gap-1.5 md:gap-2">
-      <div className="hidden md:block">
-        <FilterBar
-          placeholder={t("filter-records")}
-          facets={facets}
-          query={filter.query}
-          selected={filter.facets}
-          onChange={onFilterChange}
-        />
-      </div>
+      {inlineFilters ? filterBar : <div className="hidden md:block">{filterBar}</div>}
       <CollectionMatches
         context={context}
         target={target}
         matches={matches}
-        total={rows.length}
+        total={total ?? rows.length}
         projection={projection}
         onChange={onFilterChange}
         onInspect={onInspect}
