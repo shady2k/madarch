@@ -71,7 +71,7 @@ function ToolbarStart(props: ShellHeaderProps): ReactElement {
           <span className="shell-product-divider hidden md:inline" aria-hidden="true">
             /
           </span>
-          <div className="shell-product-switcher min-w-0 flex-1 max-w-[220px]">
+          <div className="shell-product-switcher min-w-0 flex-1 max-w-[260px]">
             <SpaceSwitcher
               spaces={props.spaces}
               value={props.selectedSpace}

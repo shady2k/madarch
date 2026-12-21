@@ -42,6 +42,27 @@ async function fetchObject(context: UiComponentContext, target: ResolvedObject, 
   return { response, entity };
 }
 
+const PREFETCH_KEY = "madarch.prefetched-object";
+
+function readPrefetchedEntry(operation: string, id: string): Record<string, unknown> | null {
+  try {
+    const raw = sessionStorage.getItem(PREFETCH_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(PREFETCH_KEY);
+    const parsed = record(JSON.parse(raw));
+    return parsed?.operation === operation && parsed.id === id ? (record(parsed.response) ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+function consumePrefetchedObject(target: ResolvedObject, detail: Detail): LoadedObject | null {
+  const response = readPrefetchedEntry(detail.operation, target.id);
+  if (!response) return null;
+  const entity = detail.entityField ? record(response[detail.entityField]) : response;
+  return entity ? { response, entity } : null;
+}
+
 export function useLoadedObject(context: UiComponentContext, target: ResolvedObject | undefined, reloadTick: number) {
   const detail = target?.metadata.detail;
   const [loaded, setLoaded] = useState<LoadedObject | null>(null);
@@ -50,6 +71,14 @@ export function useLoadedObject(context: UiComponentContext, target: ResolvedObj
   );
   useEffect(() => {
     if (!target || !detail) return;
+    if (reloadTick === 0) {
+      const prefetched = consumePrefetchedObject(target, detail);
+      if (prefetched) {
+        setError(null);
+        setLoaded(prefetched);
+        return;
+      }
+    }
     let active = true;
     void fetchObject(context, target, detail)
       .then((res) => {

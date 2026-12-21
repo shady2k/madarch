@@ -1,55 +1,13 @@
 import { useCollectionScroll, selectCollectionTab } from "./record-navigation.ts";
 import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
-import {
-  type UiAlertProps,
-  type UiButtonProps,
-  type UiComponentContext,
-  type UiPageHeaderProps,
-  type UiReactComponentProps,
-} from "@madarch/contract-ui";
+import type { UiAlertProps, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
 import { CollectionBody } from "./collection-body.tsx";
+import { CollectionAboutType, CollectionHeader } from "./collection-header.tsx";
 import { CreateEntityForm } from "./create-form.tsx";
 import { resolveCollection, useCollectionRows, type ResolvedCollection } from "./use-collection.ts";
-
 import { ProjectionControls } from "./projection-controls.tsx";
 import { urlParams, useProjection, type Projection } from "./projection-state.ts";
-
-function CollectionHeader({
-  context,
-  target,
-  creating,
-  onToggle,
-  activeTab,
-  onSelect,
-}: {
-  readonly context: UiComponentContext;
-  readonly target: ResolvedCollection;
-  readonly creating: boolean;
-  readonly onToggle: () => void;
-  readonly activeTab: string;
-  readonly onSelect: (tab: string) => void;
-}): ReactElement {
-  const Breadcrumb = context.component("ui.breadcrumb");
-  const Tabs = context.component("ui.tabs");
-  const Button = context.component<UiButtonProps>("ui.button");
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const actions = target.canCreate && (
-    <Button type="button" onClick={onToggle}>
-      {creating ? t("hide-form") : t("create")}
-    </Button>
-  );
-  const crumbs = [{ label: t("home"), href: "#" }, { label: target.metadata.space }, { label: target.metadata.label }];
-  const items = [
-    { id: "records", label: t("records-tab") },
-    { id: "about", label: t("about-tab") },
-  ];
-  return (
-    <PageHeader title={target.metadata.label} breadcrumbs={<Breadcrumb items={crumbs} />} actions={actions}>
-      <Tabs items={items} activeId={activeTab} label={target.metadata.label} onSelect={onSelect} />
-    </PageHeader>
-  );
-}
 
 function CollectionContent({
   rows,
@@ -71,10 +29,6 @@ function CollectionContent({
   if (rows === null) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
   if (!rows.length) return <p className="m-0 text-small text-muted">{t("this-collection-is-empty")}</p>;
   return <CollectionBody rows={rows} target={target} context={context} projection={projection} />;
-}
-
-function createFormProps(context: UiComponentContext, target: ResolvedCollection) {
-  return { context, prefix: target.prefix, label: target.metadata.label, markdownFields: target.metadata.fields ?? {} };
 }
 
 function CollectionRecords({
@@ -105,19 +59,19 @@ function CollectionRecords({
   );
 }
 
-function CollectionPage({
-  context,
-  target,
-}: {
+function createFormProps(context: UiComponentContext, target: ResolvedCollection) {
+  return { context, prefix: target.prefix, label: target.metadata.label, markdownFields: target.metadata.fields ?? {} };
+}
+
+interface PageProps {
   readonly context: UiComponentContext;
   readonly target: ResolvedCollection;
-}): ReactElement {
+}
+
+function CollectionPage({ context, target }: PageProps): ReactElement {
   const [activeTab, setActiveTab] = useState(() => (urlParams().get("tab") === "about" ? "about" : "records"));
   const [creating, setCreating] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
-  const toggle = () => {
-    setCreating((open) => !open);
-  };
   const close = () => {
     setCreating(false);
   };
@@ -125,10 +79,18 @@ function CollectionPage({
     close();
     setReloadTick((tick) => tick + 1);
   };
-  const onSelect = selectCollectionTab(setActiveTab);
-  const header = { context, target, creating, activeTab, onSelect, onToggle: toggle };
+  const header = {
+    context,
+    target,
+    creating,
+    activeTab,
+    onSelect: selectCollectionTab(setActiveTab),
+    onToggle: () => {
+      setCreating((open) => !open);
+    },
+  };
   return (
-    <div className="ui-collection-view flex flex-col gap-3">
+    <div className="ui-collection-view flex min-w-0 flex-col gap-3">
       <CollectionHeader {...header} />
       {creating && target.canCreate ? (
         <CreateEntityForm {...createFormProps(context, target)} onCreated={onCreated} onCancel={close} />
@@ -136,9 +98,7 @@ function CollectionPage({
       {activeTab === "records" ? (
         <CollectionRecords context={context} target={target} reloadTick={reloadTick} />
       ) : (
-        <p className="text-small text-secondary">
-          {context.operations.find(({ name }) => name === target.operation)?.description}
-        </p>
+        <CollectionAboutType context={context} target={target} />
       )}
     </div>
   );

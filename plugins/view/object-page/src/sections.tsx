@@ -14,7 +14,6 @@ import {
 
 export type CollectionPresentation = NonNullable<UiComponentContext["operations"][number]["collection"]>;
 export type Detail = NonNullable<CollectionPresentation["detail"]>;
-
 interface FieldsProps {
   readonly context: UiComponentContext;
   readonly entity: Readonly<Record<string, unknown>>;
@@ -108,6 +107,7 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
   ) : undefined;
   return (
     <PageHeader
+      variant="entity"
       title={title}
       titleScale={operation === "milestone.list" ? "project" : undefined}
       badge={status ? <Badge>{status}</Badge> : undefined}
