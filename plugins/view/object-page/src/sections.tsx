@@ -54,7 +54,7 @@ function ObjectFields(p: FieldsProps): ReactElement {
   const { items, system, tags, formatted, technical } = classifyEntityFields(p);
   return (
     <div className="flex flex-col gap-3">
-      <SystemMetadataStrip items={system} />
+      <SystemMetadataStrip context={context} items={system} />
       <TagBadges context={context} tags={tags} />
       {items.length ? <DefinitionList items={items} /> : null}
       <FormattedFields context={context} fields={formatted} />

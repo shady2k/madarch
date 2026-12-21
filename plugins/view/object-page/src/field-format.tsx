@@ -68,10 +68,10 @@ export function TagBadges({
   if (!tags.length) return null;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   return (
-    <div className="flex flex-wrap items-center gap-1.5" data-testid="object-tags">
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5" data-testid="object-tags">
       <span className="text-meta text-muted">{t("field-tags")}:</span>
       {tags.map((tag) => (
-        <Badge key={tag} variant="outline">
+        <Badge key={tag} variant="outline" wrap>
           {tag}
         </Badge>
       ))}
@@ -79,21 +79,22 @@ export function TagBadges({
   );
 }
 
-export function SystemMetadataStrip({ items }: { readonly items: readonly FieldItem[] }): ReactElement | null {
+export function SystemMetadataStrip({
+  context,
+  items,
+}: {
+  readonly context: UiComponentContext;
+  readonly items: readonly FieldItem[];
+}): ReactElement | null {
   if (!items.length) return null;
+  const DefinitionList = context.component("ui.definition-list");
   return (
-    <dl
+    <DefinitionList
+      variant="compact"
       aria-label={t("system-fields")}
       data-testid="object-system-fields"
-      className="m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] px-3 py-2 text-meta"
-    >
-      {items.map(({ id, label, value, mono }) => (
-        <div key={id} className="flex min-w-0 items-baseline gap-1.5">
-          <dt className="shrink-0 text-muted">{label}:</dt>
-          <dd className={mono ? "m-0 break-all font-mono text-ink" : "m-0 break-words text-ink"}>{value}</dd>
-        </div>
-      ))}
-    </dl>
+      items={items}
+    />
   );
 }
 

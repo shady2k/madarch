@@ -50,35 +50,6 @@ const FIELD_LABELS = new Map<string, () => string>([
   ["releaseVersion", () => t("field-releaseVersion")],
 ]);
 
-const RELATION_LABELS = new Map<string, () => string>([
-  ["partOf", () => t("rel-partOf")],
-  ["part_of", () => t("rel-partOf")],
-  ["implements", () => t("rel-implements")],
-  ["dependsOn", () => t("rel-dependsOn")],
-  ["depends_on", () => t("rel-dependsOn")],
-  ["blocks", () => t("rel-blocks")],
-  ["relatesTo", () => t("rel-relatesTo")],
-  ["relates_to", () => t("rel-relatesTo")],
-  ["satisfies", () => t("rel-satisfies")],
-  ["verifies", () => t("rel-verifies")],
-  ["documents", () => t("rel-documents")],
-  ["owns", () => t("rel-owns")],
-  ["contains", () => t("rel-contains")],
-  ["calls", () => t("rel-calls")],
-  ["references", () => t("rel-references")],
-  ["supersedes", () => t("rel-supersedes")],
-  ["addresses", () => t("rel-addresses")],
-  ["belongsTo", () => t("rel-belongsTo")],
-  ["belongs_to", () => t("rel-belongsTo")],
-  ["uses", () => t("rel-uses")],
-  ["produces", () => t("rel-produces")],
-  ["consumes", () => t("rel-consumes")],
-]);
-
 export function commonFieldLabel(name: string): string | undefined {
   return FIELD_LABELS.get(name)?.();
-}
-
-export function relationLabel(type: string): string {
-  return RELATION_LABELS.get(type)?.() ?? type;
 }

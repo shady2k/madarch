@@ -8,6 +8,20 @@ import {
   type UiComponentContext,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
+import { EdgeRelationLists, type EdgeRecord } from "./edge-lists.tsx";
+
+interface RelationsViewProps {
+  readonly outgoing?: unknown;
+  readonly incoming?: unknown;
+  readonly outgoingEdges?: readonly EdgeRecord[];
+  readonly incomingEdges?: readonly EdgeRecord[];
+  readonly hideEmpty?: boolean;
+  readonly outgoingTitle?: string;
+  readonly incomingTitle?: string;
+  readonly canUnlink?: boolean;
+  readonly onUnlink?: (edge: EdgeRecord) => void;
+  readonly unlinkLabel?: string;
+}
 
 function reference(value: unknown): RelationReference | undefined {
   const row = record(value);
@@ -43,12 +57,19 @@ function RelationGroup({
   return <Card title={label} items={entries.map(toCardItem)} emptyMessage={t("no-links")} />;
 }
 
-export default function RelationsView({ context }: UiReactComponentProps): ReactElement {
+export default function RelationsView({
+  context,
+  props,
+}: UiReactComponentProps<RelationsViewProps>): ReactElement | null {
+  const merged = (props ?? context.props ?? {}) as RelationsViewProps;
+  if (merged.outgoingEdges !== undefined || merged.incomingEdges !== undefined) {
+    return <EdgeRelationLists context={context} {...merged} />;
+  }
   return (
     <aside aria-label={t("relations")} className="ui-relations-view">
       <div className="flex flex-col gap-3">
-        <RelationGroup context={context} label={t("outgoing-links")} references={context.props?.outgoing} />
-        <RelationGroup context={context} label={t("backlinks")} references={context.props?.incoming} />
+        <RelationGroup context={context} label={t("outgoing-links")} references={merged.outgoing} />
+        <RelationGroup context={context} label={t("backlinks")} references={merged.incoming} />
       </div>
     </aside>
   );
