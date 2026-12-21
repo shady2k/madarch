@@ -1,0 +1,7 @@
+{
+  "ui.master-detail": { "reason": "Available for configuring split-pane views." },
+  "ui.charts": { "reason": "Available for configuring chart views." },
+  "ui.reading-content": { "reason": "Available for configuring reading views." },
+  "ui.file-card": { "reason": "Available for configuring file previews." },
+  "ui.log-viewer": { "reason": "Available for configuring log views." }
+}

@@ -9,6 +9,7 @@ function plugins(calls: string[]): Plugin[] {
     migrations: [
       {
         id: "a",
+        checksum: "sha-a",
         apply() {
           calls.push("a");
         },
@@ -21,6 +22,7 @@ function plugins(calls: string[]): Plugin[] {
     migrations: [
       {
         id: "b",
+        checksum: "sha-b",
         apply() {
           calls.push("b");
         },
@@ -31,7 +33,7 @@ function plugins(calls: string[]): Plugin[] {
   return [provider, consumer];
 }
 void test("recovery applies migrations that were blocked on an absent service", async () => {
-  const token = { name: "source" };
+  const token = { name: "source", version: "1.0.0" };
   const calls: string[] = [];
   const [provider, consumer] = plugins(calls);
   assert.ok(provider);
