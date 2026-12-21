@@ -1,0 +1,18 @@
+{
+  "label": "Задачи",
+  "space": "Сущности",
+  "title": "Задача",
+  "value-backlog": "Бэклог",
+  "value-blocked": "Заблокировано",
+  "value-cancelled": "Отменено",
+  "value-critical": "Критический",
+  "value-deferred": "Отложено",
+  "value-done": "Готово",
+  "value-high": "Высокий",
+  "value-in_progress": "В работе",
+  "value-in_review": "На проверке",
+  "value-low": "Низкий",
+  "value-medium": "Средний",
+  "value-todo": "К выполнению",
+  "value-tombstone": "Удалено"
+}

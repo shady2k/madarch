@@ -1,0 +1,15 @@
+{
+  "name": "@madarch/plugin-i18n",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-i18n": "workspace:*",
+    "i18next": "25.8.18"
+  },
+  "madarch": {
+    "id": "i18n"
+  }
+}
