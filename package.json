@@ -29,7 +29,6 @@
     "test": "bun test tests/*.test.ts",
     "check": "bun run build && bun run format && bun run lint && bun run types && bun run dependencies && bun run unused && bun run gates && bun run fixtures && bun run test",
     "test:pg": "bun test tests/pg",
-    "doop:drift": "bun tools/doop-sync/run.ts drift --snapshot design/doop-snapshot.json",
     "build": "bun build --compile apps/madarch/src/main.ts --outfile .tmp/madarch",
     "postinstall": "bun run build"
   },
