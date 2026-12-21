@@ -46,7 +46,7 @@ const ER_S =
   "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,safeApply,countActiveRelations,createRelationOps,filterRelations,Edge,Node,Snapshot";
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
 const OP_S =
-  "operations,scopedOperations,ScopedOperations,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationRegistry,OperationSchema,OperationSpec,operationRegistry";
+  "operations,scopedOperations,ScopedOperations,RunPrincipal,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationRegistry,OperationSchema,OperationSpec,operationRegistry";
 const CG_S =
   "graph,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage,graphStorage";
 const SPECS: readonly Spec[] = [

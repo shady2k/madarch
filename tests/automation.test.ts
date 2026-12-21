@@ -14,7 +14,7 @@ import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { platformEvents, queue, type Queue } from "../packages/contracts/queue/src/index.ts";
 
 const provider: ServiceToken<OperationProvider> = { name: "fixture.operations", version: "1.0.0" };
-const authority: RuleAuthority = { ruleId: "audit", workspaceId: "alpha", principalId: "worker" };
+const authority: RuleAuthority = { ruleId: "audit", workspaceId: "alpha", principalId: "worker", runId: "run-1" };
 const event = (id: string) => ({ id, workspaceId: "alpha", topic: "updated", payload: null });
 
 function fixture(broker: Queue, enter: (workspaceId: string) => void): Plugin {
