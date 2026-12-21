@@ -4,7 +4,7 @@
   "runs": "Запуски",
   "find-rule": "Найти правило",
   "find-run": "Найти запуск",
-  "count": "{shown} из {total}",
+  "count": "{{shown}} из {{total}}",
   "enabled": "Включено",
   "paused": "На паузе",
   "loading": "Загрузка…",

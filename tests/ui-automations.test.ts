@@ -56,6 +56,7 @@ void test("automation tabs render persisted records and hide unauthorized action
     });
     assert.match(root.textContent, /Repository fill/);
     assert.match(root.textContent, /source.changed/);
+    assert.match(root.textContent, /1 (of|из) 1/);
     assert.doesNotMatch(root.textContent, /Create|Создать/);
     const runs =
       root.querySelectorAll<HTMLElement>('[role="tab"]')[1] ??

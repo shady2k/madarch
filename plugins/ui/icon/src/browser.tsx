@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import type { UiIconProps, UiReactComponentProps } from "@madarch/contract-ui";
 import {
+  Activity,
   AlertTriangle,
   BookOpen,
   Check,
@@ -29,6 +30,7 @@ import {
 } from "lucide-react";
 
 const ICONS: Readonly<Record<string, LucideIcon>> = {
+  activity: Activity,
   "alert-triangle": AlertTriangle,
   "book-open": BookOpen,
   check: Check,

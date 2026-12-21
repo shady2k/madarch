@@ -37,8 +37,9 @@ function RuleName({ context, row, edit }: Pick<RuleProps, "context" | "row" | "e
     <>
       {available(context, "automation.rule.update") ? (
         <Button
-          variant="link"
+          variant="ghost"
           size="content"
+          className="font-semibold"
           onClick={() => {
             edit(row);
           }}
@@ -55,8 +56,8 @@ function RuleName({ context, row, edit }: Pick<RuleProps, "context" | "row" | "e
 export function RuleRow({ row, context, edit, start, latest }: RuleProps) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <li className="grid gap-2 border-b px-2 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,auto)_7rem_auto] sm:items-center">
-      <div className="min-w-0">
+    <li className="flex flex-col gap-2 border-b border-[var(--border)] px-2 py-4 sm:flex-row sm:items-center">
+      <div className="min-w-0 flex-1">
         <RuleName context={context} row={row} edit={edit} />
         <div className="break-words text-sm opacity-75">{ruleDescription(row)}</div>
       </div>
@@ -113,8 +114,8 @@ export function RunRow({
 }) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <li className="grid gap-2 border-b px-2 py-4 sm:grid-cols-[minmax(0,1fr)_10rem_9rem_auto] sm:items-center">
-      <strong className="break-words">{text(run.name)}</strong>
+    <li className="flex flex-col gap-2 border-b border-[var(--border)] px-2 py-4 sm:flex-row sm:items-center">
+      <strong className="flex-1 break-words">{text(run.name)}</strong>
       <div className="text-sm opacity-75">
         <RunTime run={run} />
       </div>

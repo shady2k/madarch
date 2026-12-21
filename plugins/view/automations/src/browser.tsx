@@ -27,8 +27,8 @@ function Toolbar({
   const Button = context.component<UiButtonProps>("ui.button");
   const label = page.tab === "rules" ? t("find-rule") : t("find-run");
   return (
-    <div className="my-4 flex flex-wrap items-center gap-3">
-      <div className="w-full max-w-md sm:flex-1">
+    <div className="my-4 flex items-center gap-2">
+      <div className="min-w-0 flex-1 max-w-md">
         <Input
           type="search"
           aria-label={label}
@@ -156,7 +156,7 @@ export default function Automations({ context }: UiReactComponentProps) {
     </Button>
   ) : undefined;
   return (
-    <section className="mx-auto w-full min-w-0 px-4 sm:px-8">
+    <section className="mx-auto w-full min-w-0 px-2">
       <Header title={t("title")} actions={create}>
         <Tabs activeId={page.tab} label={t("title")} onSelect={page.select} items={tabItems()} />
       </Header>
