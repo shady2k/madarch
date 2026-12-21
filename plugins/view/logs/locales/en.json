@@ -1,0 +1,23 @@
+{
+  "title": "Fill logs",
+  "unavailable": "Live logs are unavailable in this workspace",
+  "events-title": "Event Feed",
+  "events-description": "Persistent log of workspace entity and graph changes",
+  "events-unavailable": "Event feed is unavailable in this workspace",
+  "events-empty-title": "No events yet",
+  "events-empty": "Changes to entities and relations will appear here automatically.",
+  "search-placeholder": "Search events by summary, entity, or topic…",
+  "filter-topic": "Event type",
+  "topic-created": "Created",
+  "topic-updated": "Updated",
+  "topic-deleted": "Deleted",
+  "topic-relation-created": "Relation added",
+  "topic-relation-deleted": "Relation removed",
+  "topic-supported": "Fact recorded",
+  "topic-revoked": "Fact retracted",
+  "refresh": "Refresh",
+  "load-more": "Load more",
+  "loading": "Loading events…",
+  "details": "Event payload",
+  "all-events": "Open full event feed"
+}
