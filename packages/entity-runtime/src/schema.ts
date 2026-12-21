@@ -138,6 +138,7 @@ export function validateSchema(s: EntitySchema): EntitySchema {
   if (!/^[a-z][a-z0-9-]*$/.test(s.prefix) || !s.key.length || new Set(s.key).size !== s.key.length)
     throw new Error("Invalid entity");
   checkLegacyKey(s);
+  if (s.pathProjection && s.fields[s.pathProjection.path]?.type !== "path") throw new Error("Invalid projection path");
   for (const f of [...s.key, ...(s.legacyKey ?? []), s.titleField])
     if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
   for (const [n, f] of Object.entries(s.fields)) checkField(n, f);

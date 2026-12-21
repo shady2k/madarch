@@ -17,7 +17,7 @@ type KeyEdge = NonNullable<ReturnType<typeof readKeyEdge>>;
 type Collection = NonNullable<UiComponentContext["operations"][number]["collection"]>;
 
 async function ownerLinks(
-  context: UiComponentContext,
+  context: Pick<UiComponentContext, "invoke" | "signal">,
   detail: NonNullable<Collection["detail"]>,
   group: PathGroup,
   key: KeyEdge,
@@ -34,19 +34,22 @@ async function ownerLinks(
 }
 
 export async function resolvePathGroups(
-  context: UiComponentContext,
+  context: Pick<UiComponentContext, "invoke" | "signal">,
   key: KeyEdge,
   rows: Record<string, unknown>[],
   detail: NonNullable<Collection["detail"]>,
 ) {
   const groups = new Map<string, PathGroup>();
+  let incomplete = false;
   for (const owner of rows) {
     const id = owner[detail.idField];
     if (typeof id !== "string") continue;
     const title = owner[detail.titleField ?? "title"];
     const group = { id, label: typeof title === "string" ? title : id };
-    const links = await ownerLinks(context, detail, group, key);
-    for (const child of links) groups.set(child, group);
+    context.signal.throwIfAborted();
+    const links = await ownerLinks(context, detail, group, key).catch(() => undefined);
+    if (!links) incomplete = true;
+    for (const child of links ?? []) groups.set(child, group);
   }
-  return groups;
+  return { groups, incomplete };
 }

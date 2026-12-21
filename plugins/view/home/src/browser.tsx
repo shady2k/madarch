@@ -32,7 +32,7 @@ async function load(context: UiComponentContext) {
     opts(context, "milestone.list", { limit: 1 }),
     opts(context, "open-question.list", { where: { status: "open" }, limit: 10 }),
     opts(context, "task.list", { limit: 10 }),
-    opts(context, "adr.list", {}),
+    opts(context, "adr.list", { limit: 10 }),
   ]);
   const { preset, state } = metadata(raw);
   return {

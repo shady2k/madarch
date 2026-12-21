@@ -3,16 +3,19 @@ import type { UiComponentContext } from "@madarch/contract-ui";
 import { type readKeyEdge, type PathGroup, resolvePathGroups } from "./path-groups.ts";
 import { readRows } from "./projection.ts";
 
-const EMPTY = new Map<string, PathGroup>();
+const UNAVAILABLE = { groups: new Map<string, PathGroup>(), incomplete: true };
 
 export function usePathGroups(context: UiComponentContext, key: ReturnType<typeof readKeyEdge>) {
-  const [groups, setGroups] = useState<ReadonlyMap<string, PathGroup>>();
+  const [groups, setGroups] = useState<Awaited<ReturnType<typeof resolvePathGroups>>>();
   const { side, target, relationType } = key ?? {};
   useEffect(() => {
     if (!side || !target || !relationType) return;
     const operation = `${target}.list`;
     const detail = context.operations.find(({ name }) => name === operation)?.collection?.detail;
-    if (!detail || !context.operations.some(({ name }) => name === detail.operation)) return;
+    if (!detail || !context.operations.some(({ name }) => name === detail.operation)) {
+      setGroups(UNAVAILABLE);
+      return;
+    }
     let active = true;
     setGroups(undefined);
     void readRows(context, operation, {}, true)
@@ -21,11 +24,11 @@ export function usePathGroups(context: UiComponentContext, key: ReturnType<typeo
         if (active) setGroups(result);
       })
       .catch(() => {
-        if (active) setGroups(EMPTY);
+        if (active) setGroups(UNAVAILABLE);
       });
     return () => {
       active = false;
     };
   }, [context, side, target, relationType]);
-  return key ? (groups ?? EMPTY) : undefined;
+  return key ? (groups ?? null) : undefined;
 }
