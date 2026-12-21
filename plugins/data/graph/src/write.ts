@@ -102,7 +102,7 @@ function eventOf({ id, fact, revokedAt }: Justification, live: boolean) {
   const { id: entity, entityType, type, title, name, version } = obj(value);
   const et = [entityType, type].find(text);
   const entityId = [entity, id].find(text) ?? id;
-  const raw = { id, kind, entityType: et, version, revokedAt };
+  const raw = { id, kind: [kind].find(text), entityType: et, version, revokedAt };
   const payload = Object.fromEntries(Object.entries(raw).filter(([, x]) => x !== undefined));
   return {
     topic: topic(kind, Boolean(revokedAt), live),
@@ -146,7 +146,8 @@ export function write(st: GraphStorage): Graph["apply"] {
       saved.result = prev === undefined ? await apply(tx) : replay(prev, key, g);
     });
     async function apply(tx: GraphTransaction) {
-      const prior = await tx.getByIds(g ? [nodeId(g.id)] : [...new Set(cs.flatMap(keys))]);
+      const ids = g ? [nodeId(g.id)] : [...new Set(cs.flatMap(keys))];
+      const prior = ids.length ? await tx.getByIds(ids) : [];
       const rows = await plan(tx, cs, prior, g);
       if ("outcome" in rows) return rows;
       sig.throwIfAborted();

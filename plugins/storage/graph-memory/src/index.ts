@@ -120,10 +120,10 @@ function makeTx(
 }
 
 function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
-  const acquire = createGraphLock();
   const rows = new Map<string, Map<string, Justification>>();
   const receipts = new Map<string, Map<string, string>>();
-  const events = new Map<string, EventRecord[]>();
+  const events = new Map<string, EventRecord[]>(),
+    acquire = createGraphLock();
   let seq = 0;
   if (seed?.items.length) rows.set(seed.graphId, new Map(seed.items.map((item) => [item.id, item])));
   return {
@@ -154,7 +154,6 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
     listEvents: (scope, q) => Promise.resolve(queryEvents(events.get(scope.graphId), q)),
   };
 }
-
 export function createMemoryGraphStorage(seed?: MemoryGraphSeed): Plugin {
   const store = createMemoryStorage(seed);
   return {

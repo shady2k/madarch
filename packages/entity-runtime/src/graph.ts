@@ -49,9 +49,9 @@ export async function readByIds(g: Graph, sc: Scope, ids: readonly string[], sig
   return sn;
 }
 export function checkAccess(rt: Pick<Runtime, "scope" | "signal">, ctx: OperationContext) {
-  const signal = AbortSignal.any([ctx.signal, rt.signal]),
-    scope = rt.scope(ctx);
+  const signal = AbortSignal.any([ctx.signal, rt.signal]);
   signal.throwIfAborted();
+  const scope = rt.scope(ctx);
   if (![scope.graphId, scope.subject, scope.revision].every(Boolean)) throw new Error("Forbidden");
   return { scope, signal };
 }
