@@ -21,24 +21,7 @@ void test("sanitized sequence controls retain button roles and activate by type 
     steps: [{ id: "shared", order: 1, from: "shared", to: "server", label: "Request" }],
   });
   assert.ok(sequence);
-  const rendered = document.createElement("div");
-  rendered.append(
-    sanitizeDiagram(`<svg xmlns="http://www.w3.org/2000/svg">
-    <g data-et="participant" data-diagram-id="shared" tabindex="0"><text>Caller</text></g>
-    <text data-et="message" data-diagram-id="shared" tabindex="0">Request</text>
-  </svg>`),
-  );
-  const Frame: UiReactComponent = () => SharedReact.createElement(DomElementBridge, { element: rendered });
-  const context: UiComponentContext = {
-    componentId: "ui.sequence-view",
-    instanceId: "sequence-test",
-    signal: new AbortController().signal,
-    operations: [],
-    component: createComponentLookup(new Map([["ui.diagram-frame", { render: Frame, framework: "react" }]])),
-    invoke: () => Promise.reject(new Error("Unexpected operation")),
-    renderBlock: () => document.createElement("div"),
-    renderComponent: () => Promise.resolve(document.createElement("div")),
-  };
+  const context = fixtureContext();
   const selected: string[] = [];
   const root = document.body.appendChild(document.createElement("main"));
   try {
@@ -63,6 +46,27 @@ void test("sanitized sequence controls retain button roles and activate by type 
     root.remove();
   }
 });
+
+function fixtureContext(): UiComponentContext {
+  const rendered = document.createElement("div");
+  rendered.append(
+    sanitizeDiagram(`<svg xmlns="http://www.w3.org/2000/svg">
+    <g data-et="participant" data-diagram-id="shared" tabindex="0"><text>Caller</text></g>
+    <text data-et="message" data-diagram-id="shared" tabindex="0">Request</text>
+  </svg>`),
+  );
+  const Frame: UiReactComponent = () => SharedReact.createElement(DomElementBridge, { element: rendered });
+  return {
+    componentId: "ui.sequence-view",
+    instanceId: "sequence-test",
+    signal: new AbortController().signal,
+    operations: [],
+    component: createComponentLookup(new Map([["ui.diagram-frame", { render: Frame, framework: "react" }]])),
+    invoke: () => Promise.reject(new Error("Unexpected operation")),
+    renderBlock: () => document.createElement("div"),
+    renderComponent: () => Promise.resolve(document.createElement("div")),
+  };
+}
 
 function activateControls(root: ParentNode): void {
   const actor = root.querySelector('[data-et="participant"][data-diagram-id="shared"][role="button"]');

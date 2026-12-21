@@ -6,12 +6,14 @@ import { parseEntitySchema } from "./schema-form.ts";
 export type Row = Record<string, unknown>;
 type View = "list" | "board" | "tree" | "treemap";
 
+function declaredPath(rules: unknown, name: unknown): string | undefined {
+  return typeof name === "string" && record(record(rules)?.[name])?.type === "path" ? name : undefined;
+}
+
 function pathOptions(schema: unknown) {
   const config = record(schema);
   const projection = record(config?.pathProjection);
-  const name = projection?.path;
-  const rules = record(config?.fieldRules);
-  const path = typeof name === "string" && record(rules?.[name])?.type === "path" ? name : undefined;
+  const path = declaredPath(config?.fieldRules, projection?.path);
   const measures: readonly unknown[] = Array.isArray(projection?.measures) ? projection.measures : [];
   return { path, measures, keyEdge: readKeyEdge(config?.keyEdge) };
 }
