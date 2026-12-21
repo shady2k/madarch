@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { AiError, type Ai, type AiRunEvent } from "../packages/contracts/ai/src/index.ts";
+import { McpOverAcpCaller } from "../plugins/ai/acp/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/acp.js";
+import type { MockAgentBehavior } from "./ai-acp-fixture.ts";
+import { mkPrincipal, sig, TOOLS, withAcp } from "./ai-acp-helpers.ts";
+
+const usageMeta = (sequence: number, totalTokens: number) => ({
+  madarchUsage: { scope: "run", sequence, source: "acp", mode: "delta", totalTokens },
+});
+const multiStepBehavior =
+  (secret: string): MockAgentBehavior =>
+  async ({ client, mcpServerId, sessionId, notify }) => {
+    const caller = new McpOverAcpCaller({ clientInfo: { name: "mock-agent", version: "1" } });
+    const rd = await caller.request(
+      client,
+      mcpServerId,
+      "tools/call",
+      { name: "graph.read", arguments: { id: "doc-1" } },
+      { sessionId },
+    );
+    assert.match(JSON.stringify(rd), /ok/);
+    const wr = await caller.request(
+      client,
+      mcpServerId,
+      "tools/call",
+      { name: "entity.write", arguments: { name: "Svc", apiKey: secret } },
+      { sessionId },
+    );
+    assert.match(JSON.stringify(wr), /ok/);
+    await notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "tc-1",
+      title: "graph.read",
+      status: "in_progress",
+      rawInput: { id: "doc-1", secret },
+    });
+    await notify({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "hidden thought" } });
+    await notify({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "done Bearer abcdefgh12345678" },
+    });
+    await notify({ sessionUpdate: "usage_update", used: 10, size: 1000, _meta: usageMeta(1, 20) });
+    return { stopReason: "end_turn", meta: usageMeta(2, 10) };
+  };
+function assertMultiStep(events: AiRunEvent[], seen: string[], secret: string) {
+  assert.doesNotMatch(JSON.stringify([seen, events]), new RegExp(secret));
+  assert.doesNotMatch(JSON.stringify(events), /abcdefgh12345678/);
+  assert.ok(events.every((e) => e.kind !== "thought"));
+  const seqs = events.map((e) => e.sequence);
+  assert.deepEqual(
+    seqs,
+    [...seqs].sort((a, b) => a - b),
+  );
+  assert.equal(events.filter((e) => e.kind === "completed").length, 1);
+  const receipt = events.find((e) => e.receipt)?.receipt;
+  assert.deepEqual([receipt?.runId, receipt?.actorId, receipt?.tool], ["acp-1", "alice", "entity.write"]);
+  assert.equal((receipt?.args as Record<string, unknown>).apiKey, "[REDACTED]");
+  assert.match(receipt?.resultDigest ?? "", /^[a-f0-9]{64}$/);
+}
+async function runMultiStep(ai: Ai, seen: string[], envs: NodeJS.ProcessEnv[], secret: string) {
+  const [calls, events]: [string[], AiRunEvent[]] = [[], []];
+  process.env.SUPER_SECRET_TEST_ENV = secret;
+  try {
+    const s = await ai.open(
+      {
+        runId: "acp-1",
+        goal: "fill doc",
+        context: { password: secret, apiKey: secret, ok: "yes" },
+        tools: TOOLS,
+        principal: mkPrincipal("acp-1"),
+        executeTool: (c) => {
+          calls.push(`${c.runId}:${c.tool}`);
+          return Promise.resolve({ ok: true });
+        },
+      },
+      sig(),
+    );
+    const res = await s.run(
+      {
+        onEvent: (e) => {
+          events.push(e);
+        },
+      },
+      sig(),
+    );
+    assert.deepEqual([res.outcome, res.usage.status, res.usage.totalTokens], ["completed", "complete", 30]);
+    assert.deepEqual(calls, ["acp-1:graph.read", "acp-1:entity.write"]);
+    assert.equal(envs[0]?.SUPER_SECRET_TEST_ENV, undefined);
+    assertMultiStep(events, seen, secret);
+    await s.close();
+  } finally {
+    delete process.env.SUPER_SECRET_TEST_ENV;
+  }
+}
+void test("ACP multi-step run executes scoped MCP read/write, emits ordered events + audit receipt, and redacts secrets", async () => {
+  const envs: NodeJS.ProcessEnv[] = [];
+  const secret = "sk-supersecretkey1234567890";
+  await withAcp(
+    multiStepBehavior(secret),
+    {
+      captureEnv: (e) => {
+        envs.push(e);
+      },
+    },
+    (ai, mock) => runMultiStep(ai, mock.seenPrompts, envs, secret),
+  );
+});
+void test("open rejects RunPrincipal runId mismatch and expired principal", async () => {
+  await withAcp(
+    () => Promise.resolve({ stopReason: "end_turn" }),
+    {},
+    async (ai) => {
+      await assert.rejects(
+        () => ai.open({ runId: "mismatch", goal: "g", tools: TOOLS, principal: mkPrincipal("other") }, sig()),
+        (e: unknown) => e instanceof AiError && e.code === "forbidden",
+      );
+      await assert.rejects(
+        () =>
+          ai.open(
+            {
+              runId: "expired",
+              goal: "g",
+              tools: TOOLS,
+              principal: mkPrincipal("expired", { expiresAt: new Date(Date.now() - 1).toISOString() }),
+            },
+            sig(),
+          ),
+        (e: unknown) => e instanceof AiError && e.code === "access_revoked",
+      );
+    },
+  );
+});

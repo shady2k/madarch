@@ -14,5 +14,5 @@ export async function assertLedger(
       new AbortController().signal,
     ),
   );
-  assert.equal(receipt.remainingTokens, mode === "http error" ? 0 : limitTokens - cost);
+  assert.equal(receipt.remainingTokens, mode === "unknown" ? 0 : Math.max(0, limitTokens - cost));
 }

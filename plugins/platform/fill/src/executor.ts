@@ -1,5 +1,5 @@
 import type * as F from "@madarch/contract-fill";
-import type { Operations } from "@madarch/contract-operations";
+import type { Operations, RunPrincipal } from "@madarch/contract-operations";
 import type { AnyProducer, KindCatalog } from "./plan.ts";
 type Meta = {
   keyEdge?: { relationType: string; optional?: boolean };
@@ -12,6 +12,7 @@ export type RunState = {
   refToId: Map<string, string>;
   schemas: Map<string, Meta>;
   signal: AbortSignal;
+  runPrincipal?: RunPrincipal | undefined;
 };
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const idOf = (r: unknown) =>

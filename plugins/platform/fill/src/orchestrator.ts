@@ -1,6 +1,7 @@
 import { AiError } from "@madarch/contract-ai";
 import { fillReportStatus } from "@madarch/contract-fill";
 import type * as F from "@madarch/contract-fill";
+import type { RunPrincipal } from "@madarch/contract-operations";
 import type { SourceSnapshot } from "@madarch/contract-source";
 import { runAgentFill, type AgentRt } from "./agent.ts";
 import { applyEntity, applyRelation, makeTracker, note, type RunState, type WriteTracker } from "./executor.ts";
@@ -102,11 +103,24 @@ function recRes(acc: Acc, r: P.ExecResult, rs: F.FillProducerReport[], ps: F.Fil
 const stepIn = (i: F.FillRunInput, p: P.AnyProducer, sha: string) =>
   p.mode === "agent" && sha ? { ...i, source: { ...i.source, commitSha: sha } } : i;
 
-async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, signal: AbortSignal) {
+async function executeRun(
+  rt: FillRt,
+  input: F.FillRunInput,
+  runId: string,
+  signal: AbortSignal,
+  runPrincipal?: RunPrincipal,
+) {
   const [startedAt, { selected, skipped }] = [rt.now(), P.selectProducers(rt.producers, input.producers)];
   const consumers = selected.filter((p) => p.mode === "deterministic").map((p) => p.id);
   const snapshot = await rt.resolveSource?.(input.source, signal, consumers);
-  const s: RunState = { ops: rt.ops, catalog: P.discoverKinds(rt.ops), refToId: new Map(), schemas: new Map(), signal };
+  const s: RunState = {
+    ops: rt.ops,
+    catalog: P.discoverKinds(rt.ops),
+    refToId: new Map(),
+    schemas: new Map(),
+    signal,
+    runPrincipal,
+  };
   const reports: F.FillProducerReport[] = [];
   const problems: F.FillProblem[] = skipped.map((id) => ({ producerId: id, message: `Producer not installed: ${id}` }));
   const sha = snapshot?.commitSha ?? input.source.commitSha ?? "";
@@ -124,26 +138,31 @@ async function executeRun(rt: FillRt, input: F.FillRunInput, runId: string, sign
   Object.freeze(problems);
   return Object.freeze({ ...meta, ...counts, skippedKinds, producers: reports, problems });
 }
-export function createFillService(rt: FillRt): F.FillService {
+type FillServiceExt = F.FillService & {
+  runWithPrincipal(input: F.FillRunInput, signal: AbortSignal, runPrincipal?: RunPrincipal): Promise<F.FillRunReport>;
+};
+export function createFillService(rt: FillRt): FillServiceExt {
   const states = new Map<string, { running: number; runs: number; lastRun?: F.FillRunReport }>();
   const ordered = P.sortProducers(rt.producers);
   const active = () => new Set(P.discoverKinds(rt.ops).writable.keys());
+  async function runP(input: F.FillRunInput, signal: AbortSignal, rp?: RunPrincipal) {
+    const st = states.get(input.scope.graphId) ?? { running: 0, runs: 0 };
+    states.set(input.scope.graphId, st);
+    st.running += 1;
+    try {
+      const id = rp?.runId ?? input.requestId ?? `fill-${crypto.randomUUID()}`;
+      const rep = await executeRun(rt, input, id, AbortSignal.any([rt.lifecycle, signal]), rp);
+      [st.runs, st.lastRun] = [st.runs + 1, rep];
+      return rep;
+    } finally {
+      st.running -= 1;
+    }
+  }
   return {
     producers: () => Object.freeze(ordered.map((p) => P.describeProducer(p, active()))),
     plan: (ids) => P.buildPlan(ordered, active(), ids),
-    async run(input, signal) {
-      const st = states.get(input.scope.graphId) ?? { running: 0, runs: 0 };
-      states.set(input.scope.graphId, st);
-      st.running += 1;
-      try {
-        const id = input.requestId ?? `fill-${crypto.randomUUID()}`;
-        const rep = await executeRun(rt, input, id, AbortSignal.any([rt.lifecycle, signal]));
-        [st.runs, st.lastRun] = [st.runs + 1, rep];
-        return rep;
-      } finally {
-        st.running -= 1;
-      }
-    },
+    run: (input, signal) => runP(input, signal),
+    runWithPrincipal: (input, signal, rp) => runP(input, signal, rp),
     status: (gid) => {
       const st = states.get(gid);
       return Object.freeze({ ...st, running: Boolean(st?.running), runs: st?.runs ?? 0 });

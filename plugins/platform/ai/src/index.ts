@@ -1,42 +1,31 @@
 import { aiFor, aiProvider, aiStore, type Ai, type AiProvider } from "@madarch/contract-ai";
 import type { Plugin } from "@madarch/plugin-api";
 import type { AiHost } from "./access.ts";
-import { openManagedSession } from "./open.ts";
-
-interface AiPlatformOptions {
-  readonly host: AiHost;
-  readonly consumers: readonly string[];
-  readonly driverIds?: readonly string[];
-}
-export function createAiPlatform(options: AiPlatformOptions): Plugin {
-  const driverIds = options.driverIds ?? [];
-  const consumerTokens = options.consumers.map((id) => ({ id, token: aiFor(id) }));
-  const driverTokens = driverIds.map((id) => ({ id, token: aiProvider(id) }));
+import { openManagedSession, type ObsCfg } from "./open.ts";
+type Opts = { host: AiHost; consumers: readonly string[]; driverIds?: readonly string[]; observer?: ObsCfg };
+export function createAiPlatform(opts: Opts): Plugin {
+  const cToks = opts.consumers.map((id) => ({ id, token: aiFor(id) }));
+  const dToks = (opts.driverIds ?? []).map((id) => ({ id, token: aiProvider(id) }));
   return {
     manifest: {
       id: "platform.ai",
       requires: [],
-      optional: [aiStore.name, ...driverTokens.map((d) => d.token.name)],
-      provides: consumerTokens.map((c) => c.token.name),
+      optional: [aiStore.name, ...dToks.map((d) => d.token.name)],
+      provides: cToks.map((c) => c.token.name),
     },
     setup(ctx) {
-      const store = ctx.get(aiStore);
       const providers = new Map<string, AiProvider>();
-      for (const { id, token } of driverTokens) {
-        const provider = ctx.get(token);
-        if (provider) providers.set(id, provider);
+      for (const { id, token } of dToks) {
+        const p = ctx.get(token);
+        if (p) providers.set(id, p);
       }
       const ac = new AbortController();
       ctx.effect(() => () => {
         ac.abort(new Error("AI platform stopped"));
       });
-      const rt = { host: options.host, store, providers, lifecycle: ac.signal };
-      for (const { id, token } of consumerTokens) {
-        const boundAi: Ai = Object.freeze<Ai>({
-          open: (input, signal) => openManagedSession(rt, id, input, signal),
-        });
-        ctx.provide(token, boundAi);
-      }
+      const rt = { host: opts.host, store: ctx.get(aiStore), providers, lifecycle: ac.signal, observer: opts.observer };
+      for (const { id, token } of cToks)
+        ctx.provide(token, Object.freeze<Ai>({ open: (i, s) => openManagedSession(rt, id, i, s) }));
     },
   };
 }

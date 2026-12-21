@@ -1,9 +1,11 @@
+import { aiFor } from "@madarch/contract-ai";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
+import { createAiTranslationPort } from "./ai-port.ts";
 import { canonicalizeLocale, sha256Hex } from "./digest.ts";
 import { createGlossary } from "./glossary.ts";
 import { markEntityStale, readEntityForLang, saveManualFieldEdit } from "./graph-state.ts";
 import { translateEntityRecord } from "./graph-translate.ts";
-import type { Glossary, TranslationOptions, TranslationService } from "./types.ts";
+import type { Glossary, TranslationAiPort, TranslationOptions, TranslationService } from "./types.ts";
 import { resolveUiMessage, translateUiCatalog } from "./ui-translate.ts";
 import { extractPlaceholders, requiredPluralCategories } from "./validate.ts";
 
@@ -14,11 +16,11 @@ function resolveGlossary(glossary: TranslationOptions["glossary"]): Glossary {
   return Array.isArray(glossary) ? createGlossary(glossary) : (glossary as Glossary);
 }
 
-function createTranslationService(options: TranslationOptions): TranslationService {
+function createTranslationService(options: TranslationOptions, ai: TranslationAiPort): TranslationService {
   const glossary = resolveGlossary(options.glossary);
   const now = options.now ?? (() => new Date().toISOString());
-  const uiDeps = { ai: options.ai, glossary, now, ...(options.uiOverlay ? { uiOverlay: options.uiOverlay } : {}) };
-  const graphDeps = { ai: options.ai, glossary, now, ...(options.graph ? { graph: options.graph } : {}) };
+  const uiDeps = { ai, glossary, now, ...(options.uiOverlay ? { uiOverlay: options.uiOverlay } : {}) };
+  const graphDeps = { ai, glossary, now, ...(options.graph ? { graph: options.graph } : {}) };
   return {
     glossary,
     translateUi: (input, signal) => translateUiCatalog(uiDeps, input, signal),
@@ -34,17 +36,22 @@ function createTranslationService(options: TranslationOptions): TranslationServi
   };
 }
 
-export function createTranslation(options: TranslationOptions): Plugin {
-  const service = createTranslationService(options);
+export function createTranslation(
+  options: TranslationOptions | (Omit<TranslationOptions, "ai"> & { readonly aiConsumerId: string }),
+): Plugin {
+  const aiConsumerId = "aiConsumerId" in options ? options.aiConsumerId : undefined;
+  const aiToken = aiConsumerId ? aiFor(aiConsumerId) : undefined;
   return {
     manifest: {
       id: "translation",
       description: "AI-backed UI overlay and graph field translation with glossary and validation",
       requires: [],
+      optional: aiToken ? [aiToken.name] : [],
       provides: [translation.name],
     },
     setup(context) {
-      context.provide(translation, service);
+      const ai = "ai" in options ? options.ai : createAiTranslationPort(aiToken ? context.get(aiToken) : undefined);
+      context.provide(translation, createTranslationService({ ...options, ai }, ai));
     },
   };
 }

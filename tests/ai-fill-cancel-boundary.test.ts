@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { AiUsageSample } from "../packages/contracts/ai/src/index.ts";
 import { test } from "node:test";
 import {
   operations,
@@ -107,18 +108,38 @@ function buildServiceProposal(promptText: string, docId: string): string {
   });
 }
 
+const lastWriteMock =
+  (getDoc: () => string) =>
+  async ({ open, observer }: Parameters<Parameters<typeof makeKWithHost>[0]>[0]) => {
+    const text = buildServiceProposal(String(open.context.initialMessage), getDoc());
+    const s1: AiUsageSample = { scope: "run", sequence: 1, source: "mock", mode: "delta", totalTokens: 15 };
+    await observer.onEvent({
+      runId: open.runId,
+      sequence: 1,
+      kind: "message",
+      timestamp: new Date().toISOString(),
+      text,
+    });
+    await observer.onEvent({
+      runId: open.runId,
+      sequence: 2,
+      kind: "usage",
+      timestamp: new Date().toISOString(),
+      usage: s1,
+    });
+    return {
+      runId: open.runId,
+      outcome: "completed" as const,
+      usage: { status: "complete" as const, totalTokens: 15, samples: [s1] },
+      finalSequence: 2,
+    };
+  };
 void test("AI deadline expiring after last confirmed upsert preserves write count and reports partial", async () => {
   const fx = makeMdFixture();
   let docId = "";
   let held = false;
   const { kernel } = makeKWithHost(
-    ({ input }) => {
-      assert.equal(input.kind, "text");
-      return Promise.resolve({
-        output: { kind: "text", text: buildServiceProposal(input.text, docId) },
-        usage: { kind: "reported", totalTokens: 15 },
-      });
-    },
+    lastWriteMock(() => docId),
     {
       close: () => Promise.reject(new Error("private close detail")),
       wrapService: (p) =>

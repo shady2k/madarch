@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createTranslation, translation } from "../plugins/platform/translation/src/index.ts";
 
-type TranslationPluginOptions = Parameters<typeof createTranslation>[0];
+type TranslationPluginOptions = Extract<Parameters<typeof createTranslation>[0], { readonly ai: unknown }>;
 type TranslationService = NonNullable<typeof translation.type>;
 type UiOverlay = NonNullable<Awaited<ReturnType<NonNullable<TranslationPluginOptions["uiOverlay"]>["readOverlay"]>>>;
 type AiRequest = Parameters<TranslationPluginOptions["ai"]["translate"]>[0];

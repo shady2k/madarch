@@ -2,11 +2,20 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
-import { makeK, makeMdFixture, type MockTurnFn } from "./fill-agent-fixture.ts";
+import { makeK, makeMdFixture, type MockRunFn } from "./fill-agent-fixture.ts";
+import type { AiRunObserver, AiUsageSample } from "../packages/contracts/ai/src/index.ts";
 import { withMdFixture } from "./fill-agent-harness.ts";
-
 type Inv = { kinds: { kind: string; schema: { prefix?: string }; observedCount?: number }[] };
-const parseInv = (text: string) => (JSON.parse(text) as { inventory: Inv }).inventory;
+const parseInv = (ctx: Readonly<Record<string, unknown>>) =>
+  (JSON.parse(String(ctx.initialMessage)) as { inventory: Inv }).inventory;
+const emitMsg = (obs: AiRunObserver, runId: string, seq: number, text: string) =>
+  obs.onEvent({ runId, sequence: seq, kind: "message", timestamp: new Date().toISOString(), text });
+const emitUsage = (obs: AiRunObserver, runId: string, seq: number, totalTokens: number): Promise<AiUsageSample> => {
+  const sample: AiUsageSample = { scope: "run", sequence: seq, source: "mock", mode: "delta", totalTokens };
+  return Promise.resolve(
+    obs.onEvent({ runId, sequence: seq, kind: "usage", timestamp: new Date().toISOString(), usage: sample }),
+  ).then(() => sample);
+};
 const codeLink = (
   known: (p: string) => string,
   citation: { id: string; lineStart: number; lineEnd: number },
@@ -24,7 +33,6 @@ const codeLink = (
     toOwner: { ref: "repo", kind: known("repository"), where: { name: repo } },
   },
 });
-
 function proposals(known: (prefix: string) => string, id: string, repo: string) {
   const citation = { id, lineStart: 1, lineEnd: 1 };
   const entity = (kind: string, ref: string, fields: Record<string, unknown>) => ({
@@ -60,32 +68,36 @@ function proposals(known: (prefix: string) => string, id: string, repo: string) 
     codeLink(known, citation, repo),
   ];
 }
-
-function mockRunner(repo: string): MockTurnFn {
-  let inv: Inv | undefined;
-  return ({ input }) => {
-    if (input.kind === "text") {
-      inv = parseInv(input.text);
-      assert.ok(inv.kinds.find(({ schema }) => schema.prefix === "document")?.observedCount);
-      return Promise.resolve({
-        output: { kind: "toolCall", callId: "c1", name: "graph.search", input: { type: "document", query: "README" } },
-        usage: { kind: "reported", totalTokens: 5 },
-      });
-    }
-    const known = (p: string) => {
-      const found = inv?.kinds.find(({ schema }) => schema.prefix === p);
-      assert.ok(found, p);
-      return found.kind;
+function mockRunner(repo: string): MockRunFn {
+  return async ({ open, observer, signal }) => {
+    const inv = parseInv(open.context);
+    assert.ok(inv.kinds.find(({ schema }) => schema.prefix === "document")?.observedCount);
+    const out = (await open.mcpGrant?.call("graph.search", { type: "document", query: "README" }, signal))?.output as {
+      items: { id: string }[];
     };
-    const id = (input.value as { items: { id: string }[] }).items[0]?.id;
+    const id = out.items[0]?.id;
     assert.ok(id);
-    return Promise.resolve({
-      output: { kind: "text", text: JSON.stringify({ status: "complete", proposals: proposals(known, id, repo) }) },
-      usage: { kind: "reported", totalTokens: 5 },
-    });
+    const known = (p: string) => {
+      const f = inv.kinds.find(({ schema }) => schema.prefix === p);
+      assert.ok(f, p);
+      return f.kind;
+    };
+    const s1 = await emitUsage(observer, open.runId, 1, 5);
+    await emitMsg(
+      observer,
+      open.runId,
+      2,
+      JSON.stringify({ status: "complete", proposals: proposals(known, id, repo) }),
+    );
+    const s2 = await emitUsage(observer, open.runId, 3, 5);
+    return {
+      runId: open.runId,
+      outcome: "completed",
+      usage: { status: "complete", totalTokens: 10, samples: [s1, s2] },
+      finalSequence: 3,
+    };
   };
 }
-
 void test("agent reads deterministic sources and fills semantic gaps through owner operations", async () => {
   const fx = makeMdFixture();
   const k = makeK(mockRunner(path.basename(fx.dir)));
@@ -121,47 +133,38 @@ void test("agent reads deterministic sources and fills semantic gaps through own
     fx.cleanup();
   }
 });
-
-for (const [label, budgets, cost] of [
-  ["turn", { maxTurns: 1, maxTokens: 10 }, 1],
-  ["token", { maxTurns: 4, maxTokens: 2 }, 2],
-  ["token", { maxTurns: 1, maxTokens: 2 }, 3],
-] as const) {
-  void test(`agent exhausts its ${label} budget with a partial result`, async () => {
-    let calls = 0;
-    const turnFn: MockTurnFn = ({ maxTotalTokens }) => {
-      calls++;
-      assert.equal(maxTotalTokens, budgets.maxTokens);
-      return Promise.resolve({
-        output: { kind: "toolCall", callId: `c${String(calls)}`, name: "graph.search", input: {} },
-        usage: { kind: "reported", totalTokens: cost },
-      });
+void test("agent exhausts its soft token budget with overshoot and partial result", async () => {
+  const runFn: MockRunFn = async ({ open, observer }) => {
+    const s = await emitUsage(observer, open.runId, 1, 3);
+    return {
+      runId: open.runId,
+      outcome: "cancelled",
+      reason: "token_budget_exceeded",
+      usage: { status: "complete", totalTokens: 3, samples: [s] },
+      finalSequence: 1,
     };
-    await withMdFixture(turnFn, async (ops, dir) => {
-      const rep = (await ops.invoke("fill.run", {
-        source: { kind: "git-repo", path: dir },
-        producers: ["agent"],
-        budget: budgets,
-      })) as {
-        value: { status: string; problems: { message: string }[] };
-      };
-      assert.deepEqual([calls, rep.value.status], [1, "partial"]);
-      assert.match(rep.value.problems[0]?.message ?? "", new RegExp(label, "i"));
-    });
+  };
+  await withMdFixture(runFn, async (ops, dir) => {
+    const rep = (await ops.invoke("fill.run", {
+      source: { kind: "git-repo", path: dir },
+      producers: ["agent"],
+      budget: { maxTokens: 2 },
+    })) as { value: { status: string; problems: { message: string }[] } };
+    assert.equal(rep.value.status, "partial");
+    assert.match(rep.value.problems[0]?.message ?? "", /token budget/i);
   });
-}
-
+});
 void test("agent times out a stalled provider and signals it to stop", async () => {
   let signal: AbortSignal | undefined;
-  const turnFn: MockTurnFn = (turn) => {
-    signal = turn.signal;
+  const runFn: MockRunFn = ({ signal: s }) => {
+    signal = s;
     return new Promise((_, reject) => {
-      turn.signal.addEventListener("abort", () => {
+      s.addEventListener("abort", () => {
         reject(new Error("aborted"));
       });
     });
   };
-  await withMdFixture(turnFn, async (ops, dir) => {
+  await withMdFixture(runFn, async (ops, dir) => {
     const rep = (await ops.invoke("fill.run", {
       source: { kind: "directory", path: dir },
       producers: ["agent"],
@@ -171,9 +174,7 @@ void test("agent times out a stalled provider and signals it to stop", async () 
     assert.equal(rep.value.status, "cancelled");
   });
 });
-
 type AdrItem = { id: string; decision: string; fillMode: string; context: string; status: string };
-type RelOut = { value: { unchanged?: boolean; relation: { note: string; fillMode: string } } };
 async function assertAdrPreserved(ops: Operations, dir: string) {
   const rep = (await ops.invoke("fill.run", {
     source: { kind: "git-repo", path: dir },
@@ -194,30 +195,21 @@ async function assertAdrPreserved(ops: Operations, dir: string) {
     patch: { decision: "X", fillMode: "agent" },
   })) as { value: { unchanged?: boolean } };
   assert.equal(upd.value.unchanged, true);
-  const rel = (await ops.invoke("adr.relation.link", {
-    ...link,
-    requestId: "al",
-    note: "ag",
-    fillMode: "agent",
-  })) as RelOut;
+  const rel = (await ops.invoke("adr.relation.link", { ...link, requestId: "al", note: "ag", fillMode: "agent" })) as {
+    value: { unchanged?: boolean; relation: { note: string; fillMode: string } };
+  };
   assert.deepEqual(
     [rel.value.unchanged, rel.value.relation.note, rel.value.relation.fillMode],
     [true, "det", "deterministic"],
   );
 }
-
-function adrRunner(): MockTurnFn {
-  let inv: Inv | undefined;
-  return ({ input }) => {
-    if (input.kind === "text") {
-      inv = parseInv(input.text);
-      return Promise.resolve({
-        output: { kind: "toolCall", callId: "c1", name: "graph.search", input: { type: "document", query: "ADR" } },
-        usage: { kind: "reported", totalTokens: 1 },
-      });
-    }
-    const adr = inv?.kinds.find(({ schema }) => schema.prefix === "adr");
-    const doc = input.value as { items?: { id: string }[] };
+function adrRunner(): MockRunFn {
+  return async ({ open, observer, signal }) => {
+    const inv = parseInv(open.context);
+    const doc = (await open.mcpGrant?.call("graph.search", { type: "document", query: "ADR" }, signal))?.output as {
+      items?: { id: string }[];
+    };
+    const adr = inv.kinds.find(({ schema }) => schema.prefix === "adr");
     const fact = {
       intent: "entity" as const,
       entityKind: adr?.kind ?? "",
@@ -228,9 +220,15 @@ function adrRunner(): MockTurnFn {
       status: "complete",
       proposals: [{ fact, citation: { id: doc.items?.[0]?.id ?? "", lineStart: 1, lineEnd: 1 } }],
     });
-    return Promise.resolve({ output: { kind: "text", text }, usage: { kind: "reported", totalTokens: 1 } });
+    await emitMsg(observer, open.runId, 1, text);
+    const s1 = await emitUsage(observer, open.runId, 2, 2);
+    return {
+      runId: open.runId,
+      outcome: "completed",
+      usage: { status: "complete", totalTokens: 2, samples: [s1] },
+      finalSequence: 2,
+    };
   };
 }
-
 void test("agent preserves deterministic ADR fields and relations", () =>
   withMdFixture(adrRunner(), assertAdrPreserved));

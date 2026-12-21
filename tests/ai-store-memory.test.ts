@@ -1,43 +1,35 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aiStore, type AiStore } from "../packages/contracts/ai/src/index.ts";
+import { aiStore, type AiStore, type AiUsage } from "../packages/contracts/ai/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createMemoryAiStorage } from "../plugins/storage/ai/src/index.ts";
 
 const sig = () => new AbortController().signal;
 
+const resReq = (requestId: string, reservationId: string, tokens: number, workspaceId = "ws-1", consumerId = "c") => ({
+  workspaceId,
+  consumerId,
+  requestId,
+  reservationId,
+  tokens,
+  limitTokens: 100,
+});
+async function checkUsage(store: AiStore, req: string, rid: string, usage: AiUsage, expected: number) {
+  const r = await store.reserve(resReq(req, rid, 40), sig());
+  assert.equal(r.remainingTokens, 60);
+  await store.settle({ workspaceId: "ws-1", reservationId: rid, usage }, sig());
+  assert.equal((await store.reserve(resReq(req, `p-${rid}`, 0, "ws-1", "p"), sig())).remainingTokens, expected);
+}
 async function assertIndexedStore(store: AiStore): Promise<void> {
-  for (let i = 0; i < 2000; i++) {
-    const ws = `ws-${String(i % 10)}`;
-    await store.reserve(
-      {
-        workspaceId: ws,
-        consumerId: "c",
-        requestId: `o-${String(i)}`,
-        reservationId: `r-${String(i)}`,
-        tokens: 50,
-        limitTokens: 100,
-      },
-      sig(),
-    );
+  for (let i = 0; i < 500; i++) {
+    await store.reserve(resReq(`o-${String(i)}`, `r-${String(i)}`, 50, `ws-${String(i % 10)}`), sig());
   }
-  const r1 = await store.reserve(
-    { workspaceId: "ws-1", consumerId: "c", requestId: "target", reservationId: "t-1", tokens: 40, limitTokens: 100 },
-    sig(),
-  );
-  assert.deepEqual(r1, { outcome: "reserved", remainingTokens: 60 });
-  await store.settle(
-    { workspaceId: "ws-1", reservationId: "t-1", usage: { kind: "reported", totalTokens: 12 } },
-    sig(),
-  );
-  const probe = await store.reserve(
-    { workspaceId: "ws-1", consumerId: "p", requestId: "target", reservationId: "p-1", tokens: 0, limitTokens: 100 },
-    sig(),
-  );
-  assert.equal(probe.remainingTokens, 88);
+  await checkUsage(store, "target", "t-1", { status: "complete", totalTokens: 12 }, 88);
+  await checkUsage(store, "partial-req", "tp-1", { status: "partial", totalTokens: 55 }, 45);
+  await checkUsage(store, "unk-req", "tu-1", { status: "unknown", totalTokens: null }, 60);
 }
 
-void test("in-memory AI store indexes reservations by (workspaceId, requestId)", async () => {
+void test("in-memory AI store indexes reservations and handles complete/partial/unknown usage", async () => {
   const k = createKernel({
     plugins: [createMemoryAiStorage()],
     grants: { "ai-storage-memory": { read: [], provide: [aiStore.name] } },

@@ -40,7 +40,7 @@ async function handleText(
 ): Promise<string | undefined> {
   const parsed = parseResponse(text);
   if (!parsed.ok) {
-    problems.push({ producerId: PRODUCER_ID, message: `Invalid agent turn: ${parsed.error}` });
+    problems.push({ producerId: PRODUCER_ID, message: `Invalid agent response: ${parsed.error}` });
     return undefined;
   }
   const over =

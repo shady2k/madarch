@@ -1,152 +1,166 @@
-import { AiError, type AiSession, type AiTurnInput, type AiTurnResult, type AiUsage } from "@madarch/contract-ai";
-import { assertAccessValid } from "./access.ts";
-import type { SessionState } from "./state.ts";
-
-function checkReady(st: SessionState, callSignal: AbortSignal): AbortSignal {
-  if (st.closed || st.stopped) throw new AiError("provider_error", "AI session is closed or stopped");
-  assertAccessValid(st.host, st.snap);
-  const combined = AbortSignal.any([st.signal, callSignal]);
-  if (combined.aborted) throw new AiError("cancelled", "AI turn cancelled");
-  if (st.turnsUsed >= st.budget.maxTurns) throw new AiError("budget_exceeded", "AI turn budget exceeded");
-  return combined;
-}
-async function settleUsage(st: SessionState, reservationId: string, usage: AiUsage): Promise<void> {
-  const ac = new AbortController();
-  const timer = setTimeout(() => {
-    ac.abort();
-  }, 5_000).unref();
-  try {
-    await st.store.settle({ workspaceId: st.snap.workspaceId, reservationId, usage }, ac.signal);
-  } catch {
-    st.stopped = true;
-    throw new AiError("provider_error", "AI usage settlement failed", usage);
-  } finally {
-    clearTimeout(timer);
-  }
-  if (usage.kind === "reported") st.tokensUsed += usage.totalTokens;
-  else st.stopped = true;
-}
-export async function executeTurn(
-  st: SessionState,
-  input: AiTurnInput,
-  callSignal: AbortSignal,
-): Promise<AiTurnResult> {
-  const signal = checkReady(st, callSignal);
-  const remaining = st.budget.maxTokens - st.tokensUsed;
-  if (remaining < 1) throw new AiError("budget_exceeded", "AI token budget exhausted");
-  const reservationId = crypto.randomUUID();
-  const res = await st.store.reserve(
-    {
-      workspaceId: st.snap.workspaceId,
-      consumerId: st.consumerId,
-      requestId: st.requestId,
-      reservationId,
-      tokens: remaining,
-      limitTokens: st.budget.maxTokens,
-    },
-    signal,
-  );
-  if (res.outcome !== "reserved") throw new AiError("budget_exceeded", "AI token reservation exceeded");
-  try {
-    assertAccessValid(st.host, st.snap);
-    if (signal.aborted || st.closed) throw new AiError("cancelled", "AI turn cancelled before dispatch");
-  } catch (err) {
-    await settleUsage(st, reservationId, { kind: "reported", totalTokens: 0 });
-    throw err;
-  }
-  return dispatchTurn(st, input, reservationId, remaining, signal);
-}
-async function settleTurnError(
-  st: SessionState,
-  reservationId: string,
-  err: unknown,
-  signal: AbortSignal,
-): Promise<never> {
-  st.stopped = true;
-  const usage = normalizeUsage(err instanceof AiError ? err.usage : undefined);
-  await settleUsage(st, reservationId, usage);
-  const code = err instanceof AiError ? err.code : undefined;
-  if (code === "cancelled" || signal.aborted) throw new AiError("cancelled", "AI provider turn cancelled", usage);
-  if (code === "unsupported_budget" && usage.kind === "reported" && usage.totalTokens === 0)
-    throw new AiError(code, "AI provider cannot guarantee this token budget", usage);
-  throw new AiError("provider_error", "AI provider turn failed", usage);
-}
-const normalizeUsage = (usage?: AiUsage): AiUsage =>
-  usage?.kind === "reported" && Number.isSafeInteger(usage.totalTokens) && usage.totalTokens >= 0
-    ? usage
-    : { kind: "unknown" };
-async function dispatchTurn(
-  st: SessionState,
-  input: AiTurnInput,
-  reservationId: string,
-  maxTotalTokens: number,
-  signal: AbortSignal,
-): Promise<AiTurnResult> {
-  let result: AiTurnResult;
-  try {
-    result = await st.provider.turn(input, { maxTotalTokens }, signal);
-  } catch (err) {
-    return await settleTurnError(st, reservationId, err, signal);
-  }
-  st.turnsUsed += 1;
-  const usage = normalizeUsage(result.usage);
-  await settleUsage(st, reservationId, usage);
-  if (usage.kind === "unknown") throw new AiError("usage_unknown", "AI provider did not report token usage", usage);
-  if (usage.totalTokens > maxTotalTokens) st.stopped = true;
-  assertAccessValid(st.host, st.snap);
-  if (signal.aborted) throw new AiError("cancelled", "AI turn cancelled", result.usage);
-  return { output: result.output, usage };
-}
-type RunHandlers = Parameters<NonNullable<AiSession["run"]>>[1];
-function checkTool(
-  tools: ReadonlySet<string>,
-  { callId, name }: { callId: unknown; name: unknown },
-  seen: Set<string>,
-) {
-  if (typeof callId !== "string" || !callId.trim() || seen.has(callId) || typeof name !== "string" || !tools.has(name))
-    throw new AiError("provider_error", "Invalid or repeated AI tool call");
-}
-async function stepSessionTurn(
-  st: SessionState,
-  next: AiTurnInput,
-  handlers: RunHandlers,
-  sig: AbortSignal,
-  seen: Set<string>,
-): Promise<AiTurnInput | undefined> {
-  const { output } = await executeTurn(st, next, sig);
-  if (output.kind === "toolCall") {
-    checkTool(st.tools, output, seen);
-    seen.add(output.callId);
-    const value = await handlers.onToolCall(output.callId, output.name, output.input, sig);
-    return { kind: "toolResult", callId: output.callId, value };
-  }
-  if (typeof output.text !== "string") throw new AiError("provider_error", "Invalid AI turn output");
-  const reply = await handlers.onText(output.text, sig);
-  return reply !== undefined ? { kind: "text", text: reply } : undefined;
-}
-const isBudgetStopErr = (err: unknown): err is AiError =>
-  err instanceof AiError && err.code === "budget_exceeded" && err.usage === undefined;
-function notifyBudgetStop(st: SessionState, next: AiTurnInput | undefined, handlers: RunHandlers): void {
-  if (next) handlers.onStop?.(st.stopped ? "AI provider exceeded reserved token budget" : "Agent turn budget reached");
-}
-export async function runSessionTurns(
-  st: SessionState,
-  initialText: string,
-  handlers: RunHandlers,
-  callSignal: AbortSignal,
-): Promise<void> {
-  const sig = AbortSignal.any([st.signal, callSignal]);
-  let next: AiTurnInput | undefined = { kind: "text", text: initialText };
-  const seen = new Set<string>();
-  try {
-    for (let i = 0; i < st.budget.maxTurns && next; i++) {
-      sig.throwIfAborted();
-      next = await stepSessionTurn(st, next, handlers, sig, seen);
-      if (st.stopped) break;
+import { AiError } from "@madarch/contract-ai";
+import type * as A from "@madarch/contract-ai";
+import { assertAccessValid, type AccessSnapshot, type AiHost } from "./access.ts";
+import { mergeOut, settle } from "./budget.ts";
+import { createDispatcher, type ObsCfg } from "./observer.ts";
+import { createUsageTracker } from "./usage.ts";
+export type { ObsCfg };
+export type SessionRuntime = {
+  host: AiHost;
+  store: A.AiStore | undefined;
+  providers: ReadonlyMap<string, A.AiProvider>;
+  lifecycle: AbortSignal;
+  observer?: ObsCfg | undefined;
+};
+export const checkReady = (h: AiHost, s: AccessSnapshot, sig: AbortSignal) => {
+  assertAccessValid(h, s);
+  if (sig.aborted) throw new AiError("cancelled", "AI session cancelled");
+};
+export const closeP = (p: A.AiProviderSession) =>
+  p.close().catch(() => {
+    throw new AiError("provider_error", "AI provider close failed");
+  });
+const syncUsage = (tr: ReturnType<typeof createUsageTracker>, u?: A.AiUsage) => {
+  if (u?.samples?.length) for (const s of u.samples) tr.record(s, true);
+  else tr.markGap();
+};
+type Active = {
+  rt: SessionRuntime;
+  cid: string;
+  i: A.AiOpenInput;
+  snap: AccessSnapshot;
+  store: A.AiStore;
+  budget: A.AiBudget;
+  provider: A.AiProviderSession;
+  grant: A.AiToolGateway;
+  sig: AbortSignal;
+  ac: AbortController;
+  stop: () => void;
+  stopReason?: string;
+};
+const abortRun = (a: Active, code: "observer_error" | "cancelled", msg: string) => {
+  a.stopReason ??= msg;
+  a.grant.revoke(msg);
+  a.ac.abort(new AiError(code, msg));
+  void a.provider.cancel(msg).catch(() => undefined);
+};
+const reserve = async (a: Active, resId: string, rSig: AbortSignal) => {
+  const req = {
+    workspaceId: a.snap.workspaceId,
+    consumerId: a.cid,
+    requestId: a.i.runId,
+    reservationId: resId,
+    tokens: a.budget.maxTokens,
+    limitTokens: a.budget.maxTokens,
+  };
+  if ((await a.store.reserve(req, rSig)).outcome !== "reserved")
+    throw new AiError("budget_exceeded", "AI token budget exceeded");
+};
+const wrapObs = (
+  a: Active,
+  tr: ReturnType<typeof createUsageTracker>,
+  disp: ReturnType<typeof createDispatcher>,
+): A.AiRunObserver => ({
+  onEvent(ev) {
+    if (ev.kind === "usage" || ev.usage) {
+      tr.record(ev.usage);
+      if (tr.exceeded()) abortRun(a, "cancelled", "token_budget_exceeded");
     }
-    notifyBudgetStop(st, next, handlers);
-  } catch (err) {
-    if (!isBudgetStopErr(err)) throw err;
-    handlers.onStop?.(err.message);
+    if (ev.kind !== "completed" && ev.kind !== "failed" && ev.kind !== "cancelled") disp.emit(ev);
+  },
+});
+const outOf = async (
+  id: string,
+  outcome: A.AiRunOutcome,
+  usage: A.AiUsage,
+  d: ReturnType<typeof createDispatcher>,
+  r?: string,
+) =>
+  Object.freeze({
+    runId: id,
+    outcome,
+    ...(r ? { reason: r } : {}),
+    usage,
+    finalSequence: await d.emitTerminal(outcome, r),
+  });
+async function executeRun(a: Active, obs: A.AiRunObserver, cSig: AbortSignal): Promise<A.AiRunResult> {
+  const [rSig, disp] = [
+    AbortSignal.any([a.sig, cSig]),
+    createDispatcher(
+      a.i.runId,
+      obs,
+      Boolean(a.i.recordThoughts),
+      () => {
+        abortRun(a, "observer_error", "observer_error");
+      },
+      a.rt.observer,
+    ),
+  ];
+  assertAccessValid(a.rt.host, a.snap);
+  if (rSig.aborted) {
+    a.grant.revoke("cancelled");
+    a.stop();
+    return outOf(a.i.runId, "cancelled", Object.freeze({ status: "unknown", totalTokens: null }), disp, "cancelled");
   }
+  const [resId, tr] = [crypto.randomUUID(), createUsageTracker(a.budget.maxTokens)];
+  await reserve(a, resId, rSig);
+  let [raw, err]: [A.AiRunResult | undefined, unknown] = [undefined, undefined];
+  try {
+    assertAccessValid(a.rt.host, a.snap);
+    rSig.throwIfAborted();
+    raw = await a.provider.run(wrapObs(a, tr, disp), rSig);
+    syncUsage(tr, raw.usage);
+  } catch (e) {
+    err = e;
+    syncUsage(tr, e instanceof AiError ? e.usage : undefined);
+  } finally {
+    a.grant.revoke("terminal");
+    a.stop();
+  }
+  return finalizeRun(a, resId, raw, err, tr, disp, rSig);
+}
+async function finalizeRun(
+  a: Active,
+  resId: string,
+  raw: A.AiRunResult | undefined,
+  err: unknown,
+  tr: ReturnType<typeof createUsageTracker>,
+  disp: ReturnType<typeof createDispatcher>,
+  rSig: AbortSignal,
+) {
+  const [usage, m] = [
+    tr.snapshot(raw?.usage.status === "partial"),
+    mergeOut(raw, err, disp.failed(), rSig, a.stopReason),
+  ];
+  const ok = await settle(a.store, a.snap.workspaceId, resId, usage);
+  const [outcome, reason]: [A.AiRunOutcome, string | undefined] = ok
+    ? [m.out, m.reason]
+    : ["failed", m.reason === "cleanup_failed" ? "cleanup_failed" : "settlement_failed"];
+  return outOf(a.i.runId, outcome, usage, disp, reason);
+}
+export function wrapSession(a: Active): A.AiSession {
+  let [started, closed] = [false, false];
+  return {
+    runId: a.i.runId,
+    signal: a.sig,
+    run: (obs, cSig) => {
+      if (closed || started)
+        return Promise.reject(new AiError(closed ? "session_closed" : "session_busy", "AI session unavailable"));
+      started = true;
+      return executeRun(a, obs, cSig);
+    },
+    cancel: async (r) => {
+      a.grant.revoke(r);
+      a.ac.abort(new AiError("cancelled", r ?? "Cancelled"));
+      await a.provider.cancel(r).catch(() => undefined);
+    },
+    close: async () => {
+      if (closed) return;
+      closed = true;
+      a.grant.revoke("closed");
+      a.stop();
+      a.ac.abort(new AiError("cancelled", "AI session closed"));
+      await closeP(a.provider);
+    },
+  };
 }

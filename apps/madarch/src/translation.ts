@@ -1,17 +1,18 @@
+import { aiFor } from "@madarch/contract-ai";
 import type { Plugin } from "@madarch/plugin-api";
 import { createTranslation, translation } from "@madarch/plugin-translation";
 
-const disabledAiPort = {
-  isEnabled: () => false,
-  translate: () => Promise.reject(new Error("AI translation port is disabled")),
-};
+const TRANSLATION_AI = aiFor("translation");
 
 export function withTranslation(wiring: {
   readonly plugins: readonly Plugin[];
   readonly grants: { readonly telemetry?: { readonly observeLogs: true } };
 }) {
   return {
-    plugins: [...wiring.plugins, createTranslation({ ai: disabledAiPort })],
-    grants: { ...wiring.grants, translation: { read: [] as const, provide: [translation.name] } },
+    plugins: [...wiring.plugins, createTranslation({ aiConsumerId: "translation" })],
+    grants: {
+      ...wiring.grants,
+      translation: { read: [TRANSLATION_AI.name] as const, provide: [translation.name] },
+    },
   };
 }

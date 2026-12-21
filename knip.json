@@ -3,7 +3,8 @@
   "workspaces": {
     ".": {
       "entry": ["gates/run.ts", "tests/run-fixtures.ts", "tests/**/*.test.{ts,tsx,mts,cts}"],
-      "project": ["gates/**/*.ts", "tests/**/*.{ts,tsx,mts,cts}"]
+      "project": ["gates/**/*.ts", "tests/**/*.{ts,tsx,mts,cts}"],
+      "ignoreDependencies": ["@agentclientprotocol/sdk"]
     },
     "packages/kernel": {
       "entry": ["src/bootstrap.ts!"],

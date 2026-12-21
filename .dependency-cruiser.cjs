@@ -10,11 +10,7 @@ const dag = (n, s, ok) => err(n, { path: `${K}${s}${E}` }, { path: K, ...(ok ? {
 const b = (n, from, ok) => err(n, { path: from }, { pathNot: ok });
 const pb = (n, dir, extra = "") => b(n, `^${dir}/`, `^(${own(dir)}${extra ? `|${extra}` : ""})`);
 const C = (p) => `packages/contracts/${p}/src/index\\.ts$`;
-const OP = C("operations");
-const AI = C("ai");
-const GR = C("graph");
-const RN = C("renderer");
-const UI = C("(ui|i18n)");
+const [OP, AI, GR, RN, UI] = [C("operations"), C("ai"), C("graph"), C("renderer"), C("(ui|i18n)")];
 const noDep = (n, allow, dep) =>
   err(n, { path: "^(packages|plugins|apps)/", pathNot: allow }, { path: `${NM}${dep}($|/)` });
 const platOps = (name, bi) =>
@@ -29,7 +25,7 @@ const APP_OK = [
   "packages/kernel/src/bootstrap\\.ts$",
   API,
   C("(renderer|ai|source|fill)"),
-  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network)|ai/openai-compatible|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources|catalog|glossary|settings)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
+  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network)|ai/acp|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|runs|logs|sources|catalog|glossary|settings)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
 const netRule = (n, p, bi) =>
@@ -72,7 +68,12 @@ module.exports = {
     pb("plugin-graph-memory-boundary", "plugins/storage/graph-memory", `${API}|${GR}`),
     pb("plugin-ai-storage-boundary", "plugins/storage/ai", `${API}|${C("(storage|ai)")}`),
     pb("plugin-ai-platform-boundary", "plugins/platform/ai", `${API}|${AI}`),
-    pb("plugin-ai-driver-boundary", "plugins/ai/openai-compatible", `${API}|${AI}|${NM}openai($|/)`),
+    pb(
+      "plugin-ai-driver-boundary",
+      "plugins/ai/acp",
+      `${API}|${AI}|${NM}(@agentclientprotocol/sdk|@modelcontextprotocol/server|zod)($|/)|(?:node:)?(child_process|stream)$`,
+    ),
+    err("single-ai-provider-surface", { path: "^plugins/ai/(?!acp/)" }, { path: "." }),
     pb("plugin-graph-boundary", "plugins/data/graph", `${API}|${GR}`),
     pb(
       "plugin-graph-operations-boundary",
@@ -80,7 +81,7 @@ module.exports = {
       `${API}|${C("(graph|operations|i18n)")}|packages/graph-query/src/index\\.ts$|${NM}zod($|/)`,
     ),
     ...sdk("telemetry"),
-    ...sdk("translation"),
+    pb("plugin-translation-boundary", "plugins/platform/translation", `${API}|${AI}`),
     netRule("network", "platform/network", "(dns|http|https|net)"),
     netRule("webhooks", "interface/webhooks", "crypto"),
     platOps("operations"),
@@ -153,8 +154,8 @@ module.exports = {
     noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
     noDep(
       "no-ai-sdk-outside-drivers",
-      "^plugins/ai/",
-      "(openai|@anthropic-ai/sdk|@google/genai|@agentclientprotocol/sdk)",
+      "^plugins/ai/acp/",
+      "(openai|@anthropic-ai/sdk|@google/genai|@agentclientprotocol/sdk|@modelcontextprotocol/sdk|@modelcontextprotocol/server)",
     ),
     err(
       "no-storage-deps-other",
