@@ -152,7 +152,8 @@ export function WorkspaceApp({
     setReloadTick((n) => n + 1);
   }, []);
   const opsState = useLocalizedOperations(reloadTick, language);
-  const pages = useMemo(() => translateNavPages(slots.navPages), [slots.navPages, language]);
+  const pagesVersion = useSyncExternalStore(slots.subscribePages, slots.pagesVersion, slots.pagesVersion);
+  const pages = useMemo(() => translateNavPages(slots.navPages), [slots, pagesVersion, language]);
   const pageState = useActiveRoute(slots, opsState, currentRoute, pages, reload);
   const activePage: UiShellProps["activePage"] = useMemo(() => {
     if (pageState.loading || !pageState.entry) return undefined;

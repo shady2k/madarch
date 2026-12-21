@@ -3,7 +3,7 @@ import type { PrebuiltUiAssets, uiAssets } from "./ui-assets.ts";
 import type { Operations } from "@madarch/contract-operations";
 import type { PluginManifest } from "@madarch/plugin-api";
 import { importMapHash } from "./shell.ts";
-import { workspaceLoaderScript } from "./workspace-loader.ts";
+import { createUiEventsResponse, workspaceLoaderScript } from "./workspace-loader.ts";
 
 type Health = { readonly live: boolean; readonly ready: boolean; readonly reason?: string };
 
@@ -18,6 +18,7 @@ export interface WebHost {
   readonly rootComponentId?: string;
   readonly prebuilt?: PrebuiltUiAssets;
   readonly collectPrebuilt?: (assets: PrebuiltUiAssets) => void;
+  readonly uiWatchIntervalMs?: number;
 }
 
 export interface Assets {
@@ -85,11 +86,12 @@ export function handler(
     }
     if (url.pathname === "/api/operations/invoke" && request.method === "POST") return invoke(request, url, ops);
     if (request.method !== "GET") return error("Method not allowed", 405);
-    return read(url, host, ops, files, ui);
+    return read(request, url, host, ops, files, ui);
   };
 }
 
 function read(
+  request: Request,
   url: URL,
   host: WebHost,
   ops: Operations,
@@ -101,6 +103,7 @@ function read(
   if (url.pathname === "/workspace.js") return workspaceModule(ui, host);
   if (url.pathname === "/api/locales") return localeOverlay(host.localeOverlay, headers);
   if (url.pathname === "/api/ui") return uiList(ui);
+  if (url.pathname === "/api/ui/events") return createUiEventsResponse(request, ui, headers);
   return readStatic(url, host, ops, files);
 }
 
