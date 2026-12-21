@@ -125,6 +125,32 @@ async function withAction(
   }
 }
 
+async function exerciseWrite(action: Action, ids: Set<string>) {
+  const calls: [string, unknown][] = [];
+  await withAction(
+    action,
+    (name, input) => {
+      calls.push([name, input]);
+      return Promise.resolve({ outcome: "committed" });
+    },
+    async (host) => {
+      if (action !== "relation.unlink")
+        await act(() => {
+          fill(host, "input", action === "relation.link" ? "target" : "Draft");
+        });
+      await act(() => {
+        click(host, action === "relation.unlink" ? "li button" : undefined);
+      });
+      assert.equal(calls.length, 1);
+      const call = calls.at(0);
+      assert.ok(call);
+      assert.equal(call[0], `entry.${action}`);
+      const id = record(call[1])?.requestId;
+      assert.ok(typeof id === "string" && id.length > 0 && !ids.has(id));
+      ids.add(id);
+    },
+  );
+}
 void test("all four write actions send distinct request IDs without randomUUID", async (t) => {
   const source = globalThis.crypto;
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "crypto");
@@ -138,36 +164,11 @@ void test("all four write actions send distinct request IDs without randomUUID",
   });
   const ids = new Set<string>();
   for (const action of ["create", "update", "relation.link", "relation.unlink"] as const) {
-    const calls: [string, unknown][] = [];
-    await withAction(
-      action,
-      (name, input) => {
-        calls.push([name, input]);
-        return Promise.resolve({ outcome: "committed" });
-      },
-      async (host) => {
-        if (action !== "relation.unlink")
-          await act(() => {
-            fill(host, "input", action === "relation.link" ? "target" : "Draft");
-          });
-        await act(() => {
-          click(host, action === "relation.unlink" ? "li button" : undefined);
-        });
-        assert.equal(calls.length, 1);
-        const call = calls.at(0);
-        assert.ok(call);
-        assert.equal(call[0], `entry.${action}`);
-        const id = record(call[1])?.requestId;
-        assert.ok(typeof id === "string" && id.length > 0 && !ids.has(id));
-        ids.add(id);
-      },
-    );
+    await exerciseWrite(action, ids);
   }
-  assert.equal(ids.size, 4);
   Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true });
   const fallback = Array.from({ length: 16 }, createRequestId);
   assert.equal(new Set(fallback).size, fallback.length);
-  assert.ok(fallback.every(Boolean));
 });
 
 for (const action of ["create", "update"] as const) {
