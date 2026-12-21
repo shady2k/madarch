@@ -1,0 +1,12 @@
+{
+  "component-data-unavailable": "Данные компонента недоступны.",
+  "component-unavailable": "Компонент недоступен:",
+  "failed": "Ошибка",
+  "interface-unavailable": "Интерфейс недоступен",
+  "loading": "Загрузка…",
+  "loading-failed": "Не удалось загрузить данные.",
+  "nesting-limit": "Достигнут предел вложенности компонентов.",
+  "operations-browser-and-http-gateway": "Обозреватель операций и HTTP-шлюз",
+  "page-unavailable": "Страница недоступна.",
+  "title": "Рабочее пространство madarch"
+}
