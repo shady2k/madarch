@@ -28,6 +28,35 @@ const PAIRS = [
   ["app", 'import "SPEC";', PRIMITIVES, "@madarch/plugin-tabs", "apps/madarch/src/compose.ts"],
 ] as const;
 
+const WEB = "plugins/interface/web/src/theme-assets.ts";
+const FILESYSTEM_PAIRS = [
+  ['import { readdirSync as walk } from "node:fs"; walk(root);', "const names = modules.map((mod) => mod.slot);"],
+  ['const { readFile } = await import("node:fs/promises"); readFile(target);', "const css = theme.css;"],
+  ['const { readFileSync: read } = require("fs"); read(target);', "const css = await bundle.text();"],
+  ["const fs = await import(`fs/promises`); fs.readFile(target);", "const css = theme.stylesheets[id];"],
+  ['const read = Bun["file"]; read(target);', 'const runtime = Bun["build"](options);'],
+  ["const { file: read } = Bun; read(target);", "const { css } = theme;"],
+  ['const glob = new Bun.Glob("plugins/**/*.ts");', "const path = import.meta.url;"],
+  [
+    'import bytes from "../../../ui/other/src/browser.ts" with { type: "text" };',
+    'import bytes from "./own.css" with { type: "text" };',
+  ],
+] as const;
+
+function filesystemFixtures(root: string): number {
+  for (const [blocked, allowed] of FILESYSTEM_PAIRS) {
+    put(root, WEB, allowed);
+    assert.deepEqual(runUiImportBoundary(root), [], allowed);
+    put(root, WEB, blocked);
+    assert.deepEqual(
+      runUiImportBoundary(root).map((v) => [v.rule, v.file]),
+      [["ui-arch/filesystem-boundary", WEB]],
+      blocked,
+    );
+  }
+  return FILESYSTEM_PAIRS.length;
+}
+
 function put(root: string, file: string, content: string): void {
   const full = path.join(root, file);
   fs.mkdirSync(path.dirname(full), { recursive: true });
@@ -63,7 +92,7 @@ export function runUiImportBoundaryFixtures(): number {
       );
       fs.rmSync(path.join(root, file));
     }
-    return PAIRS.length;
+    return PAIRS.length + filesystemFixtures(root);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

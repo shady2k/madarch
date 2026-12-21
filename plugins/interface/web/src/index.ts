@@ -3,6 +3,7 @@ import type { UiToken } from "@madarch/contract-ui";
 import type { Plugin } from "@madarch/plugin-api";
 import { operations } from "@madarch/contract-operations";
 import { handler, type Assets, type WebHost } from "./http.ts";
+import { FACET_CLASSES } from "@madarch/contract-ui";
 import { buildPlatformAssets } from "./platform-assets.ts";
 import { shell } from "./shell.ts";
 import { bundle, uiAssets } from "./ui-assets.ts";
@@ -51,7 +52,7 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = []): Plugin
         shellAssets = undefined;
         throw error;
       }));
-      const ui = uiAssets(() => tokens.map((token) => ctx.get(token)));
+      const ui = uiAssets(() => tokens.map((token) => ctx.get(token)), Object.values(FACET_CLASSES));
       const hostname = host.hostname ?? "127.0.0.1";
       const origin = bindOrigin(host, hostname, host.port);
       ctx.effect(() => {

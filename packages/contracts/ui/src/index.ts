@@ -116,9 +116,9 @@ export type UiModule = { readonly version: string } & (
   | {
       readonly slot: "theme";
       readonly themeId: string;
-      readonly cssEntry?: string;
       readonly css?: string;
-      readonly assetsDir?: string;
+      readonly stylesheets?: Readonly<Record<string, string>>;
+      readonly fonts?: Readonly<Record<string, Blob>>;
       readonly entry?: string;
     }
 );

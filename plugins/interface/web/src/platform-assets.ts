@@ -1,24 +1,8 @@
-import fs from "node:fs";
 import { __modules } from "./platform-runtime.ts";
 import { PLATFORM_IMPORT_MAP, PLATFORM_MODULES, PLATFORM_RUNTIME_PATH, type PlatformModule } from "./platform.ts";
 
 const IDENT_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const RESERVED = new Set(["default", "__esModule", "class", "function", "return", "var", "let", "const", "export"]);
-const transpiler = new Bun.Transpiler({ loader: "ts" });
-
-const STATIC_NPM: Partial<Record<PlatformModule, unknown>> = {
-  react: __modules.react,
-  "react/jsx-runtime": __modules["react/jsx-runtime"],
-  "react-dom": __modules["react-dom"],
-  "react-dom/client": __modules["react-dom/client"],
-};
-
-function scanTsExports(specifier: string): string[] {
-  const file = Bun.resolveSync(specifier, import.meta.dirname);
-  const { exports } = transpiler.scan(fs.readFileSync(file, "utf8"));
-  return exports.filter((key) => IDENT_RE.test(key) && !RESERVED.has(key)).sort();
-}
-
 function collectObjectKeys(mod: unknown): string[] {
   const keys = new Set<string>();
   const add = (value: unknown): void => {
@@ -34,13 +18,8 @@ function collectObjectKeys(mod: unknown): string[] {
   return [...keys].sort();
 }
 
-function exportKeysFor(specifier: PlatformModule): string[] {
-  const mod = STATIC_NPM[specifier];
-  return mod !== undefined ? collectObjectKeys(mod) : scanTsExports(specifier);
-}
-
 function buildShim(specifier: PlatformModule): Blob {
-  const keys = exportKeysFor(specifier);
+  const keys = collectObjectKeys(__modules[specifier]);
   const lines = [
     `import { __modules } from ${JSON.stringify(PLATFORM_RUNTIME_PATH)};`,
     `const raw = __modules[${JSON.stringify(specifier)}];`,
