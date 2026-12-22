@@ -3,8 +3,8 @@ import { cn, type UiAlertProps, type UiAlertVariant, type UiReactComponentProps 
 
 const VARIANTS: Readonly<Record<UiAlertVariant, string>> = {
   default: "border border-line bg-[var(--surface-soft)]",
-  warning: "border border-line border-s-4 border-s-[var(--facet-key)] bg-[var(--surface-soft)]",
-  problem: "border border-[var(--facet-risk-line)] border-s-4 border-s-[var(--facet-risk)] bg-[var(--surface-soft)]",
+  warning: "border border-[var(--facet-key-line)] bg-[var(--surface-soft)]",
+  problem: "border border-[var(--facet-risk-line)] bg-[var(--surface-soft)]",
 };
 
 export default function AlertPlugin({ context, props }: UiReactComponentProps<UiAlertProps>): ReactElement {

@@ -81,8 +81,15 @@ export default function ChoiceMenuPlugin({ context, props }: UiReactComponentPro
           aria-label={`${raw.label}: ${meta.currentLabel}`}
           {...meta.testAttr}
         >
-          <span className="min-w-0 flex-1 truncate text-left">{meta.triggerText}</span>
-          <Icon name="chevron-down" size={15} className="shrink-0 text-muted" />
+          {raw.compactIcon ? <Icon name={raw.compactIcon} size={16} className="shrink-0 md:hidden" /> : null}
+          <span className={cn("min-w-0 flex-1 truncate text-left", raw.compactIcon && "hidden md:inline")}>
+            {meta.triggerText}
+          </span>
+          <Icon
+            name="chevron-down"
+            size={15}
+            className={cn("shrink-0 text-muted", raw.compactIcon && "hidden md:inline-block")}
+          />
         </Button>
       </DropdownMenuPrimitive.Trigger>
       <ChoiceMenuList context={context} raw={raw} />

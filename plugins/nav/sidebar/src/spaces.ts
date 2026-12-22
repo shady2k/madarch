@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
-import { groupRank, resolveNavGroup, type NavGroupKind } from "./areas.ts";
+import { groupRank, isStandaloneCollection, PAGE_COUNT_OPS, resolveNavGroup, type NavGroupKind } from "./areas.ts";
 
 export interface SpaceItem {
   readonly name: string;
@@ -20,7 +20,7 @@ export function groupBySpace(operations: UiComponentContext["operations"]): read
   const map = new Map<string, { kind: NavGroupKind; id: string; label: string; items: SpaceItem[] }>();
   for (const operation of operations) {
     const metadata = operation.collection;
-    if (!metadata) continue;
+    if (!metadata || isStandaloneCollection(operation.name)) continue;
     const target = resolveNavGroup(operation.name, metadata.space);
     const entry = map.get(target.key) ?? { kind: target.kind, id: target.id, label: target.label, items: [] };
     entry.items.push({ name: operation.name, label: metadata.label, space: metadata.space });
@@ -40,14 +40,24 @@ export function groupBySpace(operations: UiComponentContext["operations"]): read
 type CountCache = WeakMap<UiComponentContext["invoke"], Promise<ReadonlyMap<string, number>>>;
 const countsByOperations = new WeakMap<UiComponentContext["operations"], CountCache>();
 
-async function fetchSectionCounts(
+function collectCountTargets(
   groups: readonly SpaceGroup[],
+  operations: UiComponentContext["operations"],
+): readonly string[] {
+  const names = new Set(
+    groups.flatMap((group) => group.items.map((item) => item.name)).filter((name) => name.endsWith(".list")),
+  );
+  for (const op of Object.values(PAGE_COUNT_OPS)) {
+    if (operations.some(({ name }) => name === op)) names.add(op);
+  }
+  return [...names];
+}
+
+async function fetchSectionCounts(
+  collections: readonly string[],
   invoke: UiComponentContext["invoke"],
   signal: AbortSignal,
 ): Promise<ReadonlyMap<string, number>> {
-  const collections = groups
-    .flatMap((group) => group.items.map((item) => item.name))
-    .filter((name) => name.endsWith(".list"));
   const value = record(await invoke("graph.counts", { collections }, signal));
   const counts = new Map<string, number>();
   for (const name of collections) {
@@ -60,7 +70,7 @@ async function fetchSectionCounts(
 function getSharedCounts(
   operations: UiComponentContext["operations"],
   invoke: UiComponentContext["invoke"],
-  groups: readonly SpaceGroup[],
+  collections: readonly string[],
   signal: AbortSignal,
 ): Promise<ReadonlyMap<string, number>> {
   let byInvoke = countsByOperations.get(operations);
@@ -71,7 +81,7 @@ function getSharedCounts(
   let pending = byInvoke.get(invoke);
   if (!pending) {
     const cache = byInvoke;
-    pending = fetchSectionCounts(groups, invoke, signal).catch(() => {
+    pending = fetchSectionCounts(collections, invoke, signal).catch(() => {
       cache.delete(invoke);
       return new Map<string, number>();
     });
@@ -91,9 +101,10 @@ export function useSectionCounts(
   const { operations, invoke, signal } = context;
 
   useEffect(() => {
-    if (!groups.length || !operations.some(({ name }) => name === "graph.counts")) return;
+    const collections = collectCountTargets(groups, operations);
+    if (!collections.length || !operations.some(({ name }) => name === "graph.counts")) return;
     let active = true;
-    void getSharedCounts(operations, invoke, groups, signal).then((next) => {
+    void getSharedCounts(operations, invoke, collections, signal).then((next) => {
       if (active) setResult({ operations, counts: next });
     });
     return () => {

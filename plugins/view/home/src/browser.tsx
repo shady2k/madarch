@@ -68,11 +68,12 @@ function ProjectMap({ context, data }: Props) {
 
 function HeaderActions({ project, rev }: { readonly project?: string; readonly rev?: string }) {
   if (!project && !rev) return null;
+  const shortProject = project?.trim().split(/\s+/)[0];
+  const label = [shortProject, rev].filter(Boolean).join(" · ");
   return (
-    <span className="flex flex-wrap items-center gap-2 text-meta text-muted tabular-nums">
-      {project}
-      {rev && <code className="font-mono">{rev}</code>}
-    </span>
+    <code className="inline-flex items-center rounded-[var(--radius-pill)] border border-line bg-[var(--surface-soft)] px-2 py-0.5 font-mono text-meta text-muted tabular-nums">
+      {label}
+    </code>
   );
 }
 

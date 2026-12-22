@@ -34,6 +34,11 @@ export const FACET_CLASSES = {
 export type UiFacet = keyof typeof FACET_CLASSES;
 
 const FACET_GROUPS: Readonly<Record<string, UiFacet>> = {
+  tasks: "proc",
+  rnd: "key",
+  organization: "proc",
+  documentation: "key",
+  infrastructure: "arch",
   architecture: "arch",
   structure: "arch",
   code: "code",

@@ -22,7 +22,7 @@ export const createLogs = () =>
     ...pair("logs", t("title"), new URL("./browser.tsx", import.meta.url).pathname),
     ...pair("events", t("events-title"), new URL("./events.tsx", import.meta.url).pathname, {
       icon: "activity",
-      section: "top",
+      section: "bottom",
       anyOperation: ["events.list"],
     }),
   ]);

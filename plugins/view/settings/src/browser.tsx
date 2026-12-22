@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import {
   hashHref,
+  type UiButtonProps,
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiReactComponentProps,
@@ -11,9 +12,6 @@ import { WorkspaceSection } from "./admin-space.tsx";
 import { t } from "./messages.ts";
 import { loadSettingsData, type SettingsData } from "./model.ts";
 import { PersonalSettings } from "./personal.tsx";
-
-const CATALOG_LINK =
-  "inline-flex h-[var(--control-compact)] shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-strong)] px-2.5 text-[var(--fs-small)] font-medium text-ink no-underline hover:bg-[var(--surface-hover)]";
 
 function initialTab(): "personal" | "admin" {
   const [, query] = (typeof location === "undefined" ? "" : location.hash).split("?");
@@ -72,6 +70,7 @@ const settingsTabs = () => [
 ];
 
 export default function SettingsView({ context }: UiReactComponentProps): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Tabs = context.component<UiTabsProps>("ui.tabs");
   const [tab, setTab] = useState<"personal" | "admin">(initialTab);
@@ -83,9 +82,9 @@ export default function SettingsView({ context }: UiReactComponentProps): ReactE
   }, [context]);
   const tabs = settingsTabs();
   const action = (
-    <a href={hashHref("catalog")} className={CATALOG_LINK}>
+    <Button href={hashHref("catalog")} variant="outline" size="sm" className="shrink-0 px-2.5 font-medium">
       {t("entity-catalog")}
-    </a>
+    </Button>
   );
   const body =
     tab === "personal" ? (
