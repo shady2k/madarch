@@ -9,6 +9,12 @@ import type { ReactElement } from "react";
 import { commonFieldLabel, t } from "./messages.ts";
 import type { ResolvedCollection } from "./use-collection.ts";
 
+function typeOptions(context: UiComponentContext) {
+  return context.operations
+    .filter((op) => Boolean(op.collection))
+    .map((op) => ({ value: op.name, label: op.collection?.label ?? op.name }));
+}
+
 function EntityTypeSwitcher({
   context,
   target,
@@ -16,9 +22,7 @@ function EntityTypeSwitcher({
   readonly context: UiComponentContext;
   readonly target: ResolvedCollection;
 }): ReactElement | null {
-  const options = context.operations
-    .filter((op) => Boolean(op.collection))
-    .map((op) => ({ value: op.name, label: op.collection?.label ?? op.name }));
+  const options = typeOptions(context);
   if (options.length < 2) return null;
   const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
   return (
@@ -26,7 +30,7 @@ function EntityTypeSwitcher({
       label={t("entity-type")}
       value={target.operation}
       options={options}
-      className="!w-auto min-w-0 max-w-[116px] md:min-w-[10rem] md:max-w-[240px]"
+      className="h-8 !w-auto min-w-0 max-w-[160px] text-[var(--fs-h2)] font-semibold leading-none md:h-9 md:min-w-[10rem] md:max-w-[260px]"
       testId="entity-type-switcher"
       onChange={(next) => {
         if (next && next !== target.operation) location.hash = hashHref("collection", next);
@@ -38,6 +42,7 @@ function EntityTypeSwitcher({
 interface HeaderProps {
   readonly context: UiComponentContext;
   readonly target: ResolvedCollection;
+  readonly total?: number | null;
   readonly creating: boolean;
   readonly onToggle: () => void;
   readonly activeTab: string;
@@ -70,23 +75,59 @@ function headerSlots(p: HeaderProps) {
   };
 }
 
-export function CollectionHeader(p: HeaderProps): ReactElement {
+function headerActions(p: HeaderProps): ReactElement | null {
   const Button = p.context.component<UiButtonProps>("ui.button");
-  const PageHeader = p.context.component<UiPageHeaderProps>("ui.page-header");
-  const { breadcrumbs, tabs } = headerSlots(p);
-  const actions = p.target.canCreate && (
+  const aboutBtn =
+    p.activeTab === "records" ? (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="md:hidden"
+        data-testid="mobile-about-type"
+        onClick={() => {
+          p.onSelect("about");
+        }}
+      >
+        {t("about-tab")}
+      </Button>
+    ) : null;
+  const createBtn = p.target.canCreate ? (
     <Button type="button" onClick={p.onToggle}>
       {p.creating ? t("hide-form") : t("create")}
     </Button>
+  ) : null;
+  if (!aboutBtn && !createBtn) return null;
+  return (
+    <>
+      {aboutBtn}
+      {createBtn}
+    </>
   );
+}
+
+export function CollectionHeader(p: HeaderProps): ReactElement {
+  const PageHeader = p.context.component<UiPageHeaderProps>("ui.page-header");
+  const { breadcrumbs, tabs } = headerSlots(p);
+  const hasSwitcher = typeOptions(p.context).length >= 2;
+  const badge =
+    p.total != null ? (
+      <span className="tabular-nums text-[var(--fs-small)] text-secondary" data-testid="collection-count">
+        {String(p.total)}
+      </span>
+    ) : null;
+  const className = hasSwitcher
+    ? "max-md:!min-h-0 max-md:!mb-0 max-md:!gap-0 [&_h1]:sr-only"
+    : "max-md:!min-h-0 max-md:!mb-0 max-md:!gap-0 max-md:[&_h1]:!mb-0";
   return (
     <PageHeader
       variant="entity"
       title={p.target.metadata.label}
       titleControl={<EntityTypeSwitcher context={p.context} target={p.target} />}
+      badge={badge}
       breadcrumbs={breadcrumbs}
-      actions={actions}
-      className="max-md:!min-h-0 max-md:!mb-0 max-md:!gap-0 max-md:[&_h1]:!mb-0"
+      actions={headerActions(p)}
+      className={className}
     >
       {tabs}
     </PageHeader>

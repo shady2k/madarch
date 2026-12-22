@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { projectionCapabilities, viewOptions } from "./projection.ts";
@@ -39,38 +39,109 @@ function fieldPreference(params: URLSearchParams, key: string, fields: readonly 
   return fields.find(({ name }) => name === selected)?.name ?? fields[0]?.name ?? "";
 }
 
-export function useProjection(context: UiComponentContext, prefix: string) {
-  const schema = useSchema(context, prefix);
+function isDesktopViewport(): boolean {
+  return typeof window === "undefined" || typeof window.matchMedia !== "function"
+    ? true
+    : window.matchMedia("(min-width: 700px)").matches;
+}
+
+type AutoHashRef = { current: string | null };
+
+function useAutoBoardView(
+  active: boolean,
+  autoHashRef: AutoHashRef,
+  setParams: (next: URLSearchParams) => void,
+  setAutoBoard: (value: boolean) => void,
+): void {
+  useEffect(() => {
+    if (!active) return;
+    const next = urlParams();
+    if (next.has("view")) return;
+    next.set("view", "board");
+    updateParams(next);
+    autoHashRef.current = location.hash;
+    setAutoBoard(true);
+    setParams(next);
+  }, [active, autoHashRef, setParams, setAutoBoard]);
+}
+
+function useProjectionParams(autoHashRef: AutoHashRef, setAutoBoard: (value: boolean) => void) {
   const [params, setParams] = useState(urlParams);
   useEffect(() => {
     const sync = () => {
+      if (autoHashRef.current === location.hash) return;
+      autoHashRef.current = null;
+      setAutoBoard(false);
       setParams(urlParams());
     };
     window.addEventListener("hashchange", sync);
     return () => {
       window.removeEventListener("hashchange", sync);
     };
-  }, []);
-  const caps = projectionCapabilities(prefix, schema);
-  const views = viewOptions(caps);
+  }, [autoHashRef, setAutoBoard]);
+  return [params, setParams] as const;
+}
+
+function resolveViewState(
+  views: ReturnType<typeof viewOptions>,
+  params: URLSearchParams,
+  autoBoard: boolean,
+  preferBoard: boolean,
+) {
   const requestedView = params.get("view");
   const matchedView = views.find((item) => item === requestedView);
-  const explicitView = matchedView !== undefined;
-  const view = matchedView ?? "list";
-  const column = fieldPreference(params, "column", caps.columns);
-  const measure = fieldPreference(params, "measure", caps.measures);
-  const related = caps.relationKey ? (params.get("related") ?? "") : "";
-  const change = (key: "view" | "column" | "measure" | "related", value: string) => {
+  const explicitView = matchedView !== undefined && !(autoBoard && matchedView === "board");
+  const view = matchedView ?? (preferBoard ? "board" : "list");
+  return { view, explicitView };
+}
+
+function deriveProjectionMeta(
+  context: UiComponentContext,
+  prefix: string,
+  schema: unknown,
+  params: URLSearchParams,
+  persistDefault: boolean,
+) {
+  const caps = projectionCapabilities(prefix, schema);
+  const views = viewOptions(caps);
+  const desktop = isDesktopViewport();
+  const hasSchemaOp = context.operations.some(({ name }) => name === `${prefix}.schema`);
+  const needsSchema = params.has("related") || params.has("view") || (persistDefault && desktop);
+  const pending = schema === undefined && hasSchemaOp && needsSchema;
+  const preferBoard = persistDefault && desktop && views.includes("board");
+  return { caps, views, pending, preferBoard };
+}
+
+function makeProjectionChanger(
+  autoHashRef: AutoHashRef,
+  setAutoBoard: (value: boolean) => void,
+  setParams: (next: URLSearchParams) => void,
+) {
+  return (key: "view" | "column" | "measure" | "related", value: string) => {
     const next = urlParams();
     if (value) next.set(key, value);
     else next.delete(key);
+    if (key === "view") {
+      autoHashRef.current = null;
+      setAutoBoard(false);
+    }
     updateParams(next);
     setParams(next);
   };
-  const pending =
-    schema === undefined &&
-    context.operations.some(({ name }) => name === `${prefix}.schema`) &&
-    (params.has("related") || params.has("view"));
+}
+
+export function useProjection(context: UiComponentContext, prefix: string, persistDefault = true) {
+  const schema = useSchema(context, prefix);
+  const [autoBoard, setAutoBoard] = useState(false);
+  const autoHashRef = useRef<string | null>(null);
+  const [params, setParams] = useProjectionParams(autoHashRef, setAutoBoard);
+  const { caps, views, pending, preferBoard } = deriveProjectionMeta(context, prefix, schema, params, persistDefault);
+  useAutoBoardView(!pending && preferBoard, autoHashRef, setParams, setAutoBoard);
+  const { view, explicitView } = resolveViewState(views, params, autoBoard, preferBoard);
+  const column = fieldPreference(params, "column", caps.columns);
+  const measure = fieldPreference(params, "measure", caps.measures);
+  const related = caps.relationKey ? (params.get("related") ?? "") : "";
+  const change = makeProjectionChanger(autoHashRef, setAutoBoard, setParams);
   return { caps, views, view, explicitView, column, measure, related, pending, change };
 }
 
@@ -83,10 +154,7 @@ export function restoreSheetFocus(event: Event, getTarget?: () => HTMLElement | 
 
 export function visibleViewTrigger(root: HTMLElement | null): HTMLElement | null {
   if (!root) return null;
-  const desktop =
-    typeof window === "undefined" || typeof window.matchMedia !== "function"
-      ? true
-      : window.matchMedia("(min-width: 700px)").matches;
+  const desktop = isDesktopViewport();
   const [first, second] = desktop ? ["view-menu", "view-menu-mobile"] : ["view-menu-mobile", "view-menu"];
   return (
     root.querySelector<HTMLElement>(`[data-testid='${first}']`) ??

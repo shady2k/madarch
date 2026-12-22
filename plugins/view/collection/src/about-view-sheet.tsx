@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { enumLabel } from "@madarch/contract-i18n";
 import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiSheetProps } from "@madarch/contract-ui";
+import { AboutViewActions, AboutViewStatusSection } from "./about-view-status.tsx";
 import { fieldLabel } from "./detail-data.ts";
 import { t } from "./messages.ts";
 import { restoreSheetFocus, type Projection } from "./projection-state.ts";
@@ -14,9 +15,11 @@ export interface AboutViewProps {
   readonly target: ResolvedCollection;
   readonly projection: Projection;
   readonly filter: FilterState;
+  readonly rows?: readonly Record<string, unknown>[] | null;
   readonly shown: number | null;
   readonly total: number | null;
   readonly onResetFilter: () => void;
+  readonly onOpenAboutType?: () => void;
 }
 
 const viewLabels = () => ({ list: t("list"), board: t("board"), tree: t("tree"), treemap: t("treemap") });
@@ -42,11 +45,7 @@ function orderLabel(target: ResolvedCollection, p: Projection): string {
   return t("about-view-order-list");
 }
 
-function measureLabel(name: string): string {
-  if (name === "lines") return t("lines");
-  if (name === "bytes") return t("bytes");
-  return name;
-}
+const measureLabel = (name: string) => (name === "lines" ? t("lines") : name === "bytes" ? t("bytes") : name);
 
 function filterSummary(target: ResolvedCollection, filter: FilterState, related: string): readonly string[] {
   const parts: string[] = [];
@@ -117,10 +116,9 @@ function AboutViewSummary(p: AboutViewProps): ReactElement {
 
 function AboutViewDetails(p: AboutViewProps): ReactElement {
   const DefinitionList = p.context.component("ui.definition-list");
-  const Button = p.context.component<UiButtonProps>("ui.button");
   const filters = filterSummary(p.target, p.filter, p.projection.related);
   const fields = p.target.metadata.columns.map((col) => fieldLabel(p.target, col)).join(", ");
-  const source = `${p.target.metadata.label} (${p.target.operation}) · ${p.target.metadata.space}`;
+  const source = p.target.metadata.label;
   const items = [
     { id: "source", label: t("about-view-source"), value: source },
     {
@@ -134,11 +132,20 @@ function AboutViewDetails(p: AboutViewProps): ReactElement {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <DefinitionList items={items} />
-      {filters.length > 0 ? (
-        <Button variant="outline" size="sm" fit onClick={p.onResetFilter}>
-          {t("reset-filter")}
-        </Button>
-      ) : null}
+      <AboutViewStatusSection
+        context={p.context}
+        target={p.target}
+        projection={p.projection}
+        {...(p.rows === undefined ? {} : { rows: p.rows })}
+      />
+      <AboutViewActions
+        context={p.context}
+        target={p.target}
+        hasFilters={filters.length > 0}
+        onResetFilter={p.onResetFilter}
+        onClose={p.onClose}
+        {...(p.onOpenAboutType ? { onOpenAboutType: p.onOpenAboutType } : {})}
+      />
     </div>
   );
 }

@@ -131,5 +131,7 @@
   "field-goal": "Цель",
   "field-preconditions": "Предусловия",
   "field-postconditions": "Постусловия",
-  "field-releaseVersion": "Версия релиза"
+  "field-releaseVersion": "Версия релиза",
+  "about-view-status-counts": "По статусам",
+  "about-view-open-type": "О типе «{{type}}»"
 }
