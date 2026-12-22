@@ -1,0 +1,16 @@
+{
+  "description": "Forks awaiting a decision",
+  "field-context": "Context",
+  "field-identifier": "Identifier",
+  "field-options": "Options",
+  "field-owner": "Owner",
+  "field-recommendation": "Recommendation",
+  "field-status": "Status",
+  "field-title": "Title",
+  "menu": "Open Questions",
+  "space": "Entities",
+  "title": "Open Question",
+  "value-deferred": "Deferred",
+  "value-open": "Open",
+  "value-resolved": "Resolved"
+}

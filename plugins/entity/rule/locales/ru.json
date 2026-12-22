@@ -1,0 +1,12 @@
+{
+  "description": "Ограничения и их обоснования",
+  "field-identifier": "Идентификатор",
+  "field-rationale": "Обоснование",
+  "field-statement": "Формулировка",
+  "field-status": "Статус",
+  "menu": "Правила",
+  "space": "Сущности",
+  "title": "Архитектурное правило",
+  "value-active": "Активно",
+  "value-retired": "Выведено из использования"
+}

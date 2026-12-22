@@ -1,0 +1,10 @@
+{
+  "description": "Data stores and migrations",
+  "field-dbms": "DBMS",
+  "field-migrations": "Migrations",
+  "field-name": "Name",
+  "field-path": "Path",
+  "menu": "Databases",
+  "space": "Entities",
+  "title": "Database"
+}

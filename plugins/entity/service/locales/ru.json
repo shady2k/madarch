@@ -1,0 +1,12 @@
+{
+  "description": "Сервисы и точки входа",
+  "field-frameworks": "Фреймворки",
+  "field-language": "Язык",
+  "field-name": "Имя",
+  "field-path": "Путь",
+  "field-purpose": "Назначение",
+  "field-runtime": "Среда выполнения",
+  "menu": "Сервисы",
+  "space": "Сущности",
+  "title": "Сервис"
+}

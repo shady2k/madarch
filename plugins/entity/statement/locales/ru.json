@@ -1,0 +1,19 @@
+{
+  "description": "Факты и их основания",
+  "field-acceptance": "Приёмка",
+  "field-author": "Автор",
+  "field-authorKind": "Тип автора",
+  "field-availability": "Доступность источника",
+  "field-freshness": "Актуальность",
+  "field-language": "Язык",
+  "field-name": "Имя",
+  "field-order": "Порядок",
+  "field-page": "Страница",
+  "field-section": "Раздел",
+  "field-staleReason": "Причина устаревания",
+  "field-support": "Поддержка",
+  "field-text": "Текст",
+  "menu": "Утверждения",
+  "space": "Сущности",
+  "title": "Утверждения"
+}
