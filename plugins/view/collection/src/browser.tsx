@@ -52,7 +52,7 @@ interface RecordsProps {
 }
 
 function CollectionRecords({ context, target, reloadTick, onOpenAboutType, onTotal }: RecordsProps): ReactElement {
-  const projection = useProjection(context, target.prefix);
+  const projection = useProjection(context, target.prefix, target.operation);
   const op = projection.pending ? undefined : target.operation;
   const { rows, total, error } = useCollectionRows(
     context,
@@ -149,7 +149,7 @@ function EmbeddedRecords({
   target: ResolvedCollection;
   rows: readonly Record<string, unknown>[];
 }): ReactElement {
-  const projection = useProjection(context, target.prefix, false);
+  const projection = useProjection(context, target.prefix);
   const state = useFilterController(rows, target);
   useCollectionScroll(rows);
   return (

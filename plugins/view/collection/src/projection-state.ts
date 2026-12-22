@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { type UiComponentContext } from "@madarch/contract-ui";
+import { hashHref, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { projectionCapabilities, viewOptions } from "./projection.ts";
 
@@ -49,12 +49,13 @@ type AutoHashRef = { current: string | null };
 
 function useAutoBoardView(
   active: boolean,
+  operation: string | undefined,
   autoHashRef: AutoHashRef,
   setParams: (next: URLSearchParams) => void,
   setAutoBoard: (value: boolean) => void,
 ): void {
   useEffect(() => {
-    if (!active) return;
+    if (!active || !operation || location.hash.split("?", 1)[0] !== hashHref("collection", operation)) return;
     const next = urlParams();
     if (next.has("view")) return;
     next.set("view", "board");
@@ -62,7 +63,7 @@ function useAutoBoardView(
     autoHashRef.current = location.hash;
     setAutoBoard(true);
     setParams(next);
-  }, [active, autoHashRef, setParams, setAutoBoard]);
+  }, [active, operation, autoHashRef, setParams, setAutoBoard]);
 }
 
 function useProjectionParams(autoHashRef: AutoHashRef, setAutoBoard: (value: boolean) => void) {
@@ -130,13 +131,14 @@ function makeProjectionChanger(
   };
 }
 
-export function useProjection(context: UiComponentContext, prefix: string, persistDefault = true) {
+export function useProjection(context: UiComponentContext, prefix: string, operation?: string) {
   const schema = useSchema(context, prefix);
   const [autoBoard, setAutoBoard] = useState(false);
   const autoHashRef = useRef<string | null>(null);
   const [params, setParams] = useProjectionParams(autoHashRef, setAutoBoard);
+  const persistDefault = operation !== undefined;
   const { caps, views, pending, preferBoard } = deriveProjectionMeta(context, prefix, schema, params, persistDefault);
-  useAutoBoardView(!pending && preferBoard, autoHashRef, setParams, setAutoBoard);
+  useAutoBoardView(!pending && preferBoard && !params.has("view"), operation, autoHashRef, setParams, setAutoBoard);
   const { view, explicitView } = resolveViewState(views, params, autoBoard, preferBoard);
   const column = fieldPreference(params, "column", caps.columns);
   const measure = fieldPreference(params, "measure", caps.measures);

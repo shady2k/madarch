@@ -2,8 +2,8 @@ import "../plugins/renderer/mermaid/src/dom-init.ts";
 import assert from "node:assert/strict";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
-import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
-import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
+import { createComponentLookup, UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Breadcrumb from "../plugins/ui/breadcrumb/src/browser.tsx";
@@ -93,6 +93,8 @@ export function makeCtx(
   };
 }
 
+const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom/client");
+const roots = new WeakMap<HTMLElement, ReturnType<typeof createRoot>>();
 const flush = () =>
   new Promise<void>((resolve) => {
     queueMicrotask(() => {
@@ -101,8 +103,18 @@ const flush = () =>
   });
 export const mountAt = (root: HTMLElement, hash: string, ctx: UiComponentContext) =>
   SharedReact.act(async () => {
+    roots.get(root)?.unmount();
     history.replaceState(null, "", hash);
-    root.replaceChildren(mountReactComponent(CollectionView, ctx));
+    const mounted = createRoot(root);
+    roots.set(root, mounted);
+    const h = SharedReact.createElement;
+    mounted.render(h(UiRuntimeContext.Provider, { value: ctx }, h(CollectionView, { context: ctx })));
+    await flush();
+  });
+export const navigateWithinMount = (hash: string) =>
+  SharedReact.act(async () => {
+    history.replaceState(history.state, "", hash);
+    window.dispatchEvent(new Event("hashchange"));
     await flush();
   });
 export const click = async (el: Element | null | undefined) => {
@@ -158,7 +170,9 @@ export async function withEnv(
     await run(root);
   } finally {
     await esc();
-    for (const el of document.body.querySelectorAll(".sheet-drawer, [data-radix-portal]")) el.remove();
+    await SharedReact.act(() => {
+      roots.get(root)?.unmount();
+    });
     Object.defineProperty(window, "matchMedia", { configurable: true, value: prev[3] });
     installLocalization(prev[1]);
     document.documentElement.lang = prev[0];

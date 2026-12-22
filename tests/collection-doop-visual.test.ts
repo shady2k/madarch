@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { SharedReact } from "./ui-platform-widgets.ts";
 import { messages } from "../packages/contracts/i18n/src/index.ts";
 import { hashHref } from "../packages/contracts/ui/src/index.ts";
 import {
@@ -8,6 +9,7 @@ import {
   esc,
   makeCtx,
   mountAt,
+  navigateWithinMount,
   openAbout,
   TASK_OP,
   TASKS,
@@ -104,8 +106,26 @@ void test("Desktop default view: auto-selects board preserving q/facets, explici
     await mountAt(root, `${hashHref("collection", "task.list")}?view=list&q=Alpha`, makeCtx(BOTH_OPS));
     assert.match(location.hash, /view=list&q=Alpha/);
     assert.ok(root.querySelector("table.ui-table"));
+    await navigateWithinMount(`${hashHref("collection", "task.list")}?q=Alpha&facet.status=in_progress`);
+    assert.match(location.hash, /q=Alpha.*facet\.status=in_progress.*view=board/);
     const embCtx = makeCtx(BOTH_OPS, "task.list", TASKS, { operation: "task.list", rows: TASKS });
     await mountAt(root, hashHref("collection", "milestone.list", "m-1"), embCtx);
     assert.doesNotMatch(location.hash, /view=board/);
     assert.ok(root.querySelector("table.ui-table"));
+  }));
+
+void test("A late schema response cannot persist board on another route", () =>
+  withEnv(true, async (root) => {
+    const schema = Promise.withResolvers<unknown>();
+    const ctx = makeCtx(BOTH_OPS);
+    await mountAt(root, hashHref("collection", "task.list"), {
+      ...ctx,
+      invoke: (op, input, signal) => (op === "task.schema" ? schema.promise : ctx.invoke(op, input, signal)),
+    });
+    const other = `${hashHref("collection", "note.list")}?q=keep`;
+    await navigateWithinMount(other);
+    await SharedReact.act(() => {
+      schema.resolve({ fieldRules: { status: { type: "text", values: ["todo"] } } });
+    });
+    assert.equal(location.hash, other);
   }));
