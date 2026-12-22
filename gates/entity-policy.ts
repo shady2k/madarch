@@ -56,8 +56,7 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
 }
 
 export function startPluginSpecs(api: string, co: string, ui: string) {
-  const market = "packages/contracts/marketplace";
-  const net = "packages/contracts/network";
+  const [market, net] = ["packages/contracts/marketplace", "packages/contracts/network"];
   const ws = "createWorkspace,workspaceOperations";
   const mp = "createMarketplace,marketplaceOperations";
   return [
