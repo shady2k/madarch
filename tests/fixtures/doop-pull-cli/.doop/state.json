@@ -1,0 +1,38 @@
+{
+  "frames": {
+    "designs/overview.html": {
+      "id": "frm_ready_1",
+      "name": "Overview",
+      "hash": "14994ab42b8bd5d247d326d441044b95411c857a52bdc92eff0ac0546d30cf4f",
+      "version": "v3"
+    }
+  },
+  "components": {
+    "designs/components/typecatalog": {
+      "id": "cjhi7ga605",
+      "rev": 8,
+      "html": "dde1d4bb12cd105bdb335f520ca844a461ca1e05e1566498c520271907b7db2a",
+      "css": "53f41c9a34a906c89d9c00ba26de3b7b6099e79d6202317150b14cd9df573a75",
+      "meta": {
+        "name": "TypeCatalog",
+        "description": "Type catalog component",
+        "props": [
+          {
+            "name": "title",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "designs/components/button": {
+      "id": "cbtn000001",
+      "rev": 4,
+      "html": "28416d787f7429bd9920e42869dd97df292eef543eaac81a4a3a13ecefc0d5b1",
+      "css": "6cf626edcd0034c356062e62169466b2367c1e4373c229e9b9de5b8ade265fff",
+      "meta": {
+        "name": "Button",
+        "description": "Primary button"
+      }
+    }
+  }
+}

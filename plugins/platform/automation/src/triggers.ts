@@ -1,0 +1,71 @@
+import type { AutomationRule, AutomationStore } from "@madarch/contract-automation";
+import type { Delivery, Queue } from "@madarch/contract-queue";
+import { CronExpressionParser } from "cron-parser";
+
+export type Broker = { store: AutomationStore; queue: Queue };
+export const RUN = "automation.run";
+export const CRON = "automation.schedule";
+const identity = (rule: AutomationRule) => [rule.ruleId, rule.revision];
+
+export function nextOccurrence(rule: AutomationRule, after: string): Delivery | undefined {
+  if (!("cron" in rule.trigger)) return;
+  const { cron, timeZone } = rule.trigger;
+  const at = CronExpressionParser.parse(cron, { tz: timeZone, currentDate: after }).next().toISOString();
+  if (!at) return;
+  const event = {
+    id: JSON.stringify([...identity(rule), at]),
+    workspaceId: rule.workspaceId,
+    topic: CRON,
+    payload: identity(rule),
+  };
+  return { channel: "automation", subscriptionId: CRON, event, notBefore: at };
+}
+
+export async function enqueueRun(
+  { store, queue }: Broker,
+  rule: AutomationRule,
+  signal: AbortSignal,
+  delivery?: Delivery,
+) {
+  const { workspaceId, ruleId, principalId, name, revision: ruleRevision } = rule;
+  const runId = delivery
+    ? JSON.stringify([delivery.subscriptionId, delivery.event.id, ruleId, ruleRevision])
+    : crypto.randomUUID();
+  const run = {
+    runId,
+    workspaceId,
+    ruleId,
+    ruleRevision,
+    principalId,
+    name,
+    startedAt: new Date().toISOString(),
+    status: "queued" as const,
+  };
+  const job: Delivery = {
+    channel: "automation",
+    subscriptionId: RUN,
+    retryLimit: 3,
+    event: { id: runId, workspaceId, topic: RUN, payload: delivery?.event.payload ?? null },
+  };
+  if (await store.queueRun(run, (tx) => queue.stage(tx, [job]), signal, delivery?.notBefore)) return run;
+  return undefined;
+}
+
+async function dispatchCron(b: Broker, d: Delivery, at: string, payload: readonly unknown[], signal: AbortSignal) {
+  const [id, revision] = payload;
+  if (typeof id !== "string") return;
+  const rule = await b.store.getRule(d.event.workspaceId, id, signal);
+  if (!rule?.enabled || rule.revision !== revision) return;
+  await enqueueRun(b, rule, signal, { ...d, event: { ...d.event, payload: null } });
+  const next = nextOccurrence(rule, new Date(Math.max(Date.parse(at), Date.now())).toISOString());
+  if (next) await b.queue.enqueue([next], signal);
+}
+export async function dispatchTrigger(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
+  const { workspaceId, topic, payload } = d.event;
+  if (d.subscriptionId === CRON && d.notBefore && Array.isArray(payload))
+    return dispatchCron(b, d, d.notBefore, payload, signal);
+  if (d.subscriptionId !== "automation.event") return;
+  for (const rule of await b.store.schedules(workspaceId, signal)) {
+    if ("topic" in rule.trigger && rule.trigger.topic === topic) await enqueueRun(b, rule, signal, d);
+  }
+}

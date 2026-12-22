@@ -1,0 +1,78 @@
+import type { UiHtmlProps, UiInputChangeEvent, UiRef } from "./components.ts";
+
+export interface UiTextareaProps extends UiHtmlProps {
+  readonly name?: string;
+  readonly value?: string;
+  readonly defaultValue?: string;
+  readonly placeholder?: string;
+  readonly rows?: number;
+  readonly disabled?: boolean;
+  readonly readOnly?: boolean;
+  readonly onChange?: (event: UiInputChangeEvent) => void;
+  readonly ref?: UiRef<HTMLTextAreaElement>;
+}
+
+export interface UiChoiceMenuOption {
+  readonly value: string;
+  readonly label: string;
+}
+
+export interface UiChoiceMenuProps {
+  readonly label: string;
+  readonly value: string;
+  readonly options: readonly UiChoiceMenuOption[];
+  readonly onChange: (value: string) => void;
+  readonly testId?: string;
+  readonly className?: string;
+  readonly disabledReason?: string | null;
+  readonly open?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
+  readonly labelled?: boolean;
+  readonly compactIcon?: string;
+}
+
+export interface UiFormProps extends UiHtmlProps {
+  readonly dialog?: boolean;
+  readonly onSubmit?: (event: { preventDefault: () => void }) => void;
+  readonly children?: unknown;
+}
+
+export interface UiFieldLabelProps extends UiHtmlProps {
+  readonly htmlFor?: string;
+  readonly stacked?: boolean;
+  readonly inline?: boolean;
+  readonly block?: boolean;
+  readonly small?: boolean;
+  readonly muted?: boolean;
+  readonly emphasis?: boolean;
+  readonly pushed?: boolean;
+  readonly children?: unknown;
+}
+
+export type UiAlertVariant = "default" | "problem" | "warning";
+
+export interface UiAlertProps extends UiHtmlProps {
+  readonly variant?: UiAlertVariant;
+  readonly title?: string;
+  readonly children?: unknown;
+}
+
+export interface UiTabItem {
+  readonly id: string;
+  readonly label: string;
+  readonly path?: readonly string[];
+  readonly href?: string;
+  readonly active?: boolean;
+  readonly closable?: boolean;
+}
+
+export interface UiTabsProps extends UiHtmlProps {
+  readonly items?: readonly UiTabItem[];
+  readonly tabs?: readonly UiTabItem[];
+  readonly activeId?: string;
+  readonly label?: string;
+  readonly variant?: "default" | "chrome";
+  readonly closeLabel?: string | ((label: string) => string);
+  readonly onSelect?: (id: string) => void;
+  readonly onClose?: (id: string) => void;
+}

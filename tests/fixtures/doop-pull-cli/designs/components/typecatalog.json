@@ -1,0 +1,10 @@
+{
+  "name": "TypeCatalog",
+  "description": "Type catalog component",
+  "props": [
+    {
+      "name": "title",
+      "type": "string"
+    }
+  ]
+}
