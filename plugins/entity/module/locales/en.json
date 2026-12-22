@@ -7,8 +7,6 @@
   "rel-code.module-folder:inverse": "Incoming: Module folder",
   "rel-code.module.contains:forward": "Module contains",
   "rel-code.module.contains:inverse": "Incoming: Module contains",
-  "rel-component.implemented-by:forward": "Outgoing: Implemented by",
-  "rel-component.implemented-by:inverse": "Implemented by",
   "space": "Entities",
   "title": "Module"
 }

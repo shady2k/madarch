@@ -1,7 +1,7 @@
 import type { FillEntityIntent, FillEvidence, FillIntent, FillRelationIntent } from "@madarch/contract-fill";
 import type { SourceCommit } from "@madarch/contract-source";
 import { makeEvidence, sha256Hex, type RepoMeta } from "./git.ts";
-import { languageOf, resolveRelativeImport } from "./resolve.ts";
+import { languageOf } from "./resolve.ts";
 import { extractImports, extractSymbols } from "./symbols.ts";
 const TEST_FILE_RE = /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
 export interface RepoKinds {
@@ -22,6 +22,7 @@ export interface BuildCtx {
   readonly meta: RepoMeta;
   readonly repoRef: string;
   readonly fileSet: ReadonlySet<string>;
+  readonly resolveImport: (fromFile: string, specifier: string) => string | undefined;
   readonly fileRefs: ReadonlyMap<string, string>;
   readonly validFrom: string;
   readonly verifiedAt: string;
@@ -117,7 +118,7 @@ export function addCodeContents(ctx: BuildCtx, rel: string, fileRef: string, tex
     addRelation(ctx, "contains", fileRef, ctx.kinds.file, symRef, ctx.kinds.symbol, ev);
   }
   for (const imp of extractImports(text)) {
-    const target = resolveRelativeImport(rel, imp.specifier, ctx.fileSet);
+    const target = ctx.resolveImport(rel, imp.specifier);
     const targetRef = target ? ctx.fileRefs.get(target) : undefined;
     if (!targetRef) continue;
     const fileKind = ctx.kinds.file;

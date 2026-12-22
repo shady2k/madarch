@@ -12,7 +12,7 @@ import {
 } from "./code.ts";
 import type { SourceFile } from "@madarch/contract-source";
 import { sha256Hex, type RepoMeta } from "./git.ts";
-import { languageOf } from "./resolve.ts";
+import { createImportResolver, languageOf } from "./resolve.ts";
 import { isCodeFile } from "./symbols.ts";
 
 const PRODUCER_ID = "repo";
@@ -124,8 +124,20 @@ export function buildRepoBatch(
   const repoRef = refFor(kinds.repository, meta.name);
   const fileRefs = new Map(meta.files.map(({ path }) => [path, refFor(kinds.file, meta.name, path)]));
   const [fileSet, seenRelations, intents] = [new Set(fileRefs.keys()), new Set<string>(), [] as BuildCtx["intents"]];
-  const base = { kinds, relations, meta, repoRef, fileSet, fileRefs, validFrom, verifiedAt, intents, seenRelations };
-  const ctx: BuildCtx = base;
+  const resolveImport = createImportResolver(meta.files, fileSet);
+  const ctx: BuildCtx = {
+    kinds,
+    relations,
+    meta,
+    repoRef,
+    fileSet,
+    resolveImport,
+    fileRefs,
+    validFrom,
+    verifiedAt,
+    intents,
+    seenRelations,
+  };
   addHierarchy(ctx);
   for (const file of meta.files) {
     signal.throwIfAborted();
