@@ -14,7 +14,6 @@ interface ShellHeaderProps {
   readonly onToggleCollapse: () => void;
   readonly mobileOpen: boolean;
   readonly onOpenMobile: () => void;
-  readonly buildSha?: string;
 }
 
 function BrandMark(): ReactElement {

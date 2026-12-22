@@ -4593,7 +4593,6 @@ main#workspace[data-page="object"][data-route="collection/milestone.list"] h1 {
 
 .statement-link > sup {
   color: var(--facet-arch);
-  font-family: var(--font-mono);
   margin-inline-start: 0.3em;
 }
 

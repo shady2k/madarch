@@ -91,6 +91,7 @@ void test("ui.shell renders m brand logo without duplicate version lines or repo
     "A1B2C3D4e5f60718293a4b5c6d7e8f9a0b1c2d3e",
   );
   assert.deepEqual(invoked, []);
+  assert.equal(el.querySelector(`[data-testid="ui-shell"]`)?.getAttribute("data-build-sha"), "a1b2c3d");
   assert.equal(testIdText(el, "nav-brand-mark"), "m");
   assert.equal(el.querySelector(`[data-testid="nav-brand"] strong`)?.textContent, "madarch");
   assert.equal(testIdText(el, "nav-brand-version-desktop"), undefined);
@@ -103,10 +104,12 @@ void test("ui.shell renders m brand logo without duplicate version lines or repo
 
 void test("ui.shell renders brand mark consistently when buildSha is missing or invalid", async () => {
   const withoutSha = await mountShell(REPO_OPS, () => Promise.resolve({ items: [] }));
+  assert.equal(withoutSha.querySelector(`[data-testid="ui-shell"]`)?.getAttribute("data-build-sha"), null);
   assert.equal(testIdText(withoutSha, "nav-brand-mark"), "m");
   assert.equal(testIdText(withoutSha, "nav-brand-version-desktop"), undefined);
 
   const invalidSha = await mountShell(REPO_OPS, () => Promise.resolve({ items: [] }), "not-a-sha");
+  assert.equal(invalidSha.querySelector(`[data-testid="ui-shell"]`)?.getAttribute("data-build-sha"), null);
   assert.equal(testIdText(invalidSha, "nav-brand-mark"), "m");
   assert.equal(testIdText(invalidSha, "nav-brand-version-mobile"), undefined);
 });
@@ -135,7 +138,7 @@ void test("boot forwards buildSha to WorkspaceApp and ui.shell without calling r
     globalThis.fetch = origFetch;
   }
   assert.deepEqual(calledOps, []);
-  assert.equal(testIdText(document, "nav-brand-mark"), "m");
+  assert.equal(document.querySelector(`[data-testid="ui-shell"]`)?.getAttribute("data-build-sha"), "deadbee");
   assert.equal(testIdText(document, "nav-brand-version-desktop"), undefined);
   assert.equal(testIdText(document, "nav-brand-version-mobile"), undefined);
   assert.equal(testIdText(document, "nav-brand")?.includes("9999999"), false);
