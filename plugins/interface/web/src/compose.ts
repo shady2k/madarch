@@ -17,7 +17,6 @@ import { mountReactComponent, mountReactPage } from "./react-mount.tsx";
 import type { ComponentEntry } from "./react-registry.tsx";
 
 export type { ComponentEntry };
-
 export const MAX_COMPOSE_DEPTH = 16;
 
 export interface PageEntry {
@@ -38,6 +37,7 @@ export interface ComposeEnv {
   readonly pages?: UiComponentContext["pages"];
   readonly reload?: () => void;
   readonly setPageTitle?: UiComponentContext["setPageTitle"];
+  readonly scroll?: UiComponentContext["scroll"];
   readonly objectExtensions?: UiComponentContext["objectExtensions"];
   readonly objectCardOptions?: UiComponentContext["objectCardOptions"];
   readonly discoveryCurrent?: boolean;
@@ -51,7 +51,6 @@ function wrapAlert(node: UiComponentNode, message: string): HTMLElement {
   box.append(alert(message));
   return box;
 }
-
 function tagInstance(el: HTMLElement, node: UiComponentNode): HTMLElement {
   el.dataset.componentId = node.componentId;
   el.dataset.instanceId = node.instanceId;
@@ -70,6 +69,14 @@ export async function renderNodeChildren(
   next.add(node.instanceId);
   return Promise.all(node.children.map((child) => renderNode(child, env, signal, depth + 1, next)));
 }
+
+const envExtras = (env: ComposeEnv) => ({
+  ...(env.route ? { route: env.route } : {}),
+  ...(env.pages ? { pages: env.pages } : {}),
+  ...(env.reload ? { reload: env.reload } : {}),
+  ...(env.setPageTitle ? { setPageTitle: env.setPageTitle } : {}),
+  ...(env.scroll ? { scroll: env.scroll } : {}),
+});
 
 function buildContext(
   node: UiComponentNode,
@@ -92,10 +99,7 @@ function buildContext(
     renderBlock: env.renderBlock,
     renderComponent,
     component: env.component,
-    ...(env.route ? { route: env.route } : {}),
-    ...(env.pages ? { pages: env.pages } : {}),
-    ...(env.reload ? { reload: env.reload } : {}),
-    ...(env.setPageTitle ? { setPageTitle: env.setPageTitle } : {}),
+    ...envExtras(env),
     ...(resolved.data !== undefined ? { data: resolved.data } : {}),
     ...(node.props !== undefined ? { props: node.props } : {}),
     ...(resolved.children !== undefined ? { children: resolved.children } : {}),
