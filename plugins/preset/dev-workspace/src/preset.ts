@@ -66,8 +66,16 @@ const entityBindings: readonly PresetProviderBinding[] = ENTITY_PLUGIN_PRESET.ma
   }),
 );
 
-const readPermissions = Object.freeze([...ENTITY_PLUGIN_PRESET.map((e) => e.readPermission), "dev.read"]);
-const writePermissions = Object.freeze([...ENTITY_PLUGIN_PRESET.map((e) => e.writePermission), "dev.write"]);
+const readPermissions = Object.freeze([
+  ...ENTITY_PLUGIN_PRESET.map((e) => e.readPermission),
+  "service.read",
+  "dev.read",
+]);
+const writePermissions = Object.freeze([
+  ...ENTITY_PLUGIN_PRESET.map((e) => e.writePermission),
+  "service.write",
+  "dev.write",
+]);
 
 const entityGrants = Object.fromEntries(
   ENTITY_PLUGIN_PRESET.map((e) => [e.id, Object.freeze({ read: ["graph"], provide: [e.tokenName] })]),

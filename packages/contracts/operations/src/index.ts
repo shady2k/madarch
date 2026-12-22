@@ -8,6 +8,7 @@ export interface OperationContext {
   readonly opaque: unknown;
   readonly signal: AbortSignal;
   readonly runPrincipal?: RunPrincipal;
+  readonly invoke?: Operations["invoke"];
   readonly scopedInvoke?: Operations["invoke"];
   readonly describeWorkspaceReads?: (names: readonly string[]) => readonly OperationDescriptor[];
 }

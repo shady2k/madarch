@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { operations } from "@madarch/contract-operations";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
 import { collectPrebuiltUi, webForServe } from "./web.ts";
@@ -91,6 +92,14 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   holder.kernel = kernel;
   return { kernel, webhooksEnabled: extra.webhooksEnabled };
 }
+async function seedMemoryWorkspace(kernel: AppKernel, graphMode: GraphMode, workspaceId: string): Promise<void> {
+  if (!workspaceId || graphMode !== "memory" || process.env.MADARCH_SEED?.trim().toLowerCase() !== "dev-workspace")
+    return;
+  await kernel.use(operations, async (ops) => {
+    const result = (await ops.invoke("dev.seed", { requestId: "startup" })) as { outcome?: unknown };
+    if (result.outcome !== "committed") throw new Error("Dev workspace seed did not complete");
+  });
+}
 async function serveApp(args: readonly string[], pgUrl: string | undefined, graphMode: GraphMode): Promise<void> {
   const parsed = parseServeArgs(args);
   if (parsed.help || parsed.invalid) {
@@ -104,6 +113,7 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
     await kernel.start();
     if (!kernel.health().ready) throw new Error("Web host failed to start");
     await kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
+    await seedMemoryWorkspace(kernel, graphMode, host.current().workspaceId);
     await verifyWebhooks(kernel, webhooksEnabled);
     const url = resolveServerUrl(process.env);
     console.log(`madarch listening at ${url}`);

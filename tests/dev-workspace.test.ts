@@ -2,11 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
-import {
-  DEV_WORKSPACE_PRESET,
-  buildSeedDataset,
-  createDevWorkspace,
-} from "../plugins/preset/dev-workspace/src/index.ts";
+import { DEV_WORKSPACE_PRESET, createDevWorkspace } from "../plugins/preset/dev-workspace/src/index.ts";
 import { createEntityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityComponent } from "../plugins/entity/component/src/index.ts";
 import { createEntityDiagram } from "../plugins/entity/diagram/src/index.ts";
@@ -62,7 +58,7 @@ async function setup(permissions: readonly string[] = DEV_WORKSPACE_PRESET.permi
       createEntityDiagram({ resolveScope, pageSize, now }),
       createEntityComponent({ resolveScope, pageSize, now }),
       createEntityService({ resolveScope, now }),
-      createDevWorkspace({ resolveScope, pageSize, now }),
+      createDevWorkspace({ resolveScope, pageSize }),
       createOperations({ host, providers }),
     ],
     grants: {
@@ -192,14 +188,11 @@ async function runSeedAndPresetCheck(call: Caller, listOps: () => Promise<readon
     preset.plugins.map((p) => p.id),
     ["system.entity.task", "system.entity.adr", "system.entity.diagram", "system.entity.component"],
   );
-  const seed = buildSeedDataset();
-  const nodeIds = new Set(seed.entities.map((e) => e.id));
-  assert.ok(seed.edges.every((edge) => nodeIds.has(edge.fromId) && nodeIds.has(edge.toId)));
   const first = await call<WriteResult<{ createdNodes: number; createdEdges: number }>>("dev.seed", {
     requestId: "seed-1",
   });
-  assert.equal(first.value?.createdNodes, seed.entities.length);
-  assert.equal(first.value.createdEdges, seed.edges.length);
+  assert.equal(first.value?.createdNodes, 19);
+  assert.equal(first.value.createdEdges, 20);
   await call("task.update", { requestId: "edit-1", id: "tsk-web-stand", patch: { status: "done" } });
   const second = await call<WriteResult<{ createdNodes: number; createdEdges: number }>>("dev.seed", {
     requestId: "seed-2",

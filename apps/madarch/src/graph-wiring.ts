@@ -8,7 +8,7 @@ import { createGraph } from "@madarch/plugin-graph";
 import { createGraphOperations, graphOperations, progressiveReadToolSchemas } from "@madarch/plugin-graph-operations";
 import { createPostgresGraphStorage } from "@madarch/plugin-graph-storage";
 import { createMemoryGraphStorage } from "@madarch/plugin-graph-memory";
-import { allowsEntityRelation, buildEntityWiring, buildSeedRows } from "./entities.ts";
+import { allowsEntityRelation, buildEntityWiring } from "./entities.ts";
 import { OPTIONAL_UI_SLOTS } from "./web-plugins.ts";
 import { buildFillWiring } from "./fill.ts";
 import type { Host } from "./host.ts";
@@ -29,10 +29,10 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
   revision: ctx.revision,
 });
 
-function storageWiring(isPg: boolean, seed: ReturnType<typeof buildSeedRows>) {
+function storageWiring(isPg: boolean) {
   if (!isPg) {
     return {
-      plugins: [createMemoryGraphStorage(seed)],
+      plugins: [createMemoryGraphStorage()],
       grants: { "graph-storage-memory": { read: [], provide: ["graph.storage"] } },
       opReads: [] as string[],
     };
@@ -55,14 +55,13 @@ const receiptOpt = (
 });
 function buildGraphWiring(host: Host, mode: "memory" | "postgres", lang: (ws: string) => string | undefined) {
   const onAccessChange = (listener: () => void) => host.subscribe(listener);
-  const seed = buildSeedRows(host, process.env.MADARCH_SEED);
   const legacy = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
   const entities = mergeEntityWiring(
     buildEntityWiring(resolveScope, "product-management"),
     buildEntityWiring(resolveScope, "dev-workspace"),
   );
   const fill = buildFillWiring(process.env, process.cwd(), progressiveReadToolSchemas(), lang);
-  const sw = storageWiring(mode === "postgres", seed);
+  const sw = storageWiring(mode === "postgres");
   const gOps = createGraphOperations({ resolveScope, onAccessChange });
   const evOps = createGraphOperations({ resolveScope, onAccessChange, mode: "events" });
   return {

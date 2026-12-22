@@ -4,26 +4,14 @@ export interface WorkspaceEntity {
   readonly id: string;
   readonly entityType: "task" | "adr" | "diagram" | "component";
   readonly title: string;
-  readonly summary?: string;
-  readonly tags: readonly string[];
-  readonly version: number;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-  readonly updatedBy: string;
   readonly [key: string]: unknown;
 }
 
 export interface WorkspaceEdge {
-  readonly id: string;
   readonly relationType: SeedRelationType;
   readonly fromId: string;
   readonly toId: string;
   readonly note: string;
-  readonly active: boolean;
-  readonly version: number;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-  readonly updatedBy: string;
 }
 
 interface ComponentRow {
@@ -141,15 +129,11 @@ const EDGE_ROWS: readonly [SeedRelationType, string, string, string][] = [
   ["blocks", "tsk-mcp-adapter", "tsk-web-stand", "Provides agent MCP surface"],
 ];
 
-export function seedComponents(actor: string, ts: string): WorkspaceEntity[] {
+export function seedComponents(): WorkspaceEntity[] {
   return COMPONENT_ROWS.map((r) => ({
     id: r.id,
     title: r.title,
     tags: r.tags,
-    version: 1,
-    createdAt: ts,
-    updatedAt: ts,
-    updatedBy: actor,
     entityType: "component" as const,
     componentKind: r.kind,
     status: "active",
@@ -158,17 +142,11 @@ export function seedComponents(actor: string, ts: string): WorkspaceEntity[] {
   }));
 }
 
-export function seedEdges(actor: string, ts: string): WorkspaceEdge[] {
+export function seedEdges(): WorkspaceEdge[] {
   return EDGE_ROWS.map(([relationType, fromId, toId, note]) => ({
-    id: `${relationType}:${fromId}:${toId}`,
     relationType,
     fromId,
     toId,
     note,
-    active: true,
-    version: 1,
-    createdAt: ts,
-    updatedAt: ts,
-    updatedBy: actor,
   }));
 }

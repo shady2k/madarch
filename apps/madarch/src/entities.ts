@@ -2,12 +2,7 @@ import { ADR_TYPE_RULE, createEntityAdr, entityAdr } from "@madarch/plugin-adr";
 import { createEntityOpenQuestion, entityOpenQuestion } from "@madarch/plugin-open-question";
 import { createEntityRule, entityRule } from "@madarch/plugin-rule";
 import { createEntityComponent, entityComponent } from "@madarch/plugin-component";
-import {
-  DEV_WORKSPACE_PRESET,
-  buildSeedDataset,
-  createDevWorkspace,
-  devWorkspace,
-} from "@madarch/plugin-dev-workspace";
+import { DEV_WORKSPACE_PRESET, createDevWorkspace, devWorkspace } from "@madarch/plugin-dev-workspace";
 import { createEntityDiagram, entityDiagram } from "@madarch/plugin-diagram";
 import { createEntityMilestone, entityMilestone } from "@madarch/plugin-milestone";
 import {
@@ -51,8 +46,6 @@ import { createEntityCiJob, entityCiJob } from "@madarch/plugin-ci-job";
 import { createEntityIncident, entityIncident } from "@madarch/plugin-incident";
 import { createEntityKnownIssue, entityKnownIssue } from "@madarch/plugin-known-issue";
 import { buildCodeWiring } from "./code-entities.ts";
-import type { Host } from "./host.ts";
-import type { MemoryGraphSeed } from "@madarch/plugin-graph-memory";
 
 interface ScopeInput {
   readonly workspaceId: string;
@@ -61,8 +54,6 @@ interface ScopeInput {
 }
 
 type TemplateName = "product-management" | "dev-workspace";
-
-const SEED_EPOCH = "1970-01-01T00:00:00.000Z";
 
 const ENTITY_REGISTRY = {
   statement: { token: entityStatement, create: createEntityStatement },
@@ -107,26 +98,6 @@ const ENTITY_REGISTRY = {
   incident: { token: entityIncident, create: createEntityIncident },
   "known-issue": { token: entityKnownIssue, create: createEntityKnownIssue },
 } as const;
-
-export function buildSeedRows(host: Host, seedEnv?: string): MemoryGraphSeed | undefined {
-  const access = host.current();
-  const mode = seedEnv?.trim().toLowerCase() ?? "";
-  if (!access.workspaceId || mode !== "dev-workspace") return undefined;
-  const dataset = buildSeedDataset(access.principal.id || "system");
-  const items = [
-    ...dataset.entities.map((value) => ({
-      id: `node:${value.id}`,
-      fact: { kind: "node", value },
-      validFrom: SEED_EPOCH,
-    })),
-    ...dataset.edges.map((value) => ({
-      id: `edge:${value.id}`,
-      fact: { kind: "edge", value },
-      validFrom: SEED_EPOCH,
-    })),
-  ];
-  return { graphId: access.workspaceId, items };
-}
 
 function resolveTemplate(templateEnv?: string, seedEnv?: string): TemplateName {
   const explicit = templateEnv?.trim().toLowerCase() ?? "";

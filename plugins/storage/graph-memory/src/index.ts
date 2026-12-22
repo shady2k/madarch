@@ -48,7 +48,7 @@ function queryEvents(all: readonly EventRecord[] | undefined, q: EventQuery) {
   }
   return { items };
 }
-export interface MemoryGraphSeed {
+interface MemoryGraphSeed {
   readonly graphId: string;
   readonly items: readonly Justification[];
 }

@@ -52,7 +52,12 @@ async function safeApply(
   signal: AbortSignal,
 ) {
   try {
-    const { outcome } = await rt.backend.apply(scope, requestId, [{ kind: "node", value: node }], signal);
+    const { outcome } = await rt.backend.apply(
+      scope,
+      requestId,
+      [{ kind: "node", value: { ...node, entityType: "workspace.template" } }],
+      signal,
+    );
     return outcome;
   } catch {
     return "unknown" as const;

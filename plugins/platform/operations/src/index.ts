@@ -17,14 +17,6 @@ type Opts = {
 type ScopeCtx = { binding: O.RuleAuthority; onRevoked: () => void; childInvoke: O.Operations["invoke"] };
 type OpState = A.GenerationState & { receiptSink?: ReceiptSink | undefined; log: Logger };
 type InvokeCtx = { opt: Opts; state: OpState; scope?: ScopeCtx; client?: boolean };
-async function parseInput(parse: (i: unknown) => unknown, input: unknown, sig: AbortSignal, check: () => void) {
-  try {
-    return await S.awaitWithSignal(parse(input), sig);
-  } catch {
-    check();
-    throw new Error(A.ERR_INVALID_INPUT);
-  }
-}
 const outcomeOf = (failed: boolean, settled: unknown) =>
   failed ? "rolled_back" : (R.readOutcome(settled) ?? "committed");
 async function invokeHandler(
@@ -79,22 +71,21 @@ async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: Abo
   };
   try {
     check();
-    const parsed = await parseInput(e.parse, input, sig, check);
-    check();
+    const parsed = await A.parseInput(e.parse, input, sig, check);
     const sc = scope ? { runPrincipal: scope.binding.runPrincipal, scopedInvoke: scope.childInvoke } : {};
-    const describeWorkspaceReads = (ns: readonly string[]) => (
-      check(),
-      discover(opt.host, opt.providerAvailability, state, ns, true)
-    );
+    const { workspaceId, revision, opaque } = access;
+    const principal = Object.freeze({ id: access.principal.id });
     const ctx = Object.freeze({
-      principal: Object.freeze({ id: access.principal.id }),
-      workspaceId: access.workspaceId,
-      revision: access.revision,
-      opaque: access.opaque,
+      ...{ principal, workspaceId, revision, opaque },
       signal: sig,
-      describeWorkspaceReads,
+      invoke: A.bindInvoke(check, sig, (n, i, s) => execute(ic, n, i, s)),
+      describeWorkspaceReads: (ns: readonly string[]) => (
+        check(),
+        discover(opt.host, opt.providerAvailability, state, ns, true)
+      ),
       ...sc,
     });
+    check();
     return await invokeHandler(ic, e, parsed, ctx, { verify, check, caller: signal });
   } finally {
     if (scope) watcher.signal.removeEventListener("abort", scope.onRevoked);

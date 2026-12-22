@@ -21,7 +21,8 @@
       "task",
       "adr",
       "diagram",
-      "component"
+      "component",
+      "service"
     ]
   }
 }
