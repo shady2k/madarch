@@ -5,20 +5,10 @@ import * as E from "./entity-policy.ts";
 import { I18N, LOCALIZATION, appEntrypoint, i18nPluginSpecs } from "./i18n-policy.ts";
 import { fileStoragePluginSpecs } from "./file-storage-policy.ts";
 import { FILL_APP_INT, fillPluginSpecs } from "./fill-policy.ts";
+import { authPluginSpecs } from "./auth-policy.ts";
 import { networkPluginSpecs } from "./network-policy.ts";
-export interface PackagePolicy {
-  readonly dir: string;
-  readonly name: string;
-  readonly entry?: string;
-  readonly exports: Readonly<Record<string, string>> | undefined;
-  readonly symbols: ReadonlySet<string>;
-  readonly internal: ReadonlySet<string>;
-  readonly typeOnlyInternal?: boolean;
-  readonly external: Readonly<Record<string, string>>;
-  readonly externalTypeOnly?: Readonly<Record<string, string>>;
-  readonly externalFileOnly?: Readonly<Record<string, string>>;
-}
-type Spec = readonly [string, string, string, string, Record<string, string>?, Partial<PackagePolicy>?];
+import type { PackagePolicy, Spec } from "./auth-policy.ts";
+export type { PackagePolicy } from "./auth-policy.ts";
 const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
 const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
 const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
@@ -48,7 +38,7 @@ const CR_S =
 const [GQ, GOP_NPM] = ["packages/graph-query", { zod: "4.6.7" }];
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
 const [MCP, DW, PM] = ["plugins/interface/mcp", "plugins/preset/dev-workspace", "plugins/preset/product-management"];
-const APP_INT = `packages/contracts/marketplace,packages/contracts/marketplace-files,packages/contracts/workspace-state,plugins/storage/workspace,plugins/storage/marketplace,${LOCALIZATION},plugins/platform/automation,plugins/queue/pg-boss,packages/contracts/automation,plugins/storage/automation,plugins/platform/automation-operations,${CO},plugins/platform/i18n,plugins/ui/language-switcher,${K},${API},${CR},${CR_REC},${AI_APP_INT},${PG},${GS},${GM},${OR_PG},${GR},${GOP},${OP},${FILL_APP_INT},plugins/platform/telemetry,plugins/platform/translation,plugins/platform/network,plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/interface/webhooks,plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${E.UI_KIT_APP_INT},plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/view/onboarding,plugins/view/automations,plugins/view/logs,plugins/view/sources,plugins/view/catalog,plugins/view/glossary,plugins/view/settings,plugins/view/tracker,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/block,plugins/entity/statement,plugins/entity/milestone,plugins/entity/adr,plugins/entity/open-question,plugins/entity/rule,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${E.EXTENDED_ENTITIES},${DW},plugins/preset/product-management`;
+const APP_INT = `plugins/auth/local,plugins/storage/auth,packages/contracts/marketplace,packages/contracts/marketplace-files,packages/contracts/workspace-state,plugins/storage/workspace,plugins/storage/marketplace,${LOCALIZATION},plugins/platform/automation,plugins/queue/pg-boss,packages/contracts/automation,plugins/storage/automation,plugins/platform/automation-operations,${CO},plugins/platform/i18n,plugins/ui/language-switcher,${K},${API},${CR},${CR_REC},${AI_APP_INT},${PG},${GS},${GM},${OR_PG},${GR},${GOP},${OP},${FILL_APP_INT},plugins/platform/telemetry,plugins/platform/translation,plugins/platform/network,plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/interface/webhooks,plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${E.UI_KIT_APP_INT},plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/view/onboarding,plugins/view/automations,plugins/view/logs,plugins/view/sources,plugins/view/catalog,plugins/view/glossary,plugins/view/settings,plugins/view/tracker,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/block,plugins/entity/statement,plugins/entity/milestone,plugins/entity/adr,plugins/entity/open-question,plugins/entity/rule,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${E.EXTENDED_ENTITIES},${DW},plugins/preset/product-management`;
 const ER_S =
   "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,safeApply,countActiveRelations,createRelationOps,filterRelations,Edge,Node,Snapshot";
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
@@ -63,6 +53,7 @@ const SPECS: readonly Spec[] = [
   [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
   ...queuePluginSpecs(API, CS, CO, TO),
   [CG, "@madarch/contract-graph", CG_S, API, {}, TO],
+  ...authPluginSpecs(API, CS, CO, TO),
   [CO, "@madarch/contract-operations", OP_S, API, {}, TO],
   [CR_REC, "@madarch/contract-operation-receipt", "OperationReceipt,ReceiptSink,operationReceipts", API, {}, TO],
   [CR, "@madarch/contract-renderer", CR_S, API, {}, TO],

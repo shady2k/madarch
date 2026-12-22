@@ -50,6 +50,8 @@
         "@madarch/plugin-api": "workspace:*",
         "@madarch/plugin-api-operation": "workspace:*",
         "@madarch/plugin-archify": "workspace:*",
+        "@madarch/plugin-auth-local": "workspace:*",
+        "@madarch/plugin-auth-storage": "workspace:*",
         "@madarch/plugin-automation-operations": "workspace:*",
         "@madarch/plugin-automation-runtime": "workspace:*",
         "@madarch/plugin-automation-storage": "workspace:*",
@@ -190,6 +192,13 @@
     },
     "packages/contracts/ai": {
       "name": "@madarch/contract-ai",
+      "version": "1.0.0",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "packages/contracts/auth": {
+      "name": "@madarch/contract-auth",
       "version": "1.0.0",
       "dependencies": {
         "@madarch/plugin-api": "workspace:*",
@@ -354,6 +363,14 @@
         "@madarch/plugin-api": "workspace:*",
         "@modelcontextprotocol/server": "2.6.0",
         "zod": "4.6.7",
+      },
+    },
+    "plugins/auth/local": {
+      "name": "@madarch/plugin-auth-local",
+      "dependencies": {
+        "@madarch/contract-auth": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "plugins/data/graph": {
@@ -1014,6 +1031,14 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "plugins/storage/auth": {
+      "name": "@madarch/plugin-auth-storage",
+      "dependencies": {
+        "@madarch/contract-auth": "workspace:*",
+        "@madarch/contract-storage": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/storage/automation": {
       "name": "@madarch/plugin-automation-storage",
       "dependencies": {
@@ -1604,6 +1629,8 @@
 
     "@madarch/contract-ai": ["@madarch/contract-ai@workspace:packages/contracts/ai"],
 
+    "@madarch/contract-auth": ["@madarch/contract-auth@workspace:packages/contracts/auth"],
+
     "@madarch/contract-automation": ["@madarch/contract-automation@workspace:packages/contracts/automation"],
 
     "@madarch/contract-event-log": ["@madarch/contract-event-log@workspace:packages/contracts/event-log"],
@@ -1665,6 +1692,10 @@
     "@madarch/plugin-api-operation": ["@madarch/plugin-api-operation@workspace:plugins/entity/api-operation"],
 
     "@madarch/plugin-archify": ["@madarch/plugin-archify@workspace:plugins/renderer/archify"],
+
+    "@madarch/plugin-auth-local": ["@madarch/plugin-auth-local@workspace:plugins/auth/local"],
+
+    "@madarch/plugin-auth-storage": ["@madarch/plugin-auth-storage@workspace:plugins/storage/auth"],
 
     "@madarch/plugin-automation-operations": ["@madarch/plugin-automation-operations@workspace:plugins/platform/automation-operations"],
 
