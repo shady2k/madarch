@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { checkG5Integrity } from "../gates/g5.ts";
+import { runUiOwnership } from "../gates/ui-ownership.ts";
+
+const provider =
+  'export const schema = {prefix:"glossary-term", kind:"knowledge.term", fields:{term:{},status:{},componentKind:{}}, relations:{out:["custom.matches"]}} as const; export const second = {prefix:"milestone", kind:"work.milestone"} as const; export const third = {prefix:"nebulon"} as const; export const operations = [{name:"nebulon.curate"}];';
+const invoke = "declare function invoke(name: string): void; ";
+const row = "declare const row: Record<string, unknown>; ";
+const query = "declare const query: string; declare const text: string; ";
+const negatives = [
+  ["entity/thing/dep.ts", 'import "@madarch/plugin-tracker";', "tracker-dependency", "@madarch/plugin-tracker"],
+  ["view/object-page/dep.ts", 'export * from "../tracker/index.ts";', "tracker-dependency", "../tracker/index.ts"],
+  [
+    "entity/manifest/package.json",
+    '{"dependencies":{"@madarch/plugin-tracker":"workspace:*"}}',
+    "tracker-dependency",
+    "@madarch/plugin-tracker",
+  ],
+  ["view/tracker/dep.ts", 'import "@madarch/plugin-object-page";', "tracker-dependency", "@madarch/plugin-object-page"],
+  [
+    "view/object-page/r.ts",
+    "const registry = new Map<string, UiObjectExtension>();",
+    "tracker-registry",
+    "Use @madarch/contract-ui slots",
+  ],
+  ["view/catalog/meta.ts", "const ENTITY_META = {}; const FIELD_LABELS = {};", "dictionary", "ENTITY_META"],
+  ["view/catalog/labels.ts", 'const lookup = new Map([["milestone", "Planning"]]);', "dictionary", "milestone"],
+  ["ui/a/en.json", '{"x":{"field-componentKind":"Kind"}}', "locale", "field-componentKind"],
+  ["ui/a/ru.json", '{"nested":{"rel-code.calls":"Calls"}}', "locale", "rel-code.calls"],
+  ["view/object/page.tsx", 'declare const p: { prefix: string }; p.prefix === "milestone";', "entity", "milestone"],
+  ["view/object/summary.ts", invoke + 'const op = "task." + "list"; invoke(op);', "operation", "task.list"],
+  ["view/automations/page.tsx", '<X operation="automation.rule.list" />;', "operation", "automation.rule.list"],
+  ["ui/search/search.ts", 'item.entityType === "glossary-term";', "entity", "glossary-term"],
+  ["ui/search/op.ts", "/glossary/i.test(opName);", "entity-pattern", "/glossary/i"],
+  ["ui/a/item.ts", "declare const item: Record<string, unknown>; item.term;", "field", "term"],
+  ["ui/a/row.ts", row + 'row["term"];', "field", "term"],
+  ["ui/a/bind.ts", row + "const { term: alias } = row;", "field", "term"],
+  ["view/s/file.tsx", invoke + 'invoke("repository.list");', "operation", "repository.list"],
+  ["view/h/data.ts", invoke + 'invoke("milestone.list");', "operation", "milestone.list"],
+  [
+    "ui/theme/theme.css",
+    '@media screen { :is([data-route="collection/mile\\73 tone.list"]) { color: red; } }',
+    "selector",
+    "collection/milestone.list",
+  ],
+  [
+    "view/object/edges.ts",
+    '["work.*", "code.contains", "custom.matches"].includes(relationType);',
+    "relation",
+    "work.*",
+  ],
+  ["view/object/filter.ts", 'const query = { where: { status: "done" } };', "field", "status"],
+  ["interface/web/query.ts", 'invoke("unregistered.list"); invoke("nebulon.curate");', "operation", "nebulon.curate"],
+] as const;
+
+const positives = [
+  [
+    "view/tracker/src/index.ts",
+    'import type { UiModule } from "@madarch/contract-ui"; export type Slots = UiModule[];',
+  ],
+  ["interface/web/slots.ts", 'route.prefix === prefix; const slot = "component"; slot === "component";'],
+  ["view/object/main.ts", invoke + "invoke(descriptor.name); nav.anyOperation.includes(descriptor.name);"],
+  ["view/object/runtime.ts", "row[projection.field]; new Error().name;"],
+  ["ui/search/main.ts", query + "new RegExp(query).test(text);"],
+  ["ui/theme/neutral.css", '/* [data-route="collection/milestone.list"] */ .heading[data-variant="large"] {}'],
+  ["ui/table/locales/main.json", '{"filter-placeholder":"Search for a file","form-submit":"Save"}'],
+  ["entity/provider/locales/en.json", '{"field-term":"Term","rel-custom.matches":"Matches"}'],
+] as const;
+
+function write(root: string, file: string, contents: string): void {
+  const target = path.join(root, file);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, contents);
+}
+
+export async function runUiOwnershipFixtures(): Promise<void> {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ui-ownership-"));
+  try {
+    write(root, "plugins/entity/provider/src/schema.ts", provider);
+    for (const [file, contents] of [...negatives, ...positives]) write(root, "plugins/" + file, contents);
+    const violations = await runUiOwnership(root);
+    for (const [file, , rule, token] of negatives) {
+      const hits = violations.filter((v) => v.file === "plugins/" + file);
+      assert.ok(
+        hits.some((v) => v.rule === "ui-ownership/" + rule && v.message === token),
+        JSON.stringify({ file, rule, token, hits }),
+      );
+    }
+    for (const [file] of positives)
+      assert.deepEqual(
+        violations.filter((v) => v.file === "plugins/" + file),
+        [],
+      );
+    assert.ok(violations.some((v) => v.message === "unregistered.list"));
+    assert.ok(violations.some((v) => v.message === "code.contains"));
+    assert.ok(violations.some((v) => v.message === "custom.matches"));
+    checkProtection(root);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function checkProtection(root: string): void {
+  const base = path.join(root, "base");
+  const head = path.join(root, "head");
+  const protectedFiles = ["gates/run.ts", "gates/ui-ownership.ts", "tests/ui-ownership.fixtures.ts"];
+  for (const dir of [base, head]) {
+    write(dir, "gates/g5.ts", "");
+    write(dir, "gates/limits.json", "{}");
+    for (const file of protectedFiles) write(dir, file, "");
+  }
+  write(head, "plugins/ui/random/src/index.ts", 'export const label = "Details";');
+  assert.deepEqual(checkG5Integrity(base, head), []);
+  for (const file of protectedFiles) {
+    fs.rmSync(path.join(head, file));
+    assert.ok(checkG5Integrity(base, head).some((v) => v.file === file));
+  }
+}
