@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
-import { groupRank, isStandaloneCollection, PAGE_COUNT_OPS, resolveNavGroup, type NavGroupKind } from "./areas.ts";
+import { groupRank, resolveNavGroup, type NavGroupKind, type SidebarConfig } from "./areas.ts";
 
 export interface SpaceItem {
   readonly name: string;
@@ -16,12 +16,15 @@ export interface SpaceGroup {
   readonly items: readonly SpaceItem[];
 }
 
-export function groupBySpace(operations: UiComponentContext["operations"]): readonly SpaceGroup[] {
+export function groupBySpace(
+  operations: UiComponentContext["operations"],
+  config: SidebarConfig,
+): readonly SpaceGroup[] {
   const map = new Map<string, { kind: NavGroupKind; id: string; label: string; items: SpaceItem[] }>();
   for (const operation of operations) {
     const metadata = operation.collection;
-    if (!metadata || isStandaloneCollection(operation.name)) continue;
-    const target = resolveNavGroup(operation.name, metadata.space);
+    if (!metadata || config.standaloneCollections.has(operation.name)) continue;
+    const target = resolveNavGroup(operation.name, metadata.space, config);
     const entry = map.get(target.key) ?? { kind: target.kind, id: target.id, label: target.label, items: [] };
     entry.items.push({ name: operation.name, label: metadata.label, space: metadata.space });
     map.set(target.key, entry);
@@ -34,7 +37,7 @@ export function groupBySpace(operations: UiComponentContext["operations"]): read
       label: entry.label,
       items: entry.items.sort((a, b) => a.label.localeCompare(b.label)),
     }))
-    .sort((a, b) => groupRank(a) - groupRank(b));
+    .sort((a, b) => groupRank(a, config) - groupRank(b, config));
 }
 
 type CountCache = WeakMap<UiComponentContext["invoke"], Promise<ReadonlyMap<string, number>>>;
@@ -43,11 +46,12 @@ const countsByOperations = new WeakMap<UiComponentContext["operations"], CountCa
 function collectCountTargets(
   groups: readonly SpaceGroup[],
   operations: UiComponentContext["operations"],
+  config: SidebarConfig,
 ): readonly string[] {
   const names = new Set(
     groups.flatMap((group) => group.items.map((item) => item.name)).filter((name) => name.endsWith(".list")),
   );
-  for (const op of Object.values(PAGE_COUNT_OPS)) {
+  for (const op of Object.values(config.pageCountOps)) {
     if (operations.some(({ name }) => name === op)) names.add(op);
   }
   return [...names];
@@ -93,6 +97,7 @@ function getSharedCounts(
 export function useSectionCounts(
   context: UiComponentContext,
   groups: readonly SpaceGroup[],
+  config: SidebarConfig,
 ): ReadonlyMap<string, number> {
   const [result, setResult] = useState<{
     operations: UiComponentContext["operations"];
@@ -101,7 +106,7 @@ export function useSectionCounts(
   const { operations, invoke, signal } = context;
 
   useEffect(() => {
-    const collections = collectCountTargets(groups, operations);
+    const collections = collectCountTargets(groups, operations, config);
     if (!collections.length || !operations.some(({ name }) => name === "graph.counts")) return;
     let active = true;
     void getSharedCounts(operations, invoke, collections, signal).then((next) => {
@@ -110,7 +115,7 @@ export function useSectionCounts(
     return () => {
       active = false;
     };
-  }, [operations, invoke, groups, signal]);
+  }, [operations, invoke, groups, config, signal]);
 
   return result?.operations === operations ? result.counts : new Map();
 }

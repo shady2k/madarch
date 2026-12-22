@@ -1,7 +1,7 @@
 import type { Dictionaries } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { invokeFormWrite, type UiAlertProps, type UiComponentContext } from "@madarch/contract-ui";
+import { invokeFormWrite, record, type UiAlertProps, type UiComponentContext } from "@madarch/contract-ui";
 import { checkCreate } from "./check-create.ts";
 import { CreateFormFields } from "./create-form-fields.tsx";
 import { buildCreateInput, initialDraft, parseEntitySchema, type ParsedSchema } from "./schema-form.ts";
@@ -43,7 +43,11 @@ function useLoadedSchema(
     void context
       .invoke(schemaOperation ?? `${prefix}.schema`, {}, context.signal)
       .then((res) => {
-        if (active) setSchema(parseEntitySchema(prefix, res, md));
+        const rawMulti = record(context.props?.table)?.multilineFields;
+        const multiline = new Set(
+          Array.isArray(rawMulti) ? rawMulti.filter((v): v is string => typeof v === "string") : [],
+        );
+        if (active) setSchema(parseEntitySchema(prefix, res, md, multiline));
       })
       .catch((err: unknown) => {
         if (active) setError(err instanceof Error ? err.message : t("schema-load-failed"));

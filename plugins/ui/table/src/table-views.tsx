@@ -9,12 +9,12 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import {
-  BADGE_COLS,
   badgeVariant,
   cellVisibility,
   displayValue,
   headerLabel,
   type TableInspectEvent,
+  type TablePresentation,
 } from "./table-config.ts";
 
 const TABLE_HEAD = "border-b border-line bg-[var(--surface-subtle)] text-meta uppercase tracking-wide text-muted";
@@ -25,11 +25,12 @@ export function renderBadgeOrText(
   operation: string | undefined,
   column: string,
   label: string,
+  presentation: TablePresentation,
 ): ReactElement | string {
-  if (label && BADGE_COLS.has(column.toLowerCase())) {
+  if (label && presentation.badgeColumns.has(column.toLowerCase())) {
     const Badge = context.component<UiBadgeProps>("ui.badge");
     return (
-      <Badge variant={badgeVariant(label)} status>
+      <Badge variant={badgeVariant(label, presentation.statusVariants)} status>
         {displayValue(context, operation, label)}
       </Badge>
     );
@@ -43,12 +44,13 @@ export function TableHeaderRow(p: {
   readonly operation?: string;
   readonly columnLabels?: Readonly<Record<string, string>>;
   readonly stickyHeader: boolean;
+  readonly mobileColumns: ReadonlySet<string>;
 }): ReactElement {
   return (
     <thead className={cn(TABLE_HEAD, p.stickyHeader && "sticky top-0 z-10")}>
       <tr>
         {p.columns.map((column, colIdx) => (
-          <th key={column} scope="col" className={cn(HEAD_CELL, cellVisibility(column, colIdx))}>
+          <th key={column} scope="col" className={cn(HEAD_CELL, cellVisibility(column, colIdx, p.mobileColumns))}>
             {headerLabel(p.context, p.operation, column, p.columnLabels)}
           </th>
         ))}
@@ -56,13 +58,13 @@ export function TableHeaderRow(p: {
     </thead>
   );
 }
-
 interface MobileListProps {
   readonly context: UiComponentContext;
   readonly columns: readonly string[];
   readonly rows: readonly Record<string, unknown>[];
   readonly operation?: string;
   readonly idField?: string;
+  readonly presentation: TablePresentation;
   readonly onInspect?: (selection: TableInspectEvent) => void;
 }
 type MobileRowProps = Omit<MobileListProps, "rows"> & { readonly row: Record<string, unknown> };
@@ -70,13 +72,11 @@ const rowKey = (row: Record<string, unknown>, idField: string | undefined, idx: 
   const id = row[idField ?? "id"];
   return typeof id === "string" && id ? id : String(idx);
 };
-const rowLabel = (row: Record<string, unknown>, primary: string, id: unknown) =>
-  text(row[primary] ?? row.title ?? row.name ?? id);
+const rowLabel = (row: Record<string, unknown>, primary: string, id: unknown) => text(row[primary] ?? id);
 const linkId = (row: Record<string, unknown>, op?: string, idField?: string): string | undefined => {
   const id = op && idField ? row[idField] : undefined;
   return typeof id === "string" && id ? id : undefined;
 };
-
 function MobileTitle(p: MobileRowProps & { readonly primary: string }): ReactElement {
   const id = linkId(p.row, p.operation, p.idField);
   const title = rowLabel(p.row, p.primary, id);
@@ -90,11 +90,10 @@ function MobileTitle(p: MobileRowProps & { readonly primary: string }): ReactEle
     <span className={cls}>{title}</span>
   );
 }
-
 function MobileMetaCell(p: MobileRowProps & { readonly column: string }): ReactElement | null {
   const raw = text(p.row[p.column]);
   if (!raw || raw === "—") return null;
-  const badgeOrText = renderBadgeOrText(p.context, p.operation, p.column, raw);
+  const badgeOrText = renderBadgeOrText(p.context, p.operation, p.column, raw, p.presentation);
   const content =
     typeof badgeOrText === "string" ? (
       <span className="min-w-0 break-words text-meta text-muted">
@@ -120,7 +119,6 @@ function MobileMetaCell(p: MobileRowProps & { readonly column: string }): ReactE
     </Button>
   );
 }
-
 function MobileInspectBtn(p: {
   readonly context: UiComponentContext;
   readonly row: Record<string, unknown>;
@@ -144,9 +142,8 @@ function MobileInspectBtn(p: {
     </Button>
   );
 }
-
 function MobileRecordRow(p: MobileRowProps): ReactElement {
-  const primary = p.columns[0] ?? "title";
+  const primary = p.presentation.titleField ?? p.columns[0] ?? p.idField ?? "id";
   const secondary = p.columns.slice(1, 4);
   return (
     <div className="flex min-w-0 flex-col gap-1 py-2" data-testid="mobile-record-row">
@@ -164,16 +161,14 @@ function MobileRecordRow(p: MobileRowProps): ReactElement {
     </div>
   );
 }
-
-export function MobileRecordList(p: MobileListProps): ReactElement {
-  const { rows, ...rest } = p;
+export function MobileRecordList({ rows, ...rest }: MobileListProps): ReactElement {
   return (
     <div
       className="flex min-w-0 w-full flex-col divide-y divide-line border-y border-line"
       data-testid="mobile-record-list"
     >
       {rows.map((row, idx) => (
-        <MobileRecordRow key={rowKey(row, p.idField, idx)} {...rest} row={row} />
+        <MobileRecordRow key={rowKey(row, rest.idField, idx)} {...rest} row={row} />
       ))}
     </div>
   );

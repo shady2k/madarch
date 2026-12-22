@@ -1,57 +1,7 @@
-import { t } from "./messages.ts";
-
-const AREA_LABELS = new Map<string, () => string>([
-  ["tasks", () => t("area-tasks")],
-  ["requirements", () => t("area-requirements")],
-  ["rnd", () => t("area-rnd")],
-  ["organization", () => t("area-organization")],
-  ["documentation", () => t("area-documentation")],
-  ["architecture", () => t("area-architecture")],
-  ["code", () => t("area-code")],
-  ["data", () => t("area-data")],
-  ["infrastructure", () => t("area-infrastructure")],
-  ["other", () => t("area-other")],
-]);
-
-const ENTITY_AREAS = new Map<string, string>([
-  ["task", "tasks"],
-  ["milestone", "tasks"],
-  ["open-question", "tasks"],
-  ["requirement", "requirements"],
-  ["use-case", "requirements"],
-  ["rule", "requirements"],
-  ["statement", "requirements"],
-  ["adr", "rnd"],
-  ["person", "organization"],
-  ["document", "documentation"],
-  ["diagram", "architecture"],
-  ["component", "architecture"],
-  ["service", "architecture"],
-  ["repository", "code"],
-  ["module", "code"],
-  ["directory", "code"],
-  ["file", "code"],
-  ["symbol", "code"],
-  ["database", "data"],
-  ["table", "data"],
-  ["environment", "infrastructure"],
-  ["deployment", "infrastructure"],
-  ["host", "infrastructure"],
-]);
-
-const AREA_ORDER = [...AREA_LABELS.keys()];
+import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { areaTitle } from "./messages.ts";
 
 const GENERIC_SPACES = new Set(["", "entities", "сущности"]);
-
-const STANDALONE_COLLECTIONS = new Set(["glossary-term.list"]);
-
-export const PAGE_COUNT_OPS: Readonly<Record<string, string>> = {
-  glossary: "glossary-term.list",
-};
-
-export function isStandaloneCollection(operationName: string): boolean {
-  return STANDALONE_COLLECTIONS.has(operationName);
-}
 
 export type NavGroupKind = "area" | "space";
 
@@ -62,19 +12,97 @@ interface NavGroupTarget {
   readonly label: string;
 }
 
-export function groupRank(group: Pick<NavGroupTarget, "kind" | "id">): number {
-  if (group.kind !== "area") return AREA_ORDER.length;
-  const index = AREA_ORDER.indexOf(group.id);
-  return index === -1 ? AREA_ORDER.length : index;
+export interface SidebarConfig {
+  readonly order: readonly string[];
+  readonly operationAreas: ReadonlyMap<string, string>;
+  readonly labels: ReadonlyMap<string, string>;
+  readonly standaloneCollections: ReadonlySet<string>;
+  readonly pageCountOps: Readonly<Record<string, string>>;
 }
 
-export function resolveNavGroup(operationName: string, rawSpace: string): NavGroupTarget {
+function addAreaOps(id: string, ops: unknown, operationAreas: Map<string, string>): void {
+  if (!Array.isArray(ops)) return;
+  for (const op of ops) {
+    if (typeof op === "string" && op) operationAreas.set(op, id);
+  }
+}
+
+const strVal = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+
+function readAreaEntry(
+  raw: unknown,
+  config: { order: string[]; operationAreas: Map<string, string>; labels: Map<string, string> },
+) {
+  const area = record(raw);
+  const id = strVal(area?.id);
+  if (!id || !Array.isArray(area?.operations)) return;
+  if (!config.order.includes(id)) config.order.push(id);
+  const label = strVal(area.label);
+  if (label) config.labels.set(id, label);
+  addAreaOps(id, area.operations, config.operationAreas);
+}
+
+function readCollectionNav(
+  entries: Readonly<Record<string, unknown>>,
+  pageIds: ReadonlySet<string>,
+  standalone: Set<string>,
+  pageCountOps: Record<string, string>,
+): void {
+  for (const [opName, raw] of Object.entries(entries)) {
+    const pageId = record(record(raw)?.navigation)?.pageId;
+    if (typeof pageId !== "string" || !pageIds.has(pageId)) continue;
+    standalone.add(opName);
+    if (!Object.hasOwn(pageCountOps, pageId)) pageCountOps[pageId] = opName;
+  }
+}
+
+function readNodeConfig(
+  props: Readonly<Record<string, unknown>> | undefined,
+  pageIds: ReadonlySet<string>,
+  config: {
+    order: string[];
+    operationAreas: Map<string, string>;
+    labels: Map<string, string>;
+    standaloneCollections: Set<string>;
+    pageCountOps: Record<string, string>;
+  },
+): void {
+  const areas = record(props?.sidebar)?.areas;
+  if (Array.isArray(areas)) for (const raw of areas) readAreaEntry(raw, config);
+  const collections = record(props?.collections);
+  if (collections) readCollectionNav(collections, pageIds, config.standaloneCollections, config.pageCountOps);
+}
+
+export function readSidebarConfig(pages: UiComponentContext["pages"] = []): SidebarConfig {
+  const config = {
+    order: [] as string[],
+    operationAreas: new Map<string, string>(),
+    labels: new Map<string, string>(),
+    standaloneCollections: new Set<string>(),
+    pageCountOps: {} as Record<string, string>,
+  };
+  const pageIds = new Set(pages.map((page) => page.pageId));
+  for (const page of pages) for (const node of page.page.nodes) readNodeConfig(node.props, pageIds, config);
+  return config;
+}
+
+function areaLabel(areaId: string, config: SidebarConfig): string {
+  const explicit = config.labels.get(areaId);
+  if (explicit) return explicit;
+  return areaTitle(areaId);
+}
+
+export function groupRank(group: Pick<NavGroupTarget, "kind" | "id">, config: SidebarConfig): number {
+  if (group.kind !== "area") return config.order.length;
+  const index = config.order.indexOf(group.id);
+  return index === -1 ? config.order.length : index;
+}
+
+export function resolveNavGroup(operationName: string, rawSpace: string, config: SidebarConfig): NavGroupTarget {
   const space = rawSpace.trim();
   if (!GENERIC_SPACES.has(space.toLowerCase())) {
     return { key: `space:${space}`, kind: "space", id: space, label: space };
   }
-  const prefix = operationName.endsWith(".list") ? operationName.slice(0, -5) : operationName;
-  const areaId = ENTITY_AREAS.get(prefix) ?? "other";
-  const label = AREA_LABELS.get(areaId)?.() ?? t("area-other");
-  return { key: `area:${areaId}`, kind: "area", id: areaId, label };
+  const areaId = config.operationAreas.get(operationName) ?? "other";
+  return { key: `area:${areaId}`, kind: "area", id: areaId, label: areaLabel(areaId, config) };
 }
