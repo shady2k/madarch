@@ -122,17 +122,49 @@ async function openTargetMenu(page: CdpPage): Promise<void> {
   );
 }
 
-async function measureOpenTargetMenu(page: CdpPage, viewportWidth: number): Promise<void> {
-  const form = await measureForm(page, viewportWidth);
+async function holdNextMilestoneList(page: CdpPage): Promise<() => Promise<void>> {
   await page.evalJs(`(() => {
-    const f = window.fetch.bind(window);
+    const orig = window.fetch.bind(window);
+    const gate = { orig, requested: false, release: () => {} };
+    window.__msListGate = gate;
     window.fetch = async (u, init) => {
       const s = typeof u === "string" ? u : u instanceof Request ? u.url : String(u);
-      if (s.includes("milestone.list")) { window.fetch = f; await new Promise((r) => setTimeout(r, 80)); }
-      return f(u, init);
+      if (s.includes("milestone.list")) {
+        window.fetch = orig;
+        gate.requested = true;
+        await new Promise((r) => { gate.release = r; });
+      }
+      return orig(u, init);
     };
   })()`);
-  await selectMilestoneCollection(page, form.collectionBtn);
+  return async () => {
+    await page.evalJs(`(() => {
+      const g = window.__msListGate;
+      if (!g) return;
+      if (window.fetch !== g.orig) window.fetch = g.orig;
+      g.release();
+      delete window.__msListGate;
+    })()`);
+  };
+}
+
+async function measureOpenTargetMenu(page: CdpPage, viewportWidth: number): Promise<void> {
+  const form = await measureForm(page, viewportWidth);
+  const releaseMilestoneList = await holdNextMilestoneList(page);
+  try {
+    await selectMilestoneCollection(page, form.collectionBtn);
+    await page.waitFor(`Boolean(window.__msListGate?.requested)`);
+    const pending = await page.evalJs<{ count: number; targetDisabled: boolean }>(`(() => {
+      const btns = [...document.querySelectorAll("fieldset button[aria-haspopup='menu']")];
+      return { count: btns.length, targetDisabled: btns[3]?.disabled ?? true };
+    })()`);
+    assert.ok(
+      pending.count < 4 || pending.targetDisabled,
+      `stale target menu remained available while milestone.list was pending (count=${String(pending.count)})`,
+    );
+  } finally {
+    await releaseMilestoneList();
+  }
   await openTargetMenu(page);
   const menu = await page.evalJs<MenuMetrics>(`(() => {
     const m = document.querySelector("[role='menu']");
