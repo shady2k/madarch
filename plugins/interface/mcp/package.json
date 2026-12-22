@@ -6,7 +6,9 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-mcp": "workspace:*",
     "@madarch/contract-operations": "workspace:*",
+    "@madarch/plugin-api": "workspace:*",
     "@modelcontextprotocol/server": "2.6.0"
   },
   "madarch": {

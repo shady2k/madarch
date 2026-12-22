@@ -7,6 +7,7 @@ import { builtinCatalogOption } from "./catalog-macro.ts" with { type: "macro" }
 import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 import { createKernel } from "@madarch/kernel";
 import { waitForShutdown } from "./shutdown.ts";
+import { createMcp } from "@madarch/plugin-mcp";
 import { runClient } from "./client.ts";
 import { authOperations, createLocalAuth } from "@madarch/plugin-auth-local";
 import { createPostgresAuthStorage } from "@madarch/plugin-auth-storage";
@@ -74,6 +75,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ...start.plugins,
     ops,
     ...rendererPlugins(),
+    ...(serve ? [createMcp()] : []),
     ...(pgUrl
       ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(), createLocalAuth()]
       : []),
@@ -90,6 +92,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
       ...start.grants,
       ...web?.grants,
       ...rendererGrants,
+      ...(serve ? { mcp: { read: [], provide: ["mcp"] } } : {}),
       operations: {
         read: [...g.opReads, ...start.opReads],
         provide: opProvides,

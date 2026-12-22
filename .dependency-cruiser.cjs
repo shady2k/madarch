@@ -28,6 +28,7 @@ const CONTRACTS = [
     .split(",")
     .map((n) => (n === "storage" ? [n, C("event-log")] : [n])),
   ["ui", OP],
+  ["mcp", OP],
   ["fill", C("source")],
   ["i18n", UI],
   ["localization", C("i18n")],
@@ -73,7 +74,7 @@ const PLUGINS = [
   `plugin-workspace-boundary|plugins/platform/workspace|${API}|${OP}|${C("marketplace")}|(?:node:)?(fs|path)$`,
   `plugin-marketplace-boundary|plugins/platform/marketplace|${API}|${OP}|${C("(marketplace|network)")}|(?:node:)?(fs|path|url)$`,
   `plugin-cli-boundary|plugins/interface/cli|${API}|${OP}|${NM}commander($|/)`,
-  `plugin-mcp-boundary|plugins/interface/mcp|${OP}|${NM}@modelcontextprotocol/server($|/)`,
+  `plugin-mcp-boundary|plugins/interface/mcp|${API}|${OP}|${C("mcp")}|${NM}@modelcontextprotocol/server($|/)`,
   `web-boundary|plugins/interface/web|${API}|${C("(operations|ui|i18n|localization)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,
   `ui-markdown-boundary|plugins/renderer/markdown|${UI}|${NM}(dompurify|marked)($|/)`,
   `ui-mermaid-boundary|plugins/renderer/mermaid|${API}|${C("(renderer|ui)")}|${NM}(@happy-dom/global-registrator|dompurify|mermaid)($|/)`,
