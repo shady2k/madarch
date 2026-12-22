@@ -116,6 +116,16 @@ async function verifyFilterPersistence(page: CdpPage, url: string): Promise<void
 
 async function assertDesktopSheet(page: CdpPage): Promise<void> {
   await page.setViewport(1284, 900);
+  await page.waitFor(
+    `(() => {
+      const sheet = document.querySelector("[role='dialog']");
+      return Boolean(
+        sheet &&
+          getComputedStyle(sheet).transform === "none" &&
+          sheet.getAnimations().every((a) => a.playState !== "running"),
+      );
+    })()`,
+  );
   const layout = await page.evalJs<{ width: number; fontSize: string; font: string }>(`(() => {
     const sheet = document.querySelector("[role='dialog']");
     const title = getComputedStyle(sheet.querySelector("h2"));
