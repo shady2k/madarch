@@ -55,6 +55,7 @@ function ItemButton({
       variant="ghost"
       size="content"
       {...(isSelected ? { "aria-current": "true" as const } : {})}
+      data-selected={isSelected ? "true" : "false"}
       className={cn(
         "w-full flex-col items-start rounded-[var(--radius-row)] px-3 py-2",
         isSelected && "bg-[var(--surface-active)] font-semibold text-ink",
@@ -91,7 +92,9 @@ export default function MasterDetailComponent({ context }: UiReactComponentProps
       <section className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4">
         {active ? (
           <div className="flex flex-col gap-2">
-            <h2 className="m-0 text-section font-semibold text-ink">{active.title}</h2>
+            <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
+              {active.title}
+            </h2>
             <p className="m-0 text-small text-secondary">{active.detail ?? t("no-details")}</p>
           </div>
         ) : null}

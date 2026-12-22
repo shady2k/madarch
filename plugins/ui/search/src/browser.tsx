@@ -24,6 +24,28 @@ function hitHref(hit: SearchHit): string | undefined {
   return undefined;
 }
 
+function HitRow({ hit, onSelect }: { readonly hit: SearchHit; readonly onSelect: () => void }): ReactElement {
+  const href = hitHref(hit);
+  return (
+    <li data-search-kind={hit.kind}>
+      <div className="rounded-[var(--radius-row)] px-2 py-1.5 hover:bg-[var(--surface-hover)]">
+        {href ? (
+          <a
+            href={href}
+            className="block [overflow-wrap:anywhere] font-medium text-ink no-underline"
+            onClick={onSelect}
+          >
+            {hit.title}
+          </a>
+        ) : (
+          <span className="block [overflow-wrap:anywhere] font-medium text-ink">{hit.title}</span>
+        )}
+        {hit.snippet ? <p className="m-0 [overflow-wrap:anywhere] text-small text-muted">{hit.snippet}</p> : null}
+      </div>
+    </li>
+  );
+}
+
 function HitGroup({
   kind,
   title,
@@ -39,23 +61,9 @@ function HitGroup({
     <section data-search-group={kind === "glossary" ? "glossary" : "entities"}>
       <h3 className="mb-1 mt-2 px-2 text-small font-semibold uppercase tracking-wide text-muted first:mt-0">{title}</h3>
       <ul className="m-0 list-none p-0">
-        {items.map((hit, idx) => {
-          const href = hitHref(hit);
-          return (
-            <li key={`${hit.id ?? hit.title}-${String(idx)}`} data-search-kind={hit.kind}>
-              <div className="rounded-[var(--radius-row)] px-2 py-1.5 hover:bg-[var(--surface-hover)]">
-                {href ? (
-                  <a href={href} className="block font-medium text-ink no-underline" onClick={onSelect}>
-                    {hit.title}
-                  </a>
-                ) : (
-                  <span className="block font-medium text-ink">{hit.title}</span>
-                )}
-                {hit.snippet ? <p className="m-0 text-small text-muted">{hit.snippet}</p> : null}
-              </div>
-            </li>
-          );
-        })}
+        {items.map((hit, idx) => (
+          <HitRow key={`${hit.id ?? hit.title}-${String(idx)}`} hit={hit} onSelect={onSelect} />
+        ))}
       </ul>
     </section>
   );
@@ -74,8 +82,8 @@ function ResultsPanel({
 }): ReactElement | null {
   if (!query.trim()) return null;
   const containerClass = floating
-    ? "absolute left-0 right-0 top-full z-40 mt-1.5 max-h-[360px] overflow-y-auto rounded-[var(--radius-card)] border border-line bg-page p-2 shadow-[var(--shadow-medium)]"
-    : "mt-1.5 rounded-[var(--radius-card)] border border-line bg-page p-2";
+    ? "absolute left-0 right-0 top-full z-50 mt-1.5 max-h-[360px] overflow-y-auto overflow-x-hidden rounded-[var(--radius-card)] border border-line bg-page p-2 text-left shadow-[var(--shadow-high)]"
+    : "mt-1.5 rounded-[var(--radius-card)] border border-line bg-page p-2 text-left";
   if (!matches.length) {
     return (
       <div className={containerClass}>

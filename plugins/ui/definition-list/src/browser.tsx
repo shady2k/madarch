@@ -23,9 +23,15 @@ function renderItem(item: DefinitionListItem, compact: boolean): ReactElement {
     );
   }
   return (
-    <div key={item.id} className="min-w-0 border-b border-line py-2">
-      <dt className="text-meta text-muted">{item.label}</dt>
-      <dd className={item.mono ? "m-0 break-all font-mono text-small text-ink" : "m-0 break-words text-small text-ink"}>
+    <div key={item.id} className="min-w-0 border-b border-[var(--border-subtle)] py-1.5">
+      <dt className="text-small text-secondary">{item.label}</dt>
+      <dd
+        className={
+          item.mono
+            ? "m-0 break-all font-mono text-code text-ink"
+            : "m-0 break-words [overflow-wrap:anywhere] text-body text-ink"
+        }
+      >
         {item.value}
       </dd>
     </div>
@@ -36,8 +42,8 @@ export default function DefinitionList({ props }: UiReactComponentProps<Definiti
   const { items, variant = "default", className, ...rest } = props ?? { items: [] };
   const compact = variant === "compact";
   const base = compact
-    ? "m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] px-3 py-2 text-meta"
-    : "m-0 grid gap-x-6 sm:grid-cols-2";
+    ? "ui-definition-list m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] px-3 py-2 text-meta"
+    : "ui-definition-list m-0 grid gap-x-4 gap-y-1 sm:grid-cols-2";
   return createElement(
     "dl",
     { ...rest, "data-variant": variant, className: cn(base, className) },

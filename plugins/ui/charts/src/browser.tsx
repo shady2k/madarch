@@ -9,13 +9,13 @@ interface ChartRow {
 }
 
 const PALETTE_CLASSES = [
-  "bg-[var(--facet-arch)]",
-  "bg-[var(--facet-code)]",
-  "bg-[var(--facet-proc)]",
-  "bg-[var(--facet-key)]",
-  "bg-[var(--facet-risk)]",
-  "bg-ink",
-  "bg-muted",
+  "bg-[var(--chart-cat-1)]",
+  "bg-[var(--chart-cat-2)]",
+  "bg-[var(--chart-cat-3)]",
+  "bg-[var(--chart-cat-4)]",
+  "bg-[var(--chart-cat-5)]",
+  "bg-[var(--chart-cat-6)]",
+  "bg-[var(--chart-cat-7)]",
 ] as const;
 
 function formatShare(value: number, total: number): string {
@@ -46,7 +46,7 @@ function BarRows({ rows, max }: { readonly rows: readonly ChartRow[]; readonly m
           <div key={row.label} className="flex flex-col gap-1">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="text-small text-ink">{row.label}</span>
-              <span className="text-meta text-muted">{String(row.value)}</span>
+              <span className="text-meta tabular-nums text-muted">{String(row.value)}</span>
             </div>
             <div
               role="progressbar"
@@ -85,9 +85,12 @@ function StackedLegend({
           data-segment={seg.label}
           className="inline-flex items-center gap-1.5"
         >
-          <span data-part="legend-swatch" className={cn("inline-block size-2.5 rounded-full", seg.color)} />
+          <span
+            data-part="legend-swatch"
+            className={cn("inline-block size-2.5 rounded-[var(--radius-full)]", seg.color)}
+          />
           <span>{seg.label}</span>
-          <span className="text-muted">{formatShare(seg.value, total)}</span>
+          <span className="tabular-nums text-muted">{formatShare(seg.value, total)}</span>
         </span>
       ))}
     </div>
@@ -105,8 +108,10 @@ function StackedChart({ rows, title }: { readonly rows: readonly ChartRow[]; rea
   return (
     <div className="w-full max-w-2xl" data-state={total > 0 ? "filled" : "empty"}>
       <div className="mb-2 flex items-baseline justify-between gap-2">
-        <h2 className="m-0 text-section font-semibold text-ink">{title}</h2>
-        <span className="text-meta text-muted">{String(total)}</span>
+        <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
+          {title}
+        </h2>
+        <span className="text-meta tabular-nums text-muted">{String(total)}</span>
       </div>
       <div className="flex h-3 w-full overflow-hidden rounded-[var(--radius-full)] bg-[var(--surface-active)]">
         {segments
@@ -143,7 +148,9 @@ export default function ChartsComponent({ context }: UiReactComponentProps): Rea
           <StackedChart rows={rows} title={title} />
         ) : (
           <Fragment>
-            <h2 className="m-0 text-section font-semibold text-ink">{title}</h2>
+            <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
+              {title}
+            </h2>
             <BarRows rows={rows} max={max} />
           </Fragment>
         )}

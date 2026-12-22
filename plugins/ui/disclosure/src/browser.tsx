@@ -10,11 +10,14 @@ export default function Disclosure({ props }: UiReactComponentProps<DisclosurePr
   const bodyId = useId();
   if (!props) return null;
   return (
-    <details className="rounded-md border border-line px-3 py-2">
-      <summary aria-controls={bodyId} className="cursor-pointer text-small font-medium text-ink">
+    <details className="ui-disclosure rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 text-ink">
+      <summary
+        aria-controls={bodyId}
+        className="cursor-pointer rounded-[var(--radius-row)] text-small font-medium text-ink hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+      >
         {props.label}
       </summary>
-      <div id={bodyId} className="mt-2 text-small text-secondary">
+      <div id={bodyId} className="disclosure-body mt-2 min-w-0 text-small text-secondary">
         {props.children}
       </div>
     </details>

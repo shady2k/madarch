@@ -12,7 +12,7 @@ function PageHeadline({ raw }: { readonly raw: HeaderProps }): ReactElement {
       <div className="page-heading flex min-w-0 flex-wrap items-center gap-2">
         <h1
           className={cn(
-            "m-0 break-words font-semibold tracking-tight text-ink [font-family:var(--font-serif)]",
+            "m-0 break-words [overflow-wrap:anywhere] font-semibold leading-[var(--fs-h1-line)] tracking-[-0.02em] text-ink [font-family:var(--font-serif)]",
             headingSize(raw.titleScale),
           )}
         >

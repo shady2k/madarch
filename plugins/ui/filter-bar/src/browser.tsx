@@ -111,6 +111,7 @@ export default function FilterBarComponent({ context }: UiReactComponentProps): 
           type="search"
           aria-label={placeholder}
           placeholder={placeholder}
+          className="w-full sm:w-[280px] md:w-[320px]"
           value={query}
           onChange={onQueryChange}
         />

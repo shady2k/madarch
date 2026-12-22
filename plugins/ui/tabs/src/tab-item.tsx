@@ -9,7 +9,7 @@ import {
 } from "@madarch/contract-ui";
 
 const DEFAULT_TRIGGER =
-  "ui-tabs-trigger -mb-px inline-flex min-h-[var(--control-compact)] items-center justify-center whitespace-nowrap rounded-t-[var(--radius-row)] border-b-2 px-[7px] py-2 text-small font-medium no-underline outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-inset";
+  "ui-tabs-trigger -mb-px inline-flex min-h-[var(--control-compact)] items-center justify-center whitespace-nowrap rounded-t-[var(--radius-row)] border-b-2 px-[7px] py-2 text-small font-medium no-underline outline-none transition-colors duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-inset";
 const CHROME_TRIGGER =
   "ui-tabs-trigger inline-flex min-w-0 grow items-center justify-start px-2 py-1.5 text-small font-medium no-underline outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-inset";
 
@@ -106,7 +106,7 @@ function triggerClass(chrome: boolean, selected: boolean): string {
 function rowClass(chrome: boolean, selected: boolean): string {
   if (!chrome) return "inline-flex items-center";
   return cn(
-    "flex min-w-28 max-w-[220px] shrink-0 items-center rounded-t-md border border-b-0",
+    "flex min-w-28 max-w-[220px] shrink-0 items-center rounded-t-[var(--radius-row)] border border-b-0",
     selected ? "border-line bg-page text-ink" : "border-transparent text-secondary hover:bg-[var(--surface-hover)]",
   );
 }
@@ -124,6 +124,7 @@ function TabAnchor({ context, tab, selected, chrome, closable, onSelect, onClose
       role="tab"
       href={tabHref(tab)}
       aria-selected={selected ? "true" : "false"}
+      data-state={selected ? "active" : "inactive"}
       tabIndex={selected ? 0 : -1}
       aria-current={selected ? "page" : undefined}
       onClick={onSelect}

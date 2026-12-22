@@ -37,7 +37,7 @@ export function InteractiveSequence({ context, sequence, select }: SequenceProps
         {sequence.steps.map((step) => (
           <li
             key={step.id}
-            className="grid grid-cols-[1fr_2fr_1fr] items-center gap-2 rounded-md border border-line p-2"
+            className="grid grid-cols-[1fr_2fr_1fr] items-center gap-2 rounded-[var(--radius-row)] border border-line bg-[var(--surface-card)] p-2"
           >
             <span className="break-words">{sequence.labels.get(step.from)}</span>
             <Button
