@@ -4,6 +4,8 @@ import { test } from "node:test";
 import { hashHref, record, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import { createTracker } from "../plugins/view/tracker/src/index.ts";
+import MilestoneWorkExtension from "../plugins/view/tracker/src/work.tsx";
 import ObjectPage from "../plugins/view/object-page/src/browser.tsx";
 import Collection from "../plugins/view/collection/src/browser.tsx";
 import RelationsView from "../plugins/view/relations/src/browser.tsx";
@@ -47,6 +49,7 @@ const incoming = [...rows.map(({ id }) => id), ...other].map((fromId) => ({
 const registry = {
   "view.collection": Collection,
   "view.relations": RelationsView,
+  "view.tracker.milestone-work": MilestoneWorkExtension,
   "ui.tabs": Tabs,
   "ui.page-header": Header,
   "ui.breadcrumb": Breadcrumb,
@@ -66,6 +69,7 @@ const operations: UiComponentContext["operations"] = ["milestone", "task", ...Ob
   {
     name: `${type}.list`,
     owner: type,
+    entityKind: type === "task" ? "work.task" : type,
     description: `About ${type}`,
     collection: {
       label: type,
@@ -109,19 +113,54 @@ function taskPage(input: unknown) {
   };
 }
 
+const trackerModules = (() => {
+  let modules: unknown;
+  void createTracker().setup({
+    provide: (_t, v) => (modules = v),
+  } as Parameters<ReturnType<typeof createTracker>["setup"]>[0]);
+  return (Array.isArray(modules) ? modules : [modules]) as readonly Record<string, unknown>[];
+})();
+
+const objectExtensions = trackerModules
+  .filter(
+    (
+      m,
+    ): m is {
+      slot: "object-extension";
+      extensionId: string;
+      extension: NonNullable<UiComponentContext["objectExtensions"]>[number]["extension"];
+    } => m.slot === "object-extension",
+  )
+  .map(({ extensionId, extension }) => ({ extensionId, extension }));
+
 function context(): UiComponentContext {
-  return {
+  const regMap = new Map(
+    Object.entries(registry).map(([name, render]) => [name, { render, framework: "react" as const }]),
+  );
+  const lookup = createComponentLookup(regMap);
+  const ctx: UiComponentContext = {
     instanceId: "milestone",
     componentId: "view.object-page",
     signal: new AbortController().signal,
-    component: createComponentLookup(
-      new Map(Object.entries(registry).map(([name, render]) => [name, { render, framework: "react" }])),
-    ),
+    component: lookup,
     operations,
     invoke: (operation, input) => Promise.resolve(respond(operation, input)),
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
+    discoveryCurrent: true,
+    hasReactComponent: (id) => regMap.has(id),
+    objectExtensions,
+    renderObjectExtension: (node, objectCard, instanceId) => {
+      const entry = regMap.get(node.componentId);
+      if (!entry) return null;
+      return SharedReact.createElement(entry.render as never, {
+        key: instanceId,
+        context: { ...ctx, instanceId, componentId: node.componentId, objectCard, props: node.props },
+        props: node.props,
+      }) as unknown as ReturnType<ReturnType<UiComponentContext["component"]>>;
+    },
   };
+  return ctx;
 }
 
 async function render(root: HTMLElement, href: string) {
@@ -172,7 +211,7 @@ async function verifyMilestone(root: HTMLElement) {
   assert.equal(root.querySelectorAll(".ui-disclosure ol li").length, 2);
   assert.ok(root.querySelector('[data-part="strip"]'));
   assert.equal(root.querySelectorAll("tbody tr").length, 7);
-  await tab(root, "Relations 20");
+  await tab(root, "Records");
   assert.equal(root.querySelector('a[href="#collection/task.list/tsk-0"]')?.textContent, "Task 0");
   for (const [type, records] of Object.entries(extra)) {
     const [row] = records;

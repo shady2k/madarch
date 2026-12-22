@@ -88,6 +88,7 @@ export function createUiEventHub(
       listeners.add(listener);
       const release = subscribeAccess?.(() => {
         listener({ revision: state.rev(), changed: [], removed: [], invalidateAccess: true });
+        ticker.poll();
       });
       ticker.start();
       ticker.poll();

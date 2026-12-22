@@ -1,4 +1,3 @@
-import { parseEdges } from "./relations-editor.tsx";
 import { enumLabel } from "@madarch/contract-i18n";
 import type { UiComponentContext } from "@madarch/contract-ui";
 import type { ParsedEditSchema } from "./schema-edit.ts";
@@ -26,6 +25,5 @@ export function readViewMeta(target: ResolvedObject, detail: Detail, loaded: Loa
   const status = statusKey ? enumLabel(target.prefix, target.metadata.locales, statusKey) : undefined;
   const outgoing = loaded.response[detail.outgoingField ?? "outgoing"];
   const incoming = loaded.response[detail.incomingField ?? "incoming"];
-  const linkCount = new Set([...parseEdges(incoming), ...parseEdges(outgoing)].map(({ id }) => id)).size;
-  return { skip, title, status, statusKey, outgoing, incoming, linkCount };
+  return { skip, title, status, statusKey, outgoing, incoming };
 }

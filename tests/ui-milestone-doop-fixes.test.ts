@@ -13,7 +13,7 @@ import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import Charts from "../plugins/ui/charts/src/browser.tsx";
 import { OpenPageTabs } from "../plugins/ui/shell/src/page-tabs.tsx";
 import { ObjectHeader } from "../plugins/view/object-page/src/sections.tsx";
-import { MilestoneWork } from "../plugins/view/object-page/src/summary-card.tsx";
+import { MilestoneWork } from "../plugins/view/tracker/src/work.tsx";
 import { schema as milestoneSchema } from "../plugins/entity/milestone/src/schema.ts";
 import milestoneRu from "../plugins/entity/milestone/locales/ru.json";
 import milestoneEn from "../plugins/entity/milestone/locales/en.json";

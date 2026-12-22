@@ -5,6 +5,7 @@ import { createSequenceView, sequenceViewUi } from "@madarch/plugin-ui-sequence-
 import { createCatalog, catalogUi } from "@madarch/plugin-catalog";
 import { createGlossary, glossaryUi } from "@madarch/plugin-glossary";
 import { createSettings, settingsUi } from "@madarch/plugin-settings";
+import { createTracker, trackerUi } from "@madarch/plugin-tracker";
 import { createSources, sourcesUi } from "@madarch/plugin-sources";
 import { createLogs, logsUi } from "@madarch/plugin-logs";
 import { createDiagramFrame, diagramFrameUi } from "@madarch/plugin-ui-diagram-frame";
@@ -62,6 +63,7 @@ const UI_SLOTS = [
   catalogUi,
   glossaryUi,
   settingsUi,
+  trackerUi,
   spaceSwitcherUi,
   searchUi,
   tabsUi,
@@ -111,6 +113,7 @@ const UI_PLUGINS = [
   createCatalog,
   createGlossary,
   createSettings,
+  createTracker,
   createSources,
   createLogs,
   createAutomationsView,
@@ -157,6 +160,8 @@ const UI_PLUGINS = [
   createMarkdown,
   createMermaidUi,
 ];
+
+export const OPTIONAL_UI_SLOTS: ReadonlySet<string> = new Set([trackerUi.name]);
 
 export function workspaceUiPlugins() {
   return { plugins: UI_PLUGINS.map((create) => create()), slots: UI_SLOTS, grants: webGrants(UI_SLOTS) };

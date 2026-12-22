@@ -25,7 +25,7 @@ function parseEdge(item: unknown, side: "toId" | "fromId"): EdgeRow | undefined 
   return { id, relationType, fromId: from, toId: to, targetId: side === "toId" ? to : from, ...note };
 }
 
-export function parseEdges(raw: unknown, side: "toId" | "fromId" = "toId"): EdgeRow[] {
+function parseEdges(raw: unknown, side: "toId" | "fromId" = "toId"): EdgeRow[] {
   return Array.isArray(raw) ? raw.map((e) => parseEdge(e, side)).filter((e): e is EdgeRow => e !== undefined) : [];
 }
 
