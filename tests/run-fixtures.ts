@@ -3,8 +3,10 @@ import { runAiBoundaryFixtures } from "./ai-boundary.fixtures.ts";
 import { runAppsBoundaryFixtures } from "./apps-boundary.fixtures.ts";
 import { runEntityRuntimeBoundaryFixtures } from "./entity-runtime-boundary.fixtures.ts";
 import { runFillBoundaryFixtures } from "./fill-boundary.fixtures.ts";
+import { runOwnerBoundaryFixtures } from "./owner-boundary.fixtures.ts";
 import { runG1ToG4Fixtures } from "./g1-g4.fixtures.ts";
 import { runG5AndG6Fixtures } from "./g5-g6.fixtures.ts";
+import { runSdkBoundaryFixtures } from "./sdk-boundary.fixtures.ts";
 import { runTokenBoundaryFixtures } from "./token-boundary.fixtures.ts";
 import { runUiArchitectureFixtures } from "./ui-architecture.fixtures.ts";
 import { runUiImportBoundaryFixtures } from "./ui-import-boundary.fixtures.ts";
@@ -26,7 +28,10 @@ console.log(`UI import boundary fixtures passed (${String(runUiImportBoundaryFix
 console.log(`UI Kit visual guard fixtures passed (${String(runUiKitVisualGuardFixtures())} pairs)`);
 runAppsBoundaryFixtures();
 runEntityRuntimeBoundaryFixtures();
+const sdk = runSdkBoundaryFixtures();
+console.log(`SDK boundary fixtures passed (${String(sdk.pairs)} pairs, ${String(sdk.special)} special checks)`);
 runTokenBoundaryFixtures();
+console.log(`Owner boundary fixtures passed (${String(runOwnerBoundaryFixtures())} negative cases)`);
 runWorkspacePolicyFixtures();
 
 await runUiOwnershipFixtures();

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { checkAiBoundary } from "./ai-policy.ts";
 import { checkEntityRuntimeBoundary } from "./entity-runtime-boundary.ts";
+import { checkOwnerBoundary } from "./owner-boundary.ts";
 import { runG1G2 } from "./g1-g2.ts";
 import { runG3G4 } from "./g3-g4.ts";
 import { checkTokenBoundary } from "./token-boundary.ts";
@@ -11,6 +12,7 @@ import { runI18n } from "./i18n.ts";
 import { runUiOwnership } from "./ui-ownership.ts";
 import { runUiArchitecture } from "./ui-architecture.ts";
 import { runUiImportBoundary } from "./ui-import-boundary.ts";
+import { runSdkBoundary } from "./sdk-boundary.ts";
 import { runUiKitReuse } from "./ui-kit-reuse.ts";
 import { isWarning, TS_EXTS, walkFiles } from "./scan.ts";
 import { checkWorkspacePolicy } from "./workspace-policy.ts";
@@ -35,11 +37,13 @@ export const runAllGates = async (root: string, base?: string): Promise<Violatio
   ...checkTokenBoundary(root),
   ...checkEntityRuntimeBoundary(root),
   ...runG3G4(root),
+  ...checkOwnerBoundary(root),
   ...checkSuppressions(root),
   ...runUiArchitecture(root),
   ...(await runUiOwnership(root)),
   ...runUiImportBoundary(root),
   ...runUiKitReuse(root),
+  ...runSdkBoundary(root),
   ...runI18n(root),
   ...runG6(root, resolveBaseRef(root, base)),
   ...checkWorkspacePolicy(root),
