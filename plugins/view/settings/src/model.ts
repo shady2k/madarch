@@ -1,7 +1,5 @@
 import { record, type UiComponentContext } from "@madarch/contract-ui";
-
 import { t } from "./messages.ts";
-
 export interface WorkspaceInfo {
   readonly id: string;
   readonly name: string;
@@ -9,39 +7,32 @@ export interface WorkspaceInfo {
   readonly contentLanguage: string;
   readonly plugins: readonly string[];
 }
-
 export interface TemplateInfo {
   readonly applied: boolean;
   readonly title: string;
   readonly description: string;
   readonly presetId: string;
 }
-
 export interface PluginEntry {
   readonly id: string;
   readonly label: string;
   readonly enabled: boolean;
 }
-
 export interface CatalogSource {
   readonly id: string;
   readonly label: string;
   readonly url: string;
 }
-
 export interface SettingsData {
   readonly workspace: WorkspaceInfo | null;
   readonly template: TemplateInfo | null;
   readonly plugins: readonly PluginEntry[];
   readonly sources: readonly CatalogSource[];
 }
-
 const optStr = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim() ? value.trim() : undefined;
-
 const hasOp = (context: UiComponentContext, op: string) => context.operations.some(({ name }) => name === op);
 const pickText = (a: unknown, b: unknown) => optStr(a) ?? optStr(b) ?? "";
-
 function parseWorkspace(raw: unknown): WorkspaceInfo | null {
   const ws: Partial<Record<keyof WorkspaceInfo, unknown>> | undefined = record(record(raw)?.workspace);
   if (!ws || typeof ws.id !== "string") return null;
@@ -55,7 +46,6 @@ function parseWorkspace(raw: unknown): WorkspaceInfo | null {
     ...(template ? { template } : {}),
   };
 }
-
 function parseTemplate(raw: unknown): TemplateInfo | null {
   const data = record(raw);
   if (!data) return null;
@@ -68,7 +58,6 @@ function parseTemplate(raw: unknown): TemplateInfo | null {
     presetId: optStr(preset?.id) ?? "",
   };
 }
-
 function parseSources(raw: unknown): readonly CatalogSource[] {
   const items = record(raw)?.sources;
   if (!Array.isArray(items)) return [];
@@ -79,7 +68,6 @@ function parseSources(raw: unknown): readonly CatalogSource[] {
     return id && url ? [{ id, label: optStr(row?.label) ?? id, url }] : [];
   });
 }
-
 function addCatalogPlugin(map: Map<string, PluginEntry>, item: unknown): void {
   const row: { readonly id?: unknown; readonly category?: unknown; readonly title?: unknown } | undefined =
     record(item);
@@ -88,7 +76,6 @@ function addCatalogPlugin(map: Map<string, PluginEntry>, item: unknown): void {
   const id = rawId.replace(/^system\.entity\./, "");
   if (!map.has(id)) map.set(id, { id, label: optStr(row.title) ?? id, enabled: false });
 }
-
 function parsePlugins(context: UiComponentContext, rawCatalog: unknown): readonly PluginEntry[] {
   const map = new Map<string, PluginEntry>();
   for (const op of context.operations) {
@@ -102,12 +89,10 @@ function parsePlugins(context: UiComponentContext, rawCatalog: unknown): readonl
   }
   return [...map.values()];
 }
-
 async function readOp(context: UiComponentContext, op: string, input: object): Promise<unknown> {
   if (!hasOp(context, op)) return null;
   return context.invoke(op, input, context.signal).catch(() => null);
 }
-
 export async function loadSettingsData(context: UiComponentContext): Promise<SettingsData> {
   const [wsRaw, tplRaw, catRaw] = await Promise.all([
     readOp(context, "workspace.current", {}),
@@ -121,18 +106,15 @@ export async function loadSettingsData(context: UiComponentContext): Promise<Set
     sources: parseSources(catRaw),
   };
 }
-
 const templateLabels = new Map([
   ["dev-workspace", { defaultTitle: "Developer workspace", label: () => t("template-dev-workspace") }],
   ["product-management", { defaultTitle: "Product management", label: () => t("template-product-management") }],
 ]);
-
 function localizedTemplateTitle(id = "", title = ""): string | undefined {
   const localized = templateLabels.get(id);
   if (localized && (!title || title === localized.defaultTitle)) return localized.label();
   return undefined;
 }
-
 export function templateDisplayName(templateId: string | undefined, info: TemplateInfo | null): string {
   const title = info?.title;
   const localized = localizedTemplateTitle(templateId ?? info?.presetId, title);

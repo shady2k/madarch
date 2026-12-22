@@ -15,7 +15,8 @@ const CA_S =
 export const AI_APP_INT = `${CA},${SA},${PA},${ACP}`;
 export const isAppBuiltinOk = (dir: string, file: string, spec: string): boolean =>
   dir !== "apps/madarch" ||
-  (spec !== "node:fs" && (spec !== "node:child_process" || file === "apps/madarch/src/start-flow.ts"));
+  ((spec !== "node:fs" || file === "apps/madarch/src/cli-profile.ts") &&
+    (spec !== "node:child_process" || file === "apps/madarch/src/start-flow.ts"));
 export const isAcpBuiltinAllowed = (file: string, spec: string): boolean =>
   file === `${ACP}/src/process.ts` && (spec === "node:child_process" || spec === "node:stream");
 export function aiPluginSpecs(api: string, cs: string, typeOnly: Readonly<{ typeOnlyInternal: boolean }>) {
@@ -40,7 +41,6 @@ const AI_SDKS = new Set([
   "@google/genai",
   "@agentclientprotocol/sdk",
   "@modelcontextprotocol/sdk",
-  "@modelcontextprotocol/server",
 ]);
 const NET_MODS = new Set([
   "http",
@@ -87,6 +87,7 @@ const RS_BANNED = new Set([
   "node:child_process",
 ]);
 const isNetOk = (f: string) =>
+  f === "apps/madarch/src/client.ts" ||
   f.startsWith("plugins/interface/web/") ||
   f.startsWith("plugins/platform/network/") ||
   f.startsWith("plugins/platform/marketplace/");
@@ -107,9 +108,12 @@ const bannedFor = (file: string, spec: string, pkg: string) =>
     : file.startsWith(`${RS}/`) && (RS_BANNED.has(spec) || pkg === "pg")
       ? "G1/ai-support-boundary"
       : undefined;
+const disallowedMcp = (file: string, pkg: string) =>
+  pkg === "@modelcontextprotocol/server" && !file.startsWith(`${ACP}/`) && !file.startsWith("plugins/interface/mcp/");
 function checkAiPkg(file: string, line: number, spec: string, pkg: string, out: Violation[]) {
   if (pkg === "openai" || spec.includes("openai-compatible")) S.add(out, "G1/no-openai-driver", file, line, spec);
   if (!file.startsWith(`${ACP}/`) && AI_SDKS.has(pkg)) S.add(out, "G1/ai-sdk-outside-driver", file, line, pkg);
+  if (disallowedMcp(file, pkg)) S.add(out, "G1/mcp-sdk-outside-transport", file, line, pkg);
   const rule = bannedFor(file, spec, pkg);
   if (rule) S.add(out, rule, file, line, spec);
 }

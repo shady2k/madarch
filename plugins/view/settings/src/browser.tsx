@@ -11,13 +11,12 @@ import { CatalogsAside, EntityPluginsSection } from "./admin-plugins.tsx";
 import { WorkspaceSection } from "./admin-space.tsx";
 import { t } from "./messages.ts";
 import { loadSettingsData, type SettingsData } from "./model.ts";
+import { PairingForm } from "./pairing.tsx";
 import { PersonalSettings } from "./personal.tsx";
-
 function initialTab(): "personal" | "admin" {
   const [, query] = (typeof location === "undefined" ? "" : location.hash).split("?");
   return new URLSearchParams(query).get("tab") === "admin" ? "admin" : "personal";
 }
-
 function useSettingsTab() {
   const state = useState(initialTab);
   const [, setTab] = state;
@@ -32,7 +31,6 @@ function useSettingsTab() {
   }, [setTab]);
   return state;
 }
-
 function useSettingsData(context: UiComponentContext, revision: number) {
   const [data, setData] = useState<SettingsData>();
   useEffect(() => {
@@ -46,7 +44,6 @@ function useSettingsData(context: UiComponentContext, revision: number) {
   }, [context, revision]);
   return data;
 }
-
 function AdminPanel({
   context,
   data,
@@ -68,22 +65,20 @@ function AdminPanel({
         <EntityPluginsSection context={context} plugins={data.plugins} />
       </div>
       <CatalogsAside context={context} sources={data.sources} />
+      <PairingForm context={context} />
     </div>
   );
 }
-
 function switchTab(id: string, setTab: (next: "personal" | "admin") => void): void {
   const next = id === "admin" ? "admin" : "personal";
   const [base = "#settings"] = (location.hash || "#settings").split("?");
   history.replaceState(history.state, "", `${base}?tab=${next}`);
   setTab(next);
 }
-
 const settingsTabs = () => [
   { id: "personal", label: t("tab-personal") },
   { id: "admin", label: t("tab-admin") },
 ];
-
 export default function SettingsView({ context }: UiReactComponentProps): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");

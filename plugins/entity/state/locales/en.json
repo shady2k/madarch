@@ -1,0 +1,22 @@
+{
+  "description": "One situation a state machine can hold",
+  "field-final": "Final",
+  "field-initial": "Initial",
+  "field-stateLabel": "Label",
+  "field-name": "Name",
+  "menu": "States",
+  "rel-constrains:forward": "Constrains",
+  "rel-constrains:inverse": "Constrained by",
+  "rel-hasPart:forward": "Has part",
+  "rel-hasPart:inverse": "Part of",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "rel-state-belongs-to-machine:forward": "State machine",
+  "rel-state-belongs-to-machine:inverse": "Has state",
+  "rel-transition-from:forward": "From state",
+  "rel-transition-from:inverse": "Outgoing transition",
+  "rel-transition-to:forward": "To state",
+  "rel-transition-to:inverse": "Incoming transition",
+  "space": "Entities",
+  "title": "State"
+}

@@ -1,8 +1,6 @@
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 import { pageLocales, t } from "./messages.ts";
-
 export const settingsUi: UiToken = { name: "view.settings", version: "1.0.0" };
-
 export function createSettings() {
   return uiPlugin(settingsUi, [
     {

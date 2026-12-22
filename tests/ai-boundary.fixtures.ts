@@ -61,6 +61,18 @@ const CASES: readonly [Record<string, string>, string, string][] = [
     "fill/agent must not import @madarch/contract-operations",
   ],
   [
+    { "plugins/platform/ai/src/bad.ts": 'import "@modelcontextprotocol/server/stdio";' },
+    "G1/mcp-sdk-outside-transport",
+    "MCP SDK forbidden outside transports",
+  ],
+  ...["openai", "@anthropic-ai/sdk", "@google/genai", "@agentclientprotocol/sdk", "@modelcontextprotocol/sdk"].map(
+    (pkg): [Record<string, string>, string, string] => [
+      { "plugins/interface/mcp/src/bad.ts": `import "${pkg}";` },
+      "G1/ai-sdk-outside-driver",
+      `${pkg} forbidden in MCP transport`,
+    ],
+  ),
+  [
     { "plugins/platform/ai/src/bad.ts": 'import OpenAI from "openai";\nexport const x = OpenAI;\n' },
     "G1/ai-sdk-outside-driver",
     "openai SDK forbidden outside plugins/ai/acp",

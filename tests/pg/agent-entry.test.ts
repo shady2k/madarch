@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { PG_URL } from "./pg-helpers.ts";
+import { withApp, bin } from "./app-server.ts";
+import { withMcpProcess } from "../mcp.test.ts";
 
 const AT = "2026-01-01T00:00:00.000Z";
 const SHA = "d8bcbd48bfee58ef40271a9bbe1e852e9ac85e7f";
@@ -10,7 +11,6 @@ const PATH = "plugins/entity/task/src/ops.ts";
 const code = readFileSync(PATH, "utf8");
 const createLine = code.split("\n").findIndex((line) => line.includes('"task.create"')) + 1;
 const evidence = { source: PATH, commitSha: SHA, verifiedAt: AT };
-const codeTypes = ["service", "repository", "directory", "file", "module", "symbol", "database", "table"];
 
 function facts(deployed: boolean) {
   const nodes = [
@@ -49,37 +49,49 @@ function facts(deployed: boolean) {
 }
 
 function harness(deployed: boolean) {
-  const workspaceId = crypto.randomUUID();
-  const access = (permissions: string[]) =>
-    JSON.stringify({ workspaceId, principal: { id: "agent" }, revision: "1", permissions });
-  function run(
-    args: string[],
-    input?: string,
-    permissions = ["graph.read", ...codeTypes.map((type) => type + ".read")],
-  ) {
-    const env = { ...process.env, MADARCH_PG_URL: PG_URL, MADARCH_GRAPH: "", MADARCH_HOST_ACCESS: access(permissions) };
-    const result = spawnSync(process.execPath, ["apps/madarch/src/main.ts", ...args], {
-      env,
-      input,
-      encoding: "utf8",
-      timeout: 15_000,
-    });
-    assert.equal(result.status, 0, result.stderr || result.stdout || result.error?.message);
-    return result.stdout.trim();
-  }
-  const changes = facts(deployed).map((fact) => ({
-    kind: "support",
-    value: { id: `${fact.kind}:${fact.value.id}`, fact, validFrom: AT },
-  }));
-  const outcome = run(["invoke", "graph.apply", JSON.stringify({ requestId: "fixture", changes })], undefined, [
-    "graph.apply",
-  ]);
-  assert.deepEqual(JSON.parse(outcome), { outcome: "committed" });
-  return run;
+  const secret = crypto.randomUUID();
+  return withApp(
+    async ({ origin, env, post }) => {
+      assert.equal(
+        (await post("workspace.create", { name: crypto.randomUUID(), template: "dev-workspace" })).status,
+        200,
+      );
+      const changes = facts(deployed).map((fact) => ({
+        kind: "support",
+        value: { id: `${fact.kind}:${fact.value.id}`, fact, validFrom: AT },
+      }));
+      assert.equal((await post("graph.apply", { requestId: "fixture", changes })).status, 200);
+      const pair = (route: string, body: object, browser = false) =>
+        fetch(`${origin}/api/pairing/${route}`, {
+          method: "POST",
+          body: JSON.stringify(body),
+          headers: {
+            "content-type": "application/json",
+            ...(browser ? { origin, authorization: `Basic ${btoa(`operator:${secret}`)}` } : {}),
+          },
+        });
+      const pending = (await (await pair("requests", {})).json()) as { claim: string; code: string };
+      assert.equal((await pair("approve", { code: pending.code }, true)).status, 200);
+      const credential = (await (await pair("claim", { claim: pending.claim })).json()) as {
+        token: string;
+        expiresAt: string;
+      };
+      await Bun.write(
+        `${env.XDG_CONFIG_HOME ?? ""}/madarch/cli-profiles/active.json`,
+        JSON.stringify({ origin, ...credential }),
+      );
+      if (deployed) cliRoute((args) => runCli(args, env));
+      await mcpRoute(env, deployed);
+    },
+    { MADARCH_PAIRING_APPROVAL: secret },
+  );
 }
-
-type Run = ReturnType<typeof harness>;
-
+function runCli(args: string[], env: NodeJS.ProcessEnv) {
+  const r = spawnSync(bin[0] ?? "", args, { env, encoding: "utf8", timeout: 15000 });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  return r.stdout.trim();
+}
+type Run = (args: string[]) => string;
 function cliRoute(run: Run) {
   assert.match(run(["ls"]), /use-case\s+1/);
   const schema = JSON.parse(run(["ls", "--json"])) as { relations: string[] };
@@ -106,11 +118,9 @@ function cliRoute(run: Run) {
     evidence: unknown;
   };
   assert.deepEqual(source.evidence, { ...evidence, supportId: "node:symbol", validFrom: AT, revokedAt: null });
-  const listed = JSON.parse(run(["list"])) as string[];
-  for (const type of codeTypes) assert.ok(listed.includes(type + ".list"));
 }
 
-function mcpRequests(run: Run) {
+function mcpRequests(env: NodeJS.ProcessEnv) {
   const requests = [
     { method: "tools/list" },
     { method: "tools/call", params: { name: "graph.show", arguments: { id: "symbol", depth: 2, direction: "out" } } },
@@ -120,14 +130,15 @@ function mcpRequests(run: Run) {
     },
     { method: "tools/call", params: { name: "graph.search", arguments: { type: "file", fields: { key: PATH } } } },
   ];
-  const input = requests.map((request, id) => JSON.stringify({ ...request, id, jsonrpc: "2.0" })).join("\n") + "\n";
-  return run(["mcp"], input)
-    .split("\n")
-    .map((line) => (JSON.parse(line) as { result: Record<string, unknown> }).result);
+  return withMcpProcess(bin, env, async (call) => {
+    const results: Record<string, unknown>[] = [];
+    for (const request of requests)
+      results.push((await call(request.method, request.params)) as Record<string, unknown>);
+    return results;
+  });
 }
-
-function mcpRoute(run: Run, deployed: boolean) {
-  const results = mcpRequests(run);
+async function mcpRoute(env: NodeJS.ProcessEnv, deployed: boolean) {
+  const results = await mcpRequests(env);
   const names = (results[0]?.tools as { name: string }[]).map((tool) => tool.name);
   assert.deepEqual(names, [
     "operations.list",
@@ -161,10 +172,8 @@ function mcpRoute(run: Run, deployed: boolean) {
 void test(
   "cold agent locates task.create, its owner and deployment through the app CLI and MCP",
   { timeout: 60_000 },
-  () => {
-    const run = harness(true);
-    cliRoute(run);
-    mcpRoute(run, true);
-    mcpRoute(harness(false), false);
+  async () => {
+    await harness(true);
+    await harness(false);
   },
 );

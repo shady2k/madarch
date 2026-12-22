@@ -1,0 +1,17 @@
+{
+  "description": "Файл конвейера непрерывной интеграции и триггеры его запуска",
+  "field-name": "Название",
+  "field-on": "Триггеры",
+  "field-path": "Путь",
+  "menu": "Процессы CI",
+  "rel-code.ci-job-workflow:forward": "Задача в процессе CI",
+  "rel-code.ci-job-workflow:inverse": "Содержит задачу CI",
+  "rel-code.ci-workflow-repository:forward": "Определён в репозитории",
+  "rel-code.ci-workflow-repository:inverse": "Содержит процесс CI",
+  "rel-defines:forward": "Определяет",
+  "rel-defines:inverse": "Определяется",
+  "rel-hasPart:forward": "Содержит часть",
+  "rel-hasPart:inverse": "Является частью",
+  "space": "Сущности",
+  "title": "Процесс CI"
+}

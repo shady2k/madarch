@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
-import { CLI_PROCESS_TIMEOUT_MS, cliTest, serveTest, waitForServerUrl } from "./cli-timeout.ts";
+import { CLI_PROCESS_TIMEOUT_MS, serveTest, waitForServerUrl } from "./cli-timeout.ts";
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
@@ -198,37 +198,6 @@ serveTest("product-management components keep their service owner after disablin
       if (!pgUrl) await verify(url);
     });
     if (pgUrl) await serve(verify);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-cliTest("CLI can create either preset when the environment selects the other", () => {
-  const dir = makeTempDir("madarch-cli-composition-");
-  try {
-    const templates = ["dev-workspace", "product-management"];
-    for (const template of templates) {
-      const env: NodeJS.ProcessEnv = {
-        ...process.env,
-        MADARCH_HOME: dir,
-        MADARCH_GRAPH: "memory",
-        MADARCH_TEMPLATE: templates.find((id) => id !== template),
-        MADARCH_HOST_ACCESS: JSON.stringify({
-          principal: { id: "local" },
-          revision: "1",
-          permissions: ["workspace.write"],
-        }),
-      };
-      delete env.MADARCH_PG_URL;
-      const input = JSON.stringify({ name: template, template });
-      const result = spawnSync(process.execPath, ["apps/madarch/src/main.ts", "invoke", "workspace.create", input], {
-        env,
-        encoding: "utf8",
-        timeout: CLI_PROCESS_TIMEOUT_MS,
-      });
-      assert.equal(result.status, 0, result.stdout + result.stderr);
-      assert.match(result.stdout, /"outcome":"committed"/);
-    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

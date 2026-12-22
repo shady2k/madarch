@@ -14,7 +14,15 @@ import {
   type ComponentEntity,
   type ComponentListInput,
 } from "./spec.ts";
-import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+import {
+  checkedScope,
+  IMPLEMENTED_BY,
+  loadByIds,
+  loadSnapshot,
+  safeApply,
+  settle,
+  type EntityRuntime,
+} from "./store.ts";
 function componentRead(
   name: string,
   description: string,
@@ -152,7 +160,7 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
         pageSize: rt.pageSize,
       },
       COMPONENT_TYPE_RULE,
-      { edgeId: (r, f, t) => `${r}:${f}:${t}` },
+      { edgeId: (r, f, t) => (r === IMPLEMENTED_BY ? undefined : `${r}:${f}:${t}`) },
     ),
   ];
   return Object.freeze({

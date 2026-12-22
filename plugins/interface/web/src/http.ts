@@ -1,3 +1,5 @@
+import { clientRoute, operatorLogin } from "./pairing.ts";
+import { pairingStore } from "./pairing-store.ts";
 import { localizationAssetPath } from "@madarch/contract-localization";
 import type { InputStamp } from "./bundle-store.ts";
 import { localeOverlay } from "./locale-overlay.ts";
@@ -6,10 +8,10 @@ import type { Operations } from "@madarch/contract-operations";
 import type { PluginManifest } from "@madarch/plugin-api";
 import { importMapHash, workspaceModule } from "./shell.ts";
 import { createUiEventsResponse } from "./workspace-loader.ts";
-
 type Health = { readonly live: boolean; readonly ready: boolean; readonly reason?: string };
-
 export interface WebHost {
+  readonly pairingIdentity?: Parameters<typeof pairingStore>[0];
+  readonly pairingApproval?: string;
   readonly subscribeAccess?: (listener: () => void) => () => void;
   readonly isUiSlotEnabled?: (owner: string) => boolean;
   readonly health: () => Health;
@@ -25,14 +27,12 @@ export interface WebHost {
   readonly uiInputStamp?: InputStamp;
   readonly buildSha?: string;
 }
-
 export interface Assets {
   readonly javascript: Blob;
   readonly html: Blob;
   readonly localizedHtml?: Blob;
   readonly platform: ReadonlyMap<string, Blob>;
 }
-
 const headers = {
   "cache-control": "no-store",
   "x-content-type-options": "nosniff",
@@ -40,11 +40,9 @@ const headers = {
 };
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers });
 const error = (message: string, status: number) => json({ error: message }, status);
-
 function isJson(request: Request): boolean {
   return request.headers.get("content-type")?.split(";")[0]?.trim() === "application/json";
 }
-
 async function invoke(request: Request, url: URL, operations: Operations): Promise<Response> {
   if (request.headers.get("x-madarch-request") !== "invoke") return error("Request header required", 403);
   if (!isJson(request)) return error("Expected application/json", 415);
@@ -57,12 +55,11 @@ async function invoke(request: Request, url: URL, operations: Operations): Promi
     return error("Invalid JSON", 400);
   }
   try {
-    return json({ value: await operations.invoke(name, input, request.signal) });
+    return json({ value: (await operations.invoke(name, input, request.signal)) ?? null });
   } catch {
     return error("Operation failed. Check the input and current access.", 422);
   }
 }
-
 function publicPlugins(host: WebHost) {
   const health = host.health();
   return host.plugins().map(({ id, description, requires, optional, provides }) => ({
@@ -74,7 +71,6 @@ function publicPlugins(host: WebHost) {
     status: health.ready ? "active" : "configured",
   }));
 }
-
 export function handler(
   host: WebHost,
   assets: Assets,
@@ -87,19 +83,19 @@ export function handler(
   const files = new Map<string, Blob>([["/", assets.html], ["/web.js", assets.javascript], ...assets.platform]);
   const file = (path: string) =>
     path === "/" && hasLocalization() ? (assets.localizedHtml ?? assets.html) : files.get(path);
-  return (request: Request, server?: { timeout(request: Request, seconds: number): void }) => {
+  const pairing = host.pairingIdentity && pairingStore(host.pairingIdentity);
+  return async (request: Request, server?: { timeout(request: Request, seconds: number): void }) => {
     const url = new URL(request.url);
-    const source = request.headers.get("origin");
-    if (request.headers.get("host") !== expectedHost || (source !== null && source !== origin)) {
-      return error("Unexpected origin", 403);
-    }
-    if (url.pathname === "/api/operations/invoke" && request.method === "POST") return invoke(request, url, ops);
+    if (!matchesOrigin(request, origin, expectedHost)) return error("Unexpected origin", 403);
+    const api = await clientRoute(request, url, { origin, pairing, approval: host.pairingApproval, ops, invoke });
+    if (api instanceof Response) return api;
     if (request.method !== "GET") return error("Method not allowed", 405);
+    const login = operatorLogin(request, url.pathname, host.pairingApproval, headers);
+    if (login) return login;
     if (url.pathname === "/api/ui/events") return createUiEventsResponse(request, ui, headers, server);
-    return read(url, host, ops, file, ui, hasLocalization);
+    return read(url, host, api ?? ops, file, ui, hasLocalization);
   };
 }
-
 function read(
   url: URL,
   host: WebHost,
@@ -116,7 +112,6 @@ function read(
   if (url.pathname === "/api/ui") return uiList(ui);
   return readStatic(url, host, ops, file);
 }
-
 function readStatic(url: URL, host: WebHost, ops: Operations, file: (path: string) => Blob | undefined): Response {
   switch (url.pathname) {
     case "/health": {
@@ -135,18 +130,15 @@ function readStatic(url: URL, host: WebHost, ops: Operations, file: (path: strin
     }
   }
 }
-
 function describeAll(ops: Operations): Response {
   if (ops.describeAll) return json(ops.describeAll());
   const descriptors = ops.list().map((name) => ops.describe(name));
   return json(descriptors.filter((descriptor) => descriptor !== undefined));
 }
-
 function describe(url: URL, ops: Operations): Response {
   const descriptor = ops.describe(url.searchParams.get("name") ?? "");
   return descriptor ? json(descriptor) : error("Operation not found", 404);
 }
-
 function uiList(ui: ReturnType<typeof uiAssets>): Response {
   try {
     return json(ui.list());
@@ -154,7 +146,6 @@ function uiList(ui: ReturnType<typeof uiAssets>): Response {
     return error(err instanceof Error ? err.message : "UI registry error", 500);
   }
 }
-
 async function themeAsset(ui: ReturnType<typeof uiAssets>): Promise<Response> {
   try {
     return new Response(await ui.css(), { headers });
@@ -162,7 +153,6 @@ async function themeAsset(ui: ReturnType<typeof uiAssets>): Promise<Response> {
     return error("Theme CSS unavailable", 503);
   }
 }
-
 async function uiAsset(ui: ReturnType<typeof uiAssets>, path: string): Promise<Response> {
   try {
     const asset = await ui.asset(path);
@@ -170,4 +160,8 @@ async function uiAsset(ui: ReturnType<typeof uiAssets>, path: string): Promise<R
   } catch {
     return error("UI module unavailable", 503);
   }
+}
+function matchesOrigin(request: Request, origin: string, host: string) {
+  const source = request.headers.get("origin");
+  return request.headers.get("host") === host && (source === null || source === origin);
 }

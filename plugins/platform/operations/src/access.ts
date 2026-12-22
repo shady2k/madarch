@@ -59,24 +59,8 @@ export function watch(host: Host, scope: OperationScope, initial: HostAccess) {
   });
   return { signal: ac.signal, stop };
 }
-export async function awaitWithSignal(v: unknown, sig: AbortSignal): Promise<unknown> {
-  if (
-    v === null ||
-    (typeof v !== "object" && typeof v !== "function") ||
-    typeof (v as PromiseLike<unknown>).then !== "function"
-  )
-    return v;
-  const pending = Promise.resolve(v);
-  void pending.catch(() => {});
-  if (sig.aborted) throw new Error(ERR_ABORTED);
-  const { promise: ab, reject } = Promise.withResolvers<never>();
-  const onAbort = () => {
-    reject(new Error(ERR_ABORTED));
-  };
-  sig.addEventListener("abort", onAbort, { once: true });
-  try {
-    return await Promise.race([pending, ab]);
-  } finally {
-    sig.removeEventListener("abort", onAbort);
-  }
-}
+export const watchScope = (watcher: { signal: AbortSignal }, scope?: { onRevoked: () => void }) => {
+  if (!scope) return;
+  if (watcher.signal.aborted) scope.onRevoked();
+  else watcher.signal.addEventListener("abort", scope.onRevoked, { once: true });
+};
