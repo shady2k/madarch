@@ -1,22 +1,14 @@
 import { useEffect, useState, type ReactElement } from "react";
-import {
-  createRequestId,
-  invokeFormWrite,
-  type UiAlertProps,
-  type UiButtonProps,
-  type UiFormProps,
-  type UiSheetProps,
-} from "@madarch/contract-ui";
+import { createRequestId, invokeFormWrite, type UiAlertProps, type UiButtonProps } from "@madarch/contract-ui";
+import type { UiFormProps, UiSheetProps } from "@madarch/contract-ui";
 import { CreateFields, type DraftState } from "./create-fields.tsx";
 import { t, tKey } from "./messages.ts";
 import type { GlossaryEnv, GlossarySchema } from "./model.ts";
-
 function initialDraft(schema: GlossarySchema | null): DraftState {
   const out: DraftState = {};
   for (const [name] of schema?.fields ?? []) out[name] = schema?.rules[name]?.values?.[0] ?? "";
   return out;
 }
-
 const fieldValue = (raw: string, rule: GlossarySchema["rules"][string] | undefined) => {
   if (rule?.type === "text-list") {
     const list = raw
@@ -35,13 +27,12 @@ function buildPayload(draft: DraftState, schema: GlossarySchema | null) {
   }
   return payload;
 }
-
-const missingRequired = (draft: DraftState, schema: GlossarySchema | null) =>
-  (schema?.fields ?? []).some(([n]) => {
-    const r = schema?.rules[n];
-    return !r?.nullable && !r?.values?.length && !(draft[n] ?? "").trim();
-  });
-
+const missingRequired = (draft: DraftState, schema: GlossarySchema) =>
+  schema.fields.some(
+    ([n]) => !schema.rules[n]?.nullable && !schema.rules[n]?.values?.length && !(draft[n] ?? "").trim(),
+  );
+const draftError = (draft: DraftState, schema: GlossarySchema | null) =>
+  !schema?.fields.length ? t("schema-unavailable") : missingRequired(draft, schema) ? t("create-required") : "";
 function useCreateSubmit(env: GlossaryEnv, onCreated: () => void, onClose: () => void) {
   const { context, bindings, schema } = env;
   const [draft, setDraft] = useState<DraftState>(() => initialDraft(schema));
@@ -56,8 +47,9 @@ function useCreateSubmit(env: GlossaryEnv, onCreated: () => void, onClose: () =>
       setError(t("create-failed"));
       return;
     }
-    if (missingRequired(draft, schema)) {
-      setError(t("create-required"));
+    const invalid = draftError(draft, schema);
+    if (invalid) {
+      setError(invalid);
       return;
     }
     setSaving(true);
@@ -72,7 +64,6 @@ function useCreateSubmit(env: GlossaryEnv, onCreated: () => void, onClose: () =>
   };
   return { draft, setDraft, error, saving, submit };
 }
-
 function CreateForm(p: {
   readonly env: GlossaryEnv;
   readonly state: ReturnType<typeof useCreateSubmit>;
@@ -97,7 +88,7 @@ function CreateForm(p: {
         }}
       />
       <div className="flex items-center gap-2 pt-2">
-        <Button type="submit" size="sm" disabled={p.state.saving}>
+        <Button type="submit" size="sm" disabled={p.state.saving || !p.env.schema?.fields.length}>
           {t("create-submit")}
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={p.onClose}>
@@ -107,7 +98,6 @@ function CreateForm(p: {
     </Form>
   );
 }
-
 export function CreateTermDrawer(p: {
   readonly env: GlossaryEnv;
   readonly open: boolean;

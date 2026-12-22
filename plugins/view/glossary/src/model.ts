@@ -47,23 +47,24 @@ export const glossaryDescriptor = (ctx: UiComponentContext, b?: GlossaryBindings
   b?.operations?.list ? ctx.operations.find(({ name }) => name === b.operations?.list) : undefined;
 
 const sf = (row: Rec, f?: string) => fText(row, f) ?? "";
-const tf = (row: Rec, s: GlossarySchema | null, k: string) => fText(row, s?.titleField) ?? optText(row.title) ?? k;
-export function parseTerm(row: Rec, s: GlossarySchema | null): GlossaryTerm | undefined {
+const tf = (row: Rec, s: GlossarySchema, k: string) => fText(row, s.titleField) ?? optText(row.title) ?? k;
+export function parseTerm(row: Rec, s: GlossarySchema): GlossaryTerm | undefined {
   if (typeof row.id !== "string") return undefined;
-  const key = fText(row, s?.keyField) ?? row.id;
+  const key = fText(row, s.keyField) ?? row.id;
   return {
     id: row.id,
     key,
     title: tf(row, s, key),
-    summary: sf(row, s?.summaryField),
-    facet: sf(row, s?.facetField),
+    summary: sf(row, s.summaryField),
+    facet: sf(row, s.facetField),
     raw: row,
   };
 }
 const mkPage = (rows: readonly Rec[], total?: number): GlossaryPage => ({ rows, total: total ?? rows.length });
 async function readPage(ctx: UiComponentContext, op: string, offset: number) {
-  const rec = record(await ctx.invoke(op, { limit: 500, offset }, ctx.signal).catch(() => null));
-  const items: unknown = rec?.items ?? rec;
+  const res = await ctx.invoke(op, { limit: 500, offset }, ctx.signal).catch(() => null);
+  const rec = record(res);
+  const items: unknown = rec?.items ?? res;
   if (!Array.isArray(items)) return null;
   const rows = items.map(record).filter((r): r is Rec => Boolean(r));
   return { count: items.length, rows, total: typeof rec?.total === "number" ? rec.total : undefined };
@@ -132,7 +133,8 @@ export async function loadGlossarySchema(
   const { col, op } = schemaTarget(ctx, b);
   if (!hasOp(ctx, op)) return null;
   const raw = await ctx.invoke(op, {}, ctx.signal).then(record, () => undefined);
-  return raw ? buildSchema(raw, col) : null;
+  const schema = raw ? buildSchema(raw, col) : null;
+  return schema?.fields.length ? schema : null;
 }
 const targetOf = (r: Rec, d: "out" | "in") => optText(d === "out" ? r.toId : r.fromId) ?? optText(r.targetId);
 const toRel = (item: unknown, i: number, dir: "out" | "in"): GlossaryRelation | undefined => {

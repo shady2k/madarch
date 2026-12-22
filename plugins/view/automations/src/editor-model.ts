@@ -32,10 +32,12 @@ const bodyOf = (f: ReturnType<typeof initial>, b: Bindings) => ({
   trigger: triggerOf(f, b.triggerFields),
   ...(f.input.trim() ? { input: JSON.parse(f.input) as unknown } : {}),
 });
-function writeRequest(remove: boolean, id: string, rev: string, f: ReturnType<typeof initial>, b: Bindings) {
+function writeOp(remove: boolean, id: string, b: Bindings) {
   const ops = b.operations?.rule;
-  if (remove) return { op: ops?.delete, args: { id, revision: rev } };
-  return { op: id ? ops?.update : ops?.create, args: { ...(id ? { id, revision: rev } : {}), ...bodyOf(f, b) } };
+  return remove ? ops?.delete : id ? ops?.update : ops?.create;
+}
+function writeArgs(remove: boolean, id: string, rev: string, f: ReturnType<typeof initial>, b: Bindings) {
+  return remove ? { id, revision: rev } : { ...(id ? { id, revision: rev } : {}), ...bodyOf(f, b) };
 }
 export function useEditor({ context, bindings, rule, saved }: Props) {
   const [fields, set] = useState(() => initial(rule, bindings));
@@ -44,7 +46,7 @@ export function useEditor({ context, bindings, rule, saved }: Props) {
   const [confirm, setConfirm] = useState(false);
   const [id, revision] = [fText(rule, bindings.ruleFields?.id), fText(rule, bindings.ruleFields?.revision)];
   async function write(remove: boolean) {
-    const { op, args } = writeRequest(remove, id, revision, fields, bindings);
+    const op = writeOp(remove, id, bindings);
     if (pending) return;
     if (!available(context, op)) {
       setFailed(true);
@@ -53,7 +55,7 @@ export function useEditor({ context, bindings, rule, saved }: Props) {
     setPending(true);
     setFailed(false);
     try {
-      await context.invoke(op, args, context.signal);
+      await context.invoke(op, writeArgs(remove, id, revision, fields, bindings), context.signal);
       if (!context.signal.aborted) saved();
     } catch {
       if (!context.signal.aborted) setFailed(true);

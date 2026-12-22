@@ -42,6 +42,8 @@
   "records": "Records",
   "relations": "Relations",
   "reset-filter": "Reset filters",
+  "retry": "Retry",
+  "schema-unavailable": "Could not load glossary field metadata. Try again.",
   "search-placeholder": "Find record",
   "title": "Glossary",
   "type-about": "Terms and their meanings in this workspace.",
