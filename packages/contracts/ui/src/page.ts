@@ -1,3 +1,5 @@
+import type { UiProfileNodeProps } from "./profile-bindings.ts";
+
 export interface UiCollectionBinding {
   readonly navigation?: {
     readonly pageId?: string;
@@ -14,7 +16,7 @@ export interface UiDataBinding {
 export interface UiComponentNode {
   readonly componentId: string;
   readonly instanceId: string;
-  readonly props?: Readonly<Record<string, unknown>>;
+  readonly props?: Readonly<Record<string, unknown>> & UiProfileNodeProps;
   readonly binding?: UiDataBinding;
   readonly children?: readonly UiComponentNode[];
 }

@@ -1,0 +1,47 @@
+function identity<const Key extends string>(...keys: Key[]): Readonly<Record<Key, Key>> {
+  return Object.fromEntries(keys.map((key) => [key, key])) as Record<Key, Key>;
+}
+
+function operations<const Prefix extends string, const Key extends string>(prefix: Prefix, ...keys: Key[]) {
+  return Object.fromEntries(keys.map((key) => [key, `${prefix}.${key}`])) as Readonly<{
+    [Name in Key]: `${Prefix}.${Name}`;
+  }>;
+}
+
+export const glossary = {
+  pageId: "glossary",
+  createHintKey: "create-hint",
+  operations: operations("glossary-term", "list", "schema", "get", "create"),
+} as const;
+
+export const automations = {
+  operations: {
+    rule: operations("automation.rule", "list", "create", "update", "delete"),
+    run: operations("automation.run", "list", "start", "cancel"),
+  },
+  ruleFields: { id: "ruleId", ...identity("revision", "name", "enabled", "trigger", "operation", "input") },
+  triggerFields: identity("topic", "cron", "timeZone"),
+  runFields: { id: "runId", ...identity("ruleId", "name", "startedAt", "status") },
+  labels: { timeZone: "time-zone", ...identity("name", "topic", "cron", "operation", "input", "enabled", "paused") },
+  runStatus: {
+    labelKeys: {
+      ...identity("queued", "running", "partial", "completed", "failed"),
+      ...identity("cancelled", "skipped", "denied", "revoked", "unknown"),
+    },
+    cancellable: ["queued", "running"],
+    attention: ["failed", "denied", "revoked"],
+  },
+} as const;
+
+export const evidencePanel = {
+  operations: { ...operations("statement", "page", "dependents", "get"), excerpt: "source.excerpt" },
+  relation: { id: "grounded-in", direction: "forward" },
+  fields: {
+    ...identity("page", "name", "section", "text", "staleReason"),
+    ...identity("acceptance", "freshness", "availability", "support"),
+    ...identity("language", "version", "author"),
+  },
+  localeOperation: "statement.list",
+  section: "overview",
+  markers: identity("proposed", "stale", "missing", "unknown"),
+} as const;

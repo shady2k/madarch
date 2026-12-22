@@ -40,6 +40,7 @@ function ProjectMap({ context, data }: Props) {
   const ev = {
     page: "home",
     Link,
+    bindings: context.props?.evidencePanel,
     sections: { architecture: t("architecture"), kernel: t("architecture"), storage: t("storage") },
   };
   const group = (c: CardData | undefined) => mapGroup(context, c);
