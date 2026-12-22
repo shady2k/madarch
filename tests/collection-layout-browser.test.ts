@@ -34,18 +34,20 @@ async function seedTasks(server: Awaited<ReturnType<typeof startMemoryWebServer>
   }
 }
 
+interface CollectionLayout {
+  compact: boolean;
+  hasTabs: boolean;
+  hasFacetChips: boolean;
+  hasOverflow: boolean;
+  headings: string[];
+  columnHeights: number[];
+  cardHeights: number[];
+  firstRecordVisible: boolean;
+  wordsWrap: boolean;
+}
+
 async function checkLayout(page: CdpPage, desktop: boolean): Promise<void> {
-  const layout = await page.evalJs<{
-    compact: boolean;
-    hasTabs: boolean;
-    hasFacetChips: boolean;
-    hasOverflow: boolean;
-    headings: string[];
-    columnHeights: number[];
-    cardHeights: number[];
-    firstRecordVisible: boolean;
-    wordsWrap: boolean;
-  }>(`(() => {
+  const layout = await page.evalJs<CollectionLayout>(`(() => {
     const view = document.querySelector(".ui-collection-view");
     const board = view.querySelector("[data-testid='collection-board']");
     const record = board?.querySelector(".ui-card button") ?? view.querySelector("[data-testid='mobile-record-row']");
