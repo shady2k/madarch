@@ -6,6 +6,8 @@
   "field-status": "Status",
   "field-type": "Type",
   "menu": "Requirements",
+  "rel-implements:forward": "Implements",
+  "rel-implements:inverse": "Implemented by",
   "rel-satisfies:forward": "Satisfies",
   "rel-satisfies:inverse": "Incoming: Satisfies",
   "rel-verifies:forward": "Verifies",
