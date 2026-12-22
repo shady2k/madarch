@@ -53,7 +53,7 @@ const PLUGINS = [
   `plugin-operation-receipts-boundary|plugins/storage/operation-receipts|${API}|${C("(storage|operation-receipt)")}`,
   `plugin-ai-platform-boundary|plugins/platform/ai|${API}|${AI}|${P("ai-run-support")}`,
   `plugin-ai-driver-boundary|plugins/ai/acp|${API}|${AI}|${P("ai-run-support")}|${NM}(@agentclientprotocol/sdk|@modelcontextprotocol/server|zod)($|/)|(?:node:)?(child_process|stream)$`,
-  `plugin-graph-boundary|plugins/data/graph|${API}|${GR}`,
+  `plugin-graph-boundary|plugins/data/graph|${API}|${GR}|${NM}fractional-indexing/src/index\\.js$`,
   `plugin-graph-operations-boundary|plugins/data/graph-operations|${API}|${C("(graph|operations|i18n)")}|${P("graph-query")}|${NM}zod($|/)`,
   `plugin-translation-boundary|plugins/platform/translation|${API}|${AI}`,
   `plugin-operations-boundary|plugins/platform/operations|${API}|${OP}|${C("operation-receipt")}|${P("operation-spec")}|${P("operation-scope")}`,
