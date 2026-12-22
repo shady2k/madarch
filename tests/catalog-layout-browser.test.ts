@@ -53,6 +53,67 @@ async function assertFocusReturned(page: CdpPage, label: string): Promise<void> 
   assert.equal(focused, true, `expected focus to return to About type button after ${label}`);
 }
 
+const DESKTOP_LAYOUT_JS = `(() => {
+  const toggle = document.querySelector("main#workspace [data-testid='catalog-area-toggle']");
+  const search = document.querySelector("main#workspace input[type='search']");
+  const menu = document.querySelector("main#workspace [data-testid='catalog-area-menu']");
+  const areaBtn = document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button");
+  if (!toggle || !search || !menu || !areaBtn) throw new Error("catalog toolbar or area row missing");
+  const tr = toggle.getBoundingClientRect();
+  const sr = search.getBoundingClientRect();
+  const br = areaBtn.getBoundingClientRect();
+  const kids = [...areaBtn.children].map((el) => el.getBoundingClientRect());
+  const ys = kids.map((r) => r.top + r.height / 2);
+  return {
+    toggleW: tr.width,
+    sameBarRow: Math.abs(tr.top + tr.height / 2 - (sr.top + sr.height / 2)) <= 4,
+    menuDisplay: getComputedStyle(menu).display,
+    alignedLeft: Math.abs(areaBtn.parentElement.getBoundingClientRect().left - sr.left) <= 2,
+    btnH: Math.round(br.height),
+    sameAreaRow: kids.length === 4 && Math.max(...ys) - Math.min(...ys) <= 4,
+    ordered: kids.length === 4 && kids[0].left < kids[1].left && kids[1].left < kids[3].left && kids[3].left < kids[2].left,
+  };
+})()`;
+
+async function assertToolbarAndSingleLine(page: CdpPage, label: string): Promise<void> {
+  const layout = await page.evalJs<{
+    toggleW: number;
+    sameBarRow: boolean;
+    menuDisplay: string;
+    alignedLeft: boolean;
+    btnH: number;
+    sameAreaRow: boolean;
+    ordered: boolean;
+  }>(DESKTOP_LAYOUT_JS);
+  assert.ok(layout.toggleW > 0 && layout.sameBarRow, `${label}: area toggle must be visible next to search`);
+  assert.equal(layout.menuDisplay, "none", `${label}: area menu must start collapsed`);
+  assert.equal(layout.alignedLeft, true, `${label}: catalog list must not be pushed right by a left column`);
+  assert.ok(layout.sameAreaRow && layout.ordered, `${label}: collapsed area must render in one ordered row`);
+  assert.ok(layout.btnH <= 60, `${label}: collapsed area height too tall: ${String(layout.btnH)}`);
+}
+
+async function verifyFilterPersistence(page: CdpPage, url: string): Promise<void> {
+  await clickCenter(page, `document.querySelector("main#workspace [data-testid='catalog-area-toggle']")`);
+  await page.waitFor(
+    `getComputedStyle(document.querySelector("[data-testid='catalog-area-menu']")).display === "grid"`,
+  );
+  await clickCenter(
+    page,
+    `[...document.querySelectorAll("[data-testid='catalog-area-menu'] button")].find((b) => b.textContent.startsWith("Tasks"))`,
+  );
+  await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-task']"))`);
+  const areaHash = await page.evalJs<string>(`location.hash`);
+  assert.ok(areaHash.includes("area=tasks"), `expected area hash, got "${areaHash}"`);
+  await page.navigate("about:blank");
+  await page.navigate(`${url}/#catalog`);
+  await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-task']"))`);
+  assert.equal(
+    await page.evalJs<string>(`getComputedStyle(document.querySelector("[data-testid='catalog-area-menu']")).display`),
+    "none",
+  );
+  await page.evalJs(`sessionStorage.clear();`);
+}
+
 async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   await page.setViewport(1440, 900);
   await page.navigate(`${url}/#catalog`);
@@ -64,6 +125,10 @@ async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
     `Math.round(document.querySelector("header.shell-toolbar").getBoundingClientRect().height)`,
   );
   assert.equal(headerH, 56);
+  await assertToolbarAndSingleLine(page, "1440px");
+  await page.setViewport(1284, 800);
+  await assertToolbarAndSingleLine(page, "1284px");
+  await page.setViewport(1440, 900);
   const areaText = await page.evalJs<string>(
     `document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button")?.textContent || ""`,
   );
@@ -84,6 +149,16 @@ async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   );
   await page.waitFor(`!document.querySelector("[role='dialog']")`);
   await assertFocusReturned(page, "desktop Escape");
+  await verifyFilterPersistence(page, url);
+}
+
+async function assertMobileToggle(page: CdpPage): Promise<void> {
+  const m = await page.evalJs<{ w: number; d: string }>(`({
+    w: Math.round(document.querySelector("[data-testid='catalog-area-toggle']")?.getBoundingClientRect().width || 0),
+    d: getComputedStyle(document.querySelector("[data-testid='catalog-area-menu']")).display,
+  })`);
+  assert.ok(m.w > 0 && m.w < 260, `unexpected mobile toggle width: ${String(m.w)}`);
+  assert.equal(m.d, "none", "mobile area menu must start collapsed");
 }
 
 async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
@@ -103,6 +178,7 @@ async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
     `document.documentElement.scrollWidth > document.documentElement.clientWidth`,
   );
   assert.equal(overflow, false, "mobile #catalog must not overflow horizontally");
+  await assertMobileToggle(page);
   const ver = await page.evalJs<string>(
     `document.querySelector("[data-testid='nav-brand-version-mobile']")?.textContent || ""`,
   );

@@ -137,7 +137,8 @@ void test("theme compiler emits single-column catalog grids without permanent de
   );
   const css = await (await provider()).text();
   assert.doesNotMatch(css, /grid-template-columns:\s*minmax\(0,\s*1\.55fr\)\s+minmax\(340px,\s*1fr\)/);
-  assert.match(css, /grid-template-columns:\s*175px\s+minmax\(0,\s*1fr\)/);
+  assert.doesNotMatch(css, /grid-template-columns:\s*175px\s+minmax\(0,\s*1fr\)/);
+  assert.match(css, /grid-template-columns:\s*16px\s+auto\s+minmax\(0,\s*1fr\)\s+auto/);
   assert.match(css, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/);
   assert.match(css, /\.text-action-ink\s*\{\s*color:\s*var\(--action-ink\)/);
   assert.match(css, /\.bg-action-bg\s*\{\s*background-color:\s*var\(--action-bg\)/);
@@ -190,26 +191,35 @@ void test("catalog shows separate counts, direct link, About type sheet, and loc
     ["Идентификатор", "Не путать с", "Определяет"],
   );
 });
+async function pickAreaAndSearch(host: Element): Promise<void> {
+  const toggle = host.querySelector<HTMLButtonElement>('[data-testid="catalog-area-toggle"]');
+  const menu = host.querySelector<HTMLUListElement>('[data-testid="catalog-area-menu"]');
+  assert.ok(toggle && menu && !toggle.parentElement?.className.includes("min-[1180px]:hidden"));
+  assert.equal(menu.classList.contains("hidden"), true);
+  await SharedReact.act(() => {
+    toggle.click();
+  });
+  assert.equal(menu.classList.contains("hidden"), false);
+  const areaBtn = [...menu.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((b) =>
+    b.textContent.startsWith("Задачи"),
+  );
+  assert.ok(areaBtn && areaBtn.className.includes("grid-cols-[minmax(0,1fr)_auto]"));
+  await SharedReact.act(() => {
+    areaBtn.click();
+  });
+  assert.equal(menu.classList.contains("hidden"), true);
+  const input = host.querySelector<HTMLInputElement>('input[type="search"]');
+  assert.ok(input);
+  await SharedReact.act(() => {
+    input.value = "статус";
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
 void test("catalog area rows align label left/count right and persist search and filter on return", async () => {
   sessionStorage.clear();
   const first = await mountCatalog("ru", "#catalog");
   try {
-    const areaBtn = [...first.host.querySelectorAll<HTMLButtonElement>("ul button[aria-pressed]")].find((b) =>
-      b.textContent.startsWith("Задачи"),
-    );
-    assert.ok(areaBtn);
-    const tokens = new Set(areaBtn.className.split(/\s+/));
-    assert.ok(tokens.has("grid") && tokens.has("grid-cols-[minmax(0,1fr)_auto]"));
-    assert.equal(tokens.has("inline-flex"), false);
-    await SharedReact.act(() => {
-      areaBtn.click();
-    });
-    const input = first.host.querySelector<HTMLInputElement>('input[type="search"]');
-    assert.ok(input);
-    await SharedReact.act(() => {
-      input.value = "статус";
-      input.dispatchEvent(new window.Event("input", { bubbles: true }));
-    });
+    await pickAreaAndSearch(first.host);
   } finally {
     await first.stop();
   }
