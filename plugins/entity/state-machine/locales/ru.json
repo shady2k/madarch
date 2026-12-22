@@ -1,0 +1,21 @@
+{
+  "description": "Состояния и переходы жизненного цикла объекта",
+  "field-description": "Описание",
+  "field-lifecycle_of": "Жизненный цикл для",
+  "field-name": "Имя",
+  "menu": "Конечные автоматы",
+  "rel-constrains:forward": "Ограничивает",
+  "rel-constrains:inverse": "Ограничивается",
+  "rel-defines:forward": "Определяет",
+  "rel-defines:inverse": "Определяется",
+  "rel-hasPart:forward": "Содержит часть",
+  "rel-hasPart:inverse": "Является частью",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "rel-state-belongs-to-machine:forward": "Конечный автомат",
+  "rel-state-belongs-to-machine:inverse": "Содержит состояние",
+  "rel-transition-machine:forward": "Конечный автомат",
+  "rel-transition-machine:inverse": "Содержит переход",
+  "space": "Сущности",
+  "title": "Конечный автомат"
+}

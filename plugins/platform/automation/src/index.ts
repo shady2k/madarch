@@ -1,0 +1,41 @@
+import { automationRuntime, automationStore, type AutomationRuntime } from "@madarch/contract-automation";
+import { queue } from "@madarch/contract-queue";
+import { scopedOperations } from "@madarch/contract-operations";
+import type { Plugin } from "@madarch/plugin-api";
+import { startWorker, type Execute } from "./worker.ts";
+import { enqueueRun } from "./triggers.ts";
+
+export function createQueuedAutomation(execute?: Execute): Plugin {
+  return {
+    manifest: {
+      id: "automation-runtime",
+      requires: [automationStore.name, queue.name, ...(execute ? [scopedOperations.name] : [])],
+      provides: [automationRuntime.name],
+    },
+    setup(ctx) {
+      const store = ctx.get(automationStore);
+      const queueService = ctx.get(queue);
+      if (!store || !queueService) throw new Error("Automation services unavailable");
+      const broker = { store, queue: queueService };
+      if (execute) {
+        const scoped = ctx.get(scopedOperations);
+        if (!scoped) throw new Error("Scoped operations unavailable");
+        startWorker(ctx, broker, execute, scoped);
+      }
+      const runtime: AutomationRuntime = {
+        async start(rule, signal) {
+          const run = await enqueueRun(broker, rule, signal);
+          if (!run) throw new Error("Automation rule changed");
+          return run;
+        },
+        async cancel(workspaceId, runId, principalId, signal) {
+          const run = await store.getRun(workspaceId, runId, signal);
+          if (run?.principalId !== principalId) return false;
+          if (await store.cancelQueuedRun(workspaceId, runId, new Date().toISOString(), signal)) return true;
+          return store.cancelRunningRun(workspaceId, runId, signal);
+        },
+      };
+      ctx.provide(automationRuntime, runtime);
+    },
+  };
+}

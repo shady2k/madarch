@@ -1,0 +1,11 @@
+{
+  "name": "@madarch/operation-spec",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-operations": "workspace:*"
+  }
+}

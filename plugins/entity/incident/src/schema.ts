@@ -1,0 +1,51 @@
+import { locales, t } from "./messages.ts";
+
+export const schema = {
+  prefix: "incident",
+  catalogId: "sre.incident",
+  kind: "ops.incident",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
+  idPrefix: "inc-",
+  titleField: "name",
+  summaryField: "summary",
+  fields: {
+    name: {
+      type: "text",
+    },
+    started_at: {
+      type: "timestamp",
+      nullable: true,
+    },
+    detected_at: {
+      type: "timestamp",
+      nullable: true,
+    },
+    acknowledged_at: {
+      type: "timestamp",
+      nullable: true,
+    },
+    mitigated_at: {
+      type: "timestamp",
+      nullable: true,
+    },
+    resolved_at: {
+      type: "timestamp",
+      nullable: true,
+    },
+    severity: {
+      type: "text",
+      nullable: true,
+    },
+    summary: {
+      type: "text",
+      nullable: true,
+    },
+  },
+  key: ["name"],
+  relations: {
+    out: ["affects", "hasPart"],
+    in: ["affects"],
+  },
+} as const;
