@@ -14,6 +14,7 @@ const waveOne = [
   "Rule",
   "GlossaryTerm",
   "Person",
+  "Block",
   "Document",
   "Environment",
   "Deployment",

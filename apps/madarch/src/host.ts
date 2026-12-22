@@ -24,6 +24,8 @@ const PLATFORM_PERMISSIONS = [
   "marketplace.write",
   "graph.read",
   "graph.apply",
+  "block.read",
+  "block.write",
   "automation.read",
   "automation.write",
   "fill.read",
