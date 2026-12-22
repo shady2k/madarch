@@ -1,3 +1,4 @@
+import { uiInputStamp } from "./web-input-stamp.ts";
 import { createKernel } from "@madarch/kernel";
 import { localizationEntry } from "@madarch/plugin-i18n";
 import { createOperations } from "@madarch/plugin-operations";
@@ -18,6 +19,7 @@ export function workspaceWeb(host: Pick<Host, "health" | "plugins" | "prebuilt" 
       ...COMPILED_BUILD_SHA,
       ...host,
       localizationEntry,
+      ...(host.prebuilt ? {} : { uiInputStamp }),
       ...(process.env.MADARCH_LOCALE_OVERLAY ? { localeOverlay: process.env.MADARCH_LOCALE_OVERLAY } : {}),
       port: Number(process.env.MADARCH_WEB_PORT ?? 7823),
       hostname: process.env.MADARCH_WEB_HOST ?? "127.0.0.1",
