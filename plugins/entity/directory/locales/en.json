@@ -1,4 +1,6 @@
 {
+  "description": "Repository directory layout",
+  "field-path": "Path",
   "menu": "Directories",
   "space": "Entities",
   "title": "Directory"

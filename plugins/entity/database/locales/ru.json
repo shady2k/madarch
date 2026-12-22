@@ -1,4 +1,9 @@
 {
+  "description": "Хранилища и миграции",
+  "field-dbms": "СУБД",
+  "field-migrations": "Миграции",
+  "field-name": "Имя",
+  "field-path": "Путь",
   "menu": "Базы данных",
   "space": "Сущности",
   "title": "База данных"

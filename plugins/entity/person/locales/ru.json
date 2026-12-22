@@ -1,4 +1,13 @@
 {
+  "description": "Роли и зоны ответственности",
+  "field-contacts": "Контакты",
+  "field-email": "Почта",
+  "field-handle": "Псевдоним",
+  "field-identity": "Идентичность",
+  "field-name": "Имя",
+  "field-responsibility": "Ответственность",
+  "field-role": "Роль",
+  "field-uid": "UID",
   "menu": "Люди",
   "space": "Сущности",
   "title": "Человек"

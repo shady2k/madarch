@@ -1,3 +1,4 @@
+import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import { createAutomationsView, automationsUi } from "@madarch/plugin-automations-view";
 import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidence-panel";
 import { createStatementLink, statementLinkUi } from "@madarch/plugin-ui-statement-link";
@@ -78,10 +79,18 @@ const TRACKER_CONFIG = {
   assignmentKeyField: "assignmentKey",
 } as const;
 
+const { views } = PRODUCT_MANAGEMENT_PRESET;
 const UI_ENTRIES = [
   [sidebarUi, createSidebar],
-  [homeUi, createHome],
-  [catalogUi, createCatalog],
+  [homeUi, () => createHome().withNodeProps(homeUi.name, views.home)],
+  [
+    catalogUi,
+    () =>
+      createCatalog().withNodeProps(catalogUi.name, {
+        collections: views.collections,
+        glossaryOperation: views.glossaryOperation,
+      }),
+  ],
   [glossaryUi, createGlossary],
   [settingsUi, createSettings],
   [trackerUi, () => createTracker(TRACKER_CONFIG)],
@@ -117,7 +126,7 @@ const UI_ENTRIES = [
   [onboardingUi, createOnboarding],
   [markdownUi, createMarkdown],
   [mermaidUi, createMermaidUi],
-  [sourcesUi, createSources],
+  [sourcesUi, () => createSources().withNodeProps(sourcesUi.name, views.sources)],
   [logsUi, createLogs],
   [automationsUi, createAutomationsView],
   [diagramFrameUi, createDiagramFrame],

@@ -1,4 +1,9 @@
 {
+  "description": "Database table structure and constraints",
+  "field-constraint": "Constraint",
+  "field-name": "Name",
+  "field-schema": "Schema",
+  "field-unsupported": "Unsupported",
   "menu": "Tables",
   "space": "Entities",
   "title": "Table"

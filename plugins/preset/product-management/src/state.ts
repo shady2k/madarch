@@ -12,7 +12,6 @@ import {
   type TemplateSettings,
   type TemplateStateNode,
 } from "./schema.ts";
-
 export { emptySchema };
 
 export interface TemplateRuntime {
@@ -105,6 +104,7 @@ export function stateOp(rt: TemplateRuntime): OperationSpec {
           id: PRODUCT_MANAGEMENT_PRESET.id,
           title: PRODUCT_MANAGEMENT_PRESET.title,
           description: PRODUCT_MANAGEMENT_PRESET.description,
+          views: PRODUCT_MANAGEMENT_PRESET.views,
           defaultSettings: PRODUCT_MANAGEMENT_PRESET.defaultSettings,
           presentation,
         }),

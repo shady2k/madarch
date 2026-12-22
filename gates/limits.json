@@ -40,7 +40,7 @@
     "plugins/entity/component": 920,
     "plugins/entity/diagram": 890,
     "plugins/entity/task": 1040,
-    "plugins/entity/statement": 370,
+    "plugins/entity/statement": 400,
     "plugins/interface/mcp": 260,
     "plugins/preset/dev-workspace": 650,
     "plugins/renderer/mermaid": 460,

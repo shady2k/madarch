@@ -72,8 +72,26 @@ export type {
   UiSpaceSwitcherProps,
 } from "./components.ts";
 
-export function uiPlugin(token: UiToken, module: UiModule | readonly UiModule[]): Plugin {
+export function uiPlugin(
+  token: UiToken,
+  module: UiModule | readonly UiModule[],
+): Plugin & {
+  withNodeProps(componentId: string, props: Readonly<Record<string, unknown>>): Plugin;
+} {
   return {
+    withNodeProps(componentId, props) {
+      const modules: readonly UiModule[] = Array.isArray(module) ? module : [module];
+      return uiPlugin(
+        token,
+        modules.map((item) => {
+          if (item.slot !== "page") return item;
+          const nodes = item.page.nodes.map((node) =>
+            node.componentId === componentId ? { ...node, props: { ...node.props, ...props } } : node,
+          );
+          return { ...item, page: { ...item.page, nodes } };
+        }),
+      );
+    },
     manifest: { id: token.name, requires: [], provides: [token] },
     setup(context) {
       context.provide(token, module);

@@ -73,6 +73,7 @@ export default function ShellPlugin({ context, props }: UiReactComponentProps<Ui
     >
       <ShellHeader
         {...shared}
+        buildSha={buildSha}
         spaces={state.spaces}
         onSpaceChange={state.setSelectedSpace}
         onToggleCollapse={state.onToggleCollapse}

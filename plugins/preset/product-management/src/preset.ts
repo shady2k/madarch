@@ -1,3 +1,4 @@
+import { views } from "./views.ts";
 import { t } from "./messages.ts";
 import type { OperationProvider } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
@@ -112,6 +113,7 @@ const TITLE = t("title");
 const DESCRIPTION = t("description");
 
 export const PRODUCT_MANAGEMENT_PRESET = Object.freeze({
+  views,
   id: "product-management",
   title: TITLE,
   description: DESCRIPTION,
