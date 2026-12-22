@@ -1,15 +1,31 @@
 import ts from "typescript";
-import { literalStrings, propertyName, resolveSymbol } from "./fill-values.ts";
+import { literalStrings, propertyName, resolveSymbol, valueParts } from "./fill-values.ts";
 import type { Context } from "./ui-ownership-assets.ts";
-import { expressionTree } from "./ui-ownership-data.ts";
 
 const contract = /\/packages\/contracts\/ui\/src\//;
 const contractLiteralProperty = /^(?:slot|kind)$/;
 
 export function isUiContractLiteral(checker: ts.TypeChecker, expression: ts.Expression, value: string): boolean {
-  return [...expressionTree(checker, expression)].some((source) =>
-    directContractLiterals(checker, source).includes(value),
-  );
+  return allContractLiteral(checker, expression, value, new Set());
+}
+
+function allContractLiteral(
+  checker: ts.TypeChecker,
+  node: ts.Expression,
+  value: string,
+  seen: ReadonlySet<ts.Expression>,
+): boolean {
+  if (seen.has(node)) return false;
+  if (directContractLiterals(checker, node).includes(value)) return true;
+  if (ts.isIdentifier(node) && isMutableVariable(checker, node)) return false;
+  const parts = valueParts(checker, node);
+  const next = new Set(seen).add(node);
+  return parts.length > 0 && parts.every((part) => allContractLiteral(checker, part, value, next));
+}
+
+function isMutableVariable(checker: ts.TypeChecker, node: ts.Identifier): boolean {
+  const decl = resolveSymbol(checker, node)?.valueDeclaration;
+  return Boolean(decl && ts.isVariableDeclaration(decl) && (decl.parent.flags & ts.NodeFlags.Const) === 0);
 }
 
 export function contractIncludesValues(ctx: Context, node: ts.ArrayLiteralExpression): readonly string[] {
@@ -48,9 +64,8 @@ function tupleKeyType(node: ts.ArrayLiteralExpression): ts.TypeNode | undefined 
 function directContractLiterals(checker: ts.TypeChecker, node: ts.Expression): readonly string[] {
   const property = contractProperty(checker, node);
   if (!property?.declarations?.length) return [];
-  return property.declarations
-    .filter((decl) => contractPropertyDecl(checker, decl, property.name))
-    .flatMap((decl) => literalStrings(checker.getTypeAtLocation(decl)));
+  if (!property.declarations.every((decl) => contractPropertyDecl(checker, decl, property.name))) return [];
+  return property.declarations.flatMap((decl) => literalStrings(checker.getTypeAtLocation(decl)));
 }
 
 function contractProperty(checker: ts.TypeChecker, node: ts.Expression): ts.Symbol | undefined {

@@ -107,6 +107,18 @@ export const enumerationNegatives = [
     "milestone",
   ],
   [
+    "view/a/block-extension-mixed-branch.ts",
+    'import type { UiModule } from "@madarch/contract-ui"; declare const flag: boolean; declare const localKind: string; declare const entry: Extract<UiModule, { slot: "object-extension" }>; const kind = flag ? entry.extension.kind : localKind; kind === "block";',
+    "entity",
+    "block",
+  ],
+  [
+    "view/a/block-extension-mutable-kind.ts",
+    'import type { UiModule } from "@madarch/contract-ui"; declare const localKind: string; declare const entry: Extract<UiModule, { slot: "object-extension" }>; let kind: string = entry.extension.kind; kind = localKind; kind === "block";',
+    "entity",
+    "block",
+  ],
+  [
     "interface/web/slot-update-nonmember.ts",
     'import type { UiModule } from "@madarch/contract-ui"; function validKind(e: Record<string, unknown>) { return ["tab", "action", "milestone"].includes(String(e.kind)); } function validDecl(v: unknown) { return validKind(Object(v) as Record<string, unknown>); } export function valid(item: UiModule) { return item.slot === "object-extension" && validDecl(item.extension); }',
     "entity",

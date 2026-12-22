@@ -356,8 +356,11 @@
     "plugins/entity/block": {
       "name": "@madarch/plugin-block",
       "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "plugins/entity/bounded-context": {
