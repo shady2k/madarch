@@ -23,9 +23,9 @@ const DAGS =
     .split(",")
     .map((r) => r.split(":"));
 const CONTRACTS = [
-  ..."storage,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace"
+  ..."event-log,storage,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace"
     .split(",")
-    .map((n) => [n]),
+    .map((n) => (n === "storage" ? [n, C("event-log")] : [n])),
   ["ui", OP],
   ["fill", C("source")],
   ["i18n", UI],
@@ -46,11 +46,11 @@ const APP_OK = [
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
 const PLUGINS = [
-  `plugin-postgres-boundary|plugins/storage/postgres|${API}|${C("storage")}|${NM}pg($|/)`,
+  `plugin-postgres-boundary|plugins/storage/postgres|${API}|${C("(storage|event-log)")}|${NM}pg($|/)`,
   `plugin-graph-storage-boundary|plugins/storage/graph|${API}|${C("(storage|graph|queue)")}`,
   `plugin-graph-memory-boundary|plugins/storage/graph-memory|${API}|${GR}`,
   `plugin-ai-storage-boundary|plugins/storage/ai|${API}|${C("(storage|ai)")}`,
-  `plugin-operation-receipts-boundary|plugins/storage/operation-receipts|${API}|${C("(storage|operation-receipt)")}`,
+  `plugin-operation-receipts-boundary|plugins/storage/operation-receipts|${API}|${C("(event-log|operation-receipt)")}`,
   `plugin-ai-platform-boundary|plugins/platform/ai|${API}|${AI}|${P("ai-run-support")}`,
   `plugin-ai-driver-boundary|plugins/ai/acp|${API}|${AI}|${P("ai-run-support")}|${NM}(@agentclientprotocol/sdk|@modelcontextprotocol/server|zod)($|/)|(?:node:)?(child_process|stream)$`,
   `plugin-graph-boundary|plugins/data/graph|${API}|${GR}|${NM}fractional-indexing/src/index\\.js$`,
@@ -68,7 +68,7 @@ const PLUGINS = [
   `source-excerpt-boundary|plugins/platform/source-excerpt|${API}|${C("(operations|source)")}`,
   `plugin-fill-boundary|plugins/platform/fill|${API}|${C("(fill|operations|ai|source)")}|${P("fill-plan")}`,
   `plugin-workspace-boundary|plugins/platform/workspace|${API}|${OP}|${C("marketplace")}|(?:node:)?(fs|path)$`,
-  `plugin-marketplace-boundary|plugins/platform/marketplace|${API}|${OP}|${C("marketplace")}|(?:node:)?(fs|path|url)$`,
+  `plugin-marketplace-boundary|plugins/platform/marketplace|${API}|${OP}|${C("(marketplace|network)")}|(?:node:)?(fs|path|url)$`,
   `plugin-cli-boundary|plugins/interface/cli|${API}|${OP}|${NM}commander($|/)`,
   `plugin-mcp-boundary|plugins/interface/mcp|${OP}|${NM}@modelcontextprotocol/server($|/)`,
   `web-boundary|plugins/interface/web|${API}|${C("(operations|ui|i18n|localization)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,

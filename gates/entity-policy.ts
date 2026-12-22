@@ -18,7 +18,7 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
     return [`plugins/entity/${prefix}`, `@madarch/plugin-${prefix}`, symbols, dependencies] as const;
   });
   const withKind = new Set(
-    "Repository Directory File Module Symbol Person Block Document GlossaryTerm Database Table".split(" "),
+    "Repository Directory File Module Symbol Person Document GlossaryTerm Database Table".split(" "),
   );
   const declared = entityNames.map((name) => {
     const prefix = entityDir(name);
