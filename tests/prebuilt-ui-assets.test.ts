@@ -125,3 +125,43 @@ void test("prebuilt UI assets preserve slot identity, decode spaces, collect asy
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+void test("prebuilt entry matching accepts compiled /$bunfs/ paths with matching basename and rejects mismatches", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-bunfs-"));
+  try {
+    const files = writeFixtures(dir);
+    const slot: UiSlotValue = {
+      owner: "ui.comp.a",
+      value: { slot: "component", version: "1.0.0", componentId: "ui.comp.a", entry: files.first },
+    };
+    const prebuilt = await buildPrebuiltUiAssets([slot], { shellEntry: files.shell });
+    const makeUi = (entry: string) => {
+      const nextSlot: UiSlotValue = {
+        owner: "ui.comp.a",
+        value: { slot: "component", version: "1.0.0", componentId: "ui.comp.a", entry },
+      };
+      return uiAssets(() => [nextSlot], [], prebuilt, 0);
+    };
+    const sameBase = makeUi("/$bunfs/root/" + path.basename(files.first));
+    const [okItem] = sameBase.list();
+    assert.ok(okItem);
+    assert.equal(await sameBase.hasAsset(okItem.url), true);
+    assert.match((await (await sameBase.asset(okItem.url))?.text()) ?? "", /FIRST_RENDERER/);
+    const badBase = makeUi("/$bunfs/root/other.ts");
+    const [badBaseItem] = badBase.list();
+    assert.ok(badBaseItem);
+    assert.equal(await badBase.hasAsset(badBaseItem.url), false);
+    const otherDisk = path.join(dir, "sub", path.basename(files.first));
+    fs.mkdirSync(path.dirname(otherDisk), { recursive: true });
+    fs.writeFileSync(otherDisk, 'export default () => "DISK_OVERRIDE";\n');
+    const disk = makeUi(otherDisk);
+    const [diskItem] = disk.list();
+    assert.ok(diskItem);
+    assert.match((await (await disk.asset(diskItem.url))?.text()) ?? "", /DISK_OVERRIDE/);
+    sameBase.close();
+    badBase.close();
+    disk.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

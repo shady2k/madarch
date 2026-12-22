@@ -1,9 +1,9 @@
 import type { UiContribution, UiModule } from "@madarch/contract-ui";
-import { bundle, bundleStyleSource, createBundleStore, styleSources, type BundleStore } from "./build-prebuilt.ts";
+import { bundle, createBundleStore, styleSources, type BundleStore } from "./build-prebuilt.ts";
 import * as pre from "./prebuilt-assets.ts";
 import { createThemeCssProvider, readThemeAsset } from "./theme-assets.ts";
 import { createUiEventHub } from "./workspace-loader.ts";
-export { bundle, bundleStyleSource };
+export { bundle };
 export type PrebuiltUiAssets = pre.PrebuiltUiAssets;
 
 type ModuleSource = () => readonly (pre.UiSlotValue | UiModule | readonly UiModule[] | undefined)[];
@@ -71,7 +71,7 @@ function createTracker(read: ModuleSource, store: BundleStore, prebuilt?: Prebui
       const paths = pre
         .flattenSlotEntries(read())
         .map((i) => (i.module.slot !== "theme" && i.module.entry ? pre.nativeEntryPath(i.module.entry) : undefined))
-        .filter((e): e is string => e !== undefined);
+        .filter((e): e is string => e !== undefined && !pre.isBunfsPath(e));
       await Promise.all([...new Set(paths)].map((e) => store.refresh(e)));
     },
     checkFor: (i: EntryItem): pre.PrebuiltCheck => ({ ...(i.hash ? { contentHash: i.hash } : {}), invalidated }),

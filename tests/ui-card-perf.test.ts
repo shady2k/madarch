@@ -146,26 +146,49 @@ async function assertThemeAndCard(page: CdpPage, taskId: string, msId: string, t
   assert.ok(card.overflowPx <= 0, `${theme}: page must not horizontally overflow (got +${String(card.overflowPx)}px)`);
 }
 
-async function assertDetailSheetAt390(page: CdpPage, msId: string) {
-  await page.evalJs('location.hash = "#collection/task.list"');
-  await page.waitFor('document.querySelector(".ui-table tbody tr")');
-  await page.evalJs(`(() => {
-    const row = [...document.querySelectorAll(".ui-table tbody tr")].find((r) => r.textContent?.includes("Fix UX card"));
-    row?.querySelector("td button")?.click();
-  })()`);
-  await page.waitFor(`Boolean(document.querySelector('.sheet-drawer a[href="#collection/milestone.list/${msId}"]'))`);
-  const sheet = await page.evalJs<{ overflowPx: number; sheetOverflowPx: number; wrapped: boolean }>(`(() => {
-    const drawer = document.querySelector(".sheet-drawer");
-    const badges = [...(drawer?.querySelectorAll("[data-testid=sheet-tags] .ui-badge") ?? [])];
+async function readSheetSnapshot(page: CdpPage) {
+  return page.evalJs<{ overflowPx: number; sheetOverflowPx: number; wrapped: boolean; table: boolean }>(`(() => {
+    const d = document.querySelector(".sheet-drawer");
+    const badges = [...(d?.querySelectorAll("[data-testid=sheet-tags] .ui-badge") ?? [])];
     return {
       overflowPx: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      sheetOverflowPx: drawer ? drawer.scrollWidth - drawer.clientWidth : 0,
+      sheetOverflowPx: d ? d.scrollWidth - d.clientWidth : 0,
       wrapped: badges.length === 3 && badges.every((b) => b.getAttribute("data-wrap") === "true"),
+      table: Boolean(document.querySelector(".ui-table")),
     };
   })()`);
+}
+
+async function assertDetailSheet(page: CdpPage, msId: string, layout: "desktop" | "mobile") {
+  const rowSel = layout === "desktop" ? ".ui-table tbody tr" : "[data-testid=mobile-record-row]";
+  const triggerSel = layout === "desktop" ? "td button" : "button";
+  await page.evalJs('location.hash = "#collection/task.list"');
+  await page.waitFor(`document.querySelector(${JSON.stringify(rowSel)})`);
+  const before = await readNetCounts(page);
+  const clicked = await page.evalJs<boolean>(`(() => {
+    const row = [...document.querySelectorAll(${JSON.stringify(rowSel)})].find((r) =>
+      r.textContent?.includes("Fix UX card"),
+    );
+    const trigger = row?.querySelector(${JSON.stringify(triggerSel)});
+    if (!(trigger instanceof HTMLElement)) return false;
+    trigger.click();
+    return true;
+  })()`);
+  assert.equal(clicked, true, `${layout}: expected detail trigger button in "Fix UX card" row`);
+  await page.waitFor(`Boolean(document.querySelector('.sheet-drawer a[href="#collection/milestone.list/${msId}"]'))`);
+  const after = await readNetCounts(page);
+  assert.equal(after.describeCalls, 0, `${layout}: 0 describe calls after opening detail sheet`);
+  assert.equal(after.descriptorCalls, 1, `${layout}: still 1 descriptor batch call after opening detail sheet`);
+  assert.ok(after.getCalls.includes("milestone.get"), `${layout}: sheet relation resolved via milestone.get`);
+  assert.equal(after.listCalls.length, before.listCalls.length, `${layout}: sheet must trigger 0 *.list calls`);
+  const sheet = await readSheetSnapshot(page);
+  assert.equal(sheet.table, layout === "desktop", `${layout}: unexpected desktop table visibility`);
   assert.equal(sheet.wrapped, true, "sheet tag badges must enable wrap mode");
-  assert.ok(sheet.overflowPx <= 0, `390px sheet must not overflow page (+${String(sheet.overflowPx)}px)`);
-  assert.ok(sheet.sheetOverflowPx <= 0, `390px sheet must not overflow drawer (+${String(sheet.sheetOverflowPx)}px)`);
+  assert.ok(sheet.overflowPx <= 0, `${layout} sheet must not overflow page (+${String(sheet.overflowPx)}px)`);
+  assert.ok(
+    sheet.sheetOverflowPx <= 0,
+    `${layout} sheet must not overflow drawer (+${String(sheet.sheetOverflowPx)}px)`,
+  );
 }
 
 async function assertStartupAndList(page: CdpPage, url: string) {
@@ -197,24 +220,14 @@ void test(
       const { msId, taskId } = await seedWorkspace(server);
       await page.setViewport(1440, 900);
       await assertStartupAndList(page, server.url);
-      const beforeSheet = await readNetCounts(page);
-      await assertDetailSheetAt390(page, msId);
-      const afterSheet = await readNetCounts(page);
-      assert.equal(afterSheet.describeCalls, 0, "0 describe calls after opening detail sheet");
-      assert.equal(afterSheet.descriptorCalls, 1, "still exactly 1 descriptor batch call after opening detail sheet");
-      assert.ok(afterSheet.getCalls.includes("milestone.get"), "sheet relation link resolved via milestone.get");
-      assert.equal(
-        afterSheet.listCalls.length - beforeSheet.listCalls.length,
-        0,
-        "sheet relation resolution must trigger 0 *.list calls",
-      );
+      await assertDetailSheet(page, msId, "desktop");
       await assertThemeAndCard(page, taskId, msId, "light");
       const afterCard = await readNetCounts(page);
       assert.equal(afterCard.describeCalls, 0, "0 describe calls after opening card");
       assert.equal(afterCard.descriptorCalls, 1, "still exactly 1 descriptor batch call after opening card");
       await page.setViewport(390, 844);
       await assertThemeAndCard(page, taskId, msId, "dark");
-      await assertDetailSheetAt390(page, msId);
+      await assertDetailSheet(page, msId, "mobile");
     } finally {
       await page.close();
       await server.stop();

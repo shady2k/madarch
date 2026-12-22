@@ -1,7 +1,6 @@
 import type { UiContribution } from "@madarch/contract-ui";
 import { diffSnapshot, type UiUpdateEvent } from "./build-prebuilt.ts";
 import { contributionKey } from "./prebuilt-assets.ts";
-export type { UiUpdateEvent };
 
 type UiEventsSource = {
   readonly readyEvent: () => UiUpdateEvent;
@@ -170,11 +169,12 @@ export function workspaceLoaderScript(
     localization
       ? `await bootLocalization(await fetch("/api/locales").then((r) => r.ok ? r.json() : {}).catch(() => ({})));`
       : "",
-    `const items = ${JSON.stringify(items)}; const rootId = ${JSON.stringify(rootComponentId ?? null)};`,
+    `const items = ${JSON.stringify(items)};`,
+    `const rootId = ${JSON.stringify(rootComponentId ?? null)};`,
     `const lazyLoader = (url) => { let attempt = 0; return () => { const suffix = attempt === 0 ? "" : (url.includes("?") ? "&" : "?") + "retry=" + String(attempt); attempt += 1; return import(url + suffix).then((mod) => mod.default); }; };`,
     `const badExport = (it, mod) => it.slot === "component" ? typeof mod.default !== "function" : mod.default !== undefined && typeof mod.default !== "function";`,
     `const loadItem = (item) => item.slot === "renderer" ? Promise.resolve({ ok: true, item: { ...item, load: lazyLoader(item.url) } }) : import(item.url).then((mod) => badExport(item, mod) ? { ok: false, item, err: new Error("Invalid UI module export") } : { ok: true, item: { ...item, render: mod.default } }, (err) => ({ ok: false, item, err }));`,
     ...HOT_RELOAD_LINES,
-    `Promise.all(items.map(loadItem)).then((res) => { const rootFail = res.find((r) => !r.ok && rootId && r.item.slot === "component" && r.item.componentId === rootId); if (rootFail) { boot([], rootId, rootFail.err instanceof Error ? rootFail.err.message : "Root UI module failed to load"); return; } const loaded = res.filter((r) => r.ok).map((r) => r.item); attachLiveReload(boot(loaded, rootId${bootExtra}), loaded); }, (err) => { boot([], rootId, err instanceof Error ? err.message : "Workspace load failed"); });`,
+    `Promise.all(items.map(loadItem)).then((res) => { const rootFail = res.find((r) => !r.ok && rootId && r.item.slot === "component" && r.item.componentId === rootId); if (rootFail) { const msg = rootFail.err instanceof Error ? rootFail.err.message : "Root UI module failed to load"; boot([], rootId, msg); return; } const loaded = res.filter((r) => r.ok).map((r) => r.item); attachLiveReload(boot(loaded, rootId${bootExtra}), loaded); }, (err) => { boot([], rootId, err instanceof Error ? err.message : "Workspace load failed"); });`,
   ].join("\n");
 }

@@ -34,7 +34,7 @@ export async function bundle(entry: string): Promise<Blob> {
   return outputs[0];
 }
 
-export const bundleStyleSource = async (entry: string): Promise<string> =>
+const bundleStyleSource = async (entry: string): Promise<string> =>
   (await Bun.build({ ...baseBuild(entry), minify: false, packages: "external" })).outputs[0]?.text() ?? "";
 
 export function createBundleStore() {
