@@ -66,7 +66,7 @@ export function Board({ context, target, projection, rows, onInspect }: Projecti
             key={value}
             variant="reading"
             className={BOARD_COLUMN}
-            title={`${label} · ${items.length}`}
+            title={`${label} · ${String(items.length)}`}
             content={items.map((row, index) => (
               <BoardCard key={keys(target, row, index)} {...linkBase} row={row} />
             ))}
