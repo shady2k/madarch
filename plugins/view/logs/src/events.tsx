@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { hashHref, record, type UiAlertProps, type UiButtonProps } from "@madarch/contract-ui";
-import type { UiComponentContext, UiPageHeaderProps, UiReactComponentProps } from "@madarch/contract-ui";
+import type {
+  UiComponentContext,
+  UiEventsProps,
+  UiPageHeaderProps,
+  UiReactComponentProps,
+  UiSkeletonProps,
+} from "@madarch/contract-ui";
 import { isEventItem, toFeedItem, topicFacets, type EventItem } from "./event-row.tsx";
 import { t } from "./messages.ts";
 import { matchIds, searchGraphIds, useEntityNames } from "./names.ts";
 
-type Props = { readonly embedded?: boolean; readonly limit?: number; readonly operation?: string };
 type FeedSpec = { op: string; limit: number; topic: string; q: string; cur: string | undefined };
 type FeedCfg = { enabled: boolean; op: string; limit: number };
 const opOf = (raw?: string) => (typeof raw === "string" && raw.trim() ? raw.trim() : "events.list");
@@ -112,7 +117,7 @@ function EventHeader({
 }
 type BodyProps = { ctx: UiComponentContext; enabled: boolean; feed: ReturnType<typeof useEventFeed>; names: Names };
 function EventFeedBody({ ctx, enabled, feed: { state, filtered, load, reset }, names }: BodyProps) {
-  const Skeleton = ctx.component<{ readonly label: string }>("ui.skeleton");
+  const Skeleton = ctx.component<UiSkeletonProps>("ui.skeleton");
   const Alert = ctx.component<UiAlertProps>("ui.alert");
   const LogViewer = ctx.component("ui.log-viewer");
   if (!enabled || state.status === "error") return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
@@ -136,8 +141,8 @@ function EventFeedBody({ ctx, enabled, feed: { state, filtered, load, reset }, n
     />
   );
 }
-export default function EventsView({ context, props }: UiReactComponentProps<Props>): ReactElement {
-  const opts = (props ?? context.props ?? {}) as Props;
+export default function EventsView({ context, props }: UiReactComponentProps<UiEventsProps>): ReactElement {
+  const opts = (props ?? context.props ?? {}) as UiEventsProps;
   const op = opOf(opts.operation);
   const [embedded, enabled] = [Boolean(opts.embedded), context.operations.some(({ name }) => name === op)];
   const namesRef = useRef<Names>(new Map());

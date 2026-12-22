@@ -1523,37 +1523,13 @@ main .footnotes {
   outline-offset: -1px;
 }
 
-.nav-count {
+.ui-badge.nav-count {
   padding-inline: 4px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
   color: var(--text-secondary);
 }
 
-.nav-count[data-facet] {
-  border-color: var(--nav-facet-line);
-  background: var(--nav-facet-soft);
-}
-
-.nav-count[data-facet="arch"] {
-  --nav-facet-line: var(--facet-arch-line);
-  --nav-facet-soft: var(--facet-arch-soft);
-}
-.nav-count[data-facet="code"] {
-  --nav-facet-line: var(--facet-code-line);
-  --nav-facet-soft: var(--facet-code-soft);
-}
-.nav-count[data-facet="proc"] {
-  --nav-facet-line: var(--facet-proc-line);
-  --nav-facet-soft: var(--facet-proc-soft);
-}
-.nav-count[data-facet="key"] {
-  --nav-facet-line: var(--facet-key-line);
-  --nav-facet-soft: var(--facet-key-soft);
-}
-.nav-count[data-facet="attention"] {
-  --nav-facet-line: var(--facet-risk-line);
-  --nav-facet-soft: var(--facet-risk-soft);
+.nav-count[data-variant="outline"] {
+  border-color: transparent;
 }
 
 .app-nav a:focus-visible {

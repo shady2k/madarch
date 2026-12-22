@@ -45,14 +45,16 @@ const isAllowedNodeBuiltin = (pol: P.PackagePolicy, f: string, spec: string): bo
   (NODE_BUILTIN_DIRS.has(pol.dir) && NODE_BUILTINS.has(spec) && isAppBuiltinOk(pol.dir, f, spec));
 const isTrustedBuiltin = (file: string, spec: string): boolean =>
   FP.isFillDigestBuiltin(file, spec) || FP.isSourceBuiltinAllowed(file, spec) || isAcpBuiltinAllowed(file, spec);
-function checkExternal(ctx: Ctx, f: string, pol: P.PackagePolicy, spec: string, res: string | null, ln: number): void {
+type ExternalImport = { spec: string; res: string | null; typeOnly: boolean };
+function checkExternal(ctx: Ctx, f: string, pol: P.PackagePolicy, dep: ExternalImport, ln: number): void {
+  const { spec, res, typeOnly } = dep;
   if (isAllowedNodeBuiltin(pol, f, spec) || isTrustedBuiltin(f, spec)) return;
   if (P.isSdkOrContract(pol.dir) && `${spec} ${res ?? ""}`.includes("cordis")) {
     S.add(ctx.out, "G2/no-cordis-leak", f, ln, "cordis");
     return;
   }
   const pkg = externalPkg(spec, res);
-  if (!P.isExternalAllowed(pol, f, pkg)) S.add(ctx.out, "G1/external-dep", f, ln, pkg);
+  if (!P.isExternalAllowed(pol, f, pkg, typeOnly)) S.add(ctx.out, "G1/external-dep", f, ln, pkg);
 }
 function checkCrossPkg(
   ctx: Ctx,
@@ -77,7 +79,7 @@ function checkSpec(ctx: Ctx, f: string, pol: P.PackagePolicy, spec: string, ln: 
   if (res && P.isProductPath(res)) (ctx.edges.get(f) ?? ctx.edges.set(f, []).get(f))?.push({ to: res, line: ln });
   const tgtDir = P.resolveTargetDir(f, spec, res);
   if (tgtDir === null) {
-    checkExternal(ctx, f, pol, spec, res, ln);
+    checkExternal(ctx, f, pol, { spec, res, typeOnly }, ln);
     return;
   }
   if (tgtDir === pol.dir) {

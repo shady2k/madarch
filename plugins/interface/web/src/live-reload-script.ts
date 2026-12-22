@@ -47,13 +47,13 @@ export const HOT_RELOAD_LINES = [
       void Promise.all(batch).then((results) => {
         const ok = [];
         for (const result of results) {
-          const key = itemKey(result.item);
+          const key = itemKey(result.source);
           if (pending.get(key) !== result.source) continue;
           pending.delete(key);
           if (result.ok) {
-            applied.set(key, result.item);
+            applied.set(key, result.source);
             ok.push(result.item);
-          } else console.error("[madarch:hot-reload] Module reload failed:", result.item.url, result.err);
+          } else console.error("[madarch:hot-reload] Module reload failed:", result.source.url, result.err);
         }
         if (ok.length) handle.applyUpdate(ok);
       });

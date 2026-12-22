@@ -116,7 +116,7 @@ void test("sidebar renders single non-sticky bottom block in order and deduplica
   const glossaryBadge = el.querySelector(`a[href="#glossary"] .nav-count`);
   assert.ok(glossaryBadge);
   assert.equal(glossaryBadge.textContent, "13");
-  assert.equal(glossaryBadge.getAttribute("data-facet"), "key");
+  assert.equal(glossaryBadge.getAttribute("data-variant"), "key");
   const bottomGroup = el.querySelector(`.nav-bottom-group[data-section="bottom"]`);
   assert.ok(bottomGroup);
   const bottomLinks = [...bottomGroup.querySelectorAll("a.nav-link")];

@@ -67,22 +67,22 @@ void test("loadSlots does not invoke lazy renderer loaders until renderBlock req
   const slots = loadSlots([
     {
       slot: "renderer",
-      version: "1.0.0",
-      url: "/ui/markdown.js",
-      formats: ["markdown"],
-      load: () => {
-        markdownLoads += 1;
-        return Promise.resolve((_fmt, src) => makeRendererEl("article", src, "rendered-md"));
+      declaration: { slot: "renderer", version: "1.0.0", url: "/ui/markdown.js", formats: ["markdown"] },
+      handler: {
+        load: () => {
+          markdownLoads += 1;
+          return Promise.resolve((_fmt, src) => makeRendererEl("article", src, "rendered-md"));
+        },
       },
     },
     {
       slot: "renderer",
-      version: "1.0.0",
-      url: "/ui/38.js",
-      formats: ["mermaid", "mermaid-sequence"],
-      load: () => {
-        mermaidLoads += 1;
-        return Promise.resolve((fmt, src) => makeRendererEl("div", `${fmt}:${src}`, "rendered-mermaid"));
+      declaration: { slot: "renderer", version: "1.0.0", url: "/ui/38.js", formats: ["mermaid", "mermaid-sequence"] },
+      handler: {
+        load: () => {
+          mermaidLoads += 1;
+          return Promise.resolve((fmt, src) => makeRendererEl("div", `${fmt}:${src}`, "rendered-mermaid"));
+        },
       },
     },
   ]);
@@ -106,14 +106,14 @@ void test("lazy renderer deduplicates concurrent loads across formats and render
   const slots = loadSlots([
     {
       slot: "renderer",
-      version: "1.0.0",
-      url: "/ui/38.js",
-      formats: ["mermaid", "mermaid-sequence"],
-      load: () => {
-        loads += 1;
-        return new Promise((resolve) => {
-          resolveLoader = resolve;
-        });
+      declaration: { slot: "renderer", version: "1.0.0", url: "/ui/38.js", formats: ["mermaid", "mermaid-sequence"] },
+      handler: {
+        load: () => {
+          loads += 1;
+          return new Promise((resolve) => {
+            resolveLoader = resolve;
+          });
+        },
       },
     },
   ]);
@@ -147,13 +147,13 @@ void test("lazy renderer skips removed ancestor containers before import resolve
   const slots = loadSlots([
     {
       slot: "renderer",
-      version: "1.0.0",
-      url: "/ui/38.js",
-      formats: ["mermaid"],
-      load: () =>
-        new Promise((resolve) => {
-          resolveLoader = resolve;
-        }),
+      declaration: { slot: "renderer", version: "1.0.0", url: "/ui/38.js", formats: ["mermaid"] },
+      handler: {
+        load: () =>
+          new Promise((resolve) => {
+            resolveLoader = resolve;
+          }),
+      },
     },
   ]);
 
@@ -183,7 +183,12 @@ function startRetryServer(requests: string[]) {
       new Response('<!doctype html><script type="module" src="/workspace.js"></script>', {
         headers: { "content-type": "text/html; charset=utf-8" },
       }),
-    "/web.js": () => new Response("export function boot(items) { window.__items = items; }", js),
+    "/web.js": () =>
+      new Response(
+        `window.EventSource = class extends EventTarget { constructor() { super(); window.__events = this; } };
+        export function boot(items) { window.__items = items; return { applyUpdate(items) { window.__updates = items; } }; }`,
+        js,
+      ),
     "/workspace.js": () => new Response(loaderScript, js),
   };
   return Bun.serve({
@@ -201,27 +206,31 @@ function startRetryServer(requests: string[]) {
   });
 }
 
-void test(
-  "real browser import recovers from HTTP 503 on first renderer load and succeeds on 200 retry",
-  { timeout: 60_000 },
-  async () => {
-    const requests: string[] = [];
-    const server = startRetryServer(requests);
-    let page: Awaited<ReturnType<typeof launchCdpPage>> | undefined;
-    try {
-      page = await launchCdpPage();
-      await page.navigate(server.url.href);
-      await page.waitFor("Array.isArray(window.__items) && window.__items.length === 1");
-      assert.deepEqual(requests, []);
+void test("browser renderer retries a failed import and keeps hot reload lazy", { timeout: 60_000 }, async () => {
+  const requests: string[] = [];
+  const server = startRetryServer(requests);
+  let page: Awaited<ReturnType<typeof launchCdpPage>> | undefined;
+  try {
+    page = await launchCdpPage();
+    await page.navigate(server.url.href);
+    await page.waitFor("Array.isArray(window.__items) && window.__items.length === 1");
+    assert.deepEqual(requests, []);
 
-      const firstOk = await page.evalJs<boolean>("window.__items[0].load().then(() => true, () => false)");
-      assert.equal(firstOk, false);
-      const secondResult = await page.evalJs<string>("window.__items[0].load().then((fn) => fn())");
-      assert.equal(secondResult, "rendered-after-retry");
-      assert.deepEqual(requests, ["/ui/38.js", "/ui/38.js?retry=1"]);
-    } finally {
-      await page?.close();
-      await server.stop(true);
-    }
-  },
-);
+    const firstOk = await page.evalJs<boolean>("window.__items[0].handler.load().then(() => true, () => false)");
+    assert.equal(firstOk, false);
+    const secondResult = await page.evalJs<string>("window.__items[0].handler.load().then((fn) => fn())");
+    assert.equal(secondResult, "rendered-after-retry");
+    assert.deepEqual(requests, ["/ui/38.js", "/ui/38.js?retry=1"]);
+
+    await page.evalJs(`window.__events.dispatchEvent(new MessageEvent("ui-update", { data: JSON.stringify({
+        changed: [{ slot: "renderer", version: "2.0.0", url: "/ui/38.js?rev=2", formats: ["mermaid"] }]
+      }) }))`);
+    await page.waitFor("window.__updates?.[0]?.declaration?.version === '2.0.0'");
+    assert.equal(requests.length, 2);
+    assert.equal(await page.evalJs("window.__updates[0].handler.load().then((fn) => fn())"), secondResult);
+    assert.deepEqual(requests, ["/ui/38.js", "/ui/38.js?retry=1", "/ui/38.js?rev=2"]);
+  } finally {
+    await page?.close();
+    await server.stop(true);
+  }
+});

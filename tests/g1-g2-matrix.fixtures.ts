@@ -3,7 +3,6 @@ import { runG1G2 } from "../gates/g1-g2.ts";
 import { POLICY_BY_DIR } from "../gates/policy.ts";
 import * as H from "./harness.ts";
 import { runAsyncPair, runDepcruise, withAsyncTempDir } from "./tool-runners.ts";
-
 const [ST, GR] = ["packages/contracts/storage/src/index.ts", "packages/contracts/graph/src/index.ts"];
 const [SEC, STP] = ["packages/contracts/storage/src/secret.ts", "packages/contracts/storage/package.json"];
 const [PG, GS, GSI, GM, GMI, G, GOP] = [
@@ -75,7 +74,12 @@ const TELEMETRY = "plugins/platform/telemetry/src/index.ts";
 const TI =
   'import type { Plugin } from "@madarch/plugin-api"; export const createTelemetry: Plugin | undefined = undefined;';
 const TV = TI.replace("import type", "import");
+const UI_RUNTIME = "packages/contracts/ui/src/runtime.ts";
+const REACT_TYPE = 'import type { ReactElement } from "react"; export type Element = ReactElement;';
 const MATRIX: Array<[string, string, string, string, string]> = [
+  [UI_RUNTIME, REACT_TYPE, UI_RUNTIME, REACT_TYPE.replace("import type", "import"), ED],
+  [UI_RUNTIME, REACT_TYPE, "packages/contracts/ui/src/components.ts", REACT_TYPE, ED],
+  [UI_RUNTIME, REACT_TYPE, "packages/contracts/graph/src/types.ts", REACT_TYPE, ED],
   [TELEMETRY, TI, TELEMETRY, TV, CT],
   [TELEMETRY, TI, TELEMETRY, IK, PB],
   [TELEMETRY, TI, TELEMETRY, IOPS, PB],
@@ -162,7 +166,6 @@ const DEP_CASES: DepCase[] = [
     "apps",
     [ED, "app-fs-telemetry-only", APP, "fs"],
   ],
-
   [{ [TELEMETRY]: TI }, { [TELEMETRY]: TV }, "plugins", [CT, "plugin-telemetry-sdk-type-only", TELEMETRY, API]],
   [
     { [TELEMETRY]: TI },

@@ -228,7 +228,7 @@ void test("live reload runtime rejects non-function page export via real import 
     emit("ui-update", { revision: 2, changed: [{ ...initBadge, url: `${files.v1}?slow=1` }], removed: [] });
     emit("ui-update", { revision: 3, changed: [{ ...initBadge, url: files.v2 }], removed: [] });
     await new Promise((r) => setTimeout(r, 40));
-    const badgeUpdates = applied.filter((u) => u.slot === "component" && u.componentId === "ui.b");
+    const badgeUpdates = applied.filter((u) => u.slot === "component").filter((u) => u.componentId === "ui.b");
     assert.equal(badgeUpdates[badgeUpdates.length - 1]?.url, files.v2);
   } finally {
     (globalThis as { EventSource?: unknown }).EventSource = origEs;

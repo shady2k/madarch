@@ -1,8 +1,14 @@
+import type { ReactElement } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { UiComponentNode, UiObjectCardContext, UiObjectExtension, UiPageDefinition } from "./page.ts";
 
 type Invoke = (operation: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
-export type Renderer = (format: string, source: string) => HTMLElement;
+export interface UiRenderOptions {
+  readonly onActivate?:
+    | ((binding: { readonly type: "participant" | "message"; readonly id: string }) => void)
+    | undefined;
+}
+export type Renderer = (format: string, source: string, options?: UiRenderOptions) => HTMLElement;
 
 export interface RelationReference {
   readonly id: string;
@@ -11,9 +17,7 @@ export interface RelationReference {
   readonly relation?: string;
 }
 
-export type UiComponentType<P = Readonly<Record<string, unknown>>> = (
-  props: P,
-) => string | number | boolean | null | undefined;
+export type UiComponentType<P extends object = Readonly<Record<string, unknown>>> = (props: P) => ReactElement | null;
 
 /** Runtime context supplied to each rendered UI component instance. */
 export interface UiComponentContext {
@@ -24,7 +28,7 @@ export interface UiComponentContext {
   readonly signal: AbortSignal;
   readonly renderBlock: Renderer;
   readonly renderComponent: (node: UiComponentNode, signal?: AbortSignal) => Promise<HTMLElement>;
-  readonly component: <P = Readonly<Record<string, unknown>>>(componentId: string) => UiComponentType<P>;
+  readonly component: <P extends object = Readonly<Record<string, unknown>>>(componentId: string) => UiComponentType<P>;
   readonly route?: readonly string[];
   readonly pages?: readonly { readonly pageId: string; readonly href: string; readonly page: UiPageDefinition }[];
   readonly reload?: () => void;
@@ -39,7 +43,7 @@ export interface UiComponentContext {
     node: UiComponentNode,
     card: UiObjectCardContext,
     instanceId: string,
-  ) => ReturnType<UiComponentType>;
+  ) => ReactElement | null;
 
   readonly data?: unknown;
   readonly props?: UiComponentNode["props"];
@@ -65,7 +69,7 @@ export type UiComponentRender = (context: UiComponentContext) => HTMLElement | P
 
 export interface UiSlots {
   readonly "object-extension": UiObjectExtension;
-  readonly renderer: (format: string, source: string, renderBlock: Renderer) => HTMLElement;
+  readonly renderer: (format: string, source: string, renderBlock: Renderer, options?: UiRenderOptions) => HTMLElement;
   readonly component: UiComponentRender | UiReactComponent;
   readonly page:
     | ((
