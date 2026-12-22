@@ -10,9 +10,7 @@ export function isEventItem(row: Record<string, unknown> | undefined): row is Re
   return (
     row !== undefined &&
     typeof row.seq === "number" &&
-    typeof row.id === "string" &&
-    typeof row.topic === "string" &&
-    typeof row.occurredAt === "string" &&
+    ["id", "topic", "occurredAt"].every((key) => typeof row[key] === "string") &&
     ["entityType", "entityId", "actor", "summary"].every(
       (key) => row[key] === undefined || typeof row[key] === "string",
     )

@@ -16,6 +16,7 @@ function resolveSource(input: RenderInput): string {
 const STOPPED = { code: "RENDERER_STOPPED", message: "Mermaid renderer plugin is stopped" };
 const ABORTED = { code: "ABORTED", message: "Mermaid render aborted" };
 const EMPTY_SOURCE = { code: "EMPTY_SOURCE", message: "Mermaid source is empty" };
+const SVG_RESULT = { status: "ok", mimeType: "image/svg+xml", diagnostics: Object.freeze([]) } as const;
 function checkSignals(lifetime: AbortSignal, signal?: AbortSignal) {
   return lifetime.aborted ? STOPPED : signal?.aborted ? ABORTED : undefined;
 }
@@ -34,14 +35,7 @@ function renderWith(render: Awaited<ReturnType<typeof startWorker>>, lifetime: A
     }
     const blocked = cancelled();
     const result = { format: "mermaid" as const, source, surface };
-    if (svg !== undefined && !blocked)
-      return Object.freeze({
-        ...result,
-        status: "ok",
-        mimeType: "image/svg+xml",
-        svg,
-        diagnostics: Object.freeze([]),
-      });
+    if (svg !== undefined && !blocked) return Object.freeze({ ...result, ...SVG_RESULT, svg });
     return Object.freeze({
       ...result,
       status: "error",

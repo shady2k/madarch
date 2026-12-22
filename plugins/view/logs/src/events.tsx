@@ -13,13 +13,12 @@ import { matchIds, searchGraphIds, useEntityNames } from "./names.ts";
 
 type FeedSpec = { op: string; limit: number; topic: string; q: string; cur: string | undefined };
 type FeedCfg = { enabled: boolean; op: string; limit: number };
-const opOf = (raw?: string) => (typeof raw === "string" && raw.trim() ? raw.trim() : "events.list");
 type Names = ReadonlyMap<string, string>;
 type State = { items: readonly EventItem[]; cursor?: string; hasEvents?: boolean; status: string };
+const eventOperation = (raw?: string) => (typeof raw === "string" ? raw.trim() || "events.list" : "events.list");
 const asRows = (raw: unknown): EventItem[] => {
   const rows = record(raw)?.items;
-  if (!Array.isArray(rows)) return [];
-  return rows.map(record).filter(isEventItem);
+  return Array.isArray(rows) ? rows.map(record).filter(isEventItem) : [];
 };
 function mergePage(prev: State, raw: unknown, updatePresence: boolean, cursor?: string): State {
   const [next, nextCursor] = [asRows(raw), record(raw)?.cursor];
@@ -143,7 +142,7 @@ function EventFeedBody({ ctx, enabled, feed: { state, filtered, load, reset }, n
 }
 export default function EventsView({ context, props }: UiReactComponentProps<UiEventsProps>): ReactElement {
   const opts = (props ?? context.props ?? {}) as UiEventsProps;
-  const op = opOf(opts.operation);
+  const op = eventOperation(opts.operation);
   const [embedded, enabled] = [Boolean(opts.embedded), context.operations.some(({ name }) => name === op)];
   const namesRef = useRef<Names>(new Map());
   const feed = useEventFeed(context, { enabled, op, limit: opts.limit ?? (embedded ? 20 : 50) }, namesRef);
@@ -152,10 +151,6 @@ export default function EventsView({ context, props }: UiReactComponentProps<UiE
     namesRef.current = names;
   }, [names]);
   const FilterBar = context.component("ui.filter-bar");
-  const onChange = (n: { query: string; facets: Readonly<Record<string, string>> }) => {
-    feed.setQuery(n.query);
-    feed.setTopic(n.facets.topic ?? "");
-  };
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <EventHeader ctx={context} embedded={embedded} onRefresh={feed.refresh} />
@@ -166,7 +161,10 @@ export default function EventsView({ context, props }: UiReactComponentProps<UiE
           facets={topicFacets()}
           query={feed.query}
           selected={{ topic: feed.topic }}
-          onChange={onChange}
+          onChange={({ query, facets }: { query: string; facets: Readonly<Record<string, string>> }) => {
+            feed.setQuery(query);
+            feed.setTopic(facets.topic ?? "");
+          }}
         />
       ) : null}
       <EventFeedBody ctx={context} enabled={enabled} feed={feed} names={names} />

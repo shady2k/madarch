@@ -18,54 +18,39 @@ function applyNaturalSize(safe: DocumentFragment): void {
   root.setAttribute("height", String(h));
   root.style.cssText += `;--diagram-nat-w:${String(w)}px;--diagram-nat-h:${String(h)}px;width:var(--diagram-svg-width, ${String(w)}px);max-width:var(--diagram-svg-max-width, 100%);max-height:var(--diagram-svg-max-height, none);height:auto`;
 }
-const BINDING = "[data-et][data-diagram-id]";
-
-function diagramBinding(element: Element) {
-  const type = element.getAttribute("data-et");
-  const id = element.getAttribute("data-diagram-id");
-  if (id === null || (type !== "participant" && type !== "message")) return undefined;
-  return { type, id } as const;
-}
-
-function bindActivation(root: SVGSVGElement, onActivate: NonNullable<UiRenderOptions["onActivate"]>): void {
-  const activate = (event: Event, keyboard: boolean) => {
-    if (!(event.target instanceof Element)) return;
-    const match = event.target.closest(BINDING);
-    if (!match || !root.contains(match) || (keyboard && match !== event.target)) return;
-    const binding = diagramBinding(match);
-    if (!binding) return;
-    if (keyboard) event.preventDefault();
-    onActivate(binding);
-  };
-  root.addEventListener("click", (event) => {
-    activate(event, false);
-  });
-  root.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") activate(event, true);
-  });
-}
-
 export function sanitizeDiagram(svg: string, options?: UiRenderOptions): DocumentFragment {
   const safe = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true }, RETURN_DOM_FRAGMENT: true });
   applyNaturalSize(safe);
-  for (const c of safe.querySelectorAll("[data-et][data-diagram-id][tabindex]")) c.setAttribute("role", "button");
-  const root = safe.querySelector("svg");
-  if (root && options?.onActivate) bindActivation(root, options.onActivate);
+  for (const control of safe.querySelectorAll<SVGElement>("[data-et][data-diagram-id]")) {
+    const focusable = control.hasAttribute("tabindex");
+    if (focusable) control.setAttribute("role", "button");
+    const onActivate = options?.onActivate;
+    if (!onActivate) continue;
+    const activate = () => {
+      const type = control.getAttribute("data-et");
+      const id = control.getAttribute("data-diagram-id");
+      if (id === null || (type !== "participant" && type !== "message")) return;
+      onActivate({ type, id });
+    };
+    control.onclick = activate;
+    control.onkeydown = (event) => {
+      if (event.target !== control || !focusable || (event.key !== "Enter" && event.key !== " ")) return;
+      event.preventDefault();
+      activate();
+    };
+  }
   return safe;
 }
 async function drawDiagram(
   node: HTMLElement,
   source: string,
-  sequence?: RenderInput["sequence"],
+  input: RenderInput,
   options?: UiRenderOptions,
 ): Promise<void> {
   try {
     if (diagramId === 0) mermaid.initialize({ ...INIT, maxTextSize: 30000 });
     const { svg } = await mermaid.render(`madarch-diagram-${String(++diagramId)}`, source);
-    const safe = sanitizeDiagram(
-      sequence ? bindDiagram(svg, { format: "mermaid", sequence }) : svg,
-      sequence ? options : undefined,
-    );
+    const safe = sanitizeDiagram(bindDiagram(svg, input), options);
     const panel = document.createElement("details");
     panel.append(el("summary", "Diagram source"), el("pre", source));
     node.replaceChildren(safe, panel);
@@ -78,6 +63,7 @@ export default ((format, source, _dispatch, options) => {
   const node = Object.assign(document.createElement("div"), { className: "diagram diagram-mermaid-browser" });
   const code = sequence ? sequenceMermaid(sequence) : source;
   node.append(el("pre", code));
-  void drawDiagram(node, code, sequence, options);
+  const input = sequence ? { format: "mermaid" as const, sequence } : { format: "mermaid" as const, source };
+  void drawDiagram(node, code, input, sequence ? options : undefined);
   return node;
 }) satisfies UiSlots["renderer"];

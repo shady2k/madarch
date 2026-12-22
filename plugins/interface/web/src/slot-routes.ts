@@ -1,4 +1,4 @@
-import type { UiPageDefaultRule } from "@madarch/contract-ui";
+import type { UiPageDefaultRule, UiPageRoute } from "@madarch/contract-ui";
 import type { ComposeEnv, PageEntry } from "./compose.ts";
 import { selectPath } from "./binding.ts";
 
@@ -24,9 +24,9 @@ async function pickDefaultPage(pages: ReadonlyMap<string, PageEntry>, env: Compo
 export function matchRoutePage(pages: ReadonlyMap<string, PageEntry>, parts: readonly string[]): PageEntry | undefined {
   const prefix = parts[0];
   if (!prefix) return undefined;
-  return [...pages.values()].find(
-    (e) => e.page.route?.prefix === prefix && (e.page.route.arity === undefined || e.page.route.arity === parts.length),
-  );
+  const matches = (route: UiPageRoute | undefined) =>
+    route?.prefix === prefix && (route.arity === undefined || route.arity === parts.length);
+  return [...pages.values()].find(({ page }) => matches(page.route));
 }
 
 async function matchRouteEntry(pages: ReadonlyMap<string, PageEntry>, parts: readonly string[], env: ComposeEnv) {

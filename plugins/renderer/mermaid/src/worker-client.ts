@@ -29,28 +29,22 @@ export async function startWorker(ctx: PluginContext) {
   const stop = close.bind(undefined, "Mermaid renderer plugin is stopped");
   ctx.effect(() => stop);
   ctx.signal.addEventListener("abort", stop, events);
-  watchFailure(worker, close, events);
-  worker.addEventListener(
-    "message",
-    ({ data }: MessageEvent<"ready" | (Reply & { id: number })>) => {
-      if (data === "ready") ready.resolve(undefined);
-      else pending.get(data.id)?.(data);
-    },
-    events,
-  );
+  const failed = (event: Event) => {
+    event.preventDefault();
+    close(event instanceof ErrorEvent ? event.message : "Mermaid renderer worker failed");
+  };
+  for (const type of ["close", "error", "messageerror"]) worker.addEventListener(type, failed, events);
+  function onMessage({ data }: MessageEvent<"ready" | (Reply & { id: number })>) {
+    if (data === "ready") ready.resolve(undefined);
+    else pending.get(data.id)?.(data);
+  }
+  worker.addEventListener("message", onMessage, events);
   await ready.promise;
   ctx.signal.throwIfAborted();
   return (input: RenderInput, source: string, signal?: AbortSignal) => {
     if (closed !== undefined) throw new Error(closed);
     return request(worker, pending, { id: ++sequence, input, source }, signal);
   };
-}
-function watchFailure(worker: Worker, close: (error: string) => void, events: AddEventListenerOptions) {
-  function failed(event: Event) {
-    event.preventDefault();
-    close(event instanceof ErrorEvent ? event.message : "Mermaid renderer worker failed");
-  }
-  for (const type of ["close", "error", "messageerror"]) worker.addEventListener(type, failed, events);
 }
 async function request(worker: Worker, pending: Pending, message: Request, signal?: AbortSignal) {
   signal?.throwIfAborted();

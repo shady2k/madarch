@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { Readable, Writable } from "node:stream";
+import { type Readable, Writable } from "node:stream";
 export type AcpProfile = Readonly<{
   id: string;
   command: string;
@@ -45,46 +45,34 @@ export function spawnAcpChild(
   });
   return child;
 }
+type FromBytes = { from(source: AsyncIterable<Uint8Array>): ReadableStream<Uint8Array> };
 export function toWebStreams(child: AcpChildProcess) {
   const [stdin, stdout] = [child.stdin, child.stdout];
   stdin.on("error", () => undefined);
   stdout.on("error", () => undefined);
-  const reader = Readable.toWeb(stdout).getReader();
-  const readable = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      const result = await reader.read();
-      const value: unknown = result.value;
-      if (result.done) {
-        reader.releaseLock();
-        controller.close();
-      } else if (value instanceof Uint8Array) {
-        controller.enqueue(value);
-      } else {
-        await reader.cancel();
-        throw new TypeError("ACP stdout must contain bytes");
-      }
-    },
-    cancel: (reason) => reader.cancel(reason),
-  });
+  const readable = (ReadableStream as typeof ReadableStream & FromBytes).from(bytes(stdout));
   return { writable: Writable.toWeb(stdin) as WritableStream<Uint8Array>, readable };
+}
+async function* bytes(source: AsyncIterable<unknown>): AsyncGenerator<Uint8Array> {
+  for await (const chunk of source) {
+    if (!(chunk instanceof Uint8Array)) throw new TypeError("ACP stdout must contain bytes");
+    yield chunk;
+  }
 }
 const done = (c: AcpChildProcess) => c.exitCode !== null || c.signalCode !== null || failed.has(c);
 const wait = (c: AcpChildProcess, ms: number): Promise<boolean> =>
   done(c)
     ? Promise.resolve(true)
     : new Promise((r) => {
-        const clean = () => {
+        const finish = (exited: boolean) => {
           clearTimeout(t);
           c.off("exit", on);
           c.off("error", on);
+          r(exited);
         };
-        const on = () => {
-          clean();
-          r(true);
-        };
+        const on = finish.bind(undefined, true);
         const t = setTimeout(() => {
-          clean();
-          r(done(c));
+          finish(done(c));
         }, ms).unref();
         c.once("exit", on);
         c.once("error", on);
