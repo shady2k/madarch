@@ -1,0 +1,22 @@
+{
+  "description": "Forks awaiting a decision",
+  "field-context": "Context",
+  "field-identifier": "Identifier",
+  "field-options": "Options",
+  "field-owner": "Owner",
+  "field-recommendation": "Recommendation",
+  "field-status": "Status",
+  "field-title": "Title",
+  "menu": "Open Questions",
+  "rel-affects:forward": "Affects",
+  "rel-affects:inverse": "Incoming: Affects",
+  "rel-owned-by:forward": "Owned by",
+  "rel-owned-by:inverse": "Incoming: Owned by",
+  "rel-resolved-by:forward": "Resolved by",
+  "rel-resolved-by:inverse": "Incoming: Resolved by",
+  "space": "Entities",
+  "title": "Open Question",
+  "value-deferred": "Deferred",
+  "value-open": "Open",
+  "value-resolved": "Resolved"
+}

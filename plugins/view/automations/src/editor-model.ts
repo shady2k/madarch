@@ -1,0 +1,71 @@
+import { useState } from "react";
+import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { available, fText, type Bindings, type Row } from "./rows.tsx";
+
+export interface Props {
+  readonly context: UiComponentContext;
+  readonly bindings: Bindings;
+  readonly rule: Row;
+  readonly close: () => void;
+  readonly saved: () => void;
+}
+const trigOf = (r: Row, b: Bindings) => (b.ruleFields ? record(r[b.ruleFields.trigger]) : undefined);
+const jsonInput = (v: unknown) => (v === undefined ? "" : JSON.stringify(v));
+function initial(rule: Row, b: Bindings) {
+  const [rf, tf, trig] = [b.ruleFields, b.triggerFields, trigOf(rule, b)];
+  return {
+    name: fText(rule, rf?.name),
+    enabled: !rf || rule[rf.enabled] !== false,
+    topic: fText(trig, tf?.topic),
+    cron: fText(trig, tf?.cron),
+    zone: fText(trig, tf?.timeZone),
+    operation: fText(rule, rf?.operation),
+    input: jsonInput(rf ? rule[rf.input] : undefined),
+  };
+}
+const triggerOf = (f: ReturnType<typeof initial>, tf: Bindings["triggerFields"]) =>
+  !tf ? {} : f.topic.trim() ? { [tf.topic]: f.topic } : { [tf.cron]: f.cron, [tf.timeZone]: f.zone };
+const bodyOf = (f: ReturnType<typeof initial>, b: Bindings) => ({
+  name: f.name,
+  operation: f.operation,
+  enabled: f.enabled,
+  trigger: triggerOf(f, b.triggerFields),
+  ...(f.input.trim() ? { input: JSON.parse(f.input) as unknown } : {}),
+});
+function writeOp(remove: boolean, id: string, b: Bindings) {
+  const ops = b.operations?.rule;
+  return remove ? ops?.delete : id ? ops?.update : ops?.create;
+}
+function writeArgs(remove: boolean, id: string, rev: string, f: ReturnType<typeof initial>, b: Bindings) {
+  return remove ? { id, revision: rev } : { ...(id ? { id, revision: rev } : {}), ...bodyOf(f, b) };
+}
+export function useEditor({ context, bindings, rule, saved }: Props) {
+  const [fields, set] = useState(() => initial(rule, bindings));
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [id, revision] = [fText(rule, bindings.ruleFields?.id), fText(rule, bindings.ruleFields?.revision)];
+  async function write(remove: boolean) {
+    const op = writeOp(remove, id, bindings);
+    if (pending) return;
+    if (!available(context, op)) {
+      setFailed(true);
+      return;
+    }
+    setPending(true);
+    setFailed(false);
+    try {
+      await context.invoke(op, writeArgs(remove, id, revision, fields, bindings), context.signal);
+      if (!context.signal.aborted) saved();
+    } catch {
+      if (!context.signal.aborted) setFailed(true);
+    } finally {
+      setPending(false);
+    }
+  }
+  const change = (key: Exclude<keyof typeof fields, "enabled">, value: string) => {
+    const opposite = key === "topic" ? { cron: "", zone: "" } : key === "cron" ? { topic: "" } : {};
+    set((cur) => ({ ...cur, ...(value.trim() ? opposite : {}), [key]: value }));
+  };
+  return { fields, set, change, pending, failed, confirm, setConfirm, id, write };
+}

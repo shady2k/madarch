@@ -1,0 +1,128 @@
+import { useState, type ReactElement } from "react";
+import {
+  createRequestId,
+  invokeFormWrite,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiFieldLabelProps,
+  type UiFormProps,
+  type UiInputProps,
+  type UiTextareaProps,
+} from "@madarch/contract-ui";
+import { t } from "./messages.ts";
+import type { TemplateInfo } from "./model.ts";
+
+function EditorFields({
+  context,
+  title,
+  description,
+  onTitle,
+  onDescription,
+}: {
+  readonly context: UiComponentContext;
+  readonly title: string;
+  readonly description: string;
+  readonly onTitle: (v: string) => void;
+  readonly onDescription: (v: string) => void;
+}): ReactElement {
+  const FieldLabel = context.component<UiFieldLabelProps>("ui.field-label");
+  const Input = context.component<UiInputProps>("ui.input");
+  const Textarea = context.component<UiTextareaProps>("ui.textarea");
+  return (
+    <>
+      <FieldLabel stacked small>
+        <span>{t("template-title")}</span>
+        <Input
+          value={title}
+          onChange={(e) => {
+            onTitle(e.target.value);
+          }}
+        />
+      </FieldLabel>
+      <FieldLabel stacked small>
+        <span>{t("template-description")}</span>
+        <Textarea
+          value={description}
+          onChange={(e) => {
+            onDescription(e.target.value);
+          }}
+        />
+      </FieldLabel>
+    </>
+  );
+}
+
+function EditorForm(p: {
+  readonly context: UiComponentContext;
+  readonly title: string;
+  readonly description: string;
+  readonly status: string;
+  readonly onTitle: (v: string) => void;
+  readonly onDescription: (v: string) => void;
+  readonly onSubmit: () => Promise<void>;
+}): ReactElement {
+  const Form = p.context.component<UiFormProps>("ui.form");
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  return (
+    <Form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void p.onSubmit();
+      }}
+    >
+      <EditorFields
+        context={p.context}
+        title={p.title}
+        description={p.description}
+        onTitle={p.onTitle}
+        onDescription={p.onDescription}
+      />
+      <Button type="submit" size="sm">
+        {t("save")}
+      </Button>
+      {p.status ? (
+        <p role="status" className="m-0 text-[var(--fs-small)] text-secondary">
+          {p.status}
+        </p>
+      ) : null}
+    </Form>
+  );
+}
+
+export function TemplateEditor({
+  context,
+  template,
+  onSaved,
+}: {
+  readonly context: UiComponentContext;
+  readonly template: TemplateInfo;
+  readonly onSaved: () => void;
+}): ReactElement {
+  const Disclosure = context.component("ui.disclosure");
+  const [title, setTitle] = useState(template.title);
+  const [description, setDescription] = useState(template.description);
+  const [status, setStatus] = useState("");
+  const submit = async () => {
+    const settings = { title: title.trim(), description: description.trim() };
+    const outcome = await invokeFormWrite(() =>
+      context.invoke("template.configure", { requestId: createRequestId(), settings }, context.signal),
+    );
+    setStatus(outcome === "committed" ? t("template-saved") : t("template-save-failed"));
+    if (outcome === "committed") onSaved();
+  };
+  return (
+    <div className="mt-3">
+      <Disclosure label={t("template-settings")}>
+        <EditorForm
+          context={context}
+          title={title}
+          description={description}
+          status={status}
+          onTitle={setTitle}
+          onDescription={setDescription}
+          onSubmit={submit}
+        />
+      </Disclosure>
+    </div>
+  );
+}

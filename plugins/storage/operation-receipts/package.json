@@ -1,0 +1,16 @@
+{
+  "name": "@madarch/plugin-operation-receipts",
+  "private": true,
+  "type": "module",
+  "madarch": {
+    "id": "operation-receipts-postgres"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-operation-receipt": "workspace:*",
+    "@madarch/contract-storage": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  }
+}
