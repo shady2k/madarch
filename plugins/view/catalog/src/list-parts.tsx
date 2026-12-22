@@ -21,7 +21,9 @@ export function SectionEntries({
           key={entry.listOp}
           context={context}
           entry={entry}
-          onInspect={(trigger) => onInspect(entry, trigger)}
+          onInspect={(trigger) => {
+            onInspect(entry, trigger);
+          }}
         />
       ))}
     </>

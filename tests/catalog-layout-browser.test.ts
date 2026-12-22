@@ -71,6 +71,9 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
     const toggle = document.querySelector("[data-testid='catalog-area-toggle']");
     const menu = document.querySelector("[data-testid='catalog-area-menu']");
     const rows = [...document.querySelectorAll("[data-testid^='catalog-row-']")];
+    const page = document.querySelector(".cat-page");
+    page.scrollIntoView({ block: "start" });
+    const { top, bottom } = page.closest("main").getBoundingClientRect();
     const first = rows[0].getBoundingClientRect();
     const area = menu.getBoundingClientRect();
     const font = (selector) => getComputedStyle(document.querySelector(selector)).fontFamily;
@@ -78,7 +81,10 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
       menuVisible: area.height > 0,
       toggleVisible: toggle.getBoundingClientRect().height > 0,
       sideBySide: Math.abs(area.top - first.top) <= 2 && area.right < first.left,
-      completeRows: rows.filter((row) => row.getBoundingClientRect().bottom <= innerHeight).length,
+      completeRows: rows.filter((row) => {
+        const bounds = row.getBoundingClientRect();
+        return bounds.top >= Math.max(0, top) && bounds.bottom <= Math.min(innerHeight, bottom);
+      }).length,
       overflow: document.documentElement.scrollWidth > innerWidth,
       fonts: [".cat-page h1", ".cat-page h2 a", ".cat-page input"].map(font),
     };

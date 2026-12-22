@@ -10,19 +10,41 @@ type EntryRowProps = {
   readonly entry: CatalogEntry;
   readonly onInspect: (trigger: HTMLElement | null) => void;
 };
-export function EntryRow({ context, entry, onInspect }: EntryRowProps): ReactElement {
+function EntryActions({ context, entry, onInspect }: EntryRowProps): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const inspect = () => {
-    onInspect(triggerRef.current);
-  };
-  const href = entryHref(entry);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="flex items-center gap-2">
+      {entry.count === undefined ? null : (
+        <Button href={entryHref(entry)} variant="link" size="content" className="whitespace-nowrap tabular-nums">
+          {t("record-count", { count: entry.count })}
+        </Button>
+      )}
+      <Button
+        ref={trigger}
+        variant="ghost"
+        size="sm"
+        aria-label={t("about-type-label", { name: entry.label })}
+        onClick={() => {
+          onInspect(trigger.current);
+        }}
+        className="shrink-0 whitespace-nowrap"
+      >
+        {t("about-type")}
+      </Button>
+    </div>
+  );
+}
+
+export function EntryRow(props: EntryRowProps): ReactElement {
+  const { context, entry } = props;
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
     <div className={ROW_CLS} data-testid={`catalog-row-${entry.prefix}`}>
       <div className="min-w-0">
         <h2 className="m-0 leading-5">
           <Button
-            href={href}
+            href={entryHref(entry)}
             variant="ghost"
             size="content"
             className="!text-[length:var(--fs-body)] !font-semibold !text-ink"
@@ -37,23 +59,7 @@ export function EntryRow({ context, entry, onInspect }: EntryRowProps): ReactEle
           {entry.about}
         </p>
       </div>
-      <div className="flex items-center gap-2">
-        {entry.count === undefined ? null : (
-          <Button href={href} variant="link" size="content" className="whitespace-nowrap tabular-nums">
-            {t("record-count", { count: entry.count })}
-          </Button>
-        )}
-        <Button
-          ref={triggerRef}
-          variant="ghost"
-          size="sm"
-          aria-label={t("about-type-label", { name: entry.label })}
-          onClick={inspect}
-          className="shrink-0 whitespace-nowrap"
-        >
-          {t("about-type")}
-        </Button>
-      </div>
+      <EntryActions {...props} />
     </div>
   );
 }

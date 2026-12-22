@@ -47,7 +47,9 @@ function CatalogBody({ context, entries }: CatalogBodyProps): ReactElement {
           selectedArea={state.areaId}
           selectedLabel={state.areaTitle}
           open={state.menuOpen}
-          onToggle={() => state.setMenuOpen((open) => !open)}
+          onToggle={() => {
+            state.setMenuOpen((open) => !open);
+          }}
           onSelect={state.pickArea}
         />
         <div className="min-w-0">
