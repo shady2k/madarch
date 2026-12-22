@@ -162,7 +162,8 @@ async function readSheetSnapshot(page: CdpPage) {
 async function assertDetailSheet(page: CdpPage, msId: string, layout: "desktop" | "mobile") {
   const rowSel = layout === "desktop" ? ".ui-table tbody tr" : "[data-testid=mobile-record-row]";
   const triggerSel = layout === "desktop" ? "td button" : "button";
-  await page.evalJs('location.hash = "#collection/task.list"');
+  const hash = layout === "desktop" ? "#collection/task.list?view=list" : "#collection/task.list";
+  await page.evalJs(`location.hash = ${JSON.stringify(hash)}`);
   await page.waitFor(`document.querySelector(${JSON.stringify(rowSel)})`);
   const before = await readNetCounts(page);
   const clicked = await page.evalJs<boolean>(`(() => {
@@ -202,7 +203,7 @@ async function assertStartupAndList(page: CdpPage, url: string) {
   assert.equal(perf.lang, "ru");
   assert.equal(perf.sidebarText.includes("ENTITIES"), false, "sidebar must not mix English ENTITIES");
   assert.equal(perf.sidebarText.includes("Tasks"), false, "sidebar must not mix English Tasks");
-  await page.evalJs('location.hash = "#collection/task.list"');
+  await page.evalJs('location.hash = "#collection/task.list?view=list"');
   await page.waitFor('document.querySelector(".ui-table")');
   const listText = await page.evalJs<string>('document.querySelector("#workspace")?.textContent ?? ""');
   assert.match(listText, /Название.*Статус.*Приоритет/);
