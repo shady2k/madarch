@@ -11,19 +11,19 @@ type EvOut = Awaited<ReturnType<EventLog["list"]>>["items"][number];
 const COLS = "id,workspaceId,topic,entityType,entityId,actor,summary,payload,occurredAt".split(",") as (keyof EvIn)[];
 const batch = (es: readonly EvIn[]) =>
   COLS.map((f) => es.map((e) => (f === "payload" ? JSON.stringify(e.payload ?? {}) : (e[f] ?? null))));
+const asTimestamp = (value: unknown) => (value instanceof Date ? value.toISOString() : String(value));
 const toRow = (r: Readonly<Record<string, unknown>>): EvOut => {
   const { id, workspaceId, topic, entityType, entityId, actor, summary, payload } = r;
   if (typeof id !== "string" || typeof workspaceId !== "string" || typeof topic !== "string") {
     throw new TypeError("Invalid PostgreSQL event row");
   }
-  const occurredAt = r.occurredAt instanceof Date ? r.occurredAt.toISOString() : String(r.occurredAt);
   return {
     id,
     workspaceId,
     topic,
     payload,
     seq: Number(r.seq),
-    occurredAt,
+    occurredAt: asTimestamp(r.occurredAt),
     ...(typeof entityType === "string" ? { entityType } : {}),
     ...(typeof entityId === "string" ? { entityId } : {}),
     ...(typeof actor === "string" ? { actor } : {}),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { hashHref, record, type UiAlertProps, type UiButtonProps } from "@madarch/contract-ui";
 import type { UiComponentContext, UiPageHeaderProps, UiReactComponentProps } from "@madarch/contract-ui";
-import { toFeedItem, topicFacets, type EventItem } from "./event-row.tsx";
+import { isEventItem, toFeedItem, topicFacets, type EventItem } from "./event-row.tsx";
 import { t } from "./messages.ts";
 import { matchIds, searchGraphIds, useEntityNames } from "./names.ts";
 
@@ -14,19 +14,7 @@ type State = { items: readonly EventItem[]; cursor?: string; hasEvents?: boolean
 const asRows = (raw: unknown): EventItem[] => {
   const rows = record(raw)?.items;
   if (!Array.isArray(rows)) return [];
-  return rows
-    .map(record)
-    .filter(
-      (r): r is Record<string, unknown> & EventItem =>
-        r !== undefined &&
-        typeof r.seq === "number" &&
-        typeof r.id === "string" &&
-        typeof r.topic === "string" &&
-        typeof r.occurredAt === "string" &&
-        ["entityType", "entityId", "actor", "summary"].every(
-          (key) => r[key] === undefined || typeof r[key] === "string",
-        ),
-    );
+  return rows.map(record).filter(isEventItem);
 };
 function mergePage(prev: State, raw: unknown, updatePresence: boolean, cursor?: string): State {
   const [next, nextCursor] = [asRows(raw), record(raw)?.cursor];

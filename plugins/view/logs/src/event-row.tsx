@@ -6,6 +6,18 @@ import { edgeOf, isRelation } from "./names.ts";
 export type EventItem = { seq: number; id: string; topic: string; occurredAt: string; payload?: unknown } & Partial<
   Record<"entityType" | "entityId" | "actor" | "summary", string>
 >;
+export function isEventItem(row: Record<string, unknown> | undefined): row is Record<string, unknown> & EventItem {
+  return (
+    row !== undefined &&
+    typeof row.seq === "number" &&
+    typeof row.id === "string" &&
+    typeof row.topic === "string" &&
+    typeof row.occurredAt === "string" &&
+    ["entityType", "entityId", "actor", "summary"].every(
+      (key) => row[key] === undefined || typeof row[key] === "string",
+    )
+  );
+}
 type Names = ReadonlyMap<string, string>;
 const TOPICS: Readonly<Record<string, readonly [() => string, UiBadgeVariant]>> = {
   "entity.created": [() => t("topic-created"), "code"],

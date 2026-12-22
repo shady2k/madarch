@@ -52,7 +52,7 @@ export function toWebStreams(child: AcpChildProcess) {
   const reader = Readable.toWeb(stdout).getReader();
   const readable = new ReadableStream<Uint8Array>({
     async pull(controller) {
-      const { done, value } = await reader.read();
+      const { done, value }: { done: boolean; value?: unknown } = await reader.read();
       if (done) {
         reader.releaseLock();
         controller.close();
