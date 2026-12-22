@@ -1,11 +1,17 @@
-import { uiPlugin, type UiModule, type UiToken } from "@madarch/contract-ui";
+import { uiPlugin, type UiModule, type UiObjectExtension, type UiToken } from "@madarch/contract-ui";
 import { moveStageLocales, myTasksLocales, pageLocales, t, workTabLocales } from "./messages.ts";
 
 export const trackerUi: UiToken = { name: "view.tracker", version: "1.0.0" };
 
-const TASK_LIST_OP = "task.list";
-const STAGE_LIST_OP = "stage.list";
-const MOVE_STAGE_OP = "task.move-stage";
+type TrackerConfig = Readonly<Record<string, string | readonly string[]>> & {
+  readonly taskOperation: string;
+  readonly stageOperation: string;
+  readonly moveStageOperation: string;
+  readonly milestoneKind: string;
+  readonly taskKind: string;
+  readonly personKind: string;
+  readonly titleFields: readonly string[];
+};
 
 const COMPONENTS: readonly UiModule[] = [
   {
@@ -38,85 +44,64 @@ const COMPONENTS: readonly UiModule[] = [
   },
 ];
 
-const PAGE: UiModule = {
-  slot: "page",
+const ext = (extensionId: string, extension: UiObjectExtension): UiModule => ({
+  slot: "object-extension",
   version: "1.0.0",
-  pageId: "tracker",
-  page: {
-    id: "tracker",
-    title: t("title"),
-    locales: pageLocales,
-    route: { prefix: "tracker" },
-    nav: { icon: "activity", section: "top", anyOperation: [TASK_LIST_OP] },
-    requiresAll: [TASK_LIST_OP],
-    nodes: [
-      {
-        componentId: "view.tracker",
-        instanceId: "tracker-main",
-        props: { taskOperation: TASK_LIST_OP, milestoneKind: "milestone" },
-      },
-    ],
-  },
-};
+  extensionId,
+  extension,
+});
 
-const EXTENSIONS: readonly UiModule[] = [
-  {
-    slot: "object-extension",
+function buildPage(c: TrackerConfig): UiModule {
+  return {
+    slot: "page",
     version: "1.0.0",
-    extensionId: "view.tracker:milestone-work",
-    extension: {
+    pageId: "tracker",
+    page: {
+      id: "tracker",
+      title: t("title"),
+      locales: pageLocales,
+      route: { prefix: "tracker" },
+      nav: { icon: "activity", section: "top", anyOperation: [c.taskOperation] },
+      requiresAll: [c.taskOperation],
+      nodes: [{ componentId: "view.tracker", instanceId: "tracker-main", props: c }],
+    },
+  };
+}
+
+function buildExtensions(c: TrackerConfig): readonly UiModule[] {
+  const moveProps = { ...c, moveOperation: c.moveStageOperation };
+  return [
+    ext("view.tracker:milestone-work", {
       kind: "tab",
-      entityKind: "milestone",
+      entityKind: c.milestoneKind,
       label: t("work-tab"),
       locales: workTabLocales,
       order: 10,
       defaultPriority: 100,
-      requiresAll: [TASK_LIST_OP],
-      node: {
-        componentId: "view.tracker.milestone-work",
-        instanceId: "milestone-work",
-        props: { taskOperation: TASK_LIST_OP, stageOperation: STAGE_LIST_OP },
-      },
-    },
-  },
-  {
-    slot: "object-extension",
-    version: "1.0.0",
-    extensionId: "view.tracker:task-move-stage",
-    extension: {
+      requiresAll: [c.taskOperation],
+      node: { componentId: "view.tracker.milestone-work", instanceId: "milestone-work", props: c },
+    }),
+    ext("view.tracker:task-move-stage", {
       kind: "action",
-      entityKind: "work.task",
+      entityKind: c.taskKind,
       label: t("move-stage-action"),
       locales: moveStageLocales,
       order: 10,
-      requiresAll: [MOVE_STAGE_OP, STAGE_LIST_OP],
-      node: {
-        componentId: "view.tracker.task-move-stage",
-        instanceId: "task-move-stage",
-        props: { moveOperation: MOVE_STAGE_OP, stageOperation: STAGE_LIST_OP },
-      },
-    },
-  },
-  {
-    slot: "object-extension",
-    version: "1.0.0",
-    extensionId: "view.tracker:person-tasks",
-    extension: {
+      requiresAll: [c.moveStageOperation, c.stageOperation],
+      node: { componentId: "view.tracker.task-move-stage", instanceId: "task-move-stage", props: moveProps },
+    }),
+    ext("view.tracker:person-tasks", {
       kind: "block",
-      entityKind: "org.person",
+      entityKind: c.personKind,
       label: t("my-tasks-block"),
       locales: myTasksLocales,
       order: 10,
-      requiresAll: [TASK_LIST_OP],
-      node: {
-        componentId: "view.tracker.person-tasks",
-        instanceId: "person-tasks",
-        props: { taskOperation: TASK_LIST_OP },
-      },
-    },
-  },
-];
+      requiresAll: [c.taskOperation],
+      node: { componentId: "view.tracker.person-tasks", instanceId: "person-tasks", props: c },
+    }),
+  ];
+}
 
-export function createTracker() {
-  return uiPlugin(trackerUi, [...COMPONENTS, PAGE, ...EXTENSIONS]);
+export function createTracker(config: TrackerConfig) {
+  return uiPlugin(trackerUi, [...COMPONENTS, buildPage(config), ...buildExtensions(config)]);
 }

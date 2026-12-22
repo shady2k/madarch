@@ -10,7 +10,13 @@ import { launchCdpPage } from "./ui-browser-cdp.test.ts";
 
 interface UiItem {
   readonly slot: string;
-  readonly url: string;
+  readonly url?: string;
+  readonly extensionId?: string;
+  readonly extension?: {
+    readonly kind?: string;
+    readonly entityKind?: string;
+    readonly node?: { readonly componentId?: string };
+  };
 }
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -117,19 +123,42 @@ async function invokeOp(url: string, name: string, input: unknown): Promise<unkn
   return body.value;
 }
 
+function assertExtensions(extensions: readonly UiItem[]): void {
+  assert.ok(extensions.length > 0, "expected object-extension declarations");
+  for (const ext of extensions) {
+    assert.equal(ext.url, undefined, `object-extension should not carry a JS URL: ${ext.extensionId ?? ""}`);
+    assert.ok(typeof ext.extensionId === "string" && ext.extensionId.length > 0, "missing extensionId");
+    assert.ok(typeof ext.extension?.node?.componentId === "string", `missing extension node: ${ext.extensionId}`);
+  }
+}
+
+async function assertJsItems(url: string, jsItems: readonly UiItem[]): Promise<void> {
+  assert.ok(jsItems.length > 10, "expected JS-backed UI contributions");
+  for (const item of jsItems) {
+    assert.ok(typeof item.url === "string" && item.url.startsWith("/"), `missing JS URL for ${item.slot}`);
+    assert.ok((await fetchOk(`${url}${item.url}`, "javascript")).length > 0, item.url);
+  }
+}
+
 async function assertAssets(url: string): Promise<void> {
   assert.deepEqual(JSON.parse(await fetchOk(`${url}/health`, "json")), { live: true, ready: true });
   await fetchOk(`${url}/`, "text/html");
   assert.deepEqual(JSON.parse(await fetchOk(`${url}/api/locales`, "json")), {});
-  const jsItems = (JSON.parse(await fetchOk(`${url}/api/ui`, "json")) as UiItem[]).filter((i) => i.slot !== "theme");
-  assert.ok(jsItems.length > 10, "expected full workspace UI contributions");
+  const contributions = (JSON.parse(await fetchOk(`${url}/api/ui`, "json")) as UiItem[]).filter(
+    (i) => i.slot !== "theme",
+  );
+  assert.ok(contributions.length > 10, "expected full workspace UI contributions");
   for (const p of ["/web.js", "/localization.js", "/platform/runtime.js", ...Object.values(PLATFORM_IMPORT_MAP)]) {
     await fetchOk(`${url}${p}`, "javascript");
   }
-  for (const item of jsItems) assert.ok((await fetchOk(`${url}${item.url}`, "javascript")).length > 0, item.url);
+  assertExtensions(contributions.filter((i) => i.slot === "object-extension"));
+  await assertJsItems(
+    url,
+    contributions.filter((i) => i.slot !== "object-extension"),
+  );
   const match = /^const items = (\[.*\]);$/m.exec(await fetchOk(`${url}/workspace.js`, "javascript"));
   assert.ok(match?.[1], "workspace loader missing items array");
-  assert.equal((JSON.parse(match[1]) as UiItem[]).length, jsItems.length, "workspace loader dropped UI modules");
+  assert.equal((JSON.parse(match[1]) as UiItem[]).length, contributions.length, "workspace loader dropped UI modules");
 }
 
 async function assertThemeAndCatalog(url: string): Promise<void> {

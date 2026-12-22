@@ -1,85 +1,91 @@
-import { useEffect, useState, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import type {
   UiAlertProps,
   UiComponentContext,
   UiObjectCardContext,
   UiReactComponentProps,
 } from "@madarch/contract-ui";
-import { hasOperation, propString, readPagedRows, readRecordDetail, type Row } from "./data.ts";
+import {
+  fieldValue,
+  hasOperation,
+  propString,
+  readPagedRows,
+  readRecordDetail,
+  useAsyncState,
+  type LoadedDetail,
+  type Row,
+} from "./data.ts";
 import { t } from "./messages.ts";
 import { TaskProgress } from "./progress.tsx";
 
 type PersonTasksState =
-  | { readonly status: "loading" }
-  | { readonly status: "unlinked" }
-  | { readonly status: "error" }
+  | { readonly status: "loading" | "unlinked" | "error" }
   | { readonly status: "ready"; readonly tasks: readonly Row[] };
+type AssignmentConfig = Readonly<
+  Record<"taskOperation" | "taskEntityType" | "statusField" | "assigneeFilterField" | "assignmentKeyField", string>
+>;
 
-function canonicalAssigneeKey(entity: Row | undefined): string | undefined {
-  const raw = entity?.identity;
+const confirmedAssigneeKey = (detail: LoadedDetail | null, keyField: string): string | undefined => {
+  const raw = fieldValue(detail?.response, keyField);
   return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
-}
+};
 
-function usePersonTasks(
+async function loadPersonTasks(
   context: UiComponentContext,
   card: UiObjectCardContext,
-  taskOperation: string,
-): PersonTasksState {
-  const [state, setState] = useState<PersonTasksState>({ status: "loading" });
-  useEffect(() => {
-    const controller = new AbortController();
-    const onAbort = () => {
-      controller.abort();
-    };
-    context.signal.addEventListener("abort", onAbort, { once: true });
-    if (!hasOperation(context, taskOperation)) {
-      setState({ status: "error" });
-      return () => {
-        context.signal.removeEventListener("abort", onAbort);
-      };
-    }
-    void readRecordDetail(context, card.entityKind, card.id, controller.signal)
-      .then(async (detail) => {
-        const key = canonicalAssigneeKey(detail?.entity);
-        if (!key) return { status: "unlinked" as const };
-        const tasks = await readPagedRows(context, taskOperation, { assignee: key }, controller.signal, "task");
-        return { status: "ready" as const, tasks };
-      })
-      .then(
-        (next) => {
-          if (!controller.signal.aborted) setState(next);
-        },
-        () => {
-          if (!controller.signal.aborted) setState({ status: "error" });
-        },
-      );
-    return () => {
-      controller.abort();
-      context.signal.removeEventListener("abort", onAbort);
-    };
-  }, [context, card.entityKind, card.id, card.revision, taskOperation]);
-  return state;
+  c: AssignmentConfig,
+  signal: AbortSignal,
+): Promise<PersonTasksState> {
+  const detail = await readRecordDetail(context, card.entityKind, card.id, signal);
+  const key = confirmedAssigneeKey(detail, c.assignmentKeyField);
+  if (!key || !c.assigneeFilterField) return { status: "unlinked" };
+  const tasks = await readPagedRows(
+    context,
+    c.taskOperation,
+    { [c.assigneeFilterField]: key },
+    signal,
+    c.taskEntityType || undefined,
+  );
+  return { status: "ready", tasks };
+}
+
+function usePersonTasks(ctx: UiComponentContext, card: UiObjectCardContext, c: AssignmentConfig): PersonTasksState {
+  const key = `${card.entityKind}:${card.id}:${String(card.revision ?? "")}:${c.taskOperation}:${c.assigneeFilterField}:${c.assignmentKeyField}`;
+  return useAsyncState<PersonTasksState>(
+    ctx.signal,
+    key,
+    { status: "loading" },
+    (signal) =>
+      hasOperation(ctx, c.taskOperation) ? loadPersonTasks(ctx, card, c, signal) : Promise.resolve({ status: "error" }),
+    () => ({ status: "error" }),
+  );
 }
 
 function TasksBody({
   context,
-  taskOperation,
+  config,
   state,
 }: {
   context: UiComponentContext;
-  taskOperation: string;
+  config: AssignmentConfig;
   state: PersonTasksState;
 }): ReactElement {
   const Alert = context.component<UiAlertProps>("ui.alert");
   const Collection = context.component("view.collection");
   if (state.status === "loading") return <p className="m-0 text-small text-muted">{t("loading")}</p>;
   if (state.status === "unlinked") return <p className="m-0 text-small text-secondary">{t("assignee-unlinked")}</p>;
-  if (state.status === "error") return <Alert variant="problem">{t("tasks-unavailable")}</Alert>;
+  if (state.status !== "ready") return <Alert variant="problem">{t("tasks-unavailable")}</Alert>;
   if (!state.tasks.length) return <p className="m-0 text-small text-muted">{t("no-tasks")}</p>;
   return (
     <>
-      <TaskProgress context={context} taskOperation={taskOperation} tasks={state.tasks} />
-      <Collection operation={taskOperation} rows={state.tasks} />
+      <TaskProgress
+        context={context}
+        taskOperation={config.taskOperation}
+        tasks={state.tasks}
+        statusField={config.statusField}
+        enumPrefix={config.taskEntityType}
+      />
+      <Collection operation={config.taskOperation} rows={state.tasks} />
     </>
   );
 }
@@ -87,14 +93,21 @@ function TasksBody({
 export default function PersonTasksBlock({ context, props }: UiReactComponentProps): ReactElement | null {
   const card = context.objectCard;
   if (!card) return null;
-  const taskOperation = propString(props ?? context.props, "taskOperation", "task.list");
-  const state = usePersonTasks(context, card, taskOperation);
+  const m = props ?? context.props;
+  const p = (k: string) => propString(m, k);
+  const config: AssignmentConfig = {
+    taskOperation: p("taskOperation"),
+    taskEntityType: p("taskEntityType"),
+    statusField: p("statusField"),
+    assigneeFilterField: p("assigneeFilterField"),
+    assignmentKeyField: p("assignmentKeyField"),
+  };
   return (
     <section aria-label={t("my-tasks-block")} className="flex min-w-0 flex-col gap-3">
       <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
         {t("my-tasks-block")}
       </h2>
-      <TasksBody context={context} taskOperation={taskOperation} state={state} />
+      <TasksBody context={context} config={config} state={usePersonTasks(context, card, config)} />
     </section>
   );
 }

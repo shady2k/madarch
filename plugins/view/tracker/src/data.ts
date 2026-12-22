@@ -1,117 +1,173 @@
+import { useEffect, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 export type Row = Record<string, unknown>;
-
-interface LoadedDetail {
+export interface LoadedDetail {
   readonly entity: Row;
   readonly incoming: readonly Row[];
   readonly outgoing: readonly Row[];
+  readonly response: Row;
+}
+type TrackerProps = Readonly<Record<string, unknown>>;
+export type MoveStageConfig = Readonly<
+  Record<"moveOperation" | "stageOperation" | "milestoneKind" | "parentRelation" | "orderField", string> & {
+    titleFields: readonly string[];
+  }
+>;
+
+export function useAsyncState<T>(
+  parent: AbortSignal,
+  dep: string,
+  initial: T,
+  load: (signal: AbortSignal) => Promise<T>,
+  fallback: () => T,
+): T {
+  const [state, setState] = useState<T>(initial);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    const onAbort = () => {
+      ctrl.abort();
+    };
+    parent.addEventListener("abort", onAbort, { once: true });
+    void load(ctrl.signal).then(
+      (next) => {
+        if (!ctrl.signal.aborted) setState(next);
+      },
+      () => {
+        if (!ctrl.signal.aborted) setState(fallback());
+      },
+    );
+    return () => {
+      ctrl.abort();
+      parent.removeEventListener("abort", onAbort);
+    };
+  }, [parent, dep]);
+  return state;
 }
 
-export function propString(
-  props: Readonly<Record<string, unknown>> | undefined,
-  key: string,
-  fallback: string,
-): string {
-  const value = props?.[key];
-  return typeof value === "string" && value.trim() ? value : fallback;
-}
+const propStr = (p: TrackerProps | undefined, k: string): string =>
+  typeof p?.[k] === "string" && p[k].trim() ? p[k].trim() : "";
+export const propString = propStr;
+export const propStringList = (p: TrackerProps | undefined, k: string): readonly string[] =>
+  Array.isArray(p?.[k]) ? p[k].filter((i): i is string => typeof i === "string" && i.trim().length > 0) : [];
+export const fieldValue = (row: Row | null | undefined, key: string | undefined): unknown =>
+  row && key ? row[key] : undefined;
+export const rowLabel = (row: Row, fields: readonly string[]): string => {
+  const found = fields
+    .map((f) => fieldValue(row, f))
+    .find((v): v is string => typeof v === "string" && v.trim().length > 0);
+  return found ?? (typeof row.id === "string" ? row.id : "");
+};
+export const findListDescriptor = (ctx: UiComponentContext, kind: string) =>
+  kind ? ctx.operations.find((op) => op.entityKind === kind && op.collection) : undefined;
+export const hasOperation = (ctx: UiComponentContext, name: string): boolean =>
+  Boolean(name) && ctx.operations.some((op) => op.name === name);
 
-export function findListDescriptor(context: UiComponentContext, entityKind: string) {
-  return context.operations.find((op) => op.entityKind === entityKind && op.collection);
-}
-
-export function hasOperation(context: UiComponentContext, name: string): boolean {
-  return context.operations.some((op) => op.name === name);
-}
-
-async function listPage(
-  context: UiComponentContext,
-  operation: string,
-  filter: Readonly<Record<string, unknown>>,
-  offset: number,
-  signal: AbortSignal,
-) {
-  const result = record(await context.invoke(operation, { ...filter, offset, limit: 500 }, signal));
-  if (!Array.isArray(result?.items) || typeof result.total !== "number") throw new Error(t("tasks-unavailable"));
-  return { items: result.items as unknown[], total: result.total };
-}
+const matchRows = (items: readonly unknown[], entityType?: string): Row[] =>
+  items.map((i) => record(i)).filter((r): r is Row => Boolean(r && (!entityType || r.entityType === entityType)));
 
 export async function readPagedRows(
-  context: UiComponentContext,
-  operation: string,
+  ctx: UiComponentContext,
+  op: string,
   filter: Readonly<Record<string, unknown>>,
   signal: AbortSignal,
   entityType?: string,
 ): Promise<Row[]> {
   const rows: Row[] = [];
-  let offset = 0;
-  for (;;) {
-    const { items, total } = await listPage(context, operation, filter, offset, signal);
-    for (const item of items) {
-      const row = record(item);
-      if (row && (!entityType || row.entityType === entityType)) rows.push(row);
-    }
-    offset += items.length;
-    if (offset >= total) return rows;
-    if (!items.length) throw new Error(t("tasks-unavailable"));
+  for (let offset = 0; ; ) {
+    const res = record(await ctx.invoke(op, { ...filter, offset, limit: 500 }, signal));
+    if (!Array.isArray(res?.items) || typeof res.total !== "number") throw new Error(t("tasks-unavailable"));
+    rows.push(...matchRows(res.items as unknown[], entityType));
+    offset += res.items.length;
+    if (offset >= res.total) return rows;
+    if (!res.items.length) throw new Error(t("tasks-unavailable"));
   }
 }
 
-function asRowList(value: unknown): Row[] {
-  if (!Array.isArray(value)) return [];
-  return value.map((item) => record(item)).filter((item): item is Row => item !== undefined);
-}
+const asRowList = (v: unknown): Row[] =>
+  Array.isArray(v) ? v.map((i) => record(i)).filter((i): i is Row => i !== undefined) : [];
 
-function extractDetail(
-  response: Row,
-  detail: { readonly entityField?: string; readonly incomingField?: string; readonly outgoingField?: string },
+function toDetail(
+  res: Row,
+  d: { readonly entityField?: string; readonly incomingField?: string; readonly outgoingField?: string },
 ): LoadedDetail | null {
-  const entity = detail.entityField ? record(response[detail.entityField]) : response;
-  if (!entity) return null;
-  return {
-    entity,
-    incoming: asRowList(response[detail.incomingField ?? "incoming"]),
-    outgoing: asRowList(response[detail.outgoingField ?? "outgoing"]),
-  };
+  const entity = d.entityField ? record(res[d.entityField]) : res;
+  return entity
+    ? {
+        entity,
+        incoming: asRowList(res[d.incomingField ?? "incoming"]),
+        outgoing: asRowList(res[d.outgoingField ?? "outgoing"]),
+        response: res,
+      }
+    : null;
 }
 
 export async function readRecordDetail(
-  context: UiComponentContext,
-  entityKind: string,
+  ctx: UiComponentContext,
+  kind: string,
   id: string,
   signal: AbortSignal,
 ): Promise<LoadedDetail | null> {
-  const detail = findListDescriptor(context, entityKind)?.collection?.detail;
-  if (!detail || !hasOperation(context, detail.operation)) return null;
-  const response = record(await context.invoke(detail.operation, { [detail.inputField]: id }, signal));
-  return response ? extractDetail(response, detail) : null;
+  const detail = findListDescriptor(ctx, kind)?.collection?.detail;
+  if (!detail || !hasOperation(ctx, detail.operation)) return null;
+  const response = record(await ctx.invoke(detail.operation, { [detail.inputField]: id }, signal));
+  return response ? toDetail(response, detail) : null;
 }
 
-function stageOrder(row: Row): number {
-  return typeof row.order === "number" ? row.order : Number.MAX_SAFE_INTEGER;
-}
-
-function stageSortKey(row: Row): string {
-  if (typeof row.title === "string") return row.title;
-  return typeof row.id === "string" ? row.id : "";
-}
-
-function sortStages(rows: readonly Row[]): Row[] {
-  return [...rows].sort((a, b) => {
-    const diff = stageOrder(a) - stageOrder(b);
-    return diff !== 0 ? diff : stageSortKey(a).localeCompare(stageSortKey(b));
-  });
-}
+const stageOrder = (row: Row, k: string): number =>
+  typeof fieldValue(row, k) === "number" ? (fieldValue(row, k) as number) : Number.MAX_SAFE_INTEGER;
 
 export async function readStagesForMilestone(
-  context: UiComponentContext,
-  stageOperation: string,
+  ctx: UiComponentContext,
+  stageOp: string,
+  parentRel: string,
   milestoneId: string,
+  orderField: string,
+  titleFields: readonly string[],
   signal: AbortSignal,
 ): Promise<Row[]> {
-  if (!hasOperation(context, stageOperation)) return [];
-  const rows = await readPagedRows(context, stageOperation, { partOf: milestoneId }, signal);
-  return sortStages(rows);
+  if (!hasOperation(ctx, stageOp) || !parentRel || !milestoneId) return [];
+  const rows = await readPagedRows(ctx, stageOp, { [parentRel]: milestoneId }, signal);
+  return [...rows].sort(
+    (a, b) =>
+      stageOrder(a, orderField) - stageOrder(b, orderField) ||
+      rowLabel(a, titleFields).localeCompare(rowLabel(b, titleFields)),
+  );
+}
+
+export async function loadTaskStages(
+  ctx: UiComponentContext,
+  kind: string,
+  id: string,
+  c: MoveStageConfig,
+  signal: AbortSignal,
+): Promise<readonly Row[] | undefined> {
+  const detail = await readRecordDetail(ctx, kind, id, signal);
+  if (!detail || !c.milestoneKind || !c.parentRelation) return undefined;
+  const targets = [
+    ...new Set(
+      detail.outgoing
+        .filter((e) => e.relationType === c.parentRelation && typeof e.toId === "string" && e.active !== false)
+        .map((e) => e.toId as string),
+    ),
+  ];
+  if (!targets.length) return undefined;
+  const hits = await Promise.all(
+    targets.map(async (tid) =>
+      (await readRecordDetail(ctx, c.milestoneKind, tid, signal).catch(() => null)) ? tid : undefined,
+    ),
+  );
+  const matches = hits.filter((tid): tid is string => tid !== undefined);
+  return matches.length === 1
+    ? readStagesForMilestone(
+        ctx,
+        c.stageOperation,
+        c.parentRelation,
+        matches[0] ?? "",
+        c.orderField,
+        c.titleFields,
+        signal,
+      )
+    : undefined;
 }

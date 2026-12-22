@@ -4,7 +4,8 @@ import { test } from "node:test";
 import { hashHref, record, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
-import { createTracker } from "../plugins/view/tracker/src/index.ts";
+import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
+import { trackerUi } from "../plugins/view/tracker/src/index.ts";
 import MilestoneWorkExtension from "../plugins/view/tracker/src/work.tsx";
 import ObjectPage from "../plugins/view/object-page/src/browser.tsx";
 import Collection from "../plugins/view/collection/src/browser.tsx";
@@ -114,10 +115,10 @@ function taskPage(input: unknown) {
 }
 
 const trackerModules = (() => {
+  const plugin = workspaceUiPlugins().plugins.find((p) => p.manifest.id === trackerUi.name);
+  if (!plugin) throw new Error("Missing tracker plugin");
   let modules: unknown;
-  void createTracker().setup({
-    provide: (_t, v) => (modules = v),
-  } as Parameters<ReturnType<typeof createTracker>["setup"]>[0]);
+  void plugin.setup({ provide: (_t, v) => (modules = v) } as Parameters<typeof plugin.setup>[0]);
   return (Array.isArray(modules) ? modules : [modules]) as readonly Record<string, unknown>[];
 })();
 
@@ -212,6 +213,7 @@ async function verifyMilestone(root: HTMLElement) {
   assert.ok(root.querySelector('[data-part="strip"]'));
   assert.equal(root.querySelectorAll("tbody tr").length, 7);
   await tab(root, "Records");
+  assert.equal(root.querySelectorAll('ul li a[href^="#collection/"]').length, 20);
   assert.equal(root.querySelector('a[href="#collection/task.list/tsk-0"]')?.textContent, "Task 0");
   for (const [type, records] of Object.entries(extra)) {
     const [row] = records;

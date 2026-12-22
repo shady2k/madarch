@@ -1,102 +1,115 @@
 import "../plugins/renderer/mermaid/src/dom-init.ts";
 import type { ReactElement } from "react";
+import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
 import { record, type UiModule } from "../packages/contracts/ui/src/index.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { createVersionBus } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots, type BrowserContribution } from "../plugins/interface/web/src/slots.ts";
 import { WorkspaceApp } from "../plugins/interface/web/src/workspace-app.tsx";
-import { createTracker } from "../plugins/view/tracker/src/index.ts";
+import { trackerUi } from "../plugins/view/tracker/src/index.ts";
 import { SharedReact } from "../tests/ui-platform-widgets.ts";
-import {
-  BASE_COMPONENTS,
-  makeOps,
-  OBJECT_PAGE,
-  PEOPLE,
-  REMOVED_TRACKER,
-  STAGES,
-  TASKS,
-  TRACKER_RENDERS,
-} from "./ui-tracker-registry.ts";
+import * as reg from "./ui-tracker-registry.ts";
 
 const { createRoot } = __modules["react-dom/client"] as {
   createRoot: (node: HTMLElement) => { render(node: ReactElement): void; unmount(): void };
 };
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function trackerContributions(): BrowserContribution[] {
+export function trackerModules(): readonly UiModule[] {
+  const plugin = workspaceUiPlugins().plugins.find((p) => p.manifest.id === trackerUi.name);
+  if (!plugin) throw new Error("Missing tracker plugin");
   let out: unknown;
-  void createTracker().setup({
-    provide: (_t, v) => (out = v),
-  } as Parameters<ReturnType<typeof createTracker>["setup"]>[0]);
-  return ((Array.isArray(out) ? out : [out]) as readonly UiModule[]).map((m): BrowserContribution => {
+  void plugin.setup({ provide: (_t, v) => (out = v) } as Parameters<typeof plugin.setup>[0]);
+  return (Array.isArray(out) ? out : [out]) as readonly UiModule[];
+}
+
+export function trackerContributions(): BrowserContribution[] {
+  return trackerModules().map((m): BrowserContribution => {
     if (m.slot === "object-extension") return m;
     if (m.slot === "page") return { ...m, url: "/tracker-page.js" };
     if (m.slot === "component")
-      return { ...m, url: `/${m.componentId}.js`, render: TRACKER_RENDERS[m.componentId] as never };
+      return { ...m, url: `/${m.componentId}.js`, render: reg.TRACKER_RENDERS[m.componentId] as never };
     throw new Error(`Unexpected slot: ${m.slot}`);
   });
 }
 
-function baseContributions(): BrowserContribution[] {
-  return [
-    ...Object.entries(BASE_COMPONENTS).map(
-      ([componentId, render]): BrowserContribution => ({
-        slot: "component",
-        version: "1.0.0",
-        url: `/${componentId}.js`,
-        componentId,
-        framework: "react",
-        render: render as never,
-      }),
-    ),
-    OBJECT_PAGE,
-  ];
-}
+const baseContributions = (): BrowserContribution[] => [
+  ...Object.entries(reg.BASE_COMPONENTS).map(
+    ([componentId, render]): BrowserContribution => ({
+      slot: "component",
+      version: "1.0.0",
+      url: `/${componentId}.js`,
+      componentId,
+      framework: "react",
+      render: render as never,
+    }),
+  ),
+  reg.OBJECT_PAGE,
+];
 
 export const flush = () =>
   SharedReact.act(async () => {
-    await new Promise((r) => setTimeout(r, 25));
+    await new Promise((r) => setTimeout(r, 30));
   });
+const idStr = (inp: Record<string, unknown>): string => (typeof inp.id === "string" ? inp.id : "");
+const rawUrl = (i: string | Request | URL) => (typeof i === "string" ? i : i instanceof URL ? i.href : i.url);
+const bodyObj = (init?: RequestInit) =>
+  record(typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : {}) ?? {};
 
-function respondTask(op: string, inp: Record<string, unknown>, moved: unknown[]) {
+interface FixtureLog {
+  readonly moved: unknown[];
+  readonly taskListQueries: Record<string, unknown>[];
+  readonly stageQueries: Record<string, unknown>[];
+  opsFetches: number;
+  taskGets: number;
+  failMove: boolean;
+}
+
+function respondTask(op: string, inp: Record<string, unknown>, log: FixtureLog) {
   if (op === "task.list") {
-    const items = typeof inp.assignee === "string" ? TASKS.filter((t) => t.assignee === inp.assignee) : TASKS;
+    log.taskListQueries.push(inp);
+    const items = typeof inp.assignee === "string" ? reg.TASKS.filter((t) => t.assignee === inp.assignee) : reg.TASKS;
     return { items, total: items.length };
   }
-  if (op === "task.get")
-    return {
-      entity: TASKS.find((t) => t.id === inp.id),
-      outgoing: [{ id: "e1", relationType: "partOf", toId: "ms-1", active: true }],
-      incoming: [],
-    };
-  if (op === "task.move-stage") return (moved.push(inp), { outcome: "committed" });
+  if (op === "task.get") {
+    log.taskGets += 1;
+    const id = idStr(inp);
+    return { entity: reg.TASKS.find((t) => t.id === id), outgoing: reg.TASK_OUTGOING[id] ?? [], incoming: [] };
+  }
+  if (op === "task.move-stage")
+    return (log.moved.push(inp), log.failMove ? { __error: true } : { outcome: "committed" });
   return undefined;
 }
 
-function respond(op: string, input: unknown, moved: unknown[]) {
-  const inp = record(input) ?? {};
-  const taskRes = respondTask(op, inp, moved);
-  if (taskRes) return taskRes;
-  if (op === "milestone.list") return { items: [{ id: "ms-1", name: "Stage 2" }], total: 1 };
+const respondPerson = (inp: Record<string, unknown>) => {
+  const e = reg.PEOPLE[idStr(inp)];
+  return e
+    ? { entity: e.entity, incoming: [], outgoing: [], ...(e.assignmentKey ? { assignmentKey: e.assignmentKey } : {}) }
+    : null;
+};
+
+function respondOther(op: string, inp: Record<string, unknown>, log: FixtureLog) {
+  if (op === "milestone.list")
+    return { items: Object.values(reg.MILESTONES), total: Object.keys(reg.MILESTONES).length };
   if (op === "milestone.get")
-    return {
-      entity: { id: "ms-1", name: "Stage 2", status: "active", criteria: ["Keep card clean"], version: 1 },
-      incoming: [],
-      outgoing: [],
-    };
-  if (op === "stage.list") return { items: STAGES, total: STAGES.length };
-  if (op === "person.get") return { entity: PEOPLE[String(inp.id)], incoming: [], outgoing: [] };
-  return { items: [], total: 0 };
+    return reg.MILESTONES[idStr(inp)] ? { entity: reg.MILESTONES[idStr(inp)], incoming: [], outgoing: [] } : null;
+  if (op === "stage.list") {
+    log.stageQueries.push(inp);
+    const items = typeof inp.partOf === "string" ? reg.STAGES.filter((s) => s.partOf === inp.partOf) : [];
+    return { items, total: items.length };
+  }
+  return op === "person.get" ? respondPerson(inp) : { items: [], total: 0 };
 }
 
-function makeFetch(getOps: () => ReturnType<typeof makeOps>, moved: unknown[]) {
+function makeFetch(getOps: () => ReturnType<typeof reg.makeOps>, log: FixtureLog) {
   return (input: string | Request | URL, init?: RequestInit) => {
-    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (raw.startsWith("/api/operations?")) return Promise.resolve(Response.json(getOps()));
-    const url = new URL(raw, "http://127.0.0.1");
-    const op = url.searchParams.get("name") ?? "";
-    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : {};
-    return Promise.resolve(Response.json({ value: respond(op, body, moved) }));
+    const raw = rawUrl(input);
+    if (raw.startsWith("/api/operations?")) return ((log.opsFetches += 1), Promise.resolve(Response.json(getOps())));
+    const op = new URL(raw, "http://127.0.0.1").searchParams.get("name") ?? "";
+    const inp = bodyObj(init);
+    const value = respondTask(op, inp, log) ?? respondOther(op, inp, log);
+    const status = record(value)?.__error ? 403 : 200;
+    return Promise.resolve(Response.json(status === 403 ? { error: "Forbidden" } : { value }, { status }));
   };
 }
 
@@ -107,9 +120,8 @@ async function mountWorkspace(
   href: string,
   run: (host: HTMLElement) => Promise<void> | void,
 ) {
-  const saved = { fetch: globalThis.fetch, href: location.href };
-  const host = document.createElement("div");
-  document.body.append(host);
+  const [savedFetch, savedHref] = [globalThis.fetch, location.href];
+  const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   globalThis.fetch = fetchFixture as unknown as typeof fetch;
   try {
@@ -123,34 +135,45 @@ async function mountWorkspace(
     await SharedReact.act(() => {
       root.unmount();
     });
-    globalThis.fetch = saved.fetch;
-    history.replaceState(null, "", saved.href);
+    globalThis.fetch = savedFetch;
+    history.replaceState(null, "", savedHref);
     host.remove();
   }
 }
 
-export function createTrackerHarness() {
-  let withTasks = true;
-  let withStages = true;
-  const moved: unknown[] = [];
-  const slots = loadSlots([...baseContributions(), ...trackerContributions()]);
+export function createTrackerHarness(opts?: {
+  trackerEnabled?: boolean;
+  withStageList?: boolean;
+  withMoveStage?: boolean;
+}) {
+  const st = { tasks: true, stageList: opts?.withStageList ?? true, moveStage: opts?.withMoveStage ?? true };
+  const log: FixtureLog = {
+    moved: [],
+    taskListQueries: [],
+    stageQueries: [],
+    opsFetches: 0,
+    taskGets: 0,
+    failMove: false,
+  };
+  const slots = loadSlots(
+    opts?.trackerEnabled === false ? baseContributions() : [...baseContributions(), ...trackerContributions()],
+  );
   const access = createVersionBus();
-  const fetchFixture = makeFetch(() => makeOps(withStages, withTasks), moved);
+  const fetchFixture = makeFetch(() => reg.makeOps(st.stageList, st.moveStage, st.tasks), log);
   return {
     slots,
     access,
-    moved,
+    log,
     mount: (href: string, run: (host: HTMLElement) => Promise<void> | void) =>
       mountWorkspace(slots, access, fetchFixture, href, run),
     disableTracker: () => {
-      slots.update({ changed: [], removed: REMOVED_TRACKER });
+      slots.update({ changed: [], removed: reg.REMOVED_TRACKER });
     },
     enableTracker: () => {
       slots.update([...trackerContributions(), ...trackerContributions()]);
     },
     revokeTasks: () => {
-      withTasks = false;
-      withStages = false;
+      st.tasks = st.stageList = st.moveStage = false;
     },
   };
 }

@@ -168,6 +168,7 @@ export interface UiSidebarProps {
 export interface UiPageHeaderProps extends UiHtmlProps {
   readonly title: string;
   readonly variant?: "default" | "entity";
+  readonly badgePosition?: "above" | "inline";
   readonly titleControl?: unknown;
   readonly description?: string;
   readonly badge?: unknown;

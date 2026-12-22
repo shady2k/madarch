@@ -1,13 +1,12 @@
 import { enumLabel } from "@madarch/contract-i18n";
 import type { ReactElement } from "react";
 import type { UiComponentContext } from "@madarch/contract-ui";
-import type { Row } from "./data.ts";
+import { fieldValue, type Row } from "./data.ts";
 import { t } from "./messages.ts";
 
 const STATUS_ORDER = ["done", "in_review", "in_progress", "todo", "open", "backlog", "blocked", "cancelled"];
-
-function splitCriterionLines(raw: string): string[] {
-  return raw
+const splitLines = (raw: string) =>
+  raw
     .split(/\r?\n/)
     .map((line) =>
       line
@@ -16,14 +15,13 @@ function splitCriterionLines(raw: string): string[] {
         .trim(),
     )
     .filter(Boolean);
-}
 
 function readCriteria(criteria: unknown, criterion: unknown): string[] {
   if (Array.isArray(criteria)) {
-    const list = criteria.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+    const list = criteria.filter((i): i is string => typeof i === "string" && i.trim().length > 0);
     if (list.length) return list;
   }
-  return typeof criterion === "string" ? splitCriterionLines(criterion) : [];
+  return typeof criterion === "string" ? splitLines(criterion) : [];
 }
 
 export function Criteria(p: {
@@ -37,9 +35,9 @@ export function Criteria(p: {
   return (
     <Disclosure label={`${t("criteria")} · ${String(items.length)}`}>
       <ol className="m-0 flex list-none flex-col gap-1.5 p-0">
-        {items.map((item, index) => (
-          <li key={index} className="flex items-baseline gap-2 whitespace-pre-wrap text-small text-ink">
-            <span className="shrink-0 font-mono text-meta tabular-nums text-muted">{String(index + 1)}.</span>
+        {items.map((item, i) => (
+          <li key={i} className="flex items-baseline gap-2 whitespace-pre-wrap text-small text-ink">
+            <span className="shrink-0 font-mono text-meta tabular-nums text-muted">{String(i + 1)}.</span>
             <span className="min-w-0 flex-1">{item}</span>
           </li>
         ))}
@@ -48,40 +46,37 @@ export function Criteria(p: {
   );
 }
 
-function orderedStatuses(byStatus: ReadonlyMap<string, number>): readonly [string, number][] {
-  const rank = (key: string): number => {
-    const idx = STATUS_ORDER.indexOf(key);
-    return idx === -1 ? STATUS_ORDER.length : idx;
-  };
-  return [...byStatus.entries()].sort(([a], [b]) => rank(a) - rank(b));
-}
+const rankStatus = (k: string) => {
+  const idx = STATUS_ORDER.indexOf(k);
+  return idx === -1 ? STATUS_ORDER.length : idx;
+};
 
-export function TaskProgress({
-  context,
-  taskOperation,
-  tasks,
-}: {
+export function TaskProgress(p: {
   context: UiComponentContext;
   taskOperation: string;
   tasks: readonly Row[];
+  statusField: string;
+  enumPrefix: string;
 }): ReactElement {
-  const Charts = context.component("ui.charts");
-  const operation = context.operations.find(({ name }) => name === taskOperation);
+  const Charts = p.context.component("ui.charts");
+  const locales = p.context.operations.find(({ name }) => name === p.taskOperation)?.collection?.locales;
   const byStatus = new Map<string, number>();
-  for (const task of tasks) {
-    const status = typeof task.status === "string" ? task.status : "";
+  for (const task of p.tasks) {
+    const raw = fieldValue(task, p.statusField);
+    const status = typeof raw === "string" ? raw : "";
     byStatus.set(status, (byStatus.get(status) ?? 0) + 1);
   }
-  const done = byStatus.get("done") ?? 0;
-  const summary = t("task-progress", { done, total: tasks.length });
-  const rows = orderedStatuses(byStatus).map(([id, count]) => ({
-    label: `${id ? enumLabel("task", operation?.collection?.locales, id) : t("no-status")} · ${String(count)}`,
-    value: count,
-  }));
+  const summary = t("task-progress", { done: byStatus.get("done") ?? 0, total: p.tasks.length });
+  const rows = [...byStatus.entries()]
+    .sort(([a], [b]) => rankStatus(a) - rankStatus(b))
+    .map(([id, count]) => ({
+      label: `${id ? enumLabel(p.enumPrefix, locales, id) : t("no-status")} · ${String(count)}`,
+      value: count,
+    }));
   const fallback = () => <p className="m-0 text-small text-secondary">{summary}</p>;
   return (
     <section aria-label={t("work-tab")}>
-      {rows.length > 0 ? <Charts kind="stacked" title={summary} rows={rows} fallback={fallback} /> : fallback()}
+      {rows.length ? <Charts kind="stacked" title={summary} rows={rows} fallback={fallback} /> : fallback()}
     </section>
   );
 }

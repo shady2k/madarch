@@ -81,7 +81,7 @@ async function startPostgresWebServer() {
 }
 
 void test(
-  "postgres browser regression: all 6 pinned sidebar links (incl. #automations) stay fixed while middle scrolls",
+  "postgres browser regression: all 7 pinned sidebar links (incl. #tracker and #automations) stay fixed while middle scrolls",
   { timeout: 60_000 },
   async () => {
     const server = await startPostgresWebServer();
@@ -95,7 +95,7 @@ void test(
       });
       await runSidebarScrollMatrix(
         server.url,
-        ["#", "#catalog", "#glossary", "#automations", "#events", "#settings"],
+        ["#", "#catalog", "#glossary", "#tracker", "#automations", "#events", "#settings"],
         "postgres",
       );
     } finally {

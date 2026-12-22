@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import {
   hashHref,
   type UiAlertProps,
@@ -6,7 +6,16 @@ import {
   type UiPageHeaderProps,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
-import { findListDescriptor, hasOperation, propString, readPagedRows, type Row } from "./data.ts";
+import {
+  findListDescriptor,
+  hasOperation,
+  propString,
+  propStringList,
+  readPagedRows,
+  rowLabel,
+  useAsyncState,
+  type Row,
+} from "./data.ts";
 import { t } from "./messages.ts";
 import { TaskProgress } from "./progress.tsx";
 
@@ -16,97 +25,90 @@ interface TrackerState {
   readonly error?: string;
 }
 
-function useTrackerOverview(context: UiComponentContext, taskOperation: string, milestoneOp: string | undefined) {
-  const [state, setState] = useState<TrackerState>({ milestones: [] });
-  useEffect(() => {
-    const controller = new AbortController();
-    const onAbort = () => {
-      controller.abort();
-    };
-    context.signal.addEventListener("abort", onAbort, { once: true });
-    if (!hasOperation(context, taskOperation)) {
-      setState({ tasks: null, milestones: [], error: t("tasks-unavailable") });
-      return () => {
-        context.signal.removeEventListener("abort", onAbort);
-      };
-    }
-    const loadMilestones = milestoneOp
-      ? readPagedRows(context, milestoneOp, {}, controller.signal).catch(() => [])
-      : Promise.resolve<Row[]>([]);
-    void Promise.all([readPagedRows(context, taskOperation, {}, controller.signal, "task"), loadMilestones]).then(
-      ([tasks, milestones]) => {
-        if (!controller.signal.aborted) setState({ tasks, milestones });
-      },
-      () => {
-        if (!controller.signal.aborted) setState({ tasks: null, milestones: [], error: t("tasks-unavailable") });
-      },
-    );
-    return () => {
-      controller.abort();
-      context.signal.removeEventListener("abort", onAbort);
-    };
-  }, [context, taskOperation, milestoneOp]);
-  return state;
+function useTrackerOverview(ctx: UiComponentContext, taskOp: string, taskType: string, msOp: string | undefined) {
+  const err = (): TrackerState => ({ tasks: null, milestones: [], error: t("tasks-unavailable") });
+  return useAsyncState<TrackerState>(
+    ctx.signal,
+    `${taskOp}:${taskType}:${msOp ?? ""}`,
+    { milestones: [] },
+    async (signal) => {
+      if (!hasOperation(ctx, taskOp)) return err();
+      const loadMs = msOp ? readPagedRows(ctx, msOp, {}, signal).catch(() => []) : Promise.resolve<Row[]>([]);
+      const [tasks, milestones] = await Promise.all([
+        readPagedRows(ctx, taskOp, {}, signal, taskType || undefined),
+        loadMs,
+      ]);
+      return { tasks, milestones };
+    },
+    err,
+  );
 }
 
-function milestoneTitle(row: Row): string {
-  const title = row.name ?? row.title ?? row.id;
-  if (typeof title === "string" && title.trim()) return title;
-  return typeof row.id === "string" ? row.id : "";
-}
-
-function MilestoneLinks({
-  milestones,
-  milestoneOp,
-}: {
+function MilestoneLinks(p: {
   milestones: readonly Row[];
-  milestoneOp: string | undefined;
+  op: string | undefined;
+  titles: readonly string[];
 }): ReactElement | null {
-  if (!milestoneOp || !milestones.length) return null;
+  if (!p.op || !p.milestones.length) return null;
+  const op = p.op;
   return (
     <section aria-label={t("milestones")} className="flex flex-col gap-2">
       <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
         {t("milestones")}
       </h2>
       <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-        {milestones.map((row) => {
-          const id = typeof row.id === "string" ? row.id : "";
-          if (!id) return null;
-          return (
-            <li key={id}>
+        {p.milestones.map((row) =>
+          typeof row.id === "string" && row.id ? (
+            <li key={row.id}>
               <a
-                href={hashHref("collection", milestoneOp, id)}
+                href={hashHref("collection", op, row.id)}
                 className="inline-flex items-center rounded border border-line bg-[var(--surface-soft)] px-3 py-1.5 text-small text-ink no-underline hover:bg-[var(--surface-hover)]"
               >
-                {milestoneTitle(row)}
+                {rowLabel(row, p.titles)}
               </a>
             </li>
-          );
-        })}
+          ) : null,
+        )}
       </ul>
     </section>
   );
+}
+
+function milestoneMeta(context: UiComponentContext, msKind: string, titles: readonly string[]) {
+  const desc = findListDescriptor(context, msKind);
+  const titleField = desc?.collection?.titleField;
+  return { op: desc?.name, titles: titleField ? [titleField, ...titles] : titles };
 }
 
 export default function TrackerView({ context, props }: UiReactComponentProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Alert = context.component<UiAlertProps>("ui.alert");
   const Collection = context.component("view.collection");
-  const merged = props ?? context.props;
-  const taskOperation = propString(merged, "taskOperation", "task.list");
-  const milestoneKind = propString(merged, "milestoneKind", "milestone");
-  const milestoneOp = findListDescriptor(context, milestoneKind)?.name;
-  const { tasks, milestones, error } = useTrackerOverview(context, taskOperation, milestoneOp);
+  const m = props ?? context.props;
+  const [taskOp, msKind, taskType, statusField] = [
+    propString(m, "taskOperation"),
+    propString(m, "milestoneKind"),
+    propString(m, "taskEntityType"),
+    propString(m, "statusField"),
+  ];
+  const ms = milestoneMeta(context, msKind, propStringList(m, "titleFields"));
+  const { tasks, milestones, error } = useTrackerOverview(context, taskOp, taskType, ms.op);
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader title={t("title")} />
-      <MilestoneLinks milestones={milestones} milestoneOp={milestoneOp} />
+      <MilestoneLinks milestones={milestones} op={ms.op} titles={ms.titles} />
       {error ? (
         <Alert variant="problem">{error}</Alert>
       ) : tasks ? (
         <>
-          <TaskProgress context={context} taskOperation={taskOperation} tasks={tasks} />
-          <Collection operation={taskOperation} rows={tasks} />
+          <TaskProgress
+            context={context}
+            taskOperation={taskOp}
+            tasks={tasks}
+            statusField={statusField}
+            enumPrefix={taskType}
+          />
+          <Collection operation={taskOp} rows={tasks} />
         </>
       ) : (
         <p className="m-0 text-small text-muted">{t("loading")}</p>

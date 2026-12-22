@@ -32,7 +32,6 @@ export const TRACKER_RENDERS: Record<string, unknown> = {
 };
 
 const Shell: UiReactComponent<UiShellProps> = ({ props }) => SharedReact.createElement("main", null, props?.children);
-
 export const BASE_COMPONENTS: Record<string, unknown> = {
   "ui.shell": Shell,
   "view.object": ObjectPage,
@@ -71,24 +70,45 @@ export const OBJECT_PAGE: BrowserContribution = {
 export const TASKS = [
   { id: "tsk-1", title: "Ship tracker", entityType: "task", status: "done", assignee: "user-alice", version: 3 },
   { id: "tsk-2", title: "Wire stages", entityType: "task", status: "todo", assignee: "user-bob", version: 2 },
+  { id: "tsk-ambiguous", title: "Ambiguous task", entityType: "task", status: "todo", version: 1 },
+  { id: "tsk-no-ms", title: "Stage-only task", entityType: "task", status: "todo", version: 1 },
 ];
 
-export const PEOPLE: Record<string, Record<string, unknown>> = {
-  "per-alice": { id: "per-alice", name: "Alice", identity: "user-alice", version: 1 },
-  "per-empty": { id: "per-empty", name: "Zero", identity: "user-zero", version: 1 },
-  "per-unlinked": { id: "per-unlinked", name: "NoKey", version: 1 },
+const partOf = (id: string, toId: string) => ({ id, relationType: "partOf", toId, active: true });
+export const TASK_OUTGOING: Record<string, readonly Record<string, unknown>[]> = {
+  "tsk-1": [partOf("e-stage", "stg-1"), partOf("e-ms", "ms-1")],
+  "tsk-2": [partOf("e-ms-2", "ms-1"), partOf("e-stage-2", "stg-1")],
+  "tsk-ambiguous": [partOf("e-amb-1", "ms-1"), partOf("e-amb-2", "ms-2")],
+  "tsk-no-ms": [partOf("e-only-stg", "stg-1")],
+};
+
+export const MILESTONES: Record<string, Record<string, unknown>> = {
+  "ms-1": { id: "ms-1", name: "Stage 2", status: "active", criteria: ["Keep card clean"], version: 1 },
+  "ms-2": { id: "ms-2", name: "Stage 3", status: "active", version: 1 },
+};
+export const PEOPLE: Record<string, { readonly entity: Record<string, unknown>; readonly assignmentKey?: string }> = {
+  "per-alice": {
+    entity: { id: "per-alice", name: "Alice", identity: "user-alice", version: 1 },
+    assignmentKey: "user-alice",
+  },
+  "per-empty": {
+    entity: { id: "per-empty", name: "Zero", identity: "user-zero", version: 1 },
+    assignmentKey: "user-zero",
+  },
+  "per-arbitrary": { entity: { id: "per-arbitrary", name: "SameText", identity: "user-alice", version: 1 } },
 };
 
 export const STAGES = [
-  { id: "stg-1", title: "Discovery", order: 1 },
-  { id: "stg-2", title: "Delivery", order: 2 },
+  { id: "stg-1", title: "Discovery", order: 1, partOf: "ms-1" },
+  { id: "stg-2", title: "Delivery", order: 2, partOf: "ms-1" },
 ];
 
 export const REMOVED_TRACKER = [
   { slot: "page" as const, id: "tracker" },
-  { slot: "object-extension" as const, id: "view.tracker:milestone-work" },
-  { slot: "object-extension" as const, id: "view.tracker:task-move-stage" },
-  { slot: "object-extension" as const, id: "view.tracker:person-tasks" },
+  ...["milestone-work", "task-move-stage", "person-tasks"].map((k) => ({
+    slot: "object-extension" as const,
+    id: `view.tracker:${k}`,
+  })),
 ];
 
 const entityOps = (p: string, entityKind: string, label: string, columns: string[]) => [
@@ -114,16 +134,46 @@ const entityOps = (p: string, entityKind: string, label: string, columns: string
   },
 ];
 
-export function makeOps(withStages: boolean, withTasks: boolean) {
-  return [
-    ...entityOps("milestone", "milestone", "Milestones", ["name"]),
-    ...(withTasks ? entityOps("task", "work.task", "Tasks", ["title", "status"]) : []),
-    ...(withStages
-      ? [
-          { name: "stage.list", owner: "stage", entityKind: "work.stage", description: "" },
-          { name: "task.move-stage", owner: "task", description: "" },
-        ]
-      : []),
-    ...entityOps("person", "org.person", "People", ["name"]),
-  ];
-}
+export const makeOps = (stageList: boolean, moveStage: boolean, tasks: boolean) => [
+  ...entityOps("milestone", "milestone", "Milestones", ["name"]),
+  ...(tasks ? entityOps("task", "work.task", "Tasks", ["title", "status"]) : []),
+  ...(stageList ? [{ name: "stage.list", owner: "stage", entityKind: "work.stage", description: "" }] : []),
+  ...(moveStage ? [{ name: "task.move-stage", owner: "task", description: "" }] : []),
+  ...entityOps("person", "org.person", "People", ["name"]),
+];
+
+export const makeSseReader = <T>(reader: ReadableStreamDefaultReader<Uint8Array>) => {
+  const dec = new TextDecoder();
+  let buf = "";
+  const take = (ev: string, pred?: (d: T) => boolean): T | undefined => {
+    const blocks = buf.split("\n\n");
+    for (let i = 0; i < blocks.length - 1; i++) {
+      const b = blocks[i] ?? "";
+      const line = b.includes(`event: ${ev}\n`) ? b.split("\n").find((l) => l.startsWith("data: ")) : undefined;
+      const data = line ? (JSON.parse(line.slice(6)) as T) : undefined;
+      if (data === undefined || (pred && !pred(data))) continue;
+      return ((buf = [...blocks.slice(0, i), ...blocks.slice(i + 1)].join("\n\n")), data);
+    }
+    return undefined;
+  };
+  return async (ev: string, pred?: (d: T) => boolean): Promise<T> => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const hit = take(ev, pred);
+      if (hit) return hit;
+      const chunk = await Promise.race([
+        reader.read(),
+        new Promise<never>((_, rej) => {
+          setTimeout(() => {
+            rej(new Error(`SSE timeout: ${ev}`));
+          }, 3000);
+        }),
+      ]);
+      if (chunk.done) break;
+      buf += dec.decode(chunk.value, { stream: true });
+    }
+    const hit = take(ev, pred);
+    if (!hit) throw new Error(`Missing SSE event ${ev}`);
+    return hit;
+  };
+};
