@@ -18,6 +18,7 @@ const EXPECTED_NODE_PROPS = {
     statusVariants: OBJECT_STATUS_VARIANTS,
     statusField: TABLE_CONFIG.statusField,
     presentation: views.catalog.presentation,
+    collections: views.catalog.collections,
   },
   sources: views.sources,
   catalog: { catalog: views.catalog },

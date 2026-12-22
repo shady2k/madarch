@@ -96,6 +96,12 @@ type DetailProps = {
   readonly terms: readonly GlossaryTerm[];
   readonly ui: GlossaryUi;
 };
+function openRecordHref(listOp: string, id: string, pageId?: string): string {
+  const base = hashHref("collection", listOp, id);
+  const back = location.hash.startsWith("#") ? location.hash : pageId ? `#${pageId}` : "";
+  return back ? `${base}?${new URLSearchParams({ return: back })}` : base;
+}
+
 function TermDetailSheet(p: DetailProps): ReactElement {
   const [Button, Sheet] = [
     p.env.context.component<UiButtonProps>("ui.button"),
@@ -104,15 +110,16 @@ function TermDetailSheet(p: DetailProps): ReactElement {
   const rel = useTermRelations(p.env.context, p.term.id, p.env.bindings);
   const ops = historyOps(p.ui);
   const listOp = p.env.bindings?.operations?.list;
-  const sheet = {
-    open: true,
-    side: "right" as const,
-    title: p.term.title,
-    closeLabel: t("close"),
-    onOpenChange: ops.openChange,
-  };
+  const openHref = listOp ? openRecordHref(listOp, p.term.id, p.env.bindings.pageId) : undefined;
   return (
-    <Sheet {...sheet} className="w-[min(460px,_94vw)]">
+    <Sheet
+      open
+      side="right"
+      title={p.term.title}
+      closeLabel={t("close")}
+      onOpenChange={ops.openChange}
+      className="w-[min(460px,_94vw)]"
+    >
       <div className="flex flex-col gap-3">
         <DrawerHead env={p.env} term={p.term} canBack={p.ui.history.length > 1} onBack={ops.back} />
         <TermProps env={p.env} term={p.term} />
@@ -123,8 +130,8 @@ function TermDetailSheet(p: DetailProps): ReactElement {
           terms={p.terms}
           onJump={ops.jump}
         />
-        {listOp ? (
-          <Button href={hashHref("collection", listOp, p.term.id)} variant="outline" size="sm" fit className="mt-2">
+        {openHref ? (
+          <Button href={openHref} variant="outline" size="sm" fit className="mt-2">
             {t("open-record")}
           </Button>
         ) : null}

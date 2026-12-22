@@ -51,6 +51,11 @@
   "field-updatedAt": "Обновлено",
   "field-updatedBy": "Обновил",
   "system-fields": "Системные поля",
-  "records-tab": "Записи",
-  "about-tab": "О типе"
+  "records-tab": "Обзор",
+  "about-tab": "О типе",
+  "record-details": "Сведения о записи",
+  "search-target-placeholder": "Поиск по названию…",
+  "no-target-matches": "Ничего не найдено.",
+  "enter-id-manually": "Указать ID вручную",
+  "search-truncated": "Показаны первые совпадения — уточните запрос."
 }

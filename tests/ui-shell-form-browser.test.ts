@@ -41,8 +41,7 @@ interface MenuMetrics {
 }
 
 async function openRoute(page: CdpPage, baseUrl: string, hash: string, readySelector: string): Promise<void> {
-  if (hash) await page.evalJs(`location.hash = ${JSON.stringify(hash)}`);
-  else await page.navigate(`${baseUrl}/`);
+  await (hash ? page.evalJs(`location.hash = ${JSON.stringify(hash)}`) : page.navigate(`${baseUrl}/`));
   await page.waitFor(`Boolean(document.querySelector(${JSON.stringify(readySelector)}))`);
 }
 
@@ -62,7 +61,11 @@ async function measurePage(page: CdpPage): Promise<PageMetrics> {
 }
 
 async function measureForm(page: CdpPage, viewportWidth: number): Promise<FormMetrics> {
-  await page.waitFor(`document.querySelectorAll("fieldset button[aria-haspopup='menu']").length >= 4`);
+  const ready = `document.querySelectorAll("fieldset button[aria-haspopup='menu']").length >= 4`;
+  const toggle = `[...document.querySelectorAll("button")].find((b) => /Добавить связь|Add relation/.test(b.textContent || ""))`;
+  await page.waitFor(`${ready} || Boolean(${toggle})`);
+  await page.evalJs(`if (!(${ready})) (${toggle})?.click()`);
+  await page.waitFor(ready);
   const form = await page.evalJs<FormMetrics>(`(() => {
     const fs = document.querySelector("fieldset"), btns = [...fs.querySelectorAll("button[aria-haspopup='menu']")];
     btns[2].scrollIntoView({ block: "center" });
@@ -164,9 +167,7 @@ async function measureOpenTargetMenu(page: CdpPage, viewportWidth: number): Prom
   assert.ok(menu.menuWidth <= viewportWidth - 16, `menu width ${String(menu.menuWidth)} exceeds 100vw - 2rem`);
   assert.ok(menu.longItemRight <= menu.menuRight + 1, "long menu item extends past menu box");
   assert.ok(menu.longItemScrollWidth <= menu.longItemClientWidth + 2, "long menu item overflows horizontally");
-  if (viewportWidth <= 400) {
-    assert.ok(menu.longItemHeight > 32, `expected long menu item to wrap, got ${String(menu.longItemHeight)}px`);
-  }
+  if (viewportWidth <= 400) assert.ok(menu.longItemHeight > 32, `wrap ${String(menu.longItemHeight)}px`);
 }
 
 async function seedEntities(server: Awaited<ReturnType<typeof startMemoryWebServer>>) {

@@ -25,6 +25,7 @@ const writeMessages = {
 };
 interface EditBodyProps {
   readonly prefix: string;
+  readonly owner?: string;
   readonly metadata: CollectionPresentation;
   readonly context: UiComponentContext;
   readonly fields: readonly EditableField[];
@@ -35,18 +36,8 @@ interface EditBodyProps {
   readonly onSubmit: (event: { preventDefault: () => void }) => void;
   readonly onCancel: () => void;
 }
-function EditFormBody({
-  context,
-  prefix,
-  metadata,
-  fields,
-  draft,
-  saving,
-  checking,
-  onField,
-  onSubmit,
-  onCancel,
-}: EditBodyProps): ReactElement {
+function EditFormBody(p: EditBodyProps): ReactElement {
+  const { context, prefix, owner, metadata, fields, draft, saving, checking, onField, onSubmit, onCancel } = p;
   const Form = context.component<UiFormProps>("ui.form");
   const FieldLabel = context.component<UiFieldLabelProps>("ui.field-label");
   return (
@@ -54,10 +45,10 @@ function EditFormBody({
       <div className="flex flex-col gap-3">
         {fields.map((field) => (
           <FieldLabel key={field.name} stacked small emphasis>
-            {displayLabel(field.name, { owner: prefix, metadata })}
+            {displayLabel(field.name, { owner: owner ?? prefix, metadata })}
             <EditControl
               context={context}
-              prefix={prefix}
+              prefix={owner ?? prefix}
               field={field}
               metadata={metadata}
               value={draft[field.name] ?? ""}
@@ -95,6 +86,7 @@ function EditActions({
 interface EditFormProps {
   readonly context: UiComponentContext;
   readonly prefix: string;
+  readonly owner?: string;
   readonly metadata: CollectionPresentation;
   readonly id: string;
   readonly entity: Readonly<Record<string, unknown>>;
@@ -153,6 +145,7 @@ function ObjectEditFormInner(props: EditFormProps): ReactElement {
       <EditFormBody
         context={props.context}
         prefix={props.prefix}
+        {...(props.owner ? { owner: props.owner } : {})}
         metadata={props.metadata}
         fields={editable}
         draft={state.draft}
