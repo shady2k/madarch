@@ -1,13 +1,18 @@
+import "./dom.ts";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { SharedReact } from "./ui-platform-widgets.ts";
 import { messages } from "../packages/contracts/i18n/src/index.ts";
-import { hashHref, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { hashHref, type UiComponentContext, type UiModule } from "../packages/contracts/ui/src/index.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
+import { createThemeCssProvider } from "../plugins/interface/web/src/theme-assets.ts";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import ShellPlugin from "../plugins/ui/shell/src/browser.tsx";
+import { createThemeDefault } from "../plugins/ui/theme-default/src/index.ts";
+import { launchCdpPage } from "./ui-browser-cdp.test.ts";
 import {
   BOTH_OPS,
   click,
@@ -141,82 +146,95 @@ void test("A late schema response cannot persist board on another route", () =>
     assert.equal(location.hash, other);
   }));
 
-const headerProps = (titleControl: unknown) => ({
-  title: "Tasks",
-  hideTitle: true,
-  compact: true,
-  titleStyle: "sans" as const,
-  titleControl,
+async function assertHeaderGaps(headerHtml: string): Promise<void> {
+  let themeMod: UiModule | undefined;
+  void createThemeDefault().setup({
+    provide: (_t: unknown, v: unknown) => {
+      themeMod = (Array.isArray(v) ? v[0] : v) as UiModule;
+    },
+  } as never);
+  assert.ok(themeMod);
+  const src = readFileSync("plugins/ui/page-header/src/browser.tsx", "utf8");
+  const css = await (
+    await createThemeCssProvider(
+      () => [themeMod as UiModule],
+      () => Promise.resolve([src]),
+    )()
+  ).text();
+  const page = await launchCdpPage();
+  try {
+    await page.navigate("about:blank");
+    const gaps = await page.evalJs<Record<string, { rowGap: string; columnGap: string }>>(`(() => {
+      const s = document.createElement("style"); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s);
+      document.body.innerHTML = ${JSON.stringify(headerHtml)};
+      const g = (q) => { const c = getComputedStyle(document.querySelector(q)); return { rowGap: c.rowGap, columnGap: c.columnGap }; };
+      return { ch: g("#compact .page-headline"), cg: g("#compact .page-heading"), dh: g("#default .page-headline"), dg: g("#default .page-heading") };
+    })()`);
+    const p4 = { rowGap: "4px", columnGap: "4px" };
+    assert.deepEqual(gaps, {
+      ch: p4,
+      cg: p4,
+      dh: { rowGap: "4px", columnGap: "10px" },
+      dg: { rowGap: "8px", columnGap: "8px" },
+    });
+  } finally {
+    await page.close();
+  }
+}
+
+function assertMountedUi(root: HTMLElement, scrollCtrl: UiComponentContext["scroll"]): string {
+  const h1 = root.querySelector("#compact header h1");
+  const h2 = document.body.querySelector("[role='dialog'] h2");
+  const scroller = root.querySelector<HTMLElement>(".shell-scroll");
+  assert.ok(h1 && h2);
+  assert.ok(scrollCtrl && scroller);
+  for (const tok of ["sr-only", "!text-[24px]", "![font-family:var(--font-sans)]", "!leading-[1.25]"])
+    assert.ok(h1.className.includes(tok));
+  for (const tok of ["!text-[24px]", "![font-family:var(--font-sans)]"]) assert.ok(h2.className.includes(tok));
+  scrollCtrl.to(140);
+  assert.equal(scroller.scrollTop, 140);
+  assert.equal(scrollCtrl.top(), 140);
+  return root.innerHTML;
+}
+
+function contractTree(ctx: UiComponentContext, onScrollContainer: (c: UiComponentContext["scroll"]) => void) {
+  const h = SharedReact.createElement;
+  const compact = { title: "Tasks", hideTitle: true, compact: true, titleStyle: "sans" as const };
+  return h(
+    UiRuntimeContext.Provider,
+    { value: ctx },
+    h(
+      "section",
+      { id: "compact" },
+      h(PageHeaderPlugin, { context: ctx, props: { ...compact, titleControl: h("span", null, "Sw") } }),
+    ),
+    h("section", { id: "default" }, h(PageHeaderPlugin, { context: ctx, props: { title: "Tasks" } })),
+    h(SheetPlugin, { context: ctx, props: { open: true, title: "Detail", titleSize: "heading" } }),
+    h(ShellPlugin, { context: ctx, props: { onScrollContainer } }),
+  );
+}
+
+void test("Contract UI extensions: PageHeader, Sheet titleSize, Shell scroll, and compact gaps", async () => {
+  let scrollCtrl: UiComponentContext["scroll"];
+  let headerHtml = "";
+  await withEnv(true, async (root) => {
+    const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom/client");
+    const mounted = createRoot(root);
+    try {
+      await SharedReact.act(() => {
+        mounted.render(
+          contractTree(makeCtx(BOTH_OPS), (c) => {
+            scrollCtrl = c;
+          }),
+        );
+      });
+      headerHtml = assertMountedUi(root, scrollCtrl);
+    } finally {
+      await SharedReact.act(() => {
+        mounted.unmount();
+      });
+    }
+  });
+  assert.equal(scrollCtrl, undefined);
+  await assertHeaderGaps(headerHtml);
 });
-
-void test("Contract UI extensions: PageHeader hideTitle/compact/titleStyle and Sheet titleSize", () =>
-  withEnv(true, async (root) => {
-    const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom/client");
-    const ctx = makeCtx(BOTH_OPS);
-    const h = SharedReact.createElement;
-    const mounted = createRoot(root);
-    try {
-      await SharedReact.act(() => {
-        mounted.render(
-          h(
-            UiRuntimeContext.Provider,
-            { value: ctx },
-            h(PageHeaderPlugin, { context: ctx, props: headerProps(h("span", null, "Sw")) }),
-            h(SheetPlugin, { context: ctx, props: { open: true, title: "Detail", titleSize: "heading" } }),
-          ),
-        );
-      });
-      const h1 = root.querySelector("header h1");
-      assert.ok(h1);
-      assert.ok(h1.className.includes("sr-only") && h1.className.includes("!text-[24px]"));
-      assert.ok(h1.className.includes("![font-family:var(--font-sans)]") && h1.className.includes("!leading-[1.25]"));
-      assert.ok(root.querySelector(".page-headline")?.className.includes("gap-1"));
-      assert.ok(root.querySelector(".page-heading")?.className.includes("gap-1"));
-      const sheetH2 = document.body.querySelector("[role='dialog'] h2");
-      assert.ok(sheetH2);
-      assert.ok(sheetH2.className.includes("!text-[24px]"));
-      assert.ok(sheetH2.className.includes("![font-family:var(--font-sans)]"));
-    } finally {
-      await SharedReact.act(() => {
-        mounted.unmount();
-      });
-    }
-  }));
-
-void test("Contract UI extensions: Shell publishes scroll controller via onScrollContainer", () =>
-  withEnv(true, async (root) => {
-    const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom/client");
-    const ctx = makeCtx(BOTH_OPS);
-    const h = SharedReact.createElement;
-    const mounted = createRoot(root);
-    let scrollCtrl: UiComponentContext["scroll"];
-    try {
-      await SharedReact.act(() => {
-        mounted.render(
-          h(
-            UiRuntimeContext.Provider,
-            { value: ctx },
-            h(ShellPlugin, {
-              context: ctx,
-              props: {
-                onScrollContainer: (ctrl: UiComponentContext["scroll"]) => {
-                  scrollCtrl = ctrl;
-                },
-              },
-            }),
-          ),
-        );
-      });
-      assert.ok(scrollCtrl, "expected ui.shell to publish scroll controller via onScrollContainer");
-      const scroller = root.querySelector<HTMLElement>(".shell-scroll");
-      assert.ok(scroller);
-      scrollCtrl.to(140);
-      assert.equal(scroller.scrollTop, 140);
-      assert.equal(scrollCtrl.top(), 140);
-    } finally {
-      await SharedReact.act(() => {
-        mounted.unmount();
-      });
-    }
-    assert.equal(scrollCtrl, undefined, "expected ui.shell to clear scroll controller on unmount");
-  }));

@@ -22,8 +22,8 @@ function PageHeadline({
   readonly inlineBadge: boolean;
 }): ReactElement {
   return (
-    <div className={cn("page-headline flex flex-wrap items-center justify-between", raw.compact ? "gap-1" : "gap-3")}>
-      <div className={cn("page-heading flex min-w-0 flex-wrap items-center", raw.compact ? "gap-1" : "gap-2")}>
+    <div className={cn("page-headline flex flex-wrap items-center justify-between", raw.compact ? "!gap-1" : "gap-3")}>
+      <div className={cn("page-heading flex min-w-0 flex-wrap items-center", raw.compact ? "!gap-1" : "gap-2")}>
         <h1 className={headingClass(raw)}>{raw.title}</h1>
         {raw.titleControl ? (raw.titleControl as ReactNode) : null}
         {inlineBadge && raw.badge ? (raw.badge as ReactNode) : null}
