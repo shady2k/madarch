@@ -51,8 +51,17 @@ const FIELD_LABELS = new Map<string, () => string>([
   ["releaseVersion", () => t("field-releaseVersion")],
 ]);
 
-export function fieldLabel(name: string): string | undefined {
+export function legacyFieldLabel(name: string): string | undefined {
   return FIELD_LABELS.get(name)?.();
+}
+
+type DisplayOwner = { readonly owner: string; readonly metadata: { readonly locales?: Dictionaries } };
+
+export function displayLabel(name: string, { owner, metadata }: DisplayOwner): string {
+  const key = `field-${encodeURIComponent(name)}`;
+  const label = metadata.locales && messages(`entity.${owner}`, metadata.locales)(key);
+  if (label && label !== key) return label;
+  return legacyFieldLabel(name) ?? name;
 }
 
 export function relationLabel(type: string, locales?: Dictionaries, owner?: string): string {

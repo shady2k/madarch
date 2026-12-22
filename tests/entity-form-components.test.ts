@@ -105,6 +105,7 @@ function mountForm(kind: Kind, fixture: Fixture) {
             ...common,
             context,
             id: "entry-1",
+            metadata: { label: "Entries", space: "Test", columns: ["title"] },
             entity: original,
             schema: parseEditSchema(schema),
             onSaved: fixture.completed,
@@ -112,7 +113,6 @@ function mountForm(kind: Kind, fixture: Fixture) {
     fixture.context,
   );
 }
-
 function input(root: HTMLElement, field: string) {
   const node = root.querySelector<HTMLInputElement>(`input[name="${field}"]`);
   assert.ok(node, field);

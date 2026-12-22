@@ -1,7 +1,8 @@
 import { enumLabel } from "@madarch/contract-i18n";
-import { fieldLabel, t } from "./messages.ts";
+import { displayLabel, t } from "./messages.ts";
 import type { ReactElement } from "react";
 import type { UiChoiceMenuProps, UiComponentContext, UiInputProps, UiTextareaProps } from "@madarch/contract-ui";
+import type { CollectionPresentation } from "./sections.tsx";
 import type { EditableField } from "./schema-edit.ts";
 
 const boolOptions = () => [
@@ -14,12 +15,14 @@ function ChoiceControl({
   context,
   prefix,
   field,
+  metadata,
   value,
   onChange,
 }: {
   readonly context: UiComponentContext;
   readonly prefix: string;
   readonly field: EditableField;
+  readonly metadata: CollectionPresentation;
   readonly value: string;
   readonly onChange: (next: string) => void;
 }): ReactElement {
@@ -29,21 +32,37 @@ function ChoiceControl({
   const options =
     field.kind === "boolean" ? boolOptions() : (field.values ?? []).map((v) => ({ value: v, label: label(v) }));
   const selected = field.kind === "boolean" ? value : value || (options[0]?.value ?? "");
-  const displayName = fieldLabel(field.name) ?? field.name;
-  return <ChoiceMenu label={displayName} value={selected} options={options} onChange={onChange} />;
+  return (
+    <ChoiceMenu
+      label={displayLabel(field.name, { owner: prefix, metadata })}
+      value={selected}
+      options={options}
+      onChange={onChange}
+    />
+  );
 }
 
 interface EditControlProps {
   readonly context: UiComponentContext;
   readonly prefix: string;
   readonly field: EditableField;
+  readonly metadata: CollectionPresentation;
   readonly value: string;
   readonly onChange: (next: string) => void;
 }
 
-export function EditControl({ context, prefix, field, value, onChange }: EditControlProps): ReactElement {
+export function EditControl({ context, prefix, field, metadata, value, onChange }: EditControlProps): ReactElement {
   if (field.kind === "boolean" || (field.kind === "enum" && field.values?.length)) {
-    return <ChoiceControl context={context} prefix={prefix} field={field} value={value} onChange={onChange} />;
+    return (
+      <ChoiceControl
+        context={context}
+        prefix={prefix}
+        field={field}
+        metadata={metadata}
+        value={value}
+        onChange={onChange}
+      />
+    );
   }
   const handle = (e: { readonly target: { readonly value: string } }) => {
     onChange(e.target.value);
