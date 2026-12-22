@@ -24,7 +24,10 @@ function CardHeader({ context, card }: { readonly context: UiComponentContext; r
   if (!card.title && !card.badge) return null;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const reading = card.variant === "reading";
-  const titleSize = reading || card.variant === "map" ? "text-[16px] leading-[1.35]" : "text-section";
+  const titleSize =
+    reading || card.variant === "map"
+      ? "text-[16px] leading-[1.35]"
+      : "text-[length:var(--fs-h3)] leading-[var(--fs-h3-line)]";
   const titleCls = cn(
     "m-0 min-w-0 break-words [overflow-wrap:anywhere] font-semibold text-ink [font-family:var(--font-serif)]",
     titleSize,

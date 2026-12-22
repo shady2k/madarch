@@ -78,8 +78,10 @@ export function StatementDetails(props: StatementProps): ReactElement {
     <>
       <p className="text-body">{row.text}</p>
       <List items={[...statusItems(row), ...metaItems(row)]} />
-      <h3 className="text-section">{t("grounds")}</h3>
-      <p className="text-muted">{t("recorded-check")}</p>
+      <h3 className="m-0 text-[length:var(--fs-h3)] font-semibold leading-[var(--fs-h3-line)] text-ink">
+        {t("grounds")}
+      </h3>
+      <p className="text-small text-muted">{t("recorded-check")}</p>
       {detail ? (
         <Grounds {...props} row={detail} />
       ) : (
@@ -163,7 +165,10 @@ export function SourceDetails({ context, source }: { context: UiComponentContext
       <List items={coordinates(source)} />
       <Excerpt context={context} source={source} />
       {target ? (
-        <a href={hashHref("collection", target.operation, source.target)}>
+        <a
+          className="text-small text-ink underline underline-offset-2 hover:opacity-80"
+          href={hashHref("collection", target.operation, source.target)}
+        >
           {t("open-source", { title: target.title })}
         </a>
       ) : null}

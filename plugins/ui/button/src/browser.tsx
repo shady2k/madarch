@@ -17,19 +17,21 @@ import {
 const VARIANT_CLASSES: Readonly<Record<UiButtonVariant, string>> = {
   default:
     "border border-transparent bg-action-bg text-action-ink font-semibold hover:enabled:opacity-90 active:enabled:opacity-100",
-  ghost: "border border-transparent text-secondary hover:enabled:bg-[var(--surface-hover)] hover:enabled:text-ink",
-  link: "border border-transparent text-secondary underline underline-offset-2 hover:enabled:text-ink",
+  ghost:
+    "border border-transparent font-medium text-secondary hover:enabled:bg-[var(--surface-hover)] hover:enabled:text-ink",
+  link: "border border-transparent font-medium text-secondary underline underline-offset-2 hover:enabled:text-ink",
   outline:
-    "border border-[var(--border-strong)] bg-[var(--surface-card)] text-ink hover:enabled:bg-[var(--surface-hover)]",
+    "border border-[var(--border-strong)] bg-[var(--surface-card)] font-medium text-ink hover:enabled:bg-[var(--surface-hover)]",
 };
 
 const LINK_VARIANT_CLASSES: Readonly<Record<UiButtonVariant, string>> = {
   default:
     "border border-transparent bg-action-bg text-action-ink font-semibold no-underline hover:opacity-90 active:opacity-100",
-  ghost: "border border-transparent text-secondary no-underline hover:bg-[var(--surface-hover)] hover:text-ink",
-  link: "border border-transparent text-secondary underline underline-offset-2 hover:text-ink",
+  ghost:
+    "border border-transparent font-medium text-secondary no-underline hover:bg-[var(--surface-hover)] hover:text-ink",
+  link: "border border-transparent font-medium text-secondary underline underline-offset-2 hover:text-ink",
   outline:
-    "border border-[var(--border-strong)] bg-[var(--surface-card)] text-ink no-underline hover:bg-[var(--surface-hover)]",
+    "border border-[var(--border-strong)] bg-[var(--surface-card)] font-medium text-ink no-underline hover:bg-[var(--surface-hover)]",
 };
 
 const SIZE_CLASSES: Readonly<Record<UiButtonSize, string>> = {
@@ -41,7 +43,7 @@ const SIZE_CLASSES: Readonly<Record<UiButtonSize, string>> = {
 };
 
 const BASE_BUTTON =
-  "ui-button select-none rounded-[var(--radius-control)] outline-none transition-[color,background-color,border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-page disabled:pointer-events-none disabled:opacity-50";
+  "ui-button cursor-pointer select-none rounded-[var(--radius-control)] outline-none transition-[color,background-color,border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-page disabled:pointer-events-none disabled:opacity-50";
 
 const DISPLAY_TOKENS = new Set(["grid", "inline-grid", "block", "inline-block", "flex", "inline-flex"]);
 

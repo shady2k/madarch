@@ -67,7 +67,7 @@ function LogRow({ context, entry }: { readonly context: UiComponentContext; read
         <div className="flex flex-wrap items-center gap-1">
           <Badge variant="outline">{entry.level}</Badge>
           <span className="text-meta text-muted">{entry.source}</span>
-          {entry.at ? <span className="text-meta text-muted">{entry.at}</span> : null}
+          {entry.at ? <span className="font-mono text-meta tabular-nums text-muted">{entry.at}</span> : null}
         </div>
         <span className="text-small text-ink">{entry.message}</span>
         {entry.detail ? (
@@ -83,7 +83,11 @@ function LogRow({ context, entry }: { readonly context: UiComponentContext; read
             >
               {t("detail")}
             </Button>
-            {open ? <pre className="mt-1 overflow-x-auto font-mono text-small text-ink">{entry.detail}</pre> : null}
+            {open ? (
+              <pre className="mt-1 overflow-x-auto rounded-[var(--radius-code)] bg-[var(--surface-code)] p-2 font-mono text-code text-ink">
+                {entry.detail}
+              </pre>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -110,6 +114,7 @@ function LogFeed({ context }: UiReactComponentProps): ReactElement {
           type="search"
           aria-label={t("filter-logs")}
           placeholder={t("filter-logs")}
+          className="w-full sm:w-[280px] md:w-[320px]"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);

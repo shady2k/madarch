@@ -70,9 +70,11 @@ const stmtText = (topic: Props["topic"], section: string, row: Statement) => {
   );
 };
 const HEAD_BODY = "m-0 text-[16px] font-semibold leading-[1.35] text-ink [font-family:var(--font-serif)]";
+const HEAD_SECTION = "m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]";
+const HEAD_SUB = "m-0 text-[length:var(--fs-h3)] font-semibold leading-[var(--fs-h3-line)] text-ink";
 const sectionTitle = (sections: Props["sections"], section: string, mode?: Mode) => {
   const title = mode !== "lead" && sections && Object.hasOwn(sections, section) ? sections[section] : undefined;
-  return title ? <h3 className={mode === "body" ? HEAD_BODY : "text-section"}>{title}</h3> : null;
+  return title ? <h3 className={mode === "body" ? HEAD_BODY : HEAD_SUB}>{title}</h3> : null;
 };
 const GROUP_CLS = { lead: "home-lead", body: "flex flex-col gap-[28px]" } as const;
 function StatementGroups(p: { rows: readonly Statement[]; options: Props; open: (s: Selection) => void }) {
@@ -108,7 +110,7 @@ function PageStatements(p: { rows: readonly Statement[] | null; options: Props; 
   if (!p.rows?.length) return p.options.fallback ? <p className="text-muted">{p.options.fallback}</p> : null;
   return (
     <>
-      {p.options.title ? <h2 className="text-section">{p.options.title}</h2> : null}
+      {p.options.title ? <h2 className={HEAD_SECTION}>{p.options.title}</h2> : null}
       <StatementGroups options={p.options} rows={p.rows} open={p.open} />
     </>
   );
@@ -122,7 +124,7 @@ function Contents({ context, options }: { context: UiReactComponentProps["contex
       {groups ? <PageStatements rows={groups.page} options={options} open={setSelected} /> : null}
       {dependents.length > 0 && (
         <section>
-          <h2 className="text-section">{t("dependents")}</h2>
+          <h2 className={HEAD_SECTION}>{t("dependents")}</h2>
           <StatementGroups options={options} rows={dependents} open={setSelected} />
         </section>
       )}

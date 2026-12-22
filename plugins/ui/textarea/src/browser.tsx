@@ -7,6 +7,9 @@ const TEXTAREA_CLASS =
 export default function TextareaPlugin({ context, props }: UiReactComponentProps<UiTextareaProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiTextareaProps;
   const fallbackId = useId();
+  const disabled = Boolean(raw.disabled);
+  const readOnly = Boolean(raw.readOnly);
+  const ariaInvalid = raw["aria-invalid"] === true || raw["aria-invalid"] === "true";
   const { className, ref, id, rows = 3, ...rest } = raw;
 
   return (
@@ -14,6 +17,10 @@ export default function TextareaPlugin({ context, props }: UiReactComponentProps
       ref={ref}
       id={id ?? fallbackId}
       rows={rows}
+      data-rows={String(rows)}
+      data-disabled={String(disabled)}
+      data-read-only={String(readOnly)}
+      data-aria-invalid={String(ariaInvalid)}
       className={cn(TEXTAREA_CLASS, className)}
       {...(rest as TextareaHTMLAttributes<HTMLTextAreaElement>)}
     />

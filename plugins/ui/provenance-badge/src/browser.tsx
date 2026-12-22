@@ -95,7 +95,7 @@ export default function ProvenanceBadgeComponent({ context }: UiReactComponentPr
       data-commit={info.commit}
       data-verified-at={info.verifiedAt}
     >
-      <div className="flex flex-wrap items-center gap-1">
+      <span className="inline-flex flex-wrap items-center gap-1">
         <Badge variant="outline" className="ui-provenance-chip" title={provenanceLabel(info.source)}>
           <span>
             {t("source")} {provenanceLabel(info.source)}
@@ -111,7 +111,7 @@ export default function ProvenanceBadgeComponent({ context }: UiReactComponentPr
             {t("verified")} {provenanceLabel(info.verifiedAt)}
           </span>
         </Badge>
-      </div>
+      </span>
       {info.term ? (
         <GlossaryControl
           ctx={context}

@@ -10,7 +10,7 @@ import {
 } from "@madarch/contract-ui";
 
 const CONTENT_CLASS =
-  "wiki-menu-layer min-w-[10rem] max-w-[calc(100vw-2rem)] max-h-80 overflow-auto rounded-[var(--radius-menu)] border border-line bg-[var(--surface-menu)] p-1 text-small text-ink shadow-[var(--shadow-low)] outline-none";
+  "wiki-menu-layer min-w-[10rem] max-w-[calc(100vw-2rem)] max-h-80 overflow-auto rounded-[var(--radius-card)] border border-line bg-[var(--surface-menu)] p-1 text-small text-ink shadow-[var(--shadow-low)] outline-none";
 
 const ITEM_CLASS =
   "relative flex min-w-0 cursor-pointer select-none items-start gap-2 rounded-[var(--radius-control)] py-1.5 pl-7 pr-2.5 text-small text-ink whitespace-normal break-words [overflow-wrap:anywhere] outline-none focus:bg-[var(--surface-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50";
