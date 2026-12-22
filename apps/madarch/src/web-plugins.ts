@@ -116,7 +116,12 @@ const UI_ENTRIES = [
   [logViewerUi, createLogViewer],
   [
     collectionUi,
-    () => createCollection().withNodeProps(collectionUi.name, { table: TABLE_CONFIG, statusVariants: STATUS_VARIANTS }),
+    () =>
+      createCollection().withNodeProps(collectionUi.name, {
+        table: TABLE_CONFIG,
+        statusVariants: STATUS_VARIANTS,
+        presentation: views.catalog.presentation,
+      }),
   ],
   [
     objectPageUi,
@@ -125,6 +130,7 @@ const UI_ENTRIES = [
         evidencePanel: views.evidencePanel,
         statusVariants: STATUS_VARIANTS,
         statusField: TABLE_CONFIG.statusField,
+        presentation: views.catalog.presentation,
       }),
   ],
   [relationsUi, createRelations],

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import { STATUS_VARIANTS, TABLE_CONFIG } from "../apps/madarch/src/web-view-config.ts";
+import { PRODUCT_MANAGEMENT_PRESET as PM } from "../plugins/preset/product-management/src/index.ts";
 import { hashHref, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { createComponentLookup, UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
@@ -212,11 +213,11 @@ void test("Doop detail sheet: relations, 15+ ordered fields, no render replaceSt
         getCalls++;
         return {
           entity: { ...TASK_ROWS[0], zField: "z", aField: "a", ...extras },
-          outgoing: [{ id: "e1", relationType: "part_of", fromId: "t-1", toId: "m-1" }],
+          outgoing: [{ id: "e1", relationType: "partOf", fromId: "t-1", toId: "m-1" }],
           incoming: [{ id: "e2", relationType: "blocks", fromId: "t-2", toId: "t-1" }],
         };
       }),
-      props: { table: TABLE_CONFIG, statusVariants: STATUS_VARIANTS },
+      props: { table: TABLE_CONFIG, statusVariants: STATUS_VARIANTS, presentation: PM.views.catalog.presentation },
     };
     await mountView(root, hashHref("collection", "task.list"), CollectionView, taskCtx);
     await clickByText(root, "tbody td button", "В работе");

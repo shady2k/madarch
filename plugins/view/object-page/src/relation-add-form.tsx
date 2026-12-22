@@ -1,4 +1,4 @@
-import { relationLabel, t } from "./messages.ts";
+import { readPresentation, relationLabel, relationSources, t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import {
   type UiAlertProps,
@@ -70,7 +70,7 @@ function DirectionControls({
     ...(schema.relationsOut.length ? [{ value: "out", label: t("outgoing") }] : []),
     ...(schema.relationsIn.length ? [{ value: "in", label: t("incoming") }] : []),
   ];
-  const relOpts = relTypes.map((r) => ({ value: r, label: relationLabel(r) }));
+  const relOpts = useRelationOptions(context, dir, relTypes);
   return (
     <div className="flex min-w-0 w-full max-w-full flex-wrap items-center gap-2">
       <ChoiceMenu
@@ -86,6 +86,14 @@ function DirectionControls({
       ) : null}
     </div>
   );
+}
+
+function useRelationOptions(context: UiComponentContext, dir: "out" | "in", relTypes: readonly string[]) {
+  const sources = useMemo(() => relationSources(context.operations), [context.operations]);
+  const preset = readPresentation(context.props?.presentation);
+  const direction = dir === "out" ? ("forward" as const) : ("inverse" as const);
+  const opts = { direction, sources, ...(preset ? { preset } : {}) };
+  return relTypes.map((r) => ({ value: r, label: relationLabel(r, opts) }));
 }
 
 function useCollectionPicker(context: UiComponentContext) {

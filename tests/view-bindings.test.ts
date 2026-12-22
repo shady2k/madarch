@@ -2,11 +2,26 @@ import { searchProps } from "../plugins/ui/shell/src/search-props.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
+import { SIDEBAR_CONFIG, STATUS_VARIANTS, TABLE_CONFIG } from "../apps/madarch/src/web-view-config.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { uiPlugin, type UiModule, type UiToken } from "../packages/contracts/ui/src/index.ts";
 
 const { views } = PRODUCT_MANAGEMENT_PRESET;
+const EXPECTED_NODE_PROPS = {
+  home: { ...views.home, sidebar: SIDEBAR_CONFIG },
+  glossary: { glossary: views.glossary },
+  automations: { automations: views.automations },
+  "object-page": {
+    evidencePanel: views.evidencePanel,
+    statusVariants: STATUS_VARIANTS,
+    statusField: TABLE_CONFIG.statusField,
+    presentation: views.catalog.presentation,
+  },
+  sources: views.sources,
+  catalog: { catalog: views.catalog },
+};
+
 void test("workspace page nodes carry the serializable preset bindings", async () => {
   const { plugins, slots, grants } = workspaceUiPlugins();
   const kernel = createKernel({
@@ -15,14 +30,7 @@ void test("workspace page nodes carry the serializable preset bindings", async (
   });
   await kernel.start();
   try {
-    for (const [name, expected] of Object.entries({
-      home: views.home,
-      glossary: { glossary: views.glossary },
-      automations: { automations: views.automations },
-      "object-page": { evidencePanel: views.evidencePanel },
-      sources: views.sources,
-      catalog: { catalog: views.catalog },
-    })) {
+    for (const [name, expected] of Object.entries(EXPECTED_NODE_PROPS)) {
       const token = slots.find((s) => s.name === "view." + name);
       assert.ok(token);
       await kernel.use(token, (value) => {
@@ -188,6 +196,7 @@ void test("the preset declares evidence operations, statement coordinates and la
       version: "version",
       author: "author",
     },
+    excerptFields: { path: "path", content: "content", lines: "lines", commitSha: "commitSha" },
     localeOperation: "statement.list",
     section: "overview",
     markers: { proposed: "proposed", stale: "stale", missing: "missing", unknown: "unknown" },
