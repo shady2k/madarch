@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
