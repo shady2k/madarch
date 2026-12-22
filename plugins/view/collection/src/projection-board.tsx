@@ -1,5 +1,5 @@
 import { enumLabel } from "@madarch/contract-i18n";
-import { hashHref, text, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import { hashHref, record, text, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import type { ReactElement } from "react";
 import { t } from "./messages.ts";
 import type { Row } from "./projection.ts";
@@ -99,14 +99,19 @@ function boardCaption(target: ResolvedCollection, row: Row, field?: string): str
   return value ? enumLabel(target.owner ?? target.prefix, target.metadata.locales, value) : "";
 }
 
-function boardCardKey(target: ResolvedCollection, row: Row): string {
-  return text(row.externalKey ?? row[target.metadata.detail?.idField ?? "id"] ?? "");
+const keyFieldOf = (context: UiComponentContext, target: ResolvedCollection): string => {
+  const configured = record(record(context.props?.table)?.boardKeyFields)?.[target.operation];
+  return typeof configured === "string" ? configured : (target.metadata.detail?.idField ?? "id");
+};
+
+function boardCardKey(context: UiComponentContext, target: ResolvedCollection, row: Row): string {
+  return text(row[keyFieldOf(context, target)] ?? row[target.metadata.detail?.idField ?? "id"] ?? "");
 }
 
 function BoardCard(p: RecordLinkProps & { readonly secondaryField?: string }): ReactElement {
   const { context, target, row, secondaryField } = p;
   const Card = context.component("ui.card");
-  const key = boardCardKey(target, row);
+  const key = boardCardKey(context, target, row);
   const caption = boardCaption(target, row, secondaryField);
   return (
     <Card

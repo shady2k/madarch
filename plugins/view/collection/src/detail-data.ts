@@ -41,8 +41,13 @@ export function recordId(target: ResolvedCollection, row: Record<string, unknown
 }
 
 export function recordTitle(target: ResolvedCollection, row: Record<string, unknown>, fallback: string): string {
-  const primary = row[target.metadata.detail?.titleField ?? target.metadata.columns[0] ?? "title"];
-  return text(primary ?? row.title ?? row.name) || fallback;
+  const field =
+    target.metadata.detail?.titleField ??
+    target.metadata.titleField ??
+    target.metadata.columns[0] ??
+    target.metadata.detail?.idField ??
+    "id";
+  return text(row[field]) || fallback;
 }
 
 export function extractLoadedDetail(target: ResolvedCollection, res: unknown): LoadedDetail | null {

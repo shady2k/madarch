@@ -42,15 +42,14 @@ function numbered(content: string, lines: readonly unknown[]): string {
     .map((text, i) => `${typeof lines[i] === "number" ? String(lines[i]) : ""}  ${text}`)
     .join("\n");
 }
-export function Excerpt({
-  context,
-  source,
-  bindings,
-}: {
-  context: UiComponentContext;
-  source: OpenSource;
-  bindings?: Bindings | undefined;
-}) {
+function readExcerpt(value: Record<string, unknown>, f: Bindings["excerptFields"]) {
+  if (!f) return null;
+  const [content, lines] = [value[f.content], value[f.lines]];
+  if (typeof content !== "string" || !Array.isArray(lines)) return null;
+  return { path: value[f.path], content: numbered(content, lines), commit: value[f.commitSha], digest: value.digest };
+}
+type ExcerptProps = { context: UiComponentContext; source: OpenSource; bindings?: Bindings | undefined };
+export function Excerpt({ context, source, bindings }: ExcerptProps) {
   const [value, setValue] = useState<Awaited<ReturnType<typeof fetchExcerpt>>>();
   useEffect(() => {
     let active = true;
@@ -61,18 +60,18 @@ export function Excerpt({
       active = false;
     };
   }, [context.operations, context.invoke, context.signal, source, bindings]);
-  const File = context.component("ui.file-card");
   if (value === undefined) return <p>{t("loading")}</p>;
   if (value?.binary === true) return <p>{t("binary")}</p>;
-  if (typeof value?.content !== "string" || !Array.isArray(value.lines)) return <p>{t("excerpt-unavailable")}</p>;
-  const List = context.component("ui.definition-list");
+  const excerpt = value ? readExcerpt(value, bindings?.excerptFields) : null;
+  if (!excerpt) return <p>{t("excerpt-unavailable")}</p>;
+  const [File, List] = [context.component("ui.file-card"), context.component("ui.definition-list")];
   return (
     <>
-      <File path={value.path} content={numbered(value.content, value.lines)} />
+      <File path={excerpt.path} content={excerpt.content} />
       <List
         items={[
-          { id: "commit", label: t("excerpt-commit"), value: value.commitSha },
-          { id: "digest", label: t("excerpt-digest"), value: value.digest },
+          { id: "commit", label: t("excerpt-commit"), value: excerpt.commit },
+          { id: "digest", label: t("excerpt-digest"), value: excerpt.digest },
         ]}
       />
     </>

@@ -115,4 +115,13 @@ export function uiPlugin(
   };
 }
 
-export { schemaPresentation } from "./type-presentation.ts";
+export {
+  ownerPresentation,
+  readPresentation,
+  relationSources,
+  resolveRelationLabel,
+  schemaPresentation,
+  type UiPresentation,
+  type UiRelationDirection,
+  type UiRelationSourceMap,
+} from "./type-presentation.ts";

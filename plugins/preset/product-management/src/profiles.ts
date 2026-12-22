@@ -39,6 +39,7 @@ export const evidencePanel = {
     ...identity("acceptance", "freshness", "availability", "support"),
     ...identity("language", "version", "author"),
   },
+  excerptFields: identity("path", "content", "lines", "commitSha"),
   localeOperation: "statement.list",
   section: "overview",
   markers: identity("proposed", "stale", "missing", "unknown"),

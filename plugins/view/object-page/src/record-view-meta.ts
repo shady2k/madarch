@@ -14,14 +14,19 @@ export interface BodyProps {
   readonly revision: number;
 }
 
-export function readViewMeta(target: ResolvedObject, detail: Detail, loaded: LoadedObject) {
+const readStatusKey = (entity: Readonly<Record<string, unknown>>, field?: string): string | undefined => {
+  const raw = field ? entity[field] : undefined;
+  return typeof raw === "string" ? raw : undefined;
+};
+
+export function readViewMeta(target: ResolvedObject, detail: Detail, loaded: LoadedObject, statusField?: string) {
   const skip = [
     detail.titleField ?? "title",
-    "status",
+    ...(statusField ? [statusField] : []),
     ...(!detail.entityField ? [detail.outgoingField, detail.incomingField] : []),
   ];
   const title = objectTitle(loaded.entity, detail.titleField, target.metadata.label);
-  const statusKey = typeof loaded.entity.status === "string" ? loaded.entity.status : undefined;
+  const statusKey = readStatusKey(loaded.entity, statusField);
   const status = statusKey ? enumLabel(target.prefix, target.metadata.locales, statusKey) : undefined;
   const outgoing = loaded.response[detail.outgoingField ?? "outgoing"];
   const incoming = loaded.response[detail.incomingField ?? "incoming"];

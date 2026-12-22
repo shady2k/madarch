@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
+import { PRODUCT_MANAGEMENT_PRESET as PM } from "../plugins/preset/product-management/src/index.ts";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
@@ -20,20 +21,10 @@ const makeOp = (name: string, space: string, label: string): OperationDescriptor
   collection: { space, label, columns: ["title"] },
 });
 
-const SAMPLE_ENTITIES = [
-  ["host.list", "Хосты"],
-  ["database.list", "Базы данных"],
-  ["file.list", "Файлы"],
-  ["component.list", "Компоненты"],
-  ["document.list", "Документы"],
-  ["person.list", "Люди"],
-  ["adr.list", "ADR"],
-  ["requirement.list", "Требования"],
-  ["task.list", "Задачи"],
-  ["milestone.list", "Вехи"],
-  ["custom-widget.list", "Виджеты"],
-] as const;
-
+const pairs = (spec: string) => spec.split(",").map((row) => row.split(":") as [string, string]);
+const SAMPLE_ENTITIES = pairs(
+  "host.list:Хосты,database.list:Базы данных,file.list:Файлы,component.list:Компоненты,document.list:Документы,person.list:Люди,adr.list:ADR,requirement.list:Требования,task.list:Задачи,milestone.list:Вехи,custom-widget.list:Виджеты",
+);
 const RU_ORDER = [
   ["area:tasks", "Задачи"],
   ["area:requirements", "Требования"],
@@ -46,18 +37,10 @@ const RU_ORDER = [
   ["area:infrastructure", "Инфраструктура"],
   ["area:other", "Прочее"],
 ] as const;
-
 const EN_ORDER = [
   ["area:tasks", "Tasks"],
-  ["area:requirements", "Requirements"],
   ["area:rnd", "R&D"],
-  ["area:organization", "Organization"],
   ["area:documentation", "Documentation"],
-  ["area:architecture", "Architecture"],
-  ["area:code", "Code"],
-  ["area:data", "Data"],
-  ["area:infrastructure", "Infrastructure"],
-  ["area:other", "Other"],
 ] as const;
 
 function makeSlots() {
@@ -70,11 +53,24 @@ function makeSlots() {
   ]);
 }
 
+const catalogPages = (catalog: unknown = PM.views.catalog) => [
+  {
+    pageId: "catalog",
+    href: "#catalog",
+    page: {
+      id: "catalog",
+      route: { prefix: "catalog" },
+      nodes: [{ componentId: "view.catalog", instanceId: "c", props: { catalog } }],
+    },
+  },
+];
+
 async function mountSidebar(
   ops: readonly OperationDescriptor[],
   lang: "ru" | "en",
   props: Record<string, unknown> = {},
   counts: Readonly<Record<string, number>> = {},
+  pages = catalogPages(),
 ) {
   const prev = localization();
   const prevLang = document.documentElement.lang;
@@ -92,6 +88,7 @@ async function mountSidebar(
       allOps,
       invoke,
       new AbortController().signal,
+      { pages },
     );
     await new Promise((r) => setTimeout(r, 10));
   });
@@ -115,28 +112,24 @@ function readSections(root: HTMLElement) {
   }));
 }
 
-const RU_COUNTS = {
-  "task.list": 3,
-  "requirement.list": 4,
-  "adr.list": 2,
-  "person.list": 1,
-  "document.list": 5,
-  "component.list": 2,
-  "file.list": 9,
-  "database.list": 1,
-  "host.list": 2,
-};
-const RU_FACETS = [
-  ["area:requirements", "key"],
-  ["area:architecture", "arch"],
-  ["area:code", "code"],
-  ["area:data", "code"],
-  ["area:tasks", "proc"],
-  ["area:rnd", "key"],
-  ["area:organization", "proc"],
-  ["area:documentation", "key"],
-  ["area:infrastructure", "arch"],
-] as const;
+const RU_COUNTS: Readonly<Record<string, number>> = Object.fromEntries(
+  (
+    [
+      ["task", 3],
+      ["requirement", 4],
+      ["adr", 2],
+      ["person", 1],
+      ["document", 5],
+      ["component", 2],
+      ["file", 9],
+      ["database", 1],
+      ["host", 2],
+    ] as const
+  ).map(([k, v]) => [`${k}.list`, v]),
+);
+const RU_FACETS = pairs(
+  "requirements:key,architecture:arch,code:code,data:code,tasks:proc,rnd:key,organization:proc,documentation:key,infrastructure:arch",
+).map(([k, f]) => [`area:${k}`, f] as const);
 
 void test("nav.sidebar groups Russian entities by area instead of Entities", async () => {
   const ops = SAMPLE_ENTITIES.map(([name, label]) => makeOp(name, "Сущности", label));
@@ -174,10 +167,7 @@ void test("nav.sidebar groups English entities, omits empty areas, and toggles i
     const sections = readSections(mounted.el);
     assert.deepEqual(
       sections.map((s) => [s.key, s.label]),
-      EN_ORDER.filter(([k]) => k === "area:tasks" || k === "area:rnd" || k === "area:documentation").map(([k, l]) => [
-        k,
-        l,
-      ]),
+      EN_ORDER.map(([k, l]) => [k, l]),
     );
     assert.equal(mounted.el.textContent.includes("Entities"), false);
     const btn = mounted.el.querySelector<HTMLButtonElement>('section[data-space="area:tasks"] button.nav-group');
@@ -230,4 +220,18 @@ void test("nav.sidebar keeps custom spaces distinct from colliding area keys", a
   await assertSelected(mixed, "Сущности", [["area:tasks", "Задачи", ["#collection/task.list"]]]);
   await assertSelected(mixed, "Core", [["space:Core", "Core", ["#collection/fixture.entities"]]]);
   await assertSelected(mixed, "tasks", [["area:tasks", "Задачи", ["#collection/task.list"]]]);
+  const p = PM.views.catalog.presentation;
+  const custom = catalogPages({
+    ...PM.views.catalog,
+    presentation: { ...p, locales: { ...p.locales, ru: { ...p.locales.ru, "catalog-area-rnd": "Исследования" } } },
+  });
+  const ov = await mountSidebar([makeOp("adr.list", "Сущности", "ADR")], "ru", {}, {}, custom);
+  try {
+    assert.deepEqual(
+      readSections(ov.el).map((s) => [s.key, s.label]),
+      [["area:rnd", "Исследования"]],
+    );
+  } finally {
+    ov.restore();
+  }
 });

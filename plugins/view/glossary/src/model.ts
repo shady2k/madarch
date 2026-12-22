@@ -47,7 +47,7 @@ export const glossaryDescriptor = (ctx: UiComponentContext, b?: GlossaryBindings
   b?.operations?.list ? ctx.operations.find(({ name }) => name === b.operations?.list) : undefined;
 
 const sf = (row: Rec, f?: string) => fText(row, f) ?? "";
-const tf = (row: Rec, s: GlossarySchema, k: string) => fText(row, s.titleField) ?? optText(row.title) ?? k;
+const tf = (row: Rec, s: GlossarySchema, k: string) => fText(row, s.titleField) ?? k;
 export function parseTerm(row: Rec, s: GlossarySchema): GlossaryTerm | undefined {
   if (typeof row.id !== "string") return undefined;
   const key = fText(row, s.keyField) ?? row.id;

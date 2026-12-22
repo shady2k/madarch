@@ -36,6 +36,7 @@ const lookup = createComponentLookup(
   ]),
 );
 
+const GLOSSARY_NAV = { collections: { "glossary-term.list": { navigation: { pageId: "glossary" } } } };
 const SIDEBAR_OPS: OperationDescriptor[] = [
   {
     name: "glossary-term.list",
@@ -54,51 +55,28 @@ const SIDEBAR_OPS: OperationDescriptor[] = [
   { name: "graph.counts", owner: "graph", description: "Counts" },
 ];
 
+const navPage = (
+  pageId: string,
+  title: string,
+  nav: NonNullable<NonNullable<UiComponentContext["pages"]>[number]["page"]["nav"]>,
+  nodes: NonNullable<UiComponentContext["pages"]>[number]["page"]["nodes"] = [],
+): NonNullable<UiComponentContext["pages"]>[number] => ({
+  pageId,
+  href: `#${pageId}`,
+  page: { id: pageId, title, route: { prefix: pageId }, nav, nodes },
+});
+
 const SIDEBAR_PAGES: NonNullable<UiComponentContext["pages"]> = [
-  {
-    pageId: "glossary",
-    href: "#glossary",
-    page: {
-      id: "glossary",
-      title: "Glossary",
-      route: { prefix: "glossary" },
-      nav: { icon: "book-open", section: "top" },
-      nodes: [],
-    },
-  },
-  {
-    pageId: "settings",
-    href: "#settings",
-    page: {
-      id: "settings",
-      title: "Settings",
-      route: { prefix: "settings" },
-      nav: { icon: "settings", section: "bottom" },
-      nodes: [],
-    },
-  },
-  {
-    pageId: "events",
-    href: "#events",
-    page: {
-      id: "events",
-      title: "Events",
-      route: { prefix: "events" },
-      nav: { icon: "activity", section: "bottom", anyOperation: ["events.list"] },
-      nodes: [],
-    },
-  },
-  {
-    pageId: "automations",
-    href: "#automations",
-    page: {
-      id: "automations",
-      title: "Automations",
-      route: { prefix: "automations" },
-      nav: { icon: "activity", section: "bottom", anyOperation: ["automation.rule.list"] },
-      nodes: [],
-    },
-  },
+  navPage("glossary", "Glossary", { icon: "book-open", section: "top" }, [
+    { componentId: "view.glossary", instanceId: "g", props: GLOSSARY_NAV },
+  ]),
+  navPage("settings", "Settings", { icon: "settings", section: "bottom" }),
+  navPage("events", "Events", { icon: "activity", section: "bottom", anyOperation: ["events.list"] }),
+  navPage("automations", "Automations", {
+    icon: "activity",
+    section: "bottom",
+    anyOperation: ["automation.rule.list"],
+  }),
 ];
 
 function makeContext(overrides: Partial<UiComponentContext> = {}): UiComponentContext {

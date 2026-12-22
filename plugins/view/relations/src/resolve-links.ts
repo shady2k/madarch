@@ -50,8 +50,8 @@ function extractEntity(raw: unknown, op: DetailOp, id: string): Record<string, u
 }
 
 function entityTitle(entity: Readonly<Record<string, unknown>>, op: DetailOp): string {
-  const titleField = op.collection.detail.titleField ?? op.collection.columns[0] ?? "title";
-  const value = entity[titleField] ?? entity.title ?? entity.name;
+  const titleField = op.collection.detail.titleField ?? op.collection.titleField ?? op.collection.columns[0];
+  const value = titleField ? entity[titleField] : undefined;
   return typeof value === "string" && value.trim() ? value : op.collection.label;
 }
 

@@ -14,6 +14,23 @@ interface CandidateOption {
   readonly label: string;
 }
 
+function candidateFields(context: UiComponentContext, listOp: string) {
+  const col = context.operations.find(({ name }) => name === listOp)?.collection;
+  if (!col) return { idField: "id", titleField: undefined };
+  const detail = col.detail;
+  return { idField: detail?.idField ?? "id", titleField: detail?.titleField ?? col.titleField ?? col.columns[0] };
+}
+
+function parseCandidates(context: UiComponentContext, listOp: string, rows: readonly unknown[]): CandidateOption[] {
+  const { idField, titleField } = candidateFields(context, listOp);
+  return rows.flatMap((item) => {
+    const row = record(item);
+    const id = row?.[idField];
+    if (typeof id !== "string") return [];
+    return [{ id, label: `${text((titleField ? row?.[titleField] : undefined) ?? id)} (${id})` }];
+  });
+}
+
 export function useTargetCandidates(context: UiComponentContext, listOp: string): readonly CandidateOption[] {
   const [loaded, setLoaded] = useState<{ readonly listOp: string; readonly items: readonly CandidateOption[] }>({
     listOp: "",
@@ -27,11 +44,7 @@ export function useTargetCandidates(context: UiComponentContext, listOp: string)
       .then((res) => {
         const rows = record(res)?.items ?? res;
         if (!active || !Array.isArray(rows)) return;
-        const parsed = rows
-          .map((item) => record(item))
-          .filter((r): r is Record<string, unknown> => typeof r?.id === "string")
-          .map((r) => ({ id: String(r.id), label: `${text(r.title ?? r.name ?? r.id)} (${String(r.id)})` }));
-        setLoaded({ listOp, items: parsed });
+        setLoaded({ listOp, items: parseCandidates(context, listOp, rows) });
       })
       .catch(() => {
         if (active) setLoaded({ listOp, items: [] });

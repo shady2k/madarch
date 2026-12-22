@@ -1,6 +1,20 @@
 import { messages, type Dictionaries } from "@madarch/contract-i18n";
+import {
+  readPresentation,
+  relationSources,
+  resolveRelationLabel,
+  type UiPresentation,
+  type UiRelationDirection,
+  type UiRelationSourceMap,
+} from "@madarch/contract-ui";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
+
+export { readPresentation, relationSources };
+export type RelationPresentation = UiPresentation;
+export type RelationDirection = UiRelationDirection;
+export type RelationSourceMap = UiRelationSourceMap;
+
 const translate = messages("view.object-page", { en, ru });
 const EN_DICT: Readonly<Record<string, string>> = en;
 export const t = translate;
@@ -22,10 +36,19 @@ export function displayLabel(name: string, { owner, metadata }: DisplayOwner, fa
   return Object.hasOwn(EN_DICT, sysKey) ? translate(sysKey) : fallback;
 }
 
-export function relationLabel(type: string, locales?: Dictionaries, owner?: string): string {
-  const key = `rel-${type}`;
-  if (owner && locales?.en?.[key]) return messages(`entity.${owner}`, locales)(key);
-  return Object.hasOwn(EN_DICT, key) ? translate(key) : type;
+function lookup(source: UiPresentation, key: string): string | undefined {
+  const label = messages(source.namespace, source.locales)(key);
+  return label === key ? undefined : label;
+}
+
+interface RelationLabelOptions {
+  readonly direction?: UiRelationDirection;
+  readonly sources?: UiRelationSourceMap;
+  readonly preset?: UiPresentation;
+}
+
+export function relationLabel(type: string, opts: RelationLabelOptions = {}): string {
+  return resolveRelationLabel(type, lookup, opts);
 }
 
 export const recordTabs = () => [

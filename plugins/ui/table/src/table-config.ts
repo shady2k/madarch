@@ -1,25 +1,34 @@
 import { enumLabel, messages } from "@madarch/contract-i18n";
 import { record, type UiBadgeVariant, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
-import { columnLabel, t } from "./messages.ts";
+import { t } from "./messages.ts";
 
-export const BADGE_COLS = new Set(["status", "state", "priority", "severity", "kind", "type"]);
-const MOBILE_KEEP = new Set(["status", "state", "priority"]);
-const DONE_STATES = new Set(["done", "completed", "closed", "active", "verified", "approved"]);
-const ACTIVE_STATES = new Set(["in_progress", "in_review", "open", "proposed", "review"]);
-const RISK_STATES = new Set(["blocked", "rejected", "failed", "deprecated", "urgent", "critical", "p0", "high"]);
-const KEY_STATES = new Set(["medium", "p1", "normal", "warning"]);
+const VARIANTS: Readonly<Record<string, UiBadgeVariant>> = {
+  outline: "outline",
+  solid: "solid",
+  neutral: "neutral",
+  arch: "arch",
+  code: "code",
+  proc: "proc",
+  key: "key",
+  attention: "attention",
+};
+const isBadgeVariant = (v: unknown): v is UiBadgeVariant => typeof v === "string" && Object.hasOwn(VARIANTS, v);
+const EMPTY_SET: ReadonlySet<string> = new Set();
 
-export function badgeVariant(value: string): UiBadgeVariant {
-  const key = value.trim().toLowerCase();
-  if (DONE_STATES.has(key)) return "code";
-  if (ACTIVE_STATES.has(key)) return "arch";
-  if (RISK_STATES.has(key)) return "attention";
-  if (KEY_STATES.has(key)) return "key";
-  return "neutral";
+export interface TablePresentation {
+  readonly badgeColumns: ReadonlySet<string>;
+  readonly mobileColumns: ReadonlySet<string>;
+  readonly statusVariants: Readonly<Record<string, UiBadgeVariant>>;
+  readonly titleField?: string;
 }
 
-export function cellVisibility(column: string, colIdx: number): string {
-  return colIdx === 0 || MOBILE_KEEP.has(column.toLowerCase()) ? "" : "hidden md:table-cell";
+export function badgeVariant(value: string, variants?: Readonly<Record<string, UiBadgeVariant>>): UiBadgeVariant {
+  const mapped = variants?.[value.trim().toLowerCase()];
+  return isBadgeVariant(mapped) ? mapped : "neutral";
+}
+
+export function cellVisibility(column: string, colIdx: number, mobileColumns: ReadonlySet<string> = EMPTY_SET): string {
+  return colIdx === 0 || mobileColumns.has(column.toLowerCase()) ? "" : "hidden md:table-cell";
 }
 
 export interface TableInspectEvent {
@@ -36,10 +45,33 @@ interface TableConfig {
   readonly idField?: string;
   readonly emptyMessage: string;
   readonly stickyHeader: boolean;
+  readonly presentation: TablePresentation;
   readonly onInspect?: (selection: TableInspectEvent) => void;
 }
 
 const optStr = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+
+function parseStringSet(raw: unknown): ReadonlySet<string> {
+  if (!Array.isArray(raw)) return EMPTY_SET;
+  return new Set(raw.filter((v): v is string => typeof v === "string" && v.length > 0).map((v) => v.toLowerCase()));
+}
+
+function parseVariants(raw: unknown): Readonly<Record<string, UiBadgeVariant>> {
+  const map = record(raw);
+  if (!map) return {};
+  const entries = Object.entries(map).filter((entry): entry is [string, UiBadgeVariant] => isBadgeVariant(entry[1]));
+  return Object.fromEntries(entries.map(([k, v]) => [k.toLowerCase(), v]));
+}
+
+function parsePresentation(props: Readonly<Record<string, unknown>>): TablePresentation {
+  const titleField = optStr(props.titleField);
+  return {
+    badgeColumns: parseStringSet(props.badgeColumns),
+    mobileColumns: parseStringSet(props.mobileColumns),
+    statusVariants: parseVariants(props.statusVariants),
+    ...(titleField ? { titleField } : {}),
+  };
+}
 
 function parseRows(raw: unknown): readonly Record<string, unknown>[] {
   const list: unknown = record(raw)?.items ?? raw;
@@ -80,7 +112,7 @@ export function headerLabel(
   column: string,
   overrides?: Readonly<Record<string, string>>,
 ): string {
-  return overrides?.[column] ?? entityFieldLabel(context, operation, column) ?? columnLabel(column) ?? column;
+  return overrides?.[column] ?? entityFieldLabel(context, operation, column) ?? column;
 }
 
 export function displayValue(context: UiComponentContext, operation: string | undefined, label: string): string {
@@ -101,6 +133,7 @@ export function readConfig(context: UiReactComponentProps["context"]): TableConf
     ...optField("idField", props.idField),
     emptyMessage: optStr(props.emptyMessage) ?? t("no-matching-records"),
     stickyHeader: props.stickyHeader === true,
+    presentation: parsePresentation(props),
     ...(onInspect ? { onInspect } : {}),
   };
 }
