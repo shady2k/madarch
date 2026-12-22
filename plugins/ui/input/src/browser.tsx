@@ -11,7 +11,8 @@ export default function InputPlugin({ context, props }: UiReactComponentProps<Ui
   const shellSearch = Boolean(raw.shellSearch);
   const disabled = Boolean(raw.disabled);
   const readOnly = Boolean(raw.readOnly);
-  const ariaInvalid = raw["aria-invalid"] === true || raw["aria-invalid"] === "true";
+  const rawInvalid = raw["aria-invalid"];
+  const ariaInvalid = rawInvalid === undefined || rawInvalid === false ? "false" : String(rawInvalid);
   const { shellSearch: _ss, className, ref, id, ...rest } = raw;
   void _ss;
 
@@ -24,7 +25,7 @@ export default function InputPlugin({ context, props }: UiReactComponentProps<Ui
       data-shell-search={String(shellSearch)}
       data-disabled={String(disabled)}
       data-read-only={String(readOnly)}
-      data-aria-invalid={String(ariaInvalid)}
+      data-aria-invalid={ariaInvalid}
       className={cn(INPUT_CLASS, shellSearch && "shell-search-input h-[34px] rounded-[var(--radius-card)]", className)}
       {...(rest as InputHTMLAttributes<HTMLInputElement>)}
     />
