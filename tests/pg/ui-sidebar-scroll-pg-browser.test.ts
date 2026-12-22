@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { PG_URL } from "./pg-helpers.ts";
-import { runSidebarScrollMatrix, SIDEBAR_EXTRA_PLUGINS } from "../ui-sidebar-scroll-helpers.ts";
+import { runSidebarScrollMatrix, SIDEBAR_EXTRA_PLUGINS } from "../ui-sidebar-scroll-browser.test.ts";
 
 const freePort = (): Promise<number> =>
   new Promise((resolve, reject) => {
