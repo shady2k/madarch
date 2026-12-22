@@ -1,8 +1,7 @@
 import { enumLabel } from "@madarch/contract-i18n";
-import { useEffect, useState, type MouseEvent, type ReactElement, type ReactNode } from "react";
+import type { MouseEvent, ReactElement, ReactNode } from "react";
 import { hashHref, text, type UiBadgeProps, type UiComponentContext, type UiSheetProps } from "@madarch/contract-ui";
 import {
-  extractLoadedDetail,
   orderedFieldItems,
   parseTags,
   recordId,
@@ -13,46 +12,9 @@ import {
 import { t } from "./messages.ts";
 import { recordHref } from "./record-navigation.ts";
 import type { ResolvedCollection } from "./use-collection.ts";
+import { useDetailRecord, type RecordSelection } from "./use-detail-record.ts";
 
-export interface RecordSelection {
-  readonly row: Record<string, unknown>;
-  readonly column: string;
-  readonly value: unknown;
-}
-
-function useDetailRecord(
-  context: UiComponentContext,
-  target: ResolvedCollection,
-  selection: RecordSelection | null,
-): LoadedDetail | null {
-  const [loaded, setLoaded] = useState<LoadedDetail | null>(null);
-  useEffect(() => {
-    setLoaded(null);
-    const detail = selection ? target.metadata.detail : undefined;
-    const id = selection ? recordId(target, selection.row) : undefined;
-    if (!detail || !id) return;
-    const controller = new AbortController();
-    const onAbort = () => {
-      controller.abort(context.signal.reason);
-    };
-    if (context.signal.aborted) controller.abort(context.signal.reason);
-    else context.signal.addEventListener("abort", onAbort, { once: true });
-    void context
-      .invoke(detail.operation, { [detail.inputField]: id }, controller.signal)
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        const parsed = extractLoadedDetail(target, res);
-        if (parsed) setLoaded(parsed);
-      })
-      .catch(() => {});
-    return () => {
-      context.signal.removeEventListener("abort", onAbort);
-      controller.abort();
-    };
-  }, [context, target, selection]);
-  if (loaded) return loaded;
-  return selection ? { entity: selection.row, outgoing: [], incoming: [] } : null;
-}
+export type { RecordSelection };
 
 function OpenFullLink({
   target,
@@ -78,23 +40,30 @@ function OpenFullLink({
   );
 }
 
-function buildSheetItems(context: UiComponentContext, target: ResolvedCollection, entity: Record<string, unknown>) {
+function buildSheetItems(
+  context: UiComponentContext,
+  target: ResolvedCollection,
+  entity: Record<string, unknown>,
+  dateFields?: ReadonlySet<string>,
+) {
   const Badge = context.component<UiBadgeProps>("ui.badge");
-  return orderedFieldItems(target, entity).flatMap<{ id: string; label: string; value: ReactNode }>((item) => {
-    const tags = item.id === "tags" ? parseTags(item.raw) : undefined;
-    if (tags === undefined) return [{ id: item.id, label: item.label, value: item.value }];
-    if (!tags.length) return [];
-    const value = (
-      <div className="flex min-w-0 max-w-full flex-wrap gap-1" data-testid="sheet-tags">
-        {tags.map((tag) => (
-          <Badge key={tag} variant="outline" wrap>
-            {tag}
-          </Badge>
-        ))}
-      </div>
-    );
-    return [{ id: item.id, label: item.label, value }];
-  });
+  return orderedFieldItems(target, entity, dateFields).flatMap<{ id: string; label: string; value: ReactNode }>(
+    (item) => {
+      const tags = item.id === "tags" ? parseTags(item.raw) : undefined;
+      if (tags === undefined) return [{ id: item.id, label: item.label, value: item.value }];
+      if (!tags.length) return [];
+      const value = (
+        <div className="flex min-w-0 max-w-full flex-wrap gap-1" data-testid="sheet-tags">
+          {tags.map((tag) => (
+            <Badge key={tag} variant="outline" wrap>
+              {tag}
+            </Badge>
+          ))}
+        </div>
+      );
+      return [{ id: item.id, label: item.label, value }];
+    },
+  );
 }
 
 interface SheetBodyProps {
@@ -102,6 +71,7 @@ interface SheetBodyProps {
   readonly target: ResolvedCollection;
   readonly selection: RecordSelection;
   readonly detail: LoadedDetail;
+  readonly dateFields?: ReadonlySet<string>;
 }
 
 function SheetHeaderRow({ context, target, selection, detail }: SheetBodyProps): ReactElement {
@@ -134,7 +104,7 @@ function DetailSheetBody(p: SheetBodyProps): ReactElement {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <SheetHeaderRow {...p} />
-      <DefinitionList items={buildSheetItems(p.context, p.target, p.detail.entity)} />
+      <DefinitionList items={buildSheetItems(p.context, p.target, p.detail.entity, p.dateFields)} />
       <Relations
         outgoingEdges={p.detail.outgoing}
         incomingEdges={p.detail.incoming}
@@ -150,16 +120,22 @@ export function RecordDetailSheet({
   context,
   target,
   selection,
+  dateFields,
   onClose,
 }: {
   readonly context: UiComponentContext;
   readonly target: ResolvedCollection;
   readonly selection: RecordSelection | null;
+  readonly dateFields?: ReadonlySet<string>;
   readonly onClose: () => void;
 }): ReactElement | null {
   const detail = useDetailRecord(context, target, selection);
   if (!selection || !detail) return null;
   const Sheet = context.component<UiSheetProps>("ui.sheet");
+  const body = { context, target, selection, detail, ...(dateFields ? { dateFields } : {}) };
+  const close = (open: boolean) => {
+    if (!open) onClose();
+  };
   return (
     <Sheet
       open
@@ -168,11 +144,9 @@ export function RecordDetailSheet({
       title={recordTitle(target, detail.entity, t("details-title"))}
       closeLabel={t("close-details")}
       showCloseLabel
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
+      onOpenChange={close}
     >
-      <DetailSheetBody context={context} target={target} selection={selection} detail={detail} />
+      <DetailSheetBody {...body} />
     </Sheet>
   );
 }

@@ -1,10 +1,10 @@
-import { enumLabel, localization, messages } from "@madarch/contract-i18n";
+import { enumLabel, localization } from "@madarch/contract-i18n";
 import { record, text } from "@madarch/contract-ui";
-import { commonFieldLabel } from "./messages.ts";
+import { ownerFieldLabel } from "./messages.ts";
 import type { ResolvedCollection } from "./use-collection.ts";
 
 const PREFETCH_KEY = "madarch.prefetched-object";
-const DATE_FIELDS = new Set(["createdAt", "created_at", "updatedAt", "updated_at", "date", "target_date", "due_date"]);
+const SYSTEM_DATE_FIELDS = new Set(["createdAt", "created_at", "updatedAt", "updated_at"]);
 const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
 
 export interface DetailRelation {
@@ -70,10 +70,7 @@ export function extractLoadedDetail(target: ResolvedCollection, res: unknown): L
 }
 
 export function fieldLabel(target: ResolvedCollection, key: string): string {
-  const locales = target.metadata.locales;
-  const fieldKey = `field-${key}`;
-  if (locales?.en?.[fieldKey]) return messages(`entity.${target.prefix}`, locales)(fieldKey);
-  return commonFieldLabel(key) ?? key;
+  return ownerFieldLabel(target.owner ?? target.prefix, target.metadata.locales, key);
 }
 
 export function parseTags(value: unknown): string[] | undefined {
@@ -91,9 +88,17 @@ export function parseTags(value: unknown): string[] | undefined {
   }
 }
 
-function formatScalar(target: ResolvedCollection, key: string, value: unknown): string {
+const isDateField = (key: string, dateFields?: ReadonlySet<string>) =>
+  SYSTEM_DATE_FIELDS.has(key) || Boolean(dateFields?.has(key));
+
+function formatScalar(
+  target: ResolvedCollection,
+  key: string,
+  value: unknown,
+  dateFields?: ReadonlySet<string>,
+): string {
   if (typeof value !== "string") return text(value);
-  if (DATE_FIELDS.has(key) && ISO_TS_RE.test(value)) {
+  if (isDateField(key, dateFields) && ISO_TS_RE.test(value)) {
     const date = new Date(value);
     if (!Number.isNaN(date.getTime())) {
       const lang = localization()?.language() ?? "en";
@@ -103,7 +108,11 @@ function formatScalar(target: ResolvedCollection, key: string, value: unknown): 
   return enumLabel(target.prefix, target.metadata.locales, value);
 }
 
-export function orderedFieldItems(target: ResolvedCollection, entity: Record<string, unknown>) {
+export function orderedFieldItems(
+  target: ResolvedCollection,
+  entity: Record<string, unknown>,
+  dateFields?: ReadonlySet<string>,
+) {
   const detail = target.metadata.detail;
   const skip = new Set<string>(
     detail && !detail.entityField ? [detail.outgoingField ?? "outgoing", detail.incomingField ?? "incoming"] : [],
@@ -123,6 +132,6 @@ export function orderedFieldItems(target: ResolvedCollection, entity: Record<str
       id: key,
       label: fieldLabel(target, key),
       raw: value,
-      value: formatScalar(target, key, value),
+      value: formatScalar(target, key, value, dateFields),
     }));
 }

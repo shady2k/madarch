@@ -6,7 +6,8 @@ import {
   type UiPageHeaderProps,
 } from "@madarch/contract-ui";
 import type { ReactElement } from "react";
-import { commonFieldLabel, t } from "./messages.ts";
+import { fieldLabel } from "./detail-data.ts";
+import { t } from "./messages.ts";
 import type { ResolvedCollection } from "./use-collection.ts";
 
 function typeOptions(context: UiComponentContext) {
@@ -112,7 +113,7 @@ export function CollectionAboutType({
     {
       id: "columns",
       label: t("columns-label"),
-      value: target.metadata.columns.map((col) => commonFieldLabel(col) ?? col).join(", "),
+      value: target.metadata.columns.map((col) => fieldLabel(target, col)).join(", "),
     },
   ];
   return (

@@ -62,7 +62,13 @@ export function CollectionBody({
         onChange={onFilterChange}
         onInspect={onInspect}
       />
-      <RecordDetailSheet context={context} target={target} selection={selection} onClose={onClose} />
+      <RecordDetailSheet
+        context={context}
+        target={target}
+        selection={selection}
+        dateFields={projection.caps.dateFields}
+        onClose={onClose}
+      />
     </div>
   );
 }

@@ -52,7 +52,7 @@ interface RecordsProps {
 }
 
 function CollectionRecords({ context, target, reloadTick, onOpenAboutType, onTotal }: RecordsProps): ReactElement {
-  const projection = useProjection(context, target.prefix, target.operation);
+  const projection = useProjection(context, target.prefix, target.operation, target.metadata.schemaOperation);
   const op = projection.pending ? undefined : target.operation;
   const { rows, total, error } = useCollectionRows(
     context,
@@ -63,7 +63,7 @@ function CollectionRecords({ context, target, reloadTick, onOpenAboutType, onTot
     projection.view !== "list",
     onTotal,
   );
-  const state = useFilterController(rows, target);
+  const state = useFilterController(rows, target, projection.caps.columns);
   useCollectionScroll(rows);
   const count = { shown: rows ? state.matches.length : null, total: rows ? (total ?? rows.length) : null };
   return (
@@ -75,7 +75,15 @@ function CollectionRecords({ context, target, reloadTick, onOpenAboutType, onTot
 }
 
 function createFormProps(context: UiComponentContext, target: ResolvedCollection) {
-  return { context, prefix: target.prefix, label: target.metadata.label, markdownFields: target.metadata.fields ?? {} };
+  return {
+    context,
+    prefix: target.prefix,
+    ...(target.owner ? { owner: target.owner } : {}),
+    ...(target.metadata.locales ? { locales: target.metadata.locales } : {}),
+    ...(target.metadata.schemaOperation ? { schemaOperation: target.metadata.schemaOperation } : {}),
+    label: target.metadata.label,
+    markdownFields: target.metadata.fields ?? {},
+  };
 }
 
 function CollectionTabBody(p: {
@@ -146,8 +154,8 @@ function EmbeddedRecords({
   target: ResolvedCollection;
   rows: readonly Record<string, unknown>[];
 }): ReactElement {
-  const projection = useProjection(context, target.prefix);
-  const state = useFilterController(rows, target);
+  const projection = useProjection(context, target.prefix, undefined, target.metadata.schemaOperation);
+  const state = useFilterController(rows, target, projection.caps.columns);
   useCollectionScroll(rows);
   return (
     <CollectionContent
