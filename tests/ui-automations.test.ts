@@ -2,6 +2,7 @@ import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
@@ -43,7 +44,11 @@ function context(overrides?: Partial<UiComponentContext>): UiComponentContext {
   const run = { ruleId: "rule", runId: "run", name: rule.name, status: "completed", startedAt: "2026-12-21T11:18:00Z" };
   return {
     component,
-    operations: [],
+    operations: [
+      { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
+      { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
+    ],
+    props: { automations: PRODUCT_MANAGEMENT_PRESET.views.automations },
     componentId: "view.automations",
     instanceId: "automations-main",
     renderBlock: () => document.createElement("div"),
@@ -85,7 +90,11 @@ void test("automation tabs render persisted records, hide unauthorized actions, 
 
 void test("empty automations hide toolbar and show honest state; create button only shows on rules tab", async () => {
   const ctx = context({
-    operations: [{ name: "automation.rule.create", owner: "automation-operations", description: "Create" }],
+    operations: [
+      { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
+      { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
+      { name: "automation.rule.create", owner: "automation-operations", description: "Create" },
+    ],
     invoke: () => Promise.resolve({ items: [] }),
   });
   const root = document.createElement("main");
@@ -115,7 +124,11 @@ void test("empty automations hide toolbar and show honest state; create button o
 function queuedContext(ctx: UiComponentContext, response: Promise<unknown>, seen: string[]): UiComponentContext {
   return {
     ...ctx,
-    operations: [{ name: "automation.run.cancel", owner: "automation-operations", description: "Cancel" }],
+    operations: [
+      { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
+      { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
+      { name: "automation.run.cancel", owner: "automation-operations", description: "Cancel" },
+    ],
     invoke: (name) => {
       seen.push(name);
       if (name === "automation.run.cancel") return response;
@@ -163,5 +176,22 @@ void test("queued runs stay visible under the active filter and cancellation err
     assert.match(root.textContent, /Could not save the change|Не удалось сохранить/);
   } finally {
     root.remove();
+  }
+});
+
+void test("automations skip requests when bindings or list operations are missing", async () => {
+  const seen: string[] = [];
+  const invoke: UiComponentContext["invoke"] = (name) => {
+    seen.push(name);
+    return Promise.resolve({ items: [] });
+  };
+  for (const overrides of [{ props: undefined }, { operations: [] }] as Partial<UiComponentContext>[]) {
+    const root = document.createElement("main");
+    await SharedReact.act(async () => {
+      root.append(mountReactComponent(Automations, context({ invoke, ...overrides })));
+      await Promise.resolve();
+    });
+    assert.deepEqual(seen, []);
+    assert.match(root.textContent, /Could not load automations|Не удалось загрузить автоматизации/);
   }
 });

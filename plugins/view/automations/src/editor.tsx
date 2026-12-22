@@ -1,22 +1,91 @@
-import {
-  type UiAlertProps,
-  type UiButtonProps,
-  type UiComponentContext,
-  type UiFormProps,
-  type UiFieldLabelProps,
-  type UiInputProps,
-  type UiSheetProps,
+import type {
+  UiAlertProps,
+  UiButtonProps,
+  UiComponentContext,
+  UiFieldLabelProps,
+  UiFormProps,
+  UiInputProps,
+  UiSheetProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { available } from "./rows.tsx";
+import { available, labelOf, type Bindings } from "./rows.tsx";
 import { useEditor, type Props } from "./editor-model.ts";
 
+const FIELDS = [
+  ["name", "name"],
+  ["topic", "topic"],
+  ["cron", "cron"],
+  ["zone", "timeZone"],
+  ["operation", "operation"],
+  ["input", "input"],
+] as const;
+type Sub = {
+  readonly context: UiComponentContext;
+  readonly bindings: Bindings;
+  readonly state: ReturnType<typeof useEditor>;
+};
+const btn = (B: React.ComponentType<UiButtonProps>, label: string, disabled: boolean, onClick?: () => void) => (
+  <B
+    type={onClick ? "button" : "submit"}
+    variant={onClick ? "outline" : "default"}
+    disabled={disabled}
+    {...(onClick && { onClick })}
+  >
+    {label}
+  </B>
+);
+function Actions({ context, bindings, state }: Sub) {
+  const B = context.component<UiButtonProps>("ui.button");
+  const canDel = Boolean(state.id && available(context, bindings.operations?.rule?.delete));
+  return (
+    <div className="flex flex-wrap gap-2">
+      {btn(B, t("save"), state.pending)}
+      {canDel &&
+        btn(B, t("delete"), state.pending, () => {
+          state.setConfirm(true);
+        })}
+      {state.confirm &&
+        btn(B, t("confirm-delete"), state.pending, () => {
+          void state.write(true);
+        })}
+    </div>
+  );
+}
+function Fields({ context, bindings, state }: Sub) {
+  const [Input, Label, B] = [
+    context.component<UiInputProps>("ui.input"),
+    context.component<UiFieldLabelProps>("ui.field-label"),
+    context.component<UiButtonProps>("ui.button"),
+  ];
+  const toggle = () => {
+    state.set((p) => ({ ...p, enabled: !p.enabled }));
+  };
+  return (
+    <div className="grid gap-3 pb-4">
+      {FIELDS.map(([k, lk]) => (
+        <Label key={k} stacked className="grid gap-1">
+          {labelOf(bindings, lk)}
+          <Input
+            disabled={state.pending}
+            value={state.fields[k]}
+            onChange={({ target }) => {
+              state.change(k, target.value);
+            }}
+          />
+        </Label>
+      ))}
+      {btn(B, labelOf(bindings, state.fields.enabled ? "enabled" : "paused"), state.pending, toggle)}
+    </div>
+  );
+}
 export function RuleEditor(props: Props) {
-  const { context, close } = props;
+  const { context, bindings, close } = props;
   const state = useEditor(props);
-  const Sheet = context.component<UiSheetProps>("ui.sheet");
-  const Alert = context.component<UiAlertProps>("ui.alert");
-  const Form = context.component<UiFormProps>("ui.form");
+  const [Sheet, Alert, Form] = [
+    context.component<UiSheetProps>("ui.sheet"),
+    context.component<UiAlertProps>("ui.alert"),
+    context.component<UiFormProps>("ui.form"),
+  ];
   return (
     <Sheet
       open
@@ -24,109 +93,20 @@ export function RuleEditor(props: Props) {
       variant="detail"
       title={state.id ? t("edit") : t("create")}
       closeLabel={t("close")}
-      onOpenChange={(open) => {
-        if (!open) close();
+      onOpenChange={(o) => {
+        if (!o) close();
       }}
     >
       <Form
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={(e) => {
+          e.preventDefault();
           void state.write(false);
         }}
       >
-        <Fields context={context} state={state} />
+        <Fields context={context} bindings={bindings} state={state} />
         {state.failed && <Alert variant="problem">{t("write-error")}</Alert>}
-        <Actions context={context} state={state} />
+        <Actions context={context} bindings={bindings} state={state} />
       </Form>
     </Sheet>
-  );
-}
-
-function Actions({
-  context,
-  state,
-}: {
-  readonly context: UiComponentContext;
-  readonly state: ReturnType<typeof useEditor>;
-}) {
-  const Button = context.component<UiButtonProps>("ui.button");
-  return (
-    <div className="flex flex-wrap gap-2">
-      <Button type="submit" disabled={state.pending}>
-        {t("save")}
-      </Button>
-      {state.id && available(context, "automation.rule.delete") && (
-        <Button
-          type="button"
-          variant="outline"
-          disabled={state.pending}
-          onClick={() => {
-            state.setConfirm(true);
-          }}
-        >
-          {t("delete")}
-        </Button>
-      )}
-      {state.confirm && (
-        <Button
-          type="button"
-          variant="outline"
-          disabled={state.pending}
-          onClick={() => {
-            void state.write(true);
-          }}
-        >
-          {t("confirm-delete")}
-        </Button>
-      )}
-    </div>
-  );
-}
-
-const fields = () =>
-  [
-    ["name", t("name")],
-    ["topic", t("topic")],
-    ["cron", t("cron")],
-    ["zone", t("time-zone")],
-    ["operation", t("operation")],
-    ["input", t("input")],
-  ] as const;
-
-function Fields({
-  context,
-  state,
-}: {
-  readonly context: UiComponentContext;
-  readonly state: ReturnType<typeof useEditor>;
-}) {
-  const Input = context.component<UiInputProps>("ui.input");
-  const Label = context.component<UiFieldLabelProps>("ui.field-label");
-  const Button = context.component<UiButtonProps>("ui.button");
-  return (
-    <div className="grid gap-3 pb-4">
-      {fields().map(([key, label]) => (
-        <Label key={key} stacked className="grid gap-1">
-          {label}
-          <Input
-            disabled={state.pending}
-            value={state.fields[key]}
-            onChange={({ target }) => {
-              state.change(key, target.value);
-            }}
-          />
-        </Label>
-      ))}
-      <Button
-        type="button"
-        variant="outline"
-        disabled={state.pending}
-        onClick={() => {
-          state.set((previous) => ({ ...previous, enabled: !previous.enabled }));
-        }}
-      >
-        {state.fields.enabled ? t("enabled") : t("paused")}
-      </Button>
-    </div>
   );
 }

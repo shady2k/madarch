@@ -165,7 +165,7 @@ async function verifySource(calls: [string, unknown][]) {
 function verifyStatementDetails() {
   assert.deepEqual(
     [...dialog().querySelectorAll("dt")].slice(0, 4).map((el) => el.textContent),
-    ["Acceptance", "Source availability", "Meaning check", "Freshness"],
+    ["Acceptance", "Source availability", "Support", "Freshness"],
   );
   assert.match(dialog().textContent, /Stale — Source changed/);
   assert.match(dialog().textContent, /applies to the recorded source revision/);

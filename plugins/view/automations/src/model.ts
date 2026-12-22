@@ -1,43 +1,48 @@
 import { useEffect, useRef, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
-import type { Row } from "./rows.tsx";
+import { available, type Bindings, type Row } from "./rows.tsx";
 
 type Tab = "rules" | "runs";
-function rows(result: unknown): Row[] {
+const parseRows = (result: unknown): Row[] => {
   const items = record(result)?.items;
   if (!Array.isArray(items)) throw new Error("Invalid automation list");
   return (items as unknown[]).map(record).filter((item): item is Row => item !== undefined);
-}
+};
+const loadList = (ctx: UiComponentContext, op: string | undefined, signal: AbortSignal) =>
+  available(ctx, op) ? ctx.invoke(op, {}, signal).then(parseRows) : Promise.resolve([]);
 
-function useLists(context: UiComponentContext) {
+const listOps = (b?: Bindings) => [b?.operations?.rule?.list, b?.operations?.run?.list] as const;
+async function fetchLists(ctx: UiComponentContext, b: Bindings | undefined, signal: AbortSignal) {
+  const [ruleOp, runOp] = listOps(b);
+  if (!available(ctx, ruleOp) && !available(ctx, runOp)) return null;
+  return Promise.all([loadList(ctx, ruleOp, signal), loadList(ctx, runOp, signal)]).then(
+    ([rules, runs]) => ({ rules, runs }),
+    () => null,
+  );
+}
+function useLists(context: UiComponentContext, bindings?: Bindings) {
   const [result, set] = useState<{ context: UiComponentContext; data: { rules: Row[]; runs: Row[] } | null }>();
   const [version, refresh] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([context.signal, controller.signal]);
-    const list = (name: string) => context.invoke(name, {}, signal).then(rows);
-    void Promise.all([list("automation.rule.list"), list("automation.run.list")]).then(
-      ([rules, runs]) => {
-        if (!signal.aborted) set({ context, data: { rules, runs } });
-      },
-      () => {
-        if (!signal.aborted) set({ context, data: null });
-      },
-    );
+    void fetchLists(context, bindings, signal).then((data) => {
+      if (!signal.aborted) set({ context, data });
+    });
     return () => {
       controller.abort();
     };
-  }, [context, version]);
+  }, [context, bindings, version]);
   return {
     data: result?.context === context ? result.data : undefined,
     refresh: () => {
-      refresh((value) => value + 1);
+      refresh((v) => v + 1);
     },
   };
 }
 
-export function usePage(context: UiComponentContext) {
-  const lists = useLists(context);
+export function usePage(context: UiComponentContext, bindings?: Bindings) {
+  const lists = useLists(context, bindings);
   const [tab, setTab] = useState<Tab>("rules");
   const [query, setQuery] = useState("");
   const [editor, edit] = useState<Row>();
@@ -45,14 +50,14 @@ export function usePage(context: UiComponentContext) {
   const writing = useRef(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
-  function select(id: string) {
+  const select = (id: string) => {
     setTab(id === "runs" ? "runs" : "rules");
     setQuery("");
     setFilter(false);
-  }
-  async function invoke(action: string, input: Readonly<Record<string, unknown>>) {
-    if (writing.current) return;
-    writing.current = true;
+  };
+  async function invoke(action: string | undefined, input: Readonly<Record<string, unknown>>) {
+    if (writing.current || !available(context, action)) return;
+    [writing.current] = [true];
     setPending(true);
     setFailed(false);
     try {
@@ -67,5 +72,4 @@ export function usePage(context: UiComponentContext) {
   }
   return { ...lists, tab, select, query, setQuery, editor, edit, filter, setFilter, pending, failed, invoke };
 }
-
 export type Page = ReturnType<typeof usePage>;

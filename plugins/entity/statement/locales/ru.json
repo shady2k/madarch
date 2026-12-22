@@ -15,5 +15,20 @@
   "field-text": "Текст",
   "menu": "Утверждения",
   "space": "Сущности",
-  "title": "Утверждения"
+  "title": "Утверждения",
+  "value-acceptance:accepted": "Принято",
+  "value-acceptance:needs-review": "Нужна проверка",
+  "value-acceptance:proposed": "Предложено",
+  "value-acceptance:rejected": "Отклонено",
+  "value-availability:available": "Доступен",
+  "value-availability:changed": "Изменился",
+  "value-availability:missing": "Отсутствует",
+  "value-availability:unavailable": "Недоступен",
+  "value-freshness:fresh": "Актуально",
+  "value-freshness:stale": "Устарело",
+  "value-support:orphan": "Утрачено основание",
+  "value-support:supported": "Подтверждено",
+  "value-support:unknown": "Неизвестно",
+  "value-support:unsupported": "Не подтверждено",
+  "value-support:unverified": "Не проверено"
 }

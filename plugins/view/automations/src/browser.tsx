@@ -1,97 +1,128 @@
-import {
-  type UiAlertProps,
-  type UiButtonProps,
-  type UiComponentContext,
-  type UiPageHeaderProps,
-  type UiReactComponentProps,
-  type UiTabsProps,
+import type {
+  UiAlertProps,
+  UiButtonProps,
+  UiComponentContext,
+  UiPageHeaderProps,
+  UiReactComponentProps,
+  UiTabsProps,
 } from "@madarch/contract-ui";
 import { RuleEditor } from "./editor.tsx";
 import { usePage, type Page } from "./model.ts";
 import { t } from "./messages.ts";
-import { available, EmptyState, RuleRow, RunRow, ruleDescription, text, type Row } from "./rows.tsx";
+import {
+  available,
+  EmptyState,
+  fText,
+  isCancellable,
+  isRuleEnabled,
+  labelOf,
+  RuleRow,
+  RunRow,
+  ruleDescription,
+  runStatusOf,
+  statusText,
+  type Bindings,
+  type Row,
+} from "./rows.tsx";
 
-function visible(row: Row, page: Page): boolean {
-  const active = page.tab === "rules" ? row.enabled === true : row.status === "running" || row.status === "queued";
-  const haystack = [text(row.name), ruleDescription(row)].join(" ").toLowerCase();
-  return (!page.filter || active) && haystack.includes(page.query.trim().toLowerCase());
+type ViewProps = { readonly ctx: UiComponentContext; readonly b: Bindings; readonly page: Page };
+function visible(row: Row, page: Page, b: Bindings): boolean {
+  const isRule = page.tab === "rules";
+  const active = isRule ? isRuleEnabled(b, row) : isCancellable(b, runStatusOf(b, row));
+  const hay = [fText(row, isRule ? b.ruleFields?.name : b.runFields?.name), isRule ? ruleDescription(row, b) : ""]
+    .join(" ")
+    .toLowerCase();
+  return (!page.filter || active) && hay.includes(page.query.trim().toLowerCase());
 }
-
-function Rows({ context, page }: { readonly context: UiComponentContext; readonly page: Page }) {
+function latestRuns(runs: readonly Row[], b: Bindings) {
+  const map = new Map<string, Row>();
+  for (const run of runs) {
+    const id = fText(run, b.runFields?.ruleId);
+    if (id && !map.has(id)) map.set(id, run);
+  }
+  return map;
+}
+const startRun = (b: Bindings, page: Page) => (r: Row) => {
+  const rf = b.ruleFields;
+  void page.invoke(b.operations?.run?.start, {
+    id: rf ? r[rf.id] : undefined,
+    revision: rf ? r[rf.revision] : undefined,
+  });
+};
+const cancelRun = (b: Bindings, page: Page) => (r: Row) => {
+  const rf = b.runFields;
+  void page.invoke(b.operations?.run?.cancel, { id: rf ? r[rf.id] : undefined });
+};
+function Items({
+  ctx,
+  b,
+  page,
+  shown,
+  runs,
+}: ViewProps & { readonly shown: readonly Row[]; readonly runs: readonly Row[] }) {
+  const Card = ctx.component("ui.card");
+  const [latest, isRule] = [latestRuns(runs, b), page.tab === "rules"];
+  const [start, cancel] = [startRun(b, page), cancelRun(b, page)];
+  const rows = shown.map((row) => {
+    const key = fText(row, isRule ? b.ruleFields?.id : b.runFields?.id);
+    if (isRule) {
+      const p = { row, b, ctx, pending: page.pending, latest: latest.get(key), edit: page.edit, start };
+      return { key, content: <RuleRow {...p} /> };
+    }
+    return { key, content: <RunRow row={row} b={b} ctx={ctx} pending={page.pending} cancel={cancel} /> };
+  });
+  return <Card variant="reading" rows={rows} />;
+}
+const filterLabelOf = (b: Bindings, isRule: boolean) =>
+  isRule ? labelOf(b, "enabled") : statusText(b, b.runStatus?.cancellable.at(-1) ?? "");
+function ListBody({
+  ctx,
+  b,
+  page,
+  shown,
+  runs,
+  reset,
+}: ViewProps & { readonly shown: readonly Row[]; readonly runs: readonly Row[]; readonly reset: () => void }) {
+  if (!shown.length) return <EmptyState context={ctx} tab={page.tab} filtered reset={reset} />;
+  return <Items ctx={ctx} b={b} page={page} shown={shown} runs={runs} />;
+}
+function Rows({ ctx, b, page }: ViewProps) {
   const data = page.data;
-  const Skeleton = context.component<{ label: string }>("ui.skeleton");
-  const Alert = context.component<UiAlertProps>("ui.alert");
-  const FilterBar = context.component("ui.filter-bar");
-  if (data === undefined) return <Skeleton label={t("loading")} />;
+  const [Skel, Alert] = [ctx.component<{ label: string }>("ui.skeleton"), ctx.component<UiAlertProps>("ui.alert")];
+  if (data === undefined) return <Skel label={t("loading")} />;
   if (data === null) return <Alert variant="problem">{t("load-error")}</Alert>;
-  const all = data[page.tab];
+  const [all, isRule] = [data[page.tab], page.tab === "rules"];
   const reset = () => {
     page.setQuery("");
     page.setFilter(false);
   };
-  if (!all.length) return <EmptyState context={context} tab={page.tab} filtered={false} reset={reset} />;
-  const shown = all.filter((row) => visible(row, page));
+  if (!all.length) return <EmptyState context={ctx} tab={page.tab} filtered={false} reset={reset} />;
+  const shown = all.filter((row) => visible(row, page, b));
+  const FilterBar = ctx.component("ui.filter-bar");
+  const count = t("count", { shown: String(shown.length), total: String(all.length) });
   return (
     <>
       <FilterBar
         collapsible
-        placeholder={page.tab === "rules" ? t("find-rule") : t("find-run")}
+        placeholder={isRule ? t("find-rule") : t("find-run")}
         query={page.query}
         onChange={(n: { query: string }) => {
           page.setQuery(n.query);
         }}
-        countLabel={t("count", { shown: String(shown.length), total: String(all.length) })}
+        countLabel={count}
         filterActive={page.filter}
-        filterLabel={page.tab === "rules" ? t("enabled") : t("running")}
+        filterLabel={filterLabelOf(b, isRule)}
         onToggleFilter={() => {
           page.setFilter(!page.filter);
         }}
       />
-      {shown.length ? (
-        <Items context={context} page={page} shown={shown} runs={data.runs} />
-      ) : (
-        <EmptyState context={context} tab={page.tab} filtered reset={reset} />
-      )}
+      <ListBody ctx={ctx} b={b} page={page} shown={shown} runs={data.runs} reset={reset} />
     </>
   );
 }
-
-function latestRuns(runs: readonly Row[]) {
-  const latest = new Map<string, Row>();
-  for (const run of runs) {
-    const ruleId = text(run.ruleId);
-    if (!latest.has(ruleId)) latest.set(ruleId, run);
-  }
-  return latest;
-}
-
-type ItemsProps = { context: UiComponentContext; page: Page; shown: readonly Row[]; runs: readonly Row[] };
-function Items({ context, page, shown, runs }: ItemsProps) {
-  const Card = context.component("ui.card");
-  const latest = latestRuns(runs);
-  const start = (r: Row) => void page.invoke("automation.run.start", { id: r.ruleId, revision: r.revision });
-  const cancel = (r: Row) => void page.invoke("automation.run.cancel", { id: r.runId });
-  const rows = shown.map((item) => {
-    if (page.tab === "rules") {
-      const key = text(item.ruleId);
-      const p = { row: item, context, pending: page.pending, latest: latest.get(key), edit: page.edit, start };
-      return { key, content: <RuleRow {...p} /> };
-    }
-    return {
-      key: text(item.runId),
-      content: <RunRow run={item} context={context} pending={page.pending} cancel={cancel} />,
-    };
-  });
-  return <Card variant="reading" rows={rows} />;
-}
-
-const tabItems = () => [
-  { id: "rules", label: t("rules") },
-  { id: "runs", label: t("runs") },
-];
-function headerCreate(context: UiComponentContext, page: Page) {
-  const Button = context.component<UiButtonProps>("ui.button");
-  if (page.tab !== "rules" || !available(context, "automation.rule.create")) return undefined;
+const createBtn = (ctx: UiComponentContext, b: Bindings | undefined, page: Page) => {
+  if (!b || page.tab !== "rules" || !available(ctx, b.operations?.rule?.create)) return undefined;
+  const Button = ctx.component<UiButtonProps>("ui.button");
   return (
     <Button
       size="sm"
@@ -102,27 +133,41 @@ function headerCreate(context: UiComponentContext, page: Page) {
       + {t("create")}
     </Button>
   );
-}
-export default function Automations({ context }: UiReactComponentProps) {
-  const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const Tabs = context.component<UiTabsProps>("ui.tabs");
-  const Alert = context.component<UiAlertProps>("ui.alert");
-  const page = usePage(context);
-  const close = () => {
-    page.edit(undefined);
-  };
+};
+export default function Automations({ context: ctx }: UiReactComponentProps) {
+  const [Header, Tabs, Alert] = [
+    ctx.component<UiPageHeaderProps>("ui.page-header"),
+    ctx.component<UiTabsProps>("ui.tabs"),
+    ctx.component<UiAlertProps>("ui.alert"),
+  ];
+  const b = ctx.props?.automations;
+  const page = usePage(ctx, b);
+  const items = [
+    { id: "rules", label: t("rules") },
+    { id: "runs", label: t("runs") },
+  ];
   const saved = () => {
     page.edit(undefined);
     page.refresh();
   };
   return (
     <section className="mx-auto w-full min-w-0">
-      <Header title={t("title")} actions={headerCreate(context, page)}>
-        <Tabs activeId={page.tab} label={t("title")} onSelect={page.select} items={tabItems()} />
+      <Header title={t("title")} actions={createBtn(ctx, b, page)}>
+        <Tabs activeId={page.tab} label={t("title")} onSelect={page.select} items={items} />
       </Header>
       {page.failed && <Alert variant="problem">{t("write-error")}</Alert>}
-      <Rows context={context} page={page} />
-      {page.editor && <RuleEditor context={context} rule={page.editor} close={close} saved={saved} />}
+      {b ? <Rows ctx={ctx} b={b} page={page} /> : <Alert variant="problem">{t("load-error")}</Alert>}
+      {b && page.editor && (
+        <RuleEditor
+          context={ctx}
+          bindings={b}
+          rule={page.editor}
+          close={() => {
+            page.edit(undefined);
+          }}
+          saved={saved}
+        />
+      )}
     </section>
   );
 }

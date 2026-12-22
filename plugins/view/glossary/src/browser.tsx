@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import {
   hashHref,
   type UiButtonProps,
@@ -7,11 +7,14 @@ import {
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 import { GlossaryDrawers, type GlossaryUi } from "./detail-drawer.tsx";
-import { t, type FieldOwner } from "./messages.ts";
+import { t } from "./messages.ts";
 import {
   glossaryDescriptor,
   loadGlossary,
   loadGlossarySchema,
+  parseTerm,
+  type GlossaryBindings,
+  type GlossaryEnv,
   type GlossaryPage,
   type GlossarySchema,
   type GlossaryTerm,
@@ -20,27 +23,32 @@ import { RecordsPanel } from "./records-panel.tsx";
 import { GlossaryTypeView } from "./type-view.tsx";
 
 type Screen = "records" | "type";
-type Ctx = UiComponentContext;
-function useGlossaryData(context: Ctx, revision: number) {
+function useGlossaryData(context: UiComponentContext, revision: number, bindings?: GlossaryBindings) {
   const [glossary, setGlossary] = useState<GlossaryPage | null>();
   const [schema, setSchema] = useState<GlossarySchema | null>(null);
   useEffect(() => {
     let active = true;
-    void Promise.all([loadGlossary(context), loadGlossarySchema(context)]).then(([page, nextSchema]) => {
+    void Promise.all([loadGlossary(context, bindings), loadGlossarySchema(context, bindings)]).then(([page, next]) => {
       if (!active || context.signal.aborted) return;
       setGlossary(page);
-      setSchema(nextSchema);
+      setSchema(next);
     });
     return () => {
       active = false;
     };
-  }, [context, revision]);
+  }, [context, revision, bindings]);
   return { glossary, schema };
 }
 
-function HeaderActions(p: { context: Ctx; screen: Screen; onToggle: () => void; onCreate: () => void }): ReactElement {
-  const Button = p.context.component<UiButtonProps>("ui.button");
-  const canCreate = p.context.operations.some(({ name }) => name === "glossary-term.create");
+function HeaderActions(p: {
+  env: GlossaryEnv;
+  screen: Screen;
+  onToggle: () => void;
+  onCreate: () => void;
+}): ReactElement {
+  const Button = p.env.context.component<UiButtonProps>("ui.button");
+  const op = p.env.bindings?.operations?.create;
+  const canCreate = Boolean(op && p.env.context.operations.some(({ name }) => name === op));
   return (
     <div className="flex items-center gap-2">
       <Button variant="ghost" size="sm" aria-pressed={p.screen === "type"} onClick={p.onToggle}>
@@ -55,18 +63,15 @@ function HeaderActions(p: { context: Ctx; screen: Screen; onToggle: () => void; 
   );
 }
 
-type MainProps = {
-  context: Ctx;
+function GlossaryMain(p: {
+  env: GlossaryEnv;
   terms: readonly GlossaryTerm[] | null | undefined;
   total: number;
-  schema: GlossarySchema | null;
-  descriptor: FieldOwner | undefined;
   screen: Screen;
   onOpen: (term: GlossaryTerm) => void;
   onOpenAboutType: () => void;
-};
-function GlossaryMain(p: MainProps): ReactElement {
-  const Skeleton = p.context.component("ui.skeleton");
+}): ReactElement {
+  const Skeleton = p.env.context.component("ui.skeleton");
   if (p.terms === undefined) return <Skeleton label={t("loading")} />;
   if (p.terms === null) {
     return (
@@ -79,17 +84,9 @@ function GlossaryMain(p: MainProps): ReactElement {
     );
   }
   return p.screen === "type" ? (
-    <GlossaryTypeView context={p.context} schema={p.schema} descriptor={p.descriptor} />
+    <GlossaryTypeView context={p.env.context} schema={p.env.schema} descriptor={p.env.descriptor} />
   ) : (
-    <RecordsPanel
-      context={p.context}
-      terms={p.terms}
-      total={p.total}
-      schema={p.schema}
-      descriptor={p.descriptor}
-      onOpen={p.onOpen}
-      onOpenAboutType={p.onOpenAboutType}
-    />
+    <RecordsPanel env={p.env} terms={p.terms} total={p.total} onOpen={p.onOpen} onOpenAboutType={p.onOpenAboutType} />
   );
 }
 
@@ -101,56 +98,55 @@ function useGlossaryUiState() {
   const onCreated = useCallback(() => {
     setRevision((n) => n + 1);
   }, []);
-  const ui: GlossaryUi = { history, setHistory, creating, setCreating, onCreated };
+  const toggle = () => {
+    setScreen((p) => (p === "type" ? "records" : "type"));
+  };
+  const openType = () => {
+    setScreen("type");
+  };
+  const openCreate = () => {
+    setCreating(true);
+  };
+  const openTerm = (term: GlossaryTerm) => {
+    setHistory([term]);
+  };
   return {
     revision,
     screen,
-    ui,
-    toggle: () => {
-      setScreen((p) => (p === "type" ? "records" : "type"));
-    },
-    openType: () => {
-      setScreen("type");
-    },
-    openCreate: () => {
-      setCreating(true);
-    },
-    openTerm: (term: GlossaryTerm) => {
-      setHistory([term]);
-    },
+    ui: { history, setHistory, creating, setCreating, onCreated } as GlossaryUi,
+    toggle,
+    openType,
+    openCreate,
+    openTerm,
   };
 }
 
-const resolveGlossary = (page: GlossaryPage | null | undefined) => ({
-  terms: page === undefined ? undefined : (page?.terms ?? null),
-  total: page?.total ?? 0,
-  all: page?.terms ?? [],
-});
-
 export default function GlossaryView({ context }: UiReactComponentProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const bindings = context.props?.glossary;
   const s = useGlossaryUiState();
-  const { glossary, schema } = useGlossaryData(context, s.revision);
-  const descriptor = glossaryDescriptor(context);
-  const data = resolveGlossary(glossary);
+  const { glossary, schema } = useGlossaryData(context, s.revision, bindings);
+  const env: GlossaryEnv = { context, bindings, schema, descriptor: glossaryDescriptor(context, bindings) };
+  const parsed = useMemo(
+    () => glossary?.rows.map((r) => parseTerm(r, schema)).filter((x): x is GlossaryTerm => x !== undefined),
+    [glossary, schema],
+  );
   const badge = glossary ? (
     <span className="tabular-nums text-[var(--fs-small)] text-secondary">{String(glossary.total)}</span>
   ) : null;
-  const actions = <HeaderActions context={context} screen={s.screen} onToggle={s.toggle} onCreate={s.openCreate} />;
-  const main = {
-    context,
-    ...data,
-    schema,
-    descriptor,
-    screen: s.screen,
-    onOpen: s.openTerm,
-    onOpenAboutType: s.openType,
-  };
+  const actions = <HeaderActions env={env} screen={s.screen} onToggle={s.toggle} onCreate={s.openCreate} />;
   return (
     <article className="gl-page flex min-w-0 flex-col gap-3">
       <PageHeader title={t("title")} badge={badge} actions={actions} className="mb-0" />
-      <GlossaryMain {...main} />
-      <GlossaryDrawers context={context} terms={data.all} ui={s.ui} />
+      <GlossaryMain
+        env={env}
+        terms={glossary === undefined ? undefined : (parsed ?? null)}
+        total={glossary?.total ?? 0}
+        screen={s.screen}
+        onOpen={s.openTerm}
+        onOpenAboutType={s.openType}
+      />
+      <GlossaryDrawers env={env} terms={parsed ?? []} ui={s.ui} />
     </article>
   );
 }
