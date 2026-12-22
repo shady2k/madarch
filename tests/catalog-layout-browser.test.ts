@@ -34,8 +34,10 @@ async function clickCenter(page: CdpPage, selectorJs: string): Promise<void> {
   const pt = await page.evalJs<{ x: number; y: number } | null>(`(async () => {
     const el = ${selectorJs};
     if (!el) return null;
-    if (!el.closest("[role='dialog']")) el.scrollIntoView({ block: "center" });
-    const anims = [...el.getAnimations(), ...(el.closest("[role='dialog']")?.getAnimations() ?? [])];
+    const dialog = el.closest("[role='dialog']");
+    if (!dialog) el.scrollIntoView({ block: "center" });
+    else void getComputedStyle(dialog).transform;
+    const anims = [...el.getAnimations(), ...(dialog?.getAnimations() ?? [])];
     await Promise.all(anims.map((a) => a.finished.catch(() => {})));
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const r = el.getBoundingClientRect();
@@ -192,15 +194,12 @@ async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
   await page.navigate("about:blank");
   await page.setViewport(390, 844);
   await page.navigate(`${url}/#catalog`);
-  await page.waitFor(
-    `Boolean(document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button"))`,
-  );
+  const reqSel = `Boolean(document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button"))`;
+  await page.waitFor(reqSel);
   await page.evalJs(`sessionStorage.clear();`);
   await page.navigate("about:blank");
   await page.navigate(`${url}/#catalog`);
-  await page.waitFor(
-    `Boolean(document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button"))`,
-  );
+  await page.waitFor(reqSel);
   const overflow = await page.evalJs<boolean>(
     `document.documentElement.scrollWidth > document.documentElement.clientWidth`,
   );
