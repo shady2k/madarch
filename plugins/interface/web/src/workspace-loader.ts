@@ -132,7 +132,9 @@ export function workspaceLoaderScript(
   return [
     `import { boot } from "/web.js";`,
     localization ? `import { startLocalization } from "@madarch/contract-localization";` : "",
-    localization ? `await startLocalization().catch(() => undefined);` : "",
+    localization
+      ? `await startLocalization(await fetch("/api/locales").then((r) => r.ok ? r.json() : {}).catch(() => ({}))).catch(() => undefined);`
+      : "",
     `const items = ${JSON.stringify(items)};`,
     `const rootId = ${JSON.stringify(rootComponentId ?? null)};`,
     `const lazyLoader = (url) => { let attempt = 0; return () => { const suffix = attempt === 0 ? "" : (url.includes("?") ? "&" : "?") + "retry=" + String(attempt); attempt += 1; return import(url + suffix).then((mod) => mod.default); }; };`,
@@ -149,4 +151,20 @@ export function workspaceLoaderScript(
     ...HOT_RELOAD_LINES,
     `Promise.all(items.map(loadItem)).then((res) => { const rootFail = res.find((r) => !r.ok && rootId && r.item.slot === "component" && r.item.componentId === rootId); if (rootFail) { const msg = rootFail.err instanceof Error ? rootFail.err.message : "Root UI module failed to load"; boot([], rootId, msg); return; } const loaded = res.filter((r) => r.ok).map((r) => r.item); attachLiveReload(boot(loaded, rootId${bootExtra}), loaded); }, (err) => { boot([], rootId, err instanceof Error ? err.message : "Workspace load failed"); });`,
   ].join("\n");
+}
+
+export async function workspaceModule(
+  load: () => Promise<readonly UiContribution[]>,
+  host: { readonly rootComponentId?: string; readonly buildSha?: string },
+  hasLocalization: () => boolean,
+  headers: Readonly<Record<string, string>>,
+): Promise<Response> {
+  let source: string;
+  try {
+    source = workspaceLoaderScript(await load(), host.rootComponentId, hasLocalization(), host.buildSha);
+  } catch (err: unknown) {
+    const diagnostic = err instanceof Error ? err.message : "UI registry error";
+    source = `import { boot } from "/web.js";\nboot([], null, ${JSON.stringify(diagnostic)});\n`;
+  }
+  return new Response(source, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
 }

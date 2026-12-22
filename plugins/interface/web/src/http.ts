@@ -5,7 +5,7 @@ import type { PrebuiltUiAssets, uiAssets } from "./ui-assets.ts";
 import type { Operations } from "@madarch/contract-operations";
 import type { PluginManifest } from "@madarch/plugin-api";
 import { importMapHash } from "./shell.ts";
-import { createUiEventsResponse, workspaceLoaderScript } from "./workspace-loader.ts";
+import { createUiEventsResponse, workspaceModule } from "./workspace-loader.ts";
 
 type Health = { readonly live: boolean; readonly ready: boolean; readonly reason?: string };
 
@@ -93,7 +93,6 @@ export function handler(
     if (url.pathname === "/api/operations/invoke" && request.method === "POST") return invoke(request, url, ops);
     if (request.method !== "GET") return error("Method not allowed", 405);
     if (url.pathname === "/api/ui/events") return createUiEventsResponse(request, ui, headers, server);
-    if (url.pathname === localizationAssetPath && !hasLocalization()) return error("Not found", 404);
     return read(url, host, ops, files, ui, hasLocalization);
   };
 }
@@ -108,7 +107,8 @@ function read(
 ): Response | Promise<Response> {
   if (url.pathname === "/web.css") return themeAsset(ui);
   if (url.pathname.startsWith("/ui/")) return uiAsset(ui, `${url.pathname}${url.search}`);
-  if (url.pathname === "/workspace.js") return workspaceModule(ui, host, hasLocalization);
+  if (url.pathname === "/workspace.js") return workspaceModule(ui.workspaceItems, host, hasLocalization, headers);
+  if (url.pathname === localizationAssetPath && !hasLocalization()) return error("Not found", 404);
   if (url.pathname === "/api/locales") return localeOverlay(host.localeOverlay, headers);
   if (url.pathname === "/api/ui") return uiList(ui);
   return readStatic(url, host, ops, files);
@@ -167,21 +167,4 @@ async function uiAsset(ui: ReturnType<typeof uiAssets>, path: string): Promise<R
   } catch {
     return error("UI module unavailable", 503);
   }
-}
-
-async function workspaceModule(
-  ui: ReturnType<typeof uiAssets>,
-  host: WebHost,
-  hasLocalization: () => boolean,
-): Promise<Response> {
-  let items: ReturnType<typeof ui.list>;
-  try {
-    items = await ui.workspaceItems();
-  } catch (err: unknown) {
-    const diagnostic = err instanceof Error ? err.message : "UI registry error";
-    const body = `import { boot } from "/web.js";\nboot([], null, ${JSON.stringify(diagnostic)});\n`;
-    return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
-  }
-  const body = workspaceLoaderScript(items, host.rootComponentId, hasLocalization(), host.buildSha);
-  return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
 }

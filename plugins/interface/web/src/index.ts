@@ -30,7 +30,7 @@ async function buildAssets(host: WebHost, entry?: string): Promise<Assets> {
   if (localization) assets.set(localizationAssetPath, localization);
   return {
     javascript,
-    html: new Blob([shell], { type: "text/html; charset=utf-8" }),
+    html: new Blob([shell(Boolean(localization))], { type: "text/html; charset=utf-8" }),
     platform: assets,
   };
 }
@@ -103,7 +103,7 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
   };
 }
 
-function liveAssets(host: WebHost, slotValues: Parameters<typeof collectInto>[1]) {
+function liveAssets(host: WebHost, slotValues: Parameters<typeof collectInto>[2]) {
   const available = () => slotValues().filter(({ owner }) => host.isUiSlotEnabled?.(owner) ?? true);
   return uiAssets(
     available,

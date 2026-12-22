@@ -12,8 +12,6 @@ import { createWorkspace, workspaceOperations } from "../plugins/platform/worksp
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
-
-
 function makeWorkspaceHost(permissions: string[], workspaceId = "") {
   const signal = new AbortController().signal;
   let active = workspaceId;

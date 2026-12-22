@@ -211,6 +211,14 @@ async function assertBrowserMount(url: string): Promise<void> {
       `document.querySelector(".ui-unavailable")?.getAttribute("data-diagnostic") ?? null`,
     );
     assert.equal(diag, null, `ui.shell failed to mount: ${diag ?? ""}`);
+    const state = await page.evalJs<string[]>(`(async () => {
+      const { localization } = await import("/platform/madarch-contract-i18n.js");
+      localization().select("ru");
+      const active = document.documentElement.lang;
+      window.dispatchEvent(new PageTransitionEvent("pagehide"));
+      return [active, document.documentElement.lang, String(localization())];
+    })()`);
+    assert.deepEqual(state, ["ru", "en", "undefined"]);
     assert.deepEqual(errors, [], `browser errors on compiled binary: ${errors.join("; ")}`);
   } finally {
     await page.close();

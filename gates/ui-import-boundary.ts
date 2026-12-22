@@ -69,12 +69,18 @@ export function checkGeneratedWorkspaceImports(source: string): Violation[] {
     const spec = moduleSpecifier(node);
     if (spec) {
       const dynamic = ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword;
-      const allowed = ts.isImportDeclaration(node) && ts.isStringLiteralLike(spec)
-        ? ["/web.js", "@madarch/contract-localization"].includes(spec.text)
-        : dynamic && ["item.url", "url + suffix"].includes(spec.getText(sf));
+      const allowed =
+        ts.isImportDeclaration(node) && ts.isStringLiteralLike(spec)
+          ? ["/web.js", "@madarch/contract-localization"].includes(spec.text)
+          : dynamic && ["item.url", "url + suffix"].includes(spec.getText(sf));
       if (!allowed) {
-        add(out, "ui-arch/generated-import-boundary", file, lineOf(sf, spec.getStart(sf)),
-          `${spec.getText(sf)} is not an approved workspace loader import`);
+        add(
+          out,
+          "ui-arch/generated-import-boundary",
+          file,
+          lineOf(sf, spec.getStart(sf)),
+          `${spec.getText(sf)} is not an approved workspace loader import`,
+        );
       }
     }
     ts.forEachChild(node, visit);

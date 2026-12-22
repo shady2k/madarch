@@ -29,6 +29,8 @@
         "@madarch/contract-ai": "workspace:*",
         "@madarch/contract-automation": "workspace:*",
         "@madarch/contract-fill": "workspace:*",
+        "@madarch/contract-localization": "workspace:*",
+        "@madarch/contract-marketplace": "workspace:*",
         "@madarch/contract-operation-receipt": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
@@ -181,6 +183,19 @@
     },
     "packages/contracts/i18n": {
       "name": "@madarch/contract-i18n",
+    },
+    "packages/contracts/localization": {
+      "name": "@madarch/contract-localization",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "packages/contracts/marketplace": {
+      "name": "@madarch/contract-marketplace",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
     },
     "packages/contracts/network": {
       "name": "@madarch/contract-network",
@@ -540,6 +555,7 @@
       "name": "@madarch/plugin-web",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-localization": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
@@ -614,12 +630,15 @@
       "name": "@madarch/plugin-i18n",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-localization": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
         "i18next": "25.8.18",
       },
     },
     "plugins/platform/marketplace": {
       "name": "@madarch/plugin-marketplace",
       "dependencies": {
+        "@madarch/contract-marketplace": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -665,6 +684,7 @@
     "plugins/platform/workspace": {
       "name": "@madarch/plugin-workspace",
       "dependencies": {
+        "@madarch/contract-marketplace": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1342,6 +1362,10 @@
     "@madarch/contract-graph": ["@madarch/contract-graph@workspace:packages/contracts/graph"],
 
     "@madarch/contract-i18n": ["@madarch/contract-i18n@workspace:packages/contracts/i18n"],
+
+    "@madarch/contract-localization": ["@madarch/contract-localization@workspace:packages/contracts/localization"],
+
+    "@madarch/contract-marketplace": ["@madarch/contract-marketplace@workspace:packages/contracts/marketplace"],
 
     "@madarch/contract-network": ["@madarch/contract-network@workspace:packages/contracts/network"],
 

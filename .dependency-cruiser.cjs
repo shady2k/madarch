@@ -23,12 +23,13 @@ const DAGS =
     .split(",")
     .map((r) => r.split(":"));
 const CONTRACTS = [
-  ..."storage,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace,localization"
+  ..."storage,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace"
     .split(",")
     .map((n) => [n]),
   ["ui", OP],
   ["fill", C("source")],
   ["i18n", UI],
+  ["localization", C("i18n")],
 ];
 const UI_OWN = [
   ["icon", "lucide-react"],
@@ -66,6 +67,8 @@ const PLUGINS = [
   `plugin-source-worktree-boundary|plugins/source/worktree|${API}|${C("source")}|(?:node:)?(fs|crypto|path)$`,
   `source-excerpt-boundary|plugins/platform/source-excerpt|${API}|${C("(operations|source)")}`,
   `plugin-fill-boundary|plugins/platform/fill|${API}|${C("(fill|operations|ai|source)")}|${P("fill-plan")}`,
+  `plugin-workspace-boundary|plugins/platform/workspace|${API}|${OP}|${C("marketplace")}|(?:node:)?(fs|path)$`,
+  `plugin-marketplace-boundary|plugins/platform/marketplace|${API}|${OP}|${C("marketplace")}|(?:node:)?(fs|path|url)$`,
   `plugin-cli-boundary|plugins/interface/cli|${API}|${OP}|${NM}commander($|/)`,
   `plugin-mcp-boundary|plugins/interface/mcp|${API}|${OP}`,
   `web-boundary|plugins/interface/web|${API}|${C("(operations|ui|i18n|localization)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,
@@ -126,8 +129,6 @@ module.exports = {
     to("plugin-telemetry-sdk-type-only", "plugins/platform/telemetry", API),
     netRule("network", "platform/network", "(dns|http|https|net)"),
     netRule("webhooks", "interface/webhooks", "crypto"),
-    pb("plugin-workspace-boundary", "plugins/platform/workspace", `${API}|${OP}|${C("marketplace")}|(?:node:)?(fs|path)$`),
-    pb("plugin-marketplace-boundary", "plugins/platform/marketplace", `${API}|${OP}|${C("marketplace")}|(?:node:)?(fs|path|url)$`),
     b(
       "plugin-fill-extractor-boundary",
       "^plugins/fill/([^/]+)/",

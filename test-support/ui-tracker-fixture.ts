@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "../tests/dom.ts";
 import type { ReactElement } from "react";
 import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
 import { record, type UiModule } from "../packages/contracts/ui/src/index.ts";

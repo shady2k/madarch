@@ -1,3 +1,4 @@
+import { installLocalization, localization, type Localization } from "@madarch/contract-i18n";
 import type { ServiceToken } from "@madarch/plugin-api";
 
 export const localizationAssets: ServiceToken<{ readonly entry: string }> = {
@@ -11,12 +12,35 @@ export interface BrowserLocalization {
   readonly start: (overlay: unknown) => Promise<() => void>;
 }
 
-export async function startLocalization(): Promise<void> {
-  const { start } = (await import(localizationAssetPath)) as BrowserLocalization;
-  const response = await fetch("/api/locales");
-  if (!response.ok) throw new Error("Localization overlay unavailable");
-  const stop = await start(await response.json());
-  addEventListener("pagehide", (event) => {
+let browser: BrowserLocalization | undefined;
+
+export function registerLocalization(provider: BrowserLocalization): void {
+  browser = provider;
+}
+
+export async function startLocalization(overlay: unknown): Promise<void> {
+  if (!browser) return;
+  const stop = await browser.start(overlay);
+  window.addEventListener("pagehide", (event) => {
     if (!event.persisted) stop();
   });
+}
+
+export function mountLocalization(runtime: Localization, release: () => void): () => void {
+  const root = document.documentElement;
+  const previous = root.getAttribute("lang");
+  const sync = () => {
+    root.lang = runtime.language();
+  };
+  sync();
+  const unsubscribe = runtime.subscribe(sync);
+  installLocalization(runtime);
+  return () => {
+    unsubscribe();
+    release();
+    if (localization() !== runtime) return;
+    installLocalization(undefined);
+    if (previous === null) root.removeAttribute("lang");
+    else root.lang = previous;
+  };
 }

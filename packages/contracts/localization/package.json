@@ -6,6 +6,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-i18n": "workspace:*",
     "@madarch/plugin-api": "workspace:*"
   }
 }

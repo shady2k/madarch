@@ -94,7 +94,10 @@ export function runUiImportBoundaryFixtures(): number {
     }
     const generated = ['import "/localization.js";', 'await import("@madarch/plugin-i18n");'];
     for (const source of generated) {
-      assert.deepEqual(checkGeneratedWorkspaceImports(source).map((v) => v.rule), ["ui-arch/generated-import-boundary"]);
+      assert.deepEqual(
+        checkGeneratedWorkspaceImports(source).map((v) => v.rule),
+        ["ui-arch/generated-import-boundary"],
+      );
     }
     return PAIRS.length + filesystemFixtures(root) + generated.length;
   } finally {

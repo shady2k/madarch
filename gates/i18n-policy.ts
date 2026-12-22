@@ -9,8 +9,19 @@ export const i18nPluginSpecs = (UI: string, API: string) =>
       "LanguageCode,Dictionary,Dictionaries,Values,Localization,installLocalization,localization,messages,enumLabel,translateDefault,isLocaleOverlay",
       "",
     ],
-    [LOCALIZATION, "@madarch/contract-localization", "localizationAssetPath,localizationAssets,BrowserLocalization,startLocalization", API],
-    ["plugins/platform/i18n", "@madarch/plugin-i18n", "createI18n", `${I18N},${LOCALIZATION},${API}`, { i18next: "25.8.18" }],
+    [
+      LOCALIZATION,
+      "@madarch/contract-localization",
+      "localizationAssetPath,localizationAssets,BrowserLocalization,registerLocalization,startLocalization,mountLocalization",
+      `${I18N},${API}`,
+    ],
+    [
+      "plugins/platform/i18n",
+      "@madarch/plugin-i18n",
+      "createI18n",
+      `${I18N},${LOCALIZATION},${API}`,
+      { i18next: "25.8.18" },
+    ],
     [
       "plugins/ui/language-switcher",
       "@madarch/plugin-language-switcher",

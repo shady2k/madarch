@@ -33,7 +33,7 @@ function stubOperationsPlugin(): Plugin {
   };
 }
 
-function startFullWeb(port: number) {
+function startFullWeb(port: number, localized = true) {
   const prevPort = process.env.MADARCH_WEB_PORT;
   const prevHost = process.env.MADARCH_WEB_HOST;
   const prevOrigin = process.env.MADARCH_WEB_ORIGIN;
@@ -49,7 +49,7 @@ function startFullWeb(port: number) {
   );
   assert.ok(web);
   const kernel = createKernel({
-    plugins: [stubOperationsPlugin(), ...web.plugins],
+    plugins: [stubOperationsPlugin(), ...web.plugins.filter((plugin) => localized || plugin.manifest.id !== "i18n")],
     grants: { "ops-stub": { read: [], provide: [operations.name] }, ...web.grants },
   });
   return {
@@ -122,6 +122,21 @@ void test("web CSP allows self fonts and default theme CSS has no broken /fonts/
     assert.doesNotMatch(css, /\\\]\\\[/, "invalid arbitrary CSS selector must not be emitted into /web.css");
   } finally {
     await kernel.stop().catch(() => {});
+    restoreEnv();
+  }
+});
+
+void test("web omits the localization module when its SDK provider is unavailable", async () => {
+  const port = 17921;
+  const base = `http://127.0.0.1:${String(port)}`;
+  const { kernel, restoreEnv } = startFullWeb(port, false);
+  try {
+    await kernel.start();
+    assert.equal((await fetch(`${base}/localization.js`)).status, 404);
+    assert.ok(!(await (await fetch(`${base}/`)).text()).includes("/localization.js"));
+    assert.ok(!(await (await fetch(`${base}/workspace.js`)).text()).includes("startLocalization"));
+  } finally {
+    await kernel.stop();
     restoreEnv();
   }
 });
