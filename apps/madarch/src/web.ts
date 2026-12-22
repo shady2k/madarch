@@ -5,7 +5,7 @@ import { createI18n } from "@madarch/plugin-i18n";
 import { createOperations } from "@madarch/plugin-operations";
 import { createWeb } from "@madarch/plugin-web";
 import { buildShaOption } from "./build-info-macro.ts" with { type: "macro" };
-import { readHost } from "./host.ts";
+import { readHost, type Host as AppHost } from "./host.ts";
 import { workspaceUiPlugins } from "./web-plugins.ts";
 
 type Host = Parameters<typeof createWeb>[0];
@@ -14,7 +14,17 @@ type PrebuiltUiAssets = NonNullable<Host["prebuilt"]>;
 const COMPILED_BUILD_SHA = buildShaOption();
 
 function workspaceWeb(
-  host: Pick<Host, "health" | "plugins" | "prebuilt" | "buildSha" | "subscribeAccess" | "isUiSlotEnabled">,
+  host: Pick<
+    Host,
+    | "health"
+    | "plugins"
+    | "prebuilt"
+    | "buildSha"
+    | "subscribeAccess"
+    | "isUiSlotEnabled"
+    | "pairingIdentity"
+    | "pairingApproval"
+  >,
 ) {
   const { plugins, slots, grants } = workspaceUiPlugins();
   const webPlugin = createWeb(
@@ -75,10 +85,12 @@ export const webForServe = (
   subscribeAccess: NonNullable<Host["subscribeAccess"]>,
   plugins: readonly { manifest: ReturnType<Parameters<typeof workspaceWeb>[0]["plugins"]>[number] }[],
   isUiSlotEnabled?: Host["isUiSlotEnabled"],
+  access?: AppHost,
 ) => {
   if (!serve) return undefined;
   const host = {
     subscribeAccess,
+    ...pairingOptions(access),
     ...(isUiSlotEnabled ? { isUiSlotEnabled } : {}),
     health: () => getKernel().health(),
     plugins: () => plugins.map((p) => p.manifest),
@@ -86,3 +98,26 @@ export const webForServe = (
   };
   return workspaceWeb(host);
 };
+
+function pairingIdentity(host: AppHost) {
+  const a = host.current();
+  if (
+    !a.workspaceId ||
+    !a.revision ||
+    !a.principal.id ||
+    a.signal.aborted ||
+    !a.permissions.includes("workspace.write")
+  )
+    return undefined;
+  return { workspaceId: a.workspaceId, revision: a.revision, ownerId: a.principal.id };
+}
+
+function pairingOptions(access: AppHost | undefined) {
+  const approval = process.env.MADARCH_PAIRING_APPROVAL;
+  if (approval === undefined || !access) return {};
+  if (!/^[!-~]{32,256}$/.test(approval)) throw new Error("Invalid pairing approval configuration");
+  const origin = process.env.MADARCH_WEB_ORIGIN;
+  if (origin?.startsWith("http://") && URL.parse(origin)?.hostname !== "127.0.0.1")
+    throw new Error("Pairing requires HTTPS outside loopback");
+  return { pairingApproval: approval, pairingIdentity: () => pairingIdentity(access) };
+}

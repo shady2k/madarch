@@ -2,22 +2,18 @@ import { localization } from "@madarch/contract-i18n";
 import { useSyncExternalStore, type ReactElement } from "react";
 import { colorTheme, type UiButtonProps, type UiColorTheme, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-
 const emptySubscribe = () => () => {};
 const defaultLanguage = () => "en";
 const defaultTheme = (): UiColorTheme => "light";
 const ROW_CLS =
   "grid grid-cols-[115px_1fr] items-center gap-1.5 border-b border-[var(--border-subtle)] py-4 min-[901px]:grid-cols-[minmax(128px,34%)_1fr] min-[901px]:gap-4";
-
 function choiceLabel(code: string): string {
   if (code === "ru") return t("lang-ru");
   if (code === "en") return t("lang-en");
   return new Intl.DisplayNames([code], { type: "language" }).of(code) ?? code;
 }
-
 const pickBtn = (active: boolean) =>
   active ? "border-[var(--border-strong)] bg-[var(--surface-active)] text-ink" : "text-secondary hover:text-ink";
-
 function ChoiceRow({
   context,
   label,
@@ -57,7 +53,6 @@ function ChoiceRow({
     </div>
   );
 }
-
 export function PersonalSettings({ context }: { readonly context: UiComponentContext }): ReactElement {
   const runtime = localization();
   const language = useSyncExternalStore(runtime?.subscribe ?? emptySubscribe, runtime?.language ?? defaultLanguage);

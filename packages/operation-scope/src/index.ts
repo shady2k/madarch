@@ -3,13 +3,10 @@ import type { OperationReceipt } from "@madarch/contract-operation-receipt";
 type SafeJson = OperationReceipt["safeArgs"];
 interface AccessLike {
   readonly workspaceId: string;
-  readonly principal: { readonly id: string };
+  readonly principal: O.Principal;
   readonly permissions: readonly string[];
 }
-interface HostLike<A extends AccessLike, C> {
-  current(): A;
-  subscribe(listener: (change?: C) => void): () => void;
-}
+type HostLike<A extends AccessLike, C> = { current(): A; subscribe(listener: (change?: C) => void): () => void };
 const SK = /password|passwd|secret|authorization|api[_-]?key|cookie|credential|private[_-]?key|token|bearer|grant/i;
 const TOKEN_COUNT = /^(?:total|input|output|max|protected)Tokens$/i;
 const SV =
@@ -84,7 +81,7 @@ export function bindAuthority(a: O.RuleAuthority): O.RuleAuthority | undefined {
   });
   return Object.freeze({ ruleId: a.ruleId, workspaceId, principalId, runId, runPrincipal: p });
 }
-export const canOp = (rp: O.RunPrincipal, n: string, m: "read" | "write"): boolean =>
+export const canOp = (rp: O.RunPrincipal, n: string, m: "read" | "write") =>
   rp.allowedOperations.includes(n) && (m !== "write" || rp.writeOperations.includes(n));
 export function scopedHost<A extends AccessLike, C>(
   host: HostLike<A, C>,
@@ -125,3 +122,30 @@ export async function buildReceipt(
     occurredAt,
   });
 }
+export const clientOperation = ({
+  scope,
+  descriptor,
+}: {
+  scope: O.OperationScope;
+  descriptor: O.OperationDescriptor;
+}) =>
+  scope === "workspace" &&
+  (/^graph\.(schema|search|show|text)$/.test(descriptor.name) ||
+    /^(adr|diagram|rule|document|statement|requirement|use-case|milestone|open-question|component|glossary-term|person|task)\.(list|get|search|schema|create|upsert|update|delete|relation\.(link|unlink|list))$/.test(
+      descriptor.name,
+    ));
+export function clientHost<A extends AccessLike & { revision: string; opaque: unknown }, C>(
+  base: HostLike<A, C>,
+  grant: { principalId: string; workspaceId: string; revision: string; live: () => boolean },
+): HostLike<A, C> {
+  return {
+    subscribe: (listener) => base.subscribe(listener),
+    current() {
+      const a = base.current();
+      if (!grant.live() || a.workspaceId !== grant.workspaceId || a.revision !== grant.revision)
+        throw new Error("Operation not found");
+      return { ...a, principal: { id: grant.principalId }, opaque: undefined };
+    },
+  };
+}
+export { awaitWithSignal } from "./abort.ts";

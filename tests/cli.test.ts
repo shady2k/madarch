@@ -200,18 +200,15 @@ void test("help works before touching kernel or operations in ready and unready 
   assert.match(String(sub.output), /json/i);
 });
 
-cliTest("apps/madarch entrypoint serves help, status, empty list, and missing describe", () => {
+cliTest("entrypoint explains how to connect without starting a second kernel", () => {
+  const env = { ...process.env, MADARCH_PG_URL: "not-used-by-client", MADARCH_GRAPH: "memory" };
   const run = (args: string[]) =>
-    spawnSync("bun", ["apps/madarch/src/main.ts", ...args], { encoding: "utf8", timeout: CLI_PROCESS_TIMEOUT_MS });
+    spawnSync("bun", ["apps/madarch/src/main.ts", ...args], { encoding: "utf8", env, timeout: CLI_PROCESS_TIMEOUT_MS });
   const help = run(["--help"]);
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /list -> describe -> invoke/);
-  assert.match(help.stdout, /JSON/);
-  const st = run(["status"]);
-  assert.equal(st.status, 0, st.stderr);
-  assert.deepEqual(JSON.parse(st.stdout), { live: true, ready: true, metrics: { "activation.cleanup_failure": 0 } });
-  assert.deepEqual(JSON.parse(run(["list"]).stdout), []);
-  const desc = run(["describe", "graph.read"]);
-  assert.equal(desc.status, 1);
-  assert.deepEqual(JSON.parse(desc.stdout), { error: "Operation not found" });
+  assert.match(help.stdout, /connect/);
+  const status = run(["status", "--api-url", "http://127.0.0.1:1"]);
+  assert.equal(status.status, 1);
+  assert.deepEqual(JSON.parse(status.stdout), { error: "Cannot reach the madarch server" });
 });

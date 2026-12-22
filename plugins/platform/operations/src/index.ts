@@ -3,7 +3,7 @@ import * as O from "@madarch/contract-operations";
 import type { ReceiptSink } from "@madarch/contract-operation-receipt";
 import * as S from "@madarch/operation-scope";
 import * as A from "./access.ts";
-import { discover, recordReceipt, resolveSink } from "./receipt.ts";
+import { discover, recordReceipt, requireReceipt, resolveSink } from "./receipt.ts";
 import * as R from "./registry.ts";
 type Opts = {
   host: A.Host;
@@ -16,10 +16,10 @@ type Opts = {
 };
 type ScopeCtx = { binding: O.RuleAuthority; onRevoked: () => void; childInvoke: O.Operations["invoke"] };
 type OpState = A.GenerationState & { receiptSink?: ReceiptSink | undefined; log: Logger };
-type InvokeCtx = { opt: Opts; state: OpState; scope?: ScopeCtx };
+type InvokeCtx = { opt: Opts; state: OpState; scope?: ScopeCtx; client?: boolean };
 async function parseInput(parse: (i: unknown) => unknown, input: unknown, sig: AbortSignal, check: () => void) {
   try {
-    return await A.awaitWithSignal(parse(input), sig);
+    return await S.awaitWithSignal(parse(input), sig);
   } catch {
     check();
     throw new Error(A.ERR_INVALID_INPUT);
@@ -50,26 +50,23 @@ async function invokeHandler(
   }
   return settled;
 }
+const allowedRun = (run: O.RunPrincipal, e: R.CompiledOperation) =>
+  e.scope !== "app" && S.canOp(run, e.descriptor.name, e.mode);
 const lookupOp = (ic: InvokeCtx, name: string) => {
   A.assertActive(ic.state);
   const e = ic.state.table.get(name);
-  if (!e || (ic.scope && (e.scope === "app" || !S.canOp(ic.scope.binding.runPrincipal, name, e.mode))))
-    throw new Error(A.ERR_NOT_FOUND);
-  if (ic.scope && e.mode === "write" && !ic.state.receiptSink)
-    throw new Error("Receipt sink required for scoped write");
+  if (!e || (ic.client && !S.clientOperation(e))) throw new Error(A.ERR_NOT_FOUND);
+  const run = ic.scope?.binding.runPrincipal;
+  if (run && !allowedRun(run, e)) throw new Error(A.ERR_NOT_FOUND);
+  requireReceipt(ic, e.mode);
   return e;
-};
-const watchScope = (watcher: ReturnType<typeof A.watch>, scope?: ScopeCtx) => {
-  if (!scope) return;
-  if (watcher.signal.aborted) scope.onRevoked();
-  else watcher.signal.addEventListener("abort", scope.onRevoked, { once: true });
 };
 async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSignal): Promise<unknown> {
   const { opt, state, scope } = ic;
   const e = lookupOp(ic, name);
   const access = A.readAuthorized(opt.host, e.permission, e.scope);
   const watcher = A.watch(opt.host, e.scope, access);
-  watchScope(watcher, scope);
+  A.watchScope(watcher, scope);
   const sigs = [state.abort.signal, state.pluginSignal, access.signal, watcher.signal, ...(signal ? [signal] : [])];
   const sig = AbortSignal.any(sigs);
   const verify = () => {
@@ -104,13 +101,20 @@ async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: Abo
     watcher.stop();
   }
 }
-const makeApi = (opt: Opts, state: OpState): O.Operations =>
-  Object.freeze({
-    list: () => discover(opt.host, opt.providerAvailability, state, state.table.keys()).map((e) => e.name),
-    describeAll: () => discover(opt.host, opt.providerAvailability, state, state.table.keys()),
-    describe: (name: string) => discover(opt.host, opt.providerAvailability, state, [name])[0],
-    invoke: (name: string, input: unknown, signal?: AbortSignal) => execute({ opt, state }, name, input, signal),
-  });
+const makeApi = (opt: Opts, state: OpState, client = false): O.Operations => {
+  const describe = (ns: Iterable<string>) => discover(opt.host, opt.providerAvailability, state, ns, false, client);
+  const api: O.Operations = {
+    list: () => describe(state.table.keys()).map((e) => e.name),
+    describeAll: () => describe(state.table.keys()),
+    describe: (name: string) => describe([name])[0],
+    invoke: (name: string, input: unknown, signal?: AbortSignal) =>
+      execute({ opt, state, client }, name, input, signal),
+  };
+  if (!client)
+    api.forClient = (principalId, workspaceId, revision, live) =>
+      makeApi({ ...opt, host: S.clientHost(opt.host, { principalId, workspaceId, revision, live }) }, state, true);
+  return Object.freeze(api);
+};
 function scopedApi(opt: Opts, state: OpState): O.ScopedOperations {
   const invoke: O.ScopedOperations["invoke"] = async (authority, permissions, name, input, signal, onRevoked) => {
     const binding = S.bindAuthority(authority);

@@ -2,15 +2,12 @@ import { useId, useMemo, useState, type ReactElement } from "react";
 import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiInputProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { CatalogSource, PluginEntry } from "./model.ts";
-
 const FILTER_CYCLE = ["all", "enabled", "disabled"] as const;
 type PluginFilter = (typeof FILTER_CYCLE)[number];
-
 function filterLabel(filter: PluginFilter): string {
   if (filter === "enabled") return t("filter-enabled");
   return filter === "disabled" ? t("filter-disabled") : t("filter-all");
 }
-
 function PluginRow({ context, plugin }: { readonly context: UiComponentContext; readonly plugin: PluginEntry }) {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   return (
@@ -22,7 +19,6 @@ function PluginRow({ context, plugin }: { readonly context: UiComponentContext; 
     </div>
   );
 }
-
 function PluginToolbar({
   context,
   query,
@@ -63,13 +59,11 @@ function PluginToolbar({
     </div>
   );
 }
-
 function matchesPlugin(item: PluginEntry, filter: PluginFilter, q: string): boolean {
   if (filter === "enabled" && !item.enabled) return false;
   if (filter === "disabled" && item.enabled) return false;
   return !q || item.label.toLocaleLowerCase().includes(q) || item.id.toLocaleLowerCase().includes(q);
 }
-
 export function EntityPluginsSection(p: {
   readonly context: UiComponentContext;
   readonly plugins: readonly PluginEntry[];
@@ -108,7 +102,6 @@ export function EntityPluginsSection(p: {
     </section>
   );
 }
-
 export function CatalogsAside({
   context,
   sources,

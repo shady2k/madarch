@@ -1,7 +1,5 @@
 import { InvalidArgumentError, type Command } from "commander";
-
 type Invoke = (name: string, input: unknown, json: boolean) => Promise<void>;
-
 function positive(raw: string) {
   const value = Number(raw);
   if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < 1) {
@@ -9,7 +7,6 @@ function positive(raw: string) {
   }
   return value;
 }
-
 function lines(raw: string) {
   const match = /^(\d+)-(\d+)$/.exec(raw);
   if (!match?.[1] || !match[2]) throw new InvalidArgumentError("Expected start-end");
@@ -18,7 +15,6 @@ function lines(raw: string) {
   if (lineEnd < lineStart) throw new InvalidArgumentError("End must follow start");
   return { lineStart, lineEnd };
 }
-
 export function addGraphCommands(program: Command, invoke: Invoke): void {
   const command = (name: string, description: string) =>
     program.command(name).description(description).option("--json", "Write JSON to stdout");
@@ -48,17 +44,13 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
       invoke("graph.text", { id, field: opts.field, ...opts.lines }, !!opts.json),
     );
 }
-
 type Row = Record<string, unknown>;
-
 function cell(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value ?? "");
 }
-
 function table(rows: unknown[], columns: string[]): string[] {
   return (rows as Row[]).map((row) => columns.map((column) => cell(row[column])).join("\t"));
 }
-
 export function formatGraph(output: unknown): string {
   const row = output as Row;
   if (row.status === "unknown") return "unknown";
