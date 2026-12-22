@@ -114,6 +114,18 @@ async function verifyFilterPersistence(page: CdpPage, url: string): Promise<void
   await page.evalJs(`sessionStorage.clear();`);
 }
 
+async function assertDesktopSheet(page: CdpPage): Promise<void> {
+  await page.setViewport(1284, 900);
+  const layout = await page.evalJs<{ width: number; fontSize: string; font: string }>(`(() => {
+    const sheet = document.querySelector("[role='dialog']");
+    const title = getComputedStyle(sheet.querySelector("h2"));
+    return { width: sheet.getBoundingClientRect().width, fontSize: title.fontSize, font: title.fontFamily };
+  })()`);
+  assert.equal(layout.width, 420);
+  assert.equal(layout.fontSize, "21px");
+  assert.match(layout.font, /Source Serif/i);
+}
+
 async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   await page.setViewport(1440, 900);
   await page.navigate(`${url}/#catalog`);
@@ -125,6 +137,7 @@ async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
     `Math.round(document.querySelector("header.shell-toolbar").getBoundingClientRect().height)`,
   );
   assert.equal(headerH, 56);
+  assert.equal(await page.evalJs(`getComputedStyle(document.querySelector(".cat-page header")).marginBottom`), "0px");
   await assertToolbarAndSingleLine(page, "1440px");
   await page.setViewport(1284, 800);
   await assertToolbarAndSingleLine(page, "1284px");
@@ -137,6 +150,7 @@ async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-requirement']"))`);
   await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button")`);
   await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .cat-preview a.ui-button[href]"))`);
+  await assertDesktopSheet(page);
   assert.ok((await measureActionLinkContrast(page, "light")) >= 15, "light theme action link contrast < 15:1");
   assert.ok((await measureActionLinkContrast(page, "dark")) >= 15, "dark theme action link contrast < 15:1");
   await clickCenter(page, `document.querySelector("[role='dialog'] button[aria-label]")`);

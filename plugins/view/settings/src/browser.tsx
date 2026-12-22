@@ -18,6 +18,21 @@ function initialTab(): "personal" | "admin" {
   return new URLSearchParams(query).get("tab") === "admin" ? "admin" : "personal";
 }
 
+function useSettingsTab() {
+  const state = useState(initialTab);
+  const [, setTab] = state;
+  useEffect(() => {
+    const syncTab = () => {
+      setTab(initialTab());
+    };
+    window.addEventListener("hashchange", syncTab);
+    return () => {
+      window.removeEventListener("hashchange", syncTab);
+    };
+  }, [setTab]);
+  return state;
+}
+
 function useSettingsData(context: UiComponentContext, revision: number) {
   const [data, setData] = useState<SettingsData>();
   useEffect(() => {
@@ -73,7 +88,7 @@ export default function SettingsView({ context }: UiReactComponentProps): ReactE
   const Button = context.component<UiButtonProps>("ui.button");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Tabs = context.component<UiTabsProps>("ui.tabs");
-  const [tab, setTab] = useState<"personal" | "admin">(initialTab);
+  const [tab, setTab] = useSettingsTab();
   const [revision, setRevision] = useState(0);
   const data = useSettingsData(context, revision);
   const onSaved = useCallback(() => {

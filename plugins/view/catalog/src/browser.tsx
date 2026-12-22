@@ -97,8 +97,8 @@ export default function CatalogView({ context }: UiReactComponentProps): ReactEl
   );
   return (
     <article className="cat-page min-w-0">
-      <div className="mb-4 border-b border-line pb-4">
-        <PageHeader title={t("title")} actions={actions} className="mb-0" />
+      <div className="mb-4 border-b border-line pb-3">
+        <PageHeader title={t("title")} actions={actions} className="!mb-0" />
       </div>
       {entries === undefined ? <Skeleton label={t("title")} /> : null}
       {entries && !entries.length ? <p role="status">{t("unavailable")}</p> : null}

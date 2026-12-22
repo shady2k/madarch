@@ -131,9 +131,11 @@ function assertDesktopSingleRow(m: ToolbarMetrics, viewportWidth: number, theme:
   );
 }
 
-function assertMobileWrappedCleanly(m: ToolbarMetrics, viewportWidth: number, theme: string): void {
+function assertMobileSingleRow(m: ToolbarMetrics, viewportWidth: number, theme: string): void {
   const label = `${theme} ${String(viewportWidth)}px`;
   assertVisibleBounds(m, viewportWidth, label);
+  assert.ok(Math.abs(m.viewBtn.top - m.search.top) <= 6, `${label}: view and search must share a row`);
+  assert.ok(Math.abs(m.filterBtn.top - m.search.top) <= 6, `${label}: filter and search must share a row`);
   assert.equal(boxesOverlap(m.viewBtn, m.search), false, `${label}: viewBtn overlaps search`);
   assert.equal(boxesOverlap(m.viewBtn, m.filterBtn), false, `${label}: viewBtn overlaps filterBtn`);
   assert.equal(boxesOverlap(m.search, m.filterBtn), false, `${label}: search overlaps filterBtn`);
@@ -150,13 +152,44 @@ async function verifyGlossaryViewport(page: CdpPage, url: string, width: number,
     assertDesktopSingleRow(light, width, "light");
     assertDesktopSingleRow(dark, width, "dark");
   } else {
-    assertMobileWrappedCleanly(light, width, "light");
-    assertMobileWrappedCleanly(dark, width, "dark");
+    assertMobileSingleRow(light, width, "light");
+    assertMobileSingleRow(dark, width, "dark");
   }
 }
 
+async function verifySettingsDeeplink(page: CdpPage, url: string): Promise<void> {
+  await page.navigate(`${url}/#settings`);
+  await page.waitFor(`document.querySelector('[data-active-tab="personal"]') !== null`);
+  await page.evalJs(`location.hash = "#settings?tab=admin"; void 0`);
+  await page.waitFor(`document.querySelector(".pref-side button:disabled") !== null`);
+  const reason = await page.evalJs<{ hint: number; button: number }>(`(() => {
+    const button = document.querySelector(".pref-side button:disabled");
+    const hint = document.getElementById(button.getAttribute("aria-describedby"));
+    return { hint: hint.getBoundingClientRect().top, button: button.getBoundingClientRect().bottom };
+  })()`);
+  assert.ok(reason.hint >= reason.button, `catalog hint position: ${JSON.stringify(reason)}`);
+  await page.evalJs(`history.back(); void 0`);
+  await page.waitFor(`!document.querySelector(".pref-side")`);
+}
+
+async function verifyBoard(page: CdpPage, url: string): Promise<void> {
+  await page.navigate(`${url}/#glossary?view=board`);
+  await page.waitFor(`[...document.querySelectorAll("main button")].some((b) => b.textContent.includes("TRM-1"))`);
+  const board = await page.evalJs<{ columns: number; heights: number[] }>(`(() => {
+    const group = document.querySelector(".gl-page section[class*=surface-soft]");
+    return {
+      columns: group?.parentElement.children.length ?? 0,
+      heights: [...(group?.querySelectorAll("button") ?? [])].map((card) => card.getBoundingClientRect().height),
+    };
+  })()`);
+  assert.equal(board.columns, 1);
+  assert.equal(board.heights.length, 2);
+  assert.ok((board.heights[0] ?? 0) > 0);
+  assert.equal(board.heights[0], board.heights[1]);
+}
+
 void test(
-  "browser regression: #glossary toolbar renders single row at 1440px and wraps cleanly at 390px in light/dark",
+  "browser regression: #glossary toolbar renders single row at 1440px and 390px in light/dark",
   { timeout: 60_000 },
   async () => {
     const server = await openTestServer();
@@ -178,13 +211,15 @@ void test(
       });
       await server.invoke("glossary-term.create", {
         requestId: "req-glossary-2",
-        identifier: "TRM-2",
-        name: "Plugin",
-        definition: "Isolated capability module",
-        status: "deprecated",
+        identifier: "TERM-ACP-SESSION",
+        name: "A term with a longer heading to exercise the card layout",
+        definition: "A long definition ".repeat(20),
+        status: "active",
       });
       await verifyGlossaryViewport(page, server.url, 1440, 900);
       await verifyGlossaryViewport(page, server.url, 390, 844);
+      await verifySettingsDeeplink(page, server.url);
+      await verifyBoard(page, server.url);
     } finally {
       try {
         await page?.close();

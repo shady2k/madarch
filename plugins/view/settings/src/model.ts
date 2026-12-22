@@ -1,5 +1,7 @@
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 
+import { t } from "./messages.ts";
+
 export interface WorkspaceInfo {
   readonly id: string;
   readonly name: string;
@@ -119,6 +121,18 @@ export async function loadSettingsData(context: UiComponentContext): Promise<Set
   };
 }
 
+const templateLabels = new Map([
+  ["product-management", { defaultTitle: "Product management", label: () => t("template-product-management") }],
+]);
+
+function localizedTemplateTitle(id = "", title = ""): string | undefined {
+  const localized = templateLabels.get(id);
+  if (localized && (!title || title === localized.defaultTitle)) return localized.label();
+  return undefined;
+}
+
 export function templateDisplayName(templateId: string | undefined, info: TemplateInfo | null): string {
-  return info?.title || templateId || "—";
+  const title = info?.title;
+  const localized = localizedTemplateTitle(templateId ?? info?.presetId, title);
+  return localized || title || templateId || "—";
 }
