@@ -10,14 +10,9 @@ import {
   type Context,
   type Report,
 } from "./ui-ownership-assets.ts";
-import {
-  strings,
-  expressionTree,
-  domainOperation,
-  domainRelation,
-  domainType,
-  type Ownership,
-} from "./ui-ownership-data.ts";
+import { strings, domainOperation, domainRelation, domainType, type Ownership } from "./ui-ownership-data.ts";
+import { checkCollections, checkEntity, knownOperation } from "./ui-ownership-collections.ts";
+import { contractFieldFilter, isUiSlot } from "./ui-ownership-origin.ts";
 import { lineOf } from "./scan.ts";
 const dictionaries = /^(?:FIELD_LABELS|RELATION_LABELS|COLUMN_LABELS|ENTITY_META|AREA_LABELS)$/;
 const relationKey = /^(?:relationType|relationId|relationKind)$/;
@@ -59,11 +54,6 @@ function checkPosition(ctx: Context, key: string, value: ts.Expression): void {
     }
   }
 }
-function knownOperation(value: string, names: Ownership): boolean {
-  return (
-    names.operations.has(value) || (domainOperation(value, names) && names.prefixes.has(value.split(".")[0] ?? ""))
-  );
-}
 function commonValue(ctx: Context, node: ts.Expression): void {
   for (const value of strings(ctx.checker, node)) {
     if (domainLocale(value, ctx.names)) ctx.emit(node, "locale", value);
@@ -90,6 +80,16 @@ function checkCall(ctx: Context, node: ts.CallExpression): void {
   if (name === "includes" && ts.isPropertyAccessExpression(node.expression))
     checkPosition(ctx, sourceKey(ctx.checker, first), node.expression.expression);
 }
+function regexSource(node: ts.RegularExpressionLiteral): string {
+  return node.text.slice(1, node.text.lastIndexOf("/"));
+}
+function regexWords(node: ts.RegularExpressionLiteral): string[] {
+  return (
+    regexSource(node)
+      .replaceAll("\\.", ".")
+      .match(/[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*/gi) ?? []
+  );
+}
 function checkRegex(ctx: Context, callee: ts.Expression, value: ts.Expression): void {
   if (
     !ts.isPropertyAccessExpression(callee) ||
@@ -99,18 +99,23 @@ function checkRegex(ctx: Context, callee: ts.Expression, value: ts.Expression): 
   const pattern = callee.expression;
   for (const receiver of [pattern, ...valueParts(ctx.checker, pattern)]) {
     if (!ts.isRegularExpressionLiteral(receiver)) continue;
-    const words = receiver.text.slice(1, receiver.text.lastIndexOf("/")).match(/[a-z][a-z0-9-]+/gi) ?? [];
+    const words = regexSource(receiver).match(/[a-z][a-z0-9-]+/gi) ?? [];
     if (words.some((word) => [...ctx.names.prefixes].some((prefix) => prefix.split("-").includes(word.toLowerCase()))))
       ctx.emit(receiver, "entity-pattern", receiver.text);
   }
 }
 function checkDecision(ctx: Context, node: ts.Node): void {
   if (ts.isBinaryExpression(node) && decisions.has(node.operatorToken.kind)) {
+    checkEntity(ctx, node.left, (value) => isUiSlot(ctx.checker, node.right, value));
+    checkEntity(ctx, node.right, (value) => isUiSlot(ctx.checker, node.left, value));
     checkPosition(ctx, sourceKey(ctx.checker, node.left), node.right);
     checkPosition(ctx, sourceKey(ctx.checker, node.right), node.left);
   }
-  if (ts.isCaseClause(node) && ts.isSwitchStatement(node.parent.parent))
-    checkPosition(ctx, sourceKey(ctx.checker, node.parent.parent.expression), node.expression);
+  if (ts.isCaseClause(node) && ts.isSwitchStatement(node.parent.parent)) {
+    const selector = node.parent.parent.expression;
+    checkEntity(ctx, node.expression, (value) => isUiSlot(ctx.checker, selector, value));
+    checkPosition(ctx, sourceKey(ctx.checker, selector), node.expression);
+  }
 }
 function checkValue(ctx: Context, node: ts.Node): void {
   if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) commonValue(ctx, node);
@@ -122,19 +127,6 @@ function checkJsx(ctx: Context, node: ts.JsxAttribute): void {
   const value = initializer && ts.isJsxExpression(initializer) ? initializer.expression : initializer;
   if (value) checkPosition(ctx, node.name.getText(), value);
 }
-function mapKeys(checker: ts.TypeChecker, entries: ts.Expression | undefined): string[] {
-  return entries
-    ? [...expressionTree(checker, entries)].flatMap((entry) =>
-        ts.isArrayLiteralExpression(entry) && entry.elements[0] ? strings(checker, entry.elements[0]) : [],
-      )
-    : [];
-}
-function checkMap(ctx: Context, node: ts.Node): void {
-  if (!ts.isNewExpression(node) || node.expression.getText() !== "Map") return;
-  for (const key of mapKeys(ctx.checker, node.arguments?.[0])) {
-    if (domainType(key, ctx.names) || ctx.names.fields.has(key)) ctx.emit(node, "dictionary", key);
-  }
-}
 function checkLookup(ctx: Context, node: ts.ElementAccessExpression): void {
   if (!entityKey.test(sourceKey(ctx.checker, node.argumentExpression))) return;
   for (const key of ctx.checker.getTypeAtLocation(node.expression).getProperties()) {
@@ -143,6 +135,8 @@ function checkLookup(ctx: Context, node: ts.ElementAccessExpression): void {
 }
 function checkSyntax(ctx: Context, node: ts.Node): void {
   if (ts.isPropertyAssignment(node)) checkProperty(ctx, node);
+  if (ts.isRegularExpressionLiteral(node) && regexWords(node).some((word) => domainType(word.toLowerCase(), ctx.names)))
+    ctx.emit(node, "entity-pattern", node.text);
   if (ts.isCallExpression(node)) checkCall(ctx, node);
   checkFieldUse(ctx, node);
   if (ts.isElementAccessExpression(node)) checkLookup(ctx, node);
@@ -152,12 +146,12 @@ export function checkTs(sf: ts.SourceFile, checker: ts.TypeChecker, names: Owner
   const emit: Check = (node, rule, value) => {
     report(rule, lineOf(sf, node.getStart(sf)), value);
   };
-  const ctx = { checker, names, emit };
+  const ctx = { checker, names, emit, isContractField: contractFieldFilter(sf, checker) };
   const visit = (node: ts.Node): void => {
     checkValue(ctx, node);
-    checkMap(ctx, node);
     checkDecision(ctx, node);
     checkSyntax(ctx, node);
+    checkCollections(ctx, node);
     ts.forEachChild(node, visit);
   };
   visit(sf);

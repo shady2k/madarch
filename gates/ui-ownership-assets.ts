@@ -71,10 +71,12 @@ const cssRuleLine = (node: CssNode, fallback: number): number => node.source?.st
 export type Context = {
   checker: ts.TypeChecker;
   names: Ownership;
+  isContractField: (node: ts.Node, key: string) => boolean;
   emit: (node: ts.Node, rule: string, value: string) => void;
 };
 function domainField(ctx: Context, receiver: ts.Node, key: string): boolean {
   if (!ctx.names.fields.has(key) || platformField(receiver, key)) return false;
+  if (ctx.isContractField(receiver, key)) return false;
   const type = ctx.checker.getTypeAtLocation(receiver);
   const member = type.getProperty(key);
   if (member)

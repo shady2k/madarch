@@ -4,13 +4,15 @@ import os from "node:os";
 import path from "node:path";
 import { checkG5Integrity } from "../gates/g5.ts";
 import { runUiOwnership } from "../gates/ui-ownership.ts";
+import { enumerationNegatives, enumerationPositives } from "./ui-ownership-enumeration.cases.ts";
 const provider =
-  'export const schema = {prefix:"glossary-term", kind:"knowledge.term", fields:{term:{},status:{},componentKind:{}, text:{}, type:{}}, relations:{out:["custom.matches","partOf"]}} as const; export const second = {prefix:"milestone", kind:"work.milestone"} as const; export const third = {prefix:"nebulon"} as const; export const operations = [{name:"nebulon.curate"}];';
+  'export const schema = {prefix:"glossary-term", kind:"knowledge.term", fields:{term:{},status:{},componentKind:{}, text:{}, type:{}, actors:{}, participants:{}, steps:{}, body:{}, kind:{}, order:{}, path:{}, description:{}, content:{}}, relations:{out:["custom.matches","partOf"]}} as const; export const second = {prefix:"milestone", kind:"work.milestone", statuses:["done","blocked"]} as const; export const third = {prefix:"nebulon"} as const; export const task = {prefix:"task"} as const; export const component = {prefix:"component"} as const; export const operations = [{name:"nebulon.curate"}];';
 const invoke = "declare function invoke(name: string): void; ";
 const row = "declare const row: Record<string, unknown>; ";
 const query = "declare const query: string; declare const text: string; ";
 const extension = 'import type { UiObjectExtension as Extension } from "@madarch/contract-ui"; ';
 const negatives = [
+  ...enumerationNegatives,
   [
     "view/object-page/map.ts",
     extension + "type Local = Extension; const store = new Map<string, Local>();",
@@ -89,12 +91,16 @@ const negatives = [
   ["interface/web/query.ts", 'invoke("unregistered.list"); invoke("nebulon.curate");', "operation", "nebulon.curate"],
 ] as const;
 const positives = [
+  ...enumerationPositives,
   ["view/catalog/src/model.ts", "function kindLabel(row: Record<string, unknown>){ return row.type; }"],
   [
     "view/tracker/src/index.ts",
     'import type { UiModule } from "@madarch/contract-ui"; export const slot: UiModule = {slot:"object-extension", version:"1", extensionId:"fixture:example", extension:{kind:"tab", entityKind:"sample", label:"Details", requiresAll:[], node:{componentId:"demo", instanceId:"demo"}}};',
   ],
-  ["interface/web/slots.ts", 'route.prefix === prefix; const slot = "component"; slot === "component";'],
+  [
+    "interface/web/slots.ts",
+    'import type { UiModule } from "@madarch/contract-ui"; route.prefix === prefix; declare const item: UiModule; item.slot === "component"; const {slot} = item; slot === "component";',
+  ],
   [
     "view/object/dynamic.ts",
     'declare const relationType: string; declare const projection: {id:string}; relationType === projection.id; const label = "partOf";',
@@ -126,7 +132,7 @@ export async function runUiOwnershipFixtures(): Promise<void> {
     write(
       root,
       "packages/contracts/ui/src/index.ts",
-      'export interface UiObjectExtension {kind:"tab"|"block"|"action"; entityKind:string; label:string; requiresAll:readonly string[]; node:{componentId:string;instanceId:string}}; export type UiModule = {slot:"object-extension"; version:string; extensionId:string; extension:UiObjectExtension};',
+      'export interface UiObjectExtension {kind:"tab"|"block"|"action"; entityKind:string; label:string; requiresAll:readonly string[]; node:{componentId:string;instanceId:string}}; export interface UiComponentContext {props?: Readonly<Record<string, unknown>>; data?: unknown}; export function record(value: unknown): Readonly<Record<string, unknown>> | undefined { return undefined; }; export type UiModule = {slot:"component"} | {slot:"object-extension"; version:string; extensionId:string; extension:UiObjectExtension};',
     );
     write(root, "plugins/entity/provider/src/schema.ts", provider);
     write(

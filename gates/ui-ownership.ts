@@ -6,7 +6,7 @@ import { checkCss, checkJson, type Report } from "./ui-ownership-assets.ts";
 import { collectOwnership } from "./ui-ownership-data.ts";
 import { checkTracker, checkTrackerManifest, trackerScope } from "./ui-ownership-tracker.ts";
 import { checkTs } from "./ui-ownership-ts.ts";
-const scope = /^plugins\/(?:ui|view|interface)\//;
+const scope = /^plugins\/(?:ui|view|interface|nav)\//;
 const test = /(?:^|\/)(?:tests|__tests__)(?:\/|$)|\.(?:test|spec)\.[^.]+$/;
 const extensions = new Set([...CODE_EXTS, ".css", ".json"]);
 export async function runUiOwnership(root: string): Promise<Violation[]> {

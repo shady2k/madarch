@@ -11,6 +11,7 @@ const operationSuffix = /\.(?:list|get|create|update|delete|schema|upsert|search
 type Names = { fields: Set<string>; operations: Set<string>; prefixes: Set<string>; relations: Set<string> };
 export type Ownership = Names & {
   kinds: Set<string>;
+  statuses: Set<string>;
   missing: Set<string>;
   providerFields: Map<string, Set<string>>;
   platform: Set<string>;
@@ -19,15 +20,14 @@ export function collectOwnership(program: ts.Program, root: string): Ownership {
   const checker = program.getTypeChecker();
   const kinds = collectKinds(program, root, checker);
   const relations = collectRelations(program, root);
-  const fields = new Set<string>();
-  const operations = new Set<string>();
   const prefixes = new Set<string>();
   const providerFields = new Map<string, Set<string>>();
   const names: Ownership = {
     kinds,
+    statuses: new Set<string>(),
     relations,
-    fields,
-    operations,
+    fields: new Set<string>(),
+    operations: new Set<string>(),
     prefixes,
     missing: new Set<string>(),
     providerFields,
@@ -40,7 +40,7 @@ export function collectOwnership(program: ts.Program, root: string): Ownership {
     if (!local.size && file.startsWith("plugins/entity/")) names.missing.add(file);
     for (const prefix of local) prefixes.add(prefix);
   }
-  for (const declared of providerFields.values()) for (const field of declared) fields.add(field);
+  for (const declared of providerFields.values()) for (const field of declared) names.fields.add(field);
   return names;
 }
 function collectSource(
@@ -65,6 +65,8 @@ function collectSource(
     const value = fieldDeclaration(checker, node);
     if (value && !collectFields(checker, value, declared)) names.missing.add(file);
     collectDeclaration(checker, node, local, names.relations, metadataFile.test(file));
+    if (ts.isPropertyAssignment(node) && propertyName(checker, node.name) === "statuses")
+      collectValues(checker, node.initializer, names.statuses);
   });
 }
 function visitTree(node: ts.Node, collect: (node: ts.Node) => void): void {
