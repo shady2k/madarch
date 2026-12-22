@@ -59,13 +59,7 @@ function createSnapshotReader(svc: Storage): GraphStorage["read"] {
     }
   };
 }
-function makeGraphTx(
-  tx: StorageTx,
-  handle: symbol,
-  graphId: string,
-  eventLog?: Storage["eventLog"],
-  broker?: Queue,
-): GraphTransaction {
+function makeGraphTx(tx: StorageTx, handle: symbol, graphId: string, svc: Storage, broker?: Queue): GraphTransaction {
   return {
     async hasLiveEdges(id, at) {
       const time = Date.parse(at);
@@ -90,7 +84,7 @@ function makeGraphTx(
     },
     async record(requestId, payload, events) {
       await tx.query(SQL.INSERT_RECEIPT, [graphId, requestId, payload]);
-      if (events?.length && eventLog) await eventLog.append(handle, events);
+      if (events?.length) await svc.eventLog?.append(handle, events);
       if (events?.length && broker) await stageAutomationEvents(broker, handle, events);
     },
   };
@@ -118,7 +112,7 @@ function createPgGraphStorage(svc: Storage, broker?: Queue): GraphStorage {
     async transaction(scope, signal, work) {
       const res = await svc.transaction(signal, async (tx, handle) => {
         await tx.query(SQL.LOCK_GRAPH, ["madarch_graph", scope.graphId]);
-        await work(makeGraphTx(tx, handle, scope.graphId, svc.eventLog, broker));
+        await work(makeGraphTx(tx, handle, scope.graphId, svc, broker));
       });
       if (res.outcome === "rolled_back" && isRolledBackError(res.cause)) throw res.cause;
       return { outcome: res.outcome };
