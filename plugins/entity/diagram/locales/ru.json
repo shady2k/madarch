@@ -1,0 +1,13 @@
+{
+  "description": "Схемы и их исходные тексты",
+  "field-body": "Текст",
+  "field-content": "Содержимое",
+  "field-description": "Описание",
+  "field-format": "Формат",
+  "field-summary": "Сводка",
+  "field-tags": "Теги",
+  "field-title": "Название",
+  "label": "Диаграммы",
+  "space": "Сущности",
+  "title": "Диаграмма"
+}

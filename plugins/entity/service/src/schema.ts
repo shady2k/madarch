@@ -1,0 +1,56 @@
+import { locales, t } from "./messages.ts";
+export const schema = {
+  prefix: "service",
+  catalogId: "c4.container",
+  kind: "code.service",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
+  idPrefix: "service-",
+  summaryField: "purpose",
+  titleField: "name",
+  fields: {
+    name: {
+      type: "text",
+    },
+    path: {
+      type: "path",
+      nullable: true,
+    },
+    language: {
+      type: "text",
+      nullable: true,
+    },
+    frameworks: {
+      type: "text-list",
+      nullable: true,
+    },
+    runtime: {
+      type: "text",
+      nullable: true,
+    },
+    purpose: {
+      type: "text",
+      nullable: true,
+    },
+  },
+  key: ["name"],
+  relations: {
+    out: [
+      "contains",
+      "providesApi",
+      "consumesApi",
+      "publishes",
+      "subscribes",
+      "dependsOn",
+      "ownedBy",
+      "code.service.contains",
+      "container.contains-component",
+    ],
+    in: ["partOf", "code.service.contains"],
+    keyOnly: ["container.contains-component"],
+    endpoints: {
+      "container.contains-component": [["service"], ["component"]],
+    },
+  },
+} as const;

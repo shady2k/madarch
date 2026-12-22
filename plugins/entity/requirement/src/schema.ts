@@ -1,0 +1,36 @@
+import { locales, t } from "./messages.ts";
+export const schema = {
+  prefix: "requirement",
+  catalogId: "iso29148.requirement",
+  kind: "doc.requirement",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
+  idPrefix: "req-",
+  titleField: "statement",
+  fields: {
+    identifier: {
+      type: "text",
+    },
+    statement: {
+      type: "text",
+    },
+    type: {
+      type: "text",
+      nullable: true,
+    },
+    priority: {
+      type: "value-set-value",
+      nullable: true,
+    },
+    status: {
+      type: "value-set-value",
+      nullable: true,
+    },
+  },
+  key: ["identifier"],
+  relations: {
+    out: ["refines", "verifies", "satisfies"],
+    in: ["satisfies", "refines", "documents"],
+  },
+} as const;

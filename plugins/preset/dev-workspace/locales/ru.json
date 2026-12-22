@@ -1,0 +1,4 @@
+{
+  "idempotently-seed-starter-kernel-v2-components-adrs-diagrams-tasks-and-links": "Заполнить примерами компонентов, решений, диаграмм, задач и связей ядра",
+  "return-the-dev-workspace-preset-config-for-enabling-the-four-entity-plugins-together": "Вернуть настройки шаблона разработки с четырьмя плагинами сущностей"
+}
