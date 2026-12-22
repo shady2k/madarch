@@ -60,17 +60,17 @@ function parseWriteInput(raw: unknown, requireSettings: boolean) {
   return { requestId: requireText(raw["requestId"], "requestId"), settings: parseSettingsPatch(raw["settings"]) };
 }
 
-export const emptySchema: OperationSchema = {
-  parse(input: unknown) {
-    if (input === undefined) return {};
-    if (!isObj(input) || Object.keys(input).length > 0) throw new Error("input must be an empty object");
-    return {};
-  },
-};
-
 export type TemplateWriteInput = ReturnType<typeof parseWriteInput>;
-export const applySchema: OperationSchema = { parse: (input) => parseWriteInput(input, false) };
-export const configureSchema: OperationSchema = { parse: (input) => parseWriteInput(input, true) };
+export const schemas = {
+  empty: {
+    parse: (input) => {
+      if (input === undefined || (isObj(input) && Object.keys(input).length === 0)) return {};
+      throw new Error("input must be an empty object");
+    },
+  },
+  apply: { parse: (input) => parseWriteInput(input, false) },
+  configure: { parse: (input) => parseWriteInput(input, true) },
+} satisfies Record<string, OperationSchema>;
 
 export function mergeSettings(base: TemplateSettings, patch: Partial<TemplateSettings>): TemplateSettings {
   return Object.freeze({

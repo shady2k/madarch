@@ -4,7 +4,7 @@ import type { OperationContext, OperationSpec } from "@madarch/contract-operatio
 import type { Plugin } from "@madarch/plugin-api";
 import { PRODUCT_MANAGEMENT_PRESET, productManagement } from "./preset.ts";
 import { applyOp, configureOp, stateOp, type TemplateRuntime } from "./state.ts";
-import { emptySchema } from "./schema.ts";
+import { schemas } from "./schema.ts";
 
 export { PRODUCT_MANAGEMENT_PRESET, productManagement };
 
@@ -19,7 +19,7 @@ const describeOp: OperationSpec = {
   name: "template.describe",
   description: t("return-the-declarative-product-management-template-definition"),
   permission: "template.read",
-  inputSchema: emptySchema,
+  inputSchema: schemas.empty,
   mode: "read",
   handler: () => Promise.resolve(PRODUCT_MANAGEMENT_PRESET),
 };

@@ -2,16 +2,7 @@ import { presentation, t } from "./messages.ts";
 import type { Graph, Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import { PRODUCT_MANAGEMENT_PRESET } from "./preset.ts";
-import {
-  STATE_ID,
-  applySchema,
-  configureSchema,
-  emptySchema,
-  isObj,
-  mergeSettings,
-  type TemplateWriteInput,
-  type TemplateStateNode,
-} from "./schema.ts";
+import { STATE_ID, isObj, mergeSettings, type TemplateWriteInput, type TemplateStateNode, schemas } from "./schema.ts";
 
 export interface TemplateRuntime {
   readonly backend: Graph;
@@ -61,16 +52,14 @@ async function safeApply(
   signal: AbortSignal,
 ) {
   try {
-    const res = await rt.backend.apply(scope, requestId, [{ kind: "node", value: node }], signal);
-    if (res.outcome === "rolled_back" || res.outcome === "committed") return res.outcome;
+    const { outcome } = await rt.backend.apply(scope, requestId, [{ kind: "node", value: node }], signal);
+    return outcome;
   } catch {
-    // Transport error leaves outcome ambiguous.
+    return "unknown" as const;
   }
-  return "unknown" as const;
 }
 
 function resolveAccess(rt: TemplateRuntime, ctx: OperationContext) {
-  rt.lifecycle.throwIfAborted();
   const signal = AbortSignal.any([rt.lifecycle, ctx.signal]);
   signal.throwIfAborted();
   const scope = rt.resolveScope(ctx);
@@ -83,7 +72,7 @@ export function stateOp(rt: TemplateRuntime): OperationSpec {
     name: "template.state",
     description: t("read-the-applied-workspace-template-state-and-settings"),
     permission: "template.read",
-    inputSchema: emptySchema,
+    inputSchema: schemas.empty,
     mode: "read",
     handler: async (_raw, ctx) => {
       const { scope, signal } = resolveAccess(rt, ctx);
@@ -104,7 +93,7 @@ export function applyOp(rt: TemplateRuntime): OperationSpec {
     name: "template.apply",
     description: t("idempotently-apply-the-product-management-template-without-demo-records"),
     permission: "template.write",
-    inputSchema: applySchema,
+    inputSchema: schemas.apply,
     mode: "write",
     handler: async (raw, ctx) => {
       const { scope, signal } = resolveAccess(rt, ctx);
@@ -138,7 +127,7 @@ export function configureOp(rt: TemplateRuntime): OperationSpec {
     name: "template.configure",
     description: t("update-workspace-template-settings-while-preserving-existing-records-and-applied-state"),
     permission: "template.write",
-    inputSchema: configureSchema,
+    inputSchema: schemas.configure,
     mode: "write",
     handler: async (raw, ctx) => {
       const { scope, signal } = resolveAccess(rt, ctx);
