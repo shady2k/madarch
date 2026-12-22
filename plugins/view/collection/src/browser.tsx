@@ -48,24 +48,27 @@ interface RecordsProps {
   readonly target: ResolvedCollection;
   readonly reloadTick: number;
   readonly onOpenAboutType: () => void;
+  readonly onTotal: (total: number) => void;
 }
 
-function CollectionRecords({ context, target, reloadTick, onOpenAboutType }: RecordsProps): ReactElement {
-  const projection = useProjection(context, target.prefix);
+function CollectionRecords({ context, target, reloadTick, onOpenAboutType, onTotal }: RecordsProps): ReactElement {
+  const projection = useProjection(context, target.prefix, target.operation);
+  const op = projection.pending ? undefined : target.operation;
   const { rows, total, error } = useCollectionRows(
     context,
-    projection.pending ? undefined : target.operation,
+    op,
     reloadTick,
     projection.caps.relationKey,
     projection.related,
     projection.view !== "list",
+    onTotal,
   );
   const state = useFilterController(rows, target);
   useCollectionScroll(rows);
   const count = { shown: rows ? state.matches.length : null, total: rows ? (total ?? rows.length) : null };
   return (
     <>
-      <ProjectionControls {...{ context, target, projection, ...state, ...count, onOpenAboutType }} />
+      <ProjectionControls {...{ context, target, projection, rows, ...state, ...count, onOpenAboutType }} />
       <CollectionContent {...{ rows, total, state, error, target, context, projection }} />
     </>
   );
@@ -81,26 +84,24 @@ function CollectionTabBody(p: {
   readonly target: ResolvedCollection;
   readonly reloadTick: number;
   readonly onSelect: (tab: string) => void;
+  readonly onTotal: (total: number) => void;
 }): ReactElement {
+  const back = () => {
+    p.onSelect("records");
+  };
+  const about = () => {
+    p.onSelect("about");
+  };
   if (p.activeTab !== "records") {
-    return (
-      <CollectionAboutType
-        context={p.context}
-        target={p.target}
-        onBack={() => {
-          p.onSelect("records");
-        }}
-      />
-    );
+    return <CollectionAboutType context={p.context} target={p.target} onBack={back} />;
   }
   return (
     <CollectionRecords
       context={p.context}
       target={p.target}
       reloadTick={p.reloadTick}
-      onOpenAboutType={() => {
-        p.onSelect("about");
-      }}
+      onOpenAboutType={about}
+      onTotal={p.onTotal}
     />
   );
 }
@@ -115,6 +116,7 @@ function CollectionPage({
   const [activeTab, setActiveTab] = useState(() => (urlParams().get("tab") === "about" ? "about" : "records"));
   const [creating, setCreating] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
+  const [total, setTotal] = useState<number | null>(null);
   const onSelect = selectCollectionTab(setActiveTab);
   const closeCreate = () => {
     setCreating(false);
@@ -123,23 +125,17 @@ function CollectionPage({
     closeCreate();
     setReloadTick((tick) => tick + 1);
   };
-  const header = {
-    context,
-    target,
-    creating,
-    activeTab,
-    onSelect,
-    onToggle: () => {
-      setCreating((open) => !open);
-    },
+  const toggleCreate = () => {
+    setCreating((open) => !open);
   };
+  const header = { context, target, total, creating, activeTab, onSelect, onToggle: toggleCreate };
   return (
     <div className="ui-collection-view flex min-w-0 flex-col gap-1.5 md:gap-3">
       <CollectionHeader {...header} />
       {creating && target.canCreate ? (
         <CreateEntityForm {...createFormProps(context, target)} onCreated={onCreated} onCancel={closeCreate} />
       ) : null}
-      <CollectionTabBody {...{ activeTab, context, target, reloadTick, onSelect }} />
+      <CollectionTabBody {...{ activeTab, context, target, reloadTick, onSelect, onTotal: setTotal }} />
     </div>
   );
 }

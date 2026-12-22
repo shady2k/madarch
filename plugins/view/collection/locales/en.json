@@ -131,5 +131,7 @@
   "field-goal": "Goal",
   "field-preconditions": "Preconditions",
   "field-postconditions": "Postconditions",
-  "field-releaseVersion": "Release version"
+  "field-releaseVersion": "Release version",
+  "about-view-status-counts": "By status",
+  "about-view-open-type": "About type “{{type}}”"
 }

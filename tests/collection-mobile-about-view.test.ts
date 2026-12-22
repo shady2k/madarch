@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import { hashHref, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
-import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
-import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
+import { createComponentLookup, UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Breadcrumb from "../plugins/ui/breadcrumb/src/browser.tsx";
@@ -21,9 +21,7 @@ import Table from "../plugins/ui/table/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import CollectionView from "../plugins/view/collection/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const REGISTRY = createComponentLookup(
   new Map(
     Object.entries({
@@ -43,7 +41,6 @@ const REGISTRY = createComponentLookup(
     }).map(([k, render]) => [k, { render, framework: "react" as const }]),
   ),
 );
-
 const makeTasks = (n: number) =>
   Array.from({ length: n }, (_, i) => ({
     id: `tsk-${String(i + 1).padStart(3, "0")}`,
@@ -98,7 +95,6 @@ const makeCtx = (
   renderBlock: () => document.createElement("div"),
   renderComponent: () => Promise.resolve(document.createElement("div")),
 });
-
 async function withEnv(lang: "ru" | "en", desktop: boolean, run: (root: HTMLElement) => Promise<void>): Promise<void> {
   const [prevLang, prevRt, prevStored, prevMatch, prevHash] = [
     document.documentElement.lang,
@@ -121,7 +117,9 @@ async function withEnv(lang: "ru" | "en", desktop: boolean, run: (root: HTMLElem
     await bootLocalization({});
     await run(root);
   } finally {
-    for (const el of document.body.querySelectorAll(".sheet-drawer, [data-radix-portal]")) el.remove();
+    await SharedReact.act(() => {
+      roots.get(root)?.unmount();
+    });
     Object.defineProperty(window, "matchMedia", { configurable: true, value: prevMatch });
     installLocalization(prevRt);
     document.documentElement.lang = prevLang;
@@ -131,15 +129,20 @@ async function withEnv(lang: "ru" | "en", desktop: boolean, run: (root: HTMLElem
     root.remove();
   }
 }
-
+const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom/client");
+const roots = new WeakMap<HTMLElement, ReturnType<typeof createRoot>>();
 const flush = () =>
   Promise.resolve()
     .then(() => Promise.resolve())
     .then(() => Promise.resolve());
 const mountAt = (root: HTMLElement, hash: string, ctx = makeCtx()) =>
   SharedReact.act(async () => {
+    roots.get(root)?.unmount();
     history.replaceState(null, "", hash);
-    root.replaceChildren(mountReactComponent(CollectionView, ctx));
+    const mounted = createRoot(root);
+    roots.set(root, mounted);
+    const h = SharedReact.createElement;
+    mounted.render(h(UiRuntimeContext.Provider, { value: ctx }, h(CollectionView, { context: ctx })));
     await flush();
   });
 const click = async (el: Element | null | undefined) => {
@@ -175,7 +178,6 @@ const esc = () => pressKey(drawer() ?? document, "Escape");
 const textBtn = (root: ParentNode, label: string) =>
   [...root.querySelectorAll("button")].find((b) => b.textContent.trim() === label);
 const aboutCount = (p: Element | null) => p?.querySelector("[data-testid='about-view-count']")?.textContent;
-
 void test("Desktop: single table render, real menu About View, subtle overlay, focus return, detail unchanged", () =>
   withEnv("ru", true, async (root) => {
     await mountAt(root, `${hashHref("collection", "task.list")}?view=board&q=Alpha&facet.status=in_progress`);
@@ -197,7 +199,6 @@ void test("Desktop: single table render, real menu About View, subtle overlay, f
     assert.ok(!drawer()?.classList.contains("sheet-overlay-subtle"));
     await esc();
   }));
-
 void test("Mobile: single list render, real menu focus return, filters sheet Escape focus return", () =>
   withEnv("en", false, async (root) => {
     await mountAt(root, `${hashHref("collection", "task.list")}?q=Alpha`);
@@ -218,7 +219,6 @@ void test("Mobile: single list render, real menu focus return, filters sheet Esc
     assert.equal(drawer(), null);
     await waitForFocus(filterBtn, "Escape restores Filters trigger focus");
   }));
-
 void test("Embedded mobile collection keeps filter bar visible and list keeps server total when items < total", () =>
   withEnv("ru", false, async (root) => {
     await mountAt(

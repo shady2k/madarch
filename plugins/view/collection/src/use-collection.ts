@@ -66,6 +66,7 @@ export function useCollectionRows(
   relationKey: string | undefined,
   related: string,
   all: boolean,
+  onTotal?: (total: number) => void,
 ) {
   const [page, setPage] = useState<{ rows: readonly Record<string, unknown>[]; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +78,7 @@ export function useCollectionRows(
         if (active) {
           setError(null);
           setPage(res);
+          onTotal?.(res.total);
         }
       })
       .catch((err: unknown) => {
@@ -85,7 +87,7 @@ export function useCollectionRows(
     return () => {
       active = false;
     };
-  }, [context, operation, reloadTick, relationKey, related, all]);
+  }, [context, operation, reloadTick, relationKey, related, all, onTotal]);
   return { rows: page?.rows ?? null, total: page?.total ?? null, error };
 }
 

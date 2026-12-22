@@ -28,6 +28,7 @@ export interface AllSheetsProps extends SheetSharedProps {
   readonly onReturnFiltersFocus?: () => HTMLElement | null;
   readonly onReturnAboutFocus?: () => HTMLElement | null;
   readonly target: ResolvedCollection;
+  readonly rows?: readonly Record<string, unknown>[] | null;
   readonly shown: number | null;
   readonly total: number | null;
 }
@@ -44,9 +45,11 @@ export function ProjectionSheets(p: AllSheetsProps): ReactElement {
     target,
     projection,
     filter,
+    ...(p.rows === undefined ? {} : { rows: p.rows }),
     shown,
     total,
     onResetFilter: onReset,
+    ...(p.onOpenAboutType ? { onOpenAboutType: p.onOpenAboutType } : {}),
   };
   return (
     <>

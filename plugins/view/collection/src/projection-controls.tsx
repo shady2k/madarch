@@ -16,9 +16,15 @@ import {
 } from "./projection-state.ts";
 
 type Panel = "none" | "filters" | "about";
-type Props = Pick<
+type Props = Omit<
   AllSheetsProps,
-  "context" | "target" | "projection" | "filter" | "facets" | "shown" | "total" | "onFilterChange" | "onOpenAboutType"
+  | "filtersOpen"
+  | "aboutOpen"
+  | "onCloseFilters"
+  | "onCloseAbout"
+  | "onReturnFiltersFocus"
+  | "onReturnAboutFocus"
+  | "onReset"
 >;
 type ViewMenuArgs = Pick<Props, "context" | "projection"> & {
   readonly testId: string;
