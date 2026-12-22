@@ -70,9 +70,15 @@ function collectNavPages(pages: ReadonlyMap<string, PageEntry>): NavPages {
   return out;
 }
 
+function updateComponent(item: Extract<BrowserContribution, { slot: "component" }>, registry: reg.ComponentRegistry) {
+  if (!item.componentId) return false;
+  const previous = registry.get(item.componentId);
+  reg.applyComponentSlot(registry, item.componentId, item.render, item.framework);
+  return previous?.framework !== registry.get(item.componentId)?.framework;
+}
+
 function applyOne(item: BrowserContribution, registry: reg.ComponentRegistry, pages: PMap, renderers: RMap): boolean {
-  if (item.slot === "component")
-    return (reg.applyComponentSlot(registry, item.componentId, item.render, item.framework), false);
+  if (item.slot === "component") return updateComponent(item, registry);
   if (item.slot === "renderer") {
     for (const fmt of item.formats ?? []) renderers.delete(fmt);
     addRenderer(renderers, item);

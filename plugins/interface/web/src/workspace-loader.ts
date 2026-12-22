@@ -138,14 +138,14 @@ export function workspaceLoaderScript(
     `const rootId = ${JSON.stringify(rootComponentId ?? null)};`,
     `const lazyLoader = (url) => { let attempt = 0; return () => { const suffix = attempt === 0 ? "" : (url.includes("?") ? "&" : "?") + "retry=" + String(attempt); attempt += 1; return import(url + suffix).then((mod) => mod.default); }; };`,
     `const badExport = (it, mod) => it.slot === "component" ? typeof mod.default !== "function" : mod.default !== undefined && typeof mod.default !== "function";`,
-    `const loadItem = async (source) => {
+    `const loadItem = async (item) => {
       try {
-        if (source.slot === "object-extension") return { ok: true, source, item: source };
-        if (source.slot === "renderer") return { ok: true, source, item: { ...source, load: lazyLoader(source.url) } };
-        const mod = await import(source.url);
-        if (badExport(source, mod)) throw new Error("Invalid UI module export");
-        return { ok: true, source, item: { ...source, render: mod.default } };
-      } catch (err) { return { ok: false, source, item: source, err }; }
+        if (item.slot === "object-extension") return { ok: true, source: item, item };
+        if (item.slot === "renderer") return { ok: true, source: item, item: { ...item, load: lazyLoader(item.url) } };
+        const mod = await import(item.url);
+        if (badExport(item, mod)) throw new Error("Invalid UI module export");
+        return { ok: true, source: item, item: { ...item, render: mod.default } };
+      } catch (err) { return { ok: false, source: item, item, err }; }
     };`,
     ...HOT_RELOAD_LINES,
     `Promise.all(items.map(loadItem)).then((res) => { const rootFail = res.find((r) => !r.ok && rootId && r.item.slot === "component" && r.item.componentId === rootId); if (rootFail) { const msg = rootFail.err instanceof Error ? rootFail.err.message : "Root UI module failed to load"; boot([], rootId, msg); return; } const loaded = res.filter((r) => r.ok).map((r) => r.item); attachLiveReload(boot(loaded, rootId${bootExtra}), loaded); }, (err) => { boot([], rootId, err instanceof Error ? err.message : "Workspace load failed"); });`,

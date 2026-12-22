@@ -1,21 +1,29 @@
 import { type BodyProps, readViewMeta } from "./record-view-meta.ts";
 import { recordTabs, t } from "./messages.ts";
-import { useMemo, useState, type ReactElement } from "react";
+import { useCallback, useMemo, useState, type ReactElement } from "react";
 import { hashHref, type UiAlertProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { ObjectHeader } from "./sections.tsx";
-import { cardExtensionView, cardExtensions, cardRuntime } from "./object-extensions.tsx";
+import { cardExtensionView, useCardExtensions } from "./object-extensions.tsx";
 import { ObjectRecords } from "./object-records.tsx";
 import { resolveObject, useLoadedObject, useObjectSchema } from "./use-object.ts";
 
-function ObjectBody(props: BodyProps): ReactElement {
+function useRecordTabs() {
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState("records");
+  const onToggleEdit = () => {
+    setTab("records");
+    setEditing((value) => !value);
+  };
   const onClose = () => {
     setEditing(false);
   };
-  const { context, target, loaded } = props;
-  const { entries, entityKind, operations } = cardExtensions(context, target.operation);
-  const card = cardRuntime(context, target.id, entityKind, operations, loaded.entity.version, props.onChanged);
+  return { editing, tab, setTab, onToggleEdit, onClose };
+}
+
+function ObjectBody(props: BodyProps): ReactElement {
+  const { editing, tab, setTab, onToggleEdit, onClose } = useRecordTabs();
+  const { context, target } = props;
+  const { entries, card } = useCardExtensions(props);
   const meta = readViewMeta(props.target, props.detail, props.loaded);
 
   return (
@@ -31,10 +39,7 @@ function ObjectBody(props: BodyProps): ReactElement {
         extensionActions={entries
           .filter((e) => e.extension.kind === "action")
           .map((e) => cardExtensionView(context, card, e))}
-        onToggleEdit={() => {
-          setTab("records");
-          setEditing((v) => !v);
-        }}
+        onToggleEdit={onToggleEdit}
       >
         <RecordTabs context={context} label={target.metadata.label} activeId={tab} onSelect={setTab} />
       </ObjectHeader>
@@ -52,6 +57,9 @@ export default function ObjectPageView({ context }: UiReactComponentProps): Reac
   const [reloadTick, setReloadTick] = useState(0);
   const { detail, loaded, error } = useLoadedObject(context, target, reloadTick);
   const schema = useObjectSchema(context, target);
+  const onChanged = useCallback(() => {
+    setReloadTick((n) => n + 1);
+  }, []);
   if (error) {
     const Alert = context.component<UiAlertProps>("ui.alert");
     return <Alert variant="problem">{error}</Alert>;
@@ -66,9 +74,7 @@ export default function ObjectPageView({ context }: UiReactComponentProps): Reac
       loaded={loaded}
       schema={schema}
       revision={reloadTick}
-      onChanged={() => {
-        setReloadTick((n) => n + 1);
-      }}
+      onChanged={onChanged}
     />
   );
 }

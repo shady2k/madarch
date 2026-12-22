@@ -59,14 +59,15 @@ export function buildNodeContext(
 }
 
 export function useBinding(node: UiComponentNode, env: Pick<ComposeEnv, "operations" | "invoke" | "signal">) {
+  const { operations, invoke, signal } = env;
   const [bound, setBound] = useState<{ readonly ready: boolean; readonly data?: unknown; readonly error?: string }>(
     () => ({ ready: !node.binding }),
   );
   useEffect(() => {
     if (!node.binding) return;
     let active = true;
-    void resolveBinding(node.binding, env.operations, env.invoke, env.signal).then((res) => {
-      if (!active || env.signal.aborted) return;
+    void resolveBinding(node.binding, operations, invoke, signal).then((res) => {
+      if (!active || signal.aborted) return;
       setBound({
         ready: true,
         ...(res.data !== undefined ? { data: res.data } : {}),
@@ -76,7 +77,7 @@ export function useBinding(node: UiComponentNode, env: Pick<ComposeEnv, "operati
     return () => {
       active = false;
     };
-  }, [env, node.binding]);
+  }, [operations, invoke, signal, node.binding]);
   return bound;
 }
 

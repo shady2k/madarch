@@ -1,9 +1,32 @@
+import type { BodyProps } from "./record-view-meta.ts";
+import { useMemo } from "react";
 import { messages } from "@madarch/contract-i18n";
 import type { UiComponentContext, UiObjectCardContext } from "@madarch/contract-ui";
 
-export function cardExtensions(context: UiComponentContext, operation: string) {
+export function useCardExtensions({
+  context,
+  target,
+  loaded,
+  onChanged,
+}: Pick<BodyProps, "context" | "target" | "loaded" | "onChanged">) {
+  const { operation, id } = target;
+  const revision = loaded.entity.version;
+  const operations = useMemo(() => context.operations.map((op) => op.name), [context.operations]);
+  const { entityKind, entries } = cardExtensions(context, operation, operations);
+  const { reload } = context;
+  const card = useMemo(
+    () => cardRuntime(reload, id, entityKind, operations, revision, onChanged),
+    [reload, id, entityKind, operations, revision, onChanged],
+  );
+  return { entries, card };
+}
+
+export function cardExtensions(
+  context: Pick<UiComponentContext, "operations" | "discoveryCurrent" | "hasReactComponent" | "objectExtensions">,
+  operation: string,
+  operations: readonly string[],
+) {
   const entityKind = context.operations.find((op) => op.name === operation)?.entityKind;
-  const operations = context.operations.map((op) => op.name);
   const available = context.discoveryCurrent && entityKind ? (context.objectExtensions ?? []) : [];
   const entries = available
     .filter(
@@ -13,7 +36,7 @@ export function cardExtensions(context: UiComponentContext, operation: string) {
         extension.requiresAll.every((name) => operations.includes(name)),
     )
     .sort((a, b) => (a.extension.order ?? 0) - (b.extension.order ?? 0) || (a.extensionId < b.extensionId ? -1 : 1));
-  return { entityKind, operations, entries };
+  return { entityKind, entries };
 }
 
 type Entry = ReturnType<typeof cardExtensions>["entries"][number];
@@ -56,8 +79,8 @@ export function cardExtensionView(context: UiComponentContext, card: UiObjectCar
   );
 }
 
-export function cardRuntime(
-  context: UiComponentContext,
+function cardRuntime(
+  reload: UiComponentContext["reload"],
   id: string,
   entityKind: string | undefined,
   availableOperations: readonly string[],
@@ -72,7 +95,7 @@ export function cardRuntime(
     ...(typeof revision === "number" && Number.isSafeInteger(revision) ? { revision } : {}),
     reload: () => {
       refresh();
-      context.reload?.();
+      reload?.();
     },
   };
 }

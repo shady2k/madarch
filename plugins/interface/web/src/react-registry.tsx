@@ -109,13 +109,14 @@ function makeAdapter(
       props,
     };
     const fn = entry.render as ReactRenderFn;
+    const inner = () => createElement(Inner, { fn, args: { context, props } });
     return (
       <UiRuntimeContext.Provider value={context}>
-        <HotReloadBoundary
-          version={registry ? registry.version(componentId) : 0}
-          id={componentId}
-          inner={() => createElement(Inner, { fn, args: { context, props } })}
-        />
+        {parent.instanceId === "root" && parent.componentId === componentId ? (
+          inner()
+        ) : (
+          <HotReloadBoundary version={registry?.version(componentId) ?? 0} id={componentId} inner={inner} />
+        )}
       </UiRuntimeContext.Provider>
     );
   };

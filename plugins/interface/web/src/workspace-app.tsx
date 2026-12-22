@@ -70,15 +70,15 @@ function visibleRoute(
   currentRoute: readonly string[],
 ): RouteState {
   const entry = pageState.entry;
-  if (entry && (!slots.pages.has(entry.pageId) || blockedPage(entry, ops))) {
-    return { loading: false, route: currentRoute };
-  }
+  if (entry && !slots.pages.has(entry.pageId)) return { loading: false, route: currentRoute };
+  if (entry && blockedPage(entry, ops)) return { loading: refreshingAccess(ops), route: currentRoute };
   if (entry && pageState.env && !ops.current) {
     return { ...pageState, env: { ...pageState.env, discoveryCurrent: false } };
   }
   return pageState;
 }
 
+const refreshingAccess = (ops: ReturnType<typeof useWorkspaceOperations>) => !ops.current && !ops.error;
 const blockedPage = (entry: PageEntry, ops: ReturnType<typeof useWorkspaceOperations>) =>
   Boolean(entry.page.requiresAll?.length) && (!ops.current || !pageAllowed(entry, ops.operations));
 

@@ -75,8 +75,8 @@ function CardTabs(p: DetailsProps & { readonly children: import("react").ReactNo
   const activeExtension = tabs.find((e) => e.extensionId === active);
   const Tabs = p.context.component<UiTabsProps>("ui.tabs");
   useEffect(() => {
-    if (selected && selected !== active && !p.editing) setSelected("details");
-  }, [active, p.editing, selected]);
+    if (p.context.discoveryCurrent === true && selected && selected !== active && !p.editing) setSelected("details");
+  }, [active, p.context.discoveryCurrent, p.editing, selected]);
   return (
     <>
       {tabs.length > 0 && (

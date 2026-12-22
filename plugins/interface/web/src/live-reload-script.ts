@@ -7,6 +7,7 @@ export const HOT_RELOAD_LINES = [
     if (!handle || typeof handle.applyUpdate !== "function" || typeof EventSource !== "function") return;
     const applied = new Map(loaded.map((it) => [itemKey(it), it]));
     const pending = new Map();
+    let connected = false;
     const onEvent = (ev) => {
       let data;
       try { data = JSON.parse(ev.data); } catch { return; }
@@ -40,7 +41,9 @@ export const HOT_RELOAD_LINES = [
         }
       }
       if (immediate.length || removed.length) handle.applyUpdate(immediate, removed);
-      if (ev.type === "ready" || data?.invalidateAccess) handle.invalidateAccess?.();
+      const ready = ev.type === "ready";
+      if ((ready && connected) || data?.invalidateAccess) handle.invalidateAccess?.();
+      if (ready) connected = true;
       void Promise.all(batch).then((results) => {
         const ok = [];
         for (const result of results) {

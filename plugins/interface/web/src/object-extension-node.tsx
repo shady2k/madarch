@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, type ReactElement } from "react";
 import type { UiAlertProps, UiComponentContext, UiComponentNode, UiObjectCardContext } from "@madarch/contract-ui";
 import { UiRuntimeContext } from "./react-registry.tsx";
 import { useBinding } from "./workspace-node-hooks.ts";
@@ -19,26 +19,38 @@ function useExtensionScope({ context, card, id }: Props): UiComponentContext {
     },
     [scope],
   );
+  const { invoke, invalidateDiscovery } = context;
+  const call = useCallback<UiComponentContext["invoke"]>(
+    (name, input, signal) =>
+      invokeScoped(invoke, invalidateDiscovery, name, input, AbortSignal.any([signal, scope.signal])),
+    [invoke, invalidateDiscovery, scope],
+  );
   return useMemo(
     () => ({
       ...context,
       instanceId: id,
       signal: scope.signal,
       objectCard: card,
-      invoke: (name, input, signal) => invokeScoped(context, name, input, AbortSignal.any([signal, scope.signal])),
+      invoke: call,
     }),
-    [context, card, id, scope],
+    [context, card, id, scope, call],
   );
 }
 
-async function invokeScoped(context: UiComponentContext, name: string, input: unknown, signal: AbortSignal) {
+async function invokeScoped(
+  invoke: UiComponentContext["invoke"],
+  invalidate: UiComponentContext["invalidateDiscovery"],
+  name: string,
+  input: unknown,
+  signal: AbortSignal,
+) {
   try {
     signal.throwIfAborted();
-    const result = await context.invoke(name, input, signal);
+    const result = await invoke(name, input, signal);
     signal.throwIfAborted();
     return result;
   } catch (err) {
-    if (!signal.aborted && isDiscoveryError(err)) context.invalidateDiscovery?.();
+    if (!signal.aborted && isDiscoveryError(err)) invalidate?.();
     throw err;
   }
 }
