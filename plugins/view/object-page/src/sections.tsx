@@ -26,24 +26,20 @@ interface FieldsProps {
 const SECTION_HEADING =
   "m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]";
 
-function FormattedFields({
-  context,
-  fields,
-  labelFor,
-}: {
+function FormattedFields(p: {
   readonly context: UiComponentContext;
   readonly fields: readonly { name: string; format: string; source: string }[];
   readonly labelFor: (name: string) => string;
 }): ReactElement {
-  const ReadingContent = context.component("ui.reading-content");
-  const DiagramFrame = context.component("ui.diagram-frame");
+  const ReadingContent = p.context.component("ui.reading-content");
+  const DiagramFrame = p.context.component("ui.diagram-frame");
   return (
     <>
-      {fields.map(({ name, format, source }) => (
+      {p.fields.map(({ name, format, source }) => (
         <section key={name} className={format === "mermaid" ? "min-w-0" : "max-w-[var(--prose)]"}>
-          <h2 className={SECTION_HEADING}>{labelFor(name)}</h2>
+          <h2 className={SECTION_HEADING}>{p.labelFor(name)}</h2>
           {format === "mermaid" ? (
-            <DiagramFrame title={labelFor(name)} format={format} source={source} />
+            <DiagramFrame title={p.labelFor(name)} format={format} source={source} />
           ) : (
             <ReadingContent source={source} format={format} />
           )}
