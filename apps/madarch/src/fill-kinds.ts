@@ -18,7 +18,13 @@ export const REPO_KINDS = {
   symbol: symbolKind,
   person: personKind,
 };
-export const MARKDOWN_KINDS = { document: documentKind, adr: adrKind, term: glossaryTermKind };
+export const MARKDOWN_KINDS = {
+  document: documentKind,
+  adr: adrKind,
+  term: glossaryTermKind,
+  file: fileKind,
+  repository: repositoryKind,
+};
 export const DB_SCHEMA_KINDS = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
 
 export { moduleFolderRelation, writesTableRelation };
