@@ -1,6 +1,6 @@
 import { enumLabel } from "@madarch/contract-i18n";
 import { recordTabs, t } from "./messages.ts";
-import { useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { hashHref, type UiAlertProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { parseEdges, RelationsEditor } from "./relations-editor.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
@@ -24,7 +24,6 @@ interface BodyProps {
   readonly onChanged: () => void;
   readonly revision: number;
 }
-
 function readViewMeta(target: ResolvedObject, detail: Detail, loaded: LoadedObject) {
   const skip = [
     detail.titleField ?? "title",
@@ -32,56 +31,77 @@ function readViewMeta(target: ResolvedObject, detail: Detail, loaded: LoadedObje
     ...(!detail.entityField ? [detail.outgoingField, detail.incomingField] : []),
   ];
   const title = objectTitle(loaded.entity, detail.titleField, target.metadata.label);
-  const status =
-    typeof loaded.entity.status === "string"
-      ? enumLabel(target.prefix, target.metadata.locales, loaded.entity.status)
-      : undefined;
+  const statusKey = typeof loaded.entity.status === "string" ? loaded.entity.status : undefined;
+  const status = statusKey ? enumLabel(target.prefix, target.metadata.locales, statusKey) : undefined;
   const outgoing = loaded.response[detail.outgoingField ?? "outgoing"];
   const incoming = loaded.response[detail.incomingField ?? "incoming"];
-  return { skip, title, status, outgoing, incoming };
+  const linkCount = new Set([...parseEdges(incoming), ...parseEdges(outgoing)].map(({ id }) => id)).size;
+  return { skip, title, statusKey, status, outgoing, incoming, linkCount };
+}
+function headerPropsOf(
+  p: BodyProps,
+  meta: ReturnType<typeof readViewMeta>,
+  editing: boolean,
+  onToggleEdit: () => void,
+) {
+  return {
+    context: p.context,
+    operation: p.target.operation,
+    label: p.target.metadata.label,
+    title: meta.title,
+    ...(meta.status ? { status: meta.status } : {}),
+    ...(meta.statusKey ? { statusKey: meta.statusKey } : {}),
+    canEdit: Boolean(p.target.canUpdate && p.schema),
+    editing,
+    onToggleEdit,
+  };
 }
 function ObjectBody(props: BodyProps): ReactElement {
+  const milestone = props.target.prefix === "milestone";
   const [editing, setEditing] = useState(false);
-  const [tab, setTab] = useState("records");
+  const [tab, setTab] = useState(milestone ? "work" : "records");
   const Tabs = props.context.component("ui.tabs");
-  const onClose = () => {
-    setEditing(false);
-  };
-  const items = recordTabs();
   const meta = readViewMeta(props.target, props.detail, props.loaded);
-
+  const routeKey = hashHref("collection", props.target.operation, props.target.id);
+  useEffect(() => {
+    if (typeof window !== "undefined")
+      window.dispatchEvent(new CustomEvent("madarch:page-title", { detail: { routeKey, title: meta.title } }));
+  }, [routeKey, meta.title]);
+  const onToggleEdit = () => {
+    setTab(milestone ? "details" : "records");
+    setEditing((v) => !v);
+  };
+  const headerProps = headerPropsOf(props, meta, editing, onToggleEdit);
+  const tabs = milestone ? (
+    <MilestoneTabs context={props.context} tab={tab} setTab={setTab} count={meta.linkCount} />
+  ) : (
+    <Tabs label={props.target.metadata.label} activeId={tab} onSelect={setTab} items={recordTabs()} />
+  );
   return (
     <div className="ui-object-page flex min-w-0 flex-col gap-3">
-      <ObjectHeader
-        context={props.context}
-        operation={props.target.operation}
-        label={props.target.metadata.label}
-        title={meta.title}
-        {...(meta.status ? { status: meta.status } : {})}
-        canEdit={Boolean(props.target.canUpdate && props.schema)}
-        editing={editing}
-        onToggleEdit={() => {
-          setTab("records");
-          setEditing((v) => !v);
-        }}
-      >
-        <Tabs label={props.target.metadata.label} activeId={tab} onSelect={setTab} items={items} />
-      </ObjectHeader>
-      {tab === "about" ? (
+      <ObjectHeader {...headerProps}>{tabs}</ObjectHeader>
+      {!milestone && tab === "about" ? (
         <ObjectType context={props.context} operation={props.target.operation} label={props.target.metadata.label} />
       ) : (
-        <ObjectRecords {...props} editing={editing} meta={meta} onClose={onClose} />
+        <ObjectRecords
+          {...props}
+          editing={editing}
+          tab={tab}
+          meta={meta}
+          onClose={() => {
+            setEditing(false);
+          }}
+        />
       )}
     </div>
   );
 }
-
 type DetailsProps = BodyProps & {
   readonly editing: boolean;
+  readonly tab: string;
   readonly meta: ReturnType<typeof readViewMeta>;
   readonly onClose: () => void;
 };
-
 function EditPanel(p: DetailsProps): ReactElement | null {
   if (!p.editing || !p.schema) return null;
   return (
@@ -99,12 +119,9 @@ function EditPanel(p: DetailsProps): ReactElement | null {
     />
   );
 }
-
 function ObjectRecords(p: DetailsProps): ReactElement {
-  const [tab, setTab] = useState("work");
   const milestone = p.target.prefix === "milestone";
-  const linkCount = new Set([...parseEdges(p.meta.incoming), ...parseEdges(p.meta.outgoing)].map(({ id }) => id)).size;
-  const { context, revision, target, loaded, meta, schema, onChanged } = p;
+  const { context, revision, target, loaded, meta, schema, onChanged, tab } = p;
   const identity = { context, revision, id: target.id };
   const fields = {
     entity: loaded.entity,
@@ -125,9 +142,13 @@ function ObjectRecords(p: DetailsProps): ReactElement {
   return (
     <>
       <EditPanel {...p} />
-      {milestone && <MilestoneTabs context={context} tab={tab} setTab={setTab} count={linkCount} />}
       {milestone && tab === "work" && (
-        <MilestoneWork {...identity} criterion={loaded.entity.criterion} date={loaded.entity.target_date} />
+        <MilestoneWork
+          {...identity}
+          criteria={loaded.entity.criteria}
+          criterion={loaded.entity.criterion}
+          date={loaded.entity.target_date}
+        />
       )}
       {(!milestone || tab === "details") && <ObjectDetails {...identity} {...fields} />}
       {(!milestone || tab === "relations") && <RelationsEditor {...relations} />}
@@ -137,43 +158,23 @@ function ObjectRecords(p: DetailsProps): ReactElement {
 
 export default function ObjectPageView({ context }: UiReactComponentProps): ReactElement {
   const target = useMemo(() => resolveObject(context), [context]);
-  const [reloadTick, setReloadTick] = useState(0);
-  const { detail, loaded, error } = useLoadedObject(context, target, reloadTick);
+  const [revision, setRevision] = useState(0);
+  const { detail, loaded, error } = useLoadedObject(context, target, revision);
   const schema = useObjectSchema(context, target);
-  if (error) {
-    const Alert = context.component<UiAlertProps>("ui.alert");
-    return <Alert variant="problem">{error}</Alert>;
-  }
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  if (error) return <Alert variant="problem">{error}</Alert>;
   if (!target || !detail || !loaded) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
-  return (
-    <ObjectBody
-      context={context}
-      target={target}
-      detail={detail}
-      loaded={loaded}
-      schema={schema}
-      revision={reloadTick}
-      onChanged={() => {
-        setReloadTick((n) => n + 1);
-      }}
-    />
-  );
+  const bump = () => {
+    setRevision((n) => n + 1);
+  };
+  return <ObjectBody {...{ context, target, detail, loaded, schema, revision, onChanged: bump }} />;
 }
-
-function ObjectType({
-  context,
-  operation,
-  label,
-}: {
-  context: UiComponentContext;
-  operation: string;
-  label: string;
-}): ReactElement {
-  const description = context.operations.find(({ name }) => name === operation)?.description;
+function ObjectType(p: { context: UiComponentContext; operation: string; label: string }): ReactElement {
+  const desc = p.context.operations.find(({ name }) => name === p.operation)?.description;
   return (
     <section>
-      {description && <p>{description}</p>}
-      <a href={hashHref("collection", operation) + "?tab=about"}>{label}</a>
+      {desc && <p>{desc}</p>}
+      <a href={hashHref("collection", p.operation) + "?tab=about"}>{p.label}</a>
     </section>
   );
 }

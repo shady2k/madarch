@@ -8,16 +8,28 @@ interface OpenPage {
   readonly route: readonly string[];
 }
 
-function resolveOpenPage(
-  context: UiComponentContext,
-  routeKey: string,
-  activePage?: UiShellProps["activePage"],
-): OpenPage | undefined {
-  if (!activePage || hashHref(...activePage.route) !== routeKey) return undefined;
+interface PageTitleDetail {
+  readonly routeKey?: unknown;
+  readonly title?: unknown;
+}
+
+const PAGE_TITLE_EVENT = "madarch:page-title";
+
+function defaultTitle(context: UiComponentContext, activePage: NonNullable<UiShellProps["activePage"]>): string {
   const [, operation, id] = activePage.route;
   const collection = context.operations.find(({ name }) => name === operation)?.collection;
   const baseTitle = collection?.label ?? activePage.page.title ?? activePage.page.id;
-  return { key: routeKey, title: id ? `${baseTitle} · ${id}` : baseTitle, route: activePage.route };
+  return id ? `${baseTitle} · ${id}` : baseTitle;
+}
+
+function resolveOpenPage(
+  context: UiComponentContext,
+  routeKey: string,
+  activePage: UiShellProps["activePage"] | undefined,
+  titles: Readonly<Record<string, string>>,
+): OpenPage | undefined {
+  if (!activePage || hashHref(...activePage.route) !== routeKey) return undefined;
+  return { key: routeKey, title: titles[routeKey] ?? defaultTitle(context, activePage), route: activePage.route };
 }
 
 function upsertTab(previous: readonly OpenPage[], next: OpenPage): readonly OpenPage[] {
@@ -37,6 +49,25 @@ function adjacentTab(tabs: readonly OpenPage[], closed: string): OpenPage | unde
   return tabs[index + 1] ?? tabs[index - 1];
 }
 
+function usePageTitleOverrides(): Readonly<Record<string, string>> {
+  const [titles, setTitles] = useState<Readonly<Record<string, string>>>({});
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onTitle = (event: Event): void => {
+      const detail = (event as CustomEvent<PageTitleDetail | undefined>).detail;
+      if (typeof detail?.routeKey !== "string" || typeof detail.title !== "string" || !detail.title.trim()) return;
+      const key = detail.routeKey;
+      const title = detail.title.trim();
+      setTitles((prev) => (prev[key] === title ? prev : { ...prev, [key]: title }));
+    };
+    window.addEventListener(PAGE_TITLE_EVENT, onTitle);
+    return () => {
+      window.removeEventListener(PAGE_TITLE_EVENT, onTitle);
+    };
+  }, []);
+  return titles;
+}
+
 export function OpenPageTabs({
   context,
   route,
@@ -48,7 +79,8 @@ export function OpenPageTabs({
 }): ReactElement {
   const Tabs = context.component<UiTabsProps>("ui.tabs");
   const routeKey = hashHref(...route);
-  const active = resolveOpenPage(context, routeKey, activePage);
+  const titles = usePageTitleOverrides();
+  const active = resolveOpenPage(context, routeKey, activePage, titles);
   const [tabs, setTabs] = useState<readonly OpenPage[]>([]);
   useEffect(() => {
     if (!active) return;

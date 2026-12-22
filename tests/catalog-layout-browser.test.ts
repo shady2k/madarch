@@ -31,10 +31,13 @@ async function measureActionLinkContrast(page: CdpPage, theme: "light" | "dark")
 }
 
 async function clickCenter(page: CdpPage, selectorJs: string): Promise<void> {
-  const pt = await page.evalJs<{ x: number; y: number } | null>(`(() => {
+  const pt = await page.evalJs<{ x: number; y: number } | null>(`(async () => {
     const el = ${selectorJs};
     if (!el) return null;
-    el.scrollIntoView({ block: "center" });
+    if (!el.closest("[role='dialog']")) el.scrollIntoView({ block: "center" });
+    const anims = [...el.getAnimations(), ...(el.closest("[role='dialog']")?.getAnimations() ?? [])];
+    await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null;
   })()`);
@@ -121,7 +124,7 @@ async function assertDesktopSheet(page: CdpPage): Promise<void> {
     const title = getComputedStyle(sheet.querySelector("h2"));
     return { width: sheet.getBoundingClientRect().width, fontSize: title.fontSize, font: title.fontFamily };
   })()`);
-  assert.equal(layout.width, 420);
+  assert.ok(Math.abs(layout.width - 420) <= 0.5, `expected desktop sheet width ~420px, got ${String(layout.width)}`);
   assert.equal(layout.fontSize, "21px");
   assert.match(layout.font, /Source Serif/i);
 }

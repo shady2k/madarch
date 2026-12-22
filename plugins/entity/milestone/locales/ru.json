@@ -2,5 +2,10 @@
   "menu": "Вехи",
   "space": "Сущности",
   "title": "Веха",
-  "value-active": "Активно"
+  "field-criterion": "Критерии готовности",
+  "field-criteria": "Критерии готовности",
+  "value-active": "Активно",
+  "value-completed": "Завершено",
+  "value-planned": "Запланировано",
+  "value-cancelled": "Отменено"
 }

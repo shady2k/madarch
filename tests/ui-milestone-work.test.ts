@@ -13,6 +13,7 @@ import Breadcrumb from "../plugins/ui/breadcrumb/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
+import Charts from "../plugins/ui/charts/src/browser.tsx";
 import Table from "../plugins/ui/table/src/browser.tsx";
 import Filter from "../plugins/ui/filter-bar/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
@@ -52,6 +53,7 @@ const registry = {
   "ui.button": Button,
   "ui.badge": Badge,
   "ui.card": Card,
+  "ui.charts": Charts,
   "ui.table": Table,
   "ui.filter-bar": Filter,
   "ui.input": Input,
@@ -89,7 +91,10 @@ function respondExtra(operation: string, id: unknown) {
 function respond(operation: string, input: unknown) {
   const id = record(input)?.id;
   if (operation === "milestone.get")
-    return { entity: { title: "Ship work", criterion: "Verify the completed work." }, incoming };
+    return {
+      entity: { title: "Ship work", status: "active", criterion: "- Verify build\n- Verify tests" },
+      incoming,
+    };
   if (operation === "task.list") return taskPage(input);
   if (operation === "task.get") return { entity: rows.find((row) => row.id === id) };
   return respondExtra(operation, id);
@@ -146,7 +151,7 @@ void test("milestone counts only tasks, links related titles and returns to the 
       task.click();
     });
     const taskHref = location.hash;
-    assert.match(taskHref, /^#collection\/task.list\/tsk-0\?return=/);
+    assert.match(taskHref, /^#collection\/task\.list\/tsk-0\?return=/);
     await render(root, taskHref);
     const back = root.querySelector<HTMLAnchorElement>('a[href^="#collection/milestone.list/milestone-1?"]');
     assert.ok(back);
@@ -161,12 +166,12 @@ void test("milestone counts only tasks, links related titles and returns to the 
 
 async function verifyMilestone(root: HTMLElement) {
   assert.equal(root.querySelector("h1")?.textContent, "Ship work");
+  assert.equal(root.querySelectorAll('[role="tablist"]').length, 1);
   assert.match(root.textContent, /7 of 16 tasks done/);
-  assert.match(root.textContent, /Completion criteria/);
+  assert.match(root.textContent, /Completion criteria · 2/);
+  assert.equal(root.querySelectorAll(".ui-disclosure ol li").length, 2);
+  assert.ok(root.querySelector('[data-part="strip"]'));
   assert.equal(root.querySelectorAll("tbody tr").length, 7);
-  await tab(root, "About the type");
-  assert.match(root.textContent, /About milestone/);
-  await tab(root, "Records");
   await tab(root, "Relations 20");
   assert.equal(root.querySelector('a[href="#collection/task.list/tsk-0"]')?.textContent, "Task 0");
   for (const [type, records] of Object.entries(extra)) {
