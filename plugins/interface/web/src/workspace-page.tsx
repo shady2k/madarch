@@ -3,6 +3,7 @@ import { createElement, useEffect, useState, type ComponentType, type ReactEleme
 import type { UiComponentNode, UiReactComponentProps } from "@madarch/contract-ui";
 import { MAX_COMPOSE_DEPTH, renderPage, type ComposeEnv, type PageEntry } from "./compose.ts";
 import { DomElementBridge } from "./react-mount.tsx";
+import { ObjectExtensionNode } from "./object-extension-node.tsx";
 import { UiRuntimeContext } from "./react-registry.tsx";
 import { buildNodeContext, useBinding, useDeclarativeChildren, useDomNode } from "./workspace-node-hooks.ts";
 
@@ -35,10 +36,17 @@ function ReactNodeView({
   if (!childState.ready) {
     return <div data-component-id={node.componentId} data-instance-id={node.instanceId} />;
   }
-  const ctx = buildNodeContext(node, env, depth, active, {
+  const base = buildNodeContext(node, env, depth, active, {
     ...(data !== undefined ? { data } : {}),
     ...(childState.children !== undefined ? { children: childState.children } : {}),
   });
+  const ctx: typeof base = {
+    ...base,
+    renderObjectExtension: (child, card, id) =>
+      (<ObjectExtensionNode key={id} node={child} context={base} card={card} id={id} />) as unknown as ReturnType<
+        NonNullable<typeof base.renderObjectExtension>
+      >,
+  };
   return (
     <div data-component-id={node.componentId} data-instance-id={node.instanceId}>
       <UiRuntimeContext.Provider value={ctx}>
@@ -114,10 +122,11 @@ export function ActivePageView({ entry, env }: { readonly entry: PageEntry; read
     };
   }, [entry, env, isCustom]);
   if (isCustom) return domPage ? <DomElementBridge element={domPage} /> : <div />;
+  const nodeEnv = entry.page.objectCard ? { ...env, objectCardOptions: entry.page.objectCard } : env;
   return (
     <div className="ui-page" data-page-id={entry.page.id}>
       {entry.page.nodes.map((node) => (
-        <DeclarativeNode key={node.instanceId} node={node} env={env} />
+        <DeclarativeNode key={node.instanceId} node={node} env={nodeEnv} />
       ))}
     </div>
   );

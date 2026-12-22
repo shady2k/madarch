@@ -109,7 +109,9 @@ void test("serves separately configured canonical slots and omits the disabled r
     ],
   );
   assert.deepEqual(entries.find(({ slot }) => slot === "renderer")?.formats, ["markdown"]);
-  for (const { url } of entries) {
+  for (const entry of entries) {
+    if (entry.slot === "object-extension") continue;
+    const { url } = entry;
     const module = await request(url);
     assert.equal(module.status, 200);
     assert.match(module.headers.get("content-type") ?? "", /javascript/);

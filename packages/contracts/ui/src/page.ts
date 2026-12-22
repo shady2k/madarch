@@ -41,5 +41,25 @@ export interface UiPageDefinition {
   readonly route?: UiPageRoute;
   readonly defaultRoute?: UiPageDefaultRule;
   readonly nav?: UiPageNavigation;
+  readonly objectCard?: Readonly<{ defaultTab?: string }>;
+  readonly requiresAll?: readonly string[];
   readonly nodes: readonly UiComponentNode[];
+}
+
+export type UiObjectExtension = Readonly<{
+  entityKind: string;
+  label: string;
+  locales?: UiPageDefinition["locales"];
+  order?: number;
+  requiresAll: readonly string[];
+  node: UiComponentNode;
+}> &
+  (Readonly<{ kind: "tab"; defaultPriority?: number }> | Readonly<{ kind: "action" }> | Readonly<{ kind: "block" }>);
+
+export interface UiObjectCardContext {
+  readonly entityKind: string;
+  readonly id: string;
+  readonly revision?: number;
+  readonly availableOperations: readonly string[];
+  readonly reload: () => void;
 }

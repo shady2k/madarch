@@ -138,7 +138,7 @@ async function fetchSearchAsset(port: number): Promise<{ readonly code: string; 
   const base = `http://127.0.0.1:${String(port)}`;
   const list = (await (await fetch(`${base}/api/ui`)).json()) as UiContribution[];
   const search = list.find((item) => item.componentId === "ui.search");
-  assert.ok(search);
+  assert.ok(search?.slot === "component");
   const code = await (await fetch(`${base}${search.url}`)).text();
   return { code, home: list.find((item) => item.pageId === "home")?.page };
 }

@@ -9,6 +9,8 @@ import { createUiEventsResponse, workspaceLoaderScript } from "./workspace-loade
 type Health = { readonly live: boolean; readonly ready: boolean; readonly reason?: string };
 
 export interface WebHost {
+  readonly subscribeAccess?: (listener: () => void) => () => void;
+  readonly isUiSlotEnabled?: (owner: string) => boolean;
   readonly health: () => Health;
   readonly plugins: () => readonly PluginManifest[];
   readonly port: number;

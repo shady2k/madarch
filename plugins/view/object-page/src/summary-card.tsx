@@ -147,17 +147,10 @@ export function MilestoneWork({ context, id, criteria, criterion, date, revision
   );
 }
 
-export function MilestoneTabs(p: {
-  context: UiComponentContext;
-  tab: string;
-  setTab: (tab: string) => void;
-  count: number;
-}): ReactElement {
-  const Tabs = p.context.component("ui.tabs");
-  const items = [
+export function milestoneTabItems(count: number) {
+  return [
     { id: "work", label: t("work-tab") },
     { id: "details", label: t("milestone-tab") },
-    { id: "relations", label: t("relations-tab", { total: p.count }) },
+    { id: "relations", label: t("relations-tab", { total: count }) },
   ];
-  return <Tabs label={t("milestone-tabs")} activeId={p.tab} onSelect={p.setTab} items={items} />;
 }
