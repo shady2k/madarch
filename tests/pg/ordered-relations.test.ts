@@ -55,26 +55,25 @@ test("ordered writes serialize on PostgreSQL and include hidden neighbors withou
   });
 });
 
+const linkOptions = (id: string) => ({
+  action: "link" as const,
+  ...edge(id),
+  canRead: () => true,
+  accepts: () => true,
+  metadata: { evidence: "original" },
+});
+
 test("moves preserve evidence and replay checks current rights, anchor and owner policy", async () => {
   await withGraph(async (backend) => {
     const sc = scope(),
       sig = NO_ABORT();
     await backend.apply(sc, "seed", ["parent", "a", "b"].map(node), sig);
-    const link = (id: string) =>
-      backend.apply(sc, id, [], sig, {
-        ordered: {
-          action: "link",
-          ...edge(id),
-          canRead: () => true,
-          accepts: () => true,
-          metadata: { evidence: "original" },
-        },
-      });
+    const link = (id: string) => backend.apply(sc, id, [], sig, { ordered: linkOptions(id) });
     await link("a");
     await link("b");
     const read = async () => (await backend.read(sc, { edgeEndpointId: "parent" }, sig)).items;
     const before = await read();
-    const move = (req: string, canRead = (_n: { id: string }) => true, singleOwner = false) =>
+    const move = (req: string, canRead: (node: { id: string }) => boolean = () => true, singleOwner = false) =>
       backend.apply(sc, req, [], sig, {
         ordered: {
           action: "move",
@@ -97,7 +96,7 @@ test("moves preserve evidence and replay checks current rights, anchor and owner
     expect(positionOf(after[1]) < positionOf(after[0])).toBe(true);
     expect(await move("move")).toEqual(result);
     expect(await move("move", (n) => n.id !== "a")).toEqual({ outcome: "rolled_back", conflict: "placement" });
-    await expect(move("move", undefined, true)).rejects.toThrow("request conflict");
+    expect(await move("move", undefined, true).catch((e: unknown) => String(e))).toContain("request conflict");
     expect(await move("stale")).toEqual({ outcome: "rolled_back", conflict: "version" });
     expect(await read()).toEqual(after);
     const events = await backend.listEvents?.(sc, { topic: "relation.updated" }, sig);
