@@ -96,12 +96,12 @@ export default function PersonTasksBlock({ context, props }: UiReactComponentPro
     assigneeFilterField: p("assigneeFilterField"),
     assignmentKeyField: p("assignmentKeyField"),
   };
+  const Card = context.component("ui.card");
   return (
-    <section aria-label={t("my-tasks-block")} className="flex min-w-0 flex-col gap-3">
-      <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
-        {t("my-tasks-block")}
-      </h2>
-      <TasksBody context={context} config={config} state={usePersonTasks(context, card, config)} />
-    </section>
+    <Card
+      variant="reading"
+      title={t("my-tasks-block")}
+      content={<TasksBody context={context} config={config} state={usePersonTasks(context, card, config)} />}
+    />
   );
 }

@@ -4,8 +4,11 @@ import { createTrackerHarness, flush } from "../test-support/ui-tracker-fixture.
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 const clickBtn = (el: ParentNode, label: string) =>
-  SharedReact.act(() => {
-    [...el.querySelectorAll("button")].find((b) => b.textContent === label)?.click();
+  SharedReact.act(async () => {
+    const btn = [...el.querySelectorAll("button")].find((b) => b.textContent === label);
+    expect(btn).toBeDefined();
+    btn?.click();
+    await new Promise((r) => setTimeout(r, 30));
   });
 
 type InputChange = (e: { target: { value: string }; currentTarget: { value: string } }) => void;
@@ -22,6 +25,27 @@ async function typeSearch(input: HTMLInputElement, value: string) {
     onChange?.({ target: { value }, currentTarget: { value } });
     await flush();
   });
+}
+
+async function assertRowsFilters(host: HTMLElement) {
+  const filterBar = host.querySelector(".ui-filter-bar");
+  expect(filterBar).not.toBeNull();
+  if (filterBar) {
+    await clickBtn(filterBar, "done");
+    expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
+    await clickBtn(filterBar, "done");
+    expect(host.querySelectorAll("tbody tr")).toHaveLength(4);
+  }
+  const search = host.querySelector<HTMLInputElement>('input[type="search"]');
+  expect(search).not.toBeNull();
+  if (search) {
+    await typeSearch(search, "Ship tracker");
+    expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
+    await typeSearch(search, "nonexistent-xyz");
+    expect(host.querySelectorAll("tbody tr")).toHaveLength(0);
+    await clickBtn(host, "Reset filters");
+    expect(host.querySelectorAll("tbody tr")).toHaveLength(4);
+  }
 }
 
 test("MilestoneWork supports interactive stage selection, single Progress bar, and view.collection rows filters", async () => {
@@ -46,22 +70,7 @@ test("MilestoneWork supports interactive stage selection, single Progress bar, a
     await flush();
     expect(host.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("25");
     expect(host.querySelectorAll("tbody tr")).toHaveLength(4);
-
-    await clickBtn(host, "done");
-    expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
-    await clickBtn(host, "done");
-    expect(host.querySelectorAll("tbody tr")).toHaveLength(4);
-
-    const search = host.querySelector<HTMLInputElement>('input[type="search"]');
-    expect(search).not.toBeNull();
-    if (search) {
-      await typeSearch(search, "Ship tracker");
-      expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
-      await typeSearch(search, "nonexistent-xyz");
-      expect(host.querySelectorAll("tbody tr")).toHaveLength(0);
-      await clickBtn(host, "Reset filters");
-      expect(host.querySelectorAll("tbody tr")).toHaveLength(4);
-    }
+    await assertRowsFilters(host);
   });
 });
 

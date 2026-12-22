@@ -86,23 +86,19 @@ export const MILESTONES: Record<string, Record<string, unknown>> = {
   "ms-1": { id: "ms-1", name: "Stage 2", status: "active", criteria: ["Keep card clean"], version: 1 },
   "ms-2": { id: "ms-2", name: "Stage 3", status: "active", version: 1 },
 };
+const person = (id: string, name: string, identity: string, assignmentKey?: string) => ({
+  entity: { id, name, identity, version: 1 },
+  ...(assignmentKey ? { assignmentKey } : {}),
+});
 export const PEOPLE: Record<string, { readonly entity: Record<string, unknown>; readonly assignmentKey?: string }> = {
-  "per-alice": {
-    entity: { id: "per-alice", name: "Alice", identity: "user-alice", version: 1 },
-    assignmentKey: "user-alice",
-  },
-  "per-empty": {
-    entity: { id: "per-empty", name: "Zero", identity: "user-zero", version: 1 },
-    assignmentKey: "user-zero",
-  },
-  "per-arbitrary": { entity: { id: "per-arbitrary", name: "SameText", identity: "user-alice", version: 1 } },
+  "per-alice": person("per-alice", "Alice", "user-alice", "user-alice"),
+  "per-empty": person("per-empty", "Zero", "user-zero", "user-zero"),
+  "per-arbitrary": person("per-arbitrary", "SameText", "user-alice"),
 };
-
 export const STAGES = [
   { id: "stg-1", title: "Discovery", order: 1, partOf: "ms-1" },
   { id: "stg-2", title: "Delivery", order: 2, partOf: "ms-1" },
 ];
-
 export const REMOVED_TRACKER = [
   { slot: "page" as const, id: "tracker" },
   ...["milestone-work", "task-move-stage", "person-tasks"].map((k) => ({
@@ -133,12 +129,17 @@ const entityOps = (p: string, entityKind: string, label: string, columns: string
     },
   },
 ];
-
+const op = (name: string, owner: string, entityKind?: string) => ({
+  name,
+  owner,
+  ...(entityKind ? { entityKind } : {}),
+  description: "",
+});
 export const makeOps = (stageList: boolean, moveStage: boolean, tasks: boolean) => [
   ...entityOps("milestone", "milestone", "Milestones", ["name"]),
-  ...(tasks ? entityOps("task", "work.task", "Tasks", ["title", "status"]) : []),
-  ...(stageList ? [{ name: "stage.list", owner: "stage", entityKind: "work.stage", description: "" }] : []),
-  ...(moveStage ? [{ name: "task.move-stage", owner: "task", description: "" }] : []),
+  ...(tasks ? [...entityOps("task", "work.task", "Tasks", ["title", "status"]), op("task.schema", "task")] : []),
+  ...(stageList ? [op("stage.list", "stage", "work.stage")] : []),
+  ...(moveStage ? [op("task.move-stage", "task")] : []),
   ...entityOps("person", "org.person", "People", ["name"]),
 ];
 

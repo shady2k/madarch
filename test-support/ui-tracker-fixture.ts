@@ -69,6 +69,7 @@ function filterTasks(inp: Record<string, unknown>) {
 }
 
 function respondTask(op: string, inp: Record<string, unknown>, log: FixtureLog) {
+  if (op === "task.schema") return { fieldRules: { status: { type: "enum", values: ["todo", "done"] } } };
   if (op === "task.list") {
     log.taskListQueries.push(inp);
     const items = filterTasks(inp);
