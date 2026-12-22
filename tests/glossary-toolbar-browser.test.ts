@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { verifyBoard } from "./glossary-board-browser.ts";
+import { verifyBoard } from "./glossary-board-browser.test.ts";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
 
 interface Box {
