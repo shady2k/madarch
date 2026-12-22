@@ -3,7 +3,7 @@ import { t } from "./messages.ts";
 import { useEffect, useMemo, useState } from "react";
 import { route, text, type UiComponentContext } from "@madarch/contract-ui";
 
-import { updateParams, urlParams } from "./projection-state.ts";
+import { isAborted, updateParams, urlParams } from "./projection-state.ts";
 import { readCollectionPage, relationInput } from "./projection.ts";
 
 type CollectionPresentation = NonNullable<UiComponentContext["operations"][number]["collection"]>;
@@ -57,11 +57,6 @@ export function resolveCollection(context: UiComponentContext): ResolvedCollecti
   const prefix = descriptor.name.replace(/\.list$/, "");
   const canCreate = hasOp(context, `${prefix}.create`) && hasOp(context, `${prefix}.schema`);
   return { operation: descriptor.name, prefix, metadata: descriptor.collection, canCreate };
-}
-
-function isAborted(err: unknown, signal: AbortSignal): boolean {
-  if (signal.aborted) return true;
-  return typeof err === "object" && err !== null && "name" in err && err.name === "AbortError";
 }
 
 function loadErrorMessage(err: unknown): string {

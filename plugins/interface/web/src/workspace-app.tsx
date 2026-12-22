@@ -54,7 +54,7 @@ function useWorkspaceOperations(reloadTick: number) {
 
 const nextRouteState = (prev: RouteState, route: readonly string[], env: ComposeEnv, entry?: PageEntry): RouteState =>
   prev.route.join("/") === route.join("/") && prev.entry === entry && entry !== undefined
-    ? prev
+    ? { loading: false, route: prev.route, entry, env }
     : { loading: false, route, ...(entry ? { entry } : {}), env };
 
 function useActiveRoute(

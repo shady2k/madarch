@@ -16,12 +16,14 @@ const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom
 const ALERT_LOOKUP = createComponentLookup(
   new Map([["ui.alert", { render: AlertPlugin, framework: "react" as const }]]),
 );
-const flush = () =>
-  new Promise<void>((resolve) => {
-    queueMicrotask(() => {
+const flush = async (turns = 6) => {
+  for (let i = 0; i < turns; i += 1) {
+    await new Promise<void>((resolve) => {
       queueMicrotask(resolve);
     });
-  });
+  }
+};
+const abortError = () => new DOMException("signal is aborted without reason", "AbortError");
 
 function withAlert(ctx: UiComponentContext): UiComponentContext {
   return {
@@ -97,7 +99,7 @@ void test("useCollectionRows ignores AbortError on language/context switch and p
       );
       await SharedReact.act(async () => {
         ctrl2.abort();
-        pending.reject(new DOMException("signal is aborted without reason", "AbortError"));
+        pending.reject(abortError());
         await flush();
       });
       assert.equal(root.querySelector('[role="alert"]')?.textContent ?? null, null);
@@ -107,13 +109,35 @@ void test("useCollectionRows ignores AbortError on language/context switch and p
       const nextRows = TASKS.slice(0, 5);
       await render(
         makeAbortingCtx(new AbortController().signal, (op, input, signal) =>
-          op === "task.list"
-            ? Promise.resolve({ items: nextRows, total: nextRows.length })
-            : base.invoke(op, input, signal),
+          op === "task.list" ? Promise.resolve({ items: nextRows, total: 5 }) : base.invoke(op, input, signal),
         ),
       );
       assert.equal(root.querySelector('[role="alert"]')?.textContent ?? null, null);
       assert.equal(root.querySelector('[data-testid="collection-count"]')?.textContent, "5");
+      assert.equal(root.querySelectorAll("section h3").length, 2);
+    }),
+  ));
+
+void test("useSchema abort while board is open keeps board columns and does not switch to list", () =>
+  withEnv(true, (root) =>
+    withMountedCollection(root, async (render) => {
+      const base = makeCtx(BOTH_OPS);
+      await render(makeAbortingCtx(new AbortController().signal, base.invoke));
+      assert.equal(root.querySelectorAll("section h3").length, 2);
+
+      const ctrl2 = new AbortController();
+      const pendingSchema = Promise.withResolvers<unknown>();
+      await render(
+        makeAbortingCtx(ctrl2.signal, (op, input, signal) =>
+          op === "task.schema" ? pendingSchema.promise : base.invoke(op, input, signal),
+        ),
+      );
+      await SharedReact.act(async () => {
+        ctrl2.abort();
+        pendingSchema.reject(abortError());
+        await flush();
+      });
+      assert.equal(root.querySelector('[role="alert"]')?.textContent ?? null, null);
       assert.equal(root.querySelectorAll("section h3").length, 2);
     }),
   ));
