@@ -7,7 +7,8 @@ import { FACET_CLASSES } from "@madarch/contract-ui";
 import { buildPlatformAssets } from "./platform-assets.ts";
 import { shell } from "./shell.ts";
 import { jsBlob } from "./prebuilt-assets.ts";
-import { bundle, uiAssets } from "./ui-assets.ts";
+import { uiAssets } from "./ui-assets.ts";
+import { bundle } from "./bundle-store.ts";
 import { buildPrebuiltUiAssets } from "./build-prebuilt.ts";
 
 const SHELL_ENTRY = new URL("./browser.ts", import.meta.url).pathname;
@@ -82,7 +83,8 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = []): Plugin
         shellAssets = undefined;
         throw error;
       }));
-      const ui = uiAssets(slotValues, Object.values(FACET_CLASSES), host.prebuilt, host.uiWatchIntervalMs);
+      const { prebuilt, uiWatchIntervalMs: interval, uiInputStamp: stamp } = host;
+      const ui = uiAssets(slotValues, Object.values(FACET_CLASSES), prebuilt, interval, stamp);
       const hostname = host.hostname ?? "127.0.0.1";
       const origin = bindOrigin(host, hostname, host.port);
       ctx.effect(() => {

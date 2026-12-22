@@ -1,3 +1,4 @@
+import { uiInputStamp } from "../apps/madarch/src/web-input-stamp.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -94,7 +95,13 @@ async function assertFirstServeInvalidates(
   theme: UiSlotValue,
   prebuilt: Awaited<ReturnType<typeof buildPrebuiltUiAssets>>,
 ) {
-  const replaced = uiAssets(() => [compSlot("ui.a", "ui.a", files.compA2, "1.0.1"), slotB, theme], [], prebuilt, 0);
+  const replaced = uiAssets(
+    () => [compSlot("ui.a", "ui.a", files.compA2, "1.0.1"), slotB, theme],
+    [],
+    prebuilt,
+    0,
+    uiInputStamp,
+  );
   const firstA = findComp(replaced.list(), "ui.a");
   assert.match((await (await replaced.asset(firstA.url))?.text()) ?? "", /COMP_A_V2/);
   replaced.close();
@@ -111,7 +118,7 @@ void test("prebuilt invalidates on first-serve mismatch, disk/import edits with 
     await assertFirstServeInvalidates(files, slotB, theme, prebuilt);
 
     const slots = [slotA, slotB, theme];
-    const ui = uiAssets(() => slots, [], prebuilt, 0);
+    const ui = uiAssets(() => slots, [], prebuilt, 0, uiInputStamp);
     const [a1, b1] = [findComp(ui.list(), "ui.a"), findComp(ui.list(), "ui.b")];
     assert.match(a1.url, /^\/ui\/[0-9a-f]{12}\.js\?v=[0-9a-f]{12}$/);
     const blobB1 = await ui.asset(b1.url);
@@ -135,7 +142,7 @@ void test("SSE ready carries full snapshot and JS-only edit with unchanged theme
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-hot-sse-"));
   const files = writeModuleFiles(dir);
   const slots = [compSlot("ui.a", "ui.a", files.compA), themeSlot(".a { color: red; }")];
-  const ui = uiAssets(() => slots, [], undefined, 30);
+  const ui = uiAssets(() => slots, [], undefined, 30, uiInputStamp);
   const server = startSseServer(ui);
   const abort = new AbortController();
   try {
@@ -200,6 +207,34 @@ void test("stable URLs on slot removal, O(1) workspaceItems read, and shared ent
     assert.equal(findComp(ui.list(), "ui.b").url, b.url);
     ui.close();
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("idle UI refreshes reuse bundles and an imported edit rebuilds only its dependent entry", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-idle-bundles-"));
+  const files = writeModuleFiles(dir);
+  const slots = [compSlot("ui.a", "ui.a", files.compA), compSlot("ui.b", "ui.b", files.compB)];
+  const ui = uiAssets(() => slots, [], undefined, 0, uiInputStamp);
+  const build = Bun.build;
+  const built: string[] = [];
+  Bun.build = (async (config) => {
+    built.push(...config.entrypoints);
+    return build(config);
+  }) as typeof Bun.build;
+  try {
+    await ui.prepare?.();
+    assert.deepEqual(built.sort(), [files.compA, files.compB]);
+    built.length = 0;
+    for (let tick = 0; tick < 3; tick++) assert.equal(await ui.check(), undefined);
+    assert.deepEqual(built, []);
+    fs.writeFileSync(files.helper, 'export const label = "IMPORTED_EDIT";\n');
+    assert.equal((await ui.check())?.changed[0]?.componentId, "ui.a");
+    assert.deepEqual(built, [files.compA]);
+    assert.match((await (await ui.asset(findComp(ui.list(), "ui.a").url))?.text()) ?? "", /IMPORTED_EDIT/);
+  } finally {
+    Bun.build = build;
+    ui.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

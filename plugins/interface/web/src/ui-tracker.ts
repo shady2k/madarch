@@ -1,5 +1,5 @@
 import type { UiModule } from "@madarch/contract-ui";
-import type { BundleStore } from "./build-prebuilt.ts";
+import type { BundleStore } from "./bundle-store.ts";
 import * as pre from "./prebuilt-assets.ts";
 
 type ModuleSource = () => readonly (pre.UiSlotValue | UiModule | readonly UiModule[] | undefined)[];
@@ -97,7 +97,7 @@ export function createTracker(read: ModuleSource, store: BundleStore, prebuilt?:
       return track(snap, warmed);
     },
     refresh: async () => {
-      await Promise.all(diskPaths(pre.flattenSlotEntries(read())).map((e) => store.refresh(e)));
+      await store.refresh(diskPaths(pre.flattenSlotEntries(read())));
     },
     checkFor: (i: EntryItem): pre.PrebuiltCheck => ({ ...(i.hash ? { contentHash: i.hash } : {}), invalidated }),
   };

@@ -1,3 +1,4 @@
+import { uiInputStamp } from "../apps/madarch/src/web-input-stamp.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -86,7 +87,7 @@ function setupWarmRace() {
   fs.writeFileSync(compA, 'export default () => "A_V1";\n');
   fs.writeFileSync(compB, 'export default () => "B_V1";\n');
   let slots = [compSlot("ui.a", "ui.a", compA), themeSlot(".a { color: red; }")];
-  const ui = uiAssets(() => slots, [], undefined, 30);
+  const ui = uiAssets(() => slots, [], undefined, 30, uiInputStamp);
   const [startedA, releaseA] = [deferred(), deferred()];
   const st: WarmState = { ready: false, edited: false, bBuilt: false, bBuiltAtReady: false };
   const spy = {
@@ -154,7 +155,13 @@ void test("prebuilt metadata mismatch is warmed during prepare instead of reusin
   });
   const readUrl = async (code: string) => {
     fs.writeFileSync(comp2, code);
-    const ui = uiAssets(() => [compSlot("ui.a", "ui.a", comp2, "1.0.1"), themeSlot(".a{}")], [], prebuilt, 0);
+    const ui = uiAssets(
+      () => [compSlot("ui.a", "ui.a", comp2, "1.0.1"), themeSlot(".a{}")],
+      [],
+      prebuilt,
+      0,
+      uiInputStamp,
+    );
     try {
       return ui.readyEvent(await ui.prepare?.()).changed[0]?.url;
     } finally {
@@ -205,7 +212,7 @@ void test("temporarily duplicate componentId keeps SSE subscription alive and re
   const compA = path.join(dir, "a.ts");
   fs.writeFileSync(compA, 'export default () => "A";\n');
   let slots = [compSlot("ui.a1", "ui.dup", compA), compSlot("ui.a2", "ui.dup", compA), themeSlot(".a{}")];
-  const ui = uiAssets(() => slots, [], undefined, 30);
+  const ui = uiAssets(() => slots, [], undefined, 30, uiInputStamp);
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (r) => createUiEventsResponse(r, ui, {}) });
   const abort = new AbortController();
   try {

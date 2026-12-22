@@ -102,7 +102,10 @@ export function createUiEventsResponse(
   request: Request,
   ui: UiEventsSource,
   baseHeaders: Readonly<Record<string, string>>,
+  server?: { timeout(request: Request, seconds: number): void },
 ): Response {
+  // Keep the HTTP idle timeout for everything except this event stream.
+  server?.timeout(request, 0);
   return createSseResponse(request, ui, baseHeaders);
 }
 
