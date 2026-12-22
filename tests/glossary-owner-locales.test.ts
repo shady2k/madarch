@@ -19,6 +19,7 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import GlossaryView from "../plugins/view/glossary/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -68,13 +69,10 @@ function makeTestEnv(operations: readonly OperationDescriptor[]) {
     return Promise.resolve({ outgoing: [], incoming: [] });
   };
   const extra = { route: ["glossary"], pages: [], reload: () => undefined };
-  const ctx = buildRootContext(
-    slots,
-    "view.glossary",
-    { operations, signal: new AbortController().signal },
-    invoke,
-    extra,
-  );
+  const ctx = {
+    ...buildRootContext(slots, "view.glossary", { operations, signal: new AbortController().signal }, invoke, extra),
+    props: { glossary: PRODUCT_MANAGEMENT_PRESET.views.glossary },
+  };
   return { slots, ctx };
 }
 
@@ -89,7 +87,9 @@ async function mountGlossary(lang: "ru" | "en", operations: readonly OperationDe
       SharedReact.createElement(
         UiRuntimeContext.Provider,
         { value: ctx },
-        SharedReact.createElement(slots.component("view.glossary"), { context: ctx }),
+        SharedReact.createElement(slots.component("view.glossary"), {
+          glossary: PRODUCT_MANAGEMENT_PRESET.views.glossary,
+        }),
       ),
     );
     await new Promise((r) => setTimeout(r, 10));
@@ -136,8 +136,8 @@ void test("glossary About View and About type prefer owner collection.locales fi
         label: "Glossary",
         columns: ["name"],
         locales: {
-          en: { "field-identifier": "Identifier", "field-name": "Owner Term" },
-          ru: { "field-identifier": "Идентификатор", "field-name": "Имя владельца" },
+          en: { "field-identifier": "Identifier", "field-name": "Owner Term", "field-definition": "Definition" },
+          ru: { "field-identifier": "Идентификатор", "field-name": "Имя владельца", "field-definition": "Определение" },
         },
       },
     },

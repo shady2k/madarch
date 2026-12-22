@@ -21,7 +21,7 @@ export function createAutomationsView() {
         title: t("title"),
         locales: pageLocales,
         route: { prefix: "automations" },
-        nav: { icon: "activity", section: "bottom", anyOperation: ["automation.rule.list"] },
+        nav: { icon: "activity", section: "bottom" },
         nodes: [{ componentId: "view.automations", instanceId: "automations-main" }],
       },
     },

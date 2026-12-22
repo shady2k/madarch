@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { str, type Source } from "./data.ts";
-import { t } from "./messages.ts";
+import { t, type Bindings } from "./messages.ts";
 
 type OpenSource = Extract<Source, { restricted: false }>;
 function citedLines(note?: string): number[] | undefined {
@@ -26,19 +26,15 @@ function selectionFor(source: OpenSource) {
   const lines = citedLines(source.note);
   return lines ? { lines } : { lineStart: source.evidence?.lineStart, lineEnd: source.evidence?.lineEnd };
 }
-async function fetchExcerpt(ctx: UiComponentContext, source: OpenSource) {
-  const { evidence, statementId, target } = source;
-  const path = str(evidence?.path);
-  const commitSha = str(evidence?.commitSha);
-  if (!path || !commitSha || !ctx.operations.some(({ name }) => name === "source.excerpt")) return null;
-  const selection = selectionFor(source);
-  return (
-    record(
-      await ctx
-        .invoke("source.excerpt", { path, commitSha, statementId, sourceId: target, ...selection }, ctx.signal)
-        .catch(() => null),
-    ) ?? null
-  );
+const excerptOp = (ctx: UiComponentContext, b?: Bindings) => {
+  const op = b?.operations?.excerpt;
+  return op && ctx.operations.some(({ name }) => name === op) ? op : undefined;
+};
+async function fetchExcerpt(ctx: UiComponentContext, source: OpenSource, bindings?: Bindings) {
+  const [path, commitSha, op] = [str(source.evidence?.path), str(source.evidence?.commitSha), excerptOp(ctx, bindings)];
+  if (!path || !commitSha || !op) return null;
+  const input = { path, commitSha, statementId: source.statementId, sourceId: source.target, ...selectionFor(source) };
+  return record(await ctx.invoke(op, input, ctx.signal).catch(() => null)) ?? null;
 }
 function numbered(content: string, lines: readonly unknown[]): string {
   return content
@@ -46,17 +42,25 @@ function numbered(content: string, lines: readonly unknown[]): string {
     .map((text, i) => `${typeof lines[i] === "number" ? String(lines[i]) : ""}  ${text}`)
     .join("\n");
 }
-export function Excerpt({ context, source }: { context: UiComponentContext; source: OpenSource }) {
+export function Excerpt({
+  context,
+  source,
+  bindings,
+}: {
+  context: UiComponentContext;
+  source: OpenSource;
+  bindings?: Bindings | undefined;
+}) {
   const [value, setValue] = useState<Awaited<ReturnType<typeof fetchExcerpt>>>();
   useEffect(() => {
     let active = true;
-    void fetchExcerpt(context, source).then((next) => {
+    void fetchExcerpt(context, source, bindings).then((next) => {
       if (active) setValue(next);
     });
     return () => {
       active = false;
     };
-  }, [context.operations, context.invoke, context.signal, source]);
+  }, [context.operations, context.invoke, context.signal, source, bindings]);
   const File = context.component("ui.file-card");
   if (value === undefined) return <p>{t("loading")}</p>;
   if (value?.binary === true) return <p>{t("binary")}</p>;

@@ -10,7 +10,8 @@ import { createComponentLookup } from "../plugins/interface/web/src/react-regist
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import Home from "../plugins/view/home/src/browser.tsx";
-import { setup as baseSetup, source } from "./statement-ui-fixture.ts";
+import { setup as baseSetup } from "../test-support/statement-ui-fixture.ts";
+import { source } from "./statement-ui-fixture.ts";
 import { ObjectStatements } from "../plugins/view/object-page/src/statements.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -165,7 +166,7 @@ async function verifySource(calls: [string, unknown][]) {
 function verifyStatementDetails() {
   assert.deepEqual(
     [...dialog().querySelectorAll("dt")].slice(0, 4).map((el) => el.textContent),
-    ["Acceptance", "Source availability", "Meaning check", "Freshness"],
+    ["Acceptance", "Source availability", "Support", "Freshness"],
   );
   assert.match(dialog().textContent, /Stale — Source changed/);
   assert.match(dialog().textContent, /applies to the recorded source revision/);

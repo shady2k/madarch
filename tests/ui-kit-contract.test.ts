@@ -184,8 +184,8 @@ void test("sidebar and glossary board delegate visual contracts to UI Kit", () =
   const boardWrap = mount(
     () =>
       SharedReact.createElement(GlossaryBoard, {
-        context: makeCtx(),
-        terms: [{ id: "1", identifier: "T-1", name: "Term", definition: "Def", status: "active" }],
+        env: { context: makeCtx(), schema: null },
+        terms: [{ id: "1", key: "T-1", title: "Term", summary: "Def", facet: "active", raw: {} }],
         onOpen: () => undefined,
       }),
     {},

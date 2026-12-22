@@ -4,7 +4,7 @@ import { ownerFieldLabel, t, type FieldOwner } from "./messages.ts";
 import { statusLabel, type GlossarySchema } from "./model.ts";
 import type { GlossaryViewMode } from "./toolbar.tsx";
 
-export interface GlossaryAboutViewProps {
+export type GlossaryAboutViewProps = {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly onReturnFocus?: () => HTMLElement | null;
@@ -16,21 +16,21 @@ export interface GlossaryAboutViewProps {
   readonly statusFilter: string;
   readonly shown: number;
   readonly total: number;
-  readonly onView: (view: GlossaryViewMode) => void;
+  readonly onView: (v: GlossaryViewMode) => void;
   readonly onResetFilters: () => void;
   readonly fields?: GlossarySchema["fields"] | undefined;
   readonly descriptor?: FieldOwner | undefined;
-}
+};
 
 const VIEWS: readonly GlossaryViewMode[] = ["list", "board"];
 const viewLabel = (view: GlossaryViewMode): string => (view === "board" ? t("view-board") : t("view-list"));
 const fieldsText = (p: Pick<GlossaryAboutViewProps, "fields" | "descriptor">): string =>
   p.fields?.length ? p.fields.map(([name]) => ownerFieldLabel(name, p.descriptor)).join(", ") : t("no-fields");
 
-function filterSummary(query: string, statusFilter: string): readonly string[] {
+function filterSummary(query: string, statusFilter: string, descriptor?: FieldOwner): readonly string[] {
   return [
     query.trim() ? t("about-view-filter-query", { query: query.trim() }) : "",
-    statusFilter ? t("about-view-filter-status", { status: statusLabel(statusFilter) }) : "",
+    statusFilter ? t("about-view-filter-status", { status: statusLabel(statusFilter, descriptor) }) : "",
   ].filter(Boolean);
 }
 
@@ -86,16 +86,15 @@ function AboutViewSummary(p: GlossaryAboutViewProps): ReactElement {
 
 function AboutViewDetails(p: GlossaryAboutViewProps): ReactElement {
   const DefinitionList = p.context.component("ui.definition-list");
-  const Button = p.context.component<UiButtonProps>("ui.button");
-  const filters = filterSummary(p.query, p.statusFilter);
+  const [Button, filters] = [
+    p.context.component<UiButtonProps>("ui.button"),
+    filterSummary(p.query, p.statusFilter, p.descriptor),
+  ];
+  const order = p.view === "board" ? t("about-view-order-board") : t("about-view-order-list");
   const items = [
     { id: "source", label: t("about-view-source"), value: t("title") },
     { id: "filters", label: t("about-view-filters"), value: filters.join(" · ") || t("about-view-filters-none") },
-    {
-      id: "order",
-      label: t("about-view-order"),
-      value: p.view === "board" ? t("about-view-order-board") : t("about-view-order-list"),
-    },
+    { id: "order", label: t("about-view-order"), value: order },
     { id: "fields", label: t("about-view-fields"), value: fieldsText(p) },
   ];
   return (

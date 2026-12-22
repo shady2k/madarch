@@ -21,5 +21,20 @@
   "rel-has-statement:forward": "Outgoing: Has statement",
   "rel-has-statement:inverse": "Has statement",
   "space": "Entities",
-  "title": "Statements"
+  "title": "Statements",
+  "value-acceptance:accepted": "Accepted",
+  "value-acceptance:needs-review": "Needs review",
+  "value-acceptance:proposed": "Proposed",
+  "value-acceptance:rejected": "Rejected",
+  "value-availability:available": "Available",
+  "value-availability:changed": "Changed",
+  "value-availability:missing": "Missing",
+  "value-availability:unavailable": "Unavailable",
+  "value-freshness:fresh": "Fresh",
+  "value-freshness:stale": "Stale",
+  "value-support:orphan": "Orphan",
+  "value-support:supported": "Supported",
+  "value-support:unknown": "Unknown",
+  "value-support:unsupported": "Unsupported",
+  "value-support:unverified": "Unverified"
 }
