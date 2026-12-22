@@ -1,0 +1,17 @@
+{
+  "description": "Функции, классы и другие определения",
+  "field-abstract": "Аннотация",
+  "field-code": "Код",
+  "field-exported": "Экспортируется",
+  "field-language": "Язык",
+  "field-line_end": "Конечная строка",
+  "field-line_start": "Начальная строка",
+  "field-name": "Имя",
+  "field-qualified_name": "Полное имя",
+  "field-symbol_kind": "Вид символа",
+  "field-test": "Тест",
+  "field-type_text": "Описание типа",
+  "menu": "Символы",
+  "space": "Сущности",
+  "title": "Символ"
+}

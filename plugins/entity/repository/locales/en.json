@@ -1,0 +1,11 @@
+{
+  "description": "Source repositories and branches",
+  "field-default_branch": "Default branch",
+  "field-history_shallow": "Shallow history",
+  "field-name": "Name",
+  "field-tree_snapshot": "Snapshot commit",
+  "field-url": "URL",
+  "menu": "Repositories",
+  "space": "Entities",
+  "title": "Repository"
+}

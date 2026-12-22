@@ -1,0 +1,19 @@
+{
+  "description": "Инструкции и справочные материалы",
+  "field-commands": "Команды",
+  "field-content": "Содержимое",
+  "field-identifier": "Идентификатор",
+  "field-kind": "Вид",
+  "field-path": "Путь",
+  "field-sourceLineStart": "Строка исходника",
+  "field-sourceRef": "Ссылка на источник",
+  "field-title": "Название",
+  "field-verifiedAt": "Проверено",
+  "menu": "Документы",
+  "space": "Сущности",
+  "title": "Документ",
+  "value-guide": "Руководство",
+  "value-note": "Заметка",
+  "value-overview": "Обзор",
+  "value-runbook": "Инструкция"
+}

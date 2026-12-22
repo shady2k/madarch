@@ -1,0 +1,12 @@
+{
+  "description": "Constraints and their rationale",
+  "field-identifier": "Identifier",
+  "field-rationale": "Rationale",
+  "field-statement": "Statement",
+  "field-status": "Status",
+  "menu": "Architectural Rules",
+  "space": "Entities",
+  "title": "Architectural Rule",
+  "value-active": "Active",
+  "value-retired": "Retired"
+}

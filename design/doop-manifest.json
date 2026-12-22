@@ -1,0 +1,244 @@
+{
+  "schemaVersion": 1,
+  "canvasId": "2Mw4H2grE_",
+  "components": [
+    {
+      "plugin": "alert",
+      "doopComponentId": "cfb0gudotd",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/alert",
+      "status": "synced"
+    },
+    {
+      "plugin": "badge",
+      "doopComponentId": "caeldyv5ct",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/badge",
+      "status": "synced"
+    },
+    {
+      "plugin": "breadcrumb",
+      "doopComponentId": "cjv846e4b7",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/breadcrumb",
+      "status": "synced"
+    },
+    {
+      "plugin": "button",
+      "doopComponentId": "csz6hzizrf",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/button",
+      "status": "synced"
+    },
+    {
+      "plugin": "card",
+      "doopComponentId": "cpaceac4ey",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/card",
+      "status": "synced"
+    },
+    {
+      "plugin": "charts",
+      "doopComponentId": "cp5bd5a4zj",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/charts",
+      "status": "draft"
+    },
+    {
+      "plugin": "choice-menu",
+      "doopComponentId": "cycv192ncu",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/choice-menu",
+      "status": "synced"
+    },
+    {
+      "plugin": "definition-list",
+      "doopComponentId": "cmgg4ruenj",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/definition-list",
+      "status": "synced"
+    },
+    {
+      "plugin": "diagram-frame",
+      "doopComponentId": "c0fjlau0or",
+      "approvedRevision": "3",
+      "sourcePath": "plugins/ui/diagram-frame",
+      "status": "synced"
+    },
+    {
+      "plugin": "dialog",
+      "doopComponentId": "cdhfwr1dgl",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/dialog",
+      "status": "synced"
+    },
+    {
+      "plugin": "disclosure",
+      "doopComponentId": "cfmu9rp1v1",
+      "approvedRevision": "4",
+      "sourcePath": "plugins/ui/disclosure",
+      "status": "synced"
+    },
+    {
+      "plugin": "evidence-panel",
+      "doopComponentId": "cg7e86ag04",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/evidence-panel",
+      "status": "synced"
+    },
+    {
+      "plugin": "file-card",
+      "doopComponentId": "cdlmg08seh",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/file-card",
+      "status": "synced"
+    },
+    {
+      "plugin": "filter-bar",
+      "doopComponentId": "c2864n9ge2",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/filter-bar",
+      "status": "synced"
+    },
+    {
+      "plugin": "form",
+      "doopComponentId": null,
+      "approvedRevision": null,
+      "sourcePath": "plugins/ui/form",
+      "status": "unlinked"
+    },
+    {
+      "plugin": "icon",
+      "doopComponentId": null,
+      "approvedRevision": null,
+      "sourcePath": "plugins/ui/icon",
+      "status": "unlinked"
+    },
+    {
+      "plugin": "input",
+      "doopComponentId": "crc253xm5c",
+      "approvedRevision": "3",
+      "sourcePath": "plugins/ui/input",
+      "status": "synced"
+    },
+    {
+      "plugin": "language-switcher",
+      "doopComponentId": null,
+      "approvedRevision": null,
+      "sourcePath": "plugins/ui/language-switcher",
+      "status": "unlinked"
+    },
+    {
+      "plugin": "log-viewer",
+      "doopComponentId": "cehjjf7hny",
+      "approvedRevision": "3",
+      "sourcePath": "plugins/ui/log-viewer",
+      "status": "synced"
+    },
+    {
+      "plugin": "master-detail",
+      "doopComponentId": "c6r8oh2dqr",
+      "approvedRevision": "3",
+      "sourcePath": "plugins/ui/master-detail",
+      "status": "synced"
+    },
+    {
+      "plugin": "page-header",
+      "doopComponentId": "c9m2xucyii",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/page-header",
+      "status": "draft"
+    },
+    {
+      "plugin": "provenance-badge",
+      "doopComponentId": "cki7jq3jhz",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/provenance-badge",
+      "status": "draft"
+    },
+    {
+      "plugin": "reading-content",
+      "doopComponentId": "cxgvmj5irp",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/reading-content",
+      "status": "synced"
+    },
+    {
+      "plugin": "search",
+      "doopComponentId": "cc6fss64lx",
+      "approvedRevision": "4",
+      "sourcePath": "plugins/ui/search",
+      "status": "draft"
+    },
+    {
+      "plugin": "sequence-view",
+      "doopComponentId": "c01ndihgmu",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/sequence-view",
+      "status": "synced"
+    },
+    {
+      "plugin": "sheet",
+      "doopComponentId": "cb3cfv5lzh",
+      "approvedRevision": "4",
+      "sourcePath": "plugins/ui/sheet",
+      "status": "synced"
+    },
+    {
+      "plugin": "shell",
+      "doopComponentId": "c3bzlyr5bn",
+      "approvedRevision": "20",
+      "sourcePath": "plugins/ui/shell",
+      "status": "synced"
+    },
+    {
+      "plugin": "skeleton",
+      "doopComponentId": "crqg34hlwh",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/skeleton",
+      "status": "synced"
+    },
+    {
+      "plugin": "space-switcher",
+      "doopComponentId": null,
+      "approvedRevision": null,
+      "sourcePath": "plugins/ui/space-switcher",
+      "status": "unlinked"
+    },
+    {
+      "plugin": "statement-link",
+      "doopComponentId": "cdqswcxq4z",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/statement-link",
+      "status": "synced"
+    },
+    {
+      "plugin": "table",
+      "doopComponentId": "ca5r1hcvws",
+      "approvedRevision": "4",
+      "sourcePath": "plugins/ui/table",
+      "status": "synced"
+    },
+    {
+      "plugin": "tabs",
+      "doopComponentId": "cy29bf1hne",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/tabs",
+      "status": "synced"
+    },
+    {
+      "plugin": "textarea",
+      "doopComponentId": "cr96uihs3g",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/textarea",
+      "status": "synced"
+    },
+    {
+      "plugin": "theme-default",
+      "doopComponentId": null,
+      "approvedRevision": null,
+      "sourcePath": "plugins/ui/theme-default",
+      "status": "unlinked"
+    }
+  ]
+}

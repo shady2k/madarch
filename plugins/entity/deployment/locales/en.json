@@ -1,0 +1,12 @@
+{
+  "description": "Service rollouts across environments",
+  "field-authorId": "Author ID",
+  "field-checkResult": "Check result",
+  "field-commitSha": "Commit SHA",
+  "field-deployedAt": "Deployed at",
+  "field-releaseVersion": "Release version",
+  "field-status": "Status",
+  "menu": "Deployments",
+  "space": "Entities",
+  "title": "Deployment"
+}
