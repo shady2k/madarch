@@ -82,7 +82,7 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = []): Plugin
         shellAssets = undefined;
         throw error;
       }));
-      const ui = uiAssets(slotValues, Object.values(FACET_CLASSES), host.prebuilt);
+      const ui = uiAssets(slotValues, Object.values(FACET_CLASSES), host.prebuilt, host.uiWatchIntervalMs);
       const hostname = host.hostname ?? "127.0.0.1";
       const origin = bindOrigin(host, hostname, host.port);
       ctx.effect(() => {
@@ -93,7 +93,10 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = []): Plugin
           fetch: handler(host, assets, ops, origin, ui),
         });
         ctx.log.log("web.listening", { origin });
-        return () => server.stop(true);
+        return () => {
+          ui.close();
+          return server.stop(true);
+        };
       });
     },
   };

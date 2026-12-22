@@ -18,5 +18,6 @@
   "switchTheme": "Switch color theme",
   "home": "Home",
   "close-tab": "Close {{name}}",
-  "fill-action": "Fill…"
+  "fill-action": "Fill…",
+  "version": "v2"
 }

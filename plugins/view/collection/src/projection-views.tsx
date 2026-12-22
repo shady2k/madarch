@@ -17,10 +17,7 @@ interface Props {
 }
 
 type RecordLinkProps = Pick<Props, "context" | "target" | "onInspect"> & { readonly row: Row };
-
-function rowLabel(row: Row, column: string, id: unknown): string {
-  return text(row[column] ?? row.title ?? row.path ?? id);
-}
+const rowLabel = (row: Row, column: string, id: unknown) => text(row[column] ?? row.title ?? row.path ?? id);
 
 function RecordLink({ context, target, row, onInspect }: RecordLinkProps): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
@@ -44,9 +41,8 @@ function RecordLink({ context, target, row, onInspect }: RecordLinkProps): React
   );
 }
 
-function keys(target: ResolvedCollection, row: Row, index: number): string {
-  return text(row[target.metadata.detail?.idField ?? "id"] ?? index);
-}
+const keys = (target: ResolvedCollection, row: Row, index: number) =>
+  text(row[target.metadata.detail?.idField ?? "id"] ?? index);
 
 function Board({ context, target, projection, rows, onInspect }: Props): ReactElement {
   const buckets = new Map<string, Row[]>();
@@ -169,9 +165,10 @@ export function ProjectionView(p: Props): ReactElement {
   if (p.projection.view === "board") return <Board {...p} />;
   if (p.projection.view !== "list") return <Paths {...p} />;
   const Table = p.context.component("ui.table");
+  const inspect = p.onInspect ? { onInspect: p.onInspect } : {};
   return (
     <div className="min-w-0 w-full" onClick={followRecord}>
-      <Table {...buildTableProps(p.target, p.rows)} {...(p.onInspect ? { onInspect: p.onInspect } : {})} />
+      <Table {...buildTableProps(p.target, p.rows)} {...inspect} />
     </div>
   );
 }

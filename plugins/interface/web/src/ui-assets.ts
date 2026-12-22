@@ -1,169 +1,174 @@
 import type { UiContribution, UiModule } from "@madarch/contract-ui";
-import { PLATFORM_MODULES } from "./platform.ts";
-import {
-  createPrebuiltBlobCache,
-  flattenSlotEntries,
-  hasPrebuiltRef,
-  jsBlob,
-  nativeEntryPath,
-  prebuiltModuleIndex,
-  prebuiltStyle,
-  type IdentifiedUiModule,
-  type PrebuiltUiAssets,
-  type UiSlotValue,
-} from "./prebuilt-assets.ts";
-export type { PrebuiltUiAssets };
+import { bundle, createBundleStore, styleSources, type BundleStore } from "./build-prebuilt.ts";
+import * as pre from "./prebuilt-assets.ts";
 import { createThemeCssProvider, readThemeAsset } from "./theme-assets.ts";
+import { createUiEventHub } from "./workspace-loader.ts";
+export { bundle };
+export type PrebuiltUiAssets = pre.PrebuiltUiAssets;
 
-type ModuleSource = () => readonly (UiSlotValue | UiModule | readonly UiModule[] | undefined)[];
+type ModuleSource = () => readonly (pre.UiSlotValue | UiModule | readonly UiModule[] | undefined)[];
+type EntryItem = pre.IdentifiedUiModule & { fp: string; hash: string; basePath: string; url: string; css: UiModule };
 const THEME_PREFIX = "/ui/theme/";
-const EMPTY_PAGE_MODULE = "export default undefined;\n";
-
-export async function bundle(entry: string): Promise<Blob> {
-  const { outputs } = await Bun.build({
-    entrypoints: [nativeEntryPath(entry)],
-    target: "browser",
-    minify: true,
-    throw: true,
-    define: { "process.env.NODE_ENV": '"production"' },
-    external: [...PLATFORM_MODULES],
-  });
-  if (!outputs[0]) throw new Error("Web bundle is missing");
-  return outputs[0];
-}
-
 const addOnce = (seen: Set<string>, key: string): boolean => (seen.has(key) ? false : (seen.add(key), true));
 
-function namedContribution(
-  mod: Extract<UiModule, { readonly slot: "component" | "page" }>,
+function named(
+  mod: Extract<UiModule, { slot: "component" | "page" }>,
   url: string,
   seen: Set<string>,
 ): UiContribution[] {
+  const id = mod.slot === "component" ? mod.componentId : mod.pageId;
+  if (!addOnce(seen, `${mod.slot}:${id}`)) return [];
   const fw = mod.framework ? { framework: mod.framework } : {};
-  if (mod.slot === "component") {
-    return addOnce(seen, `component:${mod.componentId}`)
-      ? [{ slot: mod.slot, version: mod.version, url, componentId: mod.componentId, ...fw }]
-      : [];
-  }
-  return addOnce(seen, `page:${mod.pageId}`)
-    ? [{ slot: mod.slot, version: mod.version, url, pageId: mod.pageId, page: mod.page, ...fw }]
-    : [];
+  return mod.slot === "component"
+    ? [{ slot: "component", version: mod.version, url, componentId: id, ...fw }]
+    : [{ slot: "page", version: mod.version, url, pageId: id, page: mod.page, ...fw }];
 }
 
-function toContribution(mod: UiModule, url: string, seen: Set<string>): UiContribution[] {
+function toContribution(mod: UiModule, url: string, cssFp: string, seen: Set<string>): UiContribution[] {
   if (mod.slot === "theme") {
     return addOnce(seen, "theme")
-      ? [{ slot: mod.slot, version: mod.version, url: "/web.css", themeId: mod.themeId }]
+      ? [{ slot: "theme", version: mod.version, url: `/web.css?v=${cssFp}`, themeId: mod.themeId }]
       : [];
   }
-  if (mod.slot === "renderer") {
-    const formats = mod.formats.filter((format) => addOnce(seen, `format:${format}`));
-    return formats.length ? [{ slot: mod.slot, version: mod.version, url, formats }] : [];
-  }
-  return namedContribution(mod, url, seen);
+  if (mod.slot !== "renderer") return named(mod, url, seen);
+  const formats = mod.formats.filter((f) => addOnce(seen, `format:${f}`));
+  return formats.length ? [{ slot: "renderer", version: mod.version, url, formats }] : [];
 }
 
-function cachedBundles() {
-  const cache = new Map<string, Promise<Blob>>();
-  return (entry: string): Promise<Blob> => {
-    let built = cache.get(entry);
-    if (!built) {
-      built = bundle(entry).catch((error: unknown) => {
-        cache.delete(entry);
-        throw error;
-      });
-      cache.set(entry, built);
-    }
-    return built;
+function resolveHash(
+  item: pre.IdentifiedUiModule,
+  entryPath: string | undefined,
+  store: BundleStore,
+  prebuilt?: PrebuiltUiAssets,
+): string {
+  const refHash = prebuilt && Object.hasOwn(prebuilt.byKey, item.key) ? prebuilt.byKey[item.key]?.hash : undefined;
+  return (entryPath ? store.hashOf(entryPath) : undefined) ?? refHash ?? "";
+}
+
+function trackOne(
+  item: pre.IdentifiedUiModule,
+  seen: Map<string, pre.TrackedSlot>,
+  invalidated: Set<string>,
+  store: BundleStore,
+  prebuilt?: PrebuiltUiAssets,
+): EntryItem {
+  const prev = seen.get(item.key);
+  const entryPath = item.module.slot === "theme" ? undefined : item.module.entry;
+  if (prev && prev.mod !== item.module && entryPath) store.invalidate(entryPath);
+  const { next, changed } = pre.trackModuleChange(prev, item, resolveHash(item, entryPath, store, prebuilt));
+  if (changed) invalidated.add(item.key);
+  seen.set(item.key, next);
+  const basePath = `/ui/${pre.slotPathId(item)}.js`;
+  return { ...item, fp: next.fp, hash: next.hash, basePath, url: `${basePath}?v=${next.fp}`, css: next.css };
+}
+
+function createTracker(read: ModuleSource, store: BundleStore, prebuilt?: PrebuiltUiAssets) {
+  const seen = new Map<string, pre.TrackedSlot>();
+  const invalidated = new Set<string>();
+  return {
+    entries: () => pre.flattenSlotEntries(read()).map((i) => trackOne(i, seen, invalidated, store, prebuilt)),
+    refresh: async () => {
+      const paths = pre
+        .flattenSlotEntries(read())
+        .map((i) => (i.module.slot !== "theme" && i.module.entry ? pre.nativeEntryPath(i.module.entry) : undefined))
+        .filter((e): e is string => e !== undefined && !pre.isBunfsPath(e));
+      await Promise.all([...new Set(paths)].map((e) => store.refresh(e)));
+    },
+    checkFor: (i: EntryItem): pre.PrebuiltCheck => ({ ...(i.hash ? { contentHash: i.hash } : {}), invalidated }),
   };
-}
-
-export async function bundleStyleSource(entry: string): Promise<string> {
-  const { outputs } = await Bun.build({
-    entrypoints: [nativeEntryPath(entry)],
-    target: "browser",
-    minify: false,
-    throw: true,
-    packages: "external",
-  });
-  return outputs[0]?.text() ?? "";
-}
-
-function moduleCodeSource(item: IdentifiedUiModule, load: (e: string) => Promise<Blob>, prebuilt?: PrebuiltUiAssets) {
-  const index = prebuiltModuleIndex(prebuilt, item);
-  const code = index !== undefined ? prebuilt?.modules[index] : undefined;
-  if (code !== undefined) return [Promise.resolve(code)];
-  return item.module.slot !== "theme" && item.module.entry ? [load(item.module.entry).then((f) => f.text())] : [];
-}
-
-function styleSources(item: IdentifiedUiModule, load: (e: string) => Promise<Blob>, prebuilt?: PrebuiltUiAssets) {
-  const mod = item.module;
-  if (mod.slot === "theme") return [];
-  if (mod.slot === "renderer") {
-    const pre = prebuiltStyle(prebuilt, item);
-    if (pre !== undefined) return [Promise.resolve(pre)];
-    return mod.entry ? [bundleStyleSource(mod.entry).catch(() => "")] : [];
-  }
-  const sources = moduleCodeSource(item, load, prebuilt);
-  if (mod.slot === "page") sources.push(Promise.resolve(JSON.stringify(mod.page)));
-  return sources;
 }
 
 function createLookup(
-  flatRead: () => IdentifiedUiModule[],
-  load: (e: string) => Promise<Blob>,
+  entries: () => EntryItem[],
+  checkFor: (i: EntryItem) => pre.PrebuiltCheck,
+  store: BundleStore,
   prebuilt?: PrebuiltUiAssets,
 ) {
-  const prebuiltBlob = createPrebuiltBlobCache(prebuilt);
-  const emptyPageBlob = jsBlob(EMPTY_PAGE_MODULE);
-  const entries = () => flatRead().map((item, index) => ({ ...item, url: `/ui/${String(index)}.js` }));
-  const findEntry = (p: string) => entries().find(({ url }) => p === url);
-  const themeFont = (p: string) =>
+  const prebuiltBlob = pre.createPrebuiltBlobCache(prebuilt);
+  const emptyPageBlob = pre.jsBlob("export default undefined;\n");
+  const find = (p: string) => entries().find((e) => e.module.slot !== "theme" && p.split("?")[0] === e.basePath);
+  const font = (p: string) =>
     readThemeAsset(
-      flatRead().map((i) => i.module),
-      p.slice(THEME_PREFIX.length),
+      entries().map((i) => i.module),
+      (p.split("?")[0] ?? "").slice(THEME_PREFIX.length),
     );
-  const hasAsset = async (assetPath: string): Promise<boolean> => {
-    if (assetPath.startsWith(THEME_PREFIX)) return Boolean(themeFont(assetPath));
-    const found = findEntry(assetPath);
-    if (!found || found.module.slot === "theme") return false;
-    if (hasPrebuiltRef(prebuilt, found) || !found.module.entry) return true;
-    return load(found.module.entry).then(
-      () => true,
-      () => false,
-    );
+  const isAvailable = (f: EntryItem): Promise<boolean> =>
+    pre.hasPrebuiltRef(prebuilt, f, checkFor(f)) || !f.module.entry
+      ? Promise.resolve(true)
+      : store.load(f.module.entry).then(
+          () => true,
+          () => false,
+        );
+  return {
+    isAvailable,
+    hasAsset: async (p: string) =>
+      p.startsWith(THEME_PREFIX) ? Boolean(font(p)) : ((f) => (f ? isAvailable(f) : false))(find(p)),
+    asset: async (p: string): Promise<Blob | undefined> => {
+      if (p.startsWith(THEME_PREFIX)) return font(p);
+      const f = find(p);
+      if (!f) return undefined;
+      const idx = pre.prebuiltModuleIndex(prebuilt, f, checkFor(f));
+      return idx !== undefined ? prebuiltBlob(idx) : f.module.entry ? store.load(f.module.entry) : emptyPageBlob;
+    },
   };
-  const asset = async (assetPath: string): Promise<Blob | undefined> => {
-    if (assetPath.startsWith(THEME_PREFIX)) return themeFont(assetPath);
-    const found = findEntry(assetPath);
-    if (!found || found.module.slot === "theme") return undefined;
-    const index = prebuiltModuleIndex(prebuilt, found);
-    if (index !== undefined) return prebuiltBlob(index);
-    return found.module.entry ? load(found.module.entry) : emptyPageBlob;
-  };
-  return { entries, hasAsset, asset };
 }
 
-export function uiAssets(read: ModuleSource, platformStyles: readonly string[] = [], prebuilt?: PrebuiltUiAssets) {
-  const load = cachedBundles();
-  let lastItems: IdentifiedUiModule[] = [];
-  const flatRead = () => (lastItems = flattenSlotEntries(read()));
-  const { entries, hasAsset, asset } = createLookup(flatRead, load, prebuilt);
-  const themeCss = createThemeCssProvider(
-    () => flatRead().map((item) => item.module),
-    async (mods) => {
-      const byMod = new Map(lastItems.map((item) => [item.module, item]));
-      const items = mods.map((m, i) => byMod.get(m) ?? { key: `anon:${String(i)}`, module: m });
-      return [...platformStyles, ...(await Promise.all(items.flatMap((item) => styleSources(item, load, prebuilt))))];
-    },
+function toList(list: readonly EntryItem[]): UiContribution[] {
+  const cssFp = pre.combinedCssFingerprint(list.map((e) => e.fp));
+  const seen = new Set<string>();
+  return list.flatMap((e) => toContribution(e.module, e.url, cssFp, seen));
+}
+
+async function resolveWorkspaceItems(
+  list: readonly EntryItem[],
+  all: readonly UiContribution[],
+  isAvailable: (f: EntryItem) => Promise<boolean>,
+) {
+  const byUrl = new Map(list.map((e) => [e.url, e]));
+  const out = await Promise.all(
+    all
+      .filter((i) => i.slot !== "theme")
+      .map(async (i) => {
+        const entry = byUrl.get(i.url);
+        return i.slot === "renderer" || (entry && (await isAvailable(entry).catch(() => false))) ? i : undefined;
+      }),
+  );
+  return out.filter((item) => item !== undefined);
+}
+
+export function uiAssets(
+  read: ModuleSource,
+  platformStyles: readonly string[] = [],
+  prebuilt?: PrebuiltUiAssets,
+  watchMs = 250,
+) {
+  const store = createBundleStore();
+  const { entries, refresh, checkFor } = createTracker(read, store, prebuilt);
+  const { hasAsset, asset, isAvailable } = createLookup(entries, checkFor, store, prebuilt);
+  const { sync, ...pubEvents } = createUiEventHub(() => toList(entries()), watchMs, refresh);
+  let last: EntryItem[] = [];
+  const css = createThemeCssProvider(
+    () => (last = entries()).map((item) => item.css),
+    async (mods) => [
+      ...platformStyles,
+      ...(await Promise.all(
+        last.filter((e) => mods.includes(e.css)).flatMap((i) => styleSources(i, store, prebuilt, checkFor(i))),
+      )),
+    ],
   );
   return {
-    list: (): UiContribution[] => {
-      const seen = new Set<string>();
-      return entries().flatMap(({ module, url }) => toContribution(module, url, seen));
+    list: () => {
+      const items = toList(entries());
+      return (sync(items), items);
     },
-    css: themeCss,
+    workspaceItems: () => {
+      const list = entries();
+      const all = toList(list);
+      return (sync(all), resolveWorkspaceItems(list, all, isAvailable));
+    },
+    css,
     hasAsset,
     asset,
+    ...pubEvents,
   };
 }

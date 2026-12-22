@@ -55,23 +55,44 @@ function toRows(value: unknown): Record<string, unknown>[] {
   return items.map((item: unknown) => record(item) ?? { value: item });
 }
 
+const readTotal = (result: unknown): number | undefined => {
+  const total = record(result)?.total;
+  return typeof total === "number" && Number.isFinite(total) ? total : undefined;
+};
+const finalTotal = (reported: number | undefined, length: number): number =>
+  reported === undefined ? length : Math.max(reported, length);
+const hasMorePages = (all: boolean, items: number, offset: number, total: number | undefined): boolean =>
+  all && items > 0 && total !== undefined && offset < total;
+
+export async function readCollectionPage(
+  context: Pick<UiComponentContext, "invoke" | "signal">,
+  operation: string,
+  input: Record<string, unknown>,
+  all: boolean,
+): Promise<{ rows: Record<string, unknown>[]; total: number }> {
+  const rows: Record<string, unknown>[] = [];
+  let offset = 0;
+  let reported: number | undefined;
+  do {
+    const req = all ? { ...input, limit: 500, offset } : input;
+    const result = await context.invoke(operation, req, context.signal);
+    const items = toRows(result);
+    rows.push(...items);
+    offset += items.length;
+    const total = readTotal(result);
+    if (total !== undefined) reported = total;
+    if (!hasMorePages(all, items.length, offset, total)) break;
+  } while (offset <= 100000);
+  return { rows, total: finalTotal(reported, rows.length) };
+}
+
 export async function readRows(
   context: Pick<UiComponentContext, "invoke" | "signal">,
   operation: string,
   input: Record<string, unknown>,
   all: boolean,
 ) {
-  const rows: Record<string, unknown>[] = [];
-  let offset = 0;
-  do {
-    const result = await context.invoke(operation, all ? { ...input, limit: 500, offset } : input, context.signal);
-    const items = toRows(result);
-    rows.push(...items);
-    offset += items.length;
-    const total = record(result)?.total;
-    if (!all || !items.length || typeof total !== "number" || offset >= total) return rows;
-  } while (offset <= 100000);
-  return rows;
+  return (await readCollectionPage(context, operation, input, all)).rows;
 }
 
 export interface Folder {

@@ -1,27 +1,37 @@
 import { t } from "./messages.ts";
-import {
-  BADGE_COLS,
-  badgeVariant,
-  cellVisibility,
-  displayValue,
-  headerLabel,
-  readConfig,
-  type TableInspectEvent,
-} from "./table-config.ts";
-import { useMemo, type ReactElement } from "react";
+import { cellVisibility, readConfig, type TableInspectEvent } from "./table-config.ts";
+import { MobileRecordList, renderBadgeOrText, TableHeaderRow } from "./table-views.tsx";
+import { useMemo, useSyncExternalStore, type ReactElement } from "react";
 import {
   cn,
   hashHref,
   text,
-  type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 
+const DESKTOP_MEDIA = "(min-width: 700px)";
+const getIsDesktop = () =>
+  typeof window === "undefined" || typeof window.matchMedia !== "function" || window.matchMedia(DESKTOP_MEDIA).matches;
+function subscribeDesktop(onChange: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const mql = window.matchMedia(DESKTOP_MEDIA);
+  mql.addEventListener("change", onChange);
+  return () => {
+    mql.removeEventListener("change", onChange);
+  };
+}
+const useIsDesktop = () => useSyncExternalStore(subscribeDesktop, getIsDesktop, () => true);
+
+const tableOpt = (operation?: string, idField?: string, onInspect?: (s: TableInspectEvent) => void) => ({
+  ...(operation ? { operation } : {}),
+  ...(idField ? { idField } : {}),
+  ...(onInspect ? { onInspect } : {}),
+});
+
 const TABLE_SCROLL =
   "table-scroll w-full max-w-full min-w-0 overflow-x-auto overscroll-x-contain rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]";
-const TABLE_HEAD = "border-b border-line bg-[var(--surface-subtle)] text-meta uppercase tracking-wide text-muted";
 
 interface TableCellProps {
   readonly context: UiComponentContext;
@@ -33,18 +43,6 @@ interface TableCellProps {
   readonly operation?: string;
   readonly idField?: string;
   readonly onInspect?: (selection: TableInspectEvent) => void;
-}
-
-function renderCellContent(p: TableCellProps, label: string): ReactElement | string {
-  if (label && BADGE_COLS.has(p.column.toLowerCase())) {
-    const Badge = p.context.component<UiBadgeProps>("ui.badge");
-    return (
-      <Badge variant={badgeVariant(label)} status>
-        {displayValue(p.context, p.operation, label)}
-      </Badge>
-    );
-  }
-  return label;
 }
 
 function PrimaryCell(
@@ -80,7 +78,7 @@ function TableCellValue(p: TableCellProps): ReactElement | string {
   const label = text(p.value);
   const id = p.isPrimary && p.operation && p.idField ? p.row[p.idField] : undefined;
   if (typeof id === "string" && p.operation) return <PrimaryCell {...p} id={id} op={p.operation} label={label} />;
-  const content = renderCellContent(p, label);
+  const content = renderBadgeOrText(p.context, p.operation, p.column, label);
   if (!p.onInspect || !label) return content;
   const Button = p.context.component<UiButtonProps>("ui.button");
   const inspect = p.onInspect;
@@ -115,8 +113,8 @@ function TableDataRow({ context, row, columns, operation, idField, onInspect }: 
         <td
           key={column}
           className={cn(
-            "px-3 py-2 align-top text-ink",
-            colIdx === 0 ? "min-w-0 break-words" : "whitespace-nowrap",
+            "px-2 py-2 align-top text-ink md:px-3",
+            colIdx === 0 ? "min-w-0 break-words" : "whitespace-normal md:whitespace-nowrap",
             cellVisibility(column, colIdx),
           )}
         >
@@ -142,31 +140,24 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
     () => readConfig(context),
     [context],
   );
+  const isDesktop = useIsDesktop();
   if (!rows.length) return <p className="m-0 text-small text-muted">{emptyMessage}</p>;
+  const opt = tableOpt(operation, idField, onInspect);
+  if (!isDesktop) return <MobileRecordList context={context} columns={columns} rows={rows} {...opt} />;
   return (
     <div className="ui-table-wrap flex min-w-0 w-full max-w-full flex-col gap-2">
       <div className={cn(TABLE_SCROLL, stickyHeader && "max-h-[65dvh] overflow-y-auto")}>
         <table className="ui-table w-full border-collapse text-left text-small">
-          <thead className={cn(TABLE_HEAD, stickyHeader && "sticky top-0 z-10")}>
-            <tr>
-              {columns.map((column, colIdx) => (
-                <th key={column} scope="col" className={cn("px-3 py-2 font-medium", cellVisibility(column, colIdx))}>
-                  {headerLabel(context, operation, column, columnLabels)}
-                </th>
-              ))}
-            </tr>
-          </thead>
+          <TableHeaderRow
+            context={context}
+            columns={columns}
+            stickyHeader={stickyHeader}
+            {...(operation ? { operation } : {})}
+            {...(columnLabels ? { columnLabels } : {})}
+          />
           <tbody className="divide-y divide-line">
             {rows.map((row, rowIdx) => (
-              <TableDataRow
-                key={String(rowIdx)}
-                context={context}
-                row={row}
-                columns={columns}
-                {...(operation ? { operation } : {})}
-                {...(idField ? { idField } : {})}
-                {...(onInspect ? { onInspect } : {})}
-              />
+              <TableDataRow key={String(rowIdx)} context={context} row={row} columns={columns} {...opt} />
             ))}
           </tbody>
         </table>

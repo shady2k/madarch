@@ -52,46 +52,55 @@ function useWorkspaceOperations(reloadTick: number) {
   return state;
 }
 
+const nextRouteState = (prev: RouteState, route: readonly string[], env: ComposeEnv, entry?: PageEntry): RouteState =>
+  prev.route.join("/") === route.join("/") && prev.entry === entry && entry !== undefined
+    ? prev
+    : { loading: false, route, ...(entry ? { entry } : {}), env };
+
 function useActiveRoute(
   slots: Slots,
-  opsState: ReturnType<typeof useWorkspaceOperations>,
+  ops: ReturnType<typeof useWorkspaceOperations>,
   currentRoute: readonly string[],
   pages: NonNullable<UiComponentContext["pages"]>,
   reload: () => void,
 ): RouteState {
   const [pageState, setPageState] = useState<RouteState>({ loading: true, route: currentRoute });
+  const routeKey = currentRoute.join("/");
   useEffect(() => {
-    if (opsState.error) {
-      setPageState({ loading: false, route: currentRoute, error: opsState.error });
+    if (ops.error) {
+      setPageState({ loading: false, route: currentRoute, error: ops.error });
       return;
     }
-    if (!opsState.loaded) return;
-    const controller = new AbortController();
+    if (!ops.loaded) return;
+    const ctrl = new AbortController();
     const extra = { route: currentRoute, pages, reload };
-    const env = slots.envFor(opsState.operations, invoke, controller.signal, extra);
-    setPageState({ loading: true, route: currentRoute, env });
-    void slots
-      .resolveRouteEntry(currentRoute, opsState.operations, invoke, controller.signal, extra)
-      .then((entry) => {
-        if (!controller.signal.aborted) {
-          setPageState({ loading: false, route: currentRoute, ...(entry ? { entry } : {}), env });
+    const env = slots.envFor(ops.operations, invoke, ctrl.signal, extra);
+    setPageState((p) => (p.route.join("/") === routeKey && p.entry ? p : { loading: true, route: currentRoute, env }));
+    void slots.resolveRouteEntry(currentRoute, ops.operations, invoke, ctrl.signal, extra).then(
+      (entry) => {
+        if (!ctrl.signal.aborted) setPageState((p) => nextRouteState(p, currentRoute, env, entry));
+      },
+      (err: unknown) => {
+        if (!ctrl.signal.aborted) {
+          setPageState({
+            loading: false,
+            route: currentRoute,
+            error: err instanceof Error ? err.message : t("loading-failed"),
+            env,
+          });
         }
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        const error = err instanceof Error ? err.message : t("loading-failed");
-        setPageState({ loading: false, route: currentRoute, error, env });
-      });
+      },
+    );
     return () => {
-      controller.abort();
+      ctrl.abort();
     };
-  }, [currentRoute, opsState.error, opsState.loaded, opsState.operations, pages, reload, slots]);
+  }, [currentRoute, ops.error, ops.loaded, ops.operations, pages, reload, routeKey, slots]);
   return pageState;
 }
 
 function renderPageContent(pageState: RouteState, currentRoute: readonly string[]): ReactElement {
   if (pageState.error) return <p role="alert">{pageState.error}</p>;
-  if (pageState.loading) return <p>{t("loading")}</p>;
+  if (pageState.loading && !pageState.entry) return <p>{t("loading")}</p>;
   if (pageState.entry && pageState.env) {
     return (
       <ActivePageView
@@ -117,7 +126,6 @@ function useHashRoute(): readonly string[] {
   }, []);
   return currentRoute;
 }
-
 function useWorkspaceLanguage(): string {
   const runtime = localization();
   const language = useSyncExternalStore(runtime?.subscribe ?? emptySubscribe, runtime?.language ?? defaultLanguage);
@@ -126,24 +134,19 @@ function useWorkspaceLanguage(): string {
   }, [language]);
   return language;
 }
-
 function useLocalizedOperations(reloadTick: number, language: string) {
-  const rawOperations = useWorkspaceOperations(reloadTick);
-  return useMemo(
-    () => ({
-      ...rawOperations,
-      operations: translateOperations(rawOperations.operations),
-    }),
-    [rawOperations, language],
-  );
+  const raw = useWorkspaceOperations(reloadTick);
+  return useMemo(() => ({ ...raw, operations: translateOperations(raw.operations) }), [raw, language]);
 }
 
 export function WorkspaceApp({
   slots,
   rootComponentId,
+  buildSha,
 }: {
   readonly slots: Slots;
   readonly rootComponentId: string;
+  readonly buildSha?: string;
 }): ReactElement {
   const language = useWorkspaceLanguage();
   const currentRoute = useHashRoute();
@@ -152,7 +155,8 @@ export function WorkspaceApp({
     setReloadTick((n) => n + 1);
   }, []);
   const opsState = useLocalizedOperations(reloadTick, language);
-  const pages = useMemo(() => translateNavPages(slots.navPages), [slots.navPages, language]);
+  const pagesVersion = useSyncExternalStore(slots.subscribePages, slots.pagesVersion, slots.pagesVersion);
+  const pages = useMemo(() => translateNavPages(slots.navPages), [slots, pagesVersion, language]);
   const pageState = useActiveRoute(slots, opsState, currentRoute, pages, reload);
   const activePage: UiShellProps["activePage"] = useMemo(() => {
     if (pageState.loading || !pageState.entry) return undefined;
@@ -163,7 +167,7 @@ export function WorkspaceApp({
   const Root = slots.component<UiShellProps>(rootComponentId);
   return (
     <UiRuntimeContext.Provider value={rootCtx}>
-      <Root route={currentRoute} {...(activePage ? { activePage } : {})}>
+      <Root route={currentRoute} {...(activePage ? { activePage } : {})} {...(buildSha ? { buildSha } : {})}>
         {renderPageContent(pageState, currentRoute)}
       </Root>
     </UiRuntimeContext.Provider>

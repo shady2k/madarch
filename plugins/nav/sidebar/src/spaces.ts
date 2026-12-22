@@ -1,26 +1,40 @@
 import { useEffect, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { groupRank, resolveNavGroup, type NavGroupKind } from "./areas.ts";
 
 export interface SpaceItem {
   readonly name: string;
   readonly label: string;
+  readonly space: string;
 }
 
 export interface SpaceGroup {
-  readonly space: string;
+  readonly key: string;
+  readonly kind: NavGroupKind;
+  readonly id: string;
+  readonly label: string;
   readonly items: readonly SpaceItem[];
 }
 
 export function groupBySpace(operations: UiComponentContext["operations"]): readonly SpaceGroup[] {
-  const map = new Map<string, SpaceItem[]>();
+  const map = new Map<string, { kind: NavGroupKind; id: string; label: string; items: SpaceItem[] }>();
   for (const operation of operations) {
     const metadata = operation.collection;
     if (!metadata) continue;
-    const list = map.get(metadata.space) ?? [];
-    list.push({ name: operation.name, label: metadata.label });
-    map.set(metadata.space, list);
+    const target = resolveNavGroup(operation.name, metadata.space);
+    const entry = map.get(target.key) ?? { kind: target.kind, id: target.id, label: target.label, items: [] };
+    entry.items.push({ name: operation.name, label: metadata.label, space: metadata.space });
+    map.set(target.key, entry);
   }
-  return [...map.entries()].map(([space, items]) => ({ space, items }));
+  return [...map.entries()]
+    .map(([key, entry]) => ({
+      key,
+      kind: entry.kind,
+      id: entry.id,
+      label: entry.label,
+      items: entry.items.sort((a, b) => a.label.localeCompare(b.label)),
+    }))
+    .sort((a, b) => groupRank(a) - groupRank(b));
 }
 
 type CountCache = WeakMap<UiComponentContext["invoke"], Promise<ReadonlyMap<string, number>>>;

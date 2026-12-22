@@ -1,4 +1,4 @@
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
 type OpDesc = UiComponentContext["operations"][number];
 import { AREA_LABELS, AREA_ORDER, ENTITY_META, FIELD_KINDS, FIELD_LABELS, RELATION_LABELS } from "./metadata.ts";
 import { t } from "./messages.ts";
@@ -140,4 +140,21 @@ export function groupAreas(entries: readonly CatalogEntry[]): readonly CatalogAr
     map.set(entry.areaId, existing);
   }
   return [...map.entries()].map(([id, value]) => ({ id, label: value.label, items: value.items }));
+}
+
+export function formatAreaCounts(items: readonly CatalogEntry[]): string {
+  const typesText = t("type-count", { count: items.length });
+  const hasCounts = items.some((item) => item.count !== undefined);
+  if (!hasCounts) return typesText;
+  const recordsTotal = items.reduce((sum, item) => sum + (item.count ?? 0), 0);
+  return t("area-summary", { types: typesText, records: t("record-count", { count: recordsTotal }) });
+}
+
+export function entryHref(entry: CatalogEntry): string {
+  return entry.prefix === "glossary-term" ? hashHref("glossary") : hashHref("collection", entry.listOp);
+}
+
+export function openEntryLabel(entry: CatalogEntry): string {
+  if (entry.count !== undefined) return t("open-count-records", { count: entry.count });
+  return entry.prefix === "glossary-term" ? t("open-glossary") : t("open-records");
 }

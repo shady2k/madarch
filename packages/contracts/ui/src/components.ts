@@ -135,6 +135,7 @@ export interface UiShellProps {
   readonly activePage?: { readonly pageId: string; readonly route: readonly string[]; readonly page: UiPageDefinition };
   readonly title?: string;
   readonly locale?: string;
+  readonly buildSha?: string;
   readonly labels?: UiShellLabels;
 }
 

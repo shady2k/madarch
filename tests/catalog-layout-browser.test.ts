@@ -20,8 +20,8 @@ function contrastRatio(a: string, b: string): number {
 async function measureActionLinkContrast(page: CdpPage, theme: "light" | "dark"): Promise<number> {
   const res = await page.evalJs<{ color: string; bg: string; href: string; cls: string }>(`(() => {
     document.documentElement.dataset.theme = ${JSON.stringify(theme)};
-    const link = document.querySelector("main#workspace .cat-preview a.ui-button[href]");
-    if (!link) throw new Error("catalog action link button not found");
+    const link = document.querySelector("[role='dialog'] .cat-preview a.ui-button[href]");
+    if (!link) throw new Error("catalog action link button not found in sheet");
     const s = getComputedStyle(link);
     return { color: s.color, bg: s.backgroundColor, href: link.getAttribute("href") || "", cls: link.className };
   })()`);
@@ -42,68 +42,86 @@ async function clickCenter(page: CdpPage, selectorJs: string): Promise<void> {
   await page.clickPoint(pt.x, pt.y);
 }
 
-async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
-  await page.setViewport(1284, 900);
-  await page.navigate(`${url}/#catalog`);
-  await page.waitFor(`Boolean(document.querySelector("main#workspace .cat-preview a.ui-button[href]"))`);
-  const layout = await page.evalJs<{ listLeft: number; detailLeft: number }>(`(() => {
-    const root = document.querySelector("main#workspace .cat-root");
-    return {
-      listLeft: Math.round(root.querySelector("button[aria-current='true']").getBoundingClientRect().left),
-      detailLeft: Math.round(root.querySelector(".cat-preview").getBoundingClientRect().left),
-    };
-  })()`);
-  assert.ok(layout.detailLeft > layout.listLeft, `expected side-by-side layout, got ${JSON.stringify(layout)}`);
-  assert.ok((await measureActionLinkContrast(page, "light")) >= 15, "light theme action link contrast < 15:1");
-  assert.ok((await measureActionLinkContrast(page, "dark")) >= 15, "dark theme action link contrast < 15:1");
+async function assertFocusReturned(page: CdpPage, label: string): Promise<void> {
+  await page.waitFor(
+    `document.activeElement === document.querySelector("[data-testid='catalog-row-requirement'] button")`,
+    3_000,
+  );
+  const focused = await page.evalJs<boolean>(
+    `document.activeElement === document.querySelector("[data-testid='catalog-row-requirement'] button")`,
+  );
+  assert.equal(focused, true, `expected focus to return to About type button after ${label}`);
 }
 
-async function assertOpenedMobilePreview(page: CdpPage): Promise<void> {
-  const opened = await page.evalJs<{ h1Left: number; previewLeft: number; h2Left: number; padLeft: string }>(`(() => {
-    const h1 = document.querySelector("main#workspace h1");
-    const preview = document.querySelector("main#workspace .cat-preview");
-    return {
-      h1Left: Math.round(h1.getBoundingClientRect().left),
-      previewLeft: Math.round(preview.getBoundingClientRect().left),
-      h2Left: Math.round(preview.querySelector("h2").getBoundingClientRect().left),
-      padLeft: getComputedStyle(preview).paddingLeft,
-    };
-  })()`);
-  assert.equal(opened.padLeft, "0px");
-  assert.ok(Math.abs(opened.previewLeft - opened.h1Left) <= 1, `preview left ${String(opened.previewLeft)} != h1`);
-  assert.ok(Math.abs(opened.h2Left - opened.previewLeft) <= 1, `h2 left ${String(opened.h2Left)} != preview`);
-  assert.ok(opened.previewLeft <= 30, `unexpected extra left offset: ${String(opened.previewLeft)}px`);
+async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
+  await page.setViewport(1440, 900);
+  await page.navigate(`${url}/#catalog`);
+  await page.waitFor(
+    `Boolean(document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button"))`,
+  );
+  assert.equal(await page.evalJs<boolean>(`Boolean(document.querySelector(".cat-preview"))`), false);
+  const headerH = await page.evalJs<number>(
+    `Math.round(document.querySelector("header.shell-toolbar").getBoundingClientRect().height)`,
+  );
+  assert.equal(headerH, 56);
+  const areaText = await page.evalJs<string>(
+    `document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button")?.textContent || ""`,
+  );
+  assert.match(areaText, /·/);
+  await clickCenter(page, `document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button")`);
+  await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-requirement']"))`);
+  await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button")`);
+  await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .cat-preview a.ui-button[href]"))`);
+  assert.ok((await measureActionLinkContrast(page, "light")) >= 15, "light theme action link contrast < 15:1");
+  assert.ok((await measureActionLinkContrast(page, "dark")) >= 15, "dark theme action link contrast < 15:1");
+  await clickCenter(page, `document.querySelector("[role='dialog'] button[aria-label]")`);
+  await page.waitFor(`!document.querySelector("[role='dialog']")`);
+  await assertFocusReturned(page, "desktop Close click");
+  await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button")`);
+  await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .cat-preview"))`);
+  await page.evalJs(
+    `document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true }))`,
+  );
+  await page.waitFor(`!document.querySelector("[role='dialog']")`);
+  await assertFocusReturned(page, "desktop Escape");
 }
 
 async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
   await page.navigate("about:blank");
   await page.setViewport(390, 844);
   await page.navigate(`${url}/#catalog`);
-  await page.waitFor(`Boolean(document.querySelector("main#workspace .cat-root button[aria-expanded]"))`);
-  const before = await page.evalJs<number>(
-    `Math.round(document.querySelector("main#workspace .cat-preview")?.getBoundingClientRect().width || 0)`,
-  );
-  assert.equal(before, 0, "mobile detail preview must start hidden");
-  await clickCenter(
-    page,
-    `[...document.querySelectorAll("main#workspace .cat-root button[aria-expanded='false']")].find((b) => b.className.includes("min-h-[52px]"))`,
-  );
-  await page.waitFor(`Boolean(document.querySelector("main#workspace .cat-root button[aria-current]"))`);
-  await clickCenter(page, `document.querySelector("main#workspace .cat-root button[aria-current]")`);
-  await page.waitFor(`(document.querySelector("main#workspace .cat-preview")?.getBoundingClientRect().width || 0) > 0`);
-  await assertOpenedMobilePreview(page);
-  await clickCenter(page, `document.querySelector("main#workspace .cat-preview button")`);
   await page.waitFor(
-    `(document.querySelector("main#workspace .cat-preview")?.getBoundingClientRect().width || 0) === 0`,
+    `Boolean(document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button"))`,
   );
-  const listVisible = await page.evalJs<boolean>(
-    `(document.querySelector("main#workspace .cat-root button[aria-expanded]")?.getBoundingClientRect().width || 0) > 0`,
+  await page.evalJs(`sessionStorage.clear();`);
+  await page.navigate("about:blank");
+  await page.navigate(`${url}/#catalog`);
+  await page.waitFor(
+    `Boolean(document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button"))`,
   );
-  assert.equal(listVisible, true, "catalog list must return after clicking back");
+  const overflow = await page.evalJs<boolean>(
+    `document.documentElement.scrollWidth > document.documentElement.clientWidth`,
+  );
+  assert.equal(overflow, false, "mobile #catalog must not overflow horizontally");
+  const ver = await page.evalJs<string>(
+    `document.querySelector("[data-testid='nav-brand-version-mobile']")?.textContent || ""`,
+  );
+  assert.equal(ver, "v2");
+  await clickCenter(page, `document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button")`);
+  await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-requirement']"))`);
+  await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button")`);
+  await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .cat-preview"))`);
+  const dialogW = await page.evalJs<number>(
+    `Math.round(document.querySelector("[role='dialog']").getBoundingClientRect().width)`,
+  );
+  assert.ok(dialogW >= 388, `mobile sheet must span viewport width, got ${String(dialogW)}`);
+  await clickCenter(page, `document.querySelector("[role='dialog'] button[aria-label]")`);
+  await page.waitFor(`!document.querySelector("[role='dialog']")`);
+  await assertFocusReturned(page, "mobile Close click");
 }
 
 void test(
-  "browser regression: #catalog action link computed contrast in light/dark and 390px list-detail navigation",
+  "browser regression: #catalog separate counts, About type sheet contrast in light/dark, and 390px layout",
   { timeout: 60_000 },
   async () => {
     const server = await startMemoryWebServer();
