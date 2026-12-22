@@ -27,6 +27,10 @@ export interface GlossaryPage {
   readonly total: number;
 }
 
+const GLOSSARY_LIST_OP = "glossary-term.list";
+export const glossaryDescriptor = (context: UiComponentContext) =>
+  context.operations.find(({ name }) => name === GLOSSARY_LIST_OP);
+
 const optText = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const strItems = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((i): i is string => typeof i === "string") : [];
@@ -59,7 +63,7 @@ const hasMore = (count: number, offset: number, total: number | undefined): bool
   count > 0 && total !== undefined && offset < total;
 
 async function readGlossaryPage(context: UiComponentContext, offset: number) {
-  const res = await context.invoke("glossary-term.list", { limit: 500, offset }, context.signal).catch(() => null);
+  const res = await context.invoke(GLOSSARY_LIST_OP, { limit: 500, offset }, context.signal).catch(() => null);
   const rec = record(res);
   const items: unknown = rec?.items ?? res;
   if (!Array.isArray(items)) return null;
@@ -71,7 +75,7 @@ async function readGlossaryPage(context: UiComponentContext, offset: number) {
 }
 
 export async function loadGlossary(context: UiComponentContext): Promise<GlossaryPage | null> {
-  if (!context.operations.some(({ name }) => name === "glossary-term.list")) return null;
+  if (!context.operations.some(({ name }) => name === GLOSSARY_LIST_OP)) return null;
   const terms: GlossaryTerm[] = [];
   let offset = 0;
   let total: number | undefined;

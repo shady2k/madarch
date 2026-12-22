@@ -4570,8 +4570,7 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   gap: 1rem;
 }
 
-.home-project-map h1,
-main#workspace[data-page="object"][data-route="collection/milestone.list"] h1 {
+.home-project-map h1 {
   font-size: var(--fs-home-title);
 }
 
@@ -4589,8 +4588,7 @@ main#workspace[data-page="object"][data-route="collection/milestone.list"] h1 {
 }
 
 @media (max-width: 700px) {
-  .home-project-map h1,
-  main#workspace[data-page="object"][data-route="collection/milestone.list"] h1 {
+  .home-project-map h1 {
     font-size: var(--fs-home-title-mobile);
   }
 
