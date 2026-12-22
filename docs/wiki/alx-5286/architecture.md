@@ -8,12 +8,12 @@
 
 ## 1. Микроядро и SDK плагинов
 
-- **`packages/kernel`** — минимальное ядро композиции и времени жизни. Модули: `composition.ts`, `activation.ts`, `supervisor.ts`, `lifecycle.ts`, `effects.ts`, `capabilities.ts`, `observability.ts`, `tracing.ts`, `bootstrap.ts`, `health.ts`. Ядро отвечает за порядок активации/остановки плагинов, выдачу сервисов по capability grants, структурированные логи и трассировку (`AsyncLocalStorage`, `SpanContext`). В ядре нет `ajv`/TypeBox и предметных сервисов; точка перехвата вызовов для модели доверия описана в ADR-0009.
-- **`packages/plugin-api`** — публичный SDK для авторов плагинов (`packages/plugin-api/src/index.ts`): `Plugin`, `PluginManifest`, `PluginContext`, `ServiceToken<T>`, `Disposable`, `Migration`, `Logger`, `ExtensionPoint`, `Capability`. Плагин отдаёт `manifest` и `setup(ctx)`; через `ctx.get(token)` получает зависимости, через `ctx.provide(token, value)` публикует сервис, через `ctx.effect(...)` регистрирует очистку. Тип `Plugin` не зависит от конкретных контрактов — только от SDK.
+- **`packages/kernel`** — минимальное ядро композиции и времени жизни. Модули: `composition.ts`, `activation.ts`, `supervisor.ts`, `lifecycle.ts`, `effects.ts`, `capabilities.ts`, `observability.ts`, `tracing.ts`, `bootstrap.ts`, `health.ts`. Ядро отвечает за порядок активации/остановки плагинов, выдачу сервисов по capability grants, структурированные логи и трассировку (`AsyncLocalStorage`, `SpanContext`). В ядре нет `ajv`/TypeBox и предметных сервисов; потолок — 999 LOC в 10 файлах (включая `effects.ts`), не более 180 строк на файл. Точка перехвата вызовов для модели доверия описана в ADR-0009.
+- **`packages/plugin-api`** — публичный SDK для авторов плагинов (`packages/plugin-api/src/index.ts`): `Plugin`, `PluginManifest`, `PluginContext`, `ServiceToken<T>`, `Disposable`, `Migration`, `Logger`, `ExtensionPoint`. Плагин отдаёт `manifest` и `setup(ctx)`; через `ctx.get(token)` получает зависимости, через `ctx.provide(token, value)` публикует сервис, через `ctx.effect(...)` регистрирует очистку. Тип `Plugin` не зависит от конкретных контрактов — только от SDK.
 
 ## 2. Публичные контракты (`packages/contracts/*`)
 
-Контракт — это TypeScript-интерфейсы и DI-токены сервисов (`ServiceToken`), без реализации и без импорта плагинов. Текущий срез содержит 17 пакетов:
+Контракт — это TypeScript-интерфейсы и DI-токены сервисов (`ServiceToken`), без реализации и без импорта плагинов. Текущий срез содержит 16 пакетов:
 
 | Пакет | Токены и смысл |
 | --- | --- |
@@ -49,7 +49,7 @@
 - **`plugins/storage/ai`** — единственный владелец таблиц `ai_workspace_policies` и `ai_budget_reservations` (миграция `ai_storage_v1`), публикует `ai.store`.
 - **`plugins/storage/automation`** — единственный владелец таблиц `automation_rules`, `automation_runs`, `automation_progress` (миграция `automation_storage_v1`), публикует `automation.storage`.
 - **`plugins/storage/operation-receipts`** — конвертирует квитанцию операции в событие `operation.receipt` и добавляет через `eventLog` в `madarch_events`.
-- **`plugins/queue/pg-boss`** — очередь на PostgreSQL (pg-boss) поверх того же экземпляра БД; реализует `queue` и предоставляет `events`.
+- **`plugins/queue/pg-boss`** — очередь на PostgreSQL (pg-boss) поверх того же экземпляра БД; реализует только `queue` (отдельного пула и брокера нет).
 - **`plugins/storage/auth`** *(план `ALX-5284`/`ALX-5285`)* — будущий единственный владелец таблиц `auth_*`, миграций `auth.storage.001`/`auth.storage.002` и параметризованного SQL в `plugins/storage/auth/src/statements.ts`. Требует `storage`, публикует `authStore`; остальные модули не читают `auth_*` напрямую.
 
 Каждый домен хранит своё оперативное состояние в собственных таблицах и владеет его SQL. Прямая межплановая запись в чужие таблицы запрещена.
@@ -66,11 +66,12 @@
 ### Платформа: `plugins/platform/*`
 
 - **`plugins/platform/operations`** — реестр операций и диспетчер `Operations`: регистрирует `OperationProvider` владельцев, проверяет permission/область, вызывает обработчики, возвращает квитанции.
-- **`plugins/platform/events`** — платформенные события поверх `queue`/`events`.
+- **`plugins/platform/events`** — публикует сервис `events` (`platformEvents`) поверх `queue`: подписки, `emit` и `stage` доставок.
 - **`plugins/platform/automation`** — исполнение правил автоматизации; требует `automationStore`, `queue` и (для запуска операций) `scopedOperations`, пишет прогресс и квитанции.
 - **`plugins/platform/fill`** — планирование и выполнение заполнения (`fill.*`); объединяет детерминированных производителей и агента, передаёт агенту только разрешённые `graph.read/search` инструменты.
-- **`plugins/platform/ai`** — платформенный слой ИИ: открывает сессии провайдеров, ведёт бюджеты/резервы, контролирует отмену и права запуска через `@madarch/contract-ai`.
-- **`plugins/platform/translation`** — перевод полей графа и UI-каталогов с глоссарием и проверкой плейсхолдеров; использует `contract-ai` и граф.
+- **`plugins/platform/ai`** — платформенный слой ИИ: открывает сессии провайдеров, ведёт бюджеты/резервы, контролирует отмену и права запуска через `@madarch/contract-ai`; провайдер `ai.provider("acp")` поставляет плагин `plugins/ai/acp` через тот же контракт.
+- **`plugins/ai/acp`** — драйвер `AiProvider` `ai.provider("acp")` (`@madarch/plugin-ai-acp`, `madarch.id: "ai.acp"`): профили ACP из `MADARCH_AI_PROFILES`, запуск процесса, сессия и MCP-мост. Подключается в `apps/madarch/src/ai.ts` при заданных профилях и потребляется через `@madarch/contract-ai`.
+- **`plugins/platform/translation`** — перевод полей графа и UI-каталогов с глоссарием и проверкой плейсхолдеров; использует `@madarch/contract-ai`.
 - **`plugins/platform/marketplace`, `workspace`, `network`, `i18n`, `telemetry`, `source-excerpt`** — каталог плагинов, реестр пространств, сетевой шлюз, локализация, телеметрия, выдержки исходников.
 - **`plugins/platform/contract-validator`** *(план `ALX-5303`)* — системный плагин строгой валидации контрактов в режимах `strict`/`boundary`; политика доверия и fail-closed закреплены в ADR-0009.
 
@@ -83,7 +84,7 @@
 
 ### Сущности, представления и UI Kit: `plugins/entity/*`, `plugins/view/*`, `plugins/ui/*`
 
-- **`plugins/entity/*`** — 48 типов сущностей графа (ADR, diagram, component, task, document, requirement, rule, use-case, milestone, glossary-term, символы кода и др.) как отдельные плагины. Каждый тип регистрирует свой `OperationProvider` с операциями `*.create/upsert/update/get/list/search/relation.*` и объявляет правила связей. Сущности — это факты графа, а не таблицы СУБД.
+- **`plugins/entity/*`** — 49 типов сущностей графа (ADR, diagram, component, task, document, requirement, rule, use-case, milestone, glossary-term, символы кода и др.) как отдельные плагины. Каждый тип регистрирует свой `OperationProvider` с операциями `*.create/upsert/update/get/list/search/relation.*` и объявляет правила связей. Сущности — это факты графа, а не таблицы СУБД.
 - **`plugins/view/*`** — страницы и UI-модули поверх UI Kit: `catalog`, `collection`, `object-page`, `home`, `glossary`, `relations`, `settings`, `logs`, `tracker`, `automations`, `onboarding`, `sources`. Плагин `view/settings` в `ALX-5284` получит управление токенами и заявками через публичные компоненты.
 - **`plugins/ui/*`** — базовые компоненты UI Kit (кнопки, поля, таблицы, карточки, хлебные крошки, evidence-panel, provenance-badge, diagram-frame и др.); прикладные экраны не дублируют их.
 - **`plugins/renderer/*`** — рендереры диаграмм `mermaid`, `likec4`, `archify`; **`plugins/nav/sidebar`** — навигация; **`plugins/preset/*`** — декларативные пресеты `product-management` и `dev-workspace`.
@@ -105,5 +106,6 @@
 - Контракты: [`contracts/storage`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/packages/contracts/storage/src/index.ts), [`contracts/graph`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/packages/contracts/graph/src/index.ts), [`contracts/operations`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/packages/contracts/operations/src/index.ts), [`contracts/ai`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/packages/contracts/ai/src/index.ts), [`contracts/ui`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/packages/contracts/ui/src/index.ts).
 - Хранилище и граф: [`storage/postgres/src/index.ts`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/plugins/storage/postgres/src/index.ts), [`storage/graph/src/statements.ts`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/plugins/storage/graph/src/statements.ts), [`storage/ai/src/statements.ts`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/plugins/storage/ai/src/statements.ts), [`storage/automation/src/statements.ts`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/plugins/storage/automation/src/statements.ts), [`data/graph-operations/src/index.ts`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/plugins/data/graph-operations/src/index.ts).
 - Композиция и настройки: [`apps/madarch/src/host.ts`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/apps/madarch/src/host.ts), [`graph-wiring.ts`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/apps/madarch/src/graph-wiring.ts), [`start-flow.ts`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/apps/madarch/src/start-flow.ts).
+- AI: [`plugins/ai/acp/src/index.ts`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/plugins/ai/acp/src/index.ts), [`apps/madarch/src/ai.ts`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/apps/madarch/src/ai.ts).
 - Интерфейсы: [`plugins/interface/cli/src/index.ts`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/plugins/interface/cli/src/index.ts), [`plugins/interface/mcp/src/index.ts`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/plugins/interface/mcp/src/index.ts), [`plugins/platform/operations/src/index.ts`](https://github.com/shady2k/madarch/blob/6e42c17a49cfcd5672a07f84efe921750e16e406/plugins/platform/operations/src/index.ts).
-- Связанные решения и задачи: ADR-0008 (авторизация CLI и MCP), ADR-0009 (доверие и валидация контрактов), `ALX-5284`, `ALX-5285`, `ALX-5303`, эпик `ALX-4682`, веха Dogfooding `milestone-5fccc9bbd18e083dcadce0f17cd90263230c275b621464064f7e4cf121fea604`.
+- Связанные решения и задачи: ADR-0008 (авторизация CLI и MCP), ADR-0009 (доверие и валидация контрактов), `ALX-5284`, `ALX-5285`, `ALX-5303`, эпик `ALX-4682`. Документ и задачи `ALX-5284`, `ALX-5285`, `ALX-5303` привязаны к вехе Dogfooding `milestone-5fccc9bbd18e083dcadce0f17cd90263230c275b621464064f7e4cf121fea604`; эпик `ALX-4682` в неё не входит.

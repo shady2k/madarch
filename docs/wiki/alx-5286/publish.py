@@ -73,7 +73,7 @@ NEW_COMPONENTS = [
         title="packages/plugin-api — SDK плагинов (Plugin, PluginContext, ServiceToken)",
         componentKind="contract",
         status="active",
-        description="Публичный SDK авторов плагинов: Plugin, PluginManifest, PluginContext, ServiceToken<T>, Disposable, Migration, ExtensionPoint, Capability. Не зависит от предметных контрактов.",
+        description="Публичный SDK авторов плагинов: Plugin, PluginManifest, PluginContext, ServiceToken<T>, Disposable, Migration, ExtensionPoint. Не зависит от предметных контрактов.",
         contracts=["@madarch/plugin-api"],
     ),
     dict(
@@ -170,14 +170,14 @@ NEW_COMPONENTS = [
         componentKind="plugin",
         status="active",
         description="Преобразует квитанцию операции в событие operation.receipt и добавляет через eventLog в madarch_events; собственных таблиц не имеет.",
-        contracts=["@madarch/contract-operation-receipt", "@madarch/contract-event-log", "@madarch/contract-storage"],
+        contracts=[],
     ),
     dict(
         name="plugins/queue/pg-boss",
         title="plugins/queue/pg-boss — Очередь и задания на PostgreSQL",
         componentKind="plugin",
         status="active",
-        description="Очередь и задания pg-boss на общем PostgreSQL-пуле: реализует @madarch/contract-queue и platformEvents; отдельного пула и брокера нет.",
+        description="Очередь и задания pg-boss на общем PostgreSQL-пуле: реализует @madarch/contract-queue; отдельного пула и брокера нет.",
         contracts=["@madarch/contract-queue", "@madarch/contract-storage"],
     ),
     dict(
@@ -186,7 +186,7 @@ NEW_COMPONENTS = [
         componentKind="plugin",
         status="active",
         description="Прогрессивные операции graph.read/counts/apply/schema/search/show/text и регистрация событий-операций; поиск/просмотр/текст — через @madarch/graph-query. В ALX-5284 права фильтруют данные до snapshotOf, поиска, подсчёта и пагинации.",
-        contracts=["@madarch/contract-graph", "@madarch/contract-operations", "@madarch/contract-storage"],
+        contracts=[],
     ),
     dict(
         name="plugins/auth/local",
@@ -201,7 +201,7 @@ NEW_COMPONENTS = [
         title="plugins/platform/events — Платформенные события",
         componentKind="plugin",
         status="active",
-        description="Платформенные события и доставка через queue/events.",
+        description="Публикует сервис events (platformEvents) поверх queue: подписки, emit и stage доставок.",
         contracts=["@madarch/contract-event-log", "@madarch/contract-queue"],
     ),
     dict(
@@ -225,16 +225,16 @@ NEW_COMPONENTS = [
         title="plugins/platform/ai — Платформенный слой AI",
         componentKind="plugin",
         status="active",
-        description="Платформенный слой AI: открытие сессий провайдеров, бюджеты и резервы, отмена и права запуска через @madarch/contract-ai и ai.store. Заменил удалённый plugins/ai/acp.",
-        contracts=["@madarch/contract-ai", "@madarch/contract-storage"],
+        description="Платформенный слой AI: открытие сессий провайдеров, бюджеты и резервы, отмена и права запуска через @madarch/contract-ai и ai.store. Драйвер провайдера ai.provider(\"acp\") поставляет plugins/ai/acp через тот же контракт.",
+        contracts=[],
     ),
     dict(
         name="plugins/platform/translation",
         title="plugins/platform/translation — Перевод графа и UI",
         componentKind="plugin",
         status="active",
-        description="Перевод полей графа и каталогов UI с глоссарием и проверкой плейсхолдеров; использует contract-ai и граф.",
-        contracts=["@madarch/contract-ai", "@madarch/contract-graph"],
+        description="Перевод полей графа и каталогов UI с глоссарием и проверкой плейсхолдеров; использует @madarch/contract-ai.",
+        contracts=["@madarch/contract-ai"],
     ),
     dict(
         name="plugins/platform/contract-validator",
@@ -278,7 +278,7 @@ NEW_COMPONENTS = [
     ),
     dict(
         name="plugins/entity/*",
-        title="plugins/entity/* — 48 типов сущностей графа как плагины",
+        title="plugins/entity/* — 49 типов сущностей графа как плагины",
         componentKind="plugin",
         status="active",
         description="Каждый тип сущности графа (adr, diagram, component, task, document, requirement, rule, use-case, milestone, glossary-term, symbol и др.) — отдельный плагин с OperationProvider, правилами связей и операциями create/upsert/get/list/search/relation.*.",
@@ -336,7 +336,7 @@ NEW_COMPONENTS = [
         title="packages/entity-runtime — Рантайм сущностей графа",
         componentKind="plugin",
         status="active",
-        description="defineEntity, entityId/keyId/keyRelation, edgeId, safeApply, createRelationOps, parseWrite; на нём построены 48 плагинов plugins/entity/*.",
+        description="defineEntity, entityId/keyId/keyRelation, edgeId, safeApply, createRelationOps, parseWrite; на нём построены 49 плагинов plugins/entity/*.",
         contracts=["@madarch/contract-graph", "@madarch/contract-operations"],
     ),
 ]
@@ -344,7 +344,7 @@ NEW_COMPONENTS = [
 EXISTING_UPDATES = {
     "packages/kernel": dict(
         status="active",
-        description="Микроядро композиции (срез 6e42c17a4): bootstrap, composition, activation, capabilities, lifecycle, supervisor, health, observability, tracing. Без ajv/TypeBox и new Function; потолок 920 LOC в 9 файлах.",
+        description="Микроядро композиции (срез 6e42c17a4): bootstrap, composition, activation, capabilities, lifecycle, supervisor, health, observability, tracing, effects. Без ajv/TypeBox и new Function; потолок 999 LOC в 10 файлах.",
     ),
     "plugins/interface/web": dict(
         status="active",
@@ -375,8 +375,8 @@ EXISTING_UPDATES = {
         description="События и логи заполнения (view.events) через UI Kit; срез 6e42c17a4.",
     ),
     "plugins/ai/acp": dict(
-        status="deprecated",
-        description="Плагин plugins/ai/acp отсутствует на срезе 6e42c17a4; заменён plugins/platform/ai и AI-провайдерами. Запись сохранена как deprecated.",
+        status="active",
+        description="Драйвер AiProvider плагина plugins/ai/acp (@madarch/plugin-ai-acp, madarch.id ai.acp): профили ACP из MADARCH_AI_PROFILES, запуск процесса, сессия и MCP-мост; публикует ai.provider(\"acp\"). Активен на срезе 6e42c17a4, подключается в apps/madarch/src/ai.ts при заданных профилях.",
     ),
 }
 
@@ -536,7 +536,7 @@ def main():
             body=markdown("adr-0009.md"),
             tags=["kernel-v2", "trust", "contracts", "validation", "security", "ADR-0009"],
             status="accepted",
-            context="Микроядро packages/kernel не должно тянуть ajv/TypeBox или new Function (потолок 920 LOC в 9 файлах, до 180 строк на файл), но сегодня OperationSpec принимает произвольную parse, включая parse: x => x и пустые схемы {}/any, поэтому лишнее поле { unexpected: 42 } проходит до обработчика. Внутренние вызовы подписанных системных плагинов нельзя нагружать глубокой валидацией на каждом горячем пути, но оставлять контрактный барьер только на внешней границе недостаточно.",
+            context="Микроядро packages/kernel не должно тянуть ajv/TypeBox или new Function (потолок 999 LOC в 10 файлах, включая effects.ts, до 180 строк на файл), но сегодня OperationSpec принимает произвольную parse, включая parse: x => x и пустые схемы {}/any, поэтому лишнее поле { unexpected: 42 } проходит до обработчика. Внутренние вызовы подписанных системных плагинов нельзя нагружать глубокой валидацией на каждом горячем пути, но оставлять контрактный барьер только на внешней границе недостаточно.",
             decision="В packages/kernel — тонкий interceptor вокруг вызовов сервисов рядом с tracing.ts и политика доверия плагинов signed/untrusted рядом с capabilities.ts; при provide — лёгкая проверка полноты обязательных методов контракта; без ajv/TypeBox и new Function. packages/operation-spec и packages/contracts/operations перестают принимать parse: x => x, {} и any; схема операции должна быть строгой декларативной (движок выбирается для системного плагина, например предкомпилированный ajv или TypeBox, по ревью Архитектора), запрещает лишние поля и отказ при функциях, транзакциях и живых ссылках (включая stage(tx)); пользовательский validate может только дополнить проверку и отклонить данные, но не отменить валидатор. plugins/platform/contract-validator работает в strict (dev/CI — все вызовы, включая внутренние подписанные) и boundary (прод — внешние операции и неподписанные плагины на границе процесса). Fail-closed: неподписанный плагин без валидатора/изолятора не стартует (SANDBOX_UNAVAILABLE); для подписанных системных плагинов допустимо отсутствие валидатора в продакшене. In-process валидатор не изолирует враждебный код; полная изоляция (Bubblewrap + JSON IPC с лимитами и сквозным пробросом инициатора/прав через посредников, очереди и автоматизацию) — отдельный следующий этап. Ревью Архитектора до реализации обязательно.",
             consequences="Контрактный барьер появляется до слияния PR: заглушки parse: x => x, {} и any отклоняются при регистрации, негативный тест с validate: () => true не пропускает лишнее поле. В продакшене горячие пути подписанных системных плагинов не платят за глубокую валидацию, а внешние операции и неподписанные плагины защищены. Неподписанные плагины без валидатора/изолятора не стартуют (fail-closed). Требуется ревью Архитектора (затрагиваются packages/kernel и packages/plugin-api). На срезе 6e42c17a4 plugins/platform/contract-validator и политика доверия ещё отсутствуют; это утверждённая цель ALX-5303. Песочница/IPC остаётся отдельным объёмом.",
             date="2026-12-22",
@@ -708,6 +708,7 @@ def main():
         "plugins/platform/automation",
         "plugins/platform/fill",
         "plugins/platform/ai",
+        "plugins/ai/acp",
         "plugins/platform/translation",
         "plugins/platform/contract-validator",
         "plugins/interface/web",
@@ -792,7 +793,7 @@ def main():
 
     # key component dependencies (declared in code/contracts)
     dep_edges = [
-        ("packages/plugin-api", "packages/kernel"),
+        ("packages/kernel", "packages/plugin-api"),
         ("packages/operation-scope", "packages/contracts/operations"),
         ("packages/operation-spec", "packages/contracts/operations"),
         ("packages/graph-query", "packages/contracts/graph"),
@@ -808,14 +809,14 @@ def main():
         ("plugins/storage/auth", "packages/contracts/auth"),
         ("plugins/queue/pg-boss", "packages/contracts/storage"),
         ("plugins/data/graph", "packages/contracts/graph"),
-        ("plugins/data/graph", "packages/contracts/storage"),
         ("plugins/data/graph-operations", "packages/contracts/graph"),
         ("plugins/data/graph-operations", "packages/contracts/operations"),
         ("plugins/auth/local", "packages/contracts/auth"),
         ("plugins/auth/local", "packages/contracts/operations"),
         ("plugins/platform/operations", "packages/contracts/operations"),
         ("plugins/platform/ai", "packages/contracts/ai"),
-        ("plugins/platform/ai", "packages/contracts/storage"),
+        ("plugins/ai/acp", "packages/contracts/ai"),
+        ("plugins/platform/translation", "packages/contracts/ai"),
         ("plugins/platform/fill", "packages/contracts/operations"),
         ("plugins/platform/fill", "packages/contracts/ai"),
         ("plugins/platform/automation", "packages/contracts/operations"),
@@ -830,8 +831,42 @@ def main():
         ("plugins/view/settings", "packages/contracts/operations"),
         ("plugins/entity/*", "packages/contracts/graph"),
         ("plugins/entity/*", "packages/contracts/operations"),
+        ("plugins/preset/*", "packages/contracts/graph"),
+        ("plugins/preset/*", "packages/contracts/operations"),
         ("plugins/ui/*", "packages/contracts/ui"),
     ]
+    def unlink_component_edge(from_id: str, to_id: str, relation_type: str = "depends_on"):
+        got = invoke("component.get", {"id": from_id}).get("value") or {}
+        active = any(
+            e.get("relationType") == relation_type
+            and e.get("fromId") == from_id
+            and e.get("toId") == to_id
+            and e.get("active")
+            for e in got.get("outgoing", [])
+        )
+        if not active:
+            return False
+        invoke(
+            "component.relation.unlink",
+            {
+                "requestId": req_id(f"unlink:component:{relation_type}:{from_id}:{to_id}"),
+                "relationType": relation_type,
+                "fromId": from_id,
+                "toId": to_id,
+            },
+        )
+        return True
+
+    # Remove stale/incorrect dependency edges left by earlier publications.
+    stale_dep_edges = [
+        ("plugins/data/graph", "packages/contracts/storage"),
+        ("plugins/platform/ai", "packages/contracts/storage"),
+        ("packages/plugin-api", "packages/kernel"),
+    ]
+    for frm_name, to_name in stale_dep_edges:
+        removed = unlink_component_edge(all_components[frm_name], all_components[to_name])
+        print(f"unlink {frm_name} -> {to_name}: {'removed' if removed else 'already absent'}")
+
     for frm_name, to_name in dep_edges:
         link("component", "depends_on", all_components[frm_name], all_components[to_name])
 

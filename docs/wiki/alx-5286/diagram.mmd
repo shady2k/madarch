@@ -39,6 +39,7 @@ flowchart TD
     P_AUTO["plugins/platform/automation"]
     P_FILL["plugins/platform/fill: fill.plan / fill.run"]
     P_AI["plugins/platform/ai: сессии, бюджеты, резервы"]
+    P_ACP["plugins/ai/acp: драйвер AiProvider ai.provider('acp')"]
     P_TRANS["plugins/platform/translation"]
     P_VALIDATOR["plugins/platform/contract-validator: strict / boundary — план ALX-5303"]
   end
@@ -49,7 +50,7 @@ flowchart TD
     I_HOOK["plugins/interface/webhooks"]
   end
   subgraph Entities["Сущности и представления"]
-    ENTITIES["plugins/entity/*: 48 типов сущностей графа как плагины"]
+    ENTITIES["plugins/entity/*: 49 типов сущностей графа как плагины"]
     VIEWS["plugins/view/*: catalog, collection, object-page, home, glossary, relations, settings, logs"]
     UIKIT["plugins/ui/*: базовые компоненты UI Kit"]
     RENDER["plugins/renderer/*: mermaid, likec4, archify"]
@@ -65,7 +66,6 @@ flowchart TD
   APP --> CFG_FILES
   APP --> CFG_ENV
   WIRE --> APP
-  SDK --> KERNEL
   KERNEL --> SDK
   ST_PG -. реализует .-> C_ST
   ST_GRAPH --> C_ST
@@ -79,24 +79,20 @@ flowchart TD
   ST_AUTH -.-> C_ST
   ST_AUTH -.-> C_AUTH
   DATA_GRAPH --> C_GR
-  DATA_GRAPH --> C_OP
   DATA_OPS --> C_GR
   DATA_OPS --> C_OP
-  DATA_OPS --> C_OTHER
   AUTH_LOCAL -.-> C_AUTH
   P_OPS --> C_OP
   P_OPS --> C_OTHER
   P_EVENTS --> C_OTHER
   P_AUTO --> C_OTHER
   P_AUTO --> C_OP
-  P_AUTO --> ST_AUTO
   P_FILL --> C_OTHER
   P_FILL --> C_OP
   P_FILL --> C_AI
   P_AI --> C_AI
-  P_AI --> ST_AI
+  P_ACP --> C_AI
   P_TRANS --> C_AI
-  P_TRANS --> C_GR
   P_VALIDATOR -.-> C_OP
   P_VALIDATOR -.-> KERNEL
   I_WEB --> C_OP
@@ -112,4 +108,5 @@ flowchart TD
   VIEWS --> C_UI
   UIKIT --> C_UI
   RENDER --> C_OTHER
-  PRESETS --> ENTITIES
+  PRESETS --> C_GR
+  PRESETS --> C_OP
