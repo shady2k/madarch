@@ -99,6 +99,7 @@ function buildContext(
     renderBlock: env.renderBlock,
     renderComponent,
     component: env.component,
+    hasReactComponent: (id) => env.components.get(id)?.framework === "react",
     ...envExtras(env),
     ...(resolved.data !== undefined ? { data: resolved.data } : {}),
     ...(node.props !== undefined ? { props: node.props } : {}),
