@@ -45,8 +45,11 @@ void test("pre-delete receipts replay without reading or rewriting the graph", a
 });
 
 for (const [template, expected] of [
-  ["product-management", ["statement.delete", "use-case.delete"]],
-  ["dev-workspace", []],
+  [
+    "product-management",
+    ["adr.delete", "diagram.delete", "document.delete", "rule.delete", "statement.delete", "use-case.delete"],
+  ],
+  ["dev-workspace", ["adr.delete", "diagram.delete"]],
 ] as const) {
   void test(`delete registration in ${template}`, async () => {
     const { plugins, providers, grants } = buildEntityWiring(() => scope, template);
@@ -76,10 +79,7 @@ for (const [template, expected] of [
         )
       ).flat();
       assert.ok(names.includes("task.update"));
-      assert.deepEqual(
-        names.filter((name) => name.endsWith(".delete")),
-        expected,
-      );
+      assert.deepEqual(names.filter((name) => name.endsWith(".delete")).sort(), expected);
     } finally {
       await kernel.stop();
     }

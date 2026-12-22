@@ -57,7 +57,7 @@ function runScoped<T>(sc: Scope, sig: AbortSignal, fn: () => Promise<T>): Promis
   sig.throwIfAborted();
   return fn().then((out) => (sig.throwIfAborted(), out));
 }
-function createBackend(st: GraphStorage): Graph {
+function createBackend(st: GraphStorage, allows: Parameters<typeof write>[1]): Graph {
   const cs = new Map<string, CursorEntry>();
   return {
     async read(sc, q, sig) {
@@ -70,14 +70,14 @@ function createBackend(st: GraphStorage): Graph {
     },
     countNodes: (sc, types, at, sig) => runScoped(sc, sig, () => Promise.resolve(st.countNodes?.(sc, types, at, sig))),
     listEvents: (sc, q, sig) => runScoped(sc, sig, async () => (await st.listEvents?.(sc, q, sig)) ?? { items: [] }),
-    apply: write(st),
+    apply: write(st, allows),
   };
 }
-export const createGraph = (): Plugin => ({
+export const createGraph = (allows?: Parameters<typeof write>[1]): Plugin => ({
   manifest: { id: "system.graph", requires: [graphStorage.name], provides: [graph.name] },
   setup(ctx) {
     const store = ctx.get(graphStorage);
-    if (store) ctx.provide(graph, createBackend(store));
+    if (store) ctx.provide(graph, createBackend(store, allows));
     else throw new Error("Graph storage service unavailable");
   },
 });

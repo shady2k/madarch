@@ -3,8 +3,9 @@ import type { ApplyOutcome, Graph, Query, Scope } from "@madarch/contract-graph"
 import type { OperationContext } from "@madarch/contract-operations";
 export { safeApply } from "@madarch/entity-runtime";
 export const RELATION_RULES = Object.freeze({
-  out: Object.freeze(["decides", "blocks", "depends_on"] as const),
-  in: Object.freeze(["implements", "blocks", "describes", "depends_on"] as const),
+  out: Object.freeze(["decides", "blocks", "depends_on", "partOf", "supersedes"] as const),
+  in: Object.freeze(["implements", "blocks", "describes", "depends_on", "supersedes"] as const),
+  endpoints: Object.freeze({ partOf: [["adr"], ["milestone"]], supersedes: [["adr"], ["adr"]] } as const),
 });
 export const RELATION_TYPES = Object.freeze([...new Set([...RELATION_RULES.out, ...RELATION_RULES.in])]);
 type RelationType = (typeof RELATION_RULES.out)[number] | (typeof RELATION_RULES.in)[number];

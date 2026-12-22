@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactElement } from "react";
 import type { UiBadgeProps, UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
 import {
   readPresentation,
-  relationLabel,
+  edgeLabel,
   relationSources,
   t,
   type RelationDirection,
@@ -22,6 +22,7 @@ export interface EdgeRecord {
 
 interface EdgeListsProps {
   readonly context: UiComponentContext;
+  readonly owner?: string;
   readonly outgoingEdges?: readonly EdgeRecord[];
   readonly incomingEdges?: readonly EdgeRecord[];
   readonly hideEmpty?: boolean;
@@ -96,6 +97,7 @@ function TargetDisplay({
 
 interface CardProps {
   readonly context: UiComponentContext;
+  readonly owner?: string;
   readonly title: string;
   readonly edges: readonly EdgeRecord[];
   readonly links: RelatedLinkMap;
@@ -106,7 +108,7 @@ interface CardProps {
   readonly unlinkLabel: string;
   readonly direction: RelationDirection;
   readonly sources: RelationSourceMap;
-  readonly preset?: RelationPresentation;
+  readonly preset?: RelationPresentation | undefined;
 }
 
 function EdgeListCard(p: CardProps): ReactElement | null {
@@ -122,13 +124,7 @@ function EdgeListCard(p: CardProps): ReactElement | null {
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-small">
             {p.edges.map((edge) => (
               <li key={edge.id} className="flex flex-wrap items-center gap-2">
-                <Badge>
-                  {relationLabel(edge.relationType, {
-                    direction: p.direction,
-                    sources: p.sources,
-                    ...(p.preset ? { preset: p.preset } : {}),
-                  })}
-                </Badge>
+                <Badge>{edgeLabel(edge.relationType, p, p.links.get(edge.targetId)?.owner)}</Badge>
                 <TargetDisplay link={p.links.get(edge.targetId)} targetId={edge.targetId} loading={p.loading} />
                 {edge.note ? <span className="text-muted">{`— ${edge.note}`}</span> : null}
                 {p.canUnlink && p.onUnlink ? (
@@ -148,13 +144,13 @@ function EdgeListCard(p: CardProps): ReactElement | null {
 }
 
 function sharedCardProps(p: EdgeListsProps, links: RelatedLinkMap, loading: boolean, sources: RelationSourceMap) {
-  const preset = readPresentation(p.presentation ?? p.context.props?.presentation);
   return {
     context: p.context,
     links,
     loading,
     sources,
-    ...(preset ? { preset } : {}),
+    ...(p.owner && { owner: p.owner }),
+    preset: readPresentation(p.presentation ?? p.context.props?.presentation),
     hideEmpty: Boolean(p.hideEmpty),
     canUnlink: Boolean(p.canUnlink),
     ...(p.onUnlink ? { onUnlink: p.onUnlink } : {}),
@@ -167,7 +163,7 @@ export function EdgeRelationLists(p: EdgeListsProps): ReactElement | null {
   const ids = useMemo(() => [...outgoing, ...incoming].map((edge) => edge.targetId), [outgoing, incoming]);
   const sources = useMemo(() => relationSources(p.context.operations), [p.context.operations]);
   const { links, loading } = useResolvedLinks(p.context, ids);
-  if (p.hideEmpty && !outgoing.length && !incoming.length) return null;
+  if (p.hideEmpty && !ids.length) return null;
   const shared = sharedCardProps(p, links, loading, sources);
   return (
     <div className="flex flex-col gap-3">

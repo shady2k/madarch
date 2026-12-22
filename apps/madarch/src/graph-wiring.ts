@@ -8,7 +8,7 @@ import { createGraph } from "@madarch/plugin-graph";
 import { createGraphOperations, graphOperations, progressiveReadToolSchemas } from "@madarch/plugin-graph-operations";
 import { createPostgresGraphStorage } from "@madarch/plugin-graph-storage";
 import { createMemoryGraphStorage } from "@madarch/plugin-graph-memory";
-import { buildEntityWiring, buildSeedRows } from "./entities.ts";
+import { allowsEntityRelation, buildEntityWiring, buildSeedRows } from "./entities.ts";
 import { OPTIONAL_UI_SLOTS } from "./web-plugins.ts";
 import { buildFillWiring } from "./fill.ts";
 import type { Host } from "./host.ts";
@@ -66,7 +66,7 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres", lang: (ws: st
   const gOps = createGraphOperations({ resolveScope, onAccessChange });
   const evOps = createGraphOperations({ resolveScope, onAccessChange, mode: "events" });
   return {
-    plugins: [...sw.plugins, createGraph(), gOps, evOps, ...entities.plugins, ...fill.plugins],
+    plugins: [...sw.plugins, createGraph(allowsEntityRelation), gOps, evOps, ...entities.plugins, ...fill.plugins],
     providers: [
       { token: graphOperations, owner: "graph-operations", prefix: "graph" },
       ...entities.providers,

@@ -7,7 +7,8 @@ import * as S from "./schema.ts";
 import { writeHandler } from "./writes.ts";
 type Direct = (i: G.RecordData, a: G.Access, c: OperationContext) => Promise<unknown>;
 export type EntityQuery = (snapshot: G.Snapshot, id: string) => unknown;
-const op = (rt: G.Runtime, s: S.EntitySchema, n: string, mode: "read" | "write", fn: Direct): OperationSpec => ({
+type Owner = Pick<S.EntitySchema, "prefix" | "kind">;
+const op = (rt: G.Runtime, s: Owner, n: string, mode: "read" | "write", fn: Direct): OperationSpec => ({
   name: `${s.prefix}.${n}`,
   description: `${n} for ${s.prefix}`,
   permission: `${s.prefix}.${mode}`,
@@ -15,6 +16,12 @@ const op = (rt: G.Runtime, s: S.EntitySchema, n: string, mode: "read" | "write",
   inputSchema: { parse: (r) => S.record(r ?? {}) },
   mode,
   handler: (r, c) => fn(S.record(r), G.checkAccess(rt, c), c),
+});
+export const createDeleteOp = (rt: G.Runtime, s: Owner): OperationSpec => ({
+  ...op(rt, s, "delete", "write", deleteEntity(rt, s.prefix)),
+  inputSchema: { parse: parseDelete },
+  inputDescription: "Use id and version from get/list; retry unknown with identical input only.",
+  inputExample: { id: "entity-id-from-get", requestId: "delete-1", expectedVersion: 1 },
 });
 const full = (rt: G.Runtime, s: S.EntitySchema, n: string, fn: (i: G.RecordData, sn: G.Snapshot) => unknown) =>
   op(rt, s, n, "read", async (i, _a, c) =>
@@ -31,23 +38,21 @@ function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
 }
 function resolve(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access) {
   const ro = S.parseOwner(s, i["ownerId"]);
-  if (ro === undefined && s.keyEdge && !s.keyEdge.optional) return Promise.resolve(null);
-  return resolveWithLegacy(rt, a, s, i, ro);
+  return !ro && s.keyEdge && !s.keyEdge.optional ? Promise.resolve(null) : resolveWithLegacy(rt, a, s, i, ro);
 }
-const observed = (v: unknown) => (typeof v === "number" ? v : undefined);
+const observed = (n?: G.Node) => (typeof n?.["version"] === "number" ? n["version"] : undefined);
 async function update(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access, c: OperationContext) {
   const [id, requestId, patch] = [S.string(i["id"]), S.string(i["requestId"]), S.record(i["patch"])] as const;
   const expected = S.integer(i["expectedVersion"], 0, 1, Number.MAX_SAFE_INTEGER, "expectedVersion");
   const cur = await readNode(rt, a, s, id);
-  const version = cur?.["version"];
-  const condition = expected ? { id, expectedVersion: expected, observedVersion: observed(version), patch } : undefined;
+  const condition = expected ? { id, expectedVersion: expected, observedVersion: observed(cur), patch } : undefined;
   if (condition && condition.observedVersion !== condition.expectedVersion)
     return G.safeApply(rt.graph, a.scope, requestId, [], a.signal, condition);
   if (!cur) throw new Error("Entity not found");
   const { fields, prov } = S.splitProvenance(patch, s);
   const patched = s.legacyKey ? await preparePatch(rt, a, s, cur, fields) : S.validateFields(s, fields, true);
   const next: G.RecordData = { ...cur, ...patched, ...prov };
-  const meta = { updatedAt: rt.now(), updatedBy: c.principal.id, version: Number(version) + 1 };
+  const meta = { updatedAt: rt.now(), updatedBy: c.principal.id, version: Number(cur["version"]) + 1 };
   const entity = { ...next, ...meta, title: S.string(next[s.titleField]) };
   const changes = [{ kind: "node", value: entity }];
   if (condition) return G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
@@ -76,12 +81,6 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
   const describe = () => Promise.resolve(S.schemaView(s));
   const rel = (on: boolean) =>
     op(rt, s, on ? "relation.link" : "relation.unlink", "write", (i, _a, c) => relationOpHandler(rt, s, on)(i, c));
-  const removal = {
-    ...op(rt, s, "delete", "write", deleteEntity(rt, s.prefix)),
-    inputSchema: { parse: parseDelete },
-    inputDescription: "Use id and version from get/list; retry unknown with identical input only.",
-    inputExample: { id: "entity-id-from-get", requestId: "delete-1", expectedVersion: 1 },
-  };
   return [
     { ...op(rt, s, "schema", "read", describe), description: `Describe ${s.prefix}`, handler: describe },
     op(rt, s, "resolve", "read", (i, a) => resolve(rt, s, i, a)),
@@ -91,7 +90,7 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
     op(rt, s, "create", "write", writeHandler(rt, s, false)),
     op(rt, s, "upsert", "write", writeHandler(rt, s, true)),
     op(rt, s, "update", "write", (i, a, c) => update(rt, s, i, a, c)),
-    ...(deletable ? [removal] : []),
+    ...(deletable ? [createDeleteOp(rt, s)] : []),
     rel(true),
     rel(false),
     ...Object.entries(qs).map(([n, q]) => full(rt, s, n, (i, sn) => q(sn, S.string(i["id"])))),

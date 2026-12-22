@@ -10,7 +10,7 @@ import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { parseRelations } from "../plugins/view/catalog/src/presentation.ts";
 import { relationLabel as objectPageRelationLabel } from "../plugins/view/object-page/src/messages.ts";
-import { relationLabel as relationsViewLabel } from "../plugins/view/relations/src/messages.ts";
+import { edgeLabel as relationsViewLabel } from "../plugins/view/relations/src/messages.ts";
 
 function extractRelTypes(src: string, out: Set<string>): void {
   for (const m of src.matchAll(/relationType:\s*"([^"]+)"/g)) if (m[1]) out.add(m[1]);
@@ -107,4 +107,19 @@ void test("relation label resolution shares owner conflict handling across catal
     assert.equal(objectPageRelationLabel("shared", opts), "Preset");
     assert.equal(relationsViewLabel("shared", opts), "Preset");
   });
+});
+
+void test("ADR labels do not rename a rule's incoming partOf link on a milestone", async () => {
+  const sources = relationSources(loadOwnerOperations(join(import.meta.dir, "..", "plugins", "entity")));
+  for (const [lang, generic, adr] of [
+    ["en", "Incoming: Part of", "Includes ADR"],
+    ["ru", "Входящая: Часть", "Включает решение"],
+  ] as const) {
+    await withLocale(lang, () => {
+      const opts = { direction: "inverse" as const, owner: "milestone", sources };
+      assert.equal(relationsViewLabel("partOf", opts, "rule"), generic);
+      assert.equal(relationsViewLabel("partOf", opts, "adr"), adr);
+      assert.equal(relationsViewLabel("partOf", opts), generic);
+    });
+  }
 });

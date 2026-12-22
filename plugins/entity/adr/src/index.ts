@@ -3,6 +3,7 @@ import type { OperationContext, OperationProvider } from "@madarch/contract-oper
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildProvider } from "./ops.ts";
 import { ADR_TYPE_RULE } from "./spec.ts";
+export { ADR_TYPE_RULE };
 export const adrKind = ADR_TYPE_RULE.kind;
 import type { EntityRuntime } from "./store.ts";
 export const entityAdr: ServiceToken<OperationProvider> = { name: "entity.adr", version: "1.0.0" };

@@ -16,6 +16,7 @@ import {
 } from "./spec.ts";
 import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 import { upsertOp } from "./upsert.ts";
+import { relationId } from "./relation-id.ts";
 const schemaOp = (): OperationSpec => ({
   name: "adr.schema",
   description: "Return adr schema",
@@ -146,6 +147,17 @@ function updateOp(rt: EntityRuntime): OperationSpec {
   };
 }
 export function buildProvider(rt: EntityRuntime): OperationProvider {
+  const runtime = {
+    graph: rt.backend,
+    scope: (c: OperationContext) => {
+      rt.assertActive();
+      return rt.resolveScope(c);
+    },
+    signal: rt.lifecycle,
+    now: rt.now,
+    maxPages: rt.maxPages,
+    pageSize: rt.pageSize,
+  };
   const ops = [
     schemaOp(),
     getOp(rt),
@@ -155,21 +167,7 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
     createOp(rt),
     upsertOp(rt),
     updateOp(rt),
-    ...createRelationOps(
-      {
-        graph: rt.backend,
-        scope: (c: OperationContext) => {
-          rt.assertActive();
-          return rt.resolveScope(c);
-        },
-        signal: rt.lifecycle,
-        now: rt.now,
-        maxPages: rt.maxPages,
-        pageSize: rt.pageSize,
-      },
-      ADR_TYPE_RULE,
-      { edgeId: (r, f, t) => `${r}:${f}:${t}` },
-    ),
+    ...createRelationOps(runtime, ADR_TYPE_RULE, { edgeId: relationId, deletable: true }),
   ];
   return Object.freeze({
     owner: "adr",

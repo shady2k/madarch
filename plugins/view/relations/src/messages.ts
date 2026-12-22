@@ -24,10 +24,18 @@ function lookup(source: UiPresentation, key: string): string | undefined {
 
 interface RelationLabelOptions {
   readonly direction?: UiRelationDirection;
+  readonly endpoints?: readonly [string, string];
   readonly sources?: UiRelationSourceMap;
-  readonly preset?: UiPresentation;
+  readonly preset?: UiPresentation | undefined;
 }
 
-export function relationLabel(type: string, opts: RelationLabelOptions = {}): string {
+function relationLabel(type: string, opts: RelationLabelOptions = {}): string {
   return resolveRelationLabel(type, lookup, opts);
+}
+
+export function edgeLabel(type: string, opts: RelationLabelOptions & { owner?: string }, related?: string): string {
+  const { owner, direction } = opts;
+  if (!owner || !related) return relationLabel(type, opts);
+  const endpoints = direction === "inverse" ? ([related, owner] as const) : ([owner, related] as const);
+  return relationLabel(type, { ...opts, endpoints });
 }

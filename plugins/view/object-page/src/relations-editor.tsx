@@ -121,6 +121,7 @@ const hasSchemaRel = (schema: ParsedEditSchema | null): schema is ParsedEditSche
 
 function relationListProps(
   context: UiComponentContext,
+  owner: string,
   outEdges: readonly EdgeRow[],
   inEdges: readonly EdgeRow[],
   canUnlink: boolean,
@@ -128,6 +129,7 @@ function relationListProps(
 ) {
   const presentation = context.props?.presentation;
   return {
+    owner,
     outgoingEdges: outEdges,
     incomingEdges: inEdges,
     outgoingTitle: t("outgoing-links"),
@@ -151,7 +153,7 @@ export function RelationsEditor(p: EditorProps): ReactElement {
   const inEdges = useMemo(() => parseEdges(incoming, "fromId"), [incoming]);
   const Relations = context.component("view.relations");
   const fallbackProps = { context, outEdges, inEdges, canUnlink, onUnlink: handleUnlink };
-  const relProps = relationListProps(context, outEdges, inEdges, canUnlink, handleUnlink);
+  const relProps = relationListProps(context, prefix, outEdges, inEdges, canUnlink, handleUnlink);
   return (
     <div className="flex flex-col gap-3">
       <UnlinkRecovery context={context} unlink={unlink} />
