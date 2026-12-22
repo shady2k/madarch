@@ -118,12 +118,20 @@ async function openTargetMenu(page: CdpPage): Promise<void> {
   })()`);
   await page.clickPoint(pt.x, pt.y);
   await page.waitFor(
-    `[...document.querySelectorAll("[role='menu'] [role='menuitemradio']")].some((el) => (el.textContent || "").includes("verification milestone"))`,
+    `(() => { const m = document.querySelector("[role='menu']"); const w = m?.closest("[data-radix-popper-content-wrapper]"); return Boolean(m) && (!w || !w.style.transform.includes("-200%")) && [...m.querySelectorAll("[role='menuitemradio']")].some((el) => (el.textContent || "").includes("verification milestone")); })()`,
   );
 }
 
 async function measureOpenTargetMenu(page: CdpPage, viewportWidth: number): Promise<void> {
   const form = await measureForm(page, viewportWidth);
+  await page.evalJs(`(() => {
+    const f = window.fetch.bind(window);
+    window.fetch = async (u, init) => {
+      const s = typeof u === "string" ? u : u instanceof Request ? u.url : String(u);
+      if (s.includes("milestone.list")) { window.fetch = f; await new Promise((r) => setTimeout(r, 80)); }
+      return f(u, init);
+    };
+  })()`);
   await selectMilestoneCollection(page, form.collectionBtn);
   await openTargetMenu(page);
   const menu = await page.evalJs<MenuMetrics>(`(() => {

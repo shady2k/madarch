@@ -15,7 +15,10 @@ interface CandidateOption {
 }
 
 export function useTargetCandidates(context: UiComponentContext, listOp: string): readonly CandidateOption[] {
-  const [items, setItems] = useState<readonly CandidateOption[]>([]);
+  const [loaded, setLoaded] = useState<{ readonly listOp: string; readonly items: readonly CandidateOption[] }>({
+    listOp: "",
+    items: [],
+  });
   useEffect(() => {
     if (!listOp) return;
     let active = true;
@@ -28,16 +31,16 @@ export function useTargetCandidates(context: UiComponentContext, listOp: string)
           .map((item) => record(item))
           .filter((r): r is Record<string, unknown> => typeof r?.id === "string")
           .map((r) => ({ id: String(r.id), label: `${text(r.title ?? r.name ?? r.id)} (${String(r.id)})` }));
-        setItems(parsed);
+        setLoaded({ listOp, items: parsed });
       })
       .catch(() => {
-        if (active) setItems([]);
+        if (active) setLoaded({ listOp, items: [] });
       });
     return () => {
       active = false;
     };
   }, [context, listOp]);
-  return items;
+  return loaded.listOp === listOp ? loaded.items : [];
 }
 
 interface PickerProps {
