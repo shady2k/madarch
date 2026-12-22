@@ -1,104 +1,123 @@
 import { translateDefault } from "@madarch/contract-i18n";
 import { hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
-import { t } from "./messages.ts";
+import { str, type HomeConfig, type HomeSectionConfig, type ListItem, type Row } from "./config.ts";
+import { label as tKey, t } from "./messages.ts";
 
-type Row = Readonly<Record<string, unknown>>;
 type Stmt = { id: string; text: string; entity: Row; outgoing: readonly unknown[] };
-export type Item = { label: string; description?: string; date: string; href: string };
+type Item = { label: string; description?: string; date: string; href: string };
 export type CardData = { name: string; title: string; items: Item[]; emptyMessage: string };
+export type SectionData = {
+  key: string;
+  labelKey: string;
+  hasLinks: boolean;
+  links: { label: string; href: string }[];
+  cards: CardData[];
+};
 export const has = (ctx: UiComponentContext, name: string) => ctx.operations.some((op) => op.name === name);
-const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const read = async (ctx: UiComponentContext, name: string, input: object) =>
   has(ctx, name) ? record(await ctx.invoke(name, input, ctx.signal).catch(() => null)) : undefined;
-
+const optRead = (ctx: UiComponentContext, r: Row | undefined, cfg: HomeConfig) =>
+  r ? read(ctx, cfg.strOf(r, "operation"), record(r.input) ?? {}) : Promise.resolve(undefined);
 const firstStr = (row: Row | undefined, keys: readonly string[]) =>
   keys.map((k) => str(row?.[k])).find((v): v is string => v !== undefined);
-
-function entry(name: string, raw: unknown): Item[] {
+function entry(name: string, raw: unknown, cfg: HomeConfig): Item[] {
   const row = record(raw);
-  const label = firstStr(row, ["title", "name", "path"]);
+  const label = firstStr(row, cfg.titleFields);
   if (!row || typeof row.id !== "string" || !label) return [];
-  const d = firstStr(row, ["summary", "description", "purpose", "goal", "context"]);
-  const date = str(row.updatedAt) ?? "";
+  const d = firstStr(row, cfg.summaryFields);
+  const date = cfg.dateField ? (str(row[cfg.dateField]) ?? "") : "";
   return [{ label, date, href: hashHref("collection", name, row.id), ...(d && d !== label ? { description: d } : {}) }];
 }
-
-async function list(ctx: UiComponentContext, name: string, input: object = {}) {
+async function list(ctx: UiComponentContext, name: string, cfg: HomeConfig, input: object = {}) {
   const page = await read(ctx, name, input);
-  return Array.isArray(page?.items) ? (page.items as unknown[]).flatMap((r) => entry(name, r)) : undefined;
+  return Array.isArray(page?.items) ? (page.items as unknown[]).flatMap((r) => entry(name, r, cfg)) : undefined;
 }
-
-async function card(ctx: UiComponentContext, name: string, title: string, input?: object): Promise<CardData> {
-  const items = await list(ctx, name, input);
+function linkHref(op: string, q: Readonly<Record<string, string>>) {
+  const qs = new URLSearchParams(q).toString();
+  return qs ? `${hashHref("collection", op)}?${qs}` : hashHref("collection", op);
+}
+async function loadCard(ctx: UiComponentContext, item: ListItem, cfg: HomeConfig, title: string) {
+  const { operation: name, input, fallbackInput } = item;
+  const p = await list(ctx, name, cfg, input);
+  const items = p && !p.length && fallbackInput ? await list(ctx, name, cfg, fallbackInput) : p;
   return { name, title, items: items ?? [], emptyMessage: items ? t("empty-section") : t("unavailable-section") };
 }
-
-const archLabel = (ctx: UiComponentContext, op: string, multi: boolean) =>
-  (multi ? ctx.operations.find((o) => o.name === op)?.collection?.label : undefined) ?? t("architecture");
-
-async function archCards(ctx: UiComponentContext): Promise<CardData[]> {
-  const ops = ["component.list", "diagram.list", "service.list"].filter((op) => has(ctx, op));
-  return Promise.all(ops.map((op) => card(ctx, op, archLabel(ctx, op, ops.length > 1))));
+async function loadSection(ctx: UiComponentContext, sec: HomeSectionConfig, cfg: HomeConfig): Promise<SectionData> {
+  const hasLinks = sec.items.some((i) => i.kind === "link");
+  const links = sec.items.flatMap((i) =>
+    i.kind === "link" && has(ctx, i.operation)
+      ? [{ label: tKey(i.labelKey), href: linkHref(i.operation, i.query) }]
+      : [],
+  );
+  const listItems = sec.items.filter((i): i is ListItem => i.kind === "list" && has(ctx, i.operation));
+  const multi = !hasLinks && listItems.length > 1;
+  const fallback = tKey(sec.labelKey);
+  const titleFor = (op: string) =>
+    (multi ? ctx.operations.find((o) => o.name === op)?.collection?.label : undefined) ?? fallback;
+  return {
+    key: sec.key,
+    labelKey: sec.labelKey,
+    hasLinks,
+    links,
+    cards: await Promise.all(listItems.map((i) => loadCard(ctx, i, cfg, titleFor(i.operation)))),
+  };
 }
-
-async function readStmts(ctx: UiComponentContext) {
-  const items = (await read(ctx, "statement.page", { page: "home", includeRelations: false }))?.items;
-  const all = (Array.isArray(items) ? (items as unknown[]) : []).flatMap((x): Stmt[] => {
-    const [r, e] = [record(x), record(record(x)?.entity)];
-    if (!e || typeof e.id !== "string" || typeof e.text !== "string") return [];
-    return [{ id: e.id, text: e.text, entity: e, outgoing: Array.isArray(r?.outgoing) ? r.outgoing : [] }];
-  });
-  const isLead = (s: Stmt) => !str(s.entity.section) || s.entity.section === "overview";
+function parseStmt(raw: unknown, field: string): Stmt | undefined {
+  const [r, e] = [record(raw), record(record(raw)?.entity)];
+  const body = e?.[field];
+  if (!e || typeof e.id !== "string" || typeof body !== "string") return undefined;
+  return { id: e.id, text: body, entity: e, outgoing: Array.isArray(r?.outgoing) ? r.outgoing : [] };
+}
+async function readStmts(ctx: UiComponentContext, cfg: HomeConfig) {
+  const ev = cfg.ev;
+  if (!ev) return { lead: [], body: [] };
+  const items = (await optRead(ctx, ev, cfg))?.items;
+  const [field, secField, sec] = [cfg.strOf(ev, "textField"), cfg.strOf(ev, "sectionField"), cfg.strOf(ev, "section")];
+  const all = Array.isArray(items) ? items.flatMap((x) => parseStmt(x, field) ?? []) : [];
+  const isLead = (s: Stmt) => !str(s.entity[secField]) || s.entity[secField] === sec;
   return { lead: all.filter(isLead), body: all.filter((s) => !isLead(s)) };
 }
-
-function titleOf(raw: Row | undefined) {
-  const preset = record(raw?.preset);
-  const title = record(raw?.state)?.title ?? preset?.title;
-  return translateDefault(preset?.presentation, "title", typeof title === "string" ? title : t("project-map"));
+const titleKey = (tpl: Row | undefined, cfg: HomeConfig) => (tpl ? cfg.strOf(tpl, "titleField") : "");
+function titleOf(raw: Row | undefined, cfg: HomeConfig) {
+  const key = titleKey(cfg.template, cfg);
+  if (!key) return t("project-map");
+  const [state, preset] = [record(raw?.state) ?? {}, record(raw?.preset) ?? {}];
+  const val = state[key] ?? preset[key];
+  return translateDefault(preset.presentation, key, typeof val === "string" ? val : t("project-map"));
 }
-
-async function milestoneList(ctx: UiComponentContext) {
-  const active = await list(ctx, "milestone.list", { where: { status: "active" }, limit: 1 });
-  return (active && !active.length ? await list(ctx, "milestone.list", { limit: 1 }) : active) ?? [];
+function readRev(r0: Row | undefined, rev: Row | undefined, cfg: HomeConfig) {
+  if (!rev) return undefined;
+  const snap = firstStr(r0, [cfg.strOf(rev, "snapshotField")]);
+  return snap?.slice(0, cfg.num(rev.snapshotLength, 7)) ?? firstStr(r0, [cfg.strOf(rev, "branchField")]);
 }
-
-function projectMeta(ws: Row | undefined, src: Row | undefined) {
-  const first = Array.isArray(src?.items) ? (src.items as unknown[])[0] : undefined;
-  const r0 = record(first);
-  const rev = firstStr(r0, ["tree_snapshot"])?.slice(0, 7) ?? firstStr(r0, ["default_branch"]);
-  const project = firstStr(record(ws?.workspace), ["name"]) ?? firstStr(r0, ["name"]);
-  return { rev, project };
+function projectMeta(ws: Row | undefined, src: Row | undefined, cfg: HomeConfig) {
+  const r0 = record(Array.isArray(src?.items) ? (src.items as unknown[])[0] : undefined);
+  const wsName = cfg.ws
+    ? firstStr(record(ws?.[cfg.strOf(cfg.ws, "select")]), [cfg.strOf(cfg.ws, "titleField")])
+    : undefined;
+  return {
+    rev: readRev(r0, cfg.rev, cfg),
+    project: wsName ?? (cfg.rev ? firstStr(r0, [cfg.strOf(cfg.rev, "titleField")]) : undefined),
+  };
 }
-
-export async function loadHome(ctx: UiComponentContext) {
-  const [raw, ws, src, ev, stmts, milestone, arch, domains, decisions, questions, files] = await Promise.all([
-    read(ctx, "template.state", {}),
-    read(ctx, "workspace.current", {}),
-    read(ctx, "repository.list", { limit: 1 }),
-    read(ctx, "events.list", { limit: 1 }),
-    readStmts(ctx),
-    milestoneList(ctx),
-    archCards(ctx),
-    card(ctx, "use-case.list", t("domains")),
-    card(ctx, "adr.list", t("decisions")),
-    card(ctx, "open-question.list", t("questions"), { where: { status: "open" } }),
-    card(ctx, "file.list", t("files"), { limit: 5 }),
+export async function loadHome(ctx: UiComponentContext, cfg: HomeConfig) {
+  const reads = [cfg.template, cfg.ws, cfg.rev, cfg.evn].map((spec) => optRead(ctx, spec, cfg));
+  const [raw, ws, src, ev] = await Promise.all(reads);
+  const [stmts, sections] = await Promise.all([
+    readStmts(ctx, cfg),
+    Promise.all(cfg.sections.map((s) => loadSection(ctx, s, cfg))),
   ]);
-  const hasEvents = Array.isArray(ev?.items) && ev.items.length > 0;
-  const meta = { title: titleOf(raw), ...projectMeta(ws, src), stmts, milestone, hasEvents };
-  return { ...meta, arch, domains, decisions, questions, files };
+  return {
+    title: titleOf(raw, cfg),
+    ...projectMeta(ws, src, cfg),
+    stmts,
+    hasEvents: Array.isArray(ev?.items) && ev.items.length > 0,
+    sections,
+  };
 }
-
 export type HomeData = Awaited<ReturnType<typeof loadHome>>;
-
-export function workItems(ctx: UiComponentContext, data: HomeData) {
-  const base = hashHref("collection", "task.list");
-  const links = has(ctx, "task.list")
-    ? [
-        { label: t("tasks"), href: base },
-        { label: t("board"), href: `${base}?view=board` },
-      ]
-    : [];
-  return [...links, ...data.milestone];
-}
+export const combinedItems = (sec: SectionData): readonly { label: string; href: string; description?: string }[] => [
+  ...sec.links,
+  ...sec.cards.flatMap((c) => c.items),
+];
+export const bodySections = (ss: readonly SectionData[]) => (ss.length > 3 ? ss.slice(0, -1) : ss);

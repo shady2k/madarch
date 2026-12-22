@@ -29,7 +29,7 @@ const OPS: OperationDescriptor[] = [
     name: "fixture.glossary",
     owner: "fixture",
     description: "Glossary",
-    collection: { space: "Docs", label: "Glossary", columns: ["term"] },
+    collection: { space: "Docs", label: "Glossary", columns: ["term"], titleField: "term", summaryField: "definition" },
   },
 ];
 
@@ -44,7 +44,7 @@ const invoke = (operation: string): Promise<unknown> => {
   }
   if (operation === "fixture.glossary") {
     return Promise.resolve({
-      items: [
+      glossary: [
         {
           id: "g1",
           entityType: "glossary-term",
@@ -57,12 +57,32 @@ const invoke = (operation: string): Promise<unknown> => {
   return Promise.reject(new Error(`Unexpected operation ${operation}`));
 };
 
+const SEARCH_HOME_PAGE = {
+  ...HOME_PAGE,
+  nodes: HOME_PAGE.nodes.map((node) =>
+    node.instanceId === "search-glossary"
+      ? {
+          ...node,
+          binding: { operation: "fixture.glossary" },
+          props: {
+            query: "provenance",
+            placeholder: "Search glossary",
+            glossaryOperation: "fixture.glossary",
+            collections: {
+              "fixture.glossary": { navigation: { searchGroup: { key: "glossary", labelKey: "glossary" } } },
+            },
+          },
+        }
+      : node,
+  ),
+};
+
 function makeSlots(
   searchImpl: UiComponentRender | UiReactComponent = searchComponent,
   searchFramework: "dom" | "react" = "react",
 ) {
   return loadSlots([
-    { slot: "page", version: "1.0.0", url: "/ui/0.js", pageId: "home", page: HOME_PAGE },
+    { slot: "page", version: "1.0.0", url: "/ui/0.js", pageId: "home", page: SEARCH_HOME_PAGE },
     { ...reactSlot, url: "/ui/1.js", componentId: "ui.space-switcher", render: spaceSwitcher },
     {
       slot: "component",

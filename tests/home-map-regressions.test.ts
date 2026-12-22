@@ -8,6 +8,7 @@ import Card from "../plugins/ui/card/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import Home from "../plugins/view/home/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -41,6 +42,7 @@ async function mountHome(operations: UiComponentContext["operations"], invoke: U
       renderBlock: () => document.createElement("div"),
       renderComponent: () => Promise.resolve(document.createElement("div")),
       component: lookup,
+      props: PRODUCT_MANAGEMENT_PRESET.views.home,
     });
     await new Promise((r) => setTimeout(r, 20));
   });
