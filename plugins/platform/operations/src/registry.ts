@@ -1,0 +1,65 @@
+import type { ServiceToken } from "@madarch/plugin-api";
+import type { OperationProvider as Prov } from "@madarch/contract-operations";
+import { assertBindingId, compileSpec, type CompiledOperation, type OperationBase } from "@madarch/operation-spec";
+export type { CompiledOperation };
+export type ProviderBinding = { token: ServiceToken<Prov>; owner: string; prefix: string };
+export type OperationTable = Map<string, CompiledOperation>;
+export function validateBindings(bs: readonly ProviderBinding[]): readonly ProviderBinding[] {
+  const seen = new Set<string>();
+  for (const b of bs) {
+    assertBindingId(b);
+    const ks = [`o:${b.owner}`, `p:${b.prefix}`, `t:${b.token.name}`];
+    if (!b.token.name.trim() || ks.some((k) => seen.has(k)))
+      throw new Error(`Invalid or duplicate provider binding: ${b.owner}`);
+    ks.forEach((k) => seen.add(k));
+  }
+  return Object.freeze(bs.map((b) => Object.freeze({ ...b })));
+}
+function addProvider(table: OperationTable, b: OperationBase, p: Prov): CompiledOperation[] {
+  if (p.owner !== b.owner || p.prefix !== b.prefix) throw new Error(`Provider binding mismatch: ${p.owner}`);
+  const [added, seen] = [p.operations.map((s) => compileSpec(b, s)), new Set(table.keys())];
+  for (const c of added) {
+    if (seen.has(c.descriptor.name)) throw new Error(`Duplicate operation: ${c.descriptor.name}`);
+    seen.add(c.descriptor.name);
+  }
+  for (const c of added) table.set(c.descriptor.name, c);
+  return added;
+}
+export function registerProvider(table: OperationTable, b: OperationBase, p: Prov): () => void {
+  assertBindingId(b);
+  const added = addProvider(table, b, p);
+  return () => {
+    for (const c of added) if (table.get(c.descriptor.name) === c) table.delete(c.descriptor.name);
+  };
+}
+export function buildTable(bs: readonly ProviderBinding[], resolve: (t: ServiceToken<Prov>) => Prov | undefined) {
+  const table: OperationTable = new Map();
+  for (const b of bs) {
+    const p = resolve(b.token);
+    if (!p) throw new Error(`Missing operation provider: ${b.owner}`);
+    addProvider(table, b, p);
+  }
+  return table;
+}
+export const readOutcome = (r: unknown) => {
+  const o = r && typeof r === "object" && Object.hasOwn(r, "outcome") ? (r as { outcome: unknown }).outcome : undefined;
+  return o === "committed" || o === "rolled_back" || o === "unknown" ? o : undefined;
+};
+const abortReceipt = (out: "committed" | "rolled_back", res: unknown) => {
+  const v = (res as { value?: unknown }).value as Record<string, unknown> | undefined;
+  const has = out === "committed" && Boolean(v && Object.hasOwn(v, "unchanged") && typeof v.unchanged === "boolean");
+  return Object.freeze(has ? { outcome: out, unchanged: v?.unchanged } : { outcome: out });
+};
+export function settleWrite(res: unknown, verify: () => void, sig?: AbortSignal): unknown {
+  const out = readOutcome(res);
+  if (out === "unknown") return Object.freeze({ outcome: out });
+  try {
+    verify();
+  } catch (err) {
+    if (out === undefined) throw err;
+    return Object.freeze({ outcome: out });
+  }
+  if (!sig?.aborted) return res;
+  if (out === undefined) throw new Error("Aborted");
+  return abortReceipt(out, res);
+}

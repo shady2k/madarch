@@ -1,0 +1,116 @@
+import type { ReactElement } from "react";
+import { cn, type UiBadgeProps, type UiComponentContext, type UiIconProps } from "@madarch/contract-ui";
+import type { CardListItem, CardVariant } from "./card-props.ts";
+import { t } from "./messages.ts";
+
+const READING_LINK_CLS =
+  "flex min-w-0 items-center justify-between gap-2 rounded-[var(--radius-row)] px-1 py-0.5 text-ink no-underline transition-colors duration-150 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink";
+
+function ItemContent({
+  item,
+  structured,
+  linkLabel,
+}: {
+  readonly item: CardListItem;
+  readonly structured: boolean;
+  readonly linkLabel: boolean;
+}): ReactElement {
+  const cls = cn("break-words [overflow-wrap:anywhere]", structured ? "text-[15px] leading-[1.4]" : "text-small");
+  const label =
+    linkLabel && item.href ? (
+      <a href={item.href} className={cn(cls, "text-ink no-underline hover:underline")}>
+        {item.label}
+      </a>
+    ) : (
+      <span className={cls}>{item.label}</span>
+    );
+  const descCls = "mt-0.5 block break-words [overflow-wrap:anywhere] text-[13px] leading-[1.4] text-muted";
+  return (
+    <span className="block min-w-0 flex-1">
+      <span
+        className={cn("block min-w-0 break-words [overflow-wrap:anywhere]", structured ? "text-[15px]" : "text-small")}
+      >
+        {label}
+        {item.meta ? <span className={cn("text-muted", structured && "text-[13px]")}>{` ${item.meta}`}</span> : null}
+      </span>
+      {item.description ? <span className={descCls}>{item.description}</span> : null}
+    </span>
+  );
+}
+
+function itemExtras(context: UiComponentContext, item: CardListItem, marker?: "arrow-right" | "chevron-right") {
+  const Badge = item.badge ? context.component<UiBadgeProps>("ui.badge") : undefined;
+  const Icon = marker ? context.component<UiIconProps>("ui.icon") : undefined;
+  return (
+    <>
+      {Badge && item.badge ? <Badge variant="outline">{item.badge}</Badge> : null}
+      {Icon && marker ? <Icon name={marker} size={14} className="shrink-0 text-muted" decorative /> : null}
+    </>
+  );
+}
+
+function itemLiClass(reading: boolean, structured: boolean): string {
+  if (reading) return "py-2 first:pt-1 last:pb-0.5";
+  return structured ? "py-2 first:pt-0 last:pb-0" : "py-1.5 first:pt-0 last:pb-0";
+}
+
+function CardItemRow({
+  context,
+  item,
+  variant,
+}: {
+  readonly context: UiComponentContext;
+  readonly item: CardListItem;
+  readonly variant: CardVariant | undefined;
+}): ReactElement {
+  const reading = variant === "reading";
+  const structured = reading || variant === "map";
+  const marker = structured && item.href ? (reading ? "arrow-right" : "chevron-right") : undefined;
+  const extras = itemExtras(context, item, marker);
+  const liCls = itemLiClass(reading, structured);
+  if (reading && item.href) {
+    return (
+      <li className={liCls}>
+        <a href={item.href} className={READING_LINK_CLS}>
+          <ItemContent item={item} structured linkLabel={false} />
+          {extras}
+        </a>
+      </li>
+    );
+  }
+  const rowCls = cn("flex min-w-0 justify-between gap-2", structured ? "items-center" : "flex-wrap items-baseline");
+  return (
+    <li className={liCls}>
+      <div className={rowCls}>
+        <ItemContent item={item} structured={structured} linkLabel />
+        {extras}
+      </div>
+    </li>
+  );
+}
+
+export function CardItems({
+  context,
+  items,
+  emptyMessage,
+  variant,
+}: {
+  readonly context: UiComponentContext;
+  readonly items: readonly CardListItem[];
+  readonly emptyMessage?: string;
+  readonly variant?: CardVariant;
+}): ReactElement {
+  if (!items.length) return <p className="m-0 text-small text-muted">{emptyMessage ?? t("no-records")}</p>;
+  return (
+    <ul className="m-0 list-none divide-y divide-line p-0">
+      {items.map((item, idx) => (
+        <CardItemRow
+          key={`${item.href ?? item.label}-${String(idx)}`}
+          context={context}
+          item={item}
+          variant={variant}
+        />
+      ))}
+    </ul>
+  );
+}

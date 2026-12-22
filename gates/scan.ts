@@ -16,7 +16,7 @@ const SCRIPT_KIND: Record<string, ts.ScriptKind> = {
   ".cjs": ts.ScriptKind.JS,
   ".jsx": ts.ScriptKind.JSX,
 };
-const SKIP = new Set(["node_modules", ".git", ".tmp"]);
+const SKIP = new Set(["node_modules", ".git", ".tmp", "vendor"]);
 export const add = (o: Violation[], rule: string, file: string, line: number, message: string): void => {
   o.push({ rule, file, line, message });
 };
@@ -68,4 +68,11 @@ export function resolveSpec(root: string, from: string, spec: string, opts: ts.C
   if (!res) return null;
   const tgt = fs.existsSync(res.resolvedFileName) ? fs.realpathSync(res.resolvedFileName) : res.resolvedFileName;
   return path.relative(fs.realpathSync(root), tgt).split(path.sep).join("/");
+}
+
+export function sdkType(program: ts.Program, root: string, name: string): ts.Symbol | undefined {
+  const file = program.getSourceFile(path.resolve(root, "packages/plugin-api/src/index.ts"));
+  const checker = program.getTypeChecker();
+  const module = file && checker.getSymbolAtLocation(file);
+  return module && checker.getExportsOfModule(module).find((symbol) => symbol.name === name);
 }
