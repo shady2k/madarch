@@ -22,9 +22,9 @@ const asRows = (raw: unknown): EventItem[] => {
 };
 function mergePage(prev: State, raw: unknown, updatePresence: boolean, cursor?: string): State {
   const [next, nextCursor] = [asRows(raw), record(raw)?.cursor];
-  const seen = cursor ? new Set(prev.items.map((i) => i.seq)) : undefined;
+  const seen = cursor ? new Set(prev.items.map((i) => BigInt(i.seq))) : undefined;
   return {
-    items: seen ? [...prev.items, ...next.filter((i) => !seen.has(i.seq))] : next,
+    items: seen ? [...prev.items, ...next.filter((i) => !seen.has(BigInt(i.seq)))] : next,
     ...(typeof nextCursor === "string" ? { cursor: nextCursor } : {}),
     status: "ready",
     hasEvents: updatePresence ? next.length > 0 : Boolean(prev.hasEvents),
@@ -33,9 +33,9 @@ function mergePage(prev: State, raw: unknown, updatePresence: boolean, cursor?: 
 const feedInput = (limit: number, topic: string, search: string, cursor?: string) =>
   Object.assign({ limit }, topic ? { topic } : {}, search ? { search } : {}, cursor ? { cursor } : {});
 function mergeFeeds(pages: readonly unknown[], limit: number) {
-  const bySeq = new Map<number, EventItem>();
-  for (const r of pages) asRows(r).forEach((i) => void bySeq.set(i.seq, i));
-  return { items: [...bySeq.values()].sort((a, b) => b.seq - a.seq).slice(0, limit) };
+  const bySeq = new Map<bigint, EventItem>();
+  for (const r of pages) asRows(r).forEach((i) => void bySeq.set(BigInt(i.seq), i));
+  return { items: [...bySeq.values()].sort((a, b) => Number(BigInt(b.seq) - BigInt(a.seq))).slice(0, limit) };
 }
 const graphIdsFor = (ctx: UiComponentContext, search: string, cur?: string) =>
   search && !cur && ctx.operations.some((o) => o.name === "graph.search")

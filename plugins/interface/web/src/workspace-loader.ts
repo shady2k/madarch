@@ -1,4 +1,4 @@
-import { HOT_RELOAD_LINES } from "./live-reload-script.ts";
+import { HOT_RELOAD_LINES, UI_HOST_PROTOCOL, UI_HOST_RELOAD_MODULE } from "./live-reload-script.ts";
 import type { UiContribution } from "@madarch/contract-ui";
 import { diffSnapshot, type UiUpdateEvent } from "./build-prebuilt.ts";
 import { contributionKey } from "./prebuilt-assets.ts";
@@ -113,6 +113,15 @@ export function createUiEventsResponse(
 ): Response {
   // Keep the HTTP idle timeout for everything except this event stream.
   server?.timeout(request, 0);
+  const protocol = new URL(request.url).searchParams.get("host");
+  if (request.headers.get("accept") === "text/event-stream" && protocol !== UI_HOST_PROTOCOL) {
+    // Older loaders already import changed components. A reload module lets them re-bootstrap before any slot changes.
+    const changed = [{ slot: "component", componentId: "workspace.reload", url: UI_HOST_RELOAD_MODULE }];
+    const frame = JSON.stringify({ revision: 0, changed, removed: [] });
+    return new Response(`event: ui-update\ndata: ${frame}\n\n`, {
+      headers: { ...baseHeaders, "content-type": "text/event-stream", "cache-control": "no-store" },
+    });
+  }
   return createSseResponse(request, ui, baseHeaders);
 }
 

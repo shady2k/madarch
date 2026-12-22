@@ -65,7 +65,7 @@ export function makeRenderBlock(renderers: ReadonlyMap<string, RendererEntry>): 
     if (entry.render) return renderSafely(entry.render, format, source, dispatch, options);
     const placeholder = element("pre", source);
     void loadRenderer(entry).then((render) => {
-      if (!render || !placeholder.isConnected) return;
+      if (!render || !placeholder.isConnected || renderers.get(format) !== entry) return;
       placeholder.replaceWith(renderSafely(render, format, source, dispatch, options));
     });
     return placeholder;

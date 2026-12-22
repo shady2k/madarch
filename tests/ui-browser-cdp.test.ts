@@ -6,7 +6,6 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-
 const CHROME_CANDIDATES = ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
 const CHROME_PATHS = [
   ["chrome-linux64", "chrome"],
@@ -125,6 +124,7 @@ export interface CdpPage {
   navigate(url: string): Promise<void>;
   evalJs<T>(expression: string): Promise<T>;
   waitFor(predicateJs: string, timeoutMs?: number): Promise<void>;
+  pressKey(key: "Enter" | " "): Promise<void>;
   clickPoint(x: number, y: number): Promise<void>;
   close(): Promise<void>;
 }
@@ -201,6 +201,9 @@ function buildCdpPage(
       await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
       await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
     },
+    pressKey: async (key) => {
+      for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key });
+    },
     close,
   };
 }
@@ -226,7 +229,6 @@ export async function launchCdpPage(onEvent?: CdpEventFn): Promise<CdpPage> {
   ]);
   return buildCdpPage(send, () => stopProcess(proc));
 }
-
 void test("createPipeRpc frames null-delimited CDP messages without a browser binary", async () => {
   const [writer, reader] = [new PassThrough(), new PassThrough()];
   const rpc = createPipeRpc(writer, reader);

@@ -1,3 +1,6 @@
+export const UI_HOST_PROTOCOL = "2";
+export const UI_HOST_RELOAD_MODULE = `/workspace.js?reload=${UI_HOST_PROTOCOL}`;
+
 export const HOT_RELOAD_LINES = [
   `const itemId = (it) => it.extensionId ?? it.componentId ?? it.pageId ?? (it.formats || []).join(",");`,
   `const itemKey = (it) => it.slot + ":" + itemId(it);`,
@@ -58,7 +61,7 @@ export const HOT_RELOAD_LINES = [
         if (ok.length) handle.applyUpdate(ok);
       });
     };
-    const es = new EventSource("/api/ui/events");
+    const es = new EventSource("/api/ui/events?host=${UI_HOST_PROTOCOL}");
     es.addEventListener("ready", onEvent);
     es.addEventListener("ui-update", onEvent);
   };`,

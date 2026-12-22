@@ -179,7 +179,7 @@ void test("events.list classifies created/updated, filters, paginates, isolates,
     await kernel.stop();
   }
 });
-const evItem = (seq: number, summary: string) => ({
+const evItem = (seq: number | string, summary: string) => ({
   seq,
   id: `e${String(seq)}`,
   workspaceId: "w1",
@@ -212,11 +212,12 @@ void test("EventsView guards double-click Load more and stale filter races", asy
   await actResolve(pending.shift(), { items: [] });
   assert.ok(el.textContent.includes("No events yet") && !el.querySelector("input"));
   await actClick(el, "Refresh");
-  await actResolve(pending.shift(), { items: [evItem(2, "First page")], cursor: "2" });
+  await actResolve(pending.shift(), { items: [evItem("2", "First page")], cursor: "2" });
   await actClick(el, "Load more", "Load more");
   assert.equal(pending.length, 1);
-  await actResolve(pending.shift(), { items: [evItem(1, "Second page")] });
-  assert.ok(el.textContent.includes("Second page"));
+  await actResolve(pending.shift(), { items: [evItem(2, "Repeated event"), evItem("1", "Second page")] });
+  assert.match(el.textContent, /First page.*Second page/s);
+  assert.doesNotMatch(el.textContent, /Repeated event/);
   await actClick(el, "Filters");
   await actClick(el, "Created");
   await actClick(el, "Updated");

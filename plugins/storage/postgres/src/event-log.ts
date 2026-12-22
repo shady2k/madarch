@@ -3,7 +3,7 @@ type EventLog = NonNullable<Storage["eventLog"]>;
 const INS =
   "INSERT INTO madarch_events (id,workspace_id,topic,entity_type,entity_id,actor,summary,payload,occurred_at) SELECT t.id,t.ws,t.topic,t.et,t.eid,t.actor,t.summary,t.payload::jsonb,t.at::timestamptz FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::text[]) AS t(id,ws,topic,et,eid,actor,summary,payload,at) ON CONFLICT (workspace_id,id) DO NOTHING";
 const SEL =
-  "SELECT seq,id,workspace_id AS \"workspaceId\",topic,entity_type AS \"entityType\",entity_id AS \"entityId\",actor,summary,payload,occurred_at AS \"occurredAt\" FROM madarch_events WHERE workspace_id=$1 AND ($2::text IS NULL OR topic=$2) AND ($3::text IS NULL OR entity_type=$3) AND ($4::text IS NULL OR entity_id=$4) AND ($5::text IS NULL OR topic ILIKE $5 ESCAPE '\\' OR COALESCE(summary,'') ILIKE $5 ESCAPE '\\' OR COALESCE(entity_type,'') ILIKE $5 ESCAPE '\\' OR COALESCE(entity_id,'') ILIKE $5 ESCAPE '\\') AND ($6::timestamptz IS NULL OR occurred_at>=$6) AND ($7::bigint IS NULL OR seq<$7) ORDER BY seq DESC LIMIT $8";
+  "SELECT seq::text AS seq,id,workspace_id AS \"workspaceId\",topic,entity_type AS \"entityType\",entity_id AS \"entityId\",actor,summary,payload,occurred_at AS \"occurredAt\" FROM madarch_events WHERE workspace_id=$1 AND ($2::text IS NULL OR topic=$2) AND ($3::text IS NULL OR entity_type=$3) AND ($4::text IS NULL OR entity_id=$4) AND ($5::text IS NULL OR topic ILIKE $5 ESCAPE '\\' OR COALESCE(summary,'') ILIKE $5 ESCAPE '\\' OR COALESCE(entity_type,'') ILIKE $5 ESCAPE '\\' OR COALESCE(entity_id,'') ILIKE $5 ESCAPE '\\') AND ($6::timestamptz IS NULL OR occurred_at>=$6) AND ($7::bigint IS NULL OR seq<$7) ORDER BY madarch_events.seq DESC LIMIT $8";
 export const eventLogSchema =
   "CREATE TABLE IF NOT EXISTS madarch_events (seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id text NOT NULL, workspace_id text NOT NULL, topic text NOT NULL, entity_type text, entity_id text, actor text, summary text, payload jsonb NOT NULL DEFAULT '{}'::jsonb, occurred_at timestamptz NOT NULL DEFAULT now(), UNIQUE (workspace_id, id)); CREATE INDEX IF NOT EXISTS madarch_events_ws_seq ON madarch_events (workspace_id, seq DESC); CREATE INDEX IF NOT EXISTS madarch_events_ws_topic ON madarch_events (workspace_id, topic, seq DESC); CREATE INDEX IF NOT EXISTS madarch_events_ws_entity ON madarch_events (workspace_id, entity_type, entity_id, seq DESC)";
 type EvIn = Parameters<EventLog["append"]>[1][number];
@@ -50,6 +50,7 @@ export const createEventLog = (
     const r = await svc.transaction(sig ?? new AbortController().signal, (t) => t.query(SEL, params(q, lim)));
     if (r.outcome !== "committed") throw r.cause instanceof Error ? r.cause : new Error("Event list failed");
     const items = r.value.rows.slice(0, lim).map(toRow);
-    return r.value.rows.length > lim && items[lim - 1] ? { items, cursor: String(items[lim - 1]?.seq) } : { items };
+    const last = r.value.rows[lim - 1];
+    return r.value.rows.length > lim && last ? { items, cursor: String(last.seq) } : { items };
   },
 });
