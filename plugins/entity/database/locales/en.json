@@ -5,6 +5,8 @@
   "field-name": "Name",
   "field-path": "Path",
   "menu": "Databases",
+  "rel-code.database-repository:forward": "Database in repository",
+  "rel-code.database-repository:inverse": "Incoming: Database in repository",
   "space": "Entities",
   "title": "Database"
 }

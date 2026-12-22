@@ -27,6 +27,7 @@ import glossaryEn from "../plugins/entity/glossary-term/locales/en.json";
 import glossaryRu from "../plugins/entity/glossary-term/locales/ru.json";
 import taskEn from "../plugins/entity/task/locales/en.json";
 import taskRu from "../plugins/entity/task/locales/ru.json";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import CatalogView from "../plugins/view/catalog/src/browser.tsx";
 import SettingsView from "../plugins/view/settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -125,7 +126,7 @@ function makeMediaStub(desktop: boolean) {
   };
 }
 
-async function mountPage(id: string, route: readonly string[], withShell = false) {
+async function mountPage(id: string, route: readonly string[], withShell = false, props = {}) {
   installLocalization(makeI18n());
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
   const slots = loadSlots(
@@ -137,7 +138,7 @@ async function mountPage(id: string, route: readonly string[], withShell = false
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
-  const view = SharedReact.createElement(slots.component(id), { context: ctx });
+  const view = SharedReact.createElement(slots.component(id), { context: ctx, ...props });
   const body = withShell
     ? SharedReact.createElement(
         "div",
@@ -197,7 +198,9 @@ void test("catalog keeps areas collapsed without permanent detail column on desk
   for (const isDesktop of [true, false]) {
     sessionStorage.clear();
     const restore = makeMediaStub(isDesktop);
-    const view = await mountPage("view.catalog", ["catalog"]);
+    const view = await mountPage("view.catalog", ["catalog"], false, {
+      catalog: PRODUCT_MANAGEMENT_PRESET.views.catalog,
+    });
     try {
       assert.equal(document.querySelector(".cat-preview"), null);
       const allAreas = [...view.host.querySelectorAll("button[aria-pressed]")].find((b) =>

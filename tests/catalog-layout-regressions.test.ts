@@ -19,6 +19,7 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import { createThemeDefault } from "../plugins/ui/theme-default/src/index.ts";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import CatalogView from "../plugins/view/catalog/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -49,6 +50,7 @@ const OPS: readonly OperationDescriptor[] = [
   op("glossary-term.schema", "glossary-term"),
   op("graph.counts", "graph-operations"),
 ];
+const catalogProps = { catalog: PRODUCT_MANAGEMENT_PRESET.views.catalog };
 const WIDGETS = Object.entries({
   "ui.button": ButtonPlugin,
   "ui.card": CardPlugin,
@@ -109,7 +111,7 @@ async function mountCatalog(lang: "en" | "ru" = "en", hash = "#catalog") {
   document.body.appendChild(host);
   const root = createRoot(host);
   await SharedReact.act(async () => {
-    const view = SharedReact.createElement(slots.component("view.catalog"), { context: ctx });
+    const view = SharedReact.createElement(slots.component("view.catalog"), { context: ctx, ...catalogProps });
     root.render(SharedReact.createElement(UiRuntimeContext.Provider, { value: ctx }, view));
     await new Promise((r) => setTimeout(r, 15));
   });

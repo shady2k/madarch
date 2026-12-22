@@ -30,6 +30,7 @@ export {
 } from "./helpers.ts";
 export { colorTheme, type UiColorTheme } from "./theme.ts";
 export type {
+  UiCollectionBinding,
   UiComponentNode,
   UiDataBinding,
   UiPageDefaultRule,
@@ -113,3 +114,5 @@ export function uiPlugin(
     },
   };
 }
+
+export { schemaPresentation } from "./type-presentation.ts";

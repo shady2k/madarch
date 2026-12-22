@@ -8,6 +8,8 @@
   "field-status": "Статус",
   "field-synonyms": "Синонимы",
   "menu": "Глоссарий",
+  "rel-relatesTo:forward": "Связано с",
+  "rel-relatesTo:inverse": "Входящая: Связано с",
   "space": "Сущности",
   "title": "Термин глоссария",
   "value-active": "Активно",

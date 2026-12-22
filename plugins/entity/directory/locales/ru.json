@@ -2,6 +2,10 @@
   "description": "Структура репозитория",
   "field-path": "Путь",
   "menu": "Каталоги",
+  "rel-code.directory-repository:forward": "Каталог в репозитории",
+  "rel-code.directory-repository:inverse": "Входящая: Каталог в репозитории",
+  "rel-code.directory.contains:forward": "Каталог содержит",
+  "rel-code.directory.contains:inverse": "Входящая: Каталог содержит",
   "space": "Сущности",
   "title": "Каталог"
 }

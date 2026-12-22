@@ -7,6 +7,8 @@
   "field-role": "Role",
   "field-status": "Status",
   "menu": "Hosts",
+  "rel-hosts:forward": "Hosts",
+  "rel-hosts:inverse": "Incoming: Hosts",
   "space": "Entities",
   "title": "Host"
 }
