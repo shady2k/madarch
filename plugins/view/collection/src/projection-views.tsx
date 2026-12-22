@@ -53,30 +53,35 @@ function FolderTiles({
   ...p
 }: FolderProps & { readonly open: (name: string) => void }): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
-  const cls = "min-w-0 rounded-md border border-line p-1";
+  const Card = p.context.component("ui.card");
   return (
     <div className="grid grid-cols-12 gap-1">
       {[...current.folders.values()].map((child) => (
-        <div key={child.name} className={`${cls} ${tileSpan(child.weight, current.weight)}`}>
-          <Button
-            variant="ghost"
-            size="content"
-            className="max-w-full whitespace-normal [overflow-wrap:anywhere]"
-            onClick={() => {
-              open(child.name);
-            }}
-          >
-            {t("folder-count", { name: child.label, size: child.count })}
-          </Button>
-        </div>
+        <Card
+          key={child.name}
+          variant="tile"
+          className={tileSpan(child.weight, current.weight)}
+          content={
+            <Button
+              variant="ghost"
+              size="content"
+              className="max-w-full whitespace-normal [overflow-wrap:anywhere]"
+              onClick={() => {
+                open(child.name);
+              }}
+            >
+              {t("folder-count", { name: child.label, size: child.count })}
+            </Button>
+          }
+        />
       ))}
       {current.rows.map((row, index) => (
-        <div
+        <Card
           key={keys(p.target, row, index)}
-          className={`${cls} ${tileSpan(measure(row, p.projection.measure), current.weight)}`}
-        >
-          <RecordLink {...p} row={row} />
-        </div>
+          variant="tile"
+          className={tileSpan(measure(row, p.projection.measure), current.weight)}
+          content={<RecordLink {...p} row={row} />}
+        />
       ))}
     </div>
   );

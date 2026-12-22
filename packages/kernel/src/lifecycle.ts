@@ -68,7 +68,6 @@ function withMigrations(plugin: Plugin, applied: AppliedMap): Plugin {
 export class Lifecycle {
   private starting: Promise<void> | undefined;
   private stopping: Promise<void> | undefined;
-  private stopped = false;
   constructor(
     tracing: Tracer,
     logs?: Observability["subscribeWhen"],
@@ -90,12 +89,11 @@ export class Lifecycle {
     try {
       if (!this.stoppingIds) validateGraph(plugins);
       for (const { plugin, caps } of plugins) {
-        if (this.stopped) break;
         const ids = applied.get(caps.id) ?? new Map<string, Promise<void>>();
         applied.set(caps.id, ids);
         await this.composition.start({ plugin: withMigrations(plugin, ids), caps });
       }
-      if (!this.stopped) await this.composition.settle();
+      await this.composition.settle();
     } catch (error) {
       await this.composition.stop(this.stoppingIds);
       throw error;
@@ -110,16 +108,14 @@ export class Lifecycle {
   ready(): boolean {
     return this.composition.ready();
   }
+  plugins() {
+    return this.composition.plugins();
+  }
   halt(): void {
-    this.stopped = true;
     this.composition.halt(this.stoppingIds);
   }
   stop(): Promise<void> {
     this.halt();
-    return (this.stopping ??= this.finish());
-  }
-  private async finish(): Promise<void> {
-    await Promise.allSettled([this.starting]);
-    await this.composition.stop(this.stoppingIds);
+    return (this.stopping ??= Promise.allSettled([this.starting]).then(() => this.composition.stop(this.stoppingIds)));
   }
 }

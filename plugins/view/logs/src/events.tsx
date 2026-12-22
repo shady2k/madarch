@@ -5,7 +5,10 @@ import { toFeedItem, topicFacets, type EventItem } from "./event-row.tsx";
 import { t } from "./messages.ts";
 import { matchIds, searchGraphIds, useEntityNames } from "./names.ts";
 
-type Props = { readonly embedded?: boolean; readonly limit?: number };
+type Props = { readonly embedded?: boolean; readonly limit?: number; readonly operation?: string };
+type FeedSpec = { op: string; limit: number; topic: string; q: string; cur: string | undefined };
+type FeedCfg = { enabled: boolean; op: string; limit: number };
+const opOf = (raw?: string) => (typeof raw === "string" && raw.trim() ? raw.trim() : "events.list");
 type Names = ReadonlyMap<string, string>;
 type State = { items: readonly EventItem[]; cursor?: string; hasEvents?: boolean; status: string };
 const asRows = (raw: unknown): EventItem[] => {
@@ -36,17 +39,16 @@ const graphIdsFor = (ctx: UiComponentContext, search: string, cur?: string) =>
   search && !cur && ctx.operations.some((o) => o.name === "graph.search")
     ? searchGraphIds(ctx, search, ctx.signal)
     : undefined;
-async function fetchFeed(ctx: UiComponentContext, names: Names, limit: number, topic: string, q: string, cur?: string) {
+async function fetchFeed(ctx: UiComponentContext, names: Names, { op, limit, topic, q, cur }: FeedSpec) {
   const search = q.trim();
   const gIds = (await graphIdsFor(ctx, search, cur)) ?? [];
   if (ctx.signal.aborted) return null;
-  const call = (s: string, c?: string) =>
-    ctx.invoke("events.list", feedInput(limit, topic, s, c), ctx.signal).catch(() => null);
+  const call = (s: string, c?: string) => ctx.invoke(op, feedInput(limit, topic, s, c), ctx.signal).catch(() => null);
   const raw = await call(search, cur);
   const extra = raw && search && !cur ? matchIds(names, gIds, search) : [];
   return extra.length ? mergeFeeds([raw, ...(await Promise.all(extra.map((id) => call(id))))], limit) : raw;
 }
-function useEventFeed(ctx: UiComponentContext, enabled: boolean, limit: number, namesRef: { current: Names }) {
+function useEventFeed(ctx: UiComponentContext, { enabled, op, limit }: FeedCfg, namesRef: { current: Names }) {
   const [[query, setQuery], [topic, setTopic], [tick, setTick]] = [useState(""), useState(""), useState(0)];
   const [state, setState] = useState<State>({ items: [], status: "loading" });
   const [reqId, ctrl, busy] = [useRef(0), useRef<AbortController | null>(null), useRef(false)];
@@ -59,12 +61,12 @@ function useEventFeed(ctx: UiComponentContext, enabled: boolean, limit: number, 
       [ctrl.current, busy.current] = [nextCtrl, true];
       setState((p) => ({ ...p, status: cursor ? "loadingMore" : "loading" }));
       const signal = AbortSignal.any([ctx.signal, nextCtrl.signal]);
-      const raw = await fetchFeed({ ...ctx, signal }, namesRef.current, limit, topic, query, cursor);
+      const raw = await fetchFeed({ ...ctx, signal }, namesRef.current, { op, limit, topic, q: query, cur: cursor });
       if (reqId.current !== id || signal.aborted) return;
       busy.current = false;
       setState((p) => (raw ? mergePage(p, raw, !filtered && !cursor, cursor) : { ...p, items: [], status: "error" }));
     },
-    [ctx, enabled, filtered, limit, namesRef, query, topic],
+    [ctx, enabled, filtered, limit, namesRef, op, query, topic],
   );
   useEffect(() => {
     void load();
@@ -138,9 +140,10 @@ function EventFeedBody({ ctx, enabled, feed: { state, filtered, load, reset }, n
 }
 export default function EventsView({ context, props }: UiReactComponentProps<Props>): ReactElement {
   const opts = (props ?? context.props ?? {}) as Props;
-  const [embedded, enabled] = [Boolean(opts.embedded), context.operations.some(({ name }) => name === "events.list")];
+  const op = opOf(opts.operation);
+  const [embedded, enabled] = [Boolean(opts.embedded), context.operations.some(({ name }) => name === op)];
   const namesRef = useRef<Names>(new Map());
-  const feed = useEventFeed(context, enabled, opts.limit ?? (embedded ? 20 : 50), namesRef);
+  const feed = useEventFeed(context, { enabled, op, limit: opts.limit ?? (embedded ? 20 : 50) }, namesRef);
   const names = useEntityNames(context, feed.state.items, feed.tick);
   useEffect(() => {
     namesRef.current = names;

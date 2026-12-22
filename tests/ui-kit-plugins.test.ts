@@ -13,6 +13,7 @@ import BreadcrumbComponent from "../plugins/ui/breadcrumb/src/browser.tsx";
 import FileCardComponent from "../plugins/ui/file-card/src/browser.tsx";
 import LogViewerComponent from "../plugins/ui/log-viewer/src/browser.tsx";
 import BadgeComponent from "../plugins/ui/badge/src/browser.tsx";
+import ButtonComponent from "../plugins/ui/button/src/browser.tsx";
 import IconComponent from "../plugins/ui/icon/src/browser.tsx";
 import PageHeaderComponent from "../plugins/ui/page-header/src/browser.tsx";
 import SidebarNavigation from "../plugins/nav/sidebar/src/browser.tsx";
@@ -117,6 +118,7 @@ const KIT_COMPONENTS = [
   ["/ui/16.js", "ui.badge", BadgeComponent],
   ["/ui/17.js", "ui.icon", IconComponent],
   ["/ui/18.js", "ui.page-header", PageHeaderComponent],
+  ["/ui/19.js", "ui.button", ButtonComponent],
 ] as const;
 
 const KIT_SLOTS = [

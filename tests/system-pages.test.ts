@@ -13,6 +13,7 @@ import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
 import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
@@ -60,6 +61,7 @@ const OPS: readonly OperationDescriptor[] = [
 ];
 const WIDGETS = Object.entries({
   "ui.button": ButtonPlugin,
+  "ui.card": CardPlugin,
   "ui.badge": BadgePlugin,
   "ui.input": InputPlugin,
   "ui.icon": IconPlugin,

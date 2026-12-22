@@ -86,7 +86,7 @@ function RuleName({ context, row, edit }: Pick<RuleProps, "context" | "row" | "e
 export function RuleRow({ row, context, edit, start, latest, pending }: RuleProps) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <li className="flex flex-col gap-2 border-b border-[var(--border)] py-4 sm:flex-row sm:items-center">
+    <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1">
         <RuleName context={context} row={row} edit={edit} />
         <div className="break-words text-small text-secondary">{ruleDescription(row)}</div>
@@ -113,7 +113,7 @@ export function RuleRow({ row, context, edit, start, latest, pending }: RuleProp
           {t("start")}
         </Button>
       ) : null}
-    </li>
+    </div>
   );
 }
 
@@ -144,7 +144,7 @@ export function RunRow({
 }) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <li className="flex flex-col gap-2 border-b border-[var(--border)] py-4 sm:flex-row sm:items-center">
+    <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center">
       <strong className="flex-1 break-words">{text(run.name)}</strong>
       <div className="text-small text-secondary tabular-nums">
         <RunTime run={run} />
@@ -164,6 +164,6 @@ export function RunRow({
           {t("cancel")}
         </Button>
       ) : null}
-    </li>
+    </div>
   );
 }

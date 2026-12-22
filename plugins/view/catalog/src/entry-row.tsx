@@ -4,7 +4,7 @@ import { t } from "./messages.ts";
 import { entryHref, openEntryLabel, type CatalogEntry } from "./model.ts";
 
 const ROW_CLS =
-  "grid w-full grid-cols-1 items-center gap-2 border-b border-[var(--border-subtle)] px-1.5 py-3 text-left transition-colors duration-150 hover:bg-[var(--surface-hover)] min-[741px]:grid-cols-[minmax(0,1fr)_auto] min-[741px]:gap-3 min-[741px]:px-2.5 min-[741px]:py-2.5";
+  "grid w-full grid-cols-1 items-center gap-2 border-b border-[var(--border-subtle)] px-1.5 py-3 text-left min-[741px]:grid-cols-[minmax(0,1fr)_auto] min-[741px]:gap-3 min-[741px]:px-2.5 min-[741px]:py-2.5";
 
 const OPEN_CLS = "shrink-0 whitespace-nowrap font-medium tabular-nums";
 const ABOUT_CLS = "shrink-0 whitespace-nowrap text-secondary";

@@ -17,6 +17,7 @@ import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import LanguageSwitcher from "../plugins/ui/language-switcher/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import HomePlugin from "../plugins/view/home/src/browser.tsx";
 import { createLogs } from "../plugins/view/logs/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -224,6 +225,7 @@ void test("home badge uses madarch · sha and reading card uses sans-serif headi
   };
   const homeEl = await mountAsync(HomePlugin, {
     operations: ops,
+    props: PRODUCT_MANAGEMENT_PRESET.views.home,
     invoke: (name) => Promise.resolve(replies[name] ?? { items: [] }),
   });
   const revBadge = homeEl.querySelector("header .ui-badge");
@@ -232,9 +234,7 @@ void test("home badge uses madarch · sha and reading card uses sans-serif headi
   assert.equal(revBadge.textContent, "madarch · ec082c0");
   const heading = homeEl.querySelector("section.home-reading-group h3");
   assert.ok(heading?.className.includes("--font-sans") && !heading.className.includes("--font-serif"));
-  const itemLabel = homeEl.querySelector(`section.home-reading-group a[href^="#collection/file.list/"] span span span`);
-  assert.ok(itemLabel?.className.includes("font-medium"));
-  assert.ok(
-    homeEl.querySelector(`section.home-reading-group a[href^="#collection/file.list/"] svg[data-icon="arrow-right"]`),
-  );
+  const link = homeEl.querySelector(`section.home-reading-group a[href^="#collection/file.list/"]`);
+  assert.ok(link?.querySelector("span span span")?.className.includes("font-medium"));
+  assert.ok(link?.querySelector(`svg[data-icon="arrow-right"]`));
 });

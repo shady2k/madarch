@@ -10,6 +10,7 @@ import { buildRootContext } from "../plugins/interface/web/src/workspace-node-ho
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
@@ -65,6 +66,7 @@ const OPS: readonly OperationDescriptor[] = [
 const WIDGETS = Object.entries({
   "ui.shell": ShellPlugin,
   "ui.button": ButtonPlugin,
+  "ui.card": CardPlugin,
   "ui.badge": BadgePlugin,
   "ui.input": InputPlugin,
   "ui.icon": IconPlugin,

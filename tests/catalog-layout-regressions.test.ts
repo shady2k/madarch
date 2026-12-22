@@ -12,6 +12,7 @@ import { createThemeCssProvider } from "../plugins/interface/web/src/theme-asset
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
@@ -50,6 +51,7 @@ const OPS: readonly OperationDescriptor[] = [
 ];
 const WIDGETS = Object.entries({
   "ui.button": ButtonPlugin,
+  "ui.card": CardPlugin,
   "ui.badge": BadgePlugin,
   "ui.input": InputPlugin,
   "ui.icon": IconPlugin,
@@ -131,11 +133,9 @@ void test("theme compiler emits single-column catalog grids without permanent de
   } as never);
   assert.ok(themeMod);
   const files = [
-    "plugins/view/catalog/src/browser.tsx",
-    "plugins/view/catalog/src/parts.tsx",
-    "plugins/view/catalog/src/list-parts.tsx",
-    "plugins/view/catalog/src/entry-row.tsx",
+    ...["browser", "parts", "list-parts", "entry-row"].map((n) => `plugins/view/catalog/src/${n}.tsx`),
     "plugins/ui/button/src/browser.tsx",
+    "plugins/ui/button/src/styles.ts",
     "plugins/ui/tabs/src/tab-item.tsx",
   ];
   const provider = createThemeCssProvider(
