@@ -1,0 +1,16 @@
+import type { Plugin } from "@madarch/plugin-api";
+import { external, createKernel, createWeb, createEntityFile } from "@wiring";
+type Host = Parameters<typeof createWeb>[0];
+type Options = Parameters<typeof createEntityFile>[0];
+type AppKernel = ReturnType<typeof createKernel>;
+const readHost = (): Host => ({ health: () => true });
+const options: Options = { filename: "example.json" };
+const plugins: Plugin[] = [external(), createWeb(readHost()), createEntityFile(options)];
+const all: readonly Plugin[] = plugins;
+const grants = { host: { read: [], provide: ["x"] } };
+export const manifests = all.map((p) => p.manifest);
+export const start = (): AppKernel => createKernel({ plugins, grants });
+export function lazyObservability() {
+  return { logger: (trace: string) => trace, logs: { subscribe: (callback: () => void) => callback() } };
+}
+export function waitForShutdown() { return new Promise<void>((resolve) => resolve()); }

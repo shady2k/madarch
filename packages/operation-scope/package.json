@@ -1,0 +1,12 @@
+{
+  "name": "@madarch/operation-scope",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/contract-operation-receipt": "workspace:*"
+  }
+}
