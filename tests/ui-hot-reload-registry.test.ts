@@ -5,7 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { ReactElement } from "react";
-import type { UiPageDefinition, UiReactComponent, UiShellProps } from "../packages/contracts/ui/src/index.ts";
+import {
+  hashHref,
+  type UiPageDefinition,
+  type UiReactComponent,
+  type UiShellProps,
+} from "../packages/contracts/ui/src/index.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { loadSlots, type BrowserContribution } from "../plugins/interface/web/src/slots.ts";
 import { WorkspaceApp } from "../plugins/interface/web/src/workspace-app.tsx";
@@ -139,6 +144,7 @@ async function editAndAssertUpdates(
 
 void test("updating ui.shell and unrelated page slots keeps active page mounted with draft and filter intact", async () => {
   const origFetch = globalThis.fetch;
+  const origUrl = location.href;
   globalThis.fetch = (() => Promise.resolve(Response.json([]))) as unknown as typeof fetch;
   let mounts = 0;
   const { slots, ShellV2 } = makeWorkspaceFixture(() => {
@@ -148,6 +154,7 @@ void test("updating ui.shell and unrelated page slots keeps active page mounted 
   document.body.append(host);
   const root = createRoot(host);
   try {
+    history.replaceState(history.state, "", hashHref("main"));
     await act(() => {
       root.render(createElement(WorkspaceApp, { slots, rootComponentId: "ui.shell" }));
     });
@@ -159,6 +166,7 @@ void test("updating ui.shell and unrelated page slots keeps active page mounted 
     });
     host.remove();
     globalThis.fetch = origFetch;
+    history.replaceState(history.state, "", origUrl);
   }
 });
 

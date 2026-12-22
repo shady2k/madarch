@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { enumLabel, messages } from "@madarch/contract-i18n";
+import { enumLabel, localization } from "@madarch/contract-i18n";
 import type { UiBadgeProps, UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { Projection } from "./projection-state.ts";
@@ -13,7 +13,13 @@ interface StatusCount {
 
 function entityTypeTitle(target: ResolvedCollection): string {
   const locales = target.metadata.locales;
-  if (locales?.en?.title) return messages(`entity.${target.prefix}`, locales)("title");
+  if (!locales) return target.metadata.label;
+  const language = localization()?.language() ?? "en";
+  const [base = language] = language.split("-", 1);
+  for (const code of [language, base, "en"]) {
+    const title = locales[code]?.title;
+    if (title) return title;
+  }
   return target.metadata.label;
 }
 

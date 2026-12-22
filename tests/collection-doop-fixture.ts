@@ -130,7 +130,11 @@ export async function openAbout(trigger: Element | null, itemId: string): Promis
   return panel;
 }
 
-export async function withEnv(desktop: boolean, run: (root: HTMLElement) => Promise<void>): Promise<void> {
+export async function withEnv(
+  desktop: boolean,
+  run: (root: HTMLElement) => Promise<void>,
+  language = "ru",
+): Promise<void> {
   const prev = [
     document.documentElement.lang,
     localization(),
@@ -148,7 +152,7 @@ export async function withEnv(desktop: boolean, run: (root: HTMLElement) => Prom
   Object.defineProperty(window, "matchMedia", { configurable: true, value: mql });
   const root = document.createElement("main");
   document.body.append(root);
-  localStorage.setItem("madarch.language", "ru");
+  localStorage.setItem("madarch.language", language);
   try {
     await bootLocalization({});
     await run(root);

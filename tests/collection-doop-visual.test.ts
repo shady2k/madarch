@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { messages } from "../packages/contracts/i18n/src/index.ts";
 import { hashHref } from "../packages/contracts/ui/src/index.ts";
 import {
   BOTH_OPS,
@@ -70,6 +71,23 @@ void test("About view: human-readable source, status counts, and About type butt
     assert.equal(notePanel.querySelector('[data-testid="about-view-status-counts"]'), null);
     await esc();
   }));
+
+for (const [language, expected] of [
+  ["ru", "О типе «Задача»"],
+  ["en", "About type “Task”"],
+] as const) {
+  void test(`About type uses collection metadata after a partial entity dictionary was loaded (${language})`, () =>
+    withEnv(
+      true,
+      async (root) => {
+        messages("entity.task", { en: { label: "Tasks" }, ru: { label: "Задачи" } })("label");
+        await mountAt(root, hashHref("collection", "task.list"), makeCtx(BOTH_OPS));
+        const panel = await openAbout(root.querySelector('[data-testid="view-menu"]'), "view-menu-__about__");
+        assert.equal(panel.querySelector('[data-testid="about-view-open-type"]')?.textContent.trim(), expected);
+      },
+      language,
+    ));
+}
 
 void test("Desktop default view: auto-selects board preserving q/facets, explicit list sticks, embedded stays list", () =>
   withEnv(true, async (root) => {
