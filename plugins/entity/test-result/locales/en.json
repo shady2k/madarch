@@ -1,0 +1,17 @@
+{
+  "description": "Outcome of one test case in one run with timestamp and duration",
+  "field-duration": "Duration (ms)",
+  "field-executedAt": "Executed at",
+  "field-outcome": "Outcome",
+  "menu": "Test results",
+  "rel-evidences:forward": "Evidences",
+  "rel-evidences:inverse": "Evidenced by",
+  "rel-hasPart:forward": "Has part",
+  "rel-hasPart:inverse": "Part of",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Has part",
+  "rel-test-result-test:forward": "Result of test",
+  "rel-test-result-test:inverse": "Has test result",
+  "space": "Entities",
+  "title": "Test result"
+}

@@ -49,6 +49,20 @@ function runStep(f: ReturnType<typeof fixture>, base: string): number | null {
   }).status;
 }
 
+type TriggerConfig = { readonly branches?: readonly unknown[] };
+type WorkflowOn = { readonly push?: TriggerConfig; readonly pull_request?: TriggerConfig };
+type WorkflowDoc = { readonly on?: WorkflowOn };
+
+function readTriggerBranches(trigger: TriggerConfig | undefined): string[] {
+  assert.ok(Array.isArray(trigger?.branches), "expected trigger branches array");
+  return trigger.branches
+    .map((branch) => {
+      assert.equal(typeof branch, "string");
+      return branch as string;
+    })
+    .sort();
+}
+
 void test("CI runs only the base gate, and fails closed for invalid or gateless bases", () => {
   const f = fixture();
   try {
@@ -64,6 +78,14 @@ void test("CI runs only the base gate, and fails closed for invalid or gateless 
   } finally {
     fs.rmSync(f.dir, { recursive: true, force: true });
   }
+});
+
+void test("CI workflow triggers on kernel-v2 and work/kernel-v2-stand for push and pull_request", () => {
+  const workflow = fs.readFileSync(".github/workflows/check.yml", "utf8");
+  const parsed = Bun.YAML.parse(workflow) as WorkflowDoc;
+  const expected = ["kernel-v2", "work/kernel-v2-stand"].sort();
+  assert.deepEqual(readTriggerBranches(parsed.on?.push), expected);
+  assert.deepEqual(readTriggerBranches(parsed.on?.pull_request), expected);
 });
 
 void test("only the bootstrap root is identified as an unattested bootstrap base", () => {

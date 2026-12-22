@@ -1,7 +1,7 @@
 name: kernel-v2-check
 on:
-  push: { branches: [kernel-v2] }
-  pull_request: { branches: [kernel-v2] }
+  push: { branches: [kernel-v2, work/kernel-v2-stand] }
+  pull_request: { branches: [kernel-v2, work/kernel-v2-stand] }
 permissions: { contents: read }
 jobs:
   g5:
@@ -46,3 +46,27 @@ jobs:
       - env:
           MADARCH_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: bun run check
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: madarch
+          POSTGRES_PASSWORD: madarch_test_password
+          POSTGRES_DB: madarch_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U madarch -d madarch_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - run: bun install --frozen-lockfile --registry https://registry.npmjs.org
+      - env:
+          MADARCH_TEST_PG_URL: postgres://madarch:madarch_test_password@127.0.0.1:5432/madarch_test
+        run: bun run test:pg

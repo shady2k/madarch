@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "data": {
+    "components": [
+      {
+        "file": "designs/components/typecatalog.html",
+        "id": "cjhi7ga605",
+        "name": "TypeCatalog",
+        "rev": 8,
+        "outcome": "pulled"
+      },
+      { "file": "designs/components/button.html", "id": "cbtn000001", "name": "Button", "rev": 4, "outcome": "pulled" }
+    ],
+    "frames": [
+      {
+        "file": "designs/overview.html",
+        "outcome": "pulled",
+        "id": "frm_ready_1",
+        "name": "Overview",
+        "size": "1440×900"
+      }
+    ]
+  }
+}

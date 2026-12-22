@@ -1,0 +1,16 @@
+{
+  "description": "Отдельная задача в процессе непрерывной интеграции и её шаги",
+  "field-name": "Имя",
+  "field-steps": "Шаги",
+  "field-uses": "Использует",
+  "field-working_directory": "Рабочий каталог",
+  "menu": "Задачи CI",
+  "rel-code.ci-job-workflow:forward": "Задача в процессе CI",
+  "rel-code.ci-job-workflow:inverse": "Содержит задачу CI",
+  "rel-hasPart:forward": "Содержит часть",
+  "rel-hasPart:inverse": "Является частью",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "space": "Сущности",
+  "title": "Задача CI"
+}

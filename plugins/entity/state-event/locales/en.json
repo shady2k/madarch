@@ -1,0 +1,12 @@
+{
+  "description": "Named happening that triggers a state machine transition",
+  "field-description": "Description",
+  "field-name": "Name",
+  "menu": "State events",
+  "rel-transition-event:forward": "State event",
+  "rel-transition-event:inverse": "Triggers transition",
+  "rel-triggers:forward": "Triggers",
+  "rel-triggers:inverse": "Triggered by",
+  "space": "Entities",
+  "title": "State event"
+}
