@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { propertyName } from "./fill-values.ts";
+import { literalStrings, propertyName } from "./fill-values.ts";
 import type { Context } from "./ui-ownership-assets.ts";
 import {
   domainOperation,
@@ -29,13 +29,21 @@ export function checkEntity(ctx: Context, expression: ts.Expression, isPlatform?
   for (const value of explicitStrings(ctx.checker, expression))
     if (domainType(value, ctx.names) && !isPlatform?.(value)) ctx.emit(expression, "entity", value);
 }
-function checkCollectionValue(ctx: Context, expression: ts.Expression, dictionary = false): void {
+function checkCollectionValue(
+  ctx: Context,
+  expression: ts.Expression,
+  dictionary = false,
+  contractValues: readonly string[] = [],
+): void {
   for (const value of explicitStrings(ctx.checker, expression)) {
-    if (domainType(value, ctx.names)) ctx.emit(expression, dictionary ? "dictionary" : "entity", value);
-    if (domainRelation(value, ctx.names)) ctx.emit(expression, "relation", value);
-    if (knownOperation(value, ctx.names)) ctx.emit(expression, "operation", value);
-    if (dictionary) checkFieldAndStatus(ctx, expression, value);
+    if (!contractValues.includes(value)) checkCollectionToken(ctx, expression, value, dictionary);
   }
+}
+function checkCollectionToken(ctx: Context, expression: ts.Expression, value: string, dictionary: boolean): void {
+  if (domainType(value, ctx.names)) ctx.emit(expression, dictionary ? "dictionary" : "entity", value);
+  if (domainRelation(value, ctx.names)) ctx.emit(expression, "relation", value);
+  if (knownOperation(value, ctx.names)) ctx.emit(expression, "operation", value);
+  if (dictionary) checkFieldAndStatus(ctx, expression, value);
 }
 function checkFieldAndStatus(ctx: Context, expression: ts.Expression, value: string): void {
   if (ctx.names.fields.has(value)) ctx.emit(expression, "field", value);
@@ -45,8 +53,18 @@ function checkCollection(ctx: Context, node: ts.NewExpression): void {
   const entries = node.arguments?.[0];
   if (!entries) return;
   const constructor = collectionConstructor(node.expression);
-  if (constructor === "Set") checkCollectionValue(ctx, entries, true);
+  if (constructor === "Set") checkCollectionValue(ctx, entries, true, contractSetValues(ctx.checker, node));
   if (constructor === "Map") checkMapKeys(ctx, entries);
+}
+function contractSetValues(checker: ts.TypeChecker, node: ts.NewExpression): readonly string[] {
+  const type = node.typeArguments?.[0];
+  if (!type || !ts.isTypeReferenceNode(type)) return [];
+  const symbol = checker.getSymbolAtLocation(type.typeName);
+  if (!symbol) return [];
+  const owner = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+  if (!owner.declarations?.some((decl) => /\/packages\/contracts\/ui\/src\//.test(decl.getSourceFile().fileName)))
+    return [];
+  return literalStrings(checker.getTypeFromTypeNode(type));
 }
 function collectionConstructor(node: ts.Expression): string | undefined {
   if (ts.isIdentifier(node)) return node.text;

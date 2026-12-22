@@ -43,7 +43,7 @@ const hasOp = (context: UiComponentContext, op: string) => context.operations.so
 const pickText = (a: unknown, b: unknown) => optStr(a) ?? optStr(b) ?? "";
 
 function parseWorkspace(raw: unknown): WorkspaceInfo | null {
-  const ws = record(record(raw)?.workspace);
+  const ws: Partial<Record<keyof WorkspaceInfo, unknown>> | undefined = record(record(raw)?.workspace);
   if (!ws || typeof ws.id !== "string") return null;
   const template = optStr(ws.template);
   const plugins = Array.isArray(ws.plugins) ? ws.plugins.filter((p): p is string => typeof p === "string") : [];
@@ -81,7 +81,8 @@ function parseSources(raw: unknown): readonly CatalogSource[] {
 }
 
 function addCatalogPlugin(map: Map<string, PluginEntry>, item: unknown): void {
-  const row = record(item);
+  const row: { readonly id?: unknown; readonly category?: unknown; readonly title?: unknown } | undefined =
+    record(item);
   const rawId = optStr(row?.id);
   if (!rawId || row?.category !== "entity") return;
   const id = rawId.replace(/^system\.entity\./, "");

@@ -32,7 +32,7 @@ const BADGE_VARIANTS = new Set<UiBadgeVariant>([
 const optStr = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 
 function parseBadge(raw: unknown): FeedBadge | undefined {
-  const row = record(raw);
+  const row: Partial<Record<keyof FeedBadge, unknown>> | undefined = record(raw);
   const label = optStr(row?.label);
   if (!row || !label) return undefined;
   const variant =

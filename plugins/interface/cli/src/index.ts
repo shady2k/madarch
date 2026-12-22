@@ -57,13 +57,13 @@ const SAFE_ERRORS = new Set([
   "Aborted",
   "CLI plugin stopped",
 ]);
-const KNOWN_COMMANDS = new Set(["status", "list", "describe", "invoke", "ls", "grep", "show", "cat", "agent-guide"]);
 const ok = (output: unknown): CliResult => ({ exitCode: 0, output });
 const textOk = (output: string): CliResult => ({ exitCode: 0, format: "text", output });
 const fail = (error: string): CliResult => ({ exitCode: 1, output: { error } });
 const safeError = (err: unknown): string =>
   err instanceof Error && SAFE_ERRORS.has(err.message) ? err.message : "Operation failed";
-const safeCommand = (arg?: string): string => (arg && KNOWN_COMMANDS.has(arg) ? arg : arg ? "unknown" : "status");
+const safeCommand = (program: Command, arg?: string): string =>
+  arg ? (program.commands.some((command) => command.name() === arg) ? arg : "unknown") : "status";
 const logEvent = (obs: CliObservability, msg: string, fields: Readonly<Record<string, unknown>>) => {
   obs.logger(crypto.randomUUID(), crypto.randomUUID()).log(msg, fields);
 };
@@ -155,7 +155,7 @@ export async function runCli(args: readonly string[], runtime: CliRuntime, signa
   } catch (error) {
     if (error instanceof CommanderError) return mapCommanderError(error, sink);
     const message = safeError(error);
-    logEvent(runtime.observability, "cli.error", { command: safeCommand(args[0]), error: message });
+    logEvent(runtime.observability, "cli.error", { command: safeCommand(program, args[0]), error: message });
     return fail(message);
   }
 }

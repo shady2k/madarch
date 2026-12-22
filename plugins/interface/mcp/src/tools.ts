@@ -27,9 +27,10 @@ export async function invokeTool(
 ): Promise<unknown> {
   if (name === "operations.list") return { operations: ops.list() };
   if (name !== "operations.describe" && name !== "operations.invoke") return ops.invoke(name, args, signal);
-  if (typeof args.name !== "string") throw new Error("Expected operation name");
-  if (name === "operations.invoke") return ops.invoke(args.name, args.input ?? {}, signal);
-  const descriptor = ops.describe(args.name);
+  const request: { readonly name?: unknown; readonly input?: unknown } = args;
+  if (typeof request.name !== "string") throw new Error("Expected operation name");
+  if (name === "operations.invoke") return ops.invoke(request.name, request.input ?? {}, signal);
+  const descriptor = ops.describe(request.name);
   if (!descriptor) throw new Error("Operation not found");
   return descriptor;
 }

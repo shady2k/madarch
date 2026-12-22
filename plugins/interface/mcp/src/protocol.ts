@@ -73,7 +73,8 @@ function negotiateVersion(params: unknown): string {
 
 function parseToolCall(params: unknown): { name: string; args: Readonly<Record<string, unknown>> } | null {
   if (!isPlainObject(params)) return null;
-  const name = params["name"];
+  const request: { readonly name?: unknown; readonly arguments?: unknown } = params;
+  const name = request.name;
   const args = params["arguments"];
   if (typeof name !== "string" || !name.trim()) return null;
   if (args !== undefined && !isPlainObject(args)) return null;

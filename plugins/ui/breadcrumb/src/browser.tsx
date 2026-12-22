@@ -8,7 +8,7 @@ interface Crumb {
 }
 
 function parseCrumb(raw: unknown): Crumb | undefined {
-  const row = record(raw);
+  const row: Partial<Record<keyof Crumb | "path", unknown>> | undefined = record(raw);
   if (!row || typeof row.label !== "string" || !row.label.trim()) return undefined;
   const path = Array.isArray(row.path) ? row.path.filter((p): p is string => typeof p === "string") : [];
   const href = path.length ? hashHref(...path) : typeof row.href === "string" ? row.href : undefined;

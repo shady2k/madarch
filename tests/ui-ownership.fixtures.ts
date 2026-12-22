@@ -6,12 +6,17 @@ import { checkG5Integrity } from "../gates/g5.ts";
 import { runUiOwnership } from "../gates/ui-ownership.ts";
 import { enumerationNegatives, enumerationPositives } from "./ui-ownership-enumeration.cases.ts";
 const provider =
-  'export const schema = {prefix:"glossary-term", kind:"knowledge.term", fields:{term:{},status:{},componentKind:{}, text:{}, type:{}, actors:{}, participants:{}, steps:{}, body:{}, kind:{}, order:{}, path:{}, description:{}, content:{}}, relations:{out:["custom.matches","partOf"]}} as const; export const second = {prefix:"milestone", kind:"work.milestone", statuses:["done","blocked"]} as const; export const third = {prefix:"nebulon"} as const; export const task = {prefix:"task"} as const; export const component = {prefix:"component"} as const; export const operations = [{name:"nebulon.curate"}];';
+  'export const schema = {prefix:"glossary-term", kind:"knowledge.term", fields:{term:{},status:{},componentKind:{}, text:{}, type:{}, actors:{}, participants:{}, steps:{}, body:{}, kind:{}, order:{}, path:{}, description:{}, content:{}, title:{}, summary:{}, code:{}, options:{}, format:{}, name:{}}, relations:{out:["custom.matches","partOf"]}} as const; export const second = {prefix:"milestone", kind:"work.milestone", statuses:["done","blocked"]} as const; export const third = {prefix:"nebulon"} as const; export const task = {prefix:"task"} as const; export const diagram = {prefix:"diagram"} as const; export const component = {prefix:"component"} as const; export const operations = [{name:"nebulon.curate"}];';
+const structuralRecord =
+  "declare const raw: Record<string, unknown>; const input: {title?: unknown; path?: unknown; type?: unknown; name?: unknown} = raw; input.title; input.path; input.type; input.name;";
 const invoke = "declare function invoke(name: string): void; ";
 const row = "declare const row: Record<string, unknown>; ";
 const query = "declare const query: string; declare const text: string; ";
 const extension = 'import type { UiObjectExtension as Extension } from "@madarch/contract-ui"; ';
 const negatives = [
+  ["ui/a/fake-tab.ts", 'declare const entity: string; entity === "diagram";', "entity", "diagram"],
+  ["ui/a/fake-badge.ts", 'type Local = "code"; new Set<Local>(["code"]);', "field", "code"],
+  ["ui/a/tagged.ts", "declare const e: {entityType?: string; summary?: string}; e.summary;", "field", "summary"],
   ...enumerationNegatives,
   [
     "view/object-page/map.ts",
@@ -91,6 +96,16 @@ const negatives = [
   ["interface/web/query.ts", 'invoke("unregistered.list"); invoke("nebulon.curate");', "operation", "nebulon.curate"],
 ] as const;
 const positives = [
+  ["ui/a/wire.ts", structuralRecord],
+  [
+    "view/logs/src/event.ts",
+    "declare const e: {entityType?: string; entityId?: string; topic: string; payload?: unknown; summary?: string}; e.summary;",
+  ],
+  ["ui/a/badges.ts", 'import type { UiBadgeVariant } from "@madarch/contract-ui"; new Set<UiBadgeVariant>(["code"]);'],
+  [
+    "ui/a/tabs.tsx",
+    'import type { UiTabsProps } from "@madarch/contract-ui"; declare const Tabs: (props: UiTabsProps) => unknown; declare function state(): readonly [string, (value: string) => void]; const [tab, select] = state(); <Tabs activeId={tab} onSelect={select} items={[{id:"diagram"}]} />; tab === "diagram";',
+  ],
   ...enumerationPositives,
   ["view/catalog/src/model.ts", "function kindLabel(row: Record<string, unknown>){ return row.type; }"],
   [
@@ -132,7 +147,7 @@ export async function runUiOwnershipFixtures(): Promise<void> {
     write(
       root,
       "packages/contracts/ui/src/index.ts",
-      'export interface UiObjectExtension {kind:"tab"|"block"|"action"; entityKind:string; label:string; requiresAll:readonly string[]; node:{componentId:string;instanceId:string}}; export interface UiComponentContext {props?: Readonly<Record<string, unknown>>; data?: unknown}; export function record(value: unknown): Readonly<Record<string, unknown>> | undefined { return undefined; }; export type UiModule = {slot:"component"} | {slot:"object-extension"; version:string; extensionId:string; extension:UiObjectExtension};',
+      'export interface UiObjectExtension {kind:"tab"|"block"|"action"; entityKind:string; label:string; requiresAll:readonly string[]; node:{componentId:string;instanceId:string}}; export type UiBadgeVariant = "code" | "neutral"; export interface UiTabsProps {items: readonly {id:string}[]; activeId:string; onSelect:(value:string)=>void}; export interface UiComponentContext {props?: Readonly<Record<string, unknown>>; data?: unknown}; export function record(value: unknown): Readonly<Record<string, unknown>> | undefined { return undefined; }; export type UiModule = {slot:"component"} | {slot:"object-extension"; version:string; extensionId:string; extension:UiObjectExtension};',
     );
     write(root, "plugins/entity/provider/src/schema.ts", provider);
     write(

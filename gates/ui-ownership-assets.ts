@@ -81,10 +81,21 @@ function domainField(ctx: Context, receiver: ts.Node, key: string): boolean {
   const member = type.getProperty(key);
   if (member)
     return (
-      !!type.getProperty("entityType") ||
+      isEntityRecord(type) ||
       !!member.declarations?.some((decl) => /\/plugins\/entity\//.test(decl.getSourceFile().fileName))
     );
   return type.getStringIndexType()?.flags === ts.TypeFlags.Unknown;
+}
+function isEntityRecord(type: ts.Type): boolean {
+  const discriminator = type.getProperty("entityType");
+  // The event envelope has an optional subject type, independent of the event's own shape.
+  return discriminator !== undefined && !isEventEnvelope(type, discriminator);
+}
+function isEventEnvelope(type: ts.Type, discriminator: ts.Symbol): boolean {
+  return (
+    (discriminator.flags & ts.SymbolFlags.Optional) !== 0 &&
+    ["topic", "entityId", "payload"].every((key) => type.getProperty(key) !== undefined)
+  );
 }
 function checkMember(ctx: Context, node: ts.PropertyAccessExpression | ts.ElementAccessExpression): void {
   const keys = ts.isPropertyAccessExpression(node) ? [node.name.text] : strings(ctx.checker, node.argumentExpression);

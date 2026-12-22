@@ -21,13 +21,15 @@ function asRecords(value: unknown, key: string): readonly Record<string, unknown
 }
 
 function toWorkspaces(value: unknown): readonly WorkspaceSummary[] {
-  return asRecords(value, "workspaces").flatMap((item) =>
+  const items: readonly Partial<Record<keyof WorkspaceSummary, unknown>>[] = asRecords(value, "workspaces");
+  return items.flatMap((item) =>
     typeof item.id === "string" && typeof item.name === "string" ? [{ id: item.id, name: item.name }] : [],
   );
 }
 
 function toTemplates(value: unknown): readonly TemplateSummary[] {
-  return asRecords(value, "templates").flatMap((item) =>
+  const items: readonly Partial<Record<keyof TemplateSummary, unknown>>[] = asRecords(value, "templates");
+  return items.flatMap((item) =>
     typeof item.id === "string"
       ? [
           {

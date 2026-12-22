@@ -76,7 +76,8 @@ function TocSidebar({ toc }: { readonly toc: readonly TocItem[] }): ReactElement
 
 export default function ReadingContentComponent({ context }: UiReactComponentProps): ReactElement {
   const source = resolveSource(context);
-  const format = typeof context.props?.format === "string" ? context.props.format : "markdown";
+  const props: (Readonly<Record<string, unknown>> & { readonly format?: unknown }) | undefined = context.props;
+  const format = typeof props?.format === "string" ? props.format : "markdown";
   const compact = context.props?.compact === true;
   const toc = parseToc(context.props?.toc ?? record(context.data)?.toc);
   return (

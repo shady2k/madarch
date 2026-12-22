@@ -44,7 +44,8 @@ function resolveRuleKind(name: string, type: string, values: readonly string[], 
 }
 
 function parseRuleField(name: string, rawRule: unknown, isMarkdown: boolean): ParsedField {
-  const rule = record(rawRule) ?? {};
+  const rule: { readonly type?: unknown; readonly values?: unknown; readonly nullable?: unknown } =
+    record(rawRule) ?? {};
   const type = typeof rule.type === "string" ? rule.type : "text";
   const values = strArray(rule.values);
   const kind = resolveRuleKind(name, type, values, isMarkdown);

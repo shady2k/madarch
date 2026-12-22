@@ -13,6 +13,7 @@ import {
 import { strings, domainOperation, domainRelation, domainType, type Ownership } from "./ui-ownership-data.ts";
 import { checkCollections, checkEntity, knownOperation } from "./ui-ownership-collections.ts";
 import { contractFieldFilter, isUiSlot } from "./ui-ownership-origin.ts";
+import { isUiTab, uiTabSelections } from "./ui-ownership-tabs.ts";
 import { lineOf } from "./scan.ts";
 const dictionaries = /^(?:FIELD_LABELS|RELATION_LABELS|COLUMN_LABELS|ENTITY_META|AREA_LABELS)$/;
 const relationKey = /^(?:relationType|relationId|relationKind)$/;
@@ -104,16 +105,20 @@ function checkRegex(ctx: Context, callee: ts.Expression, value: ts.Expression): 
       ctx.emit(receiver, "entity-pattern", receiver.text);
   }
 }
-function checkDecision(ctx: Context, node: ts.Node): void {
+function checkDecision(
+  ctx: Context,
+  node: ts.Node,
+  isPlatform: (selector: ts.Expression, value: string) => boolean,
+): void {
   if (ts.isBinaryExpression(node) && decisions.has(node.operatorToken.kind)) {
-    checkEntity(ctx, node.left, (value) => isUiSlot(ctx.checker, node.right, value));
-    checkEntity(ctx, node.right, (value) => isUiSlot(ctx.checker, node.left, value));
+    checkEntity(ctx, node.left, (value) => isPlatform(node.right, value));
+    checkEntity(ctx, node.right, (value) => isPlatform(node.left, value));
     checkPosition(ctx, sourceKey(ctx.checker, node.left), node.right);
     checkPosition(ctx, sourceKey(ctx.checker, node.right), node.left);
   }
   if (ts.isCaseClause(node) && ts.isSwitchStatement(node.parent.parent)) {
     const selector = node.parent.parent.expression;
-    checkEntity(ctx, node.expression, (value) => isUiSlot(ctx.checker, selector, value));
+    checkEntity(ctx, node.expression, (value) => isPlatform(selector, value));
     checkPosition(ctx, sourceKey(ctx.checker, selector), node.expression);
   }
 }
@@ -147,9 +152,12 @@ export function checkTs(sf: ts.SourceFile, checker: ts.TypeChecker, names: Owner
     report(rule, lineOf(sf, node.getStart(sf)), value);
   };
   const ctx = { checker, names, emit, isContractField: contractFieldFilter(sf, checker) };
+  const tabs = uiTabSelections(sf, checker);
+  const isPlatform = (selector: ts.Expression, value: string): boolean =>
+    isUiSlot(checker, selector, value) || isUiTab(checker, tabs, selector, value);
   const visit = (node: ts.Node): void => {
     checkValue(ctx, node);
-    checkDecision(ctx, node);
+    checkDecision(ctx, node, isPlatform);
     checkSyntax(ctx, node);
     checkCollections(ctx, node);
     ts.forEachChild(node, visit);
