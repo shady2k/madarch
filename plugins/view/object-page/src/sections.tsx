@@ -22,6 +22,9 @@ interface FieldsProps {
   readonly owner: string;
 }
 
+const SECTION_HEADING =
+  "m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]";
+
 function FormattedFields({
   context,
   fields,
@@ -34,8 +37,8 @@ function FormattedFields({
   return (
     <>
       {fields.map(({ name, format, source }) => (
-        <section key={name} className="max-w-[var(--prose)]">
-          <h2 className="text-section">{fieldLabel(name) ?? t("formatted-content")}</h2>
+        <section key={name} className={format === "mermaid" ? "min-w-0" : "max-w-[var(--prose)]"}>
+          <h2 className={SECTION_HEADING}>{fieldLabel(name) ?? t("formatted-content")}</h2>
           {format === "mermaid" ? (
             <DiagramFrame title={fieldLabel(name) ?? t("formatted-content")} format={format} source={source} />
           ) : (

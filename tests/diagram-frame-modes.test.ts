@@ -145,9 +145,11 @@ void describe("diagram-frame fit vs actual size modes", () => {
     assert.equal(ru["actual-size"], "Исходный размер");
   });
 
-  void it("separates 100% actual size from fit mode and steps zoom from the actual fit ratio", async () => {
+  void it("defaults to fit mode, switches to 100% actual size, and steps zoom from the actual fit ratio", async () => {
     const host = await mountFrame();
     try {
+      assertMode(host, "fit", "Fit", "Fit");
+      await clickLabel(host, "Actual size");
       assertMode(host, "actual", "100%", "Actual size");
       await clickLabel(host, "Fit");
       assertMode(host, "fit", "Fit", "Fit");

@@ -122,7 +122,11 @@ export default function Sources({ context }: UiReactComponentProps): ReactElemen
         }}
       />
       <SourceList {...common} operation={REPOSITORIES} entries={repositories} />
-      {documents.enabled ? <h2 className="m-0 text-section">{t("documents")}</h2> : null}
+      {documents.enabled ? (
+        <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
+          {t("documents")}
+        </h2>
+      ) : null}
       <SourceList {...common} operation={DOCUMENTS} entries={documents} />
     </section>
   );
