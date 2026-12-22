@@ -8,15 +8,8 @@ const ROW_CLS =
 const BOARD_BTN_CLS =
   "block !h-28 w-full overflow-hidden rounded-[var(--radius-panel)] border !border-line bg-[var(--surface-card)] px-3 py-2.5 text-left hover:bg-[var(--surface-hover)]";
 
-export function TermRow({
-  context,
-  term,
-  onOpen,
-}: {
-  readonly context: UiComponentContext;
-  readonly term: GlossaryTerm;
-  readonly onOpen: () => void;
-}): ReactElement {
+type TermRowProps = { context: UiComponentContext; term: GlossaryTerm; onOpen: () => void };
+export function TermRow({ context, term, onOpen }: TermRowProps): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
@@ -37,55 +30,48 @@ export function TermRow({
   );
 }
 
-function BoardColumn(p: {
-  readonly context: UiComponentContext;
-  readonly code: string;
-  readonly label: string;
-  readonly items: readonly GlossaryTerm[];
-  readonly onOpen: (term: GlossaryTerm) => void;
-}): ReactElement {
-  const Badge = p.context.component<UiBadgeProps>("ui.badge");
-  const Button = p.context.component<UiButtonProps>("ui.button");
+type CardProps = { context: UiComponentContext; term: GlossaryTerm; onOpen: (term: GlossaryTerm) => void };
+function BoardCard({ context, term, onOpen }: CardProps): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const open = () => {
+    onOpen(term);
+  };
+  const mono = "block truncate text-[var(--fs-meta)] text-secondary [font-family:var(--font-mono)]";
+  const def = "line-clamp-2 text-[var(--fs-small)] font-normal text-secondary [overflow-wrap:anywhere]";
   return (
-    <section className="min-w-0 rounded-[var(--radius-panel)] bg-[var(--surface-soft)] p-3">
-      <div className="mb-2 flex items-center gap-2">
+    <Button variant="ghost" size="content" onClick={open} className={BOARD_BTN_CLS}>
+      <span className={mono}>{term.identifier}</span>
+      <span className="block truncate text-[var(--fs-body)] font-semibold text-ink">{term.name}</span>
+      <span className={def}>{term.definition}</span>
+    </Button>
+  );
+}
+type ColProps = {
+  context: UiComponentContext;
+  code: string;
+  label: string;
+  items: readonly GlossaryTerm[];
+  onOpen: (t: GlossaryTerm) => void;
+};
+function BoardColumn(p: ColProps): ReactElement {
+  const [Badge, Card] = [p.context.component<UiBadgeProps>("ui.badge"), p.context.component("ui.card")];
+  const content = (
+    <>
+      <div className="flex items-center gap-2">
         <span className="text-[var(--fs-small)] font-semibold text-ink">{p.label}</span>
         <Badge variant={p.code === "active" ? "proc" : "outline"}>{String(p.items.length)}</Badge>
       </div>
       <div className="grid gap-2">
         {p.items.map((term) => (
-          <Button
-            key={term.id}
-            variant="ghost"
-            size="content"
-            onClick={() => {
-              p.onOpen(term);
-            }}
-            className={BOARD_BTN_CLS}
-          >
-            <span className="block truncate text-[var(--fs-meta)] text-secondary [font-family:var(--font-mono)]">
-              {term.identifier}
-            </span>
-            <span className="block truncate text-[var(--fs-body)] font-semibold text-ink">{term.name}</span>
-            <span className="line-clamp-2 text-[var(--fs-small)] font-normal text-secondary [overflow-wrap:anywhere]">
-              {term.definition}
-            </span>
-          </Button>
+          <BoardCard key={term.id} context={p.context} term={term} onOpen={p.onOpen} />
         ))}
       </div>
-    </section>
+    </>
   );
+  return <Card variant="soft" content={content} />;
 }
-
-export function GlossaryBoard({
-  context,
-  terms,
-  onOpen,
-}: {
-  readonly context: UiComponentContext;
-  readonly terms: readonly GlossaryTerm[];
-  readonly onOpen: (term: GlossaryTerm) => void;
-}): ReactElement {
+type BoardProps = { context: UiComponentContext; terms: readonly GlossaryTerm[]; onOpen: (t: GlossaryTerm) => void };
+export function GlossaryBoard({ context, terms, onOpen }: BoardProps): ReactElement {
   const cols: readonly (readonly [string, string])[] = [
     ["active", t("status-active")],
     ["deprecated", t("status-deprecated")],
@@ -102,15 +88,8 @@ export function GlossaryBoard({
   );
 }
 
-export function FilterRow({
-  context,
-  statusFilter,
-  onChange,
-}: {
-  readonly context: UiComponentContext;
-  readonly statusFilter: string;
-  readonly onChange: (value: string) => void;
-}): ReactElement {
+type FilterProps = { context: UiComponentContext; statusFilter: string; onChange: (value: string) => void };
+export function FilterRow({ context, statusFilter, onChange }: FilterProps): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const opt = (value: string, label: string) => (
     <Button

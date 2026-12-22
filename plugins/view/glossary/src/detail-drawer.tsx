@@ -19,8 +19,6 @@ export interface GlossaryUi {
   readonly onCreated: () => void;
 }
 type Ctx = UiComponentContext;
-const LINK =
-  "mt-2 inline-flex h-[var(--control-compact)] w-fit items-center rounded-[var(--radius-control)] border border-[var(--border-strong)] px-2.5 text-[var(--fs-small)] text-ink no-underline hover:bg-[var(--surface-hover)]";
 const propRow = (label: string, value: string): ReactElement => (
   <div className="grid grid-cols-[minmax(96px,32%)_minmax(0,1fr)] gap-2 border-b border-[var(--border-subtle)] py-2">
     <span className="text-[var(--fs-small)] text-secondary">{label}</span>
@@ -43,17 +41,8 @@ function TermProps({ term }: { readonly term: GlossaryTerm }): ReactElement {
   );
 }
 
-function DrawerHead({
-  context,
-  term,
-  canBack,
-  onBack,
-}: {
-  readonly context: Ctx;
-  readonly term: GlossaryTerm;
-  readonly canBack: boolean;
-  readonly onBack: () => void;
-}): ReactElement {
+type HeadProps = { context: Ctx; term: GlossaryTerm; canBack: boolean; onBack: () => void };
+function DrawerHead({ context, term, canBack, onBack }: HeadProps): ReactElement {
   const [Badge, Button] = [context.component<UiBadgeProps>("ui.badge"), context.component<UiButtonProps>("ui.button")];
   const left = canBack ? (
     <Button variant="ghost" size="sm" onClick={onBack}>
@@ -82,50 +71,35 @@ const historyOps = (ui: GlossaryUi) => ({
   },
 });
 
-function TermDetailSheet({
-  context,
-  term,
-  terms,
-  ui,
-}: {
-  readonly context: Ctx;
-  readonly term: GlossaryTerm;
-  readonly terms: readonly GlossaryTerm[];
-  readonly ui: GlossaryUi;
-}): ReactElement {
-  const Sheet = context.component<UiSheetProps>("ui.sheet");
+type DetailProps = { context: Ctx; term: GlossaryTerm; terms: readonly GlossaryTerm[]; ui: GlossaryUi };
+function TermDetailSheet({ context, term, terms, ui }: DetailProps): ReactElement {
+  const [Button, Sheet] = [context.component<UiButtonProps>("ui.button"), context.component<UiSheetProps>("ui.sheet")];
   const rel = useTermRelations(context, term.id);
   const ops = historyOps(ui);
+  const href = hashHref("collection", "glossary-term.list", term.id);
+  const sheet = {
+    open: true,
+    side: "right" as const,
+    title: term.name,
+    closeLabel: t("close"),
+    onOpenChange: ops.openChange,
+  };
   return (
-    <Sheet
-      open
-      side="right"
-      title={term.name}
-      closeLabel={t("close")}
-      className="w-[min(460px,_94vw)]"
-      onOpenChange={ops.openChange}
-    >
+    <Sheet {...sheet} className="w-[min(460px,_94vw)]">
       <div className="flex flex-col gap-3">
         <DrawerHead context={context} term={term} canBack={ui.history.length > 1} onBack={ops.back} />
         <TermProps term={term} />
         <DrawerRelations context={context} loading={rel.loading} relations={rel.rows} terms={terms} onJump={ops.jump} />
-        <a href={hashHref("collection", "glossary-term.list", term.id)} className={LINK}>
+        <Button href={href} variant="outline" size="sm" fit className="mt-2">
           {t("open-record")}
-        </a>
+        </Button>
       </div>
     </Sheet>
   );
 }
 
-export function GlossaryDrawers({
-  context,
-  terms,
-  ui,
-}: {
-  readonly context: Ctx;
-  readonly terms: readonly GlossaryTerm[];
-  readonly ui: GlossaryUi;
-}): ReactElement {
+type DrawersProps = { context: Ctx; terms: readonly GlossaryTerm[]; ui: GlossaryUi };
+export function GlossaryDrawers({ context, terms, ui }: DrawersProps): ReactElement {
   const term = ui.history.at(-1);
   const closeCreate = () => {
     ui.setCreating(false);

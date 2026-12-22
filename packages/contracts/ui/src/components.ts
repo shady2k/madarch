@@ -27,7 +27,7 @@ export interface UiHtmlProps {
   readonly "data-state"?: string;
 }
 
-export type UiButtonVariant = "default" | "outline" | "ghost" | "link";
+export type UiButtonVariant = "default" | "outline" | "ghost" | "link" | "nav";
 export type UiButtonSize = "default" | "sm" | "content" | "icon" | "icon-sm";
 
 export interface UiButtonProps extends UiHtmlProps {

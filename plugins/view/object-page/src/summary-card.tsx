@@ -56,11 +56,10 @@ function Criteria(p: { context: UiComponentContext; criteria: unknown; criterion
   if (!items.length) return null;
   return (
     <Disclosure label={`${t("criteria")} · ${String(items.length)}`}>
-      <ol className="m-0 flex list-none flex-col gap-1.5 p-0">
+      <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-5 text-small text-ink marker:font-mono marker:text-meta marker:tabular-nums marker:text-muted">
         {items.map((item, index) => (
-          <li key={index} className="flex items-baseline gap-2 whitespace-pre-wrap text-small text-ink">
-            <span className="shrink-0 font-mono text-meta tabular-nums text-muted">{String(index + 1)}.</span>
-            <span className="min-w-0 flex-1">{item}</span>
+          <li key={index} className="whitespace-pre-wrap text-small text-ink">
+            <span className="flex-1">{item}</span>
           </li>
         ))}
       </ol>
