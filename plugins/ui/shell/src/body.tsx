@@ -1,0 +1,106 @@
+import type { ReactElement, ReactNode } from "react";
+import type { UiComponentContext, UiSheetProps, UiShellProps, UiSidebarProps } from "@madarch/contract-ui";
+import { OpenPageTabs } from "./page-tabs.tsx";
+import type { ResolvedShellLabels } from "./labels.ts";
+
+interface ShellBodyProps {
+  readonly context: UiComponentContext;
+  readonly labels: ResolvedShellLabels;
+  readonly selectedSpace: string;
+  readonly currentRoute?: readonly string[];
+  readonly activePage?: UiShellProps["activePage"];
+  readonly pageTitles?: UiShellProps["pageTitles"];
+  readonly collapsed: boolean;
+  readonly mobileOpen: boolean;
+  readonly onMobileChange: (open: boolean) => void;
+  readonly children?: unknown;
+}
+
+function DesktopNav({
+  context,
+  labels,
+  selectedSpace,
+  currentRoute,
+  activePage,
+  collapsed,
+}: ShellBodyProps): ReactElement {
+  const Sidebar = context.component<UiSidebarProps>("nav.sidebar");
+  return (
+    <aside
+      className="app-nav hidden w-[240px] wide:w-[260px] min-h-0 shrink-0 overflow-hidden bg-chrome md:flex"
+      id="app-nav"
+      aria-label={labels.documentNavigation}
+      hidden={collapsed}
+    >
+      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden px-[14px] wide:px-[18px]">
+        <nav className="flex min-h-0 flex-1 flex-col overflow-hidden pb-4" aria-label={labels.pages}>
+          <Sidebar
+            selectedSpace={selectedSpace}
+            {...(currentRoute ? { route: currentRoute } : {})}
+            {...(activePage ? { activePage } : {})}
+          />
+        </nav>
+      </div>
+    </aside>
+  );
+}
+
+function MobileNav({
+  context,
+  labels,
+  selectedSpace,
+  currentRoute,
+  activePage,
+  mobileOpen,
+  onMobileChange,
+}: ShellBodyProps): ReactElement {
+  const Sheet = context.component<UiSheetProps>("ui.sheet");
+  const Sidebar = context.component<UiSidebarProps>("nav.sidebar");
+  return (
+    <Sheet
+      open={mobileOpen}
+      onOpenChange={onMobileChange}
+      side="left"
+      title={labels.navigation}
+      closeLabel={labels.closeNavigation}
+      className="sheet-body-fixed w-[260px] bg-chrome"
+    >
+      <nav aria-label={labels.mobileNavigation} className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+        <Sidebar
+          selectedSpace={selectedSpace}
+          {...(currentRoute ? { route: currentRoute } : {})}
+          {...(activePage ? { activePage } : {})}
+          onNavigate={() => {
+            onMobileChange(false);
+          }}
+        />
+      </nav>
+    </Sheet>
+  );
+}
+
+export function ShellBody(props: ShellBodyProps): ReactElement {
+  const routeScope = props.currentRoute?.slice(0, 2).join("/") || "home";
+  const pageId = props.activePage?.pageId ?? "";
+  return (
+    <div className="shell-row relative flex min-h-0 flex-1 overflow-hidden">
+      <DesktopNav {...props} />
+      <MobileNav {...props} />
+      <div className="shell-main flex min-w-0 flex-1 flex-col">
+        <OpenPageTabs
+          context={props.context}
+          route={props.currentRoute ?? []}
+          {...(props.activePage ? { activePage: props.activePage } : {})}
+          {...(props.pageTitles ? { pageTitles: props.pageTitles } : {})}
+        />
+        <div className="shell-scroll min-h-0 flex-1 overflow-y-auto">
+          <div className="shell-document">
+            <main id="workspace" aria-live="polite" data-page={pageId} data-route={routeScope}>
+              {props.children as ReactNode}
+            </main>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

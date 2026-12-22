@@ -1,56 +1,63 @@
+import { runFillBoundary } from "./fill-boundary.ts";
 import path from "node:path";
 import ts from "typescript";
+import { isAcpBuiltinAllowed, isAppBuiltinOk } from "./ai-policy.ts";
+import { checkAppsBoundary } from "./apps-boundary.ts";
+import { NODE_BUILTINS, NODE_BUILTIN_DIRS } from "./entity-policy.ts";
+import * as FP from "./fill-policy.ts";
+import { checkDynamic, checkExtractorGlobals, checkExtractorIo } from "./io-boundary.ts";
 import * as P from "./policy.ts";
-import type { PackagePolicy } from "./policy.ts";
 import * as S from "./scan.ts";
-import type { Violation } from "./scan.ts";
-
 type Edge = { to: string; line: number };
-type Ctx = { root: string; opts: ts.CompilerOptions; out: Violation[]; edges: Map<string, Edge[]> };
+type Ctx = { root: string; opts: ts.CompilerOptions; out: S.Violation[]; edges: Map<string, Edge[]> };
 const set = (s: string): ReadonlySet<string> => new Set(s ? s.split(",").map((x) => `${x}.ts`) : []);
 const DAG: Record<string, ReadonlySet<string>> = {
-  "bootstrap.ts": set("supervisor,activation,lifecycle,health,observability"),
+  "bootstrap.ts": set("supervisor,activation,lifecycle,health,observability,tracing"),
   "supervisor.ts": set("lifecycle,health,observability"),
-  "activation.ts": set("lifecycle,health,observability"),
-  "lifecycle.ts": set("composition,capabilities,observability"),
-  "composition.ts": set("capabilities"),
+  "activation.ts": set("lifecycle,health,observability,tracing"),
+  "lifecycle.ts": set("composition,capabilities,observability,tracing"),
+  "composition.ts": set("capabilities,effects,observability,tracing"),
+  "effects.ts": set(""),
+  "tracing.ts": set("observability"),
   "capabilities.ts": set(""),
   "health.ts": set(""),
   "observability.ts": set(""),
 };
-function checkDynamic(sf: ts.SourceFile, out: Violation[]): void {
-  const visit = (n: ts.Node): void => {
-    const dyn = ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword;
-    const req = ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "require";
-    if (dyn || req) S.add(out, "G1/no-dynamic-import", sf.fileName, S.lineOf(sf, n.getStart(sf)), "Dynamic");
-    ts.forEachChild(n, visit);
-  };
-  visit(sf);
-}
 function kernelTarget(spec: string, res: string | null): string | null {
   if (res?.startsWith("packages/kernel/src/")) return path.basename(res);
   return spec.startsWith(".") || spec.startsWith("@madarch/kernel")
     ? `${path.basename(spec).replace(/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/, "")}.ts`
     : null;
 }
-function checkDag(file: string, spec: string, res: string | null, line: number, out: Violation[]): void {
+function checkDag(file: string, spec: string, res: string | null, line: number, out: S.Violation[]): void {
   if (!file.startsWith("packages/kernel/src/")) return;
   const tgt = kernelTarget(spec, res);
   const ok = DAG[path.basename(file)];
   if (ok && tgt && tgt in DAG && !ok.has(tgt)) S.add(out, "G1/kernel-dag", file, line, tgt);
 }
-function checkExternal(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, res: string | null, ln: number): void {
+function externalPkg(spec: string, res: string | null): string {
+  const raw = P.nodeModulesPkg(res);
+  const specPkg = P.npmNameOf(spec);
+  return raw === `@types/${specPkg}` ? specPkg : (raw ?? specPkg);
+}
+const isAllowedNodeBuiltin = (pol: P.PackagePolicy, f: string, spec: string): boolean =>
+  (spec === "node:async_hooks" && f === "packages/kernel/src/tracing.ts") ||
+  (NODE_BUILTIN_DIRS.has(pol.dir) && NODE_BUILTINS.has(spec) && isAppBuiltinOk(pol.dir, f, spec));
+const isTrustedBuiltin = (file: string, spec: string): boolean =>
+  FP.isFillDigestBuiltin(file, spec) || FP.isSourceBuiltinAllowed(file, spec) || isAcpBuiltinAllowed(file, spec);
+function checkExternal(ctx: Ctx, f: string, pol: P.PackagePolicy, spec: string, res: string | null, ln: number): void {
+  if (isAllowedNodeBuiltin(pol, f, spec) || isTrustedBuiltin(f, spec)) return;
   if (P.isSdkOrContract(pol.dir) && `${spec} ${res ?? ""}`.includes("cordis")) {
     S.add(ctx.out, "G2/no-cordis-leak", f, ln, "cordis");
     return;
   }
-  const pkg = P.nodeModulesPkg(res) ?? P.npmNameOf(spec);
+  const pkg = externalPkg(spec, res);
   if (!P.isExternalAllowed(pol, f, pkg)) S.add(ctx.out, "G1/external-dep", f, ln, pkg);
 }
 function checkCrossPkg(
   ctx: Ctx,
   f: string,
-  pol: PackagePolicy,
+  pol: P.PackagePolicy,
   spec: string,
   res: string | null,
   ln: number,
@@ -65,7 +72,7 @@ function checkCrossPkg(
   if (!pol.internal.has(tgtDir)) S.add(ctx.out, "G1/package-boundary", f, ln, `${pol.dir}->${tgtDir}`);
   else if (pol.typeOnlyInternal && !typeOnly) S.add(ctx.out, "G1/contracts-type-only", f, ln, spec);
 }
-function checkSpec(ctx: Ctx, f: string, pol: PackagePolicy, spec: string, ln: number, typeOnly: boolean): void {
+function checkSpec(ctx: Ctx, f: string, pol: P.PackagePolicy, spec: string, ln: number, typeOnly: boolean): void {
   const res = S.resolveSpec(ctx.root, f, spec, ctx.opts);
   if (res && P.isProductPath(res)) (ctx.edges.get(f) ?? ctx.edges.set(f, []).get(f))?.push({ to: res, line: ln });
   const tgtDir = P.resolveTargetDir(f, spec, res);
@@ -103,7 +110,7 @@ function checkSurface(
   st: ts.Statement,
   allowed: ReadonlySet<string>,
   ln: number,
-  out: Violation[],
+  out: S.Violation[],
 ): void {
   for (const n of exportedNames(st)) {
     if (!allowed.has(n) || /__forTest|ForTest|TestOnly|__test/i.test(n)) S.add(out, "G2/public-surface", file, ln, n);
@@ -118,7 +125,7 @@ function specOf(st: ts.Statement): { spec: string; typeOnly: boolean } | null {
   }
   return null;
 }
-function checkStatements(ctx: Ctx, f: string, sf: ts.SourceFile, pol: PackagePolicy): void {
+function checkStatements(ctx: Ctx, f: string, sf: ts.SourceFile, pol: P.PackagePolicy): void {
   const allowed = P.POLICY_BY_ENTRY.get(f)?.symbols;
   for (const st of sf.statements) {
     const ln = S.lineOf(sf, st.getStart(sf));
@@ -130,13 +137,13 @@ function checkStatements(ctx: Ctx, f: string, sf: ts.SourceFile, pol: PackagePol
 function checkTsFile(ctx: Ctx, f: string): void {
   const sf = S.parseTs(ctx.root, f);
   checkDynamic(sf, ctx.out);
+  checkExtractorIo(sf, ctx.out);
   if (!P.isProductPath(f)) return;
-  const dir = P.packageDirOf(f);
-  const pol = dir ? P.POLICY_BY_DIR.get(dir) : undefined;
-  if (!pol) S.add(ctx.out, "G1/unknown-package", f, 1, dir ?? f);
-  else checkStatements(ctx, f, sf, pol);
+  const [dir, pol] = [P.packageDirOf(f), P.POLICY_BY_DIR.get(P.packageDirOf(f) ?? "")];
+  if (pol) checkStatements(ctx, f, sf, pol);
+  else S.add(ctx.out, "G1/unknown-package", f, 1, dir ?? f);
 }
-function checkCycles(edges: Map<string, Edge[]>, out: Violation[]): void {
+function checkCycles(edges: Map<string, Edge[]>, out: S.Violation[]): void {
   const state = new Map<string, 1 | 2>();
   const dfs = (u: string): void => {
     state.set(u, 1);
@@ -150,20 +157,17 @@ function checkCycles(edges: Map<string, Edge[]>, out: Violation[]): void {
   for (const f of [...edges.keys()].sort()) if (state.get(f) === undefined) dfs(f);
 }
 function checkPkgJson(ctx: Ctx, f: string): void {
-  const dir = path.dirname(f);
-  const pol = P.POLICY_BY_DIR.get(dir);
+  const [dir, pol] = [path.dirname(f), P.POLICY_BY_DIR.get(path.dirname(f))];
   if (!pol) S.add(ctx.out, "G1/unknown-package", f, 1, dir);
-  else
-    for (const [rule, msg] of P.checkManifest(f, S.readJson(path.join(ctx.root, f)), pol))
-      S.add(ctx.out, rule, f, 1, msg);
+  else for (const [r, m] of P.checkManifest(f, S.readJson(path.join(ctx.root, f)), pol)) S.add(ctx.out, r, f, 1, m);
 }
-export function runG1G2(root: string): Violation[] {
+export function runG1G2(root: string, requireIoCoverage = false): S.Violation[] {
   const ctx: Ctx = { root, opts: S.loadTsOptions(root), out: [], edges: new Map() };
-  for (const f of S.walkFiles(root, S.TS_EXTS))
-    if (!f.startsWith("tests/") && !f.startsWith("gates/")) checkTsFile(ctx, f);
+  const files = S.walkFiles(root, S.TS_EXTS);
+  for (const f of files) if (!f.startsWith("tests/") && !f.startsWith("gates/")) checkTsFile(ctx, f);
   checkCycles(ctx.edges, ctx.out);
-  for (const f of S.walkFiles(root, new Set([".json"]))) {
+  for (const f of S.walkFiles(root, new Set([".json"])))
     if (path.basename(f) === "package.json" && f !== "package.json") checkPkgJson(ctx, f);
-  }
-  return ctx.out;
+  const b = [...checkAppsBoundary(root, files, ctx.opts), ...runFillBoundary(root, files)];
+  return [...ctx.out, ...b, ...checkExtractorGlobals(root, files, ctx.opts, requireIoCoverage)];
 }

@@ -1,0 +1,77 @@
+import type { OperationDescriptor } from "@madarch/contract-operations";
+import type { UiComponentNode, UiObjectCardContext, UiObjectExtension, UiPageDefinition } from "./page.ts";
+
+type Invoke = (operation: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
+export type Renderer = (format: string, source: string) => HTMLElement;
+
+export interface RelationReference {
+  readonly id: string;
+  readonly collection?: string;
+  readonly label?: string;
+  readonly relation?: string;
+}
+
+export type UiComponentType<P = Readonly<Record<string, unknown>>> = (
+  props: P,
+) => string | number | boolean | null | undefined;
+
+/** Runtime context supplied to each rendered UI component instance. */
+export interface UiComponentContext {
+  readonly instanceId: string;
+  readonly componentId: string;
+  readonly operations: readonly OperationDescriptor[];
+  readonly invoke: Invoke;
+  readonly signal: AbortSignal;
+  readonly renderBlock: Renderer;
+  readonly renderComponent: (node: UiComponentNode, signal?: AbortSignal) => Promise<HTMLElement>;
+  readonly component: <P = Readonly<Record<string, unknown>>>(componentId: string) => UiComponentType<P>;
+  readonly route?: readonly string[];
+  readonly pages?: readonly { readonly pageId: string; readonly href: string; readonly page: UiPageDefinition }[];
+  readonly reload?: () => void;
+  readonly setPageTitle?: (routeKey: string, title: string) => void;
+  readonly objectCard?: UiObjectCardContext;
+  readonly objectExtensions?: readonly Readonly<{ extensionId: string; extension: UiObjectExtension }>[];
+  readonly objectCardOptions?: UiPageDefinition["objectCard"];
+  readonly hasReactComponent?: (id: string) => boolean;
+  readonly discoveryCurrent?: boolean;
+  readonly invalidateDiscovery?: () => void;
+  readonly renderObjectExtension?: (
+    node: UiComponentNode,
+    card: UiObjectCardContext,
+    instanceId: string,
+  ) => ReturnType<UiComponentType>;
+
+  readonly data?: unknown;
+  readonly props?: UiComponentNode["props"];
+  readonly children?: readonly HTMLElement[];
+}
+
+export type UiFramework = "dom" | "react";
+
+export interface UiReactComponentProps<P = Readonly<Record<string, unknown>>> {
+  readonly context: UiComponentContext;
+  readonly props?: P;
+}
+
+export type UiReactComponent<P = never> = (props: UiReactComponentProps<P>) => unknown;
+
+export interface UiReactPageProps {
+  readonly page: UiPageDefinition;
+  readonly renderComponent: UiComponentContext["renderComponent"];
+}
+
+export type UiReactPageComponent = (props: UiReactPageProps) => unknown;
+export type UiComponentRender = (context: UiComponentContext) => HTMLElement | Promise<HTMLElement>;
+
+export interface UiSlots {
+  readonly "object-extension": UiObjectExtension;
+  readonly renderer: (format: string, source: string, renderBlock: Renderer) => HTMLElement;
+  readonly component: UiComponentRender | UiReactComponent;
+  readonly page:
+    | ((
+        page: UiPageDefinition,
+        renderComponent: UiComponentContext["renderComponent"],
+      ) => HTMLElement | Promise<HTMLElement>)
+    | UiReactPageComponent;
+  readonly theme: () => string;
+}

@@ -10,7 +10,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   });
   return { promise, resolve };
 }
-const out = { name: "out" };
+const out = { name: "out", version: "1.0.0" };
 const pcGrants = { p: { provide: ["out"] }, c: { read: ["out"] } };
 function provider(value: string): Plugin {
   return {
@@ -95,7 +95,7 @@ async function overlap(): Promise<void> {
 function migratingProvider(migrate: () => void, save: (dispose: Disposable) => void): Plugin {
   return {
     manifest: { id: "p", requires: [], provides: ["out"] },
-    migrations: [{ id: "a", apply: migrate }],
+    migrations: [{ id: "a", checksum: "sha-a", apply: migrate }],
     setup(ctx) {
       save(ctx.provide(out, true));
     },
@@ -104,7 +104,7 @@ function migratingProvider(migrate: () => void, save: (dispose: Disposable) => v
 function migratingConsumer(migrate: () => void): Plugin {
   return {
     manifest: { id: "c", requires: ["out"], provides: [] },
-    migrations: [{ id: "b", apply: migrate }],
+    migrations: [{ id: "b", checksum: "sha-b", apply: migrate }],
     setup() {},
   };
 }
@@ -176,12 +176,13 @@ function slowMigration(
     migrations: [
       {
         id: "a",
+        checksum: "sha-a",
         async apply() {
           entered.resolve();
           await release.promise;
         },
       },
-      { id: "b", apply: later },
+      { id: "b", checksum: "sha-b", apply: later },
     ],
     setup: later,
   };
