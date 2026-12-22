@@ -1,0 +1,58 @@
+import { uiInputStamp } from "./web-input-stamp.ts";
+import { createKernel } from "@madarch/kernel";
+import { localizationEntry } from "@madarch/plugin-i18n";
+import { createOperations } from "@madarch/plugin-operations";
+import { createWeb } from "@madarch/plugin-web";
+import { buildShaOption } from "./build-info-macro.ts" with { type: "macro" };
+import { readHost } from "./host.ts";
+import { workspaceUiPlugins } from "./web-plugins.ts";
+
+type Host = Parameters<typeof createWeb>[0];
+type PrebuiltUiAssets = NonNullable<Host["prebuilt"]>;
+
+const COMPILED_BUILD_SHA = buildShaOption();
+
+export function workspaceWeb(host: Pick<Host, "health" | "plugins" | "prebuilt" | "buildSha">) {
+  const { plugins, slots, grants } = workspaceUiPlugins();
+  const webPlugin = createWeb(
+    {
+      ...COMPILED_BUILD_SHA,
+      ...host,
+      localizationEntry,
+      ...(host.prebuilt ? {} : { uiInputStamp }),
+      ...(process.env.MADARCH_LOCALE_OVERLAY ? { localeOverlay: process.env.MADARCH_LOCALE_OVERLAY } : {}),
+      port: Number(process.env.MADARCH_WEB_PORT ?? 7823),
+      hostname: process.env.MADARCH_WEB_HOST ?? "127.0.0.1",
+      rootComponentId: "ui.shell",
+      ...(process.env.MADARCH_WEB_ORIGIN ? { origin: process.env.MADARCH_WEB_ORIGIN } : {}),
+    },
+    slots,
+  );
+  return { plugins: [...plugins, webPlugin], grants };
+}
+
+export async function collectPrebuiltUi(): Promise<void> {
+  const { plugins, slots, grants } = workspaceUiPlugins();
+  let collected: PrebuiltUiAssets | undefined;
+  const ops = createOperations({ host: readHost({}), providers: [] });
+  const web = createWeb(
+    {
+      health: () => ({ live: true, ready: true }),
+      plugins: () => [],
+      port: 0,
+      localizationEntry,
+      collectPrebuilt: (assets) => {
+        collected = assets;
+      },
+    },
+    slots,
+  );
+  const kernel = createKernel({
+    plugins: [ops, ...plugins, web],
+    grants: { ...grants, operations: { read: [], provide: ["operations"] } },
+  });
+  await kernel.start();
+  await kernel.stop();
+  if (!collected) throw new Error("Web asset collector produced no output");
+  process.stdout.write(JSON.stringify(collected));
+}

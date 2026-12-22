@@ -1,0 +1,11 @@
+{
+  "name": "@madarch/ai-run-support",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ai": "workspace:*"
+  }
+}
