@@ -9,6 +9,8 @@
   "field-steps": "Шаги",
   "menu": "Сценарии использования",
   "participants": "Участники (JSON)",
+  "rel-realises:forward": "Реализует",
+  "rel-realises:inverse": "Входящая: Реализует",
   "space": "Сущности",
   "steps": "Шаги (JSON)",
   "title": "Сценарии использования"

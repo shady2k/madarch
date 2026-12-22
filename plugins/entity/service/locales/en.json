@@ -7,6 +7,14 @@
   "field-purpose": "Purpose",
   "field-runtime": "Runtime",
   "menu": "Services",
+  "rel-code.service.contains:forward": "Service contains",
+  "rel-code.service.contains:inverse": "Incoming: Service contains",
+  "rel-container.contains-component:forward": "Contains component",
+  "rel-container.contains-component:inverse": "Incoming: Contains component",
+  "rel-publishes:forward": "Publishes",
+  "rel-publishes:inverse": "Incoming: Publishes",
+  "rel-subscribes:forward": "Subscribes to",
+  "rel-subscribes:inverse": "Incoming: Subscribes to",
   "space": "Entities",
   "title": "Service"
 }

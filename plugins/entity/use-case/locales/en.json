@@ -9,6 +9,8 @@
   "field-steps": "Steps",
   "menu": "Use cases",
   "participants": "Participants (JSON)",
+  "rel-realises:forward": "Realises",
+  "rel-realises:inverse": "Incoming: Realises",
   "space": "Entities",
   "steps": "Steps (JSON)",
   "title": "Use cases"
