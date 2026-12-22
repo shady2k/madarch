@@ -106,7 +106,13 @@ function ObjectRecords(p: DetailsProps): ReactElement {
   const linkCount = new Set([...parseEdges(p.meta.incoming), ...parseEdges(p.meta.outgoing)].map(({ id }) => id)).size;
   const { context, revision, target, loaded, meta, schema, onChanged } = p;
   const identity = { context, revision, id: target.id };
-  const fields = { entity: loaded.entity, metadata: target.metadata, owner: target.prefix, skip: meta.skip };
+  const fields = {
+    entity: loaded.entity,
+    metadata: target.metadata,
+    owner: target.prefix,
+    skip: meta.skip,
+    schema,
+  };
   const relations = {
     context,
     entityId: target.id,

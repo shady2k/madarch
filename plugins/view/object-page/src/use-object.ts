@@ -28,9 +28,10 @@ export function resolveObject(context: UiComponentContext): ResolvedObject | und
   const descriptor = context.operations.find((candidate) => candidate.name === opName);
   if (!descriptor?.collection) return undefined;
   const prefix = descriptor.name.replace(/\.list$/, "");
+  const schemaOperation = descriptor.collection.schemaOperation ?? `${prefix}.schema`;
   const canUpdate =
     context.operations.some((op) => op.name === `${prefix}.update`) &&
-    context.operations.some((op) => op.name === `${prefix}.schema`);
+    context.operations.some((op) => op.name === schemaOperation);
   return { operation: descriptor.name, prefix, id, metadata: descriptor.collection, canUpdate };
 }
 
@@ -103,10 +104,12 @@ export function useObjectSchema(
 ): ParsedEditSchema | null {
   const [schema, setSchema] = useState<ParsedEditSchema | null>(null);
   useEffect(() => {
-    if (!target || !context.operations.some((op) => op.name === `${target.prefix}.schema`)) return;
+    if (!target) return;
+    const operation = target.metadata.schemaOperation ?? `${target.prefix}.schema`;
+    if (!context.operations.some((op) => op.name === operation)) return;
     let active = true;
     void context
-      .invoke(`${target.prefix}.schema`, {}, context.signal)
+      .invoke(operation, {}, context.signal)
       .then((res) => {
         if (active) setSchema(parseEditSchema(res, target.metadata.fields ?? {}));
       })
