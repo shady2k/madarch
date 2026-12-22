@@ -1,6 +1,7 @@
 import { sourceInput } from "@madarch/contract-source";
 import type * as F from "@madarch/contract-fill";
 import type * as O from "@madarch/contract-operations";
+import type { createFillService } from "./orchestrator.ts";
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
 const bad = (k: string): never => {
@@ -46,14 +47,7 @@ const rd = (name: string, description: string, inputSchema: O.OperationSchema, h
     inputSchema,
     handler: (r, c) => Promise.resolve(h(r, c)),
   });
-type RWP = (
-  i: F.FillRunInput,
-  s: AbortSignal,
-  p?: O.RunPrincipal,
-  inv?: O.Operations["invoke"],
-) => Promise<F.FillRunReport>;
-type FillSvcExt = F.FillService & { runWithPrincipal?: RWP };
-export function buildFillProvider(svc: FillSvcExt, sourceRoot?: string): O.OperationProvider {
+export function buildFillProvider(svc: ReturnType<typeof createFillService>, sourceRoot?: string): O.OperationProvider {
   const runOp = Object.freeze<O.OperationSpec>({
     name: "fill.run",
     description: "Run deterministic or agent fill producers",
@@ -64,9 +58,7 @@ export function buildFillProvider(svc: FillSvcExt, sourceRoot?: string): O.Opera
     inputExample: { source: { revision: "HEAD" } },
     async handler(r, c) {
       const inp = { ...(r as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) };
-      const rep = await (svc.runWithPrincipal
-        ? svc.runWithPrincipal(inp, c.signal, c.runPrincipal, c.scopedInvoke)
-        : svc.run(inp, c.signal));
+      const rep = await svc.runWithPrincipal(inp, c.signal, c.runPrincipal, c.scopedInvoke);
       return Object.freeze({ outcome: rep.outcome, value: rep });
     },
   });

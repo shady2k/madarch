@@ -60,14 +60,18 @@ const isRelationEdge = (v: Record<string, unknown>): v is Record<string, unknown
   (RELATION_TYPES as readonly string[]).includes(v["relationType"]) &&
   typeof v["active"] === "boolean" &&
   typeof v["version"] === "number";
+function isEntity<T extends EntityBase>(
+  val: Record<string, unknown>,
+  kind: T["entityType"],
+): val is Record<string, unknown> & T {
+  return val["entityType"] === kind && typeof val["version"] === "number";
+}
 function foldNode<T extends EntityBase>(state: MutableSnapshot<T>, val: Record<string, unknown>, kind: string): void {
   const id = val["id"];
   if (typeof id !== "string") return;
   state.nodeIds.add(id);
-  const version = val["version"];
-  if (val["entityType"] !== kind || typeof version !== "number") return;
-  const candidate = val as unknown as T;
-  if (shouldReplace(state.entities.get(id), candidate)) state.entities.set(id, candidate);
+  if (!isEntity<T>(val, kind)) return;
+  if (shouldReplace(state.entities.get(id), val)) state.entities.set(id, val);
 }
 function foldItem<T extends EntityBase>(state: MutableSnapshot<T>, item: unknown, expectedType: string): void {
   if (!isRecord(item) || !isRecord(item["value"])) return;

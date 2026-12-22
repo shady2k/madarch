@@ -55,7 +55,7 @@ export function patchMeta(existing: EntityBase, patch: JsonRecord, actor: string
     title: optString(patch, "title") ?? existing.title,
     ...(summary !== undefined ? { summary } : {}),
     ...(body !== undefined ? { body } : {}),
-    ...pickProv(existing as unknown as JsonRecord),
+    ...pickProv({ ...existing }),
     ...pickProv(patch),
     tags: optStringArray(patch, "tags") ?? existing.tags,
     version: existing.version + 1,
