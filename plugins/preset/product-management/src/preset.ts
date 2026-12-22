@@ -8,63 +8,65 @@ export const productManagement: ServiceToken<OperationProvider> = {
   version: "1.0.0",
 };
 
-const ENTITY_SPECS = [
-  ["statement", t("section-statement")],
-  ["task", t("section-task")],
-  ["requirement", t("section-requirement")],
-  ["use-case", t("section-use-case")],
-  ["milestone", t("section-milestone")],
-  ["adr", t("section-adr")],
-  ["open-question", t("section-open-question")],
-  ["rule", t("section-rule")],
-  ["diagram", t("section-diagram")],
-  ["component", t("section-component")],
-  ["glossary-term", t("section-glossary-term")],
-  ["person", t("section-person")],
-  ["environment", t("section-environment")],
-  ["deployment", t("section-deployment")],
-  ["host", t("section-host")],
-  ["software-system", t("section-software-system")],
-  ["crosscutting-concept", t("section-crosscutting-concept")],
-  ["domain", t("section-domain")],
-  ["bounded-context", t("section-bounded-context")],
-  ["contract", t("section-contract")],
-  ["api-operation", t("section-api-operation")],
-] as const;
+const ENTITIES = Object.freeze([
+  entityEntry("statement", t("section-statement")),
+  entityEntry("task", t("section-task")),
+  entityEntry("requirement", t("section-requirement")),
+  entityEntry("use-case", t("section-use-case")),
+  entityEntry("milestone", t("section-milestone")),
+  entityEntry("adr", t("section-adr")),
+  entityEntry("open-question", t("section-open-question")),
+  entityEntry("rule", t("section-rule")),
+  entityEntry("diagram", t("section-diagram")),
+  entityEntry("component", t("section-component")),
+  entityEntry("glossary-term", t("section-glossary-term")),
+  entityEntry("person", t("section-person")),
+  entityEntry("environment", t("section-environment")),
+  entityEntry("deployment", t("section-deployment")),
+  entityEntry("host", t("section-host")),
+  entityEntry("software-system", t("section-software-system")),
+  entityEntry("crosscutting-concept", t("section-crosscutting-concept")),
+  entityEntry("domain", t("section-domain")),
+  entityEntry("bounded-context", t("section-bounded-context")),
+  entityEntry("contract", t("section-contract")),
+  entityEntry("api-operation", t("section-api-operation")),
+  entityEntry("state-machine", t("section-state-machine")),
+  entityEntry("state", t("section-state")),
+  entityEntry("transition", t("section-transition")),
+  entityEntry("state-event", t("section-state-event")),
+  entityEntry("runtime-scenario", t("section-runtime-scenario")),
+  entityEntry("scenario-step", t("section-scenario-step")),
+  entityEntry("external-system", t("section-external-system")),
+  entityEntry("technology", t("section-technology")),
+  entityEntry("acceptance-criterion", t("section-acceptance-criterion")),
+  entityEntry("commit", t("section-commit")),
+  entityEntry("test-case", t("section-test-case")),
+  entityEntry("test-result", t("section-test-result")),
+  entityEntry("defect", t("section-defect")),
+  entityEntry("release", t("section-release")),
+  entityEntry("ci-workflow", t("section-ci-workflow")),
+  entityEntry("ci-job", t("section-ci-job")),
+  entityEntry("incident", t("section-incident")),
+  entityEntry("known-issue", t("section-known-issue")),
+]);
 
-const ENTITIES = Object.freeze(
-  ENTITY_SPECS.map(([entityType, sectionLabel]) =>
-    Object.freeze({
-      id: `system.entity.${entityType}`,
-      entityType,
-      tokenName: `entity.${entityType}`,
-      owner: entityType,
-      prefix: entityType,
-      readPermission: `${entityType}.read`,
-      writePermission: `${entityType}.write`,
-      sectionLabel,
-    }),
-  ),
-);
+function entityEntry<const Kind extends string>(entityType: Kind, sectionLabel: string) {
+  return Object.freeze({
+    id: `system.entity.${entityType}`,
+    entityType,
+    tokenName: `entity.${entityType}`,
+    owner: entityType,
+    prefix: entityType,
+    readPermission: `${entityType}.read`,
+    writePermission: `${entityType}.write`,
+    sectionLabel,
+  });
+}
 
-const sections = Object.freeze(
-  ENTITIES.map((entry) =>
-    Object.freeze({
-      id: entry.entityType,
-      label: entry.sectionLabel,
-      listOperation: `${entry.prefix}.list`,
-      entityType: entry.entityType,
-    }),
-  ),
-);
-
-const entityBindings = ENTITIES.map((entry) =>
-  Object.freeze({
-    token: Object.freeze({ name: entry.tokenName, version: "1.0.0" }),
-    owner: entry.owner,
-    prefix: entry.prefix,
-  }),
-);
+const sections = Object.freeze(ENTITIES.map(sectionOf));
+function sectionOf({ entityType, sectionLabel }: (typeof ENTITIES)[number]) {
+  return Object.freeze({ id: entityType, label: sectionLabel, listOperation: `${entityType}.list`, entityType });
+}
 
 const readPermissions = Object.freeze([...ENTITIES.map((e) => e.readPermission), "template.read"]);
 const writePermissions = Object.freeze([...ENTITIES.map((e) => e.writePermission), "template.write"]);
@@ -84,10 +86,6 @@ export const PRODUCT_MANAGEMENT_PRESET = Object.freeze({
     visibleSections: Object.freeze(sections.map((section) => section.id)),
   }),
   plugins: ENTITIES,
-  providerBindings: Object.freeze([
-    ...entityBindings,
-    Object.freeze({ token: productManagement, owner: "product-management", prefix: "template" }),
-  ]),
   readPermissions,
   writePermissions,
   permissions: Object.freeze([...readPermissions, ...writePermissions]),

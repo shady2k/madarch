@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
+
+function killOnTimeout(proc: { kill: () => void }) {
+  return setTimeout(() => {
+    proc.kill();
+  }, CLI_PROCESS_TIMEOUT_MS);
+}
 
 export async function withMcpProcess<T>(
   bin: string[],
@@ -7,6 +13,7 @@ export async function withMcpProcess<T>(
   use: (call: (method: string, params?: object) => Promise<unknown>) => Promise<T>,
 ) {
   const proc = Bun.spawn([...bin, "mcp"], { env, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+  const watchdog = killOnTimeout(proc);
   const reader = proc.stdout.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -35,13 +42,25 @@ export async function withMcpProcess<T>(
     await proc.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
     return await use(call);
   } finally {
+    await closeMcp(proc, watchdog, reader);
+  }
+}
+
+async function closeMcp(
+  proc: { stdin: { end: () => unknown }; exited: Promise<number> },
+  watchdog: ReturnType<typeof setTimeout>,
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+) {
+  try {
     await proc.stdin.end();
     await proc.exited;
+  } finally {
+    clearTimeout(watchdog);
     reader.releaseLock();
   }
 }
 
-void test("the MCP executable negotiates the SDK stdio protocol", async () => {
+cliTest("the MCP executable negotiates the SDK stdio protocol", async () => {
   await withMcpProcess([process.execPath, "apps/madarch/src/main.ts"], process.env, async (call) => {
     assert.deepEqual(await call("ping"), {});
   });

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
+import { serveTest } from "./cli-timeout.ts";
+import { callApp, withAppServer, type AppCommand } from "../test-support/app-server.ts";
 
 const FILL_ENTITIES = [
   "repository",
@@ -24,63 +25,63 @@ const FILL_ACCESS = JSON.stringify({
   revision: "1",
   permissions: ["graph.read", "fill.read", "fill.write", ...FILL_ENTITIES.flatMap((p) => [`${p}.read`, `${p}.write`])],
 });
-function runApp(args: string[], extra: Record<string, string>, compiled = false) {
-  const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
-  delete env.MADARCH_PG_URL;
-  const binary = compiled ? path.resolve(".tmp/madarch") : process.execPath;
-  const argv = compiled ? args : ["apps/madarch/src/main.ts", ...args];
-  const res = spawnSync(binary, argv, { env, encoding: "utf8", timeout: CLI_PROCESS_TIMEOUT_MS });
-  return { status: res.status, output: JSON.parse(res.stdout.trim()) as unknown };
+
+function runApp(args: AppCommand, env: Record<string, string>, compiled = false) {
+  const { workspaceId } = JSON.parse(env.MADARCH_HOST_ACCESS ?? "{}") as { workspaceId: string };
+  return withAppServer(env, ({ origin }) => callApp(origin, args), {
+    compiled,
+    workspace: { id: workspaceId, plugins: ["graph", ...FILL_ENTITIES] },
+  });
 }
-function assertFragmentRun(env: Record<string, string>): void {
+async function assertFragmentRun(env: Record<string, string>): Promise<void> {
   const payload = JSON.stringify({
     source: { kind: "git-repo", include: ["plugins/storage/graph"] },
     requestId: "madarch-fragment",
   });
-  const ran = runApp(["invoke", "fill.run", payload], env, true);
+  const ran = await runApp(["invoke", "fill.run", payload], env, true);
   assert.equal(ran.status, 0);
   const report = ran.output as {
     outcome: string;
     value: { status: string; nodesWritten: number; edgesWritten: number; producers: { producerId: string }[] };
   };
   assert.equal(report.outcome, "committed");
-  assert.equal(report.value.status, "completed");
+  assert.equal(report.value.status, "completed", JSON.stringify(report.value));
   assert.ok(report.value.nodesWritten > 0 && report.value.edgesWritten > 0);
   assert.ok(report.value.producers.every((p) => p.producerId !== "agent"));
 }
 void test(
   "apps/madarch fills from a real madarch repository fragment and respects MADARCH_FILL_DISABLED",
   { skip: process.platform !== "linux", timeout: 60_000 },
-  () => {
+  async () => {
     const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS, MADARCH_FILL_DISABLED: "markdown" };
-    const listed = runApp(["list"], env);
+    const listed = await runApp(["list"], env);
     assert.equal(listed.status, 0);
     for (const name of ["fill.producers", "fill.plan", "fill.run", "fill.status"])
       assert.ok((listed.output as string[]).includes(name), `expected ${name}`);
-    const producers = runApp(["invoke", "fill.producers", "{}"], env);
+    const producers = await runApp(["invoke", "fill.producers", "{}"], env);
     assert.equal(producers.status, 0);
     const items = (producers.output as { items: Array<{ id: string; produces: string[] | "*" }> }).items;
     assert.deepEqual(
       items.map((item) => item.id),
       ["repo", "db-schema", "agent"],
     );
-    const plan = runApp(["invoke", "fill.plan", "{}"], env);
+    const plan = await runApp(["invoke", "fill.plan", "{}"], env);
     const steps = (plan.output as { steps: Array<{ id: string }> }).steps;
     assert.deepEqual(
       steps.map((s) => s.id),
       ["repo", "db-schema"],
     );
-    assertFragmentRun(env);
+    await assertFragmentRun(env);
   },
 );
-cliTest("apps/madarch hides fill operations without fill.read permission", () => {
+serveTest("apps/madarch hides fill operations without fill.read permission", async () => {
   const noFill = JSON.stringify({
     principal: { id: "alice" },
     workspaceId: "g-no-fill",
     revision: "1",
     permissions: ["graph.read"],
   });
-  assert.deepEqual(runApp(["list"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: noFill }), {
+  assert.deepEqual(await runApp(["list"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: noFill }), {
     status: 0,
     output: ["graph.read", "graph.counts", "graph.schema", "graph.search", "graph.show", "graph.text", "events.list"],
   });
@@ -92,7 +93,7 @@ function commitFixture(dir: string, add = false): void {
   if (add) git("add", ".");
   git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "fixture");
 }
-cliTest("apps/madarch rejects explicit agent fill when ai.use or workspace profile is absent", () => {
+serveTest("apps/madarch rejects explicit agent fill when ai.use or workspace profile is absent", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-agent-cli-"));
   try {
     commitFixture(dir);
@@ -102,11 +103,11 @@ cliTest("apps/madarch rejects explicit agent fill when ai.use or workspace profi
       MADARCH_FILL_DISABLED: "",
       MADARCH_FILL_SOURCE_ROOT: dir,
     };
-    const ran = runApp(
+    const ran = await runApp(
       ["invoke", "fill.run", JSON.stringify({ producers: ["agent"], source: { revision: "HEAD" } })],
       env,
     );
-    assert.equal(ran.status, 1);
+    assert.equal(ran.status, 0);
     const report = ran.output as { value: { status: string; problems: { producerId: string; message: string }[] } };
     assert.equal(report.value.status, "failed");
     assert.match(report.value.problems[0]?.message ?? "", /ai\.use|disabled/i);
@@ -115,10 +116,10 @@ cliTest("apps/madarch rejects explicit agent fill when ai.use or workspace profi
   }
 });
 
-void test("apps/madarch rejects client repository locations and commit provenance", { timeout: 60_000 }, () => {
+void test("apps/madarch rejects client repository locations and commit provenance", { timeout: 60_000 }, async () => {
   const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS };
   for (const source of [{ path: "." }, { commitSha: "client" }, { kind: "directory" }]) {
-    const result = runApp(["invoke", "fill.run", JSON.stringify({ source })], env);
+    const result = await runApp(["invoke", "fill.run", JSON.stringify({ source })], env);
     assert.equal(result.status, 1);
   }
 });
@@ -129,7 +130,7 @@ void test(
     skip: process.platform !== "linux",
     timeout: 60_000,
   },
-  () => {
+  async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-large-source-"));
     try {
       const media = path.join(dir, "media.bin");
@@ -143,7 +144,7 @@ void test(
       );
       commitFixture(dir, true);
       const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS, MADARCH_FILL_SOURCE_ROOT: dir };
-      const result = runApp(
+      const result = await runApp(
         ["invoke", "fill.run", JSON.stringify({ source: {}, producers: ["repo", "markdown"] })],
         env,
         true,
@@ -151,7 +152,7 @@ void test(
       const report = result.output as { value: { status: string; nodesWritten: number; commitSha: string } };
       const sha = execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
       assert.equal(result.status, 0);
-      assert.equal(report.value.status, "completed");
+      assert.equal(report.value.status, "completed", JSON.stringify(report.value));
       assert.equal(report.value.commitSha, sha);
       assert.ok(report.value.nodesWritten > 0);
     } finally {

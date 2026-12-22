@@ -6,12 +6,12 @@ export type ReplayClaimResult =
 
 export interface ReplayGuard {
   claim(key: string, expiresAtMs: number): ReplayClaimResult | Promise<ReplayClaimResult>;
-  commit(key: string, token: string, expiresAtMs: number): void | Promise<void>;
-  release(key: string, token: string): void | Promise<void>;
+  markCommitted(key: string, token: string, expiresAtMs: number): void | Promise<void>;
+  releaseClaim(key: string, token: string): void | Promise<void>;
 }
 
 interface ReplayEntry {
-  readonly state: "in_flight" | "committed";
+  readonly phase: "in_flight" | "committed";
   readonly token: string;
   readonly expiresAtMs: number;
 }
@@ -39,24 +39,24 @@ export function createInMemoryReplayGuard(options: InMemoryReplayGuardOptions = 
       const nowMs = now();
       const existing = seen.get(key);
       if (existing && existing.expiresAtMs > nowMs) {
-        return { outcome: existing.state === "committed" ? "replayed" : "in_flight" };
+        return { outcome: existing.phase === "committed" ? "replayed" : "in_flight" };
       }
       if (existing) seen.delete(key);
       if (seen.size >= maxEntries) pruneExpired(seen, nowMs);
       if (seen.size >= maxEntries) return { outcome: "full" };
       const token = randomUUID();
-      seen.set(key, { state: "in_flight", token, expiresAtMs });
+      seen.set(key, { phase: "in_flight", token, expiresAtMs });
       return { outcome: "claimed", token };
     },
-    commit(key: string, token: string, expiresAtMs: number): void {
+    markCommitted(key: string, token: string, expiresAtMs: number): void {
       const existing = seen.get(key);
-      if (existing?.state === "in_flight" && existing.token === token) {
-        seen.set(key, { state: "committed", token, expiresAtMs });
+      if (existing?.phase === "in_flight" && existing.token === token) {
+        seen.set(key, { phase: "committed", token, expiresAtMs });
       }
     },
-    release(key: string, token: string): void {
+    releaseClaim(key: string, token: string): void {
       const existing = seen.get(key);
-      if (existing?.state === "in_flight" && existing.token === token) seen.delete(key);
+      if (existing?.phase === "in_flight" && existing.token === token) seen.delete(key);
     },
   };
 }

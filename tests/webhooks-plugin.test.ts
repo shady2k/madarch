@@ -1,6 +1,5 @@
-import { execFileSync } from "node:child_process";
 import { expect, test } from "bun:test";
-import { CLI_PROCESS_TIMEOUT_MS } from "./cli-timeout.ts";
+import { withAppServer } from "../test-support/app-server.ts";
 import type { PluginContext, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { network } from "../packages/contracts/network/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
@@ -76,18 +75,11 @@ test("wires network and webhooks plugins via ServiceToken contract without graph
   expect((await svc.outbound.deliverJob(job)).errorCode).toBe("SSRF_BLOCKED");
 });
 
-test("apps/madarch keeps webhooks opt-in and verifies service token when MADARCH_WEBHOOKS=1", () => {
-  const baseEnv: NodeJS.ProcessEnv = { ...process.env };
-  delete baseEnv.MADARCH_PG_URL;
-  delete baseEnv.MADARCH_WEBHOOKS;
-  for (const mode of [undefined, "0", "1"] as const) {
-    const env = mode === undefined ? baseEnv : { ...baseEnv, MADARCH_WEBHOOKS: mode };
-    const out = execFileSync(process.execPath, ["apps/madarch/src/main.ts", "status"], {
-      env,
-      encoding: "utf8",
-      timeout: CLI_PROCESS_TIMEOUT_MS,
+test("apps/madarch keeps webhooks opt-in and verifies service token when MADARCH_WEBHOOKS=1", async () => {
+  for (const mode of [undefined, "0", "1"]) {
+    await withAppServer({ MADARCH_WEBHOOKS: mode }, async ({ origin }) => {
+      const plugins = (await (await fetch(`${origin}/api/plugins`)).json()) as { id: string; status: string }[];
+      expect(plugins.find(({ id }) => id === "webhooks")?.status).toBe(mode === "1" ? "active" : undefined);
     });
-    const health = JSON.parse(out.trim()) as { live: boolean; ready: boolean };
-    expect([health.live, health.ready]).toEqual([true, true]);
   }
-}, 45_000);
+}, 60_000);

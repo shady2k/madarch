@@ -39,6 +39,28 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
+import { createEntityStateMachine, entityStateMachine } from "../plugins/entity/state-machine/src/index.ts";
+import { createEntityState, entityState } from "../plugins/entity/state/src/index.ts";
+import { createEntityTransition, entityTransition } from "../plugins/entity/transition/src/index.ts";
+import { createEntityStateEvent, entityStateEvent } from "../plugins/entity/state-event/src/index.ts";
+import { createEntityRuntimeScenario, entityRuntimeScenario } from "../plugins/entity/runtime-scenario/src/index.ts";
+import { createEntityScenarioStep, entityScenarioStep } from "../plugins/entity/scenario-step/src/index.ts";
+import { createEntityExternalSystem, entityExternalSystem } from "../plugins/entity/external-system/src/index.ts";
+import { createEntityTechnology, entityTechnology } from "../plugins/entity/technology/src/index.ts";
+import {
+  createEntityAcceptanceCriterion,
+  entityAcceptanceCriterion,
+} from "../plugins/entity/acceptance-criterion/src/index.ts";
+import { createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
+import { createEntityTestCase, entityTestCase } from "../plugins/entity/test-case/src/index.ts";
+import { createEntityTestResult, entityTestResult } from "../plugins/entity/test-result/src/index.ts";
+import { createEntityDefect, entityDefect } from "../plugins/entity/defect/src/index.ts";
+import { createEntityRelease, entityRelease } from "../plugins/entity/release/src/index.ts";
+import { createEntityCiWorkflow, entityCiWorkflow } from "../plugins/entity/ci-workflow/src/index.ts";
+import { createEntityCiJob, entityCiJob } from "../plugins/entity/ci-job/src/index.ts";
+import { createEntityIncident, entityIncident } from "../plugins/entity/incident/src/index.ts";
+import { createEntityKnownIssue, entityKnownIssue } from "../plugins/entity/known-issue/src/index.ts";
+
 const cases = [
   ["adr", entityAdr, createEntityAdr],
   ["bounded-context", entityBoundedContext, createEntityBoundedContext],
@@ -70,6 +92,24 @@ const cases = [
   ["table", entityTable, createEntityTable],
   ["task", entityTask, createEntityTask],
   ["use-case", entityUseCase, createEntityUseCase],
+  ["state-machine", entityStateMachine, createEntityStateMachine],
+  ["state", entityState, createEntityState],
+  ["transition", entityTransition, createEntityTransition],
+  ["state-event", entityStateEvent, createEntityStateEvent],
+  ["runtime-scenario", entityRuntimeScenario, createEntityRuntimeScenario],
+  ["scenario-step", entityScenarioStep, createEntityScenarioStep],
+  ["external-system", entityExternalSystem, createEntityExternalSystem],
+  ["technology", entityTechnology, createEntityTechnology],
+  ["acceptance-criterion", entityAcceptanceCriterion, createEntityAcceptanceCriterion],
+  ["commit", entityCommit, createEntityCommit],
+  ["test-case", entityTestCase, createEntityTestCase],
+  ["test-result", entityTestResult, createEntityTestResult],
+  ["defect", entityDefect, createEntityDefect],
+  ["release", entityRelease, createEntityRelease],
+  ["ci-workflow", entityCiWorkflow, createEntityCiWorkflow],
+  ["ci-job", entityCiJob, createEntityCiJob],
+  ["incident", entityIncident, createEntityIncident],
+  ["known-issue", entityKnownIssue, createEntityKnownIssue],
 ] as const;
 
 const resolveScope = (context: OperationContext) => ({
@@ -78,7 +118,7 @@ const resolveScope = (context: OperationContext) => ({
   subject: context.principal.id,
 });
 
-void it("publishes distinct ID prefixes for all 30 entity collections", async () => {
+void it("publishes distinct ID prefixes for all 48 entity collections", async () => {
   const providers = cases.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
   const host = createTestHost(
     "reader",
@@ -104,7 +144,7 @@ void it("publishes distinct ID prefixes for all 30 entity collections", async ()
     await kernel.use(operations, (api) => {
       const ids = providers.map((p) => api.describe(p.prefix + ".list")?.collection?.idPrefix);
       for (const id of ids) assert.ok(id?.endsWith("-"));
-      assert.equal(new Set(ids).size, 30);
+      assert.equal(new Set(ids).size, 48);
     });
   } finally {
     await kernel.stop();
