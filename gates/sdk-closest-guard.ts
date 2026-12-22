@@ -10,7 +10,8 @@ type GuardCtx = {
   readonly isOwnRoot: IsOwnRoot;
 };
 type GuardState = { sawGuard: boolean };
-type CheckRes = "ok" | "exit" | "bad";
+type Proof = "unguarded" | "guarded";
+type CheckRes = "bad" | "exit" | Proof;
 
 const NULL_OPS = new Set([
   ts.SyntaxKind.EqualsEqualsToken,
@@ -83,15 +84,13 @@ function negContains(raw: ts.Expression, g: GuardCtx): boolean {
   return negContains(e.left, g) || (isSafeTest(e.left, g) && negContains(e.right, g));
 }
 
-function alwaysExits(stmt: ts.Statement): boolean {
-  const jump =
-    ts.isReturnStatement(stmt) ||
-    ts.isThrowStatement(stmt) ||
-    ts.isBreakStatement(stmt) ||
-    ts.isContinueStatement(stmt);
-  if (jump) return true;
-  const last = ts.isBlock(stmt) ? stmt.statements.at(-1) : undefined;
-  return Boolean(last && alwaysExits(last));
+const isJump = (s: ts.Statement): boolean =>
+  ts.isReturnStatement(s) || ts.isThrowStatement(s) || ts.isBreakStatement(s) || ts.isContinueStatement(s);
+function mergeBranches(a: CheckRes, b: CheckRes): CheckRes {
+  if (a === "bad" || b === "bad") return "bad";
+  if (a === "exit") return b;
+  if (b === "exit") return a;
+  return a === b ? a : "unguarded";
 }
 
 function checkGuardedExpr(raw: ts.Expression, g: GuardCtx, st: GuardState): boolean {
@@ -108,20 +107,20 @@ function checkGuardedExpr(raw: ts.Expression, g: GuardCtx, st: GuardState): bool
   return !hasHitRef(e, g);
 }
 
-const checkElse = (stmt: ts.IfStatement, g: GuardCtx, st: GuardState): CheckRes =>
-  stmt.elseStatement ? checkStmt(stmt.elseStatement, g, st) : "ok";
-
-function checkIfStmt(stmt: ts.IfStatement, g: GuardCtx, st: GuardState): CheckRes {
-  if (negContains(stmt.expression, g) && alwaysExits(stmt.thenStatement) && !hasHitRef(stmt.thenStatement, g)) {
-    st.sawGuard = true;
-    return "exit";
-  }
-  if (posContains(stmt.expression, g)) {
-    st.sawGuard = true;
-    return checkElse(stmt, g, st);
-  }
-  if (hasHitRef(stmt.expression, g) && !isSafeTest(stmt.expression, g)) return "bad";
-  return checkStmt(stmt.thenStatement, g, st) === "bad" ? "bad" : checkElse(stmt, g, st);
+function ifBranchProofs(e: ts.Expression, g: GuardCtx, p: Proof): readonly [Proof, Proof] | null {
+  if (p === "guarded") return ["guarded", "guarded"];
+  if (posContains(e, g)) return ["guarded", "unguarded"];
+  if (negContains(e, g)) return ["unguarded", "guarded"];
+  return hasHitRef(e, g) && !isSafeTest(e, g) ? null : ["unguarded", "unguarded"];
+}
+function checkIfStmt(stmt: ts.IfStatement, g: GuardCtx, st: GuardState, proof: Proof): CheckRes {
+  const proofs = ifBranchProofs(stmt.expression, g, proof);
+  if (!proofs) return "bad";
+  if (proofs[0] !== proofs[1]) st.sawGuard = true;
+  const thenRes = checkStmt(stmt.thenStatement, g, st, proofs[0]);
+  if (thenRes === "bad") return "bad";
+  const elseRes = stmt.elseStatement ? checkStmt(stmt.elseStatement, g, st, proofs[1]) : proofs[1];
+  return mergeBranches(thenRes, elseRes);
 }
 
 function isGuardedValueStmt(stmt: ts.Statement, g: GuardCtx, st: GuardState): boolean {
@@ -130,18 +129,21 @@ function isGuardedValueStmt(stmt: ts.Statement, g: GuardCtx, st: GuardState): bo
   return !hasHitRef(stmt, g);
 }
 
-function checkStmt(stmt: ts.Statement, g: GuardCtx, st: GuardState): CheckRes {
-  if (ts.isIfStatement(stmt)) return checkIfStmt(stmt, g, st);
-  if (ts.isBlock(stmt)) return checkStmts(stmt.statements, g, st);
-  return isGuardedValueStmt(stmt, g, st) ? "ok" : "bad";
+function checkStmt(stmt: ts.Statement, g: GuardCtx, st: GuardState, proof: Proof): CheckRes {
+  if (ts.isIfStatement(stmt)) return checkIfStmt(stmt, g, st, proof);
+  if (ts.isBlock(stmt)) return checkStmts(stmt.statements, g, st, proof);
+  if (proof === "unguarded" && !isGuardedValueStmt(stmt, g, st)) return "bad";
+  return isJump(stmt) ? "exit" : proof;
 }
 
-function checkStmts(stmts: readonly ts.Statement[], g: GuardCtx, st: GuardState): CheckRes {
+function checkStmts(stmts: readonly ts.Statement[], g: GuardCtx, st: GuardState, proof: Proof): CheckRes {
+  let cur: Proof = proof;
   for (const stmt of stmts) {
-    const res = checkStmt(stmt, g, st);
-    if (res !== "ok") return res;
+    const res = checkStmt(stmt, g, st, cur);
+    if (res === "bad" || res === "exit") return res;
+    cur = res;
   }
-  return "ok";
+  return cur;
 }
 
 function isDirectContainsArg(node: ts.CallExpression, namesOf: NamesOf, isOwnRoot: IsOwnRoot): boolean {
@@ -174,5 +176,5 @@ export function isClosestResultBounded(
   const info = constBlockDecl(node, checker);
   if (!info) return false;
   const [ctx, st] = [{ hitSym: info.hitSym, checker, namesOf, isOwnRoot }, { sawGuard: false }];
-  return laterOk(info.later, ctx, st) && checkStmts(info.rest, ctx, st) !== "bad" && st.sawGuard;
+  return laterOk(info.later, ctx, st) && checkStmts(info.rest, ctx, st, "unguarded") !== "bad" && st.sawGuard;
 }
