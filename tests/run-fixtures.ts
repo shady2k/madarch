@@ -9,8 +9,8 @@ import { runUiArchitectureFixtures } from "./ui-architecture.fixtures.ts";
 import { runUiImportBoundaryFixtures } from "./ui-import-boundary.fixtures.ts";
 import { runWorkspacePolicyFixtures } from "./workspace-policy.fixtures.ts";
 
-const g1ToG4Pairs = runG1ToG4Fixtures();
-const g5AndG6 = runG5AndG6Fixtures();
+const g1ToG4Pairs = await runG1ToG4Fixtures();
+const g5AndG6 = await runG5AndG6Fixtures();
 const uiArchPairs = runUiArchitectureFixtures();
 const totalPairs = g1ToG4Pairs + g5AndG6.pairs + uiArchPairs;
 if (totalPairs === 0 || g5AndG6.guards === 0) throw new Error("Fixtures did not execute");
