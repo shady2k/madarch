@@ -2,12 +2,12 @@ import type { UiContribution, UiModule } from "@madarch/contract-ui";
 import { bundle, createBundleStore, styleSources, type BundleStore } from "./build-prebuilt.ts";
 import * as pre from "./prebuilt-assets.ts";
 import { createThemeCssProvider, readThemeAsset } from "./theme-assets.ts";
+import { createTracker, type EntryItem } from "./ui-tracker.ts";
 import { createUiEventHub } from "./workspace-loader.ts";
 export { bundle };
 export type PrebuiltUiAssets = pre.PrebuiltUiAssets;
 
 type ModuleSource = () => readonly (pre.UiSlotValue | UiModule | readonly UiModule[] | undefined)[];
-type EntryItem = pre.IdentifiedUiModule & { fp: string; hash: string; basePath: string; url: string; css: UiModule };
 const THEME_PREFIX = "/ui/theme/";
 const addOnce = (seen: Set<string>, key: string): boolean => (seen.has(key) ? false : (seen.add(key), true));
 
@@ -33,49 +33,6 @@ function toContribution(mod: UiModule, url: string, cssFp: string, seen: Set<str
   if (mod.slot !== "renderer") return named(mod, url, seen);
   const formats = mod.formats.filter((f) => addOnce(seen, `format:${f}`));
   return formats.length ? [{ slot: "renderer", version: mod.version, url, formats }] : [];
-}
-
-function resolveHash(
-  item: pre.IdentifiedUiModule,
-  entryPath: string | undefined,
-  store: BundleStore,
-  prebuilt?: PrebuiltUiAssets,
-): string {
-  const refHash = prebuilt && Object.hasOwn(prebuilt.byKey, item.key) ? prebuilt.byKey[item.key]?.hash : undefined;
-  return (entryPath ? store.hashOf(entryPath) : undefined) ?? refHash ?? "";
-}
-
-function trackOne(
-  item: pre.IdentifiedUiModule,
-  seen: Map<string, pre.TrackedSlot>,
-  invalidated: Set<string>,
-  store: BundleStore,
-  prebuilt?: PrebuiltUiAssets,
-): EntryItem {
-  const prev = seen.get(item.key);
-  const entryPath = item.module.slot === "theme" ? undefined : item.module.entry;
-  if (prev && prev.mod !== item.module && entryPath) store.invalidate(entryPath);
-  const { next, changed } = pre.trackModuleChange(prev, item, resolveHash(item, entryPath, store, prebuilt));
-  if (changed) invalidated.add(item.key);
-  seen.set(item.key, next);
-  const basePath = `/ui/${pre.slotPathId(item)}.js`;
-  return { ...item, fp: next.fp, hash: next.hash, basePath, url: `${basePath}?v=${next.fp}`, css: next.css };
-}
-
-function createTracker(read: ModuleSource, store: BundleStore, prebuilt?: PrebuiltUiAssets) {
-  const seen = new Map<string, pre.TrackedSlot>();
-  const invalidated = new Set<string>();
-  return {
-    entries: () => pre.flattenSlotEntries(read()).map((i) => trackOne(i, seen, invalidated, store, prebuilt)),
-    refresh: async () => {
-      const paths = pre
-        .flattenSlotEntries(read())
-        .map((i) => (i.module.slot !== "theme" && i.module.entry ? pre.nativeEntryPath(i.module.entry) : undefined))
-        .filter((e): e is string => e !== undefined && !pre.isBunfsPath(e));
-      await Promise.all([...new Set(paths)].map((e) => store.refresh(e)));
-    },
-    checkFor: (i: EntryItem): pre.PrebuiltCheck => ({ ...(i.hash ? { contentHash: i.hash } : {}), invalidated }),
-  };
 }
 
 function createLookup(
@@ -143,9 +100,10 @@ export function uiAssets(
   watchMs = 250,
 ) {
   const store = createBundleStore();
-  const { entries, refresh, checkFor } = createTracker(read, store, prebuilt);
+  const { entries, prepare, refresh, checkFor } = createTracker(read, store, prebuilt);
   const { hasAsset, asset, isAvailable } = createLookup(entries, checkFor, store, prebuilt);
-  const { sync, ...pubEvents } = createUiEventHub(() => toList(entries()), watchMs, refresh);
+  const prepareList = () => prepare().then(toList);
+  const { sync, ...pubEvents } = createUiEventHub(() => toList(entries()), watchMs, refresh, prepareList);
   let last: EntryItem[] = [];
   const css = createThemeCssProvider(
     () => (last = entries()).map((item) => item.css),

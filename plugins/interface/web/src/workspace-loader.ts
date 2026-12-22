@@ -1,32 +1,27 @@
 import type { UiContribution } from "@madarch/contract-ui";
 import { diffSnapshot, type UiUpdateEvent } from "./build-prebuilt.ts";
 import { contributionKey } from "./prebuilt-assets.ts";
+import { createSseResponse, runSafe, type UiEventsSource } from "./ui-sse.ts";
 
-type UiEventsSource = {
-  readonly readyEvent: () => UiUpdateEvent;
-  readonly subscribe: (listener: (event: UiUpdateEvent) => void) => () => void;
-};
-function runSafe(fn: () => void): void {
-  try {
-    fn();
-  } catch {
-    /* ignore */
-  }
-}
 function createPoller(onTick: () => void, watchMs: number, refresh?: () => Promise<void>) {
   let timer: ReturnType<typeof setInterval> | undefined;
   let polling = false;
   const poll = () => {
     if (polling) return;
     polling = true;
-    void Promise.resolve(refresh?.())
+    let task: Promise<void>;
+    try {
+      task = Promise.resolve(refresh?.());
+    } catch {
+      polling = false;
+      return;
+    }
+    void task
       .then(() => {
         runSafe(onTick);
       })
       .catch(() => undefined)
-      .finally(() => {
-        polling = false;
-      });
+      .finally(() => (polling = false));
   };
   return {
     poll,
@@ -52,6 +47,9 @@ function createSyncer(listeners: ReadonlySet<(e: UiUpdateEvent) => void>) {
   return {
     rev: () => rev,
     items: () => [...(snapshot?.values() ?? [])],
+    ensure: () => {
+      snapshot ??= new Map();
+    },
     sync: (current: readonly UiContribution[]): UiUpdateEvent | undefined => {
       const nextMap = new Map(current.map((item) => [contributionKey(item), item]));
       if (!snapshot) return ((snapshot = nextMap), undefined);
@@ -65,27 +63,23 @@ function createSyncer(listeners: ReadonlySet<(e: UiUpdateEvent) => void>) {
   };
 }
 
-export function createUiEventHub(listRaw: () => UiContribution[], watchMs: number, refresh?: () => Promise<void>) {
+export function createUiEventHub(
+  listRaw: () => UiContribution[],
+  watchMs: number,
+  refresh?: () => Promise<void>,
+  prepare?: () => Promise<readonly UiContribution[]>,
+) {
   const listeners = new Set<(event: UiUpdateEvent) => void>();
   const state = createSyncer(listeners);
-  const ticker = createPoller(
-    () => {
-      state.sync(listRaw());
-    },
-    watchMs,
-    refresh,
-  );
+  const ticker = createPoller(() => void state.sync(listRaw()), watchMs, refresh);
   return {
     sync: state.sync,
-    check: async () => {
-      await refresh?.();
-      return state.sync(listRaw());
-    },
+    ...(prepare ? { prepare } : {}),
+    check: async () => (await refresh?.(), state.sync(listRaw())),
     revision: state.rev,
-    readyEvent: () => {
-      runSafe(() => {
-        state.sync(listRaw());
-      });
+    readyEvent: (items?: readonly UiContribution[] | null) => {
+      if (items === null) state.ensure();
+      else runSafe(() => void state.sync(items ?? listRaw()));
       return toReadyEvent(state.rev(), state.items());
     },
     subscribe: (listener: (event: UiUpdateEvent) => void): (() => void) => {
@@ -104,44 +98,12 @@ export function createUiEventHub(listRaw: () => UiContribution[], watchMs: numbe
   };
 }
 
-function sendSse(c: ReadableStreamDefaultController<Uint8Array>, enc: TextEncoder, ev: string, data: unknown): boolean {
-  try {
-    c.enqueue(enc.encode(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`));
-    return true;
-  } catch {
-    return false;
-  }
-}
 export function createUiEventsResponse(
   request: Request,
   ui: UiEventsSource,
   baseHeaders: Readonly<Record<string, string>>,
 ): Response {
-  let unsub: (() => void) | undefined;
-  const enc = new TextEncoder();
-  const stream = new ReadableStream<Uint8Array>({
-    start(c) {
-      sendSse(c, enc, "ready", ui.readyEvent());
-      unsub = ui.subscribe((u) => {
-        if (!sendSse(c, enc, "ui-update", u)) unsub?.();
-      });
-      request.signal.addEventListener(
-        "abort",
-        () => {
-          unsub?.();
-          runSafe(() => {
-            c.close();
-          });
-        },
-        { once: true },
-      );
-    },
-    cancel: () => {
-      unsub?.();
-    },
-  });
-  const sse = { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-store" };
-  return new Response(stream, { headers: { ...baseHeaders, ...sse } });
+  return createSseResponse(request, ui, baseHeaders);
 }
 
 const HOT_RELOAD_LINES = [
