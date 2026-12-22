@@ -101,19 +101,20 @@ void test("shell only forwards declared search bindings with an available operat
   assert.throws(() => searchProps({ pages: [...pages, catalog], operations }), /Duplicate collection binding/);
 });
 
+const token: UiToken = { name: "test.page", version: "1.0.0" };
+const original = {
+  slot: "page",
+  version: "1.0.0",
+  pageId: "original",
+  page: {
+    id: "original",
+    nav: { icon: "book-open", section: "top" },
+    route: { prefix: "old", arity: 2 },
+    nodes: [{ instanceId: "main", componentId: "test.component" }],
+  },
+} as const;
+
 void test("page overrides preserve navigation and route fields supplied by the page", async () => {
-  const token: UiToken = { name: "test.page", version: "1.0.0" };
-  const original = {
-    slot: "page",
-    version: "1.0.0",
-    pageId: "original",
-    page: {
-      id: "original",
-      nav: { icon: "book-open", section: "top" },
-      route: { prefix: "old", arity: 2 },
-      nodes: [{ instanceId: "main", componentId: "test.component" }],
-    },
-  } as const;
   const plugin = uiPlugin(token, original).withNodeProps(
     "test.component",
     { value: 1 },
@@ -162,6 +163,9 @@ void test("the preset declares the operation names and statement coordinates use
     },
     run: { list: "automation.run.list", start: "automation.run.start", cancel: "automation.run.cancel" },
   });
+});
+
+void test("the preset declares evidence operations, statement coordinates and labels", () => {
   assert.deepEqual(views.evidencePanel, {
     operations: {
       page: "statement.page",

@@ -75,6 +75,16 @@ export type {
 
 type PageOverrides = Readonly<Partial<Pick<UiPageDefinition, "id" | "route" | "nav">>>;
 
+function overridePage(definition: UiPageDefinition, overrides: PageOverrides): UiPageDefinition {
+  const { nav, route, ...page } = overrides;
+  return {
+    ...definition,
+    ...page,
+    ...(nav && { nav: { ...definition.nav, ...nav } }),
+    ...(route && { route: { ...definition.route, ...route } }),
+  };
+}
+
 export function uiPlugin(
   token: UiToken,
   module: UiModule | readonly UiModule[],
@@ -91,13 +101,9 @@ export function uiPlugin(
           const nodes = item.page.nodes.map((node) =>
             node.componentId === componentId ? { ...node, props: { ...node.props, ...props } } : node,
           );
-          const nav = page?.nav && { ...item.page.nav, ...page.nav };
-          const route = page?.route && { ...item.page.route, ...page.route };
-          return {
-            ...item,
-            pageId: page?.id ?? item.pageId,
-            page: { ...item.page, ...page, ...(nav && { nav }), ...(route && { route }), nodes },
-          };
+          const definition = { ...item.page, nodes };
+          const updated = page ? overridePage(definition, page) : definition;
+          return { ...item, pageId: page?.id ?? item.pageId, page: updated };
         }),
       );
     },
