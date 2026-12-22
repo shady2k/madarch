@@ -11,6 +11,7 @@ export type {
   UiReactPageProps,
   UiSlots,
 } from "./runtime.ts";
+import type { UiComponentNode, UiPageDefinition } from "./page.ts";
 import type { UiModule, UiToken } from "./contribution.ts";
 export type { UiModule, UiToken, UiContribution } from "./contribution.ts";
 import type { Plugin } from "@madarch/plugin-api";
@@ -72,23 +73,37 @@ export type {
   UiSpaceSwitcherProps,
 } from "./components.ts";
 
+type PageOverrides = Readonly<Partial<Pick<UiPageDefinition, "id" | "route" | "nav">>>;
+
+function overridePage(definition: UiPageDefinition, overrides: PageOverrides): UiPageDefinition {
+  const { nav, route, ...page } = overrides;
+  return {
+    ...definition,
+    ...page,
+    ...(nav && { nav: { ...definition.nav, ...nav } }),
+    ...(route && { route: { ...definition.route, ...route } }),
+  };
+}
+
 export function uiPlugin(
   token: UiToken,
   module: UiModule | readonly UiModule[],
 ): Plugin & {
-  withNodeProps(componentId: string, props: Readonly<Record<string, unknown>>): Plugin;
+  withNodeProps(componentId: string, props: NonNullable<UiComponentNode["props"]>, page?: PageOverrides): Plugin;
 } {
   return {
-    withNodeProps(componentId, props) {
+    withNodeProps(componentId, props, page) {
       const modules: readonly UiModule[] = Array.isArray(module) ? module : [module];
       return uiPlugin(
         token,
         modules.map((item) => {
-          if (item.slot !== "page") return item;
+          if (item.slot !== "page" || !item.page.nodes.some((node) => node.componentId === componentId)) return item;
           const nodes = item.page.nodes.map((node) =>
             node.componentId === componentId ? { ...node, props: { ...node.props, ...props } } : node,
           );
-          return { ...item, page: { ...item.page, nodes } };
+          const definition = { ...item.page, nodes };
+          const updated = page ? overridePage(definition, page) : definition;
+          return { ...item, pageId: page?.id ?? item.pageId, page: updated };
         }),
       );
     },

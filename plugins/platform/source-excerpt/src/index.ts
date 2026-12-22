@@ -75,6 +75,7 @@ function excerptProvider(git: SourceProvider, ops: Operations): OperationProvide
     name: "source.excerpt",
     description: "Read exact Git lines of a visible statement source",
     permission: "file.read",
+    entityKind: "code.file",
     mode: "read" as const,
     inputSchema: { parse: excerptInput },
     async handler(input: unknown, context: OperationContext) {
