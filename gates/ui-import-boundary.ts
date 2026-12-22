@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { workspaceLoaderScript } from "../plugins/interface/web/src/workspace-loader.ts";
 import { checkUiFilesystem } from "./ui-filesystem-boundary.ts";
 import { isProductPath, packageDirOf, resolveTargetDir } from "./policy.ts";
 import { add, CODE_EXTS, lineOf, loadTsOptions, parseTs, resolveSpec, walkFiles } from "./scan.ts";
@@ -55,5 +56,29 @@ export function runUiImportBoundary(root: string): Violation[] {
   const out: Violation[] = [];
   const options = loadTsOptions(root);
   for (const file of walkFiles(root, CODE_EXTS).filter(isProductPath)) scanImports(root, file, options, out);
+  out.push(...checkGeneratedWorkspaceImports(workspaceLoaderScript([], "ui.shell", true, "abcdef0")));
+  out.push(...checkGeneratedWorkspaceImports(workspaceLoaderScript([])));
+  return out;
+}
+
+export function checkGeneratedWorkspaceImports(source: string): Violation[] {
+  const file = "plugins/interface/web/src/workspace-loader.ts";
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const out: Violation[] = [];
+  const visit = (node: ts.Node): void => {
+    const spec = moduleSpecifier(node);
+    if (spec) {
+      const dynamic = ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword;
+      const allowed = ts.isImportDeclaration(node) && ts.isStringLiteralLike(spec)
+        ? ["/web.js", "@madarch/contract-localization"].includes(spec.text)
+        : dynamic && ["item.url", "url + suffix"].includes(spec.getText(sf));
+      if (!allowed) {
+        add(out, "ui-arch/generated-import-boundary", file, lineOf(sf, spec.getStart(sf)),
+          `${spec.getText(sf)} is not an approved workspace loader import`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
   return out;
 }

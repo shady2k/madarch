@@ -131,10 +131,8 @@ export function workspaceLoaderScript(
   const bootExtra = bootBuildShaArg(buildSha);
   return [
     `import { boot } from "/web.js";`,
-    localization ? `import { bootLocalization } from "/localization.js";` : "",
-    localization
-      ? `await bootLocalization(await fetch("/api/locales").then((r) => r.ok ? r.json() : {}).catch(() => ({})));`
-      : "",
+    localization ? `import { startLocalization } from "@madarch/contract-localization";` : "",
+    localization ? `await startLocalization().catch(() => undefined);` : "",
     `const items = ${JSON.stringify(items)};`,
     `const rootId = ${JSON.stringify(rootComponentId ?? null)};`,
     `const lazyLoader = (url) => { let attempt = 0; return () => { const suffix = attempt === 0 ? "" : (url.includes("?") ? "&" : "?") + "retry=" + String(attempt); attempt += 1; return import(url + suffix).then((mod) => mod.default); }; };`,

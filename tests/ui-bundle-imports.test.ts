@@ -92,7 +92,8 @@ void test("all bundled UI modules, web.js, and platform assets use only mapped b
       ...list.flatMap((item) => (item.slot === "theme" || item.slot === "object-extension" ? [] : [item.url])),
     ];
     const loader = await (await fetch(`${base}/workspace.js`)).text();
-    assert.match(loader, /bootLocalization/);
+    assert.ok(loader.includes('from "@madarch/contract-localization"'));
+    assert.ok(!loader.includes("/localization.js"));
     const locales = await fetch(`${base}/api/locales`);
     assert.equal(locales.status, 200);
     assert.deepEqual(await locales.json(), {});

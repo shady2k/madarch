@@ -8,6 +8,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
+import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
 import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -51,7 +52,6 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
   const marketplace = createMarketplace({ pluginsRoot, sourcesFile: path.join(dir, "sources.json") });
   const workspace = createWorkspace({
     stateFile,
-    catalog: marketplace,
     available: new Set(["graph", "task", "adr", "diagram", "component", "dev-workspace"]),
     onActiveChange: (ws) => {
       host.setWorkspace(ws.id);
@@ -70,8 +70,8 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
       }),
     ],
     grants: {
-      workspace: { read: [], provide: [workspaceOperations.name] },
-      marketplace: { read: [], provide: [marketplaceOperations.name] },
+      workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
+      marketplace: { read: [], provide: [marketplaceOperations.name, marketplaceCatalog.name] },
       operations: { read: [workspaceOperations.name, marketplaceOperations.name], provide: [operations.name] },
     },
   });
@@ -213,6 +213,52 @@ void test("marketplace grants cannot change workspace settings", async () => {
       await assert.rejects(ops.invoke("workspace.update-plugins", { template: "starter" }), /Operation not found/);
       assert.deepEqual(store.get("private")?.plugins, []);
     });
+  } finally {
+    await kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("workspace composition rejects a revoked marketplace catalog before persisting", async () => {
+  const dir = makeTempDir("madarch-ws-no-catalog-");
+  const host = makeHost(["workspace.write"]);
+  const storeFile = path.join(dir, "workspaces.json");
+  const workspace = createWorkspace({ stateFile: storeFile, available: new Set(["dev-workspace"]) });
+  let revoke: (() => void | Promise<void>) | undefined;
+  const kernel = createKernel({
+    plugins: [
+      {
+        manifest: { id: "catalog", requires: [], provides: [marketplaceCatalog.name] },
+        setup(ctx) {
+          const builtin = () => ({
+            templates: [{
+              id: "dev-workspace", builtin: true, plugins: [], kind: "template" as const, source: "builtin",
+              title: "Dev Workspace", description: "", category: "preset", packageName: "@madarch/plugin-dev-workspace",
+            }],
+            plugins: [],
+          });
+          revoke = ctx.provide(marketplaceCatalog, { builtin, catalog: () => Promise.resolve(builtin()) });
+        },
+      },
+      workspace.plugin,
+      createOperations({ host, providers: [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }] }),
+    ],
+    grants: {
+      catalog: { provide: [marketplaceCatalog.name] },
+      workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
+      operations: { read: [workspaceOperations.name], provide: [operations.name] },
+    },
+  });
+  try {
+    await kernel.start();
+    await kernel.use(operations, (ops) => ops.invoke("workspace.create", { name: "Allowed", template: "dev-workspace" }));
+    assert.ok(revoke);
+    await revoke();
+    await assert.rejects(
+      kernel.use(operations, (ops) => ops.invoke("workspace.create", { name: "Denied", template: "dev-workspace" })),
+      /Marketplace catalog unavailable/,
+    );
+    assert.deepEqual(createWorkspaceStore(storeFile).list().map((record) => record.id), ["allowed"]);
   } finally {
     await kernel.stop();
     fs.rmSync(dir, { recursive: true, force: true });

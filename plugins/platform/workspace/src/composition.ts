@@ -1,25 +1,13 @@
+import type { CatalogItem as CatalogEntry, CatalogSnapshot as Catalog } from "@madarch/contract-marketplace";
 import type { UpdatePluginsInput, WorkspaceRecord } from "./store.ts";
-
-interface CatalogEntry {
-  readonly id: string;
-  readonly builtin: boolean;
-  readonly plugins?: readonly string[];
-  readonly requires?: readonly string[];
-}
-
-type Catalog = { templates: readonly CatalogEntry[]; plugins: readonly CatalogEntry[] };
-export interface WorkspaceCatalog {
-  catalog(signal: AbortSignal): Promise<Catalog>;
-  builtin(): Pick<Catalog, "templates">;
-}
 
 function templateMembers(template: CatalogEntry): readonly string[] {
   return [...(template.plugins ?? []), template.id];
 }
 
-export function selectedPlugins(record: WorkspaceRecord, catalog: WorkspaceCatalog): readonly string[] {
+export function selectedPlugins(record: WorkspaceRecord, templates: () => Catalog["templates"]): readonly string[] {
   if (record.compositionVersion === 1 || !record.template) return record.plugins;
-  const template = catalog.builtin().templates.find((item) => item.id === record.template);
+  const template = templates().find((item) => item.id === record.template);
   if (!template || (record.plugins.length && !record.plugins.includes(template.id))) return record.plugins;
   return [...new Set([...record.plugins, ...templateMembers(template)])];
 }

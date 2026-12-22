@@ -1,5 +1,6 @@
+import type { BrowserLocalization } from "@madarch/contract-localization";
 import { createInstance } from "i18next";
-import { isLocaleOverlay, installLocalization, type Dictionaries, type Values } from "@madarch/contract-i18n";
+import { isLocaleOverlay, installLocalization, localization, type Dictionaries, type Values } from "@madarch/contract-i18n";
 
 const storageKey = "madarch.language";
 
@@ -42,7 +43,7 @@ function availableLanguages(overlays: Readonly<Record<string, Dictionaries>>): S
   return new Set(["en", "ru", ...codes.flatMap((code) => canonical(code) ?? [])]);
 }
 
-export async function bootLocalization(input: unknown): Promise<void> {
+export const bootLocalization: BrowserLocalization["start"] = async (input) => {
   const overlays = isLocaleOverlay(input) ? input : {};
   const available = availableLanguages(overlays);
   const candidates = [savedLanguage() ?? "", ...navigator.languages];
@@ -59,26 +60,37 @@ export async function bootLocalization(input: unknown): Promise<void> {
   const sync = (code: string) => {
     document.documentElement.lang = code;
   };
+  const previousLanguage = document.documentElement.getAttribute("lang");
   sync(engine.language);
   engine.on("languageChanged", sync);
-  installLocalization({
+  const runtime = {
     language: () => engine.language,
     languages: () => [...available],
-    select: (value) => {
+    select: (value: string) => {
       const code = canonical(value);
       if (!code || !available.has(code)) return;
       persist(code);
       void engine.changeLanguage(code);
     },
-    subscribe: (listener) => {
+    subscribe: (listener: () => void) => {
       engine.on("languageChanged", listener);
       return () => {
         engine.off("languageChanged", listener);
       };
     },
     translate: createTranslator(engine, overlays),
-  });
-}
+  };
+  installLocalization(runtime);
+  return () => {
+    engine.off("languageChanged");
+    if (localization() !== runtime) return;
+    installLocalization(undefined);
+    if (previousLanguage === null) document.documentElement.removeAttribute("lang");
+    else document.documentElement.lang = previousLanguage;
+  };
+};
+
+export const start = bootLocalization;
 
 function createTranslator(engine: ReturnType<typeof createInstance>, overlays: Readonly<Record<string, Dictionaries>>) {
   const loaded = new Set<string>();

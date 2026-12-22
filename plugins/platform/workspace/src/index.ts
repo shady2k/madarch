@@ -1,7 +1,8 @@
+import { marketplaceCatalog, type MarketplaceCatalog } from "@madarch/contract-marketplace";
 import { parseEmpty, parseCreate, parseOpen, parseUpdatePlugins, parseUpdateSettings } from "./input.ts";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
-import { resolveComposition, selectedPlugins, type WorkspaceCatalog } from "./composition.ts";
+import { resolveComposition, selectedPlugins } from "./composition.ts";
 import { createWorkspaceStore, type WorkspaceRecord, type WorkspaceStore } from "./store.ts";
 
 export const workspaceOperations: ServiceToken<OperationProvider> = {
@@ -11,7 +12,6 @@ export const workspaceOperations: ServiceToken<OperationProvider> = {
 
 interface WorkspaceOptions {
   readonly store: WorkspaceStore;
-  readonly catalog: WorkspaceCatalog;
   readonly available: ReadonlySet<string>;
   readonly onActiveChange?: (workspace: WorkspaceRecord) => void;
 }
@@ -40,7 +40,9 @@ function readOps(store: WorkspaceStore): readonly OperationSpec[] {
   ];
 }
 
-function createOp({ store, catalog, available, onActiveChange }: WorkspaceOptions): OperationSpec {
+type CatalogLookup = () => MarketplaceCatalog;
+
+function createOp({ store, available, onActiveChange }: WorkspaceOptions, catalog: CatalogLookup): OperationSpec {
   return {
     name: "workspace.create",
     description: "Create a workspace, remember it on disk, and open it",
@@ -54,7 +56,7 @@ function createOp({ store, catalog, available, onActiveChange }: WorkspaceOption
       const request = input as ReturnType<typeof parseCreate>;
       const selection =
         request.template || request.plugins?.length
-          ? resolveComposition(await catalog.catalog(ctx.signal), available, [], {
+          ? resolveComposition(await readCatalog(catalog, ctx.signal), available, [], {
               ...(request.template ? { template: request.template } : {}),
               ...(request.plugins ? { enable: request.plugins } : {}),
             })
@@ -67,7 +69,7 @@ function createOp({ store, catalog, available, onActiveChange }: WorkspaceOption
   };
 }
 
-function openOp({ store, catalog, onActiveChange }: WorkspaceOptions): OperationSpec {
+function openOp({ store, onActiveChange }: WorkspaceOptions, catalog: CatalogLookup): OperationSpec {
   return {
     name: "workspace.open",
     description: "Open an existing workspace and remember it as last opened",
@@ -78,7 +80,7 @@ function openOp({ store, catalog, onActiveChange }: WorkspaceOptions): Operation
     inputDescription: "Object with workspaceId",
     inputExample: { workspaceId: "my-space" },
     handler: async (input, ctx) => {
-      await catalog.catalog(ctx.signal);
+      await readCatalog(catalog, ctx.signal);
       ctx.signal.throwIfAborted();
       const record = store.open((input as ReturnType<typeof parseOpen>).workspaceId);
       onActiveChange?.(record);
@@ -87,7 +89,7 @@ function openOp({ store, catalog, onActiveChange }: WorkspaceOptions): Operation
   };
 }
 
-function updatePluginsOp({ store, catalog, available, onActiveChange }: WorkspaceOptions): OperationSpec {
+function updatePluginsOp({ store, available, onActiveChange }: WorkspaceOptions, catalog: CatalogLookup): OperationSpec {
   return {
     name: "workspace.update-plugins",
     description: "Enable or disable plugins and template in the current workspace",
@@ -96,13 +98,13 @@ function updatePluginsOp({ store, catalog, available, onActiveChange }: Workspac
     mode: "write",
     inputSchema: { parse: parseUpdatePlugins },
     handler: async (input, ctx) => {
-      const snapshot = await catalog.catalog(ctx.signal);
+      const snapshot = await readCatalog(catalog, ctx.signal);
       ctx.signal.throwIfAborted();
       const record = store.updatePlugins(ctx.workspaceId, (current) =>
         resolveComposition(
           snapshot,
           available,
-          selectedPlugins(current, catalog),
+          selectedPlugins(current, () => snapshot.templates.filter((item) => item.builtin)),
           input as ReturnType<typeof parseUpdatePlugins>,
           current.template,
         ),
@@ -132,23 +134,38 @@ function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): Operatio
   };
 }
 
-const writeOps = (options: WorkspaceOptions): readonly OperationSpec[] => [
-  createOp(options),
-  openOp(options),
-  updatePluginsOp(options),
+const writeOps = (options: WorkspaceOptions, catalog: CatalogLookup): readonly OperationSpec[] => [
+  createOp(options, catalog),
+  openOp(options, catalog),
+  updatePluginsOp(options, catalog),
   updateSettingsOp(options),
 ];
 
-function workspacePlugin(options: WorkspaceOptions): Plugin {
+async function readCatalog(lookup: CatalogLookup, signal: AbortSignal) {
+  const service = lookup();
+  const result = await service.catalog(signal);
+  if (lookup() !== service) throw new Error("Marketplace catalog changed. Retry the request.");
+  return result;
+}
+
+function workspacePlugin(options: WorkspaceOptions, install: (lookup: CatalogLookup) => () => void): Plugin {
   return {
     manifest: {
       id: "workspace",
       description: "Workspace creation, switching, and persisted plugin configuration",
       requires: [],
+      optional: [marketplaceCatalog.name],
       provides: [workspaceOperations.name],
     },
     setup(ctx) {
-      const operations = [...readOps(options.store), ...writeOps(options)];
+      const catalog = () => {
+        ctx.signal.throwIfAborted();
+        const service = ctx.get(marketplaceCatalog);
+        if (!service) throw new Error("Marketplace catalog unavailable");
+        return service;
+      };
+      ctx.effect(() => install(catalog));
+      const operations = [...readOps(options.store), ...writeOps(options, catalog)];
       ctx.provide(workspaceOperations, Object.freeze({ owner: "workspace", prefix: "workspace", operations }));
     },
   };
@@ -156,13 +173,27 @@ function workspacePlugin(options: WorkspaceOptions): Plugin {
 
 export function createWorkspace(options: Omit<WorkspaceOptions, "store"> & { readonly stateFile: string }) {
   const store = createWorkspaceStore(options.stateFile);
+  let catalog: CatalogLookup | undefined;
   return {
-    plugin: workspacePlugin({ ...options, store }),
+    plugin: workspacePlugin({ ...options, store }, (lookup) => {
+      catalog = lookup;
+      return () => {
+        if (catalog === lookup) catalog = undefined;
+      };
+    }),
     lastWorkspaceId: () => store.lastWorkspaceId(),
     contentLanguage: (workspaceId: string) => (workspaceId ? store.get(workspaceId)?.contentLanguage : undefined),
     enabledPlugins: (workspaceId: string) => {
       const record = workspaceId ? store.get(workspaceId) : undefined;
-      return record ? new Set(selectedPlugins(record, options.catalog)) : undefined;
+      if (!record) return undefined;
+      try {
+        return new Set(selectedPlugins(record, () => {
+          if (!catalog) throw new Error("Marketplace catalog unavailable");
+          return catalog().builtin().templates;
+        }));
+      } catch {
+        return new Set<string>();
+      }
     },
   };
 }

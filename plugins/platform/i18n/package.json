@@ -6,6 +6,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-localization": "workspace:*",
+    "@madarch/plugin-api": "workspace:*",
     "@madarch/contract-i18n": "workspace:*",
     "i18next": "25.8.18"
   },

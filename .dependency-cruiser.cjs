@@ -17,15 +17,13 @@ const noDep = (n, allow, dep) =>
   err(n, { path: "^(packages|plugins|apps)/", pathNot: allow }, { path: `${NM}${dep}($|/)` });
 const appBuiltin = (n, owner, bi) =>
   err(n, { path: APP, pathNot: `${APP}src/${owner}\\.ts$` }, { path: `^(?:node:)?${bi}$` });
-const platOps = (n, bi) =>
-  pb(`plugin-${n}-boundary`, `plugins/platform/${n}`, `${API}|${OP}${bi ? `|(?:node:)?${bi}$` : ""}`);
 const netRule = (n, p, bi) => pb(`plugin-${n}-boundary`, `plugins/${p}`, `${API}|${NC}|${OP}|(?:node:)?${bi}$`);
 const DAGS =
   "bootstrap:(supervisor|activation|lifecycle|health|observability|tracing),supervisor:(lifecycle|health|observability),activation:(lifecycle|health|observability|tracing),lifecycle:(composition|capabilities|observability|tracing),composition:(capabilities|effects|observability|tracing),tracing:observability,leaves:"
     .split(",")
     .map((r) => r.split(":"));
 const CONTRACTS = [
-  ..."storage,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source"
+  ..."storage,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace,localization"
     .split(",")
     .map((n) => [n]),
   ["ui", OP],
@@ -42,7 +40,7 @@ const APP_OK = [
   own("apps/madarch"),
   "packages/kernel/src/bootstrap\\.ts$",
   API,
-  C("(renderer|ai|source|fill|operation-receipt|automation|operations)"),
+  C("(renderer|ai|source|fill|operation-receipt|automation|operations|marketplace|localization)"),
   "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai|operation-receipts|automation)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network|automation-operations|automation)|queue/pg-boss|ai/acp|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|automations|logs|sources|catalog|glossary|settings|tracker)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
@@ -63,14 +61,14 @@ const PLUGINS = [
   `automation-runtime-boundary|plugins/platform/automation|${API}|${C("(automation|queue|operations)")}|${NM}cron-parser($|/)`,
   `automation-storage-boundary|plugins/storage/automation|${API}|${C("(automation|storage)")}`,
   `plugin-events-boundary|plugins/platform/events|${API}|${C("queue")}`,
-  `plugin-i18n-boundary|plugins/platform/i18n|${API}|${UI}|${NM}i18next($|/)`,
+  `plugin-i18n-boundary|plugins/platform/i18n|${API}|${C("(i18n|localization)")}|${NM}i18next($|/)`,
   `plugin-source-git-boundary|plugins/source/git|${API}|${C("source")}|(?:node:)?(child_process|crypto|path)$`,
   `plugin-source-worktree-boundary|plugins/source/worktree|${API}|${C("source")}|(?:node:)?(fs|crypto|path)$`,
   `source-excerpt-boundary|plugins/platform/source-excerpt|${API}|${C("(operations|source)")}`,
   `plugin-fill-boundary|plugins/platform/fill|${API}|${C("(fill|operations|ai|source)")}|${P("fill-plan")}`,
   `plugin-cli-boundary|plugins/interface/cli|${API}|${OP}|${NM}commander($|/)`,
   `plugin-mcp-boundary|plugins/interface/mcp|${API}|${OP}`,
-  `web-boundary|plugins/interface/web|${API}|${C("(operations|ui|i18n)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,
+  `web-boundary|plugins/interface/web|${API}|${C("(operations|ui|i18n|localization)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,
   `ui-markdown-boundary|plugins/renderer/markdown|${UI}|${NM}(dompurify|marked)($|/)`,
   `ui-mermaid-boundary|plugins/renderer/mermaid|${API}|${C("(renderer|ui)")}|${NM}(@happy-dom/global-registrator|dompurify|mermaid)($|/)`,
   `plugin-likec4-boundary|plugins/renderer/likec4|${API}|${RN}|${NM}likec4($|/)`,
@@ -128,8 +126,8 @@ module.exports = {
     to("plugin-telemetry-sdk-type-only", "plugins/platform/telemetry", API),
     netRule("network", "platform/network", "(dns|http|https|net)"),
     netRule("webhooks", "interface/webhooks", "crypto"),
-    platOps("workspace", "(fs|path)"),
-    platOps("marketplace", "(fs|path|url)"),
+    pb("plugin-workspace-boundary", "plugins/platform/workspace", `${API}|${OP}|${C("marketplace")}|(?:node:)?(fs|path)$`),
+    pb("plugin-marketplace-boundary", "plugins/platform/marketplace", `${API}|${OP}|${C("marketplace")}|(?:node:)?(fs|path|url)$`),
     b(
       "plugin-fill-extractor-boundary",
       "^plugins/fill/([^/]+)/",

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { runUiImportBoundary } from "../gates/ui-import-boundary.ts";
+import { checkGeneratedWorkspaceImports, runUiImportBoundary } from "../gates/ui-import-boundary.ts";
 
 const PUBLIC = "@madarch/contract-ui";
 const PRIMITIVES = "@madarch/ui-primitives";
@@ -92,7 +92,11 @@ export function runUiImportBoundaryFixtures(): number {
       );
       fs.rmSync(path.join(root, file));
     }
-    return PAIRS.length + filesystemFixtures(root);
+    const generated = ['import "/localization.js";', 'await import("@madarch/plugin-i18n");'];
+    for (const source of generated) {
+      assert.deepEqual(checkGeneratedWorkspaceImports(source).map((v) => v.rule), ["ui-arch/generated-import-boundary"]);
+    }
+    return PAIRS.length + filesystemFixtures(root) + generated.length;
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

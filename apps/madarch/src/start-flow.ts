@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
+import { marketplaceCatalog } from "@madarch/contract-marketplace";
 import { createMarketplace, marketplaceOperations } from "@madarch/plugin-marketplace";
 import { createWorkspace, workspaceOperations } from "@madarch/plugin-workspace";
 import type { Host } from "./host.ts";
@@ -77,7 +78,6 @@ export function buildStartWiring(
   });
   const workspace = createWorkspace({
     stateFile: path.join(stateDir, "workspaces.json"),
-    catalog: marketplace,
     available,
     onActiveChange: (record) => {
       host.setWorkspace(record.id, true);
@@ -89,12 +89,11 @@ export function buildStartWiring(
     { token: marketplaceOperations, owner: "marketplace", prefix: "marketplace" },
   ];
   const grants = {
-    workspace: { read: [], provide: [workspaceOperations.name] },
-    marketplace: { read: [], provide: [marketplaceOperations.name] },
+    workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
+    marketplace: { read: [], provide: [marketplaceOperations.name, marketplaceCatalog.name] },
   };
   return {
     workspace,
-    catalog: marketplace.catalog,
     plugins,
     providers,
     grants,

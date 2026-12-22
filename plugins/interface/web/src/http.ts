@@ -1,3 +1,4 @@
+import { localizationAssetPath } from "@madarch/contract-localization";
 import type { InputStamp } from "./bundle-store.ts";
 import { localeOverlay } from "./locale-overlay.ts";
 import type { PrebuiltUiAssets, uiAssets } from "./ui-assets.ts";
@@ -16,7 +17,6 @@ export interface WebHost {
   readonly port: number;
   readonly hostname?: string;
   readonly origin?: string;
-  readonly localizationEntry?: string;
   readonly localeOverlay?: string;
   readonly rootComponentId?: string;
   readonly prebuilt?: PrebuiltUiAssets;
@@ -80,6 +80,7 @@ export function handler(
   ops: Operations,
   origin: string,
   ui: ReturnType<typeof uiAssets>,
+  hasLocalization: () => boolean = () => false,
 ) {
   const expectedHost = new URL(origin).host;
   const files = new Map<string, Blob>([["/", assets.html], ["/web.js", assets.javascript], ...assets.platform]);
@@ -92,7 +93,8 @@ export function handler(
     if (url.pathname === "/api/operations/invoke" && request.method === "POST") return invoke(request, url, ops);
     if (request.method !== "GET") return error("Method not allowed", 405);
     if (url.pathname === "/api/ui/events") return createUiEventsResponse(request, ui, headers, server);
-    return read(url, host, ops, files, ui);
+    if (url.pathname === localizationAssetPath && !hasLocalization()) return error("Not found", 404);
+    return read(url, host, ops, files, ui, hasLocalization);
   };
 }
 
@@ -102,10 +104,11 @@ function read(
   ops: Operations,
   files: ReadonlyMap<string, Blob>,
   ui: ReturnType<typeof uiAssets>,
+  hasLocalization: () => boolean,
 ): Response | Promise<Response> {
   if (url.pathname === "/web.css") return themeAsset(ui);
   if (url.pathname.startsWith("/ui/")) return uiAsset(ui, `${url.pathname}${url.search}`);
-  if (url.pathname === "/workspace.js") return workspaceModule(ui, host);
+  if (url.pathname === "/workspace.js") return workspaceModule(ui, host, hasLocalization);
   if (url.pathname === "/api/locales") return localeOverlay(host.localeOverlay, headers);
   if (url.pathname === "/api/ui") return uiList(ui);
   return readStatic(url, host, ops, files);
@@ -166,7 +169,11 @@ async function uiAsset(ui: ReturnType<typeof uiAssets>, path: string): Promise<R
   }
 }
 
-async function workspaceModule(ui: ReturnType<typeof uiAssets>, host: WebHost): Promise<Response> {
+async function workspaceModule(
+  ui: ReturnType<typeof uiAssets>,
+  host: WebHost,
+  hasLocalization: () => boolean,
+): Promise<Response> {
   let items: ReturnType<typeof ui.list>;
   try {
     items = await ui.workspaceItems();
@@ -175,6 +182,6 @@ async function workspaceModule(ui: ReturnType<typeof uiAssets>, host: WebHost): 
     const body = `import { boot } from "/web.js";\nboot([], null, ${JSON.stringify(diagnostic)});\n`;
     return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
   }
-  const body = workspaceLoaderScript(items, host.rootComponentId, Boolean(host.localizationEntry), host.buildSha);
+  const body = workspaceLoaderScript(items, host.rootComponentId, hasLocalization(), host.buildSha);
   return new Response(body, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
 }
