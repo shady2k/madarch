@@ -1,5 +1,5 @@
 import type { UiContribution } from "@madarch/contract-ui";
-import { PLATFORM_MODULES } from "./platform.ts";
+import { baseBuild, bundle, type BundleStore } from "./bundle-store.ts";
 import { buildRuntimeBlob } from "./platform-assets.ts";
 import {
   contentHash,
@@ -20,59 +20,8 @@ interface BuildPrebuiltOptions {
   readonly shellEntry: string;
   readonly localizationEntry?: string;
 }
-type BuiltEntry = { readonly blob: Blob; readonly hash: string };
-const baseBuild = (e: string) => ({ entrypoints: [nativeEntryPath(e)], target: "browser" as const, throw: true });
-
-export async function bundle(entry: string): Promise<Blob> {
-  const { outputs } = await Bun.build({
-    ...baseBuild(entry),
-    minify: true,
-    define: { "process.env.NODE_ENV": '"production"' },
-    external: [...PLATFORM_MODULES],
-  });
-  if (!outputs[0]) throw new Error("Web bundle is missing");
-  return outputs[0];
-}
-
 const bundleStyleSource = async (entry: string): Promise<string> =>
   (await Bun.build({ ...baseBuild(entry), minify: false, packages: "external" })).outputs[0]?.text() ?? "";
-
-export function createBundleStore() {
-  const cache = new Map<string, Promise<BuiltEntry>>();
-  const hashes = new Map<string, string>();
-  const buildEntry = (key: string): Promise<BuiltEntry> =>
-    bundle(key).then(async (blob) => {
-      const hash = contentHash(await blob.text());
-      hashes.set(key, hash);
-      return { blob, hash };
-    });
-  return {
-    hashOf: (entry: string) => hashes.get(nativeEntryPath(entry)),
-    invalidate: (entry: string) => {
-      const key = nativeEntryPath(entry);
-      cache.delete(key);
-      hashes.delete(key);
-    },
-    load: (entry: string): Promise<Blob> => {
-      const key = nativeEntryPath(entry);
-      const hit = cache.get(key);
-      if (hit) return hit.then((b) => b.blob);
-      const p = buildEntry(key).catch((err: unknown) => {
-        if (cache.get(key) === p) cache.delete(key);
-        throw err;
-      });
-      cache.set(key, p);
-      return p.then((b) => b.blob);
-    },
-    refresh: async (entry: string) => {
-      const key = nativeEntryPath(entry);
-      const built = await buildEntry(key).catch(() => undefined);
-      if (built) cache.set(key, Promise.resolve(built));
-    },
-  };
-}
-
-export type BundleStore = ReturnType<typeof createBundleStore>;
 
 function moduleText(item: IdentifiedUiModule, store: BundleStore, prebuilt?: PrebuiltUiAssets, check?: PrebuiltCheck) {
   const code = prebuilt?.modules[prebuiltModuleIndex(prebuilt, item, check) ?? -1];

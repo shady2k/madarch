@@ -122,3 +122,33 @@ void test("invoke rejects foreign origins and non-JSON requests", async () => {
   assert.equal((await post("sample.show", { "content-type": "text/plain" })).status, 415);
   assert.equal((await request("/api/operations/invoke?name=sample.show")).status, 404);
 });
+
+void test(
+  "web event stream stays connected past the HTTP idle timeout and sends a heartbeat",
+  { timeout: 25000 },
+  async () => {
+    const ac = new AbortController();
+    const deadline = setTimeout(() => {
+      ac.abort();
+    }, 22000);
+    try {
+      const res = await request("/api/ui/events", { signal: ac.signal });
+      assert.equal(res.status, 200);
+      const reader = res.body?.getReader();
+      assert.ok(reader);
+      const decoder = new TextDecoder();
+      const ready = await reader.read();
+      assert.equal(ready.done, false);
+      let frames = decoder.decode(ready.value, { stream: true });
+      while (!frames.includes(": keepalive\n\n")) {
+        const chunk: Awaited<ReturnType<typeof reader.read>> = await reader.read();
+        assert.equal(chunk.done, false, "event stream closed before its heartbeat");
+        frames += decoder.decode(chunk.value, { stream: true });
+      }
+      assert.match(frames, /^event: ready\n/);
+    } finally {
+      clearTimeout(deadline);
+      ac.abort();
+    }
+  },
+);

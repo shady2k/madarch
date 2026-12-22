@@ -7,6 +7,9 @@ export type UiEventsSource = {
   readonly subscribe: (listener: (event: UiUpdateEvent) => void) => () => void;
 };
 
+const HEARTBEAT_MS = 15000;
+const heartbeat = new TextEncoder().encode(": keepalive\n\n");
+
 export function runSafe(fn: () => void): void {
   try {
     fn();
@@ -15,13 +18,17 @@ export function runSafe(fn: () => void): void {
   }
 }
 
-function sendSse(c: ReadableStreamDefaultController<Uint8Array>, enc: TextEncoder, ev: string, data: unknown): boolean {
+function enqueue(c: ReadableStreamDefaultController<Uint8Array>, frame: Uint8Array): boolean {
   try {
-    c.enqueue(enc.encode(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`));
+    c.enqueue(frame);
     return true;
   } catch {
     return false;
   }
+}
+
+function sendSse(c: ReadableStreamDefaultController<Uint8Array>, enc: TextEncoder, ev: string, data: unknown): boolean {
+  return enqueue(c, enc.encode(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`));
 }
 
 function safePrepare(fn: () => Promise<readonly UiContribution[]>): Promise<readonly UiContribution[] | null> {
@@ -32,12 +39,21 @@ function safePrepare(fn: () => Promise<readonly UiContribution[]>): Promise<read
   }
 }
 
+function keepAlive(c: ReadableStreamDefaultController<Uint8Array>, close: () => void) {
+  return setInterval(() => {
+    if ((c.desiredSize ?? 0) > 0 && !enqueue(c, heartbeat)) close();
+  }, HEARTBEAT_MS).unref();
+}
+
 function createLifecycle(signal: AbortSignal) {
   let unsub: (() => void) | undefined;
   let closed = false;
+  let timer: ReturnType<typeof setInterval> | undefined;
   let onAbort: (() => void) | undefined;
   const stop = () => {
     closed = true;
+    clearInterval(timer);
+    timer = undefined;
     if (onAbort) signal.removeEventListener("abort", onAbort);
     onAbort = undefined;
     unsub?.();
@@ -56,6 +72,10 @@ function createLifecycle(signal: AbortSignal) {
     signal.addEventListener("abort", onAbort, { once: true });
   };
   return {
+    startHeartbeat: (c: ReadableStreamDefaultController<Uint8Array>) =>
+      (timer = keepAlive(c, () => {
+        close(c);
+      })),
     isClosed: () => closed || signal.aborted,
     setUnsub: (fn: () => void) => {
       unsub = fn;
@@ -83,6 +103,7 @@ export function createSseResponse(
         if (!sendSse(c, enc, "ui-update", u)) life.close(c);
       }),
     );
+    life.startHeartbeat(c);
   };
   const stream = new ReadableStream<Uint8Array>({
     start(c) {

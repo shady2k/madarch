@@ -1,10 +1,11 @@
 import type { UiContribution, UiModule } from "@madarch/contract-ui";
-import { bundle, createBundleStore, styleSources, type BundleStore } from "./build-prebuilt.ts";
+import { styleSources } from "./build-prebuilt.ts";
+import { createBundleStore, type BundleStore, type InputStamp } from "./bundle-store.ts";
 import * as pre from "./prebuilt-assets.ts";
 import { createThemeCssProvider, readThemeAsset } from "./theme-assets.ts";
 import { createTracker, type EntryItem } from "./ui-tracker.ts";
 import { createUiEventHub } from "./workspace-loader.ts";
-export { bundle };
+
 export type PrebuiltUiAssets = pre.PrebuiltUiAssets;
 
 type ModuleSource = () => readonly (pre.UiSlotValue | UiModule | readonly UiModule[] | undefined)[];
@@ -98,8 +99,9 @@ export function uiAssets(
   platformStyles: readonly string[] = [],
   prebuilt?: PrebuiltUiAssets,
   watchMs = 250,
+  inputStamp?: InputStamp,
 ) {
-  const store = createBundleStore();
+  const store = createBundleStore(inputStamp);
   const { entries, prepare, refresh, checkFor } = createTracker(read, store, prebuilt);
   const { hasAsset, asset, isAvailable } = createLookup(entries, checkFor, store, prebuilt);
   const prepareList = () => prepare().then(toList);

@@ -1,3 +1,4 @@
+import type { InputStamp } from "./bundle-store.ts";
 import { localeOverlay } from "./locale-overlay.ts";
 import type { PrebuiltUiAssets, uiAssets } from "./ui-assets.ts";
 import type { Operations } from "@madarch/contract-operations";
@@ -19,6 +20,7 @@ export interface WebHost {
   readonly prebuilt?: PrebuiltUiAssets;
   readonly collectPrebuilt?: (assets: PrebuiltUiAssets) => void;
   readonly uiWatchIntervalMs?: number;
+  readonly uiInputStamp?: InputStamp;
   readonly buildSha?: string;
 }
 
@@ -79,7 +81,7 @@ export function handler(
 ) {
   const expectedHost = new URL(origin).host;
   const files = new Map<string, Blob>([["/", assets.html], ["/web.js", assets.javascript], ...assets.platform]);
-  return (request: Request) => {
+  return (request: Request, server?: { timeout(request: Request, seconds: number): void }) => {
     const url = new URL(request.url);
     const source = request.headers.get("origin");
     if (request.headers.get("host") !== expectedHost || (source !== null && source !== origin)) {
@@ -87,12 +89,12 @@ export function handler(
     }
     if (url.pathname === "/api/operations/invoke" && request.method === "POST") return invoke(request, url, ops);
     if (request.method !== "GET") return error("Method not allowed", 405);
-    return read(request, url, host, ops, files, ui);
+    if (url.pathname === "/api/ui/events") return createUiEventsResponse(request, ui, headers, server);
+    return read(url, host, ops, files, ui);
   };
 }
 
 function read(
-  request: Request,
   url: URL,
   host: WebHost,
   ops: Operations,
@@ -104,7 +106,6 @@ function read(
   if (url.pathname === "/workspace.js") return workspaceModule(ui, host);
   if (url.pathname === "/api/locales") return localeOverlay(host.localeOverlay, headers);
   if (url.pathname === "/api/ui") return uiList(ui);
-  if (url.pathname === "/api/ui/events") return createUiEventsResponse(request, ui, headers);
   return readStatic(url, host, ops, files);
 }
 
