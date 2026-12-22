@@ -1,0 +1,11 @@
+{
+  "description": "What the system must provide",
+  "field-identifier": "Identifier",
+  "field-priority": "Priority",
+  "field-statement": "Statement",
+  "field-status": "Status",
+  "field-type": "Type",
+  "menu": "Requirements",
+  "space": "Entities",
+  "title": "Requirement"
+}
