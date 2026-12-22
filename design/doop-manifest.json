@@ -7,7 +7,7 @@
       "doopComponentId": "cfb0gudotd",
       "approvedRevision": "2",
       "sourcePath": "plugins/ui/alert",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "badge",
@@ -35,7 +35,7 @@
       "doopComponentId": "cpaceac4ey",
       "approvedRevision": "2",
       "sourcePath": "plugins/ui/card",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "charts",
@@ -189,7 +189,7 @@
       "doopComponentId": "c3bzlyr5bn",
       "approvedRevision": "20",
       "sourcePath": "plugins/ui/shell",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "skeleton",
