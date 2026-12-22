@@ -9,6 +9,7 @@ const CONTRACT_UI = [
   "export interface UiHtmlProps { readonly id?: string; readonly className?: string; readonly role?: string; }",
   "export interface UiPageHeaderProps extends UiHtmlProps { readonly title: string; readonly variant?: string; }",
   "export interface UiBadgeProps extends UiHtmlProps { readonly variant?: string; }",
+  "export interface UiComponentNode { readonly componentId: string; readonly instanceId: string; readonly props?: Readonly<Record<string, unknown>>; }",
   "export interface UiReactComponentProps<P = Readonly<Record<string, unknown>>> { readonly context: UiComponentContext; readonly props?: P; }",
   "export interface UiReactComponent<P = Readonly<Record<string, unknown>>> { (p: UiReactComponentProps<P>): unknown; }",
   "export interface UiComponentContext { readonly instanceId: string; readonly component: <P = Readonly<Record<string, unknown>>>(id: string) => (props: P) => unknown; }",

@@ -1,5 +1,6 @@
 import path from "node:path";
 import ts from "typescript";
+import { isClosestResultBounded, type NamesOf } from "./sdk-closest-guard.ts";
 import type { SdkProgram } from "./sdk-contracts.ts";
 import { collectGraph } from "./sdk-dom-graph.ts";
 import { propagateRoots, type PackageRoots } from "./sdk-dom-provenance.ts";
@@ -82,57 +83,12 @@ export function isConfirmedOwnRoot(
   return init ? isConfirmedOwnRoot(init, checker, roots, seen) : false;
 }
 
-function isContainsCallOnVar(
-  node: ts.Node,
-  hitSym: ts.Symbol,
-  checker: ts.TypeChecker,
-  roots: PackageRoots,
-  namesOf: (expr: ts.Expression) => { receiver: ts.Expression; names: readonly string[] } | undefined,
-): boolean {
-  if (!ts.isCallExpression(node)) return false;
-  const info = namesOf(node.expression);
-  if (!info || !info.names.includes("contains")) return false;
-  const arg = node.arguments[0];
-  if (!arg || !ts.isIdentifier(arg) || checker.getSymbolAtLocation(arg) !== hitSym) return false;
-  return isConfirmedOwnRoot(info.receiver, checker, roots);
-}
-
-function enclosingBlock(node: ts.Node): ts.Node {
-  let scope = node;
-  while (!ts.isBlock(scope) && !ts.isFunctionLike(scope) && !ts.isSourceFile(scope)) scope = scope.parent;
-  return scope;
-}
-
-function isDirectContainsArg(
+export const isClosestBounded = (
   node: ts.CallExpression,
   checker: ts.TypeChecker,
   roots: PackageRoots,
-  namesOf: (expr: ts.Expression) => { receiver: ts.Expression; names: readonly string[] } | undefined,
-): boolean {
-  if (!ts.isCallExpression(node.parent) || node.parent.arguments[0] !== node) return false;
-  const info = namesOf(node.parent.expression);
-  return Boolean(info?.names.includes("contains") && isConfirmedOwnRoot(info.receiver, checker, roots));
-}
-
-export function isClosestBounded(
-  node: ts.CallExpression,
-  checker: ts.TypeChecker,
-  roots: PackageRoots,
-  namesOf: (expr: ts.Expression) => { receiver: ts.Expression; names: readonly string[] } | undefined,
-): boolean {
-  if (isDirectContainsArg(node, checker, roots, namesOf)) return true;
-  if (!ts.isVariableDeclaration(node.parent) || !ts.isIdentifier(node.parent.name)) return false;
-  const hitSym = checker.getSymbolAtLocation(node.parent.name);
-  if (!hitSym) return false;
-  let found = false;
-  const walk = (n: ts.Node): void => {
-    if (found) return;
-    if (isContainsCallOnVar(n, hitSym, checker, roots, namesOf)) found = true;
-    else ts.forEachChild(n, walk);
-  };
-  walk(enclosingBlock(node.parent));
-  return found;
-}
+  namesOf: NamesOf,
+): boolean => isClosestResultBounded(node, checker, namesOf, (expr) => isConfirmedOwnRoot(expr, checker, roots));
 
 function collectPublicExports(pkgDir: string, sdk: SdkProgram): Set<ts.Symbol> {
   const exported = new Set<ts.Symbol>();

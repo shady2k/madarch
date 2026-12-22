@@ -113,15 +113,15 @@ async function checkMermaid(): Promise<void> {
     default: (f: string, s: string, cb: () => HTMLElement) => Element;
     sanitizeDiagram: (svg: string) => DocumentFragment;
   };
-  // Happy DOM 20.14.5 truncates <svg><style>...</style></svg> under text/html parsing in Mermaid strict mode;
-  // full Chromium flowchart <svg> rendering is verified in tests/diagram-frame-browser.test.ts.
+  // Happy DOM 20.14.5 truncates <svg><style>...</style></svg>, so flowchart completion here is NOT SVG proof;
+  // real Chromium flowchart <svg> rendering is verified by tests/diagram-frame-browser.test.ts.
   const flow = mod.default("mermaid", "graph LR\nA-->B", () => document.createElement("div"));
   const seq = mod.default("mermaid", "sequenceDiagram\nA->>B: hi", () => document.createElement("div"));
   try {
     await waitForOrThrow(
       () => flow.querySelector("details > summary")?.textContent === "Diagram source",
       3000,
-      "mermaid flowchart diagram output",
+      "mermaid flowchart completion (non-SVG source panel)",
       () => flow.innerHTML,
     );
     assert.equal(flow.querySelector("p")?.textContent, undefined, `mermaid flowchart failed: ${flow.innerHTML}`);
@@ -176,7 +176,7 @@ async function verifyWorkingWebRoot(boot: WebBootFn, app: HTMLDivElement, querie
   assert.equal(cleanedV1, true, "replacing root component via applyUpdate must clean up previous root");
 }
 
-async function checkWebBoot(app: HTMLDivElement): Promise<void> {
+async function checkWebBoot(): Promise<void> {
   const queries: string[] = [];
   const restoreDoc = trackDocQueries(queries);
   const origFetch = globalThis.fetch;
@@ -184,24 +184,28 @@ async function checkWebBoot(app: HTMLDivElement): Promise<void> {
     Promise.resolve(
       new Response("[]", { status: 200, headers: { "content-type": "application/json" } }),
     )) as unknown as typeof fetch;
+  const diagApp = document.body.appendChild(Object.assign(document.createElement("div"), { id: "app" }));
+  let liveApp: HTMLDivElement | undefined;
   try {
     const web = (await import(path.join(ROOT, "plugins/interface/web/src/browser.ts"))) as { boot: WebBootFn };
     assert.equal(web.boot([], null, "iso-diag"), undefined);
-    const unavailable = app.querySelector(".ui-unavailable");
+    const unavailable = diagApp.querySelector(".ui-unavailable");
     assert.equal(unavailable?.getAttribute("data-diagnostic"), "iso-diag");
     assert.ok(unavailable.querySelector('[role="alert"]'), "diagnostic branch must render alert");
-    app.replaceChildren();
-    await verifyWorkingWebRoot(web.boot, app, queries);
-    // NOTE: BootHandle does not expose dispose()/unmount(); container DOM is cleared in finally.
+    diagApp.remove();
+    liveApp = document.body.appendChild(Object.assign(document.createElement("div"), { id: "app" }));
+    await verifyWorkingWebRoot(web.boot, liveApp, queries);
+    // BootHandle has no dispose()/unmount(): v1 replacement cleanup is proved above; final root teardown uses realm exit.
   } finally {
     globalThis.fetch = origFetch;
     restoreDoc();
-    app.replaceChildren();
+    diagApp.remove();
+    liveApp?.remove();
   }
 }
 
 void describe("isolated host and renderer browser entries", () => {
-  void it("verifies markdown heading and mermaid diagram outputs with timeout errors", () =>
+  void it("verifies markdown heading, mermaid sequence/sanitize (flowchart SVG is Chromium-tested)", () =>
     withDomEnv(async () => {
       const unhandled: unknown[] = [];
       const onUnhandled = (reason: unknown) => unhandled.push(reason);
@@ -215,12 +219,11 @@ void describe("isolated host and renderer browser entries", () => {
       }
     }));
 
-  void it("verifies web diagnostic and working root branches plus i18n localization runtime", () =>
+  void it("verifies web diagnostic, root replacement cleanup (not final unmount), and i18n runtime", () =>
     withDomEnv(async () => {
-      const app = document.body.appendChild(Object.assign(document.createElement("div"), { id: "app" }));
       const prevLang = document.documentElement.lang;
       try {
-        await checkWebBoot(app);
+        await checkWebBoot();
         const i18n = (await import(path.join(ROOT, "plugins/platform/i18n/src/browser.ts"))) as {
           bootLocalization: (input: unknown) => Promise<void>;
         };
@@ -231,7 +234,6 @@ void describe("isolated host and renderer browser entries", () => {
         assert.equal(rt.translate("iso", { en: { hello: "Hello" }, ru: { hello: "Привет" } }, "hello"), "Hello");
       } finally {
         document.documentElement.lang = prevLang;
-        app.remove();
       }
     }));
 });

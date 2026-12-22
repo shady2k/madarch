@@ -6,7 +6,7 @@ import {
   type ContractSymbol,
   type TypeInfo,
 } from "./sdk-component-props.ts";
-import { collectUiPluginModules, type SlotDeclaration } from "./ui-contributions.ts";
+import { collectUiPluginModules, type ExprEnv, type SlotDeclaration } from "./ui-contributions.ts";
 export type { ComponentContract, ContractSymbol, TypeInfo };
 
 interface PluginIndexCtx {
@@ -34,36 +34,37 @@ function unwrapExpr(expr: ts.Expression): ts.Expression {
   return expr;
 }
 
-function unwrapUrlExpr(raw: ts.Expression, checker: ts.TypeChecker): ts.Expression | undefined {
-  const expr = unwrapExpr(raw);
-  if (ts.isIdentifier(expr)) {
-    const sym = ts.isShorthandPropertyAssignment(expr.parent)
-      ? checker.getShorthandAssignmentValueSymbol(expr.parent)
-      : checker.getSymbolAtLocation(expr);
-    const decl = sym?.valueDeclaration;
-    return decl && ts.isVariableDeclaration(decl) ? decl.initializer : undefined;
-  }
-  if (ts.isPropertyAccessExpression(expr) && expr.name.text === "pathname") return expr.expression;
-  return undefined;
+function varBoundOrInit(expr: ts.Identifier, checker: ts.TypeChecker, env: ExprEnv) {
+  const sym = ts.isShorthandPropertyAssignment(expr.parent)
+    ? checker.getShorthandAssignmentValueSymbol(expr.parent)
+    : checker.getSymbolAtLocation(expr);
+  const bound = sym ? env.get(sym) : undefined;
+  if (bound) return bound;
+  const decl = sym?.valueDeclaration;
+  return decl && ts.isVariableDeclaration(decl) && decl.initializer ? { expr: decl.initializer, env } : undefined;
 }
-
+function unwrapUrlExpr(raw: ts.Expression, checker: ts.TypeChecker, env: ExprEnv) {
+  const expr = unwrapExpr(raw);
+  if (ts.isPropertyAccessExpression(expr) && expr.name.text === "pathname") return { expr: expr.expression, env };
+  return ts.isIdentifier(expr) ? varBoundOrInit(expr, checker, env) : undefined;
+}
 function urlArgEntry(indexFile: string, unwrapped: ts.Expression): string | null {
   const arg = ts.isNewExpression(unwrapped) ? unwrapped.arguments?.[0] : undefined;
   return arg && ts.isStringLiteralLike(arg) ? joinRelative(indexFile, arg.text) : null;
 }
-
 function resolveUrlEntry(
   indexFile: string,
   expr: ts.Expression | undefined,
   checker: ts.TypeChecker,
+  env: ExprEnv,
   seen = new Set<ts.Expression>(),
 ): string | null {
   if (!expr || seen.has(expr)) return null;
   seen.add(expr);
   const unwrapped = unwrapExpr(expr);
   if (ts.isStringLiteralLike(unwrapped)) return joinRelative(indexFile, unwrapped.text);
-  const inner = unwrapUrlExpr(unwrapped, checker);
-  return inner ? resolveUrlEntry(indexFile, inner, checker, seen) : urlArgEntry(indexFile, unwrapped);
+  const inner = unwrapUrlExpr(unwrapped, checker, env);
+  return inner ? resolveUrlEntry(indexFile, inner.expr, checker, inner.env, seen) : urlArgEntry(indexFile, unwrapped);
 }
 
 function unwrapAlias(sym: ts.Symbol, checker: ts.TypeChecker): ts.Symbol {
@@ -153,7 +154,7 @@ export function isUiPluginCall(
 }
 
 function recordComponent(mod: SlotDeclaration, rel: string, ctx: PluginIndexCtx): void {
-  const entry = resolveUrlEntry(rel, mod.entry, ctx.checker);
+  const entry = resolveUrlEntry(rel, mod.entry, ctx.checker, mod.bindings);
   const contract: ComponentContract = entry ? defaultExportProps(entry, ctx) : { contracts: [], unresolved: true };
   for (const id of mod.componentIds) ctx.components.set(id, contract);
 }

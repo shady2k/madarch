@@ -179,4 +179,44 @@ export const EXTRA_PAIRS: readonly Pair[] = [
       [DOM, "plugins/ui/demo/src/helper.tsx", 3],
     ],
   ),
+  row(
+    "ui-plugin-helper-call-pair",
+    "plugins/view/home/src/browser.tsx",
+    'import type { UiComponentContext } from "@madarch/contract-ui";\nexport const f = (c: UiComponentContext) => { const Events = c.component("view.events"); return <Events embedded />; };',
+    'import type { UiComponentContext } from "@madarch/contract-ui";\nexport const f = (c: UiComponentContext) => {\n  const Events = c.component<{ readonly embedded?: boolean }>("view.events");\n  return <Events embedded extra={1} />;\n};',
+    [
+      [GEN, "plugins/view/home/src/browser.tsx", 3],
+      [PRIV, "plugins/view/home/src/browser.tsx", 4],
+    ],
+    {
+      "plugins/view/logs/src/index.ts":
+        'import { uiPlugin } from "@madarch/contract-ui";\nfunction pair(id: "logs" | "events", entry: string) {\n  const componentId = `view.${id}`;\n  return [{ slot: "component", componentId, entry }, { slot: "page", pageId: id }];\n}\nexport const p = uiPlugin("logs", [...pair("logs", new URL("./events.tsx", import.meta.url).pathname), ...pair("events", new URL("./events.tsx", import.meta.url).pathname)]);',
+      "plugins/view/logs/src/events.tsx":
+        'import type { UiReactComponentProps } from "@madarch/contract-ui";\ntype Props = { readonly embedded?: boolean };\nexport default function EventsView(_p: UiReactComponentProps<Props>) { return null; }',
+    },
+  ),
+  row(
+    "closest-guard-controls-use",
+    "plugins/view/demo/src/closest-order.tsx",
+    'import { useRef } from "react";\nexport const C = () => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={(e) => { const h = e.currentTarget.closest("a"); if (!h) return null; if (!r.current?.contains(h)) return null; return h; }} />; };',
+    'import { useRef } from "react";\nexport const A = () => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={(e) => { const h = e.currentTarget.closest("a"); h?.remove(); r.current?.contains(h); }} />; };\nexport const B = () => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={(e) => { const h = e.currentTarget.closest("button"); if (r.current?.contains(h)) return; return h; }} />; };\nexport const D = () => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={(e) => { const h = e.currentTarget.closest("span"); if (!r.current?.contains(h)) { void 0; } return h; }} />; };',
+    [
+      [DOM, "plugins/view/demo/src/closest-order.tsx", 2],
+      [DOM, "plugins/view/demo/src/closest-order.tsx", 3],
+      [DOM, "plugins/view/demo/src/closest-order.tsx", 4],
+    ],
+  ),
+  row(
+    "host-registry-node-delegation",
+    "plugins/interface/web/src/dispatcher.tsx",
+    'import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";\nexport const D = ({ ctx, node }: { ctx: UiComponentContext; node: UiComponentNode }) => { const View = ctx.component(node.componentId); return <View {...node.props} />; };',
+    'import type { UiBadgeProps, UiComponentContext, UiComponentNode } from "@madarch/contract-ui";\nexport const A = (ctx: UiComponentContext, id: string) => ctx.component(id);\nexport const B = ({ ctx, node }: { ctx: UiComponentContext; node: UiComponentNode }) => { const V = ctx.component(node.componentId); return <V {...node.props} extra={1} />; };\nexport const C = ({ ctx, node }: { ctx: UiComponentContext; node: UiComponentNode }) => { const V = ctx.component<UiBadgeProps>(node.componentId); return <V {...node.props} />; };\nexport const E = ({ ctx, node, other }: { ctx: UiComponentContext; node: UiComponentNode; other: Record<string, unknown> }) => { const V = ctx.component(node.componentId); return <V {...other} />; };',
+    [
+      [GEN, "plugins/interface/web/src/dispatcher.tsx", 2],
+      [GEN, "plugins/interface/web/src/dispatcher.tsx", 3],
+      [GEN, "plugins/interface/web/src/dispatcher.tsx", 4],
+      [PRIV, "plugins/interface/web/src/dispatcher.tsx", 4],
+      [GEN, "plugins/interface/web/src/dispatcher.tsx", 5],
+    ],
+  ),
 ];

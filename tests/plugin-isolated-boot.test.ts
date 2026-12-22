@@ -159,6 +159,14 @@ const bump = (counts: Record<string, number>, k: string): void => {
   counts[k] = (counts[k] ?? 0) + 1;
 };
 
+async function bootOnePlugin(pkgRel: string, plugin: Plugin, counts: Record<string, number>): Promise<void> {
+  const outcome = await assertSelfBoot(pkgRel, plugin);
+  if (outcome === "pg-deferred-requires") {
+    assert.ok(fs.existsSync(path.join(ROOT, "tests/pg/plugin-isolated-boot-pg.test.ts")));
+  }
+  bump(counts, outcome);
+}
+
 async function checkOne(pkg: PkgMeta, idx: ReadonlyMap<string, Plugin>, dir: string, counts: Record<string, number>) {
   const mod = (await import(pkg.entry)) as Mod;
   if (pkg.rel === "plugins/platform/i18n") {
@@ -173,7 +181,7 @@ async function checkOne(pkg: PkgMeta, idx: ReadonlyMap<string, Plugin>, dir: str
   }
   const loaded = [...new Set([...resolveProductPlugins(mod, idx), ...(ADAPTERS[pkg.rel]?.(mod, dir) ?? [])])];
   assert.ok(loaded.length > 0, `No product wiring or typed adapter declared for ${pkg.rel}`);
-  for (const plugin of loaded) bump(counts, await assertSelfBoot(pkg.rel, plugin));
+  for (const plugin of loaded) await bootOnePlugin(pkg.rel, plugin, counts);
 }
 
 void describe("isolated kernel boot for all plugins/*/* packages", () => {
@@ -191,7 +199,7 @@ void describe("isolated kernel boot for all plugins/*/* packages", () => {
       assert.ok(Object.values(counts).reduce((a, b) => a + b, 0) >= plugins.length);
       assert.ok((counts["active-disposed"] ?? 0) > 0);
       assert.ok((counts["pending-and-cycled"] ?? 0) >= 40);
-      assert.equal(counts["pending-requires-only"], 1);
+      assert.equal(counts["pg-deferred-requires"], 1);
       assert.equal(counts["localization-entry"], 1);
       assert.equal((counts["pg-live"] ?? 0) + (counts["pg-deferred"] ?? 0), 1);
     } finally {

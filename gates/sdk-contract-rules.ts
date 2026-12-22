@@ -140,7 +140,7 @@ function checkExpr(node: ts.Node, sf: ts.SourceFile, file: string, st: RuleState
   } else if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {
     checkCast(node, sf, file, st, out);
   } else if (isAccess(node)) {
-    checkAccess(node, sf, file, st, out);
+    checkAccess(node, sf, file, st.sdk, st.contractVars, out);
   } else if (isJsxOpen(node)) {
     checkJsx(node, sf, file, st, out);
   }

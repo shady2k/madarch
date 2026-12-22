@@ -1,5 +1,6 @@
 import ts from "typescript";
 import { add, lineOf, type Violation } from "./scan.ts";
+import { isHostNodeDelegation } from "./sdk-contract-access.ts";
 import type { ContractSymbol, SdkProgram } from "./sdk-contracts.ts";
 import { resolveIds } from "./ui-contributions.ts";
 
@@ -85,6 +86,7 @@ function bindTarget(node: ts.CallExpression, groups: readonly (readonly Contract
 
 export function checkComponent(n: ts.CallExpression, sf: ts.SourceFile, f: string, st: RuleState, out: Violation[]) {
   const generic = directUiGeneric(n, sf, f, st, out);
+  if (isHostNodeDelegation(n, f, st.sdk)) return;
   const groups = resolveIdGroups(n, generic, sf, f, st, out);
   bindTarget(n, groups, st);
 }

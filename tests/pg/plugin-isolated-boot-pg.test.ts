@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { operationReceipts } from "../../packages/contracts/operation-receipt/src/index.ts";
+import { queue } from "../../packages/contracts/queue/src/index.ts";
 import { storage, type Storage } from "../../packages/contracts/storage/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import type { Disposable, Plugin, PluginContext } from "../../packages/plugin-api/src/index.ts";
+import { createPgBossQueue } from "../../plugins/queue/pg-boss/src/index.ts";
 import { createPostgresOperationReceipts } from "../../plugins/storage/operation-receipts/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { assertRevokeRestore, snapOf, statesOf } from "../plugin-isolated-boot-support.ts";
@@ -39,7 +41,7 @@ async function verifyActiveDisposed(): Promise<void> {
   assert.deepEqual(statesOf(kernel, "postgres"), ["loading", "active", "unloading", "disposed"]);
 }
 
-async function cycleConsumer(live: Storage): Promise<void> {
+async function cycleConsumer(live: Storage, consumer: Plugin, provided: string, label: string): Promise<void> {
   let gateCtx: PluginContext | undefined;
   let drop: Disposable | undefined;
   const gate: Plugin = {
@@ -49,12 +51,11 @@ async function cycleConsumer(live: Storage): Promise<void> {
       drop = ctx.provide(storage, live);
     },
   };
-  const consumer = createPostgresOperationReceipts();
   const kernel = createKernel({
     plugins: [gate, consumer],
     grants: {
       "pg-gate": { provide: [storage.name] },
-      [consumer.manifest.id]: { read: [storage.name], provide: [operationReceipts.name] },
+      [consumer.manifest.id]: { read: [storage.name], provide: [provided] },
     },
   });
   await assertRevokeRestore(
@@ -66,20 +67,36 @@ async function cycleConsumer(live: Storage): Promise<void> {
       drop = gateCtx?.provide(storage, live);
       return drop;
     },
-    "plugins/storage/operation-receipts (live pg)",
+    label,
+    5000,
   );
 }
 
-async function verifyLiveConsumerCycle(): Promise<void> {
-  const pg = createPostgres({ connectionString: PG_URL, max: 1, applicationName: "madarch_iso_boot_cycle" });
+async function withLiveStorage(appName: string, fn: (live: Storage) => Promise<void>): Promise<void> {
+  const pg = createPostgres({ connectionString: PG_URL, max: 2, applicationName: appName });
   const pgKernel = createKernel({ plugins: [pg], grants: PG_GRANTS });
-  await pgKernel.start();
   try {
-    await pgKernel.use(storage, cycleConsumer);
+    await pgKernel.start();
+    await pgKernel.use(storage, fn);
   } finally {
     await pgKernel.stop();
   }
 }
+
+const verifyLiveConsumerCycle = () =>
+  withLiveStorage("madarch_iso_boot_cycle", (live) =>
+    cycleConsumer(
+      live,
+      createPostgresOperationReceipts(),
+      operationReceipts.name,
+      "plugins/storage/operation-receipts (live pg)",
+    ),
+  );
+
+const verifyPgBossCycle = () =>
+  withLiveStorage("madarch_iso_boot_pgboss", (live) =>
+    cycleConsumer(live, createPgBossQueue(), queue.name, "plugins/queue/pg-boss (live pg)"),
+  );
 
 async function verifyGrantRejection(): Promise<void> {
   const plugin = createPostgres({ connectionString: "postgres://127.0.0.1:1/unused" });
@@ -108,6 +125,11 @@ void describe("isolated postgres plugin boot", () => {
   void it(
     "cycles a live PostgreSQL storage consumer through active -> unloading -> pending -> active -> disposed",
     verifyLiveConsumerCycle,
+  );
+  void it(
+    "cycles pg-boss isolated on disposable PostgreSQL through active -> unloading -> pending -> active -> disposed",
+    { timeout: 15000 },
+    verifyPgBossCycle,
   );
   void it("fails closed without host grants before opening a connection", verifyGrantRejection);
 });

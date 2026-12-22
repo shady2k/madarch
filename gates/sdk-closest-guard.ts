@@ -1,0 +1,179 @@
+import ts from "typescript";
+
+export type NamesOf = (expr: ts.Expression) => { receiver: ts.Expression; names: readonly string[] } | undefined;
+type IsOwnRoot = (expr: ts.Expression) => boolean;
+type GuardCtx = {
+  readonly hitSym: ts.Symbol;
+  readonly checker: ts.TypeChecker;
+  readonly namesOf: NamesOf;
+  readonly isOwnRoot: IsOwnRoot;
+};
+type GuardState = { sawGuard: boolean };
+type CheckRes = "ok" | "exit" | "bad";
+
+const NULL_OPS = new Set([
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+]);
+
+function unwrapExpr(expr: ts.Expression): ts.Expression {
+  const isWrap =
+    ts.isParenthesizedExpression(expr) ||
+    ts.isNonNullExpression(expr) ||
+    ts.isAsExpression(expr) ||
+    ts.isSatisfiesExpression(expr);
+  return isWrap ? unwrapExpr(expr.expression) : expr;
+}
+
+const isHitId = (n: ts.Node, g: GuardCtx): boolean =>
+  ts.isIdentifier(n) &&
+  !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) &&
+  g.checker.getSymbolAtLocation(n) === g.hitSym;
+
+const isNullish = (e: ts.Expression): boolean =>
+  e.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(e) && e.text === "undefined");
+
+function hasHitRef(node: ts.Node | undefined, g: GuardCtx): boolean {
+  if (!node) return false;
+  if (isHitId(node, g)) return true;
+  return Boolean(ts.forEachChild(node, (c) => hasHitRef(c, g) || undefined));
+}
+
+function isContainsCall(raw: ts.Expression, g: GuardCtx): boolean {
+  const e = unwrapExpr(raw);
+  if (!ts.isCallExpression(e)) return false;
+  const info = g.namesOf(e.expression);
+  const arg = e.arguments[0];
+  return Boolean(info?.names.includes("contains") && arg && isHitId(unwrapExpr(arg), g) && g.isOwnRoot(info.receiver));
+}
+
+function isNullComparison(e: ts.BinaryExpression, g: GuardCtx): boolean {
+  if (!NULL_OPS.has(e.operatorToken.kind)) return false;
+  const [left, right] = [unwrapExpr(e.left), unwrapExpr(e.right)];
+  return (isHitId(left, g) && isNullish(right)) || (isNullish(left) && isHitId(right, g));
+}
+
+function isBoolWrap(e: ts.Expression, g: GuardCtx): boolean {
+  const ok = ts.isCallExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === "Boolean";
+  return Boolean(ok && e.arguments[0] && isHitId(unwrapExpr(e.arguments[0]), g));
+}
+
+function isSafeBinary(e: ts.BinaryExpression, g: GuardCtx): boolean {
+  const op = e.operatorToken.kind;
+  if (op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.BarBarToken) {
+    return isSafeTest(e.left, g) && isSafeTest(e.right, g);
+  }
+  return isNullComparison(e, g);
+}
+
+function isSafeTest(raw: ts.Expression, g: GuardCtx): boolean {
+  const e = unwrapExpr(raw);
+  if (isHitId(e, g) || isContainsCall(e, g) || isBoolWrap(e, g)) return true;
+  if (ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.ExclamationToken) return isSafeTest(e.operand, g);
+  return ts.isBinaryExpression(e) && isSafeBinary(e, g);
+}
+
+function posContains(raw: ts.Expression, g: GuardCtx): boolean {
+  const e = unwrapExpr(raw);
+  if (isContainsCall(e, g)) return true;
+  if (!ts.isBinaryExpression(e) || e.operatorToken.kind !== ts.SyntaxKind.AmpersandAmpersandToken) return false;
+  return posContains(e.left, g) || (isSafeTest(e.left, g) && posContains(e.right, g));
+}
+
+function negContains(raw: ts.Expression, g: GuardCtx): boolean {
+  const e = unwrapExpr(raw);
+  if (ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.ExclamationToken) return posContains(e.operand, g);
+  if (!ts.isBinaryExpression(e) || e.operatorToken.kind !== ts.SyntaxKind.BarBarToken) return false;
+  return negContains(e.left, g) || (isSafeTest(e.left, g) && negContains(e.right, g));
+}
+
+function alwaysExits(stmt: ts.Statement): boolean {
+  const jump =
+    ts.isReturnStatement(stmt) ||
+    ts.isThrowStatement(stmt) ||
+    ts.isBreakStatement(stmt) ||
+    ts.isContinueStatement(stmt);
+  if (jump) return true;
+  const last = ts.isBlock(stmt) ? stmt.statements.at(-1) : undefined;
+  return Boolean(last && alwaysExits(last));
+}
+
+function checkGuardedExpr(raw: ts.Expression, g: GuardCtx, st: GuardState): boolean {
+  const e = unwrapExpr(raw);
+  if (ts.isConditionalExpression(e) && posContains(e.condition, g)) {
+    st.sawGuard = true;
+    return !hasHitRef(e.whenFalse, g) || checkGuardedExpr(e.whenFalse, g, st);
+  }
+  const isAnd = ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken;
+  if (isAnd && posContains(e.left, g)) {
+    st.sawGuard = true;
+    return true;
+  }
+  return !hasHitRef(e, g);
+}
+
+const checkElse = (stmt: ts.IfStatement, g: GuardCtx, st: GuardState): CheckRes =>
+  stmt.elseStatement ? checkStmt(stmt.elseStatement, g, st) : "ok";
+
+function checkIfStmt(stmt: ts.IfStatement, g: GuardCtx, st: GuardState): CheckRes {
+  if (negContains(stmt.expression, g) && alwaysExits(stmt.thenStatement) && !hasHitRef(stmt.thenStatement, g)) {
+    st.sawGuard = true;
+    return "exit";
+  }
+  if (posContains(stmt.expression, g)) {
+    st.sawGuard = true;
+    return checkElse(stmt, g, st);
+  }
+  if (hasHitRef(stmt.expression, g) && !isSafeTest(stmt.expression, g)) return "bad";
+  return checkStmt(stmt.thenStatement, g, st) === "bad" ? "bad" : checkElse(stmt, g, st);
+}
+
+function isGuardedValueStmt(stmt: ts.Statement, g: GuardCtx, st: GuardState): boolean {
+  if (ts.isExpressionStatement(stmt)) return checkGuardedExpr(stmt.expression, g, st);
+  if (ts.isReturnStatement(stmt)) return !stmt.expression || checkGuardedExpr(stmt.expression, g, st);
+  return !hasHitRef(stmt, g);
+}
+
+function checkStmt(stmt: ts.Statement, g: GuardCtx, st: GuardState): CheckRes {
+  if (ts.isIfStatement(stmt)) return checkIfStmt(stmt, g, st);
+  if (ts.isBlock(stmt)) return checkStmts(stmt.statements, g, st);
+  return isGuardedValueStmt(stmt, g, st) ? "ok" : "bad";
+}
+
+function checkStmts(stmts: readonly ts.Statement[], g: GuardCtx, st: GuardState): CheckRes {
+  for (const stmt of stmts) {
+    const res = checkStmt(stmt, g, st);
+    if (res !== "ok") return res;
+  }
+  return "ok";
+}
+
+function isDirectContainsArg(node: ts.CallExpression, namesOf: NamesOf, isOwnRoot: IsOwnRoot): boolean {
+  if (!ts.isCallExpression(node.parent) || node.parent.arguments[0] !== node) return false;
+  const info = namesOf(node.parent.expression);
+  return Boolean(info?.names.includes("contains") && isOwnRoot(info.receiver));
+}
+
+function constBlockDecl(node: ts.CallExpression, checker: ts.TypeChecker) {
+  const decl = node.parent;
+  if (!ts.isVariableDeclaration(decl) || !ts.isIdentifier(decl.name)) return undefined;
+  if (!(decl.parent.flags & ts.NodeFlags.Const)) return undefined;
+  const [stmt, hitSym] = [decl.parent.parent, checker.getSymbolAtLocation(decl.name)];
+  if (!hitSym || !ts.isVariableStatement(stmt) || !ts.isBlock(stmt.parent)) return undefined;
+  return { rest: stmt.parent.statements.slice(stmt.parent.statements.indexOf(stmt) + 1), hitSym };
+}
+
+export function isClosestResultBounded(
+  node: ts.CallExpression,
+  checker: ts.TypeChecker,
+  namesOf: NamesOf,
+  isOwnRoot: IsOwnRoot,
+): boolean {
+  if (isDirectContainsArg(node, namesOf, isOwnRoot)) return true;
+  const info = constBlockDecl(node, checker);
+  if (!info) return false;
+  const st: GuardState = { sawGuard: false };
+  return checkStmts(info.rest, { hitSym: info.hitSym, checker, namesOf, isOwnRoot }, st) !== "bad" && st.sawGuard;
+}

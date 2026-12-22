@@ -73,10 +73,13 @@ export async function checkReject(plugin: Plugin, grants: Grants, message: RegEx
 }
 
 export async function assertActiveDisposed(kernel: Kernel, id: string, label: string): Promise<void> {
-  await kernel.start();
-  assert.deepEqual(snapOf(kernel, id), okSnap(id, "active"), label);
-  assert.equal(kernel.health().ready, true, `${label} (${id}) health.ready`);
-  await kernel.stop();
+  try {
+    await kernel.start();
+    assert.deepEqual(snapOf(kernel, id), okSnap(id, "active"), label);
+    assert.equal(kernel.health().ready, true, `${label} (${id}) health.ready`);
+  } finally {
+    await kernel.stop();
+  }
   assert.deepEqual(snapOf(kernel, id), okSnap(id, "disposed"), label);
   assert.deepEqual(statesOf(kernel, id), [...ACTIVE_DISPOSED], `${label} (${id}) states`);
 }
@@ -102,21 +105,29 @@ export async function assertRevokeRestore(
   withdrawFirst: () => ReturnType<Disposable> | undefined,
   publishFirst: () => Disposable | undefined,
   label: string,
+  timeoutMs = 2000,
 ): Promise<void> {
-  await kernel.start();
-  assert.deepEqual(snapOf(kernel, id), okSnap(id, "active"), label);
-  assert.equal(kernel.health().ready, true, `${label} (${id}) ready`);
-  const removal = withdrawFirst();
-  assert.ok(removal instanceof Promise, `${label} (${id}) expected async dependency withdrawal`);
-  assert.equal(snapOf(kernel, id)?.state, "unloading", `${label} (${id}) unloading on withdraw`);
-  await removal;
-  assert.deepEqual(snapOf(kernel, id), { ...okSnap(id, "pending"), missingRequires: formatMissing([firstReq]) }, label);
-  const active = waitPluginActive(kernel, id);
-  assert.ok(publishFirst(), `${label} (${id}) expected republish disposable`);
-  assert.equal(snapOf(kernel, id)?.state, "loading", `${label} (${id}) loading on republish`);
-  await active;
-  assert.deepEqual(snapOf(kernel, id), okSnap(id, "active"), label);
-  await kernel.stop();
+  try {
+    await kernel.start();
+    assert.deepEqual(snapOf(kernel, id), okSnap(id, "active"), label);
+    assert.equal(kernel.health().ready, true, `${label} (${id}) ready`);
+    const removal = withdrawFirst();
+    assert.ok(removal instanceof Promise, `${label} (${id}) expected async dependency withdrawal`);
+    assert.equal(snapOf(kernel, id)?.state, "unloading", `${label} (${id}) unloading on withdraw`);
+    await removal;
+    assert.deepEqual(
+      snapOf(kernel, id),
+      { ...okSnap(id, "pending"), missingRequires: formatMissing([firstReq]) },
+      label,
+    );
+    const active = waitPluginActive(kernel, id, timeoutMs);
+    assert.ok(publishFirst(), `${label} (${id}) expected republish disposable`);
+    assert.equal(snapOf(kernel, id)?.state, "loading", `${label} (${id}) loading on republish`);
+    await active;
+    assert.deepEqual(snapOf(kernel, id), okSnap(id, "active"), label);
+  } finally {
+    await kernel.stop();
+  }
   assert.deepEqual(snapOf(kernel, id), okSnap(id, "disposed"), label);
   assert.deepEqual(statesOf(kernel, id), [...CYCLED], `${label} (${id}) full cycle`);
 }
@@ -157,7 +168,7 @@ async function assertStubCycle(rel: string, plugin: Plugin, grant: Grants[string
 export async function assertSelfBoot(
   rel: string,
   plugin: Plugin,
-): Promise<"active-disposed" | "pending-and-cycled" | "pending-requires-only"> {
+): Promise<"active-disposed" | "pending-and-cycled" | "pg-deferred-requires"> {
   const { id, requires, optional = [], provides } = plugin.manifest;
   await checkReject(plugin, {}, new RegExp(`^Unauthorized plugin: ${escapeRe(id)}$`), rel);
   const grant = {
@@ -172,7 +183,7 @@ export async function assertSelfBoot(
   }
   await checkReject(plugin, { [id]: { read: [], provide: provides } }, /^Unauthorized read service: /, rel);
   await assertPendingDisposed(rel, plugin, grant);
-  if (PENDING_ONLY_REQUIRES.has(id)) return "pending-requires-only";
+  if (PENDING_ONLY_REQUIRES.has(id)) return "pg-deferred-requires";
   await assertStubCycle(rel, plugin, grant);
   return "pending-and-cycled";
 }
