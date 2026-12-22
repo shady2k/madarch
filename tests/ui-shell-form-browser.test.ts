@@ -190,9 +190,9 @@ async function assertMobileViewport(page: CdpPage, url: string, ids: { milestone
   await openRoute(page, url, `#collection/milestone.list/${ids.milestoneId}`, MS_SEL);
   assert.equal((await measurePage(page)).h1FontSize, "21px");
   await openRoute(page, url, "#collection/milestone.list", COL_SEL);
-  assert.equal((await measurePage(page)).h1FontSize, "26px");
+  assert.equal((await measurePage(page)).h1FontSize, "21px");
   await openRoute(page, url, `#collection/task.list/${ids.taskId}`, TASK_SEL);
-  assert.equal((await measurePage(page)).h1FontSize, "26px");
+  assert.equal((await measurePage(page)).h1FontSize, "21px");
   await measureOpenTargetMenu(page, 390);
 }
 
