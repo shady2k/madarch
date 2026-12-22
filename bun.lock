@@ -110,6 +110,7 @@
         "@madarch/plugin-task": "workspace:*",
         "@madarch/plugin-telemetry": "workspace:*",
         "@madarch/plugin-theme-default": "workspace:*",
+        "@madarch/plugin-tracker": "workspace:*",
         "@madarch/plugin-translation": "workspace:*",
         "@madarch/plugin-ui-alert": "workspace:*",
         "@madarch/plugin-ui-badge": "workspace:*",
@@ -1188,6 +1189,15 @@
         "react": "19.3.0",
       },
     },
+    "plugins/view/tracker": {
+      "name": "@madarch/plugin-tracker",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
   },
   "packages": {
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.15.0", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-mB6TH8bRutv8sIO6/nfUzPbTGU+8wYgrK/YCl77CZppBw+LJngYIWVqho5W5ZdkUc7gApjw973HrRIAwfu6Cbg=="],
@@ -1515,6 +1525,8 @@
     "@madarch/plugin-telemetry": ["@madarch/plugin-telemetry@workspace:plugins/platform/telemetry"],
 
     "@madarch/plugin-theme-default": ["@madarch/plugin-theme-default@workspace:plugins/ui/theme-default"],
+
+    "@madarch/plugin-tracker": ["@madarch/plugin-tracker@workspace:plugins/view/tracker"],
 
     "@madarch/plugin-translation": ["@madarch/plugin-translation@workspace:plugins/platform/translation"],
 

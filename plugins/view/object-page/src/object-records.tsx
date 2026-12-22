@@ -5,7 +5,6 @@ import { ObjectEditForm } from "./edit-form.tsx";
 import { cardExtensionView, type cardExtensions } from "./object-extensions.tsx";
 import { RelationsEditor } from "./relations-editor.tsx";
 import { ObjectDetails } from "./sections.tsx";
-import { MilestoneWork } from "./summary-card.tsx";
 
 type DetailsProps = BodyProps & {
   readonly entries: ReturnType<typeof cardExtensions>["entries"];
@@ -36,8 +35,7 @@ function EditPanel(p: DetailsProps): ReactElement | null {
 }
 
 export function ObjectRecords(p: DetailsProps): ReactElement {
-  const milestone = p.target.prefix === "milestone";
-  const { context, revision, target, loaded, meta, schema, onChanged, tab } = p;
+  const { context, revision, target, loaded, meta, schema, onChanged } = p;
   const identity = { context, revision, id: target.id };
   const fields = { entity: loaded.entity, metadata: target.metadata, owner: target.prefix, skip: meta.skip, schema };
   const relations = {
@@ -52,17 +50,9 @@ export function ObjectRecords(p: DetailsProps): ReactElement {
   return (
     <>
       <EditPanel {...p} />
-      {milestone && tab === "work" && (
-        <MilestoneWork
-          {...identity}
-          criteria={loaded.entity.criteria}
-          criterion={loaded.entity.criterion}
-          date={loaded.entity.target_date}
-        />
-      )}
-      {(!milestone || tab === "details") && <ObjectDetails {...identity} {...fields} />}
+      <ObjectDetails {...identity} {...fields} />
       <CardBlocks {...p} />
-      {(!milestone || tab === "relations") && <RelationsEditor {...relations} />}
+      <RelationsEditor {...relations} />
     </>
   );
 }

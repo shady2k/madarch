@@ -42,13 +42,19 @@ function FormattedFields(p: {
 }): ReactElement {
   const ReadingContent = p.context.component("ui.reading-content");
   const DiagramFrame = p.context.component("ui.diagram-frame");
+  const Sequence = p.context.component("ui.sequence-view");
   return (
     <>
       {p.fields.map(({ name, format, source }) => (
-        <section key={name} className={format === "mermaid" ? "min-w-0" : "max-w-[var(--prose)]"}>
+        <section
+          key={name}
+          className={format === "mermaid" || format === "sequence" ? "min-w-0" : "max-w-[var(--prose)]"}
+        >
           <h2 className={SECTION_HEADING}>{p.labelFor(name)}</h2>
           {format === "mermaid" ? (
             <DiagramFrame title={p.labelFor(name)} format={format} source={source} />
+          ) : format === "sequence" ? (
+            <Sequence source={source} />
           ) : (
             <ReadingContent source={source} format={format} />
           )}
@@ -96,15 +102,11 @@ interface ObjectHeaderProps {
   readonly extensionActions?: ReactNode;
 }
 
-type PageHeaderExt = UiPageHeaderProps & {
-  readonly badgePosition?: "above" | "inline";
-};
-
 export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
   const { context, operation, label, title, status, statusKey, canEdit, editing, onToggleEdit, children } = p;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
-  const PageHeader = context.component<PageHeaderExt>("ui.page-header");
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
   const actions = canEdit ? (
     <Button type="button" variant="outline" size="default" onClick={onToggleEdit}>
@@ -137,24 +139,22 @@ function returnHref(operation: string): string {
 }
 
 export function ObjectDetails(p: FieldsProps & { id: string; revision: number }): ReactElement {
-  const { actors, participants, steps } = p.entity;
-  const Sequence = p.context.component("ui.sequence-view");
+  const hasComp = p.context.hasReactComponent;
+  const canShowStatements = Boolean(hasComp?.("ui.evidence-panel") && hasComp("ui.statement-link"));
   return (
     <>
       <ObjectProvenance context={p.context} entity={p.entity} />
-      {steps != null && (participants ?? actors) != null && (
-        <Sequence participants={participants ?? actors} steps={steps} />
-      )}
       <ObjectFields {...p} />
-      <ObjectStatements context={p.context} id={p.id} revision={p.revision} />
+      {canShowStatements ? <ObjectStatements context={p.context} id={p.id} revision={p.revision} /> : null}
     </>
   );
 }
 
+const PROVENANCE_KEYS: readonly string[] = ["source", "commit", "verifiedAt", "verified_at", "origin"];
+
 function hasProvenance(entity: Readonly<Record<string, unknown>>): boolean {
   const prov = record(entity.provenance);
-  const keys = ["source", "commit", "verifiedAt", "verified_at", "origin"];
-  return keys.some((k) => typeof entity[k] === "string" || typeof prov?.[k] === "string");
+  return PROVENANCE_KEYS.some((k) => typeof entity[k] === "string" || typeof prov?.[k] === "string");
 }
 
 function ObjectProvenance(p: {
@@ -163,18 +163,17 @@ function ObjectProvenance(p: {
 }): ReactElement | null {
   if (!hasProvenance(p.entity)) return null;
   const ProvenanceBadge = p.context.component("ui.provenance-badge");
-  const prov = { ...record(p.entity.provenance), ...p.entity };
-  return (
-    <ProvenanceBadge
-      source={prov.source}
-      commit={prov.commit}
-      verifiedAt={prov.verifiedAt}
-      verified_at={prov.verified_at}
-    />
-  );
+  const prov: Record<string, unknown> = { ...record(p.entity.provenance), ...p.entity };
+  return <ProvenanceBadge {...Object.fromEntries(PROVENANCE_KEYS.slice(0, 4).map((k) => [k, prov[k]]))} />;
 }
 
+const TITLE_FALLBACKS = ["title", "name"] as const;
+
 export function objectTitle(entity: Readonly<Record<string, unknown>>, field: string | undefined, fb: string): string {
-  const title = entity[field ?? "title"] ?? entity.name;
-  return typeof title === "string" && title.trim() ? title : fb;
+  const keys = field ? [field, ...TITLE_FALLBACKS] : TITLE_FALLBACKS;
+  for (const key of keys) {
+    const value = entity[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return fb;
 }

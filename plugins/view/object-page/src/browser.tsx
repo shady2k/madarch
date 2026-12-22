@@ -26,7 +26,7 @@ function ObjectBody(props: BodyProps): ReactElement {
   const { context, target } = props;
   const { entries, card } = useCardExtensions(props);
   const meta = readViewMeta(target, props.detail, props.loaded);
-  const tabs = useObjectTabs(context, target.prefix === "milestone", meta.linkCount, entries);
+  const tabs = useObjectTabs(context, entries);
   usePageTitle(target.operation, target.id, meta.title);
   const Tabs = context.component<UiTabsProps>("ui.tabs");
   const extension = entries.find((e) => e.extension.kind === "tab" && e.extensionId === tabs.tab);
@@ -46,12 +46,7 @@ function ObjectBody(props: BodyProps): ReactElement {
           .map((e) => cardExtensionView(context, card, e))}
         onToggleEdit={tabs.onToggleEdit}
       >
-        <Tabs
-          label={tabs.label ?? target.metadata.label}
-          items={tabs.items}
-          activeId={tabs.tab}
-          onSelect={tabs.setTab}
-        />
+        <Tabs label={target.metadata.label} items={tabs.items} activeId={tabs.tab} onSelect={tabs.setTab} />
       </ObjectHeader>
       {extension
         ? cardExtensionView(context, card, extension)

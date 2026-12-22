@@ -12,7 +12,9 @@ type PrebuiltUiAssets = NonNullable<Host["prebuilt"]>;
 
 const COMPILED_BUILD_SHA = buildShaOption();
 
-function workspaceWeb(host: Pick<Host, "health" | "plugins" | "prebuilt" | "buildSha" | "subscribeAccess">) {
+function workspaceWeb(
+  host: Pick<Host, "health" | "plugins" | "prebuilt" | "buildSha" | "subscribeAccess" | "isUiSlotEnabled">,
+) {
   const { plugins, slots, grants } = workspaceUiPlugins();
   const webPlugin = createWeb(
     {
@@ -63,10 +65,12 @@ export const webForServe = (
   getKernel: () => Pick<ReturnType<typeof createKernel>, "health">,
   subscribeAccess: NonNullable<Host["subscribeAccess"]>,
   plugins: readonly { manifest: ReturnType<Parameters<typeof workspaceWeb>[0]["plugins"]>[number] }[],
+  isUiSlotEnabled?: Host["isUiSlotEnabled"],
 ) => {
   if (!serve) return undefined;
   const host = {
     subscribeAccess,
+    ...(isUiSlotEnabled ? { isUiSlotEnabled } : {}),
     health: () => getKernel().health(),
     plugins: () => plugins.map((p) => p.manifest),
     ...prebuilt,
