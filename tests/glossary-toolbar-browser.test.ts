@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { verifyBoard } from "./glossary-board-browser.ts";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
 
 interface Box {
@@ -151,10 +152,24 @@ async function verifyGlossaryViewport(page: CdpPage, url: string, width: number,
   if (width >= 1000) {
     assertDesktopSingleRow(light, width, "light");
     assertDesktopSingleRow(dark, width, "dark");
+    await assertTermCodeOnOneLine(page);
   } else {
     assertMobileSingleRow(light, width, "light");
     assertMobileSingleRow(dark, width, "dark");
   }
+}
+
+async function assertTermCodeOnOneLine(page: CdpPage): Promise<void> {
+  const code = 'document.querySelectorAll(".gl-page button > span:first-child")';
+  const find = `[...${code}].find((span) => span.textContent === "TERM-ACP-SESSION")`;
+  await page.waitFor(`Boolean(${find})`);
+  const lines = await page.evalJs<number>(`(async () => {
+    await document.fonts.ready;
+    const range = document.createRange();
+    range.selectNodeContents(${find});
+    return range.getClientRects().length;
+  })()`);
+  assert.equal(lines, 1, "the term code must fit on one line at desktop width");
 }
 
 async function verifySettingsDeeplink(page: CdpPage, url: string): Promise<void> {
@@ -170,22 +185,6 @@ async function verifySettingsDeeplink(page: CdpPage, url: string): Promise<void>
   assert.ok(reason.hint >= reason.button, `catalog hint position: ${JSON.stringify(reason)}`);
   await page.evalJs(`history.back(); void 0`);
   await page.waitFor(`!document.querySelector(".pref-side")`);
-}
-
-async function verifyBoard(page: CdpPage, url: string): Promise<void> {
-  await page.navigate(`${url}/#glossary?view=board`);
-  await page.waitFor(`[...document.querySelectorAll("main button")].some((b) => b.textContent.includes("TRM-1"))`);
-  const board = await page.evalJs<{ columns: number; heights: number[] }>(`(() => {
-    const group = document.querySelector(".gl-page section[class*=surface-soft]");
-    return {
-      columns: group?.parentElement.children.length ?? 0,
-      heights: [...(group?.querySelectorAll("button") ?? [])].map((card) => card.getBoundingClientRect().height),
-    };
-  })()`);
-  assert.equal(board.columns, 1);
-  assert.equal(board.heights.length, 2);
-  assert.ok((board.heights[0] ?? 0) > 0);
-  assert.equal(board.heights[0], board.heights[1]);
 }
 
 void test(

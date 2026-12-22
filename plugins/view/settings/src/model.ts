@@ -122,6 +122,7 @@ export async function loadSettingsData(context: UiComponentContext): Promise<Set
 }
 
 const templateLabels = new Map([
+  ["dev-workspace", { defaultTitle: "Developer workspace", label: () => t("template-dev-workspace") }],
   ["product-management", { defaultTitle: "Product management", label: () => t("template-product-management") }],
 ]);
 
