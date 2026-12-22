@@ -162,3 +162,32 @@ void test("page reads distinguish accepted facts, proposals, and stale facts on 
     revoke();
     await assert.rejects(select("accepted", "fresh"), /operation not found/i);
   }));
+
+for (const [label, delegated, patch, expectedVersion] of [
+  ["delegated edit without a proposal", true, { text: "Changed wording" }, 2],
+  ["agent edit without a proposal", false, { fillMode: "agent", text: "Changed wording" }, 2],
+  ["acceptance without a version", false, { acceptance: "accepted" }, undefined],
+  ["acceptance with version zero", false, { acceptance: "accepted" }, 0],
+] as const) {
+  void test(`rejects ${label} and preserves the accepted statement`, () =>
+    withStatements(async (invoke, _seed, scoped) => {
+      const {
+        value: { entity },
+      } = (await invoke("upsert", { ...draft, requestId: "create" })) as { value: Value };
+      const accepted = await invoke("update", {
+        id: entity.id,
+        expectedVersion: entity.version,
+        patch: { acceptance: "accepted" },
+        requestId: "accept",
+      });
+      assert.equal((accepted as { outcome: string }).outcome, "committed");
+      const read = () => invoke("get", { id: entity.id });
+      const before = await read();
+      const update = delegated ? scoped : invoke;
+      await assert.rejects(
+        update("update", { id: entity.id, patch, expectedVersion, requestId: "try" }),
+        /operation failed/i,
+      );
+      assert.deepEqual(await read(), before);
+    }));
+}
