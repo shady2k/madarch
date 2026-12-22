@@ -1,0 +1,22 @@
+{
+  "description": "Одна из ситуаций, в которых находится конечный автомат",
+  "field-final": "Конечное",
+  "field-initial": "Начальное",
+  "field-stateLabel": "Подпись",
+  "field-name": "Имя",
+  "menu": "Состояния",
+  "rel-constrains:forward": "Ограничивает",
+  "rel-constrains:inverse": "Ограничивается",
+  "rel-hasPart:forward": "Содержит часть",
+  "rel-hasPart:inverse": "Является частью",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "rel-state-belongs-to-machine:forward": "Конечный автомат",
+  "rel-state-belongs-to-machine:inverse": "Содержит состояние",
+  "rel-transition-from:forward": "Исходное состояние",
+  "rel-transition-from:inverse": "Исходящий переход",
+  "rel-transition-to:forward": "Целевое состояние",
+  "rel-transition-to:inverse": "Входящий переход",
+  "space": "Сущности",
+  "title": "Состояние"
+}

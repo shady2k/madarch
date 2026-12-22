@@ -1,0 +1,59 @@
+import { locales, t } from "./messages.ts";
+export const schema = {
+  prefix: "person",
+  catalogId: "org.person",
+  kind: "org.person",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
+  idPrefix: "person-",
+  summaryField: "responsibility",
+  titleField: "name",
+  fields: {
+    uid: {
+      type: "text",
+    },
+    name: {
+      type: "text",
+    },
+    role: {
+      type: "text",
+      nullable: true,
+    },
+    handle: {
+      type: "text",
+      nullable: true,
+    },
+    email: {
+      type: "text",
+      nullable: true,
+    },
+    contacts: {
+      type: "text-list",
+      nullable: true,
+    },
+    responsibility: {
+      type: "text",
+      nullable: true,
+    },
+    identity: {
+      type: "text",
+      nullable: true,
+    },
+  },
+  key: ["uid"],
+  relations: {
+    out: ["owns", "authored", "executes", "assigns", "approves", "holds", "memberOf", "decides"],
+    in: [
+      "ownedBy",
+      "authoredBy",
+      "executedBy",
+      "assignedTo",
+      "approvedBy",
+      "assigns",
+      "authored",
+      "decides",
+      "work-executor",
+    ],
+  },
+} as const;

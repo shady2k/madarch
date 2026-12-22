@@ -1,0 +1,10 @@
+{
+  "backlinks": "Backlinks",
+  "delete": "Delete",
+  "incoming-links": "Incoming relations",
+  "no-links": "No links.",
+  "outgoing-links": "Outgoing relations",
+  "related-loading": "Loading linked record…",
+  "related-unavailable": "Linked record unavailable",
+  "relations": "Relations"
+}

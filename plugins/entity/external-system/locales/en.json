@@ -1,0 +1,10 @@
+{
+  "description": "Software system outside the product's scope that the product communicates with",
+  "field-description": "Description",
+  "field-name": "Name",
+  "menu": "External systems",
+  "rel-c4.uses:forward": "Uses",
+  "rel-c4.uses:inverse": "Used by",
+  "space": "Entities",
+  "title": "External system"
+}
