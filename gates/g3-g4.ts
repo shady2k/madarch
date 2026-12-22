@@ -6,6 +6,7 @@ import type { Violation } from "./scan.ts";
 
 const PG = "plugins/storage/postgres";
 const SQL_FILES = new Set([
+  "plugins/storage/auth/src/statements.ts",
   "plugins/storage/graph/src/statements.ts",
   "plugins/storage/ai/src/statements.ts",
   "plugins/storage/automation/src/statements.ts",

@@ -23,7 +23,7 @@ const DAGS =
     .split(",")
     .map((r) => r.split(":"));
 const CONTRACTS = [
-  ..."event-log,storage,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace"
+  ..."event-log,storage,auth,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace"
     .split(",")
     .map((n) => (n === "storage" ? [n, C("event-log")] : [n])),
   ["ui", OP],
@@ -42,10 +42,11 @@ const APP_OK = [
   "packages/kernel/src/bootstrap\\.ts$",
   API,
   C("(renderer|ai|source|fill|operation-receipt|automation|operations|marketplace|localization)"),
-  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai|operation-receipts|automation)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network|automation-operations|automation)|queue/pg-boss|ai/acp|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|automations|logs|sources|catalog|glossary|settings|tracker)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|block|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host|software-system|crosscutting-concept|domain|bounded-context|contract|api-operation|state-machine|state|transition|state-event|runtime-scenario|scenario-step|external-system|technology|acceptance-criterion|commit|test-case|test-result|defect|release|ci-workflow|ci-job|incident|known-issue)|preset/(dev-workspace|product-management))/src/index\\.ts$",
+  "plugins/(source/(git|worktree)|storage/(auth|postgres|graph|graph-memory|ai|operation-receipts|automation)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network|automation-operations|automation)|queue/pg-boss|ai/acp|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|automations|logs|sources|catalog|glossary|settings|tracker)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|block|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host|software-system|crosscutting-concept|domain|bounded-context|contract|api-operation|state-machine|state|transition|state-event|runtime-scenario|scenario-step|external-system|technology|acceptance-criterion|commit|test-case|test-result|defect|release|ci-workflow|ci-job|incident|known-issue)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
 const PLUGINS = [
+  `plugin-auth-storage-boundary|plugins/storage/auth|${API}|${C("(auth|storage)")}`,
   `plugin-postgres-boundary|plugins/storage/postgres|${API}|${C("(storage|event-log)")}|${NM}pg($|/)`,
   `plugin-graph-storage-boundary|plugins/storage/graph|${API}|${C("(storage|graph|queue)")}`,
   `plugin-graph-memory-boundary|plugins/storage/graph-memory|${API}|${GR}`,
