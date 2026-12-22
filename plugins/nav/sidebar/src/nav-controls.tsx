@@ -115,6 +115,17 @@ function PageLinkRow({
   );
 }
 
+function BottomLinks({ links }: { readonly links: readonly ReactElement[] }): ReactElement {
+  return (
+    <div
+      className="nav-bottom-group mt-auto flex shrink-0 flex-col gap-0.5 border-t border-line bg-chrome pt-2"
+      data-section="bottom"
+    >
+      {links}
+    </div>
+  );
+}
+
 export function PageLinks({
   context,
   section,
@@ -146,12 +157,6 @@ export function PageLinks({
       />
     );
   });
-  if (section === "bottom") {
-    return (
-      <div className="nav-bottom-group mt-auto flex flex-col gap-0.5 border-t border-line pt-2" data-section="bottom">
-        {links}
-      </div>
-    );
-  }
+  if (section === "bottom") return <BottomLinks links={links} />;
   return <>{links}</>;
 }
