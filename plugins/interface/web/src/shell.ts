@@ -1,3 +1,5 @@
+import type { UiContribution } from "@madarch/contract-ui";
+import { workspaceLoaderScript } from "./workspace-loader.ts";
 import { localizationAssetPath } from "@madarch/contract-localization";
 import { t } from "./messages.ts";
 import { PLATFORM_IMPORT_MAP } from "./platform.ts";
@@ -24,3 +26,19 @@ export const shell = (localized = false) => `
   </body>
 </html>
 `;
+
+export async function workspaceModule(
+  load: () => Promise<readonly UiContribution[]>,
+  host: { readonly rootComponentId?: string; readonly buildSha?: string },
+  hasLocalization: () => boolean,
+  headers: Readonly<Record<string, string>>,
+): Promise<Response> {
+  let source: string;
+  try {
+    source = workspaceLoaderScript(await load(), host.rootComponentId, hasLocalization(), host.buildSha);
+  } catch (err: unknown) {
+    const diagnostic = err instanceof Error ? err.message : "UI registry error";
+    source = `import { boot } from "/web.js";\nboot([], null, ${JSON.stringify(diagnostic)});\n`;
+  }
+  return new Response(source, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
+}

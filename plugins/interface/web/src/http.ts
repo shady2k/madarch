@@ -4,8 +4,8 @@ import { localeOverlay } from "./locale-overlay.ts";
 import type { PrebuiltUiAssets, uiAssets } from "./ui-assets.ts";
 import type { Operations } from "@madarch/contract-operations";
 import type { PluginManifest } from "@madarch/plugin-api";
-import { importMapHash } from "./shell.ts";
-import { createUiEventsResponse, workspaceModule } from "./workspace-loader.ts";
+import { importMapHash, workspaceModule } from "./shell.ts";
+import { createUiEventsResponse } from "./workspace-loader.ts";
 
 type Health = { readonly live: boolean; readonly ready: boolean; readonly reason?: string };
 

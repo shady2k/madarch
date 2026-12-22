@@ -152,19 +152,3 @@ export function workspaceLoaderScript(
     `Promise.all(items.map(loadItem)).then((res) => { const rootFail = res.find((r) => !r.ok && rootId && r.item.slot === "component" && r.item.componentId === rootId); if (rootFail) { const msg = rootFail.err instanceof Error ? rootFail.err.message : "Root UI module failed to load"; boot([], rootId, msg); return; } const loaded = res.filter((r) => r.ok).map((r) => r.item); attachLiveReload(boot(loaded, rootId${bootExtra}), loaded); }, (err) => { boot([], rootId, err instanceof Error ? err.message : "Workspace load failed"); });`,
   ].join("\n");
 }
-
-export async function workspaceModule(
-  load: () => Promise<readonly UiContribution[]>,
-  host: { readonly rootComponentId?: string; readonly buildSha?: string },
-  hasLocalization: () => boolean,
-  headers: Readonly<Record<string, string>>,
-): Promise<Response> {
-  let source: string;
-  try {
-    source = workspaceLoaderScript(await load(), host.rootComponentId, hasLocalization(), host.buildSha);
-  } catch (err: unknown) {
-    const diagnostic = err instanceof Error ? err.message : "UI registry error";
-    source = `import { boot } from "/web.js";\nboot([], null, ${JSON.stringify(diagnostic)});\n`;
-  }
-  return new Response(source, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
-}
