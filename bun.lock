@@ -240,6 +240,9 @@
     },
     "packages/contracts/object": {
       "name": "@madarch/contract-object",
+      "dependencies": {
+        "zod": "4.6.7",
+      },
     },
     "packages/contracts/operation-receipt": {
       "name": "@madarch/contract-operation-receipt",

@@ -5,6 +5,7 @@ export { filterSchema, sortSchema, viewSpecSchema, rowsInputSchema } from "./vie
 export type { Filter, Sort, ViewSpec, RowsInput, RowsResult } from "./view.ts";
 export {
   validateView,
+  rowsResultSchema,
   collectionRecordSchema,
   queryRecordSchema,
   savedViewRecordSchema,

@@ -5,6 +5,7 @@ import {
   objectRefSchema,
   queryRecordSchema,
   rowsInputSchema,
+  rowsResultSchema,
   savedViewRecordSchema,
   validateView,
   viewSpecSchema,
@@ -101,4 +102,22 @@ test("legacy, incompatible, cyclic and deeply nested layouts select the base", (
   for (let i = 0; i < 16; i++) root = { ...layout.root, instanceId: `group-${String(i)}`, children: [root] };
   expect(selectLayout({ ...layout, root }, ...args)).toBeUndefined();
   expect(selectLayout(layout, ...args)?.root).toMatchObject(layout.root);
+});
+
+test("rows response validates effective columns and cell values against authorized rules", () => {
+  const schema = rowsResultSchema({
+    fields: { title: { operators: [], value: () => false, cell: (v) => typeof v === "string" } },
+    related: () => false,
+    parent: () => false,
+  });
+  const response = { items: [{ ref, cells: { title: "Visible" } }], total: 1, revision: "r1", effective: view };
+  expect(schema.safeParse(response).success).toBe(true);
+  for (const raw of [
+    { ...response, items: [{ ref, cells: { hidden: "private" } }] },
+    { ...response, items: [{ ref, cells: { title: 12 } }] },
+    { ...response, items: [{ ref, cells: { title: "Visible" }, extra: true }] },
+    { ...response, total: 0 },
+    { ...response, revision: "" },
+  ])
+    expect(schema.safeParse(raw).success).toBe(false);
 });
