@@ -30,11 +30,13 @@ const freePort = (): Promise<number> =>
 
 function compileFreshBinary(dir: string): string {
   const target = path.join(dir, "madarch");
-  const res = spawnSync(process.execPath, ["build", "--compile", "apps/madarch/src/main.ts", "--outfile", target], {
+  const res = spawnSync(process.execPath, ["run", "build"], {
     encoding: "utf8",
     timeout: 30_000,
   });
   assert.equal(res.status, 0, res.stdout + res.stderr);
+  fs.copyFileSync(".tmp/madarch", target);
+  fs.chmodSync(target, fs.statSync(".tmp/madarch").mode);
   return target;
 }
 
