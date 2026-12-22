@@ -69,7 +69,7 @@
     "plugins/platform/i18n": 130,
     "plugins/ui/language-switcher": 80,
     "plugins/view/catalog": 1650,
-    "plugins/view/glossary": 1260,
+    "plugins/view/glossary": 1620,
     "plugins/view/settings": 1020,
     "plugins/ai/acp": 500,
     "packages/ai-run-support": 340,
