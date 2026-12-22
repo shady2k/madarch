@@ -6,11 +6,10 @@ type UiGlossaryBindings = Readonly<{
 }>;
 
 type UiAutomationBindings = Readonly<{
-  operations?: Readonly<
-    Partial<
-      Record<"ruleList" | "ruleCreate" | "ruleUpdate" | "ruleDelete" | "runList" | "runStart" | "runCancel", string>
-    >
-  >;
+  operations?: Readonly<{
+    rule?: Readonly<Partial<Record<"list" | "create" | "update" | "delete", string>>>;
+    run?: Readonly<Partial<Record<"list" | "start" | "cancel", string>>>;
+  }>;
   ruleFields?: Readonly<Record<"id" | "revision" | "name" | "enabled" | "trigger" | "operation" | "input", string>>;
   triggerFields?: Readonly<Record<"topic" | "cron" | "timeZone", string>>;
   runFields?: Readonly<Record<"id" | "ruleId" | "name" | "startedAt" | "status", string>>;

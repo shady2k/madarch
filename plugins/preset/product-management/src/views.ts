@@ -7,22 +7,15 @@ const collections = {
     navigation: { pageId: glossary.pageId, searchGroup: { key: "glossary", labelKey: "glossary" } },
   },
 };
+const list = (operation: string) => ({ kind: "list", operation }) as const;
 const sections = [
-  {
-    key: "arch",
-    labelKey: "architecture",
-    items: [
-      { kind: "list", operation: "component.list" },
-      { kind: "list", operation: "diagram.list" },
-      { kind: "list", operation: "service.list" },
-    ],
-  },
-  { key: "domains", labelKey: "domains", items: [{ kind: "list", operation: "use-case.list" }] },
-  { key: "decisions", labelKey: "decisions", items: [{ kind: "list", operation: "adr.list" }] },
+  { key: "arch", labelKey: "architecture", items: ["component.list", "diagram.list", "service.list"].map(list) },
+  { key: "domains", labelKey: "domains", items: [list("use-case.list")] },
+  { key: "decisions", labelKey: "decisions", items: [list("adr.list")] },
   {
     key: "questions",
     labelKey: "questions",
-    items: [{ kind: "list", operation: "open-question.list", input: { where: { status: "open" } } }],
+    items: [{ ...list("open-question.list"), input: { where: { status: "open" } } }],
   },
   {
     key: "work",
@@ -30,15 +23,10 @@ const sections = [
     items: [
       { kind: "link", operation: "task.list", labelKey: "tasks" },
       { kind: "link", operation: "task.list", labelKey: "board", query: { view: "board" } },
-      {
-        kind: "list",
-        operation: "milestone.list",
-        input: { where: { status: "active" }, limit: 1 },
-        fallbackInput: { limit: 1 },
-      },
+      { ...list("milestone.list"), input: { where: { status: "active" }, limit: 1 }, fallbackInput: { limit: 1 } },
     ],
   },
-  { key: "files", labelKey: "files", items: [{ kind: "list", operation: "file.list", input: { limit: 5 } }] },
+  { key: "files", labelKey: "files", items: [{ ...list("file.list"), input: { limit: 5 } }] },
 ] as const;
 
 export const views = {
@@ -51,9 +39,8 @@ export const views = {
     nav: { icon: "book-open", section: "top", anyOperation: [glossary.operations.list] },
   },
   automations,
-  automationsPage: { nav: { icon: "activity", section: "bottom", anyOperation: [automations.operations.ruleList] } },
+  automationsPage: { nav: { icon: "activity", section: "bottom", anyOperation: [automations.operations.rule.list] } },
   evidencePanel,
-  objectPage: { evidencePanel },
   home: {
     evidencePanel,
     template: { operation: "template.state", titleField: "title" },

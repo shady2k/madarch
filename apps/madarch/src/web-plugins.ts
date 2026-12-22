@@ -162,7 +162,7 @@ const UI_PLUGINS = [
   createFileCard,
   createLogViewer,
   createCollection,
-  () => createObjectPage().withNodeProps("view.object", views.objectPage),
+  () => createObjectPage().withNodeProps("view.object", { evidencePanel: views.evidencePanel }),
   createRelations,
   createOnboarding,
   createMarkdown,

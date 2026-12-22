@@ -1,57 +1,30 @@
+function identity<const Key extends string>(...keys: Key[]): Readonly<Record<Key, Key>> {
+  return Object.fromEntries(keys.map((key) => [key, key])) as Record<Key, Key>;
+}
+
+function operations<const Prefix extends string, const Key extends string>(prefix: Prefix, ...keys: Key[]) {
+  return Object.fromEntries(keys.map((key) => [key, `${prefix}.${key}`])) as Readonly<{ [Name in Key]: `${Prefix}.${Name}` }>;
+}
+
 export const glossary = {
   pageId: "glossary",
   createHintKey: "create-hint",
-  operations: {
-    list: "glossary-term.list",
-    schema: "glossary-term.schema",
-    get: "glossary-term.get",
-    create: "glossary-term.create",
-  },
+  operations: operations("glossary-term", "list", "schema", "get", "create"),
 } as const;
 
 export const automations = {
   operations: {
-    ruleList: "automation.rule.list",
-    ruleCreate: "automation.rule.create",
-    ruleUpdate: "automation.rule.update",
-    ruleDelete: "automation.rule.delete",
-    runList: "automation.run.list",
-    runStart: "automation.run.start",
-    runCancel: "automation.run.cancel",
+    rule: operations("automation.rule", "list", "create", "update", "delete"),
+    run: operations("automation.run", "list", "start", "cancel"),
   },
-  ruleFields: {
-    id: "ruleId",
-    revision: "revision",
-    name: "name",
-    enabled: "enabled",
-    trigger: "trigger",
-    operation: "operation",
-    input: "input",
-  },
-  triggerFields: { topic: "topic", cron: "cron", timeZone: "timeZone" },
-  runFields: { id: "runId", ruleId: "ruleId", name: "name", startedAt: "startedAt", status: "status" },
-  labels: {
-    name: "name",
-    topic: "topic",
-    cron: "cron",
-    timeZone: "time-zone",
-    operation: "operation",
-    input: "input",
-    enabled: "enabled",
-    paused: "paused",
-  },
+  ruleFields: { id: "ruleId", ...identity("revision", "name", "enabled", "trigger", "operation", "input") },
+  triggerFields: identity("topic", "cron", "timeZone"),
+  runFields: { id: "runId", ...identity("ruleId", "name", "startedAt", "status") },
+  labels: { timeZone: "time-zone", ...identity("name", "topic", "cron", "operation", "input", "enabled", "paused") },
   runStatus: {
     labelKeys: {
-      queued: "queued",
-      running: "running",
-      partial: "partial",
-      completed: "completed",
-      failed: "failed",
-      cancelled: "cancelled",
-      skipped: "skipped",
-      denied: "denied",
-      revoked: "revoked",
-      unknown: "unknown",
+      ...identity("queued", "running", "partial", "completed", "failed"),
+      ...identity("cancelled", "skipped", "denied", "revoked", "unknown"),
     },
     cancellable: ["queued", "running"],
     attention: ["failed", "denied", "revoked"],
@@ -59,28 +32,14 @@ export const automations = {
 } as const;
 
 export const evidencePanel = {
-  operations: {
-    page: "statement.page",
-    dependents: "statement.dependents",
-    get: "statement.get",
-    excerpt: "source.excerpt",
-  },
+  operations: { ...operations("statement", "page", "dependents", "get"), excerpt: "source.excerpt" },
   relation: { id: "grounded-in", direction: "forward" },
   fields: {
-    page: "page",
-    name: "name",
-    section: "section",
-    text: "text",
-    staleReason: "staleReason",
-    acceptance: "acceptance",
-    freshness: "freshness",
-    availability: "availability",
-    support: "support",
-    language: "language",
-    version: "version",
-    author: "author",
+    ...identity("page", "name", "section", "text", "staleReason"),
+    ...identity("acceptance", "freshness", "availability", "support"),
+    ...identity("language", "version", "author"),
   },
   localeOperation: "statement.list",
   section: "overview",
-  markers: { proposed: "proposed", stale: "stale", missing: "missing", unknown: "unknown" },
+  markers: identity("proposed", "stale", "missing", "unknown"),
 } as const;
