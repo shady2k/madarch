@@ -62,9 +62,11 @@ function HeaderActions(p: {
 function GlossaryMain(p: {
   readonly context: Ctx;
   readonly terms: readonly GlossaryTerm[] | null | undefined;
+  readonly total: number;
   readonly schema: GlossarySchema | null;
   readonly screen: Screen;
   readonly onOpen: (term: GlossaryTerm) => void;
+  readonly onOpenAboutType: () => void;
 }): ReactElement {
   const Skeleton = p.context.component("ui.skeleton");
   if (p.terms === undefined) return <Skeleton label={t("loading")} />;
@@ -81,7 +83,13 @@ function GlossaryMain(p: {
   return p.screen === "type" ? (
     <GlossaryTypeView context={p.context} schema={p.schema} />
   ) : (
-    <RecordsPanel context={p.context} terms={p.terms} onOpen={p.onOpen} />
+    <RecordsPanel
+      context={p.context}
+      terms={p.terms}
+      total={p.total}
+      onOpen={p.onOpen}
+      onOpenAboutType={p.onOpenAboutType}
+    />
   );
 }
 
@@ -102,6 +110,9 @@ function useGlossaryUiState() {
     screen,
     ui,
     toggle,
+    openType: () => {
+      setScreen("type");
+    },
     openCreate: () => {
       setCreating(true);
     },
@@ -111,20 +122,34 @@ function useGlossaryUiState() {
   };
 }
 
+const resolveGlossary = (page: GlossaryPage | null | undefined) => ({
+  terms: page === undefined ? undefined : (page?.terms ?? null),
+  total: page?.total ?? 0,
+  all: page?.terms ?? [],
+});
+
 export default function GlossaryView({ context }: UiReactComponentProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const s = useGlossaryUiState();
   const { glossary, schema } = useGlossaryData(context, s.revision);
+  const data = resolveGlossary(glossary);
   const badge = glossary ? (
     <span className="tabular-nums text-[var(--fs-small)] text-secondary">{String(glossary.total)}</span>
   ) : null;
   const actions = <HeaderActions context={context} screen={s.screen} onToggle={s.toggle} onCreate={s.openCreate} />;
-  const terms = glossary === undefined ? undefined : (glossary?.terms ?? null);
   return (
     <article className="gl-page flex min-w-0 flex-col gap-3">
       <PageHeader title={t("title")} badge={badge} actions={actions} className="mb-0" />
-      <GlossaryMain context={context} terms={terms} schema={schema} screen={s.screen} onOpen={s.openTerm} />
-      <GlossaryDrawers context={context} terms={glossary?.terms ?? []} ui={s.ui} />
+      <GlossaryMain
+        context={context}
+        terms={data.terms}
+        total={data.total}
+        schema={schema}
+        screen={s.screen}
+        onOpen={s.openTerm}
+        onOpenAboutType={s.openType}
+      />
+      <GlossaryDrawers context={context} terms={data.all} ui={s.ui} />
     </article>
   );
 }

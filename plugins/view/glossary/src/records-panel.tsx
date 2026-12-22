@@ -1,21 +1,20 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
 import type { UiComponentContext } from "@madarch/contract-ui";
+import { GlossaryAboutViewSheet, type GlossaryAboutViewProps } from "./about-view-sheet.tsx";
 import { t } from "./messages.ts";
 import { matchesTerm, type GlossaryTerm } from "./model.ts";
 import { FilterRow, GlossaryBoard, TermRow } from "./parts.tsx";
-import { GlossaryToolbar } from "./toolbar.tsx";
+import { GlossaryToolbar, type GlossaryViewMode } from "./toolbar.tsx";
+import { useGlossaryUrlState } from "./url-state.ts";
 
-function Results({
-  context,
-  view,
-  terms,
-  onOpen,
-}: {
+interface ResultsProps {
   readonly context: UiComponentContext;
-  readonly view: string;
+  readonly view: GlossaryViewMode;
   readonly terms: readonly GlossaryTerm[];
   readonly onOpen: (term: GlossaryTerm) => void;
-}): ReactElement {
+}
+
+function Results({ context, view, terms, onOpen }: ResultsProps): ReactElement {
   if (!terms.length) return <p className="m-0 py-4 text-[var(--fs-small)] text-muted">{t("empty")}</p>;
   if (view === "board") return <GlossaryBoard context={context} terms={terms} onOpen={onOpen} />;
   return (
@@ -34,38 +33,113 @@ function Results({
   );
 }
 
-export function RecordsPanel({
-  context,
-  terms,
-  onOpen,
-}: {
+type UrlState = ReturnType<typeof useGlossaryUrlState>;
+function RecordsControls(p: {
   readonly context: UiComponentContext;
-  readonly terms: readonly GlossaryTerm[];
-  readonly onOpen: (term: GlossaryTerm) => void;
+  readonly s: UrlState;
+  readonly toolbarRef: RefObject<HTMLDivElement | null>;
+  readonly onAbout: () => void;
 }): ReactElement {
-  const [view, setView] = useState("list");
-  const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const filtered = useMemo(
-    () => terms.filter((term) => matchesTerm(term, query, statusFilter)),
-    [terms, query, statusFilter],
-  );
+  const { s } = p;
   return (
     <>
       <GlossaryToolbar
-        context={context}
-        view={view}
-        onView={setView}
-        query={query}
-        onQuery={setQuery}
-        filtersOpen={filtersOpen}
+        context={p.context}
+        toolbarRef={p.toolbarRef}
+        view={s.view}
+        onView={(view) => {
+          s.patch({ view });
+        }}
+        onAbout={p.onAbout}
+        query={s.query}
+        onQuery={(q) => {
+          s.patch({ q });
+        }}
+        filtersOpen={s.filtersOpen}
         onToggleFilters={() => {
-          setFiltersOpen((p) => !p);
+          s.setFiltersOpen((prev) => !prev);
         }}
       />
-      {filtersOpen ? <FilterRow context={context} statusFilter={statusFilter} onChange={setStatusFilter} /> : null}
-      <Results context={context} view={view} terms={filtered} onOpen={onOpen} />
+      {s.filtersOpen ? (
+        <FilterRow
+          context={p.context}
+          statusFilter={s.statusFilter}
+          onChange={(st) => {
+            s.patch({ "facet.status": st });
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+interface RecordsProps {
+  readonly context: UiComponentContext;
+  readonly terms: readonly GlossaryTerm[];
+  readonly total: number;
+  readonly onOpen: (term: GlossaryTerm) => void;
+  readonly onOpenAboutType: () => void;
+}
+
+function buildAboutProps(
+  p: RecordsProps,
+  s: UrlState,
+  shown: number,
+  open: boolean,
+  onClose: () => void,
+  toolbarRef: RefObject<HTMLDivElement | null>,
+): GlossaryAboutViewProps {
+  return {
+    open,
+    onClose,
+    onReturnFocus: () => toolbarRef.current?.querySelector<HTMLElement>("[data-testid=glossary-view-menu]") ?? null,
+    onOpenAboutType: p.onOpenAboutType,
+    context: p.context,
+    view: s.view,
+    explicitView: s.explicitView,
+    query: s.query,
+    statusFilter: s.statusFilter,
+    shown,
+    total: p.total,
+    onView: (view) => {
+      s.patch({ view });
+    },
+    onResetFilters: () => {
+      s.patch({ q: "", "facet.status": "" });
+    },
+  };
+}
+
+export function RecordsPanel(p: RecordsProps): ReactElement {
+  const s = useGlossaryUrlState();
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const filtered = useMemo(
+    () => p.terms.filter((term) => matchesTerm(term, s.query, s.statusFilter)),
+    [p.terms, s.query, s.statusFilter],
+  );
+  const aboutProps = buildAboutProps(
+    p,
+    s,
+    filtered.length,
+    aboutOpen,
+    () => {
+      setAboutOpen(false);
+    },
+    toolbarRef,
+  );
+  return (
+    <>
+      <RecordsControls
+        context={p.context}
+        s={s}
+        toolbarRef={toolbarRef}
+        onAbout={() => {
+          setAboutOpen(true);
+        }}
+      />
+      <Results context={p.context} view={s.view} terms={filtered} onOpen={p.onOpen} />
+      <GlossaryAboutViewSheet {...aboutProps} />
     </>
   );
 }

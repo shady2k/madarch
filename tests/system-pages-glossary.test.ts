@@ -132,6 +132,7 @@ async function mountGlossary(opts: MountOpts) {
       root.unmount();
     });
     host.remove();
+    history.replaceState(null, "", "#glossary");
     installLocalization(undefined);
   };
   return { host, stop };
