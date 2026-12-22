@@ -1,4 +1,10 @@
 export const enumerationNegatives = [
+  [
+    "view/a/shorthand-keys.ts",
+    "const milestone = 1; const labels = {milestone, other: 2}; Object.keys(labels);",
+    "dictionary",
+    "milestone",
+  ],
   ["interface/web/domain-kind.ts", "declare const entity: Record<string, unknown>; entity.kind;", "field", "kind"],
   [
     "ui/card/src/domain-content.ts",

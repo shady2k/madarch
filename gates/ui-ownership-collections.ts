@@ -63,14 +63,15 @@ function checkMapKeys(ctx: Context, entries: ts.Expression): void {
       if (domainType(value, ctx.names) || ctx.names.fields.has(value)) ctx.emit(key, "dictionary", value);
   }
 }
-function checkObject(ctx: Context, node: ts.ObjectLiteralExpression): void {
+function checkObject(ctx: Context, node: ts.ObjectLiteralExpression, enumerated = false): void {
   const entries = node.properties.flatMap((property) => {
     const key = property.name && propertyName(ctx.checker, property.name);
     return key && domainType(key, ctx.names) ? [{ property, key }] : [];
   });
   for (const { property, key } of entries) {
     // A lone shorthand in a mixed record is commonly a structural member (e.g. a component lookup).
-    if (ts.isShorthandPropertyAssignment(property) && entries.length === 1 && node.properties.length > 1) continue;
+    if (!enumerated && ts.isShorthandPropertyAssignment(property) && entries.length === 1 && node.properties.length > 1)
+      continue;
     if (isContextualContractMember(ctx, node, key)) continue;
     ctx.emit(property, "dictionary", key);
   }
@@ -106,11 +107,24 @@ function checkMembership(ctx: Context, node: ts.CallExpression): void {
       checkCollectionValue(ctx, first);
   }
 }
+function checkObjectEnumeration(ctx: Context, node: ts.Expression): void {
+  for (const source of expressionTree(ctx.checker, node)) {
+    if (ts.isObjectLiteralExpression(source)) checkObject(ctx, source, true);
+  }
+}
+function checkCollectionCall(ctx: Context, node: ts.CallExpression): void {
+  checkMembership(ctx, node);
+  const value = node.arguments[0];
+  if (value && /^(?:globalThis\.)?Object\.(?:keys|values|entries)$/.test(node.expression.getText()))
+    checkObjectEnumeration(ctx, value);
+}
 export function checkCollections(ctx: Context, node: ts.Node): void {
   if (ts.isObjectLiteralExpression(node)) checkObject(ctx, node);
   if (ts.isArrayLiteralExpression(node)) {
     for (const item of node.elements) checkCollectionValue(ctx, item);
   }
   if (ts.isNewExpression(node)) checkCollection(ctx, node);
-  if (ts.isCallExpression(node)) checkMembership(ctx, node);
+  if (ts.isCallExpression(node)) checkCollectionCall(ctx, node);
+  if (ts.isElementAccessExpression(node) && !ts.isStringLiteralLike(node.argumentExpression))
+    checkObjectEnumeration(ctx, node.expression);
 }
