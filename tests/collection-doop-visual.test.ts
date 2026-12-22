@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SharedReact } from "./ui-platform-widgets.ts";
 import { messages } from "../packages/contracts/i18n/src/index.ts";
-import { hashHref } from "../packages/contracts/ui/src/index.ts";
+import { hashHref, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
+import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
+import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import ShellPlugin from "../plugins/ui/shell/src/browser.tsx";
 import {
   BOTH_OPS,
   click,
@@ -16,17 +21,20 @@ import {
   withEnv,
 } from "./collection-doop-fixture.ts";
 
+const isHeadingHidden = (header: Element | null): boolean =>
+  Boolean(header?.querySelector("h1")?.className.includes("sr-only") || header?.className.includes("[&_h1]:sr-only"));
+
 void test("Header: single visual switcher with count badge, no duplicate visible h1, single type keeps visible h1", () =>
   withEnv(true, async (root) => {
     await mountAt(root, hashHref("collection", "task.list"), makeCtx(BOTH_OPS));
     const header = root.querySelector("header.page-header-entity");
-    assert.ok(header?.className.includes("[&_h1]:sr-only"));
+    assert.ok(isHeadingHidden(header));
     assert.ok(root.querySelector('[data-testid="entity-type-switcher"]'));
     assert.equal(root.querySelector('[data-testid="collection-count"]')?.textContent, "18");
     const single = [TASK_OP, { name: "task.schema", owner: "task", description: "Schema" }];
     await mountAt(root, hashHref("collection", "task.list"), makeCtx(single));
     const singleHeader = root.querySelector("header.page-header-entity");
-    assert.ok(singleHeader && !singleHeader.className.includes("[&_h1]:sr-only"));
+    assert.ok(singleHeader && !isHeadingHidden(singleHeader));
     assert.equal(root.querySelector('[data-testid="entity-type-switcher"]'), null);
   }));
 
@@ -131,4 +139,84 @@ void test("A late schema response cannot persist board on another route", () =>
       schema.resolve({ fieldRules: { status: { type: "text", values: ["todo"] } } });
     });
     assert.equal(location.hash, other);
+  }));
+
+const headerProps = (titleControl: unknown) => ({
+  title: "Tasks",
+  hideTitle: true,
+  compact: true,
+  titleStyle: "sans" as const,
+  titleControl,
+});
+
+void test("Contract UI extensions: PageHeader hideTitle/compact/titleStyle and Sheet titleSize", () =>
+  withEnv(true, async (root) => {
+    const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom/client");
+    const ctx = makeCtx(BOTH_OPS);
+    const h = SharedReact.createElement;
+    const mounted = createRoot(root);
+    try {
+      await SharedReact.act(() => {
+        mounted.render(
+          h(
+            UiRuntimeContext.Provider,
+            { value: ctx },
+            h(PageHeaderPlugin, { context: ctx, props: headerProps(h("span", null, "Sw")) }),
+            h(SheetPlugin, { context: ctx, props: { open: true, title: "Detail", titleSize: "heading" } }),
+          ),
+        );
+      });
+      const h1 = root.querySelector("header h1");
+      assert.ok(h1);
+      assert.ok(h1.className.includes("sr-only") && h1.className.includes("!text-[24px]"));
+      assert.ok(h1.className.includes("![font-family:var(--font-sans)]") && h1.className.includes("!leading-[1.25]"));
+      assert.ok(root.querySelector(".page-headline")?.className.includes("gap-1"));
+      assert.ok(root.querySelector(".page-heading")?.className.includes("gap-1"));
+      const sheetH2 = document.body.querySelector("[role='dialog'] h2");
+      assert.ok(sheetH2);
+      assert.ok(sheetH2.className.includes("!text-[24px]"));
+      assert.ok(sheetH2.className.includes("![font-family:var(--font-sans)]"));
+    } finally {
+      await SharedReact.act(() => {
+        mounted.unmount();
+      });
+    }
+  }));
+
+void test("Contract UI extensions: Shell publishes scroll controller via onScrollContainer", () =>
+  withEnv(true, async (root) => {
+    const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom/client");
+    const ctx = makeCtx(BOTH_OPS);
+    const h = SharedReact.createElement;
+    const mounted = createRoot(root);
+    let scrollCtrl: UiComponentContext["scroll"];
+    try {
+      await SharedReact.act(() => {
+        mounted.render(
+          h(
+            UiRuntimeContext.Provider,
+            { value: ctx },
+            h(ShellPlugin, {
+              context: ctx,
+              props: {
+                onScrollContainer: (ctrl: UiComponentContext["scroll"]) => {
+                  scrollCtrl = ctrl;
+                },
+              },
+            }),
+          ),
+        );
+      });
+      assert.ok(scrollCtrl, "expected ui.shell to publish scroll controller via onScrollContainer");
+      const scroller = root.querySelector<HTMLElement>(".shell-scroll");
+      assert.ok(scroller);
+      scrollCtrl.to(140);
+      assert.equal(scroller.scrollTop, 140);
+      assert.equal(scrollCtrl.top(), 140);
+    } finally {
+      await SharedReact.act(() => {
+        mounted.unmount();
+      });
+    }
+    assert.equal(scrollCtrl, undefined, "expected ui.shell to clear scroll controller on unmount");
   }));

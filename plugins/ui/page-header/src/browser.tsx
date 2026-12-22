@@ -2,8 +2,17 @@ import { createElement, type HTMLAttributes, type ReactElement, type ReactNode }
 import { cn, type UiPageHeaderProps, type UiReactComponentProps } from "@madarch/contract-ui";
 
 const HEADING_SIZE = "!text-[21px] min-[741px]:!text-[26px]";
+const SANS_HEADING = "![font-family:var(--font-sans)] !text-[24px] !leading-[1.25]";
+const SERIF_HEADING = `leading-[var(--fs-h1-line)] [font-family:var(--font-serif)] ${HEADING_SIZE}`;
 
 const hasMarginOverride = (cls: unknown): boolean => typeof cls === "string" && /(?:^|\s)!?(?:m|my|mb)-/.test(cls);
+
+const headingClass = (raw: UiPageHeaderProps): string =>
+  cn(
+    "m-0 break-words [overflow-wrap:anywhere] font-semibold tracking-[-0.02em] text-ink",
+    raw.titleStyle === "sans" ? SANS_HEADING : SERIF_HEADING,
+    Boolean(raw.hideTitle && raw.titleControl) && "sr-only",
+  );
 
 function PageHeadline({
   raw,
@@ -13,16 +22,9 @@ function PageHeadline({
   readonly inlineBadge: boolean;
 }): ReactElement {
   return (
-    <div className="page-headline flex flex-wrap items-center justify-between gap-3">
-      <div className="page-heading flex min-w-0 flex-wrap items-center gap-2">
-        <h1
-          className={cn(
-            "m-0 break-words [overflow-wrap:anywhere] font-semibold leading-[var(--fs-h1-line)] tracking-[-0.02em] text-ink [font-family:var(--font-serif)]",
-            HEADING_SIZE,
-          )}
-        >
-          {raw.title}
-        </h1>
+    <div className={cn("page-headline flex flex-wrap items-center justify-between", raw.compact ? "gap-1" : "gap-3")}>
+      <div className={cn("page-heading flex min-w-0 flex-wrap items-center", raw.compact ? "gap-1" : "gap-2")}>
+        <h1 className={headingClass(raw)}>{raw.title}</h1>
         {raw.titleControl ? (raw.titleControl as ReactNode) : null}
         {inlineBadge && raw.badge ? (raw.badge as ReactNode) : null}
       </div>

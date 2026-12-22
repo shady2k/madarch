@@ -17,7 +17,7 @@ import * as reg from "./react-registry.tsx";
 import { addRenderer, makeRenderBlock, type RendererEntry } from "./render-block.ts";
 
 type NavPages = NonNullable<UiComponentContext["pages"]>;
-type RenderExtra = Pick<ComposeEnv, "discoveryCurrent" | "invalidateDiscovery"> & {
+type RenderExtra = Pick<ComposeEnv, "discoveryCurrent" | "invalidateDiscovery" | "scroll"> & {
   readonly route?: readonly string[];
   readonly pages?: NavPages;
   readonly reload?: () => void;
