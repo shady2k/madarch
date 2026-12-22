@@ -1,4 +1,9 @@
 {
+  "description": "Структура данных в базе",
+  "field-constraint": "Ограничение",
+  "field-name": "Имя",
+  "field-schema": "Схема",
+  "field-unsupported": "Не поддерживается",
   "menu": "Таблицы",
   "space": "Сущности",
   "title": "Таблица"

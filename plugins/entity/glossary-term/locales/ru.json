@@ -1,4 +1,12 @@
 {
+  "description": "Термины и их значения",
+  "field-ambiguous": "Не путать с",
+  "field-context": "Контекст",
+  "field-definition": "Определение",
+  "field-identifier": "Ключ",
+  "field-name": "Термин",
+  "field-status": "Статус",
+  "field-synonyms": "Синонимы",
   "menu": "Глоссарий",
   "space": "Сущности",
   "title": "Термин глоссария",

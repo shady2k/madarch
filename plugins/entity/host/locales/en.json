@@ -1,4 +1,11 @@
 {
+  "description": "Compute hosts and nodes",
+  "field-address": "Address",
+  "field-kind": "Kind",
+  "field-name": "Name",
+  "field-region": "Region",
+  "field-role": "Role",
+  "field-status": "Status",
   "menu": "Hosts",
   "space": "Entities",
   "title": "Host"

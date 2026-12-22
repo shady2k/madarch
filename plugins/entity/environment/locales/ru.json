@@ -1,4 +1,9 @@
 {
+  "description": "Рабочие окружения и границы",
+  "field-name": "Имя",
+  "field-status": "Статус",
+  "field-type": "Тип",
+  "field-url": "URL",
   "menu": "Окружения",
   "space": "Сущности",
   "title": "Окружение",

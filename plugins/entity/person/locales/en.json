@@ -1,4 +1,13 @@
 {
+  "description": "Roles and areas of responsibility",
+  "field-contacts": "Contacts",
+  "field-email": "Email",
+  "field-handle": "Handle",
+  "field-identity": "Identity",
+  "field-name": "Name",
+  "field-responsibility": "Responsibility",
+  "field-role": "Role",
+  "field-uid": "UID",
   "menu": "People",
   "space": "Entities",
   "title": "Person"

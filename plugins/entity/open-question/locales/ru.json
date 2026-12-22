@@ -1,4 +1,12 @@
 {
+  "description": "Развилки, которые требуют решения",
+  "field-context": "Контекст",
+  "field-identifier": "Идентификатор",
+  "field-options": "Варианты",
+  "field-owner": "Владелец",
+  "field-recommendation": "Рекомендация",
+  "field-status": "Статус",
+  "field-title": "Название",
   "menu": "Открытые вопросы",
   "space": "Сущности",
   "title": "Открытый вопрос",
