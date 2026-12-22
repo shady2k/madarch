@@ -37,6 +37,8 @@ function ViewMenu({ context, projection, onAbout }: ViewMenuArgs): ReactElement 
       options={viewMenuOptions(projection)}
       className="h-8 !w-auto max-w-[150px] shrink-0 px-2"
       testId="view-menu"
+      // About view opens a modal sheet, which owns the outside-pointer lock.
+      modal={false}
       onChange={onChange}
     />
   );

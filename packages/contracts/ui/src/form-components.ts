@@ -26,6 +26,7 @@ export interface UiChoiceMenuProps {
   readonly className?: string;
   readonly disabledReason?: string | null;
   readonly open?: boolean;
+  readonly modal?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly labelled?: boolean;
   readonly compactIcon?: string;

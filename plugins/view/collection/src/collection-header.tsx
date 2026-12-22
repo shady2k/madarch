@@ -101,7 +101,6 @@ export function CollectionAboutType({
 }: {
   readonly context: UiComponentContext;
   readonly target: ResolvedCollection;
-  readonly onBack?: () => void;
 }): ReactElement {
   const Card = context.component("ui.card");
   const DefinitionList = context.component("ui.definition-list");

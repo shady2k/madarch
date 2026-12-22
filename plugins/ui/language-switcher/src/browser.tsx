@@ -13,7 +13,7 @@ export default function LanguageSwitcher({ context }: UiReactComponentProps) {
   const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
   return (
     <ChoiceMenu
-      className="shell-language-slot !h-7 !w-7 !p-0 justify-center md:!w-auto md:!px-2.5 md:justify-between"
+      className="shell-language-slot !h-7 !w-7 !p-0 justify-center"
       compactIcon="globe"
       testId="language-switcher"
       label={t("language")}

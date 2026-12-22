@@ -21,13 +21,14 @@ function headingText(card: CardProps) {
 }
 
 function cardTitleClass(variant: CardProps["variant"]): string {
-  const reading = variant === "reading";
   const titleSize =
-    reading || variant === "map"
+    variant === "reading" || variant === "map"
       ? "text-[16px] leading-[1.35]"
       : "text-[length:var(--fs-h3)] leading-[var(--fs-h3-line)]";
-  const family = reading ? "[font-family:var(--font-sans)]" : "[font-family:var(--font-serif)]";
-  return cn("m-0 min-w-0 break-words [overflow-wrap:anywhere] font-semibold text-ink", family, titleSize);
+  return cn(
+    "m-0 min-w-0 break-words [overflow-wrap:anywhere] font-semibold text-ink [font-family:var(--font-sans)]",
+    titleSize,
+  );
 }
 
 function CardHeader({ context, card }: { readonly context: UiComponentContext; readonly card: CardProps }) {

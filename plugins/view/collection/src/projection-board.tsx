@@ -92,7 +92,7 @@ function BoardCard(p: RecordLinkProps): ReactElement {
           <div className="min-h-[4.75em] text-small leading-[1.5]">
             <RecordLink {...p} />
           </div>
-          {caption ? <span className="text-small text-secondary">{caption}</span> : null}
+          <span className="text-small text-secondary">{caption || "\u00a0"}</span>
         </div>
       }
     />

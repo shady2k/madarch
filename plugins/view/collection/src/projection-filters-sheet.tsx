@@ -94,6 +94,7 @@ function ProjectionOptions({
       {cols.length > 0 && (
         <Choice
           label={t("column-field")}
+          testId="collection-group-by"
           value={p.column}
           options={toOptions(cols, labels)}
           onChange={(v) => {

@@ -78,6 +78,17 @@ async function checkLayout(page: CdpPage, desktop: boolean): Promise<void> {
   }
 }
 
+async function checkGrouping(page: CdpPage): Promise<void> {
+  await click(page, "[data-testid='collection-group-by']");
+  await page.waitFor(`Boolean(document.querySelector("[data-testid='collection-group-by-priority']"))`);
+  await click(page, "[data-testid='collection-group-by-priority']");
+  await page.waitFor(`new URLSearchParams(location.hash.split("?")[1]).get("column") === "priority"`);
+  assert.equal(await page.evalJs(`Boolean(document.querySelector("[role='dialog'] .ui-filter-bar"))`), true);
+  await click(page, "[data-testid='collection-group-by']");
+  await click(page, "[data-testid='collection-group-by-status']");
+  await page.waitFor(`new URLSearchParams(location.hash.split("?")[1]).get("column") === "status"`);
+}
+
 async function verifyCollection(page: CdpPage, url: string, desktop: boolean): Promise<void> {
   await page.setViewport(desktop ? 1440 : 390, desktop ? 900 : 844);
   await page.navigate("about:blank");
@@ -90,6 +101,7 @@ async function verifyCollection(page: CdpPage, url: string, desktop: boolean): P
     await checkAboutView(page, "view-menu");
     await click(page, "[data-testid='mobile-filters-trigger']");
     await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .ui-filter-bar"))`);
+    if (desktop) await checkGrouping(page);
     await click(page, "[role='dialog'] button[aria-label]");
     await page.waitFor(`!document.querySelector("[role='dialog']")`);
   }
