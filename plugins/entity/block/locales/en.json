@@ -1,0 +1,12 @@
+{
+  "description": "Ordered description blocks for entities",
+  "field-name": "Name",
+  "field-title": "Title",
+  "menu": "Blocks",
+  "rel-has-block:forward": "Has block",
+  "rel-has-block:inverse": "Belongs to",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "In block",
+  "space": "Entities",
+  "title": "Block"
+}
