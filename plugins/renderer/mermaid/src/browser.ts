@@ -8,7 +8,6 @@ let diagramId = 0;
 const VIEWBOX =
   /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\s*,\s*|\s+)[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\s*,\s*|\s+)([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?:\s*,\s*|\s+)([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*$/;
 const INIT = { startOnLoad: false, securityLevel: "strict", htmlLabels: false, suppressErrorRendering: true } as const;
-mermaid.initialize({ ...INIT, maxTextSize: 30000 });
 const el = (t: "pre" | "summary" | "p", c: string) => Object.assign(document.createElement(t), { textContent: c });
 function applyNaturalSize(safe: DocumentFragment): void {
   const root = safe.querySelector("svg");
@@ -27,6 +26,7 @@ export function sanitizeDiagram(svg: string): DocumentFragment {
 }
 async function drawDiagram(node: HTMLElement, source: string, sequence?: RenderInput["sequence"]): Promise<void> {
   try {
+    if (diagramId === 0) mermaid.initialize({ ...INIT, maxTextSize: 30000 });
     const { svg } = await mermaid.render(`madarch-diagram-${String(++diagramId)}`, source);
     const safe = sanitizeDiagram(sequence ? bindDiagram(svg, { format: "mermaid", sequence }) : svg);
     const panel = document.createElement("details");

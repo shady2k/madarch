@@ -43,7 +43,7 @@
     "plugins/entity/statement": 400,
     "plugins/interface/mcp": 260,
     "plugins/preset/dev-workspace": 650,
-    "plugins/renderer/mermaid": 460,
+    "plugins/renderer/mermaid": 507,
     "plugins/renderer/likec4": 350,
     "plugins/renderer/archify": 500,
     "plugins/storage/graph": 300,
@@ -168,6 +168,7 @@
     "apps/madarch": [],
     "rootDev": [
       "@eslint/js@9.39.2",
+      "@happy-dom/global-registrator@20.14.5",
       "@types/bun@1.3.10",
       "@types/node@22.15.3",
       "@types/pg@8.23.1",

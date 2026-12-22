@@ -89,8 +89,7 @@ const RS_BANNED = new Set([
 const isNetOk = (f: string) =>
   f.startsWith("plugins/interface/web/") ||
   f.startsWith("plugins/platform/network/") ||
-  f.startsWith("plugins/platform/marketplace/") ||
-  f === "plugins/renderer/mermaid/src/dom-init.ts";
+  f.startsWith("plugins/platform/marketplace/");
 const isAiSurface = (f: string) =>
   f.startsWith(`${CA}/`) ||
   f.startsWith(`${RS}/`) ||

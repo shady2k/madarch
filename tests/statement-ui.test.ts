@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
