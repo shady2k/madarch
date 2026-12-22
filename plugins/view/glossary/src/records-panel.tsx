@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
+import { useMemo, useRef, useState, type ReactElement } from "react";
 import { GlossaryAboutViewSheet, type GlossaryAboutViewProps } from "./about-view-sheet.tsx";
 import { t } from "./messages.ts";
 import { facetValuesOf, matchesTerm, type GlossaryEnv, type GlossaryTerm } from "./model.ts";
@@ -35,7 +35,6 @@ function RecordsControls(p: {
   readonly env: GlossaryEnv;
   readonly s: UrlState;
   readonly facetValues: readonly string[];
-  readonly toolbarRef: RefObject<HTMLDivElement | null>;
   readonly onAbout: () => void;
 }): ReactElement {
   const { s } = p;
@@ -43,7 +42,6 @@ function RecordsControls(p: {
     <>
       <GlossaryToolbar
         context={p.env.context}
-        toolbarRef={p.toolbarRef}
         view={s.view}
         onView={(view) => {
           s.patch({ view });
@@ -86,14 +84,14 @@ function buildAboutProps(
   shown: number,
   open: boolean,
   onClose: () => void,
-  toolbarRef: RefObject<HTMLDivElement | null>,
+  onReturnFocus: () => HTMLElement | null,
 ): GlossaryAboutViewProps {
   return {
     open,
     onClose,
     onOpenAboutType: p.onOpenAboutType,
     context: p.env.context,
-    onReturnFocus: () => toolbarRef.current?.querySelector<HTMLElement>("[data-testid=glossary-view-menu]") ?? null,
+    onReturnFocus,
     view: s.view,
     explicitView: s.explicitView,
     query: s.query,
@@ -123,18 +121,21 @@ export function RecordsPanel(p: RecordsProps): ReactElement {
   const close = () => {
     setAboutOpen(false);
   };
-  const aboutProps = buildAboutProps(p, s, filtered.length, aboutOpen, close, toolbarRef);
+  const onReturnFocus = () =>
+    toolbarRef.current?.querySelector<HTMLElement>("[data-testid=glossary-view-menu]") ?? null;
+  const aboutProps = buildAboutProps(p, s, filtered.length, aboutOpen, close, onReturnFocus);
   return (
     <>
-      <RecordsControls
-        env={p.env}
-        s={s}
-        facetValues={facetValues}
-        toolbarRef={toolbarRef}
-        onAbout={() => {
-          setAboutOpen(true);
-        }}
-      />
+      <div ref={toolbarRef} className="min-w-0">
+        <RecordsControls
+          env={p.env}
+          s={s}
+          facetValues={facetValues}
+          onAbout={() => {
+            setAboutOpen(true);
+          }}
+        />
+      </div>
       <Results env={p.env} view={s.view} terms={filtered} onOpen={p.onOpen} />
       <GlossaryAboutViewSheet {...aboutProps} />
     </>

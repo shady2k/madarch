@@ -11,7 +11,11 @@ const collections = {
 };
 const list = (operation: string) => ({ kind: "list", operation }) as const;
 const sections = [
-  { key: "arch", labelKey: "architecture", items: ["component.list", "diagram.list", "service.list"].map(list) },
+  {
+    key: "arch",
+    labelKey: "architecture",
+    items: ["component.list", "diagram.list", "service.list", "state-machine.list", "runtime-scenario.list"].map(list),
+  },
   { key: "domains", labelKey: "domains", items: [list("use-case.list")] },
   { key: "decisions", labelKey: "decisions", items: [list("adr.list")] },
   {

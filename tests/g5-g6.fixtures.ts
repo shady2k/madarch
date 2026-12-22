@@ -169,12 +169,15 @@ export function runParseErrorGuard(overrides: Record<string, string> = {}): numb
   });
   return guards;
 }
+const KNIP_GATES = 'import p from "postcss";import s from "postcss-selector-parser";export const G=[p,s];\n';
+const KNIP_TESTS =
+  'import {GlobalRegistrator as G} from "@happy-dom/global-registrator";import R from "react";import {createRoot as C} from "react-dom/client";export const T=[G,R,C];\n';
 function runKnipFixtures(): number {
   const tsx = 'const B = (p: { s: string }): string => p.s;\nexport const V = (): unknown => <B s="a" />;\n';
   const [vx, ox] = [`${API}/view.tsx`, `${API}/orphan.tsx`];
   const kp = H.copyBase({
-    "gates/run.ts": "export {};\n",
-    "tests/run-fixtures.ts": 'import "@happy-dom/global-registrator";\n',
+    "gates/run.ts": KNIP_GATES,
+    "tests/run-fixtures.ts": KNIP_TESTS,
     [`${API}/index.ts`]:
       'import type { Pool } from "@types/pg";\nimport type { ReactNode } from "@types/react";\nimport type { Root } from "@types/react-dom/client";\nimport { u } from "./lib.ts";\nimport { V } from "./view.tsx";\nexport const P = (x?: Pool, r?: ReactNode, d?: Root): unknown[] => [x, r, d, u, V];\n',
     [`${API}/lib.ts`]: "export const u = 1;\n",

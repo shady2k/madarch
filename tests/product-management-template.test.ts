@@ -1,32 +1,13 @@
+import { buildEntityWiring } from "../apps/madarch/src/entities.ts";
+import { readHost } from "../apps/madarch/src/host.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
-import { createEntityAdr } from "../plugins/entity/adr/src/index.ts";
-import { createEntityOpenQuestion } from "../plugins/entity/open-question/src/index.ts";
-import { createEntityRule } from "../plugins/entity/rule/src/index.ts";
-import { createEntityComponent } from "../plugins/entity/component/src/index.ts";
-import { createEntityDeployment } from "../plugins/entity/deployment/src/index.ts";
-import { createEntityDiagram } from "../plugins/entity/diagram/src/index.ts";
-import { createEntityBoundedContext } from "../plugins/entity/bounded-context/src/index.ts";
-import { createEntityContract } from "../plugins/entity/contract/src/index.ts";
-import { createEntityCrosscuttingConcept } from "../plugins/entity/crosscutting-concept/src/index.ts";
-import { createEntityDomain } from "../plugins/entity/domain/src/index.ts";
-import { createEntityEnvironment } from "../plugins/entity/environment/src/index.ts";
-import { createEntityGlossaryTerm } from "../plugins/entity/glossary-term/src/index.ts";
-import { createEntityHost } from "../plugins/entity/host/src/index.ts";
-import { createEntityMilestone } from "../plugins/entity/milestone/src/index.ts";
-import { createEntityApiOperation } from "../plugins/entity/api-operation/src/index.ts";
-import { createEntityPerson } from "../plugins/entity/person/src/index.ts";
-import { createEntityRequirement } from "../plugins/entity/requirement/src/index.ts";
-import { createEntitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
-import { createEntityStatement } from "../plugins/entity/statement/src/index.ts";
-import { createEntityTask } from "../plugins/entity/task/src/index.ts";
-import { createEntityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { PRODUCT_MANAGEMENT_PRESET, createProductManagement } from "../plugins/preset/product-management/src/index.ts";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
 const ALL_PREFIXES = [
@@ -51,8 +32,26 @@ const ALL_PREFIXES = [
   "bounded-context",
   "contract",
   "api-operation",
+  "state-machine",
+  "state",
+  "transition",
+  "state-event",
+  "runtime-scenario",
+  "scenario-step",
+  "external-system",
+  "technology",
+  "acceptance-criterion",
+  "commit",
+  "test-case",
+  "test-result",
+  "defect",
+  "release",
+  "ci-workflow",
+  "ci-job",
+  "incident",
+  "known-issue",
 ] as const;
-const scopeOf = (ctx: OperationContext) => ({
+const scopeOf = (ctx: Pick<OperationContext, "workspaceId" | "principal" | "revision">) => ({
   graphId: ctx.workspaceId,
   subject: ctx.principal.id,
   revision: ctx.revision,
@@ -68,55 +67,25 @@ const hostOf = (permissions: readonly string[]) => ({
   }),
   subscribe: () => () => {},
 });
-const PM_GRANTS = {
-  "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-  ...PRODUCT_MANAGEMENT_PRESET.grants,
-  operations: {
-    read: PRODUCT_MANAGEMENT_PRESET.providerBindings.map(({ token }) => token.name),
-    provide: ["operations"],
-  },
-};
-function entityPlugins(opts: { resolveScope: typeof scopeOf; now: () => string }) {
-  return [
-    createEntityTask(opts),
-    createEntityStatement(opts),
-    createEntityRequirement(opts),
-    createEntityUseCase(opts),
-    createEntityMilestone(opts),
-    createEntityAdr(opts),
-    createEntityOpenQuestion(opts),
-    createEntityRule(opts),
-    createEntityDiagram(opts),
-    createEntityComponent(opts),
-    createEntityGlossaryTerm(opts),
-    createEntityPerson(opts),
-    createEntityEnvironment(opts),
-    createEntityDeployment(opts),
-    createEntityHost(opts),
-    createEntitySoftwareSystem(opts),
-    createEntityCrosscuttingConcept(opts),
-    createEntityDomain(opts),
-    createEntityBoundedContext(opts),
-    createEntityContract(opts),
-    createEntityApiOperation(opts),
-  ];
-}
 export function createProductManagementRuntime(
   storage: ReturnType<typeof createMemoryGraphStorage>,
   permissions: readonly string[],
   now = () => "2026-12-20T00:00:00.000Z",
 ) {
-  const opts = { resolveScope: scopeOf, now };
+  const wiring = buildEntityWiring(scopeOf, "product-management", undefined, now);
   const kernel = createKernel({
     plugins: [
       storage,
       createGraph(),
-      ...entityPlugins(opts),
-      createProductManagement(opts),
-      createOperations({ host: hostOf(permissions), providers: PRODUCT_MANAGEMENT_PRESET.providerBindings }),
+      ...wiring.plugins,
+      createOperations({ host: hostOf(permissions), providers: wiring.providers }),
     ],
-    grants: PM_GRANTS,
+    grants: {
+      "graph-storage-memory": { read: [], provide: [graphStorage.name] },
+      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+      ...wiring.grants,
+      operations: { read: wiring.opReads, provide: [operations.name] },
+    },
   });
   const call = <T>(name: string, input: unknown = {}) =>
     kernel.use(operations, (ops: Operations) => ops.invoke(name, input)) as Promise<T>;
@@ -130,23 +99,27 @@ export function createProductManagementRuntime(
     );
   return { kernel, call, list, describeAll };
 }
-void test("product-management template creates clean workspace with all 21 entities and excludes document", async () => {
-  const rt = createProductManagementRuntime(createMemoryGraphStorage(), PRODUCT_MANAGEMENT_PRESET.permissions);
+void test("product-management template creates clean workspace with all 39 product entities and excludes retired types", async () => {
+  const rt = createProductManagementRuntime(createMemoryGraphStorage(), readHost({}, true).current().permissions);
   await rt.kernel.start();
   try {
     const state = await rt.call<{ preset: { views: unknown } }>("template.state");
     assert.deepEqual(state.preset.views, PRODUCT_MANAGEMENT_PRESET.views);
     const preset = await rt.call<{ id: string; title: string; sections: Array<{ id: string }> }>("template.describe");
+    assert.deepEqual([preset.id, preset.title], ["product-management", "Product management"]);
     assert.deepEqual(
-      [preset.id, preset.title, preset.sections.length],
-      ["product-management", "Product management", 21],
+      preset.sections.map(({ id }) => id),
+      [...ALL_PREFIXES],
     );
-    assert.ok(!preset.sections.some((section) => section.id === "document"));
-    assert.ok(!PRODUCT_MANAGEMENT_PRESET.permissions.includes("document.read"));
+    for (const kind of ["document", "architecture-description"]) {
+      assert.ok(!PRODUCT_MANAGEMENT_PRESET.permissions.includes(`${kind}.read`));
+      await assert.rejects(() => rt.call(`${kind}.list`), /Operation not found/);
+    }
     const applied = await rt.call<{ outcome: string; applied: boolean }>("template.apply", { requestId: "apply-1" });
     assert.deepEqual([applied.outcome, applied.applied], ["committed", true]);
     for (const prefix of ALL_PREFIXES) {
       assert.deepEqual((await rt.call<{ items: unknown[] }>(`${prefix}.list`, {})).items, []);
+      assert.ok((await rt.list()).includes(`${prefix}.create`));
     }
   } finally {
     await rt.kernel.stop();

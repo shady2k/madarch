@@ -1,35 +1,30 @@
+const listOps = (kinds: string): readonly string[] => kinds.split(" ").map((kind) => `${kind}.list`);
+
+const area = <const Id extends string, const Sections extends Record<string, readonly string[]>>(
+  id: Id,
+  sections: Sections,
+) => ({ id, sections });
+
 export const catalogAreas = [
-  {
-    id: "tasks",
-    sections: { execution: ["task.list"], planning: ["milestone.list"], coordination: ["open-question.list"] },
-  },
-  {
-    id: "requirements",
-    sections: {
-      statements: ["requirement.list", "use-case.list", "rule.list", "glossary-term.list", "statement.list"],
-    },
-  },
-  { id: "rnd", sections: { rnd: ["adr.list"] } },
-  { id: "organization", sections: { people: ["person.list"] } },
-  {
-    id: "architecture",
-    sections: {
-      diagrams: ["diagram.list", "crosscutting-concept.list"],
-      elements: [
-        "software-system.list",
-        "domain.list",
-        "bounded-context.list",
-        "component.list",
-        "service.list",
-        "contract.list",
-        "api-operation.list",
-      ],
-    },
-  },
-  {
-    id: "code",
-    sections: { structure: ["repository.list", "module.list", "directory.list", "file.list", "symbol.list"] },
-  },
-  { id: "data", sections: { storage: ["database.list", "table.list"] } },
-  { id: "infrastructure", sections: { runtime: ["environment.list", "deployment.list", "host.list"] } },
+  area("tasks", { execution: ["task.list"], planning: ["milestone.list"], coordination: ["open-question.list"] }),
+  area("requirements", {
+    statements: listOps("requirement use-case rule glossary-term statement acceptance-criterion"),
+    quality: listOps("test-case test-result defect known-issue"),
+  }),
+  area("rnd", { rnd: ["adr.list"] }),
+  area("organization", { people: ["person.list"] }),
+  area("architecture", {
+    diagrams: listOps("diagram crosscutting-concept"),
+    elements: listOps(
+      "software-system domain bounded-context component service contract api-operation external-system technology",
+    ),
+    behavior: listOps("state-machine state transition state-event runtime-scenario scenario-step"),
+  }),
+  area("code", { structure: listOps("repository module directory file symbol commit") }),
+  area("data", { storage: ["database.list", "table.list"] }),
+  area("infrastructure", {
+    runtime: listOps("environment deployment host"),
+    delivery: listOps("release ci-workflow ci-job"),
+    incidents: ["incident.list"],
+  }),
 ] as const;
