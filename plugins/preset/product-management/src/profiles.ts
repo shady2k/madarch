@@ -3,7 +3,9 @@ function identity<const Key extends string>(...keys: Key[]): Readonly<Record<Key
 }
 
 function operations<const Prefix extends string, const Key extends string>(prefix: Prefix, ...keys: Key[]) {
-  return Object.fromEntries(keys.map((key) => [key, `${prefix}.${key}`])) as Readonly<{ [Name in Key]: `${Prefix}.${Name}` }>;
+  return Object.fromEntries(keys.map((key) => [key, `${prefix}.${key}`])) as Readonly<{
+    [Name in Key]: `${Prefix}.${Name}`;
+  }>;
 }
 
 export const glossary = {
