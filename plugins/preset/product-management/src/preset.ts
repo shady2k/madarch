@@ -1,5 +1,5 @@
 import { views } from "./views.ts";
-import { sectionKeys, t } from "./messages.ts";
+import { sectionKeys, sectionLabel, t } from "./messages.ts";
 import type { OperationProvider } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
 
@@ -10,7 +10,7 @@ export const productManagement: ServiceToken<OperationProvider> = {
 
 type SectionKey = Extract<(typeof sectionKeys)[number], `section-${string}`>;
 type SectionKind = SectionKey extends `section-${infer Kind}` ? Kind : never;
-const ENTITIES = Object.freeze(sectionKeys.map((key) => entityEntry(key.slice(8) as SectionKind, t(key))));
+const ENTITIES = Object.freeze(sectionKeys.map((key) => entityEntry(key.slice(8) as SectionKind, sectionLabel(key))));
 
 function entityEntry(entityType: SectionKind, sectionLabel: string) {
   return Object.freeze({

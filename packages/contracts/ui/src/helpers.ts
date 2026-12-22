@@ -93,4 +93,10 @@ export async function invokeFormWrite(
 }
 
 /** Platform provenance fields, independent of the entity collection carrying them. */
-export const PROVENANCE_FIELDS = ["source", "commit", "verifiedAt", "verified_at", "origin"] as const;
+export const PROVENANCE_FIELDS: readonly [string, string, ...string[]] = [
+  "source",
+  "commit",
+  "verifiedAt",
+  "verified_at",
+  "origin",
+] as const;

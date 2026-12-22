@@ -1,4 +1,4 @@
-import { messages } from "@madarch/contract-i18n";
+import { messages, translateDefault } from "@madarch/contract-i18n";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
 
@@ -16,3 +16,4 @@ export const presentation = {
   locales: { en: withInverse(en, "Incoming: "), ru: withInverse(ru, "Входящая: ") },
 };
 export const t = messages(presentation.namespace, presentation.locales);
+export const sectionLabel = (key: (typeof sectionKeys)[number]) => translateDefault(presentation, key, en[key]);
