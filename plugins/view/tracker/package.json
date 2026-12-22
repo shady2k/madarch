@@ -1,0 +1,19 @@
+{
+  "name": "@madarch/plugin-tracker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-i18n": "workspace:*",
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "view.tracker",
+    "title": "Tracker",
+    "description": "Milestone work progress, tracker overview, stage transitions, and personal task list"
+  }
+}

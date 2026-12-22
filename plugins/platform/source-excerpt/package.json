@@ -1,0 +1,16 @@
+{
+  "name": "@madarch/plugin-source-excerpt",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/contract-source": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "source-excerpt"
+  }
+}

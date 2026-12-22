@@ -1,0 +1,14 @@
+{
+  "name": "@madarch/plugin-telemetry",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "telemetry"
+  }
+}

@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
+import { graph } from "../../packages/contracts/graph/src/index.ts";
+import { operations } from "../../packages/contracts/operations/src/index.ts";
+import { storage } from "../../packages/contracts/storage/src/index.ts";
+import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
+import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
+import { createGraph } from "../../plugins/data/graph/src/index.ts";
+import { createGraphOperations, graphOperations } from "../../plugins/data/graph-operations/src/index.ts";
+import { createOperations } from "../../plugins/platform/operations/src/index.ts";
+import { PG_URL, withStorage } from "./pg-helpers.ts";
+
+const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
+  graphId: ctx.workspaceId,
+  subject: ctx.principal.id,
+  revision: ctx.revision,
+});
+
+function createPgEventsKernel(workspaceId: string) {
+  let ws = workspaceId;
+  const signal = new AbortController().signal;
+  const host = {
+    setWorkspace: (next: string) => void (ws = next),
+    current: () => ({
+      principal: { id: "pg-alice" },
+      workspaceId: ws,
+      revision: "1",
+      permissions: ["graph.read", "graph.apply"],
+      opaque: undefined,
+      signal,
+    }),
+    subscribe: () => () => {},
+  };
+  const kernel = createKernel({
+    plugins: [
+      createPostgres({ connectionString: PG_URL }),
+      createPostgresGraphStorage(),
+      createGraph(),
+      createGraphOperations({ resolveScope, onAccessChange: () => () => {} }),
+      createGraphOperations({ resolveScope, onAccessChange: () => () => {}, mode: "events" }),
+      createOperations({
+        host,
+        providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
+        allowRegistration: true,
+      }),
+    ],
+    grants: {
+      postgres: { read: [], provide: ["storage"] },
+      "graph-storage-postgres": { read: ["storage"], provide: ["graph.storage"] },
+      "system.graph": { read: ["graph.storage"], provide: ["graph"] },
+      "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
+      "events-operations": { read: ["graph", "operations.registry"], provide: [] },
+      operations: { read: [graphOperations.name], provide: ["operations", "operations.registry"] },
+    },
+  });
+  return { kernel, host };
+}
+
+const nodeSupport = (id: string, entityType: string, title: string, version: number, validFrom: string) => ({
+  kind: "support",
+  value: { id: `node:${id}`, fact: { kind: "node", value: { id, entityType, title, version } }, validFrom },
+});
+
+async function expectRollback(k1: ReturnType<typeof createPgEventsKernel>["kernel"], wid: string) {
+  await k1.use(storage, async (svc) => {
+    const res = await svc.transaction(new AbortController().signal, async (tx) => {
+      await svc.eventLog?.append(tx, [
+        {
+          id: "rolled-back-1",
+          workspaceId: wid,
+          topic: "entity.created",
+          summary: "Should not persist",
+          payload: {},
+          occurredAt: "2026-01-01T00:00:02Z",
+        },
+      ]);
+      throw new Error("force rollback");
+    });
+    assert.equal(res.outcome, "rolled_back");
+  });
+}
+
+async function writeAndRollback(wid: string, otherWid: string) {
+  const { kernel: k1, host } = createPgEventsKernel(wid);
+  await k1.start();
+  try {
+    const invoke = (name: string, input: unknown) => k1.use(operations, (ops) => ops.invoke(name, input));
+    const c1 = nodeSupport("pg-t1", "task", "PG Task 1", 2, "2026-01-01T00:00:00Z");
+    const c2 = nodeSupport("pg-a1", "adr", "100% PG_ADR", 1, "2026-01-01T00:00:01Z");
+    await invoke("graph.apply", { requestId: "pg-req-1", changes: [c1] });
+    await invoke("graph.apply", { requestId: "pg-req-1", changes: [c1] });
+    await invoke("graph.apply", { requestId: "pg-req-2", changes: [c2] });
+    await k1.use(graph, (g) =>
+      g.apply(
+        { graphId: wid, subject: "pg-alice", revision: "1" },
+        "pg-req-3",
+        [{ kind: "node", value: { id: "pg-t1", entityType: "task", title: "PG Task 1 Updated" } }],
+        new AbortController().signal,
+      ),
+    );
+    host.setWorkspace(otherWid);
+    await invoke("graph.apply", {
+      requestId: "pg-other-1",
+      changes: [nodeSupport("pg-o1", "task", "Other WS Event", 1, "2026-01-01T00:00:02Z")],
+    });
+    host.setWorkspace(wid);
+    await expectRollback(k1, wid);
+  } finally {
+    await k1.stop();
+  }
+}
+
+type EvPage = { items: Array<{ topic: string; summary: string; actor: string; entityId?: string }>; cursor?: string };
+
+async function assertFiltersAndIsolation(
+  invoke: (name: string, input: unknown) => Promise<unknown>,
+  host: ReturnType<typeof createPgEventsKernel>["host"],
+  otherWid: string,
+) {
+  const byTopic = (await invoke("events.list", { topic: "entity.updated" })) as EvPage;
+  assert.equal(byTopic.items.length, 1);
+  assert.equal(byTopic.items[0]?.summary, "PG Task 1 Updated");
+  const byType = (await invoke("events.list", { entityType: "adr", entityId: "pg-a1" })) as EvPage;
+  assert.equal(byType.items.length, 1);
+  const literalPct = (await invoke("events.list", { search: "100% PG_ADR" })) as EvPage;
+  assert.equal(literalPct.items.length, 1);
+  assert.equal(literalPct.items[0]?.entityId, "pg-a1");
+  const pctOnly = (await invoke("events.list", { search: "%" })) as EvPage;
+  assert.equal(pctOnly.items.length, 1);
+  const rolledBack = (await invoke("events.list", { search: "Should not persist" })) as EvPage;
+  assert.equal(rolledBack.items.length, 0);
+  await assert.rejects(() => invoke("events.list", { cursor: "99999999999999999999999999" }));
+  host.setWorkspace(otherWid);
+  const other = (await invoke("events.list", {})) as EvPage;
+  assert.equal(other.items.length, 1);
+  assert.equal(other.items[0]?.summary, "Other WS Event");
+}
+
+void test("PostgreSQL event log persists, classifies, rolls back, escapes LIKE, filters, paginates, and isolates", async () => {
+  const suffix = `${String(Date.now())}_${Math.random().toString(36).slice(2, 8)}`;
+  const [wid, otherWid] = [`pg_events_${suffix}`, `pg_events_other_${suffix}`];
+  await writeAndRollback(wid, otherWid);
+  const { kernel: k2, host } = createPgEventsKernel(wid);
+  await k2.start();
+  try {
+    const invoke = (name: string, input: unknown) => k2.use(operations, (ops) => ops.invoke(name, input));
+    const page1 = (await invoke("events.list", { limit: 2 })) as EvPage;
+    assert.equal(page1.items.length, 2);
+    const [first, second] = page1.items;
+    assert.ok(first && second);
+    assert.equal(first.topic, "entity.updated");
+    assert.equal(first.actor, "pg-alice");
+    assert.equal(second.summary, "100% PG_ADR");
+    assert.ok(page1.cursor);
+    const page2 = (await invoke("events.list", { limit: 5, cursor: page1.cursor })) as EvPage;
+    assert.equal(page2.items.length, 1);
+    const [oldest] = page2.items;
+    assert.ok(oldest);
+    assert.equal(oldest.topic, "entity.created");
+    assert.equal(oldest.summary, "PG Task 1");
+    assert.equal(page2.cursor, undefined);
+    await assertFiltersAndIsolation(invoke, host, otherWid);
+  } finally {
+    await k2.stop();
+  }
+});
+
+void test("PostgreSQL event pagination keeps the exact bigint cursor above Number.MAX_SAFE_INTEGER", async () => {
+  await withStorage("pg-event-cursor", 1, async (svc) => {
+    const log = svc.eventLog;
+    assert.ok(log);
+    await log.initialize();
+    const workspaceId = `bigint-${crypto.randomUUID()}`;
+    const result = await svc.transaction(new AbortController().signal, (tx) =>
+      tx.query(
+        "INSERT INTO madarch_events(seq, id, workspace_id, topic) OVERRIDING SYSTEM VALUE VALUES (9007199254740993, 'newest', $1, 'event'), (9007199254740992, 'previous', $1, 'event')",
+        [workspaceId],
+      ),
+    );
+    assert.equal(result.outcome, "committed");
+    const first = await log.list({ workspaceId, limit: 1 });
+    assert.equal(first.items[0]?.id, "newest");
+    assert.ok(first.cursor);
+    assert.equal(first.cursor, "9007199254740993");
+    const second = await log.list({ workspaceId, limit: 1, cursor: first.cursor });
+    assert.deepEqual(
+      second.items.map((item) => item.id),
+      ["previous"],
+    );
+  });
+});

@@ -1,0 +1,18 @@
+{
+  "description": "Ordered message sent during a runtime scenario",
+  "field-asynchronous": "Asynchronous",
+  "field-stepMessage": "Message",
+  "field-name": "Name",
+  "field-order": "Order",
+  "menu": "Scenario steps",
+  "rel-hasPart:forward": "Has part",
+  "rel-hasPart:inverse": "Part of",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "rel-scenario-step-scenario:forward": "Runtime scenario",
+  "rel-scenario-step-scenario:inverse": "Has step",
+  "rel-triggers:forward": "Triggers",
+  "rel-triggers:inverse": "Triggered by",
+  "space": "Entities",
+  "title": "Scenario step"
+}

@@ -1,0 +1,36 @@
+import { AiError, aiProvider, type AiProvider } from "@madarch/contract-ai";
+import type { Plugin } from "@madarch/plugin-api";
+import type { AcpProcessSpawner, AcpProfile } from "./process.ts";
+import { createAcpSession } from "./session.ts";
+
+export type { AcpProfile } from "./process.ts";
+export const DEFAULT_ACP_DRIVER_ID = "acp";
+interface AcpOptions {
+  readonly driverId?: string;
+  readonly profiles: readonly AcpProfile[];
+  readonly spawn?: AcpProcessSpawner;
+}
+export function createAcpProvider(options: AcpOptions): Plugin {
+  const driverId = options.driverId ?? DEFAULT_ACP_DRIVER_ID;
+  const profiles = new Map(options.profiles.map((p) => [p.id, Object.freeze({ ...p })]));
+  const usedRuns = new Set<string>();
+  const token = aiProvider(driverId);
+  const provider: AiProvider = Object.freeze<AiProvider>({
+    driverId,
+    open(input, signal) {
+      if (signal.aborted) return Promise.reject(new AiError("cancelled", "ACP open cancelled"));
+      const profile = profiles.get(input.profileId);
+      if (!profile || !profile.command.trim())
+        return Promise.reject(new AiError("provider_unavailable", "ACP profile missing"));
+      if (usedRuns.has(input.runId)) return Promise.reject(new AiError("session_busy", "Run ID already opened"));
+      usedRuns.add(input.runId);
+      return Promise.resolve(createAcpSession(profile, input, options.spawn));
+    },
+  });
+  return {
+    manifest: { id: `ai.${driverId}`, requires: [], provides: [token.name] },
+    setup(ctx) {
+      ctx.provide(token, provider);
+    },
+  };
+}
