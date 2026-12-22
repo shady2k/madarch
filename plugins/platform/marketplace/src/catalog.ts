@@ -60,8 +60,7 @@ export function readBuiltinCatalog(pluginsRoot: string, files: MarketplaceFiles)
   const templates: CatalogItem[] = [];
   const plugins: CatalogItem[] = [];
   for (const { category, dirName, manifest } of files.readPackages(pluginsRoot)) {
-    if (!isRecord(manifest))
-      throw new Error(`Invalid catalog manifest: ${category}/${dirName}/package.json`);
+    if (!isRecord(manifest)) throw new Error(`Invalid catalog manifest: ${category}/${dirName}/package.json`);
     const item = buildBuiltinItem(manifest, category, dirName);
     if (item.kind === "template") templates.push(item);
     else plugins.push(item);

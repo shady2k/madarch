@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
-import { marketplaceFiles, type MarketplaceFiles, type MarketplaceSourceRecord } from "../packages/contracts/marketplace-files/src/index.ts";
+import {
+  marketplaceFiles,
+  type MarketplaceFiles,
+  type MarketplaceSourceRecord,
+} from "../packages/contracts/marketplace-files/src/index.ts";
 import {
   NetworkError,
   network,
@@ -167,7 +171,10 @@ void test("marketplace reads and writes sources through marketplace.files", asyn
     assert.equal(memory.reads(), 1);
     const service = await kernel.use(marketplaceCatalog, (catalog) => catalog);
     const snapshot = await service.catalog(new AbortController().signal);
-    assert.deepEqual(snapshot.plugins.map((item) => item.id), ["provider-plugin"]);
+    assert.deepEqual(
+      snapshot.plugins.map((item) => item.id),
+      ["provider-plugin"],
+    );
     const result = await invokeAddSource(kernel, { id: "added", url: "memory://added.json" });
     assert.equal(memory.writes(), 1);
     assert.deepEqual(result, {

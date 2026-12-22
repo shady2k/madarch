@@ -19,8 +19,8 @@ const DENIED: readonly Denied[] = [
   [BAD, 'export const f = globalThis.Bun.file("x");'],
   [BAD, 'export const f = globalThis["Bun"].file("x");'],
   [BAD, 'export const f = globalThis["Bun"]["write"];'],
-  [BAD, 'const { write } = Bun;\nexport const w = write;'],
-  [BAD, 'export function f({ write } = Bun) { return write; }'],
+  [BAD, "const { write } = Bun;\nexport const w = write;"],
+  [BAD, "export function f({ write } = Bun) { return write; }"],
   [BAD, "let write;\n({ write } = Bun);\nexport { write };", 2],
   [BAD, 'const { write } = globalThis["Bun"];\nexport const w = write;'],
   [BAD, 'import { file, write } from "bun";\nexport const x = [file, write];'],
@@ -33,7 +33,7 @@ const DENIED: readonly Denied[] = [
   ["plugins/storage/workspace/src/bad.ts", 'import fs from "node:fs";\nexport const x = fs;'],
   ["plugins/storage/marketplace/src/bad.ts", 'import fs from "node:fs";\nexport const x = fs;'],
   ["plugins/interface/web/src/bad.ts", 'export const f = Bun.file("a");'],
-  ["plugins/interface/web/src/locale-overlay.ts", 'export const b = Bun.build;'],
+  ["plugins/interface/web/src/locale-overlay.ts", "export const b = Bun.build;"],
   ["plugins/renderer/archify/src/bad.ts", 'import fs from "node:fs";\nexport const x = fs;'],
   ["plugins/source/worktree/src/bad.ts", 'import fs from "node:fs";\nexport const x = fs;'],
   [
@@ -52,7 +52,7 @@ const ALLOWED: readonly Allowed[] = [
     "plugins/interface/web/src/locale-overlay.ts",
     'export const f = Bun.file("a");\nexport const x = Bun.semver.order("1.0.0", "1.0.0");',
   ],
-  ["plugins/interface/web/src/build-prebuilt.ts", 'export const b = Bun.build({});'],
+  ["plugins/interface/web/src/build-prebuilt.ts", "export const b = Bun.build({});"],
   ["plugins/ui/theme-default/src/index.ts", 'export const f = Bun.file("font.woff2");'],
   [
     "apps/madarch/src/cli-profile.ts",

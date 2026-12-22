@@ -22,10 +22,7 @@ function memberName(node: ts.PropertyAccessExpression | ts.ElementAccessExpressi
   return ts.isStringLiteralLike(node.argumentExpression) ? node.argumentExpression.text : undefined;
 }
 
-function accessRef(
-  node: ts.PropertyAccessExpression | ts.ElementAccessExpression,
-  aliases: Aliases,
-): Ref | undefined {
+function accessRef(node: ts.PropertyAccessExpression | ts.ElementAccessExpression, aliases: Aliases): Ref | undefined {
   const member = memberName(node);
   if (member !== "Bun" && member !== "process") return undefined;
   return refOf(node.expression, aliases) === "globalThis" ? member : undefined;
@@ -33,8 +30,7 @@ function accessRef(
 
 export function refOf(expr: ts.Expression, aliases: Aliases): Ref | undefined {
   const node = unwrap(expr);
-  if (ts.isIdentifier(node))
-    return GLOBAL_REFS.has(node.text) ? (node.text as Ref) : aliases.get(node.text);
+  if (ts.isIdentifier(node)) return GLOBAL_REFS.has(node.text) ? (node.text as Ref) : aliases.get(node.text);
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) return accessRef(node, aliases);
   return undefined;
 }

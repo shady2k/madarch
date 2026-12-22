@@ -149,9 +149,16 @@ export function createWorkspaceStore(
 ): WorkspaceStore {
   const storage = () => (typeof source === "function" ? source() : source);
   return {
-    list: () => Object.freeze(storage().read(stateFile).workspaces.map((w) => freezeRecord(w, false))),
+    list: () =>
+      Object.freeze(
+        storage()
+          .read(stateFile)
+          .workspaces.map((w) => freezeRecord(w, false)),
+      ),
     get: (id) => {
-      const found = storage().read(stateFile).workspaces.find((w) => w.id === id);
+      const found = storage()
+        .read(stateFile)
+        .workspaces.find((w) => w.id === id);
       return found ? freezeRecord(found, false) : undefined;
     },
     lastWorkspaceId: () => {

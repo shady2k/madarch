@@ -18,14 +18,21 @@ export function fileStoragePluginSpecs(api: string, co: string) {
       {},
       TO,
     ],
-    [MPC, "@madarch/contract-marketplace-files", "MarketplaceFiles,MarketplacePackage,MarketplaceSourceRecord,marketplaceFiles", api, {}, TO],
+    [
+      MPC,
+      "@madarch/contract-marketplace-files",
+      "MarketplaceFiles,MarketplacePackage,MarketplaceSourceRecord,marketplaceFiles",
+      api,
+      {},
+      TO,
+    ],
     [WSP, "@madarch/plugin-workspace-storage", "createWorkspaceStorage", `${api},${WSC}`],
     [MPS, "@madarch/plugin-marketplace-storage", "createMarketplaceStorage", `${api},${MPC}`],
     [WS, "@madarch/plugin-workspace", "createWorkspace,workspaceOperations", `${api},${co},${MARKET},${WSC}`],
     [
       MP,
       "@madarch/plugin-marketplace",
-      "createMarketplace,marketplaceOperations",
+      "createMarketplace,marketplaceOperations,readBuiltinCatalog",
       `${api},${co},${MARKET},${NET},${MPC}`,
     ],
   ] as const;

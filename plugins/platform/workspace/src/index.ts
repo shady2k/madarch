@@ -38,14 +38,11 @@ function workspacePlugin(
 
 export function createWorkspace(options: Omit<WorkspaceOptions, "store"> & { readonly stateFile: string }) {
   let storage: () => WorkspaceStateStore | undefined = () => undefined;
-  const store = createWorkspaceStore(
-    () => {
-      const resolved = storage();
-      if (!resolved) throw new Error("Workspace state storage unavailable");
-      return resolved;
-    },
-    options.stateFile,
-  );
+  const store = createWorkspaceStore(() => {
+    const resolved = storage();
+    if (!resolved) throw new Error("Workspace state storage unavailable");
+    return resolved;
+  }, options.stateFile);
   let catalog: CatalogLookup | undefined;
   return {
     plugin: workspacePlugin(

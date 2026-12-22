@@ -1,8 +1,4 @@
-import {
-  marketplaceCatalog,
-  type CatalogSnapshot,
-  type MarketplaceCatalog,
-} from "@madarch/contract-marketplace";
+import { marketplaceCatalog, type CatalogSnapshot, type MarketplaceCatalog } from "@madarch/contract-marketplace";
 import {
   marketplaceFiles,
   type MarketplaceFiles,
@@ -57,7 +53,8 @@ export function createMarketplace(options: MarketplaceOptions) {
       };
       const active = files();
       const sources = [...active.readSources(options.sourcesFile)];
-      for (const extra of options.initialSources ?? []) if (!sources.some((item) => item.id === extra.id)) sources.push(extra);
+      for (const extra of options.initialSources ?? [])
+        if (!sources.some((item) => item.id === extra.id)) sources.push(extra);
       let builtin: CatalogSnapshot | undefined;
       const readBuiltin = (service: MarketplaceFiles): CatalogSnapshot =>
         (builtin ??= options.builtin ?? readBuiltinCatalog(options.pluginsRoot, service));

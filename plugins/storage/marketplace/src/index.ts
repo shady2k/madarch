@@ -9,8 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, fallback = ""): string => (typeof v === "string" && v.trim() ? v.trim() : fallback);
 
 function readJson(file: string): unknown {
@@ -42,9 +41,7 @@ function readSources(file: string | undefined): readonly MarketplaceSourceRecord
       .filter(
         (item): item is Record<string, unknown> => isRecord(item) && Boolean(str(item.id)) && Boolean(str(item.url)),
       )
-      .map((item) =>
-        Object.freeze({ id: str(item.id), url: str(item.url), label: str(item.label) || str(item.id) }),
-      ),
+      .map((item) => Object.freeze({ id: str(item.id), url: str(item.url), label: str(item.label) || str(item.id) })),
   );
 }
 

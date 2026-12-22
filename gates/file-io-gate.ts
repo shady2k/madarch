@@ -29,7 +29,11 @@ function patternKeys(pattern: ts.Node): readonly string[] {
 }
 
 function destructurePair(node: ts.Node): readonly [ts.Node, ts.Expression] | undefined {
-  if ((ts.isVariableDeclaration(node) || ts.isParameter(node)) && node.initializer && ts.isObjectBindingPattern(node.name))
+  if (
+    (ts.isVariableDeclaration(node) || ts.isParameter(node)) &&
+    node.initializer &&
+    ts.isObjectBindingPattern(node.name)
+  )
     return [node.name, node.initializer];
   if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
     const left = unwrap(node.left);
@@ -38,7 +42,13 @@ function destructurePair(node: ts.Node): readonly [ts.Node, ts.Expression] | und
   return undefined;
 }
 
-function checkDestructure(node: ts.Node, file: string, source: ts.SourceFile, aliases: Aliases, out: S.Violation[]): void {
+function checkDestructure(
+  node: ts.Node,
+  file: string,
+  source: ts.SourceFile,
+  aliases: Aliases,
+  out: S.Violation[],
+): void {
   const pair = destructurePair(node);
   if (!pair || refOf(pair[1], aliases) !== "Bun") return;
   for (const method of patternKeys(pair[0])) {

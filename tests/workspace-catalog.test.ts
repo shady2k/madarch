@@ -9,7 +9,11 @@ import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
-import { workspaceState, type WorkspaceDiskState, type WorkspaceStateStore } from "../packages/contracts/workspace-state/src/index.ts";
+import {
+  workspaceState,
+  type WorkspaceDiskState,
+  type WorkspaceStateStore,
+} from "../packages/contracts/workspace-state/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { storageFixture } from "../test-support/storage-fixture.ts";
 
