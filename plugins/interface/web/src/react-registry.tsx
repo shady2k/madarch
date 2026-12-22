@@ -23,7 +23,7 @@ type ReactRenderFn = (a: UiReactComponentProps) => ReactNode;
 export type ComponentEntry = { readonly render: UiComponentRender | UiReactComponent; readonly framework: UiFramework };
 export interface ComponentRegistry {
   readonly get: (componentId: string) => ComponentEntry | undefined;
-  readonly set: (componentId: string, entry: ComponentEntry) => void;
+  readonly set: (componentId: string, entry?: ComponentEntry) => void;
   readonly subscribe: (componentId: string, listener: () => void) => () => void;
   readonly version: (componentId: string) => number;
 }
@@ -34,12 +34,16 @@ const noopSubscribe = () => () => {};
 export function createComponentRegistry(components: Map<string, ComponentEntry>): ComponentRegistry {
   const listeners = new Map<string, Set<() => void>>();
   const versions = new Map<string, number>();
+  const notify = (id: string) => {
+    versions.set(id, (versions.get(id) ?? 0) + 1);
+    for (const listener of listeners.get(id) ?? []) listener();
+  };
   return {
     get: (id) => components.get(id),
     set: (id, entry) => {
-      components.set(id, entry);
-      versions.set(id, (versions.get(id) ?? 0) + 1);
-      for (const listener of listeners.get(id) ?? []) listener();
+      if (entry) components.set(id, entry);
+      else components.delete(id);
+      notify(id);
     },
     subscribe: (id, listener) => {
       const set = listeners.get(id) ?? new Set();
@@ -65,23 +69,18 @@ const stripFallback = (raw: Record<string, unknown>): Record<string, unknown> =>
   "fallback" in raw ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== "fallback")) : raw;
 const renderFallback = (id: string, fallback: unknown): ReactElement =>
   typeof fallback === "function" ? (fallback as () => ReactElement)() : <UnavailableComponent componentId={id} />;
-type BProps = { readonly version: number; readonly id: string; readonly inner: (key: number) => ReactNode };
-type BState = { readonly key: number; readonly retried: number; readonly failed: number };
+type BProps = { readonly version: number; readonly id: string; readonly inner: () => ReactNode };
+type BState = { readonly version: number; readonly failed: boolean };
 class HotReloadBoundary extends Component<BProps, BState> {
-  override state: BState = { key: 0, retried: -1, failed: -1 };
-  static getDerivedStateFromError(): null {
-    return null;
+  override state: BState = { version: this.props.version, failed: false };
+  static getDerivedStateFromError(): Pick<BState, "failed"> {
+    return { failed: true };
   }
-  override componentDidCatch(): void {
-    const v = this.props.version;
-    this.setState((p) => (p.retried !== v ? { key: p.key + 1, retried: v, failed: -1 } : { ...p, failed: v }));
+  static getDerivedStateFromProps(props: BProps, state: BState): BState | null {
+    return props.version === state.version ? null : { version: props.version, failed: false };
   }
   override render(): ReactNode {
-    return this.state.failed === this.props.version ? (
-      <UnavailableComponent componentId={this.props.id} />
-    ) : (
-      this.props.inner(this.state.key)
-    );
+    return this.state.failed ? <UnavailableComponent componentId={this.props.id} /> : this.props.inner();
   }
 }
 
@@ -110,13 +109,14 @@ function makeAdapter(
       props,
     };
     const fn = entry.render as ReactRenderFn;
+    const inner = () => createElement(Inner, { fn, args: { context, props } });
     return (
       <UiRuntimeContext.Provider value={context}>
-        <HotReloadBoundary
-          version={registry ? registry.version(componentId) : 0}
-          id={componentId}
-          inner={(key) => createElement(Inner, { key, fn, args: { context, props } })}
-        />
+        {parent.instanceId === "root" && parent.componentId === componentId ? (
+          inner()
+        ) : (
+          <HotReloadBoundary version={registry?.version(componentId) ?? 0} id={componentId} inner={inner} />
+        )}
       </UiRuntimeContext.Provider>
     );
   };

@@ -26,7 +26,7 @@ const cases = [
 ] as const;
 
 const columns: Readonly<Record<string, Record<string, readonly [string, string]>>> = {
-  component: { componentKind: ["Component kind", "Вид компонента"] },
+  component: { componentKind: ["Component kind", "Вид компонента"], name: ["Name", "Имя"] },
   deployment: { releaseVersion: ["Release version", "Версия релиза"] },
   diagram: { format: ["Format", "Формат"] },
 };

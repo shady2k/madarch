@@ -4,6 +4,7 @@
   "field-componentKind": "Component kind",
   "field-contracts": "Contracts",
   "field-description": "Description",
+  "field-name": "Name",
   "field-status": "Status",
   "field-summary": "Summary",
   "field-tags": "Tags",

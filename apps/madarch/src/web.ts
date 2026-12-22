@@ -12,7 +12,7 @@ type PrebuiltUiAssets = NonNullable<Host["prebuilt"]>;
 
 const COMPILED_BUILD_SHA = buildShaOption();
 
-export function workspaceWeb(host: Pick<Host, "health" | "plugins" | "prebuilt" | "buildSha">) {
+function workspaceWeb(host: Pick<Host, "health" | "plugins" | "prebuilt" | "buildSha" | "subscribeAccess">) {
   const { plugins, slots, grants } = workspaceUiPlugins();
   const webPlugin = createWeb(
     {
@@ -56,3 +56,20 @@ export async function collectPrebuiltUi(): Promise<void> {
   if (!collected) throw new Error("Web asset collector produced no output");
   process.stdout.write(JSON.stringify(collected));
 }
+
+export const webForServe = (
+  serve: boolean,
+  prebuilt: Pick<Host, "prebuilt">,
+  getKernel: () => Pick<ReturnType<typeof createKernel>, "health">,
+  subscribeAccess: NonNullable<Host["subscribeAccess"]>,
+  plugins: readonly { manifest: ReturnType<Parameters<typeof workspaceWeb>[0]["plugins"]>[number] }[],
+) => {
+  if (!serve) return undefined;
+  const host = {
+    subscribeAccess,
+    health: () => getKernel().health(),
+    plugins: () => plugins.map((p) => p.manifest),
+    ...prebuilt,
+  };
+  return workspaceWeb(host);
+};

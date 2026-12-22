@@ -26,6 +26,7 @@ function named(
 }
 
 function toContribution(mod: UiModule, url: string, cssFp: string, seen: Set<string>): UiContribution[] {
+  if (mod.slot === "object-extension") return [mod];
   if (mod.slot === "theme") {
     return addOnce(seen, "theme")
       ? [{ slot: "theme", version: mod.version, url: `/web.css?v=${cssFp}`, themeId: mod.themeId }]
@@ -44,7 +45,10 @@ function createLookup(
 ) {
   const prebuiltBlob = pre.createPrebuiltBlobCache(prebuilt);
   const emptyPageBlob = pre.jsBlob("export default undefined;\n");
-  const find = (p: string) => entries().find((e) => e.module.slot !== "theme" && p.split("?")[0] === e.basePath);
+  const find = (p: string) =>
+    entries().find(
+      (e) => e.module.slot !== "theme" && e.module.slot !== "object-extension" && p.split("?")[0] === e.basePath,
+    );
   const font = (p: string) =>
     readThemeAsset(
       entries().map((i) => i.module),
@@ -87,6 +91,7 @@ async function resolveWorkspaceItems(
     all
       .filter((i) => i.slot !== "theme")
       .map(async (i) => {
+        if (i.slot === "object-extension") return i;
         const entry = byUrl.get(i.url);
         return i.slot === "renderer" || (entry && (await isAvailable(entry).catch(() => false))) ? i : undefined;
       }),
@@ -100,22 +105,20 @@ export function uiAssets(
   prebuilt?: PrebuiltUiAssets,
   watchMs = 250,
   inputStamp?: InputStamp,
+  subscribeAccess?: (listener: () => void) => () => void,
 ) {
   const store = createBundleStore(inputStamp);
   const { entries, prepare, refresh, checkFor } = createTracker(read, store, prebuilt);
   const { hasAsset, asset, isAvailable } = createLookup(entries, checkFor, store, prebuilt);
   const prepareList = () => prepare().then(toList);
-  const { sync, ...pubEvents } = createUiEventHub(() => toList(entries()), watchMs, refresh, prepareList);
-  let last: EntryItem[] = [];
-  const css = createThemeCssProvider(
-    () => (last = entries()).map((item) => item.css),
-    async (mods) => [
-      ...platformStyles,
-      ...(await Promise.all(
-        last.filter((e) => mods.includes(e.css)).flatMap((i) => styleSources(i, store, prebuilt, checkFor(i))),
-      )),
-    ],
+  const { sync, ...pubEvents } = createUiEventHub(
+    () => toList(entries()),
+    watchMs,
+    refresh,
+    prepareList,
+    subscribeAccess,
   );
+  const css = cssProvider(entries, platformStyles, store, prebuilt, checkFor);
   return {
     list: () => {
       const items = toList(entries());
@@ -131,4 +134,23 @@ export function uiAssets(
     asset,
     ...pubEvents,
   };
+}
+
+function cssProvider(
+  entries: () => EntryItem[],
+  platformStyles: readonly string[],
+  store: BundleStore,
+  prebuilt: PrebuiltUiAssets | undefined,
+  checkFor: (i: EntryItem) => pre.PrebuiltCheck,
+) {
+  let last: EntryItem[] = [];
+  return createThemeCssProvider(
+    () => (last = entries()).map((item) => item.css),
+    async (mods) => [
+      ...platformStyles,
+      ...(await Promise.all(
+        last.filter((e) => mods.includes(e.css)).flatMap((i) => styleSources(i, store, prebuilt, checkFor(i))),
+      )),
+    ],
+  );
 }

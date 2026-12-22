@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
-import { collectPrebuiltUi, workspaceWeb } from "./web.ts";
+import { collectPrebuiltUi, webForServe } from "./web.ts";
 import { builtinCatalogOption } from "./catalog-macro.ts" with { type: "macro" };
 import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 import { createKernel } from "@madarch/kernel";
@@ -24,15 +24,6 @@ const COMPILED_CATALOG = builtinCatalogOption().builtin;
 const BUILTIN_CATALOG_OPT = COMPILED_CATALOG ? { builtinCatalog: COMPILED_CATALOG } : undefined;
 const isCollectUi = (args: readonly string[]): boolean =>
   !COMPILED_WEB.prebuilt && args.length === 1 && args[0] === "--collect-prebuilt-ui";
-const webForServe = (
-  serve: boolean,
-  getKernel: () => AppKernel,
-  plugins: readonly { manifest: ReturnType<Parameters<typeof workspaceWeb>[0]["plugins"]>[number] }[],
-) => {
-  if (!serve) return undefined;
-  const host = { health: () => getKernel().health(), plugins: () => plugins.map((p) => p.manifest), ...COMPILED_WEB };
-  return workspaceWeb(host);
-};
 function resolveGraphMode(pgUrl: string | undefined, graphEnv: string | undefined): GraphMode {
   const wantMemory = graphEnv === "memory";
   if (pgUrl && wantMemory) throw new Error("Cannot combine MADARCH_PG_URL with MADARCH_GRAPH=memory");
@@ -92,7 +83,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ...rendererPlugins(),
     ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
   ];
-  const web = webForServe(serve, getKernel, plugins);
+  const web = webForServe(serve, COMPILED_WEB, getKernel, (listener) => host.subscribe(listener), plugins);
   plugins.push(...(web?.plugins ?? []));
   const kernel = createKernel({
     plugins,
@@ -175,6 +166,5 @@ async function runApp(args: readonly string[]): Promise<void> {
   if (args[0] === "mcp") return runMcpApp(args, compose(readHost(process.env), pgUrl, false, graphMode).kernel);
   return runCliApp(args, pgUrl, graphMode);
 }
-
 const cliArgs = process.argv.slice(2);
 await (isCollectUi(cliArgs) ? collectPrebuiltUi() : runApp(cliArgs));

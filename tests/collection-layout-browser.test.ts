@@ -6,7 +6,9 @@ async function click(page: CdpPage, selector: string): Promise<void> {
   const point = await page.evalJs<{ x: number; y: number }>(`(async () => {
     const el = document.querySelector(${JSON.stringify(selector)});
     if (!el) throw new Error("clickable element not found: " + ${JSON.stringify(selector)});
-    const anims = [...el.getAnimations(), ...(el.closest("[role='dialog']")?.getAnimations() ?? [])];
+    const dialog = el.closest("[role='dialog']");
+    if (dialog) void getComputedStyle(dialog).transform;
+    const anims = [...el.getAnimations(), ...(dialog?.getAnimations() ?? [])];
     await Promise.all(anims.map((a) => a.finished.catch(() => {})));
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const rect = el.getBoundingClientRect();

@@ -38,9 +38,9 @@ function writeModuleFiles(dir: string) {
   return files;
 }
 
-function findComp(list: readonly UiContribution[], id: string): UiContribution {
-  const found = list.find((item) => item.componentId === id);
-  assert.ok(found, `missing component ${id}`);
+function findComp(list: readonly UiContribution[], id: string) {
+  const found = list.find((item) => item.slot === "component" && item.componentId === id);
+  assert.ok(found?.slot === "component", `missing component ${id}`);
   return found;
 }
 

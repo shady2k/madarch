@@ -1,18 +1,17 @@
+import { useWorkspaceOperations } from "./workspace-operations.ts";
 import { translateNavPages, translateOperations, translatePage } from "./translate-operations.ts";
 import { t } from "./messages.ts";
 import { localization } from "@madarch/contract-i18n";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
-import type { OperationDescriptor } from "@madarch/contract-operations";
 import { route, type UiComponentContext, type UiShellProps } from "@madarch/contract-ui";
 import type { ComposeEnv, PageEntry } from "./compose.ts";
-import { createDescriptorsLoader, invoke } from "./operations-client.ts";
-import { UiRuntimeContext } from "./react-registry.tsx";
+import { invoke } from "./operations-client.ts";
+import { UiRuntimeContext, type createVersionBus } from "./react-registry.tsx";
 import type { loadSlots } from "./slots.ts";
+import { pageAllowed } from "./slot-routes.ts";
 import { ActivePageView } from "./workspace-page.tsx";
 import { buildRootContext } from "./workspace-node-hooks.ts";
-
 type Slots = ReturnType<typeof loadSlots>;
-
 interface RouteState {
   readonly loading: boolean;
   readonly route: readonly string[];
@@ -20,43 +19,10 @@ interface RouteState {
   readonly error?: string;
   readonly env?: ComposeEnv;
 }
-
-function useWorkspaceOperations(reloadTick: number) {
-  const [loadDescriptors] = useState(createDescriptorsLoader);
-  const [state, setState] = useState<{
-    readonly operations: readonly OperationDescriptor[];
-    readonly loaded: boolean;
-    readonly signal: AbortSignal;
-    readonly error?: string;
-  }>(() => ({ operations: [], loaded: false, signal: new AbortController().signal }));
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadDescriptors({ force: reloadTick > 0 })
-      .then((operations) => {
-        if (!controller.signal.aborted) setState({ operations, loaded: true, signal: controller.signal });
-      })
-      .catch((err: unknown) => {
-        if (!controller.signal.aborted) {
-          setState({
-            operations: [],
-            loaded: false,
-            signal: controller.signal,
-            error: err instanceof Error ? err.message : t("failed"),
-          });
-        }
-      });
-    return () => {
-      controller.abort();
-    };
-  }, [loadDescriptors, reloadTick]);
-  return state;
-}
-
 const nextRouteState = (prev: RouteState, route: readonly string[], env: ComposeEnv, entry?: PageEntry): RouteState =>
   prev.route.join("/") === route.join("/") && prev.entry === entry && entry !== undefined
     ? { loading: false, route: prev.route, entry, env }
     : { loading: false, route, ...(entry ? { entry } : {}), env };
-
 function useActiveRoute(
   slots: Slots,
   ops: ReturnType<typeof useWorkspaceOperations>,
@@ -73,7 +39,7 @@ function useActiveRoute(
     }
     if (!ops.loaded) return;
     const ctrl = new AbortController();
-    const extra = { route: currentRoute, pages, reload };
+    const extra = { route: currentRoute, pages, reload, discoveryCurrent: ops.current, invalidateDiscovery: reload };
     const env = slots.envFor(ops.operations, invoke, ctrl.signal, extra);
     setPageState((p) => (p.route.join("/") === routeKey && p.entry ? p : { loading: true, route: currentRoute, env }));
     void slots.resolveRouteEntry(currentRoute, ops.operations, invoke, ctrl.signal, extra).then(
@@ -94,9 +60,27 @@ function useActiveRoute(
     return () => {
       ctrl.abort();
     };
-  }, [currentRoute, ops.error, ops.loaded, ops.operations, pages, reload, routeKey, slots]);
+  }, [currentRoute, ops.current, ops.error, ops.loaded, ops.operations, pages, reload, routeKey, slots]);
+  return visibleRoute(pageState, slots, ops, currentRoute);
+}
+function visibleRoute(
+  pageState: RouteState,
+  slots: Slots,
+  ops: ReturnType<typeof useWorkspaceOperations>,
+  currentRoute: readonly string[],
+): RouteState {
+  const entry = pageState.entry;
+  if (entry && !slots.pages.has(entry.pageId)) return { loading: false, route: currentRoute };
+  if (entry && blockedPage(entry, ops)) return { loading: refreshingAccess(ops), route: currentRoute };
+  if (entry && pageState.env && !ops.current) {
+    return { ...pageState, env: { ...pageState.env, discoveryCurrent: false } };
+  }
   return pageState;
 }
+
+const refreshingAccess = (ops: ReturnType<typeof useWorkspaceOperations>) => !ops.current && !ops.error;
+const blockedPage = (entry: PageEntry, ops: ReturnType<typeof useWorkspaceOperations>) =>
+  Boolean(entry.page.requiresAll?.length) && (!ops.current || !pageAllowed(entry, ops.operations));
 
 function renderPageContent(pageState: RouteState, currentRoute: readonly string[]): ReactElement {
   if (pageState.error) return <p role="alert">{pageState.error}</p>;
@@ -141,10 +125,12 @@ function useLocalizedOperations(reloadTick: number, language: string) {
 
 export function WorkspaceApp({
   slots,
+  access,
   rootComponentId,
   buildSha,
 }: {
   readonly slots: Slots;
+  readonly access?: ReturnType<typeof createVersionBus>;
   readonly rootComponentId: string;
   readonly buildSha?: string;
 }): ReactElement {
@@ -154,15 +140,18 @@ export function WorkspaceApp({
   const reload = useCallback(() => {
     setReloadTick((n) => n + 1);
   }, []);
-  const opsState = useLocalizedOperations(reloadTick, language);
+  const accessVersion = useSyncExternalStore(access?.subscribe ?? emptySubscribe, access?.version ?? zero, zero);
+  const opsState = useLocalizedOperations(reloadTick + accessVersion, language);
   const pagesVersion = useSyncExternalStore(slots.subscribePages, slots.pagesVersion, slots.pagesVersion);
-  const pages = useMemo(() => translateNavPages(slots.navPages), [slots, pagesVersion, language]);
+  const { current, operations } = opsState;
+  const pages = useMemo(() => {
+    const allowed = slots.navPages.filter(
+      (p) => !p.page.requiresAll?.length || (current && pageAllowed(p, operations)),
+    );
+    return translateNavPages(allowed);
+  }, [slots, pagesVersion, language, operations, current]);
   const pageState = useActiveRoute(slots, opsState, currentRoute, pages, reload);
-  const activePage: UiShellProps["activePage"] = useMemo(() => {
-    if (pageState.loading || !pageState.entry) return undefined;
-    const { pageId, page } = pageState.entry;
-    return { pageId, route: pageState.route, page: translatePage(pageId, page) };
-  }, [pageState.entry, pageState.loading, pageState.route, language]);
+  const activePage = useActivePage(pageState, language);
   const rootCtx = buildRootContext(slots, rootComponentId, opsState, invoke, { route: currentRoute, pages, reload });
   const Root = slots.component<UiShellProps>(rootComponentId);
   return (
@@ -175,4 +164,14 @@ export function WorkspaceApp({
 }
 
 const emptySubscribe = () => () => {};
+const zero = () => 0;
 const defaultLanguage = () => "en";
+
+function useActivePage(pageState: RouteState, language: string) {
+  const activePage: UiShellProps["activePage"] = useMemo(() => {
+    if (pageState.loading || !pageState.entry) return undefined;
+    const { pageId, page } = pageState.entry;
+    return { pageId, route: pageState.route, page: translatePage(pageId, page) };
+  }, [pageState.entry, pageState.loading, pageState.route, language]);
+  return activePage;
+}

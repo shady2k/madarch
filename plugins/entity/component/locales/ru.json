@@ -4,6 +4,7 @@
   "field-componentKind": "Вид компонента",
   "field-contracts": "Контракты",
   "field-description": "Описание",
+  "field-name": "Имя",
   "field-status": "Статус",
   "field-summary": "Сводка",
   "field-tags": "Теги",
