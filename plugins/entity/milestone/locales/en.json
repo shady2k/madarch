@@ -2,5 +2,10 @@
   "menu": "Milestones",
   "space": "Entities",
   "title": "Milestone",
-  "value-active": "Active"
+  "field-criterion": "Completion criteria",
+  "field-criteria": "Completion criteria",
+  "value-active": "Active",
+  "value-completed": "Completed",
+  "value-planned": "Planned",
+  "value-cancelled": "Cancelled"
 }

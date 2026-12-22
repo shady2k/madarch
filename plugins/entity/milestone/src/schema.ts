@@ -26,6 +26,10 @@ export const schema = {
       type: "text",
       nullable: true,
     },
+    criteria: {
+      type: "text-list",
+      nullable: true,
+    },
   },
   key: ["identifier"],
   legacyKey: ["name"],
