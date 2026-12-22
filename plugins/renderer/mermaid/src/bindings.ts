@@ -11,20 +11,15 @@ function bind(element: Element, binding: Pick<GraphNodeData, "id" | "href" | "ti
   if (binding.title !== undefined) element.setAttribute("data-diagram-title", binding.title);
 }
 
+const hasBindings = ({ sequence, nodes, edges }: RenderInput) =>
+  Boolean(sequence || (nodes && edges?.some(flowEdgeId)));
 export function bindDiagram(svg: string, input: RenderInput): string {
-  if (typeof input.source === "string" || input.erd) return svg;
-  const { sequence } = input;
-  const edges = boundEdges(input);
-  if (!sequence && !edges) return svg;
+  if (typeof input.source === "string" || input.erd || !hasBindings(input)) return svg;
   const root = new DOMParser().parseFromString(svg, "image/svg+xml").querySelector("svg");
   if (!root) throw new Error("Mermaid produced an invalid SVG");
-  if (sequence) bindSequence(root, sequence);
-  else if (edges) bindFlowchart(root, edges);
+  if (input.sequence) bindSequence(root, input.sequence);
+  else bindFlowchart(root, input.edges ?? []);
   return new XMLSerializer().serializeToString(root);
-}
-
-function boundEdges({ nodes, edges }: RenderInput) {
-  return nodes && edges?.some(flowEdgeId) ? edges : undefined;
 }
 
 function bindSequence(root: Element, sequence: NonNullable<RenderInput["sequence"]>): void {

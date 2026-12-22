@@ -1,4 +1,4 @@
-import type { UiCollectionBinding, UiPageDefinition } from "./page.ts";
+import type { UiRenderOptions } from "./runtime.ts";
 
 export type UiRef<T> = ((instance: T | null) => void) | { current: T | null } | null;
 
@@ -30,11 +30,10 @@ export interface UiHtmlProps {
 export type UiButtonVariant = "default" | "outline" | "ghost" | "link" | "nav";
 export type UiButtonSize = "default" | "sm" | "content" | "icon" | "icon-sm";
 
-export interface UiButtonProps extends UiHtmlProps {
+interface UiButtonCommonProps extends UiHtmlProps {
   readonly variant?: UiButtonVariant;
   readonly size?: UiButtonSize;
   readonly type?: "button" | "submit" | "reset";
-  readonly href?: string;
   readonly target?: string;
   readonly rel?: string;
   readonly disabled?: boolean;
@@ -48,7 +47,33 @@ export interface UiButtonProps extends UiHtmlProps {
   readonly onFocus?: (event: unknown) => void;
   readonly onBlur?: (event: unknown) => void;
   readonly onKeyDown?: (event: { readonly key: string }) => void;
-  readonly ref?: UiRef<HTMLButtonElement>;
+}
+export type UiButtonProps = UiButtonCommonProps &
+  (
+    | { readonly href: string; readonly ref?: UiRef<HTMLAnchorElement> }
+    | { readonly href?: undefined; readonly ref?: UiRef<HTMLButtonElement> }
+  );
+
+export interface UiSkeletonProps {
+  readonly label: string;
+}
+export interface UiEventsProps {
+  readonly embedded?: boolean;
+  readonly limit?: number;
+  readonly operation?: string;
+}
+export interface UiReadingContentProps {
+  readonly format?: string;
+  readonly source?: string;
+  readonly compact?: boolean;
+  readonly toc?: readonly { readonly id: string; readonly label: string }[];
+  readonly onActivate?: UiRenderOptions["onActivate"];
+}
+export interface UiDiagramFrameProps {
+  readonly title: string;
+  readonly format: string;
+  readonly source: string;
+  readonly onActivate?: UiRenderOptions["onActivate"];
 }
 
 export type UiBadgeVariant = "outline" | "solid" | "neutral" | "arch" | "code" | "proc" | "key" | "attention";
@@ -110,61 +135,6 @@ export interface UiSheetProps {
   readonly onCloseAutoFocus?: (event: Event) => void;
   readonly className?: string;
   readonly children?: unknown;
-}
-
-export interface UiShellLabels {
-  readonly openNavigation?: string;
-  readonly showSidebar?: string;
-  readonly hideSidebar?: string;
-  readonly documentNavigation?: string;
-  readonly pages?: string;
-  readonly navigation?: string;
-  readonly mobileNavigation?: string;
-  readonly closeNavigation?: string;
-  readonly space?: string;
-  readonly allSpaces?: string;
-  readonly refresh?: string;
-  readonly switchTheme?: string;
-  readonly search?: string;
-  readonly searchPlaceholder?: string;
-}
-
-export interface UiShellProps {
-  readonly children?: unknown;
-  readonly route?: readonly string[];
-  readonly activePage?: { readonly pageId: string; readonly route: readonly string[]; readonly page: UiPageDefinition };
-  readonly pageTitles?: Readonly<Record<string, string>>;
-  readonly title?: string;
-  readonly locale?: string;
-  readonly buildSha?: string;
-  readonly labels?: UiShellLabels;
-}
-
-export interface UiSearchProps {
-  readonly query?: string;
-  readonly placeholder?: string;
-  readonly label?: string;
-  readonly limit?: number;
-  readonly collections?: Readonly<Record<string, UiCollectionBinding>>;
-  readonly glossaryOperation?: string;
-  readonly shellSearch?: boolean;
-  readonly onNavigate?: () => void;
-}
-
-export interface UiSpaceSwitcherProps {
-  readonly spaces?: readonly string[];
-  readonly value?: string;
-  readonly selected?: string;
-  readonly onChange?: (space: string) => void;
-  readonly label?: string;
-  readonly allLabel?: string;
-}
-
-export interface UiSidebarProps {
-  readonly selectedSpace?: string;
-  readonly route?: readonly string[];
-  readonly activePage?: UiShellProps["activePage"];
-  readonly onNavigate?: () => void;
 }
 
 export interface UiPageHeaderProps extends UiHtmlProps {

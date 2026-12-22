@@ -42,10 +42,9 @@ function ReactNodeView({
   });
   const ctx: typeof base = {
     ...base,
-    renderObjectExtension: (child, card, id) =>
-      (<ObjectExtensionNode key={id} node={child} context={base} card={card} id={id} />) as unknown as ReturnType<
-        NonNullable<typeof base.renderObjectExtension>
-      >,
+    renderObjectExtension: (child, card, id) => (
+      <ObjectExtensionNode key={id} node={child} context={base} card={card} id={id} />
+    ),
   };
   return (
     <div data-component-id={node.componentId} data-instance-id={node.instanceId}>

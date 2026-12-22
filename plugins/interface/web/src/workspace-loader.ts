@@ -1,4 +1,4 @@
-import { HOT_RELOAD_LINES } from "./live-reload-script.ts";
+import { HOT_RELOAD_LINES, UI_HOST_PROTOCOL } from "./live-reload-script.ts";
 import type { UiContribution } from "@madarch/contract-ui";
 import { diffSnapshot, type UiUpdateEvent } from "./build-prebuilt.ts";
 import { contributionKey } from "./prebuilt-assets.ts";
@@ -113,7 +113,9 @@ export function createUiEventsResponse(
 ): Response {
   // Keep the HTTP idle timeout for everything except this event stream.
   server?.timeout(request, 0);
-  return createSseResponse(request, ui, baseHeaders);
+  const protocol = new URL(request.url).searchParams.get("host");
+  const legacy = request.headers.get("accept") === "text/event-stream" && protocol !== UI_HOST_PROTOCOL;
+  return createSseResponse(request, ui, baseHeaders, legacy);
 }
 
 function bootBuildShaArg(raw: string | undefined): string {
@@ -142,13 +144,13 @@ export function workspaceLoaderScript(
     `const loadItem = async (item) => {
       try {
         if (item.slot === "object-extension") return { ok: true, source: item, item };
-        if (item.slot === "renderer") return { ok: true, source: item, item: { ...item, load: lazyLoader(item.url) } };
+        if (item.slot === "renderer") return { ok: true, source: item, item: { slot: "renderer", declaration: item, handler: { load: lazyLoader(item.url) } } };
         const mod = await import(item.url);
         if (badExport(item, mod)) throw new Error("Invalid UI module export");
         return { ok: true, source: item, item: { ...item, render: mod.default } };
       } catch (err) { return { ok: false, source: item, item, err }; }
     };`,
     ...HOT_RELOAD_LINES,
-    `Promise.all(items.map(loadItem)).then((res) => { const rootFail = res.find((r) => !r.ok && rootId && r.item.slot === "component" && r.item.componentId === rootId); if (rootFail) { const msg = rootFail.err instanceof Error ? rootFail.err.message : "Root UI module failed to load"; boot([], rootId, msg); return; } const loaded = res.filter((r) => r.ok).map((r) => r.item); attachLiveReload(boot(loaded, rootId${bootExtra}), loaded); }, (err) => { boot([], rootId, err instanceof Error ? err.message : "Workspace load failed"); });`,
+    `Promise.all(items.map(loadItem)).then((res) => { const rootFail = res.find((r) => !r.ok && rootId && r.item.slot === "component" && r.item.componentId === rootId); if (rootFail) { const msg = rootFail.err instanceof Error ? rootFail.err.message : "Root UI module failed to load"; boot([], rootId, msg); return; } const loaded = res.filter((r) => r.ok); attachLiveReload(boot(loaded.map((r) => r.item), rootId${bootExtra}), loaded.map((r) => r.source)); }, (err) => { boot([], rootId, err instanceof Error ? err.message : "Workspace load failed"); });`,
   ].join("\n");
 }

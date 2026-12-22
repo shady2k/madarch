@@ -1,7 +1,7 @@
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { UiComponentContext, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
+import type { UiComponentContext, UiDiagramFrameProps, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
 import { DomElementBridge, mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import { sanitizeDiagram } from "../plugins/renderer/mermaid/src/browser.ts";
@@ -48,14 +48,19 @@ void test("sanitized sequence controls retain button roles and activate by type 
 });
 
 function fixtureContext(): UiComponentContext {
-  const rendered = document.createElement("div");
-  rendered.append(
-    sanitizeDiagram(`<svg xmlns="http://www.w3.org/2000/svg">
+  const Frame: UiReactComponent<UiDiagramFrameProps> = ({ props }) => {
+    const rendered = document.createElement("div");
+    rendered.append(
+      sanitizeDiagram(
+        `<svg xmlns="http://www.w3.org/2000/svg">
     <g data-et="participant" data-diagram-id="shared" tabindex="0"><text>Caller</text></g>
     <text data-et="message" data-diagram-id="shared" tabindex="0">Request</text>
-  </svg>`),
-  );
-  const Frame: UiReactComponent = () => SharedReact.createElement(DomElementBridge, { element: rendered });
+  </svg>`,
+        { onActivate: props?.onActivate },
+      ),
+    );
+    return SharedReact.createElement(DomElementBridge, { element: rendered });
+  };
   return {
     componentId: "ui.sequence-view",
     instanceId: "sequence-test",

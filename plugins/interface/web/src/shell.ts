@@ -1,3 +1,4 @@
+import { UI_HOST_RELOAD_MODULE } from "./live-reload-script.ts";
 import type { UiContribution } from "@madarch/contract-ui";
 import { workspaceLoaderScript } from "./workspace-loader.ts";
 import { localizationAssetPath } from "@madarch/contract-localization";
@@ -32,7 +33,11 @@ export async function workspaceModule(
   host: { readonly rootComponentId?: string; readonly buildSha?: string },
   hasLocalization: () => boolean,
   headers: Readonly<Record<string, string>>,
+  search = "",
 ): Promise<Response> {
+  const js = { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } };
+  if (`/workspace.js${search}` === UI_HOST_RELOAD_MODULE)
+    return new Response("location.reload(); export default () => null;", js);
   let source: string;
   try {
     source = workspaceLoaderScript(await load(), host.rootComponentId, hasLocalization(), host.buildSha);
@@ -40,5 +45,5 @@ export async function workspaceModule(
     const diagnostic = err instanceof Error ? err.message : "UI registry error";
     source = `import { boot } from "/web.js";\nboot([], null, ${JSON.stringify(diagnostic)});\n`;
   }
-  return new Response(source, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
+  return new Response(source, js);
 }

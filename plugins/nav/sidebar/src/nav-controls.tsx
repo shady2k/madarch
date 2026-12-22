@@ -95,7 +95,7 @@ function PageCountBadge({ context, total }: { readonly context: UiComponentConte
   if (total === undefined) return null;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   return (
-    <Badge variant="outline" className="nav-count" data-facet="key">
+    <Badge variant="key" className="nav-count">
       {String(total)}
     </Badge>
   );

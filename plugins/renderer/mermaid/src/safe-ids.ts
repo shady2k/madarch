@@ -1,13 +1,9 @@
 export function uniqueSafeIds(elementIds: readonly string[], safe: (id: string) => string): Map<string, string> {
-  const ids = new Map<string, string>();
-  const used = new Set<string>();
-  const sorted = [...elementIds].sort();
-  for (const id of sorted.filter((item) => safe(item) === item)) {
-    ids.set(id, id);
-    used.add(id);
-  }
-  for (const id of sorted.filter((item) => safe(item) !== item)) {
-    const base = safe(id);
+  const candidates = [...elementIds].sort().map((id) => [id, safe(id)] as const);
+  const ids = new Map(candidates.filter(([id, base]) => id === base));
+  const used = new Set(ids.values());
+  for (const [id, base] of candidates) {
+    if (id === base) continue;
     let candidate = base;
     for (let n = 2; used.has(candidate); n += 1) candidate = `${base}_${String(n)}`;
     ids.set(id, candidate);

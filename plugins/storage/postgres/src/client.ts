@@ -16,27 +16,21 @@ function backendPid(client: PoolClient): number | null {
 export function connectClient(pool: Pool, signal: AbortSignal): Promise<PoolClient> {
   if (signal.aborted) return Promise.reject(abortError(signal));
   return new Promise<PoolClient>((resolve, reject) => {
-    let settled = false;
     const onAbort = (): void => {
-      if (settled) return;
-      settled = true;
       reject(abortError(signal));
     };
     signal.addEventListener("abort", onAbort, { once: true });
     pool.connect().then(
       (client) => {
         signal.removeEventListener("abort", onAbort);
-        if (settled) {
+        if (signal.aborted) {
           client.release();
           return;
         }
-        settled = true;
         resolve(client);
       },
       (error: unknown) => {
         signal.removeEventListener("abort", onAbort);
-        if (settled) return;
-        settled = true;
         reject(error instanceof Error ? error : new Error(String(error)));
       },
     );
@@ -61,9 +55,7 @@ export function makeTx(client: PoolClient, signal: AbortSignal | undefined): { t
   const query: StorageTx["query"] = async (statement, params) => {
     if (!open) throw new Error("Transaction is closed");
     if (signal?.aborted) throw abortError(signal);
-    const res = params
-      ? await client.query<Record<string, unknown>>(statement, [...params])
-      : await client.query<Record<string, unknown>>(statement);
+    const res = await client.query<Record<string, unknown>>(statement, params && [...params]);
     return { rows: res.rows };
   };
   return {

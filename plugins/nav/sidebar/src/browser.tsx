@@ -47,7 +47,7 @@ function SpaceSectionRow({
         <Icon name="file-text" size={16} className="shrink-0 text-muted" />
         <span className="min-w-0 flex-1 truncate">{item.label}</span>
         {total !== undefined ? (
-          <Badge variant="outline" className="nav-count" data-facet={facet}>
+          <Badge variant={facet ?? "outline"} className="nav-count">
             {String(total)}
           </Badge>
         ) : null}

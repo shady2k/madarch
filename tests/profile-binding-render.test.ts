@@ -29,7 +29,7 @@ for (const [name, View] of [
         if (id !== "ui.evidence-panel") return context.component(id);
         return (props) => {
           received.push((props as { bindings?: unknown }).bindings);
-          return "Evidence panel";
+          return SharedReact.createElement("span", null, "Evidence panel");
         };
       };
       const { evidencePanel: homeEvidence, ...homeBase } = views.home;

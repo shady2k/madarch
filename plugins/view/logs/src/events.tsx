@@ -1,28 +1,30 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { hashHref, record, type UiAlertProps, type UiButtonProps } from "@madarch/contract-ui";
-import type { UiComponentContext, UiPageHeaderProps, UiReactComponentProps } from "@madarch/contract-ui";
-import { toFeedItem, topicFacets, type EventItem } from "./event-row.tsx";
+import type {
+  UiComponentContext,
+  UiEventsProps,
+  UiPageHeaderProps,
+  UiReactComponentProps,
+  UiSkeletonProps,
+} from "@madarch/contract-ui";
+import { isEventItem, toFeedItem, topicFacets, type EventItem } from "./event-row.tsx";
 import { t } from "./messages.ts";
 import { matchIds, searchGraphIds, useEntityNames } from "./names.ts";
 
-type Props = { readonly embedded?: boolean; readonly limit?: number; readonly operation?: string };
 type FeedSpec = { op: string; limit: number; topic: string; q: string; cur: string | undefined };
 type FeedCfg = { enabled: boolean; op: string; limit: number };
-const opOf = (raw?: string) => (typeof raw === "string" && raw.trim() ? raw.trim() : "events.list");
 type Names = ReadonlyMap<string, string>;
 type State = { items: readonly EventItem[]; cursor?: string; hasEvents?: boolean; status: string };
+const eventOperation = (raw?: string) => (typeof raw === "string" ? raw.trim() || "events.list" : "events.list");
 const asRows = (raw: unknown): EventItem[] => {
   const rows = record(raw)?.items;
-  if (!Array.isArray(rows)) return [];
-  const ok = (r: ReturnType<typeof record>) =>
-    Boolean(r && typeof r.id === "string" && typeof r.topic === "string" && typeof r.occurredAt === "string");
-  return (rows as unknown[]).map(record).filter(ok) as unknown as EventItem[];
+  return Array.isArray(rows) ? rows.map(record).filter(isEventItem) : [];
 };
 function mergePage(prev: State, raw: unknown, updatePresence: boolean, cursor?: string): State {
   const [next, nextCursor] = [asRows(raw), record(raw)?.cursor];
-  const seen = cursor ? new Set(prev.items.map((i) => i.seq)) : undefined;
+  const seen = cursor ? new Set(prev.items.map((i) => BigInt(i.seq))) : undefined;
   return {
-    items: seen ? [...prev.items, ...next.filter((i) => !seen.has(i.seq))] : next,
+    items: seen ? [...prev.items, ...next.filter((i) => !seen.has(BigInt(i.seq)))] : next,
     ...(typeof nextCursor === "string" ? { cursor: nextCursor } : {}),
     status: "ready",
     hasEvents: updatePresence ? next.length > 0 : Boolean(prev.hasEvents),
@@ -31,9 +33,9 @@ function mergePage(prev: State, raw: unknown, updatePresence: boolean, cursor?: 
 const feedInput = (limit: number, topic: string, search: string, cursor?: string) =>
   Object.assign({ limit }, topic ? { topic } : {}, search ? { search } : {}, cursor ? { cursor } : {});
 function mergeFeeds(pages: readonly unknown[], limit: number) {
-  const bySeq = new Map<number, EventItem>();
-  for (const r of pages) asRows(r).forEach((i) => void bySeq.set(i.seq, i));
-  return { items: [...bySeq.values()].sort((a, b) => b.seq - a.seq).slice(0, limit) };
+  const bySeq = new Map<bigint, EventItem>();
+  for (const r of pages) asRows(r).forEach((i) => void bySeq.set(BigInt(i.seq), i));
+  return { items: [...bySeq.values()].sort((a, b) => Number(BigInt(b.seq) - BigInt(a.seq))).slice(0, limit) };
 }
 const graphIdsFor = (ctx: UiComponentContext, search: string, cur?: string) =>
   search && !cur && ctx.operations.some((o) => o.name === "graph.search")
@@ -114,7 +116,7 @@ function EventHeader({
 }
 type BodyProps = { ctx: UiComponentContext; enabled: boolean; feed: ReturnType<typeof useEventFeed>; names: Names };
 function EventFeedBody({ ctx, enabled, feed: { state, filtered, load, reset }, names }: BodyProps) {
-  const Skeleton = ctx.component<{ readonly label: string }>("ui.skeleton");
+  const Skeleton = ctx.component<UiSkeletonProps>("ui.skeleton");
   const Alert = ctx.component<UiAlertProps>("ui.alert");
   const LogViewer = ctx.component("ui.log-viewer");
   if (!enabled || state.status === "error") return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
@@ -138,9 +140,9 @@ function EventFeedBody({ ctx, enabled, feed: { state, filtered, load, reset }, n
     />
   );
 }
-export default function EventsView({ context, props }: UiReactComponentProps<Props>): ReactElement {
-  const opts = (props ?? context.props ?? {}) as Props;
-  const op = opOf(opts.operation);
+export default function EventsView({ context, props }: UiReactComponentProps<UiEventsProps>): ReactElement {
+  const opts = (props ?? context.props ?? {}) as UiEventsProps;
+  const op = eventOperation(opts.operation);
   const [embedded, enabled] = [Boolean(opts.embedded), context.operations.some(({ name }) => name === op)];
   const namesRef = useRef<Names>(new Map());
   const feed = useEventFeed(context, { enabled, op, limit: opts.limit ?? (embedded ? 20 : 50) }, namesRef);
@@ -149,10 +151,6 @@ export default function EventsView({ context, props }: UiReactComponentProps<Pro
     namesRef.current = names;
   }, [names]);
   const FilterBar = context.component("ui.filter-bar");
-  const onChange = (n: { query: string; facets: Readonly<Record<string, string>> }) => {
-    feed.setQuery(n.query);
-    feed.setTopic(n.facets.topic ?? "");
-  };
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <EventHeader ctx={context} embedded={embedded} onRefresh={feed.refresh} />
@@ -163,7 +161,10 @@ export default function EventsView({ context, props }: UiReactComponentProps<Pro
           facets={topicFacets()}
           query={feed.query}
           selected={{ topic: feed.topic }}
-          onChange={onChange}
+          onChange={({ query, facets }: { query: string; facets: Readonly<Record<string, string>> }) => {
+            feed.setQuery(query);
+            feed.setTopic(facets.topic ?? "");
+          }}
         />
       ) : null}
       <EventFeedBody ctx={context} enabled={enabled} feed={feed} names={names} />

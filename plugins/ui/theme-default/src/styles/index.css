@@ -573,6 +573,16 @@
   line-height: var(--fs-prose-line);
 }
 
+.ui-reading-content {
+  --reading-paragraph-gap: 0;
+}
+
+.ui-reading-content[data-compact] {
+  --reading-lead-line-height: 1.375;
+  font-size: var(--fs-small);
+  line-height: 1.375;
+}
+
 /* The page's trail above its title: one line, and the middle of a long path gives way to the ellipsis. */
 .page-trail {
   margin-block-end: var(--crumb-gap);
@@ -723,7 +733,7 @@ main h1 {
 
 /* 4.4 Paragraph rhythm: space, not indent; the first paragraph starts flush. */
 main p {
-  margin-block: 0 0.95em;
+  margin-block: 0 var(--reading-paragraph-gap, 0.95em);
 }
 
 main p:first-child {
@@ -737,9 +747,9 @@ main p:first-child {
 .reading > p:first-child,
 .reading > h1:first-child + p {
   font-size: 1em;
-  line-height: 1.58;
+  line-height: var(--reading-lead-line-height, 1.58);
   color: var(--text-secondary);
-  margin-block: 0 0.95em;
+  margin-block: 0 var(--reading-paragraph-gap, 0.95em);
 }
 
 /* 4.4 Lists: the mockup's gap and lead, one step of the body grid per item.
@@ -1523,37 +1533,13 @@ main .footnotes {
   outline-offset: -1px;
 }
 
-.nav-count {
+.ui-badge.nav-count {
   padding-inline: 4px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
   color: var(--text-secondary);
 }
 
-.nav-count[data-facet] {
-  border-color: var(--nav-facet-line);
-  background: var(--nav-facet-soft);
-}
-
-.nav-count[data-facet="arch"] {
-  --nav-facet-line: var(--facet-arch-line);
-  --nav-facet-soft: var(--facet-arch-soft);
-}
-.nav-count[data-facet="code"] {
-  --nav-facet-line: var(--facet-code-line);
-  --nav-facet-soft: var(--facet-code-soft);
-}
-.nav-count[data-facet="proc"] {
-  --nav-facet-line: var(--facet-proc-line);
-  --nav-facet-soft: var(--facet-proc-soft);
-}
-.nav-count[data-facet="key"] {
-  --nav-facet-line: var(--facet-key-line);
-  --nav-facet-soft: var(--facet-key-soft);
-}
-.nav-count[data-facet="attention"] {
-  --nav-facet-line: var(--facet-risk-line);
-  --nav-facet-soft: var(--facet-risk-soft);
+.nav-count[data-variant="outline"] {
+  border-color: transparent;
 }
 
 .app-nav a:focus-visible {

@@ -1,6 +1,12 @@
 import { t } from "./messages.ts";
 import { useEffect, useRef, type ReactElement } from "react";
-import { cn, record, type UiReactComponentProps } from "@madarch/contract-ui";
+import {
+  cn,
+  record,
+  type UiReactComponentProps,
+  type UiReadingContentProps,
+  type UiRenderOptions,
+} from "@madarch/contract-ui";
 
 interface TocItem {
   readonly id: string;
@@ -15,9 +21,9 @@ function parseToc(raw: unknown): readonly TocItem[] {
   });
 }
 
-function resolveSource(context: UiReactComponentProps["context"]): string {
+function resolveSource(context: UiReactComponentProps["context"], source: unknown): string {
   const data = record(context.data);
-  for (const candidate of [context.props?.source, data?.content, context.data]) {
+  for (const candidate of [source, data?.content, context.data]) {
     if (typeof candidate === "string") return candidate;
   }
   return "";
@@ -28,26 +34,28 @@ function RenderedBlock({
   source,
   renderBlock,
   compact,
+  onActivate,
 }: {
   format: string;
   source: string;
   renderBlock: UiReactComponentProps["context"]["renderBlock"];
   compact: boolean;
+  onActivate: UiReadingContentProps["onActivate"];
 }): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
+  const activationRef = useRef(onActivate);
   useEffect(() => {
-    if (ref.current) ref.current.replaceChildren(renderBlock(format, source));
-  }, [format, source, renderBlock]);
+    activationRef.current = onActivate;
+  }, [onActivate]);
+  const interactive = onActivate !== undefined;
+  useEffect(() => {
+    const options: UiRenderOptions | undefined = interactive
+      ? { onActivate: (binding) => activationRef.current?.(binding) }
+      : undefined;
+    if (ref.current) ref.current.replaceChildren(renderBlock(format, source, options));
+  }, [format, source, renderBlock, interactive]);
 
-  return (
-    <div
-      ref={ref}
-      className={cn(
-        "ui-reading-content reading [&_.reading_p]:my-0",
-        compact && "text-small leading-snug [&_.reading]:text-small",
-      )}
-    />
-  );
+  return <div ref={ref} className="ui-reading-content reading" data-compact={compact || undefined} />;
 }
 
 function TocSidebar({ toc }: { readonly toc: readonly TocItem[] }): ReactElement | null {
@@ -74,15 +82,24 @@ function TocSidebar({ toc }: { readonly toc: readonly TocItem[] }): ReactElement
   );
 }
 
-export default function ReadingContentComponent({ context }: UiReactComponentProps): ReactElement {
-  const source = resolveSource(context);
-  const props: (Readonly<Record<string, unknown>> & { readonly format?: unknown }) | undefined = context.props;
-  const format = typeof props?.format === "string" ? props.format : "markdown";
-  const compact = context.props?.compact === true;
-  const toc = parseToc(context.props?.toc ?? record(context.data)?.toc);
+export default function ReadingContentComponent({
+  context,
+  props,
+}: UiReactComponentProps<UiReadingContentProps>): ReactElement {
+  const input = props ?? context.props ?? {};
+  const source = resolveSource(context, input.source);
+  const format = typeof input.format === "string" ? input.format : "markdown";
+  const compact = input.compact === true;
+  const toc = parseToc(input.toc ?? record(context.data)?.toc);
   return (
     <div className={cn("ui-reading-layout", toc.length > 0 && "grid grid-cols-1 gap-6 lg:grid-cols-[1fr_14rem]")}>
-      <RenderedBlock format={format} source={source} renderBlock={context.renderBlock} compact={compact} />
+      <RenderedBlock
+        format={format}
+        source={source}
+        renderBlock={context.renderBlock}
+        compact={compact}
+        onActivate={props?.onActivate}
+      />
       <TocSidebar toc={toc} />
     </div>
   );
