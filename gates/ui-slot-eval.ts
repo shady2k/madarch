@@ -18,9 +18,8 @@ export function valueSymbol(expr: ts.Identifier, checker: ts.TypeChecker): ts.Sy
 
 export function constInit(sym: ts.Symbol | undefined): ts.Expression | undefined {
   const decl = sym?.valueDeclaration;
-  return decl && ts.isVariableDeclaration(decl) && decl.parent.flags & ts.NodeFlags.Const
-    ? decl.initializer
-    : undefined;
+  if (!decl || !ts.isVariableDeclaration(decl) || !ts.isVariableDeclarationList(decl.parent)) return undefined;
+  return decl.parent.flags & ts.NodeFlags.Const ? decl.initializer : undefined;
 }
 
 export function unwrapValueExpr(expr: ts.Expression): ts.Expression {

@@ -32,7 +32,7 @@ function slotProperty(node: ts.ObjectLiteralExpression, name: string): ts.Expres
   return shorthand?.name;
 }
 
-export function extractSlotDeclaration(
+function extractSlotDeclaration(
   node: ts.ObjectLiteralExpression,
   checker: ts.TypeChecker,
   bindings: ExprEnv = EMPTY_ENV,

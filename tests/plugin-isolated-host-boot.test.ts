@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import React, { act, useEffect } from "react";
-import { localization } from "../packages/contracts/i18n/src/index.ts";
+import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import type { BootHandle } from "../plugins/interface/web/src/browser.ts";
 import type { BrowserContribution } from "../plugins/interface/web/src/browser-contribution.ts";
 
@@ -32,11 +32,9 @@ function patchSvgProto(): () => void {
     const proto = (globalThis as unknown as Record<string, { prototype?: Record<string, unknown> } | undefined>)[name]
       ?.prototype;
     if (!proto) continue;
-    for (const k of ["getBBox", "getComputedTextLength"]) {
+    for (const k of ["getBBox", "getComputedTextLength"])
       saved.push([proto, k, Object.getOwnPropertyDescriptor(proto, k)]);
-    }
-    proto.getBBox = () => ({ x: 0, y: 0, width: 32, height: 24 });
-    proto.getComputedTextLength = () => 32;
+    Object.assign(proto, { getBBox: () => ({ x: 0, y: 0, width: 32, height: 24 }), getComputedTextLength: () => 32 });
   }
   return () => {
     for (const [obj, key, desc] of saved) restoreProp(obj, key, desc);
@@ -102,10 +100,8 @@ function assertSanitizedSvg(sanitizeDiagram: (svg: string) => DocumentFragment):
   const safe = sanitizeDiagram(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60"><rect width="120" height="60"/></svg>',
   );
-  const svg = safe.querySelector("svg");
-  assert.ok(svg, "sanitizeDiagram must retain <svg>");
-  assert.equal(svg.getAttribute("width"), "120");
-  assert.equal(svg.getAttribute("height"), "60");
+  assert.equal(safe.querySelector("svg")?.getAttribute("width"), "120");
+  assert.equal(safe.querySelector("svg")?.getAttribute("height"), "60");
 }
 
 async function checkMermaid(): Promise<void> {
@@ -180,10 +176,8 @@ async function checkWebBoot(): Promise<void> {
   const queries: string[] = [];
   const restoreDoc = trackDocQueries(queries);
   const origFetch = globalThis.fetch;
-  globalThis.fetch = (() =>
-    Promise.resolve(
-      new Response("[]", { status: 200, headers: { "content-type": "application/json" } }),
-    )) as unknown as typeof fetch;
+  const ok = () => new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+  globalThis.fetch = (() => Promise.resolve(ok())) as unknown as typeof fetch;
   const diagApp = document.body.appendChild(Object.assign(document.createElement("div"), { id: "app" }));
   let liveApp: HTMLDivElement | undefined;
   try {
@@ -221,18 +215,21 @@ void describe("isolated host and renderer browser entries", () => {
 
   void it("verifies web diagnostic, root replacement cleanup (not final unmount), and i18n runtime", () =>
     withDomEnv(async () => {
-      const prevLang = document.documentElement.lang;
+      const [prevLang, prevRt] = [document.documentElement.lang, localization()];
+      let stopI18n: (() => void) | undefined;
       try {
         await checkWebBoot();
         const i18n = (await import(path.join(ROOT, "plugins/platform/i18n/src/browser.ts"))) as {
-          bootLocalization: (input: unknown) => Promise<void>;
+          bootLocalization: (input: unknown) => Promise<() => void>;
         };
-        await i18n.bootLocalization({});
+        stopI18n = await i18n.bootLocalization({});
         assert.match(document.documentElement.lang, /^[a-z]{2}(?:-[A-Z]{2})?$/);
         const rt = localization();
         assert.ok(rt, "i18n must install localization runtime");
         assert.equal(rt.translate("iso", { en: { hello: "Hello" }, ru: { hello: "Привет" } }, "hello"), "Hello");
       } finally {
+        stopI18n?.();
+        installLocalization(prevRt);
         document.documentElement.lang = prevLang;
       }
     }));

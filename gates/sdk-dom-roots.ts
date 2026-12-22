@@ -4,6 +4,7 @@ import { isClosestResultBounded, type NamesOf } from "./sdk-closest-guard.ts";
 import type { SdkProgram } from "./sdk-contracts.ts";
 import { collectGraph } from "./sdk-dom-graph.ts";
 import { propagateRoots, type PackageRoots } from "./sdk-dom-provenance.ts";
+import { constInit } from "./ui-slot-eval.ts";
 
 export type { PackageRoots };
 
@@ -22,11 +23,6 @@ function unwrapExpr(expr: ts.Expression): ts.Expression {
     return unwrapExpr(expr.expression);
   }
   return expr;
-}
-
-function varInitOf(sym: ts.Symbol): ts.Expression | undefined {
-  const decl = sym.valueDeclaration;
-  return decl && ts.isVariableDeclaration(decl) ? decl.initializer : undefined;
 }
 
 function intrinsicEventOwner(fn: ts.Node): ts.Node | undefined {
@@ -55,7 +51,7 @@ function isConfirmedOwnRef(
   if (!sym || seen.has(sym)) return false;
   if (roots.ownRefs.has(sym)) return true;
   seen.add(sym);
-  const init = varInitOf(sym);
+  const init = constInit(sym);
   return init ? isConfirmedOwnRef(init, checker, roots, seen) : false;
 }
 
@@ -79,7 +75,7 @@ export function isConfirmedOwnRoot(
   if (!sym || seen.has(sym)) return false;
   if (roots.ownRootParams.has(sym)) return true;
   seen.add(sym);
-  const init = varInitOf(sym);
+  const init = constInit(sym);
   return init ? isConfirmedOwnRoot(init, checker, roots, seen) : false;
 }
 

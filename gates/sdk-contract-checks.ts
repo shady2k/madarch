@@ -3,6 +3,7 @@ import { add, lineOf, type Violation } from "./scan.ts";
 import { isHostNodeDelegation } from "./sdk-contract-access.ts";
 import type { ContractSymbol, SdkProgram } from "./sdk-contracts.ts";
 import { resolveIds } from "./ui-contributions.ts";
+import { constInit, unwrapValueExpr } from "./ui-slot-eval.ts";
 
 export interface RuleState {
   readonly sdk: SdkProgram;
@@ -146,9 +147,25 @@ function checkJsxAttr(
   add(out, "sdk/no-private-contract-prop", f, line, `"${raw.name.text}" not on ${target.label}`);
 }
 
+function resolveCompGroups(
+  sym: ts.Symbol | undefined,
+  st: RuleState,
+  seen = new Set<ts.Symbol>(),
+): readonly (readonly ContractSymbol[])[] | undefined {
+  if (!sym || seen.has(sym)) return undefined;
+  const direct = st.compVars.get(sym);
+  if (direct) return direct;
+  seen.add(sym);
+  const init = constInit(sym);
+  const expr = init ? unwrapValueExpr(init) : undefined;
+  return expr && ts.isIdentifier(expr)
+    ? resolveCompGroups(st.sdk.checker.getSymbolAtLocation(expr), st, seen)
+    : undefined;
+}
+
 export function checkJsx(n: ts.JsxOpeningLikeElement, sf: ts.SourceFile, f: string, st: RuleState, out: Violation[]) {
   const sym = ts.isIdentifier(n.tagName) ? st.sdk.checker.getSymbolAtLocation(n.tagName) : undefined;
-  const groups = sym ? st.compVars.get(sym) : undefined;
+  const groups = resolveCompGroups(sym, st);
   const target = groups ? allowedForGroups(groups) : null;
   if (!target) return;
   for (const raw of n.attributes.properties) checkJsxAttr(raw, target, sf, f, st, out);

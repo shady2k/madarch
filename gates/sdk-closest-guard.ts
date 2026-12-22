@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { unwrapValueExpr } from "./ui-slot-eval.ts";
 
 export type NamesOf = (expr: ts.Expression) => { receiver: ts.Expression; names: readonly string[] } | undefined;
 type IsOwnRoot = (expr: ts.Expression) => boolean;
@@ -18,14 +19,7 @@ const NULL_OPS = new Set([
   ts.SyntaxKind.ExclamationEqualsEqualsToken,
 ]);
 
-function unwrapExpr(expr: ts.Expression): ts.Expression {
-  const isWrap =
-    ts.isParenthesizedExpression(expr) ||
-    ts.isNonNullExpression(expr) ||
-    ts.isAsExpression(expr) ||
-    ts.isSatisfiesExpression(expr);
-  return isWrap ? unwrapExpr(expr.expression) : expr;
-}
+const unwrapExpr = unwrapValueExpr;
 
 const isHitId = (n: ts.Node, g: GuardCtx): boolean =>
   ts.isIdentifier(n) &&
@@ -156,13 +150,18 @@ function isDirectContainsArg(node: ts.CallExpression, namesOf: NamesOf, isOwnRoo
   return Boolean(info?.names.includes("contains") && isOwnRoot(info.receiver));
 }
 
+const laterOk = (decls: readonly ts.VariableDeclaration[], g: GuardCtx, st: GuardState): boolean =>
+  decls.every((d) => !hasHitRef(d.name, g) && (!d.initializer || checkGuardedExpr(d.initializer, g, st)));
+
 function constBlockDecl(node: ts.CallExpression, checker: ts.TypeChecker) {
   const decl = node.parent;
   if (!ts.isVariableDeclaration(decl) || !ts.isIdentifier(decl.name)) return undefined;
-  if (!(decl.parent.flags & ts.NodeFlags.Const)) return undefined;
-  const [stmt, hitSym] = [decl.parent.parent, checker.getSymbolAtLocation(decl.name)];
+  const list = decl.parent;
+  if (!ts.isVariableDeclarationList(list) || !(list.flags & ts.NodeFlags.Const)) return undefined;
+  const [stmt, hitSym] = [list.parent, checker.getSymbolAtLocation(decl.name)];
   if (!hitSym || !ts.isVariableStatement(stmt) || !ts.isBlock(stmt.parent)) return undefined;
-  return { rest: stmt.parent.statements.slice(stmt.parent.statements.indexOf(stmt) + 1), hitSym };
+  const later = list.declarations.slice(list.declarations.indexOf(decl) + 1);
+  return { later, rest: stmt.parent.statements.slice(stmt.parent.statements.indexOf(stmt) + 1), hitSym };
 }
 
 export function isClosestResultBounded(
@@ -174,6 +173,6 @@ export function isClosestResultBounded(
   if (isDirectContainsArg(node, namesOf, isOwnRoot)) return true;
   const info = constBlockDecl(node, checker);
   if (!info) return false;
-  const st: GuardState = { sawGuard: false };
-  return checkStmts(info.rest, { hitSym: info.hitSym, checker, namesOf, isOwnRoot }, st) !== "bad" && st.sawGuard;
+  const [ctx, st] = [{ hitSym: info.hitSym, checker, namesOf, isOwnRoot }, { sawGuard: false }];
+  return laterOk(info.later, ctx, st) && checkStmts(info.rest, ctx, st) !== "bad" && st.sawGuard;
 }

@@ -65,6 +65,7 @@ const ADAPTERS: Readonly<Record<string, Loader>> = {
   ],
   "plugins/platform/events": (m) => [call(m, "createEvents")],
   "plugins/platform/fill": (m) => [call(m, "createFill")],
+  "plugins/platform/i18n": (m) => [call(m, "createI18n")],
   "plugins/platform/marketplace": (m) =>
     wrapped(m, "createMarketplace", [{ catalog: { list: () => [], resolve: () => undefined } }]),
   "plugins/platform/network": (m) => [call(m, "createNetwork")],
@@ -169,12 +170,6 @@ async function bootOnePlugin(pkgRel: string, plugin: Plugin, counts: Record<stri
 
 async function checkOne(pkg: PkgMeta, idx: ReadonlyMap<string, Plugin>, dir: string, counts: Record<string, number>) {
   const mod = (await import(pkg.entry)) as Mod;
-  if (pkg.rel === "plugins/platform/i18n") {
-    assert.equal(typeof mod.localizationEntry, "string");
-    assert.ok(fs.existsSync(mod.localizationEntry as string));
-    bump(counts, "localization-entry");
-    return;
-  }
   if (pkg.rel === "plugins/storage/postgres") {
     bump(counts, await checkPostgres(mod, process.env.MADARCH_TEST_PG_URL?.trim() || undefined));
     return;
@@ -200,7 +195,6 @@ void describe("isolated kernel boot for all plugins/*/* packages", () => {
       assert.ok((counts["active-disposed"] ?? 0) > 0);
       assert.ok((counts["pending-and-cycled"] ?? 0) >= 40);
       assert.equal(counts["pg-deferred-requires"], 1);
-      assert.equal(counts["localization-entry"], 1);
       assert.equal((counts["pg-live"] ?? 0) + (counts["pg-deferred"] ?? 0), 1);
     } finally {
       process.off("unhandledRejection", onUnhandled);
