@@ -1,0 +1,54 @@
+/** Optional operation names are resolved against the current workspace's visible descriptors. */
+type UiGlossaryBindings = Readonly<{
+  pageId?: string;
+  createHintKey?: string;
+  operations?: Readonly<Partial<Record<"list" | "schema" | "get" | "create", string>>>;
+}>;
+
+type UiAutomationBindings = Readonly<{
+  operations?: Readonly<{
+    rule?: Readonly<Partial<Record<"list" | "create" | "update" | "delete", string>>>;
+    run?: Readonly<Partial<Record<"list" | "start" | "cancel", string>>>;
+  }>;
+  ruleFields?: Readonly<Record<"id" | "revision" | "name" | "enabled" | "trigger" | "operation" | "input", string>>;
+  triggerFields?: Readonly<Record<"topic" | "cron" | "timeZone", string>>;
+  runFields?: Readonly<Record<"id" | "ruleId" | "name" | "startedAt" | "status", string>>;
+  labels?: Readonly<Record<string, string>>;
+  runStatus?: Readonly<{
+    labelKeys: Readonly<Record<string, string>>;
+    cancellable: readonly string[];
+    attention: readonly string[];
+  }>;
+}>;
+
+type UiEvidencePanelBindings = Readonly<{
+  operations?: Readonly<Partial<Record<"page" | "dependents" | "get" | "excerpt", string>>>;
+  relation?: Readonly<{ id: string; direction: "forward" | "inverse" }>;
+  fields?: Readonly<
+    Record<
+      | "page"
+      | "name"
+      | "section"
+      | "text"
+      | "staleReason"
+      | "acceptance"
+      | "freshness"
+      | "availability"
+      | "support"
+      | "language"
+      | "version"
+      | "author",
+      string
+    >
+  >;
+  /** Read field and enum labels from this visible descriptor's collection.locales. */
+  localeOperation?: string;
+  section?: string;
+  markers?: Readonly<Record<"proposed" | "stale" | "missing" | "unknown", string>>;
+}>;
+
+export interface UiProfileNodeProps {
+  readonly glossary?: UiGlossaryBindings;
+  readonly automations?: UiAutomationBindings;
+  readonly evidencePanel?: UiEvidencePanelBindings;
+}

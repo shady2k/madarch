@@ -1,10 +1,13 @@
+import { messages } from "@madarch/contract-i18n";
 import { hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
 type OpDesc = UiComponentContext["operations"][number];
-import { AREA_LABELS, AREA_ORDER, ENTITY_META, FIELD_KINDS, FIELD_LABELS, RELATION_LABELS } from "./metadata.ts";
+import { catalogFieldLabel } from "./field-labels.ts";
+import { AREA_LABELS, AREA_ORDER, ENTITY_META, RELATION_LABELS, TYPE_LABELS } from "./metadata.ts";
 import { t } from "./messages.ts";
 
 export interface FieldEntry {
   readonly name: string;
+  readonly label: string;
   readonly kind: string;
 }
 
@@ -33,15 +36,19 @@ function stringItems(value: unknown): string[] {
 
 function kindLabel(rule: unknown): string {
   const row = record(rule);
-  if (typeof row?.type === "string") return FIELD_KINDS.get(row.type)?.() ?? t("kind-text");
-  return Array.isArray(row?.values) ? t("kind-enum") : t("kind-text");
+  if (typeof row?.type === "string") return TYPE_LABELS.get(row.type)?.() ?? t("type-text");
+  return Array.isArray(row?.values) ? t("type-enum") : t("type-text");
 }
 
-function parseFields(raw: Record<string, unknown>): readonly FieldEntry[] {
+function parseFields(raw: Record<string, unknown>, op: OpDesc): readonly FieldEntry[] {
   const rules = record(raw.fieldRules) ?? {};
   const list = stringItems(raw.fields);
   const names = list.length ? list : Object.keys(rules);
-  return names.map((name) => ({ name, kind: kindLabel(rules[name]) }));
+  return names.map((name) => ({
+    name,
+    label: catalogFieldLabel(op.owner, op.collection?.locales, name),
+    kind: kindLabel(rules[name]),
+  }));
 }
 
 function parseRelations(raw: Record<string, unknown>): readonly string[] {
@@ -69,9 +76,9 @@ async function fetchCounts(
   return map;
 }
 
-async function fetchSchema(context: UiComponentContext, prefix: string): Promise<Record<string, unknown> | undefined> {
-  const opName = `${prefix}.schema`;
-  if (!context.operations.some(({ name }) => name === opName)) return undefined;
+async function fetchSchema(context: UiComponentContext, op: OpDesc): Promise<Record<string, unknown> | undefined> {
+  const opName = op.collection?.schemaOperation;
+  if (!opName || !context.operations.some(({ name }) => name === opName)) return undefined;
   return record(await context.invoke(opName, {}, context.signal).catch(() => null));
 }
 
@@ -81,15 +88,25 @@ function fallbackAreaLabel(areaId: string, op: OpDesc): string {
   return op.collection?.space ?? t("area-other");
 }
 
+function ownerDescription(op: OpDesc): string | undefined {
+  const locales = op.collection?.locales;
+  if (!locales) return undefined;
+  const text = messages(`entity.${op.owner}`, locales)("description");
+  return text !== "description" ? text : undefined;
+}
+
+const fallbackAbout = (op: OpDesc, meta?: readonly [string, () => string, (() => string)?]) =>
+  meta?.[2]?.() ?? op.description;
+
 function entryMeta(op: OpDesc, prefix: string) {
   const meta = ENTITY_META.get(prefix);
-  const areaId = meta ? meta[0] : "other";
+  const areaId = meta?.[0] ?? "other";
   return {
     label: op.collection?.label ?? prefix,
     areaId,
     areaLabel: fallbackAreaLabel(areaId, op),
-    section: meta ? meta[1]() : "",
-    about: meta ? meta[2]() : op.description,
+    section: meta?.[1]() ?? "",
+    about: ownerDescription(op) ?? fallbackAbout(op, meta),
   };
 }
 
@@ -100,7 +117,7 @@ function toEntry(op: OpDesc, count: number | undefined, schema: Record<string, u
     prefix,
     ...entryMeta(op, prefix),
     ...(count !== undefined ? { count } : {}),
-    fields: schema ? parseFields(schema) : [],
+    fields: schema ? parseFields(schema, op) : [],
     relations: schema ? parseRelations(schema) : [],
   };
 }
@@ -112,7 +129,7 @@ export async function loadCatalogEntries(context: UiComponentContext): Promise<r
     ops.map((op) => op.name),
   );
   const items = await Promise.all(
-    ops.map(async (op) => toEntry(op, counts.get(op.name), await fetchSchema(context, op.name.slice(0, -5)))),
+    ops.map(async (op) => toEntry(op, counts.get(op.name), await fetchSchema(context, op))),
   );
   return items.sort(compareEntries);
 }
@@ -126,7 +143,7 @@ export function matchesQuery(entry: CatalogEntry, rawQuery: string): boolean {
     entry.areaLabel,
     entry.section,
     entry.about,
-    ...entry.fields.flatMap((field) => [field.name, FIELD_LABELS.get(field.name)?.() ?? "", field.kind]),
+    ...entry.fields.flatMap((field) => [field.name, field.label, field.kind]),
     ...entry.relations.flatMap((rel) => [rel, RELATION_LABELS.get(rel)?.() ?? ""]),
   ];
   return parts.some((part) => part.toLocaleLowerCase().includes(term));

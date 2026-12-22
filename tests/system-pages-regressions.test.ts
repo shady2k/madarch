@@ -22,6 +22,10 @@ import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import SpaceSwitcherPlugin from "../plugins/ui/space-switcher/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import glossaryEn from "../plugins/entity/glossary-term/locales/en.json";
+import glossaryRu from "../plugins/entity/glossary-term/locales/ru.json";
+import taskEn from "../plugins/entity/task/locales/en.json";
+import taskRu from "../plugins/entity/task/locales/ru.json";
 import CatalogView from "../plugins/view/catalog/src/browser.tsx";
 import SettingsView from "../plugins/view/settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -30,11 +34,22 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 const { createRoot } = __modules["react-dom/client"] as {
   readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
 };
+const LOCALES = { task: { en: taskEn, ru: taskRu }, "glossary-term": { en: glossaryEn, ru: glossaryRu } } as const;
 const op = (name: string, owner: string, label?: string): OperationDescriptor => ({
   name,
   owner,
   description: name,
-  ...(label ? { collection: { space: "Entities", label, columns: ["title"] } } : {}),
+  ...(label
+    ? {
+        collection: {
+          space: "Entities",
+          label,
+          columns: ["title"],
+          schemaOperation: `${owner}.schema`,
+          ...(owner in LOCALES ? { locales: LOCALES[owner as keyof typeof LOCALES] } : {}),
+        },
+      }
+    : {}),
 });
 const OPS: readonly OperationDescriptor[] = [
   op("task.list", "task", "Tasks"),

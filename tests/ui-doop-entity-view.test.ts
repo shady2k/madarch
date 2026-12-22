@@ -57,6 +57,13 @@ const OPS: UiComponentContext["operations"] = (
     label,
     space: "Сущности",
     columns,
+    schemaOperation: `${owner}.schema`,
+    locales: Object.fromEntries(
+      ["en", "ru"].map((l) => [
+        l,
+        JSON.parse(readFileSync(`plugins/entity/${owner}/locales/${l}.json`, "utf8")) as Record<string, string>,
+      ]),
+    ),
     detail: { operation: `${owner}.get`, inputField: "id", idField: "id", entityField: "entity" },
   },
 }));
@@ -205,7 +212,7 @@ void test("Doop detail sheet: relations, 15+ ordered fields, no render replaceSt
       };
     });
     await mountView(root, hashHref("collection", "task.list"), CollectionView, taskCtx);
-    await clickByText(root, "tbody td button", "in_progress");
+    await clickByText(root, "tbody td button", "В работе");
     const drawer = [...document.body.querySelectorAll(".sheet-drawer")].at(-1);
     assert.ok(drawer && getCalls === 1);
     assert.equal((history.state as { collectionScroll?: number } | null)?.collectionScroll, undefined);

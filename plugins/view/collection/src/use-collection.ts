@@ -1,5 +1,5 @@
 import { enumLabel } from "@madarch/contract-i18n";
-import { t } from "./messages.ts";
+import { ownerFieldLabel, t } from "./messages.ts";
 import { useEffect, useMemo, useState } from "react";
 import { route, text, type UiComponentContext } from "@madarch/contract-ui";
 
@@ -11,6 +11,7 @@ type CollectionPresentation = NonNullable<UiComponentContext["operations"][numbe
 export interface ResolvedCollection {
   readonly operation: string;
   readonly prefix: string;
+  readonly owner?: string;
   readonly metadata: CollectionPresentation;
   readonly canCreate: boolean;
 }
@@ -39,24 +40,27 @@ function writeFilter(state: FilterState): void {
   updateParams(params);
 }
 
-const facetFields = () =>
-  [
-    { id: "status", label: t("status") },
-    { id: "priority", label: t("priority") },
-  ] as const;
-
 function hasOp(context: UiComponentContext, name: string): boolean {
   return context.operations.some((op) => op.name === name);
 }
 
+const requestedOp = (context: UiComponentContext) =>
+  typeof context.props?.operation === "string" ? context.props.operation : (context.route?.[1] ?? route()[1]);
+
 export function resolveCollection(context: UiComponentContext): ResolvedCollection | undefined {
-  const opName =
-    typeof context.props?.operation === "string" ? context.props.operation : (context.route?.[1] ?? route()[1]);
+  const opName = requestedOp(context);
   const descriptor = context.operations.find((candidate) => candidate.name === opName);
   if (!descriptor?.collection) return undefined;
   const prefix = descriptor.name.replace(/\.list$/, "");
-  const canCreate = hasOp(context, `${prefix}.create`) && hasOp(context, `${prefix}.schema`);
-  return { operation: descriptor.name, prefix, metadata: descriptor.collection, canCreate };
+  const schemaOp = descriptor.collection.schemaOperation ?? `${prefix}.schema`;
+  const canCreate = hasOp(context, `${prefix}.create`) && hasOp(context, schemaOp);
+  return {
+    operation: descriptor.name,
+    prefix,
+    owner: descriptor.owner,
+    metadata: descriptor.collection,
+    canCreate,
+  };
 }
 
 function loadErrorMessage(err: unknown): string {
@@ -95,17 +99,22 @@ export function useCollectionRows(
   return { rows: page?.rows ?? null, total: page?.total ?? null, error };
 }
 
-function buildFacets(rows: readonly Record<string, unknown>[], target: ResolvedCollection) {
-  return facetFields().flatMap(({ id, label }) => {
+function buildFacets(
+  rows: readonly Record<string, unknown>[],
+  target: ResolvedCollection,
+  columns: readonly { readonly name: string }[],
+) {
+  const owner = target.owner ?? target.prefix;
+  return columns.flatMap(({ name: id }) => {
     const vals = [...new Set(rows.map((r) => (typeof r[id] === "string" ? r[id].trim() : "")).filter(Boolean))];
     return vals.length
       ? [
           {
             id,
-            label,
+            label: ownerFieldLabel(owner, target.metadata.locales, id),
             options: vals
               .slice(0, 8)
-              .map((value) => ({ value, label: enumLabel(target.prefix, target.metadata.locales, value) })),
+              .map((value) => ({ value, label: enumLabel(owner, target.metadata.locales, value) })),
           },
         ]
       : [];
@@ -121,9 +130,13 @@ function filterRows(rows: readonly Record<string, unknown>[], state: FilterState
   });
 }
 
-export function useFilterController(rows: readonly Record<string, unknown>[] | null, target: ResolvedCollection) {
+export function useFilterController(
+  rows: readonly Record<string, unknown>[] | null,
+  target: ResolvedCollection,
+  columns: readonly { readonly name: string }[] = [],
+) {
   const [filter, setFilter] = useState<FilterState>(readFilter);
-  const facets = useMemo(() => (rows ? buildFacets(rows, target) : []), [rows, target]);
+  const facets = useMemo(() => (rows ? buildFacets(rows, target, columns) : []), [rows, target, columns]);
   const matches = useMemo(() => (rows ? filterRows(rows, filter) : []), [rows, filter]);
   const onFilterChange = (next: FilterState) => {
     setFilter(next);

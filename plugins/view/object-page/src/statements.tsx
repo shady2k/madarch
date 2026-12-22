@@ -13,5 +13,8 @@ export function ObjectStatements({
 }): ReactElement {
   const Evidence = context.component("ui.evidence-panel");
   const Link = context.component("ui.statement-link");
-  return <Evidence page={id} sourceId={id} revision={revision} Link={Link} title={t("statements")} />;
+  const bindings = context.props?.evidencePanel;
+  return (
+    <Evidence page={id} sourceId={id} revision={revision} Link={Link} title={t("statements")} bindings={bindings} />
+  );
 }
