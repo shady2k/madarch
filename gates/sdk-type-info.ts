@@ -18,9 +18,14 @@ export function computeTypeInfo(checker: ts.TypeChecker, rawType: ts.Type): Type
   };
 }
 
+function isFalseLiteral(checker: ts.TypeChecker, type: ts.Type): boolean {
+  return Boolean(type.flags & ts.TypeFlags.BooleanLiteral) && checker.typeToString(type) === "false";
+}
+
 export function computeSpreadBranches(checker: ts.TypeChecker, rawType: ts.Type): TypeInfo[] {
   const type = checker.getNonNullableType(rawType);
   if (type.isUnion()) return type.types.flatMap((part) => computeSpreadBranches(checker, part));
+  if (isFalseLiteral(checker, type)) return [];
   return [computeTypeInfo(checker, type)];
 }
 

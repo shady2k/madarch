@@ -209,4 +209,11 @@ export const EXTRA_PAIRS: readonly Pair[] = [
     'import type { UiComponentContext, UiPageHeaderProps } from "@madarch/contract-ui";\nexport const a = (c: UiComponentContext) => { const H = c.component<UiPageHeaderProps>("ui.page-header"); const Alias = H; return <Alias title="ok" extra={1} />; };\nexport const b = (c: UiComponentContext) => { const H = c.component("ui.page-header"); const A1 = H; const A2 = (A1); return <A2 title="ok" hiddenProp={2} />; };',
     at(PRIV, "plugins/view/demo/src/comp-alias.tsx", 2, 3),
   ),
+  row(
+    "conditional-spread-false-branch",
+    "plugins/view/demo/src/cond-spread.tsx",
+    'import type { UiBadgeProps, UiComponentContext } from "@madarch/contract-ui";\nexport const f = (c: UiComponentContext, active: boolean) => { const B = c.component<UiBadgeProps>("ui.badge"); return <B {...(active && { className: "on" })} {...(active ? { variant: "ok" } : false)} />; };',
+    'import type { UiBadgeProps, UiComponentContext } from "@madarch/contract-ui";\nexport const a = (c: UiComponentContext, active: boolean) => { const B = c.component<UiBadgeProps>("ui.badge"); return <B {...(active && { secret: 1 })} />; };\nexport const b = (c: UiComponentContext, active: boolean, open: Record<string, unknown>) => { const B = c.component<UiBadgeProps>("ui.badge"); return <B {...(active && open)} />; };\nexport const d = (c: UiComponentContext, flag: boolean) => { const B = c.component<UiBadgeProps>("ui.badge"); return <B {...flag} />; };',
+    at(PRIV, "plugins/view/demo/src/cond-spread.tsx", 2, 3, 4),
+  ),
 ];
