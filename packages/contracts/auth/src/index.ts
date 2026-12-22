@@ -1,6 +1,6 @@
 import type { ServiceToken } from "@madarch/plugin-api";
 type Audience = "browser" | "client";
-type AuthAction = "read" | "create" | "update" | "delete";
+export type AuthAction = "read" | "create" | "update" | "delete";
 export type Delegation = Readonly<{
   principalId: string;
   workspaceId: string;
@@ -25,7 +25,7 @@ type Token = Omit<Delegation, "expiresAt"> & {
   readonly lastUsedAt: string | null;
   readonly revokedAt: string | null;
 };
-interface Auth {
+export interface Auth {
   authenticate(credential: string, audience: Audience, signal: AbortSignal): Promise<AuthGrant | undefined>;
   createLoginCode(signal: AbortSignal): Promise<string>;
   openLocalSession(signal: AbortSignal): Promise<string>;
@@ -39,6 +39,7 @@ interface Auth {
   rejectPairing(code: string, principalId: string, signal: AbortSignal): Promise<boolean>;
   claimPairing(claim: string, signal: AbortSignal): Promise<Issued | undefined>;
 }
+export const auth: ServiceToken<Auth> = { name: "auth", version: "1.0.0" };
 export interface AuthStore {
   createLoginCode(hash: string, signal: AbortSignal): Promise<void>;
   createSession(hash: string, signal: AbortSignal): Promise<void>;
