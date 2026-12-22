@@ -11,7 +11,7 @@ import { UiRuntimeContext, type createVersionBus } from "./react-registry.tsx";
 import type { loadSlots } from "./slots.ts";
 import { pageAllowed } from "./slot-routes.ts";
 import { ActivePageView } from "./workspace-page.tsx";
-import { buildRootContext } from "./workspace-node-hooks.ts";
+import { buildRootContext, useShellScroll } from "./workspace-node-hooks.ts";
 type Slots = ReturnType<typeof loadSlots>;
 interface RouteState {
   readonly loading: boolean;
@@ -29,6 +29,7 @@ type RouteExtra = {
   readonly pages: NonNullable<UiComponentContext["pages"]>;
   readonly reload: () => void;
   readonly setPageTitle: UiComponentContext["setPageTitle"];
+  readonly scroll?: UiComponentContext["scroll"];
 };
 const routeErr = (route: readonly string[], env: ComposeEnv, err: unknown): RouteState => ({
   loading: false,
@@ -37,9 +38,21 @@ const routeErr = (route: readonly string[], env: ComposeEnv, err: unknown): Rout
   env,
 });
 function useActiveRoute(slots: Slots, ops: ReturnType<typeof useWorkspaceOperations>, base: RouteExtra): RouteState {
-  const { route: currentRoute, pages, reload, setPageTitle } = base;
+  const { route: currentRoute, pages, reload, setPageTitle, scroll } = base;
   const [pageState, setPageState] = useState<RouteState>({ loading: true, route: currentRoute });
   const routeKey = currentRoute.join("/");
+  const extra = useMemo(
+    () => ({
+      route: currentRoute,
+      pages,
+      reload,
+      setPageTitle,
+      scroll,
+      discoveryCurrent: ops.current,
+      invalidateDiscovery: reload,
+    }),
+    [currentRoute, pages, reload, setPageTitle, scroll, ops.current],
+  );
   useEffect(() => {
     if (ops.error) {
       setPageState({ loading: false, route: currentRoute, error: ops.error });
@@ -47,14 +60,6 @@ function useActiveRoute(slots: Slots, ops: ReturnType<typeof useWorkspaceOperati
     }
     if (!ops.loaded) return;
     const ctrl = new AbortController();
-    const extra = {
-      route: currentRoute,
-      pages,
-      reload,
-      setPageTitle,
-      discoveryCurrent: ops.current,
-      invalidateDiscovery: reload,
-    };
     const env = slots.envFor(ops.operations, invoke, ctrl.signal, extra);
     setPageState((p) => (p.route.join("/") === routeKey && p.entry ? p : { loading: true, route: currentRoute, env }));
     void slots.resolveRouteEntry(currentRoute, ops.operations, invoke, ctrl.signal, extra).then(
@@ -68,7 +73,7 @@ function useActiveRoute(slots: Slots, ops: ReturnType<typeof useWorkspaceOperati
     return () => {
       ctrl.abort();
     };
-  }, [currentRoute, ops.current, ops.error, ops.loaded, ops.operations, pages, reload, routeKey, setPageTitle, slots]);
+  }, [currentRoute, extra, ops.error, ops.loaded, ops.operations, routeKey, slots]);
   return visibleRoute(pageState, slots, ops, currentRoute);
 }
 function visibleRoute(
@@ -118,17 +123,14 @@ function useLocalizedOperations(reloadTick: number, language: string) {
   return useMemo(() => ({ ...raw, operations: translateOperations(raw.operations) }), [raw, language]);
 }
 
-export function WorkspaceApp({
-  slots,
-  access,
-  rootComponentId,
-  buildSha,
-}: {
+interface WorkspaceAppProps {
   readonly slots: Slots;
   readonly access?: ReturnType<typeof createVersionBus>;
   readonly rootComponentId: string;
   readonly buildSha?: string;
-}): ReactElement {
+}
+
+export function WorkspaceApp({ slots, access, rootComponentId, buildSha }: WorkspaceAppProps): ReactElement {
   const language = useWorkspaceLanguage();
   const currentRoute = useHashRoute();
   const [reloadTick, setReloadTick] = useState(0);
@@ -141,7 +143,8 @@ export function WorkspaceApp({
   const { pageTitles, setPageTitle } = usePageTitles(accessKey, opsState.current);
   const pagesVersion = useSyncExternalStore(slots.subscribePages, slots.pagesVersion, slots.pagesVersion);
   const pages = useAllowedPages(slots, opsState, pagesVersion, language);
-  const extra = { route: currentRoute, pages, reload, setPageTitle, discoveryCurrent: opsState.current };
+  const { scroll, onScrollContainer } = useShellScroll();
+  const extra = { route: currentRoute, pages, reload, setPageTitle, scroll, discoveryCurrent: opsState.current };
   const pageState = useActiveRoute(slots, opsState, extra);
   const activePage = useActivePage(pageState, language);
   const rootCtx = buildRootContext(slots, rootComponentId, opsState, invoke, extra);
@@ -149,6 +152,7 @@ export function WorkspaceApp({
   const rootProps = {
     route: currentRoute,
     pageTitles,
+    onScrollContainer,
     ...(activePage ? { activePage } : {}),
     ...(buildSha ? { buildSha } : {}),
   };
@@ -164,10 +168,9 @@ const zero = () => 0;
 const defaultLanguage = () => "en";
 
 function useActivePage(pageState: RouteState, language: string) {
-  const activePage: UiShellProps["activePage"] = useMemo(() => {
+  return useMemo<UiShellProps["activePage"]>(() => {
     if (pageState.loading || !pageState.entry) return undefined;
     const { pageId, page } = pageState.entry;
     return { pageId, route: pageState.route, page: translatePage(pageId, page) };
   }, [pageState.entry, pageState.loading, pageState.route, language]);
-  return activePage;
 }
