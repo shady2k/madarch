@@ -70,7 +70,8 @@ export default function ChoiceMenuPlugin({ context, props }: UiReactComponentPro
   const meta = resolveChoiceMeta(raw);
 
   return (
-    <DropdownMenuPrimitive.Root {...meta.rootProps}>
+    // A choice can open a modal sheet. The sheet alone owns the outside-pointer lock.
+    <DropdownMenuPrimitive.Root modal={false} {...meta.rootProps}>
       <DropdownMenuPrimitive.Trigger asChild disabled={meta.disabled}>
         <Button
           variant="outline"

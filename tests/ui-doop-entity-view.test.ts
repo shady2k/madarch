@@ -171,16 +171,14 @@ void test("ALX-4993: localizes all entity titleField and column headers in RU an
     });
   }
 });
-void test("Doop entity view: header, tabs, single-column inspect, and board inspect", () =>
+void test("Doop entity view: header, type action, single-column inspect, and board inspect", () =>
   withWorkspace(async (root) => {
     await mountView(root, hashHref("collection", "milestone.list"), CollectionView, makeCtx("milestone.list"));
     assert.ok(
       root.querySelector("header.page-header-entity") && root.querySelector("[data-testid='entity-type-switcher']"),
     );
-    assert.deepEqual(
-      [...root.querySelectorAll("[role='tab']")].map((el) => el.textContent.trim()),
-      ["Записи", "О типе"],
-    );
+    assert.equal(root.querySelector("[role='tab']"), null);
+    assert.equal(root.querySelector("[data-testid='collection-about-type']")?.textContent.trim(), "О типе");
     assert.ok(root.querySelector('a[href="#collection/milestone.list/m-1"]'));
     await clickByText(root, "tbody td button", "Подробности");
     assert.match(document.body.querySelector(".sheet-drawer")?.textContent ?? "", /M1 Release/);

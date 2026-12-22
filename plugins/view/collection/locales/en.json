@@ -12,6 +12,7 @@
   "create": "Create",
   "create-failed": "Failed to create record.",
   "create-label": "Create: {{label}}",
+  "find-record": "Find a record",
   "filter-records": "Filter records…",
   "hide-form": "Hide form",
   "home": "Home",

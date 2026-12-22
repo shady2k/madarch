@@ -30,7 +30,7 @@ function EntityTypeSwitcher({
       label={t("entity-type")}
       value={target.operation}
       options={options}
-      className="h-8 !w-auto min-w-0 max-w-[160px] text-[var(--fs-h2)] font-semibold leading-none md:h-9 md:min-w-[10rem] md:max-w-[260px]"
+      className="h-auto !w-auto max-w-[150px] !border-transparent !bg-transparent !p-0 !text-title !font-semibold [font-family:var(--font-serif)] md:max-w-[260px]"
       testId="entity-type-switcher"
       onChange={(next) => {
         if (next && next !== target.operation) location.hash = hashHref("collection", next);
@@ -49,66 +49,33 @@ interface HeaderProps {
   readonly onSelect: (tab: string) => void;
 }
 
-function headerSlots(p: HeaderProps) {
-  const Breadcrumb = p.context.component("ui.breadcrumb");
-  const Tabs = p.context.component("ui.tabs");
-  const crumbs = [
-    { label: t("home"), href: "#" },
-    { label: p.target.metadata.space },
-    { label: p.target.metadata.label },
-  ];
-  const items = [
-    { id: "records", label: t("records-tab") },
-    { id: "about", label: t("about-tab") },
-  ];
-  return {
-    breadcrumbs: (
-      <div className="hidden md:block">
-        <Breadcrumb items={crumbs} />
-      </div>
-    ),
-    tabs: (
-      <div className="hidden md:block">
-        <Tabs items={items} activeId={p.activeTab} label={p.target.metadata.label} onSelect={p.onSelect} />
-      </div>
-    ),
-  };
-}
-
-function headerActions(p: HeaderProps): ReactElement | null {
+function headerActions(p: HeaderProps): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
-  const aboutBtn =
-    p.activeTab === "records" ? (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="md:hidden"
-        data-testid="mobile-about-type"
-        onClick={() => {
-          p.onSelect("about");
-        }}
-      >
-        {t("about-tab")}
-      </Button>
-    ) : null;
-  const createBtn = p.target.canCreate ? (
-    <Button type="button" onClick={p.onToggle}>
-      {p.creating ? t("hide-form") : t("create")}
-    </Button>
-  ) : null;
-  if (!aboutBtn && !createBtn) return null;
+  const showRecords = p.activeTab === "about";
   return (
     <>
-      {aboutBtn}
-      {createBtn}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        data-testid="collection-about-type"
+        onClick={() => {
+          p.onSelect(showRecords ? "records" : "about");
+        }}
+      >
+        {showRecords ? t("back-to-records") : t("about-tab")}
+      </Button>
+      {p.target.canCreate ? (
+        <Button type="button" size="sm" onClick={p.onToggle}>
+          {p.creating ? t("hide-form") : `+ ${t("create")}`}
+        </Button>
+      ) : null}
     </>
   );
 }
 
 export function CollectionHeader(p: HeaderProps): ReactElement {
   const PageHeader = p.context.component<UiPageHeaderProps>("ui.page-header");
-  const { breadcrumbs, tabs } = headerSlots(p);
   const hasSwitcher = typeOptions(p.context).length >= 2;
   const badge =
     p.total != null ? (
@@ -116,35 +83,27 @@ export function CollectionHeader(p: HeaderProps): ReactElement {
         {String(p.total)}
       </span>
     ) : null;
-  const className = hasSwitcher
-    ? "max-md:!min-h-0 max-md:!mb-0 max-md:!gap-0 [&_h1]:sr-only"
-    : "max-md:!min-h-0 max-md:!mb-0 max-md:!gap-0 max-md:[&_h1]:!mb-0";
   return (
     <PageHeader
       variant="entity"
       title={p.target.metadata.label}
       titleControl={<EntityTypeSwitcher context={p.context} target={p.target} />}
       badge={badge}
-      breadcrumbs={breadcrumbs}
       actions={headerActions(p)}
-      className={className}
-    >
-      {tabs}
-    </PageHeader>
+      className={`!min-h-0 !mb-0 [&_.page-headline]:gap-1 [&_.page-heading]:gap-1 ${hasSwitcher ? "[&_h1]:sr-only" : ""}`}
+    />
   );
 }
 
 export function CollectionAboutType({
   context,
   target,
-  onBack,
 }: {
   readonly context: UiComponentContext;
   readonly target: ResolvedCollection;
   readonly onBack?: () => void;
 }): ReactElement {
   const Card = context.component("ui.card");
-  const Button = context.component<UiButtonProps>("ui.button");
   const DefinitionList = context.component("ui.definition-list");
   const description =
     context.operations.find(({ name }) => name === target.operation)?.description || t("no-description");
@@ -159,11 +118,6 @@ export function CollectionAboutType({
   ];
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      {onBack ? (
-        <Button variant="outline" size="sm" fit className="md:hidden" onClick={onBack}>
-          {t("back-to-records")}
-        </Button>
-      ) : null}
       <Card title={t("about-tab")} content={<DefinitionList items={items} />} />
     </div>
   );

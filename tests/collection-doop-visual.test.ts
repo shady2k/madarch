@@ -36,13 +36,13 @@ void test("Mobile 390px: About type button opens type info and default view stay
     assert.doesNotMatch(location.hash, /view=board/);
     assert.equal(root.querySelector("table.ui-table"), null);
     assert.equal(root.querySelectorAll('[data-testid="mobile-record-row"]').length, 7);
-    const aboutBtn = root.querySelector('[data-testid="mobile-about-type"]');
-    assert.ok(aboutBtn && aboutBtn.className.includes("md:hidden"));
+    const aboutBtn = root.querySelector('[data-testid="collection-about-type"]');
+    assert.ok(aboutBtn);
     await click(aboutBtn);
     assert.match(root.textContent, /О типе/);
-    assert.equal(root.querySelector('[data-testid="mobile-about-type"]'), null);
+    assert.equal(root.querySelector('[role="tab"]'), null);
     await click([...root.querySelectorAll("button")].find((b) => b.textContent.includes("К записям")));
-    assert.ok(root.querySelector('[data-testid="mobile-about-type"]'));
+    assert.ok(root.querySelector('[data-testid="collection-about-type"]'));
   }));
 
 void test("About view: human-readable source, status counts, and About type button", () =>
@@ -96,7 +96,10 @@ void test("Desktop default view: auto-selects board preserving q/facets, explici
     await mountAt(root, `${hashHref("collection", "task.list")}?q=Alpha&facet.status=in_progress`, makeCtx(BOTH_OPS));
     assert.match(location.hash, /q=Alpha.*facet\.status=in_progress.*view=board/);
     assert.equal(root.querySelector("table.ui-table"), null);
-    assert.equal(root.querySelectorAll("section h3").length, 2);
+    assert.deepEqual(
+      [...root.querySelectorAll("section h3")].map((h) => h.textContent),
+      ["В работе · 7"],
+    );
     const panel = await openAbout(root.querySelector('[data-testid="view-menu"]'), "view-menu-__about__");
     assert.match(panel.querySelector('[data-testid="about-view-reason"]')?.textContent ?? "", /Вид по умолчанию/);
     await click(panel.querySelector('[data-testid="about-view-switch-list"]'));
