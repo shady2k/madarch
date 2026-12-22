@@ -109,8 +109,7 @@ function StatefulTabsHost({ slots }: { readonly slots: ReturnType<typeof loadSlo
 }
 
 async function mountStatefulTabs(): Promise<{ readonly host: HTMLElement; readonly cleanup: () => void }> {
-  const slots = makeUiSlots([]);
-  const host = document.createElement("div");
+  const [slots, host, prevHash] = [makeUiSlots([]), document.createElement("div"), location.hash];
   document.body.append(host);
   const rootCtx = buildRootContext(slots, "ui.tabs", { operations: [], signal: new AbortController().signal }, invoke, {
     route: [],
@@ -130,6 +129,7 @@ async function mountStatefulTabs(): Promise<{ readonly host: HTMLElement; readon
   return {
     host,
     cleanup: () => {
+      location.hash = prevHash;
       host.remove();
     },
   };
