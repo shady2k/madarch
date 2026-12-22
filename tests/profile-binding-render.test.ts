@@ -32,7 +32,10 @@ for (const [name, View] of [
           return "Evidence panel";
         };
       };
-      const props = bindings ? { evidencePanel: bindings } : {};
+      const { evidencePanel: homeEvidence, ...homeBase } = views.home;
+      void homeEvidence;
+      const base = name === "home" ? homeBase : {};
+      const props = bindings ? { ...base, evidencePanel: bindings } : base;
       const root = document.createElement("main");
       await SharedReact.act(() => {
         root.append(mountReactComponent(View, { ...context, component, props }));
