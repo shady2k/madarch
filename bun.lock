@@ -41,21 +41,26 @@
         "@madarch/plugin-ai-acp": "workspace:*",
         "@madarch/plugin-ai-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+        "@madarch/plugin-api-operation": "workspace:*",
         "@madarch/plugin-archify": "workspace:*",
         "@madarch/plugin-automation-operations": "workspace:*",
         "@madarch/plugin-automation-runtime": "workspace:*",
         "@madarch/plugin-automation-storage": "workspace:*",
         "@madarch/plugin-automations-view": "workspace:*",
+        "@madarch/plugin-bounded-context": "workspace:*",
         "@madarch/plugin-catalog": "workspace:*",
         "@madarch/plugin-cli": "workspace:*",
         "@madarch/plugin-collection": "workspace:*",
         "@madarch/plugin-component": "workspace:*",
+        "@madarch/plugin-contract": "workspace:*",
+        "@madarch/plugin-crosscutting-concept": "workspace:*",
         "@madarch/plugin-database": "workspace:*",
         "@madarch/plugin-deployment": "workspace:*",
         "@madarch/plugin-dev-workspace": "workspace:*",
         "@madarch/plugin-diagram": "workspace:*",
         "@madarch/plugin-directory": "workspace:*",
         "@madarch/plugin-document": "workspace:*",
+        "@madarch/plugin-domain": "workspace:*",
         "@madarch/plugin-environment": "workspace:*",
         "@madarch/plugin-file": "workspace:*",
         "@madarch/plugin-fill": "workspace:*",
@@ -101,6 +106,7 @@
         "@madarch/plugin-service": "workspace:*",
         "@madarch/plugin-settings": "workspace:*",
         "@madarch/plugin-sidebar": "workspace:*",
+        "@madarch/plugin-software-system": "workspace:*",
         "@madarch/plugin-source-excerpt": "workspace:*",
         "@madarch/plugin-source-git": "workspace:*",
         "@madarch/plugin-source-worktree": "workspace:*",
@@ -339,6 +345,20 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "plugins/entity/api-operation": {
+      "name": "@madarch/plugin-api-operation",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/bounded-context": {
+      "name": "@madarch/plugin-bounded-context",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/ci-job": {
       "name": "@madarch/plugin-ci-job",
       "dependencies": {
@@ -368,6 +388,20 @@
         "@madarch/contract-operations": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/entity/contract": {
+      "name": "@madarch/plugin-contract",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/crosscutting-concept": {
+      "name": "@madarch/plugin-crosscutting-concept",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
       },
     },
     "plugins/entity/database": {
@@ -410,6 +444,13 @@
     },
     "plugins/entity/document": {
       "name": "@madarch/plugin-document",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/domain": {
+      "name": "@madarch/plugin-domain",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -536,6 +577,13 @@
     },
     "plugins/entity/service": {
       "name": "@madarch/plugin-service",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/software-system": {
+      "name": "@madarch/plugin-software-system",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -1534,6 +1582,8 @@
 
     "@madarch/plugin-api": ["@madarch/plugin-api@workspace:packages/plugin-api"],
 
+    "@madarch/plugin-api-operation": ["@madarch/plugin-api-operation@workspace:plugins/entity/api-operation"],
+
     "@madarch/plugin-archify": ["@madarch/plugin-archify@workspace:plugins/renderer/archify"],
 
     "@madarch/plugin-automation-operations": ["@madarch/plugin-automation-operations@workspace:plugins/platform/automation-operations"],
@@ -1543,6 +1593,8 @@
     "@madarch/plugin-automation-storage": ["@madarch/plugin-automation-storage@workspace:plugins/storage/automation"],
 
     "@madarch/plugin-automations-view": ["@madarch/plugin-automations-view@workspace:plugins/view/automations"],
+
+    "@madarch/plugin-bounded-context": ["@madarch/plugin-bounded-context@workspace:plugins/entity/bounded-context"],
 
     "@madarch/plugin-catalog": ["@madarch/plugin-catalog@workspace:plugins/view/catalog"],
 
@@ -1558,6 +1610,10 @@
 
     "@madarch/plugin-component": ["@madarch/plugin-component@workspace:plugins/entity/component"],
 
+    "@madarch/plugin-contract": ["@madarch/plugin-contract@workspace:plugins/entity/contract"],
+
+    "@madarch/plugin-crosscutting-concept": ["@madarch/plugin-crosscutting-concept@workspace:plugins/entity/crosscutting-concept"],
+
     "@madarch/plugin-database": ["@madarch/plugin-database@workspace:plugins/entity/database"],
 
     "@madarch/plugin-defect": ["@madarch/plugin-defect@workspace:plugins/entity/defect"],
@@ -1571,6 +1627,8 @@
     "@madarch/plugin-directory": ["@madarch/plugin-directory@workspace:plugins/entity/directory"],
 
     "@madarch/plugin-document": ["@madarch/plugin-document@workspace:plugins/entity/document"],
+
+    "@madarch/plugin-domain": ["@madarch/plugin-domain@workspace:plugins/entity/domain"],
 
     "@madarch/plugin-environment": ["@madarch/plugin-environment@workspace:plugins/entity/environment"],
 
@@ -1675,6 +1733,8 @@
     "@madarch/plugin-settings": ["@madarch/plugin-settings@workspace:plugins/view/settings"],
 
     "@madarch/plugin-sidebar": ["@madarch/plugin-sidebar@workspace:plugins/nav/sidebar"],
+
+    "@madarch/plugin-software-system": ["@madarch/plugin-software-system@workspace:plugins/entity/software-system"],
 
     "@madarch/plugin-source-excerpt": ["@madarch/plugin-source-excerpt@workspace:plugins/platform/source-excerpt"],
 
