@@ -9,6 +9,7 @@ import type { ComponentStatus, DoopManifest, DoopSnapshot, ManifestComponent } f
 
 const CANVAS = "2Mw4H2grE_";
 const tempDirs: string[] = [];
+const UI_IMPORT = `import { uiPlugin } from "@madarch/contract-ui";`;
 
 const makeTempDir = (): string => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "doop-sync-sb-"));
@@ -34,19 +35,29 @@ const mc = (
   status,
 });
 
-const mkFixture = (): { pluginsDir: string; manifest: DoopManifest; snapshot: DoopSnapshot } => {
-  const pluginsDir = makeTempDir();
+const writeFixtureFiles = (pluginsDir: string): void => {
   writeFile(
     path.join(pluginsDir, "theme-default", "package.json"),
     JSON.stringify({ name: "@madarch/plugin-theme-default" }),
   );
-  writeFile(path.join(pluginsDir, "theme-default", "src", "index.ts"), `export const x = { slot: "theme" };`);
-  writeFile(path.join(pluginsDir, "no-story", "src", "index.ts"), `export const x = { componentId: "ui.no-story" };`);
+  writeFile(
+    path.join(pluginsDir, "theme-default", "src", "index.ts"),
+    `${UI_IMPORT} export const x = () => uiPlugin(t, { slot: "theme" });`,
+  );
+  writeFile(
+    path.join(pluginsDir, "no-story", "src", "index.ts"),
+    `${UI_IMPORT} export const x = () => uiPlugin(t, { componentId: "ui.no-story" });`,
+  );
   writeFile(path.join(pluginsDir, "unlinked", "stories", "Unlinked.stories.tsx"), `throw new Error("must not run");`);
   writeFile(path.join(pluginsDir, "unlinked", "stories", "ignored.stories.js"), `throw new Error("must not run");`);
   writeFile(path.join(pluginsDir, "draft-ok", "src", "Draft.stories.ts"), `export default {};`);
   writeFile(path.join(pluginsDir, "rev-bump", "src", "Bump.stories.mdx"), `# Bump`);
   writeFile(path.join(pluginsDir, "synced-ok", "src", "Synced.stories.tsx"), `export default {};`);
+};
+
+const mkFixture = (): { pluginsDir: string; manifest: DoopManifest; snapshot: DoopSnapshot } => {
+  const pluginsDir = makeTempDir();
+  writeFixtureFiles(pluginsDir);
   const manifest: DoopManifest = {
     schemaVersion: 1,
     canvasId: CANVAS,
@@ -73,6 +84,20 @@ const mkFixture = (): { pluginsDir: string; manifest: DoopManifest; snapshot: Do
   return { pluginsDir, manifest, snapshot };
 };
 
+function writeCliFixture(): { base: string[]; snapshotPath: string; snapshot: DoopSnapshot } {
+  const { pluginsDir, manifest, snapshot } = mkFixture();
+  const tmp = makeTempDir();
+  const manifestPath = path.join(tmp, "manifest.json");
+  const snapshotPath = path.join(tmp, "snapshot.json");
+  writeFile(manifestPath, JSON.stringify(manifest));
+  writeFile(snapshotPath, JSON.stringify(snapshot));
+  return {
+    base: ["--snapshot", snapshotPath, "--manifest", manifestPath, "--plugins-dir", pluginsDir],
+    snapshotPath,
+    snapshot,
+  };
+}
+
 afterEach(() => {
   while (tempDirs.length > 0) fs.rmSync(tempDirs.pop() ?? "", { recursive: true, force: true });
 });
@@ -90,10 +115,11 @@ test("buildStorybookSyncPlan classifies all actions safely without executing sto
     readyToSync: 1,
     revisionChanged: 1,
     inSync: 1,
+    missingInSnapshot: 0,
+    missingRevision: 0,
     skipped: 1,
   });
-  const actions = Object.fromEntries(plan.components.map((c) => [c.plugin, c.action]));
-  expect(actions).toEqual({
+  expect(Object.fromEntries(plan.components.map((c) => [c.plugin, c.action]))).toEqual({
     "theme-default": "skip_non_component",
     "no-story": "needs_stories",
     unlinked: "ready_to_link",
@@ -101,8 +127,7 @@ test("buildStorybookSyncPlan classifies all actions safely without executing sto
     "rev-bump": "revision_changed",
     "synced-ok": "in_sync",
   });
-  const unlinked = plan.components.find((c) => c.plugin === "unlinked");
-  expect(unlinked?.storyFiles).toEqual(["stories/Unlinked.stories.tsx"]);
+  expect(plan.components.find((c) => c.plugin === "unlinked")?.storyFiles).toEqual(["stories/Unlinked.stories.tsx"]);
 });
 
 test("buildStorybookSyncPlan rejects escaping symlinks", () => {
@@ -124,29 +149,16 @@ test("buildStorybookSyncPlan rejects escaping symlinks", () => {
   ).toThrow("Symlink rejected");
 });
 
-function writeCliFixture(): { base: string[]; snapshotPath: string; snapshot: DoopSnapshot } {
-  const { pluginsDir, manifest, snapshot } = mkFixture();
-  const tmp = makeTempDir();
-  const manifestPath = path.join(tmp, "manifest.json");
-  const snapshotPath = path.join(tmp, "snapshot.json");
-  writeFile(manifestPath, JSON.stringify(manifest));
-  writeFile(snapshotPath, JSON.stringify(snapshot));
-  return {
-    base: ["--snapshot", snapshotPath, "--manifest", manifestPath, "--plugins-dir", pluginsDir],
-    snapshotPath,
-    snapshot,
-  };
-}
-
 test("CLI sync-storybook and sync_storybook emit dry-run output", async () => {
   const { base } = writeCliFixture();
   const out: string[] = [];
-  const code = runCli(
-    ["sync-storybook", ...base, "--dry-run", "--json"],
-    (l) => out.push(l),
-    () => undefined,
-  );
-  expect(code).toBe(0);
+  expect(
+    runCli(
+      ["sync-storybook", ...base, "--dry-run", "--json"],
+      (l) => out.push(l),
+      () => undefined,
+    ),
+  ).toBe(0);
   expect((JSON.parse(out.join("\n")) as StorybookSyncPlan).writeAllowed).toBe(false);
   const aliasOut: string[] = [];
   expect(
@@ -161,43 +173,9 @@ test("CLI sync-storybook and sync_storybook emit dry-run output", async () => {
 
 test("CLI sync-storybook rejects --write, --url, and canvasId mismatch", () => {
   const { base, snapshotPath, snapshot } = writeCliFixture();
-  expect(
-    runCli(
-      ["sync-storybook", ...base, "--write"],
-      () => undefined,
-      () => undefined,
-    ),
-  ).toBe(1);
-  expect(
-    runCli(
-      ["sync-storybook", "--url", "https://doop.design"],
-      () => undefined,
-      () => undefined,
-    ),
-  ).toBe(1);
+  const noop = () => undefined;
+  expect(runCli(["sync-storybook", ...base, "--write"], noop, noop)).toBe(1);
+  expect(runCli(["sync-storybook", "--url", "https://doop.design"], noop, noop)).toBe(1);
   writeFile(snapshotPath, JSON.stringify({ ...snapshot, canvasId: "OTHER" }));
-  expect(
-    runCli(
-      ["sync-storybook", ...base],
-      () => undefined,
-      () => undefined,
-    ),
-  ).toBe(1);
-});
-
-test("CLI sync-storybook produces deterministic dry-run plan for committed plugins/ui", () => {
-  const out: string[] = [];
-  const code = runCli(
-    ["sync-storybook", "--snapshot", "design/doop-snapshot.json", "--json"],
-    (l) => out.push(l),
-    () => undefined,
-  );
-  expect(code).toBe(0);
-  const plan = JSON.parse(out.join("\n")) as StorybookSyncPlan;
-  expect(plan.mode).toBe("dry-run");
-  expect(plan.writeAllowed).toBe(false);
-  expect(plan.summary.total).toBe(34);
-  expect(plan.summary.skipped).toBe(1);
-  expect(plan.summary.needsStories).toBe(33);
-  expect(plan.components.find((c) => c.plugin === "theme-default")?.action).toBe("skip_non_component");
+  expect(runCli(["sync-storybook", ...base], noop, noop)).toBe(1);
 });

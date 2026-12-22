@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 import { assertNoControlChars, assertSafeJsonObject, assertSafeRelativePath, isPathWithinDir } from "./security.ts";
 
 export type PluginScanMeta = {
@@ -9,13 +10,16 @@ export type PluginScanMeta = {
   storyFiles: string[];
 };
 
+const CONTRACT_UI_SPEC = "@madarch/contract-ui";
 const STORY_FILE_RE = /\.stories\.(?:ts|tsx|mdx)$/i;
-const COMPONENT_ID_RE = /\bcomponentId\s*:\s*["']([a-zA-Z0-9._-]+)["']/g;
-const SLOT_RE = /\bslot\s*:\s*["']([a-zA-Z0-9._-]+)["']/g;
+const META_VALUE_RE = /^[a-zA-Z0-9._-]+$/;
 const SKIP_DIRS = new Set(["node_modules", "dist"]);
 const MAX_SCAN_DEPTH = 4;
 const MAX_META_BYTES = 64 * 1024;
-const EMPTY_META: PluginScanMeta = { packageName: null, slot: null, componentIds: [], storyFiles: [] };
+const emptyMeta = (): PluginScanMeta => ({ packageName: null, slot: null, componentIds: [], storyFiles: [] });
+
+type UiPluginBindings = { names: Set<string>; namespaces: Set<string> };
+type ExtractedMeta = { slots: Set<string>; componentIds: Set<string> };
 
 function readBoundedFileIfSafe(baseDir: string, filePath: string, label: string): string | null {
   let stat: fs.Stats;
@@ -42,11 +46,91 @@ function readPackageName(pluginDir: string, plugin: string): string | null {
   return assertNoControlChars(parsed.name.trim(), `${plugin}/package.json.name`);
 }
 
-function extractUniqueMatches(text: string, pattern: RegExp): string[] {
-  const found = new Set<string>();
-  const re = new RegExp(pattern.source, pattern.flags);
-  for (const match of text.matchAll(re)) if (match[1]) found.add(match[1]);
-  return [...found].sort();
+function unwrapExpr(expr: ts.Expression): ts.Expression {
+  let cur = expr;
+  while (
+    ts.isParenthesizedExpression(cur) ||
+    ts.isAsExpression(cur) ||
+    ts.isTypeAssertionExpression(cur) ||
+    ts.isSatisfiesExpression(cur) ||
+    ts.isNonNullExpression(cur)
+  ) {
+    cur = cur.expression;
+  }
+  return cur;
+}
+
+function collectNamedImports(clause: ts.NamedImports, names: Set<string>): void {
+  for (const spec of clause.elements) {
+    if (spec.isTypeOnly) continue;
+    if ((spec.propertyName?.text ?? spec.name.text) === "uiPlugin") names.add(spec.name.text);
+  }
+}
+
+function recordContractImport(stmt: ts.Statement, out: UiPluginBindings): void {
+  if (!ts.isImportDeclaration(stmt) || !stmt.importClause) return;
+  if (stmt.importClause.phaseModifier === ts.SyntaxKind.TypeKeyword) return;
+  if (!ts.isStringLiteral(stmt.moduleSpecifier) || stmt.moduleSpecifier.text !== CONTRACT_UI_SPEC) return;
+  const bindings = stmt.importClause.namedBindings;
+  if (!bindings) return;
+  if (ts.isNamedImports(bindings)) collectNamedImports(bindings, out.names);
+  else out.namespaces.add(bindings.name.text);
+}
+
+function collectUiPluginBindings(sourceFile: ts.SourceFile): UiPluginBindings {
+  const out: UiPluginBindings = { names: new Set(), namespaces: new Set() };
+  for (const stmt of sourceFile.statements) recordContractImport(stmt, out);
+  return out;
+}
+
+function isUiPluginCall(expr: ts.Expression, bindings: UiPluginBindings): boolean {
+  const target = unwrapExpr(expr);
+  if (ts.isIdentifier(target)) return bindings.names.has(target.text);
+  return (
+    ts.isPropertyAccessExpression(target) &&
+    ts.isIdentifier(target.expression) &&
+    bindings.namespaces.has(target.expression.text) &&
+    target.name.text === "uiPlugin"
+  );
+}
+
+function readStaticKey(name: ts.PropertyName): string | null {
+  return ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)
+    ? name.text
+    : null;
+}
+
+function readMetaString(expr: ts.Expression): string | null {
+  const inner = unwrapExpr(expr);
+  if (!ts.isStringLiteral(inner) && !ts.isNoSubstitutionTemplateLiteral(inner)) return null;
+  return META_VALUE_RE.test(inner.text) ? inner.text : null;
+}
+
+function recordConfigProperty(prop: ts.ObjectLiteralElementLike, out: ExtractedMeta): void {
+  if (!ts.isPropertyAssignment(prop)) return;
+  const key = readStaticKey(prop.name);
+  const val = readMetaString(prop.initializer);
+  if (val === null) return;
+  if (key === "slot") out.slots.add(val);
+  else if (key === "componentId") out.componentIds.add(val);
+}
+
+function extractUiPluginMeta(filePath: string, text: string): { slot: string | null; componentIds: string[] } {
+  const sourceFile = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const bindings = collectUiPluginBindings(sourceFile);
+  if (bindings.names.size === 0 && bindings.namespaces.size === 0) return { slot: null, componentIds: [] };
+  const out: ExtractedMeta = { slots: new Set(), componentIds: new Set() };
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && isUiPluginCall(node.expression, bindings)) {
+      const arg = node.arguments[1] ? unwrapExpr(node.arguments[1]) : null;
+      if (arg && ts.isObjectLiteralExpression(arg)) {
+        for (const prop of arg.properties) recordConfigProperty(prop, out);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return { slot: [...out.slots].sort()[0] ?? null, componentIds: [...out.componentIds].sort() };
 }
 
 function handleDirEntry(entry: fs.Dirent, pluginDir: string, currentDir: string, depth: number, out: string[]): void {
@@ -72,21 +156,16 @@ export function scanPluginDir(pluginsDir: string, plugin: string): PluginScanMet
   try {
     stat = fs.lstatSync(pluginDir);
   } catch {
-    return { ...EMPTY_META, componentIds: [], storyFiles: [] };
+    return emptyMeta();
   }
   if (stat.isSymbolicLink() || !isPathWithinDir(pluginsDir, pluginDir)) {
     throw new Error(`Symlink rejected in plugins directory: "${plugin}"`);
   }
-  if (!stat.isDirectory()) return { ...EMPTY_META, componentIds: [], storyFiles: [] };
+  if (!stat.isDirectory()) return emptyMeta();
   const storyFiles: string[] = [];
   collectStoryFiles(pluginDir, pluginDir, 0, storyFiles);
-  const text = readBoundedFileIfSafe(pluginDir, path.join(pluginDir, "src", "index.ts"), `${plugin}/src/index.ts`);
-  const slots = text === null ? [] : extractUniqueMatches(text, SLOT_RE);
-  const componentIds = text === null ? [] : extractUniqueMatches(text, COMPONENT_ID_RE);
-  return {
-    packageName: readPackageName(pluginDir, plugin),
-    slot: slots[0] ?? null,
-    componentIds,
-    storyFiles: storyFiles.sort(),
-  };
+  const entryPath = path.join(pluginDir, "src", "index.ts");
+  const text = readBoundedFileIfSafe(pluginDir, entryPath, `${plugin}/src/index.ts`);
+  const parsed = text === null ? { slot: null, componentIds: [] } : extractUiPluginMeta(entryPath, text);
+  return { packageName: readPackageName(pluginDir, plugin), ...parsed, storyFiles: storyFiles.sort() };
 }

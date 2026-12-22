@@ -33,5 +33,5 @@ export function runSyncStorybook(args: readonly string[], out: Writer): number {
   assertCanvasId(snapshot, manifest.canvasId);
   const plan = buildStorybookSyncPlan(v["plugins-dir"] ?? DEFAULT_PLUGINS_DIR, manifest, snapshot);
   out(v.json ? JSON.stringify(plan, null, 2) : formatStorybookPlanText(plan));
-  return 0;
+  return plan.summary.missingInSnapshot > 0 || plan.summary.missingRevision > 0 ? 1 : 0;
 }

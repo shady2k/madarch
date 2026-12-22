@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import { normalizeRevision } from "./revisions.ts";
 import { scanPluginDir } from "./storybook-scan.ts";
 import type { ComponentStatus, DoopManifest, DoopSnapshot, ManifestComponent } from "./types.ts";
@@ -9,7 +10,9 @@ export type StorybookPlanAction =
   | "ready_to_link"
   | "ready_to_sync"
   | "revision_changed"
-  | "in_sync";
+  | "in_sync"
+  | "missing_in_snapshot"
+  | "missing_revision";
 
 export type StorybookComponentPlan = {
   plugin: string;
@@ -33,6 +36,8 @@ export type StorybookPlanSummary = {
   readyToSync: number;
   revisionChanged: number;
   inSync: number;
+  missingInSnapshot: number;
+  missingRevision: number;
   skipped: number;
 };
 
@@ -45,30 +50,45 @@ export type StorybookSyncPlan = {
   components: StorybookComponentPlan[];
 };
 
-function resolveLinkedAction(entry: ManifestComponent, snapshotRevision: string | null): StorybookPlanAction {
+type SnapshotTarget = { kind: "none" } | { kind: "missing" } | { kind: "present"; revision: string | null };
+
+function resolveLinkedAction(entry: ManifestComponent, snapshotRevision: string): StorybookPlanAction {
   const approved = normalizeRevision(entry.approvedRevision);
-  if (approved !== null && snapshotRevision !== null && approved !== snapshotRevision) return "revision_changed";
-  if (entry.status === "synced" && snapshotRevision !== null && approved === snapshotRevision) return "in_sync";
+  if (approved !== null && approved !== snapshotRevision) return "revision_changed";
+  if (entry.status === "synced" && approved === snapshotRevision) return "in_sync";
   return "ready_to_sync";
+}
+
+function resolveTargetAction(entry: ManifestComponent, target: SnapshotTarget): StorybookPlanAction {
+  if (target.kind === "missing") return "missing_in_snapshot";
+  if (target.kind !== "present" || target.revision === null) return "missing_revision";
+  return resolveLinkedAction(entry, target.revision);
 }
 
 function resolveAction(
   slot: string | null,
   storyFiles: readonly string[],
   entry: ManifestComponent | undefined,
-  snapshotRevision: string | null,
+  target: SnapshotTarget,
 ): StorybookPlanAction {
   if (slot === "theme") return "skip_non_component";
   if (storyFiles.length === 0) return "needs_stories";
   if (!entry || entry.doopComponentId === null) return "ready_to_link";
-  return resolveLinkedAction(entry, snapshotRevision);
+  return resolveTargetAction(entry, target);
 }
 
-function snapshotRevFor(
+function resolveSnapshotTarget(
   doopComponentId: string | null,
   snapshotRevs: ReadonlyMap<string, string | null>,
-): string | null {
-  return doopComponentId === null ? null : (snapshotRevs.get(doopComponentId) ?? null);
+): SnapshotTarget {
+  if (doopComponentId === null) return { kind: "none" };
+  if (!snapshotRevs.has(doopComponentId)) return { kind: "missing" };
+  return { kind: "present", revision: snapshotRevs.get(doopComponentId) ?? null };
+}
+
+function unlistedSourcePath(pluginsDir: string, plugin: string): string {
+  const joined = path.join(pluginsDir, plugin);
+  return path.isAbsolute(pluginsDir) ? joined : path.posix.normalize(joined.replaceAll("\\", "/"));
 }
 
 function planSinglePlugin(
@@ -79,12 +99,13 @@ function planSinglePlugin(
 ): StorybookComponentPlan {
   const meta = scanPluginDir(pluginsDir, plugin);
   const binding = entry ?? {
-    sourcePath: `plugins/ui/${plugin}`,
+    sourcePath: unlistedSourcePath(pluginsDir, plugin),
     doopComponentId: null,
     approvedRevision: null,
     status: "unlisted" as const,
   };
-  const snapshotRevision = snapshotRevFor(binding.doopComponentId, snapshotRevs);
+  const target = resolveSnapshotTarget(binding.doopComponentId, snapshotRevs);
+  const snapshotRevision = target.kind === "present" ? target.revision : null;
   return {
     plugin,
     sourcePath: binding.sourcePath,
@@ -93,7 +114,7 @@ function planSinglePlugin(
     approvedRevision: normalizeRevision(binding.approvedRevision),
     snapshotRevision,
     status: binding.status,
-    action: resolveAction(meta.slot, meta.storyFiles, entry, snapshotRevision),
+    action: resolveAction(meta.slot, meta.storyFiles, entry, target),
   };
 }
 
@@ -107,6 +128,8 @@ function summarizePlans(components: readonly StorybookComponentPlan[]): Storyboo
     readyToSync: count("ready_to_sync"),
     revisionChanged: count("revision_changed"),
     inSync: count("in_sync"),
+    missingInSnapshot: count("missing_in_snapshot"),
+    missingRevision: count("missing_revision"),
     skipped: count("skip_non_component"),
   };
 }

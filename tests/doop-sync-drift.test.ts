@@ -8,6 +8,24 @@ const TOKENS_PATH = "plugins/ui/theme-default/src/styles/tokens.css";
 const MANIFEST_PATH = "design/doop-manifest.json";
 const SNAPSHOT_PATH = "design/doop-snapshot.json";
 const PLUGINS_DIR = "plugins/ui";
+const EXPECTED_MATCHED_TOKENS = 143;
+const EXPECTED_CODE_ONLY_TOKENS = [
+  "--fs-code-line",
+  "--fs-h1",
+  "--fs-h4",
+  "--fs-h5",
+  "--fs-h6",
+  "--fs-home-lead",
+  "--fs-home-lead-mobile",
+  "--fs-home-title",
+  "--fs-home-title-mobile",
+  "--leading",
+  "--nav-shadow",
+  "--prose",
+  "--shadow-high",
+  "--shadow-low",
+  "--shadow-medium",
+];
 const EXPECTED_DRAFT_PLUGINS = ["alert", "card", "shell"];
 const EXPECTED_UNLINKED_PLUGINS = [
   "charts",
@@ -33,7 +51,8 @@ test("committed Doop snapshot, manifest, and tokens have zero token/binding/revi
   const { css, manifest, snapshot } = loadCommitted();
   expect(snapshot.canvasId).toBe(manifest.canvasId);
   const report = buildDriftReport(css, snapshot, manifest, PLUGINS_DIR);
-  expect(report.tokens.matched).toBeGreaterThan(0);
+  expect(report.tokens.matched).toBeGreaterThanOrEqual(EXPECTED_MATCHED_TOKENS);
+  expect(report.tokens.codeOnly).toEqual(EXPECTED_CODE_ONLY_TOKENS);
   expect(report.tokens.changed).toEqual([]);
   expect(report.tokens.missingInCode).toEqual([]);
   expect(report.tokens.darkBlockMismatches).toEqual([]);
@@ -89,5 +108,24 @@ test("drift gate fails on token regression, component revision bump, or uniform 
   };
   expect(buildDriftReport(css, uniformSnap, manifest, PLUGINS_DIR).components.revisionWarnings[0]?.kind).toBe(
     "matches_snapshot_revision",
+  );
+});
+
+test("drift gate distinguishes dropped synced Doop tokens from intentional CSS-only tokens", () => {
+  const { css, manifest, snapshot } = loadCommitted();
+  const dropped = snapshot.tokens[0];
+  expect(dropped).toBeDefined();
+  const droppedSnap = { ...snapshot, tokens: snapshot.tokens.slice(1) };
+  const droppedReport = buildDriftReport(css, droppedSnap, manifest, PLUGINS_DIR);
+  expect(droppedReport.tokens.codeOnly).not.toEqual(EXPECTED_CODE_ONLY_TOKENS);
+  expect(droppedReport.tokens.codeOnly).toContain(dropped?.name ?? "");
+  expect(droppedReport.tokens.matched).toBeLessThan(EXPECTED_MATCHED_TOKENS);
+
+  const lostDarkSnap = {
+    ...snapshot,
+    tokens: snapshot.tokens.map((tok) => (tok.name === dropped?.name ? { name: tok.name, light: tok.light } : tok)),
+  };
+  expect(buildDriftReport(css, lostDarkSnap, manifest, PLUGINS_DIR).tokens.matched).toBeLessThan(
+    EXPECTED_MATCHED_TOKENS,
   );
 });
