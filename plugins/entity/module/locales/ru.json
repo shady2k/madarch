@@ -1,4 +1,7 @@
 {
+  "description": "Границы ответственности в коде",
+  "field-name": "Имя",
+  "field-responsibility": "Ответственность",
   "menu": "Модули",
   "space": "Сущности",
   "title": "Модуль"

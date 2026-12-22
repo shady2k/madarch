@@ -1,11 +1,16 @@
 {
+  "description": "Goals, target dates, and acceptance criteria",
+  "field-criteria": "Completion criteria",
+  "field-criterion": "Completion criteria",
+  "field-identifier": "Identifier",
+  "field-name": "Name",
+  "field-status": "Status",
+  "field-target_date": "Target date",
   "menu": "Milestones",
   "space": "Entities",
   "title": "Milestone",
-  "field-criterion": "Completion criteria",
-  "field-criteria": "Completion criteria",
   "value-active": "Active",
+  "value-cancelled": "Cancelled",
   "value-completed": "Completed",
-  "value-planned": "Planned",
-  "value-cancelled": "Cancelled"
+  "value-planned": "Planned"
 }

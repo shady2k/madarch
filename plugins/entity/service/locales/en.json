@@ -1,4 +1,11 @@
 {
+  "description": "Running services and entrypoints",
+  "field-frameworks": "Frameworks",
+  "field-language": "Language",
+  "field-name": "Name",
+  "field-path": "Path",
+  "field-purpose": "Purpose",
+  "field-runtime": "Runtime",
   "menu": "Services",
   "space": "Entities",
   "title": "Service"

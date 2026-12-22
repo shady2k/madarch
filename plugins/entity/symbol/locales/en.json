@@ -1,4 +1,16 @@
 {
+  "description": "Functions, classes, and definitions",
+  "field-abstract": "Abstract",
+  "field-code": "Code",
+  "field-exported": "Exported",
+  "field-language": "Language",
+  "field-line_end": "End line",
+  "field-line_start": "Start line",
+  "field-name": "Name",
+  "field-qualified_name": "Qualified name",
+  "field-symbol_kind": "Symbol kind",
+  "field-test": "Test",
+  "field-type_text": "Type text",
   "menu": "Symbols",
   "space": "Entities",
   "title": "Symbol"
