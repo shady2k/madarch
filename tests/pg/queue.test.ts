@@ -1,0 +1,177 @@
+import { fixture, kernelFor } from "./queue-fixtures.ts";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  platformEvents,
+  queue,
+  type Delivery,
+  type PlatformEvents,
+  type PlatformEvent,
+} from "../../packages/contracts/queue/src/index.ts";
+import { storage, type Storage } from "../../packages/contracts/storage/src/index.ts";
+import { NO_ABORT, gate } from "./pg-helpers.ts";
+
+async function stageAndFail(delivery: Delivery): Promise<void> {
+  const kernel = kernelFor(false);
+  await kernel.start();
+  try {
+    await kernel.use(storage, async (store) => {
+      await store.outbox.initialize();
+      const key = JSON.stringify([
+        delivery.event.workspaceId,
+        delivery.event.id,
+        delivery.subscriptionId,
+        delivery.channel,
+      ]);
+      const saved = await store.transaction(NO_ABORT(), (tx) =>
+        store.outbox.stage(tx, [{ key, payload: JSON.stringify(delivery) }]),
+      );
+      assert.equal(saved.outcome, "committed");
+      const relay = await store.transaction(NO_ABORT(), (tx) =>
+        store.outbox.relay(tx, () => {
+          throw new Error("Injected failure after staging and before delivery");
+        }),
+      );
+      assert.equal(relay.outcome, "rolled_back");
+    });
+  } finally {
+    await kernel.stop();
+  }
+}
+
+void test(
+  "outbox survives relay failure and restart; duplicate emits stage one job that retries on handler failure",
+  { timeout: 15000 },
+  async () => {
+    const delivery = fixture();
+    await stageAndFail(delivery);
+    const kernel = kernelFor(true);
+    const finished = Promise.withResolvers<undefined>();
+    const attempts: number[] = [];
+    await kernel.start();
+    try {
+      await kernel.use(queue, async (broker) => {
+        const stop = broker.consume(delivery.channel, async (received, _signal, attempt) => {
+          assert.deepEqual(received, delivery);
+          attempts.push(attempt);
+          if (attempt === 0) throw new Error("Transient delivery failure");
+          finished.resolve(undefined);
+          await Promise.resolve();
+        });
+        try {
+          await broker.enqueue([delivery, delivery]);
+          await finished.promise;
+          await broker.enqueue([delivery]);
+        } finally {
+          stop();
+        }
+      });
+      assert.deepEqual(attempts, [0, 1]);
+    } finally {
+      await kernel.stop();
+    }
+  },
+);
+
+async function stageChanges(store: Storage, events: PlatformEvents, base: PlatformEvent): Promise<void> {
+  const ids = [base.id, `${base.id}:rollback`];
+  await store.transaction(NO_ABORT(), (tx) =>
+    tx.query("CREATE TABLE IF NOT EXISTS queue_atomic_fixture (id text PRIMARY KEY)"),
+  );
+  const change = (id: string, rollback: boolean) =>
+    store.transaction(NO_ABORT(), async (tx) => {
+      await tx.query("INSERT INTO queue_atomic_fixture VALUES ($1)", [id]);
+      await events.stage(tx, { ...base, id });
+      if (rollback) throw new Error("Rollback domain write and event");
+    });
+  assert.equal((await change(`${base.id}:rollback`, true)).outcome, "rolled_back");
+  assert.equal((await change(base.id, false)).outcome, "committed");
+  const expectedKeys = ids.map((id) => JSON.stringify([base.workspaceId, id, base.id, "events"]));
+  const actual = await store.transaction(NO_ABORT(), async (tx) => ({
+    domain: (await tx.query("SELECT id FROM queue_atomic_fixture WHERE id = ANY($1::text[])", [ids])).rows,
+    outbox: (await tx.query("SELECT key FROM madarch_outbox WHERE key = ANY($1::text[])", [expectedKeys])).rows,
+  }));
+  assert.deepEqual(actual, {
+    outcome: "committed",
+    value: { domain: [{ id: base.id }], outbox: [{ key: expectedKeys[0] }] },
+  });
+  await assert.rejects(events.stage({}, base), /live transaction/);
+}
+
+void test(
+  "event staging shares the domain transaction and a committed event is delivered after restart",
+  { timeout: 20000 },
+  async () => {
+    const kernel = kernelFor(true, true);
+    const base = fixture().event;
+    const sub = { id: base.id, workspaceId: base.workspaceId, topic: base.topic };
+    await kernel.start();
+    try {
+      await kernel.use(platformEvents, async (events) => {
+        const unsubscribe = events.subscribe(sub, () =>
+          Promise.reject(new Error("Receiver unavailable before restart")),
+        );
+        try {
+          await kernel.use(storage, (store) => stageChanges(store, events, base));
+        } finally {
+          unsubscribe();
+        }
+      });
+    } finally {
+      await kernel.stop();
+    }
+    const received = Promise.withResolvers<string>();
+    const restarted = kernelFor(true, true);
+    await restarted.start();
+    try {
+      await restarted.use(platformEvents, async (events) => {
+        const off = events.subscribe(sub, async (event) => {
+          received.resolve(event.id);
+          await Promise.resolve();
+        });
+        try {
+          assert.equal(await received.promise, base.id);
+        } finally {
+          off();
+        }
+      });
+    } finally {
+      await restarted.stop();
+    }
+  },
+);
+
+void test("a blocked automation worker does not delay events in another workspace", { timeout: 15000 }, async () => {
+  const kernel = kernelFor(true);
+  const entered = gate();
+  const unblock = gate();
+  const observed = gate();
+  const task = { ...fixture(), channel: "automation" as const };
+  const notification = fixture();
+  await kernel.start();
+  try {
+    await kernel.use(queue, async (broker) => {
+      const offAutomation = broker.consume("automation", async () => {
+        entered.resolve();
+        await unblock.promise;
+      });
+      const offEvents = broker.consume("events", async (received) => {
+        assert.deepEqual(received, { ...notification, event: { ...notification.event, workspaceId: "beta" } });
+        observed.resolve();
+        await Promise.resolve();
+      });
+      try {
+        await broker.enqueue([task]);
+        await entered.promise;
+        await broker.enqueue([{ ...notification, event: { ...notification.event, workspaceId: "beta" } }]);
+        await observed.promise;
+      } finally {
+        unblock.resolve();
+        offEvents();
+        offAutomation();
+      }
+    });
+  } finally {
+    await kernel.stop();
+  }
+});

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { Lifecycle, admitPlugin, admitPlugins, freezeGrants } from "../packages/kernel/src/lifecycle.ts";
 import { Composition } from "../packages/kernel/src/composition.ts";
+import { observability } from "../packages/kernel/src/observability.ts";
+import { createTracing } from "../packages/kernel/src/tracing.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
@@ -74,7 +76,7 @@ void test("watch survives a second manual recovery racing the first failure", as
   signals[2]?.resolve();
 });
 function migrationPlugins(entered: () => void, release: Promise<void>, restore: (f: () => void) => void): Plugin[] {
-  const token = { name: "source" };
+  const token = { name: "source", version: "1.0.0" };
   return [
     {
       manifest: { id: "provider", requires: [], provides: ["source"] },
@@ -89,6 +91,7 @@ function migrationPlugins(entered: () => void, release: Promise<void>, restore: 
       migrations: [
         {
           id: "b",
+          checksum: "sha-b",
           async apply() {
             entered();
             await release;
@@ -123,7 +126,7 @@ void test("old and candidate generations share in-flight migration", async () =>
     {
       ...provider,
       setup(ctx) {
-        ctx.provide({ name: "source" }, true);
+        ctx.provide({ name: "source", version: "1.0.0" }, true);
       },
     },
     async () => {},
@@ -139,7 +142,7 @@ void test("old and candidate generations share in-flight migration", async () =>
   await kernel.stop();
 });
 void test("halt prevents settle from visiting later fibers", async () => {
-  const composition = new Composition();
+  const composition = new Composition(createTracing(observability()));
   const g = freezeGrants({ p: {}, second: {} });
   await composition.start(
     admitPlugin(
@@ -186,6 +189,7 @@ void test("failed migration can be retried", async () => {
       migrations: [
         {
           id: "a",
+          checksum: "sha-a",
           apply() {
             calls++;
             if (calls === 1) {
@@ -199,10 +203,11 @@ void test("failed migration can be retried", async () => {
     };
     const applied = new Map<string, Map<string, Promise<void>>>();
     const admitted = admitPlugins([base], freezeGrants({ p: {} }));
-    const first = new Lifecycle();
+    const tracing = createTracing(observability());
+    const first = new Lifecycle(tracing);
     await assert.rejects(first.start(admitted, applied), /migration failed/);
     await first.stop();
-    const second = new Lifecycle();
+    const second = new Lifecycle(tracing);
     await second.start(admitted, applied);
     assert.equal(calls, 2);
     await second.stop();

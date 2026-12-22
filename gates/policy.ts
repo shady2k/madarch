@@ -1,5 +1,10 @@
+import { queuePluginSpecs } from "./queue-policy.ts";
 import path from "node:path";
-
+import { AI_APP_INT, aiPluginSpecs } from "./ai-policy.ts";
+import * as E from "./entity-policy.ts";
+import { I18N, LOCALIZATION, appEntrypoint, i18nPluginSpecs } from "./i18n-policy.ts";
+import { FILL_APP_INT, fillPluginSpecs } from "./fill-policy.ts";
+import { networkPluginSpecs } from "./network-policy.ts";
 export interface PackagePolicy {
   readonly dir: string;
   readonly name: string;
@@ -11,34 +16,85 @@ export interface PackagePolicy {
   readonly external: Readonly<Record<string, string>>;
   readonly externalFileOnly?: Readonly<Record<string, string>>;
 }
-type Spec = [string, string, string, string, Record<string, string>?, Partial<PackagePolicy>?];
+type Spec = readonly [string, string, string, string, Record<string, string>?, Partial<PackagePolicy>?];
 const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
 const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
 const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
-const [CG, CO, APP] = ["packages/contracts/graph", "packages/contracts/operations", "apps/madarch"];
-const [PG, TG, OP] = ["plugins/postgres", "plugins/typegraph", "plugins/operations"];
+const [CG, CO, CR] = ["packages/contracts/graph", "packages/contracts/operations", "packages/contracts/renderer"];
+const CR_REC = "packages/contracts/operation-receipt";
+const OR_PG = "plugins/storage/operation-receipts";
+const APP = "apps/madarch";
+const [PG, GS, GM] = ["plugins/storage/postgres", "plugins/storage/graph", "plugins/storage/graph-memory"];
+const [GR, GOP] = ["plugins/data/graph", "plugins/data/graph-operations"];
+const [OP, OS, OSCOPE] = ["plugins/platform/operations", "packages/operation-spec", "packages/operation-scope"];
+const [CLI, WEB] = ["plugins/interface/cli", "plugins/interface/web"];
+const UI = "packages/contracts/ui";
+const UI_S =
+  "cn,colorTheme,UiColorTheme,createRequestId,invokeFormWrite,FACET_CLASSES,facetForGroup,UiFacet,hashHref,record,route,text,UiAlertProps,UiAlertVariant,UiAriaBool,UiBadgeProps,UiBadgeVariant,UiButtonProps,UiButtonSize,UiButtonVariant,UiChoiceMenuOption,UiChoiceMenuProps,UiFieldLabelProps,UiFormProps,UiHtmlProps,UiIconProps,UiInputChangeEvent,UiInputProps,UiInputType,UiPageHeaderProps,UiRef,UiSearchProps,UiSheetProps,UiSheetSide,UiShellLabels,UiShellProps,UiSidebarProps,UiSpaceSwitcherProps,UiTabItem,UiTabsProps,UiTextareaProps,Renderer,RelationReference,UiCollectionBinding,schemaPresentation,UiDataBinding,UiComponentNode,UiPageRoute,UiPageDefaultRule,UiPageNavigation,UiPageDefinition,UiObjectExtension,UiObjectCardContext,UiComponentRegion,UiComponentType,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiComponentRender,UiSlots,UiModule,UiToken,UiContribution,uiPlugin";
+const [MARKDOWN, RM, RR] = ["plugins/renderer/markdown", "plugins/renderer/mermaid", "plugins/renderer/registry"];
+const GP_S = "graphOperations,createGraphOperations,progressiveReadToolSchemas";
 const K_EX = {
   entry: `${K}/src/bootstrap.ts`,
   exports: { ".": "./src/bootstrap.ts" },
   externalFileOnly: { "@deepseek-ai/cordis": `${K}/src/composition.ts` },
 };
-const TO = { typeOnlyInternal: true };
+const [TO, ER, EI] = [{ typeOnlyInternal: true }, "packages/entity-runtime", `${API},${CG},${CO}`];
+const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deepseek-ai/cordis": "4.2.1" }];
+const CR_S =
+  "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer";
+const [GQ, GOP_NPM] = ["packages/graph-query", { zod: "4.6.7" }];
+const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
+const [MCP, DW, PM] = ["plugins/interface/mcp", "plugins/preset/dev-workspace", "plugins/preset/product-management"];
+const APP_INT = `packages/contracts/marketplace,${LOCALIZATION},plugins/platform/automation,plugins/queue/pg-boss,packages/contracts/automation,plugins/storage/automation,plugins/platform/automation-operations,${CO},plugins/platform/i18n,plugins/ui/language-switcher,${K},${API},${CR},${CR_REC},${AI_APP_INT},${PG},${GS},${GM},${OR_PG},${GR},${GOP},${OP},${FILL_APP_INT},plugins/platform/telemetry,plugins/platform/translation,plugins/platform/network,plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/interface/webhooks,plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${E.UI_KIT_APP_INT},plugins/view/home,plugins/view/collection,plugins/view/object-page,plugins/view/relations,plugins/view/onboarding,plugins/view/automations,plugins/view/logs,plugins/view/sources,plugins/view/catalog,plugins/view/glossary,plugins/view/settings,plugins/view/tracker,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/statement,plugins/entity/milestone,plugins/entity/adr,plugins/entity/open-question,plugins/entity/rule,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${DW},plugins/preset/product-management`;
+const ER_S =
+  "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,safeApply,countActiveRelations,createRelationOps,filterRelations,Edge,Node,Snapshot";
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
-const K_S = "createKernel,Kernel,KernelOptions,KernelHealth";
-const K_NPM = { "@deepseek-ai/cordis": "4.2.1" };
-const PG_NPM = { pg: "8.23.1", "drizzle-orm": "0.45.4" };
-const TG_NPM = { "@nicia-ai/typegraph": "0.76.0", "drizzle-orm": "0.45.4", zod: "4.6.7" };
-const APP_EX = { entry: `${APP}/src/main.ts`, exports: undefined };
+const OP_S =
+  "operations,scopedOperations,ScopedOperations,RunPrincipal,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationRegistry,OperationSchema,OperationSpec,operationRegistry";
+const CG_S =
+  "graph,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage,graphStorage";
 const SPECS: readonly Spec[] = [
+  ...i18nPluginSpecs(UI, API),
   [API, "@madarch/plugin-api", API_S, ""],
   [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
-  [CS, "@madarch/contract-storage", "storage,Storage", API, {}, TO],
-  [CG, "@madarch/contract-graph", "graph,Graph,Scope,Change,Query,Page", API, {}, TO],
-  [CO, "@madarch/contract-operations", "operations,Operations,Principal", API, {}, TO],
-  [PG, "@madarch/plugin-postgres", "createPostgres", `${API},${CS}`, PG_NPM],
-  [TG, "@madarch/plugin-typegraph", "createTypeGraph", `${API},${CS},${CG}`, TG_NPM],
-  [OP, "@madarch/plugin-operations", "createOperations", `${API},${CG},${CO}`, { zod: "4.6.7" }],
-  [APP, "@madarch/app", "", `${K},${API},${PG},${TG},${OP}`, {}, APP_EX],
+  ...queuePluginSpecs(API, CS, CO, TO),
+  [CG, "@madarch/contract-graph", CG_S, API, {}, TO],
+  [CO, "@madarch/contract-operations", OP_S, API, {}, TO],
+  [CR_REC, "@madarch/contract-operation-receipt", "OperationReceipt,ReceiptSink,operationReceipts", API, {}, TO],
+  [CR, "@madarch/contract-renderer", CR_S, API, {}, TO],
+  [UI, "@madarch/contract-ui", UI_S, `${API},${CO}`, {}, TO],
+  [PG, "@madarch/plugin-postgres", "createPostgres", `${API},${CS}`, { pg: "8.23.1" }],
+  [OR_PG, "@madarch/plugin-operation-receipts", "createPostgresOperationReceipts", `${API},${CS},${CR_REC}`, {}],
+  [GM, "@madarch/plugin-graph-memory", "MemoryGraphSeed,createMemoryGraphStorage", `${API},${CG}`, {}],
+  [GR, "@madarch/plugin-graph", "createGraph", `${API},${CG}`, {}],
+  [GOP, "@madarch/plugin-graph-operations", GP_S, `${API},${CG},${CO},${GQ}`, GOP_NPM],
+  [GQ, "@madarch/graph-query", "progressiveReads,progressiveReadToolSchemas,snapshotOf", `${CG},${CO}`, GOP_NPM],
+  [OS, "@madarch/operation-spec", "OperationBase,CompiledOperation,assertBindingId,compileSpec", CO, {}, TO],
+  [OSCOPE, "@madarch/operation-scope", "bindAuthority,isLive,canOp,scopedHost,buildReceipt", `${CO},${CR_REC}`, {}, TO],
+  [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO},${CR_REC},${OS},${OSCOPE}`, {}],
+  ["plugins/platform/telemetry", "@madarch/plugin-telemetry", "createTelemetry", API, {}, TO],
+  ...aiPluginSpecs(API, CS, TO),
+  ...fillPluginSpecs(API, CO, TO),
+  ...networkPluginSpecs(API, TO),
+  [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
+  [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", `${API},${CO},${UI},${LOCALIZATION}`, E.WEB_NPM],
+  [ER, "@madarch/entity-runtime", ER_S, EI],
+  ...E.entityPluginSpecs(EI, ER),
+  ...E.startPluginSpecs(API, CO, UI),
+  [MCP, "@madarch/plugin-mcp", "JsonRpcResponse,McpAdapter,mcp,createMcp", `${API},${CO}`],
+  [DW, "@madarch/plugin-dev-workspace", E.DW_S, EI],
+  [PM, "@madarch/plugin-product-management", E.PM_S, EI],
+  ...E.uiKitPluginSpecs(UI),
+  [MARKDOWN, "@madarch/plugin-markdown", "createMarkdown,markdownUi", UI, { dompurify: "3.3.3", marked: "16.4.1" }],
+  [RM, "@madarch/plugin-mermaid", "createMermaid,createMermaidUi,mermaidUi", `${API},${CR},${UI}`, RM_NPM],
+  ["plugins/renderer/likec4", "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, { likec4: "1.59.4" }],
+  ["plugins/renderer/archify", "@madarch/plugin-archify", "createArchify", `${API},${CR}`, {}],
+  [RR, "@madarch/plugin-renderer-registry", "createRendererRegistryPlugin", `${API},${CR}`, {}],
+  ["plugins/view/catalog", "@madarch/plugin-catalog", "createCatalog,catalogUi", UI, { react: "19.3.0" }],
+  ["plugins/view/glossary", "@madarch/plugin-glossary", "createGlossary,glossaryUi", UI, { react: "19.3.0" }],
+  ["plugins/view/settings", "@madarch/plugin-settings", "createSettings,settingsUi", UI, { react: "19.3.0" }],
+  ["plugins/view/tracker", "@madarch/plugin-tracker", "createTracker,trackerUi", UI, { react: "19.3.0" }],
+  [APP, "@madarch/app", "", APP_INT, { "node:fs": "builtin" }, appEntrypoint(APP)],
 ];
 const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, external = {}, extra = {}]) => ({
   dir,
@@ -46,15 +102,13 @@ const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, ext
   entry: `${dir}/src/index.ts`,
   exports: STD,
   symbols: s(syms),
-  internal: s(int),
+  internal: s(int + (/^plugins\/(entity|preset|view|ui|nav)\//.test(dir) || dir === WEB ? "," + I18N : "")),
   external,
   ...extra,
 }));
-export const POLICY_BY_DIR: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.dir, p]));
-const POLICY_BY_NAME: ReadonlyMap<string, PackagePolicy> = new Map(PACKAGES.map((p) => [p.name, p]));
-export const POLICY_BY_ENTRY: ReadonlyMap<string, PackagePolicy> = new Map(
-  PACKAGES.flatMap((p) => (p.entry ? [[p.entry, p] as const] : [])),
-);
+export const POLICY_BY_DIR = new Map(PACKAGES.map((p) => [p.dir, p]));
+const POLICY_BY_NAME = new Map(PACKAGES.map((p) => [p.name, p]));
+export const POLICY_BY_ENTRY = new Map(PACKAGES.flatMap((p) => (p.entry ? [[p.entry, p] as const] : [])));
 export const isProductPath = (rel: string): boolean =>
   /^(packages|plugins|apps)\//.test(rel) && !rel.includes("/node_modules/");
 export const isSdkOrContract = (dir: string): boolean => dir === API || dir.startsWith("packages/contracts/");
@@ -68,13 +122,16 @@ export function packageDirOf(rel: string): string | null {
   if (!isProductPath(rel)) return null;
   const p = rel.split("/");
   if (p[0] === "packages" && p[1] === "contracts") return p.length >= 4 ? p.slice(0, 3).join("/") : null;
+  if (p[0] === "plugins") return p.length >= 4 ? p.slice(0, 3).join("/") : null;
   return p.length >= 3 ? p.slice(0, 2).join("/") : null;
 }
 const dirOrUnknown = (p: string): string => packageDirOf(p) ?? "__unknown__";
 const own = (r: Readonly<Record<string, string>> | undefined, k: string): string | undefined =>
   r && Object.hasOwn(r, k) ? r[k] : undefined;
+const madarchDir = (n: string): string =>
+  POLICY_BY_NAME.get(n)?.dir ?? (n === "@madarch/ui-primitives" ? "packages/ui-primitives" : "__unknown__");
 export function resolveTargetDir(file: string, spec: string, res: string | null): string | null {
-  if (spec.startsWith("@madarch/")) return POLICY_BY_NAME.get(npmNameOf(spec))?.dir ?? "__unknown__";
+  if (spec.startsWith("@madarch/")) return madarchDir(npmNameOf(spec));
   if (res && isProductPath(res)) return dirOrUnknown(res);
   if (spec.startsWith(".")) return dirOrUnknown(path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)));
   return isProductPath(spec) ? dirOrUnknown(spec) : null;
@@ -118,27 +175,4 @@ export function checkManifest(f: string, pkg: Record<string, unknown>, pol: Pack
   if (badExp) errs.push(["G2/closed-exports", f]);
   checkManifestDeps(pkg, pol, errs);
   return errs;
-}
-export const TG_BACKEND_SPEC = "@nicia-ai/typegraph/adapters/drizzle/postgres";
-const STORAGE_PKGS = new Set(
-  "pg,postgres,sqlite,better-sqlite3,drizzle-orm,typegraph,@nicia-ai/typegraph,bun:sqlite,node:sqlite".split(","),
-);
-const PG_SPECS = new Set(["pg", "drizzle-orm/node-postgres"]);
-const TG_SPECS = new Set(
-  ["", "/schema", "/provenance", "/store", "/query", "/interchange", "/adapters/drizzle/postgres"].map(
-    (x) => `@nicia-ai/typegraph${x}`,
-  ),
-);
-export const TG_DRIZZLE_NAMED: Readonly<Record<string, string>> = {
-  "drizzle-orm": "is",
-  "drizzle-orm/pg-core": "PgTransaction",
-};
-export function isStorageRef(spec: string, res: string | null): boolean {
-  const raw = nodeModulesPkg(res);
-  const rp = raw?.startsWith("@types/") ? raw.slice(7) : raw;
-  return STORAGE_PKGS.has(npmNameOf(spec)) || (rp !== null && STORAGE_PKGS.has(rp));
-}
-export function isStorageSpecAllowed(pkgDir: string | null, spec: string): boolean {
-  if (pkgDir === PG) return PG_SPECS.has(spec);
-  return pkgDir === TG && TG_SPECS.has(spec);
 }

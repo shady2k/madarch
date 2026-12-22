@@ -1,0 +1,13 @@
+const manifest = { id: "x", requires: [], provides: [] };
+export const first = { manifest, setup(ctx) {
+  const alias = ctx;
+  alias.provide(1, 2);
+  const { provide } = alias;
+  provide(1, 2);
+  const send = alias["provide"];
+  const forward = send;
+  forward(1, 2);
+} };
+export const second = { manifest, setup({ provide: register }) {
+  register(1, 2);
+} };
