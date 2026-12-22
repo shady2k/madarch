@@ -1,10 +1,10 @@
 import type { OperationSpec } from "@madarch/contract-operations";
 import { load, type Edge, type RecordData, type Runtime } from "./graph.ts";
+import { createDeleteOp } from "./operations.ts";
 import { checkId, relationOpHandler, type EdgeIdFn, type RelationRule } from "./relations.ts";
 import { record, string } from "./schema.ts";
-type Dir = "out" | "in" | "both";
-type ListIn = { entityId?: string; relationType?: string; direction: Dir; includeInactive: boolean };
-type Opts = { readonly edgeId?: EdgeIdFn };
+type ListIn = { entityId?: string; relationType?: string; direction: "out" | "in" | "both"; includeInactive: boolean };
+type Opts = { readonly edgeId?: EdgeIdFn; readonly deletable?: true };
 const REL_KEYS = ["requestId", "relationType", "fromId", "toId"];
 const LINK_KEYS = [...REL_KEYS, "note", "evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"];
 const LIST_KEYS = ["entityId", "relationType", "direction", "includeInactive"];
@@ -15,7 +15,7 @@ const assertKeys = (o: RecordData, ks: readonly string[]) => {
 const relTypes = ({ relations: rel, keyEdge }: RelationRule) => [
   ...new Set([...rel.out, ...rel.in, ...(keyEdge ? [keyEdge.relationType] : []), ...(rel.keyOnly ?? [])]),
 ];
-const hitDir = (e: Edge, id: string, d: Dir) =>
+const hitDir = (e: Edge, id: string, d: ListIn["direction"]) =>
   d === "out" ? e.fromId === id : d === "in" ? e.toId === id : e.fromId === id || e.toId === id;
 const matchType = (e: Edge, i: ListIn, allowed?: readonly string[]) =>
   (!allowed || allowed.includes(e.relationType)) && (!i.relationType || e.relationType === i.relationType);
@@ -53,7 +53,7 @@ function parseList(raw: unknown, allowed: readonly string[]): ListIn {
   return {
     ...(o["entityId"] === undefined ? {} : { entityId: checkId(o["entityId"]) }),
     ...(typeof rel === "string" ? { relationType: rel } : {}),
-    direction: dir as Dir,
+    direction: dir as ListIn["direction"],
     includeInactive: inc as boolean,
   };
 }
@@ -84,6 +84,7 @@ export function createRelationOps(rt: Runtime, r: RelationRule, opts?: Opts): Op
     return { items, total: items.length };
   };
   return [
+    ...(opts?.deletable && r.kind ? [createDeleteOp(rt, { prefix: r.prefix, kind: r.kind })] : []),
     mk(r, "list", "read", (x) => parseList(x, allowed), listFn),
     mk(r, "link", "write", (x) => parseWrite(x, allowed, LINK_KEYS), run(true)),
     mk(r, "unlink", "write", (x) => parseWrite(x, allowed, REL_KEYS), run(false)),
