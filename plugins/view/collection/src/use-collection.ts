@@ -59,6 +59,15 @@ export function resolveCollection(context: UiComponentContext): ResolvedCollecti
   return { operation: descriptor.name, prefix, metadata: descriptor.collection, canCreate };
 }
 
+function isAborted(err: unknown, signal: AbortSignal): boolean {
+  if (signal.aborted) return true;
+  return typeof err === "object" && err !== null && "name" in err && err.name === "AbortError";
+}
+
+function loadErrorMessage(err: unknown): string {
+  return err instanceof Error && err.message ? err.message : t("collection-load-failed");
+}
+
 export function useCollectionRows(
   context: UiComponentContext,
   operation: string | undefined,
@@ -71,18 +80,18 @@ export function useCollectionRows(
   const [page, setPage] = useState<{ rows: readonly Record<string, unknown>[]; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    if (!operation) return;
+    if (!operation || context.signal.aborted) return;
     let active = true;
     void readCollectionPage(context, operation, relationInput(relationKey, related), all)
       .then((res) => {
-        if (active) {
+        if (active && !context.signal.aborted) {
           setError(null);
           setPage(res);
           onTotal?.(res.total);
         }
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : t("collection-load-failed"));
+        if (active && !isAborted(err, context.signal)) setError(loadErrorMessage(err));
       });
     return () => {
       active = false;
