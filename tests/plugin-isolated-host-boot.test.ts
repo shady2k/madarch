@@ -178,6 +178,8 @@ async function checkWebBoot(): Promise<void> {
   const origFetch = globalThis.fetch;
   const ok = () => new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
   globalThis.fetch = (() => Promise.resolve(ok())) as unknown as typeof fetch;
+  // A shared happy-dom document in this worker may still contain another test file's #app root.
+  for (const stale of document.querySelectorAll("#app")) stale.remove();
   const diagApp = document.body.appendChild(Object.assign(document.createElement("div"), { id: "app" }));
   let liveApp: HTMLDivElement | undefined;
   try {

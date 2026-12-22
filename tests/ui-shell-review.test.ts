@@ -120,7 +120,6 @@ void test("ui.shell renders mobile drawer through replaceable ui.sheet provider"
   assert.ok(sheet);
   assert.equal(sheet.getAttribute("data-open"), "false");
 });
-
 void test("root React render failure falls back to Interface unavailable via error boundary", async () => {
   const BrokenRoot: UiReactComponent = () => {
     throw new Error("boom in root render");
@@ -145,14 +144,15 @@ void test("root React render failure falls back to Interface unavailable via err
       );
       await Promise.resolve();
     });
+    const app = document.querySelector("#app");
+    assert.ok(app);
+    assert.match(app.textContent, /Interface unavailable/);
+    assert.equal(app.querySelector(".ui-unavailable")?.getAttribute("data-diagnostic"), "boom in root render");
+    assert.equal(app.querySelector("aside"), null);
   } finally {
     console.error = origError;
+    document.body.replaceChildren();
   }
-  const app = document.querySelector("#app");
-  assert.ok(app);
-  assert.match(app.textContent, /Interface unavailable/);
-  assert.equal(app.querySelector(".ui-unavailable")?.getAttribute("data-diagnostic"), "boom in root render");
-  assert.equal(app.querySelector("aside"), null);
 });
 
 void test("workspace.js uses dynamic import() so root module evaluation failures still call boot fallback", () => {
