@@ -105,6 +105,16 @@ async function names(url: string): Promise<string[]> {
   return (await (await fetch(`${url}/api/operations`)).json()) as string[];
 }
 
+async function verifyProductEntities(url: string) {
+  const active = await names(url);
+  for (const type of ["state-machine", "state-event", "acceptance-criterion", "test-result", "ci-job"]) {
+    assert.ok(active.includes(`${type}.create`), type);
+    const result = (await call(url, `${type}.list`, {})) as { items: unknown[] };
+    assert.deepEqual(result.items, []);
+  }
+  assert.ok(!active.includes("document.list") && !active.includes("architecture-description.list"));
+}
+
 serveTest("serve changes and restores workspace operation availability without discarding graph data", async () => {
   const dir = makeTempDir("madarch-composition-");
   try {
@@ -115,6 +125,7 @@ serveTest("serve changes and restores workspace operation availability without d
       await call(url, "workspace.create", { name: "Product", template: "product-management" });
       assert.ok((await names(url)).includes("task.list"));
       assert.ok((await names(url)).includes("requirement.list"));
+      await verifyProductEntities(url);
       await call(url, "task.create", { requestId: "task-1", title: "Keep this task" });
       await Promise.all([
         call(url, "workspace.update-plugins", { disable: ["task"] }),

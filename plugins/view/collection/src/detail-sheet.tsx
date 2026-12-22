@@ -12,16 +12,18 @@ export type { RecordSelection };
 function OpenFullLink({
   target,
   id,
+  scroll,
 }: {
   readonly target: ResolvedCollection;
   readonly id?: string;
+  readonly scroll?: UiComponentContext["scroll"];
 }): ReactElement | null {
   if (!id) return null;
   const fullHref = hashHref("collection", target.operation, id);
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if ([e.defaultPrevented, e.button !== 0, e.metaKey, e.ctrlKey, e.shiftKey, e.altKey].some(Boolean)) return;
     e.preventDefault();
-    location.hash = recordHref(fullHref);
+    location.hash = recordHref(fullHref, scroll);
   };
   return (
     <a href={fullHref} onClick={onClick} className="text-small text-ink underline underline-offset-2">
@@ -79,7 +81,7 @@ function SheetHeaderRow({ context, target, selection }: SheetBodyProps): ReactEl
           {selectedText || selection.column}
         </Badge>
       </div>
-      <OpenFullLink target={target} {...(id ? { id } : {})} />
+      <OpenFullLink target={target} scroll={context.scroll} {...(id ? { id } : {})} />
     </div>
   );
 }

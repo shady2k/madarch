@@ -1,4 +1,4 @@
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { readProvenance, record, type UiComponentContext } from "@madarch/contract-ui";
 
 interface ProvenanceInfo {
   readonly source: string;
@@ -9,17 +9,6 @@ interface ProvenanceInfo {
   readonly definition?: string;
 }
 
-function readStr(sources: readonly (Record<string, unknown> | undefined)[], keys: readonly string[]): string {
-  for (const src of sources) {
-    if (!src) continue;
-    for (const key of keys) {
-      const val = src[key];
-      if (typeof val === "string" && val.trim()) return val.trim();
-    }
-  }
-  return "";
-}
-
 function resolveFreshness(explicit: string, commit: string, verifiedAt: string): string {
   if (explicit) return explicit;
   return commit || verifiedAt ? "recorded" : "unknown";
@@ -28,12 +17,8 @@ function resolveFreshness(explicit: string, commit: string, verifiedAt: string):
 export function extractProvenance(ctx: UiComponentContext): ProvenanceInfo {
   const data = record(ctx.data);
   const sources = [ctx.props ? record(ctx.props) : undefined, data ? record(data.provenance) : undefined, data];
-  const source = readStr(sources, ["source"]);
-  const commit = readStr(sources, ["commit"]);
-  const verifiedAt = readStr(sources, ["verifiedAt", "verified_at"]);
-  const freshness = resolveFreshness(readStr(sources, ["freshness"]), commit, verifiedAt);
-  const term = readStr(sources, ["term"]);
-  const definition = readStr(sources, ["definition"]);
+  const { source, commit, verifiedAt, term, definition, freshness: explicit } = readProvenance(sources);
+  const freshness = resolveFreshness(explicit, commit, verifiedAt);
   return {
     source,
     commit,

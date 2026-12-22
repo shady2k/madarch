@@ -159,6 +159,7 @@ void test("nav.sidebar groups English entities, omits empty areas, and toggles i
     makeOp("task.list", "Entities", "Tasks"),
     makeOp("adr.list", "Entities", "ADRs"),
     makeOp("software-system.list", "Entities", "Software systems"),
+    makeOp("state-event.list", "Entities", "State events"),
   ];
   const mounted = await mountSidebar(ops, "en");
   try {
@@ -168,6 +169,7 @@ void test("nav.sidebar groups English entities, omits empty areas, and toggles i
       EN_ORDER.map(([k, l]) => [k, l]),
     );
     assert.equal(mounted.el.textContent.includes("Entities"), false);
+    assert.ok(sections.find(({ key }) => key === "area:architecture")?.items.includes("#collection/state-event.list"));
     const btn = mounted.el.querySelector<HTMLButtonElement>('section[data-space="area:tasks"] button.nav-group');
     const list = mounted.el.querySelector<HTMLUListElement>('section[data-space="area:tasks"] ul');
     const rndList = mounted.el.querySelector<HTMLUListElement>('section[data-space="area:rnd"] ul');

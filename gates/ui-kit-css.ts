@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 // Reserve these container classes for their corresponding view or navigation roots.
-const ROOT_HOOKS: Readonly<Record<string, string>> = {
+export const ROOT_HOOKS: Readonly<Record<string, string>> = {
   "plugins/nav/sidebar": "ui-sidebar",
   "plugins/view/collection": "ui-collection-view",
   "plugins/view/home": "ui-home-view",

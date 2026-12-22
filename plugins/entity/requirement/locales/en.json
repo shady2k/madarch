@@ -8,6 +8,8 @@
   "menu": "Requirements",
   "rel-implements:forward": "Implements",
   "rel-implements:inverse": "Implemented by",
+  "rel-refines:forward": "Refines",
+  "rel-refines:inverse": "Incoming: Refines",
   "rel-satisfies:forward": "Satisfies",
   "rel-satisfies:inverse": "Incoming: Satisfies",
   "rel-verifies:forward": "Verifies",

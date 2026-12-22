@@ -94,13 +94,14 @@ export function RelationsEditor(p: EditorProps): ReactElement {
   const canUnlink = !unlink.locked && hasOp(context, `${prefix}.relation.unlink`);
   const outEdges = useMemo(() => parseEdges(outgoing, "toId"), [outgoing]);
   const inEdges = useMemo(() => parseEdges(incoming, "fromId"), [incoming]);
+  const hasRelations = Boolean(context.hasReactComponent?.("view.relations"));
   const Relations = context.component("view.relations");
   const fallbackProps = { context, outEdges, inEdges, canUnlink, onUnlink: handleUnlink };
   const relProps = relationListProps(context, prefix, outEdges, inEdges, canUnlink, handleUnlink);
   return (
     <div className="flex flex-col gap-3">
       <UnlinkRecovery context={context} unlink={unlink} />
-      <Relations {...relProps} fallback={() => <FallbackRelations {...fallbackProps} />} />
+      {hasRelations ? <Relations {...relProps} /> : <FallbackRelations {...fallbackProps} />}
       {canLink && hasSchemaRel(schema) ? (
         <AddRelationToggle
           context={context}

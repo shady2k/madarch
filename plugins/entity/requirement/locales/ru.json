@@ -8,6 +8,8 @@
   "menu": "Требования",
   "rel-implements:forward": "Реализует",
   "rel-implements:inverse": "Реализовано задачей",
+  "rel-refines:forward": "Уточняет",
+  "rel-refines:inverse": "Входящая: Уточняет",
   "rel-satisfies:forward": "Удовлетворяет",
   "rel-satisfies:inverse": "Входящая: Удовлетворяет",
   "rel-verifies:forward": "Проверяет",

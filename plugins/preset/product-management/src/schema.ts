@@ -42,7 +42,7 @@ function parseVisibleSections(value: unknown): readonly string[] {
 function parseSettingsPatch(raw: unknown): Partial<TemplateSettings> {
   if (raw === undefined) return {};
   if (!isObj(raw)) throw new Error("settings must be an object");
-  const out: { title?: string; description?: string; visibleSections?: readonly string[] } = {};
+  const out: { -readonly [Key in keyof TemplateSettings]?: TemplateSettings[Key] } = {};
   for (const [key, value] of Object.entries(raw)) {
     if (key === "title" || key === "description") out[key] = requireText(value, key);
     else if (key === "visibleSections") out.visibleSections = parseVisibleSections(value);
@@ -60,16 +60,17 @@ function parseWriteInput(raw: unknown, requireSettings: boolean) {
   return { requestId: requireText(raw["requestId"], "requestId"), settings: parseSettingsPatch(raw["settings"]) };
 }
 
-export const emptySchema: OperationSchema = {
-  parse(input: unknown) {
-    if (input === undefined) return {};
-    if (!isObj(input) || Object.keys(input).length > 0) throw new Error("input must be an empty object");
-    return {};
+export type TemplateWriteInput = ReturnType<typeof parseWriteInput>;
+export const schemas = {
+  empty: {
+    parse: (input) => {
+      if (input === undefined || (isObj(input) && Object.keys(input).length === 0)) return {};
+      throw new Error("input must be an empty object");
+    },
   },
-};
-
-export const applySchema: OperationSchema = { parse: (input) => parseWriteInput(input, false) };
-export const configureSchema: OperationSchema = { parse: (input) => parseWriteInput(input, true) };
+  apply: { parse: (input) => parseWriteInput(input, false) },
+  configure: { parse: (input) => parseWriteInput(input, true) },
+} satisfies Record<string, OperationSchema>;
 
 export function mergeSettings(base: TemplateSettings, patch: Partial<TemplateSettings>): TemplateSettings {
   return Object.freeze({
