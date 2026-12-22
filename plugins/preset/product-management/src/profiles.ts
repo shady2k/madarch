@@ -1,0 +1,86 @@
+export const glossary = {
+  pageId: "glossary",
+  createHintKey: "create-hint",
+  operations: {
+    list: "glossary-term.list",
+    schema: "glossary-term.schema",
+    get: "glossary-term.get",
+    create: "glossary-term.create",
+  },
+} as const;
+
+export const automations = {
+  operations: {
+    ruleList: "automation.rule.list",
+    ruleCreate: "automation.rule.create",
+    ruleUpdate: "automation.rule.update",
+    ruleDelete: "automation.rule.delete",
+    runList: "automation.run.list",
+    runStart: "automation.run.start",
+    runCancel: "automation.run.cancel",
+  },
+  ruleFields: {
+    id: "ruleId",
+    revision: "revision",
+    name: "name",
+    enabled: "enabled",
+    trigger: "trigger",
+    operation: "operation",
+    input: "input",
+  },
+  triggerFields: { topic: "topic", cron: "cron", timeZone: "timeZone" },
+  runFields: { id: "runId", ruleId: "ruleId", name: "name", startedAt: "startedAt", status: "status" },
+  labels: {
+    name: "name",
+    topic: "topic",
+    cron: "cron",
+    timeZone: "time-zone",
+    operation: "operation",
+    input: "input",
+    enabled: "enabled",
+    paused: "paused",
+  },
+  runStatus: {
+    labelKeys: {
+      queued: "queued",
+      running: "running",
+      partial: "partial",
+      completed: "completed",
+      failed: "failed",
+      cancelled: "cancelled",
+      skipped: "skipped",
+      denied: "denied",
+      revoked: "revoked",
+      unknown: "unknown",
+    },
+    cancellable: ["queued", "running"],
+    attention: ["failed", "denied", "revoked"],
+  },
+} as const;
+
+export const evidencePanel = {
+  operations: {
+    page: "statement.page",
+    dependents: "statement.dependents",
+    get: "statement.get",
+    excerpt: "source.excerpt",
+  },
+  relation: { id: "grounded-in", direction: "forward" },
+  fields: {
+    page: "page",
+    name: "name",
+    section: "section",
+    text: "text",
+    staleReason: "staleReason",
+    acceptance: "acceptance",
+    freshness: "freshness",
+    availability: "availability",
+    support: "support",
+    language: "language",
+    version: "version",
+    author: "author",
+  },
+  localeOperation: "statement.list",
+  section: "overview",
+  markers: { proposed: "proposed", stale: "stale", missing: "missing", unknown: "unknown" },
+} as const;

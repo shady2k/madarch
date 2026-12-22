@@ -17,6 +17,9 @@ void test("workspace page nodes carry the serializable preset bindings", async (
   try {
     for (const [name, expected] of Object.entries({
       home: views.home,
+      glossary: { glossary: views.glossary },
+      automations: { automations: views.automations },
+      "object-page": { evidencePanel: views.evidencePanel },
       sources: views.sources,
       catalog: { collections: views.collections, glossaryOperation: views.glossaryOperation },
     })) {
@@ -25,7 +28,14 @@ void test("workspace page nodes carry the serializable preset bindings", async (
       await kernel.use(token, (value) => {
         const modules: readonly UiModule[] = Array.isArray(value) ? value : [value];
         const page = modules.find((m) => m.slot === "page");
-        assert.deepEqual(page?.page.nodes[0]?.props, expected);
+        assert.ok(page);
+        assert.deepEqual(page.page.nodes[0]?.props, expected);
+        if (name === "glossary") {
+          assert.equal(page.pageId, views.glossary.pageId);
+          assert.deepEqual(page.page.route, views.glossaryPage.route);
+          assert.deepEqual(page.page.nav, views.glossaryPage.nav);
+        }
+        if (name === "automations") assert.deepEqual(page.page.nav, views.automationsPage.nav);
       });
     }
   } finally {

@@ -1,7 +1,11 @@
+import { automations, evidencePanel, glossary } from "./profiles.ts";
+
 const repository = { operation: "repository.list", titleField: "name" };
-const glossaryOperation = "glossary-term.list";
+const glossaryOperation = glossary.operations.list;
 const collections = {
-  [glossaryOperation]: { navigation: { pageId: "glossary", searchGroup: { key: "glossary", labelKey: "glossary" } } },
+  [glossaryOperation]: {
+    navigation: { pageId: glossary.pageId, searchGroup: { key: "glossary", labelKey: "glossary" } },
+  },
 };
 const sections = [
   {
@@ -40,7 +44,18 @@ const sections = [
 export const views = {
   collections,
   glossaryOperation,
+  glossary,
+  glossaryPage: {
+    id: glossary.pageId,
+    route: { prefix: glossary.pageId },
+    nav: { icon: "book-open", section: "top", anyOperation: [glossary.operations.list] },
+  },
+  automations,
+  automationsPage: { nav: { icon: "activity", section: "bottom", anyOperation: [automations.operations.ruleList] } },
+  evidencePanel,
+  objectPage: { evidencePanel },
   home: {
+    evidencePanel,
     template: { operation: "template.state", titleField: "title" },
     workspace: { operation: "workspace.current", select: "workspace", titleField: "name" },
     revision: {
@@ -52,11 +67,11 @@ export const views = {
     },
     events: { operation: "events.list", input: { limit: 1 }, displayLimit: 20 },
     evidence: {
-      operation: "statement.page",
+      operation: evidencePanel.operations.page,
       input: { page: "home", includeRelations: false },
-      section: "overview",
-      sectionField: "section",
-      textField: "text",
+      section: evidencePanel.section,
+      sectionField: evidencePanel.fields.section,
+      textField: evidencePanel.fields.text,
       sections: { architecture: "architecture", kernel: "architecture", storage: "storage" },
     },
     projection: {
