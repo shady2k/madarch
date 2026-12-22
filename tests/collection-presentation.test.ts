@@ -19,7 +19,7 @@ const cases = [
   ["file", entityFile, createEntityFile, "path"],
   ["adr", entityAdr, createEntityAdr, "title", "summary"],
   ["component", entityComponent, createEntityComponent, "title", "summary"],
-  ["deployment", entityDeployment, createEntityDeployment, "releaseVersion"],
+  ["deployment", entityDeployment, createEntityDeployment, "releaseVersion", "checkResult"],
   ["diagram", entityDiagram, createEntityDiagram, "title", "summary"],
   ["glossary-term", entityGlossaryTerm, createEntityGlossaryTerm, "name", "definition"],
   ["task", entityTask, createEntityTask, "title", "summary"],

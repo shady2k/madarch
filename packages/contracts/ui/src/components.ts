@@ -1,4 +1,4 @@
-import type { UiPageDefinition } from "./page.ts";
+import type { UiCollectionBinding, UiPageDefinition } from "./page.ts";
 
 export type UiRef<T> = ((instance: T | null) => void) | { current: T | null } | null;
 
@@ -144,6 +144,7 @@ export interface UiSearchProps {
   readonly placeholder?: string;
   readonly label?: string;
   readonly limit?: number;
+  readonly collections?: Readonly<Record<string, UiCollectionBinding>>;
   readonly glossaryOperation?: string;
   readonly shellSearch?: boolean;
   readonly onNavigate?: () => void;

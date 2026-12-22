@@ -49,6 +49,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
     collection: {
       schemaOperation: "task.schema",
       titleField: "title",
+      idPrefix: TASK_TYPE_RULE.createIdPrefix,
       summaryField: "summary",
       locales,
       space: t("space"),

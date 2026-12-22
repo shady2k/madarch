@@ -4,6 +4,7 @@ import { componentId, createOp } from "./fill-ops.ts";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { emptySchema, idSchema, keySchema, searchSchema, updateSchema } from "./schemas.ts";
 import {
+  COMPONENT_ID_PREFIX,
   COMPONENT_TYPE_RULE,
   buildComponentSummary,
   filterComponents,
@@ -60,6 +61,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
     collection: {
       schemaOperation: "component.schema",
       titleField: "title",
+      idPrefix: COMPONENT_ID_PREFIX,
       summaryField: "summary",
       locales,
       space: t("space"),

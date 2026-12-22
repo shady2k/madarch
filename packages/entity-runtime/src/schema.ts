@@ -18,15 +18,14 @@ export interface RelationRules {
   readonly keyOnly?: readonly string[];
   readonly endpoints?: Readonly<Record<string, readonly [readonly string[], readonly string[]]>>;
 }
-export interface EntitySchema {
+type Collection = NonNullable<import("@madarch/contract-operations").OperationDescriptor["collection"]>;
+export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix"> {
   readonly prefix: string;
   readonly catalogId: string;
   readonly kind: string;
   readonly title: string;
-  readonly locales?: NonNullable<import("@madarch/contract-operations").OperationDescriptor["collection"]>["locales"];
   readonly menu: string;
   readonly titleField: string;
-  readonly summaryField?: string;
   readonly fields: Readonly<Record<string, Field>>;
   readonly key: readonly string[];
   readonly legacyKey?: readonly string[];

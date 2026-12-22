@@ -1,3 +1,4 @@
+import { searchProps } from "./search-props.ts";
 import { t } from "./messages.ts";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
@@ -99,23 +100,16 @@ function useSearchShortcut() {
   return { root, open, setOpen };
 }
 
-export function SearchBox({
-  context,
-  labels,
-}: {
+interface SearchBoxProps {
   readonly context: UiComponentContext;
   readonly labels: ResolvedShellLabels;
-}): ReactElement {
+}
+export function SearchBox({ context, labels }: SearchBoxProps): ReactElement {
   const { root, open: searchOpen, setOpen: setSearchOpen } = useSearchShortcut();
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   const Search = context.component<UiSearchProps>("ui.search");
-  const toggleSearch = () => {
-    setSearchOpen((open) => !open);
-  };
-  const closeSearch = () => {
-    setSearchOpen(false);
-  };
+
   return (
     <div ref={root} className="shell-search" data-open={String(searchOpen)} data-testid="search-box">
       <Button
@@ -125,12 +119,22 @@ export function SearchBox({
         aria-label={labels.search}
         aria-expanded={searchOpen}
         data-testid="search-toggle"
-        onClick={toggleSearch}
+        onClick={() => {
+          setSearchOpen((open) => !open);
+        }}
       >
         <Icon name="search" size={16} />
       </Button>
       <div className={searchOpen ? "shell-field shell-field-open" : "shell-field"}>
-        <Search shellSearch label={labels.search} placeholder={labels.searchPlaceholder} onNavigate={closeSearch} />
+        <Search
+          {...searchProps(context)}
+          shellSearch
+          label={labels.search}
+          placeholder={labels.searchPlaceholder}
+          onNavigate={() => {
+            setSearchOpen(false);
+          }}
+        />
       </div>
       <kbd className="shell-search-hint" aria-hidden="true">
         {t("search-shortcut")}

@@ -21,6 +21,7 @@ interface CollectionPresentation {
   readonly columns: readonly string[];
   readonly schemaOperation?: string;
   readonly titleField?: string;
+  readonly idPrefix?: string;
   readonly summaryField?: string;
   readonly detail?: Record<"operation" | "idField" | "inputField", string> &
     Partial<Record<"entityField" | "titleField" | "outgoingField" | "incomingField", string>>;

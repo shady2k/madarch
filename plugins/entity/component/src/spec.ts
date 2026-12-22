@@ -14,6 +14,7 @@ import {
   reqEnum,
   type JsonRecord,
 } from "./validators.ts";
+export const COMPONENT_ID_PREFIX = "cmp-";
 const COMPONENT_KINDS = ["kernel", "contract", "plugin", "app", "service", "tool"] as const;
 export type ComponentKind = (typeof COMPONENT_KINDS)[number];
 const COMPONENT_STATUSES = ["planned", "active", "deprecated"] as const;
@@ -82,7 +83,7 @@ export function createComponent(
   now: string,
 ): ComponentEntity {
   assertAllowedKeys(stripProv(data), [...FIELDS, "id", "requestId", "name", "ownerId"], "component");
-  const id = checkEntityId(explicitId ?? `cmp-${crypto.randomUUID().slice(0, 8)}`);
+  const id = checkEntityId(explicitId ?? `${COMPONENT_ID_PREFIX}${crypto.randomUUID().slice(0, 8)}`);
   const meta = makeMeta(id, "component", data, actor, now);
   const contracts = optStringArray(data, "contracts");
   return Object.freeze({

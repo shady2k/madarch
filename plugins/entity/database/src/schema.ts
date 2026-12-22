@@ -6,6 +6,8 @@ export const schema = {
   title: t("title"),
   locales,
   menu: t("menu"),
+  idPrefix: "database-",
+  summaryField: "dbms",
   titleField: "name",
   fields: {
     name: {
