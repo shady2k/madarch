@@ -50,6 +50,12 @@ const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> =
   "plugins/view/relations": ["view.relations"],
   "plugins/view/settings": ["view.settings"],
   "plugins/view/sources": ["view.sources"],
+  "plugins/view/tracker": [
+    "view.tracker",
+    "view.tracker.milestone-work",
+    "view.tracker.task-move-stage",
+    "view.tracker.person-tasks",
+  ],
 };
 
 export function approvedComponentIds(pkg: string): ReadonlySet<string> | undefined {

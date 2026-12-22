@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import ts from "typescript";
-import { resolveComponentIds } from "../gates/ui-component-ids.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import ts from "typescript";
+import { resolveComponentIds } from "../gates/ui-component-ids.ts";
 import { runUiKitReuse } from "../gates/ui-kit-reuse.ts";
 
 export type FileMap = Record<string, string>;
@@ -22,11 +22,18 @@ export type FixturePair = {
   readonly posDirs?: readonly string[];
 };
 
+const CONTRACT_FILES: FileMap = {
+  "packages/contracts/ui/src/contribution.ts":
+    'export type UiModule = { readonly slot: "component"; readonly version: string; readonly componentId: string; readonly entry?: string; readonly framework?: string } | { readonly slot: "page"; readonly version: string; readonly pageId: string; readonly page?: unknown; readonly entry?: string; readonly framework?: string };\nexport type UiToken = { readonly name: string; readonly version: string };\nexport type UiContribution = UiModule & { readonly url?: string };',
+  "packages/contracts/ui/src/index.ts":
+    'export type { UiContribution, UiModule, UiToken } from "./contribution.ts";\nimport type { UiModule, UiToken } from "./contribution.ts";\nexport function uiPlugin(_t: UiToken, _m: UiModule | readonly UiModule[]) { return {}; }',
+};
+
 function runOnFiles(files: FileMap, emptyDirs: readonly string[] = []) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ui-visual-"));
   try {
     for (const dir of emptyDirs) fs.mkdirSync(path.join(root, dir), { recursive: true });
-    for (const [file, source] of Object.entries(files)) {
+    for (const [file, source] of Object.entries({ ...CONTRACT_FILES, ...files })) {
       const target = path.join(root, file);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, source);
@@ -61,9 +68,9 @@ export function assertPairs(pairs: readonly FixturePair[]): number {
 
 const U = "ui-arch/unapproved-ui-plugin";
 const REG = "ui-arch/ui-plugin-registry";
-const H = "plugins/view/home/src/index.ts";
-const L = "plugins/view/logs/src/index.ts";
-const WEB = "plugins/interface/web/src/ui-assets.ts";
+const H = "plugins/view/home/src/index.ts",
+  L = "plugins/view/logs/src/index.ts",
+  WEB = "plugins/interface/web/src/ui-assets.ts";
 const IMP = 'import { uiPlugin, type UiToken } from "@madarch/contract-ui";\n';
 const HOME_TOK = `${IMP}export const homeUi: UiToken = { name: "view.home", version: "1.0.0" };\n`;
 const HOME_OK = `${HOME_TOK}export const createHome = () => uiPlugin(homeUi, { slot: "component", componentId: "view.home" });`;
@@ -72,30 +79,13 @@ const CARD_OK = {
   "plugins/view/home/src/browser.tsx": 'const Card = context.component("ui.card");',
 };
 const SER_HEAD = 'import type { UiContribution, UiModule } from "@madarch/contract-ui";\n';
-const SER_POS = `${SER_HEAD}function serializeItem(mod: Extract<UiModule, { slot: "component" | "page" }>, url: string): UiContribution[] {
-  const id = mod.slot === "component" ? mod.componentId : mod.pageId;
-  const fw = mod.framework ? { framework: mod.framework } : {};
-  return mod.slot === "component" ? [{ slot: "component", version: mod.version, url, componentId: id, ...fw }] : [];
-}`;
-const SER_NEG = `${SER_HEAD}function serializeItem(mod: Extract<UiModule, { slot: "component" | "page" }>, url: string): UiContribution[] {
-  return mod.slot === "component" ? [{ slot: "component", version: mod.version, url, componentId: "view.extra" }] : [];
-}`;
+const SER_POS = `${SER_HEAD}function serializeItem(mod: Extract<UiModule, { slot: "component" | "page" }>, url: string): UiContribution[] { const id = mod.slot === "component" ? mod.componentId : mod.pageId; const fw = mod.framework ? { framework: mod.framework } : {}; return mod.slot === "component" ? [{ slot: "component", version: mod.version, url, componentId: id, ...fw }] : []; }`;
+const SER_NEG = `${SER_HEAD}function serializeItem(mod: Extract<UiModule, { slot: "component" | "page" }>, url: string): UiContribution[] { return mod.slot === "component" ? [{ slot: "component", version: mod.version, url, componentId: "view.extra" }] : []; }`;
 const LOGS_TOK = `${IMP}export const logsUi: UiToken = { name: "view.logs", version: "1.0.0" };\n`;
-const LOGS_POS = `${LOGS_TOK}export const p = uiPlugin(logsUi, [
-  { slot: "component", componentId: "view.logs" },
-  { slot: "component", componentId: "view.events" },
-]);`;
-const LOGS_HELPER = `${LOGS_TOK}const pair = (id: string) => ({ slot: "component", componentId: \`view.\${id}\` });
-export const p = uiPlugin(logsUi, [pair("logs"), pair("secret")]);`;
-const LOGS_DUP = `${LOGS_TOK}export const p = uiPlugin(logsUi, [
-  { slot: "component", componentId: "view.logs" },
-  { slot: "component", componentId: "view.logs" },
-]);`;
-const LOGS_CONST_POS = `${LOGS_TOK}const P = "view";
-export const p = uiPlugin(logsUi, [
-  { slot: "component", componentId: \`\${P}.logs\` },
-  { slot: "component", componentId: \`\${P}.events\` },
-]);`;
+const LOGS_POS = `${LOGS_TOK}export const p = uiPlugin(logsUi, [{ slot: "component", componentId: "view.logs" }, { slot: "component", componentId: "view.events" }]);`;
+const LOGS_HELPER = `${LOGS_TOK}const pair = (id: string) => ({ slot: "component", componentId: \`view.\${id}\` });\nexport const p = uiPlugin(logsUi, [pair("logs"), pair("secret")]);`;
+const LOGS_DUP = `${LOGS_TOK}export const p = uiPlugin(logsUi, [\n  { slot: "component", componentId: "view.logs" },\n  { slot: "component", componentId: "view.logs" },\n]);`;
+const LOGS_CONST_POS = `${LOGS_TOK}const P = "view";\nexport const p = uiPlugin(logsUi, [{ slot: "component", componentId: \`\${P}.logs\` }, { slot: "component", componentId: \`\${P}.events\` }]);`;
 
 const PAIRS: readonly FixturePair[] = [
   {
@@ -107,26 +97,26 @@ const PAIRS: readonly FixturePair[] = [
   {
     name: "unapproved empty plugins/ui dir",
     neg: {},
-    negDirs: ["plugins/ui/empty-widget"],
-    pos: {},
-    expect: [{ rule: U, file: "plugins/ui/empty-widget", line: 1 }],
+    negDirs: ["plugins/ui/empty-chip"],
+    pos: CARD_OK,
+    expect: [{ rule: U, file: "plugins/ui/empty-chip", line: 1 }],
   },
   {
     name: "unapproved plugins/ui theme dir",
-    neg: { "plugins/ui/theme-extra/src/index.ts": 'export const t = { slot: "theme" };' },
-    pos: { "plugins/ui/theme-default/src/index.ts": 'export const t = { slot: "theme", themeId: "default" };' },
+    neg: { "plugins/ui/theme-extra/src/index.css": ".x {}" },
+    pos: { "plugins/ui/theme-default/src/index.css": ".x {}" },
     expect: [{ rule: U, file: "plugins/ui/theme-extra", line: 1 }],
   },
   {
-    name: "unapproved plugins/ui component checks dir and registration",
+    name: "unapproved componentId in new plugins/ui package",
     neg: {
-      "plugins/ui/new-chip/src/index.ts": `${IMP}const chipUi: UiToken = { name: "ui.new-chip", version: "1.0.0" }; export const p = uiPlugin(chipUi, { slot: "component", componentId: "ui.new-chip" });`,
+      "plugins/ui/new-chip/src/index.ts": `${IMP}const t: UiToken = { name: "ui.new-chip", version: "1.0.0" };\nexport const p = uiPlugin(t, { slot: "component", componentId: "ui.new-chip" });`,
       "plugins/view/home/src/browser.tsx": 'const Chip = context.component("ui.new-chip");',
     },
     pos: CARD_OK,
     expect: [
       { rule: U, file: "plugins/ui/new-chip", line: 1 },
-      { rule: U, file: "plugins/ui/new-chip/src/index.ts", line: 2, match: "ui.new-chip" },
+      { rule: U, file: "plugins/ui/new-chip/src/index.ts", line: 3, match: "ui.new-chip" },
     ],
   },
   {
@@ -180,18 +170,18 @@ const PAIRS: readonly FixturePair[] = [
   {
     name: "direct context.provide of UiToken vs non-UI token",
     neg: {
-      [H]: `${HOME_TOK}export const p = { setup(context: { provide: (t: unknown, v: unknown) => void }) { context.provide(homeUi, { slot: "component", componentId: "view.extra" }); } };`,
+      [H]: `${HOME_TOK}export const p = { setup(context: { provide: (t: unknown, v: unknown) => void }, m: unknown) { context.provide(homeUi, m); } };`,
     },
     pos: {
       [H]: "export const p = { setup(context: { provide: (t: unknown, v: unknown) => void }, tok: unknown, val: unknown) { context.provide(tok, val); } };",
     },
-    expect: [{ rule: U, file: H, line: 3, match: "view.extra" }],
+    expect: [{ rule: U, file: H, line: 3, match: "not statically resolvable" }],
   },
   {
     name: "serializer inventing ID vs pure forwarder",
     neg: { [WEB]: SER_NEG },
     pos: { [WEB]: SER_POS },
-    expect: [{ rule: U, file: WEB, line: 3, match: "view.extra" }],
+    expect: [{ rule: U, file: WEB, line: 2, match: "view.extra" }],
   },
   {
     name: "logs helper call vs explicit registrations",
@@ -229,9 +219,8 @@ function checkRepeatedConstNoCycle(): void {
     { noLib: true, noResolve: true },
     { ...host, getSourceFile: (f) => (f === "x.ts" ? sf : undefined) },
   );
-  const second = sf.statements[1];
-  const init =
-    second && ts.isVariableStatement(second) ? second.declarationList.declarations[0]?.initializer : undefined;
+  const s = sf.statements[1];
+  const init = s && ts.isVariableStatement(s) ? s.declarationList.declarations[0]?.initializer : undefined;
   assert.deepEqual(resolveComponentIds(init, prog.getTypeChecker()), ["ui.ui"]);
 }
 

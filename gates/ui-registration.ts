@@ -1,136 +1,68 @@
 import ts from "typescript";
-import { resolveConstDecl, unwrapExpr } from "./ui-component-ids.ts";
-import { resolveObjects, type ResolvedObject } from "./ui-object-props.ts";
+import { resolveComponentIds, resolveConstDecl, unwrapExpr } from "./ui-component-ids.ts";
+import { isSameSymbol, matchesExprType, resolveSymbol, type UiContractSymbols } from "./ui-contract-symbols.ts";
+import { isImmutableConst, type BranchPath, type ForkAlloc, type SafeArgCheck } from "./ui-immutability.ts";
+import { resolveObjectsWith, type PropValue, type ResolveCtx, type ResolvedObject } from "./ui-object-props.ts";
 
-const CONTRACT_SPEC =
-  /^@madarch\/contract-ui(?:\/|$)|(?:^|\/)packages\/contracts\/ui\/src\/(?:index|contribution)\.ts$/;
-const CONTRACT_INDEX = "packages/contracts/ui/src/index.ts";
-const WRAPPER_TYPES = /^(?:Extract|Readonly|Array|ReadonlyArray)$/;
+export { loadUiContractSymbols, type UiContractSymbols } from "./ui-contract-symbols.ts";
 
-export interface UiContractBindings {
-  readonly uiPluginNames: Set<string>;
-  readonly namespaceNames: Set<string>;
-  readonly uiTokenTypes: Set<string>;
-  readonly uiModuleTypes: Set<string>;
-  readonly uiContributionTypes: Set<string>;
-}
+const isProvideCallee = (e: ts.Expression): boolean =>
+  (ts.isPropertyAccessExpression(e) && e.name.text === "provide") || (ts.isIdentifier(e) && e.text === "provide");
 
-const emptyBindings = (): UiContractBindings => ({
-  uiPluginNames: new Set(),
-  namespaceNames: new Set(),
-  uiTokenTypes: new Set(),
-  uiModuleTypes: new Set(),
-  uiContributionTypes: new Set(),
-});
-
-function recordNamedImport(el: ts.ImportSpecifier, b: UiContractBindings): void {
-  const orig = (el.propertyName ?? el.name).text;
-  const local = el.name.text;
-  if (orig === "uiPlugin") b.uiPluginNames.add(local);
-  else if (orig === "UiToken") b.uiTokenTypes.add(local);
-  else if (orig === "UiModule") b.uiModuleTypes.add(local);
-  else if (orig === "UiContribution") b.uiContributionTypes.add(local);
-}
-
-export function collectUiContractBindings(source: ts.SourceFile): UiContractBindings {
-  const b = emptyBindings();
-  for (const stmt of source.statements) {
-    if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
-    if (!CONTRACT_SPEC.test(stmt.moduleSpecifier.text)) continue;
-    const named = stmt.importClause?.namedBindings;
-    if (!named) continue;
-    if (ts.isNamespaceImport(named)) b.namespaceNames.add(named.name.text);
-    else
-      named.elements.forEach((el) => {
-        recordNamedImport(el, b);
-      });
-  }
-  return b;
-}
-
-function matchesTypeName(t: ts.TypeReferenceNode, allowed: ReadonlySet<string>, ns: ReadonlySet<string>): boolean {
-  const name = t.typeName;
-  if (ts.isIdentifier(name)) {
-    if (allowed.has(name.text)) return true;
-    return WRAPPER_TYPES.test(name.text) && !!t.typeArguments?.some((a) => matchesTypeRef(a, allowed, ns));
-  }
-  return ts.isIdentifier(name.left) && ns.has(name.left.text) && allowed.has(name.right.text);
-}
-
-export function matchesTypeRef(
-  t: ts.TypeNode | undefined,
-  allowed: ReadonlySet<string>,
-  ns: ReadonlySet<string>,
+function matchesUiPluginNode(
+  expr: ts.Expression,
+  syms: UiContractSymbols,
+  checker: ts.TypeChecker,
+  active: Set<ts.Node>,
 ): boolean {
-  if (!t) return false;
-  if (ts.isParenthesizedTypeNode(t) || ts.isTypeOperatorNode(t)) return matchesTypeRef(t.type, allowed, ns);
-  if (ts.isArrayTypeNode(t)) return matchesTypeRef(t.elementType, allowed, ns);
-  if (ts.isUnionTypeNode(t)) return t.types.some((item) => matchesTypeRef(item, allowed, ns));
-  return ts.isTypeReferenceNode(t) && matchesTypeName(t, allowed, ns);
+  if (ts.isIdentifier(expr) || ts.isPropertyAccessExpression(expr)) {
+    if (isSameSymbol(resolveSymbol(checker, checker.getSymbolAtLocation(expr)), syms.uiPlugin)) return true;
+  }
+  const init = ts.isIdentifier(expr) ? resolveConstDecl(expr, checker)?.initializer : undefined;
+  return !!init && isUiPluginExpr(init, syms, checker, active);
 }
 
-function isNsMember(expr: ts.Expression, ns: ReadonlySet<string>, member: string): boolean {
-  return (
-    ts.isPropertyAccessExpression(expr) &&
-    ts.isIdentifier(expr.expression) &&
-    ns.has(expr.expression.text) &&
-    expr.name.text === member
-  );
-}
-
-function isUiPluginCallee(
+function isUiPluginExpr(
   raw: ts.Expression,
-  b: UiContractBindings,
+  syms: UiContractSymbols,
   checker: ts.TypeChecker,
   active = new Set<ts.Node>(),
 ): boolean {
   const expr = unwrapExpr(raw);
-  if (active.has(expr)) return false;
+  if (!syms.uiPlugin || active.has(expr)) return false;
   active.add(expr);
   try {
-    if (isNsMember(expr, b.namespaceNames, "uiPlugin")) return true;
-    if (!ts.isIdentifier(expr)) return false;
-    if (b.uiPluginNames.has(expr.text)) return true;
-    const init = resolveConstDecl(expr, checker)?.initializer;
-    return init ? isUiPluginCallee(init, b, checker, active) : false;
+    return matchesUiPluginNode(expr, syms, checker, active);
   } finally {
     active.delete(expr);
   }
 }
 
-const isTypedExpr = (e: ts.Expression, allowed: ReadonlySet<string>, ns: ReadonlySet<string>): boolean =>
-  (ts.isAsExpression(e) || ts.isSatisfiesExpression(e)) && matchesTypeRef(e.type, allowed, ns);
-
-function declIsUiToken(decl: ts.Declaration | undefined, b: UiContractBindings): boolean {
-  if (!decl || !(ts.isVariableDeclaration(decl) || ts.isParameter(decl))) return false;
-  if (matchesTypeRef(decl.type, b.uiTokenTypes, b.namespaceNames)) return true;
-  return (
-    ts.isVariableDeclaration(decl) &&
-    !!decl.initializer &&
-    isTypedExpr(decl.initializer, b.uiTokenTypes, b.namespaceNames)
-  );
+export function resolvePropStrings(prop: PropValue, checker: ts.TypeChecker): string[] | null {
+  if (prop.kind === "absent") return [];
+  if (prop.kind === "unresolved") return null;
+  const out: string[] = [];
+  for (const expr of prop.exprs) {
+    const resolved = resolveComponentIds(expr, checker);
+    if (!resolved?.length) return null;
+    out.push(...resolved);
+  }
+  return out;
 }
-
-function isUiTokenExpr(raw: ts.Expression, b: UiContractBindings, checker: ts.TypeChecker): boolean {
-  if (isTypedExpr(raw, b.uiTokenTypes, b.namespaceNames)) return true;
-  const expr = unwrapExpr(raw);
-  return ts.isIdentifier(expr) && declIsUiToken(checker.getSymbolAtLocation(expr)?.valueDeclaration, b);
-}
-
-const isProvideCallee = (e: ts.Expression): boolean =>
-  (ts.isPropertyAccessExpression(e) && e.name.text === "provide") || (ts.isIdentifier(e) && e.text === "provide");
 
 export function isRegistrationCall(
   call: ts.CallExpression,
   file: string,
-  b: UiContractBindings,
+  syms: UiContractSymbols,
   checker: ts.TypeChecker,
 ): boolean {
   const [tok, mod] = call.arguments;
   if (!tok || !mod) return false;
-  if (isUiPluginCallee(call.expression, b, checker)) return true;
-  if (file === CONTRACT_INDEX || !isProvideCallee(call.expression)) return false;
-  return isUiTokenExpr(tok, b, checker) || isTypedExpr(mod, b.uiModuleTypes, b.namespaceNames);
+  if (isUiPluginExpr(call.expression, syms, checker)) return true;
+  if (file === syms.contractIndex || !isProvideCallee(call.expression)) return false;
+  return (
+    matchesExprType(tok, syms.uiToken, checker, new Set()) || matchesExprType(mod, syms.uiModule, checker, new Set())
+  );
 }
 
 interface ModuleResolution {
@@ -138,38 +70,51 @@ interface ModuleResolution {
   readonly unresolved: boolean;
 }
 
-function resolveArray(arr: ts.ArrayLiteralExpression, checker: ts.TypeChecker, active: Set<ts.Node>): ModuleResolution {
-  const parts = arr.elements.map((el) => resolveModules(ts.isSpreadElement(el) ? el.expression : el, checker, active));
+function resolveArray(arr: ts.ArrayLiteralExpression, checker: ts.TypeChecker, ctx: ResolveCtx): ModuleResolution {
+  const parts = arr.elements.map((el) => resolveModulesWith(ts.isSpreadElement(el) ? el.expression : el, checker, ctx));
   return { objects: parts.flatMap((p) => p.objects), unresolved: parts.some((p) => p.unresolved) };
 }
 
-function resolveModuleNode(node: ts.Expression, checker: ts.TypeChecker, active: Set<ts.Node>): ModuleResolution {
-  if (ts.isArrayLiteralExpression(node)) return resolveArray(node, checker, active);
-  if (ts.isIdentifier(node)) {
-    const init = resolveConstDecl(node, checker)?.initializer;
-    return init ? resolveModules(init, checker, active) : { objects: [], unresolved: true };
-  }
-  if (ts.isConditionalExpression(node)) {
-    const a = resolveModules(node.whenTrue, checker, active);
-    const b = resolveModules(node.whenFalse, checker, active);
-    return { objects: [...a.objects, ...b.objects], unresolved: a.unresolved || b.unresolved };
-  }
-  active.delete(node);
-  const objs = resolveObjects(node, checker, active);
+function resolveCondModule(node: ts.ConditionalExpression, checker: ts.TypeChecker, ctx: ResolveCtx): ModuleResolution {
+  const fork = ctx.nextFork();
+  const a = resolveModulesWith(node.whenTrue, checker, { ...ctx, path: [...ctx.path, { fork, arm: 0 }] });
+  const b = resolveModulesWith(node.whenFalse, checker, { ...ctx, path: [...ctx.path, { fork, arm: 1 }] });
+  return { objects: [...a.objects, ...b.objects], unresolved: a.unresolved || b.unresolved };
+}
+
+function resolveIdentModule(node: ts.Identifier, checker: ts.TypeChecker, ctx: ResolveCtx): ModuleResolution {
+  const decl = resolveConstDecl(node, checker);
+  return decl?.initializer && isImmutableConst(decl, checker, ctx.isSafeArg)
+    ? resolveModulesWith(decl.initializer, checker, ctx)
+    : { objects: [], unresolved: true };
+}
+
+function resolveModuleNode(node: ts.Expression, checker: ts.TypeChecker, ctx: ResolveCtx): ModuleResolution {
+  if (ts.isArrayLiteralExpression(node)) return resolveArray(node, checker, ctx);
+  if (ts.isIdentifier(node)) return resolveIdentModule(node, checker, ctx);
+  if (ts.isConditionalExpression(node)) return resolveCondModule(node, checker, ctx);
+  ctx.active.delete(node);
+  const objs = resolveObjectsWith(node, checker, ctx);
   return { objects: objs ?? [], unresolved: !objs };
+}
+
+function resolveModulesWith(raw: ts.Expression, checker: ts.TypeChecker, ctx: ResolveCtx): ModuleResolution {
+  const node = unwrapExpr(raw);
+  if (ctx.active.has(node)) return { objects: [], unresolved: true };
+  ctx.active.add(node);
+  try {
+    return resolveModuleNode(node, checker, ctx);
+  } finally {
+    ctx.active.delete(node);
+  }
 }
 
 export function resolveModules(
   raw: ts.Expression,
   checker: ts.TypeChecker,
-  active = new Set<ts.Node>(),
+  nextFork: ForkAlloc,
+  isSafeArg?: SafeArgCheck,
 ): ModuleResolution {
-  const node = unwrapExpr(raw);
-  if (active.has(node)) return { objects: [], unresolved: true };
-  active.add(node);
-  try {
-    return resolveModuleNode(node, checker, active);
-  } finally {
-    active.delete(node);
-  }
+  const path: BranchPath = [];
+  return resolveModulesWith(raw, checker, { active: new Set<ts.Node>(), path, nextFork, isSafeArg });
 }

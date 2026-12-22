@@ -1,7 +1,7 @@
 import ts from "typescript";
 import { resolveConstDecl, unwrapExpr } from "./ui-component-ids.ts";
+import { matchesTypeSymbol, type UiContractSymbols } from "./ui-contract-symbols.ts";
 import type { ResolvedObject } from "./ui-object-props.ts";
-import { matchesTypeRef, type UiContractBindings } from "./ui-registration.ts";
 
 const WEB_ASSET_ADAPTER = "plugins/interface/web/src/ui-assets.ts";
 
@@ -108,15 +108,13 @@ export function isContributionForwarder(
   node: ts.ObjectLiteralExpression,
   resolved: ResolvedObject,
   file: string,
-  b: UiContractBindings,
+  syms: UiContractSymbols,
   checker: ts.TypeChecker,
 ): boolean {
   if (file !== WEB_ASSET_ADAPTER || !resolved.hasUrl || resolved.componentId.kind !== "exprs") return false;
   const fn = ts.findAncestor(node, ts.isFunctionLike);
-  if (!fn || !matchesTypeRef(fn.type, b.uiContributionTypes, b.namespaceNames)) return false;
-  const modParams = new Set<ts.Node>(
-    fn.parameters.filter((p) => matchesTypeRef(p.type, b.uiModuleTypes, b.namespaceNames)),
-  );
+  if (!fn || !matchesTypeSymbol(fn.type, syms.uiContribution, checker)) return false;
+  const modParams = new Set<ts.Node>(fn.parameters.filter((p) => matchesTypeSymbol(p.type, syms.uiModule, checker)));
   if (modParams.size === 0) return false;
   const inComp = inComponentSlotBranch(node, fn, modParams, checker);
   return resolved.componentId.exprs.every((e) => forwardsComponentId(e, inComp, modParams, checker));

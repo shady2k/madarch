@@ -1,4 +1,5 @@
 import { assertPairs, runUiKitRegistryGuardFixtures, type FixturePair } from "./ui-kit-registry-guard.fixtures.ts";
+import { runUiKitSymbolGuardFixtures } from "./ui-kit-symbol-guard.fixtures.ts";
 
 const V = "ui-arch/no-handrolled-visual";
 const H = "plugins/view/home/src/";
@@ -194,8 +195,32 @@ const PAIRS: readonly FixturePair[] = [
     1,
     "rounded-[var(--radius-row)]",
   ),
+  p1(
+    "three visible side borders vs three border-*-0 resets",
+    `${H}a.tsx`,
+    '<div className="border-t border-b border-l" />;',
+    '<div className="border-t-0 border-b-0 border-l-0" />;',
+    1,
+    "box border",
+  ),
+  p1(
+    "rendered index+1 in ternary branch vs index+1 only in condition",
+    `${H}a.tsx`,
+    "<ol>{items.map((x, idx) => <li key={x}>{idx + 1 > 1 ? <span>{idx + 1}</span> : null}</li>)}</ol>;",
+    "<ol>{items.map((x, idx) => <li key={x}>{idx + 1 > 1 ? <span>{x}</span> : null}</li>)}</ol>;",
+    1,
+    "manual numbered <li> counter",
+  ),
+  p1(
+    "rendered index+1 after && vs index+1 in && condition",
+    `${H}a.tsx`,
+    "<ol>{items.map((x, idx) => <li key={x}>{show && <span>{idx + 1}</span>}</li>)}</ol>;",
+    "<ol>{items.map((x, idx) => <li key={x}>{(idx + 1 === 2) && <span>{x}</span>}</li>)}</ol>;",
+    1,
+    "manual numbered <li> counter",
+  ),
 ];
 
 export function runUiKitVisualGuardFixtures(): number {
-  return assertPairs(PAIRS) + runUiKitRegistryGuardFixtures();
+  return assertPairs(PAIRS) + runUiKitRegistryGuardFixtures() + runUiKitSymbolGuardFixtures();
 }
