@@ -71,7 +71,7 @@ function createTracker(read: ModuleSource, store: BundleStore, prebuilt?: Prebui
       const paths = pre
         .flattenSlotEntries(read())
         .map((i) => (i.module.slot !== "theme" && i.module.entry ? pre.nativeEntryPath(i.module.entry) : undefined))
-        .filter((e): e is string => e !== undefined);
+        .filter((e): e is string => e !== undefined && !pre.isBunfsPath(e));
       await Promise.all([...new Set(paths)].map((e) => store.refresh(e)));
     },
     checkFor: (i: EntryItem): pre.PrebuiltCheck => ({ ...(i.hash ? { contentHash: i.hash } : {}), invalidated }),

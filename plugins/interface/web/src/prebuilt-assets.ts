@@ -114,9 +114,13 @@ export function contributionKey(item: UiContribution): string {
   return `theme:${item.themeId ?? ""}`;
 }
 
+export const isBunfsPath = (p: string): boolean => p.startsWith("/$bunfs/") || /^[A-Za-z]:[\\/]~BUN[\\/]/.test(p);
+const fileName = (p: string): string => p.split(/[\\/]/).pop() ?? p;
+const sameCompiledEntry = (ref: string, entry?: string): boolean =>
+  entry !== undefined && isBunfsPath(entry) && !isBunfsPath(ref) && fileName(ref) === fileName(entry);
 function matchesEntryAndHash(ref: PrebuiltModuleRef, mod: UiModule, hash?: string): boolean {
   const entry = mod.slot !== "theme" && mod.entry ? nativeEntryPath(mod.entry) : undefined;
-  if (ref.entry !== undefined && ref.entry !== entry) return false;
+  if (ref.entry !== undefined && ref.entry !== entry && !sameCompiledEntry(ref.entry, entry)) return false;
   return ref.hash === undefined || hash === undefined || ref.hash === hash;
 }
 
