@@ -115,15 +115,32 @@ function readSections(root: HTMLElement) {
   }));
 }
 
+const RU_COUNTS = {
+  "task.list": 3,
+  "requirement.list": 4,
+  "adr.list": 2,
+  "person.list": 1,
+  "document.list": 5,
+  "component.list": 2,
+  "file.list": 9,
+  "database.list": 1,
+  "host.list": 2,
+};
+const RU_FACETS = [
+  ["area:requirements", "key"],
+  ["area:architecture", "arch"],
+  ["area:code", "code"],
+  ["area:data", "code"],
+  ["area:tasks", "proc"],
+  ["area:rnd", "key"],
+  ["area:organization", "proc"],
+  ["area:documentation", "key"],
+  ["area:infrastructure", "arch"],
+] as const;
+
 void test("nav.sidebar groups Russian entities by area instead of Entities", async () => {
   const ops = SAMPLE_ENTITIES.map(([name, label]) => makeOp(name, "Сущности", label));
-  const counts = {
-    "requirement.list": 4,
-    "component.list": 2,
-    "file.list": 9,
-    "database.list": 1,
-  };
-  const mounted = await mountSidebar(ops, "ru", {}, counts);
+  const mounted = await mountSidebar(ops, "ru", {}, RU_COUNTS);
   try {
     const sections = readSections(mounted.el);
     assert.deepEqual(
@@ -134,14 +151,13 @@ void test("nav.sidebar groups Russian entities by area instead of Entities", asy
     assert.equal(mounted.el.textContent.includes("ENTITIES"), false);
     assert.equal(mounted.el.textContent.includes("Tasks"), false);
     const taskSection = mounted.el.querySelector('section[data-space="area:tasks"]');
-    const taskLinks = [...(taskSection?.querySelectorAll("a.nav-link") ?? [])].map((a) => a.textContent.trim());
+    const taskLinks = [...(taskSection?.querySelectorAll("a.nav-link") ?? [])].map((a) =>
+      a.querySelector("span")?.textContent.trim(),
+    );
     assert.deepEqual(taskLinks, ["Вехи", "Задачи"]);
     const facet = (key: string) =>
       mounted.el.querySelector(`section[data-space="${key}"] .nav-count`)?.getAttribute("data-facet");
-    assert.equal(facet("area:requirements"), "key");
-    assert.equal(facet("area:architecture"), "arch");
-    assert.equal(facet("area:code"), "code");
-    assert.equal(facet("area:data"), "code");
+    for (const [area, expected] of RU_FACETS) assert.equal(facet(area), expected);
   } finally {
     mounted.restore();
   }

@@ -20,7 +20,6 @@ const ENTITY_AREAS = new Map<string, string>([
   ["requirement", "requirements"],
   ["use-case", "requirements"],
   ["rule", "requirements"],
-  ["glossary-term", "requirements"],
   ["statement", "requirements"],
   ["adr", "rnd"],
   ["person", "organization"],
@@ -43,6 +42,16 @@ const ENTITY_AREAS = new Map<string, string>([
 const AREA_ORDER = [...AREA_LABELS.keys()];
 
 const GENERIC_SPACES = new Set(["", "entities", "сущности"]);
+
+const STANDALONE_COLLECTIONS = new Set(["glossary-term.list"]);
+
+export const PAGE_COUNT_OPS: Readonly<Record<string, string>> = {
+  glossary: "glossary-term.list",
+};
+
+export function isStandaloneCollection(operationName: string): boolean {
+  return STANDALONE_COLLECTIONS.has(operationName);
+}
 
 export type NavGroupKind = "area" | "space";
 

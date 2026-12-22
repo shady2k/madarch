@@ -20,25 +20,26 @@ function headingText(card: CardProps) {
   );
 }
 
+function cardTitleClass(variant: CardProps["variant"]): string {
+  const reading = variant === "reading";
+  const titleSize =
+    reading || variant === "map"
+      ? "text-[16px] leading-[1.35]"
+      : "text-[length:var(--fs-h3)] leading-[var(--fs-h3-line)]";
+  const family = reading ? "[font-family:var(--font-sans)]" : "[font-family:var(--font-serif)]";
+  return cn("m-0 min-w-0 break-words [overflow-wrap:anywhere] font-semibold text-ink", family, titleSize);
+}
+
 function CardHeader({ context, card }: { readonly context: UiComponentContext; readonly card: CardProps }) {
   if (!card.title && !card.badge) return null;
   const Badge = context.component<UiBadgeProps>("ui.badge");
-  const reading = card.variant === "reading";
-  const titleSize =
-    reading || card.variant === "map"
-      ? "text-[16px] leading-[1.35]"
-      : "text-[length:var(--fs-h3)] leading-[var(--fs-h3-line)]";
-  const titleCls = cn(
-    "m-0 min-w-0 break-words [overflow-wrap:anywhere] font-semibold text-ink [font-family:var(--font-serif)]",
-    titleSize,
-  );
   const wrapCls = cn(
     "flex min-w-0 flex-wrap items-baseline justify-between gap-2",
-    reading && "border-b border-line pb-1.5",
+    card.variant === "reading" && "border-b border-line pb-1.5",
   );
   return (
     <div className={wrapCls}>
-      {card.title ? <h3 className={titleCls}>{headingText(card)}</h3> : null}
+      {card.title ? <h3 className={cardTitleClass(card.variant)}>{headingText(card)}</h3> : null}
       {card.badge ? <Badge variant="outline">{card.badge}</Badge> : null}
     </div>
   );

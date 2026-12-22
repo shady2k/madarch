@@ -28,6 +28,7 @@ export interface UiChoiceMenuProps {
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly labelled?: boolean;
+  readonly compactIcon?: string;
 }
 
 export interface UiFormProps extends UiHtmlProps {

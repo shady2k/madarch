@@ -38,13 +38,13 @@ function ItemContent({
   );
 }
 
-function itemExtras(context: UiComponentContext, item: CardListItem, showChevron: boolean) {
+function itemExtras(context: UiComponentContext, item: CardListItem, marker?: "arrow-right" | "chevron-right") {
   const Badge = item.badge ? context.component<UiBadgeProps>("ui.badge") : undefined;
-  const Icon = showChevron ? context.component<UiIconProps>("ui.icon") : undefined;
+  const Icon = marker ? context.component<UiIconProps>("ui.icon") : undefined;
   return (
     <>
       {Badge && item.badge ? <Badge variant="outline">{item.badge}</Badge> : null}
-      {Icon ? <Icon name="chevron-right" size={14} className="shrink-0 text-muted" decorative /> : null}
+      {Icon && marker ? <Icon name={marker} size={14} className="shrink-0 text-muted" decorative /> : null}
     </>
   );
 }
@@ -65,7 +65,8 @@ function CardItemRow({
 }): ReactElement {
   const reading = variant === "reading";
   const structured = reading || variant === "map";
-  const extras = itemExtras(context, item, structured && Boolean(item.href));
+  const marker = structured && item.href ? (reading ? "arrow-right" : "chevron-right") : undefined;
+  const extras = itemExtras(context, item, marker);
   const liCls = itemLiClass(reading, structured);
   if (reading && item.href) {
     return (

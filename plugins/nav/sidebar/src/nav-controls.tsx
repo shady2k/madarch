@@ -1,13 +1,26 @@
 import type { ReactElement } from "react";
 import {
   hashHref,
+  type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiIconProps,
   type UiSidebarProps,
 } from "@madarch/contract-ui";
+import { PAGE_COUNT_OPS } from "./areas.ts";
 
 type NavPage = NonNullable<UiComponentContext["pages"]>[number];
+
+const BOTTOM_ORDER: Readonly<Record<string, number>> = {
+  automations: 0,
+  events: 1,
+  settings: 2,
+};
+
+const LINK_BASE =
+  "nav-link flex items-center gap-2.5 rounded-[var(--radius-row)] px-[10px] py-[9px] text-small no-underline";
+const LINK_ACTIVE = "nav-current bg-[var(--surface-active)] text-ink";
+const LINK_IDLE = "text-secondary hover:bg-[var(--surface-hover)] hover:text-ink";
 
 export function GroupToggle({
   context,
@@ -52,41 +65,93 @@ function isLinkActive(item: NavPage, route: readonly string[], activePage?: UiSi
   );
 }
 
+function selectSectionPages(
+  pages: UiComponentContext["pages"],
+  operations: UiComponentContext["operations"],
+  section: "top" | "bottom",
+): readonly NavPage[] {
+  const matched = (pages ?? []).filter(
+    (item) => isPageVisible(item, operations) && (item.page.nav?.section ?? "top") === section,
+  );
+  if (section !== "bottom") return matched;
+  return [...matched].sort((a, b) => (BOTTOM_ORDER[a.pageId] ?? 99) - (BOTTOM_ORDER[b.pageId] ?? 99));
+}
+
+function PageCountBadge({ context, total }: { readonly context: UiComponentContext; readonly total?: number }) {
+  if (total === undefined) return null;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return (
+    <Badge variant="outline" className="nav-count" data-facet="key">
+      {String(total)}
+    </Badge>
+  );
+}
+
+function PageLinkRow({
+  context,
+  item,
+  active,
+  total,
+  onNavigate,
+}: {
+  readonly context: UiComponentContext;
+  readonly item: NavPage;
+  readonly active: boolean;
+  readonly total?: number;
+  readonly onNavigate: (() => void) | undefined;
+}): ReactElement {
+  const Icon = context.component<UiIconProps>("ui.icon");
+  return (
+    <a
+      href={item.href}
+      aria-current={active ? "page" : undefined}
+      onClick={onNavigate}
+      className={`${LINK_BASE} ${active ? LINK_ACTIVE : LINK_IDLE}`}
+    >
+      <Icon name={item.page.nav?.icon ?? "file-text"} size={16} className="shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{item.page.title ?? item.page.id}</span>
+      <PageCountBadge context={context} {...(total !== undefined ? { total } : {})} />
+    </a>
+  );
+}
+
 export function PageLinks({
   context,
   section,
   route,
+  counts,
   activePage,
   onNavigate,
 }: {
   readonly context: UiComponentContext;
   readonly section: "top" | "bottom";
   readonly route: readonly string[];
+  readonly counts?: ReadonlyMap<string, number>;
   readonly activePage?: UiSidebarProps["activePage"];
   readonly onNavigate: (() => void) | undefined;
-}): ReactElement {
-  const Icon = context.component<UiIconProps>("ui.icon");
-  const pages = (context.pages ?? []).filter(
-    (item) => isPageVisible(item, context.operations) && (item.page.nav?.section ?? "top") === section,
-  );
-  const extra = section === "bottom" ? "sticky bottom-0 mt-auto border-t border-line bg-chrome" : "";
-  return (
-    <>
-      {pages.map((item) => {
-        const active = isLinkActive(item, route, activePage);
-        return (
-          <a
-            key={item.pageId}
-            href={item.href}
-            aria-current={active ? "page" : undefined}
-            onClick={onNavigate}
-            className={`nav-link flex items-center gap-2.5 rounded-[var(--radius-row)] px-[10px] py-[9px] text-small no-underline ${active ? "nav-current bg-[var(--surface-active)] text-ink" : "text-secondary hover:bg-[var(--surface-hover)] hover:text-ink"} ${extra}`}
-          >
-            <Icon name={item.page.nav?.icon ?? "file-text"} size={16} />
-            {item.page.title ?? item.page.id}
-          </a>
-        );
-      })}
-    </>
-  );
+}): ReactElement | null {
+  const pages = selectSectionPages(context.pages, context.operations, section);
+  if (!pages.length) return null;
+  const links = pages.map((item) => {
+    const countOp = section === "top" ? PAGE_COUNT_OPS[item.pageId] : undefined;
+    const total = countOp ? counts?.get(countOp) : undefined;
+    return (
+      <PageLinkRow
+        key={item.pageId}
+        context={context}
+        item={item}
+        active={isLinkActive(item, route, activePage)}
+        onNavigate={onNavigate}
+        {...(total !== undefined ? { total } : {})}
+      />
+    );
+  });
+  if (section === "bottom") {
+    return (
+      <div className="nav-bottom-group mt-auto flex flex-col gap-0.5 border-t border-line pt-2" data-section="bottom">
+        {links}
+      </div>
+    );
+  }
+  return <>{links}</>;
 }
