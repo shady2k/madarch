@@ -9,7 +9,6 @@ import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
 import { localization } from "../packages/contracts/i18n/src/index.ts";
 import type { UiComponentContext, UiComponentType, UiModule } from "../packages/contracts/ui/src/index.ts";
 import type { PluginContext } from "../packages/plugin-api/src/index.ts";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const ROOT = path.resolve(import.meta.dirname, "..");
 const DOM_METHODS =
@@ -21,7 +20,9 @@ const NATIVE_GLOBALS =
     ",",
   ) as (keyof typeof globalThis)[];
 const NON_COMPONENT_BROWSER = new Set(
-  "interface/web,platform/i18n,renderer/markdown,renderer/mermaid".split(",").map((p) => `plugins/${p}`),
+  "interface/web,platform/i18n,renderer/markdown,renderer/mermaid,ui/theme-default"
+    .split(",")
+    .map((p) => `plugins/${p}`),
 );
 const EXPECTED_EMPTY: Readonly<Record<string, string>> = {
   "ui.language-switcher": "returns null when @madarch/contract-i18n localization() is not installed",
