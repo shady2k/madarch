@@ -6,43 +6,12 @@ import {
   type UiPageHeaderProps,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
-import { AreaDisclosure, CatalogToolbar, SectionEntries } from "./list-parts.tsx";
+import { CatalogToolbar, SectionEntries } from "./list-parts.tsx";
 import { t } from "./messages.ts";
 import type { CatalogBindings } from "./bindings.ts";
 import type { CatalogEntry } from "./model.ts";
 import { AreaMenu, CatalogDetailSheet } from "./parts.tsx";
-import { useCatalogData, useCatalogState, type CatalogState } from "./state.ts";
-
-function CatalogRows({
-  context,
-  state,
-  onInspect,
-}: {
-  readonly context: UiComponentContext;
-  readonly state: CatalogState;
-  readonly onInspect: (entry: CatalogEntry, trigger: HTMLElement | null) => void;
-}): ReactElement {
-  if (!state.visible.length) return <p className="m-0 text-[var(--fs-small)] text-muted">{t("empty")}</p>;
-  if (state.areaId) {
-    return <SectionEntries context={context} items={state.visible} onInspect={onInspect} />;
-  }
-  return (
-    <>
-      {state.allAreas.map((area) => (
-        <AreaDisclosure
-          key={area.id}
-          context={context}
-          area={area}
-          open={Boolean(state.query.trim()) || state.expanded.has(area.id)}
-          onToggle={() => {
-            state.toggleArea(area.id);
-          }}
-          onInspect={onInspect}
-        />
-      ))}
-    </>
-  );
-}
+import { useCatalogData, useCatalogState } from "./state.ts";
 
 function useInspectFocus(setDetailOp: (op: string) => void) {
   const ref = useRef<HTMLElement | null>(null);
@@ -70,16 +39,28 @@ function CatalogBody({ context, entries }: CatalogBodyProps): ReactElement {
   return (
     <div className="cat-root min-w-0 text-[var(--fs-body)] text-ink">
       <CatalogToolbar context={context} state={state} />
-      <AreaMenu
-        context={context}
-        areas={state.allAreas}
-        allCount={state.queryMatches.length}
-        selectedArea={state.areaId}
-        open={state.menuOpen}
-        onSelect={state.pickArea}
-      />
-      <div className="min-w-0">
-        <CatalogRows context={context} state={state} onInspect={inspect} />
+      <div className="grid min-w-0 gap-3 min-[1180px]:grid-cols-[168px_minmax(0,1fr)] min-[1180px]:items-start min-[1180px]:gap-5">
+        <AreaMenu
+          context={context}
+          areas={state.allAreas}
+          allCount={state.queryMatches.length}
+          selectedArea={state.areaId}
+          selectedLabel={state.areaTitle}
+          open={state.menuOpen}
+          onToggle={() => {
+            state.setMenuOpen((open) => !open);
+          }}
+          onSelect={state.pickArea}
+        />
+        <div className="min-w-0">
+          {state.visible.length ? (
+            <SectionEntries context={context} items={state.visible} onInspect={inspect} />
+          ) : (
+            <p role="status" className="m-0 text-small text-muted">
+              {t("empty")}
+            </p>
+          )}
+        </div>
       </div>
       <CatalogDetailSheet context={context} entry={state.detailEntry} onCloseAutoFocus={restore} onClose={close} />
     </div>
@@ -100,9 +81,13 @@ export default function CatalogView({
     </Button>
   );
   return (
-    <article className="cat-page min-w-0">
+    <article className="cat-page min-w-0 [font-family:var(--font-sans)]">
       <div className="mb-4 border-b border-line pb-3">
-        <PageHeader title={t("title")} actions={actions} className="!mb-0" />
+        <PageHeader
+          title={t("title")}
+          actions={actions}
+          className="!mb-0 [&_h1]:![font-family:var(--font-sans)] [&_h1]:!text-[24px] [&_h1]:!leading-[1.25]"
+        />
       </div>
       {entries === undefined ? <Skeleton label={t("title")} /> : null}
       {entries && !entries.length ? <p role="status">{t("unavailable")}</p> : null}
