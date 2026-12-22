@@ -14,16 +14,12 @@ interface ShellHeaderProps {
   readonly onToggleCollapse: () => void;
   readonly mobileOpen: boolean;
   readonly onOpenMobile: () => void;
+  readonly buildSha?: string | undefined;
 }
 
-function BrandMark(): ReactElement {
+function BrandMark({ buildSha }: { readonly buildSha?: string | undefined }): ReactElement {
   return (
-    <a
-      className="shell-brand inline-flex items-center gap-2 leading-none"
-      aria-label={t("brand")}
-      href="#"
-      data-testid="nav-brand"
-    >
+    <a className="shell-brand" aria-label={t("brand")} href="#" data-testid="nav-brand">
       <span
         aria-hidden="true"
         data-testid="nav-brand-mark"
@@ -32,6 +28,10 @@ function BrandMark(): ReactElement {
         {t("brand-mark")}
       </span>
       <strong className="leading-[1.1]">{t("brand")}</strong>
+      <small className="shell-app-version" data-testid="nav-brand-version">
+        <bdi>{t("version")}</bdi>
+        {buildSha ? <bdi>{` · ${buildSha}`}</bdi> : null}
+      </small>
     </a>
   );
 }
@@ -81,7 +81,7 @@ function ToolbarStart(props: ShellHeaderProps): ReactElement {
   const SpaceSwitcher = props.context.component<UiSpaceSwitcherProps>("ui.space-switcher");
   return (
     <div className="shell-toolbar-start">
-      <BrandMark />
+      <BrandMark buildSha={props.buildSha} />
       <NavToggles {...props} />
       {props.spaces.length > 0 ? (
         <>
