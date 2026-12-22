@@ -53,8 +53,6 @@ const ADAPTERS: Readonly<Record<string, Loader>> = {
   "plugins/fill/db-schema": (m) => [call(m, "createFillDbSchema", [{ kinds: [] }])],
   "plugins/fill/markdown": (m) => [call(m, "createFillMarkdown", [{ kinds: [] }])],
   "plugins/fill/repo": (m) => [call(m, "createFillRepo", [{ kinds: [] }])],
-  "plugins/interface/cli": (m) => [call(m, "createCli", [diag()])],
-  "plugins/interface/mcp": (m) => [call(m, "createMcp")],
   "plugins/interface/web": (m) => [call(m, "createWeb", [web(), []])],
   "plugins/interface/webhooks": (m) => [call(m, "createWebhooks", [{ routes: {}, subscriptions: [] }])],
   "plugins/platform/ai": (m) => [call(m, "createAiPlatform", [{ host: host(), consumers: [], driverIds: [] }])],
@@ -143,6 +141,12 @@ function resolveProductPlugins(mod: Mod, index: ReadonlyMap<string, Plugin>): Pl
   return [...found];
 }
 
+function resolveEntityFallback(rel: string, mod: Mod): Plugin[] {
+  if (!rel.startsWith("plugins/entity/")) return [];
+  const factories = Object.entries(mod).filter(([k, v]) => k.startsWith("createEntity") && typeof v === "function");
+  return factories.map(([, fn]) => (fn as (opts: ReturnType<typeof scope>) => Plugin)(scope()));
+}
+
 async function checkPostgres(mod: Mod, pgUrl: string | undefined): Promise<"pg-live" | "pg-deferred"> {
   const probe = call(mod, "createPostgres", [{ connectionString: pgUrl ?? "postgres://127.0.0.1:1/unused" }]);
   await checkReject(probe, {}, /^Unauthorized plugin: postgres$/, "plugins/storage/postgres");
@@ -168,13 +172,35 @@ async function bootOnePlugin(pkgRel: string, plugin: Plugin, counts: Record<stri
   bump(counts, outcome);
 }
 
+async function checkNonPluginEntry(rel: string, mod: Mod, counts: Record<string, number>): Promise<boolean> {
+  if (rel === "plugins/interface/cli") {
+    assert.equal(typeof mod.runCli, "function", `${rel} must export runCli`);
+    const run = mod.runCli as (args: readonly string[], rt: ReturnType<typeof diag>) => Promise<{ exitCode: number }>;
+    assert.equal((await run(["status"], diag())).exitCode, 0, `${rel} runCli status must succeed`);
+    bump(counts, "runner-entry");
+    return true;
+  }
+  if (rel === "plugins/interface/mcp") {
+    assert.equal(typeof mod.runMcp, "function", `${rel} must export runMcp`);
+    bump(counts, "runner-entry");
+    return true;
+  }
+  return false;
+}
+
+function resolveLoadedPlugins(pkgRel: string, mod: Mod, idx: ReadonlyMap<string, Plugin>, dir: string): Plugin[] {
+  const base = [...resolveProductPlugins(mod, idx), ...(ADAPTERS[pkgRel]?.(mod, dir) ?? [])];
+  return [...new Set(base.length > 0 ? base : resolveEntityFallback(pkgRel, mod))];
+}
+
 async function checkOne(pkg: PkgMeta, idx: ReadonlyMap<string, Plugin>, dir: string, counts: Record<string, number>) {
   const mod = (await import(pkg.entry)) as Mod;
   if (pkg.rel === "plugins/storage/postgres") {
     bump(counts, await checkPostgres(mod, process.env.MADARCH_TEST_PG_URL?.trim() || undefined));
     return;
   }
-  const loaded = [...new Set([...resolveProductPlugins(mod, idx), ...(ADAPTERS[pkg.rel]?.(mod, dir) ?? [])])];
+  if (await checkNonPluginEntry(pkg.rel, mod, counts)) return;
+  const loaded = resolveLoadedPlugins(pkg.rel, mod, idx, dir);
   assert.ok(loaded.length > 0, `No product wiring or typed adapter declared for ${pkg.rel}`);
   for (const plugin of loaded) await bootOnePlugin(pkg.rel, plugin, counts);
 }

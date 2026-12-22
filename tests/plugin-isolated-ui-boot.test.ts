@@ -108,7 +108,7 @@ const stubComponent =
   (p) => {
     const title = typeof p.title === "string" ? React.createElement("span", null, p.title) : null;
     const slots = [p.breadcrumbs, p.badge, p.titleControl, p.actions, p.content, p.children] as ReactNode[];
-    return React.createElement("div", { "data-stub-component": id }, title, ...slots) as unknown as string;
+    return React.createElement("div", { "data-stub-component": id }, title, ...slots);
   };
 
 function minimalProps(componentId: string): Record<string, unknown> {
@@ -144,7 +144,7 @@ const makeUiContext = (componentId: string, signal: AbortSignal): UiComponentCon
   renderBlock: () => document.createElement("div"),
   renderComponent: (node) =>
     Promise.resolve(Object.assign(document.createElement("div"), { dataset: { stubNode: node.componentId } })),
-  component: <P>(id: string) => stubComponent(id) as unknown as UiComponentType<P>,
+  component: <P extends object>(id: string) => stubComponent(id) as unknown as UiComponentType<P>,
   route: [""],
   pages: [],
   props: minimalProps(componentId),
