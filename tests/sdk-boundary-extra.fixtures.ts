@@ -8,7 +8,8 @@ export interface Pair {
   readonly extra?: Readonly<Record<string, string>>;
 }
 
-const [GEN, PRIV, CSS, DOM] = [
+const [EXT, GEN, PRIV, CSS, DOM] = [
+  "sdk/no-contract-extension",
   "sdk/no-component-generic-ext",
   "sdk/no-private-contract-prop",
   "sdk/no-foreign-css-selector",
@@ -222,5 +223,15 @@ export const EXTRA_PAIRS: readonly Pair[] = [
     'import { useRef } from "react";\nexport const A = (cond: boolean) => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={(e) => { const h = e.currentTarget.closest("a"); if (cond) { if (!r.current?.contains(h)) return null; } else { if (!r.current?.contains(h)) return null; } return h; }} />; };\nexport const B = (cond: boolean) => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={(e) => { const h = e.currentTarget.closest("a"); if (cond) { return null; } else { if (!r.current?.contains(h)) return null; } return h; }} />; };\nexport const C = () => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={(e) => { const h = e.currentTarget.closest("a"); if (r.current?.contains(h)) { void 0; } else { return null; } return h; }} />; };',
     'import { useRef } from "react";\nexport const A = (cond: boolean) => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={(e) => { const h = e.currentTarget.closest("a"); if (cond) { void 0; } else { if (!r.current?.contains(h)) return null; } return h; }} />; };\nexport const B = (cond: boolean) => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={(e) => { const h = e.currentTarget.closest("a"); if (cond) { if (!r.current?.contains(h)) return null; } else { void 0; } return h; }} />; };\nexport const C = (cond: boolean) => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={(e) => { const h = e.currentTarget.closest("a"); if (cond) { if (!r.current?.contains(h)) return null; } return h; }} />; };\nexport const D = (cond: boolean) => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={(e) => { const h = e.currentTarget.closest("a"); if (cond) { if (r.current?.contains(h)) return h; } else { return null; } return h; }} />; };',
     at(DOM, "plugins/view/demo/src/closest-merge.tsx", 2, 3, 4, 5),
+  ),
+  row(
+    "renderer-contribution-composition",
+    "plugins/interface/web/src/renderer-entry.ts",
+    'import type { UiContribution, UiSlots } from "@madarch/contract-ui";\nexport interface RendererContribution {\n  readonly slot: "renderer";\n  readonly declaration: Extract<UiContribution, { readonly slot: "renderer" }>;\n  readonly handler: { readonly render?: UiSlots["renderer"]; readonly load?: () => Promise<UiSlots["renderer"] | undefined> };\n}\nexport const getLoad = (item: RendererContribution) => item.handler.load;',
+    'import type { UiContribution, UiSlots } from "@madarch/contract-ui";\ntype RendererContribution = UiContribution & { readonly load?: () => Promise<UiSlots["renderer"] | undefined> };\nexport const getLoad = (item: RendererContribution, raw: UiContribution) => [item.load, raw.load];',
+    [
+      [EXT, "plugins/interface/web/src/renderer-entry.ts", 2],
+      [PRIV, "plugins/interface/web/src/renderer-entry.ts", 3],
+    ],
   ),
 ];

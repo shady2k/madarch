@@ -13,6 +13,8 @@ const CONTRACT_UI = [
   "export interface UiReactComponentProps<P = Readonly<Record<string, unknown>>> { readonly context: UiComponentContext; readonly props?: P; }",
   "export interface UiReactComponent<P = Readonly<Record<string, unknown>>> { (p: UiReactComponentProps<P>): unknown; }",
   "export interface UiComponentContext { readonly instanceId: string; readonly component: <P = Readonly<Record<string, unknown>>>(id: string) => (props: P) => unknown; }",
+  "export interface UiSlots { readonly renderer: (format: string, source: string) => unknown; }",
+  'export type UiContribution = { readonly slot: "renderer"; readonly version: string; readonly url: string; readonly formats?: readonly string[] } | { readonly slot: "component"; readonly componentId: string; readonly url: string };',
   "export function uiPlugin(_token: unknown, mod: unknown): unknown { return mod; }",
 ].join("\n");
 
