@@ -26,6 +26,7 @@
   "description": "Рабочее пространство для планирования, требований, архитектуры, разработки, качества, выпуска и эксплуатации продукта.",
   "idempotently-apply-the-product-management-template-without-demo-records": "Применить шаблон управления продуктом без демонстрационных записей",
   "read-the-applied-workspace-template-state-and-settings": "Прочитать состояние и настройки применённого шаблона пространства",
+  "relation-inverse": "Входящая: ",
   "rel-appliesTo:forward": "Применяется к",
   "rel-authoredBy:forward": "Автор",
   "rel-blocks:forward": "Блокирует",

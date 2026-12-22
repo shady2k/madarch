@@ -17,6 +17,7 @@ import {
 } from "@madarch/plugin-product-management";
 import { createEntityRequirement, entityRequirement } from "@madarch/plugin-requirement";
 import { createEntityDeployment, entityDeployment } from "@madarch/plugin-deployment";
+import { createEntityDocument, entityDocument } from "@madarch/plugin-document";
 import { createEntityEnvironment, entityEnvironment } from "@madarch/plugin-environment";
 import { createEntityGlossaryTerm, entityGlossaryTerm } from "@madarch/plugin-glossary-term";
 import { createEntityHost, entityHost } from "@madarch/plugin-host";
@@ -75,6 +76,7 @@ const ENTITY_REGISTRY = {
   component: { token: entityComponent, create: createEntityComponent },
   "glossary-term": { token: entityGlossaryTerm, create: createEntityGlossaryTerm },
   person: { token: entityPerson, create: createEntityPerson },
+  document: { token: entityDocument, create: createEntityDocument },
   environment: { token: entityEnvironment, create: createEntityEnvironment },
   deployment: { token: entityDeployment, create: createEntityDeployment },
   host: { token: entityHost, create: createEntityHost },

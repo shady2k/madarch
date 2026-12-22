@@ -1,19 +1,17 @@
-import { messages, translateDefault } from "@madarch/contract-i18n";
+import { messages } from "@madarch/contract-i18n";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
 
-function withInverse<T extends Record<string, string>>(dictionary: T, prefix: string) {
+function withInverse(dictionary: Record<string, string> & { "relation-inverse": string }) {
   const inverses = Object.fromEntries(
     Object.entries(dictionary)
       .filter(([key]) => key.startsWith("rel-") && key.endsWith(":forward"))
-      .map(([key, value]) => [`${key.slice(0, -7)}inverse`, `${prefix}${value}`]),
+      .map(([key, value]) => [`${key.slice(0, -7)}inverse`, `${dictionary["relation-inverse"]}${value}`]),
   );
   return { ...dictionary, ...inverses };
 }
-export const sectionKeys = (Object.keys(en) as (keyof typeof en)[]).filter((key) => key.startsWith("section-"));
 export const presentation = {
   namespace: "preset.product-management",
-  locales: { en: withInverse(en, "Incoming: "), ru: withInverse(ru, "Входящая: ") },
+  locales: { en: withInverse(en), ru: withInverse(ru) },
 };
 export const t = messages(presentation.namespace, presentation.locales);
-export const sectionLabel = (key: (typeof sectionKeys)[number]) => translateDefault(presentation, key, en[key]);

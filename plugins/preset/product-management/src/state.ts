@@ -1,5 +1,5 @@
 import { presentation, t } from "./messages.ts";
-import type { Change, Graph, Scope } from "@madarch/contract-graph";
+import type { Graph, Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import { PRODUCT_MANAGEMENT_PRESET } from "./preset.ts";
 import {
@@ -9,22 +9,18 @@ import {
   emptySchema,
   isObj,
   mergeSettings,
-  type TemplateSettings,
+  type TemplateWriteInput,
   type TemplateStateNode,
 } from "./schema.ts";
-export { emptySchema };
 
 export interface TemplateRuntime {
   readonly backend: Graph;
   readonly resolveScope: (context: OperationContext) => Scope;
   readonly lifecycle: AbortSignal;
-  readonly assertActive: () => void;
   readonly maxPages: number;
   readonly pageSize: number;
   readonly now: () => string;
 }
-
-const OUTCOMES = new Set<string>(["rolled_back", "committed", "unknown"]);
 
 function asStateNode(item: unknown): TemplateStateNode | undefined {
   if (!isObj(item) || item["kind"] !== "node" || !isObj(item["value"])) return undefined;
@@ -33,13 +29,9 @@ function asStateNode(item: unknown): TemplateStateNode | undefined {
   return v as unknown as TemplateStateNode;
 }
 
-function pickLatest(current: TemplateStateNode | null, items: readonly unknown[]): TemplateStateNode | null {
-  let latest = current;
-  for (const item of items) {
-    const node = asStateNode(item);
-    if (node && (!latest || node.version >= latest.version)) latest = node;
-  }
-  return latest;
+function latestState(latest: TemplateStateNode | null, item: unknown): TemplateStateNode | null {
+  const node = asStateNode(item);
+  return node && (!latest || node.version >= latest.version) ? node : latest;
 }
 
 async function readState(rt: TemplateRuntime, scope: Scope, signal: AbortSignal): Promise<TemplateStateNode | null> {
@@ -53,7 +45,7 @@ async function readState(rt: TemplateRuntime, scope: Scope, signal: AbortSignal)
       { nodeType: "workspace.template", limit: rt.pageSize, ...(cursor ? { cursor } : {}) },
       signal,
     );
-    latest = pickLatest(latest, page.items);
+    latest = page.items.reduce(latestState, latest);
     if (page.cursor === undefined || seen.has(page.cursor)) return latest;
     seen.add(page.cursor);
     cursor = page.cursor;
@@ -68,10 +60,9 @@ async function safeApply(
   node: TemplateStateNode,
   signal: AbortSignal,
 ) {
-  const changes: readonly Change[] = [{ kind: "node", value: node }];
   try {
-    const res = await rt.backend.apply(scope, requestId, changes, signal);
-    if (OUTCOMES.has(res.outcome)) return res.outcome;
+    const res = await rt.backend.apply(scope, requestId, [{ kind: "node", value: node }], signal);
+    if (res.outcome === "rolled_back" || res.outcome === "committed") return res.outcome;
   } catch {
     // Transport error leaves outcome ambiguous.
   }
@@ -79,7 +70,7 @@ async function safeApply(
 }
 
 function resolveAccess(rt: TemplateRuntime, ctx: OperationContext) {
-  rt.assertActive();
+  rt.lifecycle.throwIfAborted();
   const signal = AbortSignal.any([rt.lifecycle, ctx.signal]);
   signal.throwIfAborted();
   const scope = rt.resolveScope(ctx);
@@ -97,18 +88,12 @@ export function stateOp(rt: TemplateRuntime): OperationSpec {
     handler: async (_raw, ctx) => {
       const { scope, signal } = resolveAccess(rt, ctx);
       const state = await readState(rt, scope, signal);
+      const { id, title, description, views, defaultSettings, sections } = PRODUCT_MANAGEMENT_PRESET;
       return Object.freeze({
         applied: state !== null,
         state,
-        preset: Object.freeze({
-          id: PRODUCT_MANAGEMENT_PRESET.id,
-          title: PRODUCT_MANAGEMENT_PRESET.title,
-          description: PRODUCT_MANAGEMENT_PRESET.description,
-          views: PRODUCT_MANAGEMENT_PRESET.views,
-          defaultSettings: PRODUCT_MANAGEMENT_PRESET.defaultSettings,
-          presentation,
-        }),
-        sections: PRODUCT_MANAGEMENT_PRESET.sections,
+        preset: Object.freeze({ id, title, description, views, defaultSettings, presentation }),
+        sections,
       });
     },
   };
@@ -125,7 +110,7 @@ export function applyOp(rt: TemplateRuntime): OperationSpec {
       const { scope, signal } = resolveAccess(rt, ctx);
       const existing = await readState(rt, scope, signal);
       if (existing) return Object.freeze({ outcome: "already_applied" as const, applied: false, state: existing });
-      const { requestId, settings: patch } = raw as { requestId: string; settings: Partial<TemplateSettings> };
+      const { requestId, settings: patch } = raw as TemplateWriteInput;
       const settings = mergeSettings(PRODUCT_MANAGEMENT_PRESET.defaultSettings, patch);
       const now = rt.now();
       const node: TemplateStateNode = Object.freeze({
@@ -159,7 +144,7 @@ export function configureOp(rt: TemplateRuntime): OperationSpec {
       const { scope, signal } = resolveAccess(rt, ctx);
       const existing = await readState(rt, scope, signal);
       if (!existing) throw new Error("Template is not applied");
-      const { requestId, settings: patch } = raw as { requestId: string; settings: Partial<TemplateSettings> };
+      const { requestId, settings: patch } = raw as TemplateWriteInput;
       const settings = mergeSettings(existing.settings, patch);
       const node: TemplateStateNode = Object.freeze({
         ...existing,

@@ -42,7 +42,7 @@ function parseVisibleSections(value: unknown): readonly string[] {
 function parseSettingsPatch(raw: unknown): Partial<TemplateSettings> {
   if (raw === undefined) return {};
   if (!isObj(raw)) throw new Error("settings must be an object");
-  const out: { title?: string; description?: string; visibleSections?: readonly string[] } = {};
+  const out: { -readonly [Key in keyof TemplateSettings]?: TemplateSettings[Key] } = {};
   for (const [key, value] of Object.entries(raw)) {
     if (key === "title" || key === "description") out[key] = requireText(value, key);
     else if (key === "visibleSections") out.visibleSections = parseVisibleSections(value);
@@ -68,6 +68,7 @@ export const emptySchema: OperationSchema = {
   },
 };
 
+export type TemplateWriteInput = ReturnType<typeof parseWriteInput>;
 export const applySchema: OperationSchema = { parse: (input) => parseWriteInput(input, false) };
 export const configureSchema: OperationSchema = { parse: (input) => parseWriteInput(input, true) };
 

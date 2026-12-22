@@ -1,5 +1,5 @@
 import { views } from "./views.ts";
-import { sectionKeys, sectionLabel, t } from "./messages.ts";
+import { t } from "./messages.ts";
 import type { OperationProvider } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
 
@@ -8,11 +8,50 @@ export const productManagement: ServiceToken<OperationProvider> = {
   version: "1.0.0",
 };
 
-type SectionKey = Extract<(typeof sectionKeys)[number], `section-${string}`>;
-type SectionKind = SectionKey extends `section-${infer Kind}` ? Kind : never;
-const ENTITIES = Object.freeze(sectionKeys.map((key) => entityEntry(key.slice(8) as SectionKind, sectionLabel(key))));
+const ENTITY_SPECS = [
+  ["statement", t("section-statement")],
+  ["task", t("section-task")],
+  ["requirement", t("section-requirement")],
+  ["use-case", t("section-use-case")],
+  ["milestone", t("section-milestone")],
+  ["adr", t("section-adr")],
+  ["open-question", t("section-open-question")],
+  ["rule", t("section-rule")],
+  ["diagram", t("section-diagram")],
+  ["component", t("section-component")],
+  ["glossary-term", t("section-glossary-term")],
+  ["person", t("section-person")],
+  ["environment", t("section-environment")],
+  ["deployment", t("section-deployment")],
+  ["host", t("section-host")],
+  ["software-system", t("section-software-system")],
+  ["crosscutting-concept", t("section-crosscutting-concept")],
+  ["domain", t("section-domain")],
+  ["bounded-context", t("section-bounded-context")],
+  ["contract", t("section-contract")],
+  ["api-operation", t("section-api-operation")],
+  ["state-machine", t("section-state-machine")],
+  ["state", t("section-state")],
+  ["transition", t("section-transition")],
+  ["state-event", t("section-state-event")],
+  ["runtime-scenario", t("section-runtime-scenario")],
+  ["scenario-step", t("section-scenario-step")],
+  ["external-system", t("section-external-system")],
+  ["technology", t("section-technology")],
+  ["acceptance-criterion", t("section-acceptance-criterion")],
+  ["commit", t("section-commit")],
+  ["test-case", t("section-test-case")],
+  ["test-result", t("section-test-result")],
+  ["defect", t("section-defect")],
+  ["release", t("section-release")],
+  ["ci-workflow", t("section-ci-workflow")],
+  ["ci-job", t("section-ci-job")],
+  ["incident", t("section-incident")],
+  ["known-issue", t("section-known-issue")],
+] as const;
+const ENTITIES = Object.freeze(ENTITY_SPECS.map(([kind, label]) => entityEntry(kind, label)));
 
-function entityEntry(entityType: SectionKind, sectionLabel: string) {
+function entityEntry<const Kind extends string>(entityType: Kind, sectionLabel: string) {
   return Object.freeze({
     id: `system.entity.${entityType}`,
     entityType,

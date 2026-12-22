@@ -28,9 +28,9 @@ function resolveFreshness(explicit: string, commit: string, verifiedAt: string):
 export function extractProvenance(ctx: UiComponentContext): ProvenanceInfo {
   const data = record(ctx.data);
   const sources = [ctx.props ? record(ctx.props) : undefined, data ? record(data.provenance) : undefined, data];
-  const source = readStr(sources, ["source"]);
-  const commit = readStr(sources, [PROVENANCE_FIELDS[1]]);
-  const verifiedAt = readStr(sources, ["verifiedAt", "verified_at"]);
+  const source = readStr(sources, [PROVENANCE_FIELDS.source]);
+  const commit = readStr(sources, [PROVENANCE_FIELDS.commit]);
+  const verifiedAt = readStr(sources, [PROVENANCE_FIELDS.verifiedAt, PROVENANCE_FIELDS.legacyVerifiedAt]);
   const freshness = resolveFreshness(readStr(sources, ["freshness"]), commit, verifiedAt);
   const term = readStr(sources, ["term"]);
   const definition = readStr(sources, ["definition"]);

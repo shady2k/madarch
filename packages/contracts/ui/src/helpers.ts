@@ -93,10 +93,18 @@ export async function invokeFormWrite(
 }
 
 /** Platform provenance fields, independent of the entity collection carrying them. */
-export const PROVENANCE_FIELDS: readonly [string, string, ...string[]] = [
-  "source",
-  "commit",
-  "verifiedAt",
-  "verified_at",
-  "origin",
-] as const;
+export const PROVENANCE_FIELDS = {
+  source: "source",
+  commit: "commit",
+  verifiedAt: "verifiedAt",
+  legacyVerifiedAt: "verified_at",
+} as const;
+
+export function provenanceProps(entity: Readonly<Record<string, unknown>>) {
+  const nested = record(entity.provenance);
+  const fields = Object.values(PROVENANCE_FIELDS);
+  if (![...fields, "origin"].some((key) => typeof entity[key] === "string" || typeof nested?.[key] === "string"))
+    return undefined;
+  const merged = { ...nested, ...entity };
+  return Object.fromEntries(fields.map((key) => [key, merged[key]]));
+}

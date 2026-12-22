@@ -26,6 +26,7 @@
   "description": "Workspace for product planning, requirements, architecture, development, quality, releases and operations.",
   "idempotently-apply-the-product-management-template-without-demo-records": "Idempotently apply the product-management template without demo records",
   "read-the-applied-workspace-template-state-and-settings": "Read the applied workspace template state and settings",
+  "relation-inverse": "Incoming: ",
   "rel-appliesTo:forward": "Applies to",
   "rel-authoredBy:forward": "Authored by",
   "rel-blocks:forward": "Blocks",
