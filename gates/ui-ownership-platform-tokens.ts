@@ -17,6 +17,13 @@ const platformTokens = [
     owner: "Inbound webhook payload protocol",
     reason: "findForbiddenKey rejects protocol control keys during payload validation",
   },
+  {
+    file: "plugins/ui/button/src/styles.ts",
+    binding: "DISPLAY_TOKENS",
+    token: "block",
+    owner: "CSS display keywords",
+    reason: "layoutClasses checks whether caller className already specifies a CSS display utility",
+  },
 ] as const;
 
 export function platformSetToken(ctx: Context, node: ts.NewExpression): string | undefined {

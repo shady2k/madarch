@@ -4,7 +4,7 @@ import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { defineEntity } from "@madarch/entity-runtime";
 import { schema } from "./schema.ts";
 import { get, page, dependents } from "./queries.ts";
-import { guardStatementWrite, prepareLink } from "./write-policy.ts";
+import { guardStatementRelation, guardStatementWrite } from "./write-policy.ts";
 import { invalidate } from "./invalidate.ts";
 import { publicNode, record, type Access, type Data } from "./sources.ts";
 const base = defineEntity(schema);
@@ -24,12 +24,12 @@ const query =
 const custom = (
   ctx: PluginContext,
   o: Options,
-  suffix: string,
+  s: string,
   fn: Handler,
   mode: "read" | "write" = "read",
 ): OperationSpec => ({
-  name: `statement.${suffix}`,
-  description: suffix,
+  name: `statement.${s}`,
+  description: s,
   permission: `statement.${mode}`,
   entityKind: schema.kind,
   mode,
@@ -41,37 +41,32 @@ async function simpleRead(op: OperationSpec, raw: unknown, c: Parameters<Operati
   const result = await op.handler(raw, c);
   if (result === null) return null;
   const r = record(result);
-  if (Array.isArray(r["items"])) return { items: (r["items"] as unknown[]).map(project), total: r["total"] };
-  return { entity: project(r["entity"]) };
+  return Array.isArray(r["items"])
+    ? { items: (r["items"] as unknown[]).map(project), total: r["total"] }
+    : { entity: project(r["entity"]) };
 }
+const WRITES = new Set(["statement.update", "statement.create", "statement.upsert"]);
 function decorate(ctx: PluginContext, o: Options, op: OperationSpec): OperationSpec {
   if (op.name === "statement.get") return { ...op, handler: query(ctx, o, get) };
   if (op.name === "statement.schema") return op;
   if (op.mode === "read") return { ...op, handler: (raw, c) => simpleRead(op, raw, c) };
-  if (op.name === "statement.relation.link")
-    return { ...op, handler: (raw, c) => op.handler(prepareLink(record(raw), o.now ?? now), c) };
-  if (["statement.update", "statement.create", "statement.upsert"].includes(op.name))
-    return { ...op, handler: query(ctx, o, guardStatementWrite(op)) };
-  return op;
+  if (op.name.startsWith("statement.relation.")) return { ...op, handler: query(ctx, o, guardStatementRelation(op)) };
+  return WRITES.has(op.name) ? { ...op, handler: query(ctx, o, guardStatementWrite(op)) } : op;
 }
 export function createEntityStatement(o: Options): Plugin {
   const plugin = base.create(o);
-  return {
-    ...plugin,
-    setup: (ctx) =>
-      plugin.setup({
-        ...ctx,
-        provide: (_token, value) => {
-          const provider = value as NonNullable<typeof entityStatement.type>;
-          const operations = [
-            ...provider.operations.map((op) => decorate(ctx, o, op)),
-            custom(ctx, o, "page", page),
-            custom(ctx, o, "orphans", (a, i) => page(a, i, true)),
-            custom(ctx, o, "dependents", dependents),
-            custom(ctx, o, "invalidate-source", invalidate, "write"),
-          ];
-          return ctx.provide(entityStatement, { ...provider, operations });
-        },
-      }),
+  const extra = (ctx: PluginContext) => [
+    custom(ctx, o, "page", page),
+    custom(ctx, o, "orphans", (a, i) => page(a, i, true)),
+    custom(ctx, o, "dependents", dependents),
+    custom(ctx, o, "invalidate-source", invalidate, "write"),
+  ];
+  const wrap = (ctx: PluginContext, v: unknown) => {
+    const p = v as NonNullable<typeof entityStatement.type>;
+    return ctx.provide(entityStatement, {
+      ...p,
+      operations: [...p.operations.map((op) => decorate(ctx, o, op)), ...extra(ctx)],
+    });
   };
+  return { ...plugin, setup: (ctx) => plugin.setup({ ...ctx, provide: (_t, v) => wrap(ctx, v) }) };
 }

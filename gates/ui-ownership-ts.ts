@@ -12,7 +12,8 @@ import {
 } from "./ui-ownership-assets.ts";
 import { strings, domainOperation, domainRelation, domainType, type Ownership } from "./ui-ownership-data.ts";
 import { checkCollections, checkEntity, knownOperation } from "./ui-ownership-collections.ts";
-import { contractFieldFilter, isUiSlot } from "./ui-ownership-origin.ts";
+import { isUiContractLiteral } from "./ui-ownership-contracts.ts";
+import { contractOrigin } from "./ui-ownership-origin.ts";
 import { isUiTab, uiTabSelections } from "./ui-ownership-tabs.ts";
 import { lineOf } from "./scan.ts";
 const dictionaries = /^(?:FIELD_LABELS|RELATION_LABELS|COLUMN_LABELS|ENTITY_META|AREA_LABELS)$/;
@@ -157,10 +158,10 @@ export function checkTs(
   const emit: Check = (node, rule, value) => {
     report(rule, lineOf(sf, node.getStart(sf)), value);
   };
-  const ctx = { file, checker, names, emit, isContractField: contractFieldFilter(sf, checker) };
+  const ctx = { file, checker, names, emit, ...contractOrigin(sf, checker) };
   const tabs = uiTabSelections(sf, checker);
   const isPlatform = (selector: ts.Expression, value: string): boolean =>
-    isUiSlot(checker, selector, value) || isUiTab(checker, tabs, selector, value);
+    isUiContractLiteral(checker, selector, value) || isUiTab(checker, tabs, selector, value);
   const visit = (node: ts.Node): void => {
     checkValue(ctx, node);
     checkDecision(ctx, node, isPlatform);

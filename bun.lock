@@ -47,6 +47,7 @@
         "@madarch/plugin-automation-runtime": "workspace:*",
         "@madarch/plugin-automation-storage": "workspace:*",
         "@madarch/plugin-automations-view": "workspace:*",
+        "@madarch/plugin-block": "workspace:*",
         "@madarch/plugin-bounded-context": "workspace:*",
         "@madarch/plugin-catalog": "workspace:*",
         "@madarch/plugin-cli": "workspace:*",
@@ -350,6 +351,16 @@
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/block": {
+      "name": "@madarch/plugin-block",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "plugins/entity/bounded-context": {
@@ -1593,6 +1604,8 @@
     "@madarch/plugin-automation-storage": ["@madarch/plugin-automation-storage@workspace:plugins/storage/automation"],
 
     "@madarch/plugin-automations-view": ["@madarch/plugin-automations-view@workspace:plugins/view/automations"],
+
+    "@madarch/plugin-block": ["@madarch/plugin-block@workspace:plugins/entity/block"],
 
     "@madarch/plugin-bounded-context": ["@madarch/plugin-bounded-context@workspace:plugins/entity/bounded-context"],
 

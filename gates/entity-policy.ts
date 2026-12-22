@@ -14,6 +14,7 @@ const waveOne = [
   "Rule",
   "GlossaryTerm",
   "Person",
+  "Block",
   "Document",
   "Environment",
   "Deployment",
@@ -39,7 +40,7 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
       `plugins/entity/${prefix}`,
       `@madarch/plugin-${prefix}`,
       `entity${name},createEntity${name}${kindSym}${relSym}`,
-      runtime,
+      name === "Block" ? `${contracts},${runtime}` : runtime,
     ] as const;
   });
   return [

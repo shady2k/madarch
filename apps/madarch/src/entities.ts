@@ -22,6 +22,7 @@ import { createEntityEnvironment, entityEnvironment } from "@madarch/plugin-envi
 import { createEntityGlossaryTerm, entityGlossaryTerm } from "@madarch/plugin-glossary-term";
 import { createEntityHost, entityHost } from "@madarch/plugin-host";
 import { createEntityPerson, entityPerson } from "@madarch/plugin-person";
+import { createEntityBlock, entityBlock } from "@madarch/plugin-block";
 import { createEntityStatement, entityStatement } from "@madarch/plugin-statement";
 import { createEntityTask, entityTask } from "@madarch/plugin-task";
 import { createEntityUseCase, entityUseCase } from "@madarch/plugin-use-case";
@@ -42,6 +43,7 @@ interface ScopeInput {
 }
 
 type EntityType =
+  | "block"
   | "statement"
   | "task"
   | "requirement"
@@ -69,6 +71,7 @@ type TemplateName = "product-management" | "dev-workspace";
 const SEED_EPOCH = "1970-01-01T00:00:00.000Z";
 
 const ENTITY_REGISTRY = {
+  block: { token: entityBlock, create: createEntityBlock },
   statement: { token: entityStatement, create: createEntityStatement },
   task: { token: entityTask, create: createEntityTask },
   requirement: { token: entityRequirement, create: createEntityRequirement },
