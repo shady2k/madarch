@@ -1,0 +1,14 @@
+{
+  "description": "Version of the product made available to users with its changes",
+  "field-name": "Name",
+  "field-notes": "Release notes",
+  "field-released_at": "Released at",
+  "field-status": "Status",
+  "menu": "Releases",
+  "rel-contains:forward": "Contains",
+  "rel-contains:inverse": "Contained in",
+  "rel-hasDistributionArtifact:forward": "Has distribution artifact",
+  "rel-hasDistributionArtifact:inverse": "Distributed by",
+  "space": "Entities",
+  "title": "Release"
+}
