@@ -1,0 +1,17 @@
+{
+  "name": "@madarch/plugin-ui-evidence-panel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "ui.evidence-panel"
+  }
+}
