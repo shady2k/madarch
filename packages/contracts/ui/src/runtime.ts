@@ -41,7 +41,7 @@ export interface UiComponentContext {
   ) => ReturnType<UiComponentType>;
 
   readonly data?: unknown;
-  readonly props?: Readonly<Record<string, unknown>>;
+  readonly props?: UiComponentNode["props"];
   readonly children?: readonly HTMLElement[];
 }
 
