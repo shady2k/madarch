@@ -135,3 +135,28 @@ export {
   type UiRelationDirection,
   type UiRelationSourceMap,
 } from "./type-presentation.ts";
+
+export type {
+  BlockRef,
+  FieldRule,
+  Filter,
+  JsonValue,
+  LayoutNode,
+  ObjectRef,
+  Region,
+  RowsInput,
+  RowsResult,
+  Sort,
+  ViewSpec,
+} from "@madarch/contract-object";
+export type {
+  UiBodyItem,
+  UiDataRendererProps,
+  UiIntent,
+  UiLayout,
+  UiObjectModel,
+  UiObjectSchema,
+  UiRelation,
+  UiTarget,
+} from "./object.ts";
+export { selectLayout, validateLayout, type LayoutError } from "./layout.ts";

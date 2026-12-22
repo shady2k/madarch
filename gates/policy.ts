@@ -13,6 +13,7 @@ export interface PackagePolicy {
   readonly symbols: ReadonlySet<string>;
   readonly internal: ReadonlySet<string>;
   readonly typeOnlyInternal?: boolean;
+  readonly runtimeInternal?: Readonly<Record<string, string>>;
   readonly external: Readonly<Record<string, string>>;
   readonly externalTypeOnly?: Readonly<Record<string, string>>;
   readonly externalFileOnly?: Readonly<Record<string, string>>;
@@ -27,8 +28,9 @@ const [PG, GS, GM] = ["plugins/storage/postgres", "plugins/storage/graph", "plug
 const [GR, GOP] = ["plugins/data/graph", "plugins/data/graph-operations"];
 const [OP, OS, OSCOPE] = ["plugins/platform/operations", "packages/operation-spec", "packages/operation-scope"];
 const [APP, CLI, WEB] = ["apps/madarch", "plugins/interface/cli", "plugins/interface/web"];
-const UI = "packages/contracts/ui";
+const [OBJ, UI] = ["packages/contracts/object", "packages/contracts/ui"];
 const UI_S =
+  E.OBJECT_UI_SYMBOLS +
   "cn,ColorTheme,installColorTheme,readProvenance,provenanceProps,colorTheme,UiColorTheme,createRequestId,invokeFormWrite,FACET_CLASSES,facetForGroup,UiFacet,hashHref,record,route,text,UiAlertProps,UiAlertVariant,UiAriaBool,UiBadgeProps,UiBadgeVariant,UiButtonProps,UiSkeletonProps,UiEventsProps,UiDiagramFrameProps,UiReadingContentProps,UiButtonSize,UiButtonVariant,UiChoiceMenuOption,UiChoiceMenuProps,UiFieldLabelProps,UiFormProps,UiHtmlProps,UiIconProps,UiInputChangeEvent,UiInputProps,UiInputType,UiPageHeaderProps,UiRef,UiSearchProps,UiSheetProps,UiSheetSide,UiShellLabels,UiShellProps,UiSidebarProps,UiSpaceSwitcherProps,UiTabItem,UiTabsProps,UiTextareaProps,Renderer,RelationReference,UiCollectionBinding,ownerPresentation,readPresentation,relationSources,resolveRelationLabel,schemaPresentation,UiPresentation,UiRelationDirection,UiRelationSourceMap,UiDataBinding,UiComponentNode,UiPageRoute,UiPageDefaultRule,UiPageNavigation,UiPageDefinition,UiObjectExtension,UiObjectCardContext,UiComponentRegion,UiComponentType,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiComponentRender,UiSlots,UiRenderOptions,UiModule,UiToken,UiContribution,uiPlugin";
 const [MARKDOWN, RM, RR] = ["plugins/renderer/markdown", "plugins/renderer/mermaid", "plugins/renderer/registry"];
 const GP_S = "graphOperations,createGraphOperations,progressiveReadToolSchemas";
@@ -40,7 +42,8 @@ const K_EX = {
 const GR_NPM = { "fractional-indexing": "4.0.0" };
 const GR_EX = { externalFileOnly: { "fractional-indexing": `${GR}/src/placement.ts` } };
 const [TO, ER, EI] = [{ typeOnlyInternal: true }, "packages/entity-runtime", `${API},${CG},${CO}`];
-const UI_EX = { ...TO, externalTypeOnly: { react: `${UI}/src/runtime.ts` } };
+const uiRuntime = { [OBJ]: `${UI}/src/layout.ts` };
+const UI_EX = { ...TO, runtimeInternal: uiRuntime, externalTypeOnly: { react: `${UI}/src/runtime.ts` } };
 const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deepseek-ai/cordis": "4.2.1" }];
 const CR_S =
   "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer";
@@ -65,7 +68,8 @@ const SPECS: readonly Spec[] = [
   [CO, "@madarch/contract-operations", OP_S, API, {}, TO],
   [CR_REC, "@madarch/contract-operation-receipt", "OperationReceipt,ReceiptSink,operationReceipts", API, {}, TO],
   [CR, "@madarch/contract-renderer", CR_S, API, {}, TO],
-  [UI, "@madarch/contract-ui", UI_S, `${API},${CO}`, {}, UI_EX],
+  [OBJ, "@madarch/contract-object", E.OBJECT_SYMBOLS, "", {}, TO],
+  [UI, "@madarch/contract-ui", UI_S, `${API},${CO},${OBJ}`, {}, UI_EX],
   [GM, "@madarch/plugin-graph-memory", "MemoryGraphSeed,createMemoryGraphStorage", `${API},${CG}`, {}],
   [GR, "@madarch/plugin-graph", "createGraph", `${API},${CG}`, GR_NPM, GR_EX],
   [GOP, "@madarch/plugin-graph-operations", GP_S, `${API},${CG},${CO},${GQ}`, GOP_NPM],

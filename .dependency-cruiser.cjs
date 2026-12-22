@@ -26,7 +26,8 @@ const CONTRACTS = [
   ..."event-log,storage,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace"
     .split(",")
     .map((n) => (n === "storage" ? [n, C("event-log")] : [n])),
-  ["ui", OP],
+  ["ui", `${OP}|${C("object")}`],
+  ["object"],
   ["fill", C("source")],
   ["i18n", UI],
   ["localization", C("i18n")],

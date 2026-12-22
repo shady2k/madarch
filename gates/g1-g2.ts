@@ -72,7 +72,8 @@ function checkCrossPkg(
   }
   if (P.isDeepImport(pol.dir, spec, res, tgtDir)) S.add(ctx.out, "G2/no-deep-import", f, ln, spec);
   if (!pol.internal.has(tgtDir)) S.add(ctx.out, "G1/package-boundary", f, ln, `${pol.dir}->${tgtDir}`);
-  else if (pol.typeOnlyInternal && !typeOnly) S.add(ctx.out, "G1/contracts-type-only", f, ln, spec);
+  else if (pol.typeOnlyInternal && !typeOnly && pol.runtimeInternal?.[tgtDir] !== f)
+    S.add(ctx.out, "G1/contracts-type-only", f, ln, spec);
 }
 function checkSpec(ctx: Ctx, f: string, pol: P.PackagePolicy, spec: string, ln: number, typeOnly: boolean): void {
   const res = S.resolveSpec(ctx.root, f, spec, ctx.opts);

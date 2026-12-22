@@ -238,6 +238,9 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "packages/contracts/object": {
+      "name": "@madarch/contract-object",
+    },
     "packages/contracts/operation-receipt": {
       "name": "@madarch/contract-operation-receipt",
       "dependencies": {
@@ -279,6 +282,7 @@
     "packages/contracts/ui": {
       "name": "@madarch/contract-ui",
       "dependencies": {
+        "@madarch/contract-object": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1587,6 +1591,8 @@
     "@madarch/contract-marketplace": ["@madarch/contract-marketplace@workspace:packages/contracts/marketplace"],
 
     "@madarch/contract-network": ["@madarch/contract-network@workspace:packages/contracts/network"],
+
+    "@madarch/contract-object": ["@madarch/contract-object@workspace:packages/contracts/object"],
 
     "@madarch/contract-operation-receipt": ["@madarch/contract-operation-receipt@workspace:packages/contracts/operation-receipt"],
 
