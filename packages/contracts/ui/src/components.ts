@@ -27,7 +27,7 @@ export interface UiHtmlProps {
   readonly "data-state"?: string;
 }
 
-export type UiButtonVariant = "default" | "outline" | "ghost" | "link";
+export type UiButtonVariant = "default" | "outline" | "ghost" | "link" | "nav";
 export type UiButtonSize = "default" | "sm" | "content" | "icon" | "icon-sm";
 
 export interface UiButtonProps extends UiHtmlProps {
@@ -169,6 +169,7 @@ export interface UiSidebarProps {
 export interface UiPageHeaderProps extends UiHtmlProps {
   readonly title: string;
   readonly variant?: "default" | "entity";
+  readonly badgePosition?: "above" | "inline";
   readonly titleControl?: unknown;
   readonly description?: string;
   readonly badge?: unknown;

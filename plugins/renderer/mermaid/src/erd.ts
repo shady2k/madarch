@@ -40,16 +40,16 @@ function attributeRow(attribute: ErdAttribute): string {
   return `    ${type} ${name}${keys === "" ? "" : ` ${keys}`}${comment}`;
 }
 
-export function erdMermaid(document: ErdDocument): string {
+export function erdMermaid(erd: ErdDocument): string {
   const lines: string[] = ["erDiagram"];
-  for (const entity of document.entities) {
+  for (const entity of erd.entities) {
     const token = word(entity.id);
     const label = labelText(entity.label);
     lines.push(`  ${token} [ "${label === "" ? token : label}" ] {`);
     for (const attribute of entity.attributes) lines.push(attributeRow(attribute));
     lines.push("  }");
   }
-  for (const rel of document.relationships) {
+  for (const rel of erd.relationships) {
     lines.push(`  ${word(rel.from)} ${ends(rel)} ${word(rel.to)} : "${labelText(rel.label ?? "")}"`);
   }
   return `${lines.join("\n")}\n`;

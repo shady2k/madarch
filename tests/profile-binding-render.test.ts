@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
@@ -32,7 +32,10 @@ for (const [name, View] of [
           return "Evidence panel";
         };
       };
-      const props = bindings ? { evidencePanel: bindings } : {};
+      const { evidencePanel: homeEvidence, ...homeBase } = views.home;
+      void homeEvidence;
+      const base = name === "home" ? homeBase : {};
+      const props = bindings ? { ...base, evidencePanel: bindings } : base;
       const root = document.createElement("main");
       await SharedReact.act(() => {
         root.append(mountReactComponent(View, { ...context, component, props }));

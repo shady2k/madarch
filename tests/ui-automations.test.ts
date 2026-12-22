@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
@@ -8,6 +8,7 @@ import Alert from "../plugins/ui/alert/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
+import Card from "../plugins/ui/card/src/browser.tsx";
 import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
@@ -23,6 +24,7 @@ function context(overrides?: Partial<UiComponentContext>): UiComponentContext {
     "ui.skeleton": Skeleton,
     "ui.badge": Badge,
     "ui.button": Button,
+    "ui.card": Card,
     "ui.filter-bar": FilterBar,
     "ui.input": Input,
     "ui.page-header": Header,

@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hashHref, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
@@ -8,12 +8,13 @@ import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Breadcrumb from "../plugins/ui/breadcrumb/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
+import Card from "../plugins/ui/card/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import Charts from "../plugins/ui/charts/src/browser.tsx";
 import { OpenPageTabs } from "../plugins/ui/shell/src/page-tabs.tsx";
 import { ObjectHeader } from "../plugins/view/object-page/src/sections.tsx";
-import { MilestoneWork } from "../plugins/view/object-page/src/summary-card.tsx";
+import { MilestoneWork } from "../plugins/view/tracker/src/work.tsx";
 import { schema as milestoneSchema } from "../plugins/entity/milestone/src/schema.ts";
 import milestoneRu from "../plugins/entity/milestone/locales/ru.json";
 import milestoneEn from "../plugins/entity/milestone/locales/en.json";
@@ -24,6 +25,7 @@ const registry = {
   "ui.badge": Badge,
   "ui.breadcrumb": Breadcrumb,
   "ui.button": Button,
+  "ui.card": Card,
   "ui.tabs": Tabs,
   "ui.disclosure": Disclosure,
   "ui.charts": Charts,
@@ -161,7 +163,9 @@ void test("MilestoneWork preserves each non-empty criteria array item verbatim w
     });
     const summary = root.querySelector(".ui-disclosure summary");
     assert.ok(summary?.textContent.includes("· 2"), summary?.textContent ?? "");
-    const items = [...root.querySelectorAll(".ui-disclosure ol li span.flex-1")].map((el) => el.textContent);
+    const items = [...root.querySelectorAll(".ui-disclosure .ui-card-reading li span.font-medium:not(.ui-badge)")].map(
+      (el) => el.textContent,
+    );
     assert.deepEqual(items, ["Проверить права\nдля группы читателей", "2. Пункт договора выполнен"]);
   } finally {
     root.remove();
@@ -187,7 +191,9 @@ void test("MilestoneWork splits lines and strips list markers only for legacy cr
     });
     const summary = root.querySelector(".ui-disclosure summary");
     assert.ok(summary?.textContent.includes("· 2"), summary?.textContent ?? "");
-    const items = [...root.querySelectorAll(".ui-disclosure ol li span.flex-1")].map((el) => el.textContent);
+    const items = [...root.querySelectorAll(".ui-disclosure .ui-card-reading li span.font-medium:not(.ui-badge)")].map(
+      (el) => el.textContent,
+    );
     assert.deepEqual(items, ["First check", "Second check"]);
   } finally {
     root.remove();

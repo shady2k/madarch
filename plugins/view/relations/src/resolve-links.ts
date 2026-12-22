@@ -14,18 +14,6 @@ type DetailOp = CollectionOp & {
   };
 };
 
-const SHORT_PREFIX: Readonly<Record<string, string>> = {
-  tsk: "task",
-  cmp: "component",
-  dgm: "diagram",
-  ms: "milestone",
-  doc: "document",
-  req: "requirement",
-  uc: "use-case",
-  gt: "glossary-term",
-  oq: "open-question",
-};
-
 function isDetailOp(op: CollectionOp): op is DetailOp {
   return Boolean(op.collection?.detail && op.name.endsWith(".list"));
 }
@@ -34,17 +22,18 @@ function opPrefix(op: DetailOp): string {
   return op.name.slice(0, -5);
 }
 
-function guessPrefix(id: string): string | undefined {
-  const dash = id.indexOf("-");
-  if (dash <= 0) return undefined;
-  const head = id.slice(0, dash);
-  return SHORT_PREFIX[head] ?? head;
+function matchesDeclaredPrefix(op: DetailOp, id: string): boolean {
+  const prefix = op.collection.idPrefix;
+  return typeof prefix === "string" && prefix.length > 0 && id.startsWith(prefix);
 }
 
 function orderOpsForId(ops: readonly DetailOp[], id: string): readonly DetailOp[] {
-  const guessed = guessPrefix(id);
-  if (!guessed) return ops;
-  const preferred = ops.filter((op) => opPrefix(op) === guessed || id.startsWith(`${opPrefix(op)}-`));
+  const byDeclared = ops
+    .filter((op) => matchesDeclaredPrefix(op, id))
+    .sort((a, b) => (b.collection.idPrefix?.length ?? 0) - (a.collection.idPrefix?.length ?? 0));
+  const declaredSet = new Set(byDeclared);
+  const byOp = ops.filter((op) => !declaredSet.has(op) && id.startsWith(`${opPrefix(op)}-`));
+  const preferred = [...byDeclared, ...byOp];
   if (!preferred.length) return ops;
   const preferredSet = new Set(preferred);
   return [...preferred, ...ops.filter((op) => !preferredSet.has(op))];

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
 import { collectPrebuiltUi, webForServe } from "./web.ts";
+import { OPTIONAL_UI_SLOTS } from "./web-plugins.ts";
 import { builtinCatalogOption } from "./catalog-macro.ts" with { type: "macro" };
 import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 import { createKernel } from "@madarch/kernel";
@@ -83,7 +84,9 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ...rendererPlugins(),
     ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
   ];
-  const web = webForServe(serve, COMPILED_WEB, getKernel, (listener) => host.subscribe(listener), plugins);
+  const isUiSlotEnabled = (owner: string): boolean =>
+    !OPTIONAL_UI_SLOTS.has(owner) || (start.workspace.enabledPlugins(host.current().workspaceId)?.has(owner) ?? true);
+  const web = webForServe(serve, COMPILED_WEB, getKernel, (l) => host.subscribe(l), plugins, isUiSlotEnabled);
   plugins.push(...(web?.plugins ?? []));
   const kernel = createKernel({
     plugins,

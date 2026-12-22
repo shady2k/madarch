@@ -1,11 +1,6 @@
 import { createElement, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 import { cn, type UiPageHeaderProps, type UiReactComponentProps } from "@madarch/contract-ui";
 
-type HeaderProps = UiPageHeaderProps & {
-  readonly titleScale?: "project";
-  readonly badgePosition?: "above" | "inline";
-};
-
 const HEADING_SIZE = "!text-[21px] min-[741px]:!text-[26px]";
 
 const hasMarginOverride = (cls: unknown): boolean => typeof cls === "string" && /(?:^|\s)!?(?:m|my|mb)-/.test(cls);
@@ -14,7 +9,7 @@ function PageHeadline({
   raw,
   inlineBadge,
 }: {
-  readonly raw: HeaderProps;
+  readonly raw: UiPageHeaderProps;
   readonly inlineBadge: boolean;
 }): ReactElement {
   return (
@@ -40,7 +35,7 @@ function HeaderMeta({
   raw,
   badgeAbove,
 }: {
-  readonly raw: HeaderProps;
+  readonly raw: UiPageHeaderProps;
   readonly badgeAbove: boolean;
 }): ReactElement | null {
   if (!raw.breadcrumbs && !(badgeAbove && raw.badge)) return null;
@@ -54,7 +49,7 @@ function HeaderMeta({
 }
 
 export default function PageHeaderPlugin({ context, props }: UiReactComponentProps<UiPageHeaderProps>): ReactElement {
-  const raw = (props ?? context.props ?? {}) as HeaderProps;
+  const raw = (props ?? context.props ?? {}) as UiPageHeaderProps;
   const badgeAbove = raw.badgePosition === "above";
   const headerClass = cn(
     !hasMarginOverride(raw.className) && "mb-6",

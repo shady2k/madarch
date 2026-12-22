@@ -4,7 +4,7 @@ const [API, APP] = ["packages/plugin-api/src/index\\.ts$", "^apps/madarch/"];
 const NM = "(?:^|.*/)node_modules/";
 const own = (p) => `${p}/(?!node_modules/)`;
 const dag = (s, ok) => {
-  const p = s === "leaves" ? "(capabilities|health|observability)" : s;
+  const p = s === "leaves" ? "(capabilities|effects|health|observability)" : s;
   return err(`kernel-dag-${s}`, { path: `${K}${p}${E}` }, { path: K, ...(ok ? { pathNot: `${K}${ok}${E}` } : {}) });
 };
 const b = (n, from, ok) => err(n, { path: from }, { pathNot: ok });
@@ -21,7 +21,7 @@ const platOps = (n, bi) =>
   pb(`plugin-${n}-boundary`, `plugins/platform/${n}`, `${API}|${OP}${bi ? `|(?:node:)?${bi}$` : ""}`);
 const netRule = (n, p, bi) => pb(`plugin-${n}-boundary`, `plugins/${p}`, `${API}|${NC}|${OP}|(?:node:)?${bi}$`);
 const DAGS =
-  "bootstrap:(supervisor|activation|lifecycle|health|observability|tracing),supervisor:(lifecycle|health|observability),activation:(lifecycle|health|observability|tracing),lifecycle:(composition|capabilities|observability|tracing),composition:(capabilities|observability|tracing),tracing:observability,leaves:"
+  "bootstrap:(supervisor|activation|lifecycle|health|observability|tracing),supervisor:(lifecycle|health|observability),activation:(lifecycle|health|observability|tracing),lifecycle:(composition|capabilities|observability|tracing),composition:(capabilities|effects|observability|tracing),tracing:observability,leaves:"
     .split(",")
     .map((r) => r.split(":"));
 const CONTRACTS = [
@@ -43,7 +43,7 @@ const APP_OK = [
   "packages/kernel/src/bootstrap\\.ts$",
   API,
   C("(renderer|ai|source|fill|operation-receipt|automation|operations)"),
-  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai|operation-receipts|automation)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network|automation-operations|automation)|queue/pg-boss|ai/acp|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|automations|logs|sources|catalog|glossary|settings)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
+  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai|operation-receipts|automation)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network|automation-operations|automation)|queue/pg-boss|ai/acp|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|automations|logs|sources|catalog|glossary|settings|tracker)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
 const PLUGINS = [

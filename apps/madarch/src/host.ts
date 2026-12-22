@@ -10,7 +10,7 @@ export interface HostAccess {
 export interface Host {
   current(): HostAccess;
   subscribe(listener: (change?: { readonly workspaceId?: string; readonly principalId?: string }) => void): () => void;
-  setWorkspace(workspaceId: string): void;
+  setWorkspace(workspaceId: string, notifyIfUnchanged?: boolean): void;
 }
 
 const LOCAL_PERMISSIONS = Object.freeze([
@@ -155,10 +155,10 @@ export function readHost(env: NodeJS.ProcessEnv, interactive = false, initialWor
         listeners.delete(listener);
       };
     },
-    setWorkspace(workspaceId) {
+    setWorkspace(workspaceId, notifyIfUnchanged = false) {
       const prev = current.workspaceId;
-      if (prev === workspaceId) return;
-      current = Object.freeze({ ...current, workspaceId });
+      if (prev === workspaceId && !notifyIfUnchanged) return;
+      if (prev !== workspaceId) current = Object.freeze({ ...current, workspaceId });
       for (const listener of listeners) listener({ workspaceId: prev });
     },
   };

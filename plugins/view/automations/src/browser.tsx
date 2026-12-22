@@ -65,43 +65,24 @@ function latestRuns(runs: readonly Row[]) {
   return latest;
 }
 
-function Items({
-  context,
-  page,
-  shown,
-  runs,
-}: {
-  readonly context: UiComponentContext;
-  readonly page: Page;
-  readonly shown: readonly Row[];
-  readonly runs: readonly Row[];
-}) {
+type ItemsProps = { context: UiComponentContext; page: Page; shown: readonly Row[]; runs: readonly Row[] };
+function Items({ context, page, shown, runs }: ItemsProps) {
+  const Card = context.component("ui.card");
   const latest = latestRuns(runs);
-  return (
-    <ul className="m-0 list-none p-0">
-      {page.tab === "rules"
-        ? shown.map((row) => (
-            <RuleRow
-              key={text(row.ruleId)}
-              row={row}
-              context={context}
-              pending={page.pending}
-              latest={latest.get(text(row.ruleId))}
-              edit={page.edit}
-              start={(rule) => void page.invoke("automation.run.start", { id: rule.ruleId, revision: rule.revision })}
-            />
-          ))
-        : shown.map((run) => (
-            <RunRow
-              key={text(run.runId)}
-              run={run}
-              context={context}
-              pending={page.pending}
-              cancel={(row) => void page.invoke("automation.run.cancel", { id: row.runId })}
-            />
-          ))}
-    </ul>
-  );
+  const start = (r: Row) => void page.invoke("automation.run.start", { id: r.ruleId, revision: r.revision });
+  const cancel = (r: Row) => void page.invoke("automation.run.cancel", { id: r.runId });
+  const rows = shown.map((item) => {
+    if (page.tab === "rules") {
+      const key = text(item.ruleId);
+      const p = { row: item, context, pending: page.pending, latest: latest.get(key), edit: page.edit, start };
+      return { key, content: <RuleRow {...p} /> };
+    }
+    return {
+      key: text(item.runId),
+      content: <RunRow run={item} context={context} pending={page.pending} cancel={cancel} />,
+    };
+  });
+  return <Card variant="reading" rows={rows} />;
 }
 
 const tabItems = () => [

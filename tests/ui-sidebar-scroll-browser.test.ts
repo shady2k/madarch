@@ -192,7 +192,11 @@ void test(
         plugins: [...SIDEBAR_EXTRA_PLUGINS],
         language: "ru",
       });
-      await runSidebarScrollMatrix(server.url, ["#", "#catalog", "#glossary", "#events", "#settings"], "memory");
+      await runSidebarScrollMatrix(
+        server.url,
+        ["#", "#catalog", "#glossary", "#tracker", "#events", "#settings"],
+        "memory",
+      );
     } finally {
       await server.stop();
     }

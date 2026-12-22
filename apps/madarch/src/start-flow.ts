@@ -80,7 +80,7 @@ export function buildStartWiring(
     catalog: marketplace,
     available,
     onActiveChange: (record) => {
-      host.setWorkspace(record.id);
+      host.setWorkspace(record.id, true);
     },
   });
   const plugins = [workspace.plugin, marketplace.plugin];

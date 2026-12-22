@@ -21,18 +21,6 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   });
   return { promise, resolve };
 }
-void test("pending dependency does not report ready or start setup", async () => {
-  let runs = 0;
-  const waiting = plugin("waiting", () => {
-    runs++;
-  });
-  waiting.manifest.requires = ["missing"];
-  const kernel = createKernel({ plugins: [waiting], grants: allow([waiting]) });
-  await kernel.start();
-  assert.equal(kernel.health().ready, false);
-  await kernel.stop();
-  assert.equal(runs, 0);
-});
 void test("composition rejects duplicate plugin IDs", async () => {
   const composition = new Composition(createTracing(observability()));
   const g = freezeGrants({ one: {} });

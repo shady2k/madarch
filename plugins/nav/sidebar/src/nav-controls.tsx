@@ -17,10 +17,25 @@ const BOTTOM_ORDER: Readonly<Record<string, number>> = {
   settings: 2,
 };
 
-const LINK_BASE =
-  "nav-link flex items-center gap-2.5 rounded-[var(--radius-row)] px-[10px] py-[9px] text-small no-underline";
-const LINK_ACTIVE = "nav-current bg-[var(--surface-active)] text-ink";
-const LINK_IDLE = "text-secondary hover:bg-[var(--surface-hover)] hover:text-ink";
+const LINK_ACTIVE = "nav-link nav-current";
+const LINK_IDLE = "nav-link";
+
+export function navLinkProps(
+  href: string,
+  active: boolean,
+  size: UiButtonProps["size"],
+  className: string,
+  onNavigate?: () => void,
+): UiButtonProps {
+  return {
+    variant: "nav",
+    ...(size !== undefined ? { size } : {}),
+    href,
+    className,
+    ...(active ? { "aria-current": "page" as const } : {}),
+    ...(onNavigate ? { onClick: onNavigate } : {}),
+  };
+}
 
 export function GroupToggle({
   context,
@@ -100,25 +115,21 @@ function PageLinkRow({
   readonly total?: number;
   readonly onNavigate: (() => void) | undefined;
 }): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <a
-      href={item.href}
-      aria-current={active ? "page" : undefined}
-      onClick={onNavigate}
-      className={`${LINK_BASE} ${active ? LINK_ACTIVE : LINK_IDLE}`}
-    >
+    <Button {...navLinkProps(item.href, active, "default", active ? LINK_ACTIVE : LINK_IDLE, onNavigate)}>
       <Icon name={item.page.nav?.icon ?? "file-text"} size={16} className="shrink-0" />
       <span className="min-w-0 flex-1 truncate">{item.page.title ?? item.page.id}</span>
       <PageCountBadge context={context} {...(total !== undefined ? { total } : {})} />
-    </a>
+    </Button>
   );
 }
 
 function BottomLinks({ links }: { readonly links: readonly ReactElement[] }): ReactElement {
   return (
     <div
-      className="nav-bottom-group mt-auto flex shrink-0 flex-col gap-0.5 border-t border-line bg-chrome pt-2"
+      className="nav-bottom-group mt-auto flex shrink-0 flex-col gap-0.5 border-t border-line pt-2"
       data-section="bottom"
     >
       {links}

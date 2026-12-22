@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -139,6 +139,7 @@ async function renderPmViews(rt: ReturnType<typeof createProductManagementRuntim
     homeEl = mountReactComponent(HomeView, {
       instanceId: "home-main",
       componentId: "view.home",
+      props: PRODUCT_MANAGEMENT_PRESET.views.home,
       operations: descriptors,
       invoke,
       signal,

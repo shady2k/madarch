@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
@@ -10,6 +10,7 @@ import { buildRootContext } from "../plugins/interface/web/src/workspace-node-ho
 import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import ChoiceMenuPlugin from "../plugins/ui/choice-menu/src/browser.tsx";
 import DefinitionListPlugin from "../plugins/ui/definition-list/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
@@ -40,6 +41,7 @@ const WIDGETS = Object.entries({
   "ui.alert": AlertPlugin,
   "ui.badge": BadgePlugin,
   "ui.button": ButtonPlugin,
+  "ui.card": CardPlugin,
   "ui.choice-menu": ChoiceMenuPlugin,
   "ui.definition-list": DefinitionListPlugin,
   "ui.field-label": FormPlugin,
@@ -65,10 +67,7 @@ function makeI18n(lang: "ru" | "en"): Localization {
       ),
   };
 }
-const flush = () =>
-  SharedReact.act(async () => {
-    await new Promise((r) => setTimeout(r, 0));
-  });
+const flush = () => SharedReact.act(() => new Promise<void>((r) => setTimeout(r, 0)));
 const click = async (el: Element | null | undefined) => {
   assert.ok(el instanceof HTMLElement);
   await SharedReact.act(async () => {

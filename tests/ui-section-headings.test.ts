@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UiComponentContext, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
@@ -6,6 +6,7 @@ import { mountReactComponent } from "../plugins/interface/web/src/react-mount.ts
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import { ObjectDetails } from "../plugins/view/object-page/src/sections.tsx";
 import OnboardingView from "../plugins/view/onboarding/src/browser.tsx";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import SourcesView from "../plugins/view/sources/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -123,7 +124,11 @@ void test("onboarding and sources render section headings with text-h2", async (
     { name: "repository.list", kind: "query" },
     { name: "document.list", kind: "query" },
   ] as unknown as UiComponentContext["operations"]);
-  const sourcesHost = await mount(() => SharedReact.createElement(SourcesView, { context: sourcesCtx }), sourcesCtx);
+  const sourcesHost = await mount(
+    () =>
+      SharedReact.createElement(SourcesView, { context: sourcesCtx, props: PRODUCT_MANAGEMENT_PRESET.views.sources }),
+    sourcesCtx,
+  );
   try {
     assertHeadingTokens(sourcesHost.querySelectorAll("h2"));
   } finally {

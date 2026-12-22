@@ -1,12 +1,10 @@
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 import type { Plugin } from "@madarch/plugin-api";
-import { mermaidRenderer } from "@madarch/contract-renderer";
-import type { RenderInput, RenderOutput, Renderer, RenderSurface } from "@madarch/contract-renderer";
-import { renderMermaidSvg } from "./engine.ts";
+import { mermaidRenderer, type RenderInput, type Renderer } from "@madarch/contract-renderer";
+import { startWorker } from "./worker-client.ts";
 import { erdMermaid } from "./erd.ts";
 import { flowchartMermaid } from "./flowchart.ts";
 import { sequenceMermaid } from "./sequence.ts";
-import { bindDiagram } from "./bindings.ts";
 const METADATA = Object.freeze({ id: "mermaid", category: "renderer", format: "mermaid", engine: "mermaid" });
 function resolveSource(input: RenderInput): string {
   if (typeof input.source === "string") return input.source;
@@ -18,44 +16,38 @@ function resolveSource(input: RenderInput): string {
 const STOPPED = { code: "RENDERER_STOPPED", message: "Mermaid renderer plugin is stopped" };
 const ABORTED = { code: "ABORTED", message: "Mermaid render aborted" };
 const EMPTY_SOURCE = { code: "EMPTY_SOURCE", message: "Mermaid source is empty" };
-function preflight(source: string, stopped: () => boolean, signal?: AbortSignal) {
-  if (stopped()) return STOPPED;
-  if (signal?.aborted) return ABORTED;
-  return source.trim() ? undefined : EMPTY_SOURCE;
+function checkSignals(lifetime: AbortSignal, signal?: AbortSignal) {
+  return lifetime.aborted ? STOPPED : signal?.aborted ? ABORTED : undefined;
 }
-function failure(surface: RenderSurface, source: string, diagnostic: { code: string; message: string }): RenderOutput {
-  return Object.freeze({
-    format: "mermaid",
-    status: "error",
-    surface,
-    source,
-    diagnostics: Object.freeze([Object.freeze({ severity: "error" as const, ...diagnostic })]),
-  });
-}
-async function renderOne(input: RenderInput, stopped: () => boolean, signal?: AbortSignal): Promise<RenderOutput> {
-  const surface = input.surface ?? "card";
-  let source = "";
-  try {
-    source = resolveSource(input);
-    const blocked = preflight(source, stopped, signal);
-    if (blocked) return failure(surface, source, blocked);
-    const svg = await renderMermaidSvg(source, input.theme ?? "light");
-    if (signal?.aborted) return failure(surface, source, ABORTED);
+function renderWith(render: Awaited<ReturnType<typeof startWorker>>, lifetime: AbortSignal): Renderer["render"] {
+  return async (input, signal) => {
+    const cancelled = () => checkSignals(lifetime, signal);
+    const surface = input.surface ?? "card";
+    let source = "";
+    let svg: string | undefined;
+    let diagnostic = EMPTY_SOURCE;
+    try {
+      source = resolveSource(input);
+      if (!cancelled() && source.trim()) svg = await render(input, source, signal);
+    } catch (error) {
+      diagnostic = { code: "MERMAID_RENDER_ERROR", message: String(error) };
+    }
+    const blocked = cancelled();
+    const result = { format: "mermaid" as const, source, surface };
+    if (svg !== undefined && !blocked)
+      return Object.freeze({
+        ...result,
+        status: "ok",
+        mimeType: "image/svg+xml",
+        svg,
+        diagnostics: Object.freeze([]),
+      });
     return Object.freeze({
-      format: "mermaid" as const,
-      status: "ok" as const,
-      surface,
-      source,
-      mimeType: "image/svg+xml" as const,
-      svg: bindDiagram(svg, input),
-      diagnostics: Object.freeze([]),
+      ...result,
+      status: "error",
+      diagnostics: Object.freeze([Object.freeze({ severity: "error" as const, ...(blocked ?? diagnostic) })]),
     });
-  } catch (err) {
-    return failure(surface, source, {
-      code: "MERMAID_RENDER_ERROR",
-      message: err instanceof Error ? err.message : String(err),
-    });
-  }
+  };
 }
 export function createMermaid(): Plugin {
   return {
@@ -65,17 +57,9 @@ export function createMermaid(): Plugin {
       provides: [mermaidRenderer.name],
       description: "Mermaid diagram renderer (category: renderer)",
     },
-    setup(ctx) {
-      let stopped = false;
-      ctx.effect(() => () => {
-        stopped = true;
-      });
-      const service: Renderer = Object.freeze({
-        metadata: METADATA,
-        render: (input: RenderInput, signal?: AbortSignal) =>
-          renderOne(input, () => stopped || ctx.signal.aborted, signal),
-      });
-      ctx.provide(mermaidRenderer, service);
+    async setup(ctx) {
+      const render = renderWith(await startWorker(ctx), ctx.signal);
+      ctx.provide(mermaidRenderer, Object.freeze({ metadata: METADATA, render }));
     },
   };
 }

@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -24,6 +24,7 @@ import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import EventsView from "../plugins/view/logs/src/events.tsx";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import HomeView from "../plugins/view/home/src/browser.tsx";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 function makeHost(workspaceId: string) {
@@ -106,7 +107,7 @@ async function mountView(
       operations: UI_OPS,
       invoke,
       signal: new AbortController().signal,
-      ...(props ? { props } : {}),
+      ...(props ? { props } : comp === HomeView ? { props: PRODUCT_MANAGEMENT_PRESET.views.home } : {}),
       renderBlock: () => document.createElement("div"),
       renderComponent: () => Promise.resolve(document.createElement("div")),
       component: lookup,

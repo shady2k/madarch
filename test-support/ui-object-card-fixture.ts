@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "../tests/dom.ts";
 import type { ReactElement } from "react";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { type UiReactComponent, type UiShellProps, hashHref } from "../packages/contracts/ui/src/index.ts";

@@ -1,41 +1,36 @@
 import { useEffect, useState } from "react";
 import type { UiComponentContext } from "@madarch/contract-ui";
-import { recordTabs, t } from "./messages.ts";
-import { milestoneTabItems } from "./summary-card.tsx";
+import { recordTabs } from "./messages.ts";
 import { activeCardTab, cardTabLabel, type cardExtensions } from "./object-extensions.tsx";
 
 type Entries = ReturnType<typeof cardExtensions>["entries"];
 
-const firstTab = (base: readonly { readonly id: string }[], details: string) => base[0]?.id ?? details;
+const DETAILS_TAB = "records";
 
 function selectedTab(
   base: readonly { readonly id: string }[],
   entries: Entries,
-  details: string,
   selected?: string,
   preferred?: string,
 ) {
   const isBase = (id: string): boolean => base.some((item) => item.id === id);
   if (selected && isBase(selected)) return selected;
   if (!selected && preferred && isBase(preferred)) return preferred;
-  const fallback = selected ? details : firstTab(base, details);
-  return activeCardTab(entries, selected, preferred, fallback);
+  return activeCardTab(entries, selected, preferred, DETAILS_TAB);
 }
 
-export function useObjectTabs(context: UiComponentContext, milestone: boolean, count: number, entries: Entries) {
+export function useObjectTabs(context: UiComponentContext, entries: Entries) {
   const [editing, setEditing] = useState(false);
   const [selected, setTab] = useState<string>();
-  const base = milestone ? milestoneTabItems(count) : recordTabs();
+  const base = recordTabs();
   const extensions = entries.filter((item) => item.extension.kind === "tab");
-  const details = milestone ? "details" : "records";
-  const active = selectedTab(base, extensions, details, selected, context.objectCardOptions?.defaultTab);
+  const active = selectedTab(base, extensions, selected, context.objectCardOptions?.defaultTab);
   useEffect(() => {
     if (context.discoveryCurrent === true && selected && selected !== active) setTab(active);
   }, [active, context.discoveryCurrent, selected]);
   return {
-    label: milestone ? t("milestone-tabs") : undefined,
     items: [...base, ...extensions.map((entry) => ({ id: entry.extensionId, label: cardTabLabel(entry) }))],
-    tab: editing ? details : active,
+    tab: editing ? DETAILS_TAB : active,
     setTab: (id: string) => {
       setEditing(false);
       setTab(id);
@@ -45,7 +40,7 @@ export function useObjectTabs(context: UiComponentContext, milestone: boolean, c
       setEditing(false);
     },
     onToggleEdit: () => {
-      setTab(details);
+      setTab(DETAILS_TAB);
       setEditing((value) => !value);
     },
   };
