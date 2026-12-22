@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { initializers } from "./fill-values.ts";
+import { initializers, resolveSymbol } from "./fill-values.ts";
 import { npmNameOf, packageDirOf, resolveTargetDir } from "./policy.ts";
 import { add, lineOf, resolveSpec, type Violation } from "./scan.ts";
 import { isSqlFile, isStorageOwner, isStorageRef, rawContract, rawContractDir } from "./storage-policy.ts";
@@ -48,47 +48,74 @@ const property = (node: ts.Expression, names: TokenNames): string | undefined =>
   return ts.isElementAccessExpression(node) ? names.string(node.argumentExpression) : undefined;
 };
 
+function outboxBinding(node: ts.Expression, ctx: Options): boolean {
+  const decl = resolveSymbol(ctx.checker, node)?.valueDeclaration;
+  return !!decl && ts.isBindingElement(decl) && bindingKey(decl, ctx) === "outbox";
+}
+
 function outboxRef(node: ts.Expression, ctx: Options, seen = new Set<ts.Node>()): boolean {
   if (seen.has(node)) return false;
   seen.add(node);
   if (property(node, ctx.names) === "outbox" || node.getText() === "outbox") return true;
+  if (outboxBinding(node, ctx)) return true;
   return initializers(ctx.checker, node).some((part) => outboxRef(part, ctx, seen));
 }
 
 type Access = ts.PropertyAccessExpression | ts.ElementAccessExpression;
-function usedAsMethod(node: Access, ctx: Options): boolean {
-  const parent = node.parent;
-  if (ts.isCallExpression(parent) && parent.expression === node) return true;
-  return ctx.checker.getTypeAtLocation(node).getCallSignatures().length > 0;
+const loose = ts.TypeFlags.Any | ts.TypeFlags.Unknown;
+function maybeMethod(type: ts.Type): boolean {
+  if (type.isUnionOrIntersection()) return type.types.some(maybeMethod);
+  return (type.flags & loose) !== 0 || type.getCallSignatures().length > 0 || type.getSymbol()?.name === "Function";
 }
 
 function reservedMember(node: Access, ctx: Options): boolean {
   const name = property(node, ctx.names);
   if (name === "execute") return outboxRef(node.expression, ctx);
-  return api.has(name ?? "") && usedAsMethod(node, ctx);
+  return api.has(name ?? "") && maybeMethod(ctx.checker.getTypeAtLocation(node));
 }
 
-function reservedBinding(name: ts.Node, ctx: Options): boolean {
-  if (!ts.isPropertyName(name)) return false;
-  const key = ctx.names.key(name) ?? "";
-  if (key !== "query") return api.has(key);
-  return (
-    ctx.checker.getTypeAtLocation(name).getCallSignatures().length > 0 ||
-    (ts.isBindingElement(name.parent) && ts.isIdentifier(name.parent.name) && name.parent.name.text !== key)
-  );
+function bindingKey(node: ts.BindingElement, ctx: Options): string | undefined {
+  const key = node.propertyName ?? node.name;
+  return ts.isPropertyName(key) ? ctx.names.key(key) : undefined;
+}
+
+function reservedBinding(node: ts.BindingElement, ctx: Options): boolean {
+  const key = bindingKey(node, ctx);
+  if (key === "execute") {
+    const decl = node.parent.parent;
+    return ts.isVariableDeclaration(decl) && !!decl.initializer && outboxRef(decl.initializer, ctx);
+  }
+  return api.has(key ?? "") && maybeMethod(ctx.checker.getTypeAtLocation(node.name));
 }
 
 function reservedApi(node: ts.Node, ctx: Options): boolean {
-  if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
-    const name = node.propertyName ?? node.name;
-    return reservedBinding(name, ctx);
-  }
+  if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) return reservedBinding(node, ctx);
   return (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && reservedMember(node, ctx);
 }
 
-function opaqueTransaction(node: ts.Node): boolean {
-  if (!ts.isParameter(node) || node.type?.kind !== ts.SyntaxKind.ObjectKeyword) return false;
-  return ts.isFunctionTypeNode(node.parent) || /^(?:tx|transaction)$/.test(node.name.getText());
+function broadTransaction(type: ts.Type): boolean {
+  if (type.isUnion()) return type.types.some(broadTransaction);
+  if (type.flags & (loose | ts.TypeFlags.NonPrimitive)) return true;
+  if (!(type.flags & ts.TypeFlags.Object) || type.getProperties().length > 0) return false;
+  const index = type.getStringIndexType();
+  return !index || (index.flags & loose) !== 0;
+}
+
+function stageParameter(node: ts.ParameterDeclaration, ctx: Options): boolean {
+  const signature = node.parent;
+  const callback = signature.parent;
+  if (!ts.isFunctionTypeNode(signature)) return false;
+  return (
+    (ts.isParameter(callback) || ts.isPropertySignature(callback)) &&
+    ts.isPropertyName(callback.name) &&
+    ctx.names.key(callback.name) === "stage"
+  );
+}
+
+function opaqueTransaction(node: ts.Node, ctx: Options): boolean {
+  if (!ts.isParameter(node)) return false;
+  const transaction = /^(?:tx|transaction)$/.test(node.name.getText()) || stageParameter(node, ctx);
+  return transaction && broadTransaction(ctx.checker.getTypeAtLocation(node));
 }
 
 function disallowedApi(node: ts.Node, ctx: Options, file: string, dir: string): boolean {
@@ -105,6 +132,6 @@ export function checkOwnerAccess(ctx: Options, node: ts.Node, source: ts.SourceF
   const rule = staticImport(ctx, node, file, dir);
   if (rule) report(rule, node.getText(source));
   if (disallowedApi(node, ctx, file, dir)) report("G3/raw-storage-api", node.getText(source));
-  if (dir.startsWith("packages/contracts/") && dir !== rawContractDir && opaqueTransaction(node))
+  if (dir.startsWith("packages/contracts/") && dir !== rawContractDir && opaqueTransaction(node, ctx))
     report("G3/opaque-transaction", node.getText(source));
 }

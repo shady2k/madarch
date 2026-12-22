@@ -23,7 +23,7 @@ function checkDependencies(json: Record<string, unknown>, file: string, out: Vio
   const dir = packageDirOf(file);
   for (const [key, version] of deps.flatMap((field) => Object.entries(record(json[field])))) {
     const spec =
-      typeof version === "string" && version.startsWith("npm:") ? version.slice(4).replace(/@[^@]*$/, "") : key;
+      typeof version === "string" && version.startsWith("npm:") ? version.slice(4).replace(/(?<=.)@[^@]*$/, "") : key;
     if (isStorageRef(spec, null) && !isStorageSpecAllowed(dir, spec)) add(out, "G3/no-storage-dep", file, 1, key);
     if (npmNameOf(spec) === rawContract && !isStorageOwner(dir)) add(out, "G3/raw-storage-import", file, 1, key);
   }
@@ -44,7 +44,7 @@ function checkJson(root: string, file: string, out: Violation[]): void {
 
 export function checkOwnerBoundary(root: string): Violation[] {
   const out: Violation[] = [];
-  const files = walkFiles(root, TS_EXTS).filter((f) => isProductPath(f) || f.startsWith("tests/"));
+  const files = walkFiles(root, TS_EXTS).filter((f) => isProductPath(f) || /^(tests|test-support)\//.test(f));
   const compiler = { ...loadTsOptions(root), allowJs: true };
   const program = ts.createProgram(
     files.map((file) => path.resolve(root, file)),

@@ -15,7 +15,7 @@ const CALL = "G3/raw-storage-api";
 const exactSql = "plugins/storage/auth/src/statements.ts";
 const app = "apps/madarch/src/wire.ts";
 const config = JSON.stringify({
-  compilerOptions: { paths: { "@alias": ["./packages/contracts/storage/src/index.ts"] } },
+  compilerOptions: { strict: true, paths: { "@alias": ["./packages/contracts/storage/src/index.ts"] } },
 });
 const storage = "packages/contracts/storage/src/index.ts";
 const entries: [string, string, string][] = [
@@ -36,6 +36,44 @@ const entries: [string, string, string][] = [
     "export type Write = (stage: (tx: object) => void) => void;",
     "G3/opaque-transaction",
   ],
+  [local, 'export const manifest = { get requires() { return ["storage"]; } };', DECL],
+  [local, 'export class Manifest { optional = ["storage"]; }', DECL],
+  [local, `${token} export function setup({ get }: {get(t: typeof raw): void}) { get(raw); }`, DECL],
+  [local, `${token} export function setup({ provide: bind }: {provide(t: typeof raw): void}) { bind(raw); }`, DECL],
+  [app, grants('"auth-local"', 'get read() { return ["storage"]; }'), GRANT],
+  [
+    app,
+    'const base = {"auth-storage-postgres": { read: ["storage"] }}; export const grants = {...base, "auth-local": base["auth-storage-postgres"]};',
+    GRANT,
+  ],
+  ["test-support/assembly.ts", grants('"auth-local"', 'read: ["storage"]'), GRANT],
+  [
+    local,
+    'export function run(tx: object) { const { query } = tx as {query?: unknown}; if (typeof query === "function") query(); }',
+    CALL,
+  ],
+  [
+    local,
+    'export function run(tx: object) { const query = (tx as {query?: unknown}).query; if (typeof query === "function") query(); }',
+    CALL,
+  ],
+  [
+    local,
+    "export function run(store: {outbox: {execute(): void}}) { const {execute} = store.outbox; execute(); }",
+    CALL,
+  ],
+  [
+    local,
+    "export function run(store: {outbox: {execute(): void}}) { const {outbox: box} = store; box.execute(); }",
+    CALL,
+  ],
+  ...["Tx", "unknown", "Record<string, unknown>", "object | undefined", "{}"].map((type): [string, string, string] => [
+    "packages/contracts/auth/src/index.ts",
+    `type Tx = object; export interface Q { queue(stage: (handle: ${type}) => void): void; }`,
+    "G3/opaque-transaction",
+  ]),
+  ["plugins/storage/nearby/package.json", '{"dependencies":{"driver":"npm:@nicia-ai/typegraph"}}', "G3/no-storage-dep"],
+  ["plugins/storage/nearby/package.json", '{"dependencies":{"raw":"npm:@madarch/contract-storage"}}', IMPORT],
   [local, "const { query: run } = tx; run(statement, params);", CALL],
   [local, "tx.query(statement, params);", CALL],
   [local, "outbox.execute(command);", CALL],
@@ -55,7 +93,10 @@ export function runOwnerBoundaryFixtures(): number {
     ...base,
     [owner]:
       'import { storage } from "@madarch/contract-storage"; export const manifest = { requires: [storage.name] };',
-    [local]: 'export const manifest = { requires: ["auth.store"] };',
+    [local]:
+      'export const manifest = { requires: ["auth.store"] }; export function search(req: {query:string}) {const {query: text} = req; return text;}',
+    "packages/contracts/auth/src/index.ts": "export type Validator = (payload: object) => boolean;",
+
     [app]: grants('"auth-storage-postgres"', 'read: ["storage"]'),
     [exactSql]: sql,
   };

@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { valueParts } from "./fill-values.ts";
+import { resolveSymbol, valueParts } from "./fill-values.ts";
 import { packageDirOf } from "./policy.ts";
 import { add, lineOf, type Violation } from "./scan.ts";
 import { isStorageDriver, isStorageReader, mayGrantStorage, rawName } from "./storage-policy.ts";
@@ -14,10 +14,16 @@ const testOnly = new Set([
 ]);
 
 // These exact fixtures exercise the kernel with deliberate synthetic storage grants.
-type Assignment = ts.PropertyAssignment | ts.ShorthandPropertyAssignment;
-const assignment = (node: ts.Node): node is Assignment =>
-  ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node);
-const value = (node: Assignment): ts.Expression => (ts.isPropertyAssignment(node) ? node.initializer : node.name);
+type Member =
+  | ts.PropertyAssignment
+  | ts.ShorthandPropertyAssignment
+  | ts.GetAccessorDeclaration
+  | ts.PropertyDeclaration;
+const member = (node: ts.Node): node is Member =>
+  ts.isPropertyAssignment(node) ||
+  ts.isShorthandPropertyAssignment(node) ||
+  ts.isGetAccessorDeclaration(node) ||
+  ts.isPropertyDeclaration(node);
 
 export class OwnerCapabilities {
   constructor(
@@ -42,19 +48,43 @@ export class OwnerCapabilities {
     return undefined;
   }
 
-  private grantRule(node: ts.PropertyAssignment | ts.ShorthandPropertyAssignment): string | undefined {
-    const field = this.names.key(node.name) ?? "";
-    if (!grants.has(field) || !this.hasStorage(value(node))) return undefined;
-    const id = this.grantId(node.parent);
-    return mayGrantStorage(id, field === "provide") ? undefined : `grant ${field}: ${id ?? "unknown plugin"}`;
+  private memberStorage(node: Member): boolean {
+    if (ts.isGetAccessorDeclaration(node)) {
+      const visit = (part: ts.Node): boolean =>
+        ts.isReturnStatement(part)
+          ? !!part.expression && this.hasStorage(part.expression)
+          : !!ts.forEachChild(part, visit);
+      return !!node.body && visit(node.body);
+    }
+    const value = ts.isShorthandPropertyAssignment(node) ? node.name : node.initializer;
+    return !!value && this.hasStorage(value);
   }
 
-  private manifestRule(node: Assignment, file: string): string | undefined {
+  private grantRule(node: Member): string | undefined {
+    const key = this.names.key(node.name) ?? "";
+    if (grants.has(key) && this.memberStorage(node)) {
+      const id = this.grantId(node.parent);
+      if (!mayGrantStorage(id, key === "provide")) return `grant ${key}: ${id ?? "unknown plugin"}`;
+    }
+    return this.copiedGrant(node, key);
+  }
+
+  private copiedGrant(node: Member, id: string): string | undefined {
+    const type = this.checker.getTypeAtLocation(node);
+    for (const field of grants) {
+      if (mayGrantStorage(id, field === "provide")) continue;
+      const decl = type.getProperty(field)?.valueDeclaration;
+      if (decl && member(decl) && this.memberStorage(decl)) return `grant ${field}: ${id || "unknown plugin"}`;
+    }
+    return undefined;
+  }
+
+  private manifestRule(node: Member, file: string): string | undefined {
     const key = this.names.key(node.name) ?? "";
     if (!manifestRead.has(key) && key !== "provides") return undefined;
     const dir = packageDirOf(file);
     const allowed = key === "provides" ? isStorageDriver(dir) : isStorageReader(dir);
-    return !allowed && this.hasStorage(value(node)) ? key : undefined;
+    return !allowed && this.memberStorage(node) ? key : undefined;
   }
 
   private tokenRule(node: ts.Node, file: string): string | undefined {
@@ -68,16 +98,20 @@ export class OwnerCapabilities {
   }
 
   private method(expr: ts.Expression): string | undefined {
-    const name = ts.isPropertyAccessExpression(expr) ? expr.name.text : this.elementKey(expr);
+    const name = ts.isPropertyAccessExpression(expr) ? expr.name.text : this.otherMethod(expr);
     return name === "get" || name === "provide" ? name : undefined;
   }
 
-  private elementKey(expr: ts.Expression): string | undefined {
-    return ts.isElementAccessExpression(expr) ? this.names.string(expr.argumentExpression) : undefined;
+  private otherMethod(expr: ts.Expression): string | undefined {
+    if (ts.isElementAccessExpression(expr)) return this.names.string(expr.argumentExpression);
+    const decl = resolveSymbol(this.checker, expr)?.valueDeclaration;
+    if (!decl || !ts.isBindingElement(decl)) return undefined;
+    const key = decl.propertyName ?? decl.name;
+    return ts.isPropertyName(key) ? this.names.key(key) : undefined;
   }
 
   private pluginRule(node: ts.Node, file: string): string | undefined {
-    if (assignment(node)) return this.manifestRule(node, file);
+    if (member(node)) return this.manifestRule(node, file);
     return this.tokenRule(node, file);
   }
 
@@ -89,12 +123,12 @@ export class OwnerCapabilities {
       const hit = this.pluginRule(node, file);
       if (hit) report("G2/raw-storage-manifest", hit);
     }
-    if (!this.inAssembly(file) || !assignment(node)) return;
+    if (!this.inAssembly(file) || !member(node)) return;
     const grant = this.grantRule(node);
     if (grant) report("G2/raw-storage-grant", grant);
   }
 
   private inAssembly(file: string): boolean {
-    return file.startsWith("apps/") || (file.startsWith("tests/") && !testOnly.has(file));
+    return file.startsWith("apps/") || (/^(tests|test-support)\//.test(file) && !testOnly.has(file));
   }
 }
