@@ -5,8 +5,8 @@ export const send = postMessage.bind(globalThis);
 export const listen = addEventListener.bind(globalThis);
 GlobalRegistrator.register();
 
-function textWidth(this: SVGElement) {
-  return Math.max(24, this.textContent.length * 8);
+function textWidth(this: Pick<Node, "textContent">) {
+  return Math.max(24, (this.textContent ?? "").length * 8);
 }
 for (const name of ["SVGElement", "SVGGraphicsElement", "SVGTextContentElement", "SVGTextElement"] as const) {
   const prototype = Reflect.get(globalThis, name) as { prototype: SVGElement } | undefined;

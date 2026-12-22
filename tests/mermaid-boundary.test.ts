@@ -57,3 +57,51 @@ void test("generator ambient dependencies, unfixed launches and production test 
   assert.match(check({ [prefix + "erd.ts"]: "new Worker(source);" }).join(), /Only the fixed/);
   assert.match(check({ "apps/fake/src/index.ts": 'import "../../../tests/dom.ts";' }).join(), /Private Mermaid entry/);
 });
+
+void test("bare DOM packages cannot be imported or re-exported by the server graph", () => {
+  for (const pkg of ["mermaid", "dompurify", "@happy-dom/global-registrator"]) {
+    assert.ok(check({ [prefix + "index.ts"]: `import "${pkg}";` }).includes(`Server entry reaches ${pkg}`));
+    const messages = check({
+      [prefix + "index.ts"]: 'import "./bridge.ts";',
+      [prefix + "bridge.ts"]: `export * from "${pkg}";`,
+    });
+    assert.ok(messages.includes(`Server entry reaches ${pkg}`));
+  }
+});
+
+void test("generator globals are checked by symbol and local names are legal", () => {
+  assert.match(
+    check({ [prefix + "text.ts"]: "navigator.userAgent;" }).join(),
+    /Generator ambient dependency: navigator/,
+  );
+  assert.match(
+    check({ [prefix + "text.ts"]: "globalThis.navigator.userAgent;" }).join(),
+    /Generator ambient dependency: globalThis/,
+  );
+  assert.deepEqual(
+    check({ [prefix + "text.ts"]: "export {}; const navigator = { userAgent: 'local' }; navigator.userAgent;" }),
+    [],
+  );
+});
+
+void test("Worker value references cannot bypass the only fixed constructor", () => {
+  const file = prefix + "worker-client.ts";
+  const fixed = runtime["plugins/renderer/mermaid/src/worker-client.ts"];
+  assert.ok(fixed);
+  for (const extra of [
+    "const W = Worker; new W(entry);",
+    "Reflect.construct(Worker, [entry]);",
+    'new globalThis["Worker"](entry);',
+    "new globalThis.SharedWorker(entry);",
+    'const { "Worker": W } = globalThis; new W(entry);',
+    "function extra(entry: URL) { return new Worker(entry); }",
+    "class OtherWorker extends Worker {}",
+  ])
+    assert.match(check({ [file]: `${fixed}\n${extra}` }).join(), /Only the fixed/);
+  assert.match(check({ [file]: fixed.replace("spawnWorker()", "spawnWorker(url: URL)") }).join(), /Only the fixed/);
+  assert.match(
+    check({ [file]: fixed.replace("new Worker(entry)", "new Worker(input.path)") }).join(),
+    /Only the fixed/,
+  );
+  assert.deepEqual(check({ [file]: `${fixed}\ntype Instance = Worker; type Ctor = typeof SharedWorker;` }), []);
+});
