@@ -57,9 +57,13 @@ export function SectionEntries({
 }
 
 const AREA_BTN =
-  "grid min-h-[52px] w-full grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-none px-0.5 py-2.5 text-left min-[1180px]:px-1.5 min-[1180px]:py-2";
+  "grid min-h-[52px] w-full grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-none px-0.5 py-2.5 text-left min-[1180px]:grid-cols-[16px_auto_minmax(0,1fr)_auto] min-[1180px]:gap-x-3 min-[1180px]:px-1.5 min-[1180px]:py-2";
+const AREA_LABEL =
+  "text-[var(--fs-body)] font-medium text-ink min-[1180px]:max-w-[220px] min-[1180px]:truncate min-[1180px]:whitespace-nowrap";
+const AREA_COUNTS =
+  "shrink-0 whitespace-nowrap tabular-nums text-[var(--fs-small)] text-secondary min-[1180px]:col-start-4 min-[1180px]:row-start-1 min-[1180px]:justify-self-end";
 const HINT_CLS =
-  "col-start-2 col-end-4 truncate text-[var(--fs-small)] font-normal text-secondary max-[1179px]:whitespace-normal max-[1179px]:[overflow-wrap:anywhere]";
+  "col-start-2 col-end-4 truncate text-[var(--fs-small)] font-normal text-secondary max-[1179px]:whitespace-normal max-[1179px]:[overflow-wrap:anywhere] min-[1180px]:col-start-3 min-[1180px]:col-end-4 min-[1180px]:row-start-1 min-[1180px]:min-w-0";
 
 export function AreaDisclosure({
   context,
@@ -79,10 +83,8 @@ export function AreaDisclosure({
     <div className="border-b border-line" data-testid={`catalog-area-${area.id}`}>
       <Button variant="ghost" size="content" aria-expanded={open} onClick={onToggle} className={AREA_BTN}>
         <AreaChevron context={context} open={open} />
-        <span className="text-[var(--fs-body)] font-medium text-ink">{area.label}</span>
-        <span className="shrink-0 whitespace-nowrap tabular-nums text-[var(--fs-small)] text-secondary">
-          {formatAreaCounts(area.items)}
-        </span>
+        <span className={AREA_LABEL}>{area.label}</span>
+        <span className={AREA_COUNTS}>{formatAreaCounts(area.items)}</span>
         {!open ? <span className={HINT_CLS}>{areaHint(area.items)}</span> : null}
       </Button>
       {open ? (
@@ -99,18 +101,18 @@ const BAR_CLS = "mb-3 grid grid-cols-[1fr_auto] items-center gap-2.5 min-[741px]
 function AreaToggleButton(p: { readonly context: UiComponentContext; readonly state: CatalogState }): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
   return (
-    <div className="min-[1180px]:hidden">
-      <Button
-        variant="outline"
-        size="sm"
-        aria-expanded={p.state.menuOpen}
-        onClick={() => {
-          p.state.setMenuOpen((prev) => !prev);
-        }}
-      >
-        {`${p.state.areaTitle} ▾`}
-      </Button>
-    </div>
+    <Button
+      variant="outline"
+      size="sm"
+      aria-expanded={p.state.menuOpen}
+      data-testid="catalog-area-toggle"
+      className="shrink-0 justify-self-start whitespace-nowrap"
+      onClick={() => {
+        p.state.setMenuOpen((prev) => !prev);
+      }}
+    >
+      {`${p.state.areaTitle} ▾`}
+    </Button>
   );
 }
 

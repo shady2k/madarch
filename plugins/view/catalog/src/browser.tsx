@@ -69,18 +69,16 @@ function CatalogBody({ context, entries }: CatalogBodyProps): ReactElement {
   return (
     <div className="cat-root min-w-0 text-[var(--fs-body)] text-ink">
       <CatalogToolbar context={context} state={state} />
-      <div className="grid grid-cols-1 items-start gap-[22px] min-[1180px]:grid-cols-[175px_minmax(0,1fr)]">
-        <AreaMenu
-          context={context}
-          areas={state.allAreas}
-          allCount={state.queryMatches.length}
-          selectedArea={state.areaId}
-          open={state.menuOpen}
-          onSelect={state.pickArea}
-        />
-        <div className="min-w-0">
-          <CatalogRows context={context} state={state} onInspect={inspect} />
-        </div>
+      <AreaMenu
+        context={context}
+        areas={state.allAreas}
+        allCount={state.queryMatches.length}
+        selectedArea={state.areaId}
+        open={state.menuOpen}
+        onSelect={state.pickArea}
+      />
+      <div className="min-w-0">
+        <CatalogRows context={context} state={state} onInspect={inspect} />
       </div>
       <CatalogDetailSheet context={context} entry={state.detailEntry} onCloseAutoFocus={restore} onClose={close} />
     </div>
