@@ -2,12 +2,12 @@ import { readPresentation, relationLabel, relationSources, t } from "./messages.
 import { useMemo, useState, type ReactElement } from "react";
 import {
   type UiAlertProps,
-  type UiButtonProps,
   type UiChoiceMenuProps,
   type UiComponentContext,
   type UiFormProps,
 } from "@madarch/contract-ui";
 import { TargetPicker, useTargetCandidates } from "./relation-picker.tsx";
+import { RelationSubmitRow } from "./relation-submit.tsx";
 import { useRelationWrite } from "./relation-write.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
 
@@ -17,6 +17,7 @@ interface AddRelProps {
   readonly entityId: string;
   readonly schema: ParsedEditSchema;
   readonly onLinked: () => void;
+  readonly onCancel?: () => void;
 }
 
 function useAddRelation({ context, prefix, entityId, schema, onLinked }: AddRelProps) {
@@ -114,7 +115,6 @@ function AddRelationFormInner(props: AddRelProps): ReactElement {
   const state = useAddRelation(props);
   const Alert = props.context.component<UiAlertProps>("ui.alert");
   const Form = props.context.component<UiFormProps>("ui.form");
-  const Button = props.context.component<UiButtonProps>("ui.button");
   return (
     <div className="flex min-w-0 w-full max-w-full flex-col gap-2">
       {state.error ? <Alert variant="problem">{state.error}</Alert> : null}
@@ -139,9 +139,12 @@ function AddRelationFormInner(props: AddRelProps): ReactElement {
             onTarget={state.setTargetId}
           />
         </fieldset>
-        <Button type="submit" variant="default" size="default" disabled={state.saving} disabledReason={t("saving")}>
-          {relationActionLabel(state)}
-        </Button>
+        <RelationSubmitRow
+          context={props.context}
+          state={state}
+          label={relationActionLabel(state)}
+          {...(props.onCancel ? { onCancel: props.onCancel } : {})}
+        />
       </Form>
     </div>
   );

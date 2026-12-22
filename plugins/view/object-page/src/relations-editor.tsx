@@ -1,109 +1,10 @@
-import {
-  readPresentation,
-  relationLabel,
-  relationSources,
-  t,
-  type RelationDirection,
-  type RelationPresentation,
-  type RelationSourceMap,
-} from "./messages.ts";
-import { useMemo, type ReactElement } from "react";
-import { record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import { useMemo, useState, type ReactElement } from "react";
+import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
 import { AddRelationForm } from "./relation-add-form.tsx";
+import { FallbackRelations, parseEdges, type EdgeRow } from "./relation-fallback.tsx";
 import { UnlinkRecovery, useRelationWrite } from "./relation-write.tsx";
 import type { ParsedEditSchema } from "./schema-edit.ts";
-
-interface EdgeRow {
-  readonly id: string;
-  readonly relationType: string;
-  readonly fromId: string;
-  readonly toId: string;
-  readonly targetId: string;
-  readonly note?: string;
-}
-
-function parseEdge(item: unknown, side: "toId" | "fromId"): EdgeRow | undefined {
-  const r = record(item);
-  if (!r || r.active === false) return undefined;
-  const [rel, fromId, toId] = [r.relationType, r.fromId, r.toId];
-  if (![rel, fromId, toId].every((v) => typeof v === "string")) return undefined;
-  const [relationType, from, to] = [rel as string, fromId as string, toId as string];
-  const id = typeof r.id === "string" ? r.id : `${relationType}:${from}:${to}`;
-  const note = typeof r.note === "string" ? { note: r.note } : {};
-  return { id, relationType, fromId: from, toId: to, targetId: side === "toId" ? to : from, ...note };
-}
-
-function parseEdges(raw: unknown, side: "toId" | "fromId" = "toId"): EdgeRow[] {
-  return Array.isArray(raw) ? raw.map((e) => parseEdge(e, side)).filter((e): e is EdgeRow => e !== undefined) : [];
-}
-
-interface FallbackListProps {
-  readonly context: UiComponentContext;
-  readonly title: string;
-  readonly edges: readonly EdgeRow[];
-  readonly canUnlink: boolean;
-  readonly onUnlink: (edge: EdgeRow) => void;
-  readonly direction: RelationDirection;
-  readonly sources: RelationSourceMap;
-  readonly preset?: RelationPresentation;
-}
-
-const edgeBadge = (type: string, p: FallbackListProps) =>
-  relationLabel(type, { direction: p.direction, sources: p.sources, ...(p.preset ? { preset: p.preset } : {}) });
-
-function FallbackEdgeList(p: FallbackListProps): ReactElement {
-  const { context, title, edges, canUnlink, onUnlink } = p;
-  const [Card, Badge, Button] = [
-    context.component("ui.card"),
-    context.component<UiBadgeProps>("ui.badge"),
-    context.component<UiButtonProps>("ui.button"),
-  ];
-  const rows = edges.map((edge) => (
-    <li key={edge.id} className="flex flex-wrap items-center gap-2">
-      <Badge>{edgeBadge(edge.relationType, p)}</Badge>
-      <span className="break-all">{edge.targetId}</span>
-      {edge.note ? <span className="text-muted">{`— ${edge.note}`}</span> : null}
-      {canUnlink ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            onUnlink(edge);
-          }}
-        >
-          {t("delete")}
-        </Button>
-      ) : null}
-    </li>
-  ));
-  const body = edges.length ? (
-    <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-small">{rows}</ul>
-  ) : (
-    <p className="m-0 text-small text-muted">{t("no-relations")}</p>
-  );
-  return <Card title={title} content={body} />;
-}
-
-interface FallbackRelationsProps {
-  readonly context: UiComponentContext;
-  readonly outEdges: readonly EdgeRow[];
-  readonly inEdges: readonly EdgeRow[];
-  readonly canUnlink: boolean;
-  readonly onUnlink: (edge: EdgeRow) => void;
-}
-
-function FallbackRelations({ context, outEdges, inEdges, canUnlink, onUnlink }: FallbackRelationsProps): ReactElement {
-  const sources = useMemo(() => relationSources(context.operations), [context.operations]);
-  const preset = readPresentation(context.props?.presentation);
-  const shared = { context, canUnlink, onUnlink, sources, ...(preset ? { preset } : {}) };
-  return (
-    <div className="flex flex-col gap-3">
-      <FallbackEdgeList {...shared} direction="forward" title={t("outgoing-links")} edges={outEdges} />
-      <FallbackEdgeList {...shared} direction="inverse" title={t("incoming-links")} edges={inEdges} />
-    </div>
-  );
-}
 
 interface EditorProps {
   readonly context: UiComponentContext;
@@ -132,6 +33,7 @@ function relationListProps(
     owner,
     outgoingEdges: outEdges,
     incomingEdges: inEdges,
+    hideEmpty: true,
     outgoingTitle: t("outgoing-links"),
     incomingTitle: t("incoming-links"),
     canUnlink,
@@ -139,6 +41,47 @@ function relationListProps(
     unlinkLabel: t("delete"),
     ...(presentation ? { presentation } : {}),
   };
+}
+
+function AddRelationToggle(p: {
+  readonly context: UiComponentContext;
+  readonly prefix: string;
+  readonly entityId: string;
+  readonly schema: ParsedEditSchema;
+  readonly onChanged: () => void;
+}): ReactElement {
+  const [adding, setAdding] = useState(false);
+  if (!adding) {
+    const Button = p.context.component<UiButtonProps>("ui.button");
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        fit
+        onClick={() => {
+          setAdding(true);
+        }}
+      >
+        {t("add-relation")}
+      </Button>
+    );
+  }
+  return (
+    <AddRelationForm
+      context={p.context}
+      prefix={p.prefix}
+      entityId={p.entityId}
+      schema={p.schema}
+      onCancel={() => {
+        setAdding(false);
+      }}
+      onLinked={() => {
+        setAdding(false);
+        p.onChanged();
+      }}
+    />
+  );
 }
 
 export function RelationsEditor(p: EditorProps): ReactElement {
@@ -159,7 +102,13 @@ export function RelationsEditor(p: EditorProps): ReactElement {
       <UnlinkRecovery context={context} unlink={unlink} />
       <Relations {...relProps} fallback={() => <FallbackRelations {...fallbackProps} />} />
       {canLink && hasSchemaRel(schema) ? (
-        <AddRelationForm context={context} prefix={prefix} entityId={entityId} schema={schema} onLinked={onChanged} />
+        <AddRelationToggle
+          context={context}
+          prefix={prefix}
+          entityId={entityId}
+          schema={schema}
+          onChanged={onChanged}
+        />
       ) : null}
     </div>
   );

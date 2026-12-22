@@ -215,7 +215,7 @@ async function verifyMilestone(root: HTMLElement) {
   assert.equal(progress.getAttribute("aria-valuenow"), "44");
   assert.equal(root.querySelector('[data-part="strip"]'), null);
   assert.equal(root.querySelectorAll("tbody tr").length, 7);
-  await tab(root, "Records");
+  await tab(root, "Overview");
   assert.equal(root.querySelectorAll('ul li a[href^="#collection/"]').length, 20);
   assert.equal(root.querySelector('a[href="#collection/task.list/tsk-0"]')?.textContent, "Task 0");
   for (const [type, records] of Object.entries(extra)) {

@@ -10,22 +10,15 @@ export const schema = {
   titleField: "name",
   summaryField: "definition",
   fields: {
-    identifier: {
+    name: {
       type: "text",
     },
-    name: {
+    definition: {
       type: "text",
     },
     synonyms: {
       type: "text-list",
       nullable: true,
-    },
-    definition: {
-      type: "text",
-    },
-    status: {
-      type: "value-set-value",
-      values: ["active", "deprecated"],
     },
     context: {
       type: "text",
@@ -34,6 +27,13 @@ export const schema = {
     ambiguous: {
       type: "text",
       nullable: true,
+    },
+    identifier: {
+      type: "text",
+    },
+    status: {
+      type: "value-set-value",
+      values: ["active", "deprecated"],
     },
   },
   key: ["identifier"],

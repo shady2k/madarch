@@ -1,5 +1,5 @@
 import { t } from "./messages.ts";
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
   record,
   text,
@@ -11,6 +11,7 @@ import {
 
 interface CandidateOption {
   readonly id: string;
+  readonly title: string;
   readonly label: string;
 }
 
@@ -23,12 +24,19 @@ function candidateFields(context: UiComponentContext, listOp: string) {
 
 function parseCandidates(context: UiComponentContext, listOp: string, rows: readonly unknown[]): CandidateOption[] {
   const { idField, titleField } = candidateFields(context, listOp);
-  return rows.flatMap((item) => {
+  const raw = rows.flatMap((item) => {
     const row = record(item);
     const id = row?.[idField];
     if (typeof id !== "string") return [];
-    return [{ id, label: `${text((titleField ? row?.[titleField] : undefined) ?? id)} (${id})` }];
+    const title = text((titleField ? row?.[titleField] : undefined) ?? id);
+    return [{ id, title }];
   });
+  const counts = new Map<string, number>();
+  for (const item of raw) counts.set(item.title, (counts.get(item.title) ?? 0) + 1);
+  return raw.map((item) => ({
+    ...item,
+    label: (counts.get(item.title) ?? 0) > 1 ? `${item.title} (${item.id})` : item.title,
+  }));
 }
 
 export function useTargetCandidates(context: UiComponentContext, listOp: string): readonly CandidateOption[] {
@@ -101,23 +109,53 @@ function TargetMenus({
   );
 }
 
-export function TargetPicker(props: PickerProps): ReactElement {
-  const FieldLabel = props.context.component<UiFieldLabelProps>("ui.field-label");
-  const Input = props.context.component<UiInputProps>("ui.input");
+function ManualIdField({ context, targetId, onTarget }: Pick<PickerProps, "context" | "targetId" | "onTarget">) {
+  const FieldLabel = context.component<UiFieldLabelProps>("ui.field-label");
+  const Input = context.component<UiInputProps>("ui.input");
+  const Disclosure = context.component("ui.disclosure");
   return (
-    <div className="flex min-w-0 w-full max-w-full flex-col gap-2">
-      <TargetMenus {...props} />
+    <Disclosure label={t("enter-id-manually")}>
       <FieldLabel stacked small muted className="min-w-0 w-full max-w-full [overflow-wrap:anywhere]">
         {t("target-object-id")}
         <Input
-          value={props.targetId}
+          value={targetId}
           className="w-full max-w-full min-w-0"
           onChange={(e) => {
-            props.onTarget(e.target.value);
+            onTarget(e.target.value);
           }}
           placeholder={t("entity-id")}
         />
       </FieldLabel>
+    </Disclosure>
+  );
+}
+
+export function TargetPicker(props: PickerProps): ReactElement {
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const filtered = useMemo(
+    () =>
+      needle
+        ? props.candidates.filter((c) => c.title.toLowerCase().includes(needle) || c.id.toLowerCase().includes(needle))
+        : props.candidates,
+    [props.candidates, needle],
+  );
+  const Input = props.context.component<UiInputProps>("ui.input");
+  return (
+    <div className="flex min-w-0 w-full max-w-full flex-col gap-2">
+      <Input
+        type="search"
+        value={query}
+        className="w-full max-w-full min-w-0"
+        aria-label={t("search-target-placeholder")}
+        placeholder={t("search-target-placeholder")}
+        onChange={(e) => {
+          setQuery(e.target.value);
+        }}
+      />
+      <TargetMenus {...props} candidates={filtered} />
+      {needle && !filtered.length ? <p className="m-0 text-small text-muted">{t("no-target-matches")}</p> : null}
+      <ManualIdField context={props.context} targetId={props.targetId} onTarget={props.onTarget} />
     </div>
   );
 }

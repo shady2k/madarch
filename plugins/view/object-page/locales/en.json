@@ -51,6 +51,10 @@
   "field-updatedAt": "Updated",
   "field-updatedBy": "Updated by",
   "system-fields": "System fields",
-  "records-tab": "Records",
-  "about-tab": "About the type"
+  "records-tab": "Overview",
+  "about-tab": "About the type",
+  "record-details": "Record details",
+  "search-target-placeholder": "Search by name…",
+  "no-target-matches": "No matching objects.",
+  "enter-id-manually": "Enter ID manually"
 }
