@@ -6,8 +6,7 @@ type HeaderProps = UiPageHeaderProps & {
   readonly badgePosition?: "above" | "inline";
 };
 
-const headingSize = (scale: "project" | undefined): string =>
-  scale === "project" ? "!text-[21px] lg:!text-[26px]" : "!text-[21px] min-[741px]:!text-[26px]";
+const HEADING_SIZE = "!text-[21px] min-[741px]:!text-[26px]";
 
 const hasMarginOverride = (cls: unknown): boolean => typeof cls === "string" && /(?:^|\s)!?(?:m|my|mb)-/.test(cls);
 
@@ -24,7 +23,7 @@ function PageHeadline({
         <h1
           className={cn(
             "m-0 break-words [overflow-wrap:anywhere] font-semibold leading-[var(--fs-h1-line)] tracking-[-0.02em] text-ink [font-family:var(--font-serif)]",
-            headingSize(raw.titleScale),
+            HEADING_SIZE,
           )}
         >
           {raw.title}

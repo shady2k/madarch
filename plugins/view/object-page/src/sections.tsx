@@ -94,7 +94,6 @@ interface ObjectHeaderProps {
 }
 
 type PageHeaderExt = UiPageHeaderProps & {
-  readonly titleScale?: "project" | undefined;
   readonly badgePosition?: "above" | "inline";
 };
 
@@ -113,7 +112,6 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
     <PageHeader
       variant="entity"
       title={title}
-      titleScale={operation === "milestone.list" ? "project" : undefined}
       badgePosition="above"
       badge={status ? <Badge variant={statusVariant(statusKey)}>{status}</Badge> : undefined}
       breadcrumbs={<Breadcrumb items={[{ label: t("home"), href: "#" }, { label }]} />}

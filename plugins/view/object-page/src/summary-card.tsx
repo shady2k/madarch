@@ -40,15 +40,19 @@ function splitCriterionLines(raw: string): string[] {
     .filter(Boolean);
 }
 
-function extractCriteria(value: unknown): string[] {
-  const entries = Array.isArray(value) ? value : [value];
-  return entries.flatMap((item) => (typeof item === "string" ? splitCriterionLines(item) : []));
+function readCriteriaList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+}
+
+function extractLegacyCriterion(value: unknown): string[] {
+  return typeof value === "string" ? splitCriterionLines(value) : [];
 }
 
 function Criteria(p: { context: UiComponentContext; criteria: unknown; criterion: unknown }): ReactElement | null {
   const Disclosure = p.context.component("ui.disclosure");
-  const primary = extractCriteria(p.criteria);
-  const items = primary.length ? primary : extractCriteria(p.criterion);
+  const primary = readCriteriaList(p.criteria);
+  const items = primary.length ? primary : extractLegacyCriterion(p.criterion);
   if (!items.length) return null;
   return (
     <Disclosure label={`${t("criteria")} · ${String(items.length)}`}>

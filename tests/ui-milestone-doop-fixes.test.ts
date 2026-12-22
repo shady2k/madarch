@@ -9,8 +9,11 @@ import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Breadcrumb from "../plugins/ui/breadcrumb/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
+import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
+import Charts from "../plugins/ui/charts/src/browser.tsx";
 import { OpenPageTabs } from "../plugins/ui/shell/src/page-tabs.tsx";
 import { ObjectHeader } from "../plugins/view/object-page/src/sections.tsx";
+import { MilestoneWork } from "../plugins/view/object-page/src/summary-card.tsx";
 import { schema as milestoneSchema } from "../plugins/entity/milestone/src/schema.ts";
 import milestoneRu from "../plugins/entity/milestone/locales/ru.json";
 import milestoneEn from "../plugins/entity/milestone/locales/en.json";
@@ -22,6 +25,9 @@ const registry = {
   "ui.breadcrumb": Breadcrumb,
   "ui.button": Button,
   "ui.tabs": Tabs,
+  "ui.disclosure": Disclosure,
+  "ui.charts": Charts,
+  "view.collection": () => null,
 };
 
 function makeContext(ops: UiComponentContext["operations"] = []): UiComponentContext {
@@ -87,6 +93,9 @@ void test("ObjectHeader places semantic status badge above h1", async () => {
     assert.ok(h1);
     assert.equal(badge.dataset.variant, "code");
     assert.ok(Boolean(badge.compareDocumentPosition(h1) & Node.DOCUMENT_POSITION_FOLLOWING));
+    assert.ok(h1.className.includes("!text-[21px]"), h1.className);
+    assert.ok(h1.className.includes("min-[741px]:!text-[26px]"), h1.className);
+    assert.ok(!h1.className.includes("lg:!text-[26px]"), h1.className);
   } finally {
     root.remove();
   }
@@ -130,4 +139,57 @@ void test("milestone schema supports criteria list and locales translate complet
   assert.equal(milestoneSchema.fields.criterion.type, "text");
   assert.equal(milestoneRu["value-completed"], "Завершено");
   assert.equal(milestoneEn["value-completed"], "Completed");
+});
+
+void test("MilestoneWork preserves each non-empty criteria array item verbatim without splitting or stripping", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const ctx = makeContext();
+  const criteria = ["Проверить права\nдля группы читателей", "2. Пункт договора выполнен", "   ", ""];
+  try {
+    await SharedReact.act(() => {
+      const Wrap = () =>
+        MilestoneWork({
+          context: ctx,
+          id: "milestone-1",
+          criteria,
+          criterion: "- Legacy line 1\n- Legacy line 2",
+          date: undefined,
+          revision: 1,
+        });
+      root.replaceChildren(mountReactComponent(Wrap, ctx));
+    });
+    const summary = root.querySelector(".ui-disclosure summary");
+    assert.ok(summary?.textContent.includes("· 2"), summary?.textContent ?? "");
+    const items = [...root.querySelectorAll(".ui-disclosure ol li span.flex-1")].map((el) => el.textContent);
+    assert.deepEqual(items, ["Проверить права\nдля группы читателей", "2. Пункт договора выполнен"]);
+  } finally {
+    root.remove();
+  }
+});
+
+void test("MilestoneWork splits lines and strips list markers only for legacy criterion string", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const ctx = makeContext();
+  try {
+    await SharedReact.act(() => {
+      const Wrap = () =>
+        MilestoneWork({
+          context: ctx,
+          id: "milestone-1",
+          criteria: [],
+          criterion: "- First check\n2. Second check",
+          date: undefined,
+          revision: 1,
+        });
+      root.replaceChildren(mountReactComponent(Wrap, ctx));
+    });
+    const summary = root.querySelector(".ui-disclosure summary");
+    assert.ok(summary?.textContent.includes("· 2"), summary?.textContent ?? "");
+    const items = [...root.querySelectorAll(".ui-disclosure ol li span.flex-1")].map((el) => el.textContent);
+    assert.deepEqual(items, ["First check", "Second check"]);
+  } finally {
+    root.remove();
+  }
 });
