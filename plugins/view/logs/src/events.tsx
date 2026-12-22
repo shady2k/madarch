@@ -14,9 +14,19 @@ type State = { items: readonly EventItem[]; cursor?: string; hasEvents?: boolean
 const asRows = (raw: unknown): EventItem[] => {
   const rows = record(raw)?.items;
   if (!Array.isArray(rows)) return [];
-  const ok = (r: ReturnType<typeof record>) =>
-    Boolean(r && typeof r.id === "string" && typeof r.topic === "string" && typeof r.occurredAt === "string");
-  return (rows as unknown[]).map(record).filter(ok) as unknown as EventItem[];
+  return rows
+    .map(record)
+    .filter(
+      (r): r is Record<string, unknown> & EventItem =>
+        r !== undefined &&
+        typeof r.seq === "number" &&
+        typeof r.id === "string" &&
+        typeof r.topic === "string" &&
+        typeof r.occurredAt === "string" &&
+        ["entityType", "entityId", "actor", "summary"].every(
+          (key) => r[key] === undefined || typeof r[key] === "string",
+        ),
+    );
 };
 function mergePage(prev: State, raw: unknown, updatePresence: boolean, cursor?: string): State {
   const [next, nextCursor] = [asRows(raw), record(raw)?.cursor];

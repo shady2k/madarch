@@ -92,7 +92,7 @@ export async function executeAcpPrompt(
   );
   const scoped = createScopedMcp(mcp, conn.agent, s.input.tools, s.input.mcpGrant, () => s.sessionId);
   s.mcpClose = scoped.close;
-  const mcpServers = [scoped.registration.declaration as unknown as ACP.McpServer];
+  const mcpServers = [scoped.registration.declaration];
   const created = await raceAbort(
     conn.agent.request<ACP.NewSessionResponse>(ACP.methods.agent.session.new, { cwd, mcpServers }),
     sig,

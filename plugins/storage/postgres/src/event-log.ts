@@ -12,9 +12,23 @@ const COLS = "id,workspaceId,topic,entityType,entityId,actor,summary,payload,occ
 const batch = (es: readonly EvIn[]) =>
   COLS.map((f) => es.map((e) => (f === "payload" ? JSON.stringify(e.payload ?? {}) : (e[f] ?? null))));
 const toRow = (r: Readonly<Record<string, unknown>>): EvOut => {
-  const clean = Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null));
+  const { id, workspaceId, topic, entityType, entityId, actor, summary, payload } = r;
+  if (typeof id !== "string" || typeof workspaceId !== "string" || typeof topic !== "string") {
+    throw new TypeError("Invalid PostgreSQL event row");
+  }
   const occurredAt = r.occurredAt instanceof Date ? r.occurredAt.toISOString() : String(r.occurredAt);
-  return { ...clean, seq: Number(r.seq), occurredAt } as unknown as EvOut;
+  return {
+    id,
+    workspaceId,
+    topic,
+    payload,
+    seq: Number(r.seq),
+    occurredAt,
+    ...(typeof entityType === "string" ? { entityType } : {}),
+    ...(typeof entityId === "string" ? { entityId } : {}),
+    ...(typeof actor === "string" ? { actor } : {}),
+    ...(typeof summary === "string" ? { summary } : {}),
+  };
 };
 const s = (v?: string) => (v ? v : null);
 const like = (v?: string) => (v?.trim() ? `%${v.trim().replace(/[\\%_]/g, "\\$&")}%` : null);

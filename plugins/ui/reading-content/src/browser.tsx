@@ -39,15 +39,7 @@ function RenderedBlock({
     if (ref.current) ref.current.replaceChildren(renderBlock(format, source));
   }, [format, source, renderBlock]);
 
-  return (
-    <div
-      ref={ref}
-      className={cn(
-        "ui-reading-content reading [&_.reading_p]:my-0",
-        compact && "text-small leading-snug [&_.reading]:text-small",
-      )}
-    />
-  );
+  return <div ref={ref} className={cn("ui-reading-content reading", compact && "text-small leading-snug")} />;
 }
 
 function TocSidebar({ toc }: { readonly toc: readonly TocItem[] }): ReactElement | null {
