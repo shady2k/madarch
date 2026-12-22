@@ -1,27 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { hashHref, record, type UiAlertProps, type UiButtonProps } from "@madarch/contract-ui";
-import type { UiComponentContext, UiPageHeaderProps, UiReactComponentProps } from "@madarch/contract-ui";
-import { EventRow, type EventItem } from "./event-row.tsx";
+import { record, type UiAlertProps, type UiButtonProps } from "@madarch/contract-ui";
+import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import { EventEmpty, EventHeader, EventToolbar } from "./event-controls.tsx";
+import { EventDetailSheet, EventRow, formatDay, groupEventsByDay, type EventItem } from "./event-row.tsx";
 import { t } from "./messages.ts";
 import { matchIds, searchGraphIds, useEntityNames } from "./names.ts";
 
 type Props = { readonly embedded?: boolean; readonly limit?: number };
 type Names = ReadonlyMap<string, string>;
 type State = { items: readonly EventItem[]; cursor?: string; hasEvents?: boolean; status: string };
-const opt = (value: string, label: string) => ({ value, label });
-const topicFacets = () => [
-  {
-    id: "topic",
-    label: t("filter-topic"),
-    options: [
-      opt("entity.created", t("topic-created")),
-      opt("entity.updated", t("topic-updated")),
-      opt("entity.deleted", t("topic-deleted")),
-      opt("relation.created", t("topic-relation-created")),
-      opt("relation.deleted", t("topic-relation-deleted")),
-    ],
-  },
-];
 const asRows = (raw: unknown): EventItem[] => {
   const rows = record(raw)?.items;
   if (!Array.isArray(rows)) return [];
@@ -52,8 +39,7 @@ const graphIdsFor = (ctx: UiComponentContext, search: string, cur?: string) =>
     : undefined;
 async function fetchFeed(ctx: UiComponentContext, names: Names, limit: number, topic: string, q: string, cur?: string) {
   const search = q.trim();
-  const gPromise = graphIdsFor(ctx, search, cur);
-  const gIds = gPromise ? await gPromise : [];
+  const gIds = (await graphIdsFor(ctx, search, cur)) ?? [];
   if (ctx.signal.aborted) return null;
   const call = (s: string, c?: string) =>
     ctx.invoke("events.list", feedInput(limit, topic, s, c), ctx.signal).catch(() => null);
@@ -88,54 +74,50 @@ function useEventFeed(ctx: UiComponentContext, enabled: boolean, limit: number, 
       busy.current = false;
     };
   }, [load]);
+  const reset = () => {
+    setQuery("");
+    setTopic("");
+  };
   const refresh = () => {
     setTick((n) => n + 1);
     void load();
   };
-  return { query, topic, setQuery, setTopic, state, load, refresh, tick, filtered };
+  return { query, topic, setQuery, setTopic, state, load, refresh, reset, tick, filtered };
 }
-type HeaderProps = { ctx: UiComponentContext; embedded: boolean; onRefresh: () => void };
-function EventHeader({ ctx, embedded, onRefresh }: HeaderProps): ReactElement {
-  const [PageHeader, Button] = [
-    ctx.component<UiPageHeaderProps>("ui.page-header"),
-    ctx.component<UiButtonProps>("ui.button"),
-  ];
-  const refresh = (
-    <Button variant="outline" size="sm" onClick={onRefresh}>
-      {t("refresh")}
-    </Button>
-  );
-  if (!embedded)
-    return <PageHeader title={t("events-title")} description={t("events-description")} actions={refresh} />;
-  return (
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <a href={hashHref("events")} className="text-small text-ink underline-offset-2 hover:underline">
-        {t("all-events")}
-      </a>
-      {refresh}
-    </div>
-  );
-}
-type BodyProps = { ctx: UiComponentContext; enabled: boolean; feed: ReturnType<typeof useEventFeed>; names: Names };
-function EventFeedBody({ ctx, enabled, feed: { state, filtered, load }, names }: BodyProps) {
-  const [Skeleton, Alert] = [
-    ctx.component<{ readonly label: string }>("ui.skeleton"),
-    ctx.component<UiAlertProps>("ui.alert"),
-  ];
-  const [Card, Button] = [ctx.component("ui.card"), ctx.component<UiButtonProps>("ui.button")];
+type BodyProps = {
+  ctx: UiComponentContext;
+  enabled: boolean;
+  feed: ReturnType<typeof useEventFeed>;
+  names: Names;
+  onInspect: (item: EventItem) => void;
+};
+function EventFeedBody({ ctx, enabled, feed: { state, filtered, load, reset }, names, onInspect }: BodyProps) {
+  const Skeleton = ctx.component<{ readonly label: string }>("ui.skeleton");
+  const Alert = ctx.component<UiAlertProps>("ui.alert");
+  const Button = ctx.component<UiButtonProps>("ui.button");
   if (!enabled || state.status === "error") return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
   if (state.status === "loading") return <Skeleton label={t("loading")} />;
-  if (!state.items.length)
-    return filtered ? (
-      <Card title={t("events-no-matches")} />
-    ) : (
-      <Card title={t("events-empty-title")} description={t("events-empty")} />
-    );
+  if (!state.items.length) return <EventEmpty ctx={ctx} filtered={filtered} onReset={reset} />;
   return (
     <>
-      <div className="flex min-w-0 flex-col gap-2">
-        {state.items.map((item) => (
-          <EventRow key={`${item.id}-${String(item.seq)}`} context={ctx} item={item} names={names} />
+      <div className="flex min-w-0 flex-col gap-5">
+        {groupEventsByDay(state.items).map((g) => (
+          <section key={g.key} className="flex min-w-0 flex-col">
+            <h2 className="m-0 border-b border-line pb-1.5 text-small font-semibold text-secondary">
+              {formatDay(g.iso)}
+            </h2>
+            <ul className="m-0 list-none p-0">
+              {g.items.map((item) => (
+                <EventRow
+                  key={`${item.id}-${String(item.seq)}`}
+                  context={ctx}
+                  item={item}
+                  names={names}
+                  onInspect={onInspect}
+                />
+              ))}
+            </ul>
+          </section>
         ))}
       </div>
       {state.cursor ? (
@@ -152,27 +134,33 @@ export default function EventsView({ context, props }: UiReactComponentProps<Pro
   const namesRef = useRef<Names>(new Map());
   const feed = useEventFeed(context, enabled, opts.limit ?? (embedded ? 20 : 50), namesRef);
   const names = useEntityNames(context, feed.state.items, feed.tick);
+  const [selected, setSelected] = useState<EventItem>();
   useEffect(() => {
     namesRef.current = names;
   }, [names]);
-  const FilterBar = context.component("ui.filter-bar");
-  const onChange = (n: { query: string; facets: Readonly<Record<string, string>> }) => {
-    feed.setQuery(n.query);
-    feed.setTopic(n.facets.topic ?? "");
-  };
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <EventHeader ctx={context} embedded={embedded} onRefresh={feed.refresh} />
       {!embedded && feed.state.hasEvents ? (
-        <FilterBar
-          placeholder={t("search-placeholder")}
-          facets={topicFacets()}
+        <EventToolbar
+          ctx={context}
           query={feed.query}
-          selected={{ topic: feed.topic }}
-          onChange={onChange}
+          topic={feed.topic}
+          onQuery={feed.setQuery}
+          onTopic={feed.setTopic}
         />
       ) : null}
-      <EventFeedBody ctx={context} enabled={enabled} feed={feed} names={names} />
+      <EventFeedBody ctx={context} enabled={enabled} feed={feed} names={names} onInspect={setSelected} />
+      {selected ? (
+        <EventDetailSheet
+          context={context}
+          item={selected}
+          names={names}
+          onClose={() => {
+            setSelected(undefined);
+          }}
+        />
+      ) : null}
     </section>
   );
 }

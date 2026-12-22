@@ -16,7 +16,7 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function context(): UiComponentContext {
+function context(overrides?: Partial<UiComponentContext>): UiComponentContext {
   const components = {
     "ui.alert": Alert,
     "ui.skeleton": Skeleton,
@@ -47,10 +47,11 @@ function context(): UiComponentContext {
     route: ["automations"],
     signal: new AbortController().signal,
     invoke: (name) => Promise.resolve({ items: name === "automation.rule.list" ? [rule] : [run] }),
+    ...overrides,
   };
 }
 
-void test("automation tabs render persisted records and hide unauthorized actions", async () => {
+void test("automation tabs render persisted records, hide unauthorized actions, and use token styling", async () => {
   const root = document.createElement("main");
   document.body.append(root);
   try {
@@ -58,13 +59,14 @@ void test("automation tabs render persisted records and hide unauthorized action
       root.append(mountReactComponent(Automations, context()));
       await Promise.resolve();
     });
+    assert.ok(!root.querySelector("section")?.className.split(/\s+/).includes("px-2"));
+    assert.ok(!root.innerHTML.includes("opacity-75"));
+    assert.ok(root.innerHTML.includes("text-secondary") && root.innerHTML.includes("tabular-nums"));
     assert.match(root.textContent, /Repository fill/);
     assert.match(root.textContent, /source.changed/);
     assert.match(root.textContent, /1 (of|из) 1/);
     assert.doesNotMatch(root.textContent, /Create|Создать/);
-    const runs =
-      root.querySelectorAll<HTMLElement>('[role="tab"]')[1] ??
-      [...root.querySelectorAll("button")].find((item) => /Runs|Запуски/.test(item.textContent));
+    const runs = root.querySelectorAll<HTMLElement>('[role="tab"]')[1];
     assert.ok(runs);
     await SharedReact.act(async () => {
       runs.click();
@@ -72,6 +74,35 @@ void test("automation tabs render persisted records and hide unauthorized action
     });
     assert.match(root.textContent, /Completed|Выполнено/);
     assert.doesNotMatch(root.textContent, /source.changed/);
+  } finally {
+    root.remove();
+  }
+});
+
+void test("empty automations hide toolbar and show honest state; create button only shows on rules tab", async () => {
+  const ctx = context({
+    operations: [{ name: "automation.rule.create", owner: "automation-operations", description: "Create" }],
+    invoke: () => Promise.resolve({ items: [] }),
+  });
+  const root = document.createElement("main");
+  document.body.append(root);
+  try {
+    await SharedReact.act(async () => {
+      root.append(mountReactComponent(Automations, ctx));
+      await Promise.resolve();
+    });
+    assert.match(root.textContent, /No rules yet|Правил пока нет/);
+    assert.doesNotMatch(root.textContent, /No results|Ничего не найдено|0 (of|из) 0/);
+    assert.equal(root.querySelector("input"), null);
+    assert.match(root.textContent, /Create|Создать/);
+    const runs = root.querySelectorAll<HTMLElement>('[role="tab"]')[1];
+    assert.ok(runs);
+    await SharedReact.act(() => {
+      runs.click();
+    });
+    assert.match(root.textContent, /No runs yet|Запусков пока нет/);
+    assert.doesNotMatch(root.textContent, /Create|Создать|No results|Ничего не найдено|0 (of|из) 0/);
+    assert.equal(root.querySelector("input"), null);
   } finally {
     root.remove();
   }

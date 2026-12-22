@@ -218,6 +218,7 @@ void test("EventsView guards double-click Load more and stale filter races", asy
   assert.equal(pending.length, 1);
   await actResolve(pending.shift(), { items: [evItem(1, "Second page")] });
   assert.ok(el.textContent.includes("Second page"));
+  await actClick(el, "Filters");
   await actClick(el, "Created");
   await actClick(el, "Updated");
   const [staleReq, freshReq] = pending.splice(0, 2);
