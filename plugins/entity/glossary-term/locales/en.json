@@ -8,6 +8,8 @@
   "field-status": "Status",
   "field-synonyms": "Synonyms",
   "menu": "Glossary",
+  "rel-relatesTo:forward": "Relates to",
+  "rel-relatesTo:inverse": "Incoming: Relates to",
   "space": "Entities",
   "title": "Glossary term",
   "value-active": "Active",
