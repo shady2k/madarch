@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { hashHref, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import { hashHref, type UiBadgeProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { has, loadHome, workItems, type CardData, type HomeData } from "./data.ts";
 import { t } from "./messages.ts";
 
@@ -66,23 +66,36 @@ function ProjectMap({ context, data }: Props) {
   );
 }
 
-function HeaderActions({ project, rev }: { readonly project?: string; readonly rev?: string }) {
+function HeaderActions({
+  context,
+  project,
+  rev,
+}: {
+  readonly context: UiComponentContext;
+  readonly project?: string;
+  readonly rev?: string;
+}) {
   if (!project && !rev) return null;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
   const shortProject = project?.trim().split(/\s+/)[0];
   const label = [shortProject, rev].filter(Boolean).join(" · ");
   return (
-    <code className="inline-flex items-center rounded-[var(--radius-pill)] border border-line bg-[var(--surface-soft)] px-2 py-0.5 font-mono text-meta text-muted tabular-nums">
+    <Badge variant="neutral" className="tabular-nums">
       {label}
-    </code>
+    </Badge>
   );
 }
 
-function HomeHeader({ data }: { readonly data: HomeData }) {
+function HomeHeader({ context, data }: Props) {
   const title = data.project ? t("project-map") : data.title;
   return {
     title,
     actions: (
-      <HeaderActions {...(data.project ? { project: data.project } : {})} {...(data.rev ? { rev: data.rev } : {})} />
+      <HeaderActions
+        context={context}
+        {...(data.project ? { project: data.project } : {})}
+        {...(data.rev ? { rev: data.rev } : {})}
+      />
     ),
   };
 }
@@ -110,7 +123,7 @@ function HomePage({ context, data }: Props) {
   return (
     <div className="ui-home-view home-project-map">
       <Tabs activeId={tab} label={t("project-map")} items={items} onSelect={onSelect} />
-      <Header titleScale="project" {...HomeHeader({ data })} />
+      <Header titleScale="project" {...HomeHeader({ context, data })} />
       <div role="tabpanel" aria-label={label}>
         {body}
       </div>

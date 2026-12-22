@@ -176,17 +176,23 @@ void test("language switcher renders compact 28x28 globe icon trigger for narrow
     ]);
     let view: HTMLElement | undefined;
     await SharedReact.act(async () => {
-      view = await slots.renderComponent(
-        { componentId: "ui.language-switcher", instanceId: "lang-compact" },
-        [],
-        () => Promise.resolve({}),
-        new AbortController().signal,
-      );
+      const target = { componentId: "ui.language-switcher", instanceId: "lang-compact" };
+      view = await slots.renderComponent(target, [], () => Promise.resolve({}), new AbortController().signal);
+      document.body.append(view);
     });
     const trigger = view?.querySelector<HTMLButtonElement>(`[data-testid="language-switcher"]`);
     assert.ok(trigger && trigger.className.includes("!w-7") && trigger.className.includes("!h-7"));
     assert.ok(trigger.querySelector(`svg[data-icon="globe"]`));
+    assert.equal(trigger.getAttribute("aria-label"), "Interface language: English");
+    await SharedReact.act(() => {
+      trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    assert.equal(trigger.getAttribute("aria-expanded"), "true");
+    assert.ok(document.body.querySelector(`[role="menu"]`));
+    assert.ok(document.body.querySelector(`[data-testid="language-switcher-en"]`));
+    assert.ok(document.body.querySelector(`[data-testid="language-switcher-ru"]`));
   } finally {
+    document.body.innerHTML = "";
     installLocalization(prev[1]);
     document.documentElement.lang = prev[0];
     if (prev[2] === null) localStorage.removeItem("madarch.language");
@@ -214,7 +220,10 @@ void test("home badge uses madarch · sha and reading card uses sans-serif headi
     operations: ops,
     invoke: (name) => Promise.resolve(replies[name] ?? { items: [] }),
   });
-  assert.equal(homeEl.querySelector("header code")?.textContent, "madarch · ec082c0");
+  const revBadge = homeEl.querySelector("header .ui-badge");
+  assert.ok(revBadge);
+  assert.equal(revBadge.getAttribute("data-variant"), "neutral");
+  assert.equal(revBadge.textContent, "madarch · ec082c0");
   const heading = homeEl.querySelector("section.home-reading-group h3");
   assert.ok(heading?.className.includes("--font-sans") && !heading.className.includes("--font-serif"));
   assert.ok(
