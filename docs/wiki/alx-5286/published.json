@@ -9,6 +9,7 @@
     "ADR-0009": "adr-0009-trust-model-contract-validation"
   },
   "tasks": {
+    "ALX-4682": "task-alx-4682",
     "ALX-5284": "task-alx-5284",
     "ALX-5285": "task-alx-5285",
     "ALX-5303": "task-alx-5303"

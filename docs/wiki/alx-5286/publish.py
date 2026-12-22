@@ -613,6 +613,15 @@ def main():
     # ------------------------------------------------------------ tasks
     task_specs = [
         dict(
+            id="task-alx-4682",
+            externalKey="ALX-4682",
+            title="madarch kernel-v2 (Этап 2): PostgreSQL, проверка TypeGraph (S1–S5), операции и права",
+            summary="Эпик этапа 2 (внешняя задача Multica, 22.12.2026: in_progress, high). Содержит ALX-5284, ALX-5285, ALX-5303 и другие задачи; архитектура и решения — документ architecture/kernel-v2, ADR-0008, ADR-0009.",
+            tags=["alx", "kernel-v2", "epic", "postgres", "graph"],
+            status="in_progress",
+            priority="high",
+        ),
+        dict(
             id="task-alx-5284",
             externalKey="ALX-5284",
             title="Авторизация в PG (1/2): @madarch/contract-auth, plugins/storage/auth, plugins/auth/local, закрытие прав хоста, сессии и CLI",
@@ -749,6 +758,8 @@ def main():
     link("adr", "decides", adr_ids["ADR-0008"], task_ids["ALX-5284"], "ALX-5284: Auth/AuthStore, storage/auth, auth/local, закрытие прав хоста")
     link("adr", "decides", adr_ids["ADR-0008"], task_ids["ALX-5285"], "ALX-5285: Streamable HTTP /mcp и MCP OAuth 2.1")
     link("adr", "decides", adr_ids["ADR-0009"], task_ids["ALX-5303"], "ALX-5303: interceptor в ядре и contract-validator")
+    link("adr", "decides", adr_ids["ADR-0008"], task_ids["ALX-4682"], "ADR-0008 в эпике ALX-4682")
+    link("adr", "decides", adr_ids["ADR-0009"], task_ids["ALX-4682"], "ADR-0009 в эпике ALX-4682")
     link("adr", "depends_on", adr_ids["ADR-0009"], adr_ids["ADR-0008"], "общая проверка auth.authenticate и Operations.forClient")
     for name in (
         "packages/contracts/auth",
@@ -769,6 +780,9 @@ def main():
         "packages/contracts/operations",
         "plugins/platform/contract-validator",
         "packages/entity-runtime",
+        "plugins/storage/postgres",
+        "plugins/storage/graph",
+        "plugins/data/graph-operations",
     ):
         link("adr", "depends_on", adr_ids["ADR-0009"], all_components[name])
 
