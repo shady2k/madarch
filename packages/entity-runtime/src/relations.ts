@@ -33,7 +33,9 @@ const parseNote = (v: unknown): string | undefined => {
   return v;
 };
 const idFor = async (r: RelationRule, makeId: EdgeIdFn | undefined, rel: string, from: string, to: string) =>
-  r.relations.legacyIds?.includes(rel) ? `${rel}:${from}:${to}` : ((await makeId?.(rel, from, to)) ?? hashId(rel, from, to));
+  r.relations.legacyIds?.includes(rel)
+    ? `${rel}:${from}:${to}`
+    : ((await makeId?.(rel, from, to)) ?? hashId(rel, from, to));
 async function relTarget(r: RelationRule, input: RecordData, makeId?: EdgeIdFn) {
   const { fields, prov } = splitProvenance(input, "fields" in r ? (r as EntitySchema) : undefined);
   const relationType = string(fields["relationType"]);
