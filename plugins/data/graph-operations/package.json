@@ -1,0 +1,18 @@
+{
+  "name": "@madarch/plugin-graph-operations",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-graph": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/graph-query": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "madarch": {
+    "id": "graph-operations"
+  }
+}

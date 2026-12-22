@@ -1,0 +1,175 @@
+import type { Logger, Plugin, ServiceToken } from "@madarch/plugin-api";
+import * as O from "@madarch/contract-operations";
+import type { ReceiptSink } from "@madarch/contract-operation-receipt";
+import * as S from "@madarch/operation-scope";
+import * as A from "./access.ts";
+import { discover, recordReceipt, resolveSink } from "./receipt.ts";
+import * as R from "./registry.ts";
+type Opts = {
+  host: A.Host;
+  ruleHost?: (a: O.RuleAuthority) => A.Host | undefined;
+  providers?: readonly R.ProviderBinding[];
+  allowRegistration?: boolean;
+  providerAvailability?: (ws: string) => (o: string) => boolean;
+  receiptSinkToken?: ServiceToken<ReceiptSink>;
+  onReceipt?: ReceiptSink;
+};
+type ScopeCtx = { binding: O.RuleAuthority; onRevoked: () => void; childInvoke: O.Operations["invoke"] };
+type OpState = A.GenerationState & { receiptSink?: ReceiptSink | undefined; log: Logger };
+type InvokeCtx = { opt: Opts; state: OpState; scope?: ScopeCtx };
+async function parseInput(parse: (i: unknown) => unknown, input: unknown, sig: AbortSignal, check: () => void) {
+  try {
+    return await A.awaitWithSignal(parse(input), sig);
+  } catch {
+    check();
+    throw new Error(A.ERR_INVALID_INPUT);
+  }
+}
+const outcomeOf = (failed: boolean, settled: unknown) =>
+  failed ? "rolled_back" : (R.readOutcome(settled) ?? "committed");
+async function invokeHandler(
+  ic: InvokeCtx,
+  e: R.CompiledOperation,
+  parsed: unknown,
+  ctx: O.OperationContext,
+  c: { verify: () => void; check: () => void; caller?: AbortSignal | undefined },
+) {
+  let [failed, settled]: [boolean, unknown] = [false, null];
+  try {
+    const raw = await e.handler(parsed, ctx);
+    settled = e.mode === "write" ? R.settleWrite(raw, c.verify, c.caller) : (c.check(), raw);
+  } catch {
+    failed = true;
+  }
+  const [rs, sc] = [ic.state.receiptSink, ic.scope];
+  if (sc && e.mode === "write" && rs)
+    await recordReceipt(rs, sc.binding, [e.descriptor.name, parsed, settled, outcomeOf(failed, settled)], ic.state.log);
+  if (failed) {
+    c.check();
+    throw new Error(A.ERR_FAILED);
+  }
+  return settled;
+}
+const lookupOp = (ic: InvokeCtx, name: string) => {
+  A.assertActive(ic.state);
+  const e = ic.state.table.get(name);
+  if (!e || (ic.scope && (e.scope === "app" || !S.canOp(ic.scope.binding.runPrincipal, name, e.mode))))
+    throw new Error(A.ERR_NOT_FOUND);
+  if (ic.scope && e.mode === "write" && !ic.state.receiptSink)
+    throw new Error("Receipt sink required for scoped write");
+  return e;
+};
+const watchScope = (watcher: ReturnType<typeof A.watch>, scope?: ScopeCtx) => {
+  if (!scope) return;
+  if (watcher.signal.aborted) scope.onRevoked();
+  else watcher.signal.addEventListener("abort", scope.onRevoked, { once: true });
+};
+async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSignal): Promise<unknown> {
+  const { opt, state, scope } = ic;
+  const e = lookupOp(ic, name);
+  const access = A.readAuthorized(opt.host, e.permission, e.scope);
+  const watcher = A.watch(opt.host, e.scope, access);
+  watchScope(watcher, scope);
+  const sigs = [state.abort.signal, state.pluginSignal, access.signal, watcher.signal, ...(signal ? [signal] : [])];
+  const sig = AbortSignal.any(sigs);
+  const verify = () => {
+    A.verifyAccess(opt.host, state, e.permission, e.scope, access, watcher.signal);
+    if (opt.providerAvailability?.(access.workspaceId)(e.descriptor.owner) === false) throw new Error(A.ERR_NOT_FOUND);
+  };
+  const check = () => {
+    verify();
+    if (signal?.aborted) throw new Error(A.ERR_ABORTED);
+  };
+  try {
+    check();
+    const parsed = await parseInput(e.parse, input, sig, check);
+    check();
+    const sc = scope ? { runPrincipal: scope.binding.runPrincipal, scopedInvoke: scope.childInvoke } : {};
+    const describeWorkspaceReads = (ns: readonly string[]) => (
+      check(),
+      discover(opt.host, opt.providerAvailability, state, ns, true)
+    );
+    const ctx = Object.freeze({
+      principal: Object.freeze({ id: access.principal.id }),
+      workspaceId: access.workspaceId,
+      revision: access.revision,
+      opaque: access.opaque,
+      signal: sig,
+      describeWorkspaceReads,
+      ...sc,
+    });
+    return await invokeHandler(ic, e, parsed, ctx, { verify, check, caller: signal });
+  } finally {
+    if (scope) watcher.signal.removeEventListener("abort", scope.onRevoked);
+    watcher.stop();
+  }
+}
+const makeApi = (opt: Opts, state: OpState): O.Operations =>
+  Object.freeze({
+    list: () => discover(opt.host, opt.providerAvailability, state, state.table.keys()).map((e) => e.name),
+    describeAll: () => discover(opt.host, opt.providerAvailability, state, state.table.keys()),
+    describe: (name: string) => discover(opt.host, opt.providerAvailability, state, [name])[0],
+    invoke: (name: string, input: unknown, signal?: AbortSignal) => execute({ opt, state }, name, input, signal),
+  });
+function scopedApi(opt: Opts, state: OpState): O.ScopedOperations {
+  const invoke: O.ScopedOperations["invoke"] = async (authority, permissions, name, input, signal, onRevoked) => {
+    const binding = S.bindAuthority(authority);
+    const host = binding && opt.ruleHost?.(binding);
+    if (!binding || !host) throw new Error(A.ERR_NOT_FOUND);
+    const run = (h: A.Host, n: string, inp: unknown, sg: AbortSignal) =>
+      execute(
+        {
+          opt: { ...opt, host: S.scopedHost(h, binding, permissions, A.ERR_NOT_FOUND) },
+          state,
+          scope: { binding, onRevoked, childInvoke },
+        },
+        n,
+        inp,
+        sg,
+      );
+    const childInvoke: O.Operations["invoke"] = async (cn, ci, cs) => {
+      const live = S.isLive(binding.runPrincipal) && !signal.aborted && !cs?.aborted && opt.ruleHost?.(binding);
+      if (!live) throw new Error(A.ERR_NOT_FOUND);
+      return run(live, cn, ci, cs ? AbortSignal.any([signal, cs]) : signal);
+    };
+    return run(host, name, input, signal);
+  };
+  return Object.freeze({ invoke });
+}
+export function createOperations(options: Opts): Plugin {
+  const tok = options.receiptSinkToken;
+  resolveSink(tok, options.onReceipt);
+  const bindings = R.validateBindings(options.providers ?? []);
+  const requires = [...bindings.map((b) => b.token.name), ...(tok ? [tok.name] : [])];
+  const provides = [
+    O.operations.name,
+    ...(options.allowRegistration ? [O.operationRegistry.name] : []),
+    ...(options.ruleHost ? [O.scopedOperations.name] : []),
+  ];
+  let active: A.GenerationState | undefined;
+  return {
+    manifest: { id: "operations", requires, provides },
+    setup(ctx) {
+      const table = R.buildTable(bindings, (t) => ctx.get(t));
+      const receiptSink = resolveSink(tok, options.onReceipt, (t) => ctx.get(t));
+      const state: OpState = {
+        abort: new AbortController(),
+        pluginSignal: ctx.signal,
+        table,
+        receiptSink,
+        log: ctx.log,
+      };
+      A.assertActive(state);
+      active?.abort.abort(new Error(A.ERR_STOPPED));
+      active = state;
+      ctx.effect(() => () => {
+        state.abort.abort(new Error(A.ERR_STOPPED));
+        if (active === state) active = undefined;
+      });
+      ctx.provide(O.operations, makeApi(options, state));
+      if (options.ruleHost) ctx.provide(O.scopedOperations, scopedApi(options, state));
+      const reg: O.OperationRegistry["register"] = (p, b) => (A.assertActive(state), R.registerProvider(table, b, p));
+      if (options.allowRegistration) ctx.provide(O.operationRegistry, Object.freeze({ register: reg }));
+    },
+  };
+}

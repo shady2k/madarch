@@ -1,71 +1,176 @@
 const err = (name, from, to) => ({ name, severity: "error", from, to });
-const K = "^packages/kernel/src/";
-const E = "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$";
-const API = "packages/plugin-api/src/index\\.ts$";
+const [K, E] = ["^packages/kernel/src/", "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$"];
+const [API, APP] = ["packages/plugin-api/src/index\\.ts$", "^apps/madarch/"];
 const NM = "(?:^|.*/)node_modules/";
 const own = (p) => `${p}/(?!node_modules/)`;
-const dag = (n, src, ok) =>
-  err(n, { path: `${K}${src}${E}` }, { path: K, ...(ok ? { pathNot: `${K}${ok}${E}` } : {}) });
+const dag = (s, ok) => {
+  const p = s === "leaves" ? "(capabilities|effects|health|observability)" : s;
+  return err(`kernel-dag-${s}`, { path: `${K}${p}${E}` }, { path: K, ...(ok ? { pathNot: `${K}${ok}${E}` } : {}) });
+};
 const b = (n, from, ok) => err(n, { path: from }, { pathNot: ok });
+const pb = (n, dir, extra = "") => b(n, `^${dir}/`, `^(${own(dir)}${extra ? `|${extra}` : ""})`);
+const C = (p) => `packages/contracts/${p}/src/index\\.ts$`;
+const P = (n) => `packages/${n}/src/index\\.ts$`;
+const to = (n, d, t) => err(n, { path: `^${d}/` }, { path: `^${t}`, dependencyTypesNot: ["type-only"] });
+const [OP, AI, GR, RN, UI, NC] = [C("operations"), C("ai"), C("graph"), C("renderer"), C("(ui|i18n)"), C("network")];
 const noDep = (n, allow, dep) =>
   err(n, { path: "^(packages|plugins|apps)/", pathNot: allow }, { path: `${NM}${dep}($|/)` });
-
+const appBuiltin = (n, owner, bi) =>
+  err(n, { path: APP, pathNot: `${APP}src/${owner}\\.ts$` }, { path: `^(?:node:)?${bi}$` });
+const netRule = (n, p, bi) => pb(`plugin-${n}-boundary`, `plugins/${p}`, `${API}|${NC}|${OP}|(?:node:)?${bi}$`);
+const DAGS =
+  "bootstrap:(supervisor|activation|lifecycle|health|observability|tracing),supervisor:(lifecycle|health|observability),activation:(lifecycle|health|observability|tracing),lifecycle:(composition|capabilities|observability|tracing),composition:(capabilities|effects|observability|tracing),tracing:observability,leaves:"
+    .split(",")
+    .map((r) => r.split(":"));
+const CONTRACTS = [
+  ..."storage,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace"
+    .split(",")
+    .map((n) => [n]),
+  ["ui", OP],
+  ["fill", C("source")],
+  ["i18n", UI],
+  ["localization", C("i18n")],
+];
+const UI_OWN = [
+  ["icon", "lucide-react"],
+  ["sheet", "@radix-ui/react-dialog"],
+  ["dialog", "@radix-ui/react-dialog"],
+  ["choice-menu", "@radix-ui/react-dropdown-menu"],
+];
+const APP_OK = [
+  own("apps/madarch"),
+  "packages/kernel/src/bootstrap\\.ts$",
+  API,
+  C("(renderer|ai|source|fill|operation-receipt|automation|operations|marketplace|localization)"),
+  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai|operation-receipts|automation)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network|automation-operations|automation)|queue/pg-boss|ai/acp|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|automations|logs|sources|catalog|glossary|settings|tracker)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host)|preset/(dev-workspace|product-management))/src/index\\.ts$",
+  "(?:node:)?(child_process|os|path|fs)$",
+].join("|");
+const PLUGINS = [
+  `plugin-postgres-boundary|plugins/storage/postgres|${API}|${C("storage")}|${NM}pg($|/)`,
+  `plugin-graph-storage-boundary|plugins/storage/graph|${API}|${C("(storage|graph|queue)")}`,
+  `plugin-graph-memory-boundary|plugins/storage/graph-memory|${API}|${GR}`,
+  `plugin-ai-storage-boundary|plugins/storage/ai|${API}|${C("(storage|ai)")}`,
+  `plugin-operation-receipts-boundary|plugins/storage/operation-receipts|${API}|${C("(storage|operation-receipt)")}`,
+  `plugin-ai-platform-boundary|plugins/platform/ai|${API}|${AI}|${P("ai-run-support")}`,
+  `plugin-ai-driver-boundary|plugins/ai/acp|${API}|${AI}|${P("ai-run-support")}|${NM}(@agentclientprotocol/sdk|@modelcontextprotocol/server|zod)($|/)|(?:node:)?(child_process|stream)$`,
+  `plugin-graph-boundary|plugins/data/graph|${API}|${GR}`,
+  `plugin-graph-operations-boundary|plugins/data/graph-operations|${API}|${C("(graph|operations|i18n)")}|${P("graph-query")}|${NM}zod($|/)`,
+  `plugin-translation-boundary|plugins/platform/translation|${API}|${AI}`,
+  `plugin-operations-boundary|plugins/platform/operations|${API}|${OP}|${C("operation-receipt")}|${P("operation-spec")}|${P("operation-scope")}`,
+  `plugin-pg-boss-boundary|plugins/queue/pg-boss|${API}|${C("(queue|storage)")}|${NM}pg-boss($|/)`,
+  `automation-operations-boundary|plugins/platform/automation-operations|${API}|${OP}|${C("automation")}|${NM}cron-parser($|/)`,
+  `automation-runtime-boundary|plugins/platform/automation|${API}|${C("(automation|queue|operations)")}|${NM}cron-parser($|/)`,
+  `automation-storage-boundary|plugins/storage/automation|${API}|${C("(automation|storage)")}`,
+  `plugin-events-boundary|plugins/platform/events|${API}|${C("queue")}`,
+  `plugin-i18n-boundary|plugins/platform/i18n|${API}|${C("(i18n|localization)")}|${NM}i18next($|/)`,
+  `plugin-source-git-boundary|plugins/source/git|${API}|${C("source")}|(?:node:)?(child_process|crypto|path)$`,
+  `plugin-source-worktree-boundary|plugins/source/worktree|${API}|${C("source")}|(?:node:)?(fs|crypto|path)$`,
+  `source-excerpt-boundary|plugins/platform/source-excerpt|${API}|${C("(operations|source)")}`,
+  `plugin-fill-boundary|plugins/platform/fill|${API}|${C("(fill|operations|ai|source)")}|${P("fill-plan")}`,
+  `plugin-workspace-boundary|plugins/platform/workspace|${API}|${OP}|${C("marketplace")}|(?:node:)?(fs|path)$`,
+  `plugin-marketplace-boundary|plugins/platform/marketplace|${API}|${OP}|${C("marketplace")}|(?:node:)?(fs|path|url)$`,
+  `plugin-cli-boundary|plugins/interface/cli|${API}|${OP}|${NM}commander($|/)`,
+  `plugin-mcp-boundary|plugins/interface/mcp|${API}|${OP}`,
+  `web-boundary|plugins/interface/web|${API}|${C("(operations|ui|i18n|localization)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,
+  `ui-markdown-boundary|plugins/renderer/markdown|${UI}|${NM}(dompurify|marked)($|/)`,
+  `ui-mermaid-boundary|plugins/renderer/mermaid|${API}|${C("(renderer|ui)")}|${NM}(@happy-dom/global-registrator|dompurify|mermaid)($|/)`,
+  `plugin-likec4-boundary|plugins/renderer/likec4|${API}|${RN}|${NM}likec4($|/)`,
+  `plugin-archify-boundary|plugins/renderer/archify|${API}|${RN}|(?:node:)?(fs|path|os|child_process|url)$`,
+  `plugin-renderer-registry-boundary|plugins/renderer/registry|${API}|${RN}`,
+].map((row) => {
+  const [n, d, ...x] = row.split("|");
+  return pb(n, d, x.join("|"));
+});
 module.exports = {
   forbidden: [
-    err("no-circular", {}, { circular: true }),
+    ...DAGS.map(([s, ok]) => dag(s, ok)),
     err("not-to-unresolvable", {}, { couldNotResolve: true }),
     err(
       "no-relative-cross-package",
-      { path: "^(packages/contracts/[^/]+|packages/[^/]+|plugins/[^/]+|apps/[^/]+)/" },
+      { path: "^(packages/contracts/[^/]+|packages/[^/]+|plugins/[^/]+/[^/]+|apps/[^/]+)/" },
       { pathNot: "^$1/", dependencyTypes: ["local"], dependencyTypesNot: ["aliased"] },
     ),
-    b("plugin-api-isolated", "^packages/plugin-api/", `^${own("packages/plugin-api")}`),
-    b("contracts-only-plugin-api", "^packages/contracts/([^/]+)/", `^(${own("packages/contracts/$1")}|${API})`),
-    b(
-      "kernel-only-plugin-api-or-cordis",
-      "^packages/kernel/",
-      `^(${own("packages/kernel")}|${API}|${NM}@deepseek-ai/cordis($|/))`,
-    ),
-    err("cordis-only-in-composition", { pathNot: `${K}composition${E}` }, { path: `${NM}@deepseek-ai/cordis($|/)` }),
-    dag("kernel-dag-bootstrap", "bootstrap", "(supervisor|activation|lifecycle|health|observability)"),
-    dag("kernel-dag-leaves", "(capabilities|health|observability)"),
-    dag("kernel-dag-composition", "composition", "capabilities"),
-    dag("kernel-dag-lifecycle", "lifecycle", "(composition|capabilities|observability)"),
-    dag("kernel-dag-supervisor-activation", "(supervisor|activation)", "(lifecycle|health|observability)"),
-    err("plugins-isolated", { path: "^plugins/([^/]+)/" }, { path: "^(packages/kernel/|apps/|plugins/(?!$1/))" }),
-    b(
-      "plugin-postgres-boundary",
-      "^plugins/postgres/",
-      `^(${own("plugins/postgres")}|${API}|packages/contracts/storage/src/index\\.ts$|${NM}(pg|drizzle-orm)($|/))`,
-    ),
-    b(
-      "plugin-typegraph-boundary",
-      "^plugins/typegraph/",
-      `^(${own("plugins/typegraph")}|${API}|packages/contracts/(storage|graph)/src/index\\.ts$|${NM}(@nicia-ai/typegraph|drizzle-orm|zod)($|/))`,
-    ),
-    b(
-      "plugin-operations-boundary",
-      "^plugins/operations/",
-      `^(${own("plugins/operations")}|${API}|packages/contracts/(graph|operations)/src/index\\.ts$|${NM}zod($|/))`,
-    ),
-    b(
-      "apps-madarch-boundary",
-      "^apps/madarch/",
-      `^(${own("apps/madarch")}|packages/kernel/src/bootstrap\\.ts$|${API}|plugins/(postgres|typegraph|operations)/src/index\\.ts$)`,
-    ),
-    noDep("no-storage-deps-pg", "^plugins/postgres/", "pg"),
+    err("no-circular", {}, { circular: true }),
     err(
-      "no-storage-deps-other",
-      { path: "^(packages|plugins|apps)/" },
-      { path: `${NM}(postgres|better-sqlite3|sqlite|typegraph)($|/)` },
+      "no-cordis-outside-composition",
+      { path: "^(packages|plugins|apps)/", pathNot: `${K}composition\\.ts$` },
+      { path: "@deepseek-ai/cordis" },
     ),
-    noDep("no-storage-deps-drizzle", "^plugins/(postgres|typegraph)/", "drizzle-orm"),
-    noDep("no-storage-deps-typegraph", "^plugins/typegraph/", "@nicia-ai/typegraph"),
+    err(
+      "plugin-api-self-contained",
+      { path: "^packages/plugin-api/" },
+      { pathNot: `^(${own("packages/plugin-api")})` },
+    ),
+    err(
+      "kernel-only-plugin-api",
+      { path: K },
+      { pathNot: `^(${own("packages/kernel")}|${API}|${NM}@deepseek-ai/cordis($|/)|(?:node:)?async_hooks$)` },
+    ),
+    ...CONTRACTS.map(([n, x]) =>
+      b(
+        `contract-${n}-boundary`,
+        `^packages/contracts/${n}/`,
+        `^(${own(`packages/contracts/${n}`)}|${API}${x ? `|${x}` : ""})`,
+      ),
+    ),
+    pb("entity-runtime-boundary", "packages/entity-runtime", `${API}|${GR}|${OP}`),
+    b("graph-query-boundary", "^packages/graph-query/", `^(${own("packages/graph-query")}|${GR}|${OP}|${NM}zod($|/))`),
+    pb("ai-run-support-boundary", "packages/ai-run-support", AI),
+    pb("fill-plan-boundary", "packages/fill-plan", C("fill")),
+    to("fill-plan-type-only", "packages/fill-plan", C("fill")),
+    pb("operation-spec-boundary", "packages/operation-spec", OP),
+    to("operation-spec-type-only", "packages/operation-spec", OP),
+    pb("operation-scope-boundary", "packages/operation-scope", `${OP}|${C("operation-receipt")}`),
+    to("operation-scope-type-only", "packages/operation-scope", "packages/contracts/(operations|operation-receipt)"),
+    err("plugins-isolated", { path: "^plugins/([^/]+/[^/]+)/" }, { path: "^(packages/kernel/|apps/|plugins/(?!$1/))" }),
+    ...PLUGINS,
+    err("single-ai-provider-surface", { path: "^plugins/ai/(?!acp/)" }, { path: "." }),
+    pb("plugin-telemetry-boundary", "plugins/platform/telemetry", API),
+    to("plugin-telemetry-sdk-type-only", "plugins/platform/telemetry", API),
+    netRule("network", "platform/network", "(dns|http|https|net)"),
+    netRule("webhooks", "interface/webhooks", "crypto"),
+    b(
+      "plugin-fill-extractor-boundary",
+      "^plugins/fill/([^/]+)/",
+      `^(${own("plugins/fill/$1")}|${API}|${C("(fill|source)")}|(?:node:)?crypto$)`,
+    ),
+    err(
+      "fill-digest-modules-only",
+      { path: "^plugins/fill/", pathNot: "^plugins/fill/(repo/src/git|db-schema/src/files)\\.ts$" },
+      { path: "^(?:node:)?crypto$" },
+    ),
+    b(
+      "plugin-entity-boundary",
+      "^plugins/entity/([^/]+)/",
+      `^(${own("plugins/entity/$1")}|${API}|${P("entity-runtime")}|${C("(graph|operations|i18n)")})`,
+    ),
+    b(
+      "plugin-preset-boundary",
+      "^plugins/preset/([^/]+)/",
+      `^(${own("plugins/preset/$1")}|${API}|${C("(graph|operations|i18n)")})`,
+    ),
+    b(
+      "ui-view-boundary",
+      "^plugins/(view/[^/]+|nav/[^/]+|ui/(?!(?:icon|sheet|dialog|choice-menu)/)[^/]+)/",
+      `^(${own("plugins/$1")}|${UI}|${NM}react($|/))`,
+    ),
+    ...UI_OWN.map(([n, d]) => pb(`ui-${n}-boundary`, `plugins/ui/${n}`, `${UI}|${NM}(react|${d})($|/)`)),
+    appBuiltin("app-fs-telemetry-only", "telemetry", "fs"),
+    appBuiltin("app-child-process-start-flow-only", "start-flow", "child_process"),
+    b("apps-madarch-boundary", APP, `^(${APP_OK})`),
+    noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
+    noDep(
+      "no-ai-sdk-outside-drivers",
+      "^plugins/ai/acp/",
+      "(openai|@anthropic-ai/sdk|@google/genai|@agentclientprotocol/sdk|@modelcontextprotocol/sdk|@modelcontextprotocol/server)",
+    ),
+    noDep("no-storage-deps-other", "(?!)", "(postgres|better-sqlite3|sqlite|typegraph|@nicia-ai/typegraph)"),
+    err("no-storage-deps-drizzle", { path: "^(packages|plugins|apps)/" }, { path: `${NM}drizzle-orm($|/)` }),
   ],
   options: {
     tsPreCompilationDeps: true,
     doNotFollow: { path: "node_modules" },
-    exclude: { path: "^(node_modules/|\\.git/)" },
+    exclude: { path: "^(node_modules/|\\.git/|vendor/)" },
     tsConfig: { fileName: "tsconfig.json" },
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "types"] },
   },
