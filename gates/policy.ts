@@ -22,13 +22,11 @@ const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
 const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
 const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
 const [CG, CO, CR] = ["packages/contracts/graph", "packages/contracts/operations", "packages/contracts/renderer"];
-const CR_REC = "packages/contracts/operation-receipt";
-const OR_PG = "plugins/storage/operation-receipts";
-const APP = "apps/madarch";
+const [CR_REC, OR_PG] = ["packages/contracts/operation-receipt", "plugins/storage/operation-receipts"];
 const [PG, GS, GM] = ["plugins/storage/postgres", "plugins/storage/graph", "plugins/storage/graph-memory"];
 const [GR, GOP] = ["plugins/data/graph", "plugins/data/graph-operations"];
 const [OP, OS, OSCOPE] = ["plugins/platform/operations", "packages/operation-spec", "packages/operation-scope"];
-const [CLI, WEB] = ["plugins/interface/cli", "plugins/interface/web"];
+const [APP, CLI, WEB] = ["apps/madarch", "plugins/interface/cli", "plugins/interface/web"];
 const UI = "packages/contracts/ui";
 const UI_S =
   "cn,colorTheme,UiColorTheme,createRequestId,invokeFormWrite,FACET_CLASSES,facetForGroup,UiFacet,hashHref,record,route,text,UiAlertProps,UiAlertVariant,UiAriaBool,UiBadgeProps,UiBadgeVariant,UiButtonProps,UiSkeletonProps,UiEventsProps,UiDiagramFrameProps,UiReadingContentProps,UiButtonSize,UiButtonVariant,UiChoiceMenuOption,UiChoiceMenuProps,UiFieldLabelProps,UiFormProps,UiHtmlProps,UiIconProps,UiInputChangeEvent,UiInputProps,UiInputType,UiPageHeaderProps,UiRef,UiSearchProps,UiSheetProps,UiSheetSide,UiShellLabels,UiShellProps,UiSidebarProps,UiSpaceSwitcherProps,UiTabItem,UiTabsProps,UiTextareaProps,Renderer,RelationReference,UiCollectionBinding,ownerPresentation,readPresentation,relationSources,resolveRelationLabel,schemaPresentation,UiPresentation,UiRelationDirection,UiRelationSourceMap,UiDataBinding,UiComponentNode,UiPageRoute,UiPageDefaultRule,UiPageNavigation,UiPageDefinition,UiObjectExtension,UiObjectCardContext,UiComponentRegion,UiComponentType,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiComponentRender,UiSlots,UiRenderOptions,UiModule,UiToken,UiContribution,uiPlugin";
@@ -55,6 +53,7 @@ const ER_S =
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
 const OP_S =
   "operations,scopedOperations,ScopedOperations,RunPrincipal,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationRegistry,OperationSchema,OperationSpec,operationRegistry";
+const OSCOPE_S = "bindAuthority,isLive,canOp,scopedHost,buildReceipt,clientOperation,clientHost,awaitWithSignal";
 const CG_S =
   "graph,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage,graphStorage,OrderedEdge";
 const SPECS: readonly Spec[] = [
@@ -74,7 +73,7 @@ const SPECS: readonly Spec[] = [
   [GOP, "@madarch/plugin-graph-operations", GP_S, `${API},${CG},${CO},${GQ}`, GOP_NPM],
   [GQ, "@madarch/graph-query", "progressiveReads,progressiveReadToolSchemas,snapshotOf", `${CG},${CO}`, GOP_NPM],
   [OS, "@madarch/operation-spec", "OperationBase,CompiledOperation,assertBindingId,compileSpec", CO, {}, TO],
-  [OSCOPE, "@madarch/operation-scope", "bindAuthority,isLive,canOp,scopedHost,buildReceipt", `${CO},${CR_REC}`, {}, TO],
+  [OSCOPE, "@madarch/operation-scope", OSCOPE_S, `${CO},${CR_REC}`, {}, TO],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO},${CR_REC},${OS},${OSCOPE}`, {}],
   ["plugins/platform/telemetry", "@madarch/plugin-telemetry", "createTelemetry", API, {}, TO],
   ...aiPluginSpecs(API, CS, TO),
@@ -156,13 +155,10 @@ export function isAllowedInternalDep(dir: string, dep: string, ver: unknown): bo
   return Boolean(pol && tgt && pol.internal.has(tgt.dir) && ver === "workspace:*");
 }
 const BAD_DEP_FIELDS = ["devDependencies", "peerDependencies", "optionalDependencies"] as const;
-function isAllowedDep(pol: PackagePolicy, dep: string, ver: unknown): boolean {
-  if (!dep.startsWith("@madarch/")) {
-    const want = own(pol.external, dep);
-    return want !== undefined && ver === want;
-  }
-  return isAllowedInternalDep(pol.dir, dep, ver);
-}
+const isAllowedDep = (pol: PackagePolicy, dep: string, ver: unknown): boolean =>
+  dep.startsWith("@madarch/")
+    ? isAllowedInternalDep(pol.dir, dep, ver)
+    : own(pol.external, dep) !== undefined && ver === own(pol.external, dep);
 function checkManifestDeps(pkg: Record<string, unknown>, pol: PackagePolicy, errs: Array<[string, string]>): void {
   for (const field of BAD_DEP_FIELDS) {
     for (const dep of Object.keys((pkg[field] ?? {}) as Record<string, unknown>)) errs.push(["G1/package-deps", dep]);
