@@ -18,6 +18,7 @@ import { MilestoneWork } from "../plugins/view/tracker/src/work.tsx";
 import { schema as milestoneSchema } from "../plugins/entity/milestone/src/schema.ts";
 import milestoneRu from "../plugins/entity/milestone/locales/ru.json";
 import milestoneEn from "../plugins/entity/milestone/locales/en.json";
+import { STATUS_VARIANTS } from "../apps/madarch/src/web-view-config.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 const registry = {
@@ -83,6 +84,7 @@ void test("ObjectHeader places semantic status badge above h1", async () => {
           title: "Этап 2",
           status: "Завершено",
           statusKey: "completed",
+          statusVariants: STATUS_VARIANTS,
           canEdit: false,
           editing: false,
           onToggleEdit: () => undefined,

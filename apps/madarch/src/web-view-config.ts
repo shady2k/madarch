@@ -1,17 +1,3 @@
-export const SIDEBAR_CONFIG = {
-  areas: [
-    { id: "tasks", operations: ["task.list", "milestone.list", "open-question.list"] },
-    { id: "requirements", operations: ["requirement.list", "use-case.list", "rule.list", "statement.list"] },
-    { id: "rnd", operations: ["adr.list"] },
-    { id: "organization", operations: ["person.list"] },
-    { id: "documentation", operations: ["document.list"] },
-    { id: "architecture", operations: ["diagram.list", "component.list", "service.list"] },
-    { id: "code", operations: ["repository.list", "module.list", "directory.list", "file.list", "symbol.list"] },
-    { id: "data", operations: ["database.list", "table.list"] },
-    { id: "infrastructure", operations: ["environment.list", "deployment.list", "host.list"] },
-  ],
-} as const;
-
 export const STATUS_VARIANTS = {
   done: "code",
   completed: "code",
