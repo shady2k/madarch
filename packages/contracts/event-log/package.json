@@ -1,0 +1,11 @@
+{
+  "name": "@madarch/contract-event-log",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*"
+  }
+}

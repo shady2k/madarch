@@ -1,3 +1,4 @@
+import { eventLog } from "@madarch/contract-event-log";
 import { Pool } from "pg";
 import { storage } from "@madarch/contract-storage";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
@@ -5,6 +6,7 @@ import { createStorage } from "./storage.ts";
 
 interface PostgresConfig {
   readonly connectionString: string;
+  readonly eventLog?: boolean;
   readonly max?: number;
   readonly idleTimeoutMillis?: number;
   readonly connectionTimeoutMillis?: number;
@@ -25,21 +27,12 @@ function createPool(config: PostgresConfig): Pool {
   return pool;
 }
 
-async function verifyPool(pool: Pool): Promise<void> {
-  const client = await pool.connect();
-  try {
-    await client.query("SELECT 1");
-  } finally {
-    client.release();
-  }
-}
-
 export function createPostgres(config: PostgresConfig): Plugin {
   return {
     manifest: {
       id: "postgres",
       requires: [],
-      provides: [storage.name],
+      provides: [storage.name, ...(config.eventLog ? [eventLog.name] : [])],
     },
     async setup(ctx: PluginContext): Promise<void> {
       const pool = createPool(config);
@@ -52,8 +45,13 @@ export function createPostgres(config: PostgresConfig): Plugin {
       ctx.effect(() => closePool);
       const svc = createStorage(pool, config.connectionString);
       try {
-        await verifyPool(pool);
-        await svc.eventLog?.initialize();
+        await pool.query("SELECT 1");
+        const log = svc.eventLog;
+        await log?.initialize();
+        if (config.eventLog) {
+          if (!log) throw new Error("Storage event log unavailable");
+          ctx.provide(eventLog, { append: (entries, signal) => log.append(undefined, entries, signal) });
+        }
       } catch (error) {
         await closePool();
         throw error;
