@@ -1,0 +1,17 @@
+{
+  "name": "@madarch/plugin-ai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "madarch": {
+    "id": "platform.ai"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/ai-run-support": "workspace:*",
+    "@madarch/contract-ai": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  }
+}

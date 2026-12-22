@@ -1,0 +1,15 @@
+{
+  "name": "@madarch/plugin-archify",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-renderer": "workspace:*"
+  },
+  "madarch": {
+    "id": "archify"
+  }
+}

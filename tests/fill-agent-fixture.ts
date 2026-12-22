@@ -1,0 +1,237 @@
+import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
+import {
+  aiFor,
+  aiProvider,
+  aiStore,
+  type AiPolicy,
+  type AiProvider,
+  type AiProviderOpenInput,
+  type AiRunObserver,
+  type AiRunResult,
+} from "../packages/contracts/ai/src/index.ts";
+import { makeMdFixture } from "./fill-md-fixture.ts";
+import { resolveFixtureSource } from "./fill-source-fixture.ts";
+export { makeMdFixture };
+import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { operationRegistry, operations, scopedOperations } from "../packages/contracts/operations/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import {
+  createGraphOperations,
+  graphOperations,
+  progressiveReadToolSchemas,
+} from "../plugins/data/graph-operations/src/index.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { adrKind, createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
+import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
+import { createEntityDatabase, databaseKind, entityDatabase } from "../plugins/entity/database/src/index.ts";
+import { createEntityDirectory, directoryKind, entityDirectory } from "../plugins/entity/directory/src/index.ts";
+import { createEntityDocument, documentKind, entityDocument } from "../plugins/entity/document/src/index.ts";
+import { createEntityFile, entityFile, fileKind } from "../plugins/entity/file/src/index.ts";
+import {
+  createEntityGlossaryTerm,
+  entityGlossaryTerm,
+  glossaryTermKind,
+} from "../plugins/entity/glossary-term/src/index.ts";
+import {
+  createEntityModule,
+  entityModule,
+  moduleFolderRelation,
+  moduleKind,
+} from "../plugins/entity/module/src/index.ts";
+import { createEntityPerson, entityPerson, personKind } from "../plugins/entity/person/src/index.ts";
+import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
+import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
+import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
+import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
+import { createEntityTable, entityTable, tableKind, writesTableRelation } from "../plugins/entity/table/src/index.ts";
+import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
+import { createFillAgent, fillAgent } from "../plugins/fill/agent/src/index.ts";
+import { createFillDbSchema, fillDbSchema } from "../plugins/fill/db-schema/src/index.ts";
+import { createFillMarkdown, fillMarkdown } from "../plugins/fill/markdown/src/index.ts";
+import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
+import { createAiPlatform } from "../plugins/platform/ai/src/index.ts";
+import { createFill } from "../plugins/platform/fill/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
+import { createMemoryAiStorage } from "../plugins/storage/ai/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+export type MockRunFn = (ctx: {
+  readonly open: AiProviderOpenInput;
+  readonly observer: AiRunObserver;
+  readonly signal: AbortSignal;
+}) => Promise<AiRunResult>;
+const RK = {
+  repository: repositoryKind,
+  directory: directoryKind,
+  file: fileKind,
+  module: moduleKind,
+  symbol: symbolKind,
+  person: personKind,
+};
+const MK = { document: documentKind, adr: adrKind, term: glossaryTermKind };
+const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
+const act = [
+  ["repository", entityRepository, createEntityRepository],
+  ["directory", entityDirectory, createEntityDirectory],
+  ["file", entityFile, createEntityFile],
+  ["module", entityModule, createEntityModule],
+  ["symbol", entitySymbol, createEntitySymbol],
+  ["person", entityPerson, createEntityPerson],
+  ["document", entityDocument, createEntityDocument],
+  ["adr", entityAdr, createEntityAdr],
+  ["glossary-term", entityGlossaryTerm, createEntityGlossaryTerm],
+  ["database", entityDatabase, createEntityDatabase],
+  ["table", entityTable, createEntityTable],
+  ["requirement", entityRequirement, createEntityRequirement],
+  ["use-case", entityUseCase, createEntityUseCase],
+  ["service", entityService, createEntityService],
+  ["component", entityComponent, createEntityComponent],
+] as const;
+export const AGENT_PREFIXES: readonly string[] = act.map(([p]) => p);
+const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: string }) => ({
+  graphId: c.workspaceId,
+  subject: c.principal.id,
+  revision: c.revision,
+});
+const [MOCK_DRIVER, AGENT_AI] = [aiProvider("mock"), aiFor("fill.agent")];
+function mockDriverPlugin(runFn: MockRunFn, close = () => Promise.resolve()): Plugin {
+  const provider: AiProvider = {
+    driverId: "mock",
+    open(openInput) {
+      return Promise.resolve({
+        run: (observer, signal) => runFn({ open: openInput, observer, signal }),
+        cancel: () => Promise.resolve(),
+        close,
+      });
+    },
+  };
+  return {
+    manifest: { id: "ai.mock", requires: [], provides: [MOCK_DRIVER.name] },
+    setup: (ctx) => void ctx.provide(MOCK_DRIVER, provider),
+  };
+}
+const grantsOf = (hasWs: boolean) => ({
+  "graph-operations": { read: [graph.name], provide: [graphOperations.name] },
+  ...(hasWs ? { workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] } } : {}),
+  "fill.agent": { read: [], provide: [fillAgent.name] },
+  "ai-storage-memory": { read: [], provide: [aiStore.name] },
+  "ai.mock": { read: [], provide: [MOCK_DRIVER.name] },
+  "platform.ai": { read: [aiStore.name, MOCK_DRIVER.name], provide: [AGENT_AI.name] },
+  "graph-storage-memory": { read: [], provide: [graphStorage.name] },
+  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }])),
+  "fill.repo": { read: [], provide: [fillRepo.name] },
+  "fill.markdown": { read: [], provide: [fillMarkdown.name] },
+  "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
+  "platform.fill": {
+    read: [
+      operations.name,
+      operationRegistry.name,
+      fillRepo.name,
+      fillMarkdown.name,
+      fillDbSchema.name,
+      fillAgent.name,
+      AGENT_AI.name,
+    ],
+    provide: ["fill"],
+  },
+  operations: {
+    read: [graphOperations.name, ...(hasWs ? [workspaceOperations.name] : []), ...act.map(([, t]) => t.name)],
+    provide: [operations.name, operationRegistry.name, scopedOperations.name],
+  },
+});
+function makeHost(opts?: { readonly permissions?: readonly string[] }) {
+  let state = {
+    principal: { id: "alice" },
+    workspaceId: "g-fill",
+    revision: "1",
+    permissions: opts?.permissions ?? [
+      "ai.use",
+      "graph.read",
+      "fill.read",
+      "fill.write",
+      "workspace.read",
+      "workspace.write",
+      ...act.flatMap(([p]) => [`${p}.read`, `${p}.write`]),
+    ],
+    opaque: undefined,
+    signal: new AbortController().signal,
+  };
+  const listeners = new Set<() => void>();
+  return {
+    current: () => state,
+    subscribe: (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn)),
+    update: (patch: Partial<typeof state>) => {
+      state = { ...state, ...patch };
+      for (const fn of listeners) fn();
+    },
+  };
+}
+type KOpts = {
+  readonly permissions?: readonly string[];
+  readonly policy?: AiPolicy;
+  readonly workspaceStateFile?: string;
+  readonly wrapAgent?: (plugin: Plugin) => Plugin;
+  readonly wrapService?: (plugin: Plugin) => Plugin;
+  readonly close?: () => Promise<void>;
+  readonly wrapStore?: (plugin: Plugin) => Plugin;
+  readonly providerAvailability?: (owner: string) => boolean;
+};
+const DEFAULT_POLICY: AiPolicy = { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock" };
+const NOW = () => "2026-12-20T00:00:00.000Z";
+const makeWs = (file?: string) => {
+  if (!file) return { plugins: [] as Plugin[], providers: [], has: false, lang: undefined };
+  const ws = createWorkspace({ stateFile: file, available: new Set() });
+  const providers = [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }];
+  return { plugins: [ws.plugin], providers, has: true, lang: ws.contentLanguage };
+};
+const fillPlugins = (lang?: (ws: string) => string | undefined, wrapAgent?: (plugin: Plugin) => Plugin) => [
+  createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
+  createFillMarkdown({ kinds: MK }),
+  createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
+  wrapAgent ? wrapAgent(createFillAgent()) : createFillAgent(),
+  createFill({
+    resolveSource: resolveFixtureSource,
+    producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
+    agentToken: fillAgent,
+    readTools: progressiveReadToolSchemas(),
+    now: NOW,
+    ...(lang ? { resolveContentLanguage: lang } : {}),
+  }),
+];
+const wrapSvc = (p: string, pl: Plugin, fn?: (plugin: Plugin) => Plugin) => (p === "service" && fn ? fn(pl) : pl);
+function createStore(opts: KOpts) {
+  const s = createMemoryAiStorage([opts.policy ?? DEFAULT_POLICY]);
+  return opts.wrapStore?.(s) ?? s;
+}
+export function makeKWithHost(runFn: MockRunFn, opts?: KOpts) {
+  const [settings, host] = [opts ?? {}, makeHost(opts ?? {})];
+  const ws = makeWs(settings.workspaceStateFile);
+  const gOps = createGraphOperations({ resolveScope: scopeOf, onAccessChange: () => () => {} });
+  const actP = act.map(([p, token]) => ({ token, owner: p, prefix: p }));
+  const providers = [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...ws.providers, ...actP];
+  const kernel = createKernel({
+    plugins: [
+      createMemoryGraphStorage(),
+      createGraph(),
+      gOps,
+      ...ws.plugins,
+      ...act.map(([p, , cr]) => wrapSvc(p, cr({ resolveScope: scopeOf, now: NOW }), settings.wrapService)),
+      createOperations({
+        host,
+        ruleHost: () => host,
+        onReceipt: { append: () => undefined },
+        providers,
+        allowRegistration: true,
+        providerAvailability: () => settings.providerAvailability ?? (() => true),
+      }),
+      createStore(settings),
+      mockDriverPlugin(runFn, settings.close),
+      createAiPlatform({ host, consumers: ["fill.agent"], driverIds: ["mock"] }),
+      ...fillPlugins(ws.lang, settings.wrapAgent),
+    ],
+    grants: grantsOf(ws.has),
+  });
+  return { kernel, host };
+}
