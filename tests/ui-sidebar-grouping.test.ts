@@ -21,20 +21,10 @@ const makeOp = (name: string, space: string, label: string): OperationDescriptor
   collection: { space, label, columns: ["title"] },
 });
 
-const SAMPLE_ENTITIES = [
-  ["host.list", "Хосты"],
-  ["database.list", "Базы данных"],
-  ["file.list", "Файлы"],
-  ["component.list", "Компоненты"],
-  ["document.list", "Документы"],
-  ["person.list", "Люди"],
-  ["adr.list", "ADR"],
-  ["requirement.list", "Требования"],
-  ["task.list", "Задачи"],
-  ["milestone.list", "Вехи"],
-  ["custom-widget.list", "Виджеты"],
-] as const;
-
+const pairs = (spec: string) => spec.split(",").map((row) => row.split(":") as [string, string]);
+const SAMPLE_ENTITIES = pairs(
+  "host.list:Хосты,database.list:Базы данных,file.list:Файлы,component.list:Компоненты,document.list:Документы,person.list:Люди,adr.list:ADR,requirement.list:Требования,task.list:Задачи,milestone.list:Вехи,custom-widget.list:Виджеты",
+);
 const RU_ORDER = [
   ["area:tasks", "Задачи"],
   ["area:requirements", "Требования"],
@@ -63,14 +53,14 @@ function makeSlots() {
   ]);
 }
 
-const CATALOG_PAGES = [
+const catalogPages = (catalog: unknown = PM.views.catalog) => [
   {
     pageId: "catalog",
     href: "#catalog",
     page: {
       id: "catalog",
       route: { prefix: "catalog" },
-      nodes: [{ componentId: "view.catalog", instanceId: "c", props: { catalog: PM.views.catalog } }],
+      nodes: [{ componentId: "view.catalog", instanceId: "c", props: { catalog } }],
     },
   },
 ];
@@ -80,6 +70,7 @@ async function mountSidebar(
   lang: "ru" | "en",
   props: Record<string, unknown> = {},
   counts: Readonly<Record<string, number>> = {},
+  pages = catalogPages(),
 ) {
   const prev = localization();
   const prevLang = document.documentElement.lang;
@@ -97,7 +88,7 @@ async function mountSidebar(
       allOps,
       invoke,
       new AbortController().signal,
-      { pages: CATALOG_PAGES },
+      { pages },
     );
     await new Promise((r) => setTimeout(r, 10));
   });
@@ -121,28 +112,24 @@ function readSections(root: HTMLElement) {
   }));
 }
 
-const RU_COUNTS = {
-  "task.list": 3,
-  "requirement.list": 4,
-  "adr.list": 2,
-  "person.list": 1,
-  "document.list": 5,
-  "component.list": 2,
-  "file.list": 9,
-  "database.list": 1,
-  "host.list": 2,
-};
-const RU_FACETS = [
-  ["area:requirements", "key"],
-  ["area:architecture", "arch"],
-  ["area:code", "code"],
-  ["area:data", "code"],
-  ["area:tasks", "proc"],
-  ["area:rnd", "key"],
-  ["area:organization", "proc"],
-  ["area:documentation", "key"],
-  ["area:infrastructure", "arch"],
-] as const;
+const RU_COUNTS: Readonly<Record<string, number>> = Object.fromEntries(
+  (
+    [
+      ["task", 3],
+      ["requirement", 4],
+      ["adr", 2],
+      ["person", 1],
+      ["document", 5],
+      ["component", 2],
+      ["file", 9],
+      ["database", 1],
+      ["host", 2],
+    ] as const
+  ).map(([k, v]) => [`${k}.list`, v]),
+);
+const RU_FACETS = pairs(
+  "requirements:key,architecture:arch,code:code,data:code,tasks:proc,rnd:key,organization:proc,documentation:key,infrastructure:arch",
+).map(([k, f]) => [`area:${k}`, f] as const);
 
 void test("nav.sidebar groups Russian entities by area instead of Entities", async () => {
   const ops = SAMPLE_ENTITIES.map(([name, label]) => makeOp(name, "Сущности", label));
@@ -233,4 +220,18 @@ void test("nav.sidebar keeps custom spaces distinct from colliding area keys", a
   await assertSelected(mixed, "Сущности", [["area:tasks", "Задачи", ["#collection/task.list"]]]);
   await assertSelected(mixed, "Core", [["space:Core", "Core", ["#collection/fixture.entities"]]]);
   await assertSelected(mixed, "tasks", [["area:tasks", "Задачи", ["#collection/task.list"]]]);
+  const p = PM.views.catalog.presentation;
+  const custom = catalogPages({
+    ...PM.views.catalog,
+    presentation: { ...p, locales: { ...p.locales, ru: { ...p.locales.ru, "catalog-area-rnd": "Исследования" } } },
+  });
+  const ov = await mountSidebar([makeOp("adr.list", "Сущности", "ADR")], "ru", {}, {}, custom);
+  try {
+    assert.deepEqual(
+      readSections(ov.el).map((s) => [s.key, s.label]),
+      [["area:rnd", "Исследования"]],
+    );
+  } finally {
+    ov.restore();
+  }
 });

@@ -1,4 +1,4 @@
-import { STATUS_VARIANTS, TABLE_CONFIG } from "./web-view-config.ts";
+import { OBJECT_STATUS_VARIANTS, STATUS_VARIANTS, TABLE_CONFIG } from "./web-view-config.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import { createAutomationsView, automationsUi } from "@madarch/plugin-automations-view";
 import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidence-panel";
@@ -128,7 +128,7 @@ const UI_ENTRIES = [
     () =>
       createObjectPage().withNodeProps("view.object", {
         evidencePanel: views.evidencePanel,
-        statusVariants: STATUS_VARIANTS,
+        statusVariants: OBJECT_STATUS_VARIANTS,
         statusField: TABLE_CONFIG.statusField,
         presentation: views.catalog.presentation,
       }),

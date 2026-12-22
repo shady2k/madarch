@@ -5,7 +5,6 @@ export const STATUS_VARIANTS = {
   active: "code",
   verified: "code",
   approved: "code",
-  accepted: "code",
   in_progress: "arch",
   in_review: "arch",
   open: "arch",
@@ -15,7 +14,6 @@ export const STATUS_VARIANTS = {
   rejected: "attention",
   failed: "attention",
   deprecated: "attention",
-  cancelled: "attention",
   urgent: "attention",
   critical: "attention",
   p0: "attention",
@@ -24,6 +22,18 @@ export const STATUS_VARIANTS = {
   p1: "key",
   normal: "key",
   warning: "key",
+} as const;
+
+export const OBJECT_STATUS_VARIANTS = {
+  completed: "code",
+  done: "code",
+  accepted: "code",
+  verified: "code",
+  closed: "code",
+  blocked: "attention",
+  failed: "attention",
+  rejected: "attention",
+  cancelled: "attention",
 } as const;
 
 export const TABLE_CONFIG = {

@@ -1,5 +1,6 @@
-import { record, type UiComponentContext } from "@madarch/contract-ui";
-import { areaTitle } from "./messages.ts";
+import { messages } from "@madarch/contract-i18n";
+import { readPresentation, record, type UiComponentContext, type UiPresentation } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
 
 const GENERIC_SPACES = new Set(["", "entities", "сущности"]);
 
@@ -16,6 +17,7 @@ export interface SidebarConfig {
   readonly order: readonly string[];
   readonly operationAreas: ReadonlyMap<string, string>;
   readonly labels: ReadonlyMap<string, string>;
+  readonly presentation?: UiPresentation;
   readonly standaloneCollections: ReadonlySet<string>;
   readonly pageCountOps: Readonly<Record<string, string>>;
 }
@@ -24,6 +26,7 @@ interface MutableSidebarConfig {
   order: string[];
   operationAreas: Map<string, string>;
   labels: Map<string, string>;
+  presentation?: UiPresentation;
   standaloneCollections: Set<string>;
   pageCountOps: Record<string, string>;
 }
@@ -63,6 +66,11 @@ function readCollectionNav(
   }
 }
 
+function setCatalogPresentation(raw: unknown, config: MutableSidebarConfig): void {
+  const presentation = readPresentation(raw);
+  if (presentation && !config.presentation) config.presentation = presentation;
+}
+
 function readCatalogAreas(areas: unknown, config: MutableSidebarConfig): void {
   if (!Array.isArray(areas)) return;
   for (const raw of areas) readAreaEntry(raw, config);
@@ -75,6 +83,7 @@ function readNodeConfig(
 ): void {
   if (!props) return;
   const catalog = record(props.catalog);
+  setCatalogPresentation(catalog?.presentation, config);
   readCatalogAreas(catalog?.areas, config);
   const collections = record(catalog?.collections ?? props.collections);
   if (collections) readCollectionNav(collections, pageIds, config.standaloneCollections, config.pageCountOps);
@@ -96,7 +105,10 @@ export function readSidebarConfig(pages: UiComponentContext["pages"] = []): Side
 function areaLabel(areaId: string, config: SidebarConfig): string {
   const explicit = config.labels.get(areaId);
   if (explicit) return explicit;
-  return areaTitle(areaId);
+  const key = `catalog-area-${areaId}`;
+  const translated = config.presentation && messages(config.presentation.namespace, config.presentation.locales)(key);
+  if (translated && translated !== key) return translated;
+  return areaId === "other" ? t("area-other") : areaId;
 }
 
 export function groupRank(group: Pick<NavGroupTarget, "kind" | "id">, config: SidebarConfig): number {

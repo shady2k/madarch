@@ -2,7 +2,7 @@ import { searchProps } from "../plugins/ui/shell/src/search-props.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
-import { STATUS_VARIANTS, TABLE_CONFIG } from "../apps/madarch/src/web-view-config.ts";
+import { OBJECT_STATUS_VARIANTS, TABLE_CONFIG } from "../apps/madarch/src/web-view-config.ts";
 import { readSidebarConfig } from "../plugins/nav/sidebar/src/areas.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
@@ -15,7 +15,7 @@ const EXPECTED_NODE_PROPS = {
   automations: { automations: views.automations },
   "object-page": {
     evidencePanel: views.evidencePanel,
-    statusVariants: STATUS_VARIANTS,
+    statusVariants: OBJECT_STATUS_VARIANTS,
     statusField: TABLE_CONFIG.statusField,
     presentation: views.catalog.presentation,
   },
@@ -61,6 +61,7 @@ void test("workspace page nodes carry the serializable preset bindings", async (
       });
     }
     const sidebar = readSidebarConfig(navPages);
+    assert.equal(sidebar.presentation?.namespace, views.catalog.presentation.namespace);
     assert.equal(sidebar.operationAreas.get("task.list"), "tasks");
     assert.equal(sidebar.operationAreas.get("file.list"), "code");
     assert.ok(sidebar.standaloneCollections.has("glossary-term.list"));

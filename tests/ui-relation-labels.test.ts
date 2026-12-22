@@ -5,17 +5,12 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { Dictionaries } from "../packages/contracts/i18n/src/index.ts";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
-import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { relationSources, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
-import {
-  relationLabel as objectPageRelationLabel,
-  relationSources as objectPageRelationSources,
-} from "../plugins/view/object-page/src/messages.ts";
-import {
-  relationLabel as relationsViewLabel,
-  relationSources as relationsViewSources,
-} from "../plugins/view/relations/src/messages.ts";
+import { parseRelations } from "../plugins/view/catalog/src/presentation.ts";
+import { relationLabel as objectPageRelationLabel } from "../plugins/view/object-page/src/messages.ts";
+import { relationLabel as relationsViewLabel } from "../plugins/view/relations/src/messages.ts";
 
 function extractRelTypes(src: string, out: Set<string>): void {
   for (const m of src.matchAll(/relationType:\s*"([^"]+)"/g)) if (m[1]) out.add(m[1]);
@@ -78,24 +73,38 @@ void test("built-in relation types: owner, preset, and schema locales cover RU a
   assert.ok(rels.has("deployedTo") && rels.has("code.table-database") && rels.has("partOf"));
   const ops = loadOwnerOperations(entityDir);
   const preset = PRODUCT_MANAGEMENT_PRESET.views.catalog.presentation;
-  const relSources = relationsViewSources(ops);
-  const objSources = objectPageRelationSources(ops);
+  const sources = relationSources(ops);
   for (const lang of ["ru", "en"] as const) {
     await withLocale(lang, () => {
       for (const direction of ["forward", "inverse"] as const) {
+        const side = direction === "forward" ? "out" : "in";
+        const cat = new Map(
+          parseRelations({ relations: { [side]: [...rels] } }, sources, preset).map((r) => [r.id, r.label]),
+        );
         for (const rel of rels) {
-          assert.notEqual(
-            relationsViewLabel(rel, { direction, sources: relSources, preset }),
-            rel,
-            `${lang} ${direction}: view.relations missing ${rel}`,
-          );
-          assert.notEqual(
-            objectPageRelationLabel(rel, { direction, sources: objSources, preset }),
-            rel,
-            `${lang} ${direction}: view.object-page missing ${rel}`,
-          );
+          const expected = cat.get(rel);
+          assert.ok(expected && expected !== rel, `${lang} ${direction}: view.catalog missing ${rel}`);
+          assert.equal(relationsViewLabel(rel, { direction, sources, preset }), expected);
+          assert.equal(objectPageRelationLabel(rel, { direction, sources, preset }), expected);
         }
       }
     });
   }
+});
+
+void test("relation label resolution shares owner conflict handling across catalog, object-page, and relations", async () => {
+  const owner = (name: string, label: string) => ({
+    name: `${name}.list`,
+    owner: name,
+    description: name,
+    collection: { space: "Entities", label: name, columns: ["id"], locales: { en: { "rel-shared:forward": label } } },
+  });
+  const sources = relationSources([owner("alpha", "Alpha"), owner("beta", "Beta")]);
+  const preset = { namespace: "preset.test", locales: { en: { "rel-shared:forward": "Preset" } } };
+  await withLocale("en", () => {
+    const opts = { direction: "forward" as const, sources, preset };
+    assert.equal(parseRelations({ relations: { out: ["shared"] } }, sources, preset)[0]?.label, "Preset");
+    assert.equal(objectPageRelationLabel("shared", opts), "Preset");
+    assert.equal(relationsViewLabel("shared", opts), "Preset");
+  });
 });
