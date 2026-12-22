@@ -173,6 +173,8 @@ async function verifyWorkingWebRoot(boot: WebBootFn, app: HTMLDivElement, querie
 }
 
 async function checkWebBoot(): Promise<void> {
+  const priorApps = [...document.querySelectorAll("#app")].map((n) => [n, n.parentNode, n.nextSibling] as const);
+  for (const [n] of priorApps) n.remove();
   const queries: string[] = [];
   const restoreDoc = trackDocQueries(queries);
   const origFetch = globalThis.fetch;
@@ -197,6 +199,7 @@ async function checkWebBoot(): Promise<void> {
     restoreDoc();
     diagApp.remove();
     liveApp?.remove();
+    for (const [n, parent, next] of priorApps.reverse()) parent?.insertBefore(n, next);
   }
 }
 
