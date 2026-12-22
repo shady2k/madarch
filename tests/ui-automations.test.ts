@@ -8,6 +8,7 @@ import Alert from "../plugins/ui/alert/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
+import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
@@ -22,6 +23,7 @@ function context(overrides?: Partial<UiComponentContext>): UiComponentContext {
     "ui.skeleton": Skeleton,
     "ui.badge": Badge,
     "ui.button": Button,
+    "ui.filter-bar": FilterBar,
     "ui.input": Input,
     "ui.page-header": Header,
     "ui.tabs": Tabs,

@@ -127,11 +127,8 @@ function RunBadge({ context, run }: { readonly context: UiComponentContext; read
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const raw = text(run.status);
   const status = Object.hasOwn(statuses, raw) ? statuses[raw as keyof typeof statuses] : statuses.unknown;
-  return (
-    <Badge variant={raw === "failed" || raw === "denied" || raw === "revoked" ? "attention" : "neutral"}>
-      {status()}
-    </Badge>
-  );
+  const bad = raw === "failed" || raw === "denied" || raw === "revoked";
+  return <Badge variant={bad ? "attention" : "neutral"}>{status()}</Badge>;
 }
 
 export function RunRow({

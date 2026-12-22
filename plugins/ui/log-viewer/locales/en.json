@@ -1,11 +1,16 @@
 {
   "all-levels": "All levels",
+  "close": "Close",
   "debug": "debug",
   "detail": "Detail",
+  "details": "Details",
   "error": "error",
   "filter-logs": "Filter logs…",
   "info": "info",
   "level": "Level",
   "no-log-entries": "No log entries.",
+  "no-payload": "No additional payload",
+  "open-record": "Open record",
+  "reset-filters": "Reset filters",
   "warn": "warn"
 }

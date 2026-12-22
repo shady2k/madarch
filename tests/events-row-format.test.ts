@@ -9,6 +9,8 @@ import { createComponentLookup } from "../plugins/interface/web/src/react-regist
 import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
+import LogViewerPlugin from "../plugins/ui/log-viewer/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
@@ -29,6 +31,8 @@ const lookup = createComponentLookup(
     ["ui.alert", { render: AlertPlugin, framework: "react" }],
     ["ui.badge", { render: BadgePlugin, framework: "react" }],
     ["ui.button", { render: ButtonPlugin, framework: "react" }],
+    ["ui.filter-bar", { render: FilterBarPlugin, framework: "react" }],
+    ["ui.log-viewer", { render: LogViewerPlugin, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputRow, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],

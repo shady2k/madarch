@@ -8,8 +8,6 @@
   "events-empty": "Изменения сущностей и связей появятся здесь автоматически.",
   "events-no-matches": "Совпадений нет",
   "search-placeholder": "Найти событие…",
-  "filters": "Фильтры",
-  "reset-filters": "Сбросить фильтры",
   "filter-topic": "Тип события",
   "topic-created": "Создано",
   "topic-updated": "Изменено",
@@ -21,12 +19,6 @@
   "refresh": "Обновить",
   "load-more": "Загрузить ещё",
   "loading": "Загрузка событий…",
-  "details": "Детали",
-  "close": "Закрыть",
-  "open-record": "Открыть запись",
   "event-id": "ID события",
-  "actor": "Автор",
-  "occurred-at": "Время",
-  "no-payload": "Нет дополнительных данных",
   "all-events": "Открыть всю ленту событий"
 }

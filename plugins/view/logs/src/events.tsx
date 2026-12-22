@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { record, type UiAlertProps, type UiButtonProps } from "@madarch/contract-ui";
-import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
-import { EventEmpty, EventHeader, EventToolbar } from "./event-controls.tsx";
-import { EventDetailSheet, EventRow, formatDay, groupEventsByDay, type EventItem } from "./event-row.tsx";
+import { hashHref, record, type UiAlertProps, type UiButtonProps } from "@madarch/contract-ui";
+import type { UiComponentContext, UiPageHeaderProps, UiReactComponentProps } from "@madarch/contract-ui";
+import { toFeedItem, topicFacets, type EventItem } from "./event-row.tsx";
 import { t } from "./messages.ts";
 import { matchIds, searchGraphIds, useEntityNames } from "./names.ts";
 
@@ -84,48 +83,57 @@ function useEventFeed(ctx: UiComponentContext, enabled: boolean, limit: number, 
   };
   return { query, topic, setQuery, setTopic, state, load, refresh, reset, tick, filtered };
 }
-type BodyProps = {
+function EventHeader({
+  ctx,
+  embedded,
+  onRefresh,
+}: {
   ctx: UiComponentContext;
-  enabled: boolean;
-  feed: ReturnType<typeof useEventFeed>;
-  names: Names;
-  onInspect: (item: EventItem) => void;
-};
-function EventFeedBody({ ctx, enabled, feed: { state, filtered, load, reset }, names, onInspect }: BodyProps) {
+  embedded: boolean;
+  onRefresh: () => void;
+}) {
+  const PageHeader = ctx.component<UiPageHeaderProps>("ui.page-header");
+  const Button = ctx.component<UiButtonProps>("ui.button");
+  const refresh = (
+    <Button variant="outline" size="sm" onClick={onRefresh}>
+      {t("refresh")}
+    </Button>
+  );
+  if (!embedded)
+    return <PageHeader title={t("events-title")} description={t("events-description")} actions={refresh} />;
+  return (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <a href={hashHref("events")} className="text-small text-ink underline-offset-2 hover:underline">
+        {t("all-events")}
+      </a>
+      {refresh}
+    </div>
+  );
+}
+type BodyProps = { ctx: UiComponentContext; enabled: boolean; feed: ReturnType<typeof useEventFeed>; names: Names };
+function EventFeedBody({ ctx, enabled, feed: { state, filtered, load, reset }, names }: BodyProps) {
   const Skeleton = ctx.component<{ readonly label: string }>("ui.skeleton");
   const Alert = ctx.component<UiAlertProps>("ui.alert");
-  const Button = ctx.component<UiButtonProps>("ui.button");
+  const LogViewer = ctx.component("ui.log-viewer");
   if (!enabled || state.status === "error") return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
   if (state.status === "loading") return <Skeleton label={t("loading")} />;
-  if (!state.items.length) return <EventEmpty ctx={ctx} filtered={filtered} onReset={reset} />;
+  const more = state.cursor
+    ? {
+        loadMoreLabel: t("load-more"),
+        loadingMore: state.status === "loadingMore",
+        onLoadMore: () => void load(state.cursor),
+      }
+    : {};
   return (
-    <>
-      <div className="flex min-w-0 flex-col gap-5">
-        {groupEventsByDay(state.items).map((g) => (
-          <section key={g.key} className="flex min-w-0 flex-col">
-            <h2 className="m-0 border-b border-line pb-1.5 text-small font-semibold text-secondary">
-              {formatDay(g.iso)}
-            </h2>
-            <ul className="m-0 list-none p-0">
-              {g.items.map((item) => (
-                <EventRow
-                  key={`${item.id}-${String(item.seq)}`}
-                  context={ctx}
-                  item={item}
-                  names={names}
-                  onInspect={onInspect}
-                />
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
-      {state.cursor ? (
-        <Button variant="outline" disabled={state.status === "loadingMore"} onClick={() => void load(state.cursor)}>
-          {t("load-more")}
-        </Button>
-      ) : null}
-    </>
+    <LogViewer
+      feed={state.items.map((item) => toFeedItem(ctx, item, names))}
+      filtered={filtered}
+      emptyTitle={t("events-empty-title")}
+      emptyDescription={t("events-empty")}
+      noMatchesTitle={t("events-no-matches")}
+      onReset={reset}
+      {...more}
+    />
   );
 }
 export default function EventsView({ context, props }: UiReactComponentProps<Props>): ReactElement {
@@ -134,33 +142,28 @@ export default function EventsView({ context, props }: UiReactComponentProps<Pro
   const namesRef = useRef<Names>(new Map());
   const feed = useEventFeed(context, enabled, opts.limit ?? (embedded ? 20 : 50), namesRef);
   const names = useEntityNames(context, feed.state.items, feed.tick);
-  const [selected, setSelected] = useState<EventItem>();
   useEffect(() => {
     namesRef.current = names;
   }, [names]);
+  const FilterBar = context.component("ui.filter-bar");
+  const onChange = (n: { query: string; facets: Readonly<Record<string, string>> }) => {
+    feed.setQuery(n.query);
+    feed.setTopic(n.facets.topic ?? "");
+  };
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <EventHeader ctx={context} embedded={embedded} onRefresh={feed.refresh} />
       {!embedded && feed.state.hasEvents ? (
-        <EventToolbar
-          ctx={context}
+        <FilterBar
+          collapsible
+          placeholder={t("search-placeholder")}
+          facets={topicFacets()}
           query={feed.query}
-          topic={feed.topic}
-          onQuery={feed.setQuery}
-          onTopic={feed.setTopic}
+          selected={{ topic: feed.topic }}
+          onChange={onChange}
         />
       ) : null}
-      <EventFeedBody ctx={context} enabled={enabled} feed={feed} names={names} onInspect={setSelected} />
-      {selected ? (
-        <EventDetailSheet
-          context={context}
-          item={selected}
-          names={names}
-          onClose={() => {
-            setSelected(undefined);
-          }}
-        />
-      ) : null}
+      <EventFeedBody ctx={context} enabled={enabled} feed={feed} names={names} />
     </section>
   );
 }

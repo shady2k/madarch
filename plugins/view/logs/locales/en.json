@@ -8,8 +8,6 @@
   "events-empty": "Changes to entities and relations will appear here automatically.",
   "events-no-matches": "No matching events",
   "search-placeholder": "Find an event…",
-  "filters": "Filters",
-  "reset-filters": "Reset filters",
   "filter-topic": "Event type",
   "topic-created": "Created",
   "topic-updated": "Updated",
@@ -21,12 +19,6 @@
   "refresh": "Refresh",
   "load-more": "Load more",
   "loading": "Loading events…",
-  "details": "Details",
-  "close": "Close",
-  "open-record": "Open record",
   "event-id": "Event ID",
-  "actor": "Actor",
-  "occurred-at": "Time",
-  "no-payload": "No additional payload",
   "all-events": "Open full event feed"
 }

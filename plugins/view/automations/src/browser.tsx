@@ -10,7 +10,6 @@ import { RuleEditor } from "./editor.tsx";
 import { usePage, type Page } from "./model.ts";
 import { t } from "./messages.ts";
 import { available, EmptyState, RuleRow, RunRow, ruleDescription, text, type Row } from "./rows.tsx";
-import { Toolbar } from "./toolbar.tsx";
 
 function visible(row: Row, page: Page): boolean {
   const active = page.tab === "rules" ? row.enabled === true : row.status === "running" || row.status === "queued";
@@ -22,6 +21,7 @@ function Rows({ context, page }: { readonly context: UiComponentContext; readonl
   const data = page.data;
   const Skeleton = context.component<{ label: string }>("ui.skeleton");
   const Alert = context.component<UiAlertProps>("ui.alert");
+  const FilterBar = context.component("ui.filter-bar");
   if (data === undefined) return <Skeleton label={t("loading")} />;
   if (data === null) return <Alert variant="problem">{t("load-error")}</Alert>;
   const all = data[page.tab];
@@ -33,7 +33,20 @@ function Rows({ context, page }: { readonly context: UiComponentContext; readonl
   const shown = all.filter((row) => visible(row, page));
   return (
     <>
-      <Toolbar context={context} page={page} total={all.length} shown={shown.length} />
+      <FilterBar
+        collapsible
+        placeholder={page.tab === "rules" ? t("find-rule") : t("find-run")}
+        query={page.query}
+        onChange={(n: { query: string }) => {
+          page.setQuery(n.query);
+        }}
+        countLabel={t("count", { shown: String(shown.length), total: String(all.length) })}
+        filterActive={page.filter}
+        filterLabel={page.tab === "rules" ? t("enabled") : t("running")}
+        onToggleFilter={() => {
+          page.setFilter(!page.filter);
+        }}
+      />
       {shown.length ? (
         <Items context={context} page={page} shown={shown} runs={data.runs} />
       ) : (
@@ -91,21 +104,14 @@ function Items({
   );
 }
 
-function tabItems() {
-  return [
-    { id: "rules", label: t("rules") },
-    { id: "runs", label: t("runs") },
-  ];
-}
-
-export default function Automations({ context }: UiReactComponentProps) {
-  const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const Tabs = context.component<UiTabsProps>("ui.tabs");
+const tabItems = () => [
+  { id: "rules", label: t("rules") },
+  { id: "runs", label: t("runs") },
+];
+function headerCreate(context: UiComponentContext, page: Page) {
   const Button = context.component<UiButtonProps>("ui.button");
-  const Alert = context.component<UiAlertProps>("ui.alert");
-  const page = usePage(context);
-  const canCreate = page.tab === "rules" && available(context, "automation.rule.create");
-  const create = canCreate ? (
+  if (page.tab !== "rules" || !available(context, "automation.rule.create")) return undefined;
+  return (
     <Button
       size="sm"
       onClick={() => {
@@ -114,27 +120,28 @@ export default function Automations({ context }: UiReactComponentProps) {
     >
       + {t("create")}
     </Button>
-  ) : undefined;
+  );
+}
+export default function Automations({ context }: UiReactComponentProps) {
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const Tabs = context.component<UiTabsProps>("ui.tabs");
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  const page = usePage(context);
+  const close = () => {
+    page.edit(undefined);
+  };
+  const saved = () => {
+    page.edit(undefined);
+    page.refresh();
+  };
   return (
     <section className="mx-auto w-full min-w-0">
-      <Header title={t("title")} actions={create}>
+      <Header title={t("title")} actions={headerCreate(context, page)}>
         <Tabs activeId={page.tab} label={t("title")} onSelect={page.select} items={tabItems()} />
       </Header>
       {page.failed && <Alert variant="problem">{t("write-error")}</Alert>}
       <Rows context={context} page={page} />
-      {page.editor && (
-        <RuleEditor
-          context={context}
-          rule={page.editor}
-          close={() => {
-            page.edit(undefined);
-          }}
-          saved={() => {
-            page.edit(undefined);
-            page.refresh();
-          }}
-        />
-      )}
+      {page.editor && <RuleEditor context={context} rule={page.editor} close={close} saved={saved} />}
     </section>
   );
 }

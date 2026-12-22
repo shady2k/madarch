@@ -39,6 +39,5 @@
   "write-error": "Could not save the change",
   "start": "Run",
   "cancel": "Cancel run",
-  "filter": "Filters",
   "queued": "Queued"
 }
