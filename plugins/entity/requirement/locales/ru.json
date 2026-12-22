@@ -6,6 +6,8 @@
   "field-status": "Статус",
   "field-type": "Тип",
   "menu": "Требования",
+  "rel-implements:forward": "Реализует",
+  "rel-implements:inverse": "Реализовано задачей",
   "rel-satisfies:forward": "Удовлетворяет",
   "rel-satisfies:inverse": "Входящая: Удовлетворяет",
   "rel-verifies:forward": "Проверяет",
