@@ -176,11 +176,24 @@ void test("failed candidate is cleaned while old generation serves", async () =>
     }),
   );
   await entered.promise;
+  assert.deepEqual(
+    kernel.plugins().map(({ state }) => state),
+    ["active", "active"],
+  );
   assert.equal(await kernel.use<number, number>(p.source, (value) => value), 1);
   release.resolve();
   assert.equal(subscriptions.size, 1);
   await assert.rejects(next, /broken/);
   assert.equal(subscriptions.size, 0);
+  const journal = kernel.observability.records();
+  const transitions = journal.filter(
+    ({ message, fields }) => message === "plugin.status" && fields.plugin === "provider",
+  );
+  assert.deepEqual(
+    transitions.map(({ fields }) => fields.state),
+    ["loading", "active", "loading", "unloading", "failed", "unloading", "disposed"],
+  );
+  assert.ok(kernel.plugins().every(({ state, errors }) => state === "active" && errors === undefined));
   assert.deepEqual(p.counts(), { active: 1, cleaned: 1 });
   assert.equal(await kernel.use<number, number>(p.source, (value) => value), 1);
   await kernel.stop();

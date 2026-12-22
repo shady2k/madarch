@@ -1,4 +1,4 @@
-import { Context } from "@deepseek-ai/cordis";
+import { Context, type Fiber, type FiberState } from "@deepseek-ai/cordis";
 import type { PluginContext, ServiceToken, Disposable } from "@madarch/plugin-api";
 import {
   atLeast,
@@ -8,32 +8,28 @@ import {
   type FrozenCaps,
   type Capability,
 } from "./capabilities.ts";
+import { record, tracked } from "./effects.ts";
 import type { Observability } from "./observability.ts";
 import type { Tracer } from "./tracing.ts";
-type Fiber = ReturnType<Context["plugin"]>;
+// Cordis 4.2.1 declares FiberState as a const enum, but does not export it at runtime.
+const states = ["pending", "loading", "active", "failed", "disposed", "unloading"] as const;
 interface Entry {
   fiber: Fiber;
-  state: { active: boolean; published: boolean };
-  provides: readonly string[];
+  caps: FrozenCaps;
+  published: boolean;
+  errors: unknown[];
   abort: () => void;
 }
-function tracked(ctx: Context, setup: Parameters<PluginContext["effect"]>[0]): Disposable {
-  let cleanup: Promise<void> | undefined;
-  let requested: Promise<void> | undefined;
-  const wrap =
-    (release: Disposable): Disposable =>
-    () =>
-      (cleanup ??= Promise.resolve(release()));
-  const dispose = ctx.effect(() => {
-    const result = setup();
-    return result instanceof Promise ? result.then(wrap) : wrap(result);
-  });
-  return () => (requested ??= Promise.resolve(dispose()).then(() => cleanup));
-}
 const serviceEntry = (ctx: Context, key: string) => ctx.get(key) as { version: string; value: unknown } | undefined;
-function read(ctx: Context, { key, version }: ReturnType<typeof capability>): unknown {
+function read(ctx: Context, { key, version }: Pick<ReturnType<typeof capability>, "key" | "version">): unknown {
   const entry = serviceEntry(ctx, key);
   return entry && atLeast(entry.version, version) ? entry.value : undefined;
+}
+function missing(fiber: Fiber, caps: FrozenCaps): string[] {
+  return caps.requires.flatMap((key) => {
+    const version = caps.read.get(key) ?? "";
+    return read(fiber.ctx, { key, version }) === undefined ? [`${key.split("@")[0]}@${version}`] : [];
+  });
 }
 function contextFor(
   ctx: Context,
@@ -42,7 +38,9 @@ function contextFor(
   tracing: Tracer,
   logs: PluginContext["logs"],
   optionalScope: () => Context,
+  errors: unknown[],
 ): PluginContext {
+  const effect: PluginContext["effect"] = (setup) => tracked((run) => ctx.effect(run), setup, errors);
   return {
     get: <T>(token: ServiceToken<T>): T | undefined => {
       const service = requireCapability(caps, token, "read");
@@ -50,10 +48,9 @@ function contextFor(
     },
     provide: <T>(token: ServiceToken<T>, value: T): Disposable => {
       const { name, key, version } = requireCapability(caps, token, "provide");
-      const wrapped = tracing.wrapService(caps.id, name, value);
-      return tracked(ctx, () => ctx.provide(key, { version, value: wrapped }));
+      return effect(() => ctx.provide(key, { version, value: tracing.wrapService(caps.id, name, value) }));
     },
-    effect: (setup): Disposable => tracked(ctx, setup),
+    effect,
     log: tracing.loggerFor(caps.id),
     ...(caps.observeLogs && logs ? { logs } : {}),
     withSpan: <T>(name: string, fn: () => T | Promise<T>): Promise<T> =>
@@ -78,61 +75,65 @@ export class Composition {
     // Only staged providers get new Cordis slots; unchanged injections keep their identity.
     const labels = new Map(this.labels);
     for (const [id, entry] of this.fibers)
-      if (ids.has(id)) for (const key of entry.provides) labels.set(key, Symbol(key));
+      if (ids.has(id)) for (const key of entry.caps.provide.keys()) labels.set(key, Symbol(key));
     const next = new Composition(this.tracer, this.logs, this.base, labels, this.live);
     for (const [id, entry] of this.fibers) if (!ids.has(id)) next.fibers.set(id, entry);
     return next;
   }
   publish(ids?: ReadonlySet<string>, previous?: Composition): void {
-    previous?.markPublished(false, ids);
-    this.markPublished(true, ids);
+    for (const entry of previous?.select(ids) ?? []) entry.published = false;
+    for (const entry of this.select(ids)) entry.published = true;
     this.live.scope = this.scope;
   }
   private select(ids?: ReadonlySet<string>): Entry[] {
     return [...this.fibers].flatMap(([id, entry]) => (!ids || ids.has(id) ? [entry] : []));
   }
-  private markPublished(published: boolean, ids?: ReadonlySet<string>): void {
-    for (const { state } of this.select(ids)) state.published = published;
+  private observe(scope: Context, id: string): void {
+    const logger = this.tracer.loggerFor(id);
+    const off = scope.on("internal/status", (fiber: Fiber, previous: FiberState) => {
+      if (fiber.parent !== scope) return;
+      const state = states[fiber.state];
+      if (state === "disposed") off();
+      logger.log("plugin.status", { previous: states[previous], state });
+    }) as () => void;
   }
   async start({ plugin, caps }: AdmittedPlugin): Promise<void> {
-    const { id } = caps;
     if (this.stopped) return;
-    if (this.fibers.has(id)) throw new Error("Duplicate plugin ID");
-    const state = { active: false, published: false, halted: false, controller: new AbortController() };
-    const subscribe = this.logs;
-    const logs: PluginContext["logs"] = subscribe && {
-      subscribe: (listener) => subscribe(listener, () => state.published),
-    };
-    // Optional consumers read the published slots without remounting.
-    const optionalScope = () => (state.published ? this.live.scope : this.scope);
-    const fiber = this.scope.plugin({
+    if (this.fibers.has(caps.id)) throw new Error("Duplicate plugin ID");
+    const stop = new AbortController();
+    let local = new AbortController();
+    const errors: unknown[] = [];
+    const { tracer, live, scope: staged, logs: subscribe } = this;
+    const scope = staged.extend();
+    this.observe(scope, caps.id);
+    const fiber = scope.plugin({
       inject: [...caps.requires],
       apply: async (ctx: Context) => {
-        const local = new AbortController();
-        state.controller = local;
-        if (state.halted) local.abort();
-        await plugin.setup(contextFor(ctx, caps, local.signal, this.tracer, logs, optionalScope));
-        ctx.effect(() => () => {
-          state.active = false;
-          local.abort();
-        });
-        state.active = !state.halted;
+        local = new AbortController();
+        if (stop.signal.aborted) local.abort();
+        ctx.effect(() => local.abort.bind(local));
+        await record(
+          () => plugin.setup(contextFor(ctx, caps, local.signal, tracer, logs, optionalScope, errors)),
+          errors,
+        );
       },
     });
-    const abort = () => {
-      state.halted = true;
-      state.controller.abort();
+    stop.signal.addEventListener("abort", () => local.abort(), { once: true });
+    const entry = { fiber, caps, errors, published: false, abort: stop.abort.bind(stop) };
+    const logs: PluginContext["logs"] = subscribe && {
+      subscribe: (listener) => subscribe(listener, () => entry.published),
     };
-    this.fibers.set(id, { fiber, state, provides: [...caps.provide.keys()], abort });
-    await fiber.await().catch(async (error: unknown) => {
-      abort();
-      try {
-        await fiber.dispose();
-      } finally {
-        this.fibers.delete(id);
-      }
-      throw error;
-    });
+    const optionalScope = () => (entry.published ? live.scope : staged);
+    this.fibers.set(caps.id, entry);
+    await fiber.await();
+  }
+  plugins() {
+    return this.select().map(({ fiber, caps, errors }) => ({
+      id: caps.id,
+      state: states[fiber.state],
+      missingRequires: states[fiber.state] === "pending" ? missing(fiber, caps) : undefined,
+      errors: errors.length ? [...errors] : undefined,
+    }));
   }
   has(name: Capability): boolean {
     return read(this.scope, capability(name)) !== undefined;
@@ -151,13 +152,11 @@ export class Composition {
     } while (!this.stopped && [...this.fibers.values()].some(({ fiber }) => Boolean(fiber.inertia)));
   }
   ready(): boolean {
-    return (
-      !this.stopped &&
-      this.fibers.size > 0 &&
-      [...this.fibers.values()].every(
-        ({ state, provides }) =>
-          state.active && provides.every((name) => serviceEntry(this.scope, name)?.value !== undefined),
-      )
+    if (this.stopped || !this.fibers.size) return false;
+    return this.select().every(
+      ({ fiber, caps }) =>
+        states[fiber.state] === "active" &&
+        [...caps.provide.keys()].every((key) => serviceEntry(this.scope, key)?.value !== undefined),
     );
   }
   halt(ids?: ReadonlySet<string>): void {
@@ -166,9 +165,9 @@ export class Composition {
   }
   async stop(ids?: ReadonlySet<string>): Promise<void> {
     this.halt(ids);
-    const fibers = this.select(ids).reverse();
-    const results = await Promise.allSettled(fibers.map(async ({ fiber }) => fiber.dispose()));
-    this.fibers.clear();
+    const entries = this.select(ids).reverse();
+    const results = await Promise.allSettled(entries.map(async ({ fiber }) => fiber.dispose()));
+    if (ids) this.fibers.clear();
     const failed = results.find((result) => result.status === "rejected");
     if (failed?.status === "rejected") throw failed.reason as unknown;
   }
