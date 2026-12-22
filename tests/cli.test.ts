@@ -8,7 +8,7 @@ import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import type { OperationProvider } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { cli, createCli, runCli } from "../plugins/interface/cli/src/index.ts";
+import { runCli } from "../plugins/interface/cli/src/index.ts";
 
 type AccessChange = { readonly workspaceId?: string; readonly principalId?: string };
 type Binding = { readonly token: ServiceToken<OperationProvider>; readonly owner: string; readonly prefix: string };
@@ -55,23 +55,16 @@ const makeDiag = (getKernel: () => ReturnType<typeof createKernel>) => ({
 });
 
 function buildKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"], bindings: readonly Binding[]) {
-  const holder: { kernel?: ReturnType<typeof createKernel> } = {};
-  const getKernel = () => {
-    if (!holder.kernel) throw new Error("Missing kernel");
-    return holder.kernel;
-  };
   const grants: Record<string, HostGrants[string]> = {
     operations: { read: bindings.map((b) => b.token.name), provide: [operations.name] },
-    cli: { read: [operations.name], provide: [cli.name] },
   };
   for (const p of plugins) {
     grants[p.manifest.id] = { read: [...p.manifest.requires], provide: [...p.manifest.provides] };
   }
   const kernel = createKernel({
-    plugins: [...plugins, createOperations({ host, providers: bindings }), createCli(makeDiag(getKernel))],
+    plugins: [...plugins, createOperations({ host, providers: bindings })],
     grants,
   });
-  holder.kernel = kernel;
   return kernel;
 }
 
@@ -110,16 +103,17 @@ void test("empty registry and CLI are ready without graph or db and log diagnost
     logs.push(entry);
   });
   await kernel.start();
-  await kernel.use(cli, async (svc) => {
-    const st = await svc.run([]);
+  await kernel.use(operations, async (ops) => {
+    const run = (args: string[]) => runCli(args, { ...makeDiag(() => kernel), operations: ops });
+    const st = await run([]);
     assert.equal(st.exitCode, 0);
     assert.deepEqual(st.output, { live: true, ready: true, metrics: { "activation.cleanup_failure": 0 } });
-    assert.deepEqual(await svc.run(["list"]), { exitCode: 0, output: [] });
-    assert.equal((await svc.run(["describe", "graph.read"])).exitCode, 1);
-    assert.equal((await svc.run(["invoke", "graph.read", "{}"])).exitCode, 1);
-    assert.equal((await svc.run(["unknown"])).exitCode, 1);
-    assert.equal((await svc.run(["status", "extra"])).exitCode, 1);
-    assert.equal((await svc.run(["--help"])).exitCode, 0);
+    assert.deepEqual(await run(["list"]), { exitCode: 0, output: [] });
+    assert.equal((await run(["describe", "graph.read"])).exitCode, 1);
+    assert.equal((await run(["invoke", "graph.read", "{}"])).exitCode, 1);
+    assert.equal((await run(["unknown"])).exitCode, 1);
+    assert.equal((await run(["status", "extra"])).exitCode, 1);
+    assert.equal((await run(["--help"])).exitCode, 0);
   });
   const statusLog = logs.find((entry) => entry.message === "cli.status");
   assert.ok(statusLog);
@@ -147,44 +141,23 @@ void test("CLI runs arbitrary provider strictly through operations and handles e
   const h = makeHost(["echo.read"]);
   const kernel = buildKernel([echoPlugin()], h.host, [{ token: echoToken, owner: "echo", prefix: "echo" }]);
   await kernel.start();
-  await kernel.use(cli, async (svc) => {
-    assert.deepEqual(await svc.run(["list"]), { exitCode: 0, output: ["echo.read"] });
-    assert.deepEqual(await svc.run(["describe", "echo.read"]), {
+  await kernel.use(operations, async (ops) => {
+    const run = (args: string[]) => runCli(args, { ...makeDiag(() => kernel), operations: ops });
+    assert.deepEqual(await run(["list"]), { exitCode: 0, output: ["echo.read"] });
+    assert.deepEqual(await run(["describe", "echo.read"]), {
       exitCode: 0,
       output: { name: "echo.read", owner: "echo", description: "Echo text" },
     });
-    assert.deepEqual(await svc.run(["invoke", "echo.read", '{"text":"hi"}']), {
+    assert.deepEqual(await run(["invoke", "echo.read", '{"text":"hi"}']), {
       exitCode: 0,
       output: { echoed: "hi" },
     });
-    assert.equal((await svc.run(["invoke", "echo.read", "{bad"])).exitCode, 1);
+    assert.equal((await run(["invoke", "echo.read", "{bad"])).exitCode, 1);
     h.revoke();
-    assert.deepEqual(await svc.run(["list"]), { exitCode: 0, output: [] });
-    assert.equal((await svc.run(["invoke", "echo.read", '{"text":"hi"}'])).exitCode, 1);
+    assert.deepEqual(await run(["list"]), { exitCode: 0, output: [] });
+    assert.equal((await run(["invoke", "echo.read", '{"text":"hi"}'])).exitCode, 1);
   });
-  const saved = await kernel.use(cli, (svc) => svc);
   await kernel.stop();
-  assert.equal((await saved.run(["status"])).exitCode, 1);
-});
-
-void test("CLI has no direct graph or storage grant", async () => {
-  const cliPlugin = createCli({
-    health: () => ({ live: true, ready: true }),
-    observability: createKernel().observability,
-  });
-  assert.deepEqual(cliPlugin.manifest, { id: "cli", requires: [operations.name], provides: [cli.name] });
-  const cases: ReadonlyArray<readonly [string, RegExp]> = [
-    ["graph", /Unauthorized read service: graph/],
-    ["storage", /Unauthorized read service: storage/],
-  ];
-  for (const [service, expected] of cases) {
-    const rogue: Plugin = { manifest: { id: "cli", requires: [service], provides: [cli.name] }, setup: () => {} };
-    const refused = createKernel({
-      plugins: [rogue],
-      grants: { cli: { read: [operations.name], provide: [cli.name] } },
-    });
-    await assert.rejects(refused.start(), expected);
-  }
 });
 
 void test("help works before touching kernel or operations in ready and unready modes", async () => {

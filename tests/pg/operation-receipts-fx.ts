@@ -1,5 +1,5 @@
+import { access, withApp } from "./app-server.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { buildAiWiring } from "../../apps/madarch/src/ai.ts";
 import { buildRuntimeWiring } from "../../apps/madarch/src/graph-wiring.ts";
 import { readHost } from "../../apps/madarch/src/host.ts";
@@ -99,22 +99,19 @@ export const invokeSc = (
   k.use(scopedOperations, (sc) =>
     sc.invoke(auth, host.current().permissions, op, input, new AbortController().signal, () => undefined),
   );
-export const runBin = (args: string[], ws: string) => {
-  const access = JSON.stringify({
-    workspaceId: ws,
-    principal: { id: "reader" },
-    revision: "1",
-    permissions: ["graph.read"],
-  });
-  const res = spawnSync(".tmp/madarch", args, {
-    env: { ...process.env, MADARCH_PG_URL: PG_URL, MADARCH_HOST_ACCESS: access },
-    encoding: "utf8",
-  });
-  assert.equal(res.status, 0, res.stderr || res.stdout);
-  return JSON.parse(res.stdout.trim()) as {
-    items: Array<{ actor: string; topic: string; payload: Record<string, unknown> }>;
-  };
-};
+export const runBin = (ws: string) =>
+  withApp(
+    async ({ post }) => {
+      const res = await post("events.list", { topic: "operation.receipt" });
+      assert.equal(res.status, 200);
+      return (
+        (await res.json()) as {
+          value: { items: Array<{ actor: string; topic: string; payload: Record<string, unknown> }> };
+        }
+      ).value;
+    },
+    { MADARCH_HOST_ACCESS: access(ws, ["graph.read"]) },
+  );
 export const setTrigger = (fn: string, drop = false) =>
   withStorage(drop ? "pg_rec_drop" : "pg_rec_trig", 1, async (svc) => {
     const r = await svc.transaction(new AbortController().signal, async (tx) => {

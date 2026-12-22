@@ -8,13 +8,12 @@ export function PairingForm({ context }: { readonly context: UiComponentContext 
   const [status, setStatus] = useState("");
   const [code, setCode] = useState("");
   async function approve() {
-    const r = await fetch("/api/pairing/approve", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code }),
-      signal: context.signal,
-    }).catch(() => undefined);
-    setStatus(r?.ok ? t("pairing-saved") : t("pairing-failed"));
+    try {
+      await context.invoke("pairing.approve", { code }, context.signal);
+      setStatus(t("pairing-saved"));
+    } catch {
+      setStatus(t("pairing-failed"));
+    }
   }
   return (
     <Form

@@ -1,12 +1,10 @@
 import { actions } from "./operations.ts";
 import { failedFill } from "./fill-outcome.ts";
 import { Command, CommanderError } from "commander";
-import type { Plugin, ServiceToken } from "@madarch/plugin-api";
-import { operations, type Operations } from "@madarch/contract-operations";
+import type { Operations } from "@madarch/contract-operations";
 import { addGraphCommands, formatGraph } from "./graph.ts";
-import type { Cli, CliObservability, CliOptions, CliResult, CliRuntime, ParseSink } from "./types.ts";
+import type { CliObservability, CliResult, CliRuntime, ParseSink } from "./types.ts";
 import { agentGuide } from "./guide.ts";
-export const cli: ServiceToken<Cli> = { name: "cli", version: "1.0.0" };
 const CLEANUP_FAILURE_METRIC = "activation.cleanup_failure";
 const HELP_FOOTER =
   "Workflow: list -> describe -> invoke (invoke accepts JSON)\nExample: madarch invoke graph.schema '{}'";
@@ -124,22 +122,4 @@ export async function runCli(args: readonly string[], runtime: CliRuntime, signa
       logEvent(runtime.observability, "cli.error", { command: safeCommand(program, args[0]), error: message });
     return fail(message);
   }
-}
-export function createCli(options: CliOptions): Plugin {
-  return {
-    manifest: { id: "cli", requires: [operations.name], provides: [cli.name] },
-    setup(ctx) {
-      const ops = ctx.get(operations);
-      if (!ops) throw new Error("Missing operations");
-      let stopped = false;
-      ctx.effect(() => () => {
-        stopped = true;
-      });
-      const run = (args: readonly string[], signal?: AbortSignal) =>
-        stopped
-          ? Promise.resolve(fail("CLI plugin stopped"))
-          : runCli(args, { health: options.health, observability: options.observability, operations: ops }, signal);
-      ctx.provide(cli, Object.freeze({ run }));
-    },
-  };
 }

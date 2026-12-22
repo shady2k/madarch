@@ -1,8 +1,9 @@
+import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 const configDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "madarch", "cli-profiles");
-export type Profile = { origin: string; token: string; expiresAt: string };
+type Profile = { origin: string; token: string; expiresAt: string };
 
 export async function readProfile(): Promise<Profile | undefined> {
   const file = Bun.file(join(configDir(), "active.json"));
@@ -15,12 +16,18 @@ export async function readProfile(): Promise<Profile | undefined> {
 
 export async function saveProfile(profile: Profile) {
   const dir = configDir();
-  const temp = Bun.file(join(dir, `.profile-${crypto.randomUUID()}`));
-  await Bun.write(temp, JSON.stringify(profile), { mode: 0o600, createPath: true });
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  const temp = join(dir, `.profile-${crypto.randomUUID()}`);
+  const file = await fs.open(temp, "wx", 0o600);
   try {
-    await Bun.write(Bun.file(join(dir, "active.json")), temp, { mode: 0o600 });
+    try {
+      await file.writeFile(JSON.stringify(profile));
+    } finally {
+      await file.close();
+    }
+    await fs.rename(temp, join(dir, "active.json"));
   } finally {
-    await temp.unlink();
+    await fs.rm(temp, { force: true });
   }
 }
 

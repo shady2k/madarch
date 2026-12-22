@@ -1,11 +1,11 @@
 import type { OperationDescriptor, Operations } from "@madarch/contract-operations";
-export type McpOperations = {
+type McpOperations = {
   list(): readonly string[] | Promise<readonly string[]>;
   describe(name: string): OperationDescriptor | undefined | Promise<OperationDescriptor | undefined>;
   invoke: Operations["invoke"];
 };
-const generic = { type: "object", additionalProperties: true };
-const noInput = { type: "object", additionalProperties: false };
+const generic = { type: "object" as const, additionalProperties: true };
+const noInput = { type: "object" as const, additionalProperties: false };
 const discovery = [
   { name: "operations.list", description: "List permitted operations.", inputSchema: noInput },
   { name: "operations.describe", description: "Describe a permitted operation using {name}.", inputSchema: generic },

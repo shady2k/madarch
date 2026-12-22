@@ -188,7 +188,7 @@
     "plugins/entity/diagram": [],
     "plugins/entity/task": [],
     "plugins/entity/statement": [],
-    "plugins/interface/mcp": [],
+    "plugins/interface/mcp": ["@modelcontextprotocol/server@2.6.0"],
     "plugins/preset/dev-workspace": [],
     "plugins/storage/graph": [],
     "plugins/preset/product-management": [],

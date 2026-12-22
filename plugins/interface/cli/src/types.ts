@@ -22,7 +22,3 @@ export type Remote = {
   health(): Promise<CliHealth>;
 };
 export type ParseSink = { result?: CliResult; out: string; err: string };
-export interface Cli {
-  run(args: readonly string[], signal?: AbortSignal): Promise<CliResult>;
-}
-export type CliOptions = Required<Pick<CliRuntime, "health" | "observability">>;
