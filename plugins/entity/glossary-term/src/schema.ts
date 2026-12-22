@@ -7,6 +7,7 @@ export const schema = {
   locales,
   menu: t("menu"),
   titleField: "name",
+  summaryField: "definition",
   fields: {
     identifier: {
       type: "text",
