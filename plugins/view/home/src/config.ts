@@ -10,16 +10,7 @@ const ok = (r: Row | undefined, keys: readonly string[]) => (r && keys.every((k)
 const opOf = (v: unknown) => ok(record(v), ["operation", "titleField"]);
 const strOf = (r: Row, k: string) => str(r[k]) ?? "";
 const readItem = (v: unknown) => {
-  const row:
-    | {
-        readonly kind?: unknown;
-        readonly operation?: unknown;
-        readonly labelKey?: unknown;
-        readonly query?: unknown;
-        readonly input?: unknown;
-        readonly fallbackInput?: unknown;
-      }
-    | undefined = record(v);
+  const row: (Row & { readonly kind?: unknown }) | undefined = record(v);
   const operation = str(row?.operation);
   if (!row || !operation) return undefined;
   const labelKey = str(row.labelKey);
