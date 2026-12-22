@@ -139,14 +139,15 @@ void test("boot forwards buildSha to WorkspaceApp and ui.shell without calling r
       boot(contributions(), "ui.shell", undefined, "DEADBEEF12345678");
       await new Promise((r) => setTimeout(r, 20));
     });
+    assert.deepEqual(calledOps, []);
+    assert.equal(document.querySelector(`[data-testid="ui-shell"]`)?.getAttribute("data-build-sha"), "deadbee");
+    assert.equal(testIdText(document, "nav-brand-version"), "v2 · deadbee");
+    assert.deepEqual(versionParts(document), ["v2", " · deadbee"]);
+    assert.equal(testIdText(document, "nav-brand")?.includes("9999999"), false);
   } finally {
     globalThis.fetch = origFetch;
+    document.body.replaceChildren();
   }
-  assert.deepEqual(calledOps, []);
-  assert.equal(document.querySelector(`[data-testid="ui-shell"]`)?.getAttribute("data-build-sha"), "deadbee");
-  assert.equal(testIdText(document, "nav-brand-version"), "v2 · deadbee");
-  assert.deepEqual(versionParts(document), ["v2", " · deadbee"]);
-  assert.equal(testIdText(document, "nav-brand")?.includes("9999999"), false);
 });
 
 void test("buildShaOption stays pinned to madarch repo HEAD or MADARCH_BUILD_SHA when cwd is another repo", () => {
