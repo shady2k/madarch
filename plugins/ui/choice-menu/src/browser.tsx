@@ -1,0 +1,123 @@
+import type { ReactElement } from "react";
+import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
+import {
+  cn,
+  type UiButtonProps,
+  type UiChoiceMenuProps,
+  type UiComponentContext,
+  type UiIconProps,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
+
+const CONTENT_CLASS =
+  "wiki-menu-layer min-w-[10rem] max-w-[calc(100vw-2rem)] max-h-80 overflow-auto rounded-[var(--radius-card)] border border-line bg-[var(--surface-menu)] p-1 text-small text-ink shadow-[var(--shadow-low)] outline-none";
+
+const ITEM_CLASS =
+  "relative flex min-w-0 cursor-pointer select-none items-start gap-2 rounded-[var(--radius-control)] py-1.5 pl-7 pr-2.5 text-small text-ink whitespace-normal break-words [overflow-wrap:anywhere] outline-none focus:bg-[var(--surface-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50";
+
+function ChoiceMenuList({
+  context,
+  raw,
+}: {
+  readonly context: UiComponentContext;
+  readonly raw: UiChoiceMenuProps;
+}): ReactElement {
+  const Icon = context.component<UiIconProps>("ui.icon");
+  return (
+    <DropdownMenuPrimitive.Portal>
+      <DropdownMenuPrimitive.Content
+        align={raw.compactIcon ? "end" : "start"}
+        sideOffset={4}
+        collisionPadding={16}
+        className={CONTENT_CLASS}
+      >
+        <DropdownMenuPrimitive.Label className="px-2.5 py-1.5 text-small font-medium text-muted">
+          {raw.label}
+        </DropdownMenuPrimitive.Label>
+        <DropdownMenuPrimitive.Separator className="my-1 h-px bg-line" />
+        <DropdownMenuPrimitive.RadioGroup value={raw.value} onValueChange={raw.onChange}>
+          {raw.options.map((option) => (
+            <DropdownMenuPrimitive.RadioItem
+              key={option.value}
+              value={option.value}
+              data-testid={raw.testId === undefined ? undefined : `${raw.testId}-${option.value}`}
+              className={ITEM_CLASS}
+            >
+              <DropdownMenuPrimitive.ItemIndicator className="absolute left-2 top-2 inline-flex items-center">
+                <Icon name="check" size={14} />
+              </DropdownMenuPrimitive.ItemIndicator>
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">{option.label}</span>
+            </DropdownMenuPrimitive.RadioItem>
+          ))}
+        </DropdownMenuPrimitive.RadioGroup>
+      </DropdownMenuPrimitive.Content>
+    </DropdownMenuPrimitive.Portal>
+  );
+}
+
+function resolveChoiceMeta(raw: UiChoiceMenuProps) {
+  const current = raw.options.find((option) => option.value === raw.value) ?? raw.options[0];
+  const currentLabel = current?.label ?? "";
+  const disabled = raw.disabledReason != null;
+  const triggerText = `${raw.labelled ? `${raw.label}: ` : ""}${currentLabel}`;
+  const rootProps = {
+    ...(raw.open === undefined ? {} : { open: raw.open }),
+    ...(raw.onOpenChange === undefined ? {} : { onOpenChange: raw.onOpenChange }),
+  };
+  const testAttr = raw.testId !== undefined ? { "data-testid": raw.testId } : {};
+  return { currentLabel, disabled, triggerText, rootProps, testAttr };
+}
+
+function renderTrigger(
+  context: UiComponentContext,
+  raw: UiChoiceMenuProps,
+  meta: ReturnType<typeof resolveChoiceMeta>,
+): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const Icon = context.component<UiIconProps>("ui.icon");
+  const triggerLabel = `${raw.label}: ${meta.currentLabel}`;
+  if (raw.compactIcon) {
+    return (
+      <Button
+        variant="ghost"
+        size="icon"
+        disabled={meta.disabled}
+        disabledReason={raw.disabledReason ?? ""}
+        className={cn("shrink-0", raw.className)}
+        aria-label={triggerLabel}
+        title={triggerLabel}
+        {...meta.testAttr}
+      >
+        <Icon name={raw.compactIcon} size={16} className="shrink-0" />
+      </Button>
+    );
+  }
+  return (
+    <Button
+      variant="outline"
+      size="default"
+      disabled={meta.disabled}
+      disabledReason={raw.disabledReason ?? ""}
+      className={cn("w-full max-w-full min-w-0 justify-between gap-2 overflow-hidden", raw.className ?? "sm:w-48")}
+      aria-label={triggerLabel}
+      {...meta.testAttr}
+    >
+      <span className="min-w-0 flex-1 truncate text-left">{meta.triggerText}</span>
+      <Icon name="chevron-down" size={15} className="shrink-0 text-muted" />
+    </Button>
+  );
+}
+
+export default function ChoiceMenuPlugin({ context, props }: UiReactComponentProps<UiChoiceMenuProps>): ReactElement {
+  const raw = (props ?? context.props) as UiChoiceMenuProps;
+  const meta = resolveChoiceMeta(raw);
+
+  return (
+    <DropdownMenuPrimitive.Root modal={raw.modal ?? true} {...meta.rootProps}>
+      <DropdownMenuPrimitive.Trigger asChild disabled={meta.disabled}>
+        {renderTrigger(context, raw, meta)}
+      </DropdownMenuPrimitive.Trigger>
+      <ChoiceMenuList context={context} raw={raw} />
+    </DropdownMenuPrimitive.Root>
+  );
+}

@@ -1,0 +1,227 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { graph, graphStorage, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
+import type { Justification, Query, Scope } from "../packages/contracts/graph/src/index.ts";
+import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
+import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
+import { createEntityDiagram, entityDiagram } from "../plugins/entity/diagram/src/index.ts";
+import { createEntityMilestone, entityMilestone } from "../plugins/entity/milestone/src/index.ts";
+import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
+import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createTestHost } from "./dev-workspace-graph.ts";
+
+type Stats = { byIds: number; byType: number; byFields: number; byEdge: number; fullScans: number; rowsRead: number };
+type Fact = { readonly kind: string; readonly value: Record<string, unknown> };
+type View = { entity: { id: string }; outgoing: { id: string }[]; incoming: { id: string }[] };
+type Call = <T>(name: string, input: unknown) => Promise<T>;
+const T0 = "2026-01-01T00:00:00.000Z";
+const norm = (s: string, ic?: boolean) => (ic ? s.trim().toLowerCase() : s.trim());
+const zero = (): Stats => ({ byIds: 0, byType: 0, byFields: 0, byEdge: 0, fullScans: 0, rowsRead: 0 });
+const sc = (c: { workspaceId: string; principal: { id: string }; revision: string }): Scope => ({
+  graphId: c.workspaceId,
+  subject: c.principal.id,
+  revision: c.revision,
+});
+const ENT = [
+  ["adr", entityAdr, () => createEntityAdr({ resolveScope: sc })],
+  ["task", entityTask, () => createEntityTask({ resolveScope: sc })],
+  ["diagram", entityDiagram, () => createEntityDiagram({ resolveScope: sc })],
+  ["component", entityComponent, () => createEntityComponent({ resolveScope: sc })],
+  ["service", entityService, () => createEntityService({ resolveScope: sc })],
+  ["milestone", entityMilestone, () => createEntityMilestone({ resolveScope: sc })],
+] as const;
+
+function makeNoise(rows: Map<string, Justification>): void {
+  for (let i = 0; i < 500; i++) {
+    const [id, toId, eid] = [`file-${String(i)}`, `file-${String((i + 1) % 500)}`, `edge-${String(i)}`];
+    rows.set(`node:${id}`, {
+      id: `node:${id}`,
+      fact: { kind: "node", value: { id, entityType: "file" } },
+      validFrom: T0,
+    });
+    const ef = { kind: "edge", value: { id: eid, relationType: "code.contains", fromId: id, toId, active: true } };
+    rows.set(`edge:${eid}`, { id: `edge:${eid}`, fact: ef, validFrom: T0 });
+  }
+}
+
+const matchFields = (j: Justification, type: string, nf: Query["nodeFields"]): boolean => {
+  const f = j.fact as Fact;
+  if (f.kind !== "node" || f.value["entityType"] !== type) return false;
+  return (nf ?? []).every((p) => {
+    const v = f.value[p.field];
+    return typeof v === "string" && norm(v, p.ignoreCase) === norm(p.value, p.ignoreCase);
+  });
+};
+const pick = (m: Map<string, Justification>, ids: readonly string[]) =>
+  ids.flatMap((id) => (m.has(id) ? [m.get(id) as Justification] : []));
+
+function makeTx(rows: Map<string, Justification>, recs: Map<string, string>): GraphStorage["transaction"] {
+  return async (_s, _sig, work) => {
+    const p = new Map<string, Justification>();
+    await work({
+      getByIds: (ids) => Promise.resolve(ids.flatMap((i) => pick(p.has(i) ? p : rows, [i]))),
+      upsert: (xs) => (xs.forEach((it) => p.set(it.id, it)), Promise.resolve()),
+      receipt: (id) => Promise.resolve(recs.get(id)),
+      record: (id, v) => (recs.set(id, v), Promise.resolve()),
+    });
+    for (const [k, v] of p) rows.set(k, v);
+    return { outcome: "committed" };
+  };
+}
+
+function makeStorage() {
+  const [rows, recs, stats] = [new Map<string, Justification>(), new Map<string, string>(), zero()];
+  makeNoise(rows);
+  const tr = (xs: Justification[]) => ((stats.rowsRead += xs.length), xs);
+  const hit = (ep: string) => (j: Justification) =>
+    (j.fact as Fact).kind === "edge" &&
+    ((j.fact as Fact).value["fromId"] === ep || (j.fact as Fact).value["toId"] === ep);
+  const storage: GraphStorage = {
+    transaction: makeTx(rows, recs),
+    read: () => ((stats.fullScans += 1), Promise.resolve(tr([...rows.values()]))),
+    getByIds: (_s, ids) => ((stats.byIds += 1), Promise.resolve(tr(pick(rows, ids)))),
+    readEdges: (_s, ep) => ((stats.byEdge += 1), Promise.resolve(tr([...rows.values()].filter(hit(ep))))),
+    readNodes: (_s, t, _g, nf) => (
+      (stats[nf?.length ? "byFields" : "byType"] += 1),
+      Promise.resolve(tr([...rows.values()].filter((j) => matchFields(j, t, nf))))
+    ),
+  };
+  return { rows, stats, reset: () => Object.assign(stats, zero()), storage };
+}
+
+async function boot() {
+  const st = makeStorage();
+  const host = createTestHost(
+    "alice",
+    "target-reads",
+    ENT.flatMap(([p]) => [`${p}.read`, `${p}.write`]),
+  );
+  const store = {
+    manifest: { id: "s", requires: [], provides: [graphStorage.name] },
+    setup: (c: { provide: (t: typeof graphStorage, v: GraphStorage) => void }) => {
+      c.provide(graphStorage, st.storage);
+    },
+  };
+  const g = Object.fromEntries(ENT.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }]));
+  const kernel = createKernel({
+    plugins: [
+      store,
+      createGraph(),
+      ...ENT.map(([, , m]) => m()),
+      createOperations({ host, providers: ENT.map(([p, token]) => ({ token, owner: p, prefix: p })) }),
+    ],
+    grants: {
+      s: { read: [], provide: [graphStorage.name] },
+      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+      ...g,
+      operations: { read: ENT.map(([, t]) => t.name), provide: [operations.name] },
+    },
+  });
+  await kernel.start();
+  const call: Call = <T>(n: string, i: unknown) =>
+    kernel.use(operations, (o: Operations) => o.invoke(n, i)) as Promise<T>;
+  return { kernel, call, st };
+}
+
+async function seedGraph(call: Call) {
+  const idOf = (r: { value: { entity: { id: string } } }) => r.value.entity.id;
+  const svc = idOf(await call("service.create", { requestId: "sv", name: "core" }));
+  const cmp = idOf(
+    await call("component.create", { requestId: "cm", title: "C", name: "c", componentKind: "plugin", ownerId: svc }),
+  );
+  const ms = idOf(await call("milestone.create", { requestId: "ms", identifier: "MS-1", name: "M1" }));
+  const ln = (p: string, r: string, f: string, t: string, u = false) =>
+    call(`${p}.relation.${u ? "unlink" : "link"}`, {
+      requestId: `${r}-${f}-${t}-${u ? "u" : "l"}`,
+      relationType: r,
+      fromId: f,
+      toId: t,
+    });
+  await call("adr.create", { requestId: "a1", id: "adr-1", title: "A", context: "C", decision: "D" });
+  await call("task.create", { requestId: "t1", id: "tsk-1", title: "T", tracker: "GitHub", externalKey: "100" });
+  await call("diagram.create", { requestId: "d1", id: "dgm-1", title: "D", format: "mermaid", content: "graph TD;A" });
+  await ln("adr", "decides", "adr-1", "tsk-1");
+  await ln("task", "implements", "tsk-1", cmp);
+  await ln("diagram", "describes", "dgm-1", "adr-1");
+  await ln("milestone", "blocks", ms, "tsk-1");
+  await ln("adr", "blocks", "adr-1", "dgm-1");
+  await ln("adr", "blocks", "adr-1", "dgm-1", true);
+  return { cmp, ms };
+}
+
+function seedDups(rows: Map<string, Justification>): void {
+  const base = {
+    entityType: "task",
+    status: "todo",
+    priority: "medium",
+    tags: [],
+    version: 1,
+    createdAt: T0,
+    updatedAt: T0,
+    updatedBy: "a",
+  };
+  for (const [id, tracker, externalKey] of [
+    ["dup-a", "GitHub", "42"],
+    ["dup-b", " github ", " 42 "],
+  ] as const) {
+    rows.set(`node:${id}`, {
+      id: `node:${id}`,
+      validFrom: T0,
+      fact: { kind: "node", value: { ...base, id, title: id, tracker, externalKey } },
+    });
+  }
+}
+
+async function testExistingGet(): Promise<void> {
+  const env = await boot();
+  try {
+    const { cmp, ms } = await seedGraph(env.call);
+    const checks: Array<[string, string, number, number]> = [
+      ["adr.get", "adr-1", 1, 1],
+      ["task.get", "tsk-1", 1, 2],
+      ["diagram.get", "dgm-1", 1, 0],
+      ["component.get", cmp, 0, 2],
+      ["milestone.get", ms, 1, 0],
+    ];
+    for (const [op, id, o, i] of checks) {
+      env.st.reset();
+      const r = await env.call<View>(op, { id });
+      assert.deepEqual([r.entity.id, r.outgoing.length, r.incoming.length], [id, o, i], op);
+      assert.deepEqual([env.st.stats.fullScans, env.st.stats.byEdge], [0, 1], op);
+    }
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
+async function testDuplicateAndImport(): Promise<void> {
+  const env = await boot();
+  try {
+    seedDups(env.st.rows);
+    env.st.reset();
+    await assert.rejects(() => env.call("task.update", { requestId: "du", id: "dup-a", patch: { title: "New" } }));
+    assert.deepEqual([env.st.stats.fullScans, env.st.stats.byFields], [0, 1]);
+    await env.call("task.create", { requestId: "tu", id: "u1", title: "U", tracker: "gh", externalKey: "u1" });
+    await env.call("task.update", { requestId: "tu2", id: "u1", patch: { title: "U2" } });
+    env.st.reset();
+    for (let i = 0; i < 30; i++) {
+      const k = String(i);
+      await env.call("task.create", { requestId: `imp-${k}`, title: `T${k}`, tracker: "gh", externalKey: `k-${k}` });
+    }
+    assert.deepEqual([env.st.stats.fullScans, env.st.stats.byFields, env.st.stats.rowsRead], [0, 30, 0]);
+    await assert.rejects(() =>
+      env.call("task.create", { requestId: "d", title: "D", tracker: " GH ", externalKey: " k-10 " }),
+    );
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
+void describe("targeted entity reads and task external-key checks", () => {
+  void it("reads existing entities with incoming/outgoing relations without full scans", testExistingGet);
+  void it("rejects title-only update on duplicate task keys and keeps bulk import linear", testDuplicateAndImport);
+});
