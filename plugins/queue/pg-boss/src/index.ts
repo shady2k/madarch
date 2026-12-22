@@ -74,7 +74,7 @@ function makeQueue(ctx: PluginContext, boss: PgBoss, store: NonNullable<ReturnTy
     const combined = signal ? AbortSignal.any([ctx.signal, signal]) : ctx.signal;
     combined.throwIfAborted();
     if (!deliveries.length) return;
-    const result = await store.transaction(combined, (tx) => stage(tx, deliveries));
+    const result = await store.transaction(combined, (_tx, handle) => stage(handle, deliveries));
     if (result.outcome !== "committed") throw new Error(`Outbox staging: ${result.outcome}`, { cause: result.cause });
   };
   return {
@@ -113,8 +113,8 @@ async function setup(ctx: PluginContext, relayEnabled: boolean): Promise<void> {
   for (const channel of channels)
     await boss.createQueue(queueName(channel), { retryLimit: 3, retryDelay: 1, retryBackoff: true });
   const relay = async (): Promise<number> => {
-    const result = await store.transaction(ctx.signal, (tx) =>
-      store.outbox.relay(tx, (payloads) => forwardBatch(boss, tx, payloads)),
+    const result = await store.transaction(ctx.signal, (tx, handle) =>
+      store.outbox.relay(handle, (payloads) => forwardBatch(boss, tx, payloads)),
     );
     if (result.outcome === "committed") return result.value;
     if (!ctx.signal.aborted) ctx.log.log("Outbox relay will retry", { outcome: result.outcome });

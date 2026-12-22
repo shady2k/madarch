@@ -20,4 +20,6 @@ boundaries; they stop further work, but do not undo effects already committed. A
 
 `platformEvents` is a separate opt-in service for explicitly registered system subscribers. Register before
 emitting; it does not replay to future subscribers. Stage a delivery inside the caller's transaction when it
-must commit together with a domain change (`events.stage`); use `events.emit` for standalone events.
+must commit together with a domain change (`events.stage`); use `events.emit` for standalone events. Pass the
+second argument of the storage transaction callback to staging APIs, never the SQL transaction. The handle
+has no SQL methods and is valid only within that callback and for the storage instance that issued it.

@@ -57,15 +57,12 @@ function formatTimestamp(raw: string): string {
   return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
-export function TagBadges({
-  context,
-  tags,
-  label,
-}: {
+type TagBadgesProps = {
   readonly context: UiComponentContext;
   readonly tags: readonly string[];
   readonly label: string;
-}): ReactElement | null {
+};
+export function TagBadges({ context, tags, label }: TagBadgesProps): ReactElement | null {
   if (!tags.length) return null;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   return (
@@ -80,13 +77,8 @@ export function TagBadges({
   );
 }
 
-export function SystemMetadataStrip({
-  context,
-  items,
-}: {
-  readonly context: UiComponentContext;
-  readonly items: readonly FieldItem[];
-}): ReactElement | null {
+type StripProps = { readonly context: UiComponentContext; readonly items: readonly FieldItem[] };
+export function SystemMetadataStrip({ context, items }: StripProps): ReactElement | null {
   if (!items.length) return null;
   const DefinitionList = context.component("ui.definition-list");
   return (
@@ -160,10 +152,19 @@ function classifyOne(name: string, value: unknown, p: ClassifyInput, out: Classi
   out.technical[name] = value;
 }
 
+function orderRank(name: string, order: ReadonlyMap<string, number>): number {
+  return order.get(name) ?? Number.MAX_SAFE_INTEGER;
+}
+
 export function classifyEntityFields(p: ClassifyInput): ClassifiedFields {
   const out: ClassifiedFields = { items: [], system: [], tags: [], formatted: [], technical: {} };
   for (const [name, value] of Object.entries(p.entity)) {
     if (!p.skip.includes(name)) classifyOne(name, value, p, out);
+  }
+  if (p.schema?.fields.length) {
+    const order = new Map(p.schema.fields.map((f, i) => [f.name, i]));
+    out.items.sort((a, b) => orderRank(a.id, order) - orderRank(b.id, order));
+    out.formatted.sort((a, b) => orderRank(a.name, order) - orderRank(b.name, order));
   }
   return out;
 }

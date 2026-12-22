@@ -10,27 +10,25 @@ CREATE INDEX IF NOT EXISTS madarch_outbox_pending ON madarch_outbox (pending_id)
 
 export function createOutbox(
   pool: Pool,
-  active: WeakSet<StorageTransaction>,
+  resolve: (handle: symbol) => StorageTransaction,
   initialize: () => Promise<void>,
 ): Storage["outbox"] {
   return {
-    async initialize() {
-      await initialize();
-    },
+    initialize,
     async execute(statement, params) {
       const result = await pool.query<Record<string, unknown>>(statement, params && [...params]);
       return { rows: Array.isArray(result) ? [] : result.rows };
     },
     async stage(transaction, entries) {
-      const tx = transaction as StorageTransaction;
-      if (!active.has(tx)) throw new Error("Outbox requires a live transaction from this storage service");
+      const tx = resolve(transaction);
       if (!entries.length) return;
       await tx.query(
         "INSERT INTO madarch_outbox (key, payload) SELECT * FROM unnest($1::text[], $2::text[]) ON CONFLICT (key) DO NOTHING",
         [entries.map((entry) => entry.key), entries.map((entry) => entry.payload)],
       );
     },
-    async relay(tx, deliver) {
+    async relay(transaction, deliver) {
+      const tx = resolve(transaction);
       const { rows } = await tx.query(
         "SELECT key, payload FROM madarch_outbox WHERE payload IS NOT NULL ORDER BY pending_id LIMIT 100 FOR UPDATE SKIP LOCKED",
       );
@@ -50,14 +48,15 @@ export function createOutbox(
 }
 
 export async function runActive<T>(
-  active: WeakSet<StorageTransaction>,
+  active: Map<symbol, StorageTransaction>,
   tx: StorageTransaction,
-  work: (tx: StorageTransaction) => Promise<T>,
+  work: (tx: StorageTransaction, handle: symbol) => Promise<T>,
 ): Promise<T> {
-  active.add(tx);
+  const handle = Symbol();
+  active.set(handle, tx);
   try {
-    return await work(tx);
+    return await work(tx, handle);
   } finally {
-    active.delete(tx);
+    active.delete(handle);
   }
 }

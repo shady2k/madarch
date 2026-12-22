@@ -1,9 +1,10 @@
+import { linkFieldItems, type InlineLinkMap } from "./inline-links.tsx";
 import { ObjectStatements } from "./statements.tsx";
 import { displayLabel, t } from "./messages.ts";
+import { returnHref } from "./return-href.ts";
 import { classifyEntityFields, SystemMetadataStrip, TagBadges } from "./field-format.tsx";
 import { type ReactNode, type ReactElement } from "react";
 import {
-  hashHref,
   record,
   text,
   type UiBadgeProps,
@@ -22,6 +23,7 @@ interface FieldsProps {
   readonly metadata: CollectionPresentation;
   readonly owner: string;
   readonly schema?: { readonly fields: readonly { readonly name: string; readonly kind: string }[] } | null;
+  readonly inlineLinks?: InlineLinkMap;
 }
 
 const SECTION_HEADING =
@@ -65,16 +67,21 @@ function ObjectFields(p: FieldsProps): ReactElement {
   const Disclosure = context.component("ui.disclosure");
   const DefinitionList = context.component("ui.definition-list");
   const { items, system, tags, formatted, technical } = classifyEntityFields(p);
+  const linkedItems = linkFieldItems(items, p.inlineLinks);
   return (
     <div className="flex flex-col gap-3">
-      <SystemMetadataStrip context={context} items={system} />
       <TagBadges context={context} tags={tags} label={displayLabel("tags", p)} />
-      {items.length ? <DefinitionList items={items} /> : null}
+      {linkedItems.length ? <DefinitionList items={linkedItems} /> : null}
       <FormattedFields
         context={context}
         fields={formatted}
         labelFor={(name) => displayLabel(name, p, t("formatted-content"))}
       />
+      {system.length ? (
+        <Disclosure label={t("record-details")}>
+          <SystemMetadataStrip context={context} items={system} />
+        </Disclosure>
+      ) : null}
       {Object.keys(technical).length ? (
         <Disclosure label={t("technical-details")}>
           <pre className="m-0 overflow-x-auto font-mono text-small text-ink">{text(technical)}</pre>
@@ -89,6 +96,7 @@ interface ObjectHeaderProps {
   readonly operation: string;
   readonly label: string;
   readonly title: string;
+  readonly lead?: ReactNode;
   readonly status?: string;
   readonly statusKey?: string;
   readonly statusVariants?: Readonly<Record<string, UiBadgeVariant>>;
@@ -114,12 +122,13 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
     <PageHeader
       variant="entity"
       title={title}
+      {...(p.lead ? { lead: p.lead } : {})}
       badgePosition="above"
       badge={status ? <Badge variant={statusVariant(statusKey, p.statusVariants)}>{status}</Badge> : undefined}
       breadcrumbs={<Breadcrumb items={[{ label: t("home"), href: "#" }, { label }]} />}
       actions={
         <>
-          <a href={returnHref(operation)}>{t("back-to-list")}</a>
+          <a href={returnHref(context, operation)}>{t("back-to-list")}</a>
           {actions}
           {p.extensionActions}
         </>
@@ -128,11 +137,6 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
       {children}
     </PageHeader>
   );
-}
-
-function returnHref(operation: string): string {
-  const previous = new URLSearchParams(location.hash.split("?")[1]).get("return");
-  return previous?.startsWith("#collection/") ? previous : hashHref("collection", operation);
 }
 
 export function ObjectDetails(p: FieldsProps & { id: string; revision: number }): ReactElement {

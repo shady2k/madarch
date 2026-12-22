@@ -1,3 +1,4 @@
+import { linkAbort } from "./link-abort.ts";
 import { t } from "./messages.ts";
 import { useEffect, useState } from "react";
 import { record, route, type UiComponentContext } from "@madarch/contract-ui";
@@ -5,6 +6,7 @@ import { parseEditSchema, type ParsedEditSchema } from "./schema-edit.ts";
 import type { CollectionPresentation, Detail } from "./sections.tsx";
 export interface ResolvedObject {
   readonly operation: string;
+  readonly owner: string;
   readonly prefix: string;
   readonly id: string;
   readonly metadata: CollectionPresentation;
@@ -46,21 +48,13 @@ export function resolveObject(context: UiComponentContext): ResolvedObject | und
   const prefix = descriptor.name.replace(/\.list$/, "");
   const schemaOp = descriptor.collection.schemaOperation ?? `${prefix}.schema`;
   const canUpdate = hasOp(context.operations, `${prefix}.update`) && hasOp(context.operations, schemaOp);
-  return { operation: descriptor.name, prefix, id, metadata: descriptor.collection, canUpdate };
-}
-function linkAbort(parent: AbortSignal) {
-  const controller = new AbortController();
-  const onAbort = () => {
-    controller.abort(parent.reason);
-  };
-  if (parent.aborted) controller.abort(parent.reason);
-  else parent.addEventListener("abort", onAbort, { once: true });
   return {
-    controller,
-    cleanup: () => {
-      parent.removeEventListener("abort", onAbort);
-      controller.abort();
-    },
+    operation: descriptor.name,
+    owner: descriptor.owner,
+    prefix,
+    id,
+    metadata: descriptor.collection,
+    canUpdate,
   };
 }
 async function fetchObject(
