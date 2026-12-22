@@ -131,9 +131,9 @@ export function workspaceLoaderScript(
   const bootExtra = bootBuildShaArg(buildSha);
   return [
     `import { boot } from "/web.js";`,
-    localization ? `import { bootLocalization } from "/localization.js";` : "",
+    localization ? `import { startLocalization } from "@madarch/contract-localization";` : "",
     localization
-      ? `await bootLocalization(await fetch("/api/locales").then((r) => r.ok ? r.json() : {}).catch(() => ({})));`
+      ? `await startLocalization(await fetch("/api/locales").then((r) => r.ok ? r.json() : {}).catch(() => ({}))).catch(() => undefined);`
       : "",
     `const items = ${JSON.stringify(items)};`,
     `const rootId = ${JSON.stringify(rootComponentId ?? null)};`,

@@ -7,6 +7,10 @@
   "field-releaseVersion": "Release version",
   "field-status": "Status",
   "menu": "Deployments",
+  "rel-deployedTo:forward": "Deployed to",
+  "rel-deployedTo:inverse": "Incoming: Deployed to",
+  "rel-executedBy:forward": "Executed by",
+  "rel-executedBy:inverse": "Incoming: Executed by",
   "space": "Entities",
   "title": "Deployment"
 }

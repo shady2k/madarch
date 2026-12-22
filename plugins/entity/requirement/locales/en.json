@@ -6,6 +6,10 @@
   "field-status": "Status",
   "field-type": "Type",
   "menu": "Requirements",
+  "rel-satisfies:forward": "Satisfies",
+  "rel-satisfies:inverse": "Incoming: Satisfies",
+  "rel-verifies:forward": "Verifies",
+  "rel-verifies:inverse": "Incoming: Verifies",
   "space": "Entities",
   "title": "Requirement"
 }

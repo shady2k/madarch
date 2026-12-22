@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { marketplaceCatalog } from "@madarch/contract-marketplace";
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
 import { collectPrebuiltUi, webForServe } from "./web.ts";
 import { OPTIONAL_UI_SLOTS } from "./web-plugins.ts";
@@ -106,7 +107,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     },
   });
   holder.kernel = kernel;
-  return { kernel, catalog: start.catalog, webhooksEnabled: extra.webhooksEnabled };
+  return { kernel, webhooksEnabled: extra.webhooksEnabled };
 }
 function formatOutput(result: { readonly format?: "text"; readonly output: unknown }): string {
   if (result.format === "text") return String(result.output);
@@ -120,11 +121,11 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
     return;
   }
   const host = readHost(process.env, true);
-  const { kernel, catalog, webhooksEnabled } = compose(host, pgUrl, true, graphMode);
+  const { kernel, webhooksEnabled } = compose(host, pgUrl, true, graphMode);
   try {
-    await catalog(host.current().signal);
     await kernel.start();
     if (!kernel.health().ready) throw new Error("Web host failed to start");
+    await kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
     await verifyWebhooks(kernel, webhooksEnabled);
     const url = resolveServerUrl(process.env);
     console.log(`madarch listening at ${url}`);

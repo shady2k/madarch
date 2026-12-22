@@ -1,6 +1,7 @@
 import { uiInputStamp } from "./web-input-stamp.ts";
 import { createKernel } from "@madarch/kernel";
-import { localizationEntry } from "@madarch/plugin-i18n";
+import { localizationAssets } from "@madarch/contract-localization";
+import { createI18n } from "@madarch/plugin-i18n";
 import { createOperations } from "@madarch/plugin-operations";
 import { createWeb } from "@madarch/plugin-web";
 import { buildShaOption } from "./build-info-macro.ts" with { type: "macro" };
@@ -20,7 +21,6 @@ function workspaceWeb(
     {
       ...COMPILED_BUILD_SHA,
       ...host,
-      localizationEntry,
       ...(host.prebuilt ? {} : { uiInputStamp }),
       ...(process.env.MADARCH_LOCALE_OVERLAY ? { localeOverlay: process.env.MADARCH_LOCALE_OVERLAY } : {}),
       port: Number(process.env.MADARCH_WEB_PORT ?? 7823),
@@ -29,8 +29,17 @@ function workspaceWeb(
       ...(process.env.MADARCH_WEB_ORIGIN ? { origin: process.env.MADARCH_WEB_ORIGIN } : {}),
     },
     slots,
+    true,
   );
-  return { plugins: [...plugins, webPlugin], grants };
+  return { plugins: [...plugins, createI18n(), webPlugin], grants: localizationGrants(grants) };
+}
+
+function localizationGrants(grants: ReturnType<typeof workspaceUiPlugins>["grants"]) {
+  return {
+    ...grants,
+    i18n: { provide: [localizationAssets.name] },
+    web: { ...grants.web, read: [...grants.web.read, localizationAssets.name] },
+  };
 }
 
 export async function collectPrebuiltUi(): Promise<void> {
@@ -42,16 +51,16 @@ export async function collectPrebuiltUi(): Promise<void> {
       health: () => ({ live: true, ready: true }),
       plugins: () => [],
       port: 0,
-      localizationEntry,
       collectPrebuilt: (assets) => {
         collected = assets;
       },
     },
     slots,
+    true,
   );
   const kernel = createKernel({
-    plugins: [ops, ...plugins, web],
-    grants: { ...grants, operations: { read: [], provide: ["operations"] } },
+    plugins: [ops, ...plugins, createI18n(), web],
+    grants: { ...localizationGrants(grants), operations: { read: [], provide: ["operations"] } },
   });
   await kernel.start();
   await kernel.stop();

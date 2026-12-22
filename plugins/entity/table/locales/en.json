@@ -5,6 +5,8 @@
   "field-schema": "Schema",
   "field-unsupported": "Unsupported",
   "menu": "Tables",
+  "rel-code.table-database:forward": "Table in database",
+  "rel-code.table-database:inverse": "Incoming: Table in database",
   "space": "Entities",
   "title": "Table"
 }

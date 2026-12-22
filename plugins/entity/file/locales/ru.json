@@ -14,6 +14,10 @@
   "field-path": "Путь",
   "field-removed_at": "Удалено",
   "menu": "Файлы",
+  "rel-code.file-repository:forward": "Файл в репозитории",
+  "rel-code.file-repository:inverse": "Входящая: Файл в репозитории",
+  "rel-imports:forward": "Импортирует",
+  "rel-imports:inverse": "Входящая: Импортирует",
   "space": "Сущности",
   "title": "Файл"
 }

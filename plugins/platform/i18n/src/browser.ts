@@ -1,8 +1,8 @@
+import { mountLocalization, type BrowserLocalization } from "@madarch/contract-localization";
 import { createInstance } from "i18next";
-import { isLocaleOverlay, installLocalization, type Dictionaries, type Values } from "@madarch/contract-i18n";
+import { isLocaleOverlay, type Dictionaries, type Values } from "@madarch/contract-i18n";
 
 const storageKey = "madarch.language";
-
 function canonical(code: string): string | undefined {
   try {
     return Intl.getCanonicalLocales(code)[0];
@@ -10,7 +10,6 @@ function canonical(code: string): string | undefined {
     return undefined;
   }
 }
-
 function savedLanguage(): string | null {
   try {
     return localStorage.getItem(storageKey);
@@ -18,15 +17,13 @@ function savedLanguage(): string | null {
     return null;
   }
 }
-
 function persist(code: string): void {
   try {
     localStorage.setItem(storageKey, code);
   } catch {
-    // The preference remains available in the current page.
+    return;
   }
 }
-
 function chooseLanguage(candidates: readonly string[], available: ReadonlySet<string>): string {
   for (const value of candidates) {
     const code = canonical(value);
@@ -36,13 +33,12 @@ function chooseLanguage(candidates: readonly string[], available: ReadonlySet<st
   }
   return "en";
 }
-
 function availableLanguages(overlays: Readonly<Record<string, Dictionaries>>): Set<string> {
   const codes = Object.values(overlays).flatMap((dictionary) => Object.keys(dictionary));
   return new Set(["en", "ru", ...codes.flatMap((code) => canonical(code) ?? [])]);
 }
 
-export async function bootLocalization(input: unknown): Promise<void> {
+export const bootLocalization: BrowserLocalization["start"] = async (input) => {
   const overlays = isLocaleOverlay(input) ? input : {};
   const available = availableLanguages(overlays);
   const candidates = [savedLanguage() ?? "", ...navigator.languages];
@@ -56,30 +52,27 @@ export async function bootLocalization(input: unknown): Promise<void> {
     nsSeparator: false,
     interpolation: { escapeValue: false },
   });
-  const sync = (code: string) => {
-    document.documentElement.lang = code;
-  };
-  sync(engine.language);
-  engine.on("languageChanged", sync);
-  installLocalization({
+  const runtime = {
     language: () => engine.language,
     languages: () => [...available],
-    select: (value) => {
+    select: (value: string) => {
       const code = canonical(value);
       if (!code || !available.has(code)) return;
       persist(code);
       void engine.changeLanguage(code);
     },
-    subscribe: (listener) => {
+    subscribe: (listener: () => void) => {
       engine.on("languageChanged", listener);
       return () => {
         engine.off("languageChanged", listener);
       };
     },
     translate: createTranslator(engine, overlays),
+  };
+  return mountLocalization(runtime, () => {
+    engine.off("languageChanged");
   });
-}
-
+};
 function createTranslator(engine: ReturnType<typeof createInstance>, overlays: Readonly<Record<string, Dictionaries>>) {
   const loaded = new Set<string>();
   return (namespace: string, dictionaries: Dictionaries, key: string, values?: Values): string => {

@@ -83,14 +83,7 @@ const { views } = PRODUCT_MANAGEMENT_PRESET;
 const UI_ENTRIES = [
   [sidebarUi, createSidebar],
   [homeUi, () => createHome().withNodeProps(homeUi.name, views.home)],
-  [
-    catalogUi,
-    () =>
-      createCatalog().withNodeProps(catalogUi.name, {
-        collections: views.collections,
-        glossaryOperation: views.glossaryOperation,
-      }),
-  ],
+  [catalogUi, () => createCatalog().withNodeProps(catalogUi.name, { catalog: views.catalog })],
   [glossaryUi, () => createGlossary().withNodeProps(glossaryUi.name, { glossary: views.glossary }, views.glossaryPage)],
   [settingsUi, createSettings],
   [trackerUi, () => createTracker(TRACKER_CONFIG)],

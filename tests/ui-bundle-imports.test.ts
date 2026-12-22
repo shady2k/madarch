@@ -1,3 +1,4 @@
+import { localizationAssets } from "../packages/contracts/localization/src/index.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -33,7 +34,7 @@ function stubOperationsPlugin(): Plugin {
   };
 }
 
-function startFullWeb(port: number) {
+function startFullWeb(port: number, localized = true, testProvider?: Plugin) {
   const prevPort = process.env.MADARCH_WEB_PORT;
   const prevHost = process.env.MADARCH_WEB_HOST;
   const prevOrigin = process.env.MADARCH_WEB_ORIGIN;
@@ -49,7 +50,11 @@ function startFullWeb(port: number) {
   );
   assert.ok(web);
   const kernel = createKernel({
-    plugins: [stubOperationsPlugin(), ...web.plugins],
+    plugins: [
+      stubOperationsPlugin(),
+      ...(testProvider ? [testProvider] : []),
+      ...web.plugins.filter((plugin) => localized || plugin.manifest.id !== "i18n"),
+    ],
     grants: { "ops-stub": { read: [], provide: [operations.name] }, ...web.grants },
   });
   return {
@@ -92,7 +97,8 @@ void test("all bundled UI modules, web.js, and platform assets use only mapped b
       ...list.flatMap((item) => (item.slot === "theme" || item.slot === "object-extension" ? [] : [item.url])),
     ];
     const loader = await (await fetch(`${base}/workspace.js`)).text();
-    assert.match(loader, /bootLocalization/);
+    assert.ok(loader.includes('from "@madarch/contract-localization"'));
+    assert.ok(!loader.includes("/localization.js"));
     const locales = await fetch(`${base}/api/locales`);
     assert.equal(locales.status, 200);
     assert.deepEqual(await locales.json(), {});
@@ -121,6 +127,50 @@ void test("web CSP allows self fonts and default theme CSS has no broken /fonts/
     assert.doesNotMatch(css, /\\\]\\\[/, "invalid arbitrary CSS selector must not be emitted into /web.css");
   } finally {
     await kernel.stop().catch(() => {});
+    restoreEnv();
+  }
+});
+
+void test("web omits the localization module when its SDK provider is unavailable", async () => {
+  const port = 17921;
+  const base = `http://127.0.0.1:${String(port)}`;
+  const { kernel, restoreEnv } = startFullWeb(port, false);
+  try {
+    await kernel.start();
+    assert.equal((await fetch(`${base}/localization.js`)).status, 404);
+    assert.ok(!(await (await fetch(`${base}/`)).text()).includes("/localization.js"));
+    assert.ok(!(await (await fetch(`${base}/workspace.js`)).text()).includes("startLocalization"));
+  } finally {
+    await kernel.stop();
+    restoreEnv();
+  }
+});
+
+void test("web removes localization from all entry routes after SDK revocation", async () => {
+  const port = 17922;
+  const base = `http://127.0.0.1:${String(port)}`;
+  let revoke: (() => void | Promise<void>) | undefined;
+  const provider: Plugin = {
+    manifest: { id: "i18n", requires: [], provides: [localizationAssets.name] },
+    setup(ctx) {
+      const entry = new URL("../plugins/platform/i18n/src/browser-entry.ts", import.meta.url).pathname;
+      revoke = ctx.provide(localizationAssets, { entry });
+    },
+  };
+  const { kernel, restoreEnv } = startFullWeb(port, false, provider);
+  try {
+    await kernel.start();
+    const body = (path: string) => fetch(base + path).then((response) => response.text());
+    assert.match(await body("/"), /src="\/localization\.js"/);
+    assert.match(await body("/workspace.js"), /startLocalization/);
+    assert.equal((await fetch(base + "/localization.js")).status, 200);
+    assert.ok(revoke);
+    await revoke();
+    assert.doesNotMatch(await body("/"), /src="\/localization\.js"/);
+    assert.doesNotMatch(await body("/workspace.js"), /startLocalization/);
+    assert.equal((await fetch(base + "/localization.js")).status, 404);
+  } finally {
+    await kernel.stop();
     restoreEnv();
   }
 });

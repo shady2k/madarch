@@ -46,6 +46,7 @@ function scanImports(root: string, file: string, options: ts.CompilerOptions, ou
       }
     }
     checkUiFilesystem(sf, node, spec, out);
+    if (file.startsWith("plugins/interface/web/src/")) scanGeneratedLiteral(sf, node, out);
     ts.forEachChild(node, visit);
   };
   visit(sf);
@@ -56,4 +57,66 @@ export function runUiImportBoundary(root: string): Violation[] {
   const options = loadTsOptions(root);
   for (const file of walkFiles(root, CODE_EXTS).filter(isProductPath)) scanImports(root, file, options, out);
   return out;
+}
+
+function generatedSource(node: ts.Node): string | undefined {
+  if (ts.isStringLiteralLike(node)) return node.text;
+  if (ts.isTemplateExpression(node)) {
+    return (
+      node.head.text +
+      node.templateSpans
+        .map(({ expression, literal }) => {
+          const value = ts.isStringLiteralLike(expression) ? expression.text : "__generated_value__";
+          return value + literal.text;
+        })
+        .join("")
+    );
+  }
+  return undefined;
+}
+
+function scanGeneratedLiteral(owner: ts.SourceFile, literal: ts.Node, out: Violation[]): void {
+  const raw = generatedSource(literal);
+  const source =
+    owner.fileName === "plugins/interface/web/src/theme-assets.ts" ? raw?.replace(/^@import "tailwindcss";?/, "") : raw;
+  if (!source || !/\b(?:import|export|require)\b/.test(source)) return;
+  // The shim's module comes from the same platform path used in its import map.
+  if (isPlatformShim(owner, literal)) return;
+  const sf = ts.createSourceFile(owner.fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const visit = (node: ts.Node): void => {
+    const spec = moduleSpecifier(node);
+    if (spec && !allowedGeneratedImport(node, spec, sf)) {
+      add(
+        out,
+        "ui-arch/generated-import-boundary",
+        owner.fileName,
+        lineOf(owner, literal.getStart(owner)) + lineOf(sf, spec.getStart(sf)) - 1,
+        `${spec.getText(sf)} is not an approved workspace loader import`,
+      );
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+}
+
+function isPlatformShim(owner: ts.SourceFile, literal: ts.Node): boolean {
+  return (
+    owner.fileName === "plugins/interface/web/src/platform-assets.ts" &&
+    ts.isTemplateExpression(literal) &&
+    literal.head.text === "import { __modules } from " &&
+    literal.templateSpans.length === 1 &&
+    literal.templateSpans[0]?.expression.getText(owner) === "JSON.stringify(PLATFORM_RUNTIME_PATH)" &&
+    literal.templateSpans[0].literal.text === ";"
+  );
+}
+
+function allowedGeneratedImport(node: ts.Node, spec: ts.Node, sf: ts.SourceFile): boolean {
+  if (ts.isImportDeclaration(node) && ts.isStringLiteralLike(spec))
+    return ["/web.js", "@madarch/contract-localization"].includes(spec.text);
+  return (
+    sf.fileName === "plugins/interface/web/src/workspace-loader.ts" &&
+    ts.isCallExpression(node) &&
+    node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+    ["item.url", "url + suffix"].includes(spec.getText(sf))
+  );
 }
