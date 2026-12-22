@@ -1,3 +1,10 @@
+export interface UiCollectionBinding {
+  readonly navigation?: {
+    readonly pageId?: string;
+    readonly searchGroup?: { readonly key: string; readonly labelKey: string };
+  };
+}
+
 export interface UiDataBinding {
   readonly operation: string;
   readonly input?: unknown;

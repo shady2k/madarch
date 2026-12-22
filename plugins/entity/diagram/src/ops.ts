@@ -54,6 +54,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
     collection: {
       schemaOperation: "diagram.schema",
       titleField: "title",
+      idPrefix: DIAGRAM_TYPE_RULE.createIdPrefix,
       summaryField: "summary",
       locales,
       space: t("space"),

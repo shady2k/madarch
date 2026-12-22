@@ -24,26 +24,24 @@ const schemaOp = (): OperationSpec => ({
   mode: "read",
   handler: () => Promise.resolve(ADR_TYPE_RULE),
 });
-function getOp(rt: EntityRuntime): OperationSpec {
-  return {
-    name: "adr.get",
-    description: "Get adr",
-    permission: "adr.read",
-    inputSchema: idSchema,
-    mode: "read",
-    handler: async (raw, ctx) => {
-      const id = (raw as { id: string }).id;
-      const entity = (await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${id}`])).snapshot.entities.get(id);
-      if (!entity) return null;
-      const { snapshot: sn } = await loadSnapshot<AdrEntity>(rt, ctx, "adr", { edgeEndpointId: id });
-      return {
-        entity,
-        outgoing: filterRelations(sn, { entityId: id, direction: "out", includeInactive: false }),
-        incoming: filterRelations(sn, { entityId: id, direction: "in", includeInactive: false }),
-      };
-    },
-  };
-}
+const getOp = (rt: EntityRuntime): OperationSpec => ({
+  name: "adr.get",
+  description: "Get adr",
+  permission: "adr.read",
+  inputSchema: idSchema,
+  mode: "read",
+  handler: async (raw, ctx) => {
+    const id = (raw as { id: string }).id;
+    const entity = (await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${id}`])).snapshot.entities.get(id);
+    if (!entity) return null;
+    const { snapshot: sn } = await loadSnapshot<AdrEntity>(rt, ctx, "adr", { edgeEndpointId: id });
+    return {
+      entity,
+      outgoing: filterRelations(sn, { entityId: id, direction: "out", includeInactive: false }),
+      incoming: filterRelations(sn, { entityId: id, direction: "in", includeInactive: false }),
+    };
+  },
+});
 const listOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.list",
   description: "List adrs filtered by type-specific fields or tag",
@@ -53,6 +51,7 @@ const listOp = (rt: EntityRuntime): OperationSpec => ({
   collection: {
     schemaOperation: "adr.schema",
     titleField: "title",
+    idPrefix: ADR_TYPE_RULE.createIdPrefix,
     summaryField: "summary",
     locales,
     space: t("space"),

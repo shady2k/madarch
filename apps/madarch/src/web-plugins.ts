@@ -1,3 +1,4 @@
+import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import { createAutomationsView, automationsUi } from "@madarch/plugin-automations-view";
 import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidence-panel";
 import { createStatementLink, statementLinkUi } from "@madarch/plugin-ui-statement-link";
@@ -107,11 +108,16 @@ const UI_SLOTS = [
   disclosureUi,
 ];
 
+const { views } = PRODUCT_MANAGEMENT_PRESET;
 const UI_PLUGINS = [
-  createCatalog,
+  () =>
+    createCatalog().withNodeProps(catalogUi.name, {
+      collections: views.collections,
+      glossaryOperation: views.glossaryOperation,
+    }),
   createGlossary,
   createSettings,
-  createSources,
+  () => createSources().withNodeProps(sourcesUi.name, views.sources),
   createLogs,
   createAutomationsView,
   createDiagramFrame,
@@ -123,7 +129,7 @@ const UI_PLUGINS = [
   createDialog,
   createDisclosure,
   createSidebar,
-  createHome,
+  () => createHome().withNodeProps(homeUi.name, views.home),
   createSpaceSwitcher,
   createSearch,
   createTabs,

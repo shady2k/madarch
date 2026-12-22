@@ -119,6 +119,8 @@ void test("product-management template creates clean workspace with all 16 entit
   const rt = createProductManagementRuntime(createMemoryGraphStorage(), PRODUCT_MANAGEMENT_PRESET.permissions);
   await rt.kernel.start();
   try {
+    const state = await rt.call<{ preset: { views: unknown } }>("template.state");
+    assert.deepEqual(state.preset.views, PRODUCT_MANAGEMENT_PRESET.views);
     const preset = await rt.call<{ id: string; title: string; sections: Array<{ id: string }> }>("template.describe");
     assert.deepEqual(
       [preset.id, preset.title, preset.sections.length],
