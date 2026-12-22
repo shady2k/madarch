@@ -1,0 +1,224 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  operationReceipts,
+  type OperationReceipt,
+  type ReceiptSink,
+} from "../packages/contracts/operation-receipt/src/index.ts";
+import {
+  operations,
+  scopedOperations,
+  type OperationProvider,
+  type RuleAuthority,
+  type RunPrincipal,
+} from "../packages/contracts/operations/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { buildReceipt } from "../packages/operation-scope/src/index.ts";
+import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+
+const tok: ServiceToken<OperationProvider> = { name: "pol.ops", version: "1.0.0" };
+const makeAuth = (runId: string, over: Partial<RunPrincipal> = {}): RuleAuthority => {
+  const rp: RunPrincipal = {
+    runId,
+    workspaceId: "ws-pol",
+    automationId: "rule-pol",
+    principalId: "actor-pol",
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    allowedOperations: ["pol.read", "pol.write", "pol.fail"],
+    writeOperations: ["pol.write", "pol.fail"],
+    ...over,
+  };
+  return { ruleId: "rule-pol", workspaceId: "ws-pol", principalId: "actor-pol", runId, runPrincipal: rp };
+};
+const makeHost = (sig?: AbortSignal) => ({
+  current: () => ({
+    principal: { id: "actor-pol" },
+    workspaceId: "ws-pol",
+    revision: "1",
+    permissions: ["pol.read", "pol.write"],
+    opaque: undefined,
+    signal: sig ?? new AbortController().signal,
+  }),
+  subscribe: () => () => {},
+});
+const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugin => ({
+  manifest: { id: "pol-prov", requires: [], provides: [tok.name] },
+  setup: (ctx) =>
+    void ctx.provide(tok, {
+      owner: "pol",
+      prefix: "pol",
+      operations: [
+        {
+          name: "pol.read",
+          description: "read",
+          permission: "pol.read",
+          mode: "read",
+          inputSchema: { parse: (i) => i },
+          handler: () => Promise.resolve({ ok: true }),
+        },
+        {
+          name: "pol.write",
+          description: "write",
+          permission: "pol.write",
+          mode: "write",
+          inputSchema: { parse: (i) => i },
+          handler: () => (onWrite(), abortAfter?.abort(), Promise.resolve({ outcome: "committed", value: { ok: 1 } })),
+        },
+        {
+          name: "pol.fail",
+          description: "fail",
+          permission: "pol.write",
+          mode: "write",
+          inputSchema: { parse: (i) => i },
+          handler: () => Promise.reject(new Error("boom")),
+        },
+      ],
+    }),
+});
+const makeKernel = (opsPlugin: Plugin, prov: Plugin, extra: Plugin[] = [], sinkGrant: string[] = []) =>
+  createKernel({
+    plugins: [prov, ...extra, opsPlugin],
+    grants: {
+      "pol-prov": { read: [], provide: [tok.name] },
+      operations: { read: [tok.name, ...sinkGrant], provide: [operations.name, scopedOperations.name] },
+    },
+  });
+const scInvoke = (k: ReturnType<typeof makeKernel>, auth: RuleAuthority, op: string, inp: unknown, sig?: AbortSignal) =>
+  k.use(scopedOperations, (sc) =>
+    sc.invoke(auth, ["pol.read", "pol.write"], op, inp, sig ?? new AbortController().signal, () => undefined),
+  );
+
+void test("createOperations rejects mutually exclusive receiptSinkToken and onReceipt and missing required sink", async () => {
+  const host = makeHost();
+  const sink: ReceiptSink = { append: () => undefined };
+  assert.throws(
+    () => createOperations({ host, receiptSinkToken: operationReceipts, onReceipt: sink }),
+    /Cannot combine/,
+  );
+  const k = makeKernel(
+    createOperations({ host, ruleHost: () => host, receiptSinkToken: operationReceipts }),
+    makeOpsPlugin(() => undefined),
+    [],
+    [operationReceipts.name],
+  );
+  try {
+    await k.start();
+    assert.equal(k.health().ready, false);
+    await assert.rejects(() => k.use(operations, (o) => o.list()));
+  } finally {
+    await k.stop();
+  }
+  const op = createOperations({ host, ruleHost: () => host, receiptSinkToken: operationReceipts });
+  const fakeCtx = {
+    get: () => undefined,
+    provide: () => () => {},
+    effect: () => () => {},
+    log: { log: () => {} },
+    withSpan: <T>(_n: string, f: () => T | Promise<T>) => Promise.resolve(f()),
+    signal: new AbortController().signal,
+  };
+  assert.throws(() => op.setup(fakeCtx), /Receipt sink service unavailable/);
+});
+
+void test("without sink, plain ops and scoped reads work while scoped writes fail closed before handler", async () => {
+  let writes = 0;
+  const host = makeHost();
+  const k = makeKernel(
+    createOperations({ host, ruleHost: () => host, providers: [{ token: tok, owner: "pol", prefix: "pol" }] }),
+    makeOpsPlugin(() => (writes += 1)),
+  );
+  await k.start();
+  try {
+    assert.deepEqual(await k.use(operations, (o) => o.invoke("pol.write", {})), {
+      outcome: "committed",
+      value: { ok: 1 },
+    });
+    assert.deepEqual(await scInvoke(k, makeAuth("r-read"), "pol.read", {}), { ok: true });
+    assert.equal(writes, 1);
+    await assert.rejects(() => scInvoke(k, makeAuth("r-write"), "pol.write", {}), /Receipt sink required/);
+    assert.equal(writes, 1);
+  } finally {
+    await k.stop();
+  }
+});
+
+void test("audit failure and post-commit abort preserve committed outcome, never retry, and never log receipt contents", async () => {
+  let [writes, seenSigAborted] = [0, true];
+  const [ac, logs] = [new AbortController(), [] as { message: string; fields: Readonly<Record<string, unknown>> }[]];
+  const host = makeHost();
+  const failingSink: ReceiptSink = {
+    append(_r, sig) {
+      seenSigAborted = sig.aborted;
+      return Promise.reject(new Error("sk-do-not-log-this"));
+    },
+  };
+  const k = makeKernel(
+    createOperations({
+      host,
+      ruleHost: () => host,
+      providers: [{ token: tok, owner: "pol", prefix: "pol" }],
+      onReceipt: failingSink,
+    }),
+    makeOpsPlugin(() => (writes += 1), ac),
+  );
+  k.observability.logs.subscribe((e) => void logs.push(e));
+  await k.start();
+  try {
+    const res = await scInvoke(k, makeAuth("r-abort-ok"), "pol.write", { secret: "top-secret-val" }, ac.signal);
+    assert.deepEqual(res, { outcome: "committed" });
+    assert.deepEqual([writes, seenSigAborted], [1, false]);
+    const entry = logs.find((l) => l.message === "operation.receipt append failed");
+    assert.ok(entry);
+    assert.deepEqual(
+      [entry.fields.operation, entry.fields.outcome, entry.fields.reason],
+      ["pol.write", "committed", "append_failed"],
+    );
+    assert.doesNotMatch(JSON.stringify(logs), /top-secret-val|sk-do-not-log-this/);
+  } finally {
+    await k.stop();
+  }
+});
+
+void test("failed handler emits rolled_back receipt with redacted secrets and preserved token counts", async () => {
+  const seen: OperationReceipt[] = [];
+  const host = makeHost();
+  const k = makeKernel(
+    createOperations({
+      host,
+      ruleHost: () => host,
+      providers: [{ token: tok, owner: "pol", prefix: "pol" }],
+      onReceipt: { append: (r) => void seen.push(r) },
+    }),
+    makeOpsPlugin(() => undefined),
+  );
+  await k.start();
+  try {
+    await assert.rejects(() =>
+      scInvoke(k, makeAuth("r-fail"), "pol.fail", { password: "pw1", token: "tok1", maxTokens: 50 }),
+    );
+    assert.deepEqual([seen.length, seen[0]?.outcome], [1, "rolled_back"]);
+    const raw = JSON.stringify(seen[0]);
+    assert.doesNotMatch(raw, /pw1|tok1/);
+    assert.match(raw, /"maxTokens":50/);
+  } finally {
+    await k.stop();
+  }
+});
+
+void test("buildReceipt redacts nested JSON strings, Basic auth, and result secrets", async () => {
+  const built = await buildReceipt(
+    makeAuth("r-redact"),
+    "pol.write",
+    {
+      nested: JSON.stringify({ api_key: "sk-1234567890abcdef", note: "ok", totalTokens: 7 }),
+      hdr: "Basic dXNlcjpwYXNz",
+    },
+    { secret: "res-secret" },
+    "committed",
+  );
+  const s = JSON.stringify(built);
+  assert.doesNotMatch(s, /sk-1234567890abcdef|dXNlcjpwYXNz|res-secret/);
+  assert.match(s, /totalTokens/);
+  assert.match(built.resultDigest, /^[a-f0-9]{64}$/);
+});

@@ -1,0 +1,19 @@
+{
+  "description": "Пути, язык и размер файлов",
+  "field-added_at": "Добавлено",
+  "field-blob": "Хэш содержимого",
+  "field-bytes": "Размер (байт)",
+  "field-class": "Класс",
+  "field-commit_count": "Число коммитов",
+  "field-form": "Форма",
+  "field-language": "Язык",
+  "field-languages": "Языки",
+  "field-last_change": "Последнее изменение",
+  "field-lines": "Строки",
+  "field-mode": "Режим",
+  "field-path": "Путь",
+  "field-removed_at": "Удалено",
+  "menu": "Файлы",
+  "space": "Сущности",
+  "title": "Файл"
+}

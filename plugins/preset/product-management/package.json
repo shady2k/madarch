@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-product-management",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-graph": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "product-management",
+    "requires": [
+      "graph"
+    ],
+    "plugins": [
+      "graph",
+      "task",
+      "requirement",
+      "use-case",
+      "milestone",
+      "adr",
+      "open-question",
+      "rule",
+      "diagram",
+      "service",
+      "component"
+    ]
+  }
+}

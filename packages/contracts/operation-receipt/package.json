@@ -1,0 +1,11 @@
+{
+  "name": "@madarch/contract-operation-receipt",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*"
+  }
+}
