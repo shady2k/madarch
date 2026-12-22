@@ -29,7 +29,15 @@ function toContribution(mod: UiModule, url: string, cssFp: string, seen: Set<str
   if (mod.slot === "object-extension") return [mod];
   if (mod.slot === "theme") {
     return addOnce(seen, "theme")
-      ? [{ slot: "theme", version: mod.version, url: `/web.css?v=${cssFp}`, themeId: mod.themeId }]
+      ? [
+          {
+            slot: "theme",
+            version: mod.version,
+            url: `/web.css?v=${cssFp}`,
+            themeId: mod.themeId,
+            ...(mod.entry ? { runtimeUrl: url } : {}),
+          },
+        ]
       : [];
   }
   if (mod.slot !== "renderer") return named(mod, url, seen);
@@ -47,7 +55,10 @@ function createLookup(
   const emptyPageBlob = pre.jsBlob("export default undefined;\n");
   const find = (p: string) =>
     entries().find(
-      (e) => e.module.slot !== "theme" && e.module.slot !== "object-extension" && p.split("?")[0] === e.basePath,
+      (e) =>
+        e.module.slot !== "object-extension" &&
+        (e.module.slot !== "theme" || Boolean(e.module.entry)) &&
+        p.split("?")[0] === e.basePath,
     );
   const font = (p: string) =>
     readThemeAsset(
@@ -89,9 +100,9 @@ async function resolveWorkspaceItems(
   const byUrl = new Map(list.map((e) => [e.url, e]));
   const out = await Promise.all(
     all
-      .filter((i) => i.slot !== "theme")
+      .filter((i) => i.slot !== "theme" || Boolean(i.runtimeUrl))
       .map(async (i) => {
-        if (i.slot === "object-extension") return i;
+        if (i.slot === "object-extension" || i.slot === "theme") return i;
         const entry = byUrl.get(i.url);
         return i.slot === "renderer" || (entry && (await isAvailable(entry).catch(() => false))) ? i : undefined;
       }),
