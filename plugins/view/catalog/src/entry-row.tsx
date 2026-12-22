@@ -1,13 +1,10 @@
 import { useRef, type ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext, UiIconProps } from "@madarch/contract-ui";
+import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { entryHref, openEntryLabel, type CatalogEntry } from "./model.ts";
+import { entryHref, type CatalogEntry } from "./model.ts";
 
 const ROW_CLS =
-  "grid w-full grid-cols-1 items-center gap-2 border-b border-[var(--border-subtle)] px-1.5 py-3 text-left min-[741px]:grid-cols-[minmax(0,1fr)_auto] min-[741px]:gap-3 min-[741px]:px-2.5 min-[741px]:py-2.5";
-
-const OPEN_CLS = "shrink-0 whitespace-nowrap font-medium tabular-nums";
-const ABOUT_CLS = "shrink-0 whitespace-nowrap text-secondary";
+  "grid min-w-0 items-center gap-x-3 gap-y-0.5 border-b border-line py-1 min-[741px]:grid-cols-[minmax(0,1fr)_auto] min-[741px]:px-1";
 type EntryRowProps = {
   readonly context: UiComponentContext;
   readonly entry: CatalogEntry;
@@ -19,32 +16,44 @@ export function EntryRow({ context, entry, onInspect }: EntryRowProps): ReactEle
   const inspect = () => {
     onInspect(triggerRef.current);
   };
+  const href = entryHref(entry);
   return (
     <div className={ROW_CLS} data-testid={`catalog-row-${entry.prefix}`}>
       <div className="min-w-0">
-        <div className="text-[var(--fs-body)] font-medium text-ink">{entry.label}</div>
-        <div className="text-[var(--fs-small)] font-normal text-secondary [overflow-wrap:anywhere]">{entry.about}</div>
+        <h2 className="m-0 leading-5">
+          <Button
+            href={href}
+            variant="ghost"
+            size="content"
+            className="!text-[length:var(--fs-body)] !font-semibold !text-ink"
+          >
+            {entry.label}
+          </Button>
+        </h2>
+        <p
+          className="!m-0 text-small leading-4 text-secondary [overflow-wrap:anywhere] min-[741px]:truncate"
+          title={entry.about}
+        >
+          {entry.about}
+        </p>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5 min-[741px]:flex-nowrap">
-        <Button href={entryHref(entry)} variant="outline" size="sm" className={OPEN_CLS}>
-          {openEntryLabel(entry)}
-        </Button>
+      <div className="flex items-center gap-2">
+        {entry.count === undefined ? null : (
+          <Button href={href} variant="link" size="content" className="whitespace-nowrap tabular-nums">
+            {t("record-count", { count: entry.count })}
+          </Button>
+        )}
         <Button
           ref={triggerRef}
           variant="ghost"
           size="sm"
           aria-label={t("about-type-label", { name: entry.label })}
           onClick={inspect}
-          className={ABOUT_CLS}
+          className="shrink-0 whitespace-nowrap"
         >
           {t("about-type")}
         </Button>
       </div>
     </div>
   );
-}
-
-export function AreaChevron({ context, open }: { readonly context: UiComponentContext; readonly open: boolean }) {
-  const Icon = context.component<UiIconProps>("ui.icon");
-  return <Icon name={open ? "chevron-down" : "chevron-right"} size={14} className="shrink-0 text-secondary" />;
 }

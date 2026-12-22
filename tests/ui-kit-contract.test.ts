@@ -205,6 +205,8 @@ void test("catalog area menu delegates divider styling to ui.card ruled variant"
           areas: [{ id: "tasks", label: "Tasks", items: [] }],
           allCount: 1,
           selectedArea: "",
+          selectedLabel: "All areas",
+          onToggle: () => undefined,
           open,
           onSelect: () => undefined,
         }),
@@ -219,6 +221,6 @@ void test("catalog area menu delegates divider styling to ui.card ruled variant"
   const ruledOpen = mountMenu(true);
   assert.ok(ruledOpen);
   assert.equal(ruledOpen.className.includes("hidden"), false);
-  assert.ok(ruledOpen.className.includes("mb-3"));
+  assert.ok(ruledOpen.className.includes("mt-2"));
   assert.ok(ruledOpen.querySelector("ul[data-testid=catalog-area-menu]"));
 });
