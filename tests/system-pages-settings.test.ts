@@ -51,7 +51,7 @@ const WIDGETS = Object.entries({
   "view.settings": SettingsView,
 });
 const REPLIES: Readonly<Record<string, unknown>> = {
-  "template.state": { applied: false, state: null, preset: { id: "product-management", title: "PM" } },
+  "template.state": { applied: false, state: null, preset: { id: "product-management", title: "Product management" } },
   "marketplace.list": { plugins: [{ id: "system.entity.adr", title: "ADRs", category: "entity" }], sources: [] },
 };
 const emptyCatalog = {
@@ -187,6 +187,7 @@ async function saveRussianLanguage(env: WsEnv): Promise<void> {
   try {
     assert.ok(admin.text().includes("madarch") && admin.text().includes("ADRs") && admin.text().includes("Выключен"));
     assert.equal(findBtn(admin.host, "English")?.getAttribute("aria-pressed"), "true");
+    assert.ok(admin.text().includes("Система управления продуктом"));
     assertCleanI18n(admin.text());
     await SharedReact.act(() => {
       findBtn(admin.host, "Русский")?.click();

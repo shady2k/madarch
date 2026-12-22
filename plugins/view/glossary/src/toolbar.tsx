@@ -35,10 +35,10 @@ export function GlossaryToolbar(p: ToolbarProps): ReactElement {
     else if (value === "list" || value === "board") p.onView(value);
   };
   return (
-    <div ref={p.toolbarRef} className="flex flex-wrap items-center gap-2 border-b border-line pb-3">
+    <div ref={p.toolbarRef} className="flex items-center gap-2 border-b border-line pb-3">
       <ChoiceMenu
         testId="glossary-view-menu"
-        className="!w-auto min-w-[104px] shrink-0"
+        className="!w-auto shrink-0 min-[741px]:min-w-[104px]"
         label={t("view-mode")}
         value={p.view}
         options={VIEW_OPTS()}
@@ -49,7 +49,7 @@ export function GlossaryToolbar(p: ToolbarProps): ReactElement {
         aria-label={t("search-placeholder")}
         placeholder={t("search-placeholder")}
         value={p.query}
-        className="min-w-[140px] flex-1 min-[741px]:ml-auto min-[741px]:max-w-[280px]"
+        className="min-w-0 flex-1 min-[741px]:ml-auto min-[741px]:min-w-[140px] min-[741px]:max-w-[280px]"
         onChange={onQueryChange}
       />
       <Button variant="outline" size="sm" className="shrink-0" aria-pressed={p.filtersOpen} onClick={p.onToggleFilters}>

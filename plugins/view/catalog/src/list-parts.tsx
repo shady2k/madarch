@@ -57,9 +57,9 @@ export function SectionEntries({
 }
 
 const AREA_BTN =
-  "grid min-h-[52px] w-full grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-none px-0.5 py-2.5 text-left min-[1180px]:grid-cols-[16px_auto_minmax(0,1fr)_auto] min-[1180px]:gap-x-3 min-[1180px]:px-1.5 min-[1180px]:py-2";
+  "grid min-h-[52px] w-full grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-none px-0.5 py-2.5 text-left min-[1180px]:grid-cols-[16px_minmax(136px,auto)_minmax(0,1fr)_auto] min-[1180px]:gap-x-3 min-[1180px]:px-1.5 min-[1180px]:py-2";
 const AREA_LABEL =
-  "text-[var(--fs-body)] font-medium text-ink min-[1180px]:max-w-[220px] min-[1180px]:truncate min-[1180px]:whitespace-nowrap";
+  "text-[var(--fs-body)] font-medium text-ink min-[1180px]:w-[136px] min-[1180px]:truncate min-[1180px]:whitespace-nowrap";
 const AREA_COUNTS =
   "shrink-0 whitespace-nowrap tabular-nums text-[var(--fs-small)] text-secondary min-[1180px]:col-start-4 min-[1180px]:row-start-1 min-[1180px]:justify-self-end";
 const HINT_CLS =

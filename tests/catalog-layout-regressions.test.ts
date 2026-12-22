@@ -138,7 +138,7 @@ void test("theme compiler emits single-column catalog grids without permanent de
   const css = await (await provider()).text();
   assert.doesNotMatch(css, /grid-template-columns:\s*minmax\(0,\s*1\.55fr\)\s+minmax\(340px,\s*1fr\)/);
   assert.doesNotMatch(css, /grid-template-columns:\s*175px\s+minmax\(0,\s*1fr\)/);
-  assert.match(css, /grid-template-columns:\s*16px\s+auto\s+minmax\(0,\s*1fr\)\s+auto/);
+  assert.match(css, /grid-template-columns:\s*16px\s+minmax\(136px,\s*auto\)\s+minmax\(0,\s*1fr\)\s+auto/);
   assert.match(css, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/);
   assert.match(css, /\.text-action-ink\s*\{\s*color:\s*var\(--action-ink\)/);
   assert.match(css, /\.bg-action-bg\s*\{\s*background-color:\s*var\(--action-bg\)/);
