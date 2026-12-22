@@ -1,7 +1,6 @@
 import "../plugins/renderer/mermaid/src/dom-init.ts";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import { hashHref, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
@@ -25,6 +24,7 @@ import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import CollectionView from "../plugins/view/collection/src/browser.tsx";
 import ObjectPageView from "../plugins/view/object-page/src/browser.tsx";
 import RelationsView from "../plugins/view/relations/src/browser.tsx";
+import { entityDescriptors } from "../test-support/entity-descriptors.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const UI_MAP = [
@@ -44,7 +44,6 @@ const UI_MAP = [
   ["view.relations", RelationsView],
 ] as const;
 const REGISTRY = createComponentLookup(new Map(UI_MAP.map(([n, render]) => [n, { render, framework: "react" }])));
-
 const OPS: UiComponentContext["operations"] = (
   [
     ["task", "Задачи", ["title", "status", "priority"]],
@@ -143,34 +142,26 @@ const clickByText = async (container: ParentNode, selector: string, needle: stri
     await flush();
   });
 };
-const readOpt = (p: string) => {
-  try {
-    return readFileSync(p, "utf8");
-  } catch {
-    return "";
-  }
-};
-const discoverEntityColumns = () => {
-  const cols = new Set<string>(["title", "status", "priority", "date", "statement", "releaseVersion"]);
-  const sources = readdirSync("plugins/entity", { withFileTypes: true })
-    .filter((d) => d.isDirectory())
-    .flatMap((d) => ["src/schema.ts", "src/ops.ts"].map((f) => readOpt(join("plugins/entity", d.name, f))))
-    .join("\n");
-  for (const m of sources.matchAll(/titleField:\s*"([^"]+)"/g)) if (m[1]) cols.add(m[1]);
-  for (const m of sources.matchAll(/columns:\s*\[([^\]]+)\]/g))
-    for (const c of (m[1] ?? "").matchAll(/"([^"]+)"/g)) if (c[1]) cols.add(c[1]);
-  return [...cols];
-};
-void test("ALX-4993: localizes all entity titleField and column headers in RU and EN", async () => {
-  const cols = discoverEntityColumns();
+const ownerHeaders = [
+  ["component.list", "componentKind", "Component kind", "Вид компонента"],
+  ["deployment.list", "releaseVersion", "Release version", "Версия релиза"],
+  ["diagram.list", "format", "Format", "Формат"],
+  ["requirement.list", "statement", "Statement", "Формулировка"],
+] as const;
+void test("ALX-4993: localizes entity columns through real owner descriptors in RU and EN", async () => {
+  const descriptors = await entityDescriptors();
+  assert.equal(descriptors.length, 24);
   for (const lang of ["ru", "en"] as const) {
     await withLocale(lang, () => {
-      const ctx = makeCtx("task.list");
-      for (const col of cols) assert.notEqual(headerLabel(ctx, "task.list", col), col);
-      assert.deepEqual(
-        [headerLabel(ctx, "requirement.list", "statement"), headerLabel(ctx, "deployment.list", "releaseVersion")],
-        lang === "ru" ? ["Формулировка", "Версия релиза"] : ["Statement", "Release version"],
-      );
+      const ctx = { ...makeCtx(""), operations: descriptors };
+      for (const { name, collection } of descriptors) {
+        assert.ok(collection);
+        const cols = new Set(
+          collection.titleField ? [collection.titleField, ...collection.columns] : collection.columns,
+        );
+        for (const col of cols) assert.notEqual(headerLabel(ctx, name, col), col, `${lang}: ${name}/${col}`);
+      }
+      for (const [op, col, en, ru] of ownerHeaders) assert.equal(headerLabel(ctx, op, col), lang === "ru" ? ru : en);
       return Promise.resolve();
     });
   }
@@ -197,7 +188,6 @@ void test("Doop entity view: header, type action, single-column inspect, and boa
     assert.match(styles, /\.page-header-entity\s*\{\s*min-block-size:\s*94px;[\s\S]*min-block-size:\s*84px;/);
     assert.match(styles, /\.table-scroll\s*\{\s*max-inline-size:\s*100%;/);
   }));
-
 void test("Doop detail sheet: relations, 15+ ordered fields, no render replaceState, and prefetched handoff", () =>
   withWorkspace(async (root) => {
     let getCalls = 0;
