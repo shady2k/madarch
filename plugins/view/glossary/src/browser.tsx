@@ -7,8 +7,9 @@ import {
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 import { GlossaryDrawers, type GlossaryUi } from "./detail-drawer.tsx";
-import { t } from "./messages.ts";
+import { t, type FieldOwner } from "./messages.ts";
 import {
+  glossaryDescriptor,
   loadGlossary,
   loadGlossarySchema,
   type GlossaryPage,
@@ -37,12 +38,7 @@ function useGlossaryData(context: Ctx, revision: number) {
   return { glossary, schema };
 }
 
-function HeaderActions(p: {
-  readonly context: Ctx;
-  readonly screen: Screen;
-  readonly onToggle: () => void;
-  readonly onCreate: () => void;
-}): ReactElement {
+function HeaderActions(p: { context: Ctx; screen: Screen; onToggle: () => void; onCreate: () => void }): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
   const canCreate = p.context.operations.some(({ name }) => name === "glossary-term.create");
   return (
@@ -59,15 +55,17 @@ function HeaderActions(p: {
   );
 }
 
-function GlossaryMain(p: {
-  readonly context: Ctx;
-  readonly terms: readonly GlossaryTerm[] | null | undefined;
-  readonly total: number;
-  readonly schema: GlossarySchema | null;
-  readonly screen: Screen;
-  readonly onOpen: (term: GlossaryTerm) => void;
-  readonly onOpenAboutType: () => void;
-}): ReactElement {
+type MainProps = {
+  context: Ctx;
+  terms: readonly GlossaryTerm[] | null | undefined;
+  total: number;
+  schema: GlossarySchema | null;
+  descriptor: FieldOwner | undefined;
+  screen: Screen;
+  onOpen: (term: GlossaryTerm) => void;
+  onOpenAboutType: () => void;
+};
+function GlossaryMain(p: MainProps): ReactElement {
   const Skeleton = p.context.component("ui.skeleton");
   if (p.terms === undefined) return <Skeleton label={t("loading")} />;
   if (p.terms === null) {
@@ -81,12 +79,14 @@ function GlossaryMain(p: {
     );
   }
   return p.screen === "type" ? (
-    <GlossaryTypeView context={p.context} schema={p.schema} />
+    <GlossaryTypeView context={p.context} schema={p.schema} descriptor={p.descriptor} />
   ) : (
     <RecordsPanel
       context={p.context}
       terms={p.terms}
       total={p.total}
+      schema={p.schema}
+      descriptor={p.descriptor}
       onOpen={p.onOpen}
       onOpenAboutType={p.onOpenAboutType}
     />
@@ -98,18 +98,17 @@ function useGlossaryUiState() {
   const [screen, setScreen] = useState<Screen>("records");
   const [history, setHistory] = useState<readonly GlossaryTerm[]>([]);
   const [creating, setCreating] = useState(false);
-  const reload = useCallback(() => {
+  const onCreated = useCallback(() => {
     setRevision((n) => n + 1);
   }, []);
-  const toggle = () => {
-    setScreen((p) => (p === "type" ? "records" : "type"));
-  };
-  const ui: GlossaryUi = { history, setHistory, creating, setCreating, onCreated: reload };
+  const ui: GlossaryUi = { history, setHistory, creating, setCreating, onCreated };
   return {
     revision,
     screen,
     ui,
-    toggle,
+    toggle: () => {
+      setScreen((p) => (p === "type" ? "records" : "type"));
+    },
     openType: () => {
       setScreen("type");
     },
@@ -132,23 +131,25 @@ export default function GlossaryView({ context }: UiReactComponentProps): ReactE
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const s = useGlossaryUiState();
   const { glossary, schema } = useGlossaryData(context, s.revision);
+  const descriptor = glossaryDescriptor(context);
   const data = resolveGlossary(glossary);
   const badge = glossary ? (
     <span className="tabular-nums text-[var(--fs-small)] text-secondary">{String(glossary.total)}</span>
   ) : null;
   const actions = <HeaderActions context={context} screen={s.screen} onToggle={s.toggle} onCreate={s.openCreate} />;
+  const main = {
+    context,
+    ...data,
+    schema,
+    descriptor,
+    screen: s.screen,
+    onOpen: s.openTerm,
+    onOpenAboutType: s.openType,
+  };
   return (
     <article className="gl-page flex min-w-0 flex-col gap-3">
       <PageHeader title={t("title")} badge={badge} actions={actions} className="mb-0" />
-      <GlossaryMain
-        context={context}
-        terms={data.terms}
-        total={data.total}
-        schema={schema}
-        screen={s.screen}
-        onOpen={s.openTerm}
-        onOpenAboutType={s.openType}
-      />
+      <GlossaryMain {...main} />
       <GlossaryDrawers context={context} terms={data.all} ui={s.ui} />
     </article>
   );
