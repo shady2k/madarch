@@ -8,6 +8,7 @@ import { createEntityGlossaryTerm, entityGlossaryTerm } from "../plugins/entity/
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
+import { createEntityDeployment, entityDeployment } from "../plugins/entity/deployment/src/index.ts";
 import { createEntityDiagram, entityDiagram } from "../plugins/entity/diagram/src/index.ts";
 import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
@@ -18,10 +19,17 @@ const cases = [
   ["file", entityFile, createEntityFile, "path"],
   ["adr", entityAdr, createEntityAdr, "title", "summary"],
   ["component", entityComponent, createEntityComponent, "title", "summary"],
+  ["deployment", entityDeployment, createEntityDeployment, "releaseVersion"],
   ["diagram", entityDiagram, createEntityDiagram, "title", "summary"],
   ["glossary-term", entityGlossaryTerm, createEntityGlossaryTerm, "name", "definition"],
   ["task", entityTask, createEntityTask, "title", "summary"],
 ] as const;
+
+const columns: Readonly<Record<string, Record<string, readonly [string, string]>>> = {
+  component: { componentKind: ["Component kind", "Вид компонента"] },
+  deployment: { releaseVersion: ["Release version", "Версия релиза"] },
+  diagram: { format: ["Format", "Формат"] },
+};
 
 const resolveScope = (context: OperationContext) => ({
   graphId: context.workspaceId,
@@ -46,6 +54,9 @@ for (const [prefix, token, create, title, summary] of cases) {
       await kernel.use(operations, async (api) => {
         const col = api.describe(`${prefix}.list`)?.collection;
         assert.ok(col?.locales?.en && col.locales.ru);
+        for (const [column, label] of Object.entries(columns[prefix] ?? {})) {
+          assert.deepEqual([col.locales.en[`field-${column}`], col.locales.ru[`field-${column}`]], label);
+        }
         const projection = col.schemaOperation;
         assert.equal(projection, `${prefix}.schema`);
         assert.equal(col.titleField, title);

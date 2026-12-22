@@ -1,4 +1,13 @@
 {
+  "description": "Части системы и их назначение",
+  "field-body": "Текст",
+  "field-componentKind": "Вид компонента",
+  "field-contracts": "Контракты",
+  "field-description": "Описание",
+  "field-status": "Статус",
+  "field-summary": "Сводка",
+  "field-tags": "Теги",
+  "field-title": "Название",
   "label": "Компоненты",
   "space": "Сущности",
   "title": "Компонент",

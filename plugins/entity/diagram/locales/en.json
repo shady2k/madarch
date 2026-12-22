@@ -1,4 +1,12 @@
 {
+  "description": "Diagrams and their source text",
+  "field-body": "Body",
+  "field-content": "Content",
+  "field-description": "Description",
+  "field-format": "Format",
+  "field-summary": "Summary",
+  "field-tags": "Tags",
+  "field-title": "Title",
   "label": "Diagrams",
   "space": "Entities",
   "title": "Diagram"
