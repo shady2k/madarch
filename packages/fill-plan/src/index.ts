@@ -139,10 +139,11 @@ export const makeTracker = (
   nodesWritten: 0,
   edgesWritten: 0,
 });
-export const noteProblem = (t: WriteTracker, message: string, key = message): void => {
+type Loc = { path?: string; line?: number };
+export const noteProblem = (t: WriteTracker, message: string, key = message, loc?: Loc): void => {
   if (t.seenMsgs.has(key)) return;
   t.seenMsgs.add(key);
-  t.problems.push({ producerId: t.producer.id, message });
+  t.problems.push({ producerId: t.producer.id, ...loc, message });
 };
 export const recordWriteOutcome = (t: WriteTracker, outcome: F.FillOutcome, changed: boolean | undefined): boolean => {
   if (outcome === "committed" && changed !== undefined) return changed;
@@ -151,8 +152,7 @@ export const recordWriteOutcome = (t: WriteTracker, outcome: F.FillOutcome, chan
     t.hasUnknown = true;
     noteProblem(t, "Write change count could not be confirmed");
   }
-  t.stopped = true;
-  return false;
+  return ((t.stopped = true), false);
 };
 export function failProducerResult(p: AnyProducer, req: string, msg: string, cancelled: boolean): ExecResult {
   const t = makeTracker(p, req, cancelled && msg === "Cancelled" ? [] : [{ producerId: p.id, message: msg }]);
