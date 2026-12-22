@@ -1,7 +1,7 @@
 import type { Logger, ServiceToken } from "@madarch/plugin-api";
 import type * as O from "@madarch/contract-operations";
 import type { ReceiptSink } from "@madarch/contract-operation-receipt";
-import { buildReceipt } from "@madarch/operation-scope";
+import { awaitWithSignal, buildReceipt, clientOperation } from "@madarch/operation-scope";
 import * as A from "./access.ts";
 type Outcome = "committed" | "rolled_back" | "unknown";
 type Avail = ((ws: string) => (o: string) => boolean) | undefined;
@@ -27,7 +27,7 @@ export async function recordReceipt(
   const sig = AbortSignal.timeout(2_000);
   try {
     const r = await buildReceipt(binding, op, args, res, outcome);
-    await A.awaitWithSignal(
+    await awaitWithSignal(
       Promise.resolve().then(() => sink.append(r, sig)),
       sig,
     );
@@ -46,11 +46,26 @@ const descFor = (host: A.Host, avail: Avail, e: Entry, en: Map<string, (o: strin
     return [];
   }
 };
-export function discover(host: A.Host, avail: Avail, st: A.GenerationState, names: Iterable<string>, scoped = false) {
+export function discover(
+  host: A.Host,
+  avail: Avail,
+  st: A.GenerationState,
+  names: Iterable<string>,
+  scoped = false,
+  client = false,
+) {
   A.assertActive(st);
   const en = new Map<string, (o: string) => boolean>();
   return [...names].flatMap((n) => {
     const e = st.table.get(n);
-    return !e || (scoped && (e.scope !== "workspace" || e.mode !== "read")) ? [] : descFor(host, avail, e, en);
+    if (!e || (client && !clientOperation(e)) || (scoped && (e.scope !== "workspace" || e.mode !== "read"))) return [];
+    return descFor(host, avail, e, en);
   });
+}
+
+export function requireReceipt(
+  ic: { scope?: unknown; state: { receiptSink?: ReceiptSink | undefined } },
+  mode: string,
+) {
+  if (ic.scope && mode === "write" && !ic.state.receiptSink) throw new Error("Receipt sink required for scoped write");
 }

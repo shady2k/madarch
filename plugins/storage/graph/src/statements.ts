@@ -73,13 +73,15 @@ CREATE INDEX madarch_graph_node_fields ON madarch_graph_justifications
 USING gin (madarch_node_fields(graph_id, fact->'value')) WITH (fastupdate = off)
 WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'`,
 ];
-export const SELECT_EDGES = `
-SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
-WHERE graph_id = $1 AND (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'edge'
-  AND (fact #>> '{value,fromId}' = $2 OR fact #>> '{value,toId}' = $2)
-ORDER BY id`;
+const EDGE_ROWS = `SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
+WHERE graph_id = $1 AND (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'edge'`;
+export const SELECT_EDGES = `${EDGE_ROWS} AND (fact #>> '{value,fromId}' = $2 OR fact #>> '{value,toId}' = $2) ORDER BY id`;
 export const SELECT_ACTIVE_EDGE_TIMES = `SELECT valid_from, revoked_at FROM (${SELECT_EDGES}) AS edge
 WHERE fact #> '{value,active}' IS DISTINCT FROM 'false'::jsonb`;
+export const selectOrderedEdges = (
+  incoming: boolean,
+) => `${EDGE_ROWS} AND fact #>> '{value,${incoming ? "toId" : "fromId"}}' = $2
+AND fact #>> '{value,relationType}' = $3 AND fact #> '{value,active}' = 'true'::jsonb`;
 export const SELECT_NODES_BY_FIELDS = `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'

@@ -45,7 +45,7 @@ void test("pre-delete receipts replay without reading or rewriting the graph", a
 });
 
 for (const [template, expected] of [
-  ["product-management", ["adr.delete", "diagram.delete", "document.delete", "rule.delete", "use-case.delete"]],
+  ["product-management", ["adr.delete", "diagram.delete", "document.delete", "rule.delete", "statement.delete", "use-case.delete"]],
   ["dev-workspace", ["adr.delete", "diagram.delete"]],
 ] as const) {
   void test(`delete registration in ${template}`, async () => {

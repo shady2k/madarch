@@ -75,6 +75,7 @@ export interface FillProducerInput {
 export type FillProducerContext = {
   readonly signal: AbortSignal;
   readonly snapshot?: SourceSnapshot;
+  readonly availableKinds?: ReadonlySet<string>;
   readonly now: () => string;
 };
 export interface FillProducer {

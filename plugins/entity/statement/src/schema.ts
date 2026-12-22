@@ -28,6 +28,7 @@ export const schema = {
     freshness: choices("fresh", "stale"),
     staleReason: nullable,
   },
-  key: ["page", "name"],
+  key: ["name"],
+  deletable: true,
   relations: { out: ["grounded-in", "about"], in: ["grounded-in", "has-statement"] },
 } as const;

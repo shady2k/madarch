@@ -59,13 +59,10 @@ async function verifyPersisted(ws: string, otherWs: string, docRef: () => string
   } finally {
     await k.stop();
   }
-  const binWs = runBin(["invoke", "events.list", JSON.stringify({ topic: "operation.receipt" })], ws);
+  const binWs = await runBin(ws);
   assert.ok(binWs.items.some((i) => i.payload.runId === "pg-run-secret"));
   assert.doesNotMatch(JSON.stringify(binWs.items), new RegExp(SECRET));
-  assert.equal(
-    runBin(["invoke", "events.list", JSON.stringify({ topic: "operation.receipt" })], otherWs).items.length,
-    0,
-  );
+  assert.equal((await runBin(otherWs)).items.length, 0);
 }
 
 async function verifyAppendFailure(ws: string) {
@@ -100,17 +97,21 @@ async function verifyAppendFailure(ws: string) {
   }
 }
 
-void test("production postgres wiring persists redacted operation receipts across restarts and isolates workspaces", () =>
-  withRoot(async () => {
-    const [ws, otherWs] = [`pg_rec_${String(Date.now())}`, `pg_rec_other_${String(Date.now())}`];
-    let doc = "";
-    await runAllowedAndDenied(
-      ws,
-      (d) => (doc = d),
-      () => doc,
-    );
-    await verifyPersisted(ws, otherWs, () => doc);
-  }));
+void test(
+  "production postgres wiring persists redacted operation receipts across restarts and isolates workspaces",
+  { timeout: 30000 },
+  () =>
+    withRoot(async () => {
+      const [ws, otherWs] = [`pg_rec_${String(Date.now())}`, `pg_rec_other_${String(Date.now())}`];
+      let doc = "";
+      await runAllowedAndDenied(
+        ws,
+        (d) => (doc = d),
+        () => doc,
+      );
+      await verifyPersisted(ws, otherWs, () => doc);
+    }),
+);
 
 void test("production postgres wiring fails closed without receipt adapter and survives append failure without retry", async () => {
   const [ws, fn] = [`pg_rec_fail_${String(Date.now())}`, `deny_receipt_${String(Date.now())}`];

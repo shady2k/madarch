@@ -12,7 +12,7 @@ const ordered = (a: Node, b: Node) =>
   ascending(String(a["page"]), String(b["page"]));
 
 function pageFilters(i: Data) {
-  const nodeFields = ["page", "section", "language"].flatMap((field) =>
+  const nodeFields = ["page", "section", "language", "acceptance", "freshness"].flatMap((field) =>
     i[field] === undefined ? [] : [{ field, value: src.string(i[field]) }],
   );
   const stale = i["includeStale"];

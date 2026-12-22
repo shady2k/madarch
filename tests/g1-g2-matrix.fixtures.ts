@@ -48,7 +48,7 @@ const IST = 'import type { Storage } from "@madarch/contract-storage"; export ty
 const IGR = 'import type { Graph } from "@madarch/contract-graph"; export type T = Graph;';
 const IOP = 'import type { Operations } from "@madarch/contract-operations"; export type T = Operations;';
 const IOPS = 'import { createOperations } from "@madarch/plugin-operations"; void createOperations;';
-const ICLI = 'import { createCli } from "@madarch/plugin-cli"; void createCli;';
+const ICLI = 'import { runCli } from "@madarch/plugin-cli"; void runCli;';
 const IPG = 'import { createPostgres } from "@madarch/plugin-postgres"; void createPostgres;';
 const IGS =
   'import { createPostgresGraphStorage } from "@madarch/plugin-graph-storage"; void createPostgresGraphStorage;';
@@ -89,7 +89,7 @@ const MATRIX: Array<[string, string, string, string, string]> = [
   [OP, IOP, OP, IST, PB],
   [CLI, IOP, CLI, IST, PB],
   [CLI, IOP, CLI, IOPS, PB],
-  [CLII, "export function createCli(): void {}", CLII, "export function createCliForTest(): void {}", PS],
+  [CLII, "export function runCli(): void {}", CLII, "export function runCliForTest(): void {}", PS],
   [API, "export type Disposable = () => void;", API, ABAD, PB],
   [APP, IK, APP, "export const leaked = 1;", PS],
   [PGI, "export function createPostgres(): void {}", PGI, "export function createPostgresForTest(): void {}", PS],

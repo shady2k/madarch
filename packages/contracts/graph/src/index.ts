@@ -71,13 +71,29 @@ interface GraphEventPage {
  * or unknown when confirmation is lost (must not be treated as rollback or blindly retried). */
 export interface ApplyOutcome {
   readonly outcome: "rolled_back" | "committed" | "unknown";
-  readonly conflict?: "version" | "relations";
+  readonly conflict?: "version" | "relations" | "placement";
   readonly value?: { readonly entity: unknown; readonly unchanged?: true };
 }
+type Placement = { readonly at: "first" | "last" } | { readonly at: "before" | "after"; readonly edgeId: string };
+type Endpoint = { readonly id: string; readonly entityType: string };
+export type OrderedEdge = {
+  readonly id: string;
+  readonly fromId: string;
+  readonly toId: string;
+  readonly relationType: string;
+  readonly placement?: Placement;
+  readonly expectedVersion?: number;
+  readonly action: "link" | "move" | "unlink";
+  readonly metadata?: Readonly<Record<string, unknown>>;
+  readonly singleOwner?: boolean;
+  readonly canRead: (node: Endpoint) => boolean;
+  readonly accepts: (from: Endpoint, to: Endpoint) => boolean;
+};
 /** A serializable transaction for a single graph with addressable batch I/O. */
 export interface GraphTransaction {
   /** Check live incident edges under the same graph lock as upsert. */
   hasLiveEdges?(id: string, at: string): Promise<boolean>;
+  orderedEdges?(id: string, relationType: string, incoming: boolean): Promise<readonly Justification[]>;
   getByIds(ids: readonly string[]): Promise<readonly Justification[]>;
   upsert(items: readonly Justification[]): Promise<void>;
   receipt(requestId: string): Promise<string | undefined>;
@@ -115,10 +131,12 @@ export interface Graph {
     requestId: string,
     changes: readonly Change[],
     signal: AbortSignal,
-    condition?: { readonly id: string; readonly expectedVersion: number } & (
-      | { readonly observedVersion: number | undefined; readonly patch: unknown }
-      | { readonly entityType: string }
-    ),
+    condition?:
+      | { readonly ordered: OrderedEdge }
+      | ({ readonly id: string; readonly expectedVersion: number } & (
+          | { readonly observedVersion: number | undefined; readonly patch: unknown }
+          | { readonly entityType: string }
+        )),
   ): Promise<ApplyOutcome>;
   /** An aborted read must not return an unfinished result. */
   read(scope: Scope, query: Query, signal: AbortSignal): Promise<Page>;

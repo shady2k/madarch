@@ -71,8 +71,13 @@ async function runOne(
       );
     const { scope, producers, ...detIn } = input;
     void [scope, producers];
-    const ctx =
-      snap && p.mode === "deterministic" ? { signal: sig, now: rt.now, snapshot: snap } : { signal: sig, now: rt.now };
+    const availableKinds = new Set(st.catalog.writable.keys());
+    const ctx = {
+      signal: sig,
+      now: rt.now,
+      availableKinds,
+      ...(snap && p.mode === "deterministic" ? { snapshot: snap } : {}),
+    };
     return await execBatch(st, req, p, await p.run({ ...detIn, requestId: req }, ctx));
   } catch (err) {
     return FP.failProducerResult(p, req, errMsg(err), isAbortedErr(err, sig));
@@ -121,16 +126,8 @@ async function executeRun(
     if (FP.recordExecResult(acc, res, reports, problems, s.signal.aborted)) break;
   }
   const outcome = FP.resolveFillOutcome(acc.unknown, acc.nodes + acc.edges, acc.cancelled);
-  return FP.buildRunReport(
-    runId,
-    acc,
-    fillReportStatus(reports, outcome),
-    startedAt,
-    rt.now(),
-    reports,
-    problems,
-    usage,
-  );
+  const status = fillReportStatus(reports, outcome);
+  return FP.buildRunReport(runId, acc, status, startedAt, rt.now(), reports, problems, usage);
 }
 export function createFillService(rt: FillRt) {
   const states = new Map<string, { running: number; runs: number; lastRun?: F.FillRunReport }>();

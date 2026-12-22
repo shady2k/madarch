@@ -1,7 +1,7 @@
 import type * as G from "@madarch/contract-graph";
+import { isVisible, orderedIntent, place } from "./placement.ts";
 export type Fact = { kind?: unknown; value?: Record<string, unknown> } | null;
-type Guard = NonNullable<Parameters<G.Graph["apply"]>[4]>;
-type Value = G.ApplyOutcome["value"];
+type Guard = Exclude<NonNullable<Parameters<G.Graph["apply"]>[4]>, { ordered: G.OrderedEdge }>;
 const nodeId = (id: string) => `node:${id}`;
 const bad = (msg: string) => Object.assign(new Error(msg), { outcome: "rolled_back" as const });
 const text = (x: unknown): x is string => typeof x === "string" && Boolean(x);
@@ -41,8 +41,6 @@ function parse({ kind: action, value }: G.Change): Action {
 export function checkScope({ graphId, subject, revision }: G.Scope) {
   if (![graphId, subject, revision].every(Boolean)) throw bad("Invalid graph scope");
 }
-export const isVisible = (r: G.Justification, at: number) =>
-  Date.parse(r.validFrom) <= at && (r.revokedAt === undefined || Date.parse(r.revokedAt) > at);
 const body = (r?: G.Justification) => (r?.fact as Fact)?.value;
 const intent = (g: Guard, actor: string) =>
   "patch" in g ? [actor, g.id, g.expectedVersion, g.patch] : ["delete", actor, g.entityType, g.id, g.expectedVersion];
@@ -81,7 +79,13 @@ function topic(k: unknown, revoked: boolean, exists: boolean) {
   if (k === "edge") return revoked ? "relation.deleted" : "relation.created";
   return revoked ? "graph.revoked" : "graph.supported";
 }
-function events(sc: G.Scope, req: string, prior: readonly G.Justification[], rows: readonly G.Justification[]) {
+function events(
+  sc: G.Scope,
+  req: string,
+  prior: readonly G.Justification[],
+  rows: readonly G.Justification[],
+  action?: G.OrderedEdge["action"],
+) {
   const live = new Set(prior.filter((r) => !r.revokedAt).map((r) => r.id));
   const base = { workspaceId: sc.graphId, actor: sc.subject, occurredAt: new Date().toISOString() };
   return rows.map((row, i) => {
@@ -90,7 +94,8 @@ function events(sc: G.Scope, req: string, prior: readonly G.Justification[], row
       v = obj(value);
     const entityType = [v.entityType, v.type].find(text),
       entityId = [v.id, id].find(text) ?? id;
-    const name = topic(kind, Boolean(revokedAt), live.has(id)),
+    const name =
+        action === "move" ? "relation.updated" : topic(kind, Boolean(revokedAt) || action === "unlink", live.has(id)),
       summary = [v.title, v.name].find(text) ?? entityId;
     const payload = { id, kind: [kind].find(text), entityType, version: v.version, revokedAt };
     const fields = Object.fromEntries(Object.entries(payload).filter(([, x]) => x !== undefined));
@@ -105,49 +110,70 @@ function current(r: G.Justification | undefined, at: number) {
 async function guard(tx: G.GraphTransaction, g: Guard, row: G.Justification | undefined, cs: Action[]) {
   const at = Date.now(),
     v = current(row, at);
-  if (!v || v.version !== g.expectedVersion) return "version";
-  if ("patch" in g) return g.observedVersion === g.expectedVersion ? undefined : "version";
-  if (![v.entityType === g.entityType, v.id === g.id].every(Boolean)) return "version";
+  if (!v || v.version !== g.expectedVersion) return "version" as const;
+  if ("patch" in g) return g.observedVersion === g.expectedVersion ? undefined : ("version" as const);
+  if (![v.entityType === g.entityType, v.id === g.id].every(Boolean)) return "version" as const;
   const revokedAt = new Date(at).toISOString();
-  if ((await tx.hasLiveEdges?.(g.id, revokedAt)) !== false) return "relations";
+  if ((await tx.hasLiveEdges?.(g.id, revokedAt)) !== false) return "relations" as const;
   cs.push({ action: "revoke", id: nodeId(g.id), revokedAt });
   return undefined;
 }
+function split(c: Parameters<G.Graph["apply"]>[4], raw: readonly G.Change[]) {
+  if (!c || !("ordered" in c)) return [undefined, c] as const;
+  if (raw.length) throw bad("Invalid ordered graph change");
+  return [c.ordered, undefined] as const;
+}
+async function prepare(tx: G.GraphTransaction, cs: Action[], keys: string[], g?: Guard) {
+  const prior = keys.length ? await tx.getByIds(keys) : [];
+  const conflict = g && (await guard(tx, g, prior[0], cs));
+  return { prior, conflict };
+}
 export const write =
   (st: G.GraphStorage): G.Graph["apply"] =>
-  async (sc, id, raw, sig, g) => {
+  async (sc, id, raw, sig, condition) => {
     checkScope(sc);
     if (!id) throw bad("Invalid graph request");
     if (sig.aborted) return rollback;
+    const [o, g] = split(condition, raw);
     const cs = raw.map(parse),
       keys = ids(cs, g),
-      key = canonical(g ? intent(g, sc.subject) : cs);
-    const updating = Boolean(g && "patch" in g);
+      key = requestKey(sc.subject, cs, o, g);
+    const updating = Boolean(g && "patch" in g),
+      withValue = updating || Boolean(o);
     let decision: G.ApplyOutcome | undefined;
     const out = await st.transaction(sc, sig, async (tx) => {
       const prev = await tx.receipt(id);
-      if (prev !== undefined) return void (decision = replay(prev, key, updating, Boolean(g)));
-      const prior = keys.length ? await tx.getByIds(keys) : [];
-      const conflict = g && (await guard(tx, g, prior[0], cs));
+      const ranked = await place(tx, o, sc.subject, prev !== undefined);
+      if (ranked?.conflict) return void (decision = { ...rollback, conflict: ranked.conflict });
+      if (prev !== undefined) return void (decision = replay(prev, key, withValue, Boolean(condition)));
+      const { prior, conflict } = await prepare(tx, cs, keys, g);
       if (conflict) return void (decision = { ...rollback, conflict });
-      const rows = batch(cs, prior);
+      const rows = batch(changes(cs, ranked), prior);
       if (!rows) return void (decision = rollback);
       sig.throwIfAborted();
       if (rows.length) await tx.upsert(rows);
-      const value = updating ? updateValue(rows, prior[0]) : undefined;
-      await tx.record(id, encode(key, value), events(sc, id, prior, rows));
+      const value = resultValue(ranked, updating, rows, prior[0]);
+      await tx.record(id, encode(key, value), events(sc, id, prior, rows, o?.action));
       decision = committed(value);
     });
     return out.outcome === "committed" ? (decision ?? out) : out;
   };
-const updateValue = (rows: G.Justification[], prior?: G.Justification): Value => ({
+type Ranked = Awaited<ReturnType<typeof place>>;
+const changes = (cs: Action[], r: Ranked) => r?.changes?.map(parse) ?? cs;
+const requestKey = (actor: string, cs: Action[], o?: G.OrderedEdge, g?: Guard) =>
+  canonical(o ? orderedIntent(o, actor) : g ? intent(g, actor) : cs);
+const resultValue = (r: Ranked, updating: boolean, rows: G.Justification[], prior?: G.Justification) =>
+  r?.value ?? (updating ? updateValue(rows, prior) : undefined);
+const updateValue = (rows: G.Justification[], prior?: G.Justification): G.ApplyOutcome["value"] => ({
   entity: body(rows[0] ?? prior),
   ...(!rows.length && { unchanged: true }),
 });
-const encode = (intent: string, value: Value) => (value ? canonical({ intent, value }) : intent);
-const committed = (value?: Value) => value && { outcome: "committed" as const, value };
+const encode = (intent: string, value: G.ApplyOutcome["value"]) => (value ? canonical({ intent, value }) : intent);
+const committed = (value?: G.ApplyOutcome["value"]) => value && { outcome: "committed" as const, value };
 function replay(prev: string, key: string, updating: boolean, guarded: boolean) {
-  const saved = updating ? (JSON.parse(prev) as { intent: string; value?: Value }) : { intent: prev, value: undefined };
+  const saved = updating
+    ? (JSON.parse(prev) as { intent: string; value?: G.ApplyOutcome["value"] })
+    : { intent: prev, value: undefined };
   if (saved.intent === key) return committed(saved.value);
   if (guarded && !updating) return rollback;
   throw bad("request conflict");

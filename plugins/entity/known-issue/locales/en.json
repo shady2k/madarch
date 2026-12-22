@@ -1,0 +1,14 @@
+{
+  "description": "Understood defect or limitation published with guidance for users",
+  "field-fix": "Workaround",
+  "field-issueCommand": "Command",
+  "field-name": "Name",
+  "field-symptom": "Symptom",
+  "menu": "Known issues",
+  "rel-documents:forward": "Documents",
+  "rel-documents:inverse": "Documented by",
+  "rel-refines:forward": "Refines",
+  "rel-refines:inverse": "Refined by",
+  "space": "Entities",
+  "title": "Known issue"
+}

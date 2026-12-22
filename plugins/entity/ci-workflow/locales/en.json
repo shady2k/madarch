@@ -1,0 +1,17 @@
+{
+  "description": "Continuous integration pipeline file and the triggers it runs on",
+  "field-name": "Name",
+  "field-on": "Triggers",
+  "field-path": "Path",
+  "menu": "CI workflows",
+  "rel-code.ci-job-workflow:forward": "Job in workflow",
+  "rel-code.ci-job-workflow:inverse": "Has CI job",
+  "rel-code.ci-workflow-repository:forward": "Defined in repository",
+  "rel-code.ci-workflow-repository:inverse": "Contains CI workflow",
+  "rel-defines:forward": "Defines",
+  "rel-defines:inverse": "Defined by",
+  "rel-hasPart:forward": "Has part",
+  "rel-hasPart:inverse": "Part of",
+  "space": "Entities",
+  "title": "CI workflow"
+}

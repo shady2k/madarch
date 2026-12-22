@@ -23,19 +23,19 @@ const idOf = (r: unknown) => (isRec(r) && isRec(r.entity) && typeof r.entity.id 
 const needsOwner = (sc: Meta, oid?: string) => Boolean(sc.keyEdge && !sc.keyEdge.optional && !oid);
 const okRel = (sc: Meta | undefined, rel: string, side: "out" | "in") =>
   Boolean(sc && sc.keyEdge?.relationType !== rel && sc.relations?.[side]?.includes(rel));
-const metaOf = (t: WriteTracker, tag: "e" | "r", i: F.FillEntityIntent | F.FillRelationIntent) => {
-  const { evidence, validFrom } = i;
-  const { verifiedAt, commitSha } = evidence;
-  return {
-    requestId: `${t.reqPrefix}:${tag}:${String(t.seq++)}`,
-    evidence,
-    validFrom,
-    verifiedAt,
-    commitSha,
-    producerId: t.producer.id,
-    fillMode: t.producer.mode,
-  };
-};
+const metaOf = (
+  t: WriteTracker,
+  tag: "e" | "r",
+  { evidence, validFrom }: F.FillEntityIntent | F.FillRelationIntent,
+) => ({
+  requestId: `${t.reqPrefix}:${tag}:${String(t.seq++)}`,
+  evidence,
+  validFrom,
+  verifiedAt: evidence.verifiedAt,
+  commitSha: evidence.commitSha,
+  producerId: t.producer.id,
+  fillMode: t.producer.mode,
+});
 const invOpt = (s: RunState, op: string, i: Row) =>
   s.ops.invoke(op, i, s.signal).catch((e: unknown) => {
     if (e instanceof Error && e.message === "Operation not found") return;
@@ -50,13 +50,7 @@ const readPfx = (s: RunState, k?: string, w?: Row) =>
   k && w && s.catalog.readable.has(s.catalog.writable.get(k) ?? "") ? s.catalog.writable.get(k) : undefined;
 const ownerOf = (s: RunState, o?: F.FillOwnerRef) =>
   o ? resolveRef(s, o.ref, o.kind, o.where) : Promise.resolve(undefined);
-async function resolveRef(
-  s: RunState,
-  ref: string,
-  k?: string,
-  w?: Row,
-  o?: F.FillOwnerRef,
-): Promise<string | undefined> {
+async function resolveRef(s: RunState, ref: string, k?: string, w?: Row, o?: F.FillOwnerRef) {
   if (s.refToId.has(ref)) return s.refToId.get(ref);
   const pfx = readPfx(s, k, w);
   const sc = pfx ? await loadSchema(s, pfx) : undefined;
@@ -68,36 +62,35 @@ async function resolveRef(
 }
 const changedOf = (rc: Row, v?: Row) =>
   v ? v.unchanged !== true : typeof rc.unchanged === "boolean" ? !rc.unchanged : undefined;
-function parseRes(raw: unknown) {
-  const rc = isRec(raw) ? raw : {};
-  const val = isRec(rc.value) ? rc.value : undefined;
+const parseRes = (raw: unknown) => {
+  const [rc, val] = [isRec(raw) ? raw : {}, isRec(raw) && isRec(raw.value) ? raw.value : undefined];
   const o = rc["outcome"];
   return {
     outcome: (o === "committed" || o === "rolled_back" ? o : "unknown") as F.FillOutcome,
     writtenId: val ? idOf(val) : undefined,
     changed: changedOf(rc, val),
   };
-}
-async function entityTarget(s: RunState, t: WriteTracker, kind: string) {
+};
+const locOf = (ev: F.FillEvidence) => ({ path: ev.path, line: ev.lineStart });
+async function entityTarget(s: RunState, t: WriteTracker, kind: string, ev: F.FillEvidence) {
   const pfx = s.catalog.writable.get(kind);
   const sc = pfx ? await loadSchema(s, pfx) : undefined;
   if (pfx && sc) return { pfx, sc };
   t.skippedKinds.add(kind);
-  note(t, `Entity plugin ${pfx ? "unreadable" : "unavailable"} for kind: ${kind}`, `kind:${kind}`);
+  note(t, `Entity plugin ${pfx ? "unreadable" : "unavailable"} for kind: ${kind}`, `kind:${kind}`, locOf(ev));
   return;
 }
 export async function applyEntity(s: RunState, t: WriteTracker, item: F.FillEntityIntent): Promise<void> {
-  const tgt = await entityTarget(s, t, item.entityKind);
+  const tgt = await entityTarget(s, t, item.entityKind, item.evidence);
   if (!tgt) return;
   const oid = item.ownerRef ? await resolveRef(s, item.ownerRef, item.ownerKind, item.ownerWhere) : undefined;
   if (needsOwner(tgt.sc, oid)) {
-    note(t, `Missing owner for ${item.entityKind}`, `owner:${item.entityKind}`);
+    note(t, `Missing owner for ${item.entityKind}`, `owner:${item.entityKind}`, locOf(item.evidence));
     return;
   }
   const own = oid ? { ownerId: oid, ownerEvidence: item.evidence } : {};
-  const res = parseRes(
-    await s.ops.invoke(`${tgt.pfx}.upsert`, { ...item.fields, ...own, ...metaOf(t, "e", item) }, s.signal),
-  );
+  const payload = { ...item.fields, ...own, ...metaOf(t, "e", item) };
+  const res = parseRes(await s.ops.invoke(`${tgt.pfx}.upsert`, payload, s.signal));
   if (res.writtenId) s.refToId.set(item.ref, res.writtenId);
   if (recordWriteOutcome(t, res.outcome, res.changed)) t.nodesWritten += 1;
 }
@@ -111,25 +104,27 @@ async function pickLink(s: RunState, i: F.FillRelationIntent) {
   }
   return undefined;
 }
+const missSide = (s: RunState, t: WriteTracker, id: string | undefined, side: string, kind: string) =>
+  id ? [] : (!s.catalog.writable.has(kind) && t.skippedKinds.add(kind), [`${side}:${kind}`]);
+const noteMissing = (s: RunState, t: WriteTracker, i: F.FillRelationIntent, fromId?: string, toId?: string) => {
+  const miss = [...missSide(s, t, fromId, "from", i.fromKind), ...missSide(s, t, toId, "to", i.toKind)].join(", ");
+  const msg = `Skipped relation ${i.relationType} (${i.fromKind} -> ${i.toKind}): unresolved ${miss}`;
+  note(t, msg, `rel-missing:${i.relationType}:${i.fromKind}:${i.toKind}:${miss}`, locOf(i.evidence));
+};
 export async function applyRelation(s: RunState, t: WriteTracker, item: F.FillRelationIntent): Promise<void> {
   const fromId = await resolveRef(s, item.fromRef, item.fromKind, item.fromWhere, item.fromOwner);
   const toId = await resolveRef(s, item.toRef, item.toKind, item.toWhere, item.toOwner);
   if (!fromId || !toId) {
-    if (t.producer.mode === "agent") note(t, "Unresolved agent relation endpoint");
+    noteMissing(s, t, item, fromId, toId);
     return;
   }
   const pfx = await pickLink(s, item);
   if (!pfx) {
-    note(t, `No plugin accepts relation ${item.relationType}`, `rel:${item.relationType}`);
+    note(t, `No plugin accepts relation ${item.relationType}`, `rel:${item.relationType}`, locOf(item.evidence));
     return;
   }
-  const body = {
-    relationType: item.relationType,
-    fromId,
-    toId,
-    ...(item.note === undefined ? {} : { note: item.note }),
-    ...metaOf(t, "r", item),
-  };
+  const noteObj = item.note === undefined ? {} : { note: item.note };
+  const body = { relationType: item.relationType, fromId, toId, ...noteObj, ...metaOf(t, "r", item) };
   const res = parseRes(await s.ops.invoke(`${pfx}.relation.link`, body, s.signal));
   if (recordWriteOutcome(t, res.outcome, res.changed)) t.edgesWritten += 1;
 }

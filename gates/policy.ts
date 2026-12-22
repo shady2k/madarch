@@ -38,6 +38,8 @@ const K_EX = {
   exports: { ".": "./src/bootstrap.ts" },
   externalFileOnly: { "@deepseek-ai/cordis": `${K}/src/composition.ts` },
 };
+const GR_NPM = { "fractional-indexing": "4.0.0" };
+const GR_EX = { externalFileOnly: { "fractional-indexing": `${GR}/src/placement.ts` } };
 const [TO, ER, EI] = [{ typeOnlyInternal: true }, "packages/entity-runtime", `${API},${CG},${CO}`];
 const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deepseek-ai/cordis": "4.2.1" }];
 const CR_S =
@@ -52,7 +54,7 @@ const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger
 const OP_S =
   "operations,scopedOperations,ScopedOperations,RunPrincipal,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationRegistry,OperationSchema,OperationSpec,operationRegistry";
 const CG_S =
-  "graph,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage,graphStorage";
+  "graph,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage,graphStorage,OrderedEdge";
 const SPECS: readonly Spec[] = [
   ...i18nPluginSpecs(UI, API),
   [API, "@madarch/plugin-api", API_S, ""],
@@ -66,7 +68,7 @@ const SPECS: readonly Spec[] = [
   [PG, "@madarch/plugin-postgres", "createPostgres", `${API},${CS}`, { pg: "8.23.1" }],
   [OR_PG, "@madarch/plugin-operation-receipts", "createPostgresOperationReceipts", `${API},${CS},${CR_REC}`, {}],
   [GM, "@madarch/plugin-graph-memory", "MemoryGraphSeed,createMemoryGraphStorage", `${API},${CG}`, {}],
-  [GR, "@madarch/plugin-graph", "createGraph", `${API},${CG}`, {}],
+  [GR, "@madarch/plugin-graph", "createGraph", `${API},${CG}`, GR_NPM, GR_EX],
   [GOP, "@madarch/plugin-graph-operations", GP_S, `${API},${CG},${CO},${GQ}`, GOP_NPM],
   [GQ, "@madarch/graph-query", "progressiveReads,progressiveReadToolSchemas,snapshotOf", `${CG},${CO}`, GOP_NPM],
   [OS, "@madarch/operation-spec", "OperationBase,CompiledOperation,assertBindingId,compileSpec", CO, {}, TO],
@@ -76,12 +78,12 @@ const SPECS: readonly Spec[] = [
   ...aiPluginSpecs(API, CS, TO),
   ...fillPluginSpecs(API, CO, TO),
   ...networkPluginSpecs(API, TO),
-  [CLI, "@madarch/plugin-cli", "cli,createCli,runCli", `${API},${CO}`, { commander: "14.0.2" }],
+  [CLI, "@madarch/plugin-cli", "runCli", `${API},${CO}`, { commander: "14.0.2" }],
   [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", `${API},${CO},${UI},${LOCALIZATION}`, E.WEB_NPM],
   [ER, "@madarch/entity-runtime", ER_S, EI],
   ...E.entityPluginSpecs(EI, ER),
   ...E.startPluginSpecs(API, CO, UI),
-  [MCP, "@madarch/plugin-mcp", "JsonRpcResponse,McpAdapter,mcp,createMcp", `${API},${CO}`],
+  [MCP, "@madarch/plugin-mcp", "runMcp", CO, { "@modelcontextprotocol/server": "2.6.0" }],
   [DW, "@madarch/plugin-dev-workspace", E.DW_S, EI],
   [PM, "@madarch/plugin-product-management", E.PM_S, EI],
   ...E.uiKitPluginSpecs(UI),

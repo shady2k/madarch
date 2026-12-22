@@ -1,8 +1,6 @@
 import type { ServiceToken } from "@madarch/plugin-api";
 export type OperationScope = "app" | "workspace";
-export interface Principal {
-  readonly id: string;
-}
+export type Principal = Readonly<{ id: string }>;
 export interface OperationContext {
   readonly principal: Principal;
   readonly workspaceId: string;
@@ -53,6 +51,7 @@ export interface OperationProvider {
   readonly operations: readonly OperationSpec[];
 }
 export interface Operations {
+  forClient?(principalId: string, workspaceId: string, revision: string, live: () => boolean): Operations;
   list(): readonly string[];
   describeAll?(): readonly OperationDescriptor[];
   describe(name: string): OperationDescriptor | undefined;

@@ -11,17 +11,20 @@ interface FillMarkdownOptions {
 
 export function createFillMarkdown(options: FillMarkdownOptions): Plugin {
   const kinds = Object.freeze({ ...options.kinds });
+  const produces = Object.freeze(kinds.document ? [kinds.document, kinds.adr, kinds.term] : [kinds.adr, kinds.term]);
+  const reads = kinds.repository && kinds.file ? Object.freeze([kinds.repository, kinds.file]) : undefined;
   const producer: FillProducer = {
     id: "markdown",
     name: "Markdown, ADR & Glossary Extractor",
     mode: "deterministic",
     coverage: "full",
-    produces: Object.freeze([kinds.document, kinds.adr, kinds.term]),
+    produces,
+    ...(reads ? { reads } : {}),
     run(input, ctx) {
       ctx.signal.throwIfAborted();
       const repo = readMarkdownRepo(ctx.snapshot, ctx.signal);
       const now = input.verifiedAt ?? ctx.now();
-      return Promise.resolve(buildMarkdownBatch(repo, kinds, input.validFrom ?? now, now));
+      return Promise.resolve(buildMarkdownBatch(repo, kinds, input.validFrom ?? now, now, ctx.availableKinds));
     },
   };
   Object.freeze(producer);

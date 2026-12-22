@@ -11,7 +11,6 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { TemplateInfo } from "./model.ts";
-
 function EditorFields({
   context,
   title,
@@ -51,7 +50,6 @@ function EditorFields({
     </>
   );
 }
-
 function EditorForm(p: {
   readonly context: UiComponentContext;
   readonly title: string;
@@ -88,7 +86,6 @@ function EditorForm(p: {
     </Form>
   );
 }
-
 export function TemplateEditor({
   context,
   template,

@@ -309,6 +309,7 @@
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+        "fractional-indexing": "4.0.0",
       },
     },
     "plugins/data/graph-operations": {
@@ -548,7 +549,7 @@
       "name": "@madarch/plugin-mcp",
       "dependencies": {
         "@madarch/contract-operations": "workspace:*",
-        "@madarch/plugin-api": "workspace:*",
+        "@modelcontextprotocol/server": "2.6.0",
       },
     },
     "plugins/interface/web": {
@@ -2082,6 +2083,8 @@
     "flatted": ["flatted@3.6.1", "", {}, "sha512-y+dSAAo8rcx1/R6Z3XbZkNN2bou7nx+EhemVqSpklBZdLCxJbtCG4WnuGXrDanpFht8umbN0+4BLlf8wtDoLhg=="],
 
     "formatly": ["formatly@0.3.0", "", { "dependencies": { "fd-package-json": "^2.0.0" }, "bin": { "formatly": "bin/index.mjs" } }, "sha512-9XNj/o4wrRFyhSMJOvsuyMwy8aUfBaZ1VrqHVfohyXf0Sw0e+yfKG+xZaY3arGCOMdwFsqObtzVOc1gU9KiT9w=="],
+
+    "fractional-indexing": ["fractional-indexing@4.0.0", "", {}, "sha512-Nr2P1Yyaj2sy1Qdt/wI3GcByxrUdbSKg5+cGvw8f18hT2SkQt6V72iOjBpk7IO3UkzBsdlGRs2a4z6dLrJprgw=="],
 
     "fsevents": ["fsevents@2.3.2", "", { "os": "darwin", "hasInstallScript": true }, "sha512-xiqMQR4xAeHTuB9uWm+fFRcIOgKBMiOBP+eXiyT7jsgVCq1bkVygt00oASowB7EdtpOHaaPgKt812P9ab+DDKA=="],
 

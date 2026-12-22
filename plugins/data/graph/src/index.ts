@@ -1,7 +1,8 @@
 import type { Plugin } from "@madarch/plugin-api";
 import { graph, graphStorage, type Graph, type GraphStorage } from "@madarch/contract-graph";
 import type { Justification, Page, Query, Scope } from "@madarch/contract-graph";
-import { checkScope, isVisible, write, type Fact } from "./write.ts";
+import { checkScope, write, type Fact } from "./write.ts";
+import { isVisible } from "./placement.ts";
 type CursorEntry = { readonly scopeKey: string; readonly offset: number };
 type FieldSpec = NonNullable<Query["nodeFields"]>[number];
 const isStr = (x: unknown): x is string => typeof x === "string";
