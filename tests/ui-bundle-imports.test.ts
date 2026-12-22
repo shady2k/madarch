@@ -4,7 +4,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import type { UiContribution } from "../packages/contracts/ui/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
-import { workspaceWeb } from "../apps/madarch/src/web.ts";
+import { webForServe } from "../apps/madarch/src/web.ts";
 import { PLATFORM_IMPORT_MAP } from "../plugins/interface/web/src/platform.ts";
 
 const jsScanner = new Bun.Transpiler({ loader: "js" });
@@ -40,10 +40,8 @@ function startFullWeb(port: number) {
   process.env.MADARCH_WEB_PORT = String(port);
   process.env.MADARCH_WEB_HOST = "127.0.0.1";
   delete process.env.MADARCH_WEB_ORIGIN;
-  const web = workspaceWeb({
-    health: () => ({ live: true, ready: true }),
-    plugins: () => [],
-  });
+  const web = webForServe(true, {}, () => ({ health: () => ({ live: true, ready: true }) }), () => () => {}, []);
+  assert.ok(web);
   const kernel = createKernel({
     plugins: [stubOperationsPlugin(), ...web.plugins],
     grants: { "ops-stub": { read: [], provide: [operations.name] }, ...web.grants },

@@ -12,7 +12,7 @@ type PrebuiltUiAssets = NonNullable<Host["prebuilt"]>;
 
 const COMPILED_BUILD_SHA = buildShaOption();
 
-export function workspaceWeb(host: Pick<Host, "health" | "plugins" | "prebuilt" | "buildSha" | "subscribeAccess">) {
+function workspaceWeb(host: Pick<Host, "health" | "plugins" | "prebuilt" | "buildSha" | "subscribeAccess">) {
   const { plugins, slots, grants } = workspaceUiPlugins();
   const webPlugin = createWeb(
     {
