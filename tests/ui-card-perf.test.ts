@@ -90,7 +90,7 @@ async function measureStartup(page: CdpPage, url: string): Promise<StartupPerf> 
   await page.waitFor('document.querySelector("[data-testid=ui-shell]")');
   await page.evalJs('localStorage.setItem("madarch.language", "ru"); location.reload();');
   await page.waitFor(
-    'document.documentElement.lang === "ru" && Boolean(document.querySelector("#app-nav a")) && !document.querySelector("#workspace")?.textContent?.includes("Загрузка")',
+    'document.documentElement?.lang === "ru" && Boolean(document.querySelector("#app-nav a")) && !document.querySelector("#workspace")?.textContent?.includes("Загрузка")',
   );
   return page.evalJs<StartupPerf>(`(() => {
     const urls = performance.getEntriesByType("resource").map((e) => e.name);

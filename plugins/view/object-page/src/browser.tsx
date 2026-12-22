@@ -106,9 +106,7 @@ function EditPanel(p: DetailsProps): ReactElement | null {
   if (!p.editing || !p.schema) return null;
   return (
     <ObjectEditForm
-      context={p.context}
-      prefix={p.target.prefix}
-      id={p.target.id}
+      {...{ context: p.context, prefix: p.target.prefix, metadata: p.target.metadata, id: p.target.id }}
       entity={p.loaded.entity}
       schema={p.schema}
       onCancel={p.onClose}
