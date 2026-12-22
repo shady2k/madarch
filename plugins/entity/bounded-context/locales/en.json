@@ -1,0 +1,10 @@
+{
+  "description": "Boundary within which one domain model and language hold",
+  "field-description": "Description",
+  "field-name": "Name",
+  "menu": "Bounded contexts",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "space": "Entities",
+  "title": "Bounded context"
+}

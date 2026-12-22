@@ -1,0 +1,18 @@
+{
+  "description": "Область бизнеса со своими обязанностями и языком",
+  "field-description": "Описание",
+  "field-name": "Имя",
+  "field-type": "Тип",
+  "menu": "Домены",
+  "rel-contains:forward": "Содержит",
+  "rel-contains:inverse": "Входит в состав",
+  "rel-domain.contains:forward": "Содержит поддомен",
+  "rel-domain.contains:inverse": "Входит в домен",
+  "rel-uses:forward": "Использует",
+  "rel-uses:inverse": "Используется",
+  "space": "Сущности",
+  "title": "Домен",
+  "value-core": "Основной",
+  "value-generic": "Общий",
+  "value-supporting": "Поддерживающий"
+}

@@ -1,0 +1,36 @@
+import { locales, t } from "./messages.ts";
+
+export const schema = {
+  prefix: "contract",
+  catalogId: "local.interface-contract",
+  kind: "code.contract",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
+  idPrefix: "ctr-",
+  titleField: "title",
+  summaryField: "format",
+  fields: {
+    path: { type: "path" },
+    title: { type: "text" },
+    format: { type: "text", nullable: true },
+    specVersion: { type: "text", nullable: true },
+    apiVersion: { type: "text", nullable: true },
+  },
+  key: ["path"],
+  keyEdge: {
+    role: "code.contract-repository",
+    relationType: "code.contract-repository",
+    side: "from",
+    target: "repository",
+  },
+  relations: {
+    out: ["contains", "hasDocumentation", "partOf", "code.contract-repository"],
+    in: ["documents", "partOf", "providesApi", "consumesApi", "code.operation-contract"],
+    keyOnly: ["code.operation-contract"],
+    endpoints: {
+      "code.contract-repository": [["contract"], ["repository"]],
+      "code.operation-contract": [["api-operation"], ["contract"]],
+    },
+  },
+} as const;
