@@ -1,3 +1,4 @@
+const { storage, storageRules } = module.require("./gates/storage-dependencies.cjs");
 const err = (name, from, to) => ({ name, severity: "error", from, to });
 const [K, E] = ["^packages/kernel/src/", "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$"];
 const [API, APP] = ["packages/plugin-api/src/index\\.ts$", "^apps/madarch/"];
@@ -23,11 +24,10 @@ const DAGS =
     .split(",")
     .map((r) => r.split(":"));
 const CONTRACTS = [
-  ..."event-log,storage,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace"
+  ..."event-log,storage,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace,object"
     .split(",")
-    .map((n) => (n === "storage" ? [n, C("event-log")] : [n])),
+    .map((n) => [n, { storage: C("event-log"), object: `${NM}zod($|/)` }[n]]),
   ["ui", `${OP}|${C("object")}`],
-  ["object"],
   ["fill", C("source")],
   ["i18n", UI],
   ["localization", C("i18n")],
@@ -159,7 +159,8 @@ module.exports = {
     appBuiltin("app-fs-telemetry-only", "(?:telemetry|cli-profile)", "fs"),
     appBuiltin("app-child-process-start-flow-only", "start-flow", "child_process"),
     b("apps-madarch-boundary", APP, `^(${APP_OK})`),
-    noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
+    ...storageRules,
+    noDep("no-storage-deps-pg", `^${storage.driver}/`, "pg"),
     noDep(
       "no-ai-sdk-outside-drivers",
       "^plugins/ai/acp/",

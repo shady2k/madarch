@@ -20,18 +20,9 @@ function named(
   const id = mod.slot === "component" ? mod.componentId : mod.pageId;
   if (!addOnce(seen, `${mod.slot}:${id}`)) return [];
   const fw = mod.framework ? { framework: mod.framework } : {};
-  return mod.slot === "component"
-    ? [
-        {
-          slot: "component",
-          version: mod.version,
-          url,
-          componentId: id,
-          ...fw,
-          ...(mod.renders && { renders: mod.renders }),
-        },
-      ]
-    : [{ slot: "page", version: mod.version, url, pageId: id, page: mod.page, ...fw }];
+  if (mod.slot === "page") return [{ slot: "page", version: mod.version, url, pageId: id, page: mod.page, ...fw }];
+  const entry = { slot: "component" as const, version: mod.version, url, componentId: id };
+  return mod.renders ? [{ ...entry, framework: "react", renders: mod.renders }] : [{ ...entry, ...fw }];
 }
 
 function toContribution(mod: UiModule, url: string, cssFp: string, seen: Set<string>): UiContribution[] {

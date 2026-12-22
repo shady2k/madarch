@@ -48,8 +48,10 @@ function hasComponentSlot(item: { readonly slot: UiContribution["slot"] }): item
 
 function registerItem(item: BrowserContribution, components: CMap, pages: PMap, renderers: RMap): void {
   if (item.slot === "renderer") addRenderer(renderers, item);
-  else if (hasComponentSlot(item)) reg.addUniqueComponent(components, item.componentId, item.render, item.framework);
-  else if (item.slot === "page") {
+  else if (hasComponentSlot(item) && item.componentId) {
+    if (components.has(item.componentId)) throw new Error(`Duplicate UI componentId: ${item.componentId}`);
+    components.set(item.componentId, componentEntry(item));
+  } else if (item.slot === "page") {
     const entry = toPage(item);
     if (entry && !pages.has(entry.pageId)) pages.set(entry.pageId, entry);
   }
@@ -76,11 +78,21 @@ function collectNavPages(pages: ReadonlyMap<string, PageEntry>): NavPages {
   return out;
 }
 
+function componentEntry(item: ComponentSlot): ComponentEntry {
+  const { framework, render, renders } = item;
+  return {
+    render,
+    framework: framework ?? "dom",
+    ...(framework === "react" && renders?.format.trim() && renders.version.trim() ? { renders } : {}),
+  };
+}
+
 function updateComponent(item: ComponentSlot, registry: reg.ComponentRegistry) {
-  if (!item.componentId) return false;
+  if (!item.componentId || typeof item.render !== "function") return false;
   const previous = registry.get(item.componentId);
-  reg.applyComponentSlot(registry, item.componentId, item.render, item.framework);
-  return previous?.framework !== registry.get(item.componentId)?.framework;
+  const next = componentEntry(item);
+  registry.set(item.componentId, next);
+  return previous?.framework !== next.framework || previous.renders !== next.renders;
 }
 
 function applyOne(item: BrowserContribution, registry: reg.ComponentRegistry, pages: PMap, renderers: RMap): boolean {
@@ -138,9 +150,9 @@ export function loadSlots(contributions: readonly BrowserContribution[]) {
     component,
     pages,
     renderBlock,
+    dataRenderer: registry.dataRenderer,
     envFor,
-    subscribePages: pageBus.subscribe,
-    pagesVersion: pageBus.version,
+    ...{ subscribePages: pageBus.subscribe, pagesVersion: pageBus.version },
     get navPages() {
       return navPages;
     },

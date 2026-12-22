@@ -116,6 +116,7 @@
     "plugins/ui/disclosure": ["react@19.3.0"],
     "packages/plugin-api": [],
     "packages/contracts/*": [],
+    "packages/contracts/object": ["zod@4.6.7"],
     "packages/contracts/storage": [],
     "packages/contracts/graph": [],
     "packages/contracts/operations": [],

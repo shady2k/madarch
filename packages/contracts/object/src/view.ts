@@ -1,5 +1,6 @@
-import { isRef, version, type JsonValue, type ObjectRef, type Scalar } from "./object.ts";
-import { array, int, key, oneOf, record, schema, shape, unique } from "./shape.ts";
+import { z } from "zod";
+import { objectRefSchema, version, type JsonValue, type ObjectRef, type Scalar } from "./object.ts";
+import { bounded, int, key, unique } from "./shape.ts";
 export type Filter = Readonly<
   | { op: "and" | "or"; args: readonly Filter[] }
   | { op: "eq" | "lt" | "gt" | "contains"; field: string; value: Scalar }
@@ -32,64 +33,40 @@ export type RowsResult = Readonly<{
   revision: string;
   effective: ViewSpec;
 }>;
-const direction = oneOf("in", "out");
-const scalar = (v: unknown): v is Scalar =>
-  v === null || typeof v === "string" || typeof v === "boolean" || Number.isFinite(v);
-const comparison = oneOf("eq", "lt", "gt", "contains");
-const group = oneOf("and", "or");
-function condition(raw: Record<string, unknown>): boolean {
-  if (raw.op === "related") return shape(raw, { op: oneOf("related"), relation: key, direction, target: isRef });
-  if (raw.op === "empty") return shape(raw, { op: oneOf("empty"), field: key });
-  return shape(raw, { op: comparison, field: key, value: scalar });
-}
-function filter(raw: unknown): raw is Filter {
-  let conditions = 0;
-  const visit = (node: unknown, depth: number): node is Filter => {
-    if (depth > 8 || !record(node)) return false;
-    if (!group(node.op)) return ++conditions <= 100 && condition(node);
-    return (
-      shape(node, { op: group, args: array((arg): arg is Filter => visit(arg, depth + 1)) }) &&
-      (node.args as unknown[]).length > 0
-    );
-  };
-  return visit(raw, 1);
-}
-const sort = (raw: unknown): raw is Sort => shape(raw, { field: key, direction: oneOf("asc", "desc") });
-const sorts = (raw: unknown) => array(sort)(raw) && unique(raw.map((s) => s.field));
-const columns = (raw: unknown) => array(key)(raw) && unique(raw);
-const view = (raw: unknown): raw is ViewSpec =>
-  shape(
-    raw,
-    {
-      version,
-      where: filter,
-      sort: sorts,
-      columns,
-      density: oneOf("normal", "compact"),
-      renderer: oneOf("table", "board", "tree"),
-      groupBy: key,
-      parentRelation: key,
-    },
-    ["where", "groupBy", "parentRelation"],
-  );
-export const filterSchema = schema(filter);
-export const sortSchema = schema(sort);
-export const viewSpecSchema = schema(view);
-export const rowsInputSchema = schema((raw): raw is RowsInput =>
-  shape(
-    raw,
-    {
-      source: isRef,
-      view: isRef,
-      host: isRef,
-      draft: view,
-      search: (v) => typeof v === "string",
-      offset: int,
-      limit: (v) => int(v) && v >= 1 && v <= 500,
-    },
-    ["view", "host", "draft", "search"],
-  ),
+const direction = z.enum(["in", "out"]);
+const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+const clause: z.ZodType<Filter> = z.lazy(() =>
+  z.discriminatedUnion("op", [
+    z.strictObject({ op: z.enum(["and", "or"]), args: z.array(clause).min(1) }),
+    z.strictObject({ op: z.enum(["eq", "lt", "gt", "contains"]), field: key, value: scalar }),
+    z.strictObject({ op: z.literal("empty"), field: key }),
+    z.strictObject({ op: z.literal("related"), relation: key, direction, target: objectRefSchema }),
+  ]),
 );
+export const filterSchema = z
+  .unknown()
+  .refine((raw) => bounded(raw, "args", 8, 100, false))
+  .pipe(clause);
+export const sortSchema = z.strictObject({ field: key, direction: z.enum(["asc", "desc"]) });
+export const viewSpecSchema = z.strictObject({
+  version,
+  where: filterSchema.optional(),
+  sort: z.array(sortSchema).refine((sort) => unique(sort.map((s) => s.field))),
+  columns: z.array(key).refine(unique),
+  density: z.enum(["normal", "compact"]),
+  renderer: z.enum(["table", "board", "tree"]),
+  groupBy: key.optional(),
+  parentRelation: key.optional(),
+}) as z.ZodType<ViewSpec>;
+export const rowsInputSchema = z.strictObject({
+  source: objectRefSchema,
+  view: objectRefSchema.optional(),
+  host: objectRefSchema.optional(),
+  draft: viewSpecSchema.optional(),
+  search: z.string().optional(),
+  offset: int,
+  limit: int.min(1).max(500),
+}) as z.ZodType<RowsInput>;
 
 export type ViewFields = Readonly<
   Record<
@@ -97,6 +74,7 @@ export type ViewFields = Readonly<
     Readonly<{
       operators: readonly ("eq" | "lt" | "gt" | "contains" | "empty")[];
       value: (value: Scalar) => boolean;
+      cell?: (value: JsonValue) => boolean;
       sort?: boolean;
       group?: boolean;
     }>
@@ -123,46 +101,48 @@ function validGrouping(raw: ViewSpec, policy: ViewPermissions): boolean {
   );
 }
 export function validateView(raw: unknown, policy: ViewPermissions): ViewSpec | undefined {
-  if (!view(raw)) return undefined;
+  const result = viewSpecSchema.safeParse(raw);
+  if (!result.success) return undefined;
+  const view = result.data;
   const field = (name: string) => (Object.hasOwn(policy.fields, name) ? policy.fields[name] : undefined);
-  if (raw.where && !allowedFilter(raw.where, policy)) return undefined;
-  if (!raw.columns.every(field) || !raw.sort.every((item) => field(item.field)?.sort)) return undefined;
-  return validGrouping(raw, policy) ? raw : undefined;
+  if (view.where && !allowedFilter(view.where, policy)) return undefined;
+  if (!view.columns.every(field) || !view.sort.every((item) => field(item.field)?.sort)) return undefined;
+  return validGrouping(view, policy) ? view : undefined;
 }
 
-const base = { id: key, key, title: (v: unknown) => typeof v === "string", version: (v: unknown) => int(v) && v > 0 };
-type RecordBase = Readonly<{ id: string; key: string; title: string; version: number }>;
-export type CollectionRecord = RecordBase;
-export type QueryRecord = RecordBase &
-  Readonly<{
-    sourceKind: string;
-    where?: Filter;
-    contextRule?: Readonly<{ relation: string; direction: "in" | "out"; hostKind: string }>;
-  }>;
-export type SavedViewRecord = RecordBase & Readonly<{ order: number; settings: ViewSpec }>;
-export const collectionRecordSchema = schema((raw): raw is CollectionRecord => shape(raw, base));
-export const queryRecordSchema = schema((raw): raw is QueryRecord =>
-  shape(
-    raw,
-    {
-      ...base,
-      sourceKind: key,
-      where: filter,
-      contextRule: (rule) => shape(rule, { relation: key, direction, hostKind: key }),
-    },
-    ["where", "contextRule"],
-  ),
-);
-export const savedViewRecordSchema = schema((raw): raw is SavedViewRecord =>
-  shape(raw, { ...base, order: int, settings: view }),
-);
-export const saveViewInputSchema = schema(
-  (
-    raw,
-  ): raw is Readonly<{
-    source: ObjectRef;
-    title: string;
-    settings: ViewSpec;
-    requestId: string;
-  }> => shape(raw, { source: isRef, title: key, settings: view, requestId: key }),
-);
+const base = z.strictObject({ id: key, key, title: z.string(), version: int.positive() });
+export const collectionRecordSchema = base;
+export const queryRecordSchema = base.extend({
+  sourceKind: key,
+  where: filterSchema.optional(),
+  contextRule: z.strictObject({ relation: key, direction, hostKind: key }).optional(),
+});
+export const savedViewRecordSchema = base.extend({ order: int, settings: viewSpecSchema });
+export const saveViewInputSchema = z.strictObject({
+  source: objectRefSchema,
+  title: key,
+  settings: viewSpecSchema,
+  requestId: key,
+});
+export type CollectionRecord = Readonly<z.output<typeof collectionRecordSchema>>;
+export type QueryRecord = Readonly<z.output<typeof queryRecordSchema>>;
+export type SavedViewRecord = Readonly<z.output<typeof savedViewRecordSchema>>;
+
+const rowsResult = z.strictObject({
+  items: z.array(z.strictObject({ ref: objectRefSchema, cells: z.record(key, z.json()) })).max(500),
+  total: int,
+  revision: key,
+  effective: viewSpecSchema,
+});
+export function rowsResultSchema(policy: ViewPermissions) {
+  return rowsResult.refine(({ items, total, effective }) => {
+    const view = validateView(effective, policy);
+    if (!view || total < items.length) return false;
+    const columns = new Set(view.columns);
+    return items.every(({ cells }) =>
+      Object.entries(cells).every(
+        ([field, value]) => columns.has(field) && policy.fields[field]?.cell?.(value) === true,
+      ),
+    );
+  }) satisfies z.ZodType<RowsResult>;
+}

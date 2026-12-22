@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { resolveObjectBinding, resolveObjectRole } from "../packages/contracts/ui/src/index.ts";
+import { loadSlots, type BrowserContribution } from "../plugins/interface/web/src/slots.ts";
 import { compileSpec } from "../packages/operation-spec/src/index.ts";
 import { translateOperations } from "../plugins/interface/web/src/translate-operations.ts";
 
@@ -54,4 +55,30 @@ test("ambiguous roles and foreign schema owners do not resolve", () => {
   expect(resolveObjectBinding([list, schema, detail], spec.entityKind)?.detail.operation).toBe(detail.name);
   expect(resolveObjectBinding([list, { ...schema, owner: "foreign" }, detail], spec.entityKind)).toBeUndefined();
   expect(resolveObjectBinding([list, schema, detail], "other.kind")).toBeUndefined();
+  expect(
+    resolveObjectBinding([list, schema, { ...detail, entityKind: "other.kind" }], spec.entityKind),
+  ).toBeUndefined();
+  expect(resolveObjectBinding([list, schema], spec.entityKind)).toBeUndefined();
+  const competing = { ...list, name: "other.list", owner: "other", collection: spec.collection };
+  expect(resolveObjectBinding([list, schema, detail, competing], spec.entityKind)).toBeUndefined();
+});
+
+test("structured renderer conflicts disable only that version until the duplicate is removed", () => {
+  const contribution = (componentId: string, version: string): BrowserContribution => ({
+    slot: "component",
+    componentId,
+    version: "1",
+    url: "/fixture",
+    framework: "react",
+    renders: { format: "structured", version },
+    render: () => null,
+  });
+  const [a, b, v2] = [contribution("a", "1"), contribution("b", "1"), contribution("c", "2")];
+  const slots = loadSlots([a, b, v2]);
+  expect(slots.dataRenderer("structured", "1")).toBeUndefined();
+  expect(slots.dataRenderer("structured", "2")).toBe("c");
+  slots.update([], [{ slot: "component", id: "b" }]);
+  expect(slots.dataRenderer("structured", "1")).toBe("a");
+  slots.update([b]);
+  expect(slots.dataRenderer("structured", "1")).toBeUndefined();
 });

@@ -42,11 +42,21 @@ function objectBinding(op: OperationDescriptor, kind: string): Binding | undefin
 export function resolveObjectBinding(operations: readonly OperationDescriptor[], kind: string): Binding | undefined {
   const byName = new Map(operations.map((op) => [op.name, op]));
   if (byName.size !== operations.length) return undefined;
-  const bindings = operations.flatMap((op) => objectBinding(op, kind) ?? []);
-  const first = bindings[0];
-  if (!first || !bindings.every((b) => sameBinding(first, b))) return undefined;
-  const owned = (name: string) => byName.get(name)?.owner === first.owner;
+  const lists = operations.filter((op) => op.entityKind === kind && op.collection);
+  const first = lists[0] && objectBinding(lists[0], kind);
+  if (
+    !first ||
+    !lists.every((op) => {
+      const binding = objectBinding(op, kind);
+      return binding && sameBinding(first, binding);
+    })
+  )
+    return undefined;
+  const owned = (name: string) => matchesOwnerKind(byName.get(name), first.owner, kind);
   return owned(first.schema) && owned(first.detail.operation) ? first : undefined;
+}
+function matchesOwnerKind(op: OperationDescriptor | undefined, owner: string, kind: string): boolean {
+  return op?.owner === owner && (op.entityKind === undefined || op.entityKind === kind);
 }
 function sameBinding(a: Binding, b: Binding): boolean {
   return (

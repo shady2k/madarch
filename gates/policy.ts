@@ -68,7 +68,7 @@ const SPECS: readonly Spec[] = [
   [CO, "@madarch/contract-operations", OP_S, API, {}, TO],
   [CR_REC, "@madarch/contract-operation-receipt", "OperationReceipt,ReceiptSink,operationReceipts", API, {}, TO],
   [CR, "@madarch/contract-renderer", CR_S, API, {}, TO],
-  [OBJ, "@madarch/contract-object", E.OBJECT_SYMBOLS, "", {}, TO],
+  [OBJ, "@madarch/contract-object", E.OBJECT_SYMBOLS, "", GOP_NPM, TO],
   [UI, "@madarch/contract-ui", UI_S, `${API},${CO},${OBJ}`, {}, UI_EX],
   [GM, "@madarch/plugin-graph-memory", "MemoryGraphSeed,createMemoryGraphStorage", `${API},${CG}`, {}],
   [GR, "@madarch/plugin-graph", "createGraph", `${API},${CG}`, GR_NPM, GR_EX],

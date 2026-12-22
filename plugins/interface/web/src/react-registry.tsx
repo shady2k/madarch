@@ -14,17 +14,24 @@ import type {
   UiComponentRender,
   UiComponentType,
   UiFramework,
+  UiContribution,
   UiReactComponent,
   UiReactComponentProps,
 } from "@madarch/contract-ui";
 
 type ReactRenderFn = (a: UiReactComponentProps) => ReactNode;
-export type ComponentEntry = { readonly render: UiComponentRender | UiReactComponent; readonly framework: UiFramework };
+type ComponentSlot = Extract<UiContribution, { slot: "component" }>;
+export type ComponentEntry = {
+  readonly render: UiComponentRender | UiReactComponent;
+  readonly framework: UiFramework;
+  readonly renders?: ComponentSlot["renders"];
+};
 export interface ComponentRegistry {
   readonly get: (componentId: string) => ComponentEntry | undefined;
   readonly set: (componentId: string, entry?: ComponentEntry) => void;
   readonly subscribe: (componentId: string, listener: () => void) => () => void;
   readonly version: (componentId: string) => number;
+  readonly dataRenderer: (format: string, version: string) => string | undefined;
 }
 
 export const UiRuntimeContext = createContext<UiComponentContext | undefined>(undefined);
@@ -39,6 +46,7 @@ export function createComponentRegistry(components: Map<string, ComponentEntry>)
   };
   return {
     get: (id) => components.get(id),
+    dataRenderer: (format, version) => resolveRenderer(components, format, version),
     set: (id, entry) => {
       if (entry) components.set(id, entry);
       else components.delete(id);
@@ -154,27 +162,9 @@ export function createVersionBus() {
   };
 }
 
-export function addUniqueComponent(
-  components: Map<string, ComponentEntry>,
-  componentId: string | undefined,
-  render: UiComponentRender | UiReactComponent,
-  framework?: UiFramework,
-): void {
-  if (!componentId) return;
-  if (components.has(componentId)) throw new Error(`Duplicate UI componentId: ${componentId}`);
-  components.set(componentId, { render, framework: framework ?? "dom" });
-}
-
-export function applyComponentSlot(
-  registry: ComponentRegistry,
-  componentId: string | undefined,
-  render: unknown,
-  framework?: UiFramework,
-): void {
-  if (componentId && typeof render === "function") {
-    registry.set(componentId, {
-      render: render as UiComponentRender | UiReactComponent,
-      framework: framework ?? "dom",
-    });
-  }
+function resolveRenderer(components: Map<string, ComponentEntry>, format: string, version: string): string | undefined {
+  const matches = [...components].filter(
+    ([, entry]) => entry.renders?.format === format && entry.renders.version === version,
+  );
+  return matches.length === 1 ? matches[0]?.[0] : undefined;
 }

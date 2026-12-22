@@ -63,8 +63,14 @@ export function loadTsOptions(root: string): ts.CompilerOptions {
     ? { moduleResolution: ts.ModuleResolutionKind.Bundler }
     : ts.parseJsonConfigFileContent(r.config, ts.sys, root).options;
 }
-export function resolveSpec(root: string, from: string, spec: string, opts: ts.CompilerOptions): string | null {
-  const res = ts.resolveModuleName(spec, path.join(root, from), opts, ts.sys).resolvedModule;
+export function resolveSpec(
+  root: string,
+  from: string,
+  spec: string,
+  opts: ts.CompilerOptions,
+  cache?: ts.ModuleResolutionCache,
+): string | null {
+  const res = ts.resolveModuleName(spec, path.join(root, from), opts, ts.sys, cache).resolvedModule;
   if (!res) return null;
   const tgt = fs.existsSync(res.resolvedFileName) ? fs.realpathSync(res.resolvedFileName) : res.resolvedFileName;
   return path.relative(fs.realpathSync(root), tgt).split(path.sep).join("/");
