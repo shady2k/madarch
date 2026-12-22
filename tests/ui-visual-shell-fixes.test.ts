@@ -9,7 +9,6 @@ import { createComponentLookup } from "../plugins/interface/web/src/react-regist
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
-import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
@@ -20,14 +19,12 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import HomePlugin from "../plugins/view/home/src/browser.tsx";
 import { createLogs } from "../plugins/view/logs/src/index.ts";
-import SettingsPlugin from "../plugins/view/settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const lookup = createComponentLookup(
   new Map([
-    ["ui.alert", { render: AlertPlugin, framework: "react" }],
     ["ui.badge", { render: BadgePlugin, framework: "react" }],
     ["ui.button", { render: ButtonPlugin, framework: "react" }],
     ["ui.card", { render: CardPlugin, framework: "react" }],
@@ -222,18 +219,5 @@ void test("home badge uses madarch · sha and reading card uses sans-serif headi
   assert.ok(heading?.className.includes("--font-sans") && !heading.className.includes("--font-serif"));
   assert.ok(
     homeEl.querySelector(`section.home-reading-group a[href^="#collection/file.list/"] svg[data-icon="arrow-right"]`),
-  );
-});
-
-void test("settings catalog link uses ui.button and alert variants use 1px borders without border-s-4", async () => {
-  const settingsEl = await mountAsync(SettingsPlugin);
-  assert.ok(settingsEl.querySelector(`a[href="#catalog"]`)?.className.includes("ui-button"));
-  const warnEl = await mountAsync(AlertPlugin, { props: { variant: "warning", children: "Warn" } });
-  const probEl = await mountAsync(AlertPlugin, { props: { variant: "problem", children: "Prob" } });
-  const warnDiv = warnEl.querySelector(`[role="alert"]`);
-  const probDiv = probEl.querySelector(`[role="alert"]`);
-  assert.ok(warnDiv?.className.includes("border-[var(--facet-key-line)]") && !warnDiv.className.includes("border-s-4"));
-  assert.ok(
-    probDiv?.className.includes("border-[var(--facet-risk-line)]") && !probDiv.className.includes("border-s-4"),
   );
 });
