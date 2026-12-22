@@ -4,6 +4,7 @@ import { entityKey, operationKey, routeKey, type Report } from "./ui-ownership-a
 import {
   strings,
   mapKeys,
+  platformField,
   domainLocale,
   domainOperation,
   domainRelation,
@@ -68,7 +69,7 @@ function commonValue(ctx: Context, node: ts.Expression): void {
   }
 }
 function domainField(ctx: Context, receiver: ts.Node, key: string): boolean {
-  if (!ctx.names.fields.has(key)) return false;
+  if (!ctx.names.fields.has(key) || platformField(receiver, key)) return false;
   const type = ctx.checker.getTypeAtLocation(receiver);
   const member = type.getProperty(key);
   return (

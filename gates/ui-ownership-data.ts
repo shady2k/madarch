@@ -118,3 +118,16 @@ export function mapKeys(checker: ts.TypeChecker, entries: ts.Expression | undefi
 }
 const isPrefixKey = (key: string | undefined, metadata: boolean): boolean =>
   key === "prefix" || (metadata && key === "entityType");
+// Structural fields read from the graph-query result and entity-runtime schemaView, respectively.
+const platformFields: readonly [string, string, readonly string[]][] = [
+  ["/plugins/interface/cli/src/graph.ts", "formatGraph", ["status", "text"]],
+  ["/plugins/view/catalog/src/model.ts", "kindLabel", ["type"]],
+];
+export function platformField(node: ts.Node, key: string): boolean {
+  if (!ts.isIdentifier(node) || node.text !== "row") return false;
+  const name = ts.findAncestor(node, ts.isFunctionDeclaration)?.name?.text;
+  const file = node.getSourceFile().fileName;
+  return platformFields.some(
+    ([source, owner, fields]) => file.endsWith(source) && name === owner && fields.includes(key),
+  );
+}

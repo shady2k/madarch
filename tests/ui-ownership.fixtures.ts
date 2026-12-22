@@ -4,13 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { checkG5Integrity } from "../gates/g5.ts";
 import { runUiOwnership } from "../gates/ui-ownership.ts";
-
 const provider =
-  'export const schema = {prefix:"glossary-term", kind:"knowledge.term", fields:{term:{},status:{},componentKind:{}}, relations:{out:["custom.matches"]}} as const; export const second = {prefix:"milestone", kind:"work.milestone"} as const; export const third = {prefix:"nebulon"} as const; export const operations = [{name:"nebulon.curate"}];';
+  'export const schema = {prefix:"glossary-term", kind:"knowledge.term", fields:{term:{},status:{},componentKind:{}, text:{}, type:{}}, relations:{out:["custom.matches"]}} as const; export const second = {prefix:"milestone", kind:"work.milestone"} as const; export const third = {prefix:"nebulon"} as const; export const operations = [{name:"nebulon.curate"}];';
 const invoke = "declare function invoke(name: string): void; ";
 const row = "declare const row: Record<string, unknown>; ";
 const query = "declare const query: string; declare const text: string; ";
 const negatives = [
+  ["interface/cli/src/graph.ts", "function formatGraph(row){ row.status; row.text; row.term; }", "field", "term"],
   ["entity/thing/dep.ts", 'import "@madarch/plugin-tracker";', "tracker-dependency", "@madarch/plugin-tracker"],
   ["view/object-page/dep.ts", 'export * from "../tracker/index.ts";', "tracker-dependency", "../tracker/index.ts"],
   [
@@ -55,8 +55,8 @@ const negatives = [
   ["view/object/filter.ts", 'const query = { where: { status: "done" } };', "field", "status"],
   ["interface/web/query.ts", 'invoke("unregistered.list"); invoke("nebulon.curate");', "operation", "nebulon.curate"],
 ] as const;
-
 const positives = [
+  ["view/catalog/src/model.ts", "function kindLabel(row){ return row.type; }"],
   [
     "view/tracker/src/index.ts",
     'import type { UiModule } from "@madarch/contract-ui"; export type Slots = UiModule[];',
@@ -65,11 +65,10 @@ const positives = [
   ["view/object/main.ts", invoke + "invoke(descriptor.name); nav.anyOperation.includes(descriptor.name);"],
   ["view/object/runtime.ts", "row[projection.field]; new Error().name;"],
   ["ui/search/main.ts", query + "new RegExp(query).test(text);"],
-  ["ui/theme/neutral.css", '/* [data-route="collection/milestone.list"] */ .heading[data-variant="large"] {}'],
+  ["ui/theme/neutral.css", '/* [data-route="collection/milestone.list"] */ .heading[data-size="l"] {}'],
   ["ui/table/locales/main.json", '{"filter-placeholder":"Search for a file","form-submit":"Save"}'],
   ["entity/provider/locales/en.json", '{"field-term":"Term","rel-custom.matches":"Matches"}'],
 ] as const;
-
 function write(root: string, file: string, contents: string): void {
   const target = path.join(root, file);
   fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -95,6 +94,7 @@ export async function runUiOwnershipFixtures(): Promise<void> {
         [],
       );
     assert.ok(violations.some((v) => v.message === "unregistered.list"));
+    assert.ok(!violations.some((v) => v.file.endsWith("/graph.ts") && v.message !== "term"));
     assert.ok(violations.some((v) => v.message === "code.contains"));
     assert.ok(violations.some((v) => v.message === "custom.matches"));
     checkProtection(root);
@@ -102,7 +102,6 @@ export async function runUiOwnershipFixtures(): Promise<void> {
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
-
 function checkProtection(root: string): void {
   const base = path.join(root, "base");
   const head = path.join(root, "head");
