@@ -1,6 +1,7 @@
 import ts from "typescript";
 import { add, lineOf, type Violation } from "./scan.ts";
-import { checkAccess, checkCast, checkComponent, checkJsx, type RuleState } from "./sdk-contract-checks.ts";
+import { checkAccess } from "./sdk-contract-access.ts";
+import { checkComponent, checkJsx, type RuleState } from "./sdk-contract-checks.ts";
 import type { ContractSymbol, SdkProgram } from "./sdk-contracts.ts";
 
 const CONTRACT_AUG_RE = /^@madarch\/(?:contract-[a-z0-9-]+|plugin-api)$/;
@@ -15,6 +16,34 @@ function unwrapContractRef(node: ts.TypeNode, sdk: SdkProgram): ContractSymbol |
   return ts.isIdentifier(node.typeName) && WRAPPERS.has(node.typeName.text) && first
     ? unwrapContractRef(first, sdk)
     : undefined;
+}
+
+function doubleCast(node: ts.AsExpression): boolean {
+  const inner = ts.isParenthesizedExpression(node.expression) ? node.expression.expression : node.expression;
+  if (!ts.isAsExpression(inner) && !ts.isTypeAssertionExpression(inner)) return false;
+  return inner.type.kind === ts.SyntaxKind.UnknownKeyword || inner.type.kind === ts.SyntaxKind.AnyKeyword;
+}
+
+function checkCast(
+  node: ts.AsExpression | ts.TypeAssertion,
+  sf: ts.SourceFile,
+  file: string,
+  st: RuleState,
+  out: Violation[],
+): void {
+  const line = lineOf(sf, node.getStart(sf));
+  if (node.type.kind === ts.SyntaxKind.AnyKeyword) {
+    add(out, "sdk/no-unsafe-cast", file, line, "unsafe `as any` cast");
+    return;
+  }
+  if (ts.isAsExpression(node) && doubleCast(node)) {
+    add(out, "sdk/no-unsafe-cast", file, line, "unsafe double cast");
+    return;
+  }
+  const sym = ts.isTypeReferenceNode(node.type) ? st.sdk.checker.getSymbolAtLocation(node.type.typeName) : undefined;
+  if (sym && st.extTypes.has(sym)) {
+    add(out, "sdk/no-unsafe-cast", file, line, `cast to extended contract type ${node.type.getText(sf)}`);
+  }
 }
 
 function checkTypeAlias(
@@ -118,12 +147,7 @@ function checkExpr(node: ts.Node, sf: ts.SourceFile, file: string, st: RuleState
 }
 
 export function checkSdkContracts(sf: ts.SourceFile, file: string, sdk: SdkProgram, out: Violation[]): void {
-  const st: RuleState = {
-    sdk,
-    extTypes: new Set(),
-    contractVars: new Map(),
-    compVars: new Map(),
-  };
+  const st: RuleState = { sdk, extTypes: new Set(), contractVars: new Map(), compVars: new Map() };
   const visit = (node: ts.Node): void => {
     recordTypedBinding(node, st);
     if (!checkDecl(node, sf, file, st, out)) checkExpr(node, sf, file, st, out);

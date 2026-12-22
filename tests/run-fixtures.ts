@@ -27,7 +27,8 @@ console.log(`UI import boundary fixtures passed (${String(runUiImportBoundaryFix
 console.log(`UI Kit visual guard fixtures passed (${String(runUiKitVisualGuardFixtures())} pairs)`);
 runAppsBoundaryFixtures();
 runEntityRuntimeBoundaryFixtures();
-console.log(`SDK boundary fixtures passed (${String(runSdkBoundaryFixtures())} pairs)`);
+const sdk = runSdkBoundaryFixtures();
+console.log(`SDK boundary fixtures passed (${String(sdk.pairs)} pairs, ${String(sdk.special)} special checks)`);
 runTokenBoundaryFixtures();
 runWorkspacePolicyFixtures();
 

@@ -3,18 +3,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { buildEntityWiring } from "../apps/madarch/src/entities.ts";
+import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
 import { storage } from "../packages/contracts/storage/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 
 type Mod = Record<string, unknown>;
 type Loader = (mod: Mod, tmpDir: string) => readonly Plugin[];
+type PkgMeta = { readonly rel: string; readonly entry: string };
 const ROOT = path.resolve(import.meta.dirname, "..");
-const pascal = (s: string) =>
-  s
-    .split("-")
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join("");
 const call = (mod: Mod, name: string, args: readonly unknown[] = []): Plugin => {
   const fn = mod[name];
   assert.equal(typeof fn, "function", `missing exported factory ${name}`);
@@ -39,7 +37,7 @@ const diag = () => ({
   },
 });
 
-const LOADERS: Readonly<Record<string, Loader>> = {
+const ADAPTERS: Readonly<Record<string, Loader>> = {
   "plugins/ai/acp": (m) => [call(m, "createAcpProvider", [{ profiles: [] }])],
   "plugins/data/graph": (m) => [call(m, "createGraph")],
   "plugins/data/graph-operations": (m) => [
@@ -71,13 +69,10 @@ const LOADERS: Readonly<Record<string, Loader>> = {
     call(m, "createTranslation", [{ ai: { generate: () => Promise.resolve({ text: "" }) } }]),
   ],
   "plugins/platform/workspace": (m, dir) => wrapped(m, "createWorkspace", [{ stateFile: path.join(dir, "ws.json") }]),
-  "plugins/preset/dev-workspace": (m) => [call(m, "createDevWorkspace", [scope()])],
-  "plugins/preset/product-management": (m) => [call(m, "createProductManagement", [scope()])],
   "plugins/queue/pg-boss": (m) => [call(m, "createPgBossQueue")],
   "plugins/renderer/archify": (m) => [call(m, "createArchify")],
   "plugins/renderer/likec4": (m) => [call(m, "createLikeC4")],
-  "plugins/renderer/markdown": (m) => [call(m, "createMarkdown")],
-  "plugins/renderer/mermaid": (m) => [call(m, "createMermaid"), call(m, "createMermaidUi")],
+  "plugins/renderer/mermaid": (m) => [call(m, "createMermaid")],
   "plugins/renderer/registry": (m) => [call(m, "createRendererRegistryPlugin")],
   "plugins/source/git": (m, dir) => [call(m, "createGitSource", [dir])],
   "plugins/source/worktree": (m, dir) => [call(m, "createWorktreeSource", [dir])],
@@ -86,10 +81,22 @@ const LOADERS: Readonly<Record<string, Loader>> = {
   "plugins/storage/graph": (m) => [call(m, "createPostgresGraphStorage")],
   "plugins/storage/graph-memory": (m) => [call(m, "createMemoryGraphStorage")],
   "plugins/storage/operation-receipts": (m) => [call(m, "createPostgresOperationReceipts")],
-  "plugins/view/automations": (m) => [call(m, "createAutomationsView")],
 };
 
-function discoverPlugins(): string[] {
+function readPackageEntry(rel: string): string {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, rel, "package.json"), "utf8")) as {
+    readonly exports?: Readonly<Record<string, unknown>>;
+    readonly main?: unknown;
+  };
+  const dot = pkg.exports?.["."];
+  const relEntry = typeof dot === "string" ? dot : typeof pkg.main === "string" ? pkg.main : undefined;
+  assert.ok(relEntry, `${rel} package.json must declare exports["."] or main`);
+  const full = path.resolve(ROOT, rel, relEntry);
+  assert.ok(fs.existsSync(full), `${rel} declared entry missing: ${relEntry}`);
+  return full;
+}
+
+function discoverPlugins(): PkgMeta[] {
   const root = path.join(ROOT, "plugins");
   return fs
     .readdirSync(root)
@@ -101,27 +108,38 @@ function discoverPlugins(): string[] {
         .readdirSync(dir)
         .sort()
         .filter((n) => fs.existsSync(path.join(dir, n, "package.json")))
-        .map((n) => `plugins/${cat}/${n}`);
+        .map((n) => ({ rel: `plugins/${cat}/${n}`, entry: readPackageEntry(`plugins/${cat}/${n}`) }));
     });
 }
 
-function loadByContract(rel: string, mod: Mod, tmpDir: string): readonly Plugin[] {
-  const explicit = LOADERS[rel];
-  if (explicit) return explicit(mod, tmpDir);
-  const [, cat, slug = ""] = rel.split("/");
-  if (cat === "entity") return [call(mod, `createEntity${pascal(slug)}`, [scope()])];
-  if (cat === "ui" || cat === "view" || cat === "nav") return [call(mod, `create${pascal(slug)}`)];
-  throw new Error(`No declared product loader contract for ${rel}`);
+function buildProductPluginIndex(): Map<string, Plugin> {
+  const s = scope().resolveScope;
+  const plugins = [
+    ...workspaceUiPlugins().plugins,
+    ...buildEntityWiring(s, "product-management").plugins,
+    ...buildEntityWiring(s, "dev-workspace").plugins,
+  ];
+  const byProvide = new Map<string, Plugin>();
+  for (const plugin of plugins) {
+    for (const token of plugin.manifest.provides) byProvide.set(typeof token === "string" ? token : token.name, plugin);
+  }
+  return byProvide;
+}
+
+function resolveProductPlugins(mod: Mod, index: ReadonlyMap<string, Plugin>): Plugin[] {
+  const found = new Set<Plugin>();
+  for (const value of Object.values(mod)) {
+    if (typeof value !== "object" || value === null || !("name" in value)) continue;
+    const hit = typeof value.name === "string" ? index.get(value.name) : undefined;
+    if (hit) found.add(hit);
+  }
+  return [...found];
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+type Grants = NonNullable<NonNullable<Parameters<typeof createKernel>[0]>["grants"]>;
 
-async function checkReject(
-  plugin: Plugin,
-  grants: NonNullable<NonNullable<Parameters<typeof createKernel>[0]>["grants"]>,
-  message: RegExp,
-  label: string,
-): Promise<void> {
+async function checkReject(plugin: Plugin, grants: Grants, message: RegExp, label: string): Promise<void> {
   const kernel = createKernel({ plugins: [plugin], grants });
   try {
     await assert.rejects(() => kernel.start(), { name: "Error", message }, label);
@@ -144,6 +162,7 @@ async function assertSelfBoot(rel: string, plugin: Plugin): Promise<"started" | 
   const kernel = createKernel({ plugins: [plugin], grants: { [id]: grant } });
   try {
     await kernel.start();
+    // NOTE: health().ready stays until ALX-5217 (Cordis FiberState) merges to work/kernel-v2-stand.
     const ready = kernel.health().ready;
     assert.equal(ready, requires.length === 0, `${rel} (${id}) ready=${String(ready)}`);
     return ready ? "started" : "pending-requires";
@@ -174,33 +193,34 @@ const bump = (counts: Record<string, number>, k: string): void => {
   counts[k] = (counts[k] ?? 0) + 1;
 };
 
-async function checkOne(rel: string, tmpDir: string, counts: Record<string, number>): Promise<void> {
-  const entry = path.join(ROOT, rel, "src/index.ts");
-  assert.ok(fs.existsSync(entry), `${rel} missing src/index.ts`);
-  const mod = (await import(entry)) as Mod;
-  if (rel === "plugins/platform/i18n") {
+async function checkOne(pkg: PkgMeta, idx: ReadonlyMap<string, Plugin>, dir: string, counts: Record<string, number>) {
+  const mod = (await import(pkg.entry)) as Mod;
+  if (pkg.rel === "plugins/platform/i18n") {
     assert.equal(typeof mod.localizationEntry, "string");
     assert.ok(fs.existsSync(mod.localizationEntry as string));
     bump(counts, "localization-entry");
     return;
   }
-  if (rel === "plugins/storage/postgres") {
+  if (pkg.rel === "plugins/storage/postgres") {
     bump(counts, await checkPostgres(mod, process.env.MADARCH_TEST_PG_URL?.trim() || undefined));
     return;
   }
-  for (const plugin of loadByContract(rel, mod, tmpDir)) bump(counts, await assertSelfBoot(rel, plugin));
+  const loaded = [...new Set([...resolveProductPlugins(mod, idx), ...(ADAPTERS[pkg.rel]?.(mod, dir) ?? [])])];
+  assert.ok(loaded.length > 0, `No product wiring or typed adapter declared for ${pkg.rel}`);
+  for (const plugin of loaded) bump(counts, await assertSelfBoot(pkg.rel, plugin));
 }
 
 void describe("isolated kernel boot for all plugins/*/* packages", () => {
-  void it("enforces contract loading, missing-grant rejection, and clean start/stop", async () => {
+  void it("resolves declared entries via product wiring or typed adapters and verifies grant rejection", async () => {
     const plugins = discoverPlugins();
     assert.ok(plugins.length >= 110, `expected >= 110 plugins, found ${String(plugins.length)}`);
+    const productIndex = buildProductPluginIndex();
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-iso-boot-"));
     const [unhandled, counts] = [[] as unknown[], {} as Record<string, number>];
     const onUnhandled = (reason: unknown) => unhandled.push(reason);
     process.on("unhandledRejection", onUnhandled);
     try {
-      for (const rel of plugins) await checkOne(rel, tmpDir, counts);
+      for (const pkg of plugins) await checkOne(pkg, productIndex, tmpDir, counts);
       assert.deepEqual(unhandled, []);
       assert.ok(Object.values(counts).reduce((a, b) => a + b, 0) >= plugins.length);
       assert.equal(counts["localization-entry"], 1);

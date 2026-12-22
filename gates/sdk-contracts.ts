@@ -1,9 +1,16 @@
-import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { loadTsOptions, readJson, walkFiles } from "./scan.ts";
-import { isSdkCall, resolveUrlEntry, scanPluginIndex, type ContractSymbol, type TypeInfo } from "./sdk-symbols.ts";
-export type { ContractSymbol };
+import { loadTsOptions, walkFiles } from "./scan.ts";
+import {
+  isSdkCall,
+  isUiPluginCall,
+  scanPluginIndex,
+  type ComponentContract,
+  type ContractSymbol,
+  type TypeInfo,
+} from "./sdk-symbols.ts";
+import { computeSpreadBranches, computeTypeInfo, discoverContracts, normRel } from "./sdk-type-info.ts";
+export type { ComponentContract, ContractSymbol, TypeInfo };
 
 export interface SdkProgram {
   readonly root: string;
@@ -13,57 +20,23 @@ export interface SdkProgram {
   readonly contractPkgs: ReadonlySet<string>;
   readonly themePkgs: ReadonlySet<string>;
   readonly resolveContractSymbol: (sym: ts.Symbol | undefined) => ContractSymbol | undefined;
-  readonly resolveComponent: (id: string) => readonly ContractSymbol[];
+  readonly resolveComponent: (id: string) => ComponentContract | undefined;
   readonly isSdkComponentCall: (node: ts.CallExpression) => boolean;
   readonly typeInfo: (type: ts.Type) => TypeInfo;
+  readonly spreadBranches: (type: ts.Type) => TypeInfo[];
 }
 
 const PLUGIN_FILE_RE = /^plugins\/[^/]+\/[^/]+\//;
+const INDEX_RE = /^plugins\/[^/]+\/[^/]+\/src\/index\.ts$/;
 const CODE_EXTS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".cjs", ".mjs"]);
 
-function norm(root: string, file: string): string {
-  const realRoot = fs.realpathSync(root);
-  const abs = path.isAbsolute(file) ? file : path.resolve(realRoot, file);
-  const real = fs.existsSync(abs) ? fs.realpathSync(abs) : abs;
-  return path.relative(realRoot, real).split(path.sep).join("/");
-}
-
-function discoverContracts(root: string): { dirs: Map<string, string>; entries: string[] } {
-  const dirs = new Map<string, string>();
-  const entries: string[] = [];
-  const candidates = ["packages/plugin-api"];
-  const contractsDir = path.join(root, "packages/contracts");
-  if (fs.existsSync(contractsDir)) {
-    for (const name of fs.readdirSync(contractsDir).sort()) candidates.push(`packages/contracts/${name}`);
-  }
-  for (const rel of candidates) {
-    const pkgPath = path.join(root, rel, "package.json");
-    const entry = path.join(root, rel, "src/index.ts");
-    if (!fs.existsSync(pkgPath) || !fs.existsSync(entry)) continue;
-    const pkgName = readJson(pkgPath).name;
-    if (typeof pkgName !== "string") continue;
-    dirs.set(`${rel}/`, pkgName);
-    entries.push(path.resolve(root, `${rel}/src/index.ts`));
-  }
-  return { dirs, entries };
-}
-
-function unwrapAlias(sym: ts.Symbol, checker: ts.TypeChecker): ts.Symbol {
-  return sym.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(sym) : sym;
-}
+const unwrapAlias = (sym: ts.Symbol, checker: ts.TypeChecker): ts.Symbol =>
+  sym.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(sym) : sym;
 
 function packageOfDecl(decl: ts.Declaration, root: string, dirs: ReadonlyMap<string, string>): string | undefined {
-  const rel = norm(root, decl.getSourceFile().fileName);
+  const rel = normRel(root, decl.getSourceFile().fileName);
   for (const [prefix, pkg] of dirs) if (rel.startsWith(prefix)) return pkg;
   return undefined;
-}
-
-function computeTypeInfo(checker: ts.TypeChecker, rawType: ts.Type): TypeInfo {
-  const type = checker.getNonNullableType(rawType);
-  const open =
-    Boolean(type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) ||
-    checker.getIndexInfoOfType(type, ts.IndexKind.String) !== undefined;
-  return { members: new Set(checker.getPropertiesOfType(type).map((p) => p.name)), open };
 }
 
 function addExport(
@@ -97,14 +70,20 @@ function indexPublicExports(
   return bySymbol;
 }
 
-function collectSdkComponentDecls(bySymbol: ReadonlyMap<ts.Symbol, ContractSymbol>, checker: ts.TypeChecker) {
-  const decls = new Set<ts.Declaration>();
-  for (const cs of bySymbol.values()) {
-    if (cs.key !== "@madarch/contract-ui::UiComponentContext") continue;
-    const prop = checker.getPropertyOfType(cs.type, "component");
-    for (const d of prop?.declarations ?? []) decls.add(d);
+const addAll = (target: Set<ts.Declaration>, decls: readonly ts.Declaration[] | undefined): void => {
+  for (const d of decls ?? []) target.add(d);
+};
+
+function collectSdkDecls(bySymbol: ReadonlyMap<ts.Symbol, ContractSymbol>, checker: ts.TypeChecker) {
+  const [componentDecls, uiPluginDecls] = [new Set<ts.Declaration>(), new Set<ts.Declaration>()];
+  for (const [sym, cs] of bySymbol) {
+    if (cs.key === "@madarch/contract-ui::UiComponentContext") {
+      addAll(componentDecls, checker.getPropertyOfType(cs.type, "component")?.declarations);
+    } else if (cs.key === "@madarch/contract-ui::uiPlugin") {
+      addAll(uiPluginDecls, sym.declarations);
+    }
   }
-  return decls;
+  return { componentDecls, uiPluginDecls };
 }
 
 function compilerOptions(root: string): ts.CompilerOptions {
@@ -125,11 +104,19 @@ function indexPlugins(
   root: string,
   pluginFiles: readonly string[],
   resolve: (sym: ts.Symbol | undefined) => ContractSymbol | undefined,
-): { themePkgs: Set<string>; components: Map<string, readonly ContractSymbol[]> } {
-  const themePkgs = new Set<string>();
-  const components = new Map<string, readonly ContractSymbol[]>();
-  const ctx = { program, checker, root, resolve, components, resolveUrl: resolveUrlEntry };
-  for (const rel of pluginFiles.filter((f) => /^plugins\/[^/]+\/[^/]+\/src\/index\.ts$/.test(f))) {
+  uiPluginDecls: ReadonlySet<ts.Declaration>,
+): { themePkgs: Set<string>; components: Map<string, ComponentContract> } {
+  const [themePkgs, components] = [new Set<string>(), new Map<string, ComponentContract>()];
+  const ctx = {
+    program,
+    checker,
+    root,
+    resolve,
+    typeInfo: (type: ts.Type) => computeTypeInfo(checker, type),
+    components,
+    isUiPluginCall: (call: ts.CallExpression) => isUiPluginCall(call, checker, uiPluginDecls),
+  };
+  for (const rel of pluginFiles.filter((f) => INDEX_RE.test(f))) {
     const sf = program.getSourceFile(path.resolve(root, rel));
     if (!sf) continue;
     const role = scanPluginIndex(sf, rel, ctx);
@@ -147,8 +134,15 @@ export function loadSdkProgram(root: string): SdkProgram {
   const bySymbol = indexPublicExports(program, checker, root, dirs);
   const resolveContractSymbol = (sym: ts.Symbol | undefined) =>
     sym ? bySymbol.get(unwrapAlias(sym, checker)) : undefined;
-  const { themePkgs, components } = indexPlugins(program, checker, root, pluginFiles, resolveContractSymbol);
-  const sdkDecls = collectSdkComponentDecls(bySymbol, checker);
+  const { componentDecls, uiPluginDecls } = collectSdkDecls(bySymbol, checker);
+  const { themePkgs, components } = indexPlugins(
+    program,
+    checker,
+    root,
+    pluginFiles,
+    resolveContractSymbol,
+    uiPluginDecls,
+  );
   return {
     root,
     program,
@@ -157,8 +151,9 @@ export function loadSdkProgram(root: string): SdkProgram {
     contractPkgs: new Set(dirs.values()),
     themePkgs,
     resolveContractSymbol,
-    resolveComponent: (id) => components.get(id) ?? [],
-    isSdkComponentCall: (node) => isSdkCall(node, checker, sdkDecls),
+    resolveComponent: (id) => components.get(id),
+    isSdkComponentCall: (node) => isSdkCall(node, checker, componentDecls),
     typeInfo: (type) => computeTypeInfo(checker, type),
+    spreadBranches: (type) => computeSpreadBranches(checker, type),
   };
 }

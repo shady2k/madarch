@@ -1,0 +1,182 @@
+export type Expected = readonly [rule: string, file: string, line: number];
+export interface Pair {
+  readonly name: string;
+  readonly file: string;
+  readonly pass: string;
+  readonly fail: string;
+  readonly expect: readonly Expected[];
+  readonly extra?: Readonly<Record<string, string>>;
+}
+
+const [GEN, PRIV, CSS, DOM] = [
+  "sdk/no-component-generic-ext",
+  "sdk/no-private-contract-prop",
+  "sdk/no-foreign-css-selector",
+  "sdk/no-foreign-dom-query",
+] as const;
+
+const row = (
+  name: string,
+  file: string,
+  pass: string,
+  fail: string,
+  expect: readonly Expected[],
+  extra?: Pair["extra"],
+): Pair => ({ name, file, pass, fail, expect, ...(extra ? { extra } : {}) });
+
+const ARROW_COMP = {
+  "plugins/ui/arrow-card/src/index.ts":
+    'import { uiPlugin } from "@madarch/contract-ui";\nexport const p = uiPlugin("arrow-card", { slot: "component", componentId: "ui.arrow-card", entry: new URL("./browser.tsx", import.meta.url).pathname });',
+  "plugins/ui/arrow-card/src/browser.tsx":
+    'import type { UiPageHeaderProps, UiReactComponentProps } from "@madarch/contract-ui";\nconst Card = (_p: UiReactComponentProps<UiPageHeaderProps>) => null;\nexport default Card;',
+};
+
+const BROKEN_COMP = {
+  "plugins/ui/broken/src/index.ts":
+    'import { uiPlugin } from "@madarch/contract-ui";\nexport const p = uiPlugin("broken", { slot: "component", componentId: "ui.broken", entry: new URL("./browser.tsx", import.meta.url).pathname });',
+  "plugins/ui/broken/src/browser.tsx": "export default 123;",
+};
+
+export const EXTRA_PAIRS: readonly Pair[] = [
+  row(
+    "dom-root-provenance",
+    "plugins/view/demo/src/dom.tsx",
+    'import { useRef } from "react";\nexport const C = () => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={(e) => { const hit = e.currentTarget.closest("a"); if (hit && r.current?.contains(hit)) return hit; r.current?.querySelector("input"); }} />; };',
+    'import { useRef } from "react";\nexport const f = (root: Element) => root.querySelector("input");\nexport const C = () => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={() => { r.current?.querySelector(".shell-scroll"); }} />; };',
+    [
+      [DOM, "plugins/view/demo/src/dom.tsx", 2],
+      [DOM, "plugins/view/demo/src/dom.tsx", 3],
+    ],
+  ),
+  row(
+    "css-global-and-multiline-comment",
+    "plugins/ui/demo/src/style.css",
+    ".ui-demo button { color: red; }\n@keyframes fade { from { opacity: 0; } to { opacity: 1; } }",
+    "/*\n * comment\n */\nbutton { color: red; }\n.ui-demo, .other { color: blue; }",
+    [
+      [CSS, "plugins/ui/demo/src/style.css", 4],
+      [CSS, "plugins/ui/demo/src/style.css", 5],
+    ],
+  ),
+  row(
+    "sdk-factory-local-alias",
+    "plugins/view/demo/src/alias.tsx",
+    'import type { UiComponentContext, UiBadgeProps } from "@madarch/contract-ui";\nexport const f = (c: UiComponentContext) => { const make = c.component; const make2 = make; const B = make2<UiBadgeProps>("ui.badge"); return <B variant="ok" />; };',
+    'import type { UiComponentContext } from "@madarch/contract-ui";\ntype Local = { readonly a: number };\nexport const f = (c: UiComponentContext) => {\n  const make = c.component;\n  const make2 = make;\n  const { component: get } = c;\n  return [make2<Local>("ui.badge"), get<Local>("ui.badge")];\n};',
+    [
+      [GEN, "plugins/view/demo/src/alias.tsx", 7],
+      [GEN, "plugins/view/demo/src/alias.tsx", 7],
+    ],
+  ),
+  row(
+    "component-id-from-const",
+    "plugins/view/demo/src/const-id.tsx",
+    'import type { UiComponentContext, UiPageHeaderProps } from "@madarch/contract-ui";\nconst ID = "ui.page-header";\nexport const f = (c: UiComponentContext) => c.component<UiPageHeaderProps>(ID);',
+    'import type { UiBadgeProps, UiComponentContext } from "@madarch/contract-ui";\nconst ID = "ui.page-header";\nexport const f = (c: UiComponentContext) => c.component<UiBadgeProps>(ID);',
+    [[GEN, "plugins/view/demo/src/const-id.tsx", 3]],
+  ),
+  row(
+    "default-arrow-var-component",
+    "plugins/view/demo/src/arrow.tsx",
+    'import type { UiComponentContext, UiPageHeaderProps } from "@madarch/contract-ui";\nexport const f = (c: UiComponentContext) => { const H = c.component<UiPageHeaderProps>("ui.page-header"); return <H title="ok" />; };',
+    'import type { UiBadgeProps, UiComponentContext } from "@madarch/contract-ui";\nexport const f = (c: UiComponentContext) => {\n  const C = c.component<UiBadgeProps>("ui.arrow-card");\n  return <C title="ok" extra={1} />;\n};',
+    [
+      [GEN, "plugins/view/demo/src/arrow.tsx", 3],
+      [PRIV, "plugins/view/demo/src/arrow.tsx", 4],
+    ],
+    ARROW_COMP,
+  ),
+  row(
+    "jsx-spread-union-branch",
+    "plugins/view/demo/src/union-spread.tsx",
+    'import type { UiComponentContext } from "@madarch/contract-ui";\ntype Ok = { readonly title: string } | { readonly title: string; readonly variant: string };\nexport const f = (c: UiComponentContext, u: Ok) => { const H = c.component("ui.page-header"); return <H {...u} />; };',
+    'import type { UiComponentContext } from "@madarch/contract-ui";\ntype Bad = { readonly title: string } | { readonly title: string; readonly extra: number };\nexport const f = (c: UiComponentContext, u: Bad) => {\n  const H = c.component("ui.page-header");\n  return <H {...u} />;\n};',
+    [[PRIV, "plugins/view/demo/src/union-spread.tsx", 5]],
+  ),
+  row(
+    "unresolved-public-contract",
+    "plugins/view/demo/src/unresolved.tsx",
+    'import type { UiComponentContext } from "@madarch/contract-ui";\nexport const f = (c: UiComponentContext) => c.component("ui.badge");',
+    'import type { UiComponentContext } from "@madarch/contract-ui";\nexport const f = (c: UiComponentContext, id: string) => [\n  c.component("ui.broken"),\n  c.component(id),\n];',
+    [
+      [GEN, "plugins/view/demo/src/unresolved.tsx", 3],
+      [GEN, "plugins/view/demo/src/unresolved.tsx", 4],
+    ],
+    BROKEN_COMP,
+  ),
+  row(
+    "theme-mixed-slots-does-not-exempt",
+    "plugins/ui/mixed-theme/src/global.css",
+    ".ui-mixed-theme button { color: red; }",
+    "button { color: red; }",
+    [[CSS, "plugins/ui/mixed-theme/src/global.css", 1]],
+    {
+      "plugins/ui/mixed-theme/src/index.ts":
+        'import { uiPlugin } from "@madarch/contract-ui";\nexport const t = uiPlugin("tok", [{ slot: "theme" }, { slot: "component", componentId: "ui.mixed-theme", entry: "./browser.tsx" }]);',
+      "plugins/ui/mixed-theme/src/browser.tsx":
+        'import type { UiHtmlProps, UiReactComponentProps } from "@madarch/contract-ui";\nexport default function M(_p: UiReactComponentProps<UiHtmlProps>) { return null; }',
+    },
+  ),
+  row(
+    "theme-unregistered-object-does-not-exempt",
+    "plugins/ui/fake-theme/src/global.css",
+    ".ui-fake-theme button { color: red; }",
+    "button { color: red; }",
+    [[CSS, "plugins/ui/fake-theme/src/global.css", 1]],
+    { "plugins/ui/fake-theme/src/index.ts": 'export const t = { slot: "theme" };' },
+  ),
+  row(
+    "css-sibling-and-nested-escape",
+    "plugins/ui/demo/src/nested.css",
+    ".ui-demo button { color: red; }\n.ui-demo > span { color: blue; }\n.ui-demo {\n  &:hover { color: green; }\n  & > div { & + span { color: black; } }\n}",
+    ".ui-demo + button { color: red; }\n.ui-demo ~ div { color: blue; }\n.ui-demo {\n  & + button { color: green; }\n  .outer & { color: black; }\n}",
+    [
+      [CSS, "plugins/ui/demo/src/nested.css", 1],
+      [CSS, "plugins/ui/demo/src/nested.css", 2],
+      [CSS, "plugins/ui/demo/src/nested.css", 4],
+      [CSS, "plugins/ui/demo/src/nested.css", 5],
+    ],
+  ),
+  row(
+    "tailwind-non-leading-nesting-variant",
+    "plugins/ui/demo/src/tw.tsx",
+    'export const C = () => <div className="[&:hover]:underline max-h-[72vh] bg-[#fff]" />;',
+    'export const C = () => <div className="[.dark_&]:text-white [div_&]:p-2 [&+button]:ml-2" />;',
+    [
+      [CSS, "plugins/ui/demo/src/tw.tsx", 1],
+      [CSS, "plugins/ui/demo/src/tw.tsx", 1],
+      [CSS, "plugins/ui/demo/src/tw.tsx", 1],
+    ],
+  ),
+  row(
+    "indexed-dom-method-query",
+    "plugins/view/demo/src/indexed.tsx",
+    'import { useRef } from "react";\nexport const C = () => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={() => { r.current?.["querySelector"]("input"); }} />; };',
+    'const m = "querySelector";\nexport const a = () => document["querySelector"](".shell-scroll");\nexport const b = () => document[m](".shell-scroll");\nexport const c = () => globalThis["document"]["getElementById"]("x");',
+    [
+      [DOM, "plugins/view/demo/src/indexed.tsx", 2],
+      [DOM, "plugins/view/demo/src/indexed.tsx", 3],
+      [DOM, "plugins/view/demo/src/indexed.tsx", 4],
+    ],
+  ),
+  row(
+    "closest-containment-boundary",
+    "plugins/view/demo/src/closest.tsx",
+    'import { useRef } from "react";\nexport const C = () => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={(e) => { const h = e.currentTarget.closest("a"); if (h && r.current?.contains(h)) return h; const h2 = r.current?.closest("button"); if (!h2 || !r.current?.contains(h2)) return null; return h2; }} />; };',
+    'import { useRef } from "react";\nexport const C = () => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={(e) => { e.currentTarget.closest("a"); r.current?.closest("button"); }} />; };',
+    [
+      [DOM, "plugins/view/demo/src/closest.tsx", 2],
+      [DOM, "plugins/view/demo/src/closest.tsx", 2],
+    ],
+  ),
+  row(
+    "local-ref-helper-and-hook-provenance",
+    "plugins/ui/demo/src/helper.tsx",
+    'import { useRef } from "react";\nfunction measure(box: HTMLElement | null) { return box?.querySelector("svg"); }\nfunction useBox() { const root = useRef<HTMLDivElement>(null); const focus = () => root.current?.querySelector("input"); return { root, focus }; }\nexport const C = () => { const { root } = useBox(); return <div ref={root} onClick={() => measure(root.current)} />; };',
+    'import { useRef } from "react";\nfunction measure(box: HTMLElement | null) { return box?.querySelector("svg"); }\nexport function exported(box: HTMLElement | null) { return box?.querySelector("svg"); }\nexport const C = ({ ext }: { ext: HTMLElement }) => { const r = useRef<HTMLDivElement>(null); return <div ref={r} onClick={() => { measure(r.current); measure(ext); }} />; };',
+    [
+      [DOM, "plugins/ui/demo/src/helper.tsx", 2],
+      [DOM, "plugins/ui/demo/src/helper.tsx", 3],
+    ],
+  ),
+];

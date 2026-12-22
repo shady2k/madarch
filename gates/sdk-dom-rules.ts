@@ -3,50 +3,59 @@ import path from "node:path";
 import ts from "typescript";
 import { add, lineOf, type Violation } from "./scan.ts";
 import type { SdkProgram } from "./sdk-contracts.ts";
-import { collectOwnRoots, isConfirmedOwnRoot } from "./sdk-dom-roots.ts";
-import {
-  checkStylesheet,
-  decodeTailwindSelector,
-  extractArbitraryVariants,
-  inspectSelectorClasses,
-} from "./sdk-selector.ts";
-import { ROOT_HOOKS } from "./ui-kit-css.ts";
+import { collectPackageRoots, isClosestBounded, isConfirmedOwnRoot, type PackageRoots } from "./sdk-dom-roots.ts";
+import { checkStylesheet, inspectSelectorClasses } from "./sdk-selector.ts";
+import { checkArbitraryVariant, extractArbitraryVariants, ownRootHook, variantIssue } from "./sdk-tailwind-selector.ts";
+import { resolveIds } from "./ui-contributions.ts";
 
-const GLOBAL_DOM_METHODS = new Set([
-  "querySelector",
-  "querySelectorAll",
-  "getElementById",
-  "getElementsByClassName",
-  "getElementsByTagName",
-  "getElementsByName",
-]);
+const GLOBAL_DOM_METHODS = new Set(
+  "querySelector,querySelectorAll,getElementById,getElementsByClassName,getElementsByTagName,getElementsByName".split(
+    ",",
+  ),
+);
 const ELEMENT_QUERY_METHODS = new Set(["querySelector", "querySelectorAll", "closest", "matches"]);
 const GLOBAL_ROOTS = new Set(["window", "globalThis", "self"]);
+const packageCache = new WeakMap<SdkProgram, Map<string, PackageRoots>>();
 
-function ownRootHook(file: string): string | undefined {
-  const parts = file.split("/");
-  if (parts.length < 3 || parts[0] !== "plugins") return undefined;
-  return ROOT_HOOKS[parts.slice(0, 3).join("/")] ?? (parts[1] === "ui" && parts[2] ? `ui-${parts[2]}` : undefined);
+function getPackageRoots(file: string, sdk: SdkProgram): PackageRoots {
+  const pkgDir = `${file.split("/").slice(0, 3).join("/")}/`;
+  let byPkg = packageCache.get(sdk);
+  if (!byPkg) {
+    byPkg = new Map<string, PackageRoots>();
+    packageCache.set(sdk, byPkg);
+  }
+  let built = byPkg.get(pkgDir);
+  if (!built) {
+    built = collectPackageRoots(pkgDir, sdk);
+    byPkg.set(pkgDir, built);
+  }
+  return built;
 }
 
-function isDocumentExpr(expr: ts.Expression): boolean {
-  if (ts.isIdentifier(expr)) return expr.text === "document";
-  return (
-    ts.isPropertyAccessExpression(expr) &&
-    ts.isIdentifier(expr.expression) &&
-    GLOBAL_ROOTS.has(expr.expression.text) &&
-    expr.name.text === "document"
-  );
-}
-
-function selectorText(node: ts.Expression | undefined): string | undefined {
-  if (!node) return undefined;
-  if (ts.isStringLiteralLike(node)) return node.text;
-  if (ts.isTemplateExpression(node)) {
-    return [node.head.text, ...node.templateSpans.map((s) => `x${s.literal.text}`)].join("");
+function memberAccessInfo(expr: ts.Expression, checker: ts.TypeChecker) {
+  if (ts.isPropertyAccessExpression(expr)) return { receiver: expr.expression, names: [expr.name.text] };
+  if (ts.isElementAccessExpression(expr)) {
+    return { receiver: expr.expression, names: resolveIds(expr.argumentExpression, checker) };
   }
   return undefined;
 }
+
+function isDocumentExpr(expr: ts.Expression, checker: ts.TypeChecker): boolean {
+  if (ts.isIdentifier(expr)) return expr.text === "document";
+  const info = memberAccessInfo(expr, checker);
+  return Boolean(
+    info?.names.includes("document") && ts.isIdentifier(info.receiver) && GLOBAL_ROOTS.has(info.receiver.text),
+  );
+}
+
+const selectorText = (node: ts.Expression | undefined): string | undefined =>
+  !node
+    ? undefined
+    : ts.isStringLiteralLike(node)
+      ? node.text
+      : ts.isTemplateExpression(node)
+        ? [node.head.text, ...node.templateSpans.map((s) => `x${s.literal.text}`)].join("")
+        : undefined;
 
 function reportSelectorIssues(
   raw: string,
@@ -60,8 +69,33 @@ function reportSelectorIssues(
   for (const cls of res.foreign) {
     add(out, "sdk/no-foreign-dom-query", file, line, `selector .${cls} targets DOM outside plugin root hook`);
   }
-  if (res.globals.length > 0) add(out, "sdk/no-foreign-dom-query", file, line, "selector escapes scope with :global");
+  if (res.globals.length > 0) {
+    add(out, "sdk/no-foreign-dom-query", file, line, `selector escapes scope with ${res.globals.join(", ")}`);
+  }
   return res.foreign.length > 0 || res.globals.length > 0 || Boolean(res.parseError);
+}
+
+function checkElementQuery(
+  node: ts.CallExpression,
+  elMethod: string,
+  receiver: ts.Expression,
+  file: string,
+  line: number,
+  ownHook: string | undefined,
+  sdk: SdkProgram,
+  roots: PackageRoots,
+  out: Violation[],
+): void {
+  const raw = selectorText(node.arguments[0]);
+  if (raw !== undefined && reportSelectorIssues(raw, file, line, ownHook, out)) return;
+  if (!isConfirmedOwnRoot(receiver, sdk.checker, roots)) {
+    add(out, "sdk/no-foreign-dom-query", file, line, `receiver of .${elMethod}() is not a confirmed plugin root`);
+    return;
+  }
+  const namesOf = (expr: ts.Expression) => memberAccessInfo(expr, sdk.checker);
+  if (elMethod === "closest" && !isClosestBounded(node, sdk.checker, roots, namesOf)) {
+    add(out, "sdk/no-foreign-dom-query", file, line, ".closest() can walk outside plugin root without contains check");
+  }
 }
 
 function checkDomCall(
@@ -70,22 +104,19 @@ function checkDomCall(
   file: string,
   ownHook: string | undefined,
   sdk: SdkProgram,
-  ownRefs: ReadonlySet<ts.Symbol>,
+  roots: PackageRoots,
   out: Violation[],
 ): void {
-  if (!ts.isPropertyAccessExpression(node.expression)) return;
-  const method = node.expression.name.text;
+  const info = memberAccessInfo(node.expression, sdk.checker);
+  if (!info) return;
   const line = lineOf(sf, node.getStart(sf));
-  if (isDocumentExpr(node.expression.expression) && GLOBAL_DOM_METHODS.has(method)) {
-    add(out, "sdk/no-foreign-dom-query", file, line, `global document.${method}() crosses plugin DOM boundary`);
+  const globalMethod = info.names.find((m) => GLOBAL_DOM_METHODS.has(m));
+  if (isDocumentExpr(info.receiver, sdk.checker) && globalMethod) {
+    add(out, "sdk/no-foreign-dom-query", file, line, `global document.${globalMethod}() crosses plugin DOM boundary`);
     return;
   }
-  if (!ELEMENT_QUERY_METHODS.has(method)) return;
-  const raw = selectorText(node.arguments[0]);
-  if (raw !== undefined && reportSelectorIssues(raw, file, line, ownHook, out)) return;
-  if (!isConfirmedOwnRoot(node.expression.expression, sdk.checker, ownRefs)) {
-    add(out, "sdk/no-foreign-dom-query", file, line, `receiver of .${method}() is not a confirmed plugin root`);
-  }
+  const elMethod = info.names.find((m) => ELEMENT_QUERY_METHODS.has(m));
+  if (elMethod) checkElementQuery(node, elMethod, info.receiver, file, line, ownHook, sdk, roots, out);
 }
 
 function insideSdkComponentJsx(node: ts.Node, compVars: ReadonlySet<ts.Symbol>, checker: ts.TypeChecker): boolean {
@@ -109,31 +140,27 @@ function checkArbitrary(
   out: Violation[],
 ): void {
   const line = lineOf(sf, node.getStart(sf));
-  const surface = file.startsWith("plugins/view/") || file.startsWith("plugins/nav/");
-  for (const raw of extractArbitraryVariants(text)) {
-    const res = inspectSelectorClasses(decodeTailwindSelector(raw), ownHook);
-    if (res.parseError) add(out, "sdk/no-foreign-css-selector", file, line, `invalid selector [${raw}]`);
-    else if (res.foreign.length > 0) {
-      add(out, "sdk/no-foreign-css-selector", file, line, `foreign class .${res.foreign.join(", .")}`);
-    } else if (res.globals.length > 0 || surface || insideSdkComponentJsx(node, compVars, checker)) {
-      add(out, "sdk/no-foreign-css-selector", file, line, `selector [${raw}] targets DOM outside plugin root`);
-    }
+  const escapesScope =
+    file.startsWith("plugins/view/") ||
+    file.startsWith("plugins/nav/") ||
+    insideSdkComponentJsx(node, compVars, checker);
+  for (const variant of extractArbitraryVariants(text)) {
+    const msg = variantIssue(checkArbitraryVariant(variant, ownHook), variant.raw, escapesScope);
+    if (msg) add(out, "sdk/no-foreign-css-selector", file, line, msg);
   }
 }
 
+function isStringLike(node: ts.Node): node is ts.StringLiteralLike | ts.TemplateLiteralToken {
+  return (
+    ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)
+  );
+}
+
 export function checkSdkDom(sf: ts.SourceFile, file: string, sdk: SdkProgram, out: Violation[]): void {
-  const ownHook = ownRootHook(file);
-  const { ownRefs, compVars } = collectOwnRoots(sf, sdk);
+  const [ownHook, roots] = [ownRootHook(file), getPackageRoots(file, sdk)];
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node)) checkDomCall(node, sf, file, ownHook, sdk, ownRefs, out);
-    if (
-      ts.isStringLiteralLike(node) ||
-      ts.isTemplateHead(node) ||
-      ts.isTemplateMiddle(node) ||
-      ts.isTemplateTail(node)
-    ) {
-      checkArbitrary(node.text, node, sf, file, ownHook, compVars, sdk.checker, out);
-    }
+    if (ts.isCallExpression(node)) checkDomCall(node, sf, file, ownHook, sdk, roots, out);
+    if (isStringLike(node)) checkArbitrary(node.text, node, sf, file, ownHook, roots.compVars, sdk.checker, out);
     ts.forEachChild(node, visit);
   };
   visit(sf);

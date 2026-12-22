@@ -5,7 +5,10 @@ import { describe, it } from "node:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import React, { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import type { UiComponentContext, UiComponentType } from "../packages/contracts/ui/src/index.ts";
+import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
+import { localization } from "../packages/contracts/i18n/src/index.ts";
+import type { UiComponentContext, UiComponentType, UiModule } from "../packages/contracts/ui/src/index.ts";
+import type { PluginContext } from "../packages/plugin-api/src/index.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -23,11 +26,38 @@ const NON_COMPONENT_BROWSER = new Set([
   "plugins/renderer/markdown",
   "plugins/renderer/mermaid",
 ]);
+const EXPECTED_EMPTY: Readonly<Record<string, string>> = {
+  "ui.language-switcher": "returns null when @madarch/contract-i18n localization() is not installed",
+  "ui.sheet": "closed Radix DialogPrimitive.Portal renders nothing in host until opened",
+};
 
-function discoverComponentPlugins(): { components: string[]; nonUi: number } {
+type RegisteredComponent = { readonly componentId: string; readonly entry: string };
+
+function collectRegisteredComponents(): RegisteredComponent[] {
+  const [found, seen] = [[] as RegisteredComponent[], new Set<string>()];
+  const noop = (): undefined => undefined;
+  const ctx: PluginContext = {
+    signal: new AbortController().signal,
+    get: () => undefined,
+    effect: () => noop,
+    provide: (_token, value) => {
+      for (const item of (Array.isArray(value) ? value : [value]) as readonly UiModule[]) {
+        if (item.slot !== "component" || seen.has(item.componentId)) continue;
+        seen.add(item.componentId);
+        found.push({ componentId: item.componentId, entry: item.entry });
+      }
+      return noop;
+    },
+    log: { log: noop },
+    withSpan: (_name, fn) => Promise.resolve(fn()),
+  };
+  for (const plugin of workspaceUiPlugins().plugins) void plugin.setup(ctx);
+  return found.sort((a, b) => a.componentId.localeCompare(b.componentId));
+}
+
+function countBrowserPackages(): { readonly components: number; readonly nonUi: number } {
   const root = path.join(ROOT, "plugins");
-  const components: string[] = [];
-  let nonUi = 0;
+  let [components, nonUi] = [0, 0];
   for (const cat of fs.readdirSync(root).sort()) {
     const dir = path.join(root, cat);
     if (!fs.statSync(dir).isDirectory()) continue;
@@ -36,7 +66,7 @@ function discoverComponentPlugins(): { components: string[]; nonUi: number } {
       if (!fs.existsSync(path.join(dir, n, "package.json"))) continue;
       const hasBrowser = ["browser.tsx", "browser.ts"].some((f) => fs.existsSync(path.join(dir, n, "src", f)));
       if (!hasBrowser) nonUi++;
-      else if (!NON_COMPONENT_BROWSER.has(rel)) components.push(rel);
+      else if (!NON_COMPONENT_BROWSER.has(rel)) components++;
     }
   }
   return { components, nonUi };
@@ -84,55 +114,75 @@ const stubComponent =
     return React.createElement("div", { "data-stub-component": id }, title, ...slots) as unknown as string;
   };
 
-function makeUiContext(componentId: string, signal: AbortSignal): UiComponentContext {
-  const noop = (): undefined => undefined;
-  const props = {
+function minimalProps(componentId: string): Record<string, unknown> {
+  const base: Record<string, unknown> = {
     title: "Title",
     name: "file-text",
     label: "Label",
     value: "",
     options: [],
-    onChange: noop,
-    items: [],
+    onChange: (): undefined => undefined,
+    items: componentId === "ui.breadcrumb" ? [{ label: "Home", href: "#home" }] : [],
   };
-  const renderComponent: UiComponentContext["renderComponent"] = (node) =>
-    Promise.resolve(Object.assign(document.createElement("div"), { dataset: { stubNode: node.componentId } }));
-  return {
-    instanceId: `iso-${componentId}`,
-    componentId,
-    operations: [],
-    invoke: () => Promise.resolve({ items: [], total: 0 }),
-    signal,
-    renderBlock: () => document.createElement("div"),
-    renderComponent,
-    component: <P>(id: string) => stubComponent(id) as unknown as UiComponentType<P>,
-    route: [""],
-    pages: [],
-    props,
-  };
+  if (componentId === "ui.dialog") {
+    base.trigger = React.createElement("button", { type: "button" }, "Open");
+    base.closeLabel = "Close";
+  }
+  if (componentId === "ui.sequence-view") {
+    base.participants = [
+      { id: "a", label: "A" },
+      { id: "b", label: "B" },
+    ];
+    base.steps = [{ id: "s1", from: "a", to: "b", order: 1, label: "Call" }];
+  }
+  return base;
 }
 
-async function mountComponent(rel: string, queries: string[]): Promise<void> {
-  const entry = ["browser.tsx", "browser.ts"].map((f) => path.join(ROOT, rel, "src", f)).find((p) => fs.existsSync(p));
-  assert.ok(entry, `${rel} missing browser entry`);
+const makeUiContext = (componentId: string, signal: AbortSignal): UiComponentContext => ({
+  instanceId: `iso-${componentId}`,
+  componentId,
+  operations: [],
+  invoke: () => Promise.resolve({ items: [], total: 0 }),
+  signal,
+  renderBlock: () => document.createElement("div"),
+  renderComponent: (node) =>
+    Promise.resolve(Object.assign(document.createElement("div"), { dataset: { stubNode: node.componentId } })),
+  component: <P>(id: string) => stubComponent(id) as unknown as UiComponentType<P>,
+  route: [""],
+  pages: [],
+  props: minimalProps(componentId),
+});
+
+function assertMountOutcome(componentId: string, host: HTMLElement): void {
+  const isExpectedEmpty = componentId === "ui.sheet" || (componentId === "ui.language-switcher" && !localization());
+  if (isExpectedEmpty) {
+    assert.equal(host.childNodes.length, 0, `${componentId} expected empty (${EXPECTED_EMPTY[componentId] ?? ""})`);
+    return;
+  }
+  assert.ok(host.childNodes.length > 0 && host.innerHTML.trim().length > 0, `${componentId} rendered empty DOM`);
+}
+
+async function mountComponent(reg: RegisteredComponent, queries: string[]): Promise<void> {
+  assert.ok(fs.existsSync(reg.entry), `${reg.componentId} missing registered entry ${reg.entry}`);
   const host = document.body.appendChild(document.createElement("div"));
-  const [controller, root, restore] = [new AbortController(), createRoot(host), trackDom(rel, queries)];
-  const context = makeUiContext(rel.replace(/^plugins\//, "").replace("/", "."), controller.signal);
+  const [controller, root, restore] = [new AbortController(), createRoot(host), trackDom(reg.componentId, queries)];
+  const context = makeUiContext(reg.componentId, controller.signal);
   try {
-    const mod = (await import(entry)) as Record<string, unknown>;
-    assert.equal(typeof mod.default, "function", `${rel} must export default component`);
+    const mod = (await import(reg.entry)) as Record<string, unknown>;
+    assert.equal(typeof mod.default, "function", `${reg.componentId} must export default component`);
     const Comp = mod.default as React.FC<{ context: UiComponentContext; props: unknown }>;
     await act(async () => {
       root.render(React.createElement(Comp, { context, props: context.props }));
       await Promise.resolve();
     });
-    assert.ok(host.isConnected, `${rel} host disconnected`);
+    assertMountOutcome(reg.componentId, host);
   } finally {
     try {
       await act(async () => {
         root.unmount();
         await Promise.resolve();
       });
+      assert.equal(host.childNodes.length, 0, `${reg.componentId} did not clean up DOM on unmount`);
     } finally {
       restore();
       controller.abort();
@@ -141,23 +191,30 @@ async function mountComponent(rel: string, queries: string[]): Promise<void> {
   }
 }
 
-void describe("isolated component browser boot for plugins/{ui,nav,view}/*", () => {
-  void it("instruments load, mount, and unmount with zero document DOM queries", () =>
-    withDomEnv(async () => {
-      const { components, nonUi } = discoverComponentPlugins();
-      assert.equal(components.length, 45);
-      assert.ok(nonUi >= 60);
-      const [queries, unhandled] = [[] as string[], [] as unknown[]];
-      const onUnhandled = (reason: unknown) => unhandled.push(reason);
-      process.on("unhandledRejection", onUnhandled);
-      try {
-        for (const rel of components) await mountComponent(rel, queries);
-        assert.deepEqual(queries, [], `unexpected component DOM queries:\n${queries.join("\n")}`);
-        assert.deepEqual(unhandled, [], "unhandled rejections during component mount");
-      } finally {
-        process.off("unhandledRejection", onUnhandled);
-      }
-    }));
+async function verifyAllRegistered(): Promise<void> {
+  const registered = collectRegisteredComponents();
+  const pkgs = countBrowserPackages();
+  assert.equal(pkgs.components, 45);
+  assert.ok(
+    registered.length >= pkgs.components,
+    `registered ${String(registered.length)} < ${String(pkgs.components)}`,
+  );
+  assert.ok(pkgs.nonUi >= 60);
+  const [queries, unhandled] = [[] as string[], [] as unknown[]];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    for (const reg of registered) await mountComponent(reg, queries);
+    assert.deepEqual(queries, [], `unexpected component DOM queries:\n${queries.join("\n")}`);
+    assert.deepEqual(unhandled, [], "unhandled rejections during component mount");
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+}
+
+void describe("isolated component browser boot for registered UI plugins", () => {
+  void it("mounts every registered component with observable output or explicit empty state and zero DOM queries", () =>
+    withDomEnv(verifyAllRegistered));
 
   void it("restores document query hooks even when cleanup throws", () =>
     withDomEnv(async () => {
