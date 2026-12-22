@@ -87,7 +87,12 @@ export default function ShellPlugin({ context, props }: UiReactComponentProps<Ui
         onToggleCollapse={state.onToggleCollapse}
         onOpenMobile={state.onOpenMobile}
       />
-      <ShellBody {...shared} onMobileChange={state.setMobileOpen} {...shellRouteProps(currentRoute, raw)}>
+      <ShellBody
+        {...shared}
+        onMobileChange={state.setMobileOpen}
+        {...(raw.onScrollContainer ? { onScrollContainer: raw.onScrollContainer } : {})}
+        {...shellRouteProps(currentRoute, raw)}
+      >
         {raw.children}
       </ShellBody>
     </div>

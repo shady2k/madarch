@@ -7,17 +7,17 @@ import { ProjectionView } from "./projection-views.tsx";
 import type { Projection } from "./projection-state.ts";
 import { t } from "./messages.ts";
 
-function useInspectState() {
+function useInspectState(scroll: UiComponentContext["scroll"]) {
   const [selection, setSelection] = useState<RecordSelection | null>(null);
   const savedScroll = useRef<number | null>(null);
   const onInspect = (next: RecordSelection) => {
-    savedScroll.current = document.querySelector(".shell-scroll")?.scrollTop ?? null;
+    savedScroll.current = scroll ? scroll.top() : null;
     setSelection(next);
   };
   const onClose = () => {
     setSelection(null);
     if (savedScroll.current !== null) {
-      document.querySelector(".shell-scroll")?.scrollTo({ top: savedScroll.current });
+      scroll?.to(savedScroll.current);
       savedScroll.current = null;
     }
   };
@@ -49,7 +49,7 @@ export function CollectionBody({
   context,
   projection,
 }: BodyProps): ReactElement {
-  const { selection, onInspect, onClose } = useInspectState();
+  const { selection, onInspect, onClose } = useInspectState(context.scroll);
   return (
     <div className="flex min-w-0 flex-col gap-1.5 md:gap-2">
       {inlineFilters ? <EmbeddedFilterBar {...{ context, facets, filter, onFilterChange }} /> : null}

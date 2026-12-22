@@ -3,7 +3,7 @@ export type { BrowserContribution } from "./browser-contribution.ts";
 import { matchRoutePage, pageAllowed, resolveRouteEntry } from "./slot-routes.ts";
 import { t } from "./messages.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import { hashHref, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
+import { hashHref, type UiComponentContext, type UiComponentNode, type UiContribution } from "@madarch/contract-ui";
 import { applySlotUpdate, type SlotUpdate, validExtension } from "./slot-update.ts";
 import {
   renderNode,
@@ -17,7 +17,7 @@ import * as reg from "./react-registry.tsx";
 import { addRenderer, makeRenderBlock, type RendererEntry } from "./render-block.ts";
 
 type NavPages = NonNullable<UiComponentContext["pages"]>;
-type RenderExtra = Pick<ComposeEnv, "discoveryCurrent" | "invalidateDiscovery"> & {
+type RenderExtra = Pick<ComposeEnv, "discoveryCurrent" | "invalidateDiscovery" | "scroll"> & {
   readonly route?: readonly string[];
   readonly pages?: NavPages;
   readonly reload?: () => void;
@@ -41,9 +41,14 @@ type CMap = Map<string, ComponentEntry>;
 type PMap = Map<string, PageEntry>;
 type RMap = Map<string, RendererEntry>;
 
+type ComponentSlot = Extract<BrowserContribution, { slot: "component" }>;
+function hasComponentSlot(item: { readonly slot: UiContribution["slot"] }): item is ComponentSlot {
+  return item.slot === "component";
+}
+
 function registerItem(item: BrowserContribution, components: CMap, pages: PMap, renderers: RMap): void {
   if (item.slot === "renderer") addRenderer(renderers, item);
-  else if (item.slot === "component") reg.addUniqueComponent(components, item.componentId, item.render, item.framework);
+  else if (hasComponentSlot(item)) reg.addUniqueComponent(components, item.componentId, item.render, item.framework);
   else if (item.slot === "page") {
     const entry = toPage(item);
     if (entry && !pages.has(entry.pageId)) pages.set(entry.pageId, entry);
@@ -71,7 +76,7 @@ function collectNavPages(pages: ReadonlyMap<string, PageEntry>): NavPages {
   return out;
 }
 
-function updateComponent(item: Extract<BrowserContribution, { slot: "component" }>, registry: reg.ComponentRegistry) {
+function updateComponent(item: ComponentSlot, registry: reg.ComponentRegistry) {
   if (!item.componentId) return false;
   const previous = registry.get(item.componentId);
   reg.applyComponentSlot(registry, item.componentId, item.render, item.framework);
@@ -79,7 +84,7 @@ function updateComponent(item: Extract<BrowserContribution, { slot: "component" 
 }
 
 function applyOne(item: BrowserContribution, registry: reg.ComponentRegistry, pages: PMap, renderers: RMap): boolean {
-  if (item.slot === "component") return updateComponent(item, registry);
+  if (hasComponentSlot(item)) return updateComponent(item, registry);
   if (item.slot === "renderer") {
     for (const fmt of item.declaration.formats ?? []) renderers.delete(fmt);
     addRenderer(renderers, item);

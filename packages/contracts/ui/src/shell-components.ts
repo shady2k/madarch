@@ -1,4 +1,5 @@
 import type { UiCollectionBinding, UiPageDefinition } from "./page.ts";
+import type { UiComponentContext } from "./runtime.ts";
 
 export interface UiShellLabels {
   readonly openNavigation?: string;
@@ -26,6 +27,7 @@ export interface UiShellProps {
   readonly locale?: string;
   readonly buildSha?: string;
   readonly labels?: UiShellLabels;
+  readonly onScrollContainer?: (scroll: UiComponentContext["scroll"]) => void;
 }
 
 export interface UiSearchProps {

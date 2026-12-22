@@ -111,11 +111,11 @@ async function dispatchAndCommit(
   try {
     await rt.options.onEvent?.(event);
   } catch {
-    await rt.replay.release(claim.key, claim.token);
+    await rt.replay.releaseClaim(claim.key, claim.token);
     return failInbound(503, "HANDLER_FAILED", "Webhook handler failed");
   }
   try {
-    await rt.replay.commit(claim.key, claim.token, claim.expiresAtMs);
+    await rt.replay.markCommitted(claim.key, claim.token, claim.expiresAtMs);
   } catch {
     return failInbound(503, "HANDLER_FAILED", "Webhook replay commit failed");
   }

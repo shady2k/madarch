@@ -89,9 +89,11 @@ export function CollectionHeader(p: HeaderProps): ReactElement {
       variant="entity"
       title={p.target.metadata.label}
       titleControl={<EntityTypeSwitcher context={p.context} target={p.target} />}
+      hideTitle={hasSwitcher}
+      compact
       badge={badge}
       actions={headerActions(p)}
-      className={`!min-h-0 !mb-0 [&_.page-headline]:gap-1 [&_.page-heading]:gap-1 ${hasSwitcher ? "[&_h1]:sr-only" : ""}`}
+      className="!min-h-0 !mb-0"
     />
   );
 }

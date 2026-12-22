@@ -1,38 +1,48 @@
 import { useEffect, type MouseEvent } from "react";
-import { record } from "@madarch/contract-ui";
+import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { updateParams, urlParams } from "./projection-state.ts";
 
-export function useCollectionScroll(rows: readonly Record<string, unknown>[] | null): void {
+type ScrollController = UiComponentContext["scroll"];
+
+export function useCollectionScroll(rows: readonly Record<string, unknown>[] | null, scroll: ScrollController): void {
   useEffect(() => {
     const params = urlParams();
     const saved = params.get("scroll");
     const top = saved === null ? record(history.state)?.collectionScroll : Number(saved);
     if (rows === null || typeof top !== "number" || !Number.isFinite(top)) return;
-    document.querySelector(".shell-scroll")?.scrollTo({ top });
+    scroll?.to(top);
     history.replaceState({ ...record(history.state), collectionScroll: undefined }, "");
     if (saved !== null) {
       params.delete("scroll");
       updateParams(params);
     }
-  }, [rows]);
+  }, [rows, scroll]);
 }
 
-export function recordHref(href: string): string {
-  const scroll = document.querySelector(".shell-scroll")?.scrollTop ?? 0;
-  history.replaceState({ ...history.state, collectionScroll: scroll }, "");
+export function recordHref(href: string, scroll?: ScrollController): string {
+  const top = scroll?.top() ?? 0;
+  history.replaceState({ ...history.state, collectionScroll: top }, "");
   const [path = "", search] = location.hash.split("?");
   const params = new URLSearchParams(search);
-  params.set("scroll", String(scroll));
+  params.set("scroll", String(top));
   return `${href}?${new URLSearchParams({ return: `${path}?${params}` })}`;
 }
 
-export function followRecord(event: MouseEvent<HTMLDivElement>): void {
+function clickedCollectionLink(root: HTMLDivElement, target: EventTarget | null): HTMLAnchorElement | null {
+  if (!(target instanceof Node) || !root.contains(target)) return null;
+  for (let node: Node | null = target; node && node !== root; node = node.parentNode) {
+    if (node instanceof HTMLAnchorElement) return node;
+  }
+  return null;
+}
+
+export function followRecord(event: MouseEvent<HTMLDivElement>, scroll?: ScrollController): void {
   if (event.defaultPrevented || event.button || hasModifier(event)) return;
-  const link = event.target instanceof Element ? event.target.closest("a") : null;
+  const link = clickedCollectionLink(event.currentTarget, event.target);
   const href = link?.getAttribute("href");
   if (!href?.startsWith("#collection/")) return;
   event.preventDefault();
-  location.hash = recordHref(href);
+  location.hash = recordHref(href, scroll);
 }
 
 function hasModifier(event: MouseEvent): boolean {

@@ -31,6 +31,9 @@ function resolveClose(raw: UiSheetProps) {
 }
 
 const BASE_OVERLAY = "fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75";
+const TITLE_HEADING_CLASS = "!text-[24px] !leading-[1.25] ![font-family:var(--font-sans)]";
+const titleClass = (raw: UiSheetProps): string =>
+  cn("m-0 min-w-0 truncate font-semibold", raw.titleSize === "heading" ? TITLE_HEADING_CLASS : "text-body");
 const SUBTLE_OVERLAY_CLASS = "sheet-overlay-subtle";
 const FIXED_BODY_CLASS = "sheet-body-fixed";
 const closeFocus = (raw: UiSheetProps) => (raw.onCloseAutoFocus ? { onCloseAutoFocus: raw.onCloseAutoFocus } : {});
@@ -65,9 +68,7 @@ export default function SheetPlugin({ context, props }: UiReactComponentProps<Ui
           )}
         >
           <div className="relative flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
-            <DialogPrimitive.Title className="m-0 min-w-0 truncate text-body font-semibold">
-              {title}
-            </DialogPrimitive.Title>
+            <DialogPrimitive.Title className={titleClass(raw)}>{title}</DialogPrimitive.Title>
             <DialogPrimitive.Close asChild>
               <Button variant="ghost" size={close.size} className="shrink-0" aria-label={close.label}>
                 {close.text}

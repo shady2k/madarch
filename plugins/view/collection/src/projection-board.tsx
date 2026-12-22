@@ -32,7 +32,8 @@ export function RecordLink({ context, target, row, onInspect }: RecordLinkProps)
   if (typeof id !== "string" && !onInspect) return <span className="[overflow-wrap:anywhere]">{label}</span>;
   const onClick = () => {
     if (onInspect) onInspect({ row, column, value: row[column] ?? label });
-    else if (typeof id === "string") location.hash = recordHref(hashHref("collection", target.operation, id));
+    else if (typeof id === "string")
+      location.hash = recordHref(hashHref("collection", target.operation, id), context.scroll);
   };
   return (
     <Button variant="ghost" size="content" className={WRAPPED_BUTTON} onClick={onClick}>
@@ -116,9 +117,9 @@ function BoardCard(p: RecordLinkProps & { readonly secondaryField?: string }): R
   return (
     <Card
       meta={key}
-      className="min-h-28 shadow-none [&_.text-meta]:font-mono"
+      className="min-h-28 shadow-none font-mono"
       content={
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 font-sans">
           <div className="min-h-[4.75em] text-small leading-[1.5]">
             <RecordLink {...p} />
           </div>

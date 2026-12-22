@@ -91,3 +91,43 @@ export async function invokeFormWrite(
     return rejectedWriteStatuses.has(record(error)?.status) ? "rejected" : "unknown";
   }
 }
+
+/** Platform provenance fields, independent of the entity collection carrying them. */
+const PROVENANCE_FIELDS = {
+  source: "source",
+  commit: "commit",
+  verifiedAt: "verifiedAt",
+  legacyVerifiedAt: "verified_at",
+} as const;
+
+export function provenanceProps(entity: Readonly<Record<string, unknown>>) {
+  const nested = record(entity.provenance);
+  const fields = Object.values(PROVENANCE_FIELDS);
+  if (![...fields, "origin"].some((key) => typeof entity[key] === "string" || typeof nested?.[key] === "string"))
+    return undefined;
+  const merged = { ...nested, ...entity };
+  return Object.fromEntries(fields.map((key) => [key, merged[key]]));
+}
+
+function readStr(sources: readonly (Record<string, unknown> | undefined)[], keys: readonly string[]): string {
+  for (const src of sources) {
+    if (!src) continue;
+    for (const key of keys) {
+      const val = src[key];
+      if (typeof val === "string" && val.trim()) return val.trim();
+    }
+  }
+  return "";
+}
+
+export function readProvenance(sources: readonly (Record<string, unknown> | undefined)[]) {
+  const { source, commit, verifiedAt, legacyVerifiedAt } = PROVENANCE_FIELDS;
+  return {
+    source: readStr(sources, [source]),
+    commit: readStr(sources, [commit]),
+    verifiedAt: readStr(sources, [verifiedAt, legacyVerifiedAt]),
+    freshness: readStr(sources, ["freshness"]),
+    term: readStr(sources, ["term"]),
+    definition: readStr(sources, ["definition"]),
+  };
+}

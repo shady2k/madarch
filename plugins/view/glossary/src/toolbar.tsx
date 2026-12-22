@@ -1,4 +1,4 @@
-import type { ReactElement, RefObject } from "react";
+import type { ReactElement } from "react";
 import type { UiButtonProps, UiChoiceMenuProps, UiComponentContext, UiInputProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
@@ -20,7 +20,6 @@ interface ToolbarProps {
   readonly onQuery: (value: string) => void;
   readonly filtersOpen: boolean;
   readonly onToggleFilters: () => void;
-  readonly toolbarRef?: RefObject<HTMLDivElement | null>;
 }
 
 export function GlossaryToolbar(p: ToolbarProps): ReactElement {
@@ -35,7 +34,7 @@ export function GlossaryToolbar(p: ToolbarProps): ReactElement {
     else if (value === "list" || value === "board") p.onView(value);
   };
   return (
-    <div ref={p.toolbarRef} className="flex items-center gap-2 border-b border-line pb-3">
+    <div className="flex items-center gap-2 border-b border-line pb-3">
       <ChoiceMenu
         testId="glossary-view-menu"
         className="!w-auto shrink-0 min-[741px]:min-w-[104px]"

@@ -109,7 +109,12 @@ export function ProjectionView(p: Props): ReactElement {
   const Table = p.context.component("ui.table");
   const inspect = p.onInspect ? { onInspect: p.onInspect } : {};
   return (
-    <div className="min-w-0 w-full" onClick={followRecord}>
+    <div
+      className="min-w-0 w-full"
+      onClick={(event) => {
+        followRecord(event, p.context.scroll);
+      }}
+    >
       <Table {...buildTableProps(p.target, p.rows, p.context)} {...inspect} />
     </div>
   );

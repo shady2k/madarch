@@ -8,7 +8,6 @@ import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 import { createKernel } from "@madarch/kernel";
 import { waitForShutdown } from "./shutdown.ts";
 import { runClient } from "./client.ts";
-import { createNetwork } from "@madarch/plugin-network";
 import { createPostgres } from "@madarch/plugin-postgres";
 import { buildAiWiring } from "./ai.ts";
 import { createWebhooks, webhooks } from "@madarch/plugin-webhooks";
@@ -38,9 +37,8 @@ function webhooksWiring(raw: string | undefined) {
   if (raw?.trim() !== "1") return { enabled: false, plugins: [], grants: {} };
   return {
     enabled: true,
-    plugins: [createNetwork(), createWebhooks({ routes: {}, subscriptions: [] })],
+    plugins: [createWebhooks({ routes: {}, subscriptions: [] })],
     grants: {
-      network: { read: [], provide: ["network"] },
       webhooks: { read: ["network"], provide: [webhooks.name] },
     },
   };
