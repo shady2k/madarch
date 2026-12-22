@@ -5,35 +5,35 @@
     {
       "plugin": "alert",
       "doopComponentId": "cfb0gudotd",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "2",
       "sourcePath": "plugins/ui/alert",
       "status": "draft"
     },
     {
       "plugin": "badge",
       "doopComponentId": "caeldyv5ct",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "2",
       "sourcePath": "plugins/ui/badge",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "breadcrumb",
       "doopComponentId": "cjv846e4b7",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "2",
       "sourcePath": "plugins/ui/breadcrumb",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "button",
       "doopComponentId": "csz6hzizrf",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "2",
       "sourcePath": "plugins/ui/button",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "card",
       "doopComponentId": "cpaceac4ey",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "2",
       "sourcePath": "plugins/ui/card",
       "status": "draft"
     },
@@ -47,16 +47,16 @@
     {
       "plugin": "choice-menu",
       "doopComponentId": "cycv192ncu",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "2",
       "sourcePath": "plugins/ui/choice-menu",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "definition-list",
       "doopComponentId": "cmgg4ruenj",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "1",
       "sourcePath": "plugins/ui/definition-list",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "diagram-frame",
@@ -68,37 +68,37 @@
     {
       "plugin": "dialog",
       "doopComponentId": "cdhfwr1dgl",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "2",
       "sourcePath": "plugins/ui/dialog",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "disclosure",
       "doopComponentId": "cfmu9rp1v1",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "4",
       "sourcePath": "plugins/ui/disclosure",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "evidence-panel",
       "doopComponentId": "cg7e86ag04",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "2",
       "sourcePath": "plugins/ui/evidence-panel",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "file-card",
       "doopComponentId": "cdlmg08seh",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "2",
       "sourcePath": "plugins/ui/file-card",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "filter-bar",
       "doopComponentId": "c2864n9ge2",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "2",
       "sourcePath": "plugins/ui/filter-bar",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "form",
@@ -117,9 +117,9 @@
     {
       "plugin": "input",
       "doopComponentId": "crc253xm5c",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "3",
       "sourcePath": "plugins/ui/input",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "language-switcher",
@@ -131,16 +131,16 @@
     {
       "plugin": "log-viewer",
       "doopComponentId": "cehjjf7hny",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "3",
       "sourcePath": "plugins/ui/log-viewer",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "master-detail",
       "doopComponentId": "c6r8oh2dqr",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "3",
       "sourcePath": "plugins/ui/master-detail",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "page-header",
@@ -159,9 +159,9 @@
     {
       "plugin": "reading-content",
       "doopComponentId": "cxgvmj5irp",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "1",
       "sourcePath": "plugins/ui/reading-content",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "search",
@@ -173,30 +173,30 @@
     {
       "plugin": "sequence-view",
       "doopComponentId": "c01ndihgmu",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "2",
       "sourcePath": "plugins/ui/sequence-view",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "sheet",
       "doopComponentId": "cb3cfv5lzh",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "4",
       "sourcePath": "plugins/ui/sheet",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "shell",
       "doopComponentId": "c3bzlyr5bn",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "20",
       "sourcePath": "plugins/ui/shell",
       "status": "draft"
     },
     {
       "plugin": "skeleton",
       "doopComponentId": "crqg34hlwh",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "1",
       "sourcePath": "plugins/ui/skeleton",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "space-switcher",
@@ -208,30 +208,30 @@
     {
       "plugin": "statement-link",
       "doopComponentId": "cdqswcxq4z",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "1",
       "sourcePath": "plugins/ui/statement-link",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "table",
       "doopComponentId": "ca5r1hcvws",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "4",
       "sourcePath": "plugins/ui/table",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "tabs",
       "doopComponentId": "cy29bf1hne",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "2",
       "sourcePath": "plugins/ui/tabs",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "textarea",
       "doopComponentId": "cr96uihs3g",
-      "approvedRevision": "snapshot-2026-12-21T20:35Z",
+      "approvedRevision": "2",
       "sourcePath": "plugins/ui/textarea",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "theme-default",

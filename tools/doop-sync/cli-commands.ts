@@ -18,7 +18,8 @@ export const HELP_TEXT = `Usage:
   bun tools/doop-sync/run.ts drift (--snapshot <file.json> | --url <http-url> --canvas <id> [--pull <path>] [--timeout-ms <ms>]) [--tokens <path>] [--manifest <path>] [--plugins-dir <dir>] [--json]
   bun tools/doop-sync/run.ts sync-tokens (--snapshot <file.json> | --url <http-url> --canvas <id> [--timeout-ms <ms>]) [--tokens <path>] [--dry-run | --write] [--json]
   bun tools/doop-sync/run.ts fetch-tokens --url <http-url> --canvas <id> [--timeout-ms <ms>] [--json]
-  bun tools/doop-sync/run.ts parse-pull --pull <path> [--canvas <id>] [--json]`;
+  bun tools/doop-sync/run.ts parse-pull --pull <path> [--canvas <id>] [--json]
+  bun tools/doop-sync/run.ts sync-storybook --snapshot <file.json> [--manifest <path>] [--plugins-dir <dir>] [--dry-run] [--json]`;
 
 export const DRIFT_OPTIONS = {
   snapshot: { type: "string" },
