@@ -22,23 +22,25 @@ const checkEndpoints = (ep: RelationRules["endpoints"], type: string, fk: string
   const rule = ep && Object.hasOwn(ep, type) ? ep[type] : undefined;
   if (rule && (!rule[0].includes(fk) || !rule[1].includes(tk))) throw new Error("Invalid relation direction");
 };
-function validateLink(r: RelationRule, sn: Snapshot, type: string, from: string, to: string): void {
-  const [fk, tk] = [sn.nodes.get(from)?.entityType, sn.nodes.get(to)?.entityType];
-  if (!fk || !tk || from === to) throw new Error("Invalid relation endpoints");
-  if (!hasOwner(r, type, fk, tk)) throw new Error("Relation not permitted by entity schema");
-  checkEndpoints(r.relations.endpoints, type, fk, tk);
+function validateLink(r: RelationRule, sn: Snapshot, { relationType, fromId, toId }: Target["link"], on: boolean) {
+  const [fk, tk] = [fromId, toId].map((id) => sn.nodes.get(id)?.entityType);
+  if (!fk || !tk || fromId === toId) throw new Error("Invalid relation endpoints");
+  if (!hasOwner(r, relationType, fk, tk)) throw new Error("Relation not permitted by entity schema");
+  if (on) checkEndpoints(r.relations.endpoints, relationType, fk, tk);
 }
 const parseNote = (v: unknown): string | undefined => {
-  if (v !== undefined && typeof v !== "string") throw new Error("note must be a string");
-  return v;
+  if (v === undefined || typeof v === "string") return v;
+  throw new Error("note must be a string");
 };
+const idFor = async (r: RelationRules, rel: string, f: string, t: string, makeId?: EdgeIdFn) =>
+  r.legacyIds?.includes(rel) ? `${rel}:${f}:${t}` : ((await makeId?.(rel, f, t)) ?? hashId(rel, f, t));
 async function relTarget(r: RelationRule, input: RecordData, makeId?: EdgeIdFn) {
   const { fields, prov } = splitProvenance(input, "fields" in r ? (r as EntitySchema) : undefined);
   const relationType = string(fields["relationType"]);
   if (r.keyEdge?.relationType === relationType || r.relations.keyOnly?.includes(relationType))
     throw new Error("Key relations are set at creation");
   const [fromId, toId, note] = [checkId(fields["fromId"]), checkId(fields["toId"]), parseNote(fields["note"])];
-  const id = (await makeId?.(relationType, fromId, toId)) ?? (await hashId(relationType, fromId, toId));
+  const id = await idFor(r.relations, relationType, fromId, toId, makeId);
   return { link: { relationType, fromId, toId }, prov, note, id };
 }
 type Target = Awaited<ReturnType<typeof relTarget>>;
@@ -65,9 +67,9 @@ const same = (prev: Edge | undefined, active: boolean, merged: RecordData): prev
 export const relationOpHandler =
   (rt: Runtime, r: RelationRule, active: boolean, makeId?: EdgeIdFn) => async (i: RecordData, c: OperationContext) => {
     const [a, reqId, t] = [checkAccess(rt, c), string(i["requestId"]), await relTarget(r, i, makeId)];
-    const { fromId, toId, relationType } = t.link;
+    const { fromId, toId } = t.link;
     const sn = await readByIds(rt.graph, a.scope, [`node:${fromId}`, `node:${toId}`, `edge:${t.id}`], a.signal);
-    validateLink(r, sn, relationType, fromId, toId);
+    validateLink(r, sn, t.link, active);
     const prev = sn.edges.get(t.id);
     const kept = preservedPrev(prev, t);
     if (kept) return { outcome: "committed" as const, value: { relation: kept, unchanged: true } };

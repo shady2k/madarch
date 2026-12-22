@@ -2,6 +2,7 @@ import { hashHref, record, type UiComponentContext } from "@madarch/contract-ui"
 
 export interface ResolvedLink {
   readonly href: string;
+  readonly owner: string;
   readonly title: string;
 }
 
@@ -66,7 +67,7 @@ async function resolveOne(
     const { detail } = op.collection;
     const raw = await context.invoke(detail.operation, { [detail.inputField]: id }, signal).catch(() => null);
     const entity = extractEntity(raw, op, id);
-    if (entity) return { href: hashHref("collection", op.name, id), title: entityTitle(entity, op) };
+    if (entity) return { href: hashHref("collection", op.name, id), owner: op.owner, title: entityTitle(entity, op) };
   }
   return undefined;
 }

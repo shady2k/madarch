@@ -16,6 +16,7 @@ export interface RelationRules {
   readonly out: readonly string[];
   readonly in: readonly string[];
   readonly keyOnly?: readonly string[];
+  readonly legacyIds?: readonly string[];
   readonly endpoints?: Readonly<Record<string, readonly [readonly string[], readonly string[]]>>;
 }
 type Collection = NonNullable<import("@madarch/contract-operations").OperationDescriptor["collection"]>;
@@ -125,13 +126,10 @@ function checkField(n: string, f: Field): void {
   const badEnum = Boolean(f.values && (!f.values.length || f.type !== "value-set-value"));
   if (RESERVED.has(n) || !Object.hasOwn(types, f.type) || badEnum) throw new Error(`Invalid field: ${n}`);
 }
-const checkEndpoints = (ep: unknown) => {
-  if (ep !== undefined && !isRecord(ep)) throw new Error("Invalid endpoints");
-  for (const [k, p] of Object.entries(ep ?? {})) checkPair(k, p);
-};
-function checkRelations(r: RelationRules): void {
-  if (!okStrs(r.out) || !okStrs(r.in) || !okStrs(r.keyOnly ?? [])) throw new Error("Invalid relations");
-  checkEndpoints(r.endpoints);
+function checkRelations({ out, in: incoming, keyOnly = [], legacyIds = [], endpoints }: RelationRules): void {
+  if (![out, incoming, keyOnly, legacyIds].every((rules) => okStrs(rules))) throw new Error("Invalid relations");
+  if (endpoints !== undefined && !isRecord(endpoints)) throw new Error("Invalid endpoints");
+  for (const [key, pair] of Object.entries(endpoints ?? {})) checkPair(key, pair);
 }
 function checkKeyFields(s: EntitySchema): void {
   const { legacyKey: lk, keyEdge, pathProjection, fields } = s;

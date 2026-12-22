@@ -83,7 +83,7 @@ export function ownerPresentation(op: Pick<OperationDescriptor, "owner" | "colle
 
 function addRelationSources(source: UiPresentation, out: Map<string, UiPresentation | undefined>): void {
   for (const key of Object.keys(source.locales.en ?? {})) {
-    if (!key.endsWith(":forward") && !key.endsWith(":inverse")) continue;
+    if (!/^rel-[^:]+:(forward|inverse)(:[^:]+:[^:]+)?$/.test(key)) continue;
     if (!out.has(key)) out.set(key, source);
     else if (out.get(key)?.namespace !== source.namespace) out.set(key, undefined);
   }
@@ -111,15 +111,13 @@ export function resolveRelationLabel(
   lookup: (source: UiPresentation, key: string) => string | undefined,
   opts: {
     readonly direction?: UiRelationDirection;
+    readonly endpoints?: readonly [string, string];
     readonly sources?: UiRelationSourceMap;
-    readonly preset?: UiPresentation;
+    readonly preset?: UiPresentation | undefined;
   } = {},
 ): string {
   const key = `rel-${encodeURIComponent(type)}:${opts.direction ?? "forward"}`;
-  return (
-    lookupSource(opts.sources?.get(key), key, lookup) ??
-    lookupSource(opts.preset, key, lookup) ??
-    lookup(schemaPresentation, key) ??
-    type
-  );
+  const keys = opts.endpoints ? [[key, ...opts.endpoints.map(encodeURIComponent)].join(":"), key] : [key];
+  const owner = keys.map((k) => lookupSource(opts.sources?.get(k), k, lookup)).find((v) => v !== undefined);
+  return owner ?? lookupSource(opts.preset, key, lookup) ?? lookup(schemaPresentation, key) ?? type;
 }

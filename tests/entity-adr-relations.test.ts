@@ -1,3 +1,12 @@
+import { entityId } from "../packages/entity-runtime/src/index.ts";
+import { allowsEntityRelation } from "../apps/madarch/src/entities.ts";
+import { operations } from "../packages/contracts/operations/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createEntityDocument, entityDocument } from "../plugins/entity/document/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import { createTestHost } from "./dev-workspace-graph.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
@@ -70,4 +79,83 @@ void test("ADR relations reject the wrong kinds, reversed partOf and self-links"
         /Operation failed/,
       );
     }
+  }));
+
+const legacy = { relationType: "partOf", fromId: "adr-old", toId: "doc-old" };
+async function withLegacyRelation(run: (invoke: Invoke) => Promise<void>) {
+  const id = await entityId("rel", [legacy.relationType, legacy.fromId, legacy.toId]);
+  const nodes = [
+    ["adr", legacy.fromId],
+    ["document", legacy.toId],
+  ] as const;
+  const facts = nodes.map(([entityType, id]) => ({
+    id: `node:${id}`,
+    fact: { kind: "node", value: { id, entityType, version: 1 } },
+  }));
+  const edge = { id: `edge:${id}`, fact: { kind: "edge", value: { ...legacy, id, active: true, version: 1 } } };
+  const storage = createMemoryGraphStorage({
+    graphId: "wiki-data",
+    items: [...facts, edge].map((row) => ({ ...row, validFrom: "1970-01-01T00:00:00.000Z" })),
+  });
+  const bindings = [...providers, ["document", entityDocument, createEntityDocument({ resolveScope })] as const];
+  const host = createTestHost(
+    "alice",
+    "wiki-data",
+    bindings.flatMap(([kind]) => [`${kind}.read`, `${kind}.write`]),
+  );
+  const registry = createOperations({
+    host,
+    providers: bindings.map(([prefix, token]) => ({ prefix, token, owner: prefix })),
+  });
+  const plugins = [storage, createGraph(allowsEntityRelation), ...bindings.map(([, , plugin]) => plugin), registry];
+  const grants = Object.fromEntries(
+    plugins.map(({ manifest }) => [manifest.id, { read: manifest.requires, provide: manifest.provides }]),
+  );
+  const kernel = createKernel({ plugins, grants });
+  await kernel.start();
+  try {
+    await run(
+      <T>(name: string, input: unknown) => kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>,
+    );
+  } finally {
+    await kernel.stop();
+  }
+}
+
+void test("new invalid ADR links are rejected from the document side; the old link can be removed from ADR", () =>
+  withLegacyRelation(async (invoke) => {
+    const input = { id: legacy.fromId, expectedVersion: 1 };
+    const detail = await invoke<Detail>("adr.get", { id: legacy.fromId });
+    assert.equal(detail.outgoing[0]?.toId, legacy.toId);
+    assert.deepEqual(await invoke("adr.delete", { ...input, requestId: "blocked" }), {
+      outcome: "rolled_back",
+      conflict: "relations",
+    });
+    assert.equal(
+      (await invoke<{ outcome: string }>("adr.relation.unlink", { ...legacy, requestId: "detach" })).outcome,
+      "committed",
+    );
+    const { newer, milestone } = await targets(invoke);
+    const wrongTarget = { ...legacy, fromId: newer, requestId: "wrong-target" };
+    assert.deepEqual(await invoke("document.relation.link", wrongTarget), { outcome: "rolled_back" });
+    assert.deepEqual(
+      await invoke("document.relation.link", {
+        ...wrongTarget,
+        fromId: legacy.toId,
+        toId: newer,
+        requestId: "reverse",
+      }),
+      { outcome: "rolled_back" },
+    );
+    assert.equal(
+      (
+        await invoke<{ outcome: string }>("milestone.relation.link", {
+          ...wrongTarget,
+          toId: milestone,
+          requestId: "valid",
+        })
+      ).outcome,
+      "committed",
+    );
+    assert.deepEqual(await invoke("adr.delete", { ...input, requestId: "delete" }), committed);
   }));

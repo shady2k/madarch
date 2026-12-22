@@ -1,4 +1,4 @@
-import { createEntityAdr, entityAdr } from "@madarch/plugin-adr";
+import { ADR_TYPE_RULE, createEntityAdr, entityAdr } from "@madarch/plugin-adr";
 import { createEntityOpenQuestion, entityOpenQuestion } from "@madarch/plugin-open-question";
 import { createEntityRule, entityRule } from "@madarch/plugin-rule";
 import { createEntityComponent, entityComponent } from "@madarch/plugin-component";
@@ -129,4 +129,13 @@ export function buildEntityWiring(
     grants: { ...preset.grants, ...code.grants },
     opReads: providers.map(({ token }) => token.name),
   };
+}
+
+export function allowsEntityRelation(type: unknown, from: unknown, to: unknown): boolean {
+  const adr = ADR_TYPE_RULE.prefix;
+  if (from !== adr && to !== adr) return true;
+  const policies: Readonly<Record<string, readonly [readonly string[], readonly string[]]>> =
+    ADR_TYPE_RULE.relations.endpoints;
+  const rule = typeof type === "string" && Object.hasOwn(policies, type) ? policies[type] : undefined;
+  return !rule || (rule[0].some((kind) => kind === from) && rule[1].some((kind) => kind === to));
 }

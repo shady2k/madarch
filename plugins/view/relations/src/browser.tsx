@@ -11,6 +11,7 @@ import {
 import { EdgeRelationLists, type EdgeRecord } from "./edge-lists.tsx";
 
 interface RelationsViewProps {
+  readonly owner?: string;
   readonly outgoing?: unknown;
   readonly incoming?: unknown;
   readonly outgoingEdges?: readonly EdgeRecord[];
