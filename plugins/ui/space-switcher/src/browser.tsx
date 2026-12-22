@@ -32,11 +32,11 @@ function resolveSpaces(ctx: UiComponentContext, raw: UiSpaceSwitcherProps): stri
   return [...new Set(list)];
 }
 
-function shortWorkspaceName(value: unknown): string | undefined {
+function readWorkspaceName(value: unknown): string | undefined {
   const name = record(record(value)?.workspace)?.name;
   if (typeof name !== "string") return undefined;
   const trimmed = name.trim();
-  return trimmed ? trimmed.split(/\s+/)[0] : undefined;
+  return trimmed || undefined;
 }
 
 type WorkspaceCache = WeakMap<UiComponentContext["invoke"], Promise<string | undefined>>;
@@ -56,7 +56,7 @@ function fetchWorkspaceName(
   if (!pending) {
     const cache = byInvoke;
     pending = invoke("workspace.current", {}, signal)
-      .then(shortWorkspaceName)
+      .then(readWorkspaceName)
       .catch(() => {
         cache.delete(invoke);
         return undefined;
@@ -120,7 +120,7 @@ export default function SpaceSwitcherComponent({
 
   return (
     <div
-      className="ui-space-switcher shell-product flex min-w-0 w-full max-w-full items-center overflow-hidden sm:w-fit"
+      className="ui-space-switcher shell-product flex min-w-0 w-full max-w-full items-center sm:w-fit has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-ink has-[button:focus-visible]:ring-offset-2 has-[button:focus-visible]:ring-offset-chrome"
       data-selected-space={selected}
     >
       <span className="shell-product-status ml-2 shrink-0" data-status="ready" aria-hidden="true" />
@@ -129,7 +129,7 @@ export default function SpaceSwitcherComponent({
           label={labelText}
           value={selected}
           options={options}
-          className="w-full max-w-full min-w-0 !h-[28px] !border-0 !bg-transparent px-1.5 gap-1 !font-semibold shadow-none hover:!bg-[var(--surface-hover)] sm:px-2 sm:gap-2"
+          className="w-full max-w-full min-w-0 !h-[28px] !border-0 !bg-transparent !rounded-l-none !rounded-r-[7px] px-1.5 gap-1 !font-semibold shadow-none focus-visible:!ring-0 focus-visible:!ring-offset-0 hover:!bg-[var(--surface-hover)] sm:px-2 sm:gap-2"
           testId={`space-switcher-${context.instanceId}`}
           onChange={select}
         />
