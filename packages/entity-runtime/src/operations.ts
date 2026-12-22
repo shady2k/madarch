@@ -60,12 +60,15 @@ async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationCo
   return { entity, outgoing: touching(snapshot, id, "fromId"), incoming: touching(snapshot, id, "toId") };
 }
 const top = { idField: "id", inputField: "id", entityField: "entity", titleField: "title" };
-const collection = (s: S.EntitySchema) => ({
-  space: s.locales?.en?.space ?? "Entities",
-  label: s.menu,
-  columns: [s.titleField],
-  detail: { ...top, operation: `${s.prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
-  ...(s.locales && { locales: s.locales }),
+const collection = ({ titleField, summaryField, locales, prefix, menu }: S.EntitySchema) => ({
+  space: locales?.en?.space ?? "Entities",
+  label: menu,
+  columns: [titleField],
+  schemaOperation: `${prefix}.schema`,
+  titleField,
+  summaryField,
+  detail: { ...top, operation: `${prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
+  locales,
 });
 type Queries = Readonly<Record<string, EntityQuery>>;
 export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, deletable?: true) {

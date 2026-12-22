@@ -52,6 +52,9 @@ function listOp(rt: EntityRuntime): OperationSpec {
     inputSchema: listDiagramsSchema,
     mode: "read",
     collection: {
+      schemaOperation: "diagram.schema",
+      titleField: "title",
+      summaryField: "summary",
       locales,
       space: t("space"),
       label: t("label"),
