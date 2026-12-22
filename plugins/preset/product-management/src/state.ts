@@ -71,11 +71,11 @@ async function safeApply(
   const changes: readonly Change[] = [{ kind: "node", value: node }];
   try {
     const res = await rt.backend.apply(scope, requestId, changes, signal);
-    if (OUTCOMES.has(res.outcome)) return Object.freeze({ outcome: res.outcome });
+    if (OUTCOMES.has(res.outcome)) return res.outcome;
   } catch {
     // Transport error leaves outcome ambiguous.
   }
-  return Object.freeze({ outcome: "unknown" as const });
+  return "unknown" as const;
 }
 
 function resolveAccess(rt: TemplateRuntime, ctx: OperationContext) {
@@ -141,10 +141,9 @@ export function applyOp(rt: TemplateRuntime): OperationSpec {
         updatedBy: ctx.principal.id,
         version: 1,
       });
-      const res = await safeApply(rt, scope, requestId, node, signal);
-      return res.outcome === "committed"
-        ? Object.freeze({ outcome: res.outcome, applied: true, state: node })
-        : Object.freeze({ outcome: res.outcome, applied: false, state: null });
+      const outcome = await safeApply(rt, scope, requestId, node, signal);
+      const applied = outcome === "committed";
+      return Object.freeze({ outcome, applied, state: applied ? node : null });
     },
   };
 }
@@ -171,10 +170,8 @@ export function configureOp(rt: TemplateRuntime): OperationSpec {
         updatedBy: ctx.principal.id,
         version: existing.version + 1,
       });
-      const res = await safeApply(rt, scope, requestId, node, signal);
-      return res.outcome === "committed"
-        ? Object.freeze({ outcome: res.outcome, state: node })
-        : Object.freeze({ outcome: res.outcome, state: existing });
+      const outcome = await safeApply(rt, scope, requestId, node, signal);
+      return Object.freeze({ outcome, state: outcome === "committed" ? node : existing });
     },
   };
 }

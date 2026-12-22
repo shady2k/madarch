@@ -64,12 +64,25 @@ void test("workspace page nodes carry the serializable preset bindings", async (
     assert.equal(sidebar.presentation?.namespace, views.catalog.presentation.namespace);
     assert.equal(sidebar.operationAreas.get("task.list"), "tasks");
     assert.equal(sidebar.operationAreas.get("file.list"), "code");
+    assert.equal(sidebar.operationAreas.get("state-event.list"), "architecture");
+    assert.equal(sidebar.operationAreas.get("acceptance-criterion.list"), "requirements");
+    assert.equal(sidebar.operationAreas.get("ci-job.list"), "infrastructure");
+    assert.equal(sidebar.operationAreas.get("commit.list"), "code");
     assert.ok(sidebar.standaloneCollections.has("glossary-term.list"));
     assert.equal(sidebar.pageCountOps.glossary, "glossary-term.list");
   } finally {
     await kernel.stop();
   }
 });
+void test("the catalog assigns each product entity to exactly one area", () => {
+  const memberships: readonly string[] = views.catalog.areas.flatMap(({ sections }) =>
+    Object.values<readonly string[]>(sections).flat(),
+  );
+  for (const { listOperation } of PRODUCT_MANAGEMENT_PRESET.sections) {
+    assert.equal(memberships.filter((op) => op === listOperation).length, 1, listOperation);
+  }
+});
+
 void test("preset orders cards and binds filters, board, evidence, sources and glossary", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(views)), views);
   const { sections, evidence } = views.home;
@@ -79,6 +92,8 @@ void test("preset orders cards and binds filters, board, evidence, sources and g
   );
   const items = sections.flatMap<(typeof sections)[number]["items"][number]>((s) => s.items);
   const list = (name: string) => items.find((i) => i.kind === "list" && i.operation === name);
+  assert.ok(list("state-machine.list"));
+  assert.ok(list("runtime-scenario.list"));
   assert.deepEqual(
     items.find((i) => "query" in i),
     { kind: "link", operation: "task.list", labelKey: "board", query: { view: "board" } },

@@ -4,6 +4,7 @@ import { classifyEntityFields, SystemMetadataStrip, TagBadges } from "./field-fo
 import { type ReactNode, type ReactElement } from "react";
 import {
   hashHref,
+  PROVENANCE_FIELDS,
   record,
   text,
   type UiBadgeProps,
@@ -147,11 +148,9 @@ export function ObjectDetails(p: FieldsProps & { id: string; revision: number })
   );
 }
 
-const PROVENANCE_KEYS: readonly string[] = ["source", "commit", "verifiedAt", "verified_at", "origin"];
-
 function hasProvenance(entity: Readonly<Record<string, unknown>>): boolean {
   const prov = record(entity.provenance);
-  return PROVENANCE_KEYS.some((k) => typeof entity[k] === "string" || typeof prov?.[k] === "string");
+  return PROVENANCE_FIELDS.some((k) => typeof entity[k] === "string" || typeof prov?.[k] === "string");
 }
 
 function ObjectProvenance(p: {
@@ -161,7 +160,7 @@ function ObjectProvenance(p: {
   if (!hasProvenance(p.entity)) return null;
   const ProvenanceBadge = p.context.component("ui.provenance-badge");
   const prov: Record<string, unknown> = { ...record(p.entity.provenance), ...p.entity };
-  return <ProvenanceBadge {...Object.fromEntries(PROVENANCE_KEYS.slice(0, 4).map((k) => [k, prov[k]]))} />;
+  return <ProvenanceBadge {...Object.fromEntries(PROVENANCE_FIELDS.slice(0, 4).map((k) => [k, prov[k]]))} />;
 }
 
 const TITLE_FALLBACKS = ["title", "name"] as const;

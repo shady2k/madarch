@@ -76,7 +76,7 @@ export async function finalizeFailure(
   try {
     result = await scheduleRetry(deps.queue, job, sub, deps.now(), deps.defaults, extra);
   } catch (err) {
-    await deps.store.release(claim.key, claim.token);
+    await deps.store.releaseLease(claim.key, claim.token);
     throw err;
   }
   await deps.store.markRetry(claim.key, claim.token, job.attempt + 1, deps.now());

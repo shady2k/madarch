@@ -46,7 +46,12 @@ function readExcerpt(value: Record<string, unknown>, f: Bindings["excerptFields"
   if (!f) return null;
   const [content, lines] = [value[f.content], value[f.lines]];
   if (typeof content !== "string" || !Array.isArray(lines)) return null;
-  return { path: value[f.path], content: numbered(content, lines), commit: value[f.commitSha], digest: value.digest };
+  return {
+    path: value[f.path],
+    content: numbered(content, lines),
+    commitSha: value[f.commitSha],
+    digest: value.digest,
+  };
 }
 type ExcerptProps = { context: UiComponentContext; source: OpenSource; bindings?: Bindings | undefined };
 export function Excerpt({ context, source, bindings }: ExcerptProps) {
@@ -70,7 +75,7 @@ export function Excerpt({ context, source, bindings }: ExcerptProps) {
       <File path={excerpt.path} content={excerpt.content} />
       <List
         items={[
-          { id: "commit", label: t("excerpt-commit"), value: excerpt.commit },
+          { id: "commit", label: t("excerpt-commit"), value: excerpt.commitSha },
           { id: "digest", label: t("excerpt-digest"), value: excerpt.digest },
         ]}
       />

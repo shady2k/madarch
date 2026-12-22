@@ -1,4 +1,4 @@
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { PROVENANCE_FIELDS, record, type UiComponentContext } from "@madarch/contract-ui";
 
 interface ProvenanceInfo {
   readonly source: string;
@@ -29,7 +29,7 @@ export function extractProvenance(ctx: UiComponentContext): ProvenanceInfo {
   const data = record(ctx.data);
   const sources = [ctx.props ? record(ctx.props) : undefined, data ? record(data.provenance) : undefined, data];
   const source = readStr(sources, ["source"]);
-  const commit = readStr(sources, ["commit"]);
+  const commit = readStr(sources, [PROVENANCE_FIELDS[1]]);
   const verifiedAt = readStr(sources, ["verifiedAt", "verified_at"]);
   const freshness = resolveFreshness(readStr(sources, ["freshness"]), commit, verifiedAt);
   const term = readStr(sources, ["term"]);

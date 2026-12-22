@@ -1,24 +1,13 @@
-const waveOne = [
-  "Module",
-  "File",
-  "Directory",
-  "Symbol",
-  "Table",
-  "Database",
-  "Repository",
-  "Service",
-  "Requirement",
-  "UseCase",
-  "Milestone",
-  "OpenQuestion",
-  "Rule",
-  "GlossaryTerm",
-  "Person",
-  "Document",
-  "Environment",
-  "Deployment",
-  "Host",
-  ..."SoftwareSystem CrosscuttingConcept Domain BoundedContext Contract ApiOperation".split(" "),
+const extendedEntities =
+  "SoftwareSystem CrosscuttingConcept Domain BoundedContext Contract ApiOperation StateMachine State Transition StateEvent RuntimeScenario ScenarioStep ExternalSystem Technology AcceptanceCriterion Commit TestCase TestResult Defect Release CiWorkflow CiJob Incident KnownIssue".split(
+    " ",
+  );
+const entityDir = (name: string) => name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
+const entityNames = [
+  ..."Module File Directory Symbol Table Database Repository Service Requirement UseCase Milestone OpenQuestion Rule GlossaryTerm Person Document Environment Deployment Host".split(
+    " ",
+  ),
+  ...extendedEntities,
 ];
 
 export function entityPluginSpecs(contracts: string, runtime: string) {
@@ -31,8 +20,8 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
   const withKind = new Set(
     "Repository Directory File Module Symbol Person Document GlossaryTerm Database Table".split(" "),
   );
-  const declared = waveOne.map((name) => {
-    const prefix = name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
+  const declared = entityNames.map((name) => {
+    const prefix = entityDir(name);
     const kindSym = withKind.has(name) ? `,${name.slice(0, 1).toLowerCase()}${name.slice(1)}Kind` : "";
     const relSym = name === "Table" ? ",writesTableRelation" : name === "Module" ? ",moduleFolderRelation" : "";
     return [
@@ -174,6 +163,5 @@ export const NODE_BUILTINS = new Set(["node:fs", "node:path", "node:os", "node:c
 
 export const DW_S =
   "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";
-export const ARCH_ENT =
-  "plugins/entity/software-system,plugins/entity/crosscutting-concept,plugins/entity/domain,plugins/entity/bounded-context,plugins/entity/contract,plugins/entity/api-operation";
+export const EXTENDED_ENTITIES = extendedEntities.map((name) => `plugins/entity/${entityDir(name)}`).join(",");
 export const PM_S = "PRODUCT_MANAGEMENT_PRESET,productManagement,createProductManagement";
