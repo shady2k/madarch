@@ -22,14 +22,12 @@ const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
 const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
 const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
 const [CG, CO, CR] = ["packages/contracts/graph", "packages/contracts/operations", "packages/contracts/renderer"];
-const CR_REC = "packages/contracts/operation-receipt";
-const OR_PG = "plugins/storage/operation-receipts";
-const APP = "apps/madarch";
+const [CR_REC, OR_PG] = ["packages/contracts/operation-receipt", "plugins/storage/operation-receipts"];
+const [APP, UI] = ["apps/madarch", "packages/contracts/ui"];
 const [PG, GS, GM] = ["plugins/storage/postgres", "plugins/storage/graph", "plugins/storage/graph-memory"];
 const [GR, GOP] = ["plugins/data/graph", "plugins/data/graph-operations"];
 const [OP, OS, OSCOPE] = ["plugins/platform/operations", "packages/operation-spec", "packages/operation-scope"];
 const [CLI, WEB] = ["plugins/interface/cli", "plugins/interface/web"];
-const UI = "packages/contracts/ui";
 const UI_S =
   "cn,colorTheme,UiColorTheme,createRequestId,invokeFormWrite,FACET_CLASSES,facetForGroup,UiFacet,hashHref,record,route,text,UiAlertProps,UiAlertVariant,UiAriaBool,UiBadgeProps,UiBadgeVariant,UiButtonProps,UiSkeletonProps,UiEventsProps,UiDiagramFrameProps,UiReadingContentProps,UiButtonSize,UiButtonVariant,UiChoiceMenuOption,UiChoiceMenuProps,UiFieldLabelProps,UiFormProps,UiHtmlProps,UiIconProps,UiInputChangeEvent,UiInputProps,UiInputType,UiPageHeaderProps,UiRef,UiSearchProps,UiSheetProps,UiSheetSide,UiShellLabels,UiShellProps,UiSidebarProps,UiSpaceSwitcherProps,UiTabItem,UiTabsProps,UiTextareaProps,Renderer,RelationReference,UiCollectionBinding,ownerPresentation,readPresentation,relationSources,resolveRelationLabel,schemaPresentation,UiPresentation,UiRelationDirection,UiRelationSourceMap,UiDataBinding,UiComponentNode,UiPageRoute,UiPageDefaultRule,UiPageNavigation,UiPageDefinition,UiObjectExtension,UiObjectCardContext,UiComponentRegion,UiComponentType,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiComponentRender,UiSlots,UiRenderOptions,UiModule,UiToken,UiContribution,uiPlugin";
 const [MARKDOWN, RM, RR] = ["plugins/renderer/markdown", "plugins/renderer/mermaid", "plugins/renderer/registry"];
