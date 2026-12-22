@@ -24,7 +24,8 @@ void test("redacts nested secrets and handles special values and cycles", () => 
   assert.deepEqual(fields.cyclic, { repeated: { safe: 42, cookie: "[REDACTED]" }, self: "[Circular]" });
   assert.deepEqual(fields.repeated, { safe: 42, cookie: "[REDACTED]" });
   assert.deepEqual(fields.error, { name: "Error", message: "timeout", credentials: "[REDACTED]" });
-  assert.equal(fields.date, date);
+  assert.deepEqual(fields.date, date);
+  assert.notEqual(fields.date, date);
   assert.deepEqual(fields.nested, [
     { privateKey: "[REDACTED]", passwd: "[REDACTED]", passphrase: "[REDACTED]", ok: true },
   ]);

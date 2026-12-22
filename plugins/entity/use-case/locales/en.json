@@ -1,0 +1,15 @@
+{
+  "description": "Actors and sequences of steps",
+  "field-goal": "Goal",
+  "field-identifier": "Identifier",
+  "field-name": "Name",
+  "field-participants": "Participants",
+  "field-postconditions": "Postconditions",
+  "field-preconditions": "Preconditions",
+  "field-steps": "Steps",
+  "menu": "Use cases",
+  "participants": "Participants (JSON)",
+  "space": "Entities",
+  "steps": "Steps (JSON)",
+  "title": "Use cases"
+}
