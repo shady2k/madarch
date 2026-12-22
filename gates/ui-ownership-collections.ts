@@ -9,6 +9,7 @@ import {
   strings,
   type Ownership,
 } from "./ui-ownership-data.ts";
+import { platformSetToken } from "./ui-ownership-platform-tokens.ts";
 export function knownOperation(value: string, names: Ownership): boolean {
   return (
     names.operations.has(value) || (domainOperation(value, names) && names.prefixes.has(value.split(".")[0] ?? ""))
@@ -34,27 +35,44 @@ function checkCollectionValue(
   expression: ts.Expression,
   dictionary = false,
   contractValues: readonly string[] = [],
+  platformField?: string,
 ): void {
   for (const value of explicitStrings(ctx.checker, expression)) {
-    if (!contractValues.includes(value)) checkCollectionToken(ctx, expression, value, dictionary);
+    if (!contractValues.includes(value)) checkCollectionToken(ctx, expression, value, dictionary, platformField);
   }
 }
-function checkCollectionToken(ctx: Context, expression: ts.Expression, value: string, dictionary: boolean): void {
+function checkCollectionToken(
+  ctx: Context,
+  expression: ts.Expression,
+  value: string,
+  dictionary: boolean,
+  platformField?: string,
+): void {
   if (domainType(value, ctx.names)) ctx.emit(expression, dictionary ? "dictionary" : "entity", value);
   if (domainRelation(value, ctx.names)) ctx.emit(expression, "relation", value);
   if (knownOperation(value, ctx.names)) ctx.emit(expression, "operation", value);
-  if (dictionary) checkFieldAndStatus(ctx, expression, value);
+  if (dictionary) checkFieldAndStatus(ctx, expression, value, platformField);
 }
-function checkFieldAndStatus(ctx: Context, expression: ts.Expression, value: string): void {
-  if (ctx.names.fields.has(value)) ctx.emit(expression, "field", value);
+function checkFieldAndStatus(ctx: Context, expression: ts.Expression, value: string, platformField?: string): void {
+  if (value !== platformField && ctx.names.fields.has(value)) ctx.emit(expression, "field", value);
   if (ctx.names.statuses.has(value)) ctx.emit(expression, "status", value);
 }
 function checkCollection(ctx: Context, node: ts.NewExpression): void {
   const entries = node.arguments?.[0];
   if (!entries) return;
   const constructor = collectionConstructor(node.expression);
-  if (constructor === "Set") checkCollectionValue(ctx, entries, true, contractSetValues(ctx.checker, node));
+  if (constructor === "Set") checkSet(ctx, node, entries);
   if (constructor === "Map") checkMapKeys(ctx, entries);
+}
+function checkSet(ctx: Context, node: ts.NewExpression, entries: ts.Expression): void {
+  const contractValues = contractSetValues(ctx.checker, node);
+  const token = platformSetToken(ctx, node);
+  if (token === undefined || !ts.isArrayLiteralExpression(entries)) {
+    checkCollectionValue(ctx, entries, true, contractValues);
+    return;
+  }
+  for (const element of entries.elements)
+    checkCollectionValue(ctx, element, true, contractValues, ts.isStringLiteral(element) ? token : undefined);
 }
 function contractSetValues(checker: ts.TypeChecker, node: ts.NewExpression): readonly string[] {
   const type = node.typeArguments?.[0];

@@ -6,7 +6,7 @@ import { checkG5Integrity } from "../gates/g5.ts";
 import { runUiOwnership } from "../gates/ui-ownership.ts";
 import { enumerationNegatives, enumerationPositives } from "./ui-ownership-enumeration.cases.ts";
 const provider =
-  'export const schema = {prefix:"glossary-term", kind:"knowledge.term", fields:{term:{},status:{},componentKind:{}, text:{}, type:{}, actors:{}, participants:{}, steps:{}, body:{}, kind:{}, order:{}, path:{}, description:{}, content:{}, title:{}, summary:{}, code:{}, options:{}, format:{}, name:{}}, relations:{out:["custom.matches","partOf"]}} as const; export const second = {prefix:"milestone", kind:"work.milestone", statuses:["done","blocked"]} as const; export const third = {prefix:"nebulon"} as const; export const task = {prefix:"task"} as const; export const diagram = {prefix:"diagram"} as const; export const component = {prefix:"component"} as const; export const operations = [{name:"nebulon.curate"}];';
+  'export const schema = {prefix:"glossary-term", kind:"knowledge.term", fields:{term:{},status:{},componentKind:{}, text:{}, type:{}, actors:{}, participants:{}, steps:{}, body:{}, kind:{}, order:{}, path:{}, description:{}, content:{}, title:{}, summary:{}, code:{}, options:{}, format:{}, name:{}, class:{}, role:{}}, relations:{out:["custom.matches","partOf"]}} as const; export const second = {prefix:"milestone", kind:"work.milestone", statuses:["done","blocked"]} as const; export const third = {prefix:"nebulon"} as const; export const task = {prefix:"task"} as const; export const diagram = {prefix:"diagram"} as const; export const component = {prefix:"component"} as const; export const operations = [{name:"nebulon.curate"}];';
 const structuralRecord =
   "declare const raw: Record<string, unknown>; const input: {title?: unknown; path?: unknown; type?: unknown; name?: unknown} = raw; input.title; input.path; input.type; input.name;";
 const invoke = "declare function invoke(name: string): void; ";
@@ -50,7 +50,6 @@ const negatives = [
     "field",
     "status",
   ],
-
   [
     "interface/cli/src/graph.ts",
     "function formatGraph(row: Record<string, unknown>){ row.status; row.text; row.term; }",
@@ -95,7 +94,20 @@ const negatives = [
   ["view/object/filter.ts", 'const query = { where: { status: "done" } };', "field", "status"],
   ["interface/web/query.ts", 'invoke("unregistered.list"); invoke("nebulon.curate");', "operation", "nebulon.curate"],
 ] as const;
+const platformTokenCases = [
+  [
+    "interface/web/src/platform-assets.ts",
+    'const RESERVED = new Set(["class"]); function collectObjectKeys(key: string) { return !RESERVED.has(key); }',
+    "class",
+  ],
+  ["interface/webhooks/src/inbound-rules.ts", 'export const FORBIDDEN_KEYS = new Set(["role"]);', "role"],
+] as const;
 const positives = [
+  ...platformTokenCases,
+  [
+    "interface/webhooks/src/inbound-validate.ts",
+    'import { FORBIDDEN_KEYS } from "./inbound-rules.ts"; declare const key: string; FORBIDDEN_KEYS.has(key.toLowerCase());',
+  ],
   ["ui/a/wire.ts", structuralRecord],
   [
     "view/logs/src/event.ts",
@@ -135,7 +147,6 @@ function write(root: string, file: string, contents: string): void {
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, contents);
 }
-
 export async function runUiOwnershipFixtures(): Promise<void> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ui-ownership-"));
   try {
@@ -160,9 +171,25 @@ export async function runUiOwnershipFixtures(): Promise<void> {
       write(root, "plugins/" + file, /\.tsx?$/.test(file) ? contents + "\nexport {};" : contents);
     const violations = await runUiOwnership(root);
     assertFindings(violations);
+    await checkPlatformTokenBoundaries(root);
     checkProtection(root);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+async function checkPlatformTokenBoundaries(root: string): Promise<void> {
+  for (const [file, source, token] of platformTokenCases)
+    write(root, "plugins/" + file, source + `\nconst adjacent = new Set(["${token}"]);\n${row} row.${token};\n`);
+  const findings = await runUiOwnership(root);
+  for (const [file, , token] of platformTokenCases) {
+    const hits = findings.filter((v) => v.file === "plugins/" + file);
+    assert.deepEqual(
+      hits.map(({ line, rule, message }) => [line, rule, message]),
+      [
+        [2, "ui-ownership/field", token],
+        [3, "ui-ownership/field", token],
+      ],
+    );
   }
 }
 function assertFindings(violations: Awaited<ReturnType<typeof runUiOwnership>>): void {

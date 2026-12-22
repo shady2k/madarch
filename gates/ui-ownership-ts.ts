@@ -147,11 +147,17 @@ function checkSyntax(ctx: Context, node: ts.Node): void {
   if (ts.isElementAccessExpression(node)) checkLookup(ctx, node);
   if (ts.isJsxAttribute(node)) checkJsx(ctx, node);
 }
-export function checkTs(sf: ts.SourceFile, checker: ts.TypeChecker, names: Ownership, report: Report): void {
+export function checkTs(
+  sf: ts.SourceFile,
+  checker: ts.TypeChecker,
+  names: Ownership,
+  report: Report,
+  file: string,
+): void {
   const emit: Check = (node, rule, value) => {
     report(rule, lineOf(sf, node.getStart(sf)), value);
   };
-  const ctx = { checker, names, emit, isContractField: contractFieldFilter(sf, checker) };
+  const ctx = { file, checker, names, emit, isContractField: contractFieldFilter(sf, checker) };
   const tabs = uiTabSelections(sf, checker);
   const isPlatform = (selector: ts.Expression, value: string): boolean =>
     isUiSlot(checker, selector, value) || isUiTab(checker, tabs, selector, value);

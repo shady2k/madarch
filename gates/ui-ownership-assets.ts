@@ -69,6 +69,7 @@ const isSelector = (node: CssNode | undefined): node is CssNode => node?.type ==
 const cssRuleLine = (node: CssNode, fallback: number): number => node.source?.start?.line ?? fallback;
 
 export type Context = {
+  file: string;
   checker: ts.TypeChecker;
   names: Ownership;
   isContractField: (node: ts.Node, key: string) => boolean;

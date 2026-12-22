@@ -69,6 +69,6 @@ function scanSource(
   for (const error of errors)
     report("parse", lineOf(sf, error.start), ts.flattenDiagnosticMessageText(error.messageText, " "));
   if (errors.length) return;
-  if (scope.test(file)) checkTs(sf, checker, names, report);
+  if (scope.test(file)) checkTs(sf, checker, names, report, file);
   if (trackerScope(file)) checkTracker(root, file, sf, program, report);
 }
