@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiSheetProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { FIELD_LABELS, RELATION_LABELS } from "./metadata.ts";
+import { RELATION_LABELS } from "./metadata.ts";
 import { entryHref, openEntryLabel, type CatalogArea, type CatalogEntry } from "./model.ts";
 
 function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): ReactElement {
@@ -13,7 +13,7 @@ function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): Re
           key={field.name}
           className="grid grid-cols-2 gap-2.5 border-b border-[var(--border-subtle)] py-2 [overflow-wrap:anywhere]"
         >
-          <span className="text-[var(--fs-body)] text-ink">{FIELD_LABELS.get(field.name)?.() ?? field.name}</span>
+          <span className="text-[var(--fs-body)] text-ink">{field.label}</span>
           <span className="text-[var(--fs-small)] text-secondary">{field.kind}</span>
         </div>
       ))}

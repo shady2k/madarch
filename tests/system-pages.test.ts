@@ -20,6 +20,10 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import glossaryEn from "../plugins/entity/glossary-term/locales/en.json";
+import glossaryRu from "../plugins/entity/glossary-term/locales/ru.json";
+import taskEn from "../plugins/entity/task/locales/en.json";
+import taskRu from "../plugins/entity/task/locales/ru.json";
 import CatalogView from "../plugins/view/catalog/src/browser.tsx";
 import { createCatalog } from "../plugins/view/catalog/src/index.ts";
 import GlossaryView from "../plugins/view/glossary/src/browser.tsx";
@@ -31,7 +35,14 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 const { createRoot } = __modules["react-dom/client"] as {
   readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
 };
-const col = (space: string, label: string) => ({ space, label, columns: ["title"] });
+const LOCALES = { task: { en: taskEn, ru: taskRu }, "glossary-term": { en: glossaryEn, ru: glossaryRu } } as const;
+const col = (space: string, label: string, owner: keyof typeof LOCALES) => ({
+  space,
+  label,
+  columns: ["title"],
+  schemaOperation: `${owner}.schema`,
+  locales: LOCALES[owner],
+});
 const op = (name: string, owner: string, c?: ReturnType<typeof col>): OperationDescriptor => ({
   name,
   owner,
@@ -39,9 +50,9 @@ const op = (name: string, owner: string, c?: ReturnType<typeof col>): OperationD
   ...(c ? { collection: c } : {}),
 });
 const OPS: readonly OperationDescriptor[] = [
-  op("task.list", "task", col("Entities", "Tasks")),
+  op("task.list", "task", col("Entities", "Tasks", "task")),
   op("task.schema", "task"),
-  op("glossary-term.list", "glossary-term", col("Entities", "Glossary")),
+  op("glossary-term.list", "glossary-term", col("Entities", "Glossary", "glossary-term")),
   op("glossary-term.schema", "glossary-term"),
   op("glossary-term.get", "glossary-term"),
   op("glossary-term.create", "glossary-term"),

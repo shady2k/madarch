@@ -39,13 +39,13 @@ function capabilityNote(target: ResolvedCollection, p: Projection): string {
 }
 
 function orderLabel(target: ResolvedCollection, p: Projection): string {
-  if (p.view === "board") return t("about-view-order-board", { field: fieldLabel(target, p.column || "status") });
+  if (p.view === "board") {
+    return p.column ? t("about-view-order-board", { field: fieldLabel(target, p.column) }) : t("about-view-order-list");
+  }
   if (p.view === "tree") return t("about-view-order-tree");
-  if (p.view === "treemap") return t("about-view-order-treemap", { measure: measureLabel(p.measure) });
+  if (p.view === "treemap") return t("about-view-order-treemap", { measure: fieldLabel(target, p.measure) });
   return t("about-view-order-list");
 }
-
-const measureLabel = (name: string) => (name === "lines" ? t("lines") : name === "bytes" ? t("bytes") : name);
 
 function filterSummary(target: ResolvedCollection, filter: FilterState, related: string): readonly string[] {
   const parts: string[] = [];

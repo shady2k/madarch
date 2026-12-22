@@ -26,11 +26,20 @@ const { createRoot } = __modules["react-dom/client"] as {
   readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
 };
 
-const op = (name: string, owner: string, label?: string): OperationDescriptor => ({
+const loc = (o: string) =>
+  Object.fromEntries(
+    ["en", "ru"].map((l) => [
+      l,
+      JSON.parse(readFileSync(`plugins/entity/${o}/locales/${l}.json`, "utf8")) as Record<string, string>,
+    ]),
+  );
+const op = (name: string, o: string, label?: string): OperationDescriptor => ({
   name,
-  owner,
+  owner: o,
   description: name,
-  ...(label ? { collection: { space: "Entities", label, columns: ["title"] } } : {}),
+  ...(label
+    ? { collection: { space: "Entities", label, columns: ["title"], schemaOperation: `${o}.schema`, locales: loc(o) } }
+    : {}),
 });
 const OPS: readonly OperationDescriptor[] = [
   op("task.list", "task", "Tasks"),
@@ -54,10 +63,8 @@ const REPLIES: Readonly<Record<string, unknown>> = {
   "glossary-term.schema": { fields: ["identifier", "ambiguous", "name"], relations: { out: ["defines"] } },
   "task.schema": { fields: ["title", "status"], relations: { out: ["blocks"] } },
 };
-function translatePlural(lang: "en" | "ru", dict: Readonly<Record<string, string>>, key: string, count: number) {
-  const form = new Intl.PluralRules(lang).select(count);
-  return dict[`${key}_${form}`] ?? dict[`${key}_other`] ?? dict[key] ?? key;
-}
+const translatePlural = (l: "en" | "ru", d: Readonly<Record<string, string>>, k: string, c: number) =>
+  d[`${k}_${new Intl.PluralRules(l).select(c)}`] ?? d[`${k}_other`] ?? d[k] ?? k;
 const makeI18n = (lang: "en" | "ru"): Localization => ({
   language: () => lang,
   languages: () => ["ru", "en"],
@@ -160,10 +167,9 @@ async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string, 
   try {
     assert.equal(document.querySelector(".cat-preview"), null);
     const areaBtn = view.host.querySelector<HTMLButtonElement>('[data-testid="catalog-area-requirements"] button');
-    assert.ok(areaBtn);
-    assert.ok(areaBtn.textContent.includes(texts[0]));
+    assert.ok(areaBtn?.textContent.includes(texts[0]));
     await SharedReact.act(() => {
-      areaBtn.click();
+      areaBtn?.click();
     });
     const row = view.host.querySelector('[data-testid="catalog-row-glossary-term"]');
     assert.ok(row?.querySelector('a.ui-button[href="#glossary"]')?.textContent.includes(texts[1]));
@@ -183,13 +189,9 @@ void test("catalog shows separate counts, direct link, About type sheet, and loc
   await verifyLocale(
     "en",
     ["1 type · 5 records", "Open 5 records", "About type"],
-    ["Identifier", "Do not confuse with", "Defines"],
+    ["Key", "Do not confuse with", "Defines"],
   );
-  await verifyLocale(
-    "ru",
-    ["1 тип · 5 записей", "Открыть 5 записей", "О типе"],
-    ["Идентификатор", "Не путать с", "Определяет"],
-  );
+  await verifyLocale("ru", ["1 тип · 5 записей", "Открыть 5 записей", "О типе"], ["Ключ", "Не путать с", "Определяет"]);
 });
 async function pickAreaAndSearch(host: Element): Promise<void> {
   const toggle = host.querySelector<HTMLButtonElement>('[data-testid="catalog-area-toggle"]');
@@ -226,8 +228,7 @@ void test("catalog area rows align label left/count right and persist search and
   const returned = await mountCatalog("ru", "#catalog");
   try {
     assert.equal(returned.host.querySelector<HTMLInputElement>('input[type="search"]')?.value, "статус");
-    const active = returned.host.querySelector<HTMLButtonElement>('ul button[aria-pressed="true"]');
-    assert.ok(active?.textContent.startsWith("Задачи"));
+    assert.ok(returned.host.querySelector('ul button[aria-pressed="true"]')?.textContent.startsWith("Задачи"));
     assert.ok(returned.host.querySelector('[data-testid="catalog-row-task"]'));
   } finally {
     await returned.stop();

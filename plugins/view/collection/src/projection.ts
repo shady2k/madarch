@@ -1,6 +1,6 @@
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { readKeyEdge, type PathGroup } from "./path-groups.ts";
+import { readKeyEdge } from "./path-groups.ts";
 import { parseEntitySchema } from "./schema-form.ts";
 
 export type Row = Record<string, unknown>;
@@ -18,20 +18,30 @@ function pathOptions(schema: unknown) {
   return { path, measures, keyEdge: readKeyEdge(config?.keyEdge) };
 }
 
+const isDate = (raw: unknown) => record(raw)?.type === "date" || record(raw)?.type === "timestamp";
+const declaredDateFields = (rules: unknown): ReadonlySet<string> =>
+  new Set(Object.entries(record(rules) ?? {}).flatMap(([name, raw]) => (isDate(raw) ? [name] : [])));
+
+function relationFilterKey(schema: unknown): string | undefined {
+  const relation = record(record(schema)?.listRelationFilter);
+  const key = relation?.alias ?? relation?.target;
+  return typeof key === "string" ? key : undefined;
+}
+
 export function projectionCapabilities(prefix: string, schema: unknown) {
   const fields = parseEntitySchema(prefix, schema).fields;
   const { path, measures: configuredMeasures, keyEdge } = pathOptions(schema);
   const measures = path
     ? fields.filter(({ name, kind }) => kind === "number" && configuredMeasures.includes(name))
     : [];
-  const relation = record(record(schema)?.listRelationFilter);
-  const relationKey = relation?.alias ?? relation?.target;
+  const dateFields = declaredDateFields(record(schema)?.fieldRules);
   return {
     columns: fields.filter(({ kind }) => kind === "enum"),
     measures,
+    dateFields,
     path,
     keyEdge: path ? keyEdge : undefined,
-    relationKey: typeof relationKey === "string" ? relationKey : undefined,
+    relationKey: relationFilterKey(schema),
   };
 }
 
@@ -55,14 +65,12 @@ function toRows(value: unknown): Record<string, unknown>[] {
   return items.map((item: unknown) => record(item) ?? { value: item });
 }
 
-const readTotal = (result: unknown): number | undefined => {
-  const total = record(result)?.total;
-  return typeof total === "number" && Number.isFinite(total) ? total : undefined;
+const readTotal = (r: unknown) => {
+  const t = record(r)?.total;
+  return typeof t === "number" && Number.isFinite(t) ? t : undefined;
 };
-const finalTotal = (reported: number | undefined, length: number): number =>
-  reported === undefined ? length : Math.max(reported, length);
-const hasMorePages = (all: boolean, items: number, offset: number, total: number | undefined): boolean =>
-  all && items > 0 && total !== undefined && offset < total;
+const morePages = (all: boolean, n: number, off: number, total?: number) =>
+  all && n > 0 && total !== undefined && off < total;
 
 export async function readCollectionPage(
   context: Pick<UiComponentContext, "invoke" | "signal">,
@@ -81,9 +89,9 @@ export async function readCollectionPage(
     offset += items.length;
     const total = readTotal(result);
     if (total !== undefined) reported = total;
-    if (!hasMorePages(all, items.length, offset, total)) break;
+    if (!morePages(all, items.length, offset, total)) break;
   } while (offset <= 100000);
-  return { rows, total: finalTotal(reported, rows.length) };
+  return { rows, total: reported === undefined ? rows.length : Math.max(reported, rows.length) };
 }
 
 export async function readRows(
@@ -95,83 +103,4 @@ export async function readRows(
   return (await readCollectionPage(context, operation, input, all)).rows;
 }
 
-export interface Folder {
-  readonly name: string;
-  readonly label: string;
-  readonly folders: Map<string, Folder>;
-  readonly rows: Row[];
-  count: number;
-  weight: number;
-}
-
-function folder(name: string, label = name): Folder {
-  return { name, label, folders: new Map(), rows: [], count: 0, weight: 0 };
-}
-
-export function measure(row: Row, field: string): number {
-  const raw = row[field];
-  const size = typeof raw === "number" || typeof raw === "string" ? Number(raw) : 0;
-  return Number.isFinite(size) && size >= 0 ? size : 0;
-}
-
-function pathGroup(root: Folder, group: PathGroup | undefined): Folder {
-  if (!group) return root;
-  const parent = root.folders.get(group.id) ?? folder(group.id, group.label);
-  root.folders.set(group.id, parent);
-  return parent;
-}
-
-export function buildTree(
-  rows: readonly Row[],
-  path: string,
-  field: string,
-  groups?: ReadonlyMap<string, PathGroup>,
-): Folder {
-  const root = folder("");
-  for (const row of rows) {
-    const weight = measure(row, field);
-    const parent = pathGroup(root, groups?.get(String(row.id)));
-    const value = row[path];
-    const parts = typeof value === "string" && (!groups || parent !== root) ? value.split("/").filter(Boolean) : [];
-    if (parent !== root) {
-      root.count++;
-      root.weight += weight;
-    }
-    addPath(parent, row, parts, weight);
-  }
-  return root;
-}
-
-function addPath(root: Folder, row: Row, parts: string[], weight: number): void {
-  let parent = root;
-  parent.count++;
-  parent.weight += weight;
-  for (const segment of parts.slice(0, -1)) {
-    const child = parent.folders.get(segment) ?? folder(segment);
-    parent.folders.set(segment, child);
-    child.count++;
-    child.weight += weight;
-    parent = child;
-  }
-  parent.rows.push(row);
-}
-
-const SPANS = [
-  "col-span-1",
-  "col-span-2",
-  "col-span-3",
-  "col-span-4",
-  "col-span-5",
-  "col-span-6",
-  "col-span-7",
-  "col-span-8",
-  "col-span-9",
-  "col-span-10",
-  "col-span-11",
-  "col-span-12",
-];
-
-export function tileSpan(weight: number, total: number): string {
-  const units = total > 0 ? Math.round((12 * weight) / total) : 1;
-  return SPANS[Math.max(0, Math.min(11, units - 1))] ?? "col-span-1";
-}
+export { buildTree, measure, tileSpan, type Folder } from "./projection-tree.ts";

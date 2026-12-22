@@ -1,3 +1,4 @@
+import type { Dictionaries } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { invokeFormWrite, type UiAlertProps, type UiComponentContext } from "@madarch/contract-ui";
@@ -20,19 +21,27 @@ const writeMessages = {
 interface CreateFormProps {
   readonly context: UiComponentContext;
   readonly prefix: string;
+  readonly owner?: string;
+  readonly locales?: Dictionaries;
+  readonly schemaOperation?: string;
   readonly label: string;
   readonly markdownFields: Readonly<Record<string, string>>;
   readonly onCreated: () => void;
   readonly onCancel: () => void;
 }
 
-function useLoadedSchema(context: UiComponentContext, prefix: string, md: Readonly<Record<string, string>>) {
+function useLoadedSchema(
+  context: UiComponentContext,
+  prefix: string,
+  md: Readonly<Record<string, string>>,
+  schemaOperation?: string,
+) {
   const [schema, setSchema] = useState<ParsedSchema | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     void context
-      .invoke(`${prefix}.schema`, {}, context.signal)
+      .invoke(schemaOperation ?? `${prefix}.schema`, {}, context.signal)
       .then((res) => {
         if (active) setSchema(parseEntitySchema(prefix, res, md));
       })
@@ -42,7 +51,7 @@ function useLoadedSchema(context: UiComponentContext, prefix: string, md: Readon
     return () => {
       active = false;
     };
-  }, [context, prefix, md]);
+  }, [context, prefix, md, schemaOperation]);
   return { schema, error };
 }
 
@@ -104,6 +113,8 @@ function CreateEntityFormInner(p: CreateFormProps & { readonly schema: ParsedSch
       <CreateFormFields
         context={p.context}
         schema={p.schema}
+        {...(p.owner ? { owner: p.owner } : {})}
+        {...(p.locales ? { locales: p.locales } : {})}
         draft={state.draft}
         saving={state.saving}
         onField={(name, next) => {
