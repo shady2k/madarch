@@ -24,7 +24,6 @@ function persist(code: string): void {
     return;
   }
 }
-
 function chooseLanguage(candidates: readonly string[], available: ReadonlySet<string>): string {
   for (const value of candidates) {
     const code = canonical(value);
@@ -70,9 +69,10 @@ export const bootLocalization: BrowserLocalization["start"] = async (input) => {
     },
     translate: createTranslator(engine, overlays),
   };
-  return mountLocalization(runtime, () => engine.off("languageChanged"));
+  return mountLocalization(runtime, () => {
+    engine.off("languageChanged");
+  });
 };
-
 function createTranslator(engine: ReturnType<typeof createInstance>, overlays: Readonly<Record<string, Dictionaries>>) {
   const loaded = new Set<string>();
   return (namespace: string, dictionaries: Dictionaries, key: string, values?: Values): string => {
