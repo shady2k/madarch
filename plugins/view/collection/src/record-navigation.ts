@@ -26,9 +26,17 @@ export function recordHref(href: string): string {
   return `${href}?${new URLSearchParams({ return: `${path}?${params}` })}`;
 }
 
+function clickedCollectionLink(root: HTMLDivElement, target: EventTarget | null): HTMLAnchorElement | null {
+  if (!(target instanceof Node) || !root.contains(target)) return null;
+  for (let node: Node | null = target; node && node !== root; node = node.parentNode) {
+    if (node instanceof HTMLAnchorElement) return node;
+  }
+  return null;
+}
+
 export function followRecord(event: MouseEvent<HTMLDivElement>): void {
   if (event.defaultPrevented || event.button || hasModifier(event)) return;
-  const link = event.target instanceof Element ? event.target.closest("a") : null;
+  const link = clickedCollectionLink(event.currentTarget, event.target);
   const href = link?.getAttribute("href");
   if (!href?.startsWith("#collection/")) return;
   event.preventDefault();

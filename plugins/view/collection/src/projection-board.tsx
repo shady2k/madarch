@@ -115,10 +115,12 @@ function BoardCard(p: RecordLinkProps & { readonly secondaryField?: string }): R
   const caption = boardCaption(target, row, secondaryField);
   return (
     <Card
-      meta={key}
-      className="min-h-28 shadow-none [&_.text-meta]:font-mono"
+      className="min-h-28 shadow-none"
       content={
         <div className="flex flex-col gap-1">
+          {key ? (
+            <span className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-meta text-muted">{key}</span>
+          ) : null}
           <div className="min-h-[4.75em] text-small leading-[1.5]">
             <RecordLink {...p} />
           </div>
