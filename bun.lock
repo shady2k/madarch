@@ -44,6 +44,7 @@
         "@madarch/plugin-api": "workspace:*",
         "@madarch/plugin-api-operation": "workspace:*",
         "@madarch/plugin-archify": "workspace:*",
+        "@madarch/plugin-auth-local": "workspace:*",
         "@madarch/plugin-auth-storage": "workspace:*",
         "@madarch/plugin-automation-operations": "workspace:*",
         "@madarch/plugin-automation-runtime": "workspace:*",
@@ -342,6 +343,14 @@
         "@madarch/plugin-api": "workspace:*",
         "@modelcontextprotocol/server": "2.6.0",
         "zod": "4.6.7",
+      },
+    },
+    "plugins/auth/local": {
+      "name": "@madarch/plugin-auth-local",
+      "dependencies": {
+        "@madarch/contract-auth": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "plugins/data/graph": {
@@ -1644,6 +1653,7 @@
 
     "@madarch/plugin-archify": ["@madarch/plugin-archify@workspace:plugins/renderer/archify"],
 
+    "@madarch/plugin-auth-local": ["@madarch/plugin-auth-local@workspace:plugins/auth/local"],
 
     "@madarch/plugin-auth-storage": ["@madarch/plugin-auth-storage@workspace:plugins/storage/auth"],
 
