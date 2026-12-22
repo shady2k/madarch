@@ -189,6 +189,20 @@ void test("only the published generation exports through replacement, drain and 
   ]);
 });
 
+function assertRejectedExport(output: ReturnType<typeof sink>): void {
+  const records = output.read();
+  const transitions = records.filter(({ message }) => message === "plugin.status");
+  assert.ok(transitions.every(({ fields }) => fields.plugin === "telemetry"));
+  assert.deepEqual(
+    transitions.map(({ fields }) => fields.state),
+    ["loading", "unloading", "failed", "unloading", "disposed"],
+  );
+  assert.deepEqual(
+    records.filter(({ message }) => message !== "plugin.status").map(({ message }) => message),
+    ["during failed setup", "after failed setup"],
+  );
+}
+
 void test("rejected candidate cleans up and the original exporter keeps serving", async (t) => {
   const original = sink(t);
   const rejected = sink(t);
@@ -218,10 +232,7 @@ void test("rejected candidate cleans up and the original exporter keeps serving"
   setup.release.resolve();
   await failure;
   kernel.observability.emit("after failed setup");
-  assert.deepEqual(
-    original.read().map(({ message }) => message),
-    ["during failed setup", "after failed setup"],
-  );
+  assertRejectedExport(original);
   assert.deepEqual(rejected.read(), []);
   assert.equal(cleaned, 1);
   assert.equal(await kernel.use(token, (value) => value), 1);

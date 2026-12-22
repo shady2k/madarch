@@ -84,8 +84,7 @@ export function CatalogDetailSheet({ context, entry, onClose, onCloseAutoFocus }
 const AREA_BASE = "grid min-h-[35px] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-1.5 text-left";
 const AREA_ON = `${AREA_BASE} bg-[var(--surface-active)] font-medium text-ink`;
 const AREA_OFF = `${AREA_BASE} text-secondary`;
-const LIST_OPEN =
-  "m-0 mb-3 grid list-none gap-0.5 border-b border-line p-0 pb-2.5 min-[741px]:grid-cols-2 min-[741px]:gap-x-4 min-[1180px]:grid-cols-3";
+const LIST_OPEN = "m-0 grid list-none gap-0.5 p-0 min-[741px]:grid-cols-2 min-[741px]:gap-x-4 min-[1180px]:grid-cols-3";
 const LIST_CLOSED = "m-0 hidden list-none gap-0.5 p-0";
 
 type RowProps = {
@@ -127,11 +126,12 @@ type MenuProps = {
   readonly onSelect: (areaId: string) => void;
 };
 export function AreaMenu(p: MenuProps): ReactElement {
+  const Card = p.context.component("ui.card");
   const rows = [
     { id: "", label: t("all-areas"), count: p.allCount },
     ...p.areas.map((a) => ({ id: a.id, label: a.label, count: a.items.length })),
   ];
-  return (
+  const list = (
     <ul className={p.open ? LIST_OPEN : LIST_CLOSED} aria-label={t("areas-label")} data-testid="catalog-area-menu">
       {rows.map((r) => (
         <AreaRow
@@ -146,4 +146,5 @@ export function AreaMenu(p: MenuProps): ReactElement {
       ))}
     </ul>
   );
+  return <Card variant="ruled" className={p.open ? "mb-3" : "hidden"} content={list} />;
 }

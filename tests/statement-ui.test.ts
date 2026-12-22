@@ -8,6 +8,7 @@ import { record, type UiComponentContext } from "../packages/contracts/ui/src/in
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import Home from "../plugins/view/home/src/browser.tsx";
 import { setup as baseSetup, source } from "./statement-ui-fixture.ts";
 import { ObjectStatements } from "../plugins/view/object-page/src/statements.tsx";
@@ -29,7 +30,7 @@ function setup() {
   };
   const component: UiComponentContext["component"] = (id) => (id === "ui.tabs" ? tabs(id) : context.component(id));
   const operations = [...context.operations, { name: "milestone.list", owner: "milestone", description: "" }];
-  return { context: { ...context, invoke, component, operations }, calls };
+  return { context: { ...context, invoke, component, operations, props: PRODUCT_MANAGEMENT_PRESET.views.home }, calls };
 }
 
 function withHomeSections(result: unknown) {

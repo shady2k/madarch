@@ -139,6 +139,7 @@ async function renderPmViews(rt: ReturnType<typeof createProductManagementRuntim
     homeEl = mountReactComponent(HomeView, {
       instanceId: "home-main",
       componentId: "view.home",
+      props: PRODUCT_MANAGEMENT_PRESET.views.home,
       operations: descriptors,
       invoke,
       signal,

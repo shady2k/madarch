@@ -24,18 +24,26 @@ function deferred() {
 
 void test("failed instance can be replaced", async () => {
   const composition = new Composition(createTracing(observability()));
+  const failure = new Error("startup failed");
+  const cleanup = new Error("rollback failed");
   const g = freezeGrants({ a: {} });
   await assert.rejects(
     composition.start(
       admitPlugin(
-        plugin("a", () => {
-          throw Error("failure");
+        plugin("a", (ctx) => {
+          ctx.effect(() => () => {
+            throw cleanup;
+          });
+          throw failure;
         }),
         g,
       ),
     ),
-    /failure/,
+    (error: unknown) => error === failure,
   );
+  assert.deepEqual(composition.plugins(), [
+    { id: "a", state: "disposed", missingRequires: undefined, errors: [failure, cleanup] },
+  ]);
   await composition.start(
     admitPlugin(
       plugin("a", () => {}),
@@ -43,6 +51,9 @@ void test("failed instance can be replaced", async () => {
     ),
   );
   assert.equal(composition.ready(), true);
+  assert.deepEqual(composition.plugins(), [
+    { id: "a", state: "active", missingRequires: undefined, errors: undefined },
+  ]);
   await composition.stop();
 });
 

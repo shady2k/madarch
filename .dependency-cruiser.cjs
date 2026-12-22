@@ -4,7 +4,7 @@ const [API, APP] = ["packages/plugin-api/src/index\\.ts$", "^apps/madarch/"];
 const NM = "(?:^|.*/)node_modules/";
 const own = (p) => `${p}/(?!node_modules/)`;
 const dag = (s, ok) => {
-  const p = s === "leaves" ? "(capabilities|health|observability)" : s;
+  const p = s === "leaves" ? "(capabilities|effects|health|observability)" : s;
   return err(`kernel-dag-${s}`, { path: `${K}${p}${E}` }, { path: K, ...(ok ? { pathNot: `${K}${ok}${E}` } : {}) });
 };
 const b = (n, from, ok) => err(n, { path: from }, { pathNot: ok });
@@ -21,7 +21,7 @@ const platOps = (n, bi) =>
   pb(`plugin-${n}-boundary`, `plugins/platform/${n}`, `${API}|${OP}${bi ? `|(?:node:)?${bi}$` : ""}`);
 const netRule = (n, p, bi) => pb(`plugin-${n}-boundary`, `plugins/${p}`, `${API}|${NC}|${OP}|(?:node:)?${bi}$`);
 const DAGS =
-  "bootstrap:(supervisor|activation|lifecycle|health|observability|tracing),supervisor:(lifecycle|health|observability),activation:(lifecycle|health|observability|tracing),lifecycle:(composition|capabilities|observability|tracing),composition:(capabilities|observability|tracing),tracing:observability,leaves:"
+  "bootstrap:(supervisor|activation|lifecycle|health|observability|tracing),supervisor:(lifecycle|health|observability),activation:(lifecycle|health|observability|tracing),lifecycle:(composition|capabilities|observability|tracing),composition:(capabilities|effects|observability|tracing),tracing:observability,leaves:"
     .split(",")
     .map((r) => r.split(":"));
 const CONTRACTS = [
