@@ -9,7 +9,7 @@ Doop webhooks do **not** emit `frame.updated`, `component.updated`, or `tokens.u
 ## Two Directions
 
 1. **Doop → code (this tool):** inspect tokens and per-component revisions from live Doop or a snapshot JSON, run `drift` in CI/acceptance or `sync-tokens --write` locally, and open a **Draft PR** for review. Never auto-merge into the main branch.
-2. **Code → Doop (future step):** add Storybook stories for `plugins/ui/*` and push component metadata back via `sync_storybook`, updating `doopComponentId`, `approvedRevision`, and `status` in `design/doop-manifest.json`.
+2. **Code → Doop (dry-run preparation):** run `sync-storybook` (alias `sync_storybook`) to inspect `plugins/ui/*` metadata, existing `*.stories.{ts,tsx,mdx}` files, and planned actions (`skip_non_component`, `needs_stories`, `ready_to_link`, `ready_to_sync`, `revision_changed`, `in_sync`). Never writes to a live Doop canvas (`mode: "dry-run"`, `writeAllowed: false`); live write requires separate owner/Designer confirmation.
 
 ## Snapshot JSON Schema
 
@@ -70,6 +70,9 @@ bun tools/doop-sync/run.ts parse-pull --pull ./designs [--canvas 2Mw4H2grE_] [--
 # Preview or apply token updates from snapshot or live Doop API
 bun tools/doop-sync/run.ts sync-tokens --snapshot snapshot.json [--write]
 bun tools/doop-sync/run.ts sync-tokens --url https://doop.design --canvas 2Mw4H2grE_ [--write]
+
+# Dry-run Storybook -> Doop metadata plan (never writes to live Doop; rejects --write and --url)
+bun tools/doop-sync/run.ts sync-storybook --snapshot design/doop-snapshot.json [--manifest design/doop-manifest.json] [--plugins-dir plugins/ui] [--dry-run] [--json]
 ```
 
 ## Semantics & Safety

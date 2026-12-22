@@ -1,5 +1,6 @@
 import type { DriftReport, TokenDriftItem } from "./drift.ts";
 import type { ParsedPullResult } from "./pull-parser.ts";
+import type { StorybookSyncPlan } from "./storybook.ts";
 import type { SyncPlan } from "./sync.ts";
 
 const fmtItem = (item: TokenDriftItem): string => {
@@ -59,4 +60,15 @@ export function formatPullText(result: ParsedPullResult): string {
     ),
     ...result.revisionWarnings.map((w) => `  [revision_warning] ${w.kind}: ${w.message}`),
   ].join("\n");
+}
+
+export function formatStorybookPlanText(plan: StorybookSyncPlan): string {
+  const s = plan.summary;
+  const header = `Doop storybook sync (dry-run, write_allowed=false, canvas ${plan.canvasId}): total=${String(s.total)} with_stories=${String(s.withStories)} needs_stories=${String(s.needsStories)} ready_to_link=${String(s.readyToLink)} ready_to_sync=${String(s.readyToSync)} revision_changed=${String(s.revisionChanged)} in_sync=${String(s.inSync)} missing_in_snapshot=${String(s.missingInSnapshot)} missing_revision=${String(s.missingRevision)} skipped=${String(s.skipped)}`;
+  const lines = plan.components.map((c) => {
+    const rev = c.snapshotRevision ?? (c.action === "missing_in_snapshot" ? "<missing-target>" : "<none>");
+    const id = c.doopComponentId ?? "<unlinked>";
+    return `  [${c.action}] ${c.plugin} id=${id} rev=${rev} stories=${String(c.storyFiles.length)}`;
+  });
+  return [header, ...lines].join("\n");
 }

@@ -1,6 +1,6 @@
 {
   "canvasId": "2Mw4H2grE_",
-  "revision": "snapshot-2026-12-21T20:35Z",
+  "revision": "doop-20261222-0035-msk-f0726ba1fb2b",
   "tokens": [
     {
       "name": "--text-secondary",
@@ -417,891 +417,891 @@
     {
       "id": "cubswarpzl",
       "name": "Activity Calendar",
-      "description": "v4/Activity Calendar, from Storybook. Storybook: v4/Activity Calendar (v4-activity-calendar--default)",
       "sourcePath": "src/components/ui/charts.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Activity Calendar, from Storybook.",
+      "revision": 1
     },
     {
       "id": "cfb0gudotd",
       "name": "Alert",
-      "description": "v4/Alert, from Storybook. Storybook: v4/Alert (v4-alert--default)",
       "sourcePath": "src/components/ui/alert.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Alert, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cjv846e4b7",
       "name": "Breadcrumb",
-      "description": "v4/Breadcrumb, from Storybook. Storybook: v4/Breadcrumb (v4-breadcrumb--default)",
       "sourcePath": "src/components/ui/breadcrumb.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Breadcrumb, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cp5bd5a4zj",
       "name": "Chart Bar",
-      "description": "v4/Chart Bar, from Storybook. Storybook: v4/Chart Bar (v4-chart-bar--default)",
       "sourcePath": "src/components/ui/charts.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Chart Bar, from Storybook.",
+      "revision": 2
     },
     {
       "id": "c6caus4wh0",
       "name": "Chart Calendar",
-      "description": "v4/Chart Calendar, from Storybook. Storybook: v4/Chart Calendar (v4-chart-calendar--default)",
       "sourcePath": "src/components/ui/charts.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Chart Calendar, from Storybook.",
+      "revision": 1
     },
     {
       "id": "c8jyckst6i",
       "name": "Chart Heatmap",
-      "description": "v4/Chart Heatmap, from Storybook. Storybook: v4/Chart Heatmap (v4-chart-heatmap--default)",
       "sourcePath": "src/components/ui/charts.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Chart Heatmap, from Storybook.",
+      "revision": 1
     },
     {
       "id": "c8isxkpiqr",
       "name": "Chart Sparkline",
-      "description": "v4/Chart Sparkline, from Storybook. Storybook: v4/Chart Sparkline (v4-chart-sparkline--default)",
       "sourcePath": "src/components/ui/charts.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Chart Sparkline, from Storybook.",
+      "revision": 1
     },
     {
       "id": "cyluze9ub3",
       "name": "Chart Stacked Bar",
-      "description": "v4/Chart Stacked Bar, from Storybook. Storybook: v4/Chart Stacked Bar (v4-chart-stacked-bar--default)",
       "sourcePath": "src/components/ui/charts.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Chart Stacked Bar, from Storybook.",
+      "revision": 1
     },
     {
       "id": "cx8manphit",
       "name": "Chart Sunburst",
-      "description": "v4/Chart Sunburst, from Storybook. Storybook: v4/Chart Sunburst (v4-chart-sunburst--default)",
       "sourcePath": "src/components/ui/charts.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Chart Sunburst, from Storybook.",
+      "revision": 1
     },
     {
       "id": "cp94ele0nd",
       "name": "Chart Treemap",
-      "description": "v4/Chart Treemap, from Storybook. Storybook: v4/Chart Treemap (v4-chart-treemap--default)",
       "sourcePath": "src/components/ui/charts.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Chart Treemap, from Storybook.",
+      "revision": 2
     },
     {
       "id": "ckd5skixkv",
       "name": "Checkbox",
-      "description": "v4/Checkbox, from Storybook. Storybook: v4/Checkbox (v4-checkbox--default)",
       "sourcePath": "src/components/ui/checkbox.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Checkbox, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cqmrfja36y",
       "name": "Choice Card",
-      "description": "v4/Choice Card, from Storybook. Storybook: v4/Choice Card (v4-choice-card--default)",
       "sourcePath": "src/components/ui/choice-card.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Choice Card, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cycv192ncu",
       "name": "Choice Menu",
-      "description": "v4/Choice Menu, from Storybook. Storybook: v4/Choice Menu (v4-choice-menu--default)",
       "sourcePath": "src/components/ui/choice-menu.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Choice Menu, from Storybook.",
+      "revision": 2
     },
     {
       "id": "clp7amflz1",
       "name": "Confirmation Panel",
-      "description": "v4/Confirmation Panel, from Storybook. Storybook: v4/Confirmation Panel (v4-confirmation-panel--default)",
       "sourcePath": "src/components/ui/confirmation-panel.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Confirmation Panel, from Storybook.",
+      "revision": 2
     },
     {
       "id": "c0a7lkw1dv",
       "name": "Date Time Field",
-      "description": "v4/Date Time Field, from Storybook. Storybook: v4/Date Time Field (v4-date-time-field--default)",
       "sourcePath": "src/components/ui/date-time-field.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Date Time Field, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cvty6nctgz",
       "name": "Date Time Panel",
-      "description": "v4/Date Time Panel, from Storybook. Storybook: v4/Date Time Panel (v4-date-time-panel--default)",
       "sourcePath": "src/components/ui/date-time-field.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Date Time Panel, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cdhfwr1dgl",
       "name": "Dialog",
-      "description": "v4/Dialog, from Storybook. Storybook: v4/Dialog (v4-dialog--default)",
       "sourcePath": "src/components/ui/dialog.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Dialog, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cfmu9rp1v1",
       "name": "Disclosure",
-      "description": "v4/Disclosure, from Storybook. Storybook: v4/Disclosure (v4-disclosure--default)",
       "sourcePath": "src/components/ui/disclosure.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Disclosure, from Storybook.",
+      "revision": 4
     },
     {
       "id": "c0fjlau0or",
       "name": "Drawing",
-      "description": "v4/Drawing, from Storybook. Storybook: v4/Drawing (v4-drawing--default)",
       "sourcePath": "src/components/ui/drawing.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Drawing, from Storybook.",
+      "revision": 3
     },
     {
       "id": "cfw1u62jbl",
       "name": "Dropdown Menu",
-      "description": "v4/Dropdown Menu, from Storybook. Storybook: v4/Dropdown Menu (v4-dropdown-menu--default)",
       "sourcePath": "src/components/ui/dropdown-menu.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Dropdown Menu, from Storybook.",
+      "revision": 3
     },
     {
       "id": "cy4v2r57my",
       "name": "Fact Chart",
-      "description": "v4/Fact Chart, from Storybook. Storybook: v4/Fact Chart (v4-fact-chart--default)",
       "sourcePath": "src/components/ui/fact-chart.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Fact Chart, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cdlmg08seh",
       "name": "File Card",
-      "description": "v4/File Card, from Storybook. Storybook: v4/File Card (v4-file-card--default)",
       "sourcePath": "src/components/ui/file-card.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/File Card, from Storybook.",
+      "revision": 2
     },
     {
       "id": "c2864n9ge2",
       "name": "Filter Bar",
-      "description": "v4/Filter Bar, from Storybook. Storybook: v4/Filter Bar (v4-filter-bar--default)",
       "sourcePath": "src/components/ui/filter-bar.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Filter Bar, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cmtw6692d5",
       "name": "Inline Content",
-      "description": "v4/Inline Content, from Storybook. Storybook: v4/Inline Content (v4-inline-content--default)",
       "sourcePath": "src/components/ui/inline-content.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Inline Content, from Storybook.",
+      "revision": 1
     },
     {
       "id": "caeldyv5ct",
       "name": "Badge",
-      "description": "v4/Badge, from Storybook. Storybook: v4/Badge (v4-badge--default)",
       "sourcePath": "src/components/ui/badge.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Badge, from Storybook.",
+      "revision": 2
     },
     {
       "id": "csz6hzizrf",
       "name": "Button",
-      "description": "v4/Button, from Storybook. Storybook: v4/Button (v4-button--default)",
       "sourcePath": "src/components/ui/button.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Button, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cpaceac4ey",
       "name": "Card",
-      "description": "v4/Card, from Storybook. Storybook: v4/Card (v4-card--default)",
       "sourcePath": "src/components/ui/card.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Card, from Storybook.",
+      "revision": 2
     },
     {
       "id": "crc253xm5c",
       "name": "Input",
-      "description": "v4/Input, from Storybook. Storybook: v4/Input (v4-input--default)",
       "sourcePath": "src/components/ui/input.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Input, from Storybook.",
+      "revision": 3
     },
     {
       "id": "cehjjf7hny",
       "name": "Log Viewer",
-      "description": "v4/Log Viewer, from Storybook. Storybook: v4/Log Viewer (v4-log-viewer--default)",
       "sourcePath": "src/components/ui/log-viewer.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Log Viewer, from Storybook.",
+      "revision": 3
     },
     {
       "id": "c6r8oh2dqr",
       "name": "Master Detail",
-      "description": "v4/Master Detail, from Storybook. Storybook: v4/Master Detail (v4-master-detail--default)",
       "sourcePath": "src/components/ui/master-detail.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Master Detail, from Storybook.",
+      "revision": 3
     },
     {
       "id": "cblrm4l5kg",
       "name": "Metadata Line",
-      "description": "v4/Metadata Line, from Storybook. Storybook: v4/Metadata Line (v4-metadata-line--default)",
       "sourcePath": "src/components/ui/metadata-line.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Metadata Line, from Storybook.",
+      "revision": 2
     },
     {
       "id": "c7of08xccl",
       "name": "Navigation",
-      "description": "Пункт навигации. Иконка Lucide, один из трёх уровней вложенности, активное и пустое состояния, необязательный счётчик с цветом раздела.",
       "sourcePath": "src/components/ui/navigation.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Пункт навигации. Иконка Lucide, один из трёх уровней вложенности, активное и пустое состояния, необязательный счётчик с цветом раздела.",
+      "revision": 3
     },
     {
       "id": "cmbk8wy8h2",
       "name": "Offline Action",
-      "description": "v4/Offline Action, from Storybook. Storybook: v4/Offline Action (v4-offline-action--default)",
       "sourcePath": "src/components/ui/offline-action.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Offline Action, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cj6p6uxye9",
       "name": "Page Loading",
-      "description": "v4/Page Loading, from Storybook. Storybook: v4/Page Loading (v4-page-loading--default)",
       "sourcePath": "src/components/ui/page-loading.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Page Loading, from Storybook.",
+      "revision": 1
     },
     {
       "id": "clmfhxfd1q",
       "name": "Progress",
-      "description": "v4/Progress, from Storybook. Storybook: v4/Progress (v4-progress--default)",
       "sourcePath": "src/components/ui/progress.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Progress, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cki7jq3jhz",
       "name": "Provenance Chip",
-      "description": "v4/Provenance Chip, from Storybook. Storybook: v4/Provenance Chip (v4-provenance-chip--default)",
       "sourcePath": "src/components/ui/provenance-chip.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Provenance Chip, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cl0yye6my7",
       "name": "Radio Group",
-      "description": "v4/Radio Group, from Storybook. Storybook: v4/Radio Group (v4-radio-group--default)",
       "sourcePath": "src/components/ui/radio-group.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Radio Group, from Storybook.",
+      "revision": 4
     },
     {
       "id": "cxgvmj5irp",
       "name": "Reading Content",
-      "description": "v4/Reading Content, from Storybook. Storybook: v4/Reading Content (v4-reading-content--default)",
       "sourcePath": "src/components/ui/reading-content.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Reading Content, from Storybook.",
+      "revision": 1
     },
     {
       "id": "cc6fss64lx",
       "name": "Search Results",
-      "description": "v4/Search Results, from Storybook. Storybook: v4/Search Results (v4-search-results--default)",
       "sourcePath": "src/components/ui/search-results.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Search Results, from Storybook.",
+      "revision": 4
     },
     {
       "id": "ct3ksohznr",
       "name": "Segmented Bar",
-      "description": "v4/Segmented Bar, from Storybook. Storybook: v4/Segmented Bar (v4-segmented-bar--default)",
       "sourcePath": "src/components/ui/segmented-bar.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Segmented Bar, from Storybook.",
+      "revision": 1
     },
     {
       "id": "c3ybg805mi",
       "name": "SegmentedChoice",
-      "description": "v4/SegmentedChoice, from Storybook. Storybook: v4/SegmentedChoice (v4-segmentedchoice--default)",
       "sourcePath": "src/components/ui/segmented-choice.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/SegmentedChoice, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cb3cfv5lzh",
       "name": "Sheet",
-      "description": "v4/Sheet, from Storybook. Storybook: v4/Sheet (v4-sheet--default)",
       "sourcePath": "src/components/ui/sheet.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Sheet, from Storybook.",
+      "revision": 4
     },
     {
       "id": "c3bzlyr5bn",
       "name": "Shell",
-      "description": "Панели приложения. navigation и nav-footer принимают Navigation, search принимает Input и ShellSearchToggle, page-tabs принимает PageTabs, page принимает PageArticle. Без содержимого слотов действуют штатные значения. При открытии Shell сам показывает активный пункт прокруткой только внутри видимого меню. Экраны передают active в Navigation без собственной прокрутки.",
       "sourcePath": "src/components/ui/shell.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Панели приложения. navigation и nav-footer принимают Navigation, search принимает Input и ShellSearchToggle, page-tabs принимает PageTabs, page принимает PageArticle. Без содержимого слотов действуют штатные значения. При открытии Shell сам показывает активный пункт прокруткой только внутри видимого меню. Экраны передают active в Navigation без собственной прокрутки.",
+      "revision": 20
     },
     {
       "id": "crqg34hlwh",
       "name": "Skeleton",
-      "description": "v4/Skeleton, from Storybook. Storybook: v4/Skeleton (v4-skeleton--default)",
       "sourcePath": "src/components/ui/skeleton.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Skeleton, from Storybook.",
+      "revision": 1
     },
     {
       "id": "cr1eayja2y",
       "name": "Syntax Token",
-      "description": "v4/Syntax Token, from Storybook. Storybook: v4/Syntax Token (v4-syntax-token--default)",
       "sourcePath": "src/components/ui/syntax-token.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Syntax Token, from Storybook.",
+      "revision": 2
     },
     {
       "id": "c1y1fg319f",
       "name": "Table Of Contents",
-      "description": "v4/Table Of Contents, from Storybook. Storybook: v4/Table Of Contents (v4-table-of-contents--default)",
       "sourcePath": "src/components/ui/table-of-contents.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Table Of Contents, from Storybook.",
+      "revision": 2
     },
     {
       "id": "ca5r1hcvws",
       "name": "Table",
-      "description": "v4/Table, from Storybook. Storybook: v4/Table (v4-table--default)",
       "sourcePath": "src/components/ui/table.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Table, from Storybook.",
+      "revision": 4
     },
     {
       "id": "cy29bf1hne",
       "name": "Tabs",
-      "description": "v4/Tabs, from Storybook. Storybook: v4/Tabs (v4-tabs--default)",
       "sourcePath": "src/components/ui/tabs.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Tabs, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cdz7ublnvc",
       "name": "Technical Text",
-      "description": "v4/Technical Text, from Storybook. Storybook: v4/Technical Text (v4-technical-text--default)",
       "sourcePath": "src/components/ui/technical-text.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Technical Text, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cr96uihs3g",
       "name": "Textarea",
-      "description": "v4/Textarea, from Storybook. Storybook: v4/Textarea (v4-textarea--default)",
       "sourcePath": "src/components/ui/textarea.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Textarea, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cxc8gllqij",
       "name": "Toggle",
-      "description": "v4/Toggle, from Storybook. Storybook: v4/Toggle (v4-toggle--default)",
       "sourcePath": "src/components/ui/toggle.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Toggle, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cpzt71gxgc",
       "name": "Tooltip",
-      "description": "v4/Tooltip, from Storybook. Storybook: v4/Tooltip (v4-tooltip--default)",
       "sourcePath": "src/components/ui/tooltip.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Tooltip, from Storybook.",
+      "revision": 2
     },
     {
       "id": "c8ejq3uxwo",
       "name": "Typography",
-      "description": "v4/Typography, from Storybook. Storybook: v4/Typography (v4-typography--default)",
       "sourcePath": "src/components/ui/typography.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "v4/Typography, from Storybook.",
+      "revision": 2
     },
     {
       "id": "cjzby88vii",
       "name": "PageTabs",
-      "description": "Открытые страницы приложения. Слот tabs принимает список вкладок. Единственная вкладка без кнопки закрытия. Пример из EntityTabsLight.",
       "sourcePath": "src/components/page-tabs.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Открытые страницы приложения. Слот tabs принимает список вкладок. Единственная вкладка без кнопки закрытия. Пример из EntityTabsLight.",
+      "revision": 1
     },
     {
       "id": "cr9dmm0wgd",
       "name": "PageTitle",
-      "description": "PageTitle · Каталог сущностей",
       "sourcePath": "src/components/ui/typography.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "PageTitle · Каталог сущностей",
+      "revision": 1
     },
     {
       "id": "cjafcb7flm",
       "name": "SectionTitle",
-      "description": "SectionTitle · Код и интерфейсы",
       "sourcePath": "src/components/ui/typography.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "SectionTitle · Код и интерфейсы",
+      "revision": 1
     },
     {
       "id": "cpzderorb8",
       "name": "CardTitle",
-      "description": "CardTitle · Последнее заполнение",
       "sourcePath": "src/components/ui/card.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "CardTitle · Последнее заполнение",
+      "revision": 1
     },
     {
       "id": "cw1ttiqt68",
       "name": "TextLink",
-      "description": "TextLink · Открыть каталог",
       "sourcePath": "src/components/ui/typography.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "TextLink · Открыть каталог",
+      "revision": 1
     },
     {
       "id": "ctu8e6sut3",
       "name": "NavigationHeading",
-      "description": "NavigationHeading · Понять продукт",
       "sourcePath": "src/components/ui/navigation.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "NavigationHeading · Понять продукт",
+      "revision": 1
     },
     {
       "id": "c0wdziv8tm",
       "name": "TabsTrigger",
-      "description": "TabsTrigger · Записи",
       "sourcePath": "src/components/ui/tabs.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "TabsTrigger · Записи",
+      "revision": 1
     },
     {
       "id": "ca8aahwcz5",
       "name": "TabsList",
-      "description": "TabsList ·",
       "sourcePath": "src/components/ui/tabs.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "TabsList · ",
+      "revision": 1
     },
     {
       "id": "cmgg4ruenj",
       "name": "DefinitionList",
-      "description": "DefinitionList · Язык  TypeScript    Строки  611",
       "sourcePath": "src/components/ui/typography.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "DefinitionList · Язык  TypeScript    Строки  611",
+      "revision": 1
     },
     {
       "id": "cnensfb3tu",
       "name": "SearchResultLink",
-      "description": "SearchResultLink · catalogue.tsx  wiki/app/src/components/",
       "sourcePath": "src/components/ui/search-results.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "SearchResultLink · catalogue.tsx  wiki/app/src/components/",
+      "revision": 1
     },
     {
       "id": "c3wufejpvs",
       "name": "ShellSearchToggle",
-      "description": "Кнопка поиска для узкой панели Shell.",
       "sourcePath": "src/components/ui/shell.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Кнопка поиска для узкой панели Shell.",
+      "revision": 1
     },
     {
       "id": "cz9hcoj2e0",
       "name": "PageArticle",
-      "description": "PageArticle · Вики знаний",
       "sourcePath": "src/components/ui/typography.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "PageArticle · Вики знаний",
+      "revision": 1
     },
     {
       "id": "ccrwn8hkvx",
       "name": "CodeFrame",
-      "description": "Рамка исходного кода, панель действий и нумерация строк.",
       "sourcePath": "src/components/ui/typography.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Рамка исходного кода, панель действий и нумерация строк.",
+      "revision": 1
     },
     {
       "id": "c19z8dvock",
       "name": "ShellTab",
-      "description": "Вкладка открытой страницы внутри PageTabs.",
       "sourcePath": "src/components/ui/shell.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Вкладка открытой страницы внутри PageTabs.",
+      "revision": 1
     },
     {
       "id": "csskt470ja",
       "name": "LogViewerEntry",
-      "description": "Строка журнала LogViewer с временем, источником, сообщением и копированием.",
       "sourcePath": "src/components/ui/log-viewer.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Строка журнала LogViewer с временем, источником, сообщением и копированием.",
+      "revision": 1
     },
     {
       "id": "czvoxtp66a",
       "name": "MasterDetailItem",
-      "description": "Раздел каталога с необязательным количеством записей.",
       "sourcePath": "src/components/ui/master-detail.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Раздел каталога с необязательным количеством записей.",
+      "revision": 1
     },
     {
       "id": "czr74zo9u3",
       "name": "Stack",
-      "description": "Строка или колонка элементов с интервалом и выравниванием.",
       "sourcePath": "src/components/ui/typography.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Строка или колонка элементов с интервалом и выравниванием.",
+      "revision": 2
     },
     {
       "id": "cp80mn7zjp",
       "name": "CardContent",
-      "description": "Содержимое Card с общими отступами.",
       "sourcePath": "src/components/ui/card.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Содержимое Card с общими отступами.",
+      "revision": 1
     },
     {
       "id": "c3ibi645ik",
       "name": "Text",
-      "description": "Текст, метаданные, пути и числовые значения.",
       "sourcePath": "src/components/ui/typography.tsx",
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Текст, метаданные, пути и числовые значения.",
+      "revision": 1
     },
     {
       "id": "ctu5el6zts",
       "name": "CopyKey",
-      "description": "Draft · Идентификатор с копированием. value для чтения, full для буфера обмена.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Draft · Идентификатор с копированием. value для чтения, full для буфера обмена.",
+      "revision": 2
     },
     {
       "id": "c9m2xucyii",
       "name": "EntityHeading",
-      "description": "Draft · Один заголовок для списка и записи. Крошки, ключ, название, команды и метаданные.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Draft · Один заголовок для списка и записи. Крошки, ключ, название, команды и метаданные.",
+      "revision": 2
     },
     {
       "id": "cliittzysp",
       "name": "CollectionTools",
-      "description": "Draft · Поиск, фильтры и число выбранных записей.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Draft · Поиск, фильтры и число выбранных записей.",
+      "revision": 2
     },
     {
       "id": "cce8bgrlby",
       "name": "EntityRow",
-      "description": "Draft · Запись любого вида. Два уровня чтения, метка, контекст и источник. Слоты не привязаны к типу сущности.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Draft · Запись любого вида. Два уровня чтения, метка, контекст и источник. Слоты не привязаны к типу сущности.",
+      "revision": 2
     },
     {
       "id": "czkiq6dsij",
       "name": "CollectionPage",
-      "description": "Draft · Общий шаблон коллекции. Слоты шапки, режимов, инструментов, записей и навигации по выборке.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Draft · Общий шаблон коллекции. Слоты шапки, режимов, инструментов, записей и навигации по выборке.",
+      "revision": 3
     },
     {
       "id": "cr0cuv161j",
       "name": "EntityPage",
-      "description": "Draft · Шаблон чтения записи. Общий заголовок и вкладки, область документа, свойства и связи. На телефоне одна колонка.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Draft · Шаблон чтения записи. Общий заголовок и вкладки, область документа, свойства и связи. На телефоне одна колонка.",
+      "revision": 1
     },
     {
       "id": "c6ip94hvb0",
       "name": "FacetGroup",
-      "description": "Draft · Быстрый выбор одного из значений поля. Состояние задают варианты Button в слоте options.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Draft · Быстрый выбор одного из значений поля. Состояние задают варианты Button в слоте options.",
+      "revision": 1
     },
     {
       "id": "cbc0rmhw0k",
       "name": "PropertyDisclosure",
-      "description": "Draft · Группа дополнительных полей записи с разворачиванием. Для текстового блока используйте Disclosure.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Draft · Группа дополнительных полей записи с разворачиванием. Для текстового блока используйте Disclosure.",
+      "revision": 1
     },
     {
       "id": "c1mlm840wa",
       "name": "ViewSelector",
-      "description": "Draft · Сохранённые представления коллекции, действия над текущим видом.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Draft · Сохранённые представления коллекции, действия над текущим видом.",
+      "revision": 1
     },
     {
       "id": "c4nq8kljms",
       "name": "ViewTools",
-      "description": "Draft · Поиск, количество результатов и доступ к параметрам представления.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Draft · Поиск, количество результатов и доступ к параметрам представления.",
+      "revision": 1
     },
     {
       "id": "cc5ytjizu3",
       "name": "ViewField",
-      "description": "Draft · Видимость и позиция одного поля в таблице.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Draft · Видимость и позиция одного поля в таблице.",
+      "revision": 1
     },
     {
       "id": "c2g1ls6gtb",
       "name": "ViewInspector",
-      "description": "Draft · Встроенная область настройки. На телефоне идёт перед результатами.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Draft · Встроенная область настройки. На телефоне идёт перед результатами.",
+      "revision": 1
     },
     {
       "id": "crxe7e9xep",
       "name": "CollectionView",
-      "description": "Общий показ записей. Поиск, отбор, группировка, список и доска по данным. Для таблицы и иерархии есть слот результата. Настройки меняют представление коллекции.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Общий показ записей. Поиск, отбор, группировка, список и доска по данным. Для таблицы и иерархии есть слот результата. Настройки меняют представление коллекции.",
+      "revision": 6
     },
     {
       "id": "c3ja6cjxel",
       "name": "EntityWorkspace",
-      "description": "Общий шаблон страницы любого типа. Постоянные «Записи» и «О типе». В trail передаются каталог и имя типа, в records общий CollectionView, в record карточка с видами записи, в definition свойства, ключи и отношения типа. Данные и действия задаёт плагин. Пример заполнения по умолчанию — задачи.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Общий шаблон страницы любого типа. Постоянные «Записи» и «О типе». В trail передаются каталог и имя типа, в records общий CollectionView, в record карточка с видами записи, в definition свойства, ключи и отношения типа. Данные и действия задаёт плагин. Пример заполнения по умолчанию — задачи.",
+      "revision": 2
     },
     {
       "id": "ccbpi0wqb1",
       "name": "ActionBinding",
-      "description": "Связывает вложенное действие или вкладку с командой коллекции либо записи.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Связывает вложенное действие или вкладку с командой коллекции либо записи.",
+      "revision": 1
     },
     {
       "id": "coo2j7gc7o",
       "name": "ProgressSummary",
-      "description": "Итог по записям. Значение, счётчики, связанная шкала и действие.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Итог по записям. Значение, счётчики, связанная шкала и действие.",
+      "revision": 1
     },
     {
       "id": "ck8vnp7zo1",
       "name": "StageItem",
-      "description": "Пункт отбора по этапу с необязательным индикатором готовности.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Пункт отбора по этапу с необязательным индикатором готовности.",
+      "revision": 2
     },
     {
       "id": "covb7c1koc",
       "name": "StageList",
-      "description": "Список этапов с фильтром. На узком экране открывается по кнопке.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Список этапов с фильтром. На узком экране открывается по кнопке.",
+      "revision": 1
     },
     {
       "id": "ceqjp0tigx",
       "name": "GroupLabel",
-      "description": "Название и количество в раскрываемой группе записей.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Название и количество в раскрываемой группе записей.",
+      "revision": 1
     },
     {
       "id": "cb3of2zhrw",
       "name": "CriteriaList",
-      "description": "Упорядоченный список условий. Каждый пункт можно передать как Text.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Упорядоченный список условий. Каждый пункт можно передать как Text.",
+      "revision": 1
     },
     {
       "id": "c9qxsl3at8",
       "name": "FieldHeading",
-      "description": "Имя свойства с типом данных и ключом для прямого перехода.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Имя свойства с типом данных и ключом для прямого перехода.",
+      "revision": 1
     },
     {
       "id": "cvehdip264",
       "name": "PropertyRow",
-      "description": "Строка свойства. Значение может быть текстом, действием, списком или меткой.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Строка свойства. Значение может быть текстом, действием, списком или меткой.",
+      "revision": 1
     },
     {
       "id": "cfs3czuu7e",
       "name": "TypeDefinition",
-      "description": "Страница описания типа. Свойства, допустимые отношения и источник описания.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Страница описания типа. Свойства, допустимые отношения и источник описания.",
+      "revision": 1
     },
     {
       "id": "czgyiflct0",
       "name": "ViewOptions",
-      "description": "Команды выбранного раздела панели настройки вида.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Команды выбранного раздела панели настройки вида.",
+      "revision": 1
     },
     {
       "id": "c57rrn4yzd",
       "name": "CollectionMessage",
-      "description": "Счётчик, сообщение о фильтре или пустой выборке. Роль определяет начальное состояние.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Счётчик, сообщение о фильтре или пустой выборке. Роль определяет начальное состояние.",
+      "revision": 1
     },
     {
       "id": "c9692pz6lo",
       "name": "RecordPicker",
-      "description": "Список записей с выбором представления, поиском и переходом к текущей записи.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Список записей с выбором представления, поиском и переходом к текущей записи.",
+      "revision": 1
     },
     {
       "id": "cnmb56ikrz",
       "name": "RecordTrail",
-      "description": "Путь до типа и быстрый выбор связанных коллекций.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Путь до типа и быстрый выбор связанных коллекций.",
+      "revision": 1
     },
     {
       "id": "cgzubjm26w",
       "name": "TrailItem",
-      "description": "Ссылка на часть пути или разделитель внутри Breadcrumb.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Ссылка на часть пути или разделитель внутри Breadcrumb.",
+      "revision": 1
     },
     {
       "id": "car2tj8xq3",
       "name": "CollectionEntry",
-      "description": "Строка выбора записи с поддержкой открытия с клавиатуры. Отбор по этапу передаётся данными.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Строка выбора записи с поддержкой открытия с клавиатуры. Отбор по этапу передаётся данными.",
+      "revision": 1
     },
     {
       "id": "cmfsp511ra",
       "name": "CollectionActions",
-      "description": "Группа действий для панели инструментов, сброса условий или отбора записей.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Группа действий для панели инструментов, сброса условий или отбора записей.",
+      "revision": 1
     },
     {
       "id": "ct0ke2nmmp",
       "name": "RecordHeader",
-      "description": "Заголовок записи, статус, раскрываемые критерии и команда выбора.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Заголовок записи, статус, раскрываемые критерии и команда выбора.",
+      "revision": 3
     },
     {
       "id": "cealrpq7tu",
       "name": "RelationGroup",
-      "description": "Заголовок направления, пояснение и связанный список записей.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Заголовок направления, пояснение и связанный список записей.",
+      "revision": 1
     },
     {
       "id": "cjvdfos2dt",
       "name": "RecordSummary",
-      "description": "Чтение записи в стандартном виде без дополнительных виджетов.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Чтение записи в стандартном виде без дополнительных виджетов.",
+      "revision": 1
     },
     {
       "id": "cxcxfifqw0",
       "name": "RecordInspector",
-      "description": "Содержимое панели Sheet для проверки задачи. Состояние, автор, этап, доля работы и данные источника.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Содержимое панели Sheet для проверки задачи. Состояние, автор, этап, доля работы и данные источника.",
+      "revision": 1
     },
     {
       "id": "ccmyxmlsr1",
       "name": "DetailInspector",
-      "description": "Навигация по подробностям свойства внутри Sheet, необязательная форма черновика.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Навигация по подробностям свойства внутри Sheet, необязательная форма черновика.",
+      "revision": 1
     },
     {
       "id": "c0abdj68d5",
       "name": "ProgressBreakdown",
-      "description": "Пояснение расчёта и переход к группам записей.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Пояснение расчёта и переход к группам записей.",
+      "revision": 1
     },
     {
       "id": "c8dufj93qj",
       "name": "ViewDescription",
-      "description": "Параметры открытого вида и выбор по умолчанию.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Параметры открытого вида и выбор по умолчанию.",
+      "revision": 1
     },
     {
       "id": "c7p3atq34d",
       "name": "WorkCollection",
-      "description": "Список работ с группировкой, настройками вида и адаптивной строкой действий.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Список работ с группировкой, настройками вида и адаптивной строкой действий.",
+      "revision": 2
     },
     {
       "id": "cm89ykvkft",
       "name": "WorkView",
-      "description": "Вид хода работ. Данные из строк, общая сводка, отбор по этапам, связи и подробности в Sheet.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Вид хода работ. Данные из строк, общая сводка, отбор по этапам, связи и подробности в Sheet.",
+      "revision": 7
     },
     {
       "id": "cvgatewfec",
       "name": "ReadingRoute",
-      "description": "Навигация к теме, записи или основанию. Вторая строка даёт читателю контекст.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Навигация к теме, записи или основанию. Вторая строка даёт читателю контекст.",
+      "revision": 1
     },
     {
       "id": "cdqswcxq4z",
       "name": "StatementLink",
-      "description": "Одно предложение со ссылкой на утверждение. Идентификатор основания сохраняется при смене текста.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Одно предложение со ссылкой на утверждение. Идентификатор основания сохраняется при смене текста.",
+      "revision": 1
     },
     {
       "id": "cclc43e2qe",
       "name": "ReadingGroup",
-      "description": "Группа связанных материалов и действий с заголовком.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Группа связанных материалов и действий с заголовком.",
+      "revision": 1
     },
     {
       "id": "cjypzbjt4w",
       "name": "ReadingLayout",
-      "description": "Адаптивная страница чтения. Вторая колонка следует за основным текстом на телефоне.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Адаптивная страница чтения. Вторая колонка следует за основным текстом на телефоне.",
+      "revision": 4
     },
     {
       "id": "c01ndihgmu",
       "name": "SequenceView",
-      "description": "Участники и сообщения из одних данных. Обе проекции ссылаются на те же записи.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Участники и сообщения из одних данных. Обе проекции ссылаются на те же записи.",
+      "revision": 2
     },
     {
       "id": "cfvfx0w69d",
       "name": "CollectionProjection",
-      "description": "Связывает выборку на главной с CollectionView. Передаёт поля и маршруты. Специальные виды файлов — дерево и карта объёма.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Связывает выборку на главной с CollectionView. Передаёт поля и маршруты. Специальные виды файлов — дерево и карта объёма.",
+      "revision": 3
     },
     {
       "id": "cg7e86ag04",
       "name": "EvidencePanel",
-      "description": "Одна панель для утверждений, фрагментов источника и связей. Переходы со стеком возврата и независимыми состояниями.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Одна панель для утверждений, фрагментов источника и связей. Переходы со стеком возврата и независимыми состояниями.",
+      "revision": 2
     },
     {
       "id": "cg6ade52lk",
       "name": "ReadingPage",
-      "description": "Маршрут с именем и связанным содержимым. Хранит состояние открытой записи.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Маршрут с именем и связанным содержимым. Хранит состояние открытой записи.",
+      "revision": 1
     },
     {
       "id": "cxjkhwh6ck",
       "name": "FrameJump",
-      "description": "Переход в другой макет по его адресу в плеере Doop.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Переход в другой макет по его адресу в плеере Doop.",
+      "revision": 1
     },
     {
       "id": "cvbneke4op",
       "name": "ReadingWorkspace",
-      "description": "Навигация по страницам, поиск, история чтения и одна панель подробностей. Первые три раздела подключаются к вкладкам оболочки.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Навигация по страницам, поиск, история чтения и одна панель подробностей. Первые три раздела подключаются к вкладкам оболочки.",
+      "revision": 14
     },
     {
       "id": "cvzu705pzu",
       "name": "ProjectNavigation",
-      "description": "Меню madarch для всех страниц. Ссылки на главную и веху задаются для размера экрана. Активный пункт задаётся текущим маршрутом.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Меню madarch для всех страниц. Ссылки на главную и веху задаются для размера экрана. Активный пункт задаётся текущим маршрутом.",
+      "revision": 5
     },
     {
       "id": "c8h81ih3aa",
       "name": "SchemaView",
-      "description": "Страница типа. Выбирает поля и первоначальный вид по схеме, показывает карточку и «О типе». Данные и обработчик открытия передаются в CollectionView.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Страница типа. Выбирает поля и первоначальный вид по схеме, показывает карточку и «О типе». Данные и обработчик открытия передаются в CollectionView.",
+      "revision": 12
     },
     {
       "id": "cjhi7ga605",
       "name": "TypeCatalog",
-      "description": "Каталог по областям и подгруппам. CollectionView ищет по типам, полям и связям. Количество типов в области и количество записей типа считаются отдельно.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Каталог по областям. Название и ссылка с числом ведут к записям, «О типе» раскрывает поля и связи. Поиск по типу, полю или связи, фильтр по области. model принимает href, формы счётчика forms и при необходимости демонстрационные records.",
+      "revision": 8
     },
     {
       "id": "c32uqbmwqa",
       "name": "WorkspaceSettings",
-      "description": "Личные настройки и администрирование пространства. Состояние access=user скрывает административную вкладку. Поиск и список плагинов используют CollectionView.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Личные настройки и администрирование пространства. Состояние access=user скрывает административную вкладку. Поиск и список плагинов используют CollectionView.",
+      "revision": 4
     },
     {
       "id": "c4mo4wfyuz",
       "name": "AutomationWorkspace",
-      "description": "Draft · Системная страница. Правила и история на CollectionView, детали и действия в Sheet. Данные model демонстрационные, без операций и сети.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "Draft · Системная страница. Правила и история на CollectionView, детали и действия в Sheet. Данные model демонстрационные, без операций и сети.",
+      "revision": 5
     },
     {
       "id": "cjwuiyxdk0",
       "name": "EventFeed",
-      "description": "События пространства. Лента по дням с поиском, отбором по типу, подробностями и переходом к записям. Данные примера передаются через model.",
       "sourcePath": null,
-      "revision": "snapshot-2026-12-21T20:35Z"
+      "description": "События пространства. Лента по дням с поиском, отбором по типу, подробностями и переходом к записям. Данные примера передаются через model.",
+      "revision": 1
     }
   ]
 }
