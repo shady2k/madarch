@@ -1,0 +1,15 @@
+{
+  "name": "@madarch/plugin-source-git",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-source": "workspace:*"
+  },
+  "madarch": {
+    "id": "source.git"
+  }
+}

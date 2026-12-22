@@ -1,0 +1,10 @@
+{
+  "label": "ADRs",
+  "space": "Entities",
+  "title": "Architecture Decision Record",
+  "value-accepted": "Accepted",
+  "value-deprecated": "Deprecated",
+  "value-proposed": "Proposed",
+  "value-rejected": "Rejected",
+  "value-superseded": "Superseded"
+}

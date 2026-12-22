@@ -1,0 +1,306 @@
+/**
+ * The wiki's design tokens (v4 · Madarch): type scale, rhythm, measure and
+ * the Warm Obsidian (dark) / Archival Stone (light) colour pairs. Each token
+ * documents its intended use below.
+ *
+ * Layout, element spacing and the page markup are NOT here: spacing selectors
+ * belong to the reading sheet (owned by the reading lane), page layout to the shell
+ * lane. This file only states the shared vocabulary.
+ *
+ * The light palette is the default; the dark palette follows the system
+ * preference (`prefers-color-scheme`) unless a reader pins `data-theme="light"`
+ * on the root, and `data-theme="dark"` pins dark regardless of the system.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* 4.1 Font families: shipped faces first, system fallbacks after. */
+  --font-serif: "Source Serif 4", Georgia, serif;
+  --font-sans: "Geist", system-ui, -apple-system, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+
+  /* 4.2 Type scale (ALX-3062, the designer's one scale for data screens): one body size for tables, facts,
+     filters, lists and the sidebar, a prose size for running text and Markdown, and one code size — never an 18px cell
+     beside a 12px badge or two sizes inside one row. */
+  --fs-body: 14px;
+  --fs-body-line: 1.45;
+  /* The page h1: 26px at every width; a long identifier breaks inside the word instead of opening a 40px line. */
+  --fs-title: 26px;
+  --fs-h1: var(--fs-title); /* the page h1 is the title; stage 5's markup uses it */
+  --fs-h1-line: 1.2;
+  /* Shared Doop title scale for home "Project Map" and milestone pages: 26/21 px title, 20/18 px home lead. */
+  --fs-home-title: 26px;
+  --fs-home-title-mobile: 21px;
+  --fs-home-lead: 20px;
+  --fs-home-lead-mobile: 18px;
+  --fs-h2: 17px;
+  --fs-h2-line: 1.3;
+  --fs-h3: 14px;
+  --fs-h3-line: 1.35;
+  --fs-h4: 14px;
+  /* h5 and h6 ride the body size; weight carries the differentiation. */
+  --fs-h5: 14px;
+  --fs-h6: 13px;
+  /* Running prose and Markdown keep their own size and measure: 15px over a shorter line than the data surfaces. */
+  --fs-prose: 15px;
+  --fs-prose-line: 1.6;
+  /* Code, monospaced names and the source view: one size, tabular figures, a medium weight for the key names. */
+  --fs-code: 13px;
+  --fs-code-line: 1.45;
+  /* A table's head and a small control; a badge; the trail and a metadata line. */
+  --fs-small: 12.5px;
+  --fs-meta: 12px;
+  --fs-badge: 11px;
+
+  /* One control height per row (ALX-3062): a card's header and its buttons are the smallest, a section's controls
+     one step up, a page's controls the tallest. Every control of one row takes the same height. */
+  --control-compact: 26px;
+  --control-card: 30px;
+  --control-page: 32px;
+
+  /* 4.4 Rhythm and measure. */
+  --leading: 1.45; /* unitless body line height, the data surfaces' rhythm */
+  --measure: 960px; /* the search field's and the reading measure's own cap */
+  --work-max: 1920px; /* the work area's cap: pages take the screen's width up to this (madarch-64o5.99) */
+  --prose: 74ch; /* running prose keeps a reading measure inside the fluid work area */
+  /* The page's first two gaps: the breadcrumb under the top bar, the title under the breadcrumb. */
+  --page-top: 16px;
+  --crumb-gap: 8px;
+
+  /* Archival Stone (light): the work area, cards and recessed grounds of v4 · Madarch. */
+  --surface-ground: #eae6e1;
+  --surface-page: #faf9f7;
+  --surface-card: #ffffff;
+  --surface-menu: #ffffff;
+  --surface-soft: #f4f1ec;
+  --surface-hover: #efece7;
+  --surface-active: #e6e1da;
+  --surface-code: #f2efea;
+  --surface-quote: #f4f1ec;
+  --surface-zebra: #f5f3ef;
+
+  /* Reusable radii and three restrained elevations. */
+  --radius-row: 6px;
+  --radius-control: 6px;
+  --radius-pill: 4px;
+  --radius-card: 8px;
+  --radius-panel: 8px;
+  --radius-page: 12px;
+  --radius-code: 6px;
+  --radius-full: 999px;
+  --shadow-low: 0 1px 3px rgba(24, 27, 32, 0.08), 0 1px 2px rgba(24, 27, 32, 0.04);
+  --shadow-medium: 0 5px 14px rgba(24, 27, 32, 0.11), 0 2px 4px rgba(24, 27, 32, 0.05);
+  --shadow-high: 0 12px 28px rgba(24, 27, 32, 0.16), 0 4px 8px rgba(24, 27, 32, 0.06);
+
+  /* 4.3 Colours, light. Text contrast stays in the accepted neutral palette. */
+  --bg-page: var(--surface-page);
+  --bg-chrome: var(--surface-ground);
+  --bg-ground: var(--surface-ground);
+  --text: #181614;
+  --text-secondary: #4c4740;
+  --text-muted: #6b655d;
+  --diagram-text-muted: var(--text-secondary);
+  --code-ink: #181614;
+  --code-bg: var(--surface-code);
+  --border: rgba(25, 23, 20, 0.09);
+  --border-subtle: rgba(25, 23, 20, 0.055);
+  --border-strong: rgba(25, 23, 20, 0.17); /* the chosen segment's own outline (ALX-3062) */
+  --surface-subtle: var(--surface-soft); /* a banner's ground (ALX-3062) */
+  --quote-border: #8d867c;
+  --link: #181614; /* structure, no accent colour; the rule under it is muted */
+  --link-underline: #a1a1a1;
+  --selection: rgba(24, 22, 20, 0.18);
+  /* the shell's overlay shadow (the mockup's shadow, per the lane review) */
+  --nav-shadow: 12px 0 32px rgba(0, 0, 0, 0.18);
+
+  /* Primary action (light): the ink plate and the page's ink on it. */
+  --action-bg: #181614;
+  --action-ink: #faf9f7;
+
+  /* 4.6 Semantic facets (v4 · Madarch): five roles told apart by hue, each with a colour, a tint and a line. */
+  --facet-arch: #1d5edb;
+  --facet-arch-soft: rgba(29, 94, 219, 0.08);
+  --facet-arch-line: rgba(29, 94, 219, 0.3);
+  --facet-code: #0f7a52;
+  --facet-code-soft: rgba(15, 122, 82, 0.09);
+  --facet-code-line: rgba(15, 122, 82, 0.28);
+  --facet-proc: #6d3fd6;
+  --facet-proc-soft: rgba(109, 63, 214, 0.09);
+  --facet-proc-line: rgba(109, 63, 214, 0.3);
+  --facet-key: #9a5b0b;
+  --facet-key-soft: rgba(154, 91, 11, 0.1);
+  --facet-key-line: rgba(154, 91, 11, 0.3);
+  --facet-risk: #c53030;
+  --facet-risk-soft: rgba(197, 48, 48, 0.09);
+  --facet-risk-line: rgba(197, 48, 48, 0.3);
+
+  /* A file's source, by token (madarch-u3vw.16): six kinds, each a kit token the highlighter's spans name. */
+  --syntax-comment: #5f636b;
+  --syntax-string: #1d6b4f;
+  --syntax-keyword: #7a3f9d;
+  --syntax-number: #9a4a00;
+  --syntax-function: #24578f;
+  --syntax-type: #7a4a00;
+
+  /* 4.5 Chart categories, light (task madarch-64o5.82): the only tokens with hue, and only for telling
+   * categories apart — magnitude and heat stay the single ink of the chart ramp. Seven hues about 50° apart at
+   * chroma 0.12 (muted, beside the graphite), lightness stepped so that a colour-vision deficiency still leaves
+   * a lightness cue. Checked with CIEDE2000 over sRGB: worst pair ΔE 16.9 normal, 8.7 protanopia, 8.7
+   * deuteranopia, 9.0 tritanopia; each ≥ 3.19 against the page (WCAG 2.1). */
+  --chart-cat-1: #3a92cb;
+  --chart-cat-2: #7465b3;
+  --chart-cat-3: #a15489;
+  --chart-cat-4: #bb6053;
+  --chart-cat-5: #b8882c;
+  --chart-cat-6: #567923;
+  --chart-cat-7: #008671;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    /* Warm Obsidian (dark): the shell is darker than the floating page sheet, the card and menu sit above it,
+     * and the code ground sinks below it. The same names change colour only. */
+    --surface-ground: #11100e;
+    --surface-page: #181614;
+    --surface-card: #211f1c;
+    --surface-menu: #211f1c;
+    --surface-soft: #1e1c19;
+    --surface-hover: #292622;
+    --surface-active: #302c27;
+    --surface-code: #131210;
+    --surface-quote: #1e1c19;
+    --surface-zebra: #1b1917;
+    --shadow-low: 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 252, 245, 0.045);
+    --shadow-medium: 0 5px 14px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 252, 245, 0.055);
+    --shadow-high: 0 12px 28px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 252, 245, 0.075);
+    --bg-page: var(--surface-page);
+    --bg-chrome: var(--surface-ground);
+    --bg-ground: var(--surface-ground);
+    --text: #f5f2ec;
+    --text-secondary: #beb7ac;
+    --text-muted: #968f84;
+    --diagram-text-muted: #d4cec4;
+    --code-ink: #f5f2ec;
+    --code-bg: var(--surface-code);
+    --border: rgba(255, 252, 245, 0.08);
+    --border-subtle: rgba(255, 252, 245, 0.05);
+    --border-strong: rgba(255, 252, 245, 0.16);
+    --quote-border: #77736b;
+    --link: #f5f2ec;
+    --link-underline: #888888;
+    --selection: rgba(245, 242, 236, 0.2);
+    --nav-shadow: 12px 0 32px rgba(0, 0, 0, 0.38), -1px 0 0 rgba(255, 252, 245, 0.04);
+    --action-bg: #f2efe9;
+    --action-ink: #141311;
+    --facet-arch: #6ca8ff;
+    --facet-arch-soft: rgba(108, 168, 255, 0.13);
+    --facet-arch-line: rgba(108, 168, 255, 0.38);
+    --facet-code: #4fd19b;
+    --facet-code-soft: rgba(79, 209, 155, 0.12);
+    --facet-code-line: rgba(79, 209, 155, 0.34);
+    --facet-proc: #b59cff;
+    --facet-proc-soft: rgba(181, 156, 255, 0.13);
+    --facet-proc-line: rgba(181, 156, 255, 0.36);
+    --facet-key: #e8ba6b;
+    --facet-key-soft: rgba(232, 186, 107, 0.13);
+    --facet-key-line: rgba(232, 186, 107, 0.36);
+    --facet-risk: #f28482;
+    --facet-risk-soft: rgba(242, 132, 130, 0.13);
+    --facet-risk-line: rgba(242, 132, 130, 0.38);
+    --syntax-comment: #a8adb5;
+    --syntax-string: #7fd4a8;
+    --syntax-keyword: #d0a6f5;
+    --syntax-number: #f0b066;
+    --syntax-function: #8fc7ff;
+    --syntax-type: #f2c98a;
+
+    /* 4.5 Chart categories, dark: the same seven roles raised towards the dark page, chroma 0.11. Checked the same
+     * way: worst pair ΔE 19.3 normal, 8.0 protanopia, 7.7 deuteranopia, 8.2 tritanopia; each ≥ 5.22 against the
+     * page. The light set is not reused here: it would fall below 3:1 on the dark ground. */
+    --chart-cat-1: #a4d58d;
+    --chart-cat-2: #32b5ab;
+    --chart-cat-3: #75c6fb;
+    --chart-cat-4: #9d91dd;
+    --chart-cat-5: #ec9fcf;
+    --chart-cat-6: #db8573;
+    --chart-cat-7: #c69f4e;
+  }
+}
+
+/* An explicit light theme (Storybook's toolbar, or a reader's choice) keeps the Archival Stone palette and the
+   light native controls even when the system prefers dark. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* An explicit dark theme (Storybook's toolbar, or a reader's choice) paints the same Warm Obsidian palette even
+   when the system prefers light. */
+:root[data-theme="dark"],
+:root[data-doop-theme="dark"],
+[data-doop-theme="dark"] {
+  color-scheme: dark;
+  --surface-ground: #11100e;
+  --surface-page: #181614;
+  --surface-card: #211f1c;
+  --surface-menu: #211f1c;
+  --surface-soft: #1e1c19;
+  --surface-hover: #292622;
+  --surface-active: #302c27;
+  --surface-code: #131210;
+  --surface-quote: #1e1c19;
+  --surface-zebra: #1b1917;
+  --shadow-low: 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 252, 245, 0.045);
+  --shadow-medium: 0 5px 14px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 252, 245, 0.055);
+  --shadow-high: 0 12px 28px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 252, 245, 0.075);
+  --bg-page: var(--surface-page);
+  --bg-chrome: var(--surface-ground);
+  --bg-ground: var(--surface-ground);
+  --text: #f5f2ec;
+  --text-secondary: #beb7ac;
+  --text-muted: #968f84;
+  --diagram-text-muted: #d4cec4;
+  --code-ink: #f5f2ec;
+  --code-bg: var(--surface-code);
+  --border: rgba(255, 252, 245, 0.08);
+  --border-subtle: rgba(255, 252, 245, 0.05);
+  --border-strong: rgba(255, 252, 245, 0.16);
+  --quote-border: #77736b;
+  --link: #f5f2ec;
+  --link-underline: #888888;
+  --selection: rgba(245, 242, 236, 0.2);
+  --nav-shadow: 12px 0 32px rgba(0, 0, 0, 0.38), -1px 0 0 rgba(255, 252, 245, 0.04);
+  --action-bg: #f2efe9;
+  --action-ink: #141311;
+  --facet-arch: #6ca8ff;
+  --facet-arch-soft: rgba(108, 168, 255, 0.13);
+  --facet-arch-line: rgba(108, 168, 255, 0.38);
+  --facet-code: #4fd19b;
+  --facet-code-soft: rgba(79, 209, 155, 0.12);
+  --facet-code-line: rgba(79, 209, 155, 0.34);
+  --facet-proc: #b59cff;
+  --facet-proc-soft: rgba(181, 156, 255, 0.13);
+  --facet-proc-line: rgba(181, 156, 255, 0.36);
+  --facet-key: #e8ba6b;
+  --facet-key-soft: rgba(232, 186, 107, 0.13);
+  --facet-key-line: rgba(232, 186, 107, 0.36);
+  --facet-risk: #f28482;
+  --facet-risk-soft: rgba(242, 132, 130, 0.13);
+  --facet-risk-line: rgba(242, 132, 130, 0.38);
+  --syntax-comment: #a8adb5;
+  --syntax-string: #7fd4a8;
+  --syntax-keyword: #d0a6f5;
+  --syntax-number: #f0b066;
+  --syntax-function: #8fc7ff;
+  --syntax-type: #f2c98a;
+  --chart-cat-1: #a4d58d;
+  --chart-cat-2: #32b5ab;
+  --chart-cat-3: #75c6fb;
+  --chart-cat-4: #9d91dd;
+  --chart-cat-5: #ec9fcf;
+  --chart-cat-6: #db8573;
+  --chart-cat-7: #c69f4e;
+}
+
+/* The title keeps one size at every width (ALX-3062: 26px): a narrower screen changes
+   the measure, not the type scale. */
