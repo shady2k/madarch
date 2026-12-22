@@ -20,6 +20,7 @@ interface FieldsProps {
   readonly skip: readonly (string | undefined)[];
   readonly metadata: CollectionPresentation;
   readonly owner: string;
+  readonly schema?: { readonly fields: readonly { readonly name: string }[] } | null;
 }
 
 const SECTION_HEADING =

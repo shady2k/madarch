@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import { validateSchema } from "../packages/entity-runtime/src/schema.ts";
+import { schema as fileSchema } from "../plugins/entity/file/src/schema.ts";
+import { createEntityGlossaryTerm, entityGlossaryTerm } from "../plugins/entity/glossary-term/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
@@ -16,6 +19,7 @@ const cases = [
   ["adr", entityAdr, createEntityAdr, "title", "summary"],
   ["component", entityComponent, createEntityComponent, "title", "summary"],
   ["diagram", entityDiagram, createEntityDiagram, "title", "summary"],
+  ["glossary-term", entityGlossaryTerm, createEntityGlossaryTerm, "name", "definition"],
   ["task", entityTask, createEntityTask, "title", "summary"],
 ] as const;
 
@@ -55,3 +59,7 @@ for (const [prefix, token, create, title, summary] of cases) {
     }
   });
 }
+
+void it("rejects a summary field not declared by the entity", () => {
+  assert.throws(() => validateSchema({ ...fileSchema, summaryField: "unknown" }), /Undeclared field: unknown/);
+});
