@@ -34,7 +34,8 @@ type EventLogRecord = EventLogEntry & { readonly seq: number };
 export interface Storage {
   transaction<T>(
     signal: AbortSignal,
-    work: (tx: StorageTransaction) => Promise<T>,
+    // Only pass the handle, never the SQL transaction, to staging consumers.
+    work: (tx: StorageTransaction, handle: symbol) => Promise<T>,
   ): Promise<
     | { readonly outcome: "committed"; readonly value: T }
     | { readonly outcome: "rolled_back"; readonly cause: unknown }
@@ -42,13 +43,13 @@ export interface Storage {
   >;
   readonly outbox: {
     initialize(): Promise<void>;
-    stage(transaction: object, entries: readonly OutboxEntry[]): Promise<void>;
-    relay(tx: StorageTransaction, deliver: (payloads: readonly string[]) => Promise<void>): Promise<number>;
+    stage(transaction: symbol, entries: readonly OutboxEntry[]): Promise<void>;
+    relay(transaction: symbol, deliver: (payloads: readonly string[]) => Promise<void>): Promise<number>;
     execute(statement: string, params?: readonly unknown[]): ReturnType<StorageTransaction["query"]>;
   };
   readonly eventLog?: {
     initialize(): Promise<void>;
-    append(tx: StorageTransaction | undefined, entries: readonly EventLogEntry[], signal?: AbortSignal): Promise<void>;
+    append(transaction: symbol | undefined, entries: readonly EventLogEntry[], signal?: AbortSignal): Promise<void>;
     list(
       q: EventLogQuery,
       signal?: AbortSignal,

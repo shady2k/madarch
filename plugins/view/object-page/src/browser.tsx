@@ -1,3 +1,4 @@
+import { collectLinkableTexts, renderLinkedText, useInlineLinks } from "./inline-links.tsx";
 import { useObjectTabs } from "./object-tabs.ts";
 import { type BodyProps, readViewMeta } from "./record-view-meta.ts";
 import { t } from "./messages.ts";
@@ -30,15 +31,41 @@ function headerConfig(context: UiComponentContext) {
   return { statusField, statusVariants };
 }
 
+function useBodyView(props: BodyProps) {
+  const { context, target } = props;
+  const { statusField, statusVariants } = headerConfig(context);
+  const meta = readViewMeta(target, props.detail, props.loaded, statusField);
+  const linkTexts = useMemo(
+    () => collectLinkableTexts(props.loaded.entity, meta.skip, meta.leadText),
+    [props.loaded.entity, meta.skip, meta.leadText],
+  );
+  const inlineLinks = useInlineLinks(context, target.id, linkTexts);
+  usePageTitle(context.setPageTitle, target.operation, target.id, meta.title);
+  return { meta, statusVariants, inlineLinks };
+}
+
+function headerBadgeProps(
+  meta: ReturnType<typeof readViewMeta>,
+  statusVariants?: Readonly<Record<string, UiBadgeVariant>>,
+) {
+  return {
+    ...(meta.status ? { status: meta.status } : {}),
+    ...(meta.statusKey ? { statusKey: meta.statusKey } : {}),
+    ...(statusVariants ? { statusVariants } : {}),
+  };
+}
+
 function ObjectBody(props: BodyProps): ReactElement {
   const { context, target } = props;
   const { entries, card } = useCardExtensions(props);
-  const { statusField, statusVariants } = headerConfig(context);
-  const meta = readViewMeta(target, props.detail, props.loaded, statusField);
+  const { meta, statusVariants, inlineLinks } = useBodyView(props);
   const tabs = useObjectTabs(context, entries);
-  usePageTitle(context.setPageTitle, target.operation, target.id, meta.title);
   const Tabs = context.component<UiTabsProps>("ui.tabs");
   const extension = entries.find((e) => e.extension.kind === "tab" && e.extensionId === tabs.tab);
+  const lead = !tabs.editing && meta.leadText ? renderLinkedText(meta.leadText, inlineLinks) : undefined;
+  const extensionActions = entries
+    .filter((e) => e.extension.kind === "action")
+    .map((e) => cardExtensionView(context, card, e));
   return (
     <div className="ui-object-page flex min-w-0 flex-col gap-3">
       <ObjectHeader
@@ -46,21 +73,18 @@ function ObjectBody(props: BodyProps): ReactElement {
         operation={target.operation}
         label={target.metadata.label}
         title={meta.title}
-        {...(meta.status ? { status: meta.status } : {})}
-        {...(meta.statusKey ? { statusKey: meta.statusKey } : {})}
-        {...(statusVariants ? { statusVariants } : {})}
+        {...(lead ? { lead } : {})}
+        {...headerBadgeProps(meta, statusVariants)}
         canEdit={Boolean(target.canUpdate && props.schema)}
         editing={tabs.editing}
-        extensionActions={entries
-          .filter((e) => e.extension.kind === "action")
-          .map((e) => cardExtensionView(context, card, e))}
+        extensionActions={extensionActions}
         onToggleEdit={tabs.onToggleEdit}
       >
         <Tabs label={target.metadata.label} items={tabs.items} activeId={tabs.tab} onSelect={tabs.setTab} />
       </ObjectHeader>
       {extension
         ? cardExtensionView(context, card, extension)
-        : renderRecords({ ...props, ...tabs, meta, entries, card })}
+        : renderRecords({ ...props, ...tabs, meta, entries, card, inlineLinks })}
     </div>
   );
 }

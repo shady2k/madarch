@@ -64,8 +64,8 @@ const nodeSupport = (id: string, entityType: string, title: string, version: num
 
 async function expectRollback(k1: ReturnType<typeof createPgEventsKernel>["kernel"], wid: string) {
   await k1.use(storage, async (svc) => {
-    const res = await svc.transaction(new AbortController().signal, async (tx) => {
-      await svc.eventLog?.append(tx, [
+    const res = await svc.transaction(new AbortController().signal, async (_tx, handle) => {
+      await svc.eventLog?.append(handle, [
         {
           id: "rolled-back-1",
           workspaceId: wid,

@@ -86,6 +86,11 @@ void test("run history survives restart and terminal state rejects further write
   });
 });
 
+const stage: Parameters<AutomationStore["queueRun"]>[1] = async (handle) => {
+  assert.equal(typeof handle, "symbol");
+  await Promise.resolve();
+};
+
 void test("queue staging rolls back with the run and queued cancellation wins over claim", async () => {
   const workspaceId = crypto.randomUUID();
   const signal = NO_ABORT();
@@ -114,7 +119,6 @@ void test("queue staging rolls back with the run and queued cancellation wins ov
     const failedStage = () => Promise.reject(new Error("Queue unavailable"));
     await assert.rejects(() => store.queueRun(run, failedStage, signal), /rolled_back/);
     assert.equal(await store.getRun(workspaceId, run.runId, signal), undefined);
-    const stage = () => Promise.resolve();
     assert.equal(await store.queueRun({ ...run, ruleRevision: "stale" }, stage, signal), false);
     assert.equal(await store.queueRun(run, stage, signal), true);
     assert.equal(await store.cancelQueuedRun(workspaceId, run.runId, run.startedAt, signal), true);

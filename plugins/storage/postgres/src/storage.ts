@@ -1,7 +1,7 @@
 import { createEventLog, eventLogSchema } from "./event-log.ts";
 import { createOutbox, outboxSchema, runActive } from "./outbox.ts";
 import type { Pool, PoolClient } from "pg";
-import { MigrationChecksumMismatchError, type Storage, type StorageTransaction } from "@madarch/contract-storage";
+import { MigrationChecksumMismatchError, type Storage } from "@madarch/contract-storage";
 import { abortError, attachAbort, connectClient, makeTx, type StorageTx } from "./client.ts";
 type TxResult<T> =
   | { readonly outcome: "committed"; readonly value: T }
@@ -18,7 +18,6 @@ function isDefinitiveCommitRollback(error: unknown): boolean {
   if (!/^[0-9A-Z]{5}$/.test(rec.code)) return false;
   return !rec.code.startsWith("08") && !rec.code.startsWith("57P") && !rec.code.startsWith("58");
 }
-
 async function safeRollback(client: PoolClient): Promise<boolean> {
   try {
     const res = await client.query("ROLLBACK");
@@ -27,7 +26,6 @@ async function safeRollback(client: PoolClient): Promise<boolean> {
     return false;
   }
 }
-
 async function commitTx<T>(client: PoolClient, value: T): Promise<TxStep<T>> {
   try {
     const res = await client.query("COMMIT");
@@ -47,7 +45,6 @@ async function commitTx<T>(client: PoolClient, value: T): Promise<TxStep<T>> {
     return { result: { outcome: "unknown", cause: error }, destroy: true };
   }
 }
-
 async function rollbackResult<T>(
   client: PoolClient,
   cause: unknown,
@@ -57,7 +54,6 @@ async function rollbackResult<T>(
   const clean = await safeRollback(client);
   return { result: { outcome: "rolled_back", cause }, destroy: !clean };
 }
-
 async function beginTx(
   client: PoolClient,
   signal: AbortSignal | undefined,
@@ -150,13 +146,18 @@ async function applyMigration(
   await client.query("INSERT INTO madarch_migrations (id, checksum) VALUES ($1, $2)", [id, checksum]);
 }
 export function createStorage(pool: Pool, connectionString: string): Storage {
-  const activeTransactions = new WeakSet<StorageTransaction>();
+  const activeTransactions = new Map<symbol, StorageTx>();
+  const resolve = (handle: symbol): StorageTx => {
+    const tx = activeTransactions.get(handle);
+    if (!tx) throw new Error("Staging requires a live transaction from this storage service");
+    return tx;
+  };
   const txRun: Storage["transaction"] = (signal, work) =>
     runWithClient(pool, connectionString, signal, async (_client, tx) => runActive(activeTransactions, tx, work));
   const mig = (id: string, ddl: string) => () => service.migrate(id, id, async (tx) => void (await tx.query(ddl)));
   const service: Storage = {
-    outbox: createOutbox(pool, activeTransactions, mig("storage.outbox.1", outboxSchema)),
-    eventLog: createEventLog({ transaction: txRun }, activeTransactions, mig("storage.events.1", eventLogSchema)),
+    outbox: createOutbox(pool, resolve, mig("storage.outbox.1", outboxSchema)),
+    eventLog: createEventLog({ transaction: txRun }, resolve, mig("storage.events.1", eventLogSchema)),
     transaction: txRun,
     async migrate(id: string, checksum: string, work: (tx: StorageTx) => Promise<void>): Promise<void> {
       const res = await runWithClient(pool, connectionString, undefined, (client, tx) =>
