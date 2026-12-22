@@ -1,15 +1,14 @@
 import { messages } from "@madarch/contract-i18n";
 import { record, text, type UiComponentContext, type UiSearchProps } from "@madarch/contract-ui";
-import { label as tKey, t } from "./messages.ts";
+import { label as tKey } from "./messages.ts";
 
-type Op = UiComponentContext["operations"][number];
-type CollectionMeta = NonNullable<Op["collection"]>;
-type HitGroupMeta = { readonly kind: "entity" | "glossary"; readonly groupKey: string; readonly groupLabel: string };
+type CollectionMeta = NonNullable<UiComponentContext["operations"][number]["collection"]>;
+type HitGroupMeta = { readonly kind: "entity" | "glossary"; readonly groupKey: string; readonly labelKey: string };
 
 export interface SearchHit {
   readonly kind: "entity" | "glossary";
   readonly groupKey: string;
-  readonly groupLabel: string;
+  readonly labelKey: string;
   readonly id?: string;
   readonly operation?: string;
   readonly title: string;
@@ -17,7 +16,8 @@ export interface SearchHit {
   readonly haystack: string;
 }
 
-const entityGroup = (): HitGroupMeta => ({ kind: "entity", groupKey: "entities", groupLabel: t("entities") });
+const ENTITY_GROUP: HitGroupMeta = { kind: "entity", groupKey: "entities", labelKey: "entities" };
+const GLOSSARY_GROUP: HitGroupMeta = { kind: "glossary", groupKey: "glossary", labelKey: "glossary" };
 
 function asArray(value: unknown): unknown[] {
   const items: unknown = record(value)?.items ?? value;
@@ -41,9 +41,16 @@ function pickHitId(row: Record<string, unknown>, idField?: string): string | und
   return typeof row.id === "string" ? row.id : undefined;
 }
 
-function groupLabel(labelKey: string, op?: Op): string {
+const findOp = (name: string | undefined, ops?: UiComponentContext["operations"]) =>
+  name ? ops?.find((item) => item.name === name) : undefined;
+
+export function groupLabel(
+  hit: Pick<SearchHit, "labelKey" | "operation">,
+  operations?: UiComponentContext["operations"],
+): string {
+  const op = findOp(hit.operation, operations);
   const locales = op?.collection?.locales;
-  return op && locales?.en?.[labelKey] ? messages(`entity.${op.owner}`, locales)(labelKey) : tKey(labelKey);
+  return op && locales?.en?.[hit.labelKey] ? messages(`entity.${op.owner}`, locales)(hit.labelKey) : tKey(hit.labelKey);
 }
 
 const declaredGroup = (opName: string | undefined, raw: UiSearchProps) => {
@@ -51,12 +58,12 @@ const declaredGroup = (opName: string | undefined, raw: UiSearchProps) => {
   return group?.key && group.labelKey ? group : undefined;
 };
 
-function resolveGroup(opName: string | undefined, raw: UiSearchProps, op?: Op): HitGroupMeta {
+function resolveGroup(opName: string | undefined, raw: UiSearchProps): HitGroupMeta {
   const isGlossary = Boolean(opName && raw.glossaryOperation === opName);
   const kind = isGlossary ? "glossary" : "entity";
   const group = declaredGroup(opName, raw);
-  if (group) return { kind, groupKey: group.key, groupLabel: groupLabel(group.labelKey, op) };
-  return isGlossary ? { kind, groupKey: "glossary", groupLabel: t("glossary") } : entityGroup();
+  if (group) return { kind, groupKey: group.key, labelKey: group.labelKey };
+  return isGlossary ? GLOSSARY_GROUP : ENTITY_GROUP;
 }
 
 function hitMeta(meta?: CollectionMeta) {
@@ -86,19 +93,13 @@ function toHit(raw: unknown, group: HitGroupMeta, operation: string | undefined,
   };
 }
 
-function glossaryGroupFor(
-  glossaryOp: string | undefined,
-  collections: UiSearchProps["collections"],
-  op?: Op,
-): HitGroupMeta {
+function glossaryGroupFor(glossaryOp?: string, collections?: UiSearchProps["collections"]): HitGroupMeta {
   const props: UiSearchProps = {
     ...(glossaryOp ? { glossaryOperation: glossaryOp } : {}),
     ...(collections ? { collections } : {}),
   };
-  const resolved = glossaryOp ? resolveGroup(glossaryOp, props, op) : undefined;
-  return resolved && resolved.groupKey !== "entities"
-    ? resolved
-    : { kind: "glossary", groupKey: "glossary", groupLabel: t("glossary") };
+  const resolved = glossaryOp ? resolveGroup(glossaryOp, props) : undefined;
+  return resolved && resolved.groupKey !== "entities" ? resolved : GLOSSARY_GROUP;
 }
 
 export function hitsFromData(
@@ -107,17 +108,17 @@ export function hitsFromData(
   collections?: UiSearchProps["collections"],
   operations?: UiComponentContext["operations"],
 ): SearchHit[] {
-  const fallback = entityGroup();
-  const obj = record(data);
-  if (!obj || (!Array.isArray(obj.entities) && !Array.isArray(obj.glossary))) {
-    return asArray(data).map((item) => toHit(item, fallback, undefined));
-  }
   const op = glossaryOp ? operations?.find((item) => item.name === glossaryOp) : undefined;
-  const gGroup = glossaryGroupFor(glossaryOp, collections, op);
-  return [
-    ...asArray(obj.entities).map((item) => toHit(item, fallback, undefined)),
-    ...asArray(obj.glossary).map((item) => toHit(item, gGroup, glossaryOp, op?.collection)),
-  ];
+  const gGroup = glossaryGroupFor(glossaryOp, collections);
+  const obj = record(data);
+  if (obj && (Array.isArray(obj.entities) || Array.isArray(obj.glossary))) {
+    return [
+      ...asArray(obj.entities).map((item) => toHit(item, ENTITY_GROUP, undefined)),
+      ...asArray(obj.glossary).map((item) => toHit(item, gGroup, glossaryOp, op?.collection)),
+    ];
+  }
+  const group = glossaryOp ? gGroup : ENTITY_GROUP;
+  return asArray(data).map((item) => toHit(item, group, glossaryOp, op?.collection));
 }
 
 function targetOperations(ctx: UiComponentContext): UiComponentContext["operations"] {
@@ -139,7 +140,7 @@ export async function loadHitsFromOperations(
     ops.map(async (op) => {
       try {
         const res = await ctx.invoke(op.name, {}, signal);
-        const group = resolveGroup(op.name, raw, op);
+        const group = resolveGroup(op.name, raw);
         return asArray(res).map((item) => toHit(item, group, op.name, op.collection));
       } catch {
         return [];

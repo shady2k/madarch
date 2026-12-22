@@ -7,7 +7,7 @@ import {
   type UiReactComponentProps,
   type UiSearchProps,
 } from "@madarch/contract-ui";
-import { filterHits, hitsFromData, loadHitsFromOperations, type SearchHit } from "./search.ts";
+import { filterHits, groupLabel, hitsFromData, loadHitsFromOperations, type SearchHit } from "./search.ts";
 
 function propString(raw: UiSearchProps, key: "placeholder" | "label" | "query", fallback: string): string {
   const value = raw[key];
@@ -72,11 +72,13 @@ function HitGroup({
 function ResultsPanel({
   query,
   matches,
+  operations,
   floating,
   onSelect,
 }: {
   readonly query: string;
   readonly matches: readonly SearchHit[];
+  readonly operations: UiComponentContext["operations"];
   readonly floating: boolean;
   readonly onSelect: () => void;
 }): ReactElement | null {
@@ -95,7 +97,7 @@ function ResultsPanel({
   for (const hit of matches) {
     const existing = grouped.get(hit.groupKey);
     if (existing) existing.items.push(hit);
-    else grouped.set(hit.groupKey, { label: hit.groupLabel, items: [hit] });
+    else grouped.set(hit.groupKey, { label: groupLabel(hit, operations), items: [hit] });
   }
   return (
     <div className={`flex flex-col gap-2 ${containerClass}`}>
@@ -161,7 +163,13 @@ export default function SearchComponent({ context, props }: UiReactComponentProp
         }}
       />
       <div className="ui-search-results" aria-live="polite">
-        <ResultsPanel query={query} matches={matches} floating={shellSearch} onSelect={handleSelect} />
+        <ResultsPanel
+          query={query}
+          matches={matches}
+          operations={context.operations}
+          floating={shellSearch}
+          onSelect={handleSelect}
+        />
       </div>
     </div>
   );

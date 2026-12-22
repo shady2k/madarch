@@ -4,22 +4,36 @@ import { test } from "node:test";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import Alert from "../plugins/ui/alert/src/browser.tsx";
+import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
+import LogViewer from "../plugins/ui/log-viewer/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
+import Sheet from "../plugins/ui/sheet/src/browser.tsx";
+import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import Home from "../plugins/view/home/src/browser.tsx";
+import { parseHomeConfig } from "../plugins/view/home/src/config.ts";
+import { loadHome } from "../plugins/view/home/src/data.ts";
+import EventsView from "../plugins/view/logs/src/events.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const lookup = createComponentLookup(
-  new Map([
-    ["ui.card", { render: Card, framework: "react" }],
-    ["ui.icon", { render: Icon, framework: "react" }],
-    ["ui.page-header", { render: PageHeader, framework: "react" }],
-    ["ui.tabs", { render: Tabs, framework: "react" }],
+  new Map<string, { render: typeof Home; framework: "react" }>([
+    ["ui.alert", { render: Alert as typeof Home, framework: "react" }],
+    ["ui.button", { render: Button as typeof Home, framework: "react" }],
+    ["ui.card", { render: Card as typeof Home, framework: "react" }],
+    ["ui.icon", { render: Icon as typeof Home, framework: "react" }],
+    ["ui.log-viewer", { render: LogViewer as typeof Home, framework: "react" }],
+    ["ui.page-header", { render: PageHeader as typeof Home, framework: "react" }],
+    ["ui.sheet", { render: Sheet as typeof Home, framework: "react" }],
+    ["ui.skeleton", { render: Skeleton as typeof Home, framework: "react" }],
+    ["ui.tabs", { render: Tabs as typeof Home, framework: "react" }],
+    ["view.events", { render: EventsView as typeof Home, framework: "react" }],
   ]),
 );
 
@@ -30,7 +44,11 @@ const op = (name: string, label?: string) => ({
   ...(label ? { collection: { space: "S", label, columns: ["title"] } } : {}),
 });
 
-async function mountHome(operations: UiComponentContext["operations"], invoke: UiComponentContext["invoke"]) {
+async function mountHome(
+  operations: UiComponentContext["operations"],
+  invoke: UiComponentContext["invoke"],
+  props: Readonly<Record<string, unknown>> = PRODUCT_MANAGEMENT_PRESET.views.home,
+) {
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
     el = mountReactComponent(Home, {
@@ -42,7 +60,7 @@ async function mountHome(operations: UiComponentContext["operations"], invoke: U
       renderBlock: () => document.createElement("div"),
       renderComponent: () => Promise.resolve(document.createElement("div")),
       component: lookup,
-      props: PRODUCT_MANAGEMENT_PRESET.views.home,
+      props,
     });
     await new Promise((r) => setTimeout(r, 20));
   });
@@ -133,4 +151,79 @@ void test("What changed includes fresh ADR past card limit of 5 when event log i
   } finally {
     location.hash = prev;
   }
+});
+
+void test("Changes tab passes declared events.operation to view.events when events.list is absent", async () => {
+  const prev = location.hash;
+  location.hash = "#?tab=changes";
+  const calls: string[] = [];
+  const ev = {
+    seq: 1,
+    id: "ev-1",
+    topic: "entity.updated",
+    entityType: "adr",
+    entityId: "a-1",
+    actor: "alice",
+    summary: "Audit event visible",
+    payload: {},
+    occurredAt: "2026-12-22T10:00:00Z",
+  };
+  try {
+    const props = {
+      ...PRODUCT_MANAGEMENT_PRESET.views.home,
+      events: { operation: "audit.list", input: { limit: 1 }, displayLimit: 10 },
+    };
+    const el = await mountHome(
+      [op("audit.list")],
+      (name) => {
+        calls.push(name);
+        return Promise.resolve(name === "audit.list" ? { items: [ev] } : { items: [] });
+      },
+      props,
+    );
+    assert.ok(el.textContent.includes("Audit event visible"));
+    assert.ok(!el.textContent.includes("Events unavailable"));
+    assert.ok(calls.length >= 2 && calls.every((n) => n === "audit.list"));
+  } finally {
+    location.hash = prev;
+  }
+});
+
+const PAR_NAMES = [
+  "template.state",
+  "workspace.current",
+  "repository.list",
+  "events.list",
+  "statement.page",
+  "adr.list",
+];
+void test("loadHome starts metadata, statements, and section reads in parallel with slow events/workspace", async () => {
+  const started: string[] = [];
+  const pending: Record<string, (value: unknown) => void> = {};
+  const ctx: UiComponentContext = {
+    instanceId: "home-par",
+    componentId: "view.home",
+    operations: PAR_NAMES.map((name) => op(name, name === "adr.list" ? "Decisions" : undefined)),
+    invoke: (name) => {
+      started.push(name);
+      if (name !== "events.list" && name !== "workspace.current") return Promise.resolve({ items: [] });
+      return new Promise((resolve) => {
+        pending[name] = resolve;
+      });
+    },
+    signal: new AbortController().signal,
+    renderBlock: () => document.createElement("div"),
+    renderComponent: () => Promise.resolve(document.createElement("div")),
+    component: lookup,
+  };
+  const promise = loadHome(ctx, parseHomeConfig(PRODUCT_MANAGEMENT_PRESET.views.home));
+  assert.deepEqual(
+    PAR_NAMES.filter((n) => !started.includes(n)),
+    [],
+  );
+  pending["events.list"]?.({ items: [{ id: "e1" }] });
+  pending["workspace.current"]?.({ workspace: { name: "Alpha" } });
+  const data = await promise;
+  assert.equal(data.hasEvents, true);
+  assert.equal(data.project, "Alpha");
 });

@@ -101,19 +101,16 @@ function projectMeta(ws: Row | undefined, src: Row | undefined, cfg: HomeConfig)
   };
 }
 export async function loadHome(ctx: UiComponentContext, cfg: HomeConfig) {
-  const reads = [cfg.template, cfg.ws, cfg.rev, cfg.evn].map((spec) => optRead(ctx, spec, cfg));
-  const [raw, ws, src, ev] = await Promise.all(reads);
-  const [stmts, sections] = await Promise.all([
+  const [raw, ws, src, ev, stmts, sections] = await Promise.all([
+    optRead(ctx, cfg.template, cfg),
+    optRead(ctx, cfg.ws, cfg),
+    optRead(ctx, cfg.rev, cfg),
+    optRead(ctx, cfg.evn, cfg),
     readStmts(ctx, cfg),
     Promise.all(cfg.sections.map((s) => loadSection(ctx, s, cfg))),
   ]);
-  return {
-    title: titleOf(raw, cfg),
-    ...projectMeta(ws, src, cfg),
-    stmts,
-    hasEvents: Array.isArray(ev?.items) && ev.items.length > 0,
-    sections,
-  };
+  const [title, meta] = [titleOf(raw, cfg), projectMeta(ws, src, cfg)];
+  return { title, ...meta, stmts, hasEvents: Array.isArray(ev?.items) && ev.items.length > 0, sections };
 }
 export type HomeData = Awaited<ReturnType<typeof loadHome>>;
 export const combinedItems = (sec: SectionData): readonly { label: string; href: string; description?: string }[] => [

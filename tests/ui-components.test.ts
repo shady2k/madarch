@@ -44,7 +44,7 @@ const invoke = (operation: string): Promise<unknown> => {
   }
   if (operation === "fixture.glossary") {
     return Promise.resolve({
-      glossary: [
+      items: [
         {
           id: "g1",
           entityType: "glossary-term",
@@ -63,7 +63,6 @@ const SEARCH_HOME_PAGE = {
     node.instanceId === "search-glossary"
       ? {
           ...node,
-          binding: { operation: "fixture.glossary" },
           props: {
             query: "provenance",
             placeholder: "Search glossary",
@@ -121,7 +120,8 @@ void test("renders two instances of the same UI component with distinct bound da
   assert.ok(entitySearch && glossarySearch);
   assert.match(entitySearch.textContent, /Kernel Core/);
   assert.doesNotMatch(entitySearch.textContent, /Provenance/);
-  assert.match(glossarySearch.textContent, /Provenance/);
+  assert.equal(glossarySearch.querySelector("a")?.textContent, "Provenance");
+  assert.match(glossarySearch.textContent, /Verifiable origin/);
   assert.doesNotMatch(glossarySearch.textContent, /Kernel Core/);
   assert.ok(glossarySearch.querySelector("[data-search-group='glossary']"));
   assert.equal(rendered.querySelectorAll(".ui-space-switcher").length, 2);

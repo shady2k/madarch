@@ -101,8 +101,8 @@ function Activity({ context, config, data, changes }: Props & { readonly changes
     .sort((a, b) => b.date.localeCompare(a.date));
   const evOp = config.evn ? config.strOf(config.evn, "operation") : "";
   if (config.evn && has(context, evOp) && (data.hasEvents || !items.length)) {
-    const Events = context.component<{ readonly embedded?: boolean; readonly limit?: number }>("view.events");
-    return <Events embedded limit={config.num(config.evn.displayLimit, 20)} />;
+    const Events = context.component<{ embedded?: boolean; limit?: number; operation?: string }>("view.events");
+    return <Events embedded limit={config.num(config.evn.displayLimit, 20)} operation={evOp} />;
   }
   return readingGroup(context, t("changes"), items, { emptyMessage: t("empty-section") });
 }
