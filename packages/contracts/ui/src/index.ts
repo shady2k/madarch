@@ -91,7 +91,13 @@ export function uiPlugin(
           const nodes = item.page.nodes.map((node) =>
             node.componentId === componentId ? { ...node, props: { ...node.props, ...props } } : node,
           );
-          return { ...item, pageId: page?.id ?? item.pageId, page: { ...item.page, ...page, nodes } };
+          const nav = page?.nav && { ...item.page.nav, ...page.nav };
+          const route = page?.route && { ...item.page.route, ...page.route };
+          return {
+            ...item,
+            pageId: page?.id ?? item.pageId,
+            page: { ...item.page, ...page, ...(nav && { nav }), ...(route && { route }), nodes },
+          };
         }),
       );
     },

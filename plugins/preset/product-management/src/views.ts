@@ -36,10 +36,10 @@ export const views = {
   glossaryPage: {
     id: glossary.pageId,
     route: { prefix: glossary.pageId },
-    nav: { icon: "book-open", section: "top", anyOperation: [glossary.operations.list] },
+    nav: { icon: "book-open", section: "top" },
   },
   automations,
-  automationsPage: { nav: { icon: "activity", section: "bottom", anyOperation: [automations.operations.rule.list] } },
+  automationsPage: { nav: { anyOperation: [automations.operations.rule.list] } },
   evidencePanel,
   home: {
     evidencePanel,

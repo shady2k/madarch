@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
-import type { UiModule } from "../packages/contracts/ui/src/index.ts";
+import { uiPlugin, type UiModule, type UiToken } from "../packages/contracts/ui/src/index.ts";
 
 const { views } = PRODUCT_MANAGEMENT_PRESET;
 void test("workspace page nodes carry the serializable preset bindings", async () => {
@@ -33,9 +33,14 @@ void test("workspace page nodes carry the serializable preset bindings", async (
         if (name === "glossary") {
           assert.equal(page.pageId, views.glossary.pageId);
           assert.deepEqual(page.page.route, views.glossaryPage.route);
-          assert.deepEqual(page.page.nav, views.glossaryPage.nav);
+          assert.deepEqual(page.page.nav, { icon: "book-open", section: "top" });
         }
-        if (name === "automations") assert.deepEqual(page.page.nav, views.automationsPage.nav);
+        if (name === "automations")
+          assert.deepEqual(page.page.nav, {
+            icon: "activity",
+            section: "bottom",
+            anyOperation: ["automation.rule.list"],
+          });
       });
     }
   } finally {
@@ -94,4 +99,93 @@ void test("shell only forwards declared search bindings with an available operat
   assert.deepEqual(searchProps({ pages, operations: [] }), { collections: {} });
   assert.deepEqual(searchProps({ pages: [catalog], operations }), { collections: {} });
   assert.throws(() => searchProps({ pages: [...pages, catalog], operations }), /Duplicate collection binding/);
+});
+
+void test("page overrides preserve navigation and route fields supplied by the page", async () => {
+  const token: UiToken = { name: "test.page", version: "1.0.0" };
+  const original = {
+    slot: "page",
+    version: "1.0.0",
+    pageId: "original",
+    page: {
+      id: "original",
+      nav: { icon: "book-open", section: "top" },
+      route: { prefix: "old", arity: 2 },
+      nodes: [{ instanceId: "main", componentId: "test.component" }],
+    },
+  } as const;
+  const plugin = uiPlugin(token, original).withNodeProps(
+    "test.component",
+    { value: 1 },
+    {
+      id: "updated",
+      nav: { hidden: true },
+      route: { prefix: "new" },
+    },
+  );
+  const kernel = createKernel({ plugins: [plugin], grants: { [token.name]: { read: [], provide: [token] } } });
+  await kernel.start();
+  try {
+    await kernel.use(token, (value) => {
+      assert.deepEqual(value, [
+        {
+          ...original,
+          pageId: "updated",
+          page: {
+            id: "updated",
+            nav: { icon: "book-open", section: "top", hidden: true },
+            route: { prefix: "new", arity: 2 },
+            nodes: [{ ...original.page.nodes[0], props: { value: 1 } }],
+          },
+        },
+      ]);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("the preset declares the operation names and statement coordinates used by the profile views", () => {
+  assert.equal(views.glossary.createHintKey, "create-hint");
+  assert.deepEqual(views.glossary.operations, {
+    list: "glossary-term.list",
+    schema: "glossary-term.schema",
+    get: "glossary-term.get",
+    create: "glossary-term.create",
+  });
+  assert.deepEqual(views.automations.operations, {
+    rule: {
+      list: "automation.rule.list",
+      create: "automation.rule.create",
+      update: "automation.rule.update",
+      delete: "automation.rule.delete",
+    },
+    run: { list: "automation.run.list", start: "automation.run.start", cancel: "automation.run.cancel" },
+  });
+  assert.deepEqual(views.evidencePanel, {
+    operations: {
+      page: "statement.page",
+      dependents: "statement.dependents",
+      get: "statement.get",
+      excerpt: "source.excerpt",
+    },
+    relation: { id: "grounded-in", direction: "forward" },
+    fields: {
+      page: "page",
+      name: "name",
+      section: "section",
+      text: "text",
+      staleReason: "staleReason",
+      acceptance: "acceptance",
+      freshness: "freshness",
+      availability: "availability",
+      support: "support",
+      language: "language",
+      version: "version",
+      author: "author",
+    },
+    localeOperation: "statement.list",
+    section: "overview",
+    markers: { proposed: "proposed", stale: "stale", missing: "missing", unknown: "unknown" },
+  });
 });
