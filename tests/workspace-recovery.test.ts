@@ -10,7 +10,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { writeLocked } from "../plugins/storage/workspace/src/lock.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
-import { marketplaceGrant, storageFixture, storageGrants, workspaceGrant } from "./storage-fixture.ts";
+import { marketplaceGrant, storageFixture, storageGrants, workspaceGrant } from "../test-support/storage-fixture.ts";
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
@@ -47,7 +47,6 @@ async function bootRecovery(dir: string, workspaceId: string) {
   const storage = storageFixture();
   const workspace = createWorkspace({
     stateFile: path.join(dir, "workspaces.json"),
-    storage: storage.workspaceState,
     available: new Set(["graph"]),
     onActiveChange: (ws) => {
       host.setWorkspace(ws.id);

@@ -31,6 +31,17 @@ function reqStub(name: string): unknown {
     return { register: () => noop, enqueue: () => Promise.resolve("id"), subscribe: () => noop, consume: () => noop };
   if (name === "operations.registry") return { register: () => noop };
   if (name === "graph.storage") return { transaction: okTx };
+  if (name === "workspace.state") {
+    const state = { lastWorkspaceId: null, workspaces: [] };
+    return { read: () => state, transact: (_file: string, change: (s: typeof state) => unknown) => change(state) };
+  }
+  if (name === "marketplace.files")
+    return {
+      readSources: () => [],
+      writeSources: () => undefined,
+      readPackages: () => [],
+      readLocalIndex: () => ({ templates: [], plugins: [] }),
+    };
   if (name === "storage")
     return {
       transaction: okTx,

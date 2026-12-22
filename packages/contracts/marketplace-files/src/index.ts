@@ -1,12 +1,22 @@
 import type { ServiceToken } from "@madarch/plugin-api";
 
+export interface MarketplaceSourceRecord {
+  readonly id: string;
+  readonly url: string;
+  readonly label: string;
+}
+
+export interface MarketplacePackage {
+  readonly category: string;
+  readonly dirName: string;
+  readonly manifest: unknown;
+}
+
 export interface MarketplaceFiles {
-  exists(file: string): boolean;
-  readJson(file: string): unknown;
-  writeJson(file: string, value: unknown): void;
-  listDirs(dir: string): readonly string[];
-  join(...parts: string[]): string;
-  localPath(url: string): string;
+  readSources(file: string | undefined): readonly MarketplaceSourceRecord[];
+  writeSources(file: string | undefined, sources: readonly MarketplaceSourceRecord[]): void;
+  readPackages(pluginsRoot: string): readonly MarketplacePackage[];
+  readLocalIndex(url: string): unknown;
 }
 
 export const marketplaceFiles: ServiceToken<MarketplaceFiles> = {

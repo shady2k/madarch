@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
+import { marketplaceFiles, type MarketplaceFiles, type MarketplaceSourceRecord } from "../packages/contracts/marketplace-files/src/index.ts";
 import {
   NetworkError,
   network,
@@ -10,8 +11,9 @@ import {
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
+import type { OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
-import { storageFixture } from "./storage-fixture.ts";
+import { storageFixture } from "../test-support/storage-fixture.ts";
 
 const emptyCatalog = { templates: [], plugins: [] } as const;
 const encoder = new TextEncoder();
@@ -29,7 +31,6 @@ function marketplaceKernel(networkPlugin: Plugin, url: string) {
   const storage = storageFixture();
   const marketplace = createMarketplace({
     pluginsRoot: "",
-    files: storage.marketplaceFiles,
     builtin: emptyCatalog,
     initialSources: [{ id: "remote", url, label: "Remote" }],
   });
@@ -90,6 +91,114 @@ void test("marketplace external index inherits network SSRF protection", async (
       kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(new AbortController().signal)),
       (err: unknown) => err instanceof NetworkError && err.code === "SSRF_BLOCKED",
     );
+  } finally {
+    await kernel.stop();
+  }
+});
+
+function memoryMarketplaceFixture() {
+  let records: MarketplaceSourceRecord[] = [{ id: "provider", url: "memory://index.json", label: "Provider" }];
+  let reads = 0;
+  let writes = 0;
+  let dispose: (() => void | Promise<void>) | undefined;
+  const files: MarketplaceFiles = {
+    readSources: () => {
+      reads++;
+      return records;
+    },
+    writeSources: (_file, next) => {
+      writes++;
+      records = [...next];
+    },
+    readPackages: () => [],
+    readLocalIndex: (url) =>
+      url === "memory://index.json"
+        ? { plugins: [{ id: "provider-plugin", title: "Provider plugin" }] }
+        : { templates: [], plugins: [] },
+  };
+  const provider: Plugin = {
+    manifest: { id: "marketplace-storage", requires: [], provides: [marketplaceFiles.name] },
+    setup(ctx) {
+      dispose = ctx.provide(marketplaceFiles, files);
+    },
+  };
+  return { provider, dispose: () => dispose, reads: () => reads, writes: () => writes, records: () => records };
+}
+
+function memoryMarketplaceKernel(provider: Plugin) {
+  const marketplace = createMarketplace({
+    pluginsRoot: "",
+    builtin: emptyCatalog,
+    sourcesFile: "/virtual/marketplace-sources.json",
+  });
+  return createKernel({
+    plugins: [createNetwork(), provider, marketplace.plugin],
+    grants: {
+      network: { provide: [network.name] },
+      "marketplace-storage": { provide: [marketplaceFiles.name] },
+      marketplace: {
+        read: [network.name, marketplaceFiles.name],
+        provide: [marketplaceCatalog.name, marketplaceOperations.name],
+      },
+    },
+  });
+}
+
+function invokeAddSource(kernel: ReturnType<typeof createKernel>, input: unknown) {
+  return kernel.use(marketplaceOperations, async (providerOps) => {
+    const spec = providerOps.operations.find((op) => op.name === "marketplace.add-source");
+    assert.ok(spec);
+    const ctx: OperationContext = {
+      principal: { id: "owner" },
+      workspaceId: "",
+      revision: "1",
+      opaque: undefined,
+      signal: new AbortController().signal,
+    };
+    return spec.handler(spec.inputSchema.parse(input), ctx);
+  });
+}
+
+void test("marketplace reads and writes sources through marketplace.files", async () => {
+  const memory = memoryMarketplaceFixture();
+  const kernel = memoryMarketplaceKernel(memory.provider);
+  await kernel.start();
+  try {
+    assert.equal(memory.reads(), 1);
+    const service = await kernel.use(marketplaceCatalog, (catalog) => catalog);
+    const snapshot = await service.catalog(new AbortController().signal);
+    assert.deepEqual(snapshot.plugins.map((item) => item.id), ["provider-plugin"]);
+    const result = await invokeAddSource(kernel, { id: "added", url: "memory://added.json" });
+    assert.equal(memory.writes(), 1);
+    assert.deepEqual(result, {
+      outcome: "committed",
+      value: {
+        source: { id: "added", url: "memory://added.json", label: "added" },
+        templates: 0,
+        plugins: 0,
+      },
+    });
+    assert.equal(memory.records().length, 2);
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("marketplace fails closed after marketplace.files revocation", async () => {
+  const memory = memoryMarketplaceFixture();
+  const kernel = memoryMarketplaceKernel(memory.provider);
+  await kernel.start();
+  try {
+    const service = await kernel.use(marketplaceCatalog, (catalog) => catalog);
+    const dispose = memory.dispose();
+    assert.ok(dispose);
+    await dispose();
+    assert.equal(kernel.plugins().find(({ id }) => id === "marketplace")?.state, "pending");
+    await assert.rejects(
+      kernel.use(marketplaceCatalog, (catalog) => catalog.builtin()),
+      /Kernel is not ready/,
+    );
+    assert.throws(() => service.builtin(), /Marketplace files storage unavailable/);
   } finally {
     await kernel.stop();
   }

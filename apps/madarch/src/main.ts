@@ -11,7 +11,7 @@ import { runClient } from "./client.ts";
 import { createPostgres } from "@madarch/plugin-postgres";
 import { buildAiWiring } from "./ai.ts";
 import { createWebhooks, webhooks } from "@madarch/plugin-webhooks";
-import { buildRuntimeWiring } from "./graph-wiring.ts";
+import { buildRuntimeWiring, restoreWorkspace } from "./graph-wiring.ts";
 import { readHost, type Host } from "./host.ts";
 import { isServeInvocation, openBrowser, parseServeArgs, resolveServerUrl } from "./start-flow.ts";
 import { telemetryWiring } from "./telemetry.ts";
@@ -89,7 +89,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     },
   });
   holder.kernel = kernel;
-  return { kernel, webhooksEnabled: extra.webhooksEnabled };
+  return { kernel, webhooksEnabled: extra.webhooksEnabled, start };
 }
 async function serveApp(args: readonly string[], pgUrl: string | undefined, graphMode: GraphMode): Promise<void> {
   const parsed = parseServeArgs(args);
@@ -99,10 +99,11 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
     return;
   }
   const host = readHost(process.env, true);
-  const { kernel, webhooksEnabled } = compose(host, pgUrl, true, graphMode);
+  const { kernel, webhooksEnabled, start } = compose(host, pgUrl, true, graphMode);
   try {
     await kernel.start();
     if (!kernel.health().ready) throw new Error("Web host failed to start");
+    restoreWorkspace(host, start.workspace);
     await kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
     await verifyWebhooks(kernel, webhooksEnabled);
     const url = resolveServerUrl(process.env);

@@ -140,28 +140,31 @@ function updateSettingsRecord(
   return updated;
 }
 
+type StorageSource = WorkspaceStateStore | (() => WorkspaceStateStore);
+
 export function createWorkspaceStore(
-  storage: WorkspaceStateStore,
+  source: StorageSource,
   stateFile: string,
   now: () => string = () => new Date().toISOString(),
 ): WorkspaceStore {
+  const storage = () => (typeof source === "function" ? source() : source);
   return {
-    list: () => Object.freeze(storage.read(stateFile).workspaces.map((w) => freezeRecord(w, false))),
+    list: () => Object.freeze(storage().read(stateFile).workspaces.map((w) => freezeRecord(w, false))),
     get: (id) => {
-      const found = storage.read(stateFile).workspaces.find((w) => w.id === id);
+      const found = storage().read(stateFile).workspaces.find((w) => w.id === id);
       return found ? freezeRecord(found, false) : undefined;
     },
     lastWorkspaceId: () => {
-      const state = storage.read(stateFile);
+      const state = storage().read(stateFile);
       return state.lastWorkspaceId && state.workspaces.some((w) => w.id === state.lastWorkspaceId)
         ? state.lastWorkspaceId
         : null;
     },
-    create: (input) => storage.transact(stateFile, (state) => createRecord(state, input, now)),
-    open: (workspaceId) => storage.transact(stateFile, (state) => openRecord(state, workspaceId)),
+    create: (input) => storage().transact(stateFile, (state) => createRecord(state, input, now)),
+    open: (workspaceId) => storage().transact(stateFile, (state) => openRecord(state, workspaceId)),
     updatePlugins: (workspaceId, update) =>
-      storage.transact(stateFile, (state) => updateRecord(state, workspaceId, update, now)),
+      storage().transact(stateFile, (state) => updateRecord(state, workspaceId, update, now)),
     updateSettings: (workspaceId, update) =>
-      storage.transact(stateFile, (state) => updateSettingsRecord(state, workspaceId, update, now)),
+      storage().transact(stateFile, (state) => updateSettingsRecord(state, workspaceId, update, now)),
   };
 }

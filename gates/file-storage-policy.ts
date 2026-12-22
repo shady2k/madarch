@@ -18,7 +18,7 @@ export function fileStoragePluginSpecs(api: string, co: string) {
       {},
       TO,
     ],
-    [MPC, "@madarch/contract-marketplace-files", "MarketplaceFiles,marketplaceFiles", api, {}, TO],
+    [MPC, "@madarch/contract-marketplace-files", "MarketplaceFiles,MarketplacePackage,MarketplaceSourceRecord,marketplaceFiles", api, {}, TO],
     [WSP, "@madarch/plugin-workspace-storage", "createWorkspaceStorage", `${api},${WSC}`],
     [MPS, "@madarch/plugin-marketplace-storage", "createMarketplaceStorage", `${api},${MPC}`],
     [WS, "@madarch/plugin-workspace", "createWorkspace,workspaceOperations", `${api},${co},${MARKET},${WSC}`],

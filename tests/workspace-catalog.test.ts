@@ -9,8 +9,9 @@ import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
-import { workspaceState } from "../packages/contracts/workspace-state/src/index.ts";
-import { storageFixture } from "./storage-fixture.ts";
+import { workspaceState, type WorkspaceDiskState, type WorkspaceStateStore } from "../packages/contracts/workspace-state/src/index.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import { storageFixture } from "../test-support/storage-fixture.ts";
 
 const builtin = () => ({
   templates: [
@@ -34,6 +35,7 @@ function makeKernel(
   setRevoke: (dispose: () => void | Promise<void>) => void,
   host = readHost({}, true),
   read: readonly string[] = [marketplaceCatalog.name],
+  storagePlugin: Plugin = storageFixture().workspaceStorage.plugin,
 ) {
   return createKernel({
     plugins: [
@@ -43,7 +45,7 @@ function makeKernel(
           setRevoke(ctx.provide(marketplaceCatalog, { builtin, catalog: () => Promise.resolve(builtin()) }));
         },
       },
-      storageFixture().workspaceStorage.plugin,
+      storagePlugin,
       workspace.plugin,
       createOperations({
         host,
@@ -62,7 +64,6 @@ function makeKernel(
 function makeCatalogKernel(storeFile: string, host: ReturnType<typeof readHost>) {
   const workspace = createWorkspace({
     stateFile: storeFile,
-    storage: storageFixture().workspaceState,
     available: new Set(["dev-workspace"]),
     onActiveChange: ({ id }) => {
       host.setWorkspace(id, true);
@@ -110,12 +111,64 @@ void test("workspace admission requires the catalog read grant", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ws-catalog-grant-"));
   const workspace = createWorkspace({
     stateFile: path.join(dir, "workspaces.json"),
-    storage: storageFixture().workspaceState,
     available: new Set(),
   });
   const kernel = makeKernel(workspace, () => {}, readHost({}, true), []);
   try {
     await assert.rejects(kernel.start(), /marketplace.catalog/);
+  } finally {
+    await kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function injectedWorkspaceFixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ws-storage-"));
+  const stateFile = path.join(dir, "workspaces.json");
+  const state: WorkspaceDiskState = { lastWorkspaceId: null, workspaces: [] };
+  let reads = 0;
+  let writes = 0;
+  let dispose: (() => void | Promise<void>) | undefined;
+  const store: WorkspaceStateStore = {
+    read: () => {
+      reads++;
+      return state;
+    },
+    transact: (_file, change) => {
+      writes++;
+      return change(state);
+    },
+  };
+  const provider: Plugin = {
+    manifest: { id: "workspace-storage", requires: [], provides: [workspaceState.name] },
+    setup(ctx) {
+      dispose = ctx.provide(workspaceState, store);
+    },
+  };
+  const workspace = createWorkspace({ stateFile, available: new Set(["dev-workspace"]) });
+  const kernel = makeKernel(workspace, () => {}, readHost({}, true), [marketplaceCatalog.name], provider);
+  return { dir, stateFile, workspace, kernel, dispose: () => dispose, reads: () => reads, writes: () => writes };
+}
+
+void test("workspace resolves workspace.state from the kernel provider and fails closed after revocation", async () => {
+  const fixture = injectedWorkspaceFixture();
+  const { dir, stateFile, workspace, kernel } = fixture;
+  try {
+    await kernel.start();
+    await kernel.use(operations, async (ops) => {
+      await ops.invoke("workspace.create", { name: "Injected" });
+      assert.equal(fixture.writes(), 1);
+      assert.equal(fixture.reads(), 0);
+      assert.equal(workspace.lastWorkspaceId(), "injected");
+      assert.equal(fixture.reads(), 1);
+      assert.equal(fs.existsSync(stateFile), false);
+      const dispose = fixture.dispose();
+      assert.ok(dispose);
+      await dispose();
+      assert.equal(kernel.plugins().find(({ id }) => id === "workspace")?.state, "pending");
+      assert.throws(() => workspace.lastWorkspaceId(), /Workspace state storage unavailable/);
+      assert.throws(() => workspace.enabledPlugins("injected"), /Workspace state storage unavailable/);
+    });
   } finally {
     await kernel.stop();
     fs.rmSync(dir, { recursive: true, force: true });

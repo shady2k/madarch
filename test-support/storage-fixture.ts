@@ -9,11 +9,7 @@ import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.t
 export function storageFixture() {
   const workspaceStorage = createWorkspaceStorage();
   const marketplaceStorage = createMarketplaceStorage();
-  const marketplace = createMarketplace({
-    pluginsRoot: "",
-    files: marketplaceStorage.storage,
-    builtin: { templates: [], plugins: [] },
-  });
+  const marketplace = createMarketplace({ pluginsRoot: "", builtin: { templates: [], plugins: [] } });
   return {
     workspaceStorage,
     marketplaceStorage,

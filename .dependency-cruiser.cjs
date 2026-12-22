@@ -29,12 +29,9 @@ const CONTRACTS = [
     .map((n) => (n === "storage" ? [n, C("event-log")] : [n])),
   ...Object.entries({ ui: OP, fill: C("source"), i18n: UI, localization: C("i18n") }),
 ];
-const UI_OWN = [
-  ["icon", "lucide-react"],
-  ["sheet", "@radix-ui/react-dialog"],
-  ["dialog", "@radix-ui/react-dialog"],
-  ["choice-menu", "@radix-ui/react-dropdown-menu"],
-];
+const UI_OWN = "icon:lucide-react,sheet:@radix-ui/react-dialog,dialog:@radix-ui/react-dialog,choice-menu:@radix-ui/react-dropdown-menu"
+  .split(",")
+  .map((r) => r.split(":"));
 const APP_OK = [
   own("apps/madarch"),
   "packages/kernel/src/bootstrap\\.ts$",

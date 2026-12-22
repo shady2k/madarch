@@ -14,7 +14,7 @@ import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
-import { marketplaceGrant, storageFixture, storageGrants, workspaceGrant } from "./storage-fixture.ts";
+import { marketplaceGrant, storageFixture, storageGrants, workspaceGrant } from "../test-support/storage-fixture.ts";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
@@ -141,7 +141,6 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
   const storage = storageFixture();
   const workspace = createWorkspace({
     stateFile,
-    storage: storage.workspaceState,
     available: new Set(["graph"]),
     onActiveChange: (ws) => {
       host.setWorkspace(ws.id);

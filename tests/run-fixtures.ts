@@ -2,7 +2,7 @@ import { runUiOwnershipFixtures } from "./ui-ownership.fixtures.ts";
 import { runAiBoundaryFixtures } from "./ai-boundary.fixtures.ts";
 import { runAppsBoundaryFixtures } from "./apps-boundary.fixtures.ts";
 import { runEntityRuntimeBoundaryFixtures } from "./entity-runtime-boundary.fixtures.ts";
-import { runFileIoFixtures } from "./file-io.fixtures.ts";
+import { runFileIoFixtures } from "../test-support/file-io.fixtures.ts";
 import { runFillBoundaryFixtures } from "./fill-boundary.fixtures.ts";
 import { runOwnerBoundaryFixtures } from "./owner-boundary.fixtures.ts";
 import { runG1ToG4Fixtures } from "./g1-g4.fixtures.ts";

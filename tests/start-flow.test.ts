@@ -8,7 +8,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
-import { marketplaceGrant, storageFixture, storageGrants, workspaceGrant } from "./storage-fixture.ts";
+import { marketplaceGrant, storageFixture, storageGrants, workspaceGrant } from "../test-support/storage-fixture.ts";
 import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
 
@@ -58,12 +58,10 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
   const store = createWorkspaceStore(storage.workspaceState, stateFile);
   const marketplace = createMarketplace({
     pluginsRoot,
-    files: storage.marketplaceFiles,
     sourcesFile: path.join(dir, "sources.json"),
   });
   const workspace = createWorkspace({
     stateFile,
-    storage: storage.workspaceState,
     available: new Set(["graph", "task", "adr", "diagram", "component", "dev-workspace"]),
     onActiveChange: (ws) => {
       host.setWorkspace(ws.id);

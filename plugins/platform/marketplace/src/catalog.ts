@@ -1,7 +1,6 @@
 import type { CatalogItem, CatalogSnapshot } from "@madarch/contract-marketplace";
-import type { MarketplaceFiles } from "@madarch/contract-marketplace-files";
+import type { MarketplaceFiles, MarketplaceSourceRecord } from "@madarch/contract-marketplace-files";
 import type { NetworkGateway } from "@madarch/contract-network";
-import { readLocalIndex, type ExternalSource } from "./sources.ts";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, fallback = ""): string => (typeof v === "string" && v.trim() ? v.trim() : fallback);
@@ -57,34 +56,15 @@ function buildBuiltinItem(raw: Record<string, unknown>, category: string, dirNam
   });
 }
 
-function readPackageItem(
-  pkgFile: string,
-  category: string,
-  dirName: string,
-  files: MarketplaceFiles,
-): CatalogItem | undefined {
-  if (!files.exists(pkgFile)) return undefined;
-  const raw = files.readJson(pkgFile);
-  if (!isRecord(raw)) throw new Error(`Invalid catalog manifest: ${pkgFile}`);
-  return buildBuiltinItem(raw, category, dirName);
-}
-
-function listSubdirs(dir: string, files: MarketplaceFiles): readonly string[] {
-  return files.exists(dir) ? files.listDirs(dir) : [];
-}
-
 export function readBuiltinCatalog(pluginsRoot: string, files: MarketplaceFiles): CatalogSnapshot {
   const templates: CatalogItem[] = [];
   const plugins: CatalogItem[] = [];
-  for (const category of listSubdirs(pluginsRoot, files)) {
-    const catDir = files.join(pluginsRoot, category);
-    for (const name of listSubdirs(catDir, files)) {
-      const pkgFile = files.join(catDir, name, "package.json");
-      const item = readPackageItem(pkgFile, category, name, files);
-      if (!item) continue;
-      if (item.kind === "template") templates.push(item);
-      else plugins.push(item);
-    }
+  for (const { category, dirName, manifest } of files.readPackages(pluginsRoot)) {
+    if (!isRecord(manifest))
+      throw new Error(`Invalid catalog manifest: ${category}/${dirName}/package.json`);
+    const item = buildBuiltinItem(manifest, category, dirName);
+    if (item.kind === "template") templates.push(item);
+    else plugins.push(item);
   }
   assertUniqueCatalog([...templates, ...plugins]);
   return Object.freeze({ templates: Object.freeze(templates), plugins: Object.freeze(plugins) });
@@ -127,14 +107,14 @@ async function readRemoteIndex(url: string, signal: AbortSignal, gateway: Networ
 }
 
 export async function loadExternalIndex(
-  source: ExternalSource,
+  source: MarketplaceSourceRecord,
   signal: AbortSignal,
   gateway: NetworkGateway,
   files: MarketplaceFiles,
 ): Promise<CatalogSnapshot> {
   const raw = isRemoteIndex(source.url)
     ? await readRemoteIndex(source.url, signal, gateway)
-    : readLocalIndex(source.url, files);
+    : files.readLocalIndex(source.url);
   if (!isRecord(raw)) throw new Error("Invalid external index");
   return Object.freeze({
     templates: parseExternalArray(raw.templates, "template", source.id),

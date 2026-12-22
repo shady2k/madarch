@@ -92,13 +92,11 @@ function createStartPlugins(
   const marketplaceStorage = createMarketplaceStorage();
   const marketplace = createMarketplace({
     pluginsRoot: path.resolve(import.meta.dirname, "../../../plugins"),
-    files: marketplaceStorage.storage,
     ...(builtinCatalog ? { builtin: builtinCatalog } : {}),
     sourcesFile: path.join(stateDir, "marketplace-sources.json"),
   });
   const workspace = createWorkspace({
     stateFile: path.join(stateDir, "workspaces.json"),
-    storage: workspaceStorage.storage,
     available,
     onActiveChange: (record) => {
       host.setWorkspace(record.id, true);
