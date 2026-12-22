@@ -32,7 +32,8 @@ export function RecordLink({ context, target, row, onInspect }: RecordLinkProps)
   if (typeof id !== "string" && !onInspect) return <span className="[overflow-wrap:anywhere]">{label}</span>;
   const onClick = () => {
     if (onInspect) onInspect({ row, column, value: row[column] ?? label });
-    else if (typeof id === "string") location.hash = recordHref(hashHref("collection", target.operation, id));
+    else if (typeof id === "string")
+      location.hash = recordHref(hashHref("collection", target.operation, id), context.scroll);
   };
   return (
     <Button variant="ghost" size="content" className={WRAPPED_BUTTON} onClick={onClick}>
