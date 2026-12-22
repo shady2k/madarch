@@ -153,19 +153,21 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
   const { navExtra, pageLinksExtra } = sidebarExtras(raw, activeOp);
 
   return (
-    <div className="ui-sidebar flex min-h-full flex-col gap-1">
-      <HomeLink context={context} isHome={isHome} {...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {})} />
-      <PageLinks
-        context={context}
-        section="top"
-        route={route}
-        counts={counts}
-        onNavigate={raw.onNavigate}
-        {...pageLinksExtra}
-      />
-      {visible.map((group) => (
-        <SpaceSection key={group.key} context={context} group={group} counts={counts} {...navExtra} />
-      ))}
+    <div className="ui-sidebar flex h-full min-h-0 flex-col gap-1">
+      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pb-2">
+        <HomeLink context={context} isHome={isHome} {...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {})} />
+        <PageLinks
+          context={context}
+          section="top"
+          route={route}
+          counts={counts}
+          onNavigate={raw.onNavigate}
+          {...pageLinksExtra}
+        />
+        {visible.map((group) => (
+          <SpaceSection key={group.key} context={context} group={group} counts={counts} {...navExtra} />
+        ))}
+      </div>
       <PageLinks context={context} section="bottom" route={route} onNavigate={raw.onNavigate} {...pageLinksExtra} />
     </div>
   );
