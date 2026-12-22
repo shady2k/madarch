@@ -76,7 +76,12 @@ const CONTROL = ".diagram-mermaid-browser svg [data-diagram-id='shared'][role='b
 const controlFor = (scope: string, type: string) => `${scope} ${CONTROL}[data-et='${type}']`;
 
 async function clickSelector(page: CdpPage, selector: string): Promise<void> {
-  await page.waitFor(`document.querySelector(${JSON.stringify(selector)})`);
+  await page.waitFor(`(() => {
+    const target = document.querySelector(${JSON.stringify(selector)});
+    if (!target) return false;
+    const modal = target.closest(".sheet-drawer, .ui-dialog");
+    return !modal || modal.getAnimations().every(a => !a.pending && a.playState !== "running");
+  })()`);
   const center = await page.evalJs<{ x: number; y: number }>(`(() => {
     const target = document.querySelector(${JSON.stringify(selector)});
     target.scrollIntoView({ block: "center" });
