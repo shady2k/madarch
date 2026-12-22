@@ -1,6 +1,7 @@
 import ts from "typescript";
 import { literalStrings, propertyName } from "./fill-values.ts";
 import type { Context } from "./ui-ownership-assets.ts";
+import { contractIncludesValues, contractKeyofTupleKey, isContractTupleItem } from "./ui-ownership-contracts.ts";
 import {
   domainOperation,
   domainRelation,
@@ -35,26 +36,21 @@ function checkCollectionValue(
   expression: ts.Expression,
   dictionary = false,
   contractValues: readonly string[] = [],
-  platformField?: string,
+  platformToken?: string,
 ): void {
   for (const value of explicitStrings(ctx.checker, expression)) {
-    if (!contractValues.includes(value)) checkCollectionToken(ctx, expression, value, dictionary, platformField);
+    if (!contractValues.includes(value) && value !== platformToken)
+      checkCollectionToken(ctx, expression, value, dictionary);
   }
 }
-function checkCollectionToken(
-  ctx: Context,
-  expression: ts.Expression,
-  value: string,
-  dictionary: boolean,
-  platformField?: string,
-): void {
+function checkCollectionToken(ctx: Context, expression: ts.Expression, value: string, dictionary: boolean): void {
   if (domainType(value, ctx.names)) ctx.emit(expression, dictionary ? "dictionary" : "entity", value);
   if (domainRelation(value, ctx.names)) ctx.emit(expression, "relation", value);
   if (knownOperation(value, ctx.names)) ctx.emit(expression, "operation", value);
-  if (dictionary) checkFieldAndStatus(ctx, expression, value, platformField);
+  if (dictionary) checkFieldAndStatus(ctx, expression, value);
 }
-function checkFieldAndStatus(ctx: Context, expression: ts.Expression, value: string, platformField?: string): void {
-  if (value !== platformField && ctx.names.fields.has(value)) ctx.emit(expression, "field", value);
+function checkFieldAndStatus(ctx: Context, expression: ts.Expression, value: string): void {
+  if (ctx.names.fields.has(value)) ctx.emit(expression, "field", value);
   if (ctx.names.statuses.has(value)) ctx.emit(expression, "status", value);
 }
 function checkCollection(ctx: Context, node: ts.NewExpression): void {
@@ -73,6 +69,13 @@ function checkSet(ctx: Context, node: ts.NewExpression, entries: ts.Expression):
   }
   for (const element of entries.elements)
     checkCollectionValue(ctx, element, true, contractValues, ts.isStringLiteral(element) ? token : undefined);
+}
+function isSetEntries(node: ts.ArrayLiteralExpression): boolean {
+  return (
+    ts.isNewExpression(node.parent) &&
+    collectionConstructor(node.parent.expression) === "Set" &&
+    node.parent.arguments?.[0] === node
+  );
 }
 function contractSetValues(checker: ts.TypeChecker, node: ts.NewExpression): readonly string[] {
   const type = node.typeArguments?.[0];
@@ -137,11 +140,9 @@ function checkMembership(ctx: Context, node: ts.CallExpression): void {
   const first = node.arguments[0];
   if (!first || !ts.isPropertyAccessExpression(callee)) return;
   const name = callee.name.text;
-  if (ts.isPropertyAccessExpression(callee)) {
-    if (name === "has" && isKeyedCollectionMethod(ctx, callee.name)) checkCollectionValue(ctx, first, true);
-    if (name === "includes" && ctx.checker.getTypeAtLocation(callee.expression).getNumberIndexType())
-      checkCollectionValue(ctx, first);
-  }
+  if (name === "has" && isKeyedCollectionMethod(ctx, callee.name)) checkCollectionValue(ctx, first, true);
+  if (name === "includes" && ctx.checker.getTypeAtLocation(callee.expression).getNumberIndexType())
+    checkCollectionValue(ctx, first);
 }
 function checkObjectEnumeration(ctx: Context, node: ts.Expression): void {
   for (const source of expressionTree(ctx.checker, node)) {
@@ -154,11 +155,22 @@ function checkCollectionCall(ctx: Context, node: ts.CallExpression): void {
   if (value && /^(?:globalThis\.)?Object\.(?:keys|values|entries)$/.test(node.expression.getText()))
     checkObjectEnumeration(ctx, value);
 }
+function checkArrayLiteral(ctx: Context, node: ts.ArrayLiteralExpression): void {
+  if (isSetEntries(node)) return;
+  const tupleKey = contractKeyofTupleKey(ctx.checker, node);
+  if (tupleKey !== undefined) checkTupleClass(ctx, node.elements[1], tupleKey);
+  else {
+    const contractValues = contractIncludesValues(ctx, node);
+    for (const item of node.elements)
+      if (!isContractTupleItem(ctx.checker, item)) checkCollectionValue(ctx, item, false, contractValues);
+  }
+}
+function checkTupleClass(ctx: Context, cssClass: ts.Expression | undefined, tupleKey: string): void {
+  if (cssClass && !(ts.isStringLiteral(cssClass) && cssClass.text === tupleKey)) checkCollectionValue(ctx, cssClass);
+}
 export function checkCollections(ctx: Context, node: ts.Node): void {
   if (ts.isObjectLiteralExpression(node)) checkObject(ctx, node);
-  if (ts.isArrayLiteralExpression(node)) {
-    for (const item of node.elements) checkCollectionValue(ctx, item);
-  }
+  if (ts.isArrayLiteralExpression(node)) checkArrayLiteral(ctx, node);
   if (ts.isNewExpression(node)) checkCollection(ctx, node);
   if (ts.isCallExpression(node)) checkCollectionCall(ctx, node);
   if (ts.isElementAccessExpression(node) && !ts.isStringLiteralLike(node.argumentExpression))

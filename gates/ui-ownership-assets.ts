@@ -73,6 +73,7 @@ export type Context = {
   checker: ts.TypeChecker;
   names: Ownership;
   isContractField: (node: ts.Node, key: string) => boolean;
+  contractLiterals: (node: ts.Node, key: string) => readonly string[];
   emit: (node: ts.Node, rule: string, value: string) => void;
 };
 function domainField(ctx: Context, receiver: ts.Node, key: string): boolean {

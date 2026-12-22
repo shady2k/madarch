@@ -8,7 +8,6 @@ import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 import { createKernel } from "@madarch/kernel";
 import { waitForShutdown } from "./shutdown.ts";
 import { runClient } from "./client.ts";
-import { createNetwork } from "@madarch/plugin-network";
 import { createPostgres } from "@madarch/plugin-postgres";
 import { buildAiWiring } from "./ai.ts";
 import { createWebhooks, webhooks } from "@madarch/plugin-webhooks";
@@ -38,9 +37,8 @@ function webhooksWiring(raw: string | undefined) {
   if (raw?.trim() !== "1") return { enabled: false, plugins: [], grants: {} };
   return {
     enabled: true,
-    plugins: [createNetwork(), createWebhooks({ routes: {}, subscriptions: [] })],
+    plugins: [createWebhooks({ routes: {}, subscriptions: [] })],
     grants: {
-      network: { read: [], provide: ["network"] },
       webhooks: { read: ["network"], provide: [webhooks.name] },
     },
   };
@@ -69,7 +67,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ...start.plugins,
     ops,
     ...rendererPlugins(),
-    ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
+    ...(pgUrl ? [createPostgres({ connectionString: pgUrl, eventLog: true })] : []),
   ];
   const isUiSlotEnabled = (owner: string): boolean =>
     !OPTIONAL_UI_SLOTS.has(owner) || (start.workspace.enabledPlugins(host.current().workspaceId)?.has(owner) ?? true);
@@ -87,7 +85,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
         read: [...g.opReads, ...start.opReads],
         provide: opProvides,
       },
-      ...(pgUrl ? { postgres: { read: [], provide: ["storage"] } } : {}),
+      ...(pgUrl ? { postgres: { read: [], provide: ["storage", "eventLog"] } } : {}),
     },
   });
   holder.kernel = kernel;

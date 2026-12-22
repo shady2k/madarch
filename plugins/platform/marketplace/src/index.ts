@@ -1,4 +1,5 @@
 import { marketplaceCatalog, type CatalogItem, type CatalogSnapshot } from "@madarch/contract-marketplace";
+import { network, type NetworkGateway } from "@madarch/contract-network";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import {
@@ -48,12 +49,13 @@ async function collectCatalog(
   options: MarketplaceOptions,
   sources: readonly ExternalSource[],
   signal: AbortSignal,
+  gateway: NetworkGateway,
 ): Promise<{ templates: CatalogItem[]; plugins: CatalogItem[] }> {
   const builtin = options.builtin ?? readBuiltinCatalog(options.pluginsRoot);
   const templates = [...builtin.templates];
   const plugins = [...builtin.plugins];
   for (const source of sources) {
-    const ext = await loadExternalIndex(source, signal);
+    const ext = await loadExternalIndex(source, signal, gateway);
     templates.push(...ext.templates);
     plugins.push(...ext.plugins);
   }
@@ -64,7 +66,11 @@ async function collectCatalog(
 const filterItems = (items: readonly CatalogItem[], source?: string): readonly CatalogItem[] =>
   source ? items.filter((item) => item.source === source) : items;
 
-function listOp(options: MarketplaceOptions, sources: ExternalSource[]): OperationSpec {
+function listOp(
+  options: MarketplaceOptions,
+  sources: ExternalSource[],
+  getNetwork: () => NetworkGateway,
+): OperationSpec {
   return {
     name: "marketplace.list",
     description: "List built-in and external templates and plugins without executing plugin code",
@@ -76,7 +82,7 @@ function listOp(options: MarketplaceOptions, sources: ExternalSource[]): Operati
     inputExample: { kind: "all" },
     handler: async (input, ctx) => {
       const parsed = input as ReturnType<typeof parseList>;
-      const all = await collectCatalog(options, sources, ctx.signal);
+      const all = await collectCatalog(options, sources, ctx.signal, getNetwork());
       return {
         templates: parsed.kind === "plugins" ? [] : filterItems(all.templates, parsed.source),
         plugins: parsed.kind === "templates" ? [] : filterItems(all.plugins, parsed.source),
@@ -86,7 +92,11 @@ function listOp(options: MarketplaceOptions, sources: ExternalSource[]): Operati
   };
 }
 
-function addSourceOp(options: MarketplaceOptions, sources: ExternalSource[]): OperationSpec {
+function addSourceOp(
+  options: MarketplaceOptions,
+  sources: ExternalSource[],
+  getNetwork: () => NetworkGateway,
+): OperationSpec {
   return {
     name: "marketplace.add-source",
     description: "Register an external JSON plugin index or repository",
@@ -100,7 +110,7 @@ function addSourceOp(options: MarketplaceOptions, sources: ExternalSource[]): Op
       const source = input as ExternalSource;
       const previous = [...sources];
       const next = [...previous.filter((item) => item.id !== source.id), source];
-      const catalog = await collectCatalog(options, next, ctx.signal);
+      const catalog = await collectCatalog(options, next, ctx.signal, getNetwork());
       ctx.signal.throwIfAborted();
       if (previous.length !== sources.length || previous.some((item, i) => item !== sources[i]))
         throw new Error("Catalog sources changed. Retry the request.");
@@ -117,6 +127,11 @@ function addSourceOp(options: MarketplaceOptions, sources: ExternalSource[]): Op
 
 export function createMarketplace(options: MarketplaceOptions) {
   let builtin: ReturnType<typeof readBuiltinCatalog> | undefined;
+  let gateway: NetworkGateway | undefined;
+  const getNetwork = (): NetworkGateway => {
+    if (!gateway) throw new Error("Missing network gateway");
+    return gateway;
+  };
   const sources = readSources(options.sourcesFile);
   for (const extra of options.initialSources ?? []) {
     if (!sources.some((item) => item.id === extra.id)) sources.push(extra);
@@ -124,7 +139,7 @@ export function createMarketplace(options: MarketplaceOptions) {
   const service = {
     catalog: async (signal: AbortSignal) => {
       const previous = [...sources];
-      const snapshot = await collectCatalog(options, previous, signal);
+      const snapshot = await collectCatalog(options, previous, signal, getNetwork());
       if (previous.length !== sources.length || previous.some((item, i) => item !== sources[i]))
         throw new Error("Catalog sources changed. Retry the request.");
       return snapshot;
@@ -135,12 +150,15 @@ export function createMarketplace(options: MarketplaceOptions) {
     manifest: {
       id: "marketplace",
       description: "Built-in and external plugin and template catalog",
-      requires: [],
+      requires: [network.name],
       provides: [marketplaceOperations.name, marketplaceCatalog.name],
     },
     setup(ctx) {
+      const resolved = ctx.get(network);
+      if (!resolved) throw new Error("Missing network gateway");
+      gateway = resolved;
       ctx.provide(marketplaceCatalog, service);
-      const operations = [listOp(options, sources), addSourceOp(options, sources)];
+      const operations = [listOp(options, sources, getNetwork), addSourceOp(options, sources, getNetwork)];
       ctx.provide(marketplaceOperations, Object.freeze({ owner: "marketplace", prefix: "marketplace", operations }));
     },
   };

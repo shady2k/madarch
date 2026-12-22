@@ -4,7 +4,7 @@ const extendedEntities =
   );
 const entityDir = (name: string) => name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
 const entityNames = [
-  ..."Module File Directory Symbol Table Database Repository Service Requirement UseCase Milestone OpenQuestion Rule GlossaryTerm Person Document Environment Deployment Host".split(
+  ..."Module File Directory Symbol Table Database Repository Service Requirement UseCase Milestone OpenQuestion Rule GlossaryTerm Person Block Document Environment Deployment Host".split(
     " ",
   ),
   ...extendedEntities,
@@ -18,7 +18,7 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
     return [`plugins/entity/${prefix}`, `@madarch/plugin-${prefix}`, symbols, dependencies] as const;
   });
   const withKind = new Set(
-    "Repository Directory File Module Symbol Person Document GlossaryTerm Database Table".split(" "),
+    "Repository Directory File Module Symbol Person Block Document GlossaryTerm Database Table".split(" "),
   );
   const declared = entityNames.map((name) => {
     const prefix = entityDir(name);
@@ -28,7 +28,7 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
       `plugins/entity/${prefix}`,
       `@madarch/plugin-${prefix}`,
       `entity${name},createEntity${name}${kindSym}${relSym}`,
-      runtime,
+      name === "Block" ? `${contracts},${runtime}` : runtime,
     ] as const;
   });
   return [
@@ -44,14 +44,14 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
 }
 
 export function startPluginSpecs(api: string, co: string, ui: string) {
-  const market = "packages/contracts/marketplace";
+  const [market, net] = ["packages/contracts/marketplace", "packages/contracts/network"];
   const ws = "createWorkspace,workspaceOperations";
   const mp = "createMarketplace,marketplaceOperations";
   return [
     ["plugins/ui/theme-default", "@madarch/plugin-theme-default", "createThemeDefault,themeDefaultUi", ui],
     [market, "@madarch/contract-marketplace", "CatalogItem,CatalogSnapshot,MarketplaceCatalog,marketplaceCatalog", api],
     ["plugins/platform/workspace", "@madarch/plugin-workspace", ws, `${api},${co},${market}`],
-    ["plugins/platform/marketplace", "@madarch/plugin-marketplace", mp, `${api},${co},${market}`],
+    ["plugins/platform/marketplace", "@madarch/plugin-marketplace", mp, `${api},${co},${market},${net}`],
     [
       "plugins/platform/translation",
       "@madarch/plugin-translation",

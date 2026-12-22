@@ -1,5 +1,5 @@
 import { operationReceipts, type OperationReceipt } from "@madarch/contract-operation-receipt";
-import { storage } from "@madarch/contract-storage";
+import { eventLog } from "@madarch/contract-event-log";
 import type { Plugin } from "@madarch/plugin-api";
 
 const toEvent = (r: OperationReceipt) => ({
@@ -28,14 +28,14 @@ export function createPostgresOperationReceipts(): Plugin {
   return {
     manifest: {
       id: "operation-receipts-postgres",
-      requires: [storage.name],
+      requires: [eventLog.name],
       provides: [operationReceipts.name],
     },
     setup(ctx): void {
-      const log = ctx.get(storage)?.eventLog;
+      const log = ctx.get(eventLog);
       if (!log) throw new Error("Storage eventLog service unavailable");
       ctx.provide(operationReceipts, {
-        append: (receipt, signal) => log.append(undefined, [toEvent(receipt)], signal),
+        append: (receipt, signal) => log.append([toEvent(receipt)], signal),
       });
     },
   };
