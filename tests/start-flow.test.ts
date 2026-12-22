@@ -10,6 +10,7 @@ import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
 import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
+import { createNetwork } from "../plugins/platform/network/src/index.ts";
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
@@ -59,6 +60,7 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
   });
   const kernel = createKernel({
     plugins: [
+      createNetwork(),
       workspace.plugin,
       marketplace.plugin,
       createOperations({
@@ -70,8 +72,9 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
       }),
     ],
     grants: {
+      network: { read: [], provide: ["network"] },
       workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
-      marketplace: { read: [], provide: [marketplaceOperations.name, marketplaceCatalog.name] },
+      marketplace: { read: ["network"], provide: [marketplaceOperations.name, marketplaceCatalog.name] },
       operations: { read: [workspaceOperations.name, marketplaceOperations.name], provide: [operations.name] },
     },
   });

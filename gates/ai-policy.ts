@@ -89,8 +89,7 @@ const RS_BANNED = new Set([
 const isNetOk = (f: string) =>
   f === "apps/madarch/src/client.ts" ||
   f.startsWith("plugins/interface/web/") ||
-  f.startsWith("plugins/platform/network/") ||
-  f.startsWith("plugins/platform/marketplace/");
+  f.startsWith("plugins/platform/network/");
 const isAiSurface = (f: string) =>
   f.startsWith(`${CA}/`) ||
   f.startsWith(`${RS}/`) ||

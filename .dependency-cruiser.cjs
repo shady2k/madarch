@@ -68,7 +68,7 @@ const PLUGINS = [
   `source-excerpt-boundary|plugins/platform/source-excerpt|${API}|${C("(operations|source)")}`,
   `plugin-fill-boundary|plugins/platform/fill|${API}|${C("(fill|operations|ai|source)")}|${P("fill-plan")}`,
   `plugin-workspace-boundary|plugins/platform/workspace|${API}|${OP}|${C("marketplace")}|(?:node:)?(fs|path)$`,
-  `plugin-marketplace-boundary|plugins/platform/marketplace|${API}|${OP}|${C("marketplace")}|(?:node:)?(fs|path|url)$`,
+  `plugin-marketplace-boundary|plugins/platform/marketplace|${API}|${OP}|${C("(marketplace|network)")}|(?:node:)?(fs|path|url)$`,
   `plugin-cli-boundary|plugins/interface/cli|${API}|${OP}|${NM}commander($|/)`,
   `plugin-mcp-boundary|plugins/interface/mcp|${OP}|${NM}@modelcontextprotocol/server($|/)`,
   `web-boundary|plugins/interface/web|${API}|${C("(operations|ui|i18n|localization)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,

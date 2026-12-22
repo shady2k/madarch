@@ -153,6 +153,14 @@ const CASES: readonly [Record<string, string>, string, string][] = [
   ],
   [
     {
+      "plugins/platform/marketplace/src/bad.ts":
+        'export const fetchIndex = () => fetch("https://example.com/index.json");\n',
+    },
+    "G1/direct-network-transport",
+    "marketplace must not use direct fetch",
+  ],
+  [
+    {
       "packages/ai-run-support/src/bad.ts":
         'import type { Operations } from "@madarch/contract-operations";\nexport type X = Operations;\n',
     },
@@ -218,6 +226,8 @@ export function runAiBoundaryFixtures(): number {
         'import { client } from "@agentclientprotocol/sdk/unstable";\nexport const x = client;\n',
       "plugins/interface/web/src/ok.ts": 'export const call = () => fetch("/api/locales");\n',
       "plugins/platform/network/src/ok.ts": 'import { request } from "node:https";\nexport const x = request;\n',
+      "plugins/platform/marketplace/src/ok.ts":
+        'import { network } from "@madarch/contract-network";\nexport const x = network;\n',
     },
     "legitimate ACP and transport components remain allowed",
   );
