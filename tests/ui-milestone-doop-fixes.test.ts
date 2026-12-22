@@ -103,7 +103,7 @@ void test("ObjectHeader places semantic status badge above h1", async () => {
   }
 });
 
-void test("OpenPageTabs replaces raw milestone id with human-readable title event", async () => {
+void test("OpenPageTabs uses pageTitles prop and ignores window event", async () => {
   const root = document.createElement("div");
   document.body.append(root);
   const route = ["collection", "milestone.list", "milestone-5fccc9bbd1"] as const;
@@ -129,8 +129,12 @@ void test("OpenPageTabs replaces raw milestone id with human-readable title even
     await SharedReact.act(() => {
       window.dispatchEvent(new CustomEvent("madarch:page-title", { detail: { routeKey, title: "Текущая веха" } }));
     });
-    const tabEl = root.querySelector('[role="tab"]');
-    assert.equal(tabEl?.textContent, "Текущая веха");
+    assert.equal(root.querySelector('[role="tab"]')?.textContent, "Вехи · milestone-5fccc9bbd1");
+    await SharedReact.act(() => {
+      const Wrap = () => OpenPageTabs({ context: ctx, route, activePage, pageTitles: { [routeKey]: "Текущая веха" } });
+      root.replaceChildren(mountReactComponent(Wrap, ctx));
+    });
+    assert.equal(root.querySelector('[role="tab"]')?.textContent, "Текущая веха");
   } finally {
     root.remove();
   }

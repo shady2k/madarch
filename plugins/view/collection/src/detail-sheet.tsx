@@ -1,14 +1,7 @@
 import { enumLabel } from "@madarch/contract-i18n";
 import type { MouseEvent, ReactElement, ReactNode } from "react";
 import { hashHref, text, type UiBadgeProps, type UiComponentContext, type UiSheetProps } from "@madarch/contract-ui";
-import {
-  orderedFieldItems,
-  parseTags,
-  recordId,
-  recordTitle,
-  stashPrefetchedObject,
-  type LoadedDetail,
-} from "./detail-data.ts";
+import { orderedFieldItems, parseTags, recordId, recordTitle, type LoadedDetail } from "./detail-data.ts";
 import { t } from "./messages.ts";
 import { recordHref } from "./record-navigation.ts";
 import type { ResolvedCollection } from "./use-collection.ts";
@@ -19,18 +12,15 @@ export type { RecordSelection };
 function OpenFullLink({
   target,
   id,
-  response,
 }: {
   readonly target: ResolvedCollection;
   readonly id?: string;
-  readonly response?: Record<string, unknown>;
 }): ReactElement | null {
   if (!id) return null;
   const fullHref = hashHref("collection", target.operation, id);
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if ([e.defaultPrevented, e.button !== 0, e.metaKey, e.ctrlKey, e.shiftKey, e.altKey].some(Boolean)) return;
     e.preventDefault();
-    if (response && target.metadata.detail) stashPrefetchedObject(target.metadata.detail.operation, id, response);
     location.hash = recordHref(fullHref);
   };
   return (
@@ -74,7 +64,7 @@ interface SheetBodyProps {
   readonly dateFields?: ReadonlySet<string>;
 }
 
-function SheetHeaderRow({ context, target, selection, detail }: SheetBodyProps): ReactElement {
+function SheetHeaderRow({ context, target, selection }: SheetBodyProps): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const id = recordId(target, selection.row);
   const selectedText =
@@ -89,11 +79,7 @@ function SheetHeaderRow({ context, target, selection, detail }: SheetBodyProps):
           {selectedText || selection.column}
         </Badge>
       </div>
-      <OpenFullLink
-        target={target}
-        {...(id ? { id } : {})}
-        {...(detail.response ? { response: detail.response } : {})}
-      />
+      <OpenFullLink target={target} {...(id ? { id } : {})} />
     </div>
   );
 }

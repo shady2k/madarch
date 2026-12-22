@@ -3,7 +3,6 @@ import { record, text } from "@madarch/contract-ui";
 import { ownerFieldLabel } from "./messages.ts";
 import type { ResolvedCollection } from "./use-collection.ts";
 
-const PREFETCH_KEY = "madarch.prefetched-object";
 const SYSTEM_DATE_FIELDS = new Set(["createdAt", "created_at", "updatedAt", "updated_at"]);
 const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
 
@@ -15,18 +14,9 @@ export interface DetailRelation {
 }
 
 export interface LoadedDetail {
-  readonly response?: Record<string, unknown>;
   readonly entity: Record<string, unknown>;
   readonly outgoing: readonly DetailRelation[];
   readonly incoming: readonly DetailRelation[];
-}
-
-export function stashPrefetchedObject(operation: string, id: string, response: Record<string, unknown>): void {
-  try {
-    sessionStorage.setItem(PREFETCH_KEY, JSON.stringify({ operation, id, response }));
-  } catch {
-    // Ignore storage errors in restricted environments.
-  }
 }
 
 function parseRelation(item: unknown, side: "toId" | "fromId"): DetailRelation | undefined {
@@ -62,7 +52,6 @@ export function extractLoadedDetail(target: ResolvedCollection, res: unknown): L
   const entity = detail.entityField ? record(body[detail.entityField]) : body;
   if (!entity) return null;
   return {
-    response: body,
     entity,
     outgoing: parseRelations(body[detail.outgoingField ?? "outgoing"], "toId"),
     incoming: parseRelations(body[detail.incomingField ?? "incoming"], "fromId"),

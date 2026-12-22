@@ -133,6 +133,7 @@ export interface UiShellProps {
   readonly children?: unknown;
   readonly route?: readonly string[];
   readonly activePage?: { readonly pageId: string; readonly route: readonly string[]; readonly page: UiPageDefinition };
+  readonly pageTitles?: Readonly<Record<string, string>>;
   readonly title?: string;
   readonly locale?: string;
   readonly buildSha?: string;
