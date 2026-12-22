@@ -3,9 +3,7 @@ import { hashHref, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { projectionCapabilities, viewOptions } from "./projection.ts";
 
-export function urlParams(): URLSearchParams {
-  return new URLSearchParams(location.hash.split("?")[1]);
-}
+export const urlParams = (): URLSearchParams => new URLSearchParams(location.hash.split("?")[1]);
 
 export function updateParams(params: URLSearchParams): void {
   const [path = ""] = location.hash.split("?");
@@ -13,19 +11,22 @@ export function updateParams(params: URLSearchParams): void {
   history.replaceState(history.state, "", search ? `${path}?${search}` : path);
 }
 
+export const isAborted = (err: unknown, signal: AbortSignal): boolean =>
+  signal.aborted || (typeof err === "object" && err !== null && "name" in err && err.name === "AbortError");
+
 function useSchema(context: UiComponentContext, prefix: string): unknown {
   const [schema, setSchema] = useState<unknown>(undefined);
   useEffect(() => {
     const operation = `${prefix}.schema`;
-    if (!context.operations.some(({ name }) => name === operation)) return;
+    if (context.signal.aborted || !context.operations.some(({ name }) => name === operation)) return;
     let active = true;
     void context
       .invoke(operation, {}, context.signal)
       .then((result) => {
-        if (active) setSchema(result);
+        if (active && !context.signal.aborted) setSchema(result);
       })
-      .catch(() => {
-        if (active) setSchema(null);
+      .catch((err: unknown) => {
+        if (active && !isAborted(err, context.signal)) setSchema(null);
       });
     return () => {
       active = false;
