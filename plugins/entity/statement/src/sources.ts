@@ -1,9 +1,7 @@
 import type { Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
-
 import { schema } from "./schema.ts";
-
 export type Data = Readonly<Record<string, unknown>>;
 export const object = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
 export const record = (v: unknown): Data => {
@@ -35,23 +33,11 @@ const active = (edges: Iterable<Edge>) => [...edges].filter((e) => e.active);
 export const grounds = (edges: Iterable<Edge>) => active(edges).filter((e) => e.relationType === "grounded-in");
 export const edgesAt = async (a: Access, id: string) =>
   active((await snapshot(a, { edgeEndpointId: id })).edges.values());
-
-export function publicNode(n: Node) {
-  // Provenance is presented only on authorized edges, not copied from raw node metadata.
-  const keys = [
-    "id",
-    "entityType",
-    "title",
-    "version",
-    "createdAt",
-    "updatedAt",
-    "updatedBy",
-    ...Object.keys(statementFields),
-  ];
-  return Object.fromEntries(keys.filter((k) => Object.hasOwn(n, k)).map((k) => [k, n[k]]));
-}
-const statementFields = schema.fields;
-
+// Keep raw provenance on authorized edges, not on the public node.
+const keys = "id entityType title version createdAt updatedAt updatedBy".split(" ");
+keys.push(...Object.keys(schema.fields));
+export const publicNode = (n: Data) =>
+  Object.fromEntries(keys.filter((k) => Object.hasOwn(n, k)).map((k) => [k, n[k]]));
 export async function details(a: Access, rows: readonly { node: Node; edges: readonly Edge[] }[]) {
   const nodes = await sourceNodes(
     a,

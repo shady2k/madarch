@@ -11,7 +11,6 @@ import { createEntityStatement, entityStatement } from "../plugins/entity/statem
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
-
 const FULL = ["statement.read", "statement.write", "file.read"];
 const opts = {
   resolveScope: ({ workspaceId, principal, revision }: OperationContext) => ({
@@ -121,11 +120,11 @@ void test("rewrites the same key and keeps the three judgments independent", asy
     result.items.map((v) => v.entity.id),
     [after.id],
   );
-  const review = { id: after.id, requestId: "review", patch: { acceptance: "accepted" } };
-  const update = (input: unknown) => invoke("statement.update", input);
+  const key = { id: after.id, expectedVersion: after.version, requestId: "review" };
+  const review = { ...key, patch: { acceptance: "accepted" } };
   await assert.rejects(upsert("agent-accept", { acceptance: "accepted" }), /operation failed/i);
-  await assert.rejects(update({ ...review, patch: { ...review.patch, fillMode: "agent" } }), /operation failed/i);
-  await update(review);
+  await assert.rejects(invoke("statement.update", { ...key, patch: { fillMode: "agent", acceptance: "accepted" } }));
+  await invoke("statement.update", review);
   assert.equal((await get(after.id)).entity.acceptance, "accepted");
 });
 void test("invalidates only active grounded dependents with differing evidence", async ({
@@ -169,7 +168,7 @@ void test("requires statement.read and redacts every field of a restricted relat
   const { host, upsert, link, get, invoke } = fixture;
   const row = await upsert("a");
   await link(row.id);
-  const orphan = await upsert("a", { page: "other" });
+  const orphan = await upsert("orphan", { page: "other" });
   await link(orphan.id, source, "about");
   assert.match(JSON.stringify(await get(row.id)), /private\/composition\.ts/);
   host.set("fixture", "statement-test", ["statement.read"]);
