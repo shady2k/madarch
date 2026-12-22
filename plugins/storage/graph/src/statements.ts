@@ -80,6 +80,9 @@ WHERE graph_id = $1 AND (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind'
 ORDER BY id`;
 export const SELECT_ACTIVE_EDGE_TIMES = `SELECT valid_from, revoked_at FROM (${SELECT_EDGES}) AS edge
 WHERE fact #> '{value,active}' IS DISTINCT FROM 'false'::jsonb`;
+export const SELECT_ORDERED_EDGES = `SELECT * FROM (${SELECT_EDGES}) AS edge WHERE fact #>> '{value,relationType}' = $3
+AND CASE WHEN $4::boolean THEN fact #>> '{value,toId}' ELSE fact #>> '{value,fromId}' END = $2
+AND fact #> '{value,active}' = 'true'::jsonb AND revoked_at IS NULL`;
 export const SELECT_NODES_BY_FIELDS = `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'

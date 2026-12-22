@@ -126,7 +126,7 @@
     "plugins/queue/pg-boss": ["pg-boss@12.38.0"],
     "plugins/platform/automation-operations": ["cron-parser@5.10.2"],
     "plugins/platform/automation": ["cron-parser@5.10.2"],
-    "plugins/data/graph": [],
+    "plugins/data/graph": ["fractional-indexing@4.0.0"],
     "plugins/data/graph-operations": ["zod@4.6.7"],
     "packages/graph-query": ["zod@4.6.7"],
     "plugins/platform/operations": [],

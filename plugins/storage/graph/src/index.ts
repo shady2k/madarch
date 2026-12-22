@@ -66,6 +66,8 @@ function makeGraphTx(tx: StorageTx, graphId: string, eventLog?: Storage["eventLo
       const { rows } = await tx.query(SQL.SELECT_ACTIVE_EDGE_TIMES, [graphId, id]);
       return rows.some((r) => !(Date.parse(String(r.valid_from)) > time || Date.parse(String(r.revoked_at)) <= time));
     },
+    orderedEdges: async (id, type, incoming) =>
+      (await tx.query(SQL.SELECT_ORDERED_EDGES, [graphId, id, type, incoming])).rows.map(toJustification),
     getByIds: async (ids) => (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification),
     async upsert(items) {
       await tx.query(SQL.UPSERT_BATCH, [
