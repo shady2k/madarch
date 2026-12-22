@@ -29,6 +29,7 @@ export interface WebHost {
 export interface Assets {
   readonly javascript: Blob;
   readonly html: Blob;
+  readonly localizedHtml?: Blob;
   readonly platform: ReadonlyMap<string, Blob>;
 }
 
@@ -84,6 +85,8 @@ export function handler(
 ) {
   const expectedHost = new URL(origin).host;
   const files = new Map<string, Blob>([["/", assets.html], ["/web.js", assets.javascript], ...assets.platform]);
+  const file = (path: string) =>
+    path === "/" && hasLocalization() ? (assets.localizedHtml ?? assets.html) : files.get(path);
   return (request: Request, server?: { timeout(request: Request, seconds: number): void }) => {
     const url = new URL(request.url);
     const source = request.headers.get("origin");
@@ -93,7 +96,7 @@ export function handler(
     if (url.pathname === "/api/operations/invoke" && request.method === "POST") return invoke(request, url, ops);
     if (request.method !== "GET") return error("Method not allowed", 405);
     if (url.pathname === "/api/ui/events") return createUiEventsResponse(request, ui, headers, server);
-    return read(url, host, ops, files, ui, hasLocalization);
+    return read(url, host, ops, file, ui, hasLocalization);
   };
 }
 
@@ -101,7 +104,7 @@ function read(
   url: URL,
   host: WebHost,
   ops: Operations,
-  files: ReadonlyMap<string, Blob>,
+  file: (path: string) => Blob | undefined,
   ui: ReturnType<typeof uiAssets>,
   hasLocalization: () => boolean,
 ): Response | Promise<Response> {
@@ -111,10 +114,10 @@ function read(
   if (url.pathname === localizationAssetPath && !hasLocalization()) return error("Not found", 404);
   if (url.pathname === "/api/locales") return localeOverlay(host.localeOverlay, headers);
   if (url.pathname === "/api/ui") return uiList(ui);
-  return readStatic(url, host, ops, files);
+  return readStatic(url, host, ops, file);
 }
 
-function readStatic(url: URL, host: WebHost, ops: Operations, files: ReadonlyMap<string, Blob>): Response {
+function readStatic(url: URL, host: WebHost, ops: Operations, file: (path: string) => Blob | undefined): Response {
   switch (url.pathname) {
     case "/health": {
       const state = host.health();
@@ -127,8 +130,8 @@ function readStatic(url: URL, host: WebHost, ops: Operations, files: ReadonlyMap
     case "/api/operations/describe":
       return describe(url, ops);
     default: {
-      const file = files.get(url.pathname);
-      return file ? new Response(file, { headers }) : error("Not found", 404);
+      const asset = file(url.pathname);
+      return asset ? new Response(asset, { headers }) : error("Not found", 404);
     }
   }
 }

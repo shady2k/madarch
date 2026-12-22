@@ -1,5 +1,4 @@
 import { readHost } from "../apps/madarch/src/host.ts";
-import { createWorkspaceStore } from "../plugins/platform/workspace/src/store.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -31,6 +30,8 @@ const builtin = () => ({
 function makeKernel(
   workspace: ReturnType<typeof createWorkspace>,
   setRevoke: (dispose: () => void | Promise<void>) => void,
+  host = readHost({}, true),
+  read: readonly string[] = [marketplaceCatalog.name],
 ) {
   return createKernel({
     plugins: [
@@ -42,13 +43,13 @@ function makeKernel(
       },
       workspace.plugin,
       createOperations({
-        host: readHost({}, true),
+        host,
         providers: [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }],
       }),
     ],
     grants: {
       catalog: { provide: [marketplaceCatalog.name] },
-      workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
+      workspace: { read, provide: [workspaceOperations.name] },
       operations: { read: [workspaceOperations.name], provide: [operations.name] },
     },
   });
@@ -57,28 +58,50 @@ function makeKernel(
 void test("workspace composition rejects a revoked marketplace catalog before persisting", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ws-no-catalog-"));
   const storeFile = path.join(dir, "workspaces.json");
-  const workspace = createWorkspace({ stateFile: storeFile, available: new Set(["dev-workspace"]) });
-  let revoke: (() => void | Promise<void>) | undefined;
-  const kernel = makeKernel(workspace, (dispose) => {
-    revoke = dispose;
+  const host = readHost({}, true);
+  const workspace = createWorkspace({
+    stateFile: storeFile,
+    available: new Set(["dev-workspace"]),
+    onActiveChange: ({ id }) => {
+      host.setWorkspace(id, true);
+    },
   });
+  let revoke: (() => void | Promise<void>) | undefined;
+  const kernel = makeKernel(
+    workspace,
+    (dispose) => {
+      revoke = dispose;
+    },
+    host,
+  );
   try {
     await kernel.start();
     await kernel.use(operations, async (ops) => {
       await ops.invoke("workspace.create", { name: "Allowed", template: "dev-workspace" });
+      await ops.invoke("workspace.create", { name: "Current" });
+      const before = fs.readFileSync(storeFile, "utf8");
       assert.ok(revoke);
       await revoke();
-      await assert.rejects(
-        ops.invoke("workspace.create", { name: "Denied", template: "dev-workspace" }),
-        /Operation failed/,
-      );
+      for (const [name, input] of [
+        ["workspace.create", { name: "Denied", template: "dev-workspace" }],
+        ["workspace.open", { workspaceId: "allowed" }],
+        ["workspace.update-plugins", { template: "dev-workspace" }],
+      ] as const)
+        await assert.rejects(ops.invoke(name, input), /Operation failed/, name);
+      assert.equal(fs.readFileSync(storeFile, "utf8"), before);
     });
-    assert.deepEqual(
-      createWorkspaceStore(storeFile)
-        .list()
-        .map((record) => record.id),
-      ["allowed"],
-    );
+  } finally {
+    await kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("workspace admission requires the catalog read grant", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ws-catalog-grant-"));
+  const workspace = createWorkspace({ stateFile: path.join(dir, "workspaces.json"), available: new Set() });
+  const kernel = makeKernel(workspace, () => {}, readHost({}, true), []);
+  try {
+    await assert.rejects(kernel.start(), /marketplace.catalog/);
   } finally {
     await kernel.stop();
     fs.rmSync(dir, { recursive: true, force: true });

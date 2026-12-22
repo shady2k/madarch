@@ -30,7 +30,8 @@ async function buildAssets(host: WebHost, entry?: string): Promise<Assets> {
   if (localization) assets.set(localizationAssetPath, localization);
   return {
     javascript,
-    html: new Blob([shell(Boolean(localization))], { type: "text/html; charset=utf-8" }),
+    html: new Blob([shell()], { type: "text/html; charset=utf-8" }),
+    ...(localization ? { localizedHtml: new Blob([shell(true)], { type: "text/html; charset=utf-8" }) } : {}),
     platform: assets,
   };
 }
