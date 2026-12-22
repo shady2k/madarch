@@ -832,6 +832,7 @@
       "name": "@madarch/plugin-marketplace",
       "dependencies": {
         "@madarch/contract-marketplace": "workspace:*",
+        "@madarch/contract-network": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },

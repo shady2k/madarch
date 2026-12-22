@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
 import { createMarketplace, marketplaceOperations } from "@madarch/plugin-marketplace";
+import { createNetwork } from "@madarch/plugin-network";
 import { createWorkspace, workspaceOperations } from "@madarch/plugin-workspace";
 import type { Host } from "./host.ts";
 
@@ -83,14 +84,15 @@ export function buildStartWiring(
       host.setWorkspace(record.id, true);
     },
   });
-  const plugins = [workspace.plugin, marketplace.plugin];
+  const plugins = [createNetwork(), workspace.plugin, marketplace.plugin];
   const providers = [
     { token: workspaceOperations, owner: "workspace", prefix: "workspace" },
     { token: marketplaceOperations, owner: "marketplace", prefix: "marketplace" },
   ];
   const grants = {
+    network: { read: [], provide: ["network"] },
     workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
-    marketplace: { read: [], provide: [marketplaceOperations.name, marketplaceCatalog.name] },
+    marketplace: { read: ["network"], provide: [marketplaceOperations.name, marketplaceCatalog.name] },
   };
   return {
     workspace,
