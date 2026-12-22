@@ -1,5 +1,6 @@
 import { type ReactElement } from "react";
 import type { UiObjectCardContext } from "@madarch/contract-ui";
+import type { InlineLinkMap } from "./inline-links.tsx";
 import type { BodyProps, readViewMeta } from "./record-view-meta.ts";
 import { ObjectEditForm } from "./edit-form.tsx";
 import { cardExtensionView, type cardExtensions } from "./object-extensions.tsx";
@@ -12,6 +13,7 @@ type DetailsProps = BodyProps & {
   readonly editing: boolean;
   readonly tab: string;
   readonly meta: ReturnType<typeof readViewMeta>;
+  readonly inlineLinks?: InlineLinkMap;
   readonly onClose: () => void;
 };
 
@@ -21,6 +23,7 @@ function EditPanel(p: DetailsProps): ReactElement | null {
     <ObjectEditForm
       context={p.context}
       prefix={p.target.prefix}
+      owner={p.target.owner}
       metadata={p.target.metadata}
       id={p.target.id}
       entity={p.loaded.entity}
@@ -37,7 +40,14 @@ function EditPanel(p: DetailsProps): ReactElement | null {
 export function ObjectRecords(p: DetailsProps): ReactElement {
   const { context, revision, target, loaded, meta, schema, onChanged } = p;
   const identity = { context, revision, id: target.id };
-  const fields = { entity: loaded.entity, metadata: target.metadata, owner: target.prefix, skip: meta.skip, schema };
+  const fields = {
+    entity: loaded.entity,
+    metadata: target.metadata,
+    owner: target.owner,
+    skip: meta.skip,
+    schema,
+    ...(p.inlineLinks ? { inlineLinks: p.inlineLinks } : {}),
+  };
   const relations = {
     context,
     entityId: target.id,

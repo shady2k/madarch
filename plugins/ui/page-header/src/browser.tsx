@@ -62,6 +62,11 @@ export default function PageHeaderPlugin({ context, props }: UiReactComponentPro
     { className: headerClass } as HTMLAttributes<HTMLElement>,
     <HeaderMeta raw={raw} badgeAbove={badgeAbove} />,
     <PageHeadline raw={raw} inlineBadge={!badgeAbove} />,
+    raw.lead ? (
+      <div className="page-header-lead m-0 max-w-[var(--prose)] text-body leading-[1.6] text-ink [overflow-wrap:anywhere]">
+        {raw.lead as ReactNode}
+      </div>
+    ) : null,
     raw.description ? <p className="m-0 text-small text-secondary">{raw.description}</p> : null,
     raw.children ? (raw.children as ReactNode) : null,
   );

@@ -131,6 +131,7 @@ const UI_ENTRIES = [
         statusVariants: OBJECT_STATUS_VARIANTS,
         statusField: TABLE_CONFIG.statusField,
         presentation: views.catalog.presentation,
+        collections: views.catalog.collections,
       }),
   ],
   [relationsUi, createRelations],

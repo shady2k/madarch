@@ -66,11 +66,12 @@ export function EditControl({ context, prefix, field, metadata, value, onChange 
   const handle = (e: { readonly target: { readonly value: string } }) => {
     onChange(e.target.value);
   };
+  const label = displayLabel(field.name, { owner: prefix, metadata });
   if (field.kind === "multiline") {
     const Textarea = context.component<UiTextareaProps>("ui.textarea");
-    return <Textarea name={field.name} aria-label={field.name} rows={4} value={value} onChange={handle} />;
+    return <Textarea name={field.name} aria-label={label} rows={4} value={value} onChange={handle} />;
   }
   const Input = context.component<UiInputProps>("ui.input");
   const type = field.kind === "number" ? "number" : "text";
-  return <Input name={field.name} aria-label={field.name} type={type} value={value} onChange={handle} />;
+  return <Input name={field.name} aria-label={label} type={type} value={value} onChange={handle} />;
 }

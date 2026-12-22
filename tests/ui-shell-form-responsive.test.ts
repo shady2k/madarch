@@ -12,6 +12,7 @@ import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import ChoiceMenuPlugin from "../plugins/ui/choice-menu/src/browser.tsx";
+import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
@@ -43,6 +44,7 @@ function relationContext(): UiComponentContext {
     ["ui.button", { render: ButtonPlugin as UiReactComponent, framework: "react" }],
     ["ui.card", { render: CardPlugin as UiReactComponent, framework: "react" }],
     ["ui.choice-menu", { render: ChoiceMenuPlugin as UiReactComponent, framework: "react" }],
+    ["ui.disclosure", { render: DisclosurePlugin as UiReactComponent, framework: "react" }],
     ["ui.field-label", { render: FormPlugin as UiReactComponent, framework: "react" }],
     ["ui.form", { render: FormPlugin as UiReactComponent, framework: "react" }],
     ["ui.icon", { render: IconPlugin as UiReactComponent, framework: "react" }],

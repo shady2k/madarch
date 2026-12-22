@@ -85,7 +85,6 @@ export interface UiBadgeProps extends UiHtmlProps {
   readonly children?: unknown;
   readonly ref?: UiRef<HTMLSpanElement>;
 }
-
 export interface UiInputChangeEvent {
   readonly target: { readonly value: string };
   readonly currentTarget: { readonly value: string };
@@ -120,7 +119,6 @@ export interface UiIconProps {
   readonly "aria-hidden"?: UiAriaBool;
   readonly "data-testid"?: string;
 }
-
 export type UiSheetSide = "left" | "right";
 
 export interface UiSheetProps {
@@ -142,6 +140,7 @@ export interface UiPageHeaderProps extends UiHtmlProps {
   readonly variant?: "default" | "entity";
   readonly badgePosition?: "above" | "inline";
   readonly titleControl?: unknown;
+  readonly lead?: unknown;
   readonly description?: string;
   readonly badge?: unknown;
   readonly breadcrumbs?: unknown;
