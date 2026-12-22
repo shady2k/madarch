@@ -1,89 +1,88 @@
 import ts from "typescript";
 import { add, lineOf, type Violation } from "./scan.ts";
-import { checkAccess, checkCast, checkComponent, checkJsx, type Binding, type State } from "./sdk-contract-checks.ts";
-import type { ContractCatalog } from "./sdk-contracts.ts";
+import { checkAccess, checkCast, checkComponent, checkJsx, type RuleState } from "./sdk-contract-checks.ts";
+import type { ContractSymbol, SdkProgram } from "./sdk-contracts.ts";
 
-const CONTRACT_PKG_RE = /^@madarch\/(?:contract-[a-z0-9-]+|plugin-api)$/;
+const CONTRACT_AUG_RE = /^@madarch\/(?:contract-[a-z0-9-]+|plugin-api)$/;
 const WRAPPERS = new Set(["Omit", "Pick", "Partial", "Required", "Readonly"]);
-const isContractPkg = (pkg: string): boolean => CONTRACT_PKG_RE.test(pkg);
-const isComponentCall = (n: ts.CallExpression): boolean =>
-  ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "component";
 
-function addImportBindings(stmt: ts.ImportDeclaration, map: Map<string, Binding>): void {
-  if (!ts.isStringLiteral(stmt.moduleSpecifier) || !isContractPkg(stmt.moduleSpecifier.text)) return;
-  const named = stmt.importClause?.namedBindings;
-  if (!named || !ts.isNamedImports(named)) return;
-  for (const el of named.elements) {
-    map.set(el.name.text, { pkg: stmt.moduleSpecifier.text, exported: (el.propertyName ?? el.name).text });
-  }
-}
-
-function collectImports(sf: ts.SourceFile): Map<string, Binding> {
-  const map = new Map<string, Binding>();
-  for (const stmt of sf.statements) if (ts.isImportDeclaration(stmt)) addImportBindings(stmt, map);
-  return map;
-}
-
-function unwrapWrapper(node: ts.TypeReferenceNode, imports: ReadonlyMap<string, Binding>): string | undefined {
+function unwrapContractRef(node: ts.TypeNode, sdk: SdkProgram): ContractSymbol | undefined {
+  if (ts.isParenthesizedTypeNode(node)) return unwrapContractRef(node.type, sdk);
+  if (!ts.isTypeReferenceNode(node)) return undefined;
+  const direct = sdk.resolveContractSymbol(sdk.checker.getSymbolAtLocation(node.typeName));
+  if (direct) return direct;
   const first = node.typeArguments?.[0];
   return ts.isIdentifier(node.typeName) && WRAPPERS.has(node.typeName.text) && first
-    ? refContract(first, imports)
+    ? unwrapContractRef(first, sdk)
     : undefined;
 }
 
-function refContract(node: ts.TypeNode, imports: ReadonlyMap<string, Binding>): string | undefined {
-  if (ts.isParenthesizedTypeNode(node)) return refContract(node.type, imports);
-  if (!ts.isTypeReferenceNode(node) || !ts.isIdentifier(node.typeName)) return undefined;
-  return imports.get(node.typeName.text)?.exported ?? unwrapWrapper(node, imports);
+function checkTypeAlias(
+  stmt: ts.TypeAliasDeclaration,
+  sf: ts.SourceFile,
+  file: string,
+  st: RuleState,
+  out: Violation[],
+) {
+  if (!ts.isIntersectionTypeNode(stmt.type)) return;
+  const base = stmt.type.types.map((part) => unwrapContractRef(part, st.sdk)).find(Boolean);
+  if (!base) return;
+  const sym = st.sdk.checker.getSymbolAtLocation(stmt.name);
+  if (sym) st.extTypes.add(sym);
+  add(out, "sdk/no-contract-extension", file, lineOf(sf, stmt.getStart(sf)), `do not extend ${base.key} locally`);
 }
 
-function checkTypeAlias(stmt: ts.TypeAliasDeclaration, sf: ts.SourceFile, file: string, st: State, out: Violation[]) {
-  if (!ts.isIntersectionTypeNode(stmt.type)) return;
-  const base = stmt.type.types.map((part) => refContract(part, st.imports)).find(Boolean);
-  if (!base) return;
-  st.extTypes.add(stmt.name.text);
-  add(out, "sdk/no-contract-extension", file, lineOf(sf, stmt.getStart(sf)), `do not extend ${base} locally`);
+function isAllowedUiHtmlMixin(base: ContractSymbol, file: string): boolean {
+  return base.key === "@madarch/contract-ui::UiHtmlProps" && file.startsWith("plugins/ui/");
 }
 
 function checkExtendsClause(
   clause: ts.HeritageClause,
-  name: string,
+  ifaceName: ts.Identifier,
   sf: ts.SourceFile,
   file: string,
-  st: State,
+  st: RuleState,
   out: Violation[],
 ): void {
-  const isUi = file.startsWith("plugins/ui/");
   for (const expr of clause.types) {
-    const b = ts.isIdentifier(expr.expression) ? st.imports.get(expr.expression.text) : undefined;
-    if (!b || (b.exported === "UiHtmlProps" && isUi)) continue;
-    st.extTypes.add(name);
-    add(out, "sdk/no-contract-extension", file, lineOf(sf, expr.getStart(sf)), `do not extend ${b.exported} locally`);
+    const base = st.sdk.resolveContractSymbol(st.sdk.checker.getSymbolAtLocation(expr.expression));
+    if (!base || isAllowedUiHtmlMixin(base, file)) continue;
+    const sym = st.sdk.checker.getSymbolAtLocation(ifaceName);
+    if (sym) st.extTypes.add(sym);
+    add(out, "sdk/no-contract-extension", file, lineOf(sf, expr.getStart(sf)), `do not extend ${base.key} locally`);
   }
 }
 
-function checkInterface(stmt: ts.InterfaceDeclaration, sf: ts.SourceFile, file: string, st: State, out: Violation[]) {
+function checkInterface(
+  stmt: ts.InterfaceDeclaration,
+  sf: ts.SourceFile,
+  file: string,
+  st: RuleState,
+  out: Violation[],
+) {
   for (const c of stmt.heritageClauses ?? []) {
-    if (c.token === ts.SyntaxKind.ExtendsKeyword) checkExtendsClause(c, stmt.name.text, sf, file, st, out);
+    if (c.token === ts.SyntaxKind.ExtendsKeyword) checkExtendsClause(c, stmt.name, sf, file, st, out);
   }
 }
 
-function typedBinding(node: ts.Node, imports: ReadonlyMap<string, Binding>): [string, string] | undefined {
-  if (!ts.isParameter(node) && !ts.isVariableDeclaration(node)) return undefined;
-  if (!ts.isIdentifier(node.name) || !node.type || !ts.isTypeReferenceNode(node.type)) return undefined;
-  const name = ts.isIdentifier(node.type.typeName) ? node.type.typeName.text : "";
-  const b = imports.get(name);
-  return b ? [node.name.text, b.exported] : undefined;
+function recordTypedBinding(node: ts.Node, st: RuleState): void {
+  if (!ts.isParameter(node) && !ts.isVariableDeclaration(node)) return;
+  if (!ts.isIdentifier(node.name) || !node.type) return;
+  const origin = unwrapContractRef(node.type, st.sdk);
+  const sym = origin ? st.sdk.checker.getSymbolAtLocation(node.name) : undefined;
+  if (origin && sym) st.contractVars.set(sym, origin);
 }
 
-function recordVar(node: ts.Node, st: State): void {
-  const entry = typedBinding(node, st.imports);
-  const frame = st.scopes[st.scopes.length - 1];
-  if (entry && frame) frame.vars.set(entry[0], entry[1]);
+function isContractModuleAug(
+  node: ts.Node,
+  sdk: SdkProgram,
+): node is ts.ModuleDeclaration & { name: ts.StringLiteral } {
+  if (!ts.isModuleDeclaration(node) || !ts.isStringLiteral(node.name)) return false;
+  return sdk.contractPkgs.has(node.name.text) || CONTRACT_AUG_RE.test(node.name.text);
 }
 
-function checkDecl(node: ts.Node, sf: ts.SourceFile, file: string, st: State, out: Violation[]): boolean {
-  if (ts.isModuleDeclaration(node) && ts.isStringLiteral(node.name) && isContractPkg(node.name.text)) {
+function checkDecl(node: ts.Node, sf: ts.SourceFile, file: string, st: RuleState, out: Violation[]): boolean {
+  if (isContractModuleAug(node, st.sdk)) {
     add(out, "sdk/no-contract-extension", file, lineOf(sf, node.getStart(sf)), `cannot augment ${node.name.text}`);
     return true;
   }
@@ -106,31 +105,29 @@ function isJsxOpen(node: ts.Node): node is ts.JsxOpeningLikeElement {
   return ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node);
 }
 
-function checkExpr(node: ts.Node, sf: ts.SourceFile, file: string, st: State, cat: ContractCatalog, out: Violation[]) {
-  if (ts.isCallExpression(node)) {
-    if (isComponentCall(node)) checkComponent(node, sf, file, st, cat, out);
+function checkExpr(node: ts.Node, sf: ts.SourceFile, file: string, st: RuleState, out: Violation[]): void {
+  if (ts.isCallExpression(node) && st.sdk.isSdkComponentCall(node)) {
+    checkComponent(node, sf, file, st, out);
   } else if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {
     checkCast(node, sf, file, st, out);
   } else if (isAccess(node)) {
-    checkAccess(node, sf, file, st, cat, out);
+    checkAccess(node, sf, file, st, out);
   } else if (isJsxOpen(node)) {
-    checkJsx(node, sf, file, st, cat, out);
+    checkJsx(node, sf, file, st, out);
   }
 }
 
-export function checkSdkContracts(sf: ts.SourceFile, file: string, cat: ContractCatalog, out: Violation[]): void {
-  const st: State = {
-    imports: collectImports(sf),
+export function checkSdkContracts(sf: ts.SourceFile, file: string, sdk: SdkProgram, out: Violation[]): void {
+  const st: RuleState = {
+    sdk,
     extTypes: new Set(),
-    scopes: [{ vars: new Map(), comps: new Map() }],
+    contractVars: new Map(),
+    compVars: new Map(),
   };
   const visit = (node: ts.Node): void => {
-    const enter = ts.isFunctionLike(node);
-    if (enter) st.scopes.push({ vars: new Map(), comps: new Map() });
-    recordVar(node, st);
-    if (!checkDecl(node, sf, file, st, out)) checkExpr(node, sf, file, st, cat, out);
+    recordTypedBinding(node, st);
+    if (!checkDecl(node, sf, file, st, out)) checkExpr(node, sf, file, st, out);
     ts.forEachChild(node, visit);
-    if (enter) st.scopes.pop();
   };
   visit(sf);
 }

@@ -2,6 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { add, lineOf, type Violation } from "./scan.ts";
+import type { SdkProgram } from "./sdk-contracts.ts";
+import { collectOwnRoots, isConfirmedOwnRoot } from "./sdk-dom-roots.ts";
+import {
+  checkStylesheet,
+  decodeTailwindSelector,
+  extractArbitraryVariants,
+  inspectSelectorClasses,
+} from "./sdk-selector.ts";
 import { ROOT_HOOKS } from "./ui-kit-css.ts";
 
 const GLOBAL_DOM_METHODS = new Set([
@@ -14,16 +22,11 @@ const GLOBAL_DOM_METHODS = new Set([
 ]);
 const ELEMENT_QUERY_METHODS = new Set(["querySelector", "querySelectorAll", "closest", "matches"]);
 const GLOBAL_ROOTS = new Set(["window", "globalThis", "self"]);
-const ARBITRARY_VARIANT_RE = /\[&([^\]\s]+)\]/g;
-const CLASS_TOKEN_RE = /\.([a-zA-Z_][\w-]*)/g;
 
 function ownRootHook(file: string): string | undefined {
   const parts = file.split("/");
   if (parts.length < 3 || parts[0] !== "plugins") return undefined;
-  const owner = parts.slice(0, 3).join("/");
-  if (ROOT_HOOKS[owner]) return ROOT_HOOKS[owner];
-  if (parts[1] === "ui" && parts[2]) return `ui-${parts[2]}`;
-  return undefined;
+  return ROOT_HOOKS[parts.slice(0, 3).join("/")] ?? (parts[1] === "ui" && parts[2] ? `ui-${parts[2]}` : undefined);
 }
 
 function isDocumentExpr(expr: ts.Expression): boolean {
@@ -36,22 +39,29 @@ function isDocumentExpr(expr: ts.Expression): boolean {
   );
 }
 
-function literalText(node: ts.Expression | undefined): string[] {
-  if (!node) return [];
-  if (ts.isStringLiteralLike(node)) return [node.text];
+function selectorText(node: ts.Expression | undefined): string | undefined {
+  if (!node) return undefined;
+  if (ts.isStringLiteralLike(node)) return node.text;
   if (ts.isTemplateExpression(node)) {
-    return [node.head.text, ...node.templateSpans.map((s) => s.literal.text)];
+    return [node.head.text, ...node.templateSpans.map((s) => `x${s.literal.text}`)].join("");
   }
-  return [];
+  return undefined;
 }
 
-function foreignClasses(selector: string, ownHook: string | undefined): string[] {
-  const found: string[] = [];
-  for (const match of selector.matchAll(CLASS_TOKEN_RE)) {
-    const cls = match[1];
-    if (cls && cls !== ownHook) found.push(cls);
+function reportSelectorIssues(
+  raw: string,
+  file: string,
+  line: number,
+  ownHook: string | undefined,
+  out: Violation[],
+): boolean {
+  const res = inspectSelectorClasses(raw, ownHook);
+  if (res.parseError) add(out, "sdk/no-foreign-dom-query", file, line, `invalid selector: ${res.parseError}`);
+  for (const cls of res.foreign) {
+    add(out, "sdk/no-foreign-dom-query", file, line, `selector .${cls} targets DOM outside plugin root hook`);
   }
-  return found;
+  if (res.globals.length > 0) add(out, "sdk/no-foreign-dom-query", file, line, "selector escapes scope with :global");
+  return res.foreign.length > 0 || res.globals.length > 0 || Boolean(res.parseError);
 }
 
 function checkDomCall(
@@ -59,6 +69,8 @@ function checkDomCall(
   sf: ts.SourceFile,
   file: string,
   ownHook: string | undefined,
+  sdk: SdkProgram,
+  ownRefs: ReadonlySet<ts.Symbol>,
   out: Violation[],
 ): void {
   if (!ts.isPropertyAccessExpression(node.expression)) return;
@@ -69,93 +81,58 @@ function checkDomCall(
     return;
   }
   if (!ELEMENT_QUERY_METHODS.has(method)) return;
-  for (const sel of literalText(node.arguments[0])) {
-    for (const cls of foreignClasses(sel, ownHook)) {
-      add(out, "sdk/no-foreign-dom-query", file, line, `selector .${cls} targets DOM outside plugin root hook`);
-    }
+  const raw = selectorText(node.arguments[0]);
+  if (raw !== undefined && reportSelectorIssues(raw, file, line, ownHook, out)) return;
+  if (!isConfirmedOwnRoot(node.expression.expression, sdk.checker, ownRefs)) {
+    add(out, "sdk/no-foreign-dom-query", file, line, `receiver of .${method}() is not a confirmed plugin root`);
   }
 }
 
-function isSurfacePlugin(file: string): boolean {
-  return file.startsWith("plugins/view/") || file.startsWith("plugins/nav/");
-}
-
-function collectComponentVars(sf: ts.SourceFile): Set<string> {
-  const vars = new Set<string>();
-  const walk = (node: ts.Node): void => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === "component" &&
-      ts.isVariableDeclaration(node.parent) &&
-      ts.isIdentifier(node.parent.name)
-    ) {
-      vars.add(node.parent.name.text);
-    }
-    ts.forEachChild(node, walk);
-  };
-  walk(sf);
-  return vars;
-}
-
-function insideComponentJsx(node: ts.Node, compVars: ReadonlySet<string>): boolean {
-  let cur: ts.Node = node.parent;
-  while (!ts.isSourceFile(cur) && !ts.isFunctionLike(cur)) {
+function insideSdkComponentJsx(node: ts.Node, compVars: ReadonlySet<ts.Symbol>, checker: ts.TypeChecker): boolean {
+  for (let cur: ts.Node = node.parent; !ts.isSourceFile(cur) && !ts.isFunctionLike(cur); cur = cur.parent) {
     if ((ts.isJsxOpeningElement(cur) || ts.isJsxSelfClosingElement(cur)) && ts.isIdentifier(cur.tagName)) {
-      return compVars.has(cur.tagName.text);
+      const sym = checker.getSymbolAtLocation(cur.tagName);
+      return Boolean(sym && compVars.has(sym));
     }
-    cur = cur.parent;
   }
   return false;
 }
 
-function checkArbitrarySelectors(
+function checkArbitrary(
   text: string,
   node: ts.Node,
   sf: ts.SourceFile,
   file: string,
   ownHook: string | undefined,
-  compVars: ReadonlySet<string>,
+  compVars: ReadonlySet<ts.Symbol>,
+  checker: ts.TypeChecker,
   out: Violation[],
 ): void {
-  for (const match of text.matchAll(ARBITRARY_VARIANT_RE)) {
-    const inner = match[1] ?? "";
-    const foreign = foreignClasses(inner, ownHook);
-    const line = lineOf(sf, node.getStart(sf));
-    if (foreign.length > 0) {
-      add(
-        out,
-        "sdk/no-foreign-css-selector",
-        file,
-        line,
-        `arbitrary selector [&${inner}] targets foreign class .${foreign.join(", .")}`,
-      );
-      continue;
-    }
-    if (isSurfacePlugin(file) || insideComponentJsx(node, compVars)) {
-      add(
-        out,
-        "sdk/no-foreign-css-selector",
-        file,
-        line,
-        `arbitrary selector [&${inner}] targets internal DOM structure outside plugin root`,
-      );
+  const line = lineOf(sf, node.getStart(sf));
+  const surface = file.startsWith("plugins/view/") || file.startsWith("plugins/nav/");
+  for (const raw of extractArbitraryVariants(text)) {
+    const res = inspectSelectorClasses(decodeTailwindSelector(raw), ownHook);
+    if (res.parseError) add(out, "sdk/no-foreign-css-selector", file, line, `invalid selector [${raw}]`);
+    else if (res.foreign.length > 0) {
+      add(out, "sdk/no-foreign-css-selector", file, line, `foreign class .${res.foreign.join(", .")}`);
+    } else if (res.globals.length > 0 || surface || insideSdkComponentJsx(node, compVars, checker)) {
+      add(out, "sdk/no-foreign-css-selector", file, line, `selector [${raw}] targets DOM outside plugin root`);
     }
   }
 }
 
-export function checkSdkDom(sf: ts.SourceFile, file: string, out: Violation[]): void {
+export function checkSdkDom(sf: ts.SourceFile, file: string, sdk: SdkProgram, out: Violation[]): void {
   const ownHook = ownRootHook(file);
-  const compVars = collectComponentVars(sf);
+  const { ownRefs, compVars } = collectOwnRoots(sf, sdk);
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node)) checkDomCall(node, sf, file, ownHook, out);
+    if (ts.isCallExpression(node)) checkDomCall(node, sf, file, ownHook, sdk, ownRefs, out);
     if (
       ts.isStringLiteralLike(node) ||
       ts.isTemplateHead(node) ||
       ts.isTemplateMiddle(node) ||
       ts.isTemplateTail(node)
     ) {
-      checkArbitrarySelectors(node.text, node, sf, file, ownHook, compVars, out);
+      checkArbitrary(node.text, node, sf, file, ownHook, compVars, sdk.checker, out);
     }
     ts.forEachChild(node, visit);
   };
@@ -163,14 +140,8 @@ export function checkSdkDom(sf: ts.SourceFile, file: string, out: Violation[]): 
 }
 
 export function checkPluginCssFile(root: string, file: string, out: Violation[]): void {
-  const ownHook = ownRootHook(file);
   const raw = fs.readFileSync(path.join(root, file), "utf8");
-  const clean = raw.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, "");
-  for (const match of clean.matchAll(/([^{};]+)\{/g)) {
-    const selector = (match[1] ?? "").trim();
-    const foreign = foreignClasses(selector, ownHook);
-    if (foreign.length === 0) continue;
-    const line = raw.slice(0, match.index).split("\n").length;
-    add(out, "sdk/no-foreign-css-selector", file, line, `CSS selector targets foreign class .${foreign.join(", .")}`);
+  for (const issue of checkStylesheet(raw, file, ownRootHook(file))) {
+    add(out, "sdk/no-foreign-css-selector", file, issue.line, issue.message);
   }
 }

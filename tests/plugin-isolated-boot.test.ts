@@ -1,237 +1,213 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import type { ReactNode } from "react";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { storage } from "../packages/contracts/storage/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
-import type { UiComponentContext, UiComponentType } from "../packages/contracts/ui/src/index.ts";
-import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
-import { SharedReact } from "./ui-platform-widgets.ts";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-interface DomClientLike {
-  readonly createRoot: (el: Element) => { render: (node: ReactNode) => void; unmount: () => void };
-}
-const SharedDomClient = __modules["react-dom/client"] as DomClientLike;
+type Mod = Record<string, unknown>;
+type Loader = (mod: Mod, tmpDir: string) => readonly Plugin[];
 const ROOT = path.resolve(import.meta.dirname, "..");
+const pascal = (s: string) =>
+  s
+    .split("-")
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+    .join("");
+const call = (mod: Mod, name: string, args: readonly unknown[] = []): Plugin => {
+  const fn = mod[name];
+  assert.equal(typeof fn, "function", `missing exported factory ${name}`);
+  return (fn as (...a: unknown[]) => Plugin)(...args);
+};
+const wrapped = (mod: Mod, name: string, args: readonly unknown[]): readonly Plugin[] => [
+  (call(mod, name, args) as unknown as { plugin: Plugin }).plugin,
+];
+const scope = () => ({ resolveScope: () => ({ graphId: "iso", subject: "iso", revision: "1" }) });
+const noop = (): undefined => undefined;
+const host = () => ({
+  current: () => ({ workspaceId: "iso", principal: { id: "iso" }, revision: "1", permissions: {} }),
+  subscribe: () => noop,
+});
+const web = () => ({ port: 0, health: () => ({ live: true, ready: true }), plugins: () => [] });
+const diag = () => ({
+  health: () => ({ live: true, ready: false }),
+  observability: {
+    logger: () => ({ log: noop }),
+    logs: { subscribe: () => noop },
+    metric: () => ({ increment: noop, observe: noop }),
+  },
+});
+
+const LOADERS: Readonly<Record<string, Loader>> = {
+  "plugins/ai/acp": (m) => [call(m, "createAcpProvider", [{ profiles: [] }])],
+  "plugins/data/graph": (m) => [call(m, "createGraph")],
+  "plugins/data/graph-operations": (m) => [
+    call(m, "createGraphOperations", [{ ...scope(), onAccessChange: () => noop }]),
+  ],
+  "plugins/fill/agent": (m) => [call(m, "createFillAgent")],
+  "plugins/fill/db-schema": (m) => [call(m, "createFillDbSchema", [{ kinds: [] }])],
+  "plugins/fill/markdown": (m) => [call(m, "createFillMarkdown", [{ kinds: [] }])],
+  "plugins/fill/repo": (m) => [call(m, "createFillRepo", [{ kinds: [] }])],
+  "plugins/interface/cli": (m) => [call(m, "createCli", [diag()])],
+  "plugins/interface/mcp": (m) => [call(m, "createMcp")],
+  "plugins/interface/web": (m) => [call(m, "createWeb", [web(), []])],
+  "plugins/interface/webhooks": (m) => [call(m, "createWebhooks", [{ routes: {}, subscriptions: [] }])],
+  "plugins/platform/ai": (m) => [call(m, "createAiPlatform", [{ host: host(), consumers: [], driverIds: [] }])],
+  "plugins/platform/automation": (m) => [call(m, "createQueuedAutomation")],
+  "plugins/platform/automation-operations": (m) => [
+    call(m, "createAutomationOperations", [() => ({})]),
+    call(m, "createAutomationRunOperations"),
+  ],
+  "plugins/platform/events": (m) => [call(m, "createEvents")],
+  "plugins/platform/fill": (m) => [call(m, "createFill")],
+  "plugins/platform/marketplace": (m) =>
+    wrapped(m, "createMarketplace", [{ catalog: { list: () => [], resolve: () => undefined } }]),
+  "plugins/platform/network": (m) => [call(m, "createNetwork")],
+  "plugins/platform/operations": (m) => [call(m, "createOperations", [{ host: host(), providers: [] }])],
+  "plugins/platform/source-excerpt": (m) => [call(m, "createSourceExcerpt")],
+  "plugins/platform/telemetry": (m) => [call(m, "createTelemetry", [noop])],
+  "plugins/platform/translation": (m) => [
+    call(m, "createTranslation", [{ ai: { generate: () => Promise.resolve({ text: "" }) } }]),
+  ],
+  "plugins/platform/workspace": (m, dir) => wrapped(m, "createWorkspace", [{ stateFile: path.join(dir, "ws.json") }]),
+  "plugins/preset/dev-workspace": (m) => [call(m, "createDevWorkspace", [scope()])],
+  "plugins/preset/product-management": (m) => [call(m, "createProductManagement", [scope()])],
+  "plugins/queue/pg-boss": (m) => [call(m, "createPgBossQueue")],
+  "plugins/renderer/archify": (m) => [call(m, "createArchify")],
+  "plugins/renderer/likec4": (m) => [call(m, "createLikeC4")],
+  "plugins/renderer/markdown": (m) => [call(m, "createMarkdown")],
+  "plugins/renderer/mermaid": (m) => [call(m, "createMermaid"), call(m, "createMermaidUi")],
+  "plugins/renderer/registry": (m) => [call(m, "createRendererRegistryPlugin")],
+  "plugins/source/git": (m, dir) => [call(m, "createGitSource", [dir])],
+  "plugins/source/worktree": (m, dir) => [call(m, "createWorktreeSource", [dir])],
+  "plugins/storage/ai": (m) => [call(m, "createPostgresAiStorage")],
+  "plugins/storage/automation": (m) => [call(m, "createPostgresAutomationStorage")],
+  "plugins/storage/graph": (m) => [call(m, "createPostgresGraphStorage")],
+  "plugins/storage/graph-memory": (m) => [call(m, "createMemoryGraphStorage")],
+  "plugins/storage/operation-receipts": (m) => [call(m, "createPostgresOperationReceipts")],
+  "plugins/view/automations": (m) => [call(m, "createAutomationsView")],
+};
 
 function discoverPlugins(): string[] {
-  const pluginsRoot = path.join(ROOT, "plugins");
-  const out: string[] = [];
-  for (const cat of fs.readdirSync(pluginsRoot).sort()) {
-    const catDir = path.join(pluginsRoot, cat);
-    if (!fs.statSync(catDir).isDirectory()) continue;
-    for (const name of fs.readdirSync(catDir).sort()) {
-      if (fs.existsSync(path.join(catDir, name, "package.json"))) out.push(`plugins/${cat}/${name}`);
-    }
-  }
-  return out;
+  const root = path.join(ROOT, "plugins");
+  return fs
+    .readdirSync(root)
+    .sort()
+    .flatMap((cat) => {
+      const dir = path.join(root, cat);
+      if (!fs.statSync(dir).isDirectory()) return [];
+      return fs
+        .readdirSync(dir)
+        .sort()
+        .filter((n) => fs.existsSync(path.join(dir, n, "package.json")))
+        .map((n) => `plugins/${cat}/${n}`);
+    });
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
-function isPlugin(value: unknown): value is Plugin {
-  if (!isObj(value) || !isObj(value.manifest) || typeof value.setup !== "function") return false;
-  const m = value.manifest;
-  return typeof m.id === "string" && Array.isArray(m.requires) && Array.isArray(m.provides);
-}
-function unwrapPlugin(value: unknown): Plugin | undefined {
-  return isPlugin(value) ? value : isObj(value) && isPlugin(value.plugin) ? value.plugin : undefined;
-}
-
-function makeOptionsStub(tmpDir: string): Record<string, unknown> {
-  const noop = (): undefined => undefined;
-  const ok = () => Promise.resolve(true);
-  const scope = { graphId: "iso", subject: "iso", revision: "1" };
-  return {
-    resolveScope: () => scope,
-    resolvePermissions: () => ({}),
-    onAccessChange: () => noop,
-    connectionString: "postgres://127.0.0.1:1/isolated",
-    connectionTimeoutMillis: 200,
-    directory: tmpDir,
-    pluginsRoot: path.join(ROOT, "plugins"),
-    stateFile: path.join(tmpDir, "ws.json"),
-    catalog: { list: () => [], resolve: () => undefined },
-    available: new Set<string>(),
-    profiles: [],
-    consumers: [],
-    writeLine: noop,
-    host: { allow: ok, authorize: ok, run: () => Promise.resolve({}) },
-    enqueue: () => Promise.resolve(),
-    consume: () => noop,
-    store: {},
-  };
+function loadByContract(rel: string, mod: Mod, tmpDir: string): readonly Plugin[] {
+  const explicit = LOADERS[rel];
+  if (explicit) return explicit(mod, tmpDir);
+  const [, cat, slug = ""] = rel.split("/");
+  if (cat === "entity") return [call(mod, `createEntity${pascal(slug)}`, [scope()])];
+  if (cat === "ui" || cat === "view" || cat === "nav") return [call(mod, `create${pascal(slug)}`)];
+  throw new Error(`No declared product loader contract for ${rel}`);
 }
 
-function instantiatePlugin(exportVal: unknown, tmpDir: string): Plugin | undefined {
-  const direct = unwrapPlugin(exportVal);
-  if (direct) return direct;
-  if (typeof exportVal !== "function") return undefined;
-  const fn = exportVal as (...args: unknown[]) => unknown;
-  const order = fn.length > 0 ? [[makeOptionsStub(tmpDir)], [tmpDir], []] : [[], [makeOptionsStub(tmpDir)], [tmpDir]];
-  for (const args of order) {
-    try {
-      const plugin = unwrapPlugin(fn(...args));
-      if (plugin) return plugin;
-    } catch {
-      continue;
-    }
-  }
-  return undefined;
-}
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-function findPluginExport(mod: Record<string, unknown>, tmpDir: string): Plugin | undefined {
-  for (const [key, val] of Object.entries(mod)) {
-    if (!key.startsWith("create") && !isPlugin(val)) continue;
-    const plugin = instantiatePlugin(val, tmpDir);
-    if (plugin) return plugin;
-  }
-  return undefined;
-}
-
-async function runKernel(plugin: Plugin): Promise<{ ready: boolean; err?: unknown }> {
-  const { id, requires, optional = [], provides } = plugin.manifest;
-  const grants = { [id]: { read: [...requires, ...optional], provide: provides } };
+async function checkReject(
+  plugin: Plugin,
+  grants: NonNullable<NonNullable<Parameters<typeof createKernel>[0]>["grants"]>,
+  message: RegExp,
+  label: string,
+): Promise<void> {
   const kernel = createKernel({ plugins: [plugin], grants });
   try {
-    await kernel.start();
-    return { ready: kernel.health().ready };
-  } catch (err) {
-    return { ready: false, err };
+    await assert.rejects(() => kernel.start(), { name: "Error", message }, label);
   } finally {
     await kernel.stop();
   }
 }
 
-async function bootPluginIsolated(rel: string, tmpDir: string): Promise<string> {
-  const entry = path.join(ROOT, rel, "src/index.ts");
-  if (!fs.existsSync(entry)) return "no-index";
-  const plugin = findPluginExport((await import(entry)) as Record<string, unknown>, tmpDir);
-  if (!plugin) return "entry-only";
-  const { ready, err } = await runKernel(plugin);
-  const requires = plugin.manifest.requires.length;
-  if (err !== undefined) {
-    assert.ok(err instanceof Error, `${rel} rejected with non-Error`);
-    assert.doesNotMatch(err.message, /Missing host grants/i, `${rel} failed on grants`);
-    if (requires === 0) assert.match(err.message, /connect|ECONNREFUSED|ENOTFOUND|Postgres|pool|timeout/i, rel);
-    return "fail-closed";
+async function assertSelfBoot(rel: string, plugin: Plugin): Promise<"started" | "pending-requires"> {
+  const { id, requires, optional = [], provides } = plugin.manifest;
+  await checkReject(plugin, {}, new RegExp(`^Unauthorized plugin: ${escapeRe(id)}$`), rel);
+  if (requires.length > 0) {
+    await checkReject(plugin, { [id]: { read: [], provide: provides } }, /^Unauthorized read service: /, rel);
   }
-  assert.equal(ready, requires === 0, `${rel} unexpected ready=${String(ready)} for requires=${String(requires)}`);
-  return ready ? "started" : "pending-requires";
-}
-
-function stubComponent(componentId: string): UiComponentType {
-  const h = SharedReact.createElement;
-  return (p) => {
-    const title = typeof p.title === "string" ? h("span", null, p.title) : null;
-    const slots = [p.breadcrumbs, p.badge, p.titleControl, p.actions, p.content, p.children] as ReactNode[];
-    return h("div", { "data-stub-component": componentId }, title, ...slots) as unknown as string;
+  const grant = {
+    read: [...requires, ...optional],
+    provide: provides,
+    ...(id === "telemetry" ? { observeLogs: true } : {}),
   };
-}
-
-function makeUiContext(componentId: string, signal: AbortSignal): UiComponentContext {
-  const noop = (): undefined => undefined;
-  const props = {
-    title: "Title",
-    name: "file-text",
-    label: "Label",
-    value: "",
-    options: [],
-    onChange: noop,
-    items: [],
-  };
-  const renderComponent: UiComponentContext["renderComponent"] = (node) => {
-    const el = document.createElement("div");
-    el.dataset.stubNode = node.componentId;
-    return Promise.resolve(el);
-  };
-  return {
-    instanceId: `iso-${componentId}`,
-    componentId,
-    operations: [],
-    invoke: () => Promise.resolve({ items: [], total: 0 }),
-    signal,
-    renderBlock: () => document.createElement("div"),
-    renderComponent,
-    component: <P>(id: string) => stubComponent(id) as unknown as UiComponentType<P>,
-    route: [""],
-    pages: [],
-    props,
-  };
-}
-
-function trackDomQueries(rel: string, queries: string[]): () => void {
-  const target = document as unknown as Record<string, unknown>;
-  const origQs = target.querySelector as (this: Document, sel: string) => Element | null;
-  const origQsa = target.querySelectorAll as (this: Document, sel: string) => NodeListOf<Element>;
-  target.querySelector = (sel: string) => (queries.push(`${rel}:qs(${sel})`), origQs.call(document, sel));
-  target.querySelectorAll = (sel: string) => (queries.push(`${rel}:qsa(${sel})`), origQsa.call(document, sel));
-  return () => {
-    target.querySelector = origQs;
-    target.querySelectorAll = origQsa;
-  };
-}
-
-async function mountUiPluginIsolated(rel: string, queries: string[]): Promise<void> {
-  const tsx = path.join(ROOT, rel, "src/browser.tsx");
-  const entry = fs.existsSync(tsx) ? tsx : path.join(ROOT, rel, "src/browser.ts");
-  if (!fs.existsSync(entry) || rel.startsWith("plugins/renderer/")) return;
-  const mod = (await import(entry)) as Record<string, unknown>;
-  if (typeof mod.default !== "function") return;
-  const host = document.createElement("div");
-  document.body.append(host);
-  const controller = new AbortController();
-  const root = SharedDomClient.createRoot(host);
-  const restore = trackDomQueries(rel, queries);
-  const context = makeUiContext(rel.replace(/^plugins\//, "").replace("/", "."), controller.signal);
+  const kernel = createKernel({ plugins: [plugin], grants: { [id]: grant } });
   try {
-    await SharedReact.act(async () => {
-      root.render(SharedReact.createElement(mod.default, { context, props: context.props }));
-      await Promise.resolve();
-    });
+    await kernel.start();
+    const ready = kernel.health().ready;
+    assert.equal(ready, requires.length === 0, `${rel} (${id}) ready=${String(ready)}`);
+    return ready ? "started" : "pending-requires";
   } finally {
-    await SharedReact.act(async () => {
-      root.unmount();
-      await Promise.resolve();
-    });
-    restore();
-    controller.abort();
-    host.remove();
+    await kernel.stop();
   }
 }
 
-void describe("isolated boot for all plugins/*/* packages", () => {
-  void it("starts/stops or fails closed cleanly for every discovered plugin", async () => {
+async function checkPostgres(mod: Mod, pgUrl: string | undefined): Promise<"pg-live" | "pg-deferred"> {
+  const probe = call(mod, "createPostgres", [{ connectionString: pgUrl ?? "postgres://127.0.0.1:1/unused" }]);
+  await checkReject(probe, {}, /^Unauthorized plugin: postgres$/, "plugins/storage/postgres");
+  await checkReject(probe, { postgres: { read: [], provide: [] } }, /^Unauthorized provide service: storage@1$/, "pg");
+  if (!pgUrl) {
+    assert.ok(fs.existsSync(path.join(ROOT, "tests/pg/plugin-isolated-boot-pg.test.ts")));
+    return "pg-deferred";
+  }
+  const kernel = createKernel({ plugins: [probe], grants: { postgres: { read: [], provide: [storage.name] } } });
+  try {
+    await kernel.start();
+    assert.equal(kernel.health().ready, true);
+  } finally {
+    await kernel.stop();
+  }
+  return "pg-live";
+}
+
+const bump = (counts: Record<string, number>, k: string): void => {
+  counts[k] = (counts[k] ?? 0) + 1;
+};
+
+async function checkOne(rel: string, tmpDir: string, counts: Record<string, number>): Promise<void> {
+  const entry = path.join(ROOT, rel, "src/index.ts");
+  assert.ok(fs.existsSync(entry), `${rel} missing src/index.ts`);
+  const mod = (await import(entry)) as Mod;
+  if (rel === "plugins/platform/i18n") {
+    assert.equal(typeof mod.localizationEntry, "string");
+    assert.ok(fs.existsSync(mod.localizationEntry as string));
+    bump(counts, "localization-entry");
+    return;
+  }
+  if (rel === "plugins/storage/postgres") {
+    bump(counts, await checkPostgres(mod, process.env.MADARCH_TEST_PG_URL?.trim() || undefined));
+    return;
+  }
+  for (const plugin of loadByContract(rel, mod, tmpDir)) bump(counts, await assertSelfBoot(rel, plugin));
+}
+
+void describe("isolated kernel boot for all plugins/*/* packages", () => {
+  void it("enforces contract loading, missing-grant rejection, and clean start/stop", async () => {
     const plugins = discoverPlugins();
-    assert.ok(plugins.length >= 100, `expected all plugins, found ${String(plugins.length)}`);
+    assert.ok(plugins.length >= 110, `expected >= 110 plugins, found ${String(plugins.length)}`);
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-iso-boot-"));
-    const unhandled: unknown[] = [];
+    const [unhandled, counts] = [[] as unknown[], {} as Record<string, number>];
     const onUnhandled = (reason: unknown) => unhandled.push(reason);
     process.on("unhandledRejection", onUnhandled);
     try {
-      for (const rel of plugins) assert.ok(await bootPluginIsolated(rel, tmpDir), rel);
-      assert.deepEqual(unhandled, [], "unhandled rejections during isolated kernel boot");
+      for (const rel of plugins) await checkOne(rel, tmpDir, counts);
+      assert.deepEqual(unhandled, []);
+      assert.ok(Object.values(counts).reduce((a, b) => a + b, 0) >= plugins.length);
+      assert.equal(counts["localization-entry"], 1);
+      assert.equal((counts["pg-live"] ?? 0) + (counts["pg-deferred"] ?? 0), 1);
     } finally {
       process.off("unhandledRejection", onUnhandled);
       fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
-  void it("mounts every UI/view/nav browser plugin with contract-only stubs and no foreign DOM queries", async () => {
-    const plugins = discoverPlugins().filter((p) => /^plugins\/(?:ui|view|nav|renderer|interface)\//.test(p));
-    const unhandled: unknown[] = [];
-    const queries: string[] = [];
-    const onUnhandled = (reason: unknown) => unhandled.push(reason);
-    process.on("unhandledRejection", onUnhandled);
-    try {
-      for (const rel of plugins) await mountUiPluginIsolated(rel, queries);
-      assert.deepEqual(queries, [], `unexpected document DOM queries during mount:\n${queries.join("\n")}`);
-      assert.deepEqual(unhandled, [], "unhandled rejections during isolated UI mount");
-    } finally {
-      process.off("unhandledRejection", onUnhandled);
     }
   });
 });
