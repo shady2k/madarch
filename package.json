@@ -43,7 +43,11 @@
     "dependency-cruiser": "17.3.2",
     "eslint": "9.39.2",
     "knip": "5.85.0",
+    "postcss": "8.5.35",
+    "postcss-selector-parser": "7.2.1",
     "prettier": "3.8.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.55.0"
   }
