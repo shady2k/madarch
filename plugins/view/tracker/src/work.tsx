@@ -1,5 +1,5 @@
-import type { ReactElement } from "react";
-import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import { useEffect, useState, type ReactElement } from "react";
+import type { UiButtonProps, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
 import {
   fieldValue,
   hasOperation,
@@ -68,9 +68,59 @@ function useMilestoneData(p: MilestoneWorkProps): MilestoneState {
     p.context.signal,
     key,
     {},
-    (signal) =>
-      hasOperation(p.context, str(p.taskOperation)) ? loadMilestoneData(p, signal) : Promise.resolve(empty()),
+    (s) => (hasOperation(p.context, str(p.taskOperation)) ? loadMilestoneData(p, s) : Promise.resolve(empty())),
     empty,
+  );
+}
+
+function useStageTasks(p: MilestoneWorkProps, stageId: string): readonly Row[] | null | undefined {
+  const [taskOp, rel] = [str(p.taskOperation), str(p.parentRelation)];
+  return useAsyncState<readonly Row[] | null | undefined>(
+    p.context.signal,
+    `${stageId}:${taskOp}:${rel}:${String(p.revision ?? "")}`,
+    undefined,
+    (signal) =>
+      stageId && hasOperation(p.context, taskOp)
+        ? readPagedRows(p.context, taskOp, rel ? { [rel]: stageId } : {}, signal, p.taskEntityType || undefined)
+        : Promise.resolve(undefined),
+    () => null,
+  );
+}
+
+function StagePicker(p: {
+  context: UiComponentContext;
+  stages: readonly Row[];
+  titleFields: readonly string[];
+  selected: string;
+  onSelect: (id: string) => void;
+}): ReactElement {
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  const items = [
+    { id: "", label: t("all-tasks") },
+    ...p.stages.flatMap((st) =>
+      typeof st.id === "string" && st.id ? [{ id: st.id, label: rowLabel(st, p.titleFields) }] : [],
+    ),
+  ];
+  return (
+    <div role="group" aria-label={t("stages")} className="flex flex-wrap gap-2">
+      {items.map((item) => {
+        const active = p.selected === item.id;
+        return (
+          <Button
+            key={item.id || "__all"}
+            type="button"
+            variant={active ? "default" : "outline"}
+            size="sm"
+            aria-pressed={active}
+            onClick={() => {
+              p.onSelect(item.id && active ? "" : item.id);
+            }}
+          >
+            {item.label}
+          </Button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -80,29 +130,29 @@ function WorkBody(p: {
   stages: readonly Row[] | undefined;
 }): ReactElement {
   const Collection = p.props.context.component("view.collection");
+  const [selectedStage, setSelectedStage] = useState("");
+  useEffect(() => {
+    setSelectedStage("");
+  }, [p.props.id]);
+  const stageTasks = useStageTasks(p.props, selectedStage);
+  const activeTasks = selectedStage ? stageTasks : p.tasks;
   const taskOp = str(p.props.taskOperation);
-  const loading = p.tasks === undefined && hasOperation(p.props.context, taskOp);
+  const loading = activeTasks === undefined && hasOperation(p.props.context, taskOp);
   return (
     <>
       {p.stages?.length ? (
-        <section aria-label={t("stages")} className="flex flex-wrap gap-2 text-small text-secondary">
-          {p.stages.map((st) => (
-            <span key={String(st.id)} className="rounded border border-line px-2 py-0.5 text-ink">
-              {rowLabel(st, p.props.titleFields ?? [])}
-            </span>
-          ))}
-        </section>
+        <StagePicker
+          context={p.props.context}
+          stages={p.stages}
+          titleFields={p.props.titleFields ?? []}
+          selected={selectedStage}
+          onSelect={setSelectedStage}
+        />
       ) : null}
-      {p.tasks ? (
+      {activeTasks ? (
         <>
-          <TaskProgress
-            context={p.props.context}
-            taskOperation={taskOp}
-            tasks={p.tasks}
-            statusField={str(p.props.statusField)}
-            enumPrefix={str(p.props.taskEntityType)}
-          />
-          <Collection operation={taskOp} rows={p.tasks} />
+          <TaskProgress context={p.props.context} tasks={activeTasks} statusField={str(p.props.statusField)} />
+          <Collection operation={taskOp} rows={activeTasks} />
         </>
       ) : (
         <p className="m-0 text-small text-muted">{loading ? t("loading") : t("tasks-unavailable")}</p>

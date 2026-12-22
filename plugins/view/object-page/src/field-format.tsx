@@ -1,7 +1,7 @@
 import { enumLabel, localization } from "@madarch/contract-i18n";
 import type { ReactElement } from "react";
 import type { UiBadgeProps, UiComponentContext } from "@madarch/contract-ui";
-import { displayLabel, legacyFieldLabel, t } from "./messages.ts";
+import { displayLabel, t } from "./messages.ts";
 
 const SYSTEM_FIELDS = new Set([
   "id",
@@ -15,7 +15,6 @@ const SYSTEM_FIELDS = new Set([
   "updated_by",
 ]);
 
-const DATE_FIELDS = new Set(["createdAt", "created_at", "updatedAt", "updated_at", "date", "target_date", "due_date"]);
 const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
 
 interface FieldItem {
@@ -43,11 +42,11 @@ function parseJsonArray(value: unknown): unknown[] | undefined {
   }
 }
 
-function formatFieldValue(name: string, value: unknown): string | undefined {
+function formatFieldValue(value: unknown): string | undefined {
   if (typeof value === "number") return String(value);
   if (typeof value === "boolean") return value ? t("yes") : t("no");
   if (typeof value !== "string") return undefined;
-  if (DATE_FIELDS.has(name) && ISO_TS_RE.test(value)) return formatTimestamp(value);
+  if (ISO_TS_RE.test(value)) return formatTimestamp(value);
   return value;
 }
 
@@ -124,7 +123,7 @@ function displayValue(name: string, value: unknown, p: ClassifyInput): string | 
     const items = parseTags(value);
     return items && (items.length ? items.join(", ") : null);
   }
-  const formatted = formatFieldValue(name, value);
+  const formatted = formatFieldValue(value);
   return typeof value === "string" && formatted !== undefined
     ? enumLabel(p.owner, p.metadata.locales, formatted)
     : formatted;
@@ -141,10 +140,9 @@ function pushScalar(name: string, value: unknown, label: string, p: ClassifyInpu
 }
 
 function isDisplayField(name: string, p: ClassifyInput): boolean {
-  return (
-    SYSTEM_FIELDS.has(name) ||
-    (p.schema?.fields.some((field) => field.name === name) ?? Boolean(legacyFieldLabel(name)))
-  );
+  if (SYSTEM_FIELDS.has(name)) return true;
+  if (p.schema) return p.schema.fields.some((field) => field.name === name);
+  return Boolean(p.metadata.locales?.en?.[`field-${encodeURIComponent(name)}`] || p.metadata.columns?.includes(name));
 }
 
 function classifyOne(name: string, value: unknown, p: ClassifyInput, out: ClassifiedFields): void {

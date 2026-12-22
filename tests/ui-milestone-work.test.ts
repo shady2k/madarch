@@ -209,8 +209,11 @@ async function verifyMilestone(root: HTMLElement) {
   assert.equal(root.querySelectorAll('[role="tablist"]').length, 1);
   assert.match(root.textContent, /7 of 16 tasks done/);
   assert.match(root.textContent, /Completion criteria · 2/);
-  assert.equal(root.querySelectorAll(".ui-disclosure ol li").length, 2);
-  assert.ok(root.querySelector('[data-part="strip"]'));
+  assert.equal(root.querySelectorAll(".ui-disclosure .ui-card-reading li").length, 2);
+  const progress = root.querySelector('[role="progressbar"]');
+  assert.ok(progress);
+  assert.equal(progress.getAttribute("aria-valuenow"), "44");
+  assert.equal(root.querySelector('[data-part="strip"]'), null);
   assert.equal(root.querySelectorAll("tbody tr").length, 7);
   await tab(root, "Records");
   assert.equal(root.querySelectorAll('ul li a[href^="#collection/"]').length, 20);

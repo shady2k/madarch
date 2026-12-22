@@ -45,33 +45,18 @@ function useTrackerOverview(ctx: UiComponentContext, taskOp: string, taskType: s
 }
 
 function MilestoneLinks(p: {
+  context: UiComponentContext;
   milestones: readonly Row[];
   op: string | undefined;
   titles: readonly string[];
 }): ReactElement | null {
   if (!p.op || !p.milestones.length) return null;
+  const Card = p.context.component("ui.card");
   const op = p.op;
-  return (
-    <section aria-label={t("milestones")} className="flex flex-col gap-2">
-      <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
-        {t("milestones")}
-      </h2>
-      <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-        {p.milestones.map((row) =>
-          typeof row.id === "string" && row.id ? (
-            <li key={row.id}>
-              <a
-                href={hashHref("collection", op, row.id)}
-                className="inline-flex items-center rounded border border-line bg-[var(--surface-soft)] px-3 py-1.5 text-small text-ink no-underline hover:bg-[var(--surface-hover)]"
-              >
-                {rowLabel(row, p.titles)}
-              </a>
-            </li>
-          ) : null,
-        )}
-      </ul>
-    </section>
-  );
+  const items = p.milestones
+    .filter((row): row is Row & { id: string } => typeof row.id === "string" && row.id.length > 0)
+    .map((row) => ({ label: rowLabel(row, p.titles), href: hashHref("collection", op, row.id) }));
+  return items.length ? <Card title={t("milestones")} variant="reading" items={items} /> : null;
 }
 
 function milestoneMeta(context: UiComponentContext, msKind: string, titles: readonly string[]) {
@@ -96,18 +81,12 @@ export default function TrackerView({ context, props }: UiReactComponentProps): 
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader title={t("title")} />
-      <MilestoneLinks milestones={milestones} op={ms.op} titles={ms.titles} />
+      <MilestoneLinks context={context} milestones={milestones} op={ms.op} titles={ms.titles} />
       {error ? (
         <Alert variant="problem">{error}</Alert>
       ) : tasks ? (
         <>
-          <TaskProgress
-            context={context}
-            taskOperation={taskOp}
-            tasks={tasks}
-            statusField={statusField}
-            enumPrefix={taskType}
-          />
+          <TaskProgress context={context} tasks={tasks} statusField={statusField} />
           <Collection operation={taskOp} rows={tasks} />
         </>
       ) : (

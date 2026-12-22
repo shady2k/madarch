@@ -68,7 +68,11 @@ interface FixtureLog {
 function respondTask(op: string, inp: Record<string, unknown>, log: FixtureLog) {
   if (op === "task.list") {
     log.taskListQueries.push(inp);
-    const items = typeof inp.assignee === "string" ? reg.TASKS.filter((t) => t.assignee === inp.assignee) : reg.TASKS;
+    const byAssignee = typeof inp.assignee === "string" ? reg.TASKS.filter((t) => t.assignee === inp.assignee) : reg.TASKS;
+    const items =
+      typeof inp.partOf === "string" && reg.STAGES.some((s) => s.id === inp.partOf)
+        ? byAssignee.filter((t) => (reg.TASK_OUTGOING[t.id] ?? []).some((e) => e.toId === inp.partOf))
+        : byAssignee;
     return { items, total: items.length };
   }
   if (op === "task.get") {
