@@ -21,10 +21,15 @@ const ENTITY_SPECS = [
   ["component", t("section-component")],
   ["glossary-term", t("section-glossary-term")],
   ["person", t("section-person")],
-  ["document", t("section-document")],
   ["environment", t("section-environment")],
   ["deployment", t("section-deployment")],
   ["host", t("section-host")],
+  ["software-system", t("section-software-system")],
+  ["crosscutting-concept", t("section-crosscutting-concept")],
+  ["domain", t("section-domain")],
+  ["bounded-context", t("section-bounded-context")],
+  ["contract", t("section-contract")],
+  ["api-operation", t("section-api-operation")],
 ] as const;
 
 const ENTITIES = Object.freeze(

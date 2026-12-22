@@ -19,6 +19,10 @@ const codeEntities = [
   ["table", entityTable, createEntityTable],
 ] as const;
 
+export const CODE_ENTITY_PERMISSIONS = Object.freeze(
+  codeEntities.flatMap(([prefix]) => [`${prefix}.read`, `${prefix}.write`]),
+);
+
 export function buildCodeWiring(options: Options) {
   return {
     plugins: codeEntities.map(([, , create]) => create(options)),

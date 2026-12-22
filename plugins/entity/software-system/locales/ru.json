@@ -1,0 +1,14 @@
+{
+  "description": "Продукт или сервис, увиденный снаружи",
+  "field-description": "Описание",
+  "field-name": "Имя",
+  "menu": "Программные системы",
+  "rel-architecture.serves-domain:forward": "Обслуживает домен",
+  "rel-architecture.serves-domain:inverse": "Обслуживается системой",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "rel-software-system.contains:forward": "Содержит",
+  "rel-software-system.contains:inverse": "Входит в систему",
+  "space": "Сущности",
+  "title": "Программная система"
+}

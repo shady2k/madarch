@@ -73,16 +73,6 @@ export const views = {
     sections,
   },
   sources: {
-    sections: [
-      { ...repository, referenceFields: ["default_branch", "tree_snapshot"] },
-      {
-        operation: "document.list",
-        titleField: "title",
-        referenceFields: ["path"],
-        requireReference: true,
-        labelKey: "documents",
-        emptyKey: "no-documents",
-      },
-    ],
+    sections: [{ ...repository, referenceFields: ["default_branch", "tree_snapshot"], labelKey: "repositories" }],
   },
 } as const;

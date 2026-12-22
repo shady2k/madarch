@@ -20,7 +20,7 @@ import { makeMdFixture } from "./fill-md-fixture.ts";
 
 type LogItem = { id: string; workspaceId: string; topic: string; payload: unknown; occurredAt: string; seq: number };
 const WS = "ai-accept-ws";
-const PREFIXES = ["service", "document", "repository", "file"] as const;
+const PREFIXES = ["service", "symbol", "repository", "file"] as const;
 const ALLOW = [
   "fill.run",
   "graph.schema",
@@ -156,7 +156,7 @@ export const chunkedBehavior =
         client,
         mcpServerId,
         "tools/call",
-        { name: "graph.search", arguments: { type: "document" } },
+        { name: "graph.search", arguments: { type: "symbol" } },
         { sessionId },
       ),
     );
@@ -201,7 +201,7 @@ export const seedDoc = (k: ReturnType<typeof createKernel>) =>
   k.use(operations, async (ops: Operations) => {
     await ops.invoke("fill.run", { source: { kind: "git-repo" } });
     const d = (
-      (await ops.invoke("graph.search", { type: "document", fields: { title: "README" } })) as {
+      (await ops.invoke("graph.search", { type: "symbol", fields: { name: "search" } })) as {
         items: { id: string }[];
       }
     ).items[0]?.id;
