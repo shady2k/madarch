@@ -65,9 +65,10 @@ void test("marketplace loads external index through the network gateway", async 
       ["remote-plugin"],
     );
     assert.equal(requests.length, 1);
-    assert.equal(requests[0]?.url, "https://catalog.example/index.json");
-    assert.equal(requests[0]?.method, "GET");
-    assert.ok(requests[0]?.signal instanceof AbortSignal);
+    const request = requests[0];
+    assert.equal(request.url, "https://catalog.example/index.json");
+    assert.equal(request.method, "GET");
+    assert.ok(request.signal instanceof AbortSignal);
   } finally {
     await kernel.stop();
   }
