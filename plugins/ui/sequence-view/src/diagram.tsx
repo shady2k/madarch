@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
+import type { UiButtonProps, UiComponentContext, UiDiagramFrameProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { Sequence, SequenceItem } from "./data.ts";
 
@@ -58,39 +58,17 @@ export function InteractiveSequence({ context, sequence, select }: SequenceProps
 }
 
 export function MermaidSequence({ context, sequence, select }: SequenceProps): ReactElement {
-  const Frame = context.component("ui.diagram-frame");
-  const binding = "[data-et][data-diagram-id]";
-  const activate = (target: EventTarget) => {
-    if (!(target instanceof Element)) return;
-    const bound = target.closest(binding);
-    const id = bound?.getAttribute("data-diagram-id");
-    const type = bound?.getAttribute("data-et");
-    if (type !== "participant" && type !== "message") return;
-    const items = type === "participant" ? sequence.participants : sequence.steps;
-    const item = items.find((candidate) => candidate.id === id);
-    if (item) select(item);
-  };
+  const Frame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
   return (
-    <div
-      onClick={(event) => {
-        activate(event.target);
+    <Frame
+      title={t("sequence")}
+      format="mermaid-sequence"
+      source={JSON.stringify({ participants: sequence.participants, steps: sequence.steps })}
+      onActivate={({ type, id }) => {
+        const items = type === "participant" ? sequence.participants : sequence.steps;
+        const item = items.find((candidate) => candidate.id === id);
+        if (item) select(item);
       }}
-      onKeyDown={(event) => {
-        if (
-          event.target instanceof Element &&
-          event.target.matches(binding) &&
-          (event.key === "Enter" || event.key === " ")
-        ) {
-          event.preventDefault();
-          activate(event.target);
-        }
-      }}
-    >
-      <Frame
-        title={t("sequence")}
-        format="mermaid-sequence"
-        source={JSON.stringify({ participants: sequence.participants, steps: sequence.steps })}
-      />
-    </div>
+    />
   );
 }

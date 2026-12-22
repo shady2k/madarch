@@ -3,9 +3,20 @@ import { hashHref, type UiBadgeVariant, type UiComponentContext } from "@madarch
 import { t } from "./messages.ts";
 import { edgeOf, isRelation } from "./names.ts";
 
-export type EventItem = { seq: number; id: string; topic: string; occurredAt: string; payload?: unknown } & Partial<
+type Seq = number | string;
+export type EventItem = { seq: Seq; id: string; topic: string; occurredAt: string; payload?: unknown } & Partial<
   Record<"entityType" | "entityId" | "actor" | "summary", string>
 >;
+export function isEventItem(row: Record<string, unknown> | undefined): row is Record<string, unknown> & EventItem {
+  return (
+    row !== undefined &&
+    (typeof row.seq === "string" ? /^\d+$/.test(row.seq) : Number.isInteger(row.seq)) &&
+    ["id", "topic", "occurredAt"].every((key) => typeof row[key] === "string") &&
+    ["entityType", "entityId", "actor", "summary"].every(
+      (key) => row[key] === undefined || typeof row[key] === "string",
+    )
+  );
+}
 type Names = ReadonlyMap<string, string>;
 const TOPICS: Readonly<Record<string, readonly [() => string, UiBadgeVariant]>> = {
   "entity.created": [() => t("topic-created"), "code"],
@@ -43,12 +54,9 @@ function entityHref(ctx: UiComponentContext, item: EventItem) {
     : undefined;
 }
 export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Names) {
-  const [href, title, raw, entry] = [
-    entityHref(ctx, item),
-    entityTitle(item, names),
-    rawLabel(item),
-    TOPICS[item.topic],
-  ];
+  const href = entityHref(ctx, item);
+  const title = entityTitle(item, names);
+  const [raw, entry] = [rawLabel(item), TOPICS[item.topic]];
   return {
     id: `${item.id}-${String(item.seq)}`,
     title,

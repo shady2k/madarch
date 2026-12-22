@@ -9,7 +9,7 @@ import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/inde
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../../plugins/data/graph-operations/src/index.ts";
 import { createOperations } from "../../plugins/platform/operations/src/index.ts";
-import { PG_URL } from "./pg-helpers.ts";
+import { PG_URL, withStorage } from "./pg-helpers.ts";
 
 const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
   graphId: ctx.workspaceId,
@@ -164,4 +164,29 @@ void test("PostgreSQL event log persists, classifies, rolls back, escapes LIKE, 
   } finally {
     await k2.stop();
   }
+});
+
+void test("PostgreSQL event pagination keeps the exact bigint cursor above Number.MAX_SAFE_INTEGER", async () => {
+  await withStorage("pg-event-cursor", 1, async (svc) => {
+    const log = svc.eventLog;
+    assert.ok(log);
+    await log.initialize();
+    const workspaceId = `bigint-${crypto.randomUUID()}`;
+    const result = await svc.transaction(new AbortController().signal, (tx) =>
+      tx.query(
+        "INSERT INTO madarch_events(seq, id, workspace_id, topic) OVERRIDING SYSTEM VALUE VALUES (9007199254740993, 'newest', $1, 'event'), (9007199254740992, 'previous', $1, 'event')",
+        [workspaceId],
+      ),
+    );
+    assert.equal(result.outcome, "committed");
+    const first = await log.list({ workspaceId, limit: 1 });
+    assert.equal(first.items[0]?.id, "newest");
+    assert.ok(first.cursor);
+    assert.equal(first.cursor, "9007199254740993");
+    const second = await log.list({ workspaceId, limit: 1, cursor: first.cursor });
+    assert.deepEqual(
+      second.items.map((item) => item.id),
+      ["previous"],
+    );
+  });
 });

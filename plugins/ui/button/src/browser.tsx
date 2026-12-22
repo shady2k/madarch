@@ -1,11 +1,4 @@
-import {
-  useId,
-  type AnchorHTMLAttributes,
-  type ButtonHTMLAttributes,
-  type ReactElement,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { useId, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from "react";
 import {
   type UiButtonProps,
   type UiButtonSize,
@@ -26,14 +19,14 @@ function stripCustomProps(raw: UiButtonProps) {
     "aria-describedby": _ad,
     children,
     type,
-    href,
+    href: _href,
     target,
     rel,
-    ref,
+    ref: _ref,
     ...rest
   } = raw;
-  void [_v, _s, _f, _d, _dr, _c, _t, _ad];
-  return { children, type, href, target, rel, ref, rest };
+  void [_v, _s, _f, _d, _dr, _c, _t, _ad, _href, _ref];
+  return { children, type, target, rel, rest };
 }
 
 function resolveTitleAndDesc(raw: UiButtonProps, iconOnly: boolean, reason: string, reasonId: string) {
@@ -78,13 +71,13 @@ function sharedAttrs(state: ButtonState) {
   };
 }
 
-function renderControl(state: ButtonState, stripped: StrippedProps): ReactElement {
+function renderControl(state: ButtonState, stripped: StrippedProps, raw: UiButtonProps): ReactElement {
   const shared = sharedAttrs(state);
-  if (stripped.href !== undefined) {
+  if (raw.href !== undefined) {
     return (
       <a
-        ref={stripped.ref as unknown as Ref<HTMLAnchorElement>}
-        href={state.disabled ? undefined : stripped.href}
+        ref={raw.ref}
+        href={state.disabled ? undefined : raw.href}
         target={stripped.target}
         rel={stripped.rel}
         aria-disabled={state.disabled || undefined}
@@ -98,7 +91,7 @@ function renderControl(state: ButtonState, stripped: StrippedProps): ReactElemen
   }
   return (
     <button
-      ref={stripped.ref}
+      ref={raw.ref}
       type={stripped.type ?? "button"}
       disabled={state.disabled}
       {...(stripped.rest as Omit<ButtonHTMLAttributes<HTMLButtonElement>, "disabled">)}
@@ -116,7 +109,7 @@ export default function ButtonPlugin({ context, props }: UiReactComponentProps<U
   const stripped = stripCustomProps(raw);
   return (
     <>
-      {renderControl(state, stripped)}
+      {renderControl(state, stripped, raw)}
       {state.reason !== "" ? (
         <span id={reasonId} className={state.iconOnly ? "ui-visually-hidden" : "text-small text-muted"}>
           {state.reason}

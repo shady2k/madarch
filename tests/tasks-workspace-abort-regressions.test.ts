@@ -27,7 +27,7 @@ const flush = async (turns = 6) => {
 function withAlert(ctx: UiComponentContext): UiComponentContext {
   return {
     ...ctx,
-    component: <P = Readonly<Record<string, unknown>>>(id: string) =>
+    component: <P extends object = Readonly<Record<string, unknown>>>(id: string) =>
       id === "ui.alert" ? ALERT_LOOKUP<P>(id) : ctx.component<P>(id),
   };
 }

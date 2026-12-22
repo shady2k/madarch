@@ -6,7 +6,6 @@ import {
   useCallback,
   useContext,
   useSyncExternalStore,
-  type ComponentType,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -88,10 +87,11 @@ function makeAdapter(
   componentId: string,
   components: ReadonlyMap<string, ComponentEntry>,
   registry?: ComponentRegistry,
-): ComponentType<Record<string, unknown>> {
+): UiComponentType<object> {
   const Inner = (p: { readonly fn: ReactRenderFn; readonly args: UiReactComponentProps }): ReactElement =>
     p.fn(p.args) as ReactElement;
-  const Adapter = (rawProps: Record<string, unknown>): ReactElement => {
+  const Adapter = (input: object): ReactElement => {
+    const rawProps: Record<string, unknown> = { ...input };
     const parent = useContext(UiRuntimeContext);
     const subscribe = useCallback(
       (l: () => void) => (registry ? registry.subscribe(componentId, l) : noopSubscribe()),
@@ -128,11 +128,11 @@ export function createComponentLookup(
   components: ReadonlyMap<string, ComponentEntry>,
   registry?: ComponentRegistry,
 ): UiComponentContext["component"] {
-  const adapters = new Map<string, ComponentType<Record<string, unknown>>>();
-  return <P = Readonly<Record<string, unknown>>,>(componentId: string): UiComponentType<P> => {
+  const adapters = new Map<string, UiComponentType<object>>();
+  return <P extends object = Readonly<Record<string, unknown>>>(componentId: string): UiComponentType<P> => {
     const adapter = adapters.get(componentId) ?? makeAdapter(componentId, components, registry);
     adapters.set(componentId, adapter);
-    return adapter as unknown as UiComponentType<P>;
+    return adapter;
   };
 }
 

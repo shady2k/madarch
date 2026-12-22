@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { hashHref, record, type UiBadgeProps, type UiComponentContext } from "@madarch/contract-ui";
+import { hashHref, record, type UiBadgeProps, type UiEventsProps, type UiComponentContext } from "@madarch/contract-ui";
 import { parseHomeConfig, str, type HomeConfig } from "./config.ts";
 import { bodySections, combinedItems, has, loadHome, type CardData, type HomeData, type SectionData } from "./data.ts";
 import { label as tKey, t } from "./messages.ts";
@@ -101,7 +101,7 @@ function Activity({ context, config, data, changes }: Props & { readonly changes
     .sort((a, b) => b.date.localeCompare(a.date));
   const evOp = config.evn ? config.strOf(config.evn, "operation") : "";
   if (config.evn && has(context, evOp) && (data.hasEvents || !items.length)) {
-    const Events = context.component<{ embedded?: boolean; limit?: number; operation?: string }>("view.events");
+    const Events = context.component<UiEventsProps>("view.events");
     return <Events embedded limit={config.num(config.evn.displayLimit, 20)} operation={evOp} />;
   }
   return readingGroup(context, t("changes"), items, { emptyMessage: t("empty-section") });

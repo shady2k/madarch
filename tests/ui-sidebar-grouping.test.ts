@@ -149,7 +149,7 @@ void test("nav.sidebar groups Russian entities by area instead of Entities", asy
     );
     assert.deepEqual(taskLinks, ["Вехи", "Задачи"]);
     const facet = (key: string) =>
-      mounted.el.querySelector(`section[data-space="${key}"] .nav-count`)?.getAttribute("data-facet");
+      mounted.el.querySelector(`section[data-space="${key}"] .nav-count`)?.getAttribute("data-variant");
     for (const [area, expected] of RU_FACETS) assert.equal(facet(area), expected);
   } finally {
     mounted.restore();

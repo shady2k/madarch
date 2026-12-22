@@ -1,5 +1,6 @@
 import type {
   UiAlertProps,
+  UiSkeletonProps,
   UiButtonProps,
   UiComponentContext,
   UiPageHeaderProps,
@@ -88,7 +89,7 @@ function ListBody({
 }
 function Rows({ ctx, b, page }: ViewProps) {
   const data = page.data;
-  const [Skel, Alert] = [ctx.component<{ label: string }>("ui.skeleton"), ctx.component<UiAlertProps>("ui.alert")];
+  const [Skel, Alert] = [ctx.component<UiSkeletonProps>("ui.skeleton"), ctx.component<UiAlertProps>("ui.alert")];
   if (data === undefined) return <Skel label={t("loading")} />;
   if (data === null) return <Alert variant="problem">{t("load-error")}</Alert>;
   const [all, isRule] = [data[page.tab], page.tab === "rules"];

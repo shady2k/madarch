@@ -1,17 +1,9 @@
 import { useRef, useState, type ReactElement, type RefObject } from "react";
-import { cn, type UiButtonProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import { cn } from "@madarch/contract-ui";
+import type * as Ui from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-interface DiagramProps {
-  readonly title: string;
-  readonly format: string;
-  readonly source: string;
-}
-
-interface ZoomState {
-  readonly mode: "actual" | "fit";
-  readonly step: number;
-}
+type ZoomState = { readonly mode: "actual" | "fit"; readonly step: number };
 
 const ZOOM = [
   [5, "[zoom:0.05]"],
@@ -104,12 +96,12 @@ function ZoomToolbar({
   setState,
   boxRef,
 }: {
-  readonly context: UiComponentContext;
+  readonly context: Ui.UiComponentContext;
   readonly state: ZoomState;
   readonly setState: (state: ZoomState) => void;
   readonly boxRef: RefObject<HTMLDivElement | null>;
 }): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
+  const Button = context.component<Ui.UiButtonProps>("ui.button");
   const [percent] = ZOOM[state.step] ?? ZOOM[NORMAL];
   const readout = state.mode === "fit" ? t("fit") : `${String(percent)}%`;
   return (
@@ -134,8 +126,13 @@ function ZoomToolbar({
   );
 }
 
-function ZoomPane({ context, format, source }: DiagramProps & { readonly context: UiComponentContext }): ReactElement {
-  const ReadingContent = context.component("ui.reading-content");
+function ZoomPane({
+  context,
+  format,
+  source,
+  onActivate,
+}: Ui.UiDiagramFrameProps & { readonly context: Ui.UiComponentContext }): ReactElement {
+  const ReadingContent = context.component<Ui.UiReadingContentProps>("ui.reading-content");
   const [state, setState] = useState<ZoomState>(INITIAL);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [, zoomClass] = ZOOM[state.step] ?? ZOOM[NORMAL];
@@ -148,16 +145,19 @@ function ZoomPane({ context, format, source }: DiagramProps & { readonly context
       <ZoomToolbar context={context} state={state} setState={setState} boxRef={boxRef} />
       <div ref={boxRef} className="dg-zoom-box max-h-[72vh] overflow-auto" data-diagram-mode={state.mode}>
         <div className={contentClass}>
-          <ReadingContent format={format} source={source} />
+          <ReadingContent format={format} source={source} onActivate={onActivate} />
         </div>
       </div>
     </div>
   );
 }
 
-export default function DiagramFrame({ context, props }: UiReactComponentProps<DiagramProps>): ReactElement | null {
+export default function DiagramFrame({
+  context,
+  props,
+}: Ui.UiReactComponentProps<Ui.UiDiagramFrameProps>): ReactElement | null {
   const Dialog = context.component("ui.dialog");
-  const Button = context.component<UiButtonProps>("ui.button");
+  const Button = context.component<Ui.UiButtonProps>("ui.button");
   if (!props) return null;
   return (
     <div className="diagram-frame min-w-0">

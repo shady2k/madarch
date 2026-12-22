@@ -1,13 +1,14 @@
-import type { Renderer, UiContribution, UiSlots } from "@madarch/contract-ui";
+import type { Renderer, UiContribution, UiRenderOptions, UiSlots } from "@madarch/contract-ui";
 import { element } from "./dom-host.ts";
 
-export type RendererLoader = () => Promise<UiSlots["renderer"] | undefined>;
+type RendererLoader = () => Promise<UiSlots["renderer"] | undefined>;
 
-export type RendererContribution = UiContribution & {
+export interface RendererContribution {
   readonly slot: "renderer";
-  readonly render?: UiSlots["renderer"];
-  readonly load?: RendererLoader;
-};
+  // Asset slots share a single contract member. Narrow its slot to the renderer route.
+  readonly declaration: Extract<UiContribution, { readonly url: string }> & { readonly slot: "renderer" };
+  readonly handler: { readonly render?: UiSlots["renderer"]; readonly load?: RendererLoader };
+}
 
 export interface RendererEntry {
   render?: UiSlots["renderer"];
@@ -15,13 +16,13 @@ export interface RendererEntry {
   readonly load?: RendererLoader;
 }
 
-export function addRenderer(renderers: Map<string, RendererEntry>, item: RendererContribution): void {
-  if (!item.render && !item.load) return;
-  const entry: RendererEntry = {
-    ...(item.render ? { render: item.render } : {}),
-    ...(item.load ? { load: item.load } : {}),
-  };
-  for (const format of item.formats ?? []) {
+export function addRenderer(
+  renderers: Map<string, RendererEntry>,
+  { declaration, handler }: RendererContribution,
+): void {
+  if (!handler.render && !handler.load) return;
+  const entry: RendererEntry = { ...handler };
+  for (const format of declaration.formats ?? []) {
     if (!renderers.has(format)) renderers.set(format, entry);
   }
 }
@@ -43,23 +44,29 @@ function loadRenderer(entry: RendererEntry): Promise<UiSlots["renderer"] | undef
   return entry.pending;
 }
 
-function renderSafely(render: UiSlots["renderer"], format: string, source: string, dispatch: Renderer): HTMLElement {
+function renderSafely(
+  render: UiSlots["renderer"],
+  format: string,
+  source: string,
+  dispatch: Renderer,
+  options?: UiRenderOptions,
+): HTMLElement {
   try {
-    return render(format, source, dispatch);
+    return render(format, source, dispatch, options);
   } catch {
     return element("pre", source);
   }
 }
 
 export function makeRenderBlock(renderers: ReadonlyMap<string, RendererEntry>): Renderer {
-  const dispatch: Renderer = (format, source) => {
+  const dispatch: Renderer = (format, source, options) => {
     const entry = renderers.get(format);
     if (!entry) return element("pre", source);
-    if (entry.render) return renderSafely(entry.render, format, source, dispatch);
+    if (entry.render) return renderSafely(entry.render, format, source, dispatch, options);
     const placeholder = element("pre", source);
     void loadRenderer(entry).then((render) => {
-      if (!render || !placeholder.isConnected) return;
-      placeholder.replaceWith(renderSafely(render, format, source, dispatch));
+      if (!render || !placeholder.isConnected || renderers.get(format) !== entry) return;
+      placeholder.replaceWith(renderSafely(render, format, source, dispatch, options));
     });
     return placeholder;
   };

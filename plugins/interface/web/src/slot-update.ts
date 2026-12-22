@@ -1,4 +1,4 @@
-import type { UiContribution } from "@madarch/contract-ui";
+import type { UiContribution, UiObjectExtension } from "@madarch/contract-ui";
 import type { ComponentRegistry } from "./react-registry.tsx";
 import type { BrowserContribution } from "./browser-contribution.ts";
 
@@ -24,7 +24,7 @@ function validNode(value: unknown): boolean {
 
 function validDeclaration(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
-  const e = Object(value) as Record<string, unknown>;
+  const e = Object(value) as Partial<Record<keyof UiObjectExtension, unknown>>;
   return (
     text(e.entityKind) &&
     text(e.label) &&

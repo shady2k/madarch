@@ -1,7 +1,7 @@
 import { createElement, type ReactElement } from "react";
-import type { UiReactComponentProps } from "@madarch/contract-ui";
+import type { UiReactComponentProps, UiSkeletonProps } from "@madarch/contract-ui";
 
-export default function Skeleton({ props }: UiReactComponentProps<{ label: string }>): ReactElement {
+export default function Skeleton({ props }: UiReactComponentProps<UiSkeletonProps>): ReactElement {
   return createElement(
     "div",
     { role: "status", className: "flex flex-col gap-2" },

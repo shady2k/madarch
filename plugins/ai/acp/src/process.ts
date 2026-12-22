@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { Readable, Writable } from "node:stream";
+import { type Readable, Writable } from "node:stream";
 export type AcpProfile = Readonly<{
   id: string;
   command: string;
@@ -11,8 +11,8 @@ export type AcpProfile = Readonly<{
   killMs?: number;
 }>;
 export interface AcpChildProcess {
-  readonly stdin: NodeJS.WritableStream;
-  readonly stdout: NodeJS.ReadableStream;
+  readonly stdin: Writable;
+  readonly stdout: Readable;
   readonly exitCode: number | null;
   readonly signalCode: NodeJS.Signals | null;
   kill(signal?: NodeJS.Signals): boolean;
@@ -38,46 +38,48 @@ export function spawnAcpChild(
   onError?: (err: unknown) => void,
 ): AcpChildProcess {
   const opts: Opts = { cwd: p.cwd ?? process.cwd(), env: pickEnv(p.envAllowlist), stdio: ["pipe", "pipe", "pipe"] };
-  const child = (custom ? custom(p.command, p.args ?? [], opts) : realSpawn(p, opts)) as unknown as AcpChildProcess;
+  const child: AcpChildProcess = custom ? custom(p.command, p.args ?? [], opts) : realSpawn(p, opts);
   child.once("error", (err) => {
     failed.add(child);
     onError?.(err);
   });
   return child;
 }
+type FromBytes = { from(source: AsyncIterable<Uint8Array>): ReadableStream<Uint8Array> };
 export function toWebStreams(child: AcpChildProcess) {
-  const [stdin, stdout] = [child.stdin as Writable, child.stdout as Readable];
+  const [stdin, stdout] = [child.stdin, child.stdout];
   stdin.on("error", () => undefined);
   stdout.on("error", () => undefined);
-  return {
-    writable: Writable.toWeb(stdin) as WritableStream<Uint8Array>,
-    readable: Readable.toWeb(stdout) as unknown as ReadableStream<Uint8Array>,
-  };
+  const readable = (ReadableStream as typeof ReadableStream & FromBytes).from(bytes(stdout));
+  return { writable: Writable.toWeb(stdin) as WritableStream<Uint8Array>, readable };
+}
+async function* bytes(source: AsyncIterable<unknown>): AsyncGenerator<Uint8Array> {
+  for await (const chunk of source) {
+    if (!(chunk instanceof Uint8Array)) throw new TypeError("ACP stdout must contain bytes");
+    yield chunk;
+  }
 }
 const done = (c: AcpChildProcess) => c.exitCode !== null || c.signalCode !== null || failed.has(c);
 const wait = (c: AcpChildProcess, ms: number): Promise<boolean> =>
   done(c)
     ? Promise.resolve(true)
     : new Promise((r) => {
-        const clean = () => {
+        const finish = (exited: boolean) => {
           clearTimeout(t);
           c.off("exit", on);
           c.off("error", on);
+          r(exited);
         };
-        const on = () => {
-          clean();
-          r(true);
-        };
+        const on = finish.bind(undefined, true);
         const t = setTimeout(() => {
-          clean();
-          r(done(c));
+          finish(done(c));
         }, ms).unref();
         c.once("exit", on);
         c.once("error", on);
       });
 export async function reapChild(c: AcpChildProcess, g = 400, tm = 400, k = 400): Promise<boolean> {
   const steps = [
-    [() => (c.stdin as Writable).end(), g],
+    [() => c.stdin.end(), g],
     [() => c.kill("SIGTERM"), tm],
     [() => c.kill("SIGKILL"), k],
   ] as const;

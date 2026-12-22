@@ -57,7 +57,7 @@ function ItemButton({
       variant="ghost"
       size="content"
       {...(isSelected ? { "aria-current": "true" as const } : {})}
-      data-selected={isSelected ? "true" : "false"}
+      data-state={isSelected ? "selected" : "idle"}
       className={cn(
         "w-full flex-col items-start rounded-[var(--radius-row)] px-3 py-2",
         isSelected && "bg-[var(--surface-active)] font-semibold text-ink",

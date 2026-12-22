@@ -81,7 +81,7 @@ function updateComponent(item: Extract<BrowserContribution, { slot: "component" 
 function applyOne(item: BrowserContribution, registry: reg.ComponentRegistry, pages: PMap, renderers: RMap): boolean {
   if (item.slot === "component") return updateComponent(item, registry);
   if (item.slot === "renderer") {
-    for (const fmt of item.formats ?? []) renderers.delete(fmt);
+    for (const fmt of item.declaration.formats ?? []) renderers.delete(fmt);
     addRenderer(renderers, item);
     return false;
   }

@@ -4,9 +4,12 @@ import { test } from "node:test";
 import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
 import type {
   UiAlertVariant,
+  UiAriaBool,
   UiButtonProps,
   UiComponentContext,
   UiReactComponent,
+  UiInputType,
+  UiRef,
 } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
@@ -28,7 +31,7 @@ const ALERT_VARIANTS: readonly { readonly variant: UiAlertVariant; readonly bord
   { variant: "problem", border: "border-[var(--facet-risk-line)]", bg: "bg-[var(--facet-risk-soft)]" },
 ];
 
-type InvalidValue = boolean | "false" | "true" | "grammar" | "spelling" | undefined;
+type InvalidValue = UiAriaBool | "grammar" | "spelling" | undefined;
 const INVALID_CASES: readonly { readonly value: InvalidValue; readonly expected: string }[] = [
   { value: undefined, expected: "false" },
   { value: false, expected: "false" },
@@ -171,5 +174,40 @@ void test("view.settings renders Entity catalog action via ui.button linking to 
   } finally {
     host.remove();
     installLocalization(undefined);
+  }
+});
+
+void test("public button link and control refs receive their native elements", async () => {
+  const anchor: UiRef<HTMLAnchorElement> = { current: null };
+  const button: UiRef<HTMLButtonElement> = { current: null };
+  const context = makeContext();
+  const Button = context.component<UiButtonProps>("ui.button");
+  const host = await mount(
+    () =>
+      SharedReact.createElement(
+        "div",
+        null,
+        SharedReact.createElement(Button, { href: "#target", ref: anchor }),
+        SharedReact.createElement(Button, { ref: button }),
+      ),
+    context,
+  );
+  try {
+    assert.ok(anchor.current instanceof HTMLAnchorElement);
+    assert.equal(anchor.current.getAttribute("href"), "#target");
+    assert.ok(button.current instanceof HTMLButtonElement);
+  } finally {
+    host.remove();
+  }
+});
+
+void test("the public input type selects the native input control", async () => {
+  const type: UiInputType = "email";
+  const context = makeContext();
+  const host = await mount(() => SharedReact.createElement(InputPlugin, { context, props: { type } }), context);
+  try {
+    assert.equal(host.querySelector("input")?.type, type);
+  } finally {
+    host.remove();
   }
 });

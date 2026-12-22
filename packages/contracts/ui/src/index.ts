@@ -10,6 +10,7 @@ export type {
   UiReactPageComponent,
   UiReactPageProps,
   UiSlots,
+  UiRenderOptions,
 } from "./runtime.ts";
 import type { UiComponentNode, UiPageDefinition } from "./page.ts";
 import type { UiModule, UiToken } from "./contribution.ts";
@@ -56,6 +57,10 @@ export type {
   UiBadgeProps,
   UiBadgeVariant,
   UiButtonProps,
+  UiSkeletonProps,
+  UiEventsProps,
+  UiDiagramFrameProps,
+  UiReadingContentProps,
   UiButtonSize,
   UiButtonVariant,
   UiHtmlProps,
@@ -65,14 +70,17 @@ export type {
   UiInputType,
   UiPageHeaderProps,
   UiRef,
-  UiSearchProps,
   UiSheetProps,
   UiSheetSide,
+} from "./components.ts";
+
+export type {
+  UiSearchProps,
   UiShellLabels,
   UiShellProps,
   UiSidebarProps,
   UiSpaceSwitcherProps,
-} from "./components.ts";
+} from "./shell-components.ts";
 
 type PageOverrides = Readonly<Partial<Pick<UiPageDefinition, "id" | "route" | "nav">>>;
 
