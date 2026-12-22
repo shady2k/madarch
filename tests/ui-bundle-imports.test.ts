@@ -40,7 +40,13 @@ function startFullWeb(port: number) {
   process.env.MADARCH_WEB_PORT = String(port);
   process.env.MADARCH_WEB_HOST = "127.0.0.1";
   delete process.env.MADARCH_WEB_ORIGIN;
-  const web = webForServe(true, {}, () => ({ health: () => ({ live: true, ready: true }) }), () => () => {}, []);
+  const web = webForServe(
+    true,
+    {},
+    () => ({ health: () => ({ live: true, ready: true }) }),
+    () => () => {},
+    [],
+  );
   assert.ok(web);
   const kernel = createKernel({
     plugins: [stubOperationsPlugin(), ...web.plugins],
