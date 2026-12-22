@@ -5,19 +5,20 @@ import {
   facetForGroup,
   type UiFacet,
   type UiBadgeProps,
+  type UiButtonProps,
   type UiComponentContext,
   type UiIconProps,
   type UiReactComponentProps,
   type UiSidebarProps,
 } from "@madarch/contract-ui";
-import { GroupToggle, PageLinks } from "./nav-controls.tsx";
+import { GroupToggle, navLinkProps, PageLinks } from "./nav-controls.tsx";
 import { groupBySpace, useSectionCounts, type SpaceGroup, type SpaceItem } from "./spaces.ts";
 
 const NAV_ACTIVE =
-  "nav-link nav-current my-px flex items-center gap-2.5 rounded-[var(--radius-row)] bg-[var(--surface-active)] px-[10px] py-[7px] text-small font-[550] text-ink no-underline";
+  "nav-link nav-current my-px flex w-full items-center gap-2.5 border-0 !rounded-[var(--radius-row)] bg-[var(--surface-active)] !px-[10px] !py-[7px] text-small !font-[550] !text-ink no-underline";
 const NAV_IDLE =
-  "nav-link my-px flex items-center gap-2.5 rounded-[var(--radius-row)] px-[10px] py-[7px] text-small text-secondary no-underline transition-colors duration-150 hover:bg-[var(--surface-hover)] hover:text-ink";
-const TOP_CLASS = "nav-top-group flex shrink-0 flex-col gap-1 border-b border-line bg-chrome pb-2";
+  "nav-link my-px flex w-full items-center gap-2.5 border-0 !rounded-[var(--radius-row)] !px-[10px] !py-[7px] text-small !font-normal text-secondary no-underline";
+const TOP_CLASS = "nav-top-group flex shrink-0 flex-col gap-1 border-b border-line pb-2";
 const SCROLL_CLASS =
   "nav-scroll-groups flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain pb-2 pt-1 [scrollbar-gutter:stable]";
 
@@ -37,14 +38,12 @@ function SpaceSectionRow({
   readonly onNavigate?: () => void;
 }): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
+  const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
     <li>
-      <a
-        href={hashHref("collection", item.name)}
-        aria-current={current ? "page" : undefined}
-        onClick={onNavigate}
-        className={current ? NAV_ACTIVE : NAV_IDLE}
+      <Button
+        {...navLinkProps(hashHref("collection", item.name), current, current ? NAV_ACTIVE : NAV_IDLE, onNavigate)}
       >
         <Icon name="file-text" size={16} className="shrink-0 text-muted" />
         <span className="min-w-0 flex-1 truncate">{item.label}</span>
@@ -53,7 +52,7 @@ function SpaceSectionRow({
             {String(total)}
           </Badge>
         ) : null}
-      </a>
+      </Button>
     </li>
   );
 }
@@ -108,17 +107,13 @@ function HomeLink({
   readonly isHome: boolean;
   readonly onNavigate?: () => void;
 }): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <a
-      href="#"
-      aria-current={isHome ? "page" : undefined}
-      onClick={onNavigate}
-      className={isHome ? NAV_ACTIVE : NAV_IDLE}
-    >
+    <Button {...navLinkProps("#", isHome, isHome ? NAV_ACTIVE : NAV_IDLE, onNavigate)}>
       <Icon name="home" size={16} className="shrink-0 text-muted" />
       <span className="min-w-0 flex-1 truncate">{t("home")}</span>
-    </a>
+    </Button>
   );
 }
 

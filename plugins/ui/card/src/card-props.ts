@@ -15,7 +15,13 @@ export interface CardListItem {
   readonly badge?: string;
 }
 
-export type CardVariant = "map" | "reading";
+export interface CardRowItem {
+  readonly key: string;
+  readonly content: ReactNode;
+  readonly className?: string;
+}
+
+export type CardVariant = "map" | "reading" | "tile";
 
 export interface CardProps {
   readonly title?: string;
@@ -25,6 +31,7 @@ export interface CardProps {
   readonly badges?: readonly CardBadgeItem[];
   readonly href?: string;
   readonly items?: readonly CardListItem[];
+  readonly rows?: readonly CardRowItem[];
   readonly emptyMessage?: string;
   readonly variant?: CardVariant;
   readonly className?: string;
@@ -62,6 +69,14 @@ function parseItem(raw: unknown): CardListItem | undefined {
     ...(badge ? { badge } : {}),
   };
   return { label, ...opt };
+}
+
+function parseRow(raw: unknown): CardRowItem | undefined {
+  const row = record(raw);
+  const key = str(row?.key);
+  if (!row || !key || row.content === undefined) return undefined;
+  const className = str(row.className);
+  return { key, content: row.content as ReactNode, ...(className ? { className } : {}) };
 }
 
 function parseList<T>(raw: unknown, parse: (item: unknown) => T | undefined): readonly T[] | undefined {
@@ -107,10 +122,12 @@ function readRichFields(
 ): Omit<CardProps, (typeof STR_KEYS)[number]> {
   const out: Record<string, unknown> = {};
   const rawVariant = pickVal(props, data, "variant");
-  const variant: CardVariant | undefined = rawVariant === "map" || rawVariant === "reading" ? rawVariant : undefined;
+  const variant: CardVariant | undefined =
+    rawVariant === "map" || rawVariant === "reading" || rawVariant === "tile" ? rawVariant : undefined;
   assignOpt(out, "href", resolvePathHref(props) ?? resolvePathHref(data));
   assignOpt(out, "badges", parseList(pickVal(props, data, "badges"), parseBadge));
   assignOpt(out, "items", parseList(pickVal(props, data, "items"), parseItem));
+  assignOpt(out, "rows", parseList(props.rows, parseRow));
   assignOpt(out, "variant", variant);
   assignOpt(out, "element", isDomElement(props.element) ? props.element : undefined);
   assignOpt(out, "content", props.content as ReactNode | undefined);

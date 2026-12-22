@@ -99,13 +99,19 @@ function EmptyMatches({
   readonly onReset: () => void;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
+  const Card = context.component("ui.card");
   return (
-    <div className="rounded-md border border-line p-4">
-      <p className="text-small">{t("no-matches")}</p>
-      <Button variant="outline" size="sm" onClick={onReset}>
-        {t("reset-filter")}
-      </Button>
-    </div>
+    <Card
+      className="shadow-none"
+      content={
+        <>
+          <p className="m-0 text-small">{t("no-matches")}</p>
+          <Button variant="outline" size="sm" fit onClick={onReset}>
+            {t("reset-filter")}
+          </Button>
+        </>
+      }
+    />
   );
 }
 

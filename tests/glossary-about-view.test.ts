@@ -10,6 +10,7 @@ import { buildRootContext } from "../plugins/interface/web/src/workspace-node-ho
 import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import ChoiceMenuPlugin from "../plugins/ui/choice-menu/src/browser.tsx";
 import DefinitionListPlugin from "../plugins/ui/definition-list/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
@@ -40,6 +41,7 @@ const WIDGETS = Object.entries({
   "ui.alert": AlertPlugin,
   "ui.badge": BadgePlugin,
   "ui.button": ButtonPlugin,
+  "ui.card": CardPlugin,
   "ui.choice-menu": ChoiceMenuPlugin,
   "ui.definition-list": DefinitionListPlugin,
   "ui.field-label": FormPlugin,
@@ -65,10 +67,7 @@ function makeI18n(lang: "ru" | "en"): Localization {
       ),
   };
 }
-const flush = () =>
-  SharedReact.act(async () => {
-    await new Promise((r) => setTimeout(r, 0));
-  });
+const flush = () => SharedReact.act(() => new Promise<void>((r) => setTimeout(r, 0)));
 const click = async (el: Element | null | undefined) => {
   assert.ok(el instanceof HTMLElement);
   await SharedReact.act(async () => {
@@ -85,8 +84,8 @@ const waitForFocus = async (expected: Element | null, msg: string) => {
   for (let i = 0; i < 20 && document.activeElement !== expected; i += 1) await new Promise((r) => setTimeout(r, 0));
   assert.equal(document.activeElement, expected, msg);
 };
-const btnByText = (root: ParentNode, label: string) =>
-  [...root.querySelectorAll("button")].find((b) => b.textContent.trim() === label);
+const btnByText = (r: ParentNode, s: string) =>
+  [...r.querySelectorAll("button")].find((b) => b.textContent.trim() === s);
 const setSearch = async (host: Element, value: string) => {
   const input = host.querySelector<HTMLInputElement>("input[type=search]");
   assert.ok(input);
