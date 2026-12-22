@@ -26,7 +26,7 @@ const bundleStyleSource = async (entry: string): Promise<string> =>
 function moduleText(item: IdentifiedUiModule, store: BundleStore, prebuilt?: PrebuiltUiAssets, check?: PrebuiltCheck) {
   const code = prebuilt?.modules[prebuiltModuleIndex(prebuilt, item, check) ?? -1];
   if (code !== undefined) return [Promise.resolve(code)];
-  return item.module.slot !== "theme" && item.module.entry ? [store.load(item.module.entry).then((f) => f.text())] : [];
+  return item.module.entry ? [store.load(item.module.entry).then((f) => f.text())] : [];
 }
 
 export function styleSources(
@@ -68,7 +68,7 @@ async function collectModuleBundles(items: readonly IdentifiedUiModule[]) {
       index,
       slot: item.module.slot,
       id: uiModuleId(item.module),
-      ...(item.module.slot === "theme" ? {} : { entry }),
+      entry,
       version: item.module.version,
       hash: contentHash(code),
     };

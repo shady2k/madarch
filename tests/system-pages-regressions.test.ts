@@ -1,4 +1,5 @@
 import "./dom.ts";
+import "../plugins/ui/theme-default/src/browser.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";

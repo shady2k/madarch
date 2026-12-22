@@ -4,14 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import { runUiArchitecture } from "../gates/ui-architecture.ts";
 import { isWarning } from "../gates/scan.ts";
-
-interface Pair {
-  readonly name: string;
-  readonly rule: string;
-  readonly passFiles: Readonly<Record<string, string>>;
-  readonly failFiles: Readonly<Record<string, string>>;
-}
-
 function runOnFiles(files: Readonly<Record<string, string>>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ui-arch-"));
   try {
@@ -25,8 +17,7 @@ function runOnFiles(files: Readonly<Record<string, string>>) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
-
-const PAIRS: readonly Pair[] = [
+const PAIRS = [
   {
     name: "raw-ui-element",
     rule: "ui-arch/raw-ui-element",
@@ -187,10 +178,12 @@ const PAIRS: readonly Pair[] = [
     name: "contract-storage",
     rule: "ui-arch/contract-storage",
     passFiles: {
-      "packages/contracts/ui/src/theme.ts": `export const key = "localStorage";\nexport type T = { localStorage?: string };\n`,
+      "packages/contracts/ui/src/theme.ts": `export const key = "localStorage";\nexport type T = { localStorage?: string };\nconst obj = { localStorage: key };\nexport const same = (row: { localStorage: string }) => obj.localStorage + row.localStorage;\n`,
     },
     failFiles: {
       "packages/contracts/ui/src/theme.ts": `export const read = () => localStorage.getItem("madarch.color-theme");\n`,
+      "packages/contracts/ui/src/bracket.ts": `export const read = () => globalThis["localStorage"];\n`,
+      "packages/contracts/ui/src/reflect.ts": `export const read = () => Reflect.get(globalThis, "localStorage");\n`,
     },
   },
   {
@@ -207,10 +200,14 @@ const PAIRS: readonly Pair[] = [
     name: "contract-dom",
     rule: "ui-arch/contract-dom",
     passFiles: {
-      "packages/contracts/ui/src/theme.ts": `export const apply = (value: string) => value;\n`,
+      "packages/contracts/ui/src/theme.ts": `export const apply = (value: string) => value;\nconst obj = { document: "page", window: "main" };\nconst spec = { window: "main" };\nexport const read = () => obj.document + obj.window + spec.window;\ninterface X { document(): string; window?: number; }\nclass C { document = 1; window = 2; get navigator() { return 3; } }\nimport { document as doc } from "./dep";\nexport { doc as exported };\nconst { document: bound } = globalThis;\nexport type Y = X | C | typeof bound;\n`,
     },
     failFiles: {
       "packages/contracts/ui/src/theme.ts": `export const apply = (value: string) => { document.documentElement.dataset.theme = value; };\n`,
+      "packages/contracts/ui/src/bracket.ts": `export const read = () => globalThis["document"];\n`,
+      "packages/contracts/ui/src/template.ts": "export const read = () => globalThis[`document`];\n",
+      "packages/contracts/ui/src/cast.ts": `export const read = () => (globalThis as Record<string, unknown>)["window"];\n`,
+      "packages/contracts/ui/src/reflect.ts": `export const read = () => Reflect.get(globalThis, "document");\n`,
     },
   },
   {
@@ -224,14 +221,14 @@ const PAIRS: readonly Pair[] = [
     },
   },
 ];
-
 export function runUiArchitectureFixtures(): number {
   for (const pair of PAIRS) {
     const passViolations = runOnFiles(pair.passFiles);
     assert.equal(passViolations.length, 0, `${pair.name} pass fixture failed: ${JSON.stringify(passViolations)}`);
     const failViolations = runOnFiles(pair.failFiles);
+    const files = Object.keys(pair.failFiles);
     assert.ok(
-      failViolations.some((v) => v.rule === pair.rule && !isWarning(v)),
+      files.every((file) => failViolations.some((v) => v.file === file && v.rule === pair.rule && !isWarning(v))),
       `${pair.name} fail fixture missed error ${pair.rule}: ${JSON.stringify(failViolations)}`,
     );
   }

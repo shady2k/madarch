@@ -1,5 +1,4 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import "../plugins/ui/theme-default/src/browser.ts";
 
 if (typeof globalThis.document === "undefined") {
   const keys = [
