@@ -42,7 +42,11 @@ export const schema = {
     optional: true,
   },
   relations: {
-    out: ["deployedTo", "authoredBy", "executedBy", "ownedBy", "partOf", "contains"],
+    out: ["deployedTo", "authoredBy", "executedBy", "ownedBy", "partOf", "contains", "deploysRelease", "deploysCommit"],
+    endpoints: {
+      deploysRelease: [["deployment"], ["release"]],
+      deploysCommit: [["deployment"], ["commit"]],
+    },
     in: ["authored", "owns", "executes", "partOf", "contains", "describes", "documents"],
   },
 } as const;
