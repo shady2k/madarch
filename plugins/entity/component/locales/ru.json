@@ -11,6 +11,7 @@
   "field-title": "Название",
   "label": "Компоненты",
   "rel-component.implemented-by:forward": "Реализуется модулем",
+  "rel-component.implemented-by:inverse": "Реализует компонент",
   "space": "Сущности",
   "title": "Компонент",
   "value-active": "Активно",
