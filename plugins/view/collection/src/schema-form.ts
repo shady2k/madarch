@@ -24,7 +24,7 @@ interface SchemaRule {
 }
 
 function readSchemaRule(rawRule: unknown): SchemaRule {
-  const raw = record(rawRule);
+  const raw: Partial<Record<"type" | "values" | "nullable", unknown>> | undefined = record(rawRule);
   return {
     type: typeof raw?.["type"] === "string" ? raw["type"] : "text",
     values: strArray(raw?.["values"]),

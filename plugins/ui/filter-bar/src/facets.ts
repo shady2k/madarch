@@ -17,7 +17,7 @@ function parseOption(raw: unknown) {
 }
 
 function parseFacetGroup(raw: unknown): FacetGroup | undefined {
-  const row = record(raw);
+  const row: Partial<Record<keyof FacetGroup, unknown>> | undefined = record(raw);
   if (!row || typeof row.id !== "string" || typeof row.label !== "string") return undefined;
   const options = Array.isArray(row.options) ? row.options.flatMap(parseOption) : [];
   return { id: row.id, label: row.label, options };

@@ -8,6 +8,7 @@ import { checkSuppressions } from "./g5.ts";
 import { runG6 } from "./g6.ts";
 import { checkMermaidBoundary } from "./mermaid-boundary.ts";
 import { runI18n } from "./i18n.ts";
+import { runUiOwnership } from "./ui-ownership.ts";
 import { runUiArchitecture } from "./ui-architecture.ts";
 import { runUiImportBoundary } from "./ui-import-boundary.ts";
 import { runUiKitReuse } from "./ui-kit-reuse.ts";
@@ -27,7 +28,7 @@ function resolveBaseRef(root: string, explicit?: string): string | undefined {
   }
   return undefined;
 }
-export const runAllGates = (root: string, base?: string): Violation[] => [
+export const runAllGates = async (root: string, base?: string): Promise<Violation[]> => [
   ...runG1G2(root, true),
   ...checkAiBoundary(root, walkFiles(root, TS_EXTS)),
   ...checkMermaidBoundary(root, walkFiles(root, TS_EXTS)),
@@ -36,6 +37,7 @@ export const runAllGates = (root: string, base?: string): Violation[] => [
   ...runG3G4(root),
   ...checkSuppressions(root),
   ...runUiArchitecture(root),
+  ...(await runUiOwnership(root)),
   ...runUiImportBoundary(root),
   ...runUiKitReuse(root),
   ...runI18n(root),
@@ -44,7 +46,7 @@ export const runAllGates = (root: string, base?: string): Violation[] => [
 ];
 if (process.argv[1]?.endsWith("run.ts")) {
   const a = process.argv.slice(2);
-  const vs = runAllGates(process.cwd(), a.includes("--base") ? a[a.indexOf("--base") + 1] : undefined);
+  const vs = await runAllGates(process.cwd(), a.includes("--base") ? a[a.indexOf("--base") + 1] : undefined);
   const warnings = vs.filter(isWarning);
   const errors = vs.filter((v) => !isWarning(v));
   for (const w of warnings) console.warn(`[WARN] [${w.rule}] ${w.file}:${String(w.line)} ${w.message}`);

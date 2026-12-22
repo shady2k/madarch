@@ -44,7 +44,8 @@ function resolveResult(t: Target, res: unknown) {
   const r = record(res);
   if (t.op === "graph.show") {
     if (!r) return { id: t.id, ok: false };
-    const label = r.status === "unknown" ? undefined : pickLabel(r, t.id);
+    const result: { readonly status?: unknown } = r;
+    const label = result.status === "unknown" ? undefined : pickLabel(r, t.id);
     return { id: t.id, ok: true, ...(label ? { label } : {}) };
   }
   const label = pickLabel(record(r?.entity) ?? r, t.id);

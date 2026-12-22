@@ -18,14 +18,16 @@ interface MasterItem {
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
 
-function itemOptional(row: Record<string, unknown>) {
+type MasterItemInput = Partial<Record<keyof MasterItem | "label" | "description", unknown>>;
+
+function itemOptional(row: MasterItemInput) {
   const summary = str(row.summary) ?? str(row.description);
   const detail = row.detail !== undefined ? text(row.detail) : summary;
   return { ...(summary ? { summary } : {}), ...(detail ? { detail } : {}) };
 }
 
 function parseItem(raw: unknown, idx: number): MasterItem | undefined {
-  const row = record(raw);
+  const row: MasterItemInput | undefined = record(raw);
   if (!row) return undefined;
   const title = str(row.title) ?? str(row.label) ?? str(row.id);
   if (!title) return undefined;

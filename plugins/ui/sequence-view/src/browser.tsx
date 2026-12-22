@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactElement } from "react";
-import type { UiSheetProps, UiReactComponentProps } from "@madarch/contract-ui";
+import type { UiSheetProps, UiReactComponentProps, UiTabsProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { readSequence, type SequenceItem } from "./data.ts";
 import { InteractiveSequence, MermaidSequence, type SequenceProps } from "./diagram.tsx";
@@ -36,7 +36,7 @@ function Details({
 }
 
 function SequenceTabs(p: SequenceProps): ReactElement {
-  const Tabs = p.context.component("ui.tabs");
+  const Tabs = p.context.component<UiTabsProps>("ui.tabs");
   const [tab, setTab] = useState("steps");
   return (
     <section className="flex min-w-0 flex-col gap-2" aria-label={t("sequence")}>

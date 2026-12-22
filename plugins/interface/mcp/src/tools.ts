@@ -22,7 +22,7 @@ export function listTools(ops: Operations) {
 export async function invokeTool(
   ops: Operations,
   name: string,
-  args: Readonly<Record<string, unknown>>,
+  args: Readonly<Record<string, unknown>> & { readonly name?: unknown; readonly input?: unknown },
   signal: AbortSignal,
 ): Promise<unknown> {
   if (name === "operations.list") return { operations: ops.list() };

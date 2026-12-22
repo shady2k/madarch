@@ -34,7 +34,7 @@ function link(href: unknown): { href?: string } {
 }
 
 function item(raw: unknown): Item | undefined {
-  const row = record(raw);
+  const row: Partial<Record<keyof Item, unknown>> | undefined = record(raw);
   if (typeof row?.id !== "string" || typeof row.label !== "string") return undefined;
   const { id, label, href, targetRef, title, note } = row;
   return {
@@ -49,7 +49,7 @@ function item(raw: unknown): Item | undefined {
 
 function step(raw: unknown): Step | undefined {
   const entry = item(raw);
-  const row = record(raw);
+  const row: Partial<Record<keyof Step, unknown>> | undefined = record(raw);
   if (!entry || typeof row?.from !== "string" || typeof row.to !== "string" || typeof row.order !== "number")
     return undefined;
   return { ...entry, from: row.from, to: row.to, order: row.order };

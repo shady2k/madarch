@@ -14,7 +14,9 @@ import { TabRow, adjacentTabId, findTabElement, moveTabFocus, tabHref } from "./
 
 const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 
-function optionalTabProps(row: Record<string, unknown>) {
+type TabInput = Partial<Record<keyof UiTabItem, unknown>>;
+
+function optionalTabProps(row: TabInput) {
   const parts = Array.isArray(row.path) ? row.path.filter((p): p is string => typeof p === "string") : [];
   const href = nonEmpty(row.href);
   return {
@@ -26,7 +28,7 @@ function optionalTabProps(row: Record<string, unknown>) {
 }
 
 function parseTab(raw: unknown): UiTabItem | undefined {
-  const row = record(raw);
+  const row: TabInput | undefined = record(raw);
   const label = row ? nonEmpty(row.label)?.trim() : undefined;
   if (!row || !label) return undefined;
   return { id: nonEmpty(row.id) ?? label, label, ...optionalTabProps(row) };

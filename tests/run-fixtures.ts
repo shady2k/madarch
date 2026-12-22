@@ -1,3 +1,4 @@
+import { runUiOwnershipFixtures } from "./ui-ownership.fixtures.ts";
 import { runAiBoundaryFixtures } from "./ai-boundary.fixtures.ts";
 import { runAppsBoundaryFixtures } from "./apps-boundary.fixtures.ts";
 import { runEntityRuntimeBoundaryFixtures } from "./entity-runtime-boundary.fixtures.ts";
@@ -27,3 +28,6 @@ runAppsBoundaryFixtures();
 runEntityRuntimeBoundaryFixtures();
 runTokenBoundaryFixtures();
 runWorkspacePolicyFixtures();
+
+await runUiOwnershipFixtures();
+console.log("UI ownership fixtures passed");
