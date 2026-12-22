@@ -10,6 +10,7 @@
   "field-tags": "Tags",
   "field-title": "Title",
   "label": "Components",
+  "rel-component.implemented-by:forward": "Implemented by",
   "space": "Entities",
   "title": "Component",
   "value-active": "Active",

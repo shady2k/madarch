@@ -94,7 +94,7 @@ async function boot() {
   await kernel.start();
   const call = <T>(name: string, input: unknown) =>
     kernel.use(operations, (ops: Operations) => ops.invoke(name, input)) as Promise<T>;
-  return { kernel, ...makeHelpers(call) };
+  return { kernel, call, ...makeHelpers(call) };
 }
 
 async function seedCore(env: Awaited<ReturnType<typeof boot>>) {
@@ -185,8 +185,41 @@ async function assertWaveOneGuards(): Promise<void> {
   }
 }
 
+async function assertImplementedBy(): Promise<void> {
+  const env = await boot();
+  try {
+    const svc = await env.create("service", { name: "core" });
+    const comp = await env.create("component", { title: "Comp", componentKind: "plugin", ownerId: svc });
+    const mod = await env.create("module", { name: "mod" });
+    const rel = "component.implemented-by";
+    const first = await env.link("component", rel, comp, mod);
+    assert.ok(first.value);
+    const { id } = first.value.relation;
+    const repeat = await env.link("module", rel, comp, mod);
+    assert.ok(repeat.value);
+    assert.equal(repeat.value.unchanged, true);
+    assert.equal(repeat.value.relation.id, id);
+    const c = await env.call<{ outgoing: { id: string }[] }>("component.get", { id: comp });
+    const m = await env.call<{ incoming: { id: string }[] }>("module.get", { id: mod });
+    assert.deepEqual(
+      c.outgoing.map((edge) => edge.id),
+      [id],
+    );
+    assert.deepEqual(
+      m.incoming.map((edge) => edge.id),
+      [id],
+    );
+    await assert.rejects(() => env.link("component", rel, comp, svc), /Operation failed/);
+    await assert.rejects(() => env.link("module", rel, svc, mod), /Operation failed/);
+    assert.equal((await env.unlink("module", rel, comp, mod)).value?.relation.active, false);
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
 void describe("declarative relation ownership, direction, and endpoint validation", () => {
   void it("forbids task/adr/diagram/component from linking foreign pairs or wrong directions", assertCoreGuards);
+  void it("shares a validated implementation edge between component and module", assertImplementedBy);
   void it("preserves valid links, idempotency, edge IDs, and validates unlink", assertValidAndUnlink);
   void it("enforces wave-1 keyOnly and endpoint rules declared on entity schemas", assertWaveOneGuards);
 });

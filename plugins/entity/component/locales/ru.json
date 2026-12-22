@@ -10,6 +10,7 @@
   "field-tags": "Теги",
   "field-title": "Название",
   "label": "Компоненты",
+  "rel-component.implemented-by:forward": "Реализуется модулем",
   "space": "Сущности",
   "title": "Компонент",
   "value-active": "Активно",

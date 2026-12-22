@@ -2,8 +2,9 @@ import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
 import type { ApplyOutcome, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 export { safeApply } from "@madarch/entity-runtime";
+export const IMPLEMENTED_BY = "component.implemented-by";
 export const RELATION_RULES = Object.freeze({
-  out: Object.freeze(["depends_on", "blocks"] as const),
+  out: Object.freeze(["depends_on", "blocks", IMPLEMENTED_BY] as const),
   in: Object.freeze([
     "container.contains-component",
     "decides",
@@ -14,6 +15,7 @@ export const RELATION_RULES = Object.freeze({
   ] as const),
   keyOnly: Object.freeze(["container.contains-component"] as const),
   endpoints: Object.freeze({
+    [IMPLEMENTED_BY]: [["component"], ["module"]] as const,
     "container.contains-component": Object.freeze([
       Object.freeze(["service"] as const),
       Object.freeze(["component"] as const),

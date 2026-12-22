@@ -8,7 +8,7 @@ export interface RelationRule {
   readonly keyEdge?: { readonly relationType: string };
   readonly relations: RelationRules;
 }
-export type EdgeIdFn = (rel: string, fromId: string, toId: string) => string | Promise<string>;
+export type EdgeIdFn = (rel: string, fromId: string, toId: string) => string | undefined | Promise<string>;
 export const checkId = (v: unknown): string => {
   const s = string(v);
   if (!/^[a-z0-9][a-z0-9._:-]*$/.test(s)) throw new Error(`Invalid id: ${s}`);
@@ -32,13 +32,14 @@ const parseNote = (v: unknown): string | undefined => {
   if (v !== undefined && typeof v !== "string") throw new Error("note must be a string");
   return v;
 };
-async function relTarget(r: RelationRule, input: RecordData, makeId: EdgeIdFn = hashId) {
+async function relTarget(r: RelationRule, input: RecordData, makeId?: EdgeIdFn) {
   const { fields, prov } = splitProvenance(input, "fields" in r ? (r as EntitySchema) : undefined);
   const relationType = string(fields["relationType"]);
   if (r.keyEdge?.relationType === relationType || r.relations.keyOnly?.includes(relationType))
     throw new Error("Key relations are set at creation");
   const [fromId, toId, note] = [checkId(fields["fromId"]), checkId(fields["toId"]), parseNote(fields["note"])];
-  return { link: { relationType, fromId, toId }, prov, note, id: await makeId(relationType, fromId, toId) };
+  const id = (await makeId?.(relationType, fromId, toId)) ?? (await hashId(relationType, fromId, toId));
+  return { link: { relationType, fromId, toId }, prov, note, id };
 }
 type Target = Awaited<ReturnType<typeof relTarget>>;
 const mergeData = (t: Target, prev: Edge | undefined): RecordData => {
