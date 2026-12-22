@@ -1,12 +1,12 @@
-import { localization } from "@madarch/contract-i18n";
-import type { ReactElement } from "react";
-import { hashHref, type UiBadgeProps, type UiBadgeVariant, type UiComponentContext } from "@madarch/contract-ui";
+import { messages } from "@madarch/contract-i18n";
+import { hashHref, type UiBadgeVariant, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { edgeOf, isRelation } from "./names.ts";
 
 export type EventItem = { seq: number; id: string; topic: string; occurredAt: string; payload?: unknown } & Partial<
   Record<"entityType" | "entityId" | "actor" | "summary", string>
 >;
+type Names = ReadonlyMap<string, string>;
 const TOPICS: Readonly<Record<string, readonly [() => string, UiBadgeVariant]>> = {
   "entity.created": [() => t("topic-created"), "code"],
   "entity.updated": [() => t("topic-updated"), "arch"],
@@ -16,25 +16,25 @@ const TOPICS: Readonly<Record<string, readonly [() => string, UiBadgeVariant]>> 
   "graph.supported": [() => t("topic-supported"), "proc"],
   "graph.revoked": [() => t("topic-revoked"), "attention"],
 };
-const formatTime = (iso: string) => {
-  const ms = Date.parse(iso);
-  const lang = localization()?.language() || undefined;
-  return Number.isFinite(ms)
-    ? new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms))
-    : iso;
-};
+const localeTitle = (owner: string, locales: Readonly<Record<string, Readonly<Record<string, string>>>>) =>
+  locales.en?.title ? messages(`entity.${owner}`, locales)("title") : undefined;
+function entityTypeLabel(ctx: UiComponentContext, entityType: string): string {
+  const op = ctx.operations.find((o) => o.name === `${entityType}.list`);
+  const col = op?.collection;
+  if (!op || !col) return entityType;
+  return (col.locales ? localeTitle(op.owner, col.locales) : undefined) ?? col.label;
+}
 const rawLabel = (i: EventItem) => i.summary ?? i.entityId ?? i.topic;
-function edgeTitle(i: EventItem, names?: ReadonlyMap<string, string>) {
+function edgeTitle(i: EventItem, names?: Names) {
   const e = edgeOf(i);
   return e
     ? `${e.rel.replaceAll("_", " ")}: ${names?.get(e.fromId) ?? e.fromId} → ${names?.get(e.toId) ?? e.toId}`
     : "";
 }
-function entityTitle(i: EventItem, names?: ReadonlyMap<string, string>) {
-  const rel = edgeTitle(i, names);
-  if (rel) return rel;
+function entityTitle(i: EventItem, names?: Names) {
   const id = i.entityId;
-  return (!isRelation(i.topic) && id && (!i.summary || i.summary === id) ? names?.get(id) : undefined) ?? rawLabel(i);
+  const resolved = !isRelation(i.topic) && id && (!i.summary || i.summary === id) ? names?.get(id) : undefined;
+  return edgeTitle(i, names) || resolved || rawLabel(i);
 }
 function entityHref(ctx: UiComponentContext, item: EventItem) {
   const op = item.entityType ? `${item.entityType}.list` : "";
@@ -42,37 +42,37 @@ function entityHref(ctx: UiComponentContext, item: EventItem) {
     ? hashHref("collection", op, item.entityId)
     : undefined;
 }
-function EventMeta({ ctx, item, raw }: { ctx: UiComponentContext; item: EventItem; raw?: string }): ReactElement {
-  const [Badge, entry] = [ctx.component<UiBadgeProps>("ui.badge"), TOPICS[item.topic]];
-  const badge = (
-    <Badge variant={entry ? entry[1] : "neutral"} status>
-      {entry ? entry[0]() : item.topic}
-    </Badge>
-  );
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2 break-words [overflow-wrap:anywhere] text-meta text-muted">
-      {badge}
-      {item.entityType ? <Badge variant="outline">{item.entityType}</Badge> : null}
-      {item.actor ? <span className="min-w-0 [overflow-wrap:anywhere]">{item.actor}</span> : null}
-      <time dateTime={item.occurredAt}>{formatTime(item.occurredAt)}</time>
-      {raw ? <span className="min-w-0 font-mono [overflow-wrap:anywhere]">{raw}</span> : null}
-    </div>
-  );
+export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Names) {
+  const [href, title, raw, entry] = [
+    entityHref(ctx, item),
+    entityTitle(item, names),
+    rawLabel(item),
+    TOPICS[item.topic],
+  ];
+  return {
+    id: `${item.id}-${String(item.seq)}`,
+    title,
+    occurredAt: item.occurredAt,
+    badge: { label: entry ? entry[0]() : item.topic, variant: entry ? entry[1] : "neutral", status: true },
+    meta: `${t("event-id")}: ${item.id} (#${String(item.seq)})`,
+    ...(href ? { href } : {}),
+    ...(item.entityType ? { tag: entityTypeLabel(ctx, item.entityType) } : {}),
+    ...(item.actor ? { actor: item.actor } : {}),
+    ...(raw !== title ? { raw } : {}),
+    ...(item.payload !== undefined ? { payload: item.payload } : {}),
+  };
 }
-type RowProps = { context: UiComponentContext; item: EventItem; names?: ReadonlyMap<string, string> };
-export function EventRow({ context, item, names }: RowProps): ReactElement {
-  const Card = context.component("ui.card");
-  const Disclosure = context.component<{ readonly label: string; readonly children?: ReactElement }>("ui.disclosure");
-  const [href, title, raw] = [entityHref(context, item), entityTitle(item, names), rawLabel(item)];
-  const body = (
-    <div className="flex min-w-0 flex-col gap-2">
-      <EventMeta ctx={context} item={item} {...(raw !== title ? { raw } : {})} />
-      {item.payload ? (
-        <Disclosure label={t("details")}>
-          <pre className="m-0 max-w-full overflow-x-auto text-code">{JSON.stringify(item.payload, null, 2)}</pre>
-        </Disclosure>
-      ) : null}
-    </div>
-  );
-  return <Card title={title} {...(href ? { href } : {})} content={body} />;
-}
+const opt = (value: string, label: string) => ({ value, label });
+export const topicFacets = () => [
+  {
+    id: "topic",
+    label: t("filter-topic"),
+    options: [
+      opt("entity.created", t("topic-created")),
+      opt("entity.updated", t("topic-updated")),
+      opt("entity.deleted", t("topic-deleted")),
+      opt("relation.created", t("topic-relation-created")),
+      opt("relation.deleted", t("topic-relation-deleted")),
+    ],
+  },
+];

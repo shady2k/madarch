@@ -24,6 +24,34 @@ export function ruleDescription(row: Row): string {
   return [text(trigger?.topic) || schedule, text(row.operation)].filter(Boolean).join(" → ");
 }
 
+export function EmptyState({
+  context,
+  tab,
+  filtered,
+  reset,
+}: {
+  readonly context: UiComponentContext;
+  readonly tab: "rules" | "runs";
+  readonly filtered: boolean;
+  readonly reset: () => void;
+}) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const title = filtered ? t("empty") : tab === "rules" ? t("rules-empty-title") : t("runs-empty-title");
+  const body = tab === "rules" ? t("rules-empty") : t("runs-empty");
+  return (
+    <div role="status" className="flex flex-col items-start gap-1.5 py-8">
+      <p className="m-0 text-body font-medium text-ink">{title}</p>
+      {filtered ? (
+        <Button variant="outline" size="sm" onClick={reset}>
+          {t("reset-filters")}
+        </Button>
+      ) : (
+        <p className="m-0 text-small text-secondary">{body}</p>
+      )}
+    </div>
+  );
+}
+
 interface RuleProps {
   readonly row: Row;
   readonly context: UiComponentContext;
@@ -58,12 +86,12 @@ function RuleName({ context, row, edit }: Pick<RuleProps, "context" | "row" | "e
 export function RuleRow({ row, context, edit, start, latest, pending }: RuleProps) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <li className="flex flex-col gap-2 border-b border-[var(--border)] px-2 py-4 sm:flex-row sm:items-center">
+    <li className="flex flex-col gap-2 border-b border-[var(--border)] py-4 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1">
         <RuleName context={context} row={row} edit={edit} />
-        <div className="break-words text-sm opacity-75">{ruleDescription(row)}</div>
+        <div className="break-words text-small text-secondary">{ruleDescription(row)}</div>
       </div>
-      <div className="text-sm opacity-75">
+      <div className="text-small text-secondary tabular-nums">
         {row.enabled === true ? t("enabled") : t("paused")}
         {latest ? (
           <>
@@ -99,11 +127,8 @@ function RunBadge({ context, run }: { readonly context: UiComponentContext; read
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const raw = text(run.status);
   const status = Object.hasOwn(statuses, raw) ? statuses[raw as keyof typeof statuses] : statuses.unknown;
-  return (
-    <Badge variant={raw === "failed" || raw === "denied" || raw === "revoked" ? "attention" : "neutral"}>
-      {status()}
-    </Badge>
-  );
+  const bad = raw === "failed" || raw === "denied" || raw === "revoked";
+  return <Badge variant={bad ? "attention" : "neutral"}>{status()}</Badge>;
 }
 
 export function RunRow({
@@ -119,9 +144,9 @@ export function RunRow({
 }) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <li className="flex flex-col gap-2 border-b border-[var(--border)] px-2 py-4 sm:flex-row sm:items-center">
+    <li className="flex flex-col gap-2 border-b border-[var(--border)] py-4 sm:flex-row sm:items-center">
       <strong className="flex-1 break-words">{text(run.name)}</strong>
-      <div className="text-sm opacity-75">
+      <div className="text-small text-secondary tabular-nums">
         <RunTime run={run} />
       </div>
       <div>
