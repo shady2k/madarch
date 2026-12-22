@@ -41,7 +41,7 @@ function storageWiring(isPg: boolean, seed: ReturnType<typeof buildSeedRows>) {
     plugins: [createPostgresGraphStorage(true), createPostgresOperationReceipts()],
     grants: {
       "graph-storage-postgres": { read: ["storage", "queue"], provide: ["graph.storage"] },
-      "operation-receipts-postgres": { read: ["storage"], provide: [operationReceipts.name] },
+      "operation-receipts-postgres": { read: ["eventLog"], provide: [operationReceipts.name] },
     },
     opReads: [operationReceipts.name],
   };

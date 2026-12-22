@@ -69,7 +69,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ...start.plugins,
     ops,
     ...rendererPlugins(),
-    ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
+    ...(pgUrl ? [createPostgres({ connectionString: pgUrl, eventLog: true })] : []),
   ];
   const isUiSlotEnabled = (owner: string): boolean =>
     !OPTIONAL_UI_SLOTS.has(owner) || (start.workspace.enabledPlugins(host.current().workspaceId)?.has(owner) ?? true);
@@ -87,7 +87,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
         read: [...g.opReads, ...start.opReads],
         provide: opProvides,
       },
-      ...(pgUrl ? { postgres: { read: [], provide: ["storage"] } } : {}),
+      ...(pgUrl ? { postgres: { read: [], provide: ["storage", "eventLog"] } } : {}),
     },
   });
   holder.kernel = kernel;

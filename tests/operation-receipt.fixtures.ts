@@ -106,6 +106,12 @@ const DEP_CASES: DepPair[] = [
     "plugins",
     ["G1/external-dep", "no-storage-deps-pg", ORI, "plugins/storage/operation-receipts/node_modules/pg/index.js"],
   ],
+  [
+    { [ORI]: 'import { eventLog } from "@madarch/contract-event-log"; void eventLog;' },
+    { [ORI]: 'import { storage } from "@madarch/contract-storage"; void storage;' },
+    "plugins",
+    ["G1/package-boundary", "plugin-operation-receipts-boundary", ORI, "packages/contracts/storage/src/index.ts"],
+  ],
 ];
 const runDepPair = ([ok, bad, dir, [gRule, dcRule, from, to]]: DepPair): Promise<number> =>
   runAsyncPair(

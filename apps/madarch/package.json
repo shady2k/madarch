@@ -76,6 +76,7 @@
     "@madarch/plugin-contract": "workspace:*",
     "@madarch/plugin-api-operation": "workspace:*",
     "@madarch/plugin-person": "workspace:*",
+    "@madarch/plugin-block": "workspace:*",
     "@madarch/plugin-statement": "workspace:*",
     "@madarch/plugin-task": "workspace:*",
     "@madarch/plugin-requirement": "workspace:*",
