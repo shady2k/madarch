@@ -20,20 +20,14 @@ const fixedEntry = [
 type Scan = { errors: S.Violation[]; imports: Map<string, string[]>; launches: number; fixedEntries: number };
 
 function runtimeSpec(node: ts.Node): string | undefined {
-  if (ts.isImportDeclaration(node)) {
-    if (node.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword) return;
-  } else if (!ts.isExportDeclaration(node) || node.isTypeOnly) return;
+  if (!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) return undefined;
   const spec = node.moduleSpecifier;
   return spec && ts.isStringLiteralLike(spec) ? spec.text : undefined;
 }
 
-function forbiddenImport(file: string, target: string): boolean {
-  return target === helper || target === engine || (target === dom && file !== engine);
-}
-
 function scanImport(file: string, target: string, spec: string, scan: Scan, line: number): void {
   scan.imports.get(file)?.push(target);
-  if (forbiddenImport(file, target))
+  if (target === helper || target === engine || (target === dom && file !== engine))
     S.add(scan.errors, "G1/mermaid-boundary", file, line, `Private Mermaid entry: ${spec}`);
   if (pure.has(file) && !pure.has(target))
     S.add(scan.errors, "G1/mermaid-boundary", file, line, `Generator runtime import: ${spec}`);
@@ -41,7 +35,7 @@ function scanImport(file: string, target: string, spec: string, scan: Scan, line
 
 function isFixedEntry(node: ts.Node, sf: ts.SourceFile): boolean {
   if (!ts.isFunctionDeclaration(node) || node.name?.text !== "spawnWorker") return false;
-  if (node.parameters.length !== 0 || !ts.isSourceFile(node.parent)) return false;
+  if (node.parameters.length !== 0) return false;
   const statements = node.body?.statements.map((statement) => statement.getText(sf));
   return JSON.stringify(statements) === JSON.stringify(fixedEntry);
 }
@@ -50,8 +44,7 @@ function workerReference(node: ts.Node): boolean {
   if (ts.isIdentifier(node)) return workerNames.has(node.text);
   return ts.isStringLiteralLike(node) && workerNames.has(node.text);
 }
-
-function scanWorker(node: ts.Node, sf: ts.SourceFile, scan: Scan, permitted?: ts.Node): void {
+function scanWorker(node: ts.Node, sf: ts.SourceFile, file: string, scan: Scan, permitted?: ts.Node): void {
   if (!workerReference(node)) return;
   if (node === permitted) {
     scan.launches++;
@@ -60,20 +53,31 @@ function scanWorker(node: ts.Node, sf: ts.SourceFile, scan: Scan, permitted?: ts
   S.add(
     scan.errors,
     "G1/mermaid-boundary",
-    sf.fileName,
+    file,
     S.lineOf(sf, node.getStart(sf)),
     "Only the fixed Mermaid Worker may launch or be referenced as a value",
   );
 }
 
-function fixedWorker(sf: ts.SourceFile, scan: Scan): ts.Node | undefined {
-  if (sf.fileName !== client) return undefined;
-  const entries = sf.statements.filter((node): node is ts.FunctionDeclaration => isFixedEntry(node, sf));
-  scan.fixedEntries += entries.length;
-  const statement = entries[0]?.body?.statements[2];
-  if (statement && ts.isReturnStatement(statement) && statement.expression && ts.isNewExpression(statement.expression))
-    return statement.expression.expression;
-  return undefined;
+function globalConstructor(program: ts.Program, node: ts.Node): boolean {
+  const checker = program.getTypeChecker();
+  const symbol = checker.getSymbolAtLocation(node);
+  const global = symbol && checker.resolveName(symbol.name, undefined, ts.SymbolFlags.Value, false);
+  const declaration = global?.valueDeclaration;
+  return symbol === global && !!declaration && program.isSourceFileDefaultLibrary(declaration.getSourceFile());
+}
+function fixedWorker(sf: ts.SourceFile, scan: Scan, program: ts.Program): ts.Node | undefined {
+  const entry = sf.statements.find((node) => isFixedEntry(node, sf));
+  if (!entry) return undefined;
+  const constructors: ts.Node[] = [];
+  function visit(node: ts.Node): void {
+    if (ts.isNewExpression(node) && globalConstructor(program, node.expression)) constructors.push(node.expression);
+    ts.forEachChild(node, visit);
+  }
+  visit(entry);
+  if (constructors.length !== 2) return undefined;
+  scan.fixedEntries++;
+  return constructors[1];
 }
 
 function ambientReference(checker: ts.TypeChecker, node: ts.Identifier): boolean {
@@ -101,15 +105,9 @@ function typeOnly(node: ts.Node): boolean {
   );
 }
 
-function checkGeneratorGlobals(root: string, files: readonly string[], opts: ts.CompilerOptions, scan: Scan): void {
-  const generators = files.filter((file) => pure.has(file));
-  if (!generators.length) return;
-  const program = ts.createProgram(
-    generators.map((file) => path.resolve(root, file)),
-    opts,
-  );
+function checkGeneratorGlobals(root: string, program: ts.Program, scan: Scan): void {
   const checker = program.getTypeChecker();
-  for (const file of generators) {
+  for (const file of pure) {
     const sf = program.getSourceFile(path.resolve(root, file));
     if (!sf) continue;
     function visit(node: ts.Node): void {
@@ -134,18 +132,19 @@ function resolve(root: string, file: string, spec: string, opts: ts.CompilerOpti
   return spec.startsWith("@madarch/") ? (S.resolveSpec(root, file, spec, opts) ?? spec) : spec;
 }
 
-function scanFile(root: string, file: string, opts: ts.CompilerOptions, scan: Scan): void {
-  const sf = S.parseTs(root, file);
+function scanFile(root: string, file: string, program: ts.Program, scan: Scan): void {
+  const checked = file === client ? program.getSourceFile(path.resolve(root, file)) : undefined;
+  const sf = checked ?? S.parseTs(root, file);
+  const permitted = checked && fixedWorker(checked, scan, program);
   scan.imports.set(file, []);
-  const permitted = fixedWorker(sf, scan);
   function visit(node: ts.Node): void {
     if (typeOnly(node)) return;
     const spec = runtimeSpec(node);
     if (spec !== undefined) {
-      const target = externalDom.test(spec) ? spec : resolve(root, file, spec, opts);
+      const target = externalDom.test(spec) ? spec : resolve(root, file, spec, program.getCompilerOptions());
       scanImport(file, target, spec, scan, S.lineOf(sf, node.getStart(sf)));
     }
-    scanWorker(node, sf, scan, permitted);
+    scanWorker(node, sf, file, scan, permitted);
     ts.forEachChild(node, visit);
   }
   visit(sf);
@@ -166,10 +165,14 @@ function checkServerImports({ imports, errors }: Scan): void {
 }
 
 export function checkMermaidBoundary(root: string, files: readonly string[]): S.Violation[] {
-  const opts = S.loadTsOptions(root);
+  const entryPoints = files.filter((file) => file === client || pure.has(file));
+  const program = ts.createProgram(
+    entryPoints.map((file) => path.resolve(root, file)),
+    S.loadTsOptions(root),
+  );
   const scan: Scan = { errors: [], imports: new Map(), launches: 0, fixedEntries: 0 };
-  for (const file of files) if (/^(apps|packages|plugins)\//.test(file)) scanFile(root, file, opts, scan);
-  checkGeneratorGlobals(root, files, opts, scan);
+  for (const file of files) if (/^(apps|packages|plugins)\//.test(file)) scanFile(root, file, program, scan);
+  checkGeneratorGlobals(root, program, scan);
   if (scan.launches !== 1 || scan.fixedEntries !== 1)
     S.add(scan.errors, "G1/mermaid-boundary", client, 1, "Expected exactly one fixed Worker entry and launch");
   checkServerImports(scan);

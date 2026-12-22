@@ -84,24 +84,42 @@ void test("generator globals are checked by symbol and local names are legal", (
   );
 });
 
-void test("Worker value references cannot bypass the only fixed constructor", () => {
-  const file = prefix + "worker-client.ts";
-  const fixed = runtime["plugins/renderer/mermaid/src/worker-client.ts"];
-  assert.ok(fixed);
-  for (const extra of [
-    "const W = Worker; new W(entry);",
-    "Reflect.construct(Worker, [entry]);",
-    'new globalThis["Worker"](entry);',
-    "new globalThis.SharedWorker(entry);",
-    'const { "Worker": W } = globalThis; new W(entry);',
-    "function extra(entry: URL) { return new Worker(entry); }",
-    "class OtherWorker extends Worker {}",
-  ])
-    assert.match(check({ [file]: `${fixed}\n${extra}` }).join(), /Only the fixed/);
-  assert.match(check({ [file]: fixed.replace("spawnWorker()", "spawnWorker(url: URL)") }).join(), /Only the fixed/);
+const workerClient = "plugins/renderer/mermaid/src/worker-client.ts";
+const fixed = runtime[workerClient];
+assert.ok(fixed);
+for (const extra of [
+  "const W = Worker; new W(entry);",
+  "Reflect.construct(Worker, [entry]);",
+  'new globalThis["Worker"](entry);',
+  "new globalThis.SharedWorker(entry);",
+  'const { "Worker": W } = globalThis; new W(entry);',
+  "function extra(entry: URL) { return new Worker(entry); }",
+  "class OtherWorker extends Worker {}",
+]) {
+  void test(`Worker value reference is rejected: ${extra}`, () => {
+    assert.match(check({ [workerClient]: `${fixed}\n${extra}` }).join(), /Only the fixed/);
+  });
+}
+
+void test("only the fixed Worker constructor may run and type references are legal", () => {
   assert.match(
-    check({ [file]: fixed.replace("new Worker(entry)", "new Worker(input.path)") }).join(),
+    check({ [workerClient]: fixed.replace("spawnWorker()", "spawnWorker(url: URL)") }).join(),
     /Only the fixed/,
   );
-  assert.deepEqual(check({ [file]: `${fixed}\ntype Instance = Worker; type Ctor = typeof SharedWorker;` }), []);
+  assert.match(
+    check({ [workerClient]: fixed.replace("new Worker(entry)", "new Worker(input.path)") }).join(),
+    /Only the fixed/,
+  );
+  assert.deepEqual(check({ [workerClient]: `${fixed}\ntype Instance = Worker; type Ctor = typeof SharedWorker;` }), []);
+});
+
+void test("fixed launch rejects shadowed URL and Worker constructors", () => {
+  for (const shadow of [
+    "const URL = class { pathname = '/somewhere-else'; };",
+    "class Worker { constructor(_entry: URL) {} }",
+    "declare const URL: typeof globalThis.URL;",
+  ]) {
+    const messages = check({ [workerClient]: `export {};\n${shadow}\n${fixed}` });
+    assert.ok(messages.includes("Expected exactly one fixed Worker entry and launch"), shadow);
+  }
 });
