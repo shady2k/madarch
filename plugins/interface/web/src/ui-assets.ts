@@ -62,18 +62,24 @@ function trackOne(
   return { ...item, fp: next.fp, hash: next.hash, basePath, url: `${basePath}?v=${next.fp}`, css: next.css };
 }
 
+function diskPaths(read: ModuleSource, keep: (i: pre.IdentifiedUiModule, e: string) => boolean = () => true) {
+  const out = new Set<string>();
+  for (const i of pre.flattenSlotEntries(read())) {
+    const e = i.module.slot !== "theme" && i.module.entry ? pre.nativeEntryPath(i.module.entry) : undefined;
+    if (e && !pre.isBunfsPath(e) && keep(i, e)) out.add(e);
+  }
+  return [...out];
+}
+
 function createTracker(read: ModuleSource, store: BundleStore, prebuilt?: PrebuiltUiAssets) {
   const seen = new Map<string, pre.TrackedSlot>();
   const invalidated = new Set<string>();
+  const unhashed = (i: pre.IdentifiedUiModule, e: string) => !resolveHash(i, e, store, prebuilt);
   return {
     entries: () => pre.flattenSlotEntries(read()).map((i) => trackOne(i, seen, invalidated, store, prebuilt)),
-    refresh: async () => {
-      const paths = pre
-        .flattenSlotEntries(read())
-        .map((i) => (i.module.slot !== "theme" && i.module.entry ? pre.nativeEntryPath(i.module.entry) : undefined))
-        .filter((e): e is string => e !== undefined && !pre.isBunfsPath(e));
-      await Promise.all([...new Set(paths)].map((e) => store.refresh(e)));
-    },
+    prepare: () =>
+      Promise.all(diskPaths(read, unhashed).map((e) => store.load(e).catch(() => undefined))).then(() => undefined),
+    refresh: () => Promise.all(diskPaths(read).map((e) => store.refresh(e))).then(() => undefined),
     checkFor: (i: EntryItem): pre.PrebuiltCheck => ({ ...(i.hash ? { contentHash: i.hash } : {}), invalidated }),
   };
 }
@@ -143,9 +149,9 @@ export function uiAssets(
   watchMs = 250,
 ) {
   const store = createBundleStore();
-  const { entries, refresh, checkFor } = createTracker(read, store, prebuilt);
+  const { entries, prepare, refresh, checkFor } = createTracker(read, store, prebuilt);
   const { hasAsset, asset, isAvailable } = createLookup(entries, checkFor, store, prebuilt);
-  const { sync, ...pubEvents } = createUiEventHub(() => toList(entries()), watchMs, refresh);
+  const { sync, ...pubEvents } = createUiEventHub(() => toList(entries()), watchMs, refresh, prepare);
   let last: EntryItem[] = [];
   const css = createThemeCssProvider(
     () => (last = entries()).map((item) => item.css),

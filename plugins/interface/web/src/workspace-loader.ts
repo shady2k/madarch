@@ -3,6 +3,7 @@ import { diffSnapshot, type UiUpdateEvent } from "./build-prebuilt.ts";
 import { contributionKey } from "./prebuilt-assets.ts";
 
 type UiEventsSource = {
+  readonly prepare?: () => Promise<void>;
   readonly readyEvent: () => UiUpdateEvent;
   readonly subscribe: (listener: (event: UiUpdateEvent) => void) => () => void;
 };
@@ -24,9 +25,7 @@ function createPoller(onTick: () => void, watchMs: number, refresh?: () => Promi
         runSafe(onTick);
       })
       .catch(() => undefined)
-      .finally(() => {
-        polling = false;
-      });
+      .finally(() => (polling = false));
   };
   return {
     poll,
@@ -65,29 +64,21 @@ function createSyncer(listeners: ReadonlySet<(e: UiUpdateEvent) => void>) {
   };
 }
 
-export function createUiEventHub(listRaw: () => UiContribution[], watchMs: number, refresh?: () => Promise<void>) {
+export function createUiEventHub(
+  listRaw: () => UiContribution[],
+  watchMs: number,
+  refresh?: () => Promise<void>,
+  prepare?: () => Promise<void>,
+) {
   const listeners = new Set<(event: UiUpdateEvent) => void>();
   const state = createSyncer(listeners);
-  const ticker = createPoller(
-    () => {
-      state.sync(listRaw());
-    },
-    watchMs,
-    refresh,
-  );
+  const ticker = createPoller(() => void state.sync(listRaw()), watchMs, refresh);
   return {
     sync: state.sync,
-    check: async () => {
-      await refresh?.();
-      return state.sync(listRaw());
-    },
+    ...(prepare ? { prepare } : {}),
+    check: async () => (await refresh?.(), state.sync(listRaw())),
     revision: state.rev,
-    readyEvent: () => {
-      runSafe(() => {
-        state.sync(listRaw());
-      });
-      return toReadyEvent(state.rev(), state.items());
-    },
+    readyEvent: () => (runSafe(() => void state.sync(listRaw())), toReadyEvent(state.rev(), state.items())),
     subscribe: (listener: (event: UiUpdateEvent) => void): (() => void) => {
       listeners.add(listener);
       ticker.start();
@@ -118,27 +109,35 @@ export function createUiEventsResponse(
   baseHeaders: Readonly<Record<string, string>>,
 ): Response {
   let unsub: (() => void) | undefined;
+  let closed = false;
   const enc = new TextEncoder();
+  const stop = () => {
+    closed = true;
+    unsub?.();
+    unsub = undefined;
+  };
+  const begin = (c: ReadableStreamDefaultController<Uint8Array>) => {
+    if (closed || request.signal.aborted || !sendSse(c, enc, "ready", ui.readyEvent())) return;
+    unsub = ui.subscribe((u) => {
+      if (!sendSse(c, enc, "ui-update", u)) unsub?.();
+    });
+  };
   const stream = new ReadableStream<Uint8Array>({
     start(c) {
-      sendSse(c, enc, "ready", ui.readyEvent());
-      unsub = ui.subscribe((u) => {
-        if (!sendSse(c, enc, "ui-update", u)) unsub?.();
-      });
-      request.signal.addEventListener(
-        "abort",
-        () => {
-          unsub?.();
-          runSafe(() => {
-            c.close();
-          });
-        },
-        { once: true },
-      );
+      const onAbort = () => {
+        stop();
+        runSafe(() => {
+          c.close();
+        });
+      };
+      request.signal.addEventListener("abort", onAbort, { once: true });
+      const run = () => {
+        begin(c);
+      };
+      if (ui.prepare) void ui.prepare().then(run, run);
+      else run();
     },
-    cancel: () => {
-      unsub?.();
-    },
+    cancel: stop,
   });
   const sse = { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-store" };
   return new Response(stream, { headers: { ...baseHeaders, ...sse } });
