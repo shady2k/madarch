@@ -10,7 +10,8 @@ import { createComponentLookup } from "../plugins/interface/web/src/react-regist
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import Home from "../plugins/view/home/src/browser.tsx";
-import { setup as baseSetup, source } from "./statement-ui-fixture.ts";
+import { setup as baseSetup } from "../test-support/statement-ui-fixture.ts";
+import { source } from "./statement-ui-fixture.ts";
 import { ObjectStatements } from "../plugins/view/object-page/src/statements.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 

@@ -13,7 +13,7 @@ import {
   GLOSSARY_SCHEMA_REPLY,
   GLOSSARY_WIDGETS,
   makeGlossaryI18n,
-} from "./glossary-ui-fixture.ts";
+} from "../test-support/glossary-ui-fixture.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

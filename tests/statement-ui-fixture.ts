@@ -1,7 +1,4 @@
 import type { UiComponentContext, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
-import statementEn from "../plugins/entity/statement/locales/en.json";
-import statementRu from "../plugins/entity/statement/locales/ru.json";
-import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Evidence from "../plugins/ui/evidence-panel/src/browser.tsx";
 import StatementLink from "../plugins/ui/statement-link/src/browser.tsx";
@@ -72,18 +69,6 @@ const operations: UiComponentContext["operations"] = [
     description: name,
   })),
   {
-    name: "statement.list",
-    owner: "statement",
-    description: "Statements",
-    collection: {
-      space: "Entities",
-      label: "Statements",
-      columns: ["name"],
-      schemaOperation: "statement.schema",
-      locales: { en: statementEn, ru: statementRu },
-    },
-  },
-  {
     name: "file.list",
     owner: "file",
     description: "Files",
@@ -133,7 +118,6 @@ export function setup() {
     },
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
-    props: { evidencePanel: PRODUCT_MANAGEMENT_PRESET.views.evidencePanel },
   };
   return { context, calls };
 }
