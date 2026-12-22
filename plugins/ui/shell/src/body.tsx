@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import { useCallback, type ReactElement, type ReactNode } from "react";
 import type { UiComponentContext, UiSheetProps, UiShellProps, UiSidebarProps } from "@madarch/contract-ui";
 import { OpenPageTabs } from "./page-tabs.tsx";
 import type { ResolvedShellLabels } from "./labels.ts";
@@ -13,6 +13,7 @@ interface ShellBodyProps {
   readonly collapsed: boolean;
   readonly mobileOpen: boolean;
   readonly onMobileChange: (open: boolean) => void;
+  readonly onScrollContainer?: UiShellProps["onScrollContainer"];
   readonly children?: unknown;
 }
 
@@ -79,9 +80,28 @@ function MobileNav({
   );
 }
 
+function useScrollRef(onScrollContainer: UiShellProps["onScrollContainer"]) {
+  return useCallback(
+    (el: HTMLDivElement | null) => {
+      onScrollContainer?.(
+        el
+          ? {
+              top: () => el.scrollTop,
+              to: (top: number) => {
+                el.scrollTop = top;
+              },
+            }
+          : undefined,
+      );
+    },
+    [onScrollContainer],
+  );
+}
+
 export function ShellBody(props: ShellBodyProps): ReactElement {
   const routeScope = props.currentRoute?.slice(0, 2).join("/") || "home";
   const pageId = props.activePage?.pageId ?? "";
+  const scrollRef = useScrollRef(props.onScrollContainer);
   return (
     <div className="shell-row relative flex min-h-0 flex-1 overflow-hidden">
       <DesktopNav {...props} />
@@ -93,7 +113,7 @@ export function ShellBody(props: ShellBodyProps): ReactElement {
           {...(props.activePage ? { activePage: props.activePage } : {})}
           {...(props.pageTitles ? { pageTitles: props.pageTitles } : {})}
         />
-        <div className="shell-scroll min-h-0 flex-1 overflow-y-auto">
+        <div ref={scrollRef} className="shell-scroll min-h-0 flex-1 overflow-y-auto">
           <div className="shell-document">
             <main id="workspace" aria-live="polite" data-page={pageId} data-route={routeScope}>
               {props.children as ReactNode}

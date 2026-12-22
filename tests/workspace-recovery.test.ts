@@ -1,5 +1,6 @@
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
 import { createMarketplace } from "../plugins/platform/marketplace/src/index.ts";
+import { createNetwork } from "../plugins/platform/network/src/index.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -53,6 +54,7 @@ async function bootRecovery(dir: string, workspaceId: string) {
   });
   const kernel = createKernel({
     plugins: [
+      createNetwork(),
       createMarketplace({ pluginsRoot: "", builtin: { templates: [], plugins: [] } }).plugin,
       workspace.plugin,
       createOperations({
@@ -65,7 +67,8 @@ async function bootRecovery(dir: string, workspaceId: string) {
       }),
     ],
     grants: {
-      marketplace: { provide: ["operations.provider.marketplace", marketplaceCatalog.name] },
+      network: { provide: ["network"] },
+      marketplace: { read: ["network"], provide: ["operations.provider.marketplace", marketplaceCatalog.name] },
       workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
       operations: { read: [workspaceOperations.name], provide: ["operations"] },
     },

@@ -128,6 +128,7 @@ export interface UiSheetProps {
   readonly side?: UiSheetSide;
   readonly variant?: "nav" | "detail";
   readonly title?: string;
+  readonly titleSize?: "body" | "heading";
   readonly closeLabel?: string;
   readonly showCloseLabel?: boolean;
   readonly onCloseAutoFocus?: (event: Event) => void;
@@ -139,6 +140,9 @@ export interface UiPageHeaderProps extends UiHtmlProps {
   readonly title: string;
   readonly variant?: "default" | "entity";
   readonly badgePosition?: "above" | "inline";
+  readonly hideTitle?: boolean;
+  readonly compact?: boolean;
+  readonly titleStyle?: "serif" | "sans";
   readonly titleControl?: unknown;
   readonly lead?: unknown;
   readonly description?: string;

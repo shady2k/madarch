@@ -1,4 +1,5 @@
 import type { CatalogItem, CatalogSnapshot } from "@madarch/contract-marketplace";
+import type { NetworkGateway } from "@madarch/contract-network";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -122,18 +123,28 @@ function parseExternalArray(value: unknown, kind: "template" | "plugin", sourceI
   return Object.freeze(value.map((item) => parseExternalItem(item, kind, sourceId)));
 }
 
-async function readIndexJson(url: string, signal: AbortSignal): Promise<unknown> {
-  if (url.startsWith("http://") || url.startsWith("https://")) {
-    const res = await fetch(url, { signal });
-    if (!res.ok) throw new Error(`Index HTTP ${String(res.status)}`);
-    return (await res.json()) as unknown;
-  }
+const isRemoteIndex = (url: string): boolean => /^https?:\/\//i.test(url);
+const decodeUtf8 = new TextDecoder();
+
+async function readRemoteIndex(url: string, signal: AbortSignal, gateway: NetworkGateway): Promise<unknown> {
+  const res = await gateway.request({ url, method: "GET", signal });
+  if (res.status < 200 || res.status >= 300) throw new Error(`Index HTTP ${String(res.status)}`);
+  return JSON.parse(decodeUtf8.decode(res.body)) as unknown;
+}
+
+function readLocalIndex(url: string): unknown {
   const filePath = url.startsWith("file://") ? fileURLToPath(url) : url;
   return JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
 }
 
-export async function loadExternalIndex(source: ExternalSource, signal: AbortSignal): Promise<CatalogSnapshot> {
-  const raw = await readIndexJson(source.url, signal);
+export async function loadExternalIndex(
+  source: ExternalSource,
+  signal: AbortSignal,
+  gateway: NetworkGateway,
+): Promise<CatalogSnapshot> {
+  const raw = isRemoteIndex(source.url)
+    ? await readRemoteIndex(source.url, signal, gateway)
+    : readLocalIndex(source.url);
   if (!isRecord(raw)) throw new Error("Invalid external index");
   return Object.freeze({
     templates: parseExternalArray(raw.templates, "template", source.id),

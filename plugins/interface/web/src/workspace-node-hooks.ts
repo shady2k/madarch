@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
 import type { loadSlots } from "./slots.ts";
@@ -15,6 +15,7 @@ export function buildRootContext(
     readonly pages: NonNullable<UiComponentContext["pages"]>;
     readonly reload: () => void;
     readonly setPageTitle?: UiComponentContext["setPageTitle"];
+    readonly scroll?: UiComponentContext["scroll"];
     readonly discoveryCurrent?: boolean;
   },
 ): UiComponentContext {
@@ -31,6 +32,7 @@ export function buildRootContext(
     pages: extra.pages,
     reload: extra.reload,
     ...(extra.setPageTitle ? { setPageTitle: extra.setPageTitle } : {}),
+    ...(extra.scroll ? { scroll: extra.scroll } : {}),
     ...(extra.discoveryCurrent !== undefined ? { discoveryCurrent: extra.discoveryCurrent } : {}),
   };
 }
@@ -139,4 +141,22 @@ const extensionContext = (env: ComposeEnv) => ({
   ...(env.objectCardOptions ? { objectCardOptions: env.objectCardOptions } : {}),
   ...(env.invalidateDiscovery ? { invalidateDiscovery: env.invalidateDiscovery } : {}),
   ...(env.discoveryCurrent !== undefined ? { discoveryCurrent: env.discoveryCurrent } : {}),
+  ...(env.scroll ? { scroll: env.scroll } : {}),
 });
+
+export function useShellScroll() {
+  const target = useRef<UiComponentContext["scroll"]>(undefined);
+  const onScrollContainer = useCallback((ctrl: UiComponentContext["scroll"]) => {
+    target.current = ctrl;
+  }, []);
+  const scroll = useMemo<NonNullable<UiComponentContext["scroll"]>>(
+    () => ({
+      top: () => target.current?.top() ?? 0,
+      to: (top: number) => {
+        target.current?.to(top);
+      },
+    }),
+    [],
+  );
+  return { scroll, onScrollContainer };
+}
