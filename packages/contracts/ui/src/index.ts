@@ -19,7 +19,7 @@ import type { Plugin } from "@madarch/plugin-api";
 
 export {
   cn,
-  PROVENANCE_FIELDS,
+  readProvenance,
   provenanceProps,
   createRequestId,
   invokeFormWrite,
