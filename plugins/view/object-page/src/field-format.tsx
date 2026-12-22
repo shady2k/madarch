@@ -142,7 +142,7 @@ function pushScalar(name: string, value: unknown, label: string, p: ClassifyInpu
 function isDisplayField(name: string, p: ClassifyInput): boolean {
   if (SYSTEM_FIELDS.has(name)) return true;
   if (p.schema) return p.schema.fields.some((field) => field.name === name);
-  return Boolean(p.metadata.locales?.en?.[`field-${encodeURIComponent(name)}`] || p.metadata.columns?.includes(name));
+  return true;
 }
 
 function classifyOne(name: string, value: unknown, p: ClassifyInput, out: ClassifiedFields): void {

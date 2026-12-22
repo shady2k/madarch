@@ -14,7 +14,6 @@ const { createRoot } = __modules["react-dom/client"] as {
   createRoot: (node: HTMLElement) => { render(node: ReactElement): void; unmount(): void };
 };
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 export function trackerModules(): readonly UiModule[] {
   const plugin = workspaceUiPlugins().plugins.find((p) => p.manifest.id === trackerUi.name);
   if (!plugin) throw new Error("Missing tracker plugin");
@@ -22,7 +21,6 @@ export function trackerModules(): readonly UiModule[] {
   void plugin.setup({ provide: (_t, v) => (out = v) } as Parameters<typeof plugin.setup>[0]);
   return (Array.isArray(out) ? out : [out]) as readonly UiModule[];
 }
-
 export function trackerContributions(): BrowserContribution[] {
   return trackerModules().map((m): BrowserContribution => {
     if (m.slot === "object-extension") return m;
@@ -32,7 +30,6 @@ export function trackerContributions(): BrowserContribution[] {
     throw new Error(`Unexpected slot: ${m.slot}`);
   });
 }
-
 const baseContributions = (): BrowserContribution[] => [
   ...Object.entries(reg.BASE_COMPONENTS).map(
     ([componentId, render]): BrowserContribution => ({
@@ -46,7 +43,6 @@ const baseContributions = (): BrowserContribution[] => [
   ),
   reg.OBJECT_PAGE,
 ];
-
 export const flush = () =>
   SharedReact.act(async () => {
     await new Promise((r) => setTimeout(r, 30));
@@ -65,14 +61,17 @@ interface FixtureLog {
   failMove: boolean;
 }
 
+function filterTasks(inp: Record<string, unknown>) {
+  const byAssignee =
+    typeof inp.assignee === "string" ? reg.TASKS.filter((t) => t.assignee === inp.assignee) : reg.TASKS;
+  const stage = typeof inp.partOf === "string" && reg.STAGES.some((s) => s.id === inp.partOf) ? inp.partOf : "";
+  return stage ? byAssignee.filter((t) => (reg.TASK_OUTGOING[t.id] ?? []).some((e) => e.toId === stage)) : byAssignee;
+}
+
 function respondTask(op: string, inp: Record<string, unknown>, log: FixtureLog) {
   if (op === "task.list") {
     log.taskListQueries.push(inp);
-    const byAssignee = typeof inp.assignee === "string" ? reg.TASKS.filter((t) => t.assignee === inp.assignee) : reg.TASKS;
-    const items =
-      typeof inp.partOf === "string" && reg.STAGES.some((s) => s.id === inp.partOf)
-        ? byAssignee.filter((t) => (reg.TASK_OUTGOING[t.id] ?? []).some((e) => e.toId === inp.partOf))
-        : byAssignee;
+    const items = filterTasks(inp);
     return { items, total: items.length };
   }
   if (op === "task.get") {
@@ -145,39 +144,31 @@ async function mountWorkspace(
   }
 }
 
+function makeLog(): FixtureLog {
+  return { moved: [], taskListQueries: [], stageQueries: [], opsFetches: 0, taskGets: 0, failMove: false };
+}
+
 export function createTrackerHarness(opts?: {
   trackerEnabled?: boolean;
   withStageList?: boolean;
   withMoveStage?: boolean;
 }) {
   const st = { tasks: true, stageList: opts?.withStageList ?? true, moveStage: opts?.withMoveStage ?? true };
-  const log: FixtureLog = {
-    moved: [],
-    taskListQueries: [],
-    stageQueries: [],
-    opsFetches: 0,
-    taskGets: 0,
-    failMove: false,
-  };
-  const slots = loadSlots(
-    opts?.trackerEnabled === false ? baseContributions() : [...baseContributions(), ...trackerContributions()],
-  );
+  const log = makeLog();
+  const base = baseContributions();
+  const slots = loadSlots(opts?.trackerEnabled === false ? base : [...base, ...trackerContributions()]);
   const access = createVersionBus();
   const fetchFixture = makeFetch(() => reg.makeOps(st.stageList, st.moveStage, st.tasks), log);
-  return {
-    slots,
-    access,
-    log,
-    mount: (href: string, run: (host: HTMLElement) => Promise<void> | void) =>
-      mountWorkspace(slots, access, fetchFixture, href, run),
-    disableTracker: () => {
-      slots.update({ changed: [], removed: reg.REMOVED_TRACKER });
-    },
-    enableTracker: () => {
-      slots.update([...trackerContributions(), ...trackerContributions()]);
-    },
-    revokeTasks: () => {
-      st.tasks = st.stageList = st.moveStage = false;
-    },
+  const disableTracker = () => {
+    slots.update({ changed: [], removed: reg.REMOVED_TRACKER });
   };
+  const enableTracker = () => {
+    slots.update([...trackerContributions(), ...trackerContributions()]);
+  };
+  const revokeTasks = () => {
+    st.tasks = st.stageList = st.moveStage = false;
+  };
+  const mount = (href: string, run: (h: HTMLElement) => Promise<void> | void) =>
+    mountWorkspace(slots, access, fetchFixture, href, run);
+  return { slots, access, log, mount, disableTracker, enableTracker, revokeTasks };
 }

@@ -8,12 +8,19 @@ const clickBtn = (el: ParentNode, label: string) =>
     [...el.querySelectorAll("button")].find((b) => b.textContent === label)?.click();
   });
 
+type InputChange = (e: { target: { value: string }; currentTarget: { value: string } }) => void;
+
 async function typeSearch(input: HTMLInputElement, value: string) {
-  await SharedReact.act(() => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-    setter?.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
+  const propsKey = Object.keys(input).find((k) => k.startsWith("__reactProps$"));
+  const reactProps = propsKey ? (input as unknown as Record<string, unknown>)[propsKey] : undefined;
+  const onChange =
+    reactProps && typeof reactProps === "object"
+      ? (reactProps as { readonly onChange?: InputChange }).onChange
+      : undefined;
+  await SharedReact.act(async () => {
+    input.value = value;
+    onChange?.({ target: { value }, currentTarget: { value } });
+    await flush();
   });
 }
 
@@ -40,6 +47,11 @@ test("MilestoneWork supports interactive stage selection, single Progress bar, a
     expect(host.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("25");
     expect(host.querySelectorAll("tbody tr")).toHaveLength(4);
 
+    await clickBtn(host, "done");
+    expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
+    await clickBtn(host, "done");
+    expect(host.querySelectorAll("tbody tr")).toHaveLength(4);
+
     const search = host.querySelector<HTMLInputElement>('input[type="search"]');
     expect(search).not.toBeNull();
     if (search) {
@@ -47,7 +59,7 @@ test("MilestoneWork supports interactive stage selection, single Progress bar, a
       expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
       await typeSearch(search, "nonexistent-xyz");
       expect(host.querySelectorAll("tbody tr")).toHaveLength(0);
-      await clickBtn(host, "Reset filter");
+      await clickBtn(host, "Reset filters");
       expect(host.querySelectorAll("tbody tr")).toHaveLength(4);
     }
   });
@@ -56,7 +68,7 @@ test("MilestoneWork supports interactive stage selection, single Progress bar, a
 test("TrackerView uses ui.card for milestone links and single Progress bar", async () => {
   const h = createTrackerHarness();
   await h.mount(hashHref("tracker"), (host) => {
-    expect(host.querySelectorAll('.ui-card-reading a[href^="#collection/milestone.list/"]')).toHaveLength(1);
+    expect(host.querySelectorAll('.ui-card-reading a[href^="#collection/milestone.list/"]')).toHaveLength(2);
     expect(host.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("25");
     expect(host.querySelector('[data-part="strip"]')).toBeNull();
   });

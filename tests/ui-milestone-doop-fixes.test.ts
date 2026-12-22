@@ -163,7 +163,7 @@ void test("MilestoneWork preserves each non-empty criteria array item verbatim w
     });
     const summary = root.querySelector(".ui-disclosure summary");
     assert.ok(summary?.textContent.includes("· 2"), summary?.textContent ?? "");
-    const items = [...root.querySelectorAll(".ui-disclosure .ui-card-reading li span.font-medium")].map(
+    const items = [...root.querySelectorAll(".ui-disclosure .ui-card-reading li span.font-medium:not(.ui-badge)")].map(
       (el) => el.textContent,
     );
     assert.deepEqual(items, ["Проверить права\nдля группы читателей", "2. Пункт договора выполнен"]);
@@ -191,7 +191,7 @@ void test("MilestoneWork splits lines and strips list markers only for legacy cr
     });
     const summary = root.querySelector(".ui-disclosure summary");
     assert.ok(summary?.textContent.includes("· 2"), summary?.textContent ?? "");
-    const items = [...root.querySelectorAll(".ui-disclosure .ui-card-reading li span.font-medium")].map(
+    const items = [...root.querySelectorAll(".ui-disclosure .ui-card-reading li span.font-medium:not(.ui-badge)")].map(
       (el) => el.textContent,
     );
     assert.deepEqual(items, ["First check", "Second check"]);

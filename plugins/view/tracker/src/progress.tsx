@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
-import type { UiComponentContext } from "@madarch/contract-ui";
-import { fieldValue, type Row } from "./data.ts";
+import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
+import { fieldValue, rowLabel, type Row } from "./data.ts";
 import { t } from "./messages.ts";
 
 const splitLines = (raw: string) =>
@@ -35,6 +35,43 @@ export function Criteria(p: {
     <Disclosure label={`${t("criteria")} · ${String(items.length)}`}>
       <Card variant="reading" items={items.map((item, i) => ({ label: item, badge: String(i + 1) }))} />
     </Disclosure>
+  );
+}
+
+export function StagePicker(p: {
+  context: UiComponentContext;
+  stages: readonly Row[];
+  titleFields: readonly string[];
+  selected: string;
+  onSelect: (id: string) => void;
+}): ReactElement {
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  const items = [
+    { id: "", label: t("all-tasks") },
+    ...p.stages.flatMap((st) =>
+      typeof st.id === "string" && st.id ? [{ id: st.id, label: rowLabel(st, p.titleFields) }] : [],
+    ),
+  ];
+  return (
+    <div role="group" aria-label={t("stages")} className="flex flex-wrap gap-2">
+      {items.map((item) => {
+        const active = p.selected === item.id;
+        return (
+          <Button
+            key={item.id || "__all"}
+            type="button"
+            variant={active ? "default" : "outline"}
+            size="sm"
+            aria-pressed={active}
+            onClick={() => {
+              p.onSelect(item.id && active ? "" : item.id);
+            }}
+          >
+            {item.label}
+          </Button>
+        );
+      })}
+    </div>
   );
 }
 

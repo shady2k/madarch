@@ -27,13 +27,18 @@ function ruleKind(type: string, values: readonly string[], isMd: boolean): EditF
   return isMd ? "multiline" : "text";
 }
 
+interface RawFieldRule {
+  readonly type?: unknown;
+  readonly values?: unknown;
+}
+
 function parseRule(name: string, rawRule: unknown, keys: ReadonlySet<string>, isMd: boolean): EditableField {
-  const rule = record(rawRule) ?? {};
-  const type = typeof rule.type === "string" ? rule.type : "text";
+  const rule = (record(rawRule) ?? {}) as RawFieldRule;
+  const kindType = typeof rule.type === "string" ? rule.type : "text";
   const values = strArr(rule.values);
   return {
     name,
-    kind: ruleKind(type, values, isMd),
+    kind: ruleKind(kindType, values, isMd),
     immutable: keys.has(name),
     ...(values.length > 0 ? { values } : {}),
   };
@@ -73,12 +78,13 @@ export function buildInitialDraft(
   return out;
 }
 
-function coerce(field: EditableField, raw: string): unknown {
+function coerce(field: EditableField, raw: string, prevValue?: unknown): unknown {
   const trimmed = raw.trim();
-  if (!trimmed && field.kind !== "list") return undefined;
+  const isList = field.kind === "list" || Array.isArray(prevValue);
+  if (!trimmed && !isList) return undefined;
   if (field.kind === "number") return Number(trimmed);
   if (field.kind === "boolean") return trimmed === "true";
-  if (field.kind === "list") {
+  if (isList) {
     return trimmed
       .split(",")
       .map((s) => s.trim())
@@ -98,7 +104,7 @@ export function buildPatch(
     const prev = valueToDraft(entity[field.name]);
     const next = draft[field.name];
     if (next === undefined || next === prev) continue;
-    const coerced = coerce(field, next);
+    const coerced = coerce(field, next, entity[field.name]);
     if (coerced !== undefined) patch[field.name] = coerced;
   }
   return patch;

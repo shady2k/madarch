@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
 import {
   fieldValue,
   hasOperation,
@@ -8,12 +8,11 @@ import {
   readPagedRows,
   readRecordDetail,
   readStagesForMilestone,
-  rowLabel,
   useAsyncState,
   type Row,
 } from "./data.ts";
 import { t } from "./messages.ts";
-import { Criteria, TaskProgress } from "./progress.tsx";
+import { Criteria, StagePicker, TaskProgress } from "./progress.tsx";
 
 const KEYS = [
   "taskOperation",
@@ -84,43 +83,6 @@ function useStageTasks(p: MilestoneWorkProps, stageId: string): readonly Row[] |
         ? readPagedRows(p.context, taskOp, rel ? { [rel]: stageId } : {}, signal, p.taskEntityType || undefined)
         : Promise.resolve(undefined),
     () => null,
-  );
-}
-
-function StagePicker(p: {
-  context: UiComponentContext;
-  stages: readonly Row[];
-  titleFields: readonly string[];
-  selected: string;
-  onSelect: (id: string) => void;
-}): ReactElement {
-  const Button = p.context.component<UiButtonProps>("ui.button");
-  const items = [
-    { id: "", label: t("all-tasks") },
-    ...p.stages.flatMap((st) =>
-      typeof st.id === "string" && st.id ? [{ id: st.id, label: rowLabel(st, p.titleFields) }] : [],
-    ),
-  ];
-  return (
-    <div role="group" aria-label={t("stages")} className="flex flex-wrap gap-2">
-      {items.map((item) => {
-        const active = p.selected === item.id;
-        return (
-          <Button
-            key={item.id || "__all"}
-            type="button"
-            variant={active ? "default" : "outline"}
-            size="sm"
-            aria-pressed={active}
-            onClick={() => {
-              p.onSelect(item.id && active ? "" : item.id);
-            }}
-          >
-            {item.label}
-          </Button>
-        );
-      })}
-    </div>
   );
 }
 

@@ -144,32 +144,33 @@ function StackedChart({ rows, title }: { readonly rows: readonly ChartRow[]; rea
 const strProp = (props: UiReactComponentProps["context"]["props"], key: string, fb: string): string =>
   typeof props?.[key] === "string" ? props[key] : fb;
 
+const resolveMax = (rawMax: unknown, rows: readonly ChartRow[]): number =>
+  typeof rawMax === "number" && Number.isFinite(rawMax) && rawMax > 0
+    ? rawMax
+    : rows.reduce((top, row) => Math.max(top, row.value), 0);
+
+function ChartBody(p: { kind: string; title: string; rows: readonly ChartRow[]; max: number }) {
+  if (p.kind === "stacked") return <StackedChart rows={p.rows} title={p.title} />;
+  if (p.kind === "progress") return <BarRows rows={p.rows} max={p.max} showPercent />;
+  return (
+    <Fragment>
+      <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
+        {p.title}
+      </h2>
+      <BarRows rows={p.rows} max={p.max} />
+    </Fragment>
+  );
+}
+
 export default function ChartsComponent({ context }: UiReactComponentProps): ReactElement {
   const title = strProp(context.props, "title", t("chart"));
   const kind = strProp(context.props, "kind", "bar");
   const rows = parseRows(context.props?.rows ?? context.data);
   if (!rows.length) return <p className="m-0 text-small text-muted">{t("no-chart-data-available")}</p>;
-  const rawMax = context.props?.max;
-  const max =
-    typeof rawMax === "number" && Number.isFinite(rawMax) && rawMax > 0
-      ? rawMax
-      : rows.reduce((top, row) => Math.max(top, row.value), 0);
-
   return (
     <section className="ui-charts rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4">
       <div className="flex flex-col gap-2">
-        {kind === "stacked" ? (
-          <StackedChart rows={rows} title={title} />
-        ) : kind === "progress" ? (
-          <BarRows rows={rows} max={max} showPercent />
-        ) : (
-          <Fragment>
-            <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
-              {title}
-            </h2>
-            <BarRows rows={rows} max={max} />
-          </Fragment>
-        )}
+        <ChartBody kind={kind} title={title} rows={rows} max={resolveMax(context.props?.max, rows)} />
       </div>
     </section>
   );

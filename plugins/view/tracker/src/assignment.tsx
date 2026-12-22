@@ -78,13 +78,7 @@ function TasksBody({
   if (!state.tasks.length) return <p className="m-0 text-small text-muted">{t("no-tasks")}</p>;
   return (
     <>
-      <TaskProgress
-        context={context}
-        taskOperation={config.taskOperation}
-        tasks={state.tasks}
-        statusField={config.statusField}
-        enumPrefix={config.taskEntityType}
-      />
+      <TaskProgress context={context} tasks={state.tasks} statusField={config.statusField} />
       <Collection operation={config.taskOperation} rows={state.tasks} />
     </>
   );
