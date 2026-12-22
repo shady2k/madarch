@@ -7,6 +7,8 @@
   "field-role": "Роль",
   "field-status": "Статус",
   "menu": "Хосты",
+  "rel-hosts:forward": "Размещает",
+  "rel-hosts:inverse": "Входящая: Размещает",
   "space": "Сущности",
   "title": "Хост"
 }
