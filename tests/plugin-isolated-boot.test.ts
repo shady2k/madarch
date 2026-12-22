@@ -8,6 +8,7 @@ import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
 import { storage } from "../packages/contracts/storage/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import { assertActiveDisposed, assertSelfBoot, checkReject } from "./plugin-isolated-boot-support.ts";
 
 type Mod = Record<string, unknown>;
 type Loader = (mod: Mod, tmpDir: string) => readonly Plugin[];
@@ -27,7 +28,12 @@ const host = () => ({
   current: () => ({ workspaceId: "iso", principal: { id: "iso" }, revision: "1", permissions: {} }),
   subscribe: () => noop,
 });
-const web = () => ({ port: 0, health: () => ({ live: true, ready: true }), plugins: () => [] });
+const web = () => ({
+  port: 0,
+  collectPrebuilt: noop,
+  health: () => ({ live: true, ready: true }),
+  plugins: () => [],
+});
 const diag = () => ({
   health: () => ({ live: true, ready: false }),
   observability: {
@@ -136,41 +142,6 @@ function resolveProductPlugins(mod: Mod, index: ReadonlyMap<string, Plugin>): Pl
   return [...found];
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-type Grants = NonNullable<NonNullable<Parameters<typeof createKernel>[0]>["grants"]>;
-
-async function checkReject(plugin: Plugin, grants: Grants, message: RegExp, label: string): Promise<void> {
-  const kernel = createKernel({ plugins: [plugin], grants });
-  try {
-    await assert.rejects(() => kernel.start(), { name: "Error", message }, label);
-  } finally {
-    await kernel.stop();
-  }
-}
-
-async function assertSelfBoot(rel: string, plugin: Plugin): Promise<"started" | "pending-requires"> {
-  const { id, requires, optional = [], provides } = plugin.manifest;
-  await checkReject(plugin, {}, new RegExp(`^Unauthorized plugin: ${escapeRe(id)}$`), rel);
-  if (requires.length > 0) {
-    await checkReject(plugin, { [id]: { read: [], provide: provides } }, /^Unauthorized read service: /, rel);
-  }
-  const grant = {
-    read: [...requires, ...optional],
-    provide: provides,
-    ...(id === "telemetry" ? { observeLogs: true } : {}),
-  };
-  const kernel = createKernel({ plugins: [plugin], grants: { [id]: grant } });
-  try {
-    await kernel.start();
-    // NOTE: health().ready stays until ALX-5217 (Cordis FiberState) merges to work/kernel-v2-stand.
-    const ready = kernel.health().ready;
-    assert.equal(ready, requires.length === 0, `${rel} (${id}) ready=${String(ready)}`);
-    return ready ? "started" : "pending-requires";
-  } finally {
-    await kernel.stop();
-  }
-}
-
 async function checkPostgres(mod: Mod, pgUrl: string | undefined): Promise<"pg-live" | "pg-deferred"> {
   const probe = call(mod, "createPostgres", [{ connectionString: pgUrl ?? "postgres://127.0.0.1:1/unused" }]);
   await checkReject(probe, {}, /^Unauthorized plugin: postgres$/, "plugins/storage/postgres");
@@ -180,12 +151,7 @@ async function checkPostgres(mod: Mod, pgUrl: string | undefined): Promise<"pg-l
     return "pg-deferred";
   }
   const kernel = createKernel({ plugins: [probe], grants: { postgres: { read: [], provide: [storage.name] } } });
-  try {
-    await kernel.start();
-    assert.equal(kernel.health().ready, true);
-  } finally {
-    await kernel.stop();
-  }
+  await assertActiveDisposed(kernel, "postgres", "plugins/storage/postgres");
   return "pg-live";
 }
 
@@ -211,9 +177,9 @@ async function checkOne(pkg: PkgMeta, idx: ReadonlyMap<string, Plugin>, dir: str
 }
 
 void describe("isolated kernel boot for all plugins/*/* packages", () => {
-  void it("resolves declared entries via product wiring or typed adapters and verifies grant rejection", async () => {
+  void it("resolves declared entries, verifies grant rejection, and checks native Cordis FiberState transitions", async () => {
     const plugins = discoverPlugins();
-    assert.ok(plugins.length >= 110, `expected >= 110 plugins, found ${String(plugins.length)}`);
+    assert.ok(plugins.length >= 111, `expected >= 111 plugins, found ${String(plugins.length)}`);
     const productIndex = buildProductPluginIndex();
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-iso-boot-"));
     const [unhandled, counts] = [[] as unknown[], {} as Record<string, number>];
@@ -223,6 +189,9 @@ void describe("isolated kernel boot for all plugins/*/* packages", () => {
       for (const pkg of plugins) await checkOne(pkg, productIndex, tmpDir, counts);
       assert.deepEqual(unhandled, []);
       assert.ok(Object.values(counts).reduce((a, b) => a + b, 0) >= plugins.length);
+      assert.ok((counts["active-disposed"] ?? 0) > 0);
+      assert.ok((counts["pending-and-cycled"] ?? 0) >= 40);
+      assert.equal(counts["pending-requires-only"], 1);
       assert.equal(counts["localization-entry"], 1);
       assert.equal((counts["pg-live"] ?? 0) + (counts["pg-deferred"] ?? 0), 1);
     } finally {

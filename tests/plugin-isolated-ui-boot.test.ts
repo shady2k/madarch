@@ -20,15 +20,13 @@ const NATIVE_GLOBALS =
   "fetch,Request,Response,Headers,Blob,File,AbortController,AbortSignal,ReadableStream,WritableStream,TransformStream".split(
     ",",
   ) as (keyof typeof globalThis)[];
-const NON_COMPONENT_BROWSER = new Set([
-  "plugins/interface/web",
-  "plugins/platform/i18n",
-  "plugins/renderer/markdown",
-  "plugins/renderer/mermaid",
-]);
+const NON_COMPONENT_BROWSER = new Set(
+  "interface/web,platform/i18n,renderer/markdown,renderer/mermaid".split(",").map((p) => `plugins/${p}`),
+);
 const EXPECTED_EMPTY: Readonly<Record<string, string>> = {
   "ui.language-switcher": "returns null when @madarch/contract-i18n localization() is not installed",
   "ui.sheet": "closed Radix DialogPrimitive.Portal renders nothing in host until opened",
+  "view.tracker.task-move-stage": "returns null when move/stage operations are absent or stages have not loaded",
 };
 
 type RegisteredComponent = { readonly componentId: string; readonly entry: string };
@@ -55,21 +53,20 @@ function collectRegisteredComponents(): RegisteredComponent[] {
   return found.sort((a, b) => a.componentId.localeCompare(b.componentId));
 }
 
-function countBrowserPackages(): { readonly components: number; readonly nonUi: number } {
-  const root = path.join(ROOT, "plugins");
-  let [components, nonUi] = [0, 0];
+function discoverBrowserPackages(): { readonly componentPkgs: string[]; readonly nonUi: number } {
+  const [root, componentPkgs] = [path.join(ROOT, "plugins"), [] as string[]];
+  let nonUi = 0;
   for (const cat of fs.readdirSync(root).sort()) {
     const dir = path.join(root, cat);
     if (!fs.statSync(dir).isDirectory()) continue;
     for (const n of fs.readdirSync(dir).sort()) {
       const rel = `plugins/${cat}/${n}`;
       if (!fs.existsSync(path.join(dir, n, "package.json"))) continue;
-      const hasBrowser = ["browser.tsx", "browser.ts"].some((f) => fs.existsSync(path.join(dir, n, "src", f)));
-      if (!hasBrowser) nonUi++;
-      else if (!NON_COMPONENT_BROWSER.has(rel)) components++;
+      if (!["browser.tsx", "browser.ts"].some((f) => fs.existsSync(path.join(dir, n, "src", f)))) nonUi++;
+      else if (!NON_COMPONENT_BROWSER.has(rel)) componentPkgs.push(rel);
     }
   }
-  return { components, nonUi };
+  return { componentPkgs, nonUi };
 }
 
 function restoreProp(obj: Record<string, unknown>, key: string, desc: PropertyDescriptor | undefined): void {
@@ -151,12 +148,15 @@ const makeUiContext = (componentId: string, signal: AbortSignal): UiComponentCon
   route: [""],
   pages: [],
   props: minimalProps(componentId),
+  ...(componentId.startsWith("view.tracker.")
+    ? { objectCard: { entityKind: "task", id: "iso-1", availableOperations: [], reload: () => undefined } }
+    : {}),
 });
 
 function assertMountOutcome(componentId: string, host: HTMLElement): void {
-  const isExpectedEmpty = componentId === "ui.sheet" || (componentId === "ui.language-switcher" && !localization());
-  if (isExpectedEmpty) {
-    assert.equal(host.childNodes.length, 0, `${componentId} expected empty (${EXPECTED_EMPTY[componentId] ?? ""})`);
+  const empty = componentId in EXPECTED_EMPTY && (componentId !== "ui.language-switcher" || !localization());
+  if (empty) {
+    assert.equal(host.childNodes.length, 0, `${componentId} (${EXPECTED_EMPTY[componentId] ?? ""})`);
     return;
   }
   assert.ok(host.childNodes.length > 0 && host.innerHTML.trim().length > 0, `${componentId} rendered empty DOM`);
@@ -193,12 +193,14 @@ async function mountComponent(reg: RegisteredComponent, queries: string[]): Prom
 
 async function verifyAllRegistered(): Promise<void> {
   const registered = collectRegisteredComponents();
-  const pkgs = countBrowserPackages();
-  assert.equal(pkgs.components, 45);
-  assert.ok(
-    registered.length >= pkgs.components,
-    `registered ${String(registered.length)} < ${String(pkgs.components)}`,
-  );
+  const pkgs = discoverBrowserPackages();
+  assert.ok(pkgs.componentPkgs.length >= 45);
+  const regRels = registered.map((item) => path.relative(ROOT, item.entry).replaceAll(path.sep, "/"));
+  for (const pkg of pkgs.componentPkgs)
+    assert.ok(
+      regRels.some((entry) => entry.startsWith(`${pkg}/`)),
+      `browser component package ${pkg} missing from workspaceUiPlugins()`,
+    );
   assert.ok(pkgs.nonUi >= 60);
   const [queries, unhandled] = [[] as string[], [] as unknown[]];
   const onUnhandled = (reason: unknown) => unhandled.push(reason);
