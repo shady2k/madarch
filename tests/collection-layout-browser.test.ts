@@ -3,9 +3,14 @@ import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
 
 async function click(page: CdpPage, selector: string): Promise<void> {
-  const point = await page.evalJs<{ x: number; y: number }>(`(() => {
-    const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  const point = await page.evalJs<{ x: number; y: number }>(`(async () => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) throw new Error("clickable element not found: " + ${JSON.stringify(selector)});
+    const anims = [...el.getAnimations(), ...(el.closest("[role='dialog']")?.getAnimations() ?? [])];
+    await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const rect = el.getBoundingClientRect();
+    return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
   })()`);
   await page.clickPoint(point.x, point.y);
 }
@@ -85,6 +90,7 @@ async function checkGrouping(page: CdpPage): Promise<void> {
   await page.waitFor(`new URLSearchParams(location.hash.split("?")[1]).get("column") === "priority"`);
   assert.equal(await page.evalJs(`Boolean(document.querySelector("[role='dialog'] .ui-filter-bar"))`), true);
   await click(page, "[data-testid='collection-group-by']");
+  await page.waitFor(`Boolean(document.querySelector("[data-testid='collection-group-by-status']"))`);
   await click(page, "[data-testid='collection-group-by-status']");
   await page.waitFor(`new URLSearchParams(location.hash.split("?")[1]).get("column") === "status"`);
 }

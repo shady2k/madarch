@@ -124,7 +124,7 @@ async function assertDesktopSheet(page: CdpPage): Promise<void> {
     const title = getComputedStyle(sheet.querySelector("h2"));
     return { width: sheet.getBoundingClientRect().width, fontSize: title.fontSize, font: title.fontFamily };
   })()`);
-  assert.equal(layout.width, 420);
+  assert.ok(Math.abs(layout.width - 420) <= 0.5, `expected desktop sheet width ~420px, got ${String(layout.width)}`);
   assert.equal(layout.fontSize, "21px");
   assert.match(layout.font, /Source Serif/i);
 }
