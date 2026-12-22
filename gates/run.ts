@@ -6,6 +6,7 @@ import { runG3G4 } from "./g3-g4.ts";
 import { checkTokenBoundary } from "./token-boundary.ts";
 import { checkSuppressions } from "./g5.ts";
 import { runG6 } from "./g6.ts";
+import { checkMermaidBoundary } from "./mermaid-boundary.ts";
 import { runI18n } from "./i18n.ts";
 import { runUiArchitecture } from "./ui-architecture.ts";
 import { runUiImportBoundary } from "./ui-import-boundary.ts";
@@ -29,6 +30,7 @@ function resolveBaseRef(root: string, explicit?: string): string | undefined {
 export const runAllGates = (root: string, base?: string): Violation[] => [
   ...runG1G2(root, true),
   ...checkAiBoundary(root, walkFiles(root, TS_EXTS)),
+  ...checkMermaidBoundary(root, walkFiles(root, TS_EXTS)),
   ...checkTokenBoundary(root),
   ...checkEntityRuntimeBoundary(root),
   ...runG3G4(root),

@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import type { UiComponentContext, UiInputProps, UiReactComponentProps } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";

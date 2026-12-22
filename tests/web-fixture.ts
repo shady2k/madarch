@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";

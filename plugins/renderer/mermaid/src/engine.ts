@@ -1,21 +1,25 @@
-import "./dom-init.ts";
+import { listen, send } from "./worker-dom.ts";
 import mermaid from "mermaid";
+import { bindDiagram } from "./bindings.ts";
+import type { RenderInput } from "@madarch/contract-renderer";
 
-let seq = 0;
-let queue: Promise<unknown> = Promise.resolve();
-
-export function renderMermaidSvg(source: string, theme: "light" | "dark" = "light"): Promise<string> {
-  const next = queue.then(async () => {
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: "loose",
-      theme: theme === "dark" ? "dark" : "default",
-      flowchart: { htmlLabels: false },
-    });
-    const { svg } = await mermaid.render(`madarch-mmd-${String(++seq)}`, source);
-    if (!svg.includes("<svg")) throw new Error("Mermaid produced empty SVG");
-    return svg;
+let queue = Promise.resolve();
+listen("message", (event: MessageEvent<{ id: number; input: RenderInput; source: string }>) => {
+  const { id, input, source } = event.data;
+  queue = queue.then(async () => {
+    try {
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "loose",
+        theme: input.theme === "dark" ? "dark" : "default",
+        flowchart: { htmlLabels: false },
+      });
+      const { svg } = await mermaid.render(`madarch-mmd-${String(id)}`, source);
+      if (!svg.includes("<svg")) throw new Error("Mermaid produced empty SVG");
+      send({ id, svg: bindDiagram(svg, input) });
+    } catch (error) {
+      send({ id, error: error instanceof Error ? error.message : String(error) });
+    }
   });
-  queue = next.catch(() => undefined);
-  return next;
-}
+});
+send("ready");
