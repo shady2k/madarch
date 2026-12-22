@@ -43,7 +43,6 @@ const IMP_OP_V = 'import { operations } from "@madarch/contract-operations"; voi
 const IMP_SC = 'import { canOp } from "@madarch/operation-scope"; void canOp;';
 const IMP_OR =
   'import { createPostgresOperationReceipts } from "@madarch/plugin-operation-receipts"; void createPostgresOperationReceipts;';
-const IMP_ST_T = 'import type { Storage } from "@madarch/contract-storage"; export type S = Storage;';
 const IMP_API_T = 'import type { Plugin } from "@madarch/plugin-api"; export type Pl = Plugin;';
 type DepPair = [Record<string, string>, Record<string, string>, string, [string, string, string, string]];
 const DEP_CASES: DepPair[] = [
@@ -72,7 +71,7 @@ const DEP_CASES: DepPair[] = [
     ["G1/contracts-type-only", "operation-scope-type-only", SCI, REC_ENTRY],
   ],
   [
-    { [ORI]: `${IMP_API_T}\n${IMP_ST_T}\n${IMP_REC_V}` },
+    { [ORI]: `${IMP_API_T}\n${IMP_REC_V}` },
     { [CLI]: IMP_SC },
     "plugins",
     ["G1/package-boundary", "plugin-cli-boundary", CLI, SC_ENTRY],

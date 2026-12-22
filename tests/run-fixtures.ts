@@ -3,6 +3,7 @@ import { runAiBoundaryFixtures } from "./ai-boundary.fixtures.ts";
 import { runAppsBoundaryFixtures } from "./apps-boundary.fixtures.ts";
 import { runEntityRuntimeBoundaryFixtures } from "./entity-runtime-boundary.fixtures.ts";
 import { runFillBoundaryFixtures } from "./fill-boundary.fixtures.ts";
+import { runOwnerBoundaryFixtures } from "./owner-boundary.fixtures.ts";
 import { runG1ToG4Fixtures } from "./g1-g4.fixtures.ts";
 import { runG5AndG6Fixtures } from "./g5-g6.fixtures.ts";
 import { runTokenBoundaryFixtures } from "./token-boundary.fixtures.ts";
@@ -27,6 +28,7 @@ console.log(`UI Kit visual guard fixtures passed (${String(runUiKitVisualGuardFi
 runAppsBoundaryFixtures();
 runEntityRuntimeBoundaryFixtures();
 runTokenBoundaryFixtures();
+console.log(`Owner boundary fixtures passed (${String(runOwnerBoundaryFixtures())} negative cases)`);
 runWorkspacePolicyFixtures();
 
 await runUiOwnershipFixtures();

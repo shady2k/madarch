@@ -3,10 +3,24 @@ import path from "node:path";
 import ts from "typescript";
 import * as S from "./scan.ts";
 
+// The dependency-cruiser config is trusted tooling, not runtime product code.
+function loadsStorageRules(sf: ts.SourceFile, node: ts.Node): boolean {
+  if (sf.fileName !== ".dependency-cruiser.cjs" || !ts.isPropertyAccessExpression(node.parent)) return false;
+  const access = node.parent;
+  if (access.name !== node || !ts.isIdentifier(access.expression) || access.expression.text !== "module") return false;
+  return callsStorageRules(access.parent, access);
+}
+
+function callsStorageRules(call: ts.Node, access: ts.PropertyAccessExpression): boolean {
+  if (!ts.isCallExpression(call) || call.expression !== access || call.arguments.length !== 1) return false;
+  const spec = call.arguments[0];
+  return !!spec && ts.isStringLiteral(spec) && spec.text === "./gates/storage-dependencies.cjs";
+}
+
 export function checkDynamic(sf: ts.SourceFile, out: S.Violation[]): void {
   const visit = (n: ts.Node): void => {
     const dyn = ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword;
-    const req = ts.isIdentifier(n) && n.text === "require";
+    const req = ts.isIdentifier(n) && n.text === "require" && !loadsStorageRules(sf, n);
     const importEquals = ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference);
     if (dyn || req || importEquals)
       S.add(out, "G1/no-dynamic-import", sf.fileName, S.lineOf(sf, n.getStart(sf)), "Dynamic");
