@@ -65,7 +65,6 @@ export const watchScope = (watcher: { signal: AbortSignal }, scope?: { onRevoked
   if (watcher.signal.aborted) scope.onRevoked();
   else watcher.signal.addEventListener("abort", scope.onRevoked, { once: true });
 };
-
 export async function parseInput(parse: (i: unknown) => unknown, input: unknown, sig: AbortSignal, check: () => void) {
   try {
     return await awaitWithSignal(parse(input), sig);
@@ -75,9 +74,5 @@ export async function parseInput(parse: (i: unknown) => unknown, input: unknown,
   }
 }
 export const bindInvoke =
-  (check: () => void, signal: AbortSignal, invoke: Operations["invoke"]): Operations["invoke"] =>
-  async (name, input, child) => {
-    check();
-    signal.throwIfAborted();
-    return invoke(name, input, child ? AbortSignal.any([signal, child]) : signal);
-  };
+  (check: () => void, sig: AbortSignal, run: Operations["invoke"]): Operations["invoke"] =>
+  (n, i, s) => (check(), sig.throwIfAborted(), run(n, i, s ? AbortSignal.any([sig, s]) : sig));

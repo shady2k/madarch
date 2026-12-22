@@ -72,18 +72,16 @@ async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: Abo
   try {
     check();
     const parsed = await A.parseInput(e.parse, input, sig, check);
-    const sc = scope ? { runPrincipal: scope.binding.runPrincipal, scopedInvoke: scope.childInvoke } : {};
     const { workspaceId, revision, opaque } = access;
-    const principal = Object.freeze({ id: access.principal.id });
     const ctx = Object.freeze({
-      ...{ principal, workspaceId, revision, opaque },
+      ...{ principal: Object.freeze({ id: access.principal.id }), workspaceId, revision, opaque },
       signal: sig,
       invoke: A.bindInvoke(check, sig, (n, i, s) => execute(ic, n, i, s)),
       describeWorkspaceReads: (ns: readonly string[]) => (
         check(),
         discover(opt.host, opt.providerAvailability, state, ns, true)
       ),
-      ...sc,
+      ...(scope && { runPrincipal: scope.binding.runPrincipal, scopedInvoke: scope.childInvoke }),
     });
     check();
     return await invokeHandler(ic, e, parsed, ctx, { verify, check, caller: signal });
