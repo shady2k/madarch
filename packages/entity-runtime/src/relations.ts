@@ -32,7 +32,7 @@ const parseNote = (v: unknown): string | undefined => {
   if (v !== undefined && typeof v !== "string") throw new Error("note must be a string");
   return v;
 };
-const relationId = (r: RelationRule, makeId: EdgeIdFn, rel: string, from: string, to: string) =>
+const idFor = (r: RelationRule, makeId: EdgeIdFn, rel: string, from: string, to: string) =>
   r.relations.legacyIds?.includes(rel) ? `${rel}:${from}:${to}` : makeId(rel, from, to);
 async function relTarget(r: RelationRule, input: RecordData, makeId: EdgeIdFn = hashId) {
   const { fields, prov } = splitProvenance(input, "fields" in r ? (r as EntitySchema) : undefined);
@@ -40,8 +40,7 @@ async function relTarget(r: RelationRule, input: RecordData, makeId: EdgeIdFn = 
   if (r.keyEdge?.relationType === relationType || r.relations.keyOnly?.includes(relationType))
     throw new Error("Key relations are set at creation");
   const [fromId, toId, note] = [checkId(fields["fromId"]), checkId(fields["toId"]), parseNote(fields["note"])];
-  const id = await relationId(r, makeId, relationType, fromId, toId);
-  return { link: { relationType, fromId, toId }, prov, note, id };
+  return { link: { relationType, fromId, toId }, prov, note, id: await idFor(r, makeId, relationType, fromId, toId) };
 }
 type Target = Awaited<ReturnType<typeof relTarget>>;
 const mergeData = (t: Target, prev: Edge | undefined): RecordData => {
