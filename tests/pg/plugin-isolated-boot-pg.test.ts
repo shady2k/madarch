@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { eventLog } from "../../packages/contracts/event-log/src/index.ts";
 import { operationReceipts } from "../../packages/contracts/operation-receipt/src/index.ts";
 import { queue } from "../../packages/contracts/queue/src/index.ts";
-import { storage, type Storage } from "../../packages/contracts/storage/src/index.ts";
+import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import type { Disposable, Plugin, PluginContext } from "../../packages/plugin-api/src/index.ts";
+import type { Disposable, Plugin, PluginContext, ServiceToken } from "../../packages/plugin-api/src/index.ts";
 import { createPgBossQueue } from "../../plugins/queue/pg-boss/src/index.ts";
 import { createPostgresOperationReceipts } from "../../plugins/storage/operation-receipts/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
@@ -41,30 +42,36 @@ async function verifyActiveDisposed(): Promise<void> {
   assert.deepEqual(statesOf(kernel, "postgres"), ["loading", "active", "unloading", "disposed"]);
 }
 
-async function cycleConsumer(live: Storage, consumer: Plugin, provided: string, label: string): Promise<void> {
+async function cycleConsumer<T>(
+  dep: ServiceToken<T>,
+  live: T,
+  consumer: Plugin,
+  provided: string,
+  label: string,
+): Promise<void> {
   let gateCtx: PluginContext | undefined;
   let drop: Disposable | undefined;
   const gate: Plugin = {
-    manifest: { id: "pg-gate", requires: [], provides: [storage.name] },
+    manifest: { id: "pg-gate", requires: [], provides: [dep.name] },
     setup(ctx) {
       gateCtx = ctx;
-      drop = ctx.provide(storage, live);
+      drop = ctx.provide(dep, live);
     },
   };
   const kernel = createKernel({
     plugins: [gate, consumer],
     grants: {
-      "pg-gate": { provide: [storage.name] },
-      [consumer.manifest.id]: { read: [storage.name], provide: [provided] },
+      "pg-gate": { provide: [dep.name] },
+      [consumer.manifest.id]: { read: [dep.name], provide: [provided] },
     },
   });
   await assertRevokeRestore(
     kernel,
     consumer.manifest.id,
-    storage.name,
+    dep.name,
     () => drop?.(),
     () => {
-      drop = gateCtx?.provide(storage, live);
+      drop = gateCtx?.provide(dep, live);
       return drop;
     },
     label,
@@ -72,30 +79,46 @@ async function cycleConsumer(live: Storage, consumer: Plugin, provided: string, 
   );
 }
 
-async function withLiveStorage(appName: string, fn: (live: Storage) => Promise<void>): Promise<void> {
-  const pg = createPostgres({ connectionString: PG_URL, max: 2, applicationName: appName });
-  const pgKernel = createKernel({ plugins: [pg], grants: PG_GRANTS });
+async function withLiveService<T>(
+  appName: string,
+  token: ServiceToken<T>,
+  fn: (live: T) => Promise<void>,
+  enableEventLog = false,
+): Promise<void> {
+  const pg = createPostgres({
+    connectionString: PG_URL,
+    max: 2,
+    applicationName: appName,
+    ...(enableEventLog ? { eventLog: true } : {}),
+  });
+  const grants = enableEventLog ? { postgres: { read: [], provide: [storage.name, eventLog.name] } } : PG_GRANTS;
+  const pgKernel = createKernel({ plugins: [pg], grants });
   try {
     await pgKernel.start();
-    await pgKernel.use(storage, fn);
+    await pgKernel.use(token, fn);
   } finally {
     await pgKernel.stop();
   }
 }
 
 const verifyLiveConsumerCycle = () =>
-  withLiveStorage("madarch_iso_boot_cycle", (live) =>
-    cycleConsumer(
-      live,
-      createPostgresOperationReceipts(),
-      operationReceipts.name,
-      "plugins/storage/operation-receipts (live pg)",
-    ),
+  withLiveService(
+    "madarch_iso_boot_cycle",
+    eventLog,
+    (live) =>
+      cycleConsumer(
+        eventLog,
+        live,
+        createPostgresOperationReceipts(),
+        operationReceipts.name,
+        "plugins/storage/operation-receipts (live pg)",
+      ),
+    true,
   );
 
 const verifyPgBossCycle = () =>
-  withLiveStorage("madarch_iso_boot_pgboss", (live) =>
-    cycleConsumer(live, createPgBossQueue(), queue.name, "plugins/queue/pg-boss (live pg)"),
+  withLiveService("madarch_iso_boot_pgboss", storage, (live) =>
+    cycleConsumer(storage, live, createPgBossQueue(), queue.name, "plugins/queue/pg-boss (live pg)"),
   );
 
 async function verifyGrantRejection(): Promise<void> {
