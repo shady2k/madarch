@@ -31,14 +31,14 @@ export interface Queue {
   /** Durably stage a batch. Repeating the same workspace, event and subscription is a no-op. */
   enqueue(deliveries: readonly Delivery[], signal?: AbortSignal): Promise<void>;
   /** Stage inside the caller's live storage transaction; invalid handles fail closed. */
-  stage(transaction: object, deliveries: readonly Delivery[]): Promise<void>;
+  stage(transaction: symbol, deliveries: readonly Delivery[]): Promise<void>;
   consume(channel: DeliveryChannel, handler: DeliveryHandler): () => void;
 }
 
 export interface PlatformEvents {
   emit(event: PlatformEvent, signal?: AbortSignal): Promise<void>;
   /** Use inside the storage transaction that changes domain state. */
-  stage(transaction: object, event: PlatformEvent): Promise<void>;
+  stage(transaction: symbol, event: PlatformEvent): Promise<void>;
   /** System registrations only: the host binds the identity to an explicit workspace. */
   subscribe(
     subscription: Subscription,

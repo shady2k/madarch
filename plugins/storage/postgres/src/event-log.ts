@@ -34,13 +34,13 @@ function params(q: Parameters<EventLog["list"]>[0], lim: number) {
 type TxSvc = Pick<Storage, "transaction">;
 export const createEventLog = (
   svc: TxSvc,
-  active: WeakSet<StorageTransaction>,
+  resolve: (handle: symbol) => StorageTransaction,
   initialize: () => Promise<void>,
 ): EventLog => ({
   initialize,
-  async append(tx, es, sig) {
+  async append(handle, es, sig) {
+    const tx = handle === undefined ? undefined : resolve(handle);
     if (!es.length) return;
-    if (tx && !active.has(tx)) throw new Error("Event log requires a live transaction from this storage service");
     if (tx) return void (await tx.query(INS, batch(es)));
     const r = await svc.transaction(sig ?? new AbortController().signal, (t) => t.query(INS, batch(es)));
     if (r.outcome !== "committed") throw r.cause instanceof Error ? r.cause : new Error("Event append failed");
