@@ -1,5 +1,5 @@
 import { localization } from "@madarch/contract-i18n";
-import type { ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import {
   record,
   type UiBadgeProps,
@@ -105,40 +105,63 @@ export function FeedMeta({
   );
 }
 
-export function FeedDetailSheet({
-  context,
-  item,
-  onClose,
-}: {
+export function useFeedInspect() {
+  const [selected, setSelected] = useState<FeedItem>();
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const inspect = (item: FeedItem, event?: unknown) => {
+    const target = (event as { currentTarget?: unknown } | null)?.currentTarget;
+    triggerRef.current = target instanceof HTMLElement ? target : null;
+    setSelected(item);
+  };
+  const close = () => {
+    setSelected(undefined);
+  };
+  const restore = (event: Event) => {
+    const target = triggerRef.current;
+    triggerRef.current = null;
+    if (!target?.isConnected) return;
+    event.preventDefault();
+    target.focus({ preventScroll: true });
+  };
+  return { selected, inspect, close, restore };
+}
+
+type FeedDetailProps = {
   readonly context: UiComponentContext;
-  readonly item: FeedItem;
+  readonly item: FeedItem | undefined;
   readonly onClose: () => void;
-}): ReactElement {
+  readonly onCloseAutoFocus: (event: Event) => void;
+};
+
+export function FeedDetailSheet({ context, item, onClose, onCloseAutoFocus }: FeedDetailProps): ReactElement {
   const Sheet = context.component<UiSheetProps>("ui.sheet");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Sheet
-      open
+      open={Boolean(item)}
       side="right"
       variant="detail"
-      title={item.title}
+      title={item?.title ?? t("details")}
       closeLabel={t("close")}
       showCloseLabel
       className="sheet-overlay-subtle sm:!w-[min(420px,_92vw)]"
+      onCloseAutoFocus={onCloseAutoFocus}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
     >
-      <div className="flex min-w-0 flex-col gap-3">
-        <FeedMeta context={context} item={item} full />
-        {item.meta ? <p className="m-0 break-all font-mono text-meta text-muted tabular-nums">{item.meta}</p> : null}
-        {item.href ? (
-          <Button variant="outline" size="sm" className="w-fit" href={item.href} onClick={onClose}>
-            {t("open-record")}
-          </Button>
-        ) : null}
-        <PayloadBlock value={item.payload} />
-      </div>
+      {item ? (
+        <div className="flex min-w-0 flex-col gap-3">
+          <FeedMeta context={context} item={item} full />
+          {item.meta ? <p className="m-0 break-all font-mono text-meta text-muted tabular-nums">{item.meta}</p> : null}
+          {item.href ? (
+            <Button variant="outline" size="sm" className="w-fit" href={item.href} onClick={onClose}>
+              {t("open-record")}
+            </Button>
+          ) : null}
+          <PayloadBlock value={item.payload} />
+        </div>
+      ) : null}
     </Sheet>
   );
 }

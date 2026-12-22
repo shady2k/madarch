@@ -103,6 +103,7 @@ async function mountEvents(invoke: UiComponentContext["invoke"]): Promise<HTMLEl
     await flush();
   });
   assert.ok(el);
+  document.body.appendChild(el);
   return el;
 }
 
@@ -144,6 +145,7 @@ async function checkSheetAndFilters(el: HTMLElement) {
   assert.equal(el.querySelectorAll('[role="group"] button').length, 5);
   const details = [...el.querySelectorAll("button")].find((b) => b.textContent.trim() === "Детали");
   assert.ok(details);
+  details.focus();
   await SharedReact.act(() => {
     details.click();
   });
@@ -156,6 +158,8 @@ async function checkSheetAndFilters(el: HTMLElement) {
   });
   assert.equal(document.querySelector('[role="dialog"]'), null);
   assert.notEqual(document.body.style.pointerEvents, "none");
+  for (let i = 0; i < 20 && document.activeElement !== details; i += 1) await new Promise((r) => setTimeout(r, 0));
+  assert.equal(document.activeElement, details);
 }
 
 async function checkSearch(el: HTMLElement, calls: Array<[string, unknown]>) {
@@ -199,6 +203,7 @@ void test("EventsView renders flat day-grouped rows, localizes entity type, open
     assert.equal(enEl.querySelector("time")?.textContent, fmtTime("en"));
     assert.ok(enEl.textContent.includes("Component"));
   } finally {
+    document.body.innerHTML = "";
     installLocalization(prior);
     document.documentElement.lang = lang;
     if (pref === null) localStorage.removeItem("madarch.language");
@@ -219,4 +224,5 @@ void test("EventsView does not cache lookup failure and retries on Refresh", asy
   });
   assert.equal(el.querySelector("li > div > :first-child")?.textContent, "depends on: Task Entity → Graph Core");
   assert.equal(calls.filter(([n, i]) => n === "graph.show" && field(i, "id") === "cmp-entity-task").length, 2);
+  el.remove();
 });

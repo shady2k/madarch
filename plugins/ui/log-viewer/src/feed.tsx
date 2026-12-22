@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import {
   record,
   type UiBadgeVariant,
@@ -6,7 +6,15 @@ import {
   type UiComponentContext,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
-import { FeedDetailSheet, FeedMeta, formatDay, groupByDay, type FeedBadge, type FeedItem } from "./feed-sheet.tsx";
+import {
+  FeedDetailSheet,
+  FeedMeta,
+  formatDay,
+  groupByDay,
+  useFeedInspect,
+  type FeedBadge,
+  type FeedItem,
+} from "./feed-sheet.tsx";
 import { t } from "./messages.ts";
 
 const TITLE_CLASS = "min-w-0 break-words [overflow-wrap:anywhere] text-small font-medium text-ink";
@@ -65,7 +73,7 @@ function FeedRow({
 }: {
   readonly context: UiComponentContext;
   readonly item: FeedItem;
-  readonly onInspect: (item: FeedItem) => void;
+  readonly onInspect: (item: FeedItem, event?: unknown) => void;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
@@ -87,8 +95,8 @@ function FeedRow({
         variant="ghost"
         size="sm"
         className="shrink-0 self-start"
-        onClick={() => {
-          onInspect(item);
+        onClick={(event) => {
+          onInspect(item, event);
         }}
       >
         {t("details")}
@@ -141,11 +149,8 @@ function LoadMoreButton({ context }: { readonly context: UiComponentContext }): 
 
 export function FeedView({ context }: UiReactComponentProps): ReactElement {
   const items = readItems(context.props?.feed);
-  const [selected, setSelected] = useState<FeedItem>();
+  const sheet = useFeedInspect();
   if (!items.length) return <FeedEmpty context={context} />;
-  const onClose = () => {
-    setSelected(undefined);
-  };
   return (
     <>
       <div className="flex min-w-0 flex-col gap-5">
@@ -156,14 +161,14 @@ export function FeedView({ context }: UiReactComponentProps): ReactElement {
             </h2>
             <ul className="m-0 list-none p-0">
               {group.items.map((item) => (
-                <FeedRow key={item.id} context={context} item={item} onInspect={setSelected} />
+                <FeedRow key={item.id} context={context} item={item} onInspect={sheet.inspect} />
               ))}
             </ul>
           </section>
         ))}
       </div>
       <LoadMoreButton context={context} />
-      {selected ? <FeedDetailSheet context={context} item={selected} onClose={onClose} /> : null}
+      <FeedDetailSheet context={context} item={sheet.selected} onClose={sheet.close} onCloseAutoFocus={sheet.restore} />
     </>
   );
 }
