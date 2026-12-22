@@ -12,6 +12,7 @@ import {
   type UiSidebarProps,
 } from "@madarch/contract-ui";
 import { GroupToggle, navLinkProps, PageLinks } from "./nav-controls.tsx";
+import { readSidebarConfig } from "./areas.ts";
 import { groupBySpace, useSectionCounts, type SpaceGroup, type SpaceItem } from "./spaces.ts";
 
 const NAV_ACTIVE = "nav-link nav-current my-px";
@@ -141,8 +142,9 @@ function sidebarExtras(raw: UiSidebarProps, activeOp?: string) {
 
 export default function SidebarNavigation({ context, props }: UiReactComponentProps<UiSidebarProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSidebarProps;
-  const groups = useMemo(() => groupBySpace(context.operations), [context.operations]);
-  const counts = useSectionCounts(context, groups);
+  const sidebarConfig = useMemo(() => readSidebarConfig(context.pages), [context.pages]);
+  const groups = useMemo(() => groupBySpace(context.operations, sidebarConfig), [context.operations, sidebarConfig]);
+  const counts = useSectionCounts(context, groups, sidebarConfig);
   const route = raw.route ?? context.route ?? [];
   const { isHome, activeOp } = routeInfo(route);
   const visible = visibleGroups(groups, raw.selectedSpace);
@@ -157,6 +159,7 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
           section="top"
           route={route}
           counts={counts}
+          pageCountOps={sidebarConfig.pageCountOps}
           onNavigate={raw.onNavigate}
           {...pageLinksExtra}
         />

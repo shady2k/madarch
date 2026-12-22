@@ -41,6 +41,7 @@ type UiEvidencePanelBindings = Readonly<{
       string
     >
   >;
+  excerptFields?: Readonly<Record<"path" | "content" | "lines" | "commitSha", string>>;
   /** Read field and enum labels from this visible descriptor's collection.locales. */
   localeOperation?: string;
   section?: string;

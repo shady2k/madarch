@@ -58,64 +58,65 @@ async function assertFocusReturned(page: CdpPage, label: string): Promise<void> 
   assert.equal(focused, true, `expected focus to return to About type button after ${label}`);
 }
 
-const DESKTOP_LAYOUT_JS = `(() => {
-  const toggle = document.querySelector("main#workspace [data-testid='catalog-area-toggle']");
-  const search = document.querySelector("main#workspace input[type='search']");
-  const menu = document.querySelector("main#workspace [data-testid='catalog-area-menu']");
-  const areaBtn = document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button");
-  if (!toggle || !search || !menu || !areaBtn) throw new Error("catalog toolbar or area row missing");
-  const tr = toggle.getBoundingClientRect();
-  const sr = search.getBoundingClientRect();
-  const br = areaBtn.getBoundingClientRect();
-  const kids = [...areaBtn.children].map((el) => el.getBoundingClientRect());
-  const ys = kids.map((r) => r.top + r.height / 2);
-  return {
-    toggleW: tr.width,
-    sameBarRow: Math.abs(tr.top + tr.height / 2 - (sr.top + sr.height / 2)) <= 4,
-    menuDisplay: getComputedStyle(menu).display,
-    alignedLeft: Math.abs(areaBtn.parentElement.getBoundingClientRect().left - sr.left) <= 2,
-    btnH: Math.round(br.height),
-    sameAreaRow: kids.length === 4 && Math.max(...ys) - Math.min(...ys) <= 4,
-    ordered: kids.length === 4 && kids[0].left < kids[1].left && kids[1].left < kids[3].left && kids[3].left < kids[2].left,
-  };
-})()`;
-
-async function assertToolbarAndSingleLine(page: CdpPage, label: string): Promise<void> {
+async function assertCatalogLayout(page: CdpPage, width: number, height: number): Promise<void> {
+  await page.setViewport(width, height);
   const layout = await page.evalJs<{
-    toggleW: number;
-    sameBarRow: boolean;
-    menuDisplay: string;
-    alignedLeft: boolean;
-    btnH: number;
-    sameAreaRow: boolean;
-    ordered: boolean;
-  }>(DESKTOP_LAYOUT_JS);
-  assert.ok(layout.toggleW > 0 && layout.sameBarRow, `${label}: area toggle must be visible next to search`);
-  assert.equal(layout.menuDisplay, "none", `${label}: area menu must start collapsed`);
-  assert.equal(layout.alignedLeft, true, `${label}: catalog list must not be pushed right by a left column`);
-  assert.ok(layout.sameAreaRow && layout.ordered, `${label}: collapsed area must render in one ordered row`);
-  assert.ok(layout.btnH <= 60, `${label}: collapsed area height too tall: ${String(layout.btnH)}`);
+    menuVisible: boolean;
+    toggleVisible: boolean;
+    sideBySide: boolean;
+    completeRows: number;
+    overflow: boolean;
+    fonts: string[];
+  }>(`(() => {
+    const toggle = document.querySelector("[data-testid='catalog-area-toggle']");
+    const menu = document.querySelector("[data-testid='catalog-area-menu']");
+    const rows = [...document.querySelectorAll("[data-testid^='catalog-row-']")];
+    const page = document.querySelector(".cat-page");
+    const scroller = page.closest(".shell-scroll");
+    scroller.scrollTop = 0;
+    const { top, bottom } = scroller.getBoundingClientRect();
+    const first = rows[0].getBoundingClientRect();
+    const area = menu.getBoundingClientRect();
+    const font = (selector) => getComputedStyle(document.querySelector(selector)).fontFamily;
+    return {
+      menuVisible: area.height > 0,
+      toggleVisible: toggle.getBoundingClientRect().height > 0,
+      sideBySide: Math.abs(area.top - first.top) <= 2 && area.right < first.left,
+      completeRows: rows.filter((row) => {
+        const bounds = row.getBoundingClientRect();
+        return bounds.top >= top && bounds.bottom <= bottom;
+      }).length,
+      overflow: document.documentElement.scrollWidth > innerWidth,
+      fonts: [".cat-page h1", ".cat-page h2 a", ".cat-page input"].map(font),
+    };
+  })()`);
+  assert.equal(layout.menuVisible, width >= 1180, `${String(width)}px: area column visibility`);
+  assert.equal(layout.toggleVisible, width < 1180, `${String(width)}px: compact selector visibility`);
+  assert.equal(layout.sideBySide, width >= 1180, `${String(width)}px: area column placement`);
+  assert.equal(layout.overflow, false, `${String(width)}px: horizontal overflow`);
+  assert.match(layout.fonts[0] ?? "", /system-ui/, `${String(width)}px: catalog heading font`);
+  assert.equal(new Set(layout.fonts).size, 1, `${String(width)}px: catalog typography ${layout.fonts.join(" / ")}`);
+  if (width === 1284) assert.ok(layout.completeRows >= 11, `Expected 11 full rows, got ${String(layout.completeRows)}`);
 }
 
-async function verifyFilterPersistence(page: CdpPage, url: string): Promise<void> {
-  await clickCenter(page, `document.querySelector("main#workspace [data-testid='catalog-area-toggle']")`);
-  await page.waitFor(
-    `getComputedStyle(document.querySelector("[data-testid='catalog-area-menu']")).display === "grid"`,
-  );
-  await clickCenter(
-    page,
-    `[...document.querySelectorAll("[data-testid='catalog-area-menu'] button")].find((b) => b.textContent.startsWith("Tasks"))`,
-  );
+async function verifyFilterPersistence(page: CdpPage): Promise<void> {
+  await page.setViewport(1179, 900);
+  await clickCenter(page, `document.querySelector("[data-testid='catalog-area-toggle']")`);
+  await clickCenter(page, `document.querySelector("[data-testid='catalog-area-tasks'] button")`);
+  await page.waitFor(`location.hash.includes("area=tasks")`);
   await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-task']"))`);
-  const areaHash = await page.evalJs<string>(`location.hash`);
-  assert.ok(areaHash.includes("area=tasks"), `expected area hash, got "${areaHash}"`);
-  await page.navigate("about:blank");
-  await page.navigate(`${url}/#catalog`);
-  await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-task']"))`);
-  assert.equal(
-    await page.evalJs<string>(`getComputedStyle(document.querySelector("[data-testid='catalog-area-menu']")).display`),
-    "none",
-  );
+  const row = `document.querySelector("[data-testid='catalog-row-task']")`;
+  const titleLink = `${row}.querySelector("h2 a")`;
+  const countLink = `${row}.querySelector("div.flex a")`;
+  assert.equal(await page.evalJs(`${titleLink}.href`), await page.evalJs(`${countLink}.href`));
+  for (const link of [titleLink, countLink]) {
+    await clickCenter(page, link);
+    await page.waitFor(`!document.querySelector(".cat-page") && location.hash.includes("task.list")`);
+    await page.evalJs(`history.back()`);
+    await page.waitFor(
+      `location.hash.includes("area=tasks") && Boolean(document.querySelector("[data-testid='catalog-row-task']"))`,
+    );
+  }
   await page.evalJs(`sessionStorage.clear();`);
 }
 
@@ -131,14 +132,16 @@ async function assertDesktopSheet(page: CdpPage): Promise<void> {
       );
     })()`,
   );
-  const layout = await page.evalJs<{ width: number; fontSize: string; font: string }>(`(() => {
+  const layout = await page.evalJs<{ width: number; fontSize: string; font: string; sectionFonts: string[] }>(`(() => {
     const sheet = document.querySelector("[role='dialog']");
     const title = getComputedStyle(sheet.querySelector("h2"));
-    return { width: sheet.getBoundingClientRect().width, fontSize: title.fontSize, font: title.fontFamily };
+    const sectionFonts = [...sheet.querySelectorAll(".cat-preview h3")].map((h3) => getComputedStyle(h3).fontFamily);
+    return { width: sheet.getBoundingClientRect().width, fontSize: title.fontSize, font: title.fontFamily, sectionFonts };
   })()`);
   assert.ok(Math.abs(layout.width - 420) <= 0.5, `expected desktop sheet width ~420px, got ${String(layout.width)}`);
-  assert.equal(layout.fontSize, "21px");
-  assert.match(layout.font, /Source Serif/i);
+  assert.equal(layout.fontSize, "24px");
+  assert.match(layout.font, /system/i);
+  assert.deepEqual(layout.sectionFonts, [layout.font, layout.font]);
 }
 
 async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
@@ -153,16 +156,14 @@ async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   );
   assert.equal(headerH, 56);
   assert.equal(await page.evalJs(`getComputedStyle(document.querySelector(".cat-page header")).marginBottom`), "0px");
-  await assertToolbarAndSingleLine(page, "1440px");
-  await page.setViewport(1284, 800);
-  await assertToolbarAndSingleLine(page, "1284px");
-  await page.setViewport(1440, 900);
-  const areaText = await page.evalJs<string>(
-    `document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button")?.textContent || ""`,
-  );
-  assert.match(areaText, /·/);
-  await clickCenter(page, `document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button")`);
-  await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-requirement']"))`);
+  for (const [width, height] of [
+    [1440, 900],
+    [1284, 754],
+    [1180, 900],
+    [1179, 900],
+  ] as const) {
+    await assertCatalogLayout(page, width, height);
+  }
   await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button")`);
   await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .cat-preview a.ui-button[href]"))`);
   await assertDesktopSheet(page);
@@ -178,16 +179,7 @@ async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   );
   await page.waitFor(`!document.querySelector("[role='dialog']")`);
   await assertFocusReturned(page, "desktop Escape");
-  await verifyFilterPersistence(page, url);
-}
-
-async function assertMobileToggle(page: CdpPage): Promise<void> {
-  const m = await page.evalJs<{ w: number; d: string }>(`({
-    w: Math.round(document.querySelector("[data-testid='catalog-area-toggle']")?.getBoundingClientRect().width || 0),
-    d: getComputedStyle(document.querySelector("[data-testid='catalog-area-menu']")).display,
-  })`);
-  assert.ok(m.w > 0 && m.w < 260, `unexpected mobile toggle width: ${String(m.w)}`);
-  assert.equal(m.d, "none", "mobile area menu must start collapsed");
+  await verifyFilterPersistence(page);
 }
 
 async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
@@ -204,10 +196,9 @@ async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
     `document.documentElement.scrollWidth > document.documentElement.clientWidth`,
   );
   assert.equal(overflow, false, "mobile #catalog must not overflow horizontally");
-  await assertMobileToggle(page);
+  await assertCatalogLayout(page, 390, 844);
   const mark = await page.evalJs<string>(`document.querySelector("[data-testid='nav-brand-mark']")?.textContent || ""`);
   assert.equal(mark, "m·");
-  await clickCenter(page, `document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button")`);
   await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-requirement']"))`);
   await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button")`);
   await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .cat-preview"))`);
@@ -221,15 +212,26 @@ async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
 }
 
 void test(
-  "browser regression: #catalog separate counts, About type sheet contrast in light/dark, and 390px layout",
-  { timeout: 60_000 },
+  "browser regression: #catalog responsive layout, filter persistence, and About type sheet",
+  { timeout: 90_000 },
   async () => {
     const server = await startMemoryWebServer();
     const page = await launchCdpPage();
     try {
       await server.invoke("workspace.create", { name: "Catalog Test", template: "product-management", language: "ru" });
+      await server.invoke("workspace.update-plugins", { enable: ["person", "document", "database", "table"] });
       await verifyDesktopCatalog(page, server.url);
       await verifyMobileCatalog(page, server.url);
+      await page.evalJs(`(async () => {
+        const { localization } = await import("/platform/madarch-contract-i18n.js");
+        localization().select("ru");
+        document.documentElement.dataset.theme = "dark";
+      })()`);
+      await page.waitFor(`document.querySelector(".cat-page h1")?.textContent === "Каталог сущностей"`);
+      await assertCatalogLayout(page, 390, 844);
+      await assertCatalogLayout(page, 1284, 754);
+      await clickCenter(page, `document.querySelector(".cat-page header a[href='#settings']")`);
+      await page.waitFor(`location.hash.startsWith("#settings") && !document.querySelector(".cat-page")`);
     } finally {
       await page.close();
       await server.stop();

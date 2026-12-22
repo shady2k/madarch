@@ -194,7 +194,7 @@ void test("header theme toggle and personal settings stay synchronized", async (
   }
 });
 
-void test("catalog keeps areas collapsed without permanent detail column on desktop and mobile", async () => {
+void test("catalog lists types without a permanent detail column on desktop and mobile", async () => {
   for (const isDesktop of [true, false]) {
     sessionStorage.clear();
     const restore = makeMediaStub(isDesktop);
@@ -207,16 +207,7 @@ void test("catalog keeps areas collapsed without permanent detail column on desk
         b.textContent.startsWith("All areas"),
       );
       assert.equal(allAreas?.getAttribute("aria-pressed"), "true");
-      const disclosures = [...view.host.querySelectorAll("[aria-expanded]")].filter((el) =>
-        el.className.includes("min-h-[52px]"),
-      );
-      assert.ok(disclosures.length > 0 && disclosures.every((el) => el.getAttribute("aria-expanded") === "false"));
-      const req = view.host.querySelector<HTMLButtonElement>('[data-testid="catalog-area-requirements"] button');
-      assert.ok(req);
-      await SharedReact.act(() => {
-        req.click();
-      });
-      const aboutBtn = findBtn(view.host, "About type");
+      const aboutBtn = view.host.querySelector<HTMLButtonElement>('[data-testid="catalog-row-glossary-term"] button');
       assert.ok(aboutBtn);
       await SharedReact.act(() => {
         aboutBtn.click();

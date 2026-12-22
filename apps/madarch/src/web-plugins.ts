@@ -1,3 +1,4 @@
+import { OBJECT_STATUS_VARIANTS, STATUS_VARIANTS, TABLE_CONFIG } from "./web-view-config.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import { createAutomationsView, automationsUi } from "@madarch/plugin-automations-view";
 import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidence-panel";
@@ -113,8 +114,25 @@ const UI_ENTRIES = [
   [breadcrumbUi, createBreadcrumb],
   [fileCardUi, createFileCard],
   [logViewerUi, createLogViewer],
-  [collectionUi, createCollection],
-  [objectPageUi, () => createObjectPage().withNodeProps("view.object", { evidencePanel: views.evidencePanel })],
+  [
+    collectionUi,
+    () =>
+      createCollection().withNodeProps(collectionUi.name, {
+        table: TABLE_CONFIG,
+        statusVariants: STATUS_VARIANTS,
+        presentation: views.catalog.presentation,
+      }),
+  ],
+  [
+    objectPageUi,
+    () =>
+      createObjectPage().withNodeProps("view.object", {
+        evidencePanel: views.evidencePanel,
+        statusVariants: OBJECT_STATUS_VARIANTS,
+        statusField: TABLE_CONFIG.statusField,
+        presentation: views.catalog.presentation,
+      }),
+  ],
   [relationsUi, createRelations],
   [onboardingUi, createOnboarding],
   [markdownUi, createMarkdown],

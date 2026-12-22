@@ -1,8 +1,7 @@
 import { enumLabel } from "@madarch/contract-i18n";
 import { ownerFieldLabel, t } from "./messages.ts";
 import { useEffect, useMemo, useState } from "react";
-import { route, text, type UiComponentContext } from "@madarch/contract-ui";
-
+import { record, route, text, type UiComponentContext } from "@madarch/contract-ui";
 import { isAborted, updateParams, urlParams } from "./projection-state.ts";
 import { readCollectionPage, relationInput } from "./projection.ts";
 
@@ -145,12 +144,35 @@ export function useFilterController(
   return { filter, facets, matches, onFilterChange };
 }
 
-export function buildTableProps(target: ResolvedCollection, matches: readonly Record<string, unknown>[]) {
+const optArr = (v: unknown) => (Array.isArray(v) ? v : undefined);
+const optProp = (key: string, value: unknown) => (value ? { [key]: value } : {});
+const tableConfigProps = (context?: UiComponentContext) => {
+  const table = record(context?.props?.table);
+  return {
+    ...optProp("badgeColumns", optArr(table?.badgeColumns)),
+    ...optProp("mobileColumns", optArr(table?.mobileColumns)),
+    ...optProp("statusVariants", record(context?.props?.statusVariants)),
+  };
+};
+
+export function buildTableProps(
+  target: ResolvedCollection,
+  matches: readonly Record<string, unknown>[],
+  context?: UiComponentContext,
+) {
+  const owner = target.owner ?? target.prefix;
+  const columnLabels = Object.fromEntries(
+    target.metadata.columns.map((col) => [col, ownerFieldLabel(owner, target.metadata.locales, col)]),
+  );
+  const titleField = target.metadata.titleField ?? target.metadata.detail?.titleField;
   return {
     columns: target.metadata.columns,
+    columnLabels,
     rows: matches,
     stickyHeader: true,
     operation: target.operation,
+    ...(titleField ? { titleField } : {}),
     ...(target.metadata.detail?.idField ? { idField: target.metadata.detail.idField } : {}),
+    ...tableConfigProps(context),
   };
 }

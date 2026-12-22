@@ -6,6 +6,8 @@ import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { createDescriptorsLoader } from "../plugins/interface/web/src/operations-client.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import deploymentEn from "../plugins/entity/deployment/locales/en.json";
+import deploymentRu from "../plugins/entity/deployment/locales/ru.json";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
@@ -19,17 +21,16 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const UI_MAP = {
+  "ui.badge": Badge,
+  "ui.button": Button,
+  "ui.card": Card,
+  "ui.definition-list": Definitions,
+  "ui.sheet": Sheet,
+  "view.relations": RelationsView,
+};
 const REGISTRY = createComponentLookup(
-  new Map(
-    Object.entries({
-      "ui.badge": Badge,
-      "ui.button": Button,
-      "ui.card": Card,
-      "ui.definition-list": Definitions,
-      "ui.sheet": Sheet,
-      "view.relations": RelationsView,
-    }).map(([name, render]) => [name, { render, framework: "react" as const }]),
-  ),
+  new Map(Object.entries(UI_MAP).map(([k, r]) => [k, { render: r, framework: "react" as const }])),
 );
 const colMeta = (owner: string, label: string, columns: readonly string[]) => ({
   label,
@@ -38,14 +39,15 @@ const colMeta = (owner: string, label: string, columns: readonly string[]) => ({
   detail: { operation: `${owner}.get`, inputField: "id", idField: "id", entityField: "entity" },
 });
 const TASK_COLLECTION = colMeta("task", "Задачи", ["title", "status"]);
+const depLoc = { en: deploymentEn, ru: deploymentRu };
+const [msCol, depCol] = [
+  colMeta("milestone", "Вехи", ["name"]),
+  { ...colMeta("deployment", "Развёртывания", ["status"]), locales: depLoc },
+];
 const OPS: UiComponentContext["operations"] = [
   { name: "task.list", owner: "task", description: "Задачи", collection: TASK_COLLECTION },
-  {
-    name: "milestone.list",
-    owner: "milestone",
-    description: "Вехи",
-    collection: colMeta("milestone", "Вехи", ["name"]),
-  },
+  { name: "milestone.list", owner: "milestone", description: "Вехи", collection: msCol },
+  { name: "deployment.list", owner: "deployment", description: "Развёртывания", collection: depCol },
 ];
 const makeCtx = (invoke: UiComponentContext["invoke"], signal = new AbortController().signal): UiComponentContext => ({
   instanceId: "test-rel",

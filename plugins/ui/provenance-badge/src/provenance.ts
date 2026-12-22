@@ -48,14 +48,23 @@ export function shortCommit(commit: string): string {
   return commit.length <= 12 ? commit : commit.slice(0, 12);
 }
 
-function findDefinition(raw: unknown, term: string): string {
+function rowMatches(row: Record<string, unknown>, term: string, titleField: string | undefined, idField: string) {
+  return row.term === term || (titleField !== undefined && row[titleField] === term) || row[idField] === term;
+}
+
+function findDefinition(raw: unknown, term: string, titleField?: string, idField = "id"): string {
   const items: unknown = record(raw)?.items ?? raw;
   if (!Array.isArray(items)) return "";
-  const match = items
-    .map((item) => record(item))
-    .find((row) => row && (row.term === term || row.title === term || row.id === term));
+  const match = items.map((item) => record(item)).find((row) => row && rowMatches(row, term, titleField, idField));
   const def = match?.definition;
   return typeof def === "string" && def.trim() ? def.trim() : "";
+}
+
+function glossaryFields(op: UiComponentContext["operations"][number]) {
+  const col = op.collection;
+  if (!col) return { titleField: undefined, idField: "id" };
+  const detail = col.detail;
+  return { titleField: detail?.titleField ?? col.titleField ?? col.columns[0], idField: detail?.idField ?? "id" };
 }
 
 export async function lookupGlossaryTerm(
@@ -63,9 +72,11 @@ export async function lookupGlossaryTerm(
   term: string,
   operationName: string,
 ): Promise<string> {
-  if (!ctx.operations.some((op) => op.name === operationName)) return "";
+  const op = ctx.operations.find((candidate) => candidate.name === operationName);
+  if (!op) return "";
+  const { titleField, idField } = glossaryFields(op);
   try {
-    return findDefinition(await ctx.invoke(operationName, {}, ctx.signal), term);
+    return findDefinition(await ctx.invoke(operationName, {}, ctx.signal), term, titleField, idField);
   } catch {
     return "";
   }

@@ -7,7 +7,6 @@ import {
   type UiIconProps,
   type UiSidebarProps,
 } from "@madarch/contract-ui";
-import { PAGE_COUNT_OPS } from "./areas.ts";
 
 type NavPage = NonNullable<UiComponentContext["pages"]>[number];
 
@@ -142,6 +141,7 @@ export function PageLinks({
   section,
   route,
   counts,
+  pageCountOps,
   activePage,
   onNavigate,
 }: {
@@ -149,13 +149,14 @@ export function PageLinks({
   readonly section: "top" | "bottom";
   readonly route: readonly string[];
   readonly counts?: ReadonlyMap<string, number>;
+  readonly pageCountOps?: Readonly<Record<string, string>>;
   readonly activePage?: UiSidebarProps["activePage"];
   readonly onNavigate: (() => void) | undefined;
 }): ReactElement | null {
   const pages = selectSectionPages(context.pages, context.operations, section);
   if (!pages.length) return null;
   const links = pages.map((item) => {
-    const countOp = section === "top" ? PAGE_COUNT_OPS[item.pageId] : undefined;
+    const countOp = section === "top" ? pageCountOps?.[item.pageId] : undefined;
     const total = countOp ? counts?.get(countOp) : undefined;
     return (
       <PageLinkRow

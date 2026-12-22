@@ -26,13 +26,9 @@ interface FieldsProps {
 
 const SECTION_HEADING =
   "m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]";
-const DONE_STATUSES = new Set(["completed", "done", "accepted", "verified", "closed"]);
-const RISK_STATUSES = new Set(["blocked", "failed", "rejected", "cancelled"]);
-
-function statusVariant(key: string | undefined): UiBadgeVariant {
-  if (key && DONE_STATUSES.has(key)) return "code";
-  if (key && RISK_STATUSES.has(key)) return "attention";
-  return "proc";
+function statusVariant(key: string | undefined, variants?: Readonly<Record<string, UiBadgeVariant>>): UiBadgeVariant {
+  const mapped = key ? variants?.[key.trim().toLowerCase()] : undefined;
+  return mapped === "code" || mapped === "attention" ? mapped : "proc";
 }
 
 function FormattedFields(p: {
@@ -95,6 +91,7 @@ interface ObjectHeaderProps {
   readonly title: string;
   readonly status?: string;
   readonly statusKey?: string;
+  readonly statusVariants?: Readonly<Record<string, UiBadgeVariant>>;
   readonly canEdit: boolean;
   readonly editing: boolean;
   readonly onToggleEdit: () => void;
@@ -118,7 +115,7 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
       variant="entity"
       title={title}
       badgePosition="above"
-      badge={status ? <Badge variant={statusVariant(statusKey)}>{status}</Badge> : undefined}
+      badge={status ? <Badge variant={statusVariant(statusKey, p.statusVariants)}>{status}</Badge> : undefined}
       breadcrumbs={<Breadcrumb items={[{ label: t("home"), href: "#" }, { label }]} />}
       actions={
         <>

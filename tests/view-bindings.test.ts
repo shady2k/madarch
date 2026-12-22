@@ -2,11 +2,42 @@ import { searchProps } from "../plugins/ui/shell/src/search-props.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
+import { OBJECT_STATUS_VARIANTS, TABLE_CONFIG } from "../apps/madarch/src/web-view-config.ts";
+import { readSidebarConfig } from "../plugins/nav/sidebar/src/areas.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { uiPlugin, type UiModule, type UiToken } from "../packages/contracts/ui/src/index.ts";
 
 const { views } = PRODUCT_MANAGEMENT_PRESET;
+const EXPECTED_NODE_PROPS = {
+  home: views.home,
+  glossary: { glossary: views.glossary },
+  automations: { automations: views.automations },
+  "object-page": {
+    evidencePanel: views.evidencePanel,
+    statusVariants: OBJECT_STATUS_VARIANTS,
+    statusField: TABLE_CONFIG.statusField,
+    presentation: views.catalog.presentation,
+  },
+  sources: views.sources,
+  catalog: { catalog: views.catalog },
+};
+
+function assertPageMeta(name: string, page: Extract<UiModule, { slot: "page" }>) {
+  if (name === "glossary") {
+    assert.equal(page.pageId, views.glossary.pageId);
+    assert.deepEqual(page.page.route, views.glossaryPage.route);
+    assert.deepEqual(page.page.nav, { icon: "book-open", section: "top" });
+  }
+  if (name === "automations") {
+    assert.deepEqual(page.page.nav, {
+      icon: "activity",
+      section: "bottom",
+      anyOperation: ["automation.rule.list"],
+    });
+  }
+}
+
 void test("workspace page nodes carry the serializable preset bindings", async () => {
   const { plugins, slots, grants } = workspaceUiPlugins();
   const kernel = createKernel({
@@ -15,34 +46,26 @@ void test("workspace page nodes carry the serializable preset bindings", async (
   });
   await kernel.start();
   try {
-    for (const [name, expected] of Object.entries({
-      home: views.home,
-      glossary: { glossary: views.glossary },
-      automations: { automations: views.automations },
-      "object-page": { evidencePanel: views.evidencePanel },
-      sources: views.sources,
-      catalog: { catalog: views.catalog },
-    })) {
+    const navPages: { pageId: string; href: string; page: Extract<UiModule, { slot: "page" }>["page"] }[] = [];
+    for (const [name, expected] of Object.entries(EXPECTED_NODE_PROPS)) {
       const token = slots.find((s) => s.name === "view." + name);
       assert.ok(token);
       await kernel.use(token, (value) => {
         const modules: readonly UiModule[] = Array.isArray(value) ? value : [value];
         const page = modules.find((m) => m.slot === "page");
         assert.ok(page);
+        if (page.page.route?.prefix)
+          navPages.push({ pageId: page.pageId, href: `#${page.page.route.prefix}`, page: page.page });
         assert.deepEqual(page.page.nodes[0]?.props, expected);
-        if (name === "glossary") {
-          assert.equal(page.pageId, views.glossary.pageId);
-          assert.deepEqual(page.page.route, views.glossaryPage.route);
-          assert.deepEqual(page.page.nav, { icon: "book-open", section: "top" });
-        }
-        if (name === "automations")
-          assert.deepEqual(page.page.nav, {
-            icon: "activity",
-            section: "bottom",
-            anyOperation: ["automation.rule.list"],
-          });
+        assertPageMeta(name, page);
       });
     }
+    const sidebar = readSidebarConfig(navPages);
+    assert.equal(sidebar.presentation?.namespace, views.catalog.presentation.namespace);
+    assert.equal(sidebar.operationAreas.get("task.list"), "tasks");
+    assert.equal(sidebar.operationAreas.get("file.list"), "code");
+    assert.ok(sidebar.standaloneCollections.has("glossary-term.list"));
+    assert.equal(sidebar.pageCountOps.glossary, "glossary-term.list");
   } finally {
     await kernel.stop();
   }
@@ -188,6 +211,7 @@ void test("the preset declares evidence operations, statement coordinates and la
       version: "version",
       author: "author",
     },
+    excerptFields: { path: "path", content: "content", lines: "lines", commitSha: "commitSha" },
     localeOperation: "statement.list",
     section: "overview",
     markers: { proposed: "proposed", stale: "stale", missing: "missing", unknown: "unknown" },

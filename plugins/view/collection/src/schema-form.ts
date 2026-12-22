@@ -17,45 +17,54 @@ export interface ParsedSchema {
   readonly fields: readonly ParsedField[];
 }
 
-const MULTILINE_NAMES = new Set([
-  "body",
-  "summary",
-  "context",
-  "decision",
-  "consequences",
-  "options",
-  "recommendation",
-  "rationale",
-  "criterion",
-  "statement",
-  "description",
-]);
+interface SchemaRule {
+  readonly type: string;
+  readonly values: readonly string[];
+  readonly nullable: boolean;
+}
+
+function readSchemaRule(rawRule: unknown): SchemaRule {
+  const raw: Partial<Record<"type" | "values" | "nullable", unknown>> | undefined = record(rawRule);
+  return {
+    type: typeof raw?.["type"] === "string" ? raw["type"] : "text",
+    values: strArray(raw?.["values"]),
+    nullable: raw?.["nullable"] === true,
+  };
+}
 
 function strArray(value: unknown): readonly string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
-function resolveRuleKind(name: string, type: string, values: readonly string[], isMarkdown: boolean): FieldKind {
-  if (values.length > 0) return "enum";
-  if (type === "boolean") return "boolean";
-  if (type === "integer" || type === "bigint") return "number";
-  if (type === "text-list") return "list";
-  return isMarkdown || MULTILINE_NAMES.has(name) ? "multiline" : "text";
+function resolveRuleKind(
+  name: string,
+  rule: SchemaRule,
+  isMarkdown: boolean,
+  multilineFields: ReadonlySet<string>,
+): FieldKind {
+  if (rule.values.length > 0) return "enum";
+  if (rule.type === "boolean") return "boolean";
+  if (rule.type === "integer" || rule.type === "bigint") return "number";
+  if (rule.type === "text-list") return "list";
+  return isMarkdown || multilineFields.has(name) ? "multiline" : "text";
 }
 
-function parseRuleField(name: string, rawRule: unknown, isMarkdown: boolean): ParsedField {
-  const rule: { readonly type?: unknown; readonly values?: unknown; readonly nullable?: unknown } =
-    record(rawRule) ?? {};
-  const type = typeof rule.type === "string" ? rule.type : "text";
-  const values = strArray(rule.values);
-  const kind = resolveRuleKind(name, type, values, isMarkdown);
-  return { name, kind, required: rule.nullable !== true, ...(values.length > 0 ? { values } : {}) };
+function parseRuleField(
+  name: string,
+  rawRule: unknown,
+  isMarkdown: boolean,
+  multilineFields: ReadonlySet<string>,
+): ParsedField {
+  const rule = readSchemaRule(rawRule);
+  const kind = resolveRuleKind(name, rule, isMarkdown, multilineFields);
+  return { name, kind, required: !rule.nullable, ...(rule.values.length > 0 ? { values: rule.values } : {}) };
 }
 
 function parseLegacyField(
   name: string,
   raw: Record<string, unknown>,
   markdownFields: Readonly<Record<string, string>>,
+  multilineFields: ReadonlySet<string>,
 ): ParsedField {
   const values = name === "status" ? strArray(raw.statuses) : name === "priority" ? strArray(raw.priorities) : [];
   const kind: FieldKind =
@@ -63,7 +72,7 @@ function parseLegacyField(
       ? "enum"
       : name === "tags"
         ? "list"
-        : markdownFields[name] === "markdown" || MULTILINE_NAMES.has(name)
+        : markdownFields[name] === "markdown" || multilineFields.has(name)
           ? "multiline"
           : "text";
   return { name, kind, required: name === "title", ...(values.length > 0 ? { values } : {}) };
@@ -73,16 +82,27 @@ export function parseEntitySchema(
   prefix: string,
   rawSchema: unknown,
   markdownFields: Readonly<Record<string, string>> = {},
+  multilineFields: ReadonlySet<string> = new Set(),
 ): ParsedSchema {
   const raw = record(rawSchema) ?? {};
-  const rules = record(raw.fieldRules);
+  const fields = parseSchemaFields(raw, markdownFields, multilineFields);
   const keyEdge = record(raw.keyEdge);
-  const fields = rules
-    ? Object.entries(rules).map(([name, rule]) => parseRuleField(name, rule, markdownFields[name] === "markdown"))
-    : strArray(raw.fields).map((name) => parseLegacyField(name, raw, markdownFields));
   const ownerKey = keyEdge ? (keyEdge.optional === true ? "optional" : "required") : undefined;
   const createIdPrefix = typeof raw.createIdPrefix === "string" ? raw.createIdPrefix : undefined;
   return { prefix, key: strArray(raw.key), ownerKey, fields, ...(createIdPrefix ? { createIdPrefix } : {}) };
+}
+
+function parseSchemaFields(
+  raw: Record<string, unknown>,
+  markdownFields: Readonly<Record<string, string>>,
+  multilineFields: ReadonlySet<string>,
+): readonly ParsedField[] {
+  const rules = record(raw.fieldRules);
+  if (rules)
+    return Object.entries(rules).map(([name, rule]) =>
+      parseRuleField(name, rule, markdownFields[name] === "markdown", multilineFields),
+    );
+  return strArray(raw.fields).map((name) => parseLegacyField(name, raw, markdownFields, multilineFields));
 }
 
 function coerceFieldValue(field: ParsedField, raw: string): unknown {

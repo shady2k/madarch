@@ -18,6 +18,8 @@ import { MilestoneWork } from "../plugins/view/tracker/src/work.tsx";
 import { schema as milestoneSchema } from "../plugins/entity/milestone/src/schema.ts";
 import milestoneRu from "../plugins/entity/milestone/locales/ru.json";
 import milestoneEn from "../plugins/entity/milestone/locales/en.json";
+import { OBJECT_STATUS_VARIANTS, STATUS_VARIANTS } from "../apps/madarch/src/web-view-config.ts";
+import { badgeVariant } from "../plugins/ui/table/src/table-config.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 const registry = {
@@ -69,20 +71,17 @@ void test("PageHeader respects mb-0 override and applies 21px mobile H1 scale", 
   }
 });
 
-void test("ObjectHeader places semantic status badge above h1", async () => {
+async function renderHeaderBadge(status: string, statusKey: string) {
   const root = document.createElement("div");
   document.body.append(root);
   const ctx = makeContext();
   try {
     await SharedReact.act(() => {
+      const p = { context: ctx, operation: "milestone.list", label: "Вехи", title: "Этап 2", status, statusKey };
       const Wrap = () =>
         ObjectHeader({
-          context: ctx,
-          operation: "milestone.list",
-          label: "Вехи",
-          title: "Этап 2",
-          status: "Завершено",
-          statusKey: "completed",
+          ...p,
+          statusVariants: OBJECT_STATUS_VARIANTS,
           canEdit: false,
           editing: false,
           onToggleEdit: () => undefined,
@@ -91,16 +90,29 @@ void test("ObjectHeader places semantic status badge above h1", async () => {
     });
     const badge = root.querySelector<HTMLElement>(".ui-badge");
     const h1 = root.querySelector("h1");
-    assert.ok(badge);
-    assert.ok(h1);
-    assert.equal(badge.dataset.variant, "code");
-    assert.ok(Boolean(badge.compareDocumentPosition(h1) & Node.DOCUMENT_POSITION_FOLLOWING));
-    assert.ok(h1.className.includes("!text-[21px]"), h1.className);
-    assert.ok(h1.className.includes("min-[741px]:!text-[26px]"), h1.className);
-    assert.ok(!h1.className.includes("lg:!text-[26px]"), h1.className);
+    assert.ok(badge && h1);
+    return {
+      variant: badge.dataset.variant,
+      h1Class: h1.className,
+      before: Boolean(badge.compareDocumentPosition(h1) & Node.DOCUMENT_POSITION_FOLLOWING),
+    };
   } finally {
     root.remove();
   }
+}
+
+void test("ObjectHeader and table preserve declarative status badge variants", async () => {
+  const done = await renderHeaderBadge("Завершено", "completed");
+  assert.equal(done.variant, "code");
+  assert.ok(done.before);
+  assert.ok(done.h1Class.includes("!text-[21px]") && done.h1Class.includes("min-[741px]:!text-[26px]"));
+  assert.ok(!done.h1Class.includes("lg:!text-[26px]"));
+  assert.equal((await renderHeaderBadge("Активна", "active")).variant, "proc");
+  assert.equal((await renderHeaderBadge("Принято", "accepted")).variant, "code");
+  assert.equal((await renderHeaderBadge("Отменено", "cancelled")).variant, "attention");
+  assert.equal(badgeVariant("accepted", STATUS_VARIANTS), "neutral");
+  assert.equal(badgeVariant("cancelled", STATUS_VARIANTS), "neutral");
+  assert.equal(badgeVariant("active", STATUS_VARIANTS), "code");
 });
 
 void test("OpenPageTabs uses pageTitles prop and ignores window event", async () => {

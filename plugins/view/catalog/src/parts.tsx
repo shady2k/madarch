@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiSheetProps } from "@madarch/contract-ui";
+import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiIconProps, UiSheetProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { entryHref, openEntryLabel, type CatalogArea, type CatalogEntry } from "./model.ts";
 
@@ -35,7 +35,7 @@ function RelationsBadges({ context, relations }: RelationsProps): ReactElement {
   );
 }
 
-const DETAIL_H3 = "mt-5 text-[var(--fs-h2)] font-semibold text-ink [font-family:var(--font-serif)]";
+const DETAIL_H3 = "mt-5 text-[var(--fs-h2)] font-semibold text-ink";
 function DetailBody({ context, entry }: { readonly context: UiComponentContext; readonly entry: CatalogEntry }) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
@@ -73,7 +73,7 @@ export function CatalogDetailSheet({ context, entry, onClose, onCloseAutoFocus }
     closeLabel: t("close"),
     showCloseLabel: true,
     className:
-      "sheet-overlay-subtle sm:!w-[min(420px,_92vw)] [&_h2]:!text-[21px] [&_h2]:[font-family:var(--font-serif)]",
+      "sheet-overlay-subtle sm:!w-[min(420px,_92vw)] [&_h2]:!text-[24px] [&_h2]:!leading-[1.25] [font-family:var(--font-sans)] [&_h2]:![font-family:var(--font-sans)]",
     onCloseAutoFocus,
     onOpenChange: handleChange,
   };
@@ -83,8 +83,6 @@ export function CatalogDetailSheet({ context, entry, onClose, onCloseAutoFocus }
 const AREA_BASE = "grid min-h-[35px] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-1.5 text-left";
 const AREA_ON = `${AREA_BASE} bg-[var(--surface-active)] font-medium text-ink`;
 const AREA_OFF = `${AREA_BASE} text-secondary`;
-const LIST_OPEN = "m-0 grid list-none gap-0.5 p-0 min-[741px]:grid-cols-2 min-[741px]:gap-x-4 min-[1180px]:grid-cols-3";
-const LIST_CLOSED = "m-0 hidden list-none gap-0.5 p-0";
 
 type RowProps = {
   readonly context: UiComponentContext;
@@ -97,7 +95,7 @@ type RowProps = {
 function AreaRow(p: RowProps): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
   return (
-    <li>
+    <li data-testid={`catalog-area-${p.id || "all"}`}>
       <Button
         variant="ghost"
         size="content"
@@ -121,17 +119,23 @@ type MenuProps = {
   readonly areas: readonly CatalogArea[];
   readonly allCount: number;
   readonly selectedArea: string;
+  readonly selectedLabel: string;
   readonly open: boolean;
+  readonly onToggle: () => void;
   readonly onSelect: (areaId: string) => void;
 };
-export function AreaMenu(p: MenuProps): ReactElement {
-  const Card = p.context.component("ui.card");
+function AreaOptions(p: MenuProps): ReactElement {
   const rows = [
     { id: "", label: t("all-areas"), count: p.allCount },
     ...p.areas.map((a) => ({ id: a.id, label: a.label, count: a.items.length })),
   ];
-  const list = (
-    <ul className={p.open ? LIST_OPEN : LIST_CLOSED} aria-label={t("areas-label")} data-testid="catalog-area-menu">
+  return (
+    <ul
+      className="m-0 grid list-none gap-0.5 p-0"
+      aria-label={t("areas-label")}
+      id="catalog-area-menu"
+      data-testid="catalog-area-menu"
+    >
       {rows.map((r) => (
         <AreaRow
           key={r.id || "all"}
@@ -145,5 +149,30 @@ export function AreaMenu(p: MenuProps): ReactElement {
       ))}
     </ul>
   );
-  return <Card variant="ruled" className={p.open ? "mb-3" : "hidden"} content={list} />;
+}
+export function AreaMenu(p: MenuProps): ReactElement {
+  const Card = p.context.component("ui.card");
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  const Icon = p.context.component<UiIconProps>("ui.icon");
+  return (
+    <div className="min-w-0">
+      <Button
+        variant="outline"
+        size="sm"
+        aria-expanded={p.open}
+        aria-controls="catalog-area-menu"
+        data-testid="catalog-area-toggle"
+        className="max-w-full min-[1180px]:hidden"
+        onClick={p.onToggle}
+      >
+        <span className="truncate">{p.selectedLabel}</span>
+        <Icon name="chevron-down" size={14} className={p.open ? "rotate-180" : ""} />
+      </Button>
+      <Card
+        variant="ruled"
+        className={p.open ? "mt-2 min-[1180px]:mt-0" : "hidden min-[1180px]:block"}
+        content={<AreaOptions {...p} />}
+      />
+    </div>
+  );
 }

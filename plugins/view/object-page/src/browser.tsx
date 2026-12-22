@@ -6,6 +6,8 @@ import {
   hashHref,
   type UiAlertProps,
   type UiComponentContext,
+  record,
+  type UiBadgeVariant,
   type UiTabsProps,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
@@ -21,10 +23,18 @@ function usePageTitle(setPageTitle: UiComponentContext["setPageTitle"], operatio
   }, [setPageTitle, routeKey, title]);
 }
 
+function headerConfig(context: UiComponentContext) {
+  const raw = context.props?.statusField;
+  const statusField = typeof raw === "string" ? raw : undefined;
+  const statusVariants = record(context.props?.statusVariants) as Readonly<Record<string, UiBadgeVariant>> | undefined;
+  return { statusField, statusVariants };
+}
+
 function ObjectBody(props: BodyProps): ReactElement {
   const { context, target } = props;
   const { entries, card } = useCardExtensions(props);
-  const meta = readViewMeta(target, props.detail, props.loaded);
+  const { statusField, statusVariants } = headerConfig(context);
+  const meta = readViewMeta(target, props.detail, props.loaded, statusField);
   const tabs = useObjectTabs(context, entries);
   usePageTitle(context.setPageTitle, target.operation, target.id, meta.title);
   const Tabs = context.component<UiTabsProps>("ui.tabs");
@@ -38,6 +48,7 @@ function ObjectBody(props: BodyProps): ReactElement {
         title={meta.title}
         {...(meta.status ? { status: meta.status } : {})}
         {...(meta.statusKey ? { statusKey: meta.statusKey } : {})}
+        {...(statusVariants ? { statusVariants } : {})}
         canEdit={Boolean(target.canUpdate && props.schema)}
         editing={tabs.editing}
         extensionActions={entries

@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import type { UiBadgeProps, UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
-import { relationLabel, t } from "./messages.ts";
+import {
+  readPresentation,
+  relationLabel,
+  relationSources,
+  t,
+  type RelationDirection,
+  type RelationPresentation,
+  type RelationSourceMap,
+} from "./messages.ts";
 import { resolveRelatedLinks, type RelatedLinkMap, type ResolvedLink } from "./resolve-links.ts";
 
 export interface EdgeRecord {
@@ -22,6 +30,7 @@ interface EdgeListsProps {
   readonly canUnlink?: boolean;
   readonly onUnlink?: (edge: EdgeRecord) => void;
   readonly unlinkLabel?: string;
+  readonly presentation?: unknown;
 }
 
 function linkAbortController(parent: AbortSignal) {
@@ -95,6 +104,9 @@ interface CardProps {
   readonly canUnlink: boolean;
   readonly onUnlink?: (edge: EdgeRecord) => void;
   readonly unlinkLabel: string;
+  readonly direction: RelationDirection;
+  readonly sources: RelationSourceMap;
+  readonly preset?: RelationPresentation;
 }
 
 function EdgeListCard(p: CardProps): ReactElement | null {
@@ -110,7 +122,13 @@ function EdgeListCard(p: CardProps): ReactElement | null {
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-small">
             {p.edges.map((edge) => (
               <li key={edge.id} className="flex flex-wrap items-center gap-2">
-                <Badge>{relationLabel(edge.relationType)}</Badge>
+                <Badge>
+                  {relationLabel(edge.relationType, {
+                    direction: p.direction,
+                    sources: p.sources,
+                    ...(p.preset ? { preset: p.preset } : {}),
+                  })}
+                </Badge>
                 <TargetDisplay link={p.links.get(edge.targetId)} targetId={edge.targetId} loading={p.loading} />
                 {edge.note ? <span className="text-muted">{`— ${edge.note}`}</span> : null}
                 {p.canUnlink && p.onUnlink ? (
@@ -129,11 +147,14 @@ function EdgeListCard(p: CardProps): ReactElement | null {
   );
 }
 
-function sharedCardProps(p: EdgeListsProps, links: RelatedLinkMap, loading: boolean) {
+function sharedCardProps(p: EdgeListsProps, links: RelatedLinkMap, loading: boolean, sources: RelationSourceMap) {
+  const preset = readPresentation(p.presentation ?? p.context.props?.presentation);
   return {
     context: p.context,
     links,
     loading,
+    sources,
+    ...(preset ? { preset } : {}),
     hideEmpty: Boolean(p.hideEmpty),
     canUnlink: Boolean(p.canUnlink),
     ...(p.onUnlink ? { onUnlink: p.onUnlink } : {}),
@@ -142,16 +163,16 @@ function sharedCardProps(p: EdgeListsProps, links: RelatedLinkMap, loading: bool
 }
 
 export function EdgeRelationLists(p: EdgeListsProps): ReactElement | null {
-  const outgoing = p.outgoingEdges ?? [];
-  const incoming = p.incomingEdges ?? [];
+  const [outgoing, incoming] = [p.outgoingEdges ?? [], p.incomingEdges ?? []];
   const ids = useMemo(() => [...outgoing, ...incoming].map((edge) => edge.targetId), [outgoing, incoming]);
+  const sources = useMemo(() => relationSources(p.context.operations), [p.context.operations]);
   const { links, loading } = useResolvedLinks(p.context, ids);
   if (p.hideEmpty && !outgoing.length && !incoming.length) return null;
-  const shared = sharedCardProps(p, links, loading);
+  const shared = sharedCardProps(p, links, loading, sources);
   return (
     <div className="flex flex-col gap-3">
-      <EdgeListCard {...shared} title={p.outgoingTitle ?? t("outgoing-links")} edges={outgoing} />
-      <EdgeListCard {...shared} title={p.incomingTitle ?? t("incoming-links")} edges={incoming} />
+      <EdgeListCard {...shared} direction="forward" title={p.outgoingTitle ?? t("outgoing-links")} edges={outgoing} />
+      <EdgeListCard {...shared} direction="inverse" title={p.incomingTitle ?? t("incoming-links")} edges={incoming} />
     </div>
   );
 }

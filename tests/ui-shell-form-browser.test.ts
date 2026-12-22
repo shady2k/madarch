@@ -8,6 +8,7 @@ const MS_SEL = "main#workspace[data-page='object'][data-route='collection/milest
 const COL_SEL = "main#workspace[data-page='collection'][data-route='collection/milestone.list'] h1";
 const TASK_SEL = "main#workspace[data-page='object'][data-route='collection/task.list'] h1";
 
+type Pt = { x: number; y: number };
 interface PageMetrics {
   readonly h1FontSize: string;
   readonly h1Left: number;
@@ -20,16 +21,14 @@ interface PageMetrics {
   readonly switcherLabelClientWidth: number;
   readonly dividerDisplay: string;
 }
-
 interface FormMetrics {
   readonly fieldsetRight: number;
   readonly fieldsetScrollWidth: number;
   readonly fieldsetClientWidth: number;
   readonly triggers: readonly { left: number; right: number; text: string }[];
   readonly inputRight: number;
-  readonly collectionBtn: { x: number; y: number };
+  readonly collectionBtn: Pt;
 }
-
 interface MenuMetrics {
   readonly foundLongItem: boolean;
   readonly menuLeft: number;
@@ -49,23 +48,15 @@ async function openRoute(page: CdpPage, baseUrl: string, hash: string, readySele
 
 async function measurePage(page: CdpPage): Promise<PageMetrics> {
   return page.evalJs<PageMetrics>(`(() => {
-    const h1 = document.querySelector("main#workspace h1");
-    const ws = document.querySelector("main#workspace");
-    const btn = document.querySelector(".shell-product-switcher button[aria-haspopup='menu']");
-    const label = btn.querySelector("span");
-    const divider = document.querySelector(".shell-product-divider");
-    const wsStyle = getComputedStyle(ws);
+    const h1 = document.querySelector("main#workspace h1"), ws = document.querySelector("main#workspace");
+    const btn = document.querySelector(".shell-product-switcher button[aria-haspopup='menu']"), label = btn.querySelector("span");
+    const divider = document.querySelector(".shell-product-divider"), wsStyle = getComputedStyle(ws);
     return {
-      h1FontSize: getComputedStyle(h1).fontSize,
-      h1Left: Math.round(h1.getBoundingClientRect().left),
-      workspacePadLeft: wsStyle.paddingLeft,
-      workspacePadRight: wsStyle.paddingRight,
-      switcherWidth: Math.round(btn.getBoundingClientRect().width),
-      switcherRight: Math.round(btn.getBoundingClientRect().right),
-      switcherLabelWidth: Math.round(label.getBoundingClientRect().width),
-      switcherLabelScrollWidth: Math.round(label.scrollWidth),
-      switcherLabelClientWidth: Math.round(label.clientWidth),
-      dividerDisplay: divider ? getComputedStyle(divider).display : "none",
+      h1FontSize: getComputedStyle(h1).fontSize, h1Left: Math.round(h1.getBoundingClientRect().left),
+      workspacePadLeft: wsStyle.paddingLeft, workspacePadRight: wsStyle.paddingRight,
+      switcherWidth: Math.round(btn.getBoundingClientRect().width), switcherRight: Math.round(btn.getBoundingClientRect().right),
+      switcherLabelWidth: Math.round(label.getBoundingClientRect().width), switcherLabelScrollWidth: Math.round(label.scrollWidth),
+      switcherLabelClientWidth: Math.round(label.clientWidth), dividerDisplay: divider ? getComputedStyle(divider).display : "none",
     };
   })()`);
 }
@@ -73,8 +64,7 @@ async function measurePage(page: CdpPage): Promise<PageMetrics> {
 async function measureForm(page: CdpPage, viewportWidth: number): Promise<FormMetrics> {
   await page.waitFor(`document.querySelectorAll("fieldset button[aria-haspopup='menu']").length >= 4`);
   const form = await page.evalJs<FormMetrics>(`(() => {
-    const fs = document.querySelector("fieldset");
-    const btns = [...fs.querySelectorAll("button[aria-haspopup='menu']")];
+    const fs = document.querySelector("fieldset"), btns = [...fs.querySelectorAll("button[aria-haspopup='menu']")];
     btns[2].scrollIntoView({ block: "center" });
     const pt = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; };
     const triggers = btns.map((b) => { const r = b.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), text: (b.textContent || "").trim() }; });
@@ -93,12 +83,11 @@ async function measureForm(page: CdpPage, viewportWidth: number): Promise<FormMe
   return form;
 }
 
-async function selectMilestoneCollection(page: CdpPage, pt: { x: number; y: number }): Promise<void> {
+async function selectMilestoneCollection(page: CdpPage, pt: Pt): Promise<void> {
   await page.clickPoint(pt.x, pt.y);
   await page.waitFor(`Boolean(document.querySelector("[role='menu'] [role='menuitemradio']"))`);
-  const itemPt = await page.evalJs<{ x: number; y: number } | null>(`(() => {
-    const items = [...document.querySelectorAll("[role='menu'] [role='menuitemradio']")];
-    const el = items.find((n) => /Вехи|Milestone/i.test(n.textContent || ""));
+  const itemPt = await page.evalJs<Pt | null>(`(() => {
+    const el = [...document.querySelectorAll("[role='menu'] [role='menuitemradio']")].find((n) => /Вехи|Milestone/i.test(n.textContent || ""));
     if (!el) return null;
     const r = el.getBoundingClientRect();
     return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
@@ -110,7 +99,7 @@ async function selectMilestoneCollection(page: CdpPage, pt: { x: number; y: numb
 
 async function openTargetMenu(page: CdpPage): Promise<void> {
   await page.waitFor(`!(document.querySelectorAll("fieldset button[aria-haspopup='menu']")[3]?.disabled ?? true)`);
-  const pt = await page.evalJs<{ x: number; y: number }>(`(() => {
+  const pt = await page.evalJs<Pt>(`(() => {
     const btn = document.querySelectorAll("fieldset button[aria-haspopup='menu']")[3];
     btn.scrollIntoView({ block: "center" });
     const r = btn.getBoundingClientRect();
@@ -118,29 +107,56 @@ async function openTargetMenu(page: CdpPage): Promise<void> {
   })()`);
   await page.clickPoint(pt.x, pt.y);
   await page.waitFor(
-    `[...document.querySelectorAll("[role='menu'] [role='menuitemradio']")].some((el) => (el.textContent || "").includes("verification milestone"))`,
+    `(() => { const m = document.querySelector("[role='menu']"); const w = m?.closest("[data-radix-popper-content-wrapper]"); return Boolean(m) && (!w || !w.style.transform.includes("-200%")) && [...m.querySelectorAll("[role='menuitemradio']")].some((el) => (el.textContent || "").includes("verification milestone")); })()`,
   );
+}
+
+async function holdNextMilestoneList(page: CdpPage): Promise<() => Promise<void>> {
+  await page.evalJs(`(() => {
+    const orig = window.fetch.bind(window), gate = { orig, requested: false, release: () => {} };
+    window.__msListGate = gate;
+    window.fetch = async (u, init) => {
+      const s = typeof u === "string" ? u : u instanceof Request ? u.url : String(u);
+      if (s.includes("milestone.list")) { window.fetch = orig; gate.requested = true; await new Promise((r) => { gate.release = r; }); }
+      return orig(u, init);
+    };
+  })()`);
+  return async () => {
+    await page.evalJs(
+      `(() => { const g = window.__msListGate; if (!g) return; if (window.fetch !== g.orig) window.fetch = g.orig; g.release(); delete window.__msListGate; })()`,
+    );
+  };
+}
+
+async function selectMilestoneWithBarrier(page: CdpPage, collectionBtn: Pt): Promise<void> {
+  const releaseMilestoneList = await holdNextMilestoneList(page);
+  try {
+    await selectMilestoneCollection(page, collectionBtn);
+    await page.waitFor(`Boolean(window.__msListGate?.requested)`);
+    const pending = await page.evalJs<{ count: number; targetDisabled: boolean }>(
+      `(() => { const btns = [...document.querySelectorAll("fieldset button[aria-haspopup='menu']")]; return { count: btns.length, targetDisabled: btns[3]?.disabled ?? true }; })()`,
+    );
+    assert.ok(
+      pending.count < 4 || pending.targetDisabled,
+      `stale target menu remained available while milestone.list was pending (count=${String(pending.count)})`,
+    );
+  } finally {
+    await releaseMilestoneList();
+  }
 }
 
 async function measureOpenTargetMenu(page: CdpPage, viewportWidth: number): Promise<void> {
   const form = await measureForm(page, viewportWidth);
-  await selectMilestoneCollection(page, form.collectionBtn);
+  await selectMilestoneWithBarrier(page, form.collectionBtn);
   await openTargetMenu(page);
   const menu = await page.evalJs<MenuMetrics>(`(() => {
-    const m = document.querySelector("[role='menu']");
-    const mr = m.getBoundingClientRect();
-    const items = [...m.querySelectorAll("[role='menuitemradio']")];
-    const longItem = items.find((el) => (el.textContent || "").includes("verification milestone"));
+    const m = document.querySelector("[role='menu']"), mr = m.getBoundingClientRect();
+    const longItem = [...m.querySelectorAll("[role='menuitemradio']")].find((el) => (el.textContent || "").includes("verification milestone"));
     const ir = (longItem || m).getBoundingClientRect();
     return {
-      foundLongItem: Boolean(longItem),
-      menuLeft: Math.round(mr.left),
-      menuRight: Math.round(mr.right),
-      menuWidth: Math.round(mr.width),
-      longItemRight: Math.round(ir.right),
-      longItemHeight: Math.round(ir.height),
-      longItemScrollWidth: Math.round((longItem || m).scrollWidth),
-      longItemClientWidth: Math.round((longItem || m).clientWidth),
+      foundLongItem: Boolean(longItem), menuLeft: Math.round(mr.left), menuRight: Math.round(mr.right), menuWidth: Math.round(mr.width),
+      longItemRight: Math.round(ir.right), longItemHeight: Math.round(ir.height),
+      longItemScrollWidth: Math.round((longItem || m).scrollWidth), longItemClientWidth: Math.round((longItem || m).clientWidth),
     };
   })()`);
   assert.ok(menu.foundLongItem, "expected long milestone option inside opened target ChoiceMenu");
@@ -155,18 +171,9 @@ async function measureOpenTargetMenu(page: CdpPage, viewportWidth: number): Prom
 
 async function seedEntities(server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
   await server.invoke("workspace.create", { name: "UI Test", template: "product-management", language: "ru" });
-  const mRes = await server.invoke("milestone.create", {
-    requestId: "ui-ms-1",
-    identifier: "M-UI-1",
-    name: LONG_MILESTONE,
-    status: "active",
-  });
-  const tRes = await server.invoke("task.create", {
-    requestId: "ui-tk-1",
-    id: "tsk-ui-1",
-    title: "Mobile task",
-    status: "todo",
-  });
+  const ms = { requestId: "ui-ms-1", identifier: "M-UI-1", name: LONG_MILESTONE, status: "active" };
+  const tk = { requestId: "ui-tk-1", id: "tsk-ui-1", title: "Mobile task", status: "todo" };
+  const [mRes, tRes] = await Promise.all([server.invoke("milestone.create", ms), server.invoke("task.create", tk)]);
   const pickId = (res: Record<string, unknown>): string => {
     const val = (res.value ?? res) as { entity?: { id?: unknown }; id?: unknown };
     return typeof val.entity?.id === "string" ? val.entity.id : typeof val.id === "string" ? val.id : "";

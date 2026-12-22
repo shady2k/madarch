@@ -21,6 +21,7 @@ interface RelationsViewProps {
   readonly canUnlink?: boolean;
   readonly onUnlink?: (edge: EdgeRecord) => void;
   readonly unlinkLabel?: string;
+  readonly presentation?: unknown;
 }
 
 function reference(value: unknown): RelationReference | undefined {

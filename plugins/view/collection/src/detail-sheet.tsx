@@ -97,6 +97,7 @@ function DetailSheetBody(p: SheetBodyProps): ReactElement {
         hideEmpty
         outgoingTitle={t("outgoing-relations")}
         incomingTitle={t("incoming-relations")}
+        {...(p.context.props?.presentation ? { presentation: p.context.props.presentation } : {})}
       />
     </div>
   );
