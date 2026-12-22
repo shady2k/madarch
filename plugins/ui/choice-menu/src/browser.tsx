@@ -25,7 +25,12 @@ function ChoiceMenuList({
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
     <DropdownMenuPrimitive.Portal>
-      <DropdownMenuPrimitive.Content align={raw.compactIcon ? "end" : "start"} sideOffset={4} className={CONTENT_CLASS}>
+      <DropdownMenuPrimitive.Content
+        align={raw.compactIcon ? "end" : "start"}
+        sideOffset={4}
+        collisionPadding={16}
+        className={CONTENT_CLASS}
+      >
         <DropdownMenuPrimitive.Label className="px-2.5 py-1.5 text-small font-medium text-muted">
           {raw.label}
         </DropdownMenuPrimitive.Label>
