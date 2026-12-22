@@ -28,6 +28,7 @@ export interface UiComponentContext {
   readonly route?: readonly string[];
   readonly pages?: readonly { readonly pageId: string; readonly href: string; readonly page: UiPageDefinition }[];
   readonly reload?: () => void;
+  readonly setPageTitle?: (routeKey: string, title: string) => void;
   readonly objectCard?: UiObjectCardContext;
   readonly objectExtensions?: readonly Readonly<{ extensionId: string; extension: UiObjectExtension }>[];
   readonly objectCardOptions?: UiPageDefinition["objectCard"];

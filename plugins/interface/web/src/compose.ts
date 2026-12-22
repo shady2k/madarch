@@ -37,6 +37,7 @@ export interface ComposeEnv {
   readonly route?: readonly string[];
   readonly pages?: UiComponentContext["pages"];
   readonly reload?: () => void;
+  readonly setPageTitle?: UiComponentContext["setPageTitle"];
   readonly objectExtensions?: UiComponentContext["objectExtensions"];
   readonly objectCardOptions?: UiComponentContext["objectCardOptions"];
   readonly discoveryCurrent?: boolean;
@@ -94,6 +95,7 @@ function buildContext(
     ...(env.route ? { route: env.route } : {}),
     ...(env.pages ? { pages: env.pages } : {}),
     ...(env.reload ? { reload: env.reload } : {}),
+    ...(env.setPageTitle ? { setPageTitle: env.setPageTitle } : {}),
     ...(resolved.data !== undefined ? { data: resolved.data } : {}),
     ...(node.props !== undefined ? { props: node.props } : {}),
     ...(resolved.children !== undefined ? { children: resolved.children } : {}),

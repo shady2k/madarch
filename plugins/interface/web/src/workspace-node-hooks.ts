@@ -14,6 +14,8 @@ export function buildRootContext(
     readonly route: readonly string[];
     readonly pages: NonNullable<UiComponentContext["pages"]>;
     readonly reload: () => void;
+    readonly setPageTitle?: UiComponentContext["setPageTitle"];
+    readonly discoveryCurrent?: boolean;
   },
 ): UiComponentContext {
   return {
@@ -25,7 +27,11 @@ export function buildRootContext(
     renderBlock: slots.renderBlock,
     renderComponent: (node, sig) => slots.renderComponent(node, ops.operations, invoke, sig ?? ops.signal, extra),
     component: slots.component,
-    ...extra,
+    route: extra.route,
+    pages: extra.pages,
+    reload: extra.reload,
+    ...(extra.setPageTitle ? { setPageTitle: extra.setPageTitle } : {}),
+    ...(extra.discoveryCurrent !== undefined ? { discoveryCurrent: extra.discoveryCurrent } : {}),
   };
 }
 
@@ -52,6 +58,7 @@ export function buildNodeContext(
     ...(env.route ? { route: env.route } : {}),
     ...(env.pages ? { pages: env.pages } : {}),
     ...(env.reload ? { reload: env.reload } : {}),
+    ...(env.setPageTitle ? { setPageTitle: env.setPageTitle } : {}),
     ...(resolved.data !== undefined ? { data: resolved.data } : {}),
     ...(node.props !== undefined ? { props: node.props } : {}),
     ...(resolved.children !== undefined ? { children: resolved.children } : {}),

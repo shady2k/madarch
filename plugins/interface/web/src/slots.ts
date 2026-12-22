@@ -21,6 +21,7 @@ type RenderExtra = Pick<ComposeEnv, "discoveryCurrent" | "invalidateDiscovery"> 
   readonly route?: readonly string[];
   readonly pages?: NavPages;
   readonly reload?: () => void;
+  readonly setPageTitle?: UiComponentContext["setPageTitle"];
 };
 type Ops = readonly OperationDescriptor[];
 type Invoke = UiComponentContext["invoke"];

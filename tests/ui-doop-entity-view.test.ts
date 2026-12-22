@@ -49,24 +49,27 @@ const OPS: UiComponentContext["operations"] = (
     ["task", "Задачи", ["title", "status", "priority"]],
     ["milestone", "Вехи", ["name"]],
   ] as const
-).map(([owner, label, columns]) => ({
-  name: `${owner}.list`,
-  owner,
-  description: label,
-  collection: {
-    label,
-    space: "Сущности",
-    columns,
-    schemaOperation: `${owner}.schema`,
-    locales: Object.fromEntries(
-      ["en", "ru"].map((l) => [
-        l,
-        JSON.parse(readFileSync(`plugins/entity/${owner}/locales/${l}.json`, "utf8")) as Record<string, string>,
-      ]),
-    ),
-    detail: { operation: `${owner}.get`, inputField: "id", idField: "id", entityField: "entity" },
+).flatMap(([owner, label, columns]) => [
+  { name: `${owner}.get`, owner, description: label },
+  {
+    name: `${owner}.list`,
+    owner,
+    description: label,
+    collection: {
+      label,
+      space: "Сущности",
+      columns,
+      schemaOperation: `${owner}.schema`,
+      locales: Object.fromEntries(
+        ["en", "ru"].map((l) => [
+          l,
+          JSON.parse(readFileSync(`plugins/entity/${owner}/locales/${l}.json`, "utf8")) as Record<string, string>,
+        ]),
+      ),
+      detail: { operation: `${owner}.get`, inputField: "id", idField: "id", entityField: "entity" },
+    },
   },
-}));
+]);
 const TASK_ROWS = [{ id: "t-1", title: "Fix bullets", status: "in_progress", priority: "high" }];
 const MILESTONE_ROWS = [{ id: "m-1", name: "M1 Release" }];
 const DEFAULTS: Record<string, unknown> = {
@@ -195,7 +198,7 @@ void test("Doop entity view: header, type action, single-column inspect, and boa
     assert.match(styles, /\.page-header-entity\s*\{\s*min-block-size:\s*94px;[\s\S]*min-block-size:\s*84px;/);
     assert.match(styles, /\.table-scroll\s*\{\s*max-inline-size:\s*100%;/);
   }));
-void test("Doop detail sheet: relations, 15+ ordered fields, no render replaceState, and prefetched handoff", () =>
+void test("Doop detail sheet: relations, 15+ ordered fields, no render replaceState, and authorized object fetch without sessionStorage", () =>
   withWorkspace(async (root) => {
     let getCalls = 0;
     const extras = Object.fromEntries(
@@ -225,5 +228,6 @@ void test("Doop detail sheet: relations, 15+ ordered fields, no render replaceSt
       componentId: "view.object-page",
       route: ["collection", "task.list", "t-1"],
     });
-    assert.equal(getCalls, 1);
+    assert.equal(sessionStorage.getItem("madarch.prefetched-object"), null);
+    assert.equal(getCalls, 2);
   }));

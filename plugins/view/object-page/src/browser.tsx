@@ -14,12 +14,11 @@ import { cardExtensionView, useCardExtensions } from "./object-extensions.tsx";
 import { ObjectRecords } from "./object-records.tsx";
 import { resolveObject, useLoadedObject, useObjectSchema } from "./use-object.ts";
 
-function usePageTitle(operation: string, id: string, title: string) {
+function usePageTitle(setPageTitle: UiComponentContext["setPageTitle"], operation: string, id: string, title: string) {
   const routeKey = hashHref("collection", operation, id);
   useEffect(() => {
-    if (typeof window !== "undefined")
-      window.dispatchEvent(new CustomEvent("madarch:page-title", { detail: { routeKey, title } }));
-  }, [routeKey, title]);
+    setPageTitle?.(routeKey, title);
+  }, [setPageTitle, routeKey, title]);
 }
 
 function ObjectBody(props: BodyProps): ReactElement {
@@ -27,7 +26,7 @@ function ObjectBody(props: BodyProps): ReactElement {
   const { entries, card } = useCardExtensions(props);
   const meta = readViewMeta(target, props.detail, props.loaded);
   const tabs = useObjectTabs(context, entries);
-  usePageTitle(target.operation, target.id, meta.title);
+  usePageTitle(context.setPageTitle, target.operation, target.id, meta.title);
   const Tabs = context.component<UiTabsProps>("ui.tabs");
   const extension = entries.find((e) => e.extension.kind === "tab" && e.extensionId === tabs.tab);
   return (

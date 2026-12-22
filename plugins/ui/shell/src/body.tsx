@@ -9,6 +9,7 @@ interface ShellBodyProps {
   readonly selectedSpace: string;
   readonly currentRoute?: readonly string[];
   readonly activePage?: UiShellProps["activePage"];
+  readonly pageTitles?: UiShellProps["pageTitles"];
   readonly collapsed: boolean;
   readonly mobileOpen: boolean;
   readonly onMobileChange: (open: boolean) => void;
@@ -90,6 +91,7 @@ export function ShellBody(props: ShellBodyProps): ReactElement {
           context={props.context}
           route={props.currentRoute ?? []}
           {...(props.activePage ? { activePage: props.activePage } : {})}
+          {...(props.pageTitles ? { pageTitles: props.pageTitles } : {})}
         />
         <div className="shell-scroll min-h-0 flex-1 overflow-y-auto">
           <div className="shell-document">
