@@ -1,0 +1,21 @@
+{
+  "description": "Step-by-step runtime view of one situation across participants",
+  "field-description": "Description",
+  "field-name": "Name",
+  "field-trigger": "Trigger",
+  "menu": "Runtime scenarios",
+  "rel-defines:forward": "Defines",
+  "rel-defines:inverse": "Defined by",
+  "rel-documents:forward": "Documents",
+  "rel-documents:inverse": "Documented by",
+  "rel-hasPart:forward": "Has part",
+  "rel-hasPart:inverse": "Part of",
+  "rel-implements:forward": "Implements",
+  "rel-implements:inverse": "Implemented by",
+  "rel-realises:forward": "Realises",
+  "rel-realises:inverse": "Realised by",
+  "rel-scenario-step-scenario:forward": "Runtime scenario",
+  "rel-scenario-step-scenario:inverse": "Has step",
+  "space": "Entities",
+  "title": "Runtime scenario"
+}

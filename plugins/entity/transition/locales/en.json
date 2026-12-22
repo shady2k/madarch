@@ -1,0 +1,20 @@
+{
+  "description": "Move from one state to another caused by a state event and guard",
+  "field-guard": "Guard",
+  "field-name": "Name",
+  "menu": "Transitions",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "rel-transition-event:forward": "State event",
+  "rel-transition-event:inverse": "Triggers transition",
+  "rel-transition-from:forward": "From state",
+  "rel-transition-from:inverse": "Outgoing transition",
+  "rel-transition-machine:forward": "State machine",
+  "rel-transition-machine:inverse": "Has transition",
+  "rel-transition-to:forward": "To state",
+  "rel-transition-to:inverse": "Incoming transition",
+  "rel-triggers:forward": "Triggers",
+  "rel-triggers:inverse": "Triggered by",
+  "space": "Entities",
+  "title": "Transition"
+}

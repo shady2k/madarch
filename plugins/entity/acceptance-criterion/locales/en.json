@@ -1,0 +1,11 @@
+{
+  "description": "Checkable condition a work product must meet to be accepted",
+  "field-identifier": "Identifier",
+  "field-statement": "Statement",
+  "field-status": "Status",
+  "menu": "Acceptance criteria",
+  "rel-verifies:forward": "Verifies",
+  "rel-verifies:inverse": "Verified by",
+  "space": "Entities",
+  "title": "Acceptance criterion"
+}

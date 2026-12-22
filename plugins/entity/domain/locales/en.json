@@ -1,0 +1,18 @@
+{
+  "description": "Business area with its own responsibilities and language",
+  "field-description": "Description",
+  "field-name": "Name",
+  "field-type": "Type",
+  "menu": "Domains",
+  "rel-contains:forward": "Contains",
+  "rel-contains:inverse": "Contained in",
+  "rel-domain.contains:forward": "Contains subdomain",
+  "rel-domain.contains:inverse": "Part of domain",
+  "rel-uses:forward": "Uses",
+  "rel-uses:inverse": "Used by",
+  "space": "Entities",
+  "title": "Domain",
+  "value-core": "Core",
+  "value-generic": "Generic",
+  "value-supporting": "Supporting"
+}
