@@ -268,16 +268,20 @@
 
 .shell-brand {
   flex: none;
-  display: inline-flex;
+  display: inline-grid;
+  grid-template-columns: auto auto;
+  column-gap: 8px;
+  row-gap: 1px;
   align-items: center;
-  gap: 8px;
   color: var(--text);
   font-size: 15px;
+  line-height: 1;
   letter-spacing: -0.035em;
   text-decoration: none;
 }
 
 .shell-brand-mark {
+  grid-row: 1 / span 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -291,6 +295,25 @@
   font-weight: 700;
   line-height: 1;
   letter-spacing: 0;
+}
+
+.shell-brand strong {
+  grid-column: 2;
+  grid-row: 1;
+  line-height: 1.1;
+}
+
+.shell-app-version {
+  grid-column: 2;
+  grid-row: 2;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .shell-product-divider {
@@ -442,8 +465,24 @@
   }
 
   .shell-toolbar .btn-collapse,
-  .shell-brand strong {
+  .shell-brand strong,
+  .shell-app-version bdi + bdi {
     display: none;
+  }
+
+  .shell-brand {
+    grid-template-columns: auto;
+    justify-items: center;
+    row-gap: 2px;
+  }
+
+  .shell-brand-mark {
+    grid-row: auto;
+  }
+
+  .shell-app-version {
+    grid-column: 1;
+    grid-row: 2;
   }
 
   .shell-product-link {
