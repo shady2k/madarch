@@ -178,8 +178,9 @@ async function checkSearch(el: HTMLElement, calls: Array<[string, unknown]>) {
 
 void test("EventsView renders flat day-grouped rows, localizes entity type, opens sheet, and resolves names", async () => {
   const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
-  const calls: Array<[string, unknown]> = [];
+  const [calls, priorPointer] = [[] as Array<[string, unknown]>, document.body.style.pointerEvents];
   try {
+    document.body.style.pointerEvents = "";
     localStorage.setItem("madarch.language", "ru");
     await bootLocalization({});
     const ruEl = await mountEvents(makeInvoke(calls, { fail: false }));
@@ -203,6 +204,7 @@ void test("EventsView renders flat day-grouped rows, localizes entity type, open
     assert.equal(enEl.querySelector("time")?.textContent, fmtTime("en"));
     assert.ok(enEl.textContent.includes("Component"));
   } finally {
+    document.body.style.pointerEvents = priorPointer;
     document.body.innerHTML = "";
     installLocalization(prior);
     document.documentElement.lang = lang;
