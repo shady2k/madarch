@@ -5,12 +5,51 @@ import path from "node:path";
 import { checkG5Integrity } from "../gates/g5.ts";
 import { runUiOwnership } from "../gates/ui-ownership.ts";
 const provider =
-  'export const schema = {prefix:"glossary-term", kind:"knowledge.term", fields:{term:{},status:{},componentKind:{}, text:{}, type:{}}, relations:{out:["custom.matches"]}} as const; export const second = {prefix:"milestone", kind:"work.milestone"} as const; export const third = {prefix:"nebulon"} as const; export const operations = [{name:"nebulon.curate"}];';
+  'export const schema = {prefix:"glossary-term", kind:"knowledge.term", fields:{term:{},status:{},componentKind:{}, text:{}, type:{}}, relations:{out:["custom.matches","partOf"]}} as const; export const second = {prefix:"milestone", kind:"work.milestone"} as const; export const third = {prefix:"nebulon"} as const; export const operations = [{name:"nebulon.curate"}];';
 const invoke = "declare function invoke(name: string): void; ";
 const row = "declare const row: Record<string, unknown>; ";
 const query = "declare const query: string; declare const text: string; ";
+const extension = 'import type { UiObjectExtension as Extension } from "@madarch/contract-ui"; ';
 const negatives = [
-  ["interface/cli/src/graph.ts", "function formatGraph(row){ row.status; row.text; row.term; }", "field", "term"],
+  [
+    "view/object-page/map.ts",
+    extension + "type Local = Extension; const store = new Map<string, Local>();",
+    "tracker-registry",
+    "Use @madarch/contract-ui slots",
+  ],
+  [
+    "view/tracker/record.ts",
+    extension + "const store: Record<string, Extension> = {};",
+    "tracker-registry",
+    "Use @madarch/contract-ui slots",
+  ],
+  [
+    "view/catalog/object.ts",
+    'const labels = {milestone:"Planning"}; declare const entry: {prefix: keyof typeof labels}; labels[entry.prefix];',
+    "dictionary",
+    "milestone",
+  ],
+  [
+    "view/catalog/alias.ts",
+    'const pairs = [["milestone", "Planning"]] as const; const labels = new Map(pairs);',
+    "dictionary",
+    "milestone",
+  ],
+  ["view/object/result.ts", row + "const result = row; result.term;", "field", "term"],
+  ["view/object/relation.ts", 'declare const relationType: string; relationType === "partOf";', "relation", "partOf"],
+  [
+    "view/object/where.ts",
+    'const filter = {status:"done"}; const where = filter; const query = {where};',
+    "field",
+    "status",
+  ],
+
+  [
+    "interface/cli/src/graph.ts",
+    "function formatGraph(row: Record<string, unknown>){ row.status; row.text; row.term; }",
+    "field",
+    "term",
+  ],
   ["entity/thing/dep.ts", 'import "@madarch/plugin-tracker";', "tracker-dependency", "@madarch/plugin-tracker"],
   ["view/object-page/dep.ts", 'export * from "../tracker/index.ts";', "tracker-dependency", "../tracker/index.ts"],
   [
@@ -20,12 +59,6 @@ const negatives = [
     "@madarch/plugin-tracker",
   ],
   ["view/tracker/dep.ts", 'import "@madarch/plugin-object-page";', "tracker-dependency", "@madarch/plugin-object-page"],
-  [
-    "view/object-page/r.ts",
-    "const registry = new Map<string, UiObjectExtension>();",
-    "tracker-registry",
-    "Use @madarch/contract-ui slots",
-  ],
   ["view/catalog/meta.ts", "const ENTITY_META = {}; const FIELD_LABELS = {};", "dictionary", "ENTITY_META"],
   ["view/catalog/labels.ts", 'const lookup = new Map([["milestone", "Planning"]]);', "dictionary", "milestone"],
   ["ui/a/en.json", '{"x":{"field-componentKind":"Kind"}}', "locale", "field-componentKind"],
@@ -56,14 +89,21 @@ const negatives = [
   ["interface/web/query.ts", 'invoke("unregistered.list"); invoke("nebulon.curate");', "operation", "nebulon.curate"],
 ] as const;
 const positives = [
-  ["view/catalog/src/model.ts", "function kindLabel(row){ return row.type; }"],
+  ["view/catalog/src/model.ts", "function kindLabel(row: Record<string, unknown>){ return row.type; }"],
   [
     "view/tracker/src/index.ts",
-    'import type { UiModule } from "@madarch/contract-ui"; export type Slots = UiModule[];',
+    'import type { UiModule } from "@madarch/contract-ui"; export const slot: UiModule = {slot:"object-extension", version:"1", extensionId:"fixture:example", extension:{kind:"tab", entityKind:"sample", label:"Details", requiresAll:[], node:{componentId:"demo", instanceId:"demo"}}};',
   ],
   ["interface/web/slots.ts", 'route.prefix === prefix; const slot = "component"; slot === "component";'],
+  [
+    "view/object/dynamic.ts",
+    'declare const relationType: string; declare const projection: {id:string}; relationType === projection.id; const label = "partOf";',
+  ],
   ["view/object/main.ts", invoke + "invoke(descriptor.name); nav.anyOperation.includes(descriptor.name);"],
-  ["view/object/runtime.ts", "row[projection.field]; new Error().name;"],
+  [
+    "view/object/runtime.ts",
+    row + "declare const projection: {field:string}; row[projection.field]; new Error().name;",
+  ],
   ["ui/search/main.ts", query + "new RegExp(query).test(text);"],
   ["ui/theme/neutral.css", '/* [data-route="collection/milestone.list"] */ .heading[data-size="l"] {}'],
   ["ui/table/locales/main.json", '{"filter-placeholder":"Search for a file","form-submit":"Save"}'],
@@ -78,29 +118,61 @@ function write(root: string, file: string, contents: string): void {
 export async function runUiOwnershipFixtures(): Promise<void> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ui-ownership-"));
   try {
+    write(
+      root,
+      "tsconfig.json",
+      '{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","paths":{"@madarch/contract-ui":["./packages/contracts/ui/src/index.ts"]}}}',
+    );
+    write(
+      root,
+      "packages/contracts/ui/src/index.ts",
+      'export interface UiObjectExtension {kind:"tab"|"block"|"action"; entityKind:string; label:string; requiresAll:readonly string[]; node:{componentId:string;instanceId:string}}; export type UiModule = {slot:"object-extension"; version:string; extensionId:string; extension:UiObjectExtension};',
+    );
     write(root, "plugins/entity/provider/src/schema.ts", provider);
-    for (const [file, contents] of [...negatives, ...positives]) write(root, "plugins/" + file, contents);
+    write(
+      root,
+      "plugins/entity/broad/src/schema.ts",
+      'declare const fields: Record<string, unknown>; export const schema = {prefix:"broad", fields};',
+    );
+    write(root, "plugins/entity/empty/src/schema.ts", 'export const schema = {prefix:"empty", fields:{}};');
+    for (const [file, contents] of [...negatives, ...positives])
+      write(root, "plugins/" + file, /\.tsx?$/.test(file) ? contents + "\nexport {};" : contents);
     const violations = await runUiOwnership(root);
-    for (const [file, , rule, token] of negatives) {
-      const hits = violations.filter((v) => v.file === "plugins/" + file);
-      assert.ok(
-        hits.some((v) => v.rule === "ui-ownership/" + rule && v.message === token),
-        JSON.stringify({ file, rule, token, hits }),
-      );
-    }
-    for (const [file] of positives)
-      assert.deepEqual(
-        violations.filter((v) => v.file === "plugins/" + file),
-        [],
-      );
-    assert.ok(violations.some((v) => v.message === "unregistered.list"));
-    assert.ok(!violations.some((v) => v.file.endsWith("/graph.ts") && v.message !== "term"));
-    assert.ok(violations.some((v) => v.message === "code.contains"));
-    assert.ok(violations.some((v) => v.message === "custom.matches"));
+    assertFindings(violations);
     checkProtection(root);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+}
+function assertFindings(violations: Awaited<ReturnType<typeof runUiOwnership>>): void {
+  for (const [file, , rule, token] of negatives) {
+    const hits = violations.filter((v) => v.file === "plugins/" + file);
+    assert.ok(
+      hits.some((v) => v.rule === "ui-ownership/" + rule && v.message === token),
+      JSON.stringify({ file, rule, token, hits }),
+    );
+  }
+  for (const [file] of positives)
+    assert.deepEqual(
+      violations.filter((v) => v.file === "plugins/" + file),
+      [],
+    );
+  assert.ok(
+    violations.some(
+      (v) =>
+        v.file === "plugins/view/catalog/meta.ts" &&
+        v.rule === "ui-ownership/dictionary" &&
+        v.message === "FIELD_LABELS",
+    ),
+  );
+  assert.deepEqual(
+    violations.filter((v) => v.rule === "ui-ownership/provider").map((v) => v.file),
+    ["plugins/entity/broad/src/schema.ts"],
+  );
+  assert.ok(violations.some((v) => v.message === "unregistered.list"));
+  assert.ok(!violations.some((v) => v.file.endsWith("/graph.ts") && v.message !== "term"));
+  assert.ok(violations.some((v) => v.message === "code.contains"));
+  assert.ok(violations.some((v) => v.message === "custom.matches"));
 }
 function checkProtection(root: string): void {
   const base = path.join(root, "base");

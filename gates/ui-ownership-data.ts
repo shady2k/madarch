@@ -9,7 +9,12 @@ const metadataFile = /\/(?:schema|spec)\.ts$/;
 const operationShape = /^[\w-]+(?:\.[\w-]+)+$/;
 const operationSuffix = /\.(?:list|get|create|update|delete|schema|upsert|search|resolve)$/;
 type Names = { fields: Set<string>; operations: Set<string>; prefixes: Set<string>; relations: Set<string> };
-export type Ownership = Names & { kinds: Set<string>; missing: Set<string>; platform: Set<string> };
+export type Ownership = Names & {
+  kinds: Set<string>;
+  missing: Set<string>;
+  providerFields: Map<string, Set<string>>;
+  platform: Set<string>;
+};
 export function collectOwnership(program: ts.Program, root: string): Ownership {
   const checker = program.getTypeChecker();
   const kinds = collectKinds(program, root, checker);
@@ -17,56 +22,120 @@ export function collectOwnership(program: ts.Program, root: string): Ownership {
   const fields = new Set<string>();
   const operations = new Set<string>();
   const prefixes = new Set<string>();
-  const providers = new Map<string, boolean>();
-  const platform = new Set<string>();
-  for (const sf of program.getSourceFiles()) {
-    const file = path.relative(root, sf.fileName);
-    const builtin = platformFile.test(file);
-    if (!builtin && !ownerFile.test(file)) continue;
-    const local = new Set<string>();
-    const visit = (node: ts.Node): void => {
-      const names = builtin ? platform : operations;
-      collectOperation(checker, node, names);
-      if (!builtin)
-        collectDeclaration(checker, node, { fields, operations, prefixes: local, relations }, metadataFile.test(file));
-      ts.forEachChild(node, visit);
-    };
-    visit(sf);
+  const providerFields = new Map<string, Set<string>>();
+  const names: Ownership = {
+    kinds,
+    relations,
+    fields,
+    operations,
+    prefixes,
+    missing: new Set<string>(),
+    providerFields,
+    platform: new Set<string>(),
+  };
+  const providers = new Map<string, Set<string>>();
+  for (const sf of program.getSourceFiles())
+    collectSource(checker, sf, path.relative(root, sf.fileName), names, providers);
+  for (const [file, local] of providers) {
+    if (!local.size && file.startsWith("plugins/entity/")) names.missing.add(file);
     for (const prefix of local) prefixes.add(prefix);
-    const provider = /^plugins\/entity\/[^/]+/.exec(file)?.[0];
-    if (provider) providers.set(provider, Boolean(providers.get(provider) || local.size));
   }
-  const missing = new Set([...providers].filter(([, found]) => !found).map(([file]) => file));
-  return { kinds, relations, fields, operations, prefixes, missing, platform };
+  for (const declared of providerFields.values()) for (const field of declared) fields.add(field);
+  return names;
 }
-function collectDeclaration(checker: ts.TypeChecker, node: ts.Node, names: Names, metadata: boolean): void {
+function collectSource(
+  checker: ts.TypeChecker,
+  sf: ts.SourceFile,
+  file: string,
+  names: Ownership,
+  providers: Map<string, Set<string>>,
+): void {
+  if (platformFile.test(file))
+    visitTree(sf, (node) => {
+      collectOperation(checker, node, names.platform);
+    });
+  if (!ownerFile.test(file)) return;
+  const provider = file.split("/").slice(0, 3).join("/");
+  const local = providers.get(provider) ?? new Set<string>();
+  const declared = names.providerFields.get(provider) ?? new Set<string>();
+  providers.set(provider, local);
+  names.providerFields.set(provider, declared);
+  visitTree(sf, (node) => {
+    collectOperation(checker, node, names.operations);
+    const value = fieldDeclaration(checker, node);
+    if (value && !collectFields(checker, value, declared)) names.missing.add(file);
+    collectDeclaration(checker, node, local, names.relations, metadataFile.test(file));
+  });
+}
+function visitTree(node: ts.Node, collect: (node: ts.Node) => void): void {
+  collect(node);
+  ts.forEachChild(node, (child) => {
+    visitTree(child, collect);
+  });
+}
+function fieldDeclaration(checker: ts.TypeChecker, node: ts.Node): ts.Expression | undefined {
+  if (!ts.isObjectLiteralExpression(node)) return;
+  const keys = node.properties.map((p) => p.name && propertyName(checker, p.name));
+  if (!keys.some((key) => isPrefixKey(key, true))) return;
+  const entry = node.properties[keys.indexOf("fields")];
+  if (entry && ts.isPropertyAssignment(entry)) return entry.initializer;
+  if (entry && ts.isShorthandPropertyAssignment(entry)) return entry.name;
+  return undefined;
+}
+function collectDeclaration(
+  checker: ts.TypeChecker,
+  node: ts.Node,
+  prefixes: Set<string>,
+  relations: Set<string>,
+  metadata: boolean,
+): void {
   if (!ts.isPropertyAssignment(node)) return;
   const key = propertyName(checker, node.name);
-  if (isPrefixKey(key, metadata)) knownStrings(checker, node.initializer).forEach((value) => names.prefixes.add(value));
-  if (metadata) collectMetadata(checker, key ?? "", node.initializer, names);
-}
-function collectMetadata(checker: ts.TypeChecker, key: string, value: ts.Expression, names: Names): void {
-  if (key === "fields") collectFields(checker, value, names.fields);
-  if (/^(relationType|in|out|relationTypes|keyOnly)$/.test(key)) collectValues(checker, value, names.relations);
+  if (isPrefixKey(key, metadata)) knownStrings(checker, node.initializer).forEach((value) => prefixes.add(value));
+  if (metadata && /^(relationType|in|out|relationTypes|keyOnly)$/.test(key ?? ""))
+    collectValues(checker, node.initializer, relations);
 }
 function collectOperations(checker: ts.TypeChecker, node: ts.Expression, operations: Set<string>): void {
   knownStrings(checker, node)
     .filter((value) => operationShape.test(value))
     .forEach((value) => operations.add(value));
 }
-function collectValues(checker: ts.TypeChecker, node: ts.Expression, into: Set<string>): void {
+function collectValues(checker: ts.TypeChecker, node: ts.Expression, into: Set<string>): boolean {
   const type = checker.getTypeAtLocation(node);
-  for (const value of literalStrings(type.getNumberIndexType() ?? type)) into.add(value);
+  const values = literalStrings(type.getNumberIndexType() ?? type);
+  for (const value of values) into.add(value);
+  return values.length > 0;
 }
-function collectFields(checker: ts.TypeChecker, node: ts.Expression, fields: Set<string>): void {
+function collectFields(checker: ts.TypeChecker, node: ts.Expression, fields: Set<string>): boolean {
   const type = checker.getTypeAtLocation(node);
-  const values = strings(checker, node);
-  for (const field of values.length ? values : type.getProperties().map((member) => member.name)) fields.add(field);
+  if (type.getNumberIndexType()) return collectFieldList(checker, node, fields);
+  if (type.getStringIndexType()) return false;
+  const members = type.getProperties();
+  for (const member of members) fields.add(member.name);
+  return (
+    members.length > 0 ||
+    [...expressionTree(checker, node)].some((value) => ts.isObjectLiteralExpression(value) && !value.properties.length)
+  );
+}
+function collectFieldList(
+  checker: ts.TypeChecker,
+  node: ts.Expression,
+  fields: Set<string>,
+  seen = new Set<ts.Expression>(),
+): boolean {
+  if (seen.has(node)) return false;
+  seen.add(node);
+  const values = valueParts(checker, node);
+  if (ts.isStringLiteralLike(node)) {
+    fields.add(node.text);
+    return true;
+  }
+  if (values.length || ts.isArrayLiteralExpression(node))
+    return values.every((value) => collectFieldList(checker, value, fields, new Set(seen)));
+  return collectValues(checker, node, fields);
 }
 export function domainRelation(value: string, names: Ownership): boolean {
-  return (
-    /^(?:code|work|component|product)\.[\w.*-]+$/.test(value) || (value.includes(".") && names.relations.has(value))
-  );
+  return /^(?:code|work|component|product)\.[\w.*-]+$/.test(value) || names.relations.has(value);
 }
 function collectOperation(checker: ts.TypeChecker, node: ts.Node, names: Set<string>): void {
   if (ts.isPropertyAssignment(node) && propertyName(checker, node.name) === "name")
@@ -84,16 +153,6 @@ export function domainOperation(value: string, names: Ownership): boolean {
 export function domainType(value: string, names: Ownership): boolean {
   return names.prefixes.has(value) || names.kinds.has(value);
 }
-export function domainRoute(value: string, names: Ownership): boolean {
-  const segments = value.replace(/^#?\/?/, "").split("/");
-  return segments.some(
-    (segment, index) => index > 0 && (domainOperation(segment, names) || domainType(segment, names)),
-  );
-}
-export function domainLocale(key: string, names: Ownership): boolean {
-  const field = /^(?:field-|value-)([^:]+)(?::|$)/.exec(key)?.[1];
-  return key.startsWith("rel-") || (field !== undefined && names.fields.has(field));
-}
 export function strings(checker: ts.TypeChecker, node: ts.Expression): string[] {
   const seen = new Set<ts.Node>();
   const visit = (value: ts.Expression): string[] => {
@@ -110,24 +169,10 @@ export function strings(checker: ts.TypeChecker, node: ts.Expression): string[] 
   };
   return [...new Set(visit(node))];
 }
-export function mapKeys(checker: ts.TypeChecker, entries: ts.Expression | undefined): string[] {
-  if (!entries || !ts.isArrayLiteralExpression(entries)) return [];
-  return entries.elements.flatMap((entry) =>
-    ts.isArrayLiteralExpression(entry) && entry.elements[0] ? strings(checker, entry.elements[0]) : [],
-  );
-}
 const isPrefixKey = (key: string | undefined, metadata: boolean): boolean =>
   key === "prefix" || (metadata && key === "entityType");
-// Structural fields read from the graph-query result and entity-runtime schemaView, respectively.
-const platformFields: readonly [string, string, readonly string[]][] = [
-  ["/plugins/interface/cli/src/graph.ts", "formatGraph", ["status", "text"]],
-  ["/plugins/view/catalog/src/model.ts", "kindLabel", ["type"]],
-];
-export function platformField(node: ts.Node, key: string): boolean {
-  if (!ts.isIdentifier(node) || node.text !== "row") return false;
-  const name = ts.findAncestor(node, ts.isFunctionDeclaration)?.name?.text;
-  const file = node.getSourceFile().fileName;
-  return platformFields.some(
-    ([source, owner, fields]) => file.endsWith(source) && name === owner && fields.includes(key),
-  );
+export function expressionTree(checker: ts.TypeChecker, root: ts.Expression): Set<ts.Expression> {
+  const nodes = new Set([root]);
+  for (const node of nodes) for (const part of valueParts(checker, node)) nodes.add(part);
+  return nodes;
 }

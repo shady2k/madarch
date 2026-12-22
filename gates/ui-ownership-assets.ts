@@ -1,6 +1,8 @@
+import ts from "typescript";
+import { propertyName } from "./fill-values.ts";
 import { parsers } from "prettier/plugins/postcss";
 import type { ParserOptions } from "prettier";
-import { domainLocale, domainOperation, domainRoute, domainType, type Ownership } from "./ui-ownership-data.ts";
+import { expressionTree, strings, domainOperation, domainType, type Ownership } from "./ui-ownership-data.ts";
 export type Report = (rule: string, line: number, value: string) => void;
 export const entityKey = /^(?:entityType|entityKind|prefix|data-(?:entity-type|entity-kind|prefix))$/;
 export const routeKey = /^(?:route|href|data-route)$/;
@@ -65,3 +67,80 @@ function checkAttribute(node: CssNode, line: number, names: Ownership, report: R
 }
 const isSelector = (node: CssNode | undefined): node is CssNode => node?.type === "selector-root";
 const cssRuleLine = (node: CssNode, fallback: number): number => node.source?.start?.line ?? fallback;
+
+export type Context = {
+  checker: ts.TypeChecker;
+  names: Ownership;
+  emit: (node: ts.Node, rule: string, value: string) => void;
+};
+function domainField(ctx: Context, receiver: ts.Node, key: string): boolean {
+  if (!ctx.names.fields.has(key) || platformField(receiver, key)) return false;
+  const type = ctx.checker.getTypeAtLocation(receiver);
+  const member = type.getProperty(key);
+  if (member)
+    return (
+      !!type.getProperty("entityType") ||
+      !!member.declarations?.some((decl) => /\/plugins\/entity\//.test(decl.getSourceFile().fileName))
+    );
+  return type.getStringIndexType()?.flags === ts.TypeFlags.Unknown;
+}
+function checkMember(ctx: Context, node: ts.PropertyAccessExpression | ts.ElementAccessExpression): void {
+  const keys = ts.isPropertyAccessExpression(node) ? [node.name.text] : strings(ctx.checker, node.argumentExpression);
+  for (const key of keys) {
+    if (domainField(ctx, node.expression, key)) ctx.emit(node, "field", key);
+  }
+}
+function checkWhere(ctx: Context, where: ts.ObjectLiteralExpression): void {
+  for (const field of where.properties) {
+    const token = field.name && propertyName(ctx.checker, field.name);
+    if (token && ctx.names.fields.has(token)) ctx.emit(field, "field", token);
+  }
+}
+function checkBinding(ctx: Context, node: ts.BindingElement): void {
+  if (!ts.isObjectBindingPattern(node.parent)) return;
+  const key = node.propertyName
+    ? propertyName(ctx.checker, node.propertyName)
+    : ts.isIdentifier(node.name)
+      ? node.name.text
+      : undefined;
+  const owner = node.parent.parent;
+  const receiver = ts.isVariableDeclaration(owner) ? owner.initializer : undefined;
+  if (key && receiver && domainField(ctx, receiver, key)) ctx.emit(node, "field", key);
+}
+
+export function checkFieldUse(ctx: Context, node: ts.Node): void {
+  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) checkMember(ctx, node);
+  if (ts.isBindingElement(node)) checkBinding(ctx, node);
+  checkWhereBinding(ctx, node);
+}
+function checkWhereBinding(ctx: Context, node: ts.Node): void {
+  if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node)) return;
+  if (propertyName(ctx.checker, node.name) !== "where") return;
+  const value = ts.isShorthandPropertyAssignment(node) ? node.name : node.initializer;
+  for (const source of expressionTree(ctx.checker, value)) {
+    if (ts.isObjectLiteralExpression(source)) checkWhere(ctx, source);
+  }
+}
+// Structural fields read from the graph-query result and entity-runtime schemaView, respectively.
+const platformFields: readonly [string, string, readonly string[]][] = [
+  ["/plugins/interface/cli/src/graph.ts", "formatGraph", ["status", "text"]],
+  ["/plugins/view/catalog/src/model.ts", "kindLabel", ["type"]],
+];
+function platformField(node: ts.Node, key: string): boolean {
+  if (!ts.isIdentifier(node) || node.text !== "row") return false;
+  const name = ts.findAncestor(node, ts.isFunctionDeclaration)?.name?.text;
+  const file = node.getSourceFile().fileName;
+  return platformFields.some(
+    ([source, owner, fields]) => file.endsWith(source) && name === owner && fields.includes(key),
+  );
+}
+export function domainRoute(value: string, names: Ownership): boolean {
+  const segments = value.replace(/^#?\/?/, "").split("/");
+  return segments.some(
+    (segment, index) => index > 0 && (domainOperation(segment, names) || domainType(segment, names)),
+  );
+}
+export function domainLocale(key: string, names: Ownership): boolean {
+  const field = /^(?:field-|value-)([^:]+)(?::|$)/.exec(key)?.[1];
+  return key.startsWith("rel-") || (field !== undefined && names.fields.has(field));
+}

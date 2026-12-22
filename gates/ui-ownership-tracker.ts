@@ -7,7 +7,7 @@ const entityDir = /^plugins\/entity\//;
 const objectPage = /^plugins\/view\/object-page\//;
 const trackerDir = /^plugins\/view\/tracker\//;
 const trackerPackage = /^@madarch\/plugin-(?:[\w-]+-)?tracker(?:\/|$)/;
-const slotValue = /\bUi(?:Contribution|Module|Slots|Token|ObjectExtension)\b/;
+const slotValue = /^Ui(?:Contribution|Module|Slots|Token|ObjectExtension)$/;
 export function trackerScope(file: string): boolean {
   return entityDir.test(file) || objectPage.test(file) || trackerDir.test(file);
 }
@@ -40,17 +40,37 @@ export function checkTracker(root: string, file: string, sf: ts.SourceFile, prog
         if (contractViolation(file, resolved, name)) report("tracker-dependency", lineOf(sf, spec.getStart(sf)), name);
       }
     }
-    if (!entityDir.test(file) && isSecondRegistry(node))
+    if (!entityDir.test(file) && isSecondRegistry(checker, node))
       report("tracker-registry", lineOf(sf, node.getStart(sf)), "Use @madarch/contract-ui slots");
     ts.forEachChild(node, visit);
   };
   visit(sf);
 }
-function isSecondRegistry(node: ts.Node): boolean {
+function isSecondRegistry(checker: ts.TypeChecker, node: ts.Node): boolean {
+  if (!ts.isVariableDeclaration(node) && !ts.isPropertyDeclaration(node)) return false;
+  const type = checker.getTypeAtLocation(node.name);
+  const entry = type.getStringIndexType();
+  if (entry && fromUiContract(entry)) return true;
   return (
-    ts.isNewExpression(node) &&
-    /^(?:Map|Set|WeakMap)$/.test(node.expression.getText()) &&
-    !!node.typeArguments?.some((type) => slotValue.test(type.getText()))
+    signatures(checker, type, "get").some((sig) => fromUiContract(sig.getReturnType())) ||
+    signatures(checker, type, "add").some((sig) =>
+      sig.parameters.some((param) => fromUiContract(checker.getTypeOfSymbolAtLocation(param, node))),
+    )
+  );
+}
+function signatures(checker: ts.TypeChecker, type: ts.Type, name: string): readonly ts.Signature[] {
+  const method = type.getProperty(name);
+  return method ? checker.getTypeOfSymbol(method).getCallSignatures() : [];
+}
+function fromUiContract(type: ts.Type): boolean {
+  return (
+    [type.aliasSymbol, type.getSymbol()].some(
+      (symbol) =>
+        symbol &&
+        slotValue.test(symbol.name) &&
+        symbol.declarations?.some((d) => /\/packages\/contracts\/ui\/src\//.test(d.getSourceFile().fileName)),
+    ) ||
+    (type.isUnionOrIntersection() && type.types.some(fromUiContract))
   );
 }
 const importCall = (callee: ts.Expression): boolean =>

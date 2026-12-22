@@ -1,20 +1,25 @@
 import ts from "typescript";
 import { propertyName, valueParts } from "./fill-values.ts";
-import { entityKey, operationKey, routeKey, type Report } from "./ui-ownership-assets.ts";
+import {
+  checkFieldUse,
+  domainLocale,
+  domainRoute,
+  entityKey,
+  operationKey,
+  routeKey,
+  type Context,
+  type Report,
+} from "./ui-ownership-assets.ts";
 import {
   strings,
-  mapKeys,
-  platformField,
-  domainLocale,
+  expressionTree,
   domainOperation,
   domainRelation,
-  domainRoute,
   domainType,
   type Ownership,
 } from "./ui-ownership-data.ts";
 import { lineOf } from "./scan.ts";
 const dictionaries = /^(?:FIELD_LABELS|RELATION_LABELS|COLUMN_LABELS|ENTITY_META|AREA_LABELS)$/;
-const structuralReceivers = /^(?:item|row|record|entity|where|fields|attributes)$/i;
 const relationKey = /^(?:relationType|relationId|relationKind)$/;
 const opSink = /^(?:invoke|describe|readOp|hashHref)$/;
 const decisions = new Set([
@@ -40,7 +45,6 @@ function sourceKey(checker: ts.TypeChecker, node: ts.Expression, seen = new Set<
   return source || key;
 }
 type Check = (node: ts.Node, rule: string, value: string) => void;
-type Context = { checker: ts.TypeChecker; names: Ownership; emit: Check };
 const positionRules = [
   ["entity", entityKey, domainType],
   ["relation", relationKey, domainRelation],
@@ -65,46 +69,14 @@ function commonValue(ctx: Context, node: ts.Expression): void {
     if (domainLocale(value, ctx.names)) ctx.emit(node, "locale", value);
     if (knownOperation(value, ctx.names)) ctx.emit(node, "operation", value);
     if (/^#?\/?collection\//.test(value) && domainRoute(value, ctx.names)) ctx.emit(node, "route", value);
-    if (domainRelation(value, ctx.names)) ctx.emit(node, "relation", value);
-  }
-}
-function domainField(ctx: Context, receiver: ts.Node, key: string): boolean {
-  if (!ctx.names.fields.has(key) || platformField(receiver, key)) return false;
-  const type = ctx.checker.getTypeAtLocation(receiver);
-  const member = type.getProperty(key);
-  return (
-    !member ||
-    !!type.getProperty("entityType") ||
-    (member.declarations?.some((decl) => /\/plugins\/entity\//.test(decl.getSourceFile().fileName)) ?? false)
-  );
-}
-function checkMember(ctx: Context, node: ts.PropertyAccessExpression | ts.ElementAccessExpression): void {
-  if (!structuralReceivers.test(tail(node.expression))) return;
-  const keys = ts.isPropertyAccessExpression(node) ? [node.name.text] : strings(ctx.checker, node.argumentExpression);
-  for (const key of keys) {
-    if (domainField(ctx, node.expression, key)) ctx.emit(node, "field", key);
+    if (value.includes(".") && domainRelation(value, ctx.names)) ctx.emit(node, "relation", value);
   }
 }
 function checkProperty(ctx: Context, node: ts.PropertyAssignment): void {
   const key = ts.isComputedPropertyName(node.name)
     ? strings(ctx.checker, node.name.expression)[0]
     : propertyName(ctx.checker, node.name);
-  if (!key) return;
-  checkPosition(ctx, key, node.initializer);
-  if (key === "where" && ts.isObjectLiteralExpression(node.initializer)) checkWhere(ctx, node.initializer);
-}
-function checkWhere(ctx: Context, where: ts.ObjectLiteralExpression): void {
-  for (const field of where.properties) {
-    const token = field.name && propertyName(ctx.checker, field.name);
-    if (token && ctx.names.fields.has(token)) ctx.emit(field, "field", token);
-  }
-}
-function checkBinding(ctx: Context, node: ts.BindingElement): void {
-  if (!ts.isObjectBindingPattern(node.parent)) return;
-  const key = node.propertyName ? propertyName(ctx.checker, node.propertyName) : tail(node.name);
-  const owner = node.parent.parent;
-  const receiver = ts.isVariableDeclaration(owner) ? owner.initializer : undefined;
-  if (key && receiver && domainField(ctx, receiver, key)) ctx.emit(node, "field", key);
+  if (key) checkPosition(ctx, key, node.initializer);
 }
 function checkCall(ctx: Context, node: ts.CallExpression): void {
   const first = node.arguments[0];
@@ -150,17 +122,30 @@ function checkJsx(ctx: Context, node: ts.JsxAttribute): void {
   const value = initializer && ts.isJsxExpression(initializer) ? initializer.expression : initializer;
   if (value) checkPosition(ctx, node.name.getText(), value);
 }
+function mapKeys(checker: ts.TypeChecker, entries: ts.Expression | undefined): string[] {
+  return entries
+    ? [...expressionTree(checker, entries)].flatMap((entry) =>
+        ts.isArrayLiteralExpression(entry) && entry.elements[0] ? strings(checker, entry.elements[0]) : [],
+      )
+    : [];
+}
 function checkMap(ctx: Context, node: ts.Node): void {
   if (!ts.isNewExpression(node) || node.expression.getText() !== "Map") return;
   for (const key of mapKeys(ctx.checker, node.arguments?.[0])) {
     if (domainType(key, ctx.names) || ctx.names.fields.has(key)) ctx.emit(node, "dictionary", key);
   }
 }
+function checkLookup(ctx: Context, node: ts.ElementAccessExpression): void {
+  if (!entityKey.test(sourceKey(ctx.checker, node.argumentExpression))) return;
+  for (const key of ctx.checker.getTypeAtLocation(node.expression).getProperties()) {
+    if (domainType(key.name, ctx.names)) ctx.emit(node, "dictionary", key.name);
+  }
+}
 function checkSyntax(ctx: Context, node: ts.Node): void {
   if (ts.isPropertyAssignment(node)) checkProperty(ctx, node);
-  if (ts.isBindingElement(node)) checkBinding(ctx, node);
   if (ts.isCallExpression(node)) checkCall(ctx, node);
-  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) checkMember(ctx, node);
+  checkFieldUse(ctx, node);
+  if (ts.isElementAccessExpression(node)) checkLookup(ctx, node);
   if (ts.isJsxAttribute(node)) checkJsx(ctx, node);
 }
 export function checkTs(sf: ts.SourceFile, checker: ts.TypeChecker, names: Ownership, report: Report): void {
