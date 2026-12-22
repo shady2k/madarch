@@ -9,7 +9,6 @@ const STORAGE_KEY = "madarch.catalog.state";
 interface SavedCatalogState {
   readonly query: string;
   readonly areaId: string;
-  readonly expanded: readonly string[];
   readonly menuOpen: boolean;
 }
 
@@ -37,13 +36,9 @@ function readSavedStorage(): SavedCatalogState | undefined {
     const raw = sessionStorage.getItem(STORAGE_KEY);
     const parsed = raw ? record(JSON.parse(raw)) : undefined;
     if (!parsed) return undefined;
-    const expanded = Array.isArray(parsed.expanded)
-      ? parsed.expanded.filter((id): id is string => typeof id === "string")
-      : [];
     return {
       query: typeof parsed.query === "string" ? parsed.query : "",
       areaId: typeof parsed.areaId === "string" ? parsed.areaId : "",
-      expanded,
       menuOpen: parsed.menuOpen === true,
     };
   } catch {
@@ -57,9 +52,7 @@ function initialCatalogState(entries: readonly CatalogEntry[]) {
   const saved = readSavedStorage();
   const knownAreas = new Set(entries.map((item) => item.areaId));
   const { query, areaId } = resolveInitialFilter(params, saved, knownAreas);
-  const expanded = new Set((saved?.expanded ?? []).filter((id) => knownAreas.has(id)));
-  if (areaId) expanded.add(areaId);
-  return { query, areaId, expanded, menuOpen: saved?.menuOpen ?? false };
+  return { query, areaId, menuOpen: saved?.menuOpen ?? false };
 }
 
 const orEmpty = (value: string | null | undefined): string => value ?? "";
@@ -92,9 +85,9 @@ function writeCatalogHash(query: string, areaId: string): void {
 }
 
 function persistCatalogState(state: SavedCatalogState): void {
-  const { query, areaId, expanded, menuOpen } = state;
+  const { query, areaId, menuOpen } = state;
   try {
-    const empty = !query && !areaId && !expanded.length && !menuOpen;
+    const empty = !query && !areaId && !menuOpen;
     if (empty) sessionStorage.removeItem(STORAGE_KEY);
     else sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
@@ -122,8 +115,8 @@ export function useCatalogState(entries: readonly CatalogEntry[]) {
   const [menuOpen, setMenuOpen] = useState(initial.menuOpen);
   const [detailOp, setDetailOp] = useState("");
   useEffect(() => {
-    persistCatalogState({ query, areaId, expanded: [...initial.expanded], menuOpen });
-  }, [query, areaId, initial.expanded, menuOpen]);
+    persistCatalogState({ query, areaId, menuOpen });
+  }, [query, areaId, menuOpen]);
   const derived = useMemo(() => deriveCatalog(entries, query, areaId, detailOp), [entries, query, areaId, detailOp]);
   const pickArea = (next: string) => {
     setAreaId(next);

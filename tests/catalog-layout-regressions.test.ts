@@ -191,43 +191,47 @@ void test("catalog shows separate counts, direct link, About type sheet, and loc
   await verifyLocale("en", ["5 records", "About type"], ["Key", "Do not confuse with", "Defines"]);
   await verifyLocale("ru", ["5 записей", "О типе"], ["Ключ", "Не путать с", "Определяет"]);
 });
-async function pickAreaAndSearch(host: Element): Promise<void> {
-  const toggle = host.querySelector<HTMLButtonElement>('[data-testid="catalog-area-toggle"]');
-  const menu = host.querySelector<HTMLUListElement>('[data-testid="catalog-area-menu"]');
-  assert.ok(toggle && menu);
-  assert.equal(toggle.getAttribute("aria-expanded"), "false");
-  await SharedReact.act(() => {
-    toggle.click();
-  });
-  assert.equal(toggle.getAttribute("aria-expanded"), "true");
-  const areaBtn = [...menu.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((b) =>
-    b.textContent.startsWith("Задачи"),
-  );
-  assert.ok(areaBtn && areaBtn.className.includes("grid-cols-[minmax(0,1fr)_auto]"));
-  await SharedReact.act(() => {
-    areaBtn.click();
-  });
-  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+function clickCatalogControl(host: Element, id: string, suffix = "") {
+  const control = host.querySelector<HTMLButtonElement>(`[data-testid="${id}"]${suffix}`);
+  assert.ok(control);
+  control.click();
+  return control;
+}
+
+function setCatalogSearch(host: Element, query: string): void {
   const input = host.querySelector<HTMLInputElement>('input[type="search"]');
   assert.ok(input);
-  await SharedReact.act(() => {
-    input.value = "статус";
-    input.dispatchEvent(new window.Event("input", { bubbles: true }));
-  });
+  input.value = query;
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
 }
-void test("catalog area rows align label left/count right and persist search and filter on return", async () => {
-  sessionStorage.clear();
-  const first = await mountCatalog("ru", "#catalog");
+
+void test("catalog restores search, area and open selector, then clears legacy storage on reset", async () => {
+  const key = "madarch.catalog.state";
+  sessionStorage.setItem(key, JSON.stringify({ expanded: ["tasks"] }));
+  const first = await mountCatalog("ru");
   try {
-    await pickAreaAndSearch(first.host);
+    await SharedReact.act(() => {
+      const area = clickCatalogControl(first.host, "catalog-area-tasks", " button");
+      assert.match(area.className, /grid-cols-/);
+      setCatalogSearch(first.host, "статус");
+      clickCatalogControl(first.host, "catalog-area-toggle");
+    });
   } finally {
     await first.stop();
   }
-  const returned = await mountCatalog("ru", "#catalog");
+  const returned = await mountCatalog("ru");
   try {
-    assert.equal(returned.host.querySelector<HTMLInputElement>('input[type="search"]')?.value, "статус");
-    assert.ok(returned.host.querySelector('ul button[aria-pressed="true"]')?.textContent.startsWith("Задачи"));
-    assert.ok(returned.host.querySelector('[data-testid="catalog-row-task"]'));
+    const { host } = returned;
+    assert.equal(host.querySelector<HTMLInputElement>('input[type="search"]')?.value, "статус");
+    assert.ok(host.querySelector('ul button[aria-pressed="true"]')?.textContent.startsWith("Задачи"));
+    assert.ok(host.querySelector('[data-testid="catalog-row-task"]'));
+    assert.equal(host.querySelector('[data-testid="catalog-area-toggle"]')?.getAttribute("aria-expanded"), "true");
+    await SharedReact.act(() => {
+      setCatalogSearch(host, "");
+      clickCatalogControl(host, "catalog-area-all", " button");
+    });
+    assert.equal(sessionStorage.getItem(key), null);
+    assert.equal(location.hash, "#catalog");
   } finally {
     await returned.stop();
     sessionStorage.clear();

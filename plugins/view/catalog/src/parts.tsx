@@ -35,7 +35,7 @@ function RelationsBadges({ context, relations }: RelationsProps): ReactElement {
   );
 }
 
-const DETAIL_H3 = "mt-5 text-[var(--fs-h2)] font-semibold text-ink [font-family:var(--font-serif)]";
+const DETAIL_H3 = "mt-5 text-[var(--fs-h2)] font-semibold text-ink";
 function DetailBody({ context, entry }: { readonly context: UiComponentContext; readonly entry: CatalogEntry }) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (

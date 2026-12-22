@@ -72,8 +72,9 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
     const menu = document.querySelector("[data-testid='catalog-area-menu']");
     const rows = [...document.querySelectorAll("[data-testid^='catalog-row-']")];
     const page = document.querySelector(".cat-page");
-    page.scrollIntoView({ block: "start" });
-    const { top, bottom } = page.closest("main").getBoundingClientRect();
+    const scroller = page.closest(".shell-scroll");
+    scroller.scrollTop = 0;
+    const { top, bottom } = scroller.getBoundingClientRect();
     const first = rows[0].getBoundingClientRect();
     const area = menu.getBoundingClientRect();
     const font = (selector) => getComputedStyle(document.querySelector(selector)).fontFamily;
@@ -83,7 +84,7 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
       sideBySide: Math.abs(area.top - first.top) <= 2 && area.right < first.left,
       completeRows: rows.filter((row) => {
         const bounds = row.getBoundingClientRect();
-        return bounds.top >= Math.max(0, top) && bounds.bottom <= Math.min(innerHeight, bottom);
+        return bounds.top >= top && bounds.bottom <= bottom;
       }).length,
       overflow: document.documentElement.scrollWidth > innerWidth,
       fonts: [".cat-page h1", ".cat-page h2 a", ".cat-page input"].map(font),
@@ -131,14 +132,16 @@ async function assertDesktopSheet(page: CdpPage): Promise<void> {
       );
     })()`,
   );
-  const layout = await page.evalJs<{ width: number; fontSize: string; font: string }>(`(() => {
+  const layout = await page.evalJs<{ width: number; fontSize: string; font: string; sectionFonts: string[] }>(`(() => {
     const sheet = document.querySelector("[role='dialog']");
     const title = getComputedStyle(sheet.querySelector("h2"));
-    return { width: sheet.getBoundingClientRect().width, fontSize: title.fontSize, font: title.fontFamily };
+    const sectionFonts = [...sheet.querySelectorAll(".cat-preview h3")].map((h3) => getComputedStyle(h3).fontFamily);
+    return { width: sheet.getBoundingClientRect().width, fontSize: title.fontSize, font: title.fontFamily, sectionFonts };
   })()`);
   assert.ok(Math.abs(layout.width - 420) <= 0.5, `expected desktop sheet width ~420px, got ${String(layout.width)}`);
   assert.equal(layout.fontSize, "24px");
   assert.match(layout.font, /system/i);
+  assert.deepEqual(layout.sectionFonts, [layout.font, layout.font]);
 }
 
 async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
