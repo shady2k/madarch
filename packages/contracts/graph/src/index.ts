@@ -1,0 +1,134 @@
+import type { ServiceToken } from "@madarch/plugin-api";
+
+/** graphId is the isolation boundary. */
+export interface Scope {
+  readonly graphId: string;
+  readonly subject: string;
+  readonly revision: string;
+}
+export interface Justification {
+  readonly id: string;
+  readonly fact: unknown;
+  readonly validFrom: string;
+  readonly revokedAt?: string;
+}
+export type SupportChange =
+  | { readonly action: "support"; readonly id: string; readonly fact: unknown; readonly validFrom: string }
+  | { readonly action: "revoke"; readonly id: string; readonly revokedAt: string };
+export interface Change {
+  readonly kind: string;
+  readonly value: unknown;
+}
+/** A cursor is bound to the issuing graphId, subject and rights revision; reject forged or foreign cursors. */
+export interface Query {
+  readonly cursor?: string;
+  readonly limit?: number;
+  /** ISO timestamp selecting the historical support state. */
+  readonly asOf?: string;
+  /** Return visible justification envelopes, including those for node and edge facts. */
+  readonly includeJustifications?: boolean;
+  /** Return only items matching these justification IDs when provided. */
+  readonly ids?: readonly string[];
+  /** Restrict results to node facts with an exact entity type. */
+  readonly nodeType?: string;
+  /** Restrict results to edge facts whose fromId or toId equals this node ID. */
+  readonly edgeEndpointId?: string;
+  /** Restrict results to node facts whose trimmed string fields match all predicates. */
+  readonly nodeFields?: readonly { readonly field: string; readonly value: string; readonly ignoreCase?: boolean }[];
+}
+export interface Page {
+  readonly items: readonly unknown[];
+  readonly cursor?: string;
+}
+interface GraphEventQuery {
+  readonly topic?: string | undefined;
+  readonly entityType?: string | undefined;
+  readonly entityId?: string | undefined;
+  readonly search?: string | undefined;
+  readonly since?: string | undefined;
+  readonly cursor?: string | undefined;
+  readonly limit?: number | undefined;
+}
+interface GraphEventEntry {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly topic: string;
+  readonly entityType?: string;
+  readonly entityId?: string;
+  readonly actor?: string;
+  readonly summary?: string;
+  readonly payload: unknown;
+  readonly occurredAt: string;
+}
+interface GraphEventRecord extends GraphEventEntry {
+  readonly seq: number;
+}
+interface GraphEventPage {
+  readonly items: readonly GraphEventRecord[];
+  readonly cursor?: string;
+}
+/** Machine-readable result of Graph.apply: rolled_back before COMMIT, committed after confirmation,
+ * or unknown when confirmation is lost (must not be treated as rollback or blindly retried). */
+export interface ApplyOutcome {
+  readonly outcome: "rolled_back" | "committed" | "unknown";
+  readonly conflict?: "version" | "relations";
+  readonly value?: { readonly entity: unknown; readonly unchanged?: true };
+}
+/** A serializable transaction for a single graph with addressable batch I/O. */
+export interface GraphTransaction {
+  /** Check live incident edges under the same graph lock as upsert. */
+  hasLiveEdges?(id: string, at: string): Promise<boolean>;
+  getByIds(ids: readonly string[]): Promise<readonly Justification[]>;
+  upsert(items: readonly Justification[]): Promise<void>;
+  receipt(requestId: string): Promise<string | undefined>;
+  record(requestId: string, payload: string, events?: readonly GraphEventEntry[]): Promise<void>;
+}
+/** Implementations serialize per graph and commit changed justifications and one receipt atomically.
+ * Cancellation before commit rolls back; loss of commit confirmation returns unknown.
+ * Reads enforce scope and see only committed data. */
+export interface GraphStorage {
+  transaction(scope: Scope, signal: AbortSignal, work: (tx: GraphTransaction) => Promise<void>): Promise<ApplyOutcome>;
+  read(scope: Scope, signal: AbortSignal): Promise<readonly Justification[]>;
+  /** Aggregate distinct visible node IDs by requested type. Undefined requests the portable fallback. */
+  countNodes?(
+    scope: Scope,
+    types: readonly string[],
+    at: number,
+    signal: AbortSignal,
+  ): Promise<ReadonlyMap<string, number> | undefined>;
+  readNodes?(
+    scope: Scope,
+    nodeType: string,
+    signal: AbortSignal,
+    nodeFields?: Query["nodeFields"],
+  ): Promise<readonly Justification[]>;
+  readEdges?(scope: Scope, endpointId: string, signal: AbortSignal): Promise<readonly Justification[]>;
+  getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;
+  listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
+}
+export interface Graph {
+  /** Before COMMIT is passed to the driver, cancellation rolls back and returns { outcome: "rolled_back" }.
+   * Confirmed commit returns { outcome: "committed" }. If confirmation is lost after COMMIT is sent,
+   * return { outcome: "unknown" } (not cancelled). */
+  apply(
+    scope: Scope,
+    requestId: string,
+    changes: readonly Change[],
+    signal: AbortSignal,
+    condition?: { readonly id: string; readonly expectedVersion: number } & (
+      | { readonly observedVersion: number | undefined; readonly patch: unknown }
+      | { readonly entityType: string }
+    ),
+  ): Promise<ApplyOutcome>;
+  /** An aborted read must not return an unfinished result. */
+  read(scope: Scope, query: Query, signal: AbortSignal): Promise<Page>;
+  countNodes?(
+    scope: Scope,
+    types: readonly string[],
+    at: number,
+    signal: AbortSignal,
+  ): Promise<ReadonlyMap<string, number> | undefined>;
+  listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
+}
+export const graphStorage: ServiceToken<GraphStorage> = { name: "graph.storage", version: "1.0.0" };
+export const graph: ServiceToken<Graph> = { name: "graph", version: "1.0.0" };

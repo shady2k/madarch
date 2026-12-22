@@ -1,0 +1,11 @@
+{
+  "description": "Что должна обеспечивать система",
+  "field-identifier": "Идентификатор",
+  "field-priority": "Приоритет",
+  "field-statement": "Формулировка",
+  "field-status": "Статус",
+  "field-type": "Тип",
+  "menu": "Требования",
+  "space": "Сущности",
+  "title": "Требование"
+}

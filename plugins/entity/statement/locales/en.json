@@ -1,0 +1,19 @@
+{
+  "description": "Facts and their supporting evidence",
+  "field-acceptance": "Acceptance",
+  "field-author": "Author",
+  "field-authorKind": "Author kind",
+  "field-availability": "Source availability",
+  "field-freshness": "Freshness",
+  "field-language": "Language",
+  "field-name": "Name",
+  "field-order": "Order",
+  "field-page": "Page",
+  "field-section": "Section",
+  "field-staleReason": "Stale reason",
+  "field-support": "Support",
+  "field-text": "Text",
+  "menu": "Statements",
+  "space": "Entities",
+  "title": "Statements"
+}

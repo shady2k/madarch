@@ -1,0 +1,178 @@
+import "../plugins/renderer/mermaid/src/dom-init.ts";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { UiButtonProps, UiComponentContext, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
+import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
+import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import { sanitizeDiagram } from "../plugins/renderer/mermaid/src/browser.ts";
+import DiagramFrame from "../plugins/ui/diagram-frame/src/browser.tsx";
+import en from "../plugins/ui/diagram-frame/locales/en.json";
+import ru from "../plugins/ui/diagram-frame/locales/ru.json";
+import { SharedReact } from "./ui-platform-widgets.ts";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const MockButton: UiReactComponent<UiButtonProps> = ({ props }) =>
+  SharedReact.createElement(
+    "button",
+    {
+      type: "button",
+      "aria-label": props?.["aria-label"],
+      "aria-pressed": props?.["aria-pressed"],
+      disabled: props?.disabled,
+      onClick: props?.onClick,
+    },
+    props?.children as ReturnType<typeof SharedReact.createElement>,
+  );
+
+const MockReading: UiReactComponent<{ readonly format?: string }> = ({ props }) =>
+  SharedReact.createElement(
+    "div",
+    { className: "diagram diagram-mermaid-browser", "data-format": props?.format ?? "" },
+    SharedReact.createElement("svg", { width: "2000", height: "300", viewBox: "0 0 2000 300" }),
+  );
+
+const MockDialog: UiReactComponent<{ readonly trigger?: unknown; readonly children?: unknown }> = ({ props }) =>
+  SharedReact.createElement(
+    "div",
+    { className: "mock-dialog" },
+    props?.trigger as ReturnType<typeof SharedReact.createElement>,
+    SharedReact.createElement("div", null, props?.children as ReturnType<typeof SharedReact.createElement>),
+  );
+
+function makeContext(): UiComponentContext {
+  return {
+    component: createComponentLookup(
+      new Map([
+        ["ui.button", { render: MockButton, framework: "react" }],
+        ["ui.reading-content", { render: MockReading, framework: "react" }],
+        ["ui.dialog", { render: MockDialog, framework: "react" }],
+      ]),
+    ),
+    invoke: () => Promise.resolve({}),
+    navigate: () => undefined,
+    renderBlock: () => document.createElement("div"),
+    operations: [],
+    route: [],
+    theme: "light",
+  } as unknown as UiComponentContext;
+}
+
+async function mountFrame(): Promise<HTMLDivElement> {
+  const host = document.body.appendChild(document.createElement("div"));
+  const context = makeContext();
+  await SharedReact.act(() => {
+    host.append(
+      mountReactComponent(
+        () =>
+          SharedReact.createElement(DiagramFrame, {
+            context,
+            props: { title: "Pipeline", format: "mermaid", source: "flowchart LR\nA-->B" },
+          }),
+        context,
+      ),
+    );
+  });
+  return host;
+}
+
+function assertMode(host: Element, mode: "actual" | "fit", readout: string, pressedLabel: string | null): void {
+  const box = host.querySelector(".dg-zoom-box");
+  const output = host.querySelector(".dg-zoom-bar output");
+  const fitBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Fit"]');
+  const actualBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Actual size"]');
+  assert.ok(box && output && fitBtn && actualBtn);
+  assert.equal(box.getAttribute("data-diagram-mode"), mode);
+  assert.equal(output.textContent, readout);
+  assert.equal(actualBtn.getAttribute("aria-pressed"), String(pressedLabel === "Actual size"));
+  assert.equal(fitBtn.getAttribute("aria-pressed"), String(pressedLabel === "Fit"));
+  const expectedWidth =
+    mode === "fit" ? "[--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))]" : "[--diagram-svg-max-width:none]";
+  const expectedHeight = mode === "fit" ? "[--diagram-svg-max-height:min(" : "[--diagram-svg-max-height:none]";
+  assert.ok(box.firstElementChild?.className.includes(expectedWidth));
+  assert.ok(box.firstElementChild?.className.includes(expectedHeight));
+}
+
+async function clickLabel(host: Element, label: string): Promise<void> {
+  const btn = host.querySelector<HTMLButtonElement>(`button[aria-label=${JSON.stringify(label)}]`);
+  assert.ok(btn, `button ${label} not found`);
+  await SharedReact.act(() => {
+    btn.click();
+  });
+}
+
+void describe("mermaid sanitizeDiagram natural sizing", () => {
+  void it("replaces percentage width and max-width with natural viewBox dimensions and responsive default", () => {
+    const raw =
+      '<svg width="100%" style="max-width: 2450.4px; background: transparent" viewBox="-8 -8 2450.4 319.2"><text>Stage</text></svg>';
+    const svg = sanitizeDiagram(raw).querySelector("svg");
+    assert.ok(svg);
+    assert.equal(svg.getAttribute("width"), "2451");
+    assert.equal(svg.getAttribute("height"), "320");
+    assert.equal(svg.style.getPropertyValue("--diagram-nat-w"), "2451px");
+    assert.equal(svg.style.getPropertyValue("--diagram-nat-h"), "320px");
+    assert.equal(svg.style.getPropertyValue("width"), "var(--diagram-svg-width, 2451px)");
+    assert.equal(svg.style.getPropertyValue("max-width"), "var(--diagram-svg-max-width, 100%)");
+    assert.equal(svg.style.getPropertyValue("max-height"), "var(--diagram-svg-max-height, none)");
+    assert.equal(svg.style.getPropertyValue("height"), "auto");
+    assert.equal(svg.style.getPropertyValue("background"), "transparent");
+  });
+
+  void it("parses full SVG numeric syntax including exponents and leading/trailing decimals", () => {
+    const sci = sanitizeDiagram('<svg width="100%" viewBox="0 0 1.2e3 3e2"></svg>').querySelector("svg");
+    assert.ok(sci);
+    assert.equal(sci.getAttribute("width"), "1200");
+    assert.equal(sci.getAttribute("height"), "300");
+    const comma = sanitizeDiagram('<svg width="100%" viewBox="-1e1, +2.5, .5e3, 100."></svg>').querySelector("svg");
+    assert.ok(comma);
+    assert.equal(comma.getAttribute("width"), "500");
+    assert.equal(comma.getAttribute("height"), "100");
+  });
+
+  void it("leaves svg untouched when viewBox is missing or non-positive", () => {
+    const missing = sanitizeDiagram('<svg width="100%" style="max-width: 500px"></svg>').querySelector("svg");
+    assert.equal(missing?.getAttribute("width"), "100%");
+    const zero = sanitizeDiagram('<svg width="100%" viewBox="0 0 0 100"></svg>').querySelector("svg");
+    assert.equal(zero?.getAttribute("width"), "100%");
+  });
+});
+
+void describe("diagram-frame fit vs actual size modes", () => {
+  void it("exposes RU and EN locale labels for fit and actual-size", () => {
+    assert.equal(en.fit, "Fit");
+    assert.equal(ru.fit, "Вписать");
+    assert.equal(en["actual-size"], "Actual size");
+    assert.equal(ru["actual-size"], "Исходный размер");
+  });
+
+  void it("defaults to fit mode, switches to 100% actual size, and steps zoom from the actual fit ratio", async () => {
+    const host = await mountFrame();
+    try {
+      assertMode(host, "fit", "Fit", "Fit");
+      await clickLabel(host, "Actual size");
+      assertMode(host, "actual", "100%", "Actual size");
+      await clickLabel(host, "Fit");
+      assertMode(host, "fit", "Fit", "Fit");
+      await clickLabel(host, "Zoom in");
+      assertMode(host, "actual", "125%", null);
+      await clickLabel(host, "Actual size");
+      assertMode(host, "actual", "100%", "Actual size");
+
+      const svg = host.querySelector<SVGSVGElement>(".dg-zoom-box svg");
+      assert.ok(svg);
+      svg.setAttribute("width", "1200");
+      svg.setAttribute("height", "300");
+      svg.getBoundingClientRect = () => ({ width: 300, height: 75 }) as DOMRect;
+
+      await clickLabel(host, "Fit");
+      await clickLabel(host, "Zoom out");
+      assertMode(host, "actual", "20%", null);
+
+      await clickLabel(host, "Fit");
+      await clickLabel(host, "Zoom in");
+      assertMode(host, "actual", "32%", null);
+    } finally {
+      host.remove();
+    }
+  });
+});

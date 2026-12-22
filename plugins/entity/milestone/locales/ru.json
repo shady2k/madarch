@@ -1,0 +1,16 @@
+{
+  "description": "Цели, сроки и критерии завершения",
+  "field-criteria": "Критерии готовности",
+  "field-criterion": "Критерии готовности",
+  "field-identifier": "Идентификатор",
+  "field-name": "Имя",
+  "field-status": "Статус",
+  "field-target_date": "Целевая дата",
+  "menu": "Вехи",
+  "space": "Сущности",
+  "title": "Веха",
+  "value-active": "Активно",
+  "value-cancelled": "Отменено",
+  "value-completed": "Завершено",
+  "value-planned": "Запланировано"
+}
