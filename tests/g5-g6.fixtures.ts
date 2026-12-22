@@ -3,6 +3,7 @@ import { runG5G6PolicyFixtures } from "./g5-g6-policy.fixtures.ts";
 import { runG6SizeFixtures } from "./g6-size.fixtures.ts";
 import * as H from "./harness.ts";
 import { eslintPair, runGlobalOutputPairs } from "./output.fixtures.ts";
+import { withSharedEslint, type LintFn } from "./tool-runners.ts";
 
 const [API, K] = ["packages/plugin-api/src", "packages/kernel/src"];
 const [CI, DC] = [".github/workflows/check.yml", ".dependency-cruiser.cjs"];
@@ -67,7 +68,7 @@ function runG5Pairs(): number {
   });
   return pairs + runG5BasePairs(base);
 }
-function runOutputPairs(): number {
+async function runOutputPairs(lint: LintFn): Promise<number> {
   const plugin = "plugins/fill/example/src/output.ts";
   const kernel = `${K}/output.ts`;
   const host = "apps/madarch/src/main.ts";
@@ -81,30 +82,38 @@ function runOutputPairs(): number {
   const stderr = 'const stream = process["stderr"];\nstream.write("event");\n';
   const write = 'await Bun.write("report.txt", "event");\n';
   return (
-    eslintPair(log + 'ctx.log.log("event");\n', log + 'console.info("event");\n', globals, 2, plugin) +
-    eslintPair(
+    (await eslintPair(lint, log + 'ctx.log.log("event");\n', log + 'console.info("event");\n', globals, 2, plugin)) +
+    (await eslintPair(
+      lint,
       trace + 'ctx.withSpan("task", () => {});\n',
       trace + 'ctx.withSpan("task", () => { globalThis["console"].info("event"); });\n',
       globals,
       2,
       kernel,
-    ) +
-    eslintPair(stdout, stdout, properties, 1, plugin, host) +
-    eslintPair(
+    )) +
+    (await eslintPair(lint, stdout, stdout, properties, 1, plugin, host)) +
+    (await eslintPair(
+      lint,
       'declare const writeLine: (line: string) => void;\nwriteLine("event");\n',
       'console.log("event");\n',
       globals,
       1,
       "plugins/platform/telemetry/src/index.ts",
-    ) +
-    eslintPair(stderr, stderr, properties, 1, kernel, host) +
-    eslintPair(bun + write, bun + 'await Bun.write(Bun["stdout"], "event");\n', properties, 2, plugin) +
-    eslintPair(bun + write, bun + 'await Bun.write(Bun.stderr, "event");\n', properties, 2, kernel) +
-    runOutputAliasPairs(bun, plugin, kernel, host) +
-    runGlobalOutputPairs(plugin, kernel)
+    )) +
+    (await eslintPair(lint, stderr, stderr, properties, 1, kernel, host)) +
+    (await eslintPair(lint, bun + write, bun + 'await Bun.write(Bun["stdout"], "event");\n', properties, 2, plugin)) +
+    (await eslintPair(lint, bun + write, bun + 'await Bun.write(Bun.stderr, "event");\n', properties, 2, kernel)) +
+    (await runOutputAliasPairs(lint, bun, plugin, kernel, host)) +
+    (await runGlobalOutputPairs(lint, plugin, kernel))
   );
 }
-function runOutputAliasPairs(bun: string, plugin: string, kernel: string, host: string): number {
+async function runOutputAliasPairs(
+  lint: LintFn,
+  bun: string,
+  plugin: string,
+  kernel: string,
+  host: string,
+): Promise<number> {
   const rule = "madarch/no-indirect-output";
   const processAlias =
     "export {};\ndeclare const process: { cwd(): string; stdout: { write(value: string): void } };\nconst runtime = process;\n";
@@ -112,12 +121,12 @@ function runOutputAliasPairs(bun: string, plugin: string, kernel: string, host: 
   const processOutput = processAlias + 'runtime.stdout.write("event");\n';
   const bunOutput = bunAlias + 'await runtime.write(runtime["stderr"], "event");\n';
   return (
-    eslintPair(processAlias + "runtime.cwd();\n", processOutput, rule, 4, plugin) +
-    eslintPair(bunAlias + 'await runtime.write("report.txt", "event");\n', bunOutput, rule, 3, kernel) +
-    eslintPair(processOutput, processOutput, rule, 4, kernel, host)
+    (await eslintPair(lint, processAlias + "runtime.cwd();\n", processOutput, rule, 4, plugin)) +
+    (await eslintPair(lint, bunAlias + 'await runtime.write("report.txt", "event");\n', bunOutput, rule, 3, kernel)) +
+    (await eslintPair(lint, processOutput, processOutput, rule, 4, kernel, host))
   );
 }
-function runEslintFixtures(): H.FixtureCounts {
+async function runEslintFixtures(): Promise<H.FixtureCounts> {
   const fn = (n: number): string =>
     `export function f(x: number): number {\n${"  x += 1;\n".repeat(n)}  return x;\n}\n`;
   const cx = (n: number): string =>
@@ -127,12 +136,15 @@ function runEslintFixtures(): H.FixtureCounts {
   const b = "const B = (p: { s: string }): string => p.s;\n";
   const txOk = `${b}export const V = async (f: () => Promise<void>): Promise<unknown> => { await f(); return <B s="a" />; };\n`;
   const txBad = `${b}export const V = (f: () => Promise<void>): unknown => { f(); return <B s="a" />; };\n`;
-  const pairs =
-    eslintPair(fn(37), fn(38), "max-lines-per-function", 1) +
-    eslintPair(cx(7), cx(8), "complexity", 1) +
-    eslintPair(dp(3), dp(4), "max-depth", 2) +
-    eslintPair(txOk, txBad, "@typescript-eslint/no-floating-promises", 2, `${API}/v.tsx`);
-  return { pairs: pairs + runOutputPairs(), guards: runParseErrorGuard() };
+  const pairs = await withSharedEslint(
+    async (lint) =>
+      (await eslintPair(lint, fn(37), fn(38), "max-lines-per-function", 1)) +
+      (await eslintPair(lint, cx(7), cx(8), "complexity", 1)) +
+      (await eslintPair(lint, dp(3), dp(4), "max-depth", 2)) +
+      (await eslintPair(lint, txOk, txBad, "@typescript-eslint/no-floating-promises", 2, `${API}/v.tsx`)) +
+      (await runOutputPairs(lint)),
+  );
+  return { pairs, guards: runParseErrorGuard() };
 }
 export function runParseErrorGuard(overrides: Record<string, string> = {}): number {
   const rel = `${API}/bad.ts`;
@@ -197,8 +209,8 @@ function runKnipFixtures(): number {
     )
   );
 }
-export function runG5AndG6Fixtures(): H.FixtureCounts {
-  const es = runEslintFixtures();
+export async function runG5AndG6Fixtures(): Promise<H.FixtureCounts> {
+  const es = await runEslintFixtures();
   const g6 = runG6SizeFixtures();
   return { pairs: runG5Pairs() + g6 + runG5G6PolicyFixtures() + es.pairs + runKnipFixtures(), guards: es.guards };
 }

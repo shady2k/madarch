@@ -2,6 +2,7 @@ import { runOperationReceiptFixtures } from "./operation-receipt.fixtures.ts";
 import { runG1G2 } from "../gates/g1-g2.ts";
 import { POLICY_BY_DIR } from "../gates/policy.ts";
 import * as H from "./harness.ts";
+import { runAsyncPair, runDepcruise, withAsyncTempDir } from "./tool-runners.ts";
 
 const [ST, GR] = ["packages/contracts/storage/src/index.ts", "packages/contracts/graph/src/index.ts"];
 const [SEC, STP] = ["packages/contracts/storage/src/secret.ts", "packages/contracts/storage/package.json"];
@@ -31,8 +32,15 @@ const ENTRIES = [...POLICY_BY_DIR.values()].flatMap((p) => (p.entry ? [[p.name, 
 const EX_P = { "@madarch/evil": [PGI], "#st-entry": [ST], "#st-secret": [SEC] };
 const PATHS = { ...Object.fromEntries(ENTRIES.map(([n, e]) => [n, [e]])), ...EX_P };
 const BASE_PKG: Record<string, string> = {
-  "tsconfig.json": JSON.stringify({ compilerOptions: { moduleResolution: "Bundler", baseUrl: ".", paths: PATHS } }),
-  ...Object.fromEntries(ENTRIES.map(([, e]) => [e, "export {};\n"])),
+  "tsconfig.json": JSON.stringify({
+    compilerOptions: { moduleResolution: "Bundler", baseUrl: ".", paths: PATHS, types: [], noLib: true },
+  }),
+  ...Object.fromEntries(
+    ENTRIES.filter(([, e]) => !e.startsWith("apps/") && !e.startsWith("plugins/fill/")).map(([, e]) => [
+      e,
+      "export {};\n",
+    ]),
+  ),
   [SEC]: "export type Secret = string;\n",
   "packages/plugin-api/src/internal.ts": "export type Internal = string;\n",
 };
@@ -131,7 +139,6 @@ const MATRIX: Array<[string, string, string, string, string]> = [
   [STP, `{${STM}}`, STP, '{"name":"@madarch/storage","exports":{".":"./src/index.ts"}}', "G2/package-name"],
   [PGP, DOK, PGP, DBAD, "G1/package-deps"],
 ];
-const dcArgs = (dir: string): string[] => ["--config", ".dependency-cruiser.cjs", "--output-type", "json", dir];
 type DepCase = [Record<string, string>, Record<string, string>, string, [string, string, string, string]];
 const nm = (p: string, d: string): Record<string, string> => ({
   [`${p}/node_modules/${d}/index.js`]: "export const v = 1;\n",
@@ -203,17 +210,17 @@ const DEP_CASES: DepCase[] = [
   ),
   [{ [APP]: `${ICLI}\n` }, { [APP]: `${IST}\n` }, "apps", [PB, "apps-madarch-boundary", APP, ST]],
 ];
-function depPair([pf, ff, dir, [gRule, dcRule, from, to]]: DepCase): number {
-  return H.runPair(
+async function depPair([pf, ff, dir, [gRule, dcRule, from, to]]: DepCase): Promise<number> {
+  return runAsyncPair(
     () =>
-      H.withTempDir(H.copyBase({ ...BASE_PKG, ...pf }), (d) => {
+      withAsyncTempDir(H.copyBase({ ...BASE_PKG, ...pf }), async (d) => {
         H.assertPass(runG1G2(d), `${gRule} pass`);
-        H.assertDepcruisePass(H.runBin("depcruise", dcArgs(dir), d), `${dcRule} pass`);
+        H.assertDepcruisePass(await runDepcruise(dir, d), `${dcRule} pass`);
       }),
     () =>
-      H.withTempDir(H.copyBase({ ...BASE_PKG, ...ff }), (d) => {
+      withAsyncTempDir(H.copyBase({ ...BASE_PKG, ...ff }), async (d) => {
         H.assertRule(runG1G2(d), gRule, from, 1, `${gRule} fail`);
-        H.assertDepcruise(H.runBin("depcruise", dcArgs(dir), d), dcRule, from, to);
+        H.assertDepcruise(await runDepcruise(dir, d), dcRule, from, to);
       }),
   );
 }
@@ -222,7 +229,8 @@ const matPair = ([pf, pc, ff, fc, r]: [string, string, string, string, string]):
     () => H.withTempDir(H.copyBase({ ...BASE_PKG, [pf]: `${pc}\n` }), (d) => H.assertPass(runG1G2(d), `${r} pass`)),
     () => H.withTempDir(H.copyBase({ ...BASE_PKG, [ff]: `${fc}\n` }), (d) => H.assertRule(runG1G2(d), r, ff, 1, r)),
   );
-export const runMatrixFixtures = (): number =>
-  MATRIX.reduce((n, r) => n + matPair(r), 0) +
-  DEP_CASES.reduce((n, c) => n + depPair(c), 0) +
-  runOperationReceiptFixtures();
+export async function runMatrixFixtures(): Promise<number> {
+  let total = MATRIX.reduce((n, r) => n + matPair(r), 0);
+  for (const c of DEP_CASES) total += await depPair(c);
+  return total + (await runOperationReceiptFixtures());
+}

@@ -4,14 +4,21 @@ import { runG6 } from "../gates/g6.ts";
 import { POLICY_BY_DIR } from "../gates/policy.ts";
 import { checkAiBoundary } from "../gates/ai-policy.ts";
 import * as H from "./harness.ts";
+import { runAsyncPair, runDepcruise, withAsyncTempDir } from "./tool-runners.ts";
 
 const ENTRIES = [...POLICY_BY_DIR.values()].flatMap((p) => (p.entry ? [[p.name, p.entry] as const] : []));
 const PATHS = Object.fromEntries(ENTRIES.map(([n, e]) => [n, [e]]));
 const BASE_PKG: Record<string, string> = {
-  "tsconfig.json": JSON.stringify({ compilerOptions: { moduleResolution: "Bundler", baseUrl: ".", paths: PATHS } }),
-  ...Object.fromEntries(ENTRIES.map(([, e]) => [e, "export {};\n"])),
+  "tsconfig.json": JSON.stringify({
+    compilerOptions: { moduleResolution: "Bundler", baseUrl: ".", paths: PATHS, types: [], noLib: true },
+  }),
+  ...Object.fromEntries(
+    ENTRIES.filter(([, e]) => !e.startsWith("apps/") && !e.startsWith("plugins/fill/")).map(([, e]) => [
+      e,
+      "export {};\n",
+    ]),
+  ),
 };
-const dcArgs = (d: string) => ["--config", ".dependency-cruiser.cjs", "--output-type", "json", d];
 const [OPI, SCI, ORI, APP] = [
   "plugins/platform/operations/src/internal.ts",
   "packages/operation-scope/src/internal.ts",
@@ -101,17 +108,17 @@ const DEP_CASES: DepPair[] = [
     ["G1/external-dep", "no-storage-deps-pg", ORI, "plugins/storage/operation-receipts/node_modules/pg/index.js"],
   ],
 ];
-const runDepPair = ([ok, bad, dir, [gRule, dcRule, from, to]]: DepPair): number =>
-  H.runPair(
+const runDepPair = ([ok, bad, dir, [gRule, dcRule, from, to]]: DepPair): Promise<number> =>
+  runAsyncPair(
     () =>
-      H.withTempDir(H.copyBase({ ...BASE_PKG, ...ok }), (d) => {
+      withAsyncTempDir(H.copyBase({ ...BASE_PKG, ...ok }), async (d) => {
         H.assertPass(runG1G2(d), `${gRule} pass`);
-        H.assertDepcruisePass(H.runBin("depcruise", dcArgs(dir), d), `${dcRule} pass`);
+        H.assertDepcruisePass(await runDepcruise(dir, d), `${dcRule} pass`);
       }),
     () =>
-      H.withTempDir(H.copyBase({ ...BASE_PKG, ...bad }), (d) => {
+      withAsyncTempDir(H.copyBase({ ...BASE_PKG, ...bad }), async (d) => {
         H.assertRule(runG1G2(d), gRule, from, 1, `${gRule} fail`);
-        H.assertDepcruise(H.runBin("depcruise", dcArgs(dir), d), dcRule, from, to);
+        H.assertDepcruise(await runDepcruise(dir, d), dcRule, from, to);
       }),
   );
 const ml = (n: number): string =>
@@ -179,5 +186,8 @@ const runExtraPairs = (): number =>
     "G1/acp-operations-only",
     ACP,
   );
-export const runOperationReceiptFixtures = (): number =>
-  DEP_CASES.reduce((a, c) => a + runDepPair(c), 0) + runG6Pairs() + runExtraPairs();
+export async function runOperationReceiptFixtures(): Promise<number> {
+  let total = 0;
+  for (const c of DEP_CASES) total += await runDepPair(c);
+  return total + runG6Pairs() + runExtraPairs();
+}

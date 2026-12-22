@@ -6,15 +6,28 @@ const ml = (n: number): string =>
 const jsx = (n: number): string => `export const V = () => <Box />;\n${n > 1 ? ml(n - 1) : ""}`;
 const [API, K, PA] = ["packages/plugin-api/src", "packages/kernel/src", "plugins/data/a/src"];
 const PKG = "packages/plugin-api/package.json";
-const K950 =
-  "bootstrap:80,supervisor:110,activation:180,lifecycle:115,composition:165,capabilities:80,health:50,observability:100,tracing:70";
+type KernelLimits = { kernelMaxLines: number; kernelFileLimits: Record<string, number> };
+function buildKernelTotalCase(): [Record<string, string>, Record<string, string>] {
+  const raw = H.copyBase({})["gates/limits.json"];
+  if (raw === undefined) throw new Error("Missing gates/limits.json in fixture base");
+  const { kernelMaxLines, kernelFileLimits } = JSON.parse(raw) as KernelLimits;
+  const pass: Record<string, string> = {};
+  let remaining = kernelMaxLines;
+  let bump: [string, number] | undefined;
+  for (const [name, max] of Object.entries(kernelFileLimits)) {
+    const size = Math.min(max, remaining);
+    if (size > 0) pass[`${K}/${name}`] = ml(size);
+    if (size < max) bump = [name, size];
+    remaining -= size;
+  }
+  if (remaining > 0 || bump === undefined) {
+    throw new Error("gates/limits.json kernelFileLimits must exceed kernelMaxLines");
+  }
+  return [pass, { ...pass, [`${K}/${bump[0]}`]: ml(bump[1] + 1) }];
+}
 
 function runG6SizeAndDepPairs(): number {
-  const k950 = Object.fromEntries(
-    K950.split(",")
-      .map((s) => s.split(":"))
-      .map(([n, c]) => [`${K}/${n ?? ""}.ts`, ml(Number(c))]),
-  );
+  const [kernelOk, kernelOver] = buildKernelTotalCase();
   const api = (b: number) => ({ [`${API}/a.ts`]: ml(180), [`${API}/b.ts`]: ml(b) });
   const dBad = '{"devDependencies":{"lodash":"4.17.21"}}\n';
   const rows: Array<[Record<string, string>, Record<string, string>, string, string, number]> = [
@@ -23,7 +36,7 @@ function runG6SizeAndDepPairs(): number {
     [{ [`${PA}/ok.tsx`]: jsx(1) }, { [`${PA}/bad.jsx`]: jsx(1) }, "G6/unsupported-format", `${PA}/bad.jsx`, 1],
     [{ "tests/ok.test.ts": ml(240) }, { "tests/big.test.ts": ml(241) }, "G6/test-file-lines", "tests/big.test.ts", 241],
     [{ [`${K}/health.ts`]: ml(50) }, { [`${K}/health.ts`]: ml(51) }, "G6/kernel-file-lines", `${K}/health.ts`, 51],
-    [k950, { ...k950, [`${K}/observability.ts`]: ml(101) }, "G6/kernel-total-lines", "packages/kernel", 1],
+    [kernelOk, kernelOver, "G6/kernel-total-lines", "packages/kernel", 1],
     [api(70), api(71), "G6/plugin-api-total-lines", "packages/plugin-api", 1],
     [{ [PKG]: '{"dependencies":{}}\n' }, { [PKG]: dBad }, "G6/dep-whitelist", PKG, 1],
   ];
