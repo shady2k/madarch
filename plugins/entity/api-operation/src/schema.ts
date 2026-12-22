@@ -19,8 +19,17 @@ export const schema = {
     public: { type: "boolean", nullable: true },
   },
   key: ["name"],
+  keyEdge: {
+    role: "code.operation-contract",
+    relationType: "code.operation-contract",
+    side: "from",
+    target: "contract",
+  },
   relations: {
-    out: ["partOf", "hasInput", "hasOutput", "providesApi"],
+    out: ["partOf", "hasInput", "hasOutput", "providesApi", "code.operation-contract"],
     in: ["implements", "documents", "contains"],
+    endpoints: {
+      "code.operation-contract": [["api-operation"], ["contract"]],
+    },
   },
 } as const;

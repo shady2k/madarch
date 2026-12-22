@@ -6,6 +6,8 @@
   "field-specVersion": "Версия спецификации",
   "field-title": "Название",
   "menu": "Контракты",
+  "rel-code.contract-repository:forward": "Контракт в репозитории",
+  "rel-code.contract-repository:inverse": "Входящая: Контракт в репозитории",
   "rel-contains:forward": "Содержит",
   "rel-contains:inverse": "Входит в состав",
   "rel-hasDocumentation:forward": "Имеет документацию",

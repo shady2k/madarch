@@ -7,6 +7,8 @@
   "field-rpc": "RPC",
   "field-summary": "Сводка",
   "menu": "Операции API",
+  "rel-code.operation-contract:forward": "Операция в контракте",
+  "rel-code.operation-contract:inverse": "Входящая: Операция в контракте",
   "rel-hasInput:forward": "Принимает вход",
   "rel-hasInput:inverse": "Вход операции",
   "rel-hasOutput:forward": "Возвращает выход",

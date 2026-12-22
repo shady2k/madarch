@@ -7,6 +7,8 @@
   "field-rpc": "RPC",
   "field-summary": "Summary",
   "menu": "API operations",
+  "rel-code.operation-contract:forward": "Operation in contract",
+  "rel-code.operation-contract:inverse": "Incoming: Operation in contract",
   "rel-hasInput:forward": "Has input",
   "rel-hasInput:inverse": "Input of operation",
   "rel-hasOutput:forward": "Has output",

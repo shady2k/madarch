@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { CODE_ENTITY_PERMISSIONS } from "../apps/madarch/src/code-entities.ts";
+import { readHost } from "../apps/madarch/src/host.ts";
 import { graph } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -11,32 +13,29 @@ import {
   entityCrosscuttingConcept,
 } from "../plugins/entity/crosscutting-concept/src/index.ts";
 import { createEntityDomain, entityDomain } from "../plugins/entity/domain/src/index.ts";
+import { createEntityRepository, entityRepository } from "../plugins/entity/repository/src/index.ts";
 import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { DEV_WORKSPACE_PRESET } from "../plugins/preset/dev-workspace/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
 const ARCH_PLUGINS = [
-  ["software-system", entitySoftwareSystem, createEntitySoftwareSystem, { name: "Madarch" }],
-  ["crosscutting-concept", entityCrosscuttingConcept, createEntityCrosscuttingConcept, { name: "Fail-closed" }],
-  ["domain", entityDomain, createEntityDomain, { name: "Knowledge Graph", type: "core" }],
-  ["bounded-context", entityBoundedContext, createEntityBoundedContext, { name: "Catalog" }],
-  ["contract", entityContract, createEntityContract, { path: "openapi.yaml", title: "Graph API", format: "OpenAPI" }],
-  ["api-operation", entityApiOperation, createEntityApiOperation, { name: "graph.read", httpMethod: "POST" }],
+  ["software-system", entitySoftwareSystem, createEntitySoftwareSystem, { name: "Madarch" }, false],
+  ["crosscutting-concept", entityCrosscuttingConcept, createEntityCrosscuttingConcept, { name: "Fail-closed" }, false],
+  ["domain", entityDomain, createEntityDomain, { name: "Knowledge Graph", type: "core" }, false],
+  ["bounded-context", entityBoundedContext, createEntityBoundedContext, { name: "Catalog" }, false],
+  ["contract", entityContract, createEntityContract, { path: "openapi.yaml", title: "Graph API" }, true],
+  ["api-operation", entityApiOperation, createEntityApiOperation, { name: "listUsers", httpMethod: "GET" }, true],
 ] as const;
+const REPO_ENTRY = ["repository", entityRepository, createEntityRepository, { name: "repo" }, false] as const;
 
-type Entry = (typeof ARCH_PLUGINS)[number];
+type Entry = (typeof ARCH_PLUGINS)[number] | typeof REPO_ENTRY;
 const scope = (ctx: OperationContext) => ({
   graphId: ctx.workspaceId,
   revision: ctx.revision,
   subject: ctx.principal.id,
 });
-
-function requireId(ids: Readonly<Record<string, string>>, key: string): string {
-  const id = ids[key];
-  assert.ok(id, `missing id for ${key}`);
-  return id;
-}
 
 async function bootSubset(entries: readonly Entry[], harness = createMemoryGraph()) {
   const providers = entries.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
@@ -58,43 +57,11 @@ async function bootSubset(entries: readonly Entry[], harness = createMemoryGraph
     grants,
   });
   await kernel.start();
+  let seq = 0;
   const call = <T>(name: string, input: unknown) =>
     kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
-  return { kernel, call };
-}
-
-async function verifyIsolated(entry: Entry): Promise<void> {
-  const [prefix, , , sample] = entry;
-  const env = await bootSubset([entry]);
-  try {
-    const schema = await env.call<{
-      entityType: string;
-      locales: { en: Record<string, string>; ru: Record<string, string> };
-    }>(`${prefix}.schema`, {});
-    assert.equal(schema.entityType, prefix);
-    assert.ok(schema.locales.en["title"] && schema.locales.ru["title"]);
-    const created = await env.call<{ outcome: string; value: { entity: { id: string } } }>(`${prefix}.create`, {
-      requestId: `iso-${prefix}`,
-      ...sample,
-    });
-    assert.equal(created.outcome, "committed");
-    const listed = await env.call<{ items: Array<{ id: string }> }>(`${prefix}.list`, {});
-    assert.equal(listed.items.length, 1);
-    assert.equal(listed.items[0]?.id, created.value.entity.id);
-  } finally {
-    await env.kernel.stop();
-  }
-}
-
-void it("boots each of the 6 architectural entity plugins in isolation", async () => {
-  for (const entry of ARCH_PLUGINS) await verifyIsolated(entry);
-});
-
-void it("validates domain type enum and links architectural entities across layers", async () => {
-  const env = await bootSubset(ARCH_PLUGINS);
-  let seq = 0;
   const create = async (p: string, fields: object) => {
-    const res = await env.call<{ outcome: string; value: { entity: { id: string } } }>(`${p}.create`, {
+    const res = await call<{ outcome: string; value: { entity: { id: string } } }>(`${p}.create`, {
       requestId: `c-${String(++seq)}`,
       ...fields,
     });
@@ -102,28 +69,95 @@ void it("validates domain type enum and links architectural entities across laye
     return res.value.entity.id;
   };
   const link = (p: string, relationType: string, fromId: string, toId: string) =>
-    env.call(`${p}.relation.link`, { requestId: `l-${String(++seq)}`, relationType, fromId, toId, evidence: "test" });
+    call(`${p}.relation.link`, { requestId: `l-${String(++seq)}`, relationType, fromId, toId, evidence: "test" });
+  return { kernel, call, create, link };
+}
+
+void it("boots each of the 6 architectural entity plugins in isolation", async () => {
+  for (const entry of ARCH_PLUGINS) {
+    const [prefix, , , sample, needsOwner] = entry;
+    const env = await bootSubset([entry]);
+    try {
+      const schema = await env.call<{
+        entityType: string;
+        locales: { en: Record<string, string>; ru: Record<string, string> };
+      }>(`${prefix}.schema`, {});
+      assert.equal(schema.entityType, prefix);
+      assert.ok(schema.locales.en["title"] && schema.locales.ru["title"]);
+      if (needsOwner) {
+        assert.deepEqual((await env.call<{ items: unknown[] }>(`${prefix}.list`, {})).items, []);
+      } else {
+        const id = await env.create(prefix, sample);
+        const listed = await env.call<{ items: Array<{ id: string }> }>(`${prefix}.list`, {});
+        assert.deepEqual(
+          listed.items.map((x) => x.id),
+          [id],
+        );
+      }
+    } finally {
+      await env.kernel.stop();
+    }
+  }
+});
+
+void it("scopes contract and api-operation identity by owner keyEdge without collisions", async () => {
+  const env = await bootSubset([REPO_ENTRY, ...ARCH_PLUGINS]);
   try {
-    const ids: Record<string, string> = {};
-    for (const [prefix, , , sample] of ARCH_PLUGINS) ids[prefix] = await create(prefix, sample);
-    await assert.rejects(() => create("domain", { name: "Bad", type: "invalid" }));
-    const sysId = requireId(ids, "software-system");
-    await link("software-system", "architecture.serves-domain", sysId, requireId(ids, "domain"));
-    await link("crosscutting-concept", "appliesTo", requireId(ids, "crosscutting-concept"), sysId);
-    await link("domain", "contains", requireId(ids, "domain"), requireId(ids, "bounded-context"));
-    await link("contract", "contains", requireId(ids, "contract"), requireId(ids, "api-operation"));
-    const sysView = await env.call<{
-      outgoing: Array<{ relationType: string }>;
-      incoming: Array<{ relationType: string }>;
-    }>("software-system.get", { id: sysId });
-    assert.equal(sysView.outgoing.length, 1);
+    const [repoA, repoB] = [
+      await env.create("repository", { name: "repo-a" }),
+      await env.create("repository", { name: "repo-b" }),
+    ];
+    const ctrA = await env.create("contract", { path: "openapi.yaml", title: "API A", ownerId: repoA });
+    const ctrB = await env.create("contract", { path: "openapi.yaml", title: "API B", ownerId: repoB });
+    assert.notEqual(ctrA, ctrB);
+    await assert.rejects(() => env.create("contract", { path: "openapi.yaml", title: "Dup", ownerId: repoA }));
+    await assert.rejects(() => env.create("contract", { path: "openapi.yaml", title: "Orphan" }));
+    await assert.rejects(() => env.link("repository", "code.contract-repository", ctrA, repoB));
+
+    const opA = await env.create("api-operation", { name: "listUsers", httpMethod: "GET", ownerId: ctrA });
+    const opB = await env.create("api-operation", { name: "listUsers", httpMethod: "GET", ownerId: ctrB });
+    assert.notEqual(opA, opB);
+    await assert.rejects(() => env.create("api-operation", { name: "listUsers", httpMethod: "GET", ownerId: ctrA }));
+    await assert.rejects(() => env.create("api-operation", { name: "listUsers", httpMethod: "GET" }));
+    await assert.rejects(() => env.link("contract", "code.operation-contract", opA, ctrB));
+  } finally {
+    await env.kernel.stop();
+  }
+});
+
+void it("validates domain type enum and enforces specialized relation endpoints", async () => {
+  const env = await bootSubset([REPO_ENTRY, ...ARCH_PLUGINS]);
+  try {
+    const repo = await env.create("repository", { name: "repo" });
+    const sys1 = await env.create("software-system", { name: "Madarch" });
+    const sys2 = await env.create("software-system", { name: "Billing" });
+    const dom1 = await env.create("domain", { name: "Knowledge Graph", type: "core" });
+    const dom2 = await env.create("domain", { name: "Search", type: "supporting" });
+    const bc = await env.create("bounded-context", { name: "Catalog" });
+    const xcc = await env.create("crosscutting-concept", { name: "Fail-closed" });
+    const ctr = await env.create("contract", { path: "openapi.yaml", title: "API", ownerId: repo });
+    await assert.rejects(() => env.create("domain", { name: "Bad", type: "invalid" }));
+
+    await env.link("software-system", "architecture.serves-domain", sys1, dom1);
+    await env.link("software-system", "software-system.contains", sys1, sys2);
+    await env.link("domain", "domain.contains", dom1, dom2);
+    await env.link("crosscutting-concept", "appliesTo", xcc, sys1);
+    await env.link("domain", "contains", dom1, bc);
+
+    await assert.rejects(() => env.link("software-system", "architecture.serves-domain", sys1, ctr));
+    await assert.rejects(() => env.link("software-system", "software-system.contains", sys1, dom1));
+    await assert.rejects(() => env.link("domain", "domain.contains", dom1, bc));
+    await assert.rejects(() => env.link("domain", "architecture.serves-domain", ctr, dom1));
+
+    const sysView = await env.call<{ outgoing: unknown[]; incoming: unknown[] }>("software-system.get", { id: sys1 });
+    assert.equal(sysView.outgoing.length, 2);
     assert.equal(sysView.incoming.length, 1);
   } finally {
     await env.kernel.stop();
   }
 });
 
-void it("wires all 6 architectural types into product-management and excludes document everywhere", () => {
+void it("wires all 6 architectural types, excludes document, and derives host permissions from presets", () => {
   const ids: readonly string[] = PRODUCT_MANAGEMENT_PRESET.sections.map((s) => s.id);
   for (const [prefix] of ARCH_PLUGINS) {
     assert.ok(ids.includes(prefix), `missing section: ${prefix}`);
@@ -139,4 +173,14 @@ void it("wires all 6 architectural types into product-management and excludes do
     Object.values(a.sections as Record<string, readonly string[]>).flat(),
   );
   assert.ok(!catalogOps.includes("document.list"));
+
+  const hostPerms = new Set(readHost({}, true).current().permissions);
+  for (const perm of [
+    ...PRODUCT_MANAGEMENT_PRESET.permissions,
+    ...DEV_WORKSPACE_PRESET.permissions,
+    ...CODE_ENTITY_PERMISSIONS,
+  ]) {
+    assert.ok(hostPerms.has(perm), `host missing derived permission: ${perm}`);
+  }
+  assert.ok(!hostPerms.has("document.read") && !hostPerms.has("document.write"));
 });

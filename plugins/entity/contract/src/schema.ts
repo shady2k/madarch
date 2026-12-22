@@ -18,8 +18,19 @@ export const schema = {
     apiVersion: { type: "text", nullable: true },
   },
   key: ["path"],
+  keyEdge: {
+    role: "code.contract-repository",
+    relationType: "code.contract-repository",
+    side: "from",
+    target: "repository",
+  },
   relations: {
-    out: ["contains", "hasDocumentation", "partOf"],
-    in: ["documents", "partOf", "providesApi", "consumesApi"],
+    out: ["contains", "hasDocumentation", "partOf", "code.contract-repository"],
+    in: ["documents", "partOf", "providesApi", "consumesApi", "code.operation-contract"],
+    keyOnly: ["code.operation-contract"],
+    endpoints: {
+      "code.contract-repository": [["contract"], ["repository"]],
+      "code.operation-contract": [["api-operation"], ["contract"]],
+    },
   },
 } as const;

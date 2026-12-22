@@ -1,3 +1,7 @@
+import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
+import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
+import { CODE_ENTITY_PERMISSIONS } from "./code-entities.ts";
+
 export interface HostAccess {
   readonly principal: { readonly id: string };
   readonly workspaceId: string;
@@ -13,72 +17,26 @@ export interface Host {
   setWorkspace(workspaceId: string, notifyIfUnchanged?: boolean): void;
 }
 
-const LOCAL_PERMISSIONS = Object.freeze([
+const PLATFORM_PERMISSIONS = [
   "workspace.read",
   "workspace.write",
   "marketplace.read",
   "marketplace.write",
   "graph.read",
   "graph.apply",
-  "statement.read",
-  "statement.write",
-  "task.read",
-  "task.write",
-  "adr.read",
-  "adr.write",
-  "open-question.read",
-  "open-question.write",
-  "rule.read",
-  "rule.write",
-  "diagram.read",
-  "diagram.write",
-  "component.read",
-  "component.write",
-  "requirement.read",
-  "requirement.write",
-  "use-case.read",
-  "use-case.write",
-  "milestone.read",
-  "milestone.write",
-  "glossary-term.read",
-  "glossary-term.write",
-  "person.read",
-  "person.write",
-  "document.read",
-  "document.write",
-  "environment.read",
-  "environment.write",
-  "deployment.read",
-  "deployment.write",
-  "host.read",
-  "host.write",
-  ...["software-system", "crosscutting-concept", "domain", "bounded-context", "contract", "api-operation"].flatMap(
-    (p) => [`${p}.read`, `${p}.write`],
-  ),
-  "service.read",
-  "service.write",
-  "repository.read",
-  "repository.write",
-  "directory.read",
-  "directory.write",
-  "file.read",
-  "file.write",
-  "module.read",
-  "module.write",
-  "symbol.read",
-  "symbol.write",
-  "database.read",
-  "database.write",
-  "table.read",
-  "table.write",
   "automation.read",
   "automation.write",
   "fill.read",
   "fill.write",
-  "template.read",
-  "template.write",
-  "dev.read",
-  "dev.write",
+] as const;
+
+const LOCAL_PERMISSIONS = Object.freeze([
+  ...new Set([
+    ...PLATFORM_PERMISSIONS,
+    ...PRODUCT_MANAGEMENT_PRESET.permissions,
+    ...DEV_WORKSPACE_PRESET.permissions,
+    ...CODE_ENTITY_PERMISSIONS,
+  ]),
 ]);
 
 const isNonEmpty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
