@@ -3,7 +3,7 @@ import * as H from "./harness.ts";
 
 const [GS, GSS] = ["plugins/storage/graph/src/index.ts", "plugins/storage/graph/src/statements.ts"];
 const [PG, GR, GOP, OP] = [
-  "plugins/storage/postgres/src/a.ts",
+  "plugins/storage/postgres/src/storage.ts",
   "plugins/data/graph/src/a.ts",
   "plugins/data/graph-operations/src/a.ts",
   "plugins/platform/operations/src/a.ts",
