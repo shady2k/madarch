@@ -1,5 +1,5 @@
 import { ObjectStatements } from "./statements.tsx";
-import { fieldLabel, t } from "./messages.ts";
+import { displayLabel, t } from "./messages.ts";
 import { classifyEntityFields, SystemMetadataStrip, TagBadges } from "./field-format.tsx";
 import { type ReactNode, type ReactElement } from "react";
 import {
@@ -21,7 +21,7 @@ interface FieldsProps {
   readonly skip: readonly (string | undefined)[];
   readonly metadata: CollectionPresentation;
   readonly owner: string;
-  readonly schema?: { readonly fields: readonly { readonly name: string }[] } | null;
+  readonly schema?: { readonly fields: readonly { readonly name: string; readonly kind: string }[] } | null;
 }
 
 const SECTION_HEADING =
@@ -35,22 +35,20 @@ function statusVariant(key: string | undefined): UiBadgeVariant {
   return "proc";
 }
 
-function FormattedFields({
-  context,
-  fields,
-}: {
+function FormattedFields(p: {
   readonly context: UiComponentContext;
   readonly fields: readonly { name: string; format: string; source: string }[];
+  readonly labelFor: (name: string) => string;
 }): ReactElement {
-  const ReadingContent = context.component("ui.reading-content");
-  const DiagramFrame = context.component("ui.diagram-frame");
+  const ReadingContent = p.context.component("ui.reading-content");
+  const DiagramFrame = p.context.component("ui.diagram-frame");
   return (
     <>
-      {fields.map(({ name, format, source }) => (
+      {p.fields.map(({ name, format, source }) => (
         <section key={name} className={format === "mermaid" ? "min-w-0" : "max-w-[var(--prose)]"}>
-          <h2 className={SECTION_HEADING}>{fieldLabel(name) ?? t("formatted-content")}</h2>
+          <h2 className={SECTION_HEADING}>{p.labelFor(name)}</h2>
           {format === "mermaid" ? (
-            <DiagramFrame title={fieldLabel(name) ?? t("formatted-content")} format={format} source={source} />
+            <DiagramFrame title={p.labelFor(name)} format={format} source={source} />
           ) : (
             <ReadingContent source={source} format={format} />
           )}
@@ -68,9 +66,13 @@ function ObjectFields(p: FieldsProps): ReactElement {
   return (
     <div className="flex flex-col gap-3">
       <SystemMetadataStrip context={context} items={system} />
-      <TagBadges context={context} tags={tags} />
+      <TagBadges context={context} tags={tags} label={displayLabel("tags", p)} />
       {items.length ? <DefinitionList items={items} /> : null}
-      <FormattedFields context={context} fields={formatted} />
+      <FormattedFields
+        context={context}
+        fields={formatted}
+        labelFor={(name) => displayLabel(name, p, t("formatted-content"))}
+      />
       {Object.keys(technical).length ? (
         <Disclosure label={t("technical-details")}>
           <pre className="m-0 overflow-x-auto font-mono text-small text-ink">{text(technical)}</pre>

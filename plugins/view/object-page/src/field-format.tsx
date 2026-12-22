@@ -1,7 +1,7 @@
-import { enumLabel, localization, messages } from "@madarch/contract-i18n";
+import { enumLabel, localization } from "@madarch/contract-i18n";
 import type { ReactElement } from "react";
 import type { UiBadgeProps, UiComponentContext } from "@madarch/contract-ui";
-import { fieldLabel, t } from "./messages.ts";
+import { displayLabel, legacyFieldLabel, t } from "./messages.ts";
 
 const SYSTEM_FIELDS = new Set([
   "id",
@@ -61,15 +61,17 @@ function formatTimestamp(raw: string): string {
 export function TagBadges({
   context,
   tags,
+  label,
 }: {
   readonly context: UiComponentContext;
   readonly tags: readonly string[];
+  readonly label: string;
 }): ReactElement | null {
   if (!tags.length) return null;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   return (
     <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5" data-testid="object-tags">
-      <span className="text-meta text-muted">{t("field-tags")}:</span>
+      <span className="text-meta text-muted">{label}:</span>
       {tags.map((tag) => (
         <Badge key={tag} variant="outline" wrap>
           {tag}
@@ -105,7 +107,7 @@ interface ClassifyInput {
   readonly skip: readonly (string | undefined)[];
   readonly metadata: CollectionMeta;
   readonly owner: string;
-  readonly schema?: { readonly fields: readonly { readonly name: string }[] } | null;
+  readonly schema?: { readonly fields: readonly { readonly name: string; readonly kind: string }[] } | null;
 }
 
 interface ClassifiedFields {
@@ -116,10 +118,22 @@ interface ClassifiedFields {
   readonly technical: Record<string, unknown>;
 }
 
-function pushScalar(name: string, value: unknown, label: string, p: ClassifyInput, out: ClassifiedFields): boolean {
+function displayValue(name: string, value: unknown, p: ClassifyInput): string | null | undefined {
+  const field = p.schema?.fields.find((f) => f.name === name);
+  if (field?.kind === "list") {
+    const items = parseTags(value);
+    return items && (items.length ? items.join(", ") : null);
+  }
   const formatted = formatFieldValue(name, value);
-  if (formatted === undefined) return false;
-  const display = typeof value === "string" ? enumLabel(p.owner, p.metadata.locales, formatted) : formatted;
+  return typeof value === "string" && formatted !== undefined
+    ? enumLabel(p.owner, p.metadata.locales, formatted)
+    : formatted;
+}
+
+function pushScalar(name: string, value: unknown, label: string, p: ClassifyInput, out: ClassifiedFields): boolean {
+  const display = displayValue(name, value, p);
+  if (display === undefined) return false;
+  if (display === null) return true;
   const entry: FieldItem = { id: name, label, value: display, ...(name === "id" ? { mono: true } : {}) };
   if (SYSTEM_FIELDS.has(name)) out.system.push(entry);
   else out.items.push(entry);
@@ -128,14 +142,9 @@ function pushScalar(name: string, value: unknown, label: string, p: ClassifyInpu
 
 function isDisplayField(name: string, p: ClassifyInput): boolean {
   return (
-    SYSTEM_FIELDS.has(name) || (p.schema?.fields.some((field) => field.name === name) ?? Boolean(fieldLabel(name)))
+    SYSTEM_FIELDS.has(name) ||
+    (p.schema?.fields.some((field) => field.name === name) ?? Boolean(legacyFieldLabel(name)))
   );
-}
-
-function displayLabel(name: string, p: ClassifyInput): string {
-  const key = `field-${encodeURIComponent(name)}`;
-  const label = p.metadata.locales && messages(`entity.${p.owner}`, p.metadata.locales)(key);
-  return label && label !== key ? label : (fieldLabel(name) ?? name);
 }
 
 function classifyOne(name: string, value: unknown, p: ClassifyInput, out: ClassifiedFields): void {

@@ -22,6 +22,7 @@ function EditPanel(p: DetailsProps): ReactElement | null {
     <ObjectEditForm
       context={p.context}
       prefix={p.target.prefix}
+      metadata={p.target.metadata}
       id={p.target.id}
       entity={p.loaded.entity}
       schema={p.schema}
