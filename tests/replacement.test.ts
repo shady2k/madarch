@@ -155,6 +155,17 @@ async function exercisePair(): Promise<void> {
 void test("25 replacements preserve requests for two products", async () => {
   await exercisePair();
 });
+function verifyFailedCandidate(kernel: ReturnType<typeof createKernel>): void {
+  const journal = kernel.observability.records();
+  const transitions = journal.filter(
+    ({ message, fields }) => message === "plugin.status" && fields.plugin === "provider",
+  );
+  assert.deepEqual(
+    transitions.map(({ fields }) => fields.state),
+    ["loading", "active", "loading", "unloading", "failed", "unloading", "disposed"],
+  );
+  assert.ok(kernel.plugins().every(({ state, errors }) => state === "active" && errors === undefined));
+}
 void test("failed candidate is cleaned while old generation serves", async () => {
   const p = product("failure");
   const kernel = createKernel({ plugins: [p.provider(1), p.consumer], grants: grantsOf("failure") });
@@ -185,15 +196,7 @@ void test("failed candidate is cleaned while old generation serves", async () =>
   assert.equal(subscriptions.size, 1);
   await assert.rejects(next, /broken/);
   assert.equal(subscriptions.size, 0);
-  const journal = kernel.observability.records();
-  const transitions = journal.filter(
-    ({ message, fields }) => message === "plugin.status" && fields.plugin === "provider",
-  );
-  assert.deepEqual(
-    transitions.map(({ fields }) => fields.state),
-    ["loading", "active", "loading", "unloading", "failed", "unloading", "disposed"],
-  );
-  assert.ok(kernel.plugins().every(({ state, errors }) => state === "active" && errors === undefined));
+  verifyFailedCandidate(kernel);
   assert.deepEqual(p.counts(), { active: 1, cleaned: 1 });
   assert.equal(await kernel.use<number, number>(p.source, (value) => value), 1);
   await kernel.stop();

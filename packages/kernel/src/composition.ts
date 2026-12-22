@@ -28,7 +28,7 @@ function read(ctx: Context, { key, version }: Pick<ReturnType<typeof capability>
 function missing(fiber: Fiber, caps: FrozenCaps): string[] {
   return caps.requires.flatMap((key) => {
     const version = caps.read.get(key) ?? "";
-    return read(fiber.ctx, { key, version }) === undefined ? [`${key.split("@")[0]}@${version}`] : [];
+    return read(fiber.ctx, { key, version }) === undefined ? [`${key.slice(0, key.indexOf("@"))}@${version}`] : [];
   });
 }
 function contextFor(
@@ -118,7 +118,13 @@ export class Composition {
         );
       },
     });
-    stop.signal.addEventListener("abort", () => local.abort(), { once: true });
+    stop.signal.addEventListener(
+      "abort",
+      () => {
+        local.abort();
+      },
+      { once: true },
+    );
     const entry = { fiber, caps, errors, published: false, abort: stop.abort.bind(stop) };
     const logs: PluginContext["logs"] = subscribe && {
       subscribe: (listener) => subscribe(listener, () => entry.published),

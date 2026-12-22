@@ -10,7 +10,7 @@ const statesOf = (kernel: Kernel, plugin: string) =>
     .flatMap(({ message, fields }) => (message === "plugin.status" && fields.plugin === plugin ? [fields.state] : []));
 const source = { name: "source", version: "1.0.0" };
 
-void test("a consumer unloads and resumes in place when its required service returns", async () => {
+function dependencyFixture() {
   let provider: PluginContext | undefined;
   let remove: Disposable | undefined;
   let runs = 0;
@@ -32,9 +32,22 @@ void test("a consumer unloads and resumes in place when its required service ret
       },
     ],
   });
+  return { kernel, runs: () => runs, withdraw: () => remove?.(), publish: () => provider?.provide(source, true) };
+}
+function consumerActive(kernel: Kernel): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const off = kernel.observability.logs.subscribe(({ message, fields }) => {
+      if (message !== "plugin.status" || fields.plugin !== "consumer" || fields.state !== "active") return;
+      void off();
+      resolve();
+    });
+  });
+}
+void test("a consumer unloads and resumes in place when its required service returns", async () => {
+  const { kernel, runs, withdraw, publish } = dependencyFixture();
   await kernel.start();
-  assert.ok(provider && remove);
-  const removal = remove();
+  const removal = withdraw();
+  assert.ok(removal);
   assert.equal(kernel.plugins().find(({ id }) => id === "consumer")?.state, "unloading");
   await removal;
   assert.deepEqual(
@@ -46,20 +59,17 @@ void test("a consumer unloads and resumes in place when its required service ret
       missingRequires: ["source@1.0.0"],
     },
   );
-  const active = new Promise<void>((resolve) => {
-    const off = kernel.observability.logs.subscribe(({ message, fields }) => {
-      if (message !== "plugin.status" || fields.plugin !== "consumer" || fields.state !== "active") return;
-      void off();
-      resolve();
-    });
-  });
-  provider.provide(source, true);
+  const active = consumerActive(kernel);
+  assert.ok(publish());
   assert.equal(kernel.plugins().find(({ id }) => id === "consumer")?.state, "loading");
   await active;
-  assert.equal(runs, 2);
+  assert.equal(runs(), 2);
   assert.equal(kernel.health().ready, true);
   await kernel.stop();
   await kernel.stop();
+  verifyResumeSequence(kernel);
+});
+function verifyResumeSequence(kernel: Kernel): void {
   assert.deepEqual(statesOf(kernel, "consumer"), [
     "loading",
     "active",
@@ -70,7 +80,7 @@ void test("a consumer unloads and resumes in place when its required service ret
     "unloading",
     "disposed",
   ]);
-});
+}
 
 void test("startup failure remains visible after rollback, including cleanup errors", async () => {
   const setupError = new Error("startup failed");
