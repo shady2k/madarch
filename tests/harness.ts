@@ -9,13 +9,30 @@ export type FixtureCounts = { pairs: number; guards: number };
 
 const ROOT = process.cwd();
 const BASE =
-  "gates/limits.json,tsconfig.json,eslint.config.js,.dependency-cruiser.cjs,knip.json,package.json,apps/madarch/package.json,packages/kernel/package.json,packages/plugin-api/package.json,.github/CODEOWNERS,.github/workflows/check.yml".split(
+  "gates/limits.json,gates/storage-owners.json,gates/storage-dependencies.cjs,tsconfig.json,eslint.config.js,.dependency-cruiser.cjs,knip.json,package.json,apps/madarch/package.json,packages/kernel/package.json,packages/plugin-api/package.json,.github/CODEOWNERS,.github/workflows/check.yml".split(
     ",",
   );
+function linkNodeModules(dir: string, files: Record<string, string>): void {
+  const hasNm = Object.keys(files).some((k) => k.startsWith("node_modules/"));
+  if (!hasNm) {
+    fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(dir, "node_modules"));
+    return;
+  }
+  const dst = path.join(dir, "node_modules");
+  fs.mkdirSync(dst, { recursive: true });
+  const skip = new Set(
+    Object.keys(files)
+      .filter((k) => k.startsWith("node_modules/"))
+      .map((k) => k.split("/")[1]),
+  );
+  for (const name of fs.readdirSync(path.join(ROOT, "node_modules"))) {
+    if (!skip.has(name)) fs.symlinkSync(path.join(ROOT, "node_modules", name), path.join(dst, name));
+  }
+}
 export function withTempDir(files: Record<string, string>, fn: (dir: string) => unknown): boolean {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-fix-"));
   try {
-    fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(dir, "node_modules"));
+    linkNodeModules(dir, files);
     for (const [rel, c] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
       fs.writeFileSync(path.join(dir, rel), c, "utf8");

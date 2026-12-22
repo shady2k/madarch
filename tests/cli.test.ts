@@ -1,0 +1,187 @@
+import type { HostGrants } from "../packages/kernel/src/capabilities.ts";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import { operations } from "../packages/contracts/operations/src/index.ts";
+import type { OperationProvider } from "../packages/contracts/operations/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { runCli } from "../plugins/interface/cli/src/index.ts";
+
+type AccessChange = { readonly workspaceId?: string; readonly principalId?: string };
+type Binding = { readonly token: ServiceToken<OperationProvider>; readonly owner: string; readonly prefix: string };
+
+const echoToken: ServiceToken<OperationProvider> = { name: "echo.operations", version: "1.0.0" };
+const reqToken: ServiceToken<OperationProvider> = { name: "missing.operations", version: "1.0.0" };
+
+function makeHost(perms: string[] = ["echo.read"]) {
+  const state = { ws: "ws-1", user: "alice", rev: "1", perms, ctrl: new AbortController() };
+  const listeners = new Set<(change?: AccessChange) => void>();
+  const subscribe = (l: (change?: AccessChange) => void) => {
+    listeners.add(l);
+    return () => {
+      listeners.delete(l);
+    };
+  };
+  const current = () => ({
+    principal: { id: state.user },
+    workspaceId: state.ws,
+    revision: state.rev,
+    permissions: state.perms,
+    opaque: {},
+    signal: state.ctrl.signal,
+  });
+  const revoke = () => {
+    state.perms = [];
+    state.ctrl.abort(new Error("Revoked"));
+    state.ctrl = new AbortController();
+    for (const l of [...listeners]) l({ workspaceId: state.ws, principalId: state.user });
+  };
+  return { host: { current, subscribe }, revoke };
+}
+
+const makeDiag = (getKernel: () => ReturnType<typeof createKernel>) => ({
+  health: () => getKernel().health(),
+  observability: {
+    logger: (t: string, s: string) => getKernel().observability.logger(t, s),
+    logs: {
+      subscribe: (l: (e: { message: string; fields: Readonly<Record<string, unknown>> }) => void) =>
+        getKernel().observability.logs.subscribe(l),
+    },
+    metric: (name: string) => getKernel().observability.metric(name),
+  },
+});
+
+function buildKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"], bindings: readonly Binding[]) {
+  const grants: Record<string, HostGrants[string]> = {
+    operations: { read: bindings.map((b) => b.token.name), provide: [operations.name] },
+  };
+  for (const p of plugins) {
+    grants[p.manifest.id] = { read: [...p.manifest.requires], provide: [...p.manifest.provides] };
+  }
+  const kernel = createKernel({
+    plugins: [...plugins, createOperations({ host, providers: bindings })],
+    grants,
+  });
+  return kernel;
+}
+
+function echoPlugin(): Plugin {
+  const provider: OperationProvider = {
+    owner: "echo",
+    prefix: "echo",
+    operations: [
+      {
+        name: "echo.read",
+        description: "Echo text",
+        permission: "echo.read",
+        mode: "read",
+        inputSchema: {
+          parse(input: unknown) {
+            const text = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;
+            if (typeof text !== "string") throw new Error("Invalid text");
+            return { text };
+          },
+        },
+        handler: async (input) => Promise.resolve({ echoed: (input as { text: string }).text }),
+      },
+    ],
+  };
+  return {
+    manifest: { id: "echo", requires: [], provides: [echoToken.name] },
+    setup: (ctx) => void ctx.provide(echoToken, provider),
+  };
+}
+
+void test("empty registry and CLI are ready without graph or db and log diagnostics", async () => {
+  const h = makeHost([]);
+  const kernel = buildKernel([], h.host, []);
+  const logs: Array<{ message: string; fields: Readonly<Record<string, unknown>> }> = [];
+  kernel.observability.logs.subscribe((entry) => {
+    logs.push(entry);
+  });
+  await kernel.start();
+  await kernel.use(operations, async (ops) => {
+    const run = (args: string[]) => runCli(args, { ...makeDiag(() => kernel), operations: ops });
+    const st = await run([]);
+    assert.equal(st.exitCode, 0);
+    assert.deepEqual(st.output, { live: true, ready: true, metrics: { "activation.cleanup_failure": 0 } });
+    assert.deepEqual(await run(["list"]), { exitCode: 0, output: [] });
+    assert.equal((await run(["describe", "graph.read"])).exitCode, 1);
+    assert.equal((await run(["invoke", "graph.read", "{}"])).exitCode, 1);
+    assert.equal((await run(["unknown"])).exitCode, 1);
+    assert.equal((await run(["status", "extra"])).exitCode, 1);
+    assert.equal((await run(["--help"])).exitCode, 0);
+  });
+  const statusLog = logs.find((entry) => entry.message === "cli.status");
+  assert.ok(statusLog);
+  assert.equal(statusLog.fields.ready, true);
+  await kernel.stop();
+});
+
+void test("diagnostics stay usable when a mandatory service is missing", async () => {
+  const h = makeHost();
+  const kernel = buildKernel([], h.host, [{ token: reqToken, owner: "req", prefix: "req" }]);
+  await kernel.start();
+  assert.deepEqual(kernel.health(), { live: true, ready: false });
+  const diag = { health: () => kernel.health(), observability: kernel.observability };
+  const st = await runCli(["status"], diag);
+  assert.equal(st.exitCode, 0);
+  assert.deepEqual(st.output, { live: true, ready: false, metrics: { "activation.cleanup_failure": 0 } });
+  assert.equal((await runCli(["--help"], diag)).exitCode, 0);
+  assert.equal((await runCli(["list"], diag)).exitCode, 1);
+  assert.equal((await runCli(["describe", "echo.read"], diag)).exitCode, 1);
+  assert.equal((await runCli(["invoke", "echo.read", "{}"], diag)).exitCode, 1);
+  await kernel.stop();
+});
+
+void test("CLI runs arbitrary provider strictly through operations and handles errors", async () => {
+  const h = makeHost(["echo.read"]);
+  const kernel = buildKernel([echoPlugin()], h.host, [{ token: echoToken, owner: "echo", prefix: "echo" }]);
+  await kernel.start();
+  await kernel.use(operations, async (ops) => {
+    const run = (args: string[]) => runCli(args, { ...makeDiag(() => kernel), operations: ops });
+    assert.deepEqual(await run(["list"]), { exitCode: 0, output: ["echo.read"] });
+    assert.deepEqual(await run(["describe", "echo.read"]), {
+      exitCode: 0,
+      output: { name: "echo.read", owner: "echo", description: "Echo text" },
+    });
+    assert.deepEqual(await run(["invoke", "echo.read", '{"text":"hi"}']), {
+      exitCode: 0,
+      output: { echoed: "hi" },
+    });
+    assert.equal((await run(["invoke", "echo.read", "{bad"])).exitCode, 1);
+    h.revoke();
+    assert.deepEqual(await run(["list"]), { exitCode: 0, output: [] });
+    assert.equal((await run(["invoke", "echo.read", '{"text":"hi"}'])).exitCode, 1);
+  });
+  await kernel.stop();
+});
+
+void test("help works before touching kernel or operations in ready and unready modes", async () => {
+  const no = () => {
+    throw new Error("must not run");
+  };
+  const boom = { health: no, observability: { logger: no, logs: { subscribe: no }, metric: no } };
+  const top = await runCli(["--help"], boom);
+  assert.equal(top.exitCode, 0);
+  assert.match(String(top.output), /list -> describe -> invoke[\s\S]*JSON/);
+  const sub = await runCli(["invoke", "--help"], boom);
+  assert.equal(sub.exitCode, 0);
+  assert.match(String(sub.output), /json/i);
+});
+
+cliTest("entrypoint explains how to connect without starting a second kernel", () => {
+  const env = { ...process.env, MADARCH_PG_URL: "not-used-by-client", MADARCH_GRAPH: "memory" };
+  const run = (args: string[]) =>
+    spawnSync("bun", ["apps/madarch/src/main.ts", ...args], { encoding: "utf8", env, timeout: CLI_PROCESS_TIMEOUT_MS });
+  const help = run(["--help"]);
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /list -> describe -> invoke/);
+  assert.match(help.stdout, /connect/);
+  const status = run(["status", "--api-url", "http://127.0.0.1:1"]);
+  assert.equal(status.status, 1);
+  assert.deepEqual(JSON.parse(status.stdout), { error: "Cannot reach the madarch server" });
+});

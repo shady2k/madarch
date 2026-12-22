@@ -1,0 +1,17 @@
+{
+  "description": "Участники и последовательность шагов",
+  "field-goal": "Цель",
+  "field-identifier": "Идентификатор",
+  "field-name": "Имя",
+  "field-participants": "Участники",
+  "field-postconditions": "Постусловия",
+  "field-preconditions": "Предусловия",
+  "field-steps": "Шаги",
+  "menu": "Сценарии использования",
+  "participants": "Участники (JSON)",
+  "rel-realises:forward": "Реализует",
+  "rel-realises:inverse": "Входящая: Реализует",
+  "space": "Сущности",
+  "steps": "Шаги (JSON)",
+  "title": "Сценарии использования"
+}
