@@ -11,6 +11,7 @@ const testOnly = new Set([
   "tests/capabilities.test.ts",
   "tests/tracing-isolation.test.ts",
   "tests/ai-acp-accept-fx.ts",
+  "tests/pg/plugin-isolated-boot-pg.test.ts",
 ]);
 
 // These exact fixtures exercise the kernel with deliberate synthetic storage grants.
