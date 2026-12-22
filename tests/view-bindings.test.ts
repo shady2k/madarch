@@ -21,7 +21,7 @@ void test("workspace page nodes carry the serializable preset bindings", async (
       automations: { automations: views.automations },
       "object-page": { evidencePanel: views.evidencePanel },
       sources: views.sources,
-      catalog: { collections: views.collections, glossaryOperation: views.glossaryOperation },
+      catalog: { catalog: views.catalog },
     })) {
       const token = slots.find((s) => s.name === "view." + name);
       assert.ok(token);

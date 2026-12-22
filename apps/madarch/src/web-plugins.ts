@@ -110,11 +110,7 @@ const UI_SLOTS = [
 
 const { views } = PRODUCT_MANAGEMENT_PRESET;
 const UI_PLUGINS = [
-  () =>
-    createCatalog().withNodeProps(catalogUi.name, {
-      collections: views.collections,
-      glossaryOperation: views.glossaryOperation,
-    }),
+  () => createCatalog().withNodeProps(catalogUi.name, { catalog: views.catalog }),
   () => createGlossary().withNodeProps(glossaryUi.name, { glossary: views.glossary }, views.glossaryPage),
   createSettings,
   () => createSources().withNodeProps(sourcesUi.name, views.sources),

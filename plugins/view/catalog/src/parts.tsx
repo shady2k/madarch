@@ -1,7 +1,6 @@
 import type { ReactElement } from "react";
 import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiSheetProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { RELATION_LABELS } from "./metadata.ts";
 import { entryHref, openEntryLabel, type CatalogArea, type CatalogEntry } from "./model.ts";
 
 function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): ReactElement {
@@ -21,15 +20,15 @@ function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): Re
   );
 }
 
-type RelationsProps = { readonly context: UiComponentContext; readonly relations: readonly string[] };
+type RelationsProps = { readonly context: UiComponentContext; readonly relations: CatalogEntry["relations"] };
 function RelationsBadges({ context, relations }: RelationsProps): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   if (!relations.length) return <p className="m-0 text-[var(--fs-small)] text-muted">{t("no-relations")}</p>;
   return (
     <div className="flex flex-wrap items-center gap-2">
       {relations.map((rel) => (
-        <Badge key={rel} variant="outline">
-          {RELATION_LABELS.get(rel)?.() ?? rel}
+        <Badge key={`${rel.id}:${rel.direction}`} variant="outline">
+          {rel.label}
         </Badge>
       ))}
     </div>

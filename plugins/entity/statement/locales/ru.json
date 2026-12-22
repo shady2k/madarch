@@ -14,6 +14,12 @@
   "field-support": "Поддержка",
   "field-text": "Текст",
   "menu": "Утверждения",
+  "rel-about:forward": "Относится к",
+  "rel-about:inverse": "Входящая: Относится к",
+  "rel-grounded-in:forward": "Основано на",
+  "rel-grounded-in:inverse": "Входящая: Основано на",
+  "rel-has-statement:forward": "Исходящая: Имеет утверждение",
+  "rel-has-statement:inverse": "Имеет утверждение",
   "space": "Сущности",
   "title": "Утверждения"
 }

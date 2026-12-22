@@ -5,7 +5,7 @@ import { installLocalization, type Localization } from "../packages/contracts/i1
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { catalogFieldLabel } from "../plugins/view/catalog/src/field-labels.ts";
-import { loadCatalogEntries } from "../plugins/view/catalog/src/model.ts";
+import { loadCatalogEntries, matchesQuery, type CatalogEntry } from "../plugins/view/catalog/src/model.ts";
 import { orderedFieldItems } from "../plugins/view/collection/src/detail-data.ts";
 import { ownerFieldLabel } from "../plugins/view/collection/src/messages.ts";
 import { projectionCapabilities } from "../plugins/view/collection/src/projection.ts";
@@ -24,7 +24,7 @@ const readJson = (path: string) => JSON.parse(readFileSync(path, "utf8")) as Rec
 void test("catalog and collection dropped migrated owner field-* keys and orphans", () => {
   const catEn = readJson("plugins/view/catalog/locales/en.json");
   const colEn = readJson("plugins/view/collection/locales/en.json");
-  assert.equal(Object.keys(catEn).filter((k) => k.startsWith("field-")).length, 15);
+  assert.equal(Object.keys(catEn).filter((k) => k.startsWith("field-")).length, 0);
   assert.equal(Object.keys(colEn).filter((k) => k.startsWith("field-")).length, 6);
   for (const orphan of ["field-category", "field-due_date", "field-severity", "field-term"]) {
     assert.equal(orphan in catEn, false);
@@ -32,7 +32,7 @@ void test("catalog and collection dropped migrated owner field-* keys and orphan
   }
   assert.deepEqual(
     Object.keys(catEn).filter((k) => k.startsWith("desc-")),
-    ["desc-statement"],
+    [],
   );
   assert.equal(
     Object.keys(catEn).some((k) => k.startsWith("kind-")),
@@ -114,6 +114,55 @@ void test("catalog loads schema via collection.schemaOperation and reads owner d
   } finally {
     installLocalization(undefined);
   }
+});
+
+function relationContext(schemaName: string): UiComponentContext {
+  return {
+    instanceId: "fixture",
+    componentId: "view.catalog",
+    signal: new AbortController().signal,
+    component: () => () => null,
+    operations: [],
+    invoke: (name) => {
+      assert.equal(name, schemaName);
+      return Promise.resolve({ relations: { out: ["declares"], in: ["declares"] } });
+    },
+    renderBlock: () => document.createElement("div"),
+    renderComponent: () => Promise.resolve(document.createElement("div")),
+  };
+}
+
+void test("catalog resolves each direction from the visible collection that owns its labels", async () => {
+  const [widget, schemaOp] = WIDGET_OPS;
+  assert.ok(widget?.collection && schemaOp);
+  const owner = {
+    ...widget,
+    name: "provider.list",
+    owner: "provider",
+    collection: {
+      ...widget.collection,
+      locales: { en: { "rel-declares:forward": "Declares", "rel-declares:inverse": "Declared by" } },
+    },
+  };
+  const context = relationContext(schemaOp.name);
+  for (const operations of [
+    [widget, owner, schemaOp],
+    [owner, schemaOp, widget],
+  ]) {
+    const rows = await loadCatalogEntries({ ...context, operations });
+    const entry: CatalogEntry | undefined = rows.find((item) => item.listOp === widget.name);
+    assert.ok(entry);
+    assert.deepEqual(
+      entry.relations.map(({ label }) => label),
+      ["Declares", "Declared by"],
+    );
+    assert.ok(matchesQuery(entry, "declared by"));
+  }
+  const [restricted] = await loadCatalogEntries({ ...context, operations: [widget, schemaOp] });
+  assert.deepEqual(
+    restricted?.relations.map(({ label }) => label),
+    ["declares", "declares"],
+  );
 });
 
 void test("collection formats declared timestamp fields from schema without a hardcoded domain list", () => {
