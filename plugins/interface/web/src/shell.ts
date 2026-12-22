@@ -1,3 +1,6 @@
+import type { UiContribution } from "@madarch/contract-ui";
+import { workspaceLoaderScript } from "./workspace-loader.ts";
+import { localizationAssetPath } from "@madarch/contract-localization";
 import { t } from "./messages.ts";
 import { PLATFORM_IMPORT_MAP } from "./platform.ts";
 
@@ -5,7 +8,7 @@ const importMapJson = JSON.stringify({ imports: PLATFORM_IMPORT_MAP });
 
 export const importMapHash = new Bun.CryptoHasher("sha256").update(importMapJson).digest("base64");
 
-export const shell = `
+export const shell = (localized = false) => `
 <!doctype html>
 <html lang="en">
   <head>
@@ -15,6 +18,7 @@ export const shell = `
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/web.css" />
     <script type="importmap">${importMapJson}</script>
+    ${localized ? `<script type="module" src="${localizationAssetPath}"></script>` : ""}
     <script type="module" src="/workspace.js"></script>
   </head>
   <body>
@@ -22,3 +26,19 @@ export const shell = `
   </body>
 </html>
 `;
+
+export async function workspaceModule(
+  load: () => Promise<readonly UiContribution[]>,
+  host: { readonly rootComponentId?: string; readonly buildSha?: string },
+  hasLocalization: () => boolean,
+  headers: Readonly<Record<string, string>>,
+): Promise<Response> {
+  let source: string;
+  try {
+    source = workspaceLoaderScript(await load(), host.rootComponentId, hasLocalization(), host.buildSha);
+  } catch (err: unknown) {
+    const diagnostic = err instanceof Error ? err.message : "UI registry error";
+    source = `import { boot } from "/web.js";\nboot([], null, ${JSON.stringify(diagnostic)});\n`;
+  }
+  return new Response(source, { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } });
+}

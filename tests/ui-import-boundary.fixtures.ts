@@ -92,8 +92,28 @@ export function runUiImportBoundaryFixtures(): number {
       );
       fs.rmSync(path.join(root, file));
     }
-    return PAIRS.length + filesystemFixtures(root);
+    return PAIRS.length + generatedFixtures(root) + filesystemFixtures(root);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+}
+
+function generatedFixtures(root: string): number {
+  const generated = [
+    ["workspace-loader", "export const load = (items: string[]) => items.length ? `import '/localization.js';` : '';"],
+    ["shell", 'export const load = () => `import("${"@madarch/plugin-i18n"}");`;'],
+    ["live-reload-script", "export const lines = [\"require('/localization.js');\"];"],
+  ] as const;
+  for (const [name, source] of generated) {
+    const file = `plugins/interface/web/src/${name}.ts`;
+    put(root, file, "export const load = () => `import { boot } from '/web.js';`;");
+    assert.deepEqual(runUiImportBoundary(root), [], name);
+    put(root, file, source);
+    assert.deepEqual(
+      runUiImportBoundary(root).map((v) => [v.rule, v.file]),
+      [["ui-arch/generated-import-boundary", file]],
+    );
+    fs.rmSync(path.join(root, file));
+  }
+  return generated.length;
 }

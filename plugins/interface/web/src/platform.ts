@@ -9,6 +9,7 @@ export const PLATFORM_MODULES = [
   "react-dom/client",
   "@madarch/contract-ui",
   "@madarch/contract-i18n",
+  "@madarch/contract-localization",
 ] as const;
 
 export type PlatformModule = (typeof PLATFORM_MODULES)[number];
@@ -22,4 +23,5 @@ export const PLATFORM_IMPORT_MAP: Readonly<Record<PlatformModule, string>> = {
   "react-dom/client": "/platform/react-dom-client.js",
   "@madarch/contract-ui": "/platform/madarch-contract-ui.js",
   "@madarch/contract-i18n": "/platform/madarch-contract-i18n.js",
+  "@madarch/contract-localization": "/platform/madarch-contract-localization.js",
 };

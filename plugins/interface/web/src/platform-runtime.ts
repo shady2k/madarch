@@ -1,4 +1,5 @@
 import * as ContractI18n from "@madarch/contract-i18n";
+import * as Localization from "@madarch/contract-localization";
 import * as React from "react";
 import * as ReactJsxRuntime from "react/jsx-runtime";
 import * as ReactDom from "react-dom";
@@ -17,5 +18,6 @@ export const __modules: Readonly<Record<PlatformModule, unknown>> = {
   "react-dom": ReactDom,
   "react-dom/client": ReactDomClient,
   "@madarch/contract-i18n": ContractI18n,
+  "@madarch/contract-localization": Localization,
   "@madarch/contract-ui": ContractUi,
 };

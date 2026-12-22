@@ -54,12 +54,14 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
 }
 
 export function startPluginSpecs(api: string, co: string, ui: string) {
+  const market = "packages/contracts/marketplace";
   const ws = "createWorkspace,workspaceOperations";
   const mp = "createMarketplace,marketplaceOperations";
   return [
     ["plugins/ui/theme-default", "@madarch/plugin-theme-default", "createThemeDefault,themeDefaultUi", ui],
-    ["plugins/platform/workspace", "@madarch/plugin-workspace", ws, `${api},${co}`],
-    ["plugins/platform/marketplace", "@madarch/plugin-marketplace", mp, `${api},${co}`],
+    [market, "@madarch/contract-marketplace", "CatalogItem,CatalogSnapshot,MarketplaceCatalog,marketplaceCatalog", api],
+    ["plugins/platform/workspace", "@madarch/plugin-workspace", ws, `${api},${co},${market}`],
+    ["plugins/platform/marketplace", "@madarch/plugin-marketplace", mp, `${api},${co},${market}`],
     [
       "plugins/platform/translation",
       "@madarch/plugin-translation",

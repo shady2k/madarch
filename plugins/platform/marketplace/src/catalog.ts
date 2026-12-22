@@ -1,29 +1,12 @@
+import type { CatalogItem, CatalogSnapshot } from "@madarch/contract-marketplace";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
-export interface CatalogItem {
-  readonly id: string;
-  readonly packageName: string;
-  readonly title: string;
-  readonly description: string;
-  readonly kind: "template" | "plugin";
-  readonly category: string;
-  readonly source: string;
-  readonly builtin: boolean;
-  readonly plugins?: readonly string[];
-  readonly requires?: readonly string[];
-}
 
 export interface ExternalSource {
   readonly id: string;
   readonly url: string;
   readonly label: string;
-}
-
-export interface CatalogSnapshot {
-  readonly templates: readonly CatalogItem[];
-  readonly plugins: readonly CatalogItem[];
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

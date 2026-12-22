@@ -8,6 +8,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
+import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
 import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -51,7 +52,6 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
   const marketplace = createMarketplace({ pluginsRoot, sourcesFile: path.join(dir, "sources.json") });
   const workspace = createWorkspace({
     stateFile,
-    catalog: marketplace,
     available: new Set(["graph", "task", "adr", "diagram", "component", "dev-workspace"]),
     onActiveChange: (ws) => {
       host.setWorkspace(ws.id);
@@ -70,8 +70,8 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
       }),
     ],
     grants: {
-      workspace: { read: [], provide: [workspaceOperations.name] },
-      marketplace: { read: [], provide: [marketplaceOperations.name] },
+      workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
+      marketplace: { read: [], provide: [marketplaceOperations.name, marketplaceCatalog.name] },
       operations: { read: [workspaceOperations.name, marketplaceOperations.name], provide: [operations.name] },
     },
   });
