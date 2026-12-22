@@ -15,7 +15,7 @@ import { chunkedBehavior } from "../ai-acp-accept-fx.ts";
 import { createMockAcpSpawner } from "../ai-acp-fixture.ts";
 import { PG_URL, withStorage } from "./pg-helpers.ts";
 
-const PREFIXES = ["service", "document", "repository", "file"] as const;
+const PREFIXES = ["service", "symbol", "repository", "file"] as const;
 const ALLOW = [
   "fill.run",
   "graph.schema",

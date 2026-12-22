@@ -1,0 +1,13 @@
+{
+  "description": "Принцип или шаблон, действующий сквозь составные части системы",
+  "field-category": "Категория",
+  "field-description": "Описание",
+  "field-name": "Имя",
+  "menu": "Сквозные понятия",
+  "rel-appliesTo:forward": "Применяется к",
+  "rel-appliesTo:inverse": "Охвачено понятием",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "space": "Сущности",
+  "title": "Сквозное понятие"
+}

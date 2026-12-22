@@ -21,40 +21,32 @@ const DEV_ACCESS = JSON.stringify({
   ],
 });
 
+const PM_ENTITIES = [
+  "task",
+  "requirement",
+  "use-case",
+  "milestone",
+  "adr",
+  "diagram",
+  "component",
+  "glossary-term",
+  "person",
+  "environment",
+  "deployment",
+  "host",
+  "software-system",
+  "crosscutting-concept",
+  "domain",
+  "bounded-context",
+  "contract",
+  "api-operation",
+] as const;
+
 const PM_ACCESS = JSON.stringify({
   principal: { id: "alice" },
   workspaceId: "pm-clean-space",
   revision: "1",
-  permissions: [
-    "task.read",
-    "task.write",
-    "requirement.read",
-    "requirement.write",
-    "use-case.read",
-    "use-case.write",
-    "milestone.read",
-    "milestone.write",
-    "adr.read",
-    "adr.write",
-    "diagram.read",
-    "diagram.write",
-    "component.read",
-    "component.write",
-    "glossary-term.read",
-    "glossary-term.write",
-    "person.read",
-    "person.write",
-    "document.read",
-    "document.write",
-    "environment.read",
-    "environment.write",
-    "deployment.read",
-    "deployment.write",
-    "host.read",
-    "host.write",
-    "template.read",
-    "template.write",
-  ],
+  permissions: [...PM_ENTITIES.flatMap((p) => [`${p}.read`, `${p}.write`]), "template.read", "template.write"],
 });
 
 function runApp(args: string[], extra: Record<string, string>) {
@@ -146,16 +138,22 @@ cliTest(
       "component.list",
       "glossary-term.list",
       "person.list",
-      "document.list",
       "environment.list",
       "deployment.list",
       "host.list",
+      "software-system.list",
+      "crosscutting-concept.list",
+      "domain.list",
+      "bounded-context.list",
+      "contract.list",
+      "api-operation.list",
       "template.describe",
       "template.state",
       "template.apply",
       "template.configure",
     ];
     for (const name of expected) assert.ok(ops.includes(name), `expected ${name}`);
+    assert.ok(!ops.includes("document.list"), "document.list must not be active in product-management template");
     assert.ok(!ops.includes("dev.seed"), "dev.seed must not be active in product-management template");
     for (const op of ["task.list", "requirement.list", "component.list"]) {
       const res = runApp(["invoke", op, "{}"], env);

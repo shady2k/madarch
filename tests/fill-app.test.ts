@@ -15,7 +15,6 @@ const FILL_ENTITIES = [
   "person",
   "database",
   "table",
-  "document",
   "adr",
   "glossary-term",
 ];
@@ -137,9 +136,18 @@ void test(
       fs.writeFileSync(media, "");
       fs.truncateSync(media, 70 * 1024 * 1024);
       fs.writeFileSync(path.join(dir, "README.md"), "# Markdown snapshot\n");
+      fs.mkdirSync(path.join(dir, "docs", "adr"), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "docs", "adr", "adr-0001.md"),
+        "---\nstatus: accepted\n---\n# ADR-0001\n\n## Context\nLarge media ignored.\n\n## Decision\nStream markdown.\n",
+      );
       commitFixture(dir, true);
       const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS, MADARCH_FILL_SOURCE_ROOT: dir };
-      const result = runApp(["invoke", "fill.run", JSON.stringify({ source: {}, producers: ["markdown"] })], env, true);
+      const result = runApp(
+        ["invoke", "fill.run", JSON.stringify({ source: {}, producers: ["repo", "markdown"] })],
+        env,
+        true,
+      );
       const report = result.output as { value: { status: string; nodesWritten: number; commitSha: string } };
       const sha = execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
       assert.equal(result.status, 0);

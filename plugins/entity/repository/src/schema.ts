@@ -39,8 +39,14 @@ export const schema = {
       "code.file-repository",
       "code.directory-repository",
       "code.database-repository",
+      "code.contract-repository",
     ],
-    keyOnly: ["code.file-repository", "code.directory-repository", "code.database-repository"],
+    keyOnly: [
+      "code.file-repository",
+      "code.directory-repository",
+      "code.database-repository",
+      "code.contract-repository",
+    ],
     endpoints: {
       "code.contains": [
         ["repository", "directory"],
