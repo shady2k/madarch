@@ -3,14 +3,7 @@ const QB = "plugins/queue/pg-boss";
 const EV = "plugins/platform/events";
 export const queuePluginSpecs = (API: string, CS: string, CO: string, TO: { typeOnlyInternal: boolean }) =>
   [
-    [
-      CS,
-      "@madarch/contract-storage",
-      "storage,Storage,OutboxEntry,StorageTransaction,MigrationChecksumMismatchError",
-      API,
-      {},
-      TO,
-    ],
+    ...storageSpecs(API, CS, TO),
     [
       CQ,
       "@madarch/contract-queue",
@@ -33,6 +26,33 @@ export const queuePluginSpecs = (API: string, CS: string, CO: string, TO: { type
       "@madarch/plugin-graph-storage",
       "createPostgresGraphStorage",
       `${API},${CS},packages/contracts/graph,packages/contracts/queue`,
+      {},
+    ],
+  ] as const;
+
+const storageSpecs = (API: string, CS: string, TO: { typeOnlyInternal: boolean }) =>
+  [
+    [
+      CS,
+      "@madarch/contract-storage",
+      "storage,Storage,OutboxEntry,StorageTransaction,MigrationChecksumMismatchError",
+      `${API},packages/contracts/event-log`,
+      {},
+      TO,
+    ],
+    ["packages/contracts/event-log", "@madarch/contract-event-log", "eventLog,EventLogEntry", API, {}, TO],
+    [
+      "plugins/storage/postgres",
+      "@madarch/plugin-postgres",
+      "createPostgres",
+      `${API},${CS},packages/contracts/event-log`,
+      { pg: "8.23.1" },
+    ],
+    [
+      "plugins/storage/operation-receipts",
+      "@madarch/plugin-operation-receipts",
+      "createPostgresOperationReceipts",
+      `${API},packages/contracts/event-log,packages/contracts/operation-receipt`,
       {},
     ],
   ] as const;

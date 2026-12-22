@@ -175,6 +175,12 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "packages/contracts/event-log": {
+      "name": "@madarch/contract-event-log",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "packages/contracts/fill": {
       "name": "@madarch/contract-fill",
       "dependencies": {
@@ -244,6 +250,7 @@
     "packages/contracts/storage": {
       "name": "@madarch/contract-storage",
       "dependencies": {
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -993,14 +1000,15 @@
     "plugins/storage/operation-receipts": {
       "name": "@madarch/plugin-operation-receipts",
       "dependencies": {
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-operation-receipt": "workspace:*",
-        "@madarch/contract-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
     "plugins/storage/postgres": {
       "name": "@madarch/plugin-postgres",
       "dependencies": {
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "pg": "8.23.1",
@@ -1542,6 +1550,8 @@
     "@madarch/contract-ai": ["@madarch/contract-ai@workspace:packages/contracts/ai"],
 
     "@madarch/contract-automation": ["@madarch/contract-automation@workspace:packages/contracts/automation"],
+
+    "@madarch/contract-event-log": ["@madarch/contract-event-log@workspace:packages/contracts/event-log"],
 
     "@madarch/contract-fill": ["@madarch/contract-fill@workspace:packages/contracts/fill"],
 

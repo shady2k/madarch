@@ -1,3 +1,4 @@
+import type { EventLogEntry } from "@madarch/contract-event-log";
 import type { ServiceToken } from "@madarch/plugin-api";
 export interface StorageTransaction {
   query(
@@ -8,17 +9,6 @@ export interface StorageTransaction {
 export interface OutboxEntry {
   readonly key: string;
   readonly payload: string;
-}
-interface EventLogEntry {
-  readonly id: string;
-  readonly workspaceId: string;
-  readonly topic: string;
-  readonly entityType?: string;
-  readonly entityId?: string;
-  readonly actor?: string;
-  readonly summary?: string;
-  readonly payload: unknown;
-  readonly occurredAt: string;
 }
 interface EventLogQuery {
   readonly workspaceId: string;

@@ -9,8 +9,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-event-log": "workspace:*",
     "@madarch/contract-operation-receipt": "workspace:*",
-    "@madarch/contract-storage": "workspace:*",
     "@madarch/plugin-api": "workspace:*"
   }
 }

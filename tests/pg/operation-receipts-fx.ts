@@ -75,9 +75,15 @@ export function prodKernel(ws: string, docRef: () => string, omitAdapter = false
   );
   const gPlugins = omitAdapter ? g.plugins.filter((p) => p.manifest.id !== "operation-receipts-postgres") : g.plugins;
   const k = createKernel({
-    plugins: [createPostgres({ connectionString: PG_URL }), ...aiPlugins, ...gPlugins, ...start.plugins, ops],
+    plugins: [
+      createPostgres({ connectionString: PG_URL, eventLog: true }),
+      ...aiPlugins,
+      ...gPlugins,
+      ...start.plugins,
+      ops,
+    ],
     grants: {
-      postgres: { read: [], provide: ["storage"] },
+      postgres: { read: [], provide: ["storage", "eventLog"] },
       ...ai.grants,
       ...g.grants,
       ...start.grants,
