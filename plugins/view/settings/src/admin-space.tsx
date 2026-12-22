@@ -4,10 +4,8 @@ import { LanguageControls } from "./language-controls.tsx";
 import { t } from "./messages.ts";
 import { templateDisplayName, type TemplateInfo, type WorkspaceInfo } from "./model.ts";
 import { TemplateEditor } from "./template-editor.tsx";
-
 const ROW_CLS =
   "grid grid-cols-[92px_minmax(0,1fr)] gap-1.5 border-b border-[var(--border-subtle)] py-3 min-[901px]:grid-cols-[165px_minmax(0,1fr)] min-[901px]:gap-4";
-
 function DetailRow({ label, value }: { readonly label: string; readonly value: string }): ReactElement {
   return (
     <div className={ROW_CLS}>
@@ -16,7 +14,6 @@ function DetailRow({ label, value }: { readonly label: string; readonly value: s
     </div>
   );
 }
-
 function workspaceFlags(context: UiComponentContext, ws: WorkspaceInfo | null, tpl: TemplateInfo | null) {
   const has = (op: string) => context.operations.some(({ name }) => name === op);
   return {
@@ -25,7 +22,6 @@ function workspaceFlags(context: UiComponentContext, ws: WorkspaceInfo | null, t
     savedLang: ws?.contentLanguage ?? "en",
   };
 }
-
 export function WorkspaceSection(p: {
   readonly context: UiComponentContext;
   readonly workspace: WorkspaceInfo | null;

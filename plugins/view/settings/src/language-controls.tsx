@@ -1,10 +1,8 @@
 import { useState, type ReactElement } from "react";
 import { invokeFormWrite, type UiButtonProps, type UiComponentContext, type UiInputProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-
 const pickBtnClass = (active: boolean) =>
   active ? "border-[var(--border-strong)] bg-[var(--surface-active)] text-ink" : "text-secondary hover:text-ink";
-
 function normalizeTag(value: string): string | null {
   try {
     return Intl.getCanonicalLocales(value.trim())[0] ?? null;
@@ -12,7 +10,6 @@ function normalizeTag(value: string): string | null {
     return null;
   }
 }
-
 function SaveBar(p: {
   readonly context: UiComponentContext;
   readonly saving: boolean;
@@ -31,7 +28,6 @@ function SaveBar(p: {
     </div>
   );
 }
-
 function useLanguageSave(context: UiComponentContext, savedLang: string, onSaved: () => void) {
   const [code, setCode] = useState(savedLang);
   const [otherText, setOtherText] = useState(savedLang === "en" || savedLang === "ru" ? "" : savedLang);
@@ -53,7 +49,6 @@ function useLanguageSave(context: UiComponentContext, savedLang: string, onSaved
   };
   return { code, setCode, otherText, setOtherText, status, setStatus, saving, save };
 }
-
 function LangButtons(p: {
   readonly context: UiComponentContext;
   readonly code: string;
@@ -88,7 +83,6 @@ function LangButtons(p: {
     </div>
   );
 }
-
 function CustomLangInput(p: {
   readonly context: UiComponentContext;
   readonly value: string;
@@ -107,7 +101,6 @@ function CustomLangInput(p: {
     />
   );
 }
-
 export function LanguageControls(p: {
   readonly context: UiComponentContext;
   readonly savedLang: string;

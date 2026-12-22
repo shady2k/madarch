@@ -8,6 +8,14 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function invoke(operation: string, input: unknown, signal: AbortSignal): Promise<unknown> {
+  if (operation === "pairing.approve") {
+    return json<unknown>("/api/pairing/approve", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+      signal,
+    });
+  }
   const response = await json<{ value: unknown }>(`/api/operations/invoke?name=${encodeURIComponent(operation)}`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-madarch-request": "invoke" },

@@ -1,5 +1,5 @@
 import { MigrationChecksumMismatchError } from "../../packages/contracts/storage/src/index.ts";
-import { execFileSync } from "node:child_process";
+import { withApp } from "./app-server.ts";
 import net from "node:net";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -211,14 +211,9 @@ void test("migrate applies once atomically with narrow tx wrapper and rejects ch
   });
 });
 
-// The cold Bun process loads the full CLI composition, including renderer modules.
-void test("app entrypoint starts ready with MADARCH_PG_URL and closes cleanly", { timeout: 20000 }, () => {
-  const out = execFileSync(process.execPath, ["apps/madarch/src/main.ts", "status"], {
-    timeout: 15000,
-    env: { ...process.env, MADARCH_PG_URL: PG_URL },
-    encoding: "utf8",
-  });
-  const health = JSON.parse(out.trim()) as { live: boolean; ready: boolean };
-  assert.equal(health.live, true);
-  assert.equal(health.ready, true);
-});
+void test("app server starts ready on PostgreSQL and closes cleanly", { timeout: 30000 }, () =>
+  withApp(async ({ origin }) => {
+    const health = (await (await fetch(origin + "/health")).json()) as { live: boolean; ready: boolean };
+    assert.deepEqual([health.live, health.ready], [true, true]);
+  }),
+);

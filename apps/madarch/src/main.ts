@@ -6,10 +6,8 @@ import { OPTIONAL_UI_SLOTS } from "./web-plugins.ts";
 import { builtinCatalogOption } from "./catalog-macro.ts" with { type: "macro" };
 import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 import { createKernel } from "@madarch/kernel";
-import { cli, createCli, runCli } from "@madarch/plugin-cli";
-import { createMcp, mcp } from "@madarch/plugin-mcp";
 import { waitForShutdown } from "./shutdown.ts";
-import { runMcpApp } from "./mcp.ts";
+import { runClient } from "./client.ts";
 import { createNetwork } from "@madarch/plugin-network";
 import { createPostgres } from "@madarch/plugin-postgres";
 import { buildAiWiring } from "./ai.ts";
@@ -31,16 +29,6 @@ function resolveGraphMode(pgUrl: string | undefined, graphEnv: string | undefine
   if (pgUrl && wantMemory) throw new Error("Cannot combine MADARCH_PG_URL with MADARCH_GRAPH=memory");
   if (pgUrl) return "postgres";
   return wantMemory ? "memory" : "none";
-}
-function lazyObservability(getKernel: () => AppKernel) {
-  return {
-    logger: (traceId: string, spanId: string) => getKernel().observability.logger(traceId, spanId),
-    logs: {
-      subscribe: (listener: Parameters<AppKernel["observability"]["logs"]["subscribe"]>[0]) =>
-        getKernel().observability.logs.subscribe(listener),
-    },
-    metric: (name: string) => getKernel().observability.metric(name),
-  };
 }
 function requireKernel(kernel: AppKernel | undefined): AppKernel {
   if (!kernel) throw new Error("Kernel not initialized");
@@ -80,14 +68,12 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ...g.plugins,
     ...start.plugins,
     ops,
-    createCli({ health: () => getKernel().health(), observability: lazyObservability(getKernel) }),
-    createMcp(),
     ...rendererPlugins(),
     ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
   ];
   const isUiSlotEnabled = (owner: string): boolean =>
     !OPTIONAL_UI_SLOTS.has(owner) || (start.workspace.enabledPlugins(host.current().workspaceId)?.has(owner) ?? true);
-  const web = webForServe(serve, COMPILED_WEB, getKernel, (l) => host.subscribe(l), plugins, isUiSlotEnabled);
+  const web = webForServe(serve, COMPILED_WEB, getKernel, (l) => host.subscribe(l), plugins, isUiSlotEnabled, host);
   plugins.push(...(web?.plugins ?? []));
   const kernel = createKernel({
     plugins,
@@ -101,17 +87,11 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
         read: [...g.opReads, ...start.opReads],
         provide: opProvides,
       },
-      mcp: { read: ["operations"], provide: [mcp.name] },
-      cli: { read: ["operations"], provide: [cli.name] },
       ...(pgUrl ? { postgres: { read: [], provide: ["storage"] } } : {}),
     },
   });
   holder.kernel = kernel;
   return { kernel, webhooksEnabled: extra.webhooksEnabled };
-}
-function formatOutput(result: { readonly format?: "text"; readonly output: unknown }): string {
-  if (result.format === "text") return String(result.output);
-  return JSON.stringify(result.output === undefined ? null : result.output);
 }
 async function serveApp(args: readonly string[], pgUrl: string | undefined, graphMode: GraphMode): Promise<void> {
   const parsed = parseServeArgs(args);
@@ -135,28 +115,8 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
     await kernel.stop();
   }
 }
-async function runCliApp(args: readonly string[], pgUrl: string | undefined, graphMode: GraphMode): Promise<void> {
-  const { kernel, webhooksEnabled } = compose(readHost(process.env), pgUrl, false, graphMode);
-  let startFailed = false;
-  try {
-    try {
-      await kernel.start();
-    } catch {
-      startFailed = true;
-    }
-    if (!startFailed) await verifyWebhooks(kernel, webhooksEnabled);
-    const diag = { health: () => kernel.health(), observability: kernel.observability };
-    const result =
-      !startFailed && kernel.health().ready
-        ? await kernel.use(cli, (service) => service.run(args))
-        : await runCli(args, diag);
-    console.log(formatOutput(result));
-    process.exitCode = result.exitCode;
-  } finally {
-    await kernel.stop();
-  }
-}
 async function runApp(args: readonly string[]): Promise<void> {
+  if (!isServeInvocation(args)) return runClient(args);
   const pgUrl = process.env.MADARCH_PG_URL?.trim() || undefined;
   let graphMode: GraphMode;
   try {
@@ -166,9 +126,7 @@ async function runApp(args: readonly string[]): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  if (isServeInvocation(args)) return serveApp(args, pgUrl, graphMode);
-  if (args[0] === "mcp") return runMcpApp(args, compose(readHost(process.env), pgUrl, false, graphMode).kernel);
-  return runCliApp(args, pgUrl, graphMode);
+  return serveApp(args, pgUrl, graphMode);
 }
 const cliArgs = process.argv.slice(2);
 await (isCollectUi(cliArgs) ? collectPrebuiltUi() : runApp(cliArgs));

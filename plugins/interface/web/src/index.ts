@@ -85,7 +85,7 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
       if (host.collectPrebuilt) return collectInto(host, provider?.entry, slotValues);
       const assets = await buildAssets(host, provider?.entry);
       const ui = liveAssets(host, slotValues);
-      const hostname = host.hostname ?? "127.0.0.1";
+      const hostname = listenerHost(host);
       const origin = bindOrigin(host, hostname, host.port);
       ctx.effect(() => {
         const server = Bun.serve({
@@ -114,4 +114,10 @@ function liveAssets(host: WebHost, slotValues: Parameters<typeof collectInto>[2]
     host.uiInputStamp,
     host.subscribeAccess,
   );
+}
+
+function listenerHost(host: WebHost) {
+  const hostname = host.hostname ?? "127.0.0.1";
+  if (host.pairingApproval && hostname !== "127.0.0.1") throw new Error("Pairing requires a loopback HTTP listener");
+  return hostname;
 }
