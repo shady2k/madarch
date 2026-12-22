@@ -15,11 +15,12 @@ import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
-import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
+import LogViewerPlugin from "../plugins/ui/log-viewer/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import EventsView from "../plugins/view/logs/src/events.tsx";
@@ -74,11 +75,12 @@ const lookup = createComponentLookup(
     ["ui.badge", { render: BadgePlugin, framework: "react" }],
     ["ui.button", { render: ButtonPlugin, framework: "react" }],
     ["ui.card", { render: CardPlugin, framework: "react" }],
-    ["ui.disclosure", { render: DisclosurePlugin, framework: "react" }],
     ["ui.filter-bar", { render: FilterBarPlugin, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputPlugin, framework: "react" }],
+    ["ui.log-viewer", { render: LogViewerPlugin, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
+    ["ui.sheet", { render: SheetPlugin, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
     ["ui.tabs", { render: TabsPlugin, framework: "react" }],
     ["view.events", { render: EventsView, framework: "react" }],
@@ -162,12 +164,8 @@ void test("events.list classifies created/updated, filters, paginates, isolates,
     await assert.rejects(() => invoke("events.list", { cursor: "99999999999999999999999999" }));
     const el = await mountView(EventsView, "events", invoke, { limit: 2 });
     assert.ok(el.textContent.includes("Ship events v2"));
-    const more = [...el.querySelectorAll("button")].find((b) => b.textContent.includes("Load more"));
-    assert.ok(more);
-    await SharedReact.act(async () => {
-      more.click();
-      await new Promise((r) => setTimeout(r, 20));
-    });
+    await actClick(el, "Load more");
+    await SharedReact.act(() => new Promise((r) => setTimeout(r, 20)));
     assert.ok(el.textContent.includes("Ship 100% events"));
     location.hash = "#?tab=changes";
     const homeEl = await mountView(HomeView, "home", invoke);
@@ -218,6 +216,7 @@ void test("EventsView guards double-click Load more and stale filter races", asy
   assert.equal(pending.length, 1);
   await actResolve(pending.shift(), { items: [evItem(1, "Second page")] });
   assert.ok(el.textContent.includes("Second page"));
+  await actClick(el, "Filters");
   await actClick(el, "Created");
   await actClick(el, "Updated");
   const [staleReq, freshReq] = pending.splice(0, 2);

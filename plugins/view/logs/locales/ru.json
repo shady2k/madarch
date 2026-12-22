@@ -7,7 +7,7 @@
   "events-empty-title": "Событий пока нет",
   "events-empty": "Изменения сущностей и связей появятся здесь автоматически.",
   "events-no-matches": "Совпадений нет",
-  "search-placeholder": "Поиск по описанию, сущности или типу события…",
+  "search-placeholder": "Найти событие…",
   "filter-topic": "Тип события",
   "topic-created": "Создано",
   "topic-updated": "Изменено",
@@ -19,6 +19,6 @@
   "refresh": "Обновить",
   "load-more": "Загрузить ещё",
   "loading": "Загрузка событий…",
-  "details": "Детали события",
+  "event-id": "ID события",
   "all-events": "Открыть всю ленту событий"
 }

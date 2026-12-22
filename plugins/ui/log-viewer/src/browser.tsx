@@ -1,3 +1,4 @@
+import { FeedView } from "./feed.tsx";
 import { t } from "./messages.ts";
 import { useState, type ReactElement } from "react";
 import {
@@ -133,11 +134,12 @@ function LogFeed({ context }: UiReactComponentProps): ReactElement {
 
 export default function LogViewerComponent({ context }: UiReactComponentProps): ReactElement {
   const notice = context.props?.unavailableNotice;
-  return typeof notice === "string" ? (
-    <p className="m-0 text-small text-muted" role="status">
-      {notice}
-    </p>
-  ) : (
-    <LogFeed context={context} />
-  );
+  if (typeof notice === "string") {
+    return (
+      <p className="m-0 text-small text-muted" role="status">
+        {notice}
+      </p>
+    );
+  }
+  return Array.isArray(context.props?.feed) ? <FeedView context={context} /> : <LogFeed context={context} />;
 }

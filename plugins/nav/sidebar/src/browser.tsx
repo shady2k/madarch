@@ -17,6 +17,9 @@ const NAV_ACTIVE =
   "nav-link nav-current my-px flex items-center gap-2.5 rounded-[var(--radius-row)] bg-[var(--surface-active)] px-[10px] py-[7px] text-small font-[550] text-ink no-underline";
 const NAV_IDLE =
   "nav-link my-px flex items-center gap-2.5 rounded-[var(--radius-row)] px-[10px] py-[7px] text-small text-secondary no-underline transition-colors duration-150 hover:bg-[var(--surface-hover)] hover:text-ink";
+const TOP_CLASS = "nav-top-group flex shrink-0 flex-col gap-1 border-b border-line bg-chrome pb-2";
+const SCROLL_CLASS =
+  "nav-scroll-groups flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain pb-2 pt-1 [scrollbar-gutter:stable]";
 
 function SpaceSectionRow({
   context,
@@ -153,8 +156,8 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
   const { navExtra, pageLinksExtra } = sidebarExtras(raw, activeOp);
 
   return (
-    <div className="ui-sidebar flex h-full min-h-0 flex-col gap-1">
-      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pb-2">
+    <div className="ui-sidebar flex h-full min-h-0 flex-col gap-1 overflow-hidden">
+      <div className={TOP_CLASS} data-section="top">
         <HomeLink context={context} isHome={isHome} {...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {})} />
         <PageLinks
           context={context}
@@ -164,6 +167,8 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
           onNavigate={raw.onNavigate}
           {...pageLinksExtra}
         />
+      </div>
+      <div className={SCROLL_CLASS} data-section="groups">
         {visible.map((group) => (
           <SpaceSection key={group.key} context={context} group={group} counts={counts} {...navExtra} />
         ))}

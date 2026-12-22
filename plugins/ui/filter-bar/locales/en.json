@@ -1,3 +1,5 @@
 {
-  "filter-records": "Filter records…"
+  "filter-records": "Filter records…",
+  "filters": "Filters",
+  "reset-filters": "Reset filters"
 }
