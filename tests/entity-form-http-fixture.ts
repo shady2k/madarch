@@ -52,6 +52,7 @@ const forms = {
       ...common,
       context,
       id: "source",
+      metadata: { label: "Entries", space: "Test", columns: ["title"] },
       entity: { title: "Original", version: 1 },
       schema: parsed,
       onSaved: onSuccess,

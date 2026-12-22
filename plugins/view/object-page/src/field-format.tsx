@@ -118,11 +118,22 @@ interface ClassifiedFields {
   readonly technical: Record<string, unknown>;
 }
 
+function displayValue(name: string, value: unknown, p: ClassifyInput): string | null | undefined {
+  const field = p.schema?.fields.find((f) => f.name === name);
+  if (field?.kind === "list") {
+    const items = parseTags(value);
+    return items && (items.length ? items.join(", ") : null);
+  }
+  const formatted = formatFieldValue(name, value);
+  return typeof value === "string" && formatted !== undefined
+    ? enumLabel(p.owner, p.metadata.locales, formatted)
+    : formatted;
+}
+
 function pushScalar(name: string, value: unknown, label: string, p: ClassifyInput, out: ClassifiedFields): boolean {
-  const list = p.schema?.fields.some((f) => f.name === name && f.kind === "list");
-  const formatted = list ? parseTags(value)?.join(", ") : formatFieldValue(name, value);
-  if (formatted === undefined) return false;
-  const display = typeof value === "string" ? enumLabel(p.owner, p.metadata.locales, formatted) : formatted;
+  const display = displayValue(name, value, p);
+  if (display === undefined) return false;
+  if (display === null) return true;
   const entry: FieldItem = { id: name, label, value: display, ...(name === "id" ? { mono: true } : {}) };
   if (SYSTEM_FIELDS.has(name)) out.system.push(entry);
   else out.items.push(entry);

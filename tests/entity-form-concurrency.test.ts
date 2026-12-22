@@ -121,6 +121,7 @@ function mountEdit(
         prefix,
         id,
         entity,
+        metadata: { label: prefix, space: "Test", columns: [field] },
         onSaved,
         onCancel: () => {},
         schema: parseEditSchema({ fields: [field] }),

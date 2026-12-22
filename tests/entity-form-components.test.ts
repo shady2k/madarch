@@ -12,10 +12,10 @@ import { CreateEntityForm } from "../plugins/view/collection/src/create-form.tsx
 import { ObjectEditForm } from "../plugins/view/object-page/src/edit-form.tsx";
 import { parseEditSchema } from "../plugins/view/object-page/src/schema-edit.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const schema = { key: ["identifier"], fields: ["identifier", "title"] };
 const lostResponse = Symbol("lost response");
+const ownerTitle = "Owner title";
 const original = { id: "entry-1", identifier: "K-1", title: "Original", version: 1 };
 function TestInput({ props }: UiReactComponentProps<UiInputProps>) {
   const { onChange, ...attributes } = props ?? {};
@@ -31,7 +31,6 @@ const registry = {
   "ui.input": TestInput,
 };
 type Kind = "create" | "update";
-
 function operations(resolver: boolean): UiComponentContext["operations"] {
   return [
     ...(resolver ? [{ name: "entry.resolve", owner: "entry", description: "" }] : []),
@@ -48,7 +47,6 @@ function operations(resolver: boolean): UiComponentContext["operations"] {
     },
   ];
 }
-
 function setup(kind: Kind, receipt: unknown, read: unknown = null, resolver = true) {
   const calls: [string, unknown][] = [];
   const completed = test.mock.fn();
@@ -105,7 +103,12 @@ function mountForm(kind: Kind, fixture: Fixture) {
             ...common,
             context,
             id: "entry-1",
-            metadata: { label: "Entries", space: "Test", columns: ["title"] },
+            metadata: {
+              label: "Entries",
+              space: "Test",
+              columns: [],
+              locales: { en: { "field-title": ownerTitle } },
+            },
             entity: original,
             schema: parseEditSchema(schema),
             onSaved: fixture.completed,
@@ -118,12 +121,10 @@ function input(root: HTMLElement, field: string) {
   assert.ok(node, field);
   return node;
 }
-
 function fill(node: HTMLInputElement, value: string) {
   node.value = value;
   node.dispatchEvent(new Event("input", { bubbles: true }));
 }
-
 async function withForm(kind: Kind, fixture: Fixture, run: (root: HTMLElement) => Promise<void>) {
   const root = document.createElement("main");
   document.body.append(root);
@@ -145,12 +146,10 @@ const submitButton = (root: HTMLElement) => {
   assert.ok(button);
   return button;
 };
-
 const submit = (root: HTMLElement) =>
   act(() => {
     submitButton(root).click();
   });
-
 function assertDraft(root: HTMLElement, fixture: Fixture, message: RegExp) {
   assert.ok(root.querySelector("form"));
   assert.equal(input(root, "title").value, "Draft");
@@ -165,6 +164,7 @@ for (const kind of ["create", "update"] as const) {
     void test(`${kind} completes on a ${protocol} response`, () => {
       const fixture = setup(kind, receipt);
       return withForm(kind, fixture, async (root) => {
+        if (kind === "update") assert.ok(root.textContent.includes(ownerTitle));
         await submit(root);
         assert.equal(fixture.completed.mock.callCount(), 1);
         assert.equal(fixture.cancelled.mock.callCount(), 0);

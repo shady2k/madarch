@@ -27,8 +27,7 @@ function ChoiceControl({
   readonly onChange: (next: string) => void;
 }): ReactElement {
   const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
-  const descriptor = context.operations.find(({ name }) => name === `${prefix}.list`);
-  const label = (item: string) => enumLabel(descriptor?.owner ?? prefix, descriptor?.collection?.locales, item);
+  const label = (item: string) => enumLabel(prefix, metadata.locales, item);
   const options =
     field.kind === "boolean" ? boolOptions() : (field.values ?? []).map((v) => ({ value: v, label: label(v) }));
   const selected = field.kind === "boolean" ? value : value || (options[0]?.value ?? "");

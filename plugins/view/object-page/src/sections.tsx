@@ -63,7 +63,11 @@ function ObjectFields(p: FieldsProps): ReactElement {
       <SystemMetadataStrip context={context} items={system} />
       <TagBadges context={context} tags={tags} label={displayLabel("tags", p)} />
       {items.length ? <DefinitionList items={items} /> : null}
-      <FormattedFields context={context} fields={formatted} labelFor={(name) => displayLabel(name, p)} />
+      <FormattedFields
+        context={context}
+        fields={formatted}
+        labelFor={(name) => displayLabel(name, p, t("formatted-content"))}
+      />
       {Object.keys(technical).length ? (
         <Disclosure label={t("technical-details")}>
           <pre className="m-0 overflow-x-auto font-mono text-small text-ink">{text(technical)}</pre>
