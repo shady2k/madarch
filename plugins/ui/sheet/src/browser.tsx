@@ -32,11 +32,16 @@ function resolveClose(raw: UiSheetProps) {
 
 const BASE_OVERLAY = "fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75";
 const SUBTLE_OVERLAY_CLASS = "sheet-overlay-subtle";
+const FIXED_BODY_CLASS = "sheet-body-fixed";
 const closeFocus = (raw: UiSheetProps) => (raw.onCloseAutoFocus ? { onCloseAutoFocus: raw.onCloseAutoFocus } : {});
+const hasClass = (className: string | undefined, token: string): boolean =>
+  className?.split(/\s+/).includes(token) ?? false;
 const overlayClass = (className?: string) =>
-  className?.split(/\s+/).includes(SUBTLE_OVERLAY_CLASS)
-    ? `${BASE_OVERLAY} md:bg-[var(--surface-ground)]/15`
-    : BASE_OVERLAY;
+  hasClass(className, SUBTLE_OVERLAY_CLASS) ? `${BASE_OVERLAY} md:bg-[var(--surface-ground)]/15` : BASE_OVERLAY;
+const bodyClass = (className?: string) =>
+  hasClass(className, FIXED_BODY_CLASS)
+    ? "flex min-h-0 flex-1 flex-col overflow-hidden p-3"
+    : "flex min-h-0 flex-1 flex-col overflow-y-auto p-3";
 
 export default function SheetPlugin({ context, props }: UiReactComponentProps<UiSheetProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSheetProps;
@@ -70,7 +75,7 @@ export default function SheetPlugin({ context, props }: UiReactComponentProps<Ui
               </Button>
             </DialogPrimitive.Close>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">{raw.children as ReactNode}</div>
+          <div className={bodyClass(raw.className)}>{raw.children as ReactNode}</div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

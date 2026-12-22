@@ -1,131 +1,65 @@
-import { enumLabel } from "@madarch/contract-i18n";
-import { recordTabs, t } from "./messages.ts";
-import { useMemo, useState, type ReactElement } from "react";
-import { hashHref, type UiAlertProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
-import { parseEdges, RelationsEditor } from "./relations-editor.tsx";
-import type { ParsedEditSchema } from "./schema-edit.ts";
-import { ObjectDetails, ObjectHeader, objectTitle, type Detail } from "./sections.tsx";
-import { ObjectEditForm } from "./edit-form.tsx";
-import { MilestoneTabs, MilestoneWork } from "./summary-card.tsx";
+import { useObjectTabs } from "./object-tabs.ts";
+import { type BodyProps, readViewMeta } from "./record-view-meta.ts";
+import { t } from "./messages.ts";
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import {
-  resolveObject,
-  useLoadedObject,
-  useObjectSchema,
-  type LoadedObject,
-  type ResolvedObject,
-} from "./use-object.ts";
+  hashHref,
+  type UiAlertProps,
+  type UiComponentContext,
+  type UiTabsProps,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
+import { ObjectHeader } from "./sections.tsx";
+import { cardExtensionView, useCardExtensions } from "./object-extensions.tsx";
+import { ObjectRecords } from "./object-records.tsx";
+import { resolveObject, useLoadedObject, useObjectSchema } from "./use-object.ts";
 
-interface BodyProps {
-  readonly context: UiComponentContext;
-  readonly target: ResolvedObject;
-  readonly detail: Detail;
-  readonly loaded: LoadedObject;
-  readonly schema: ParsedEditSchema | null;
-  readonly onChanged: () => void;
-  readonly revision: number;
+function usePageTitle(setPageTitle: UiComponentContext["setPageTitle"], operation: string, id: string, title: string) {
+  const routeKey = hashHref("collection", operation, id);
+  useEffect(() => {
+    setPageTitle?.(routeKey, title);
+  }, [setPageTitle, routeKey, title]);
 }
 
-function readViewMeta(target: ResolvedObject, detail: Detail, loaded: LoadedObject) {
-  const skip = [
-    detail.titleField ?? "title",
-    "status",
-    ...(!detail.entityField ? [detail.outgoingField, detail.incomingField] : []),
-  ];
-  const title = objectTitle(loaded.entity, detail.titleField, target.metadata.label);
-  const status =
-    typeof loaded.entity.status === "string"
-      ? enumLabel(target.prefix, target.metadata.locales, loaded.entity.status)
-      : undefined;
-  const outgoing = loaded.response[detail.outgoingField ?? "outgoing"];
-  const incoming = loaded.response[detail.incomingField ?? "incoming"];
-  return { skip, title, status, outgoing, incoming };
-}
 function ObjectBody(props: BodyProps): ReactElement {
-  const [editing, setEditing] = useState(false);
-  const [tab, setTab] = useState("records");
-  const Tabs = props.context.component("ui.tabs");
-  const onClose = () => {
-    setEditing(false);
-  };
-  const items = recordTabs();
-  const meta = readViewMeta(props.target, props.detail, props.loaded);
-
+  const { context, target } = props;
+  const { entries, card } = useCardExtensions(props);
+  const meta = readViewMeta(target, props.detail, props.loaded);
+  const tabs = useObjectTabs(context, entries);
+  usePageTitle(context.setPageTitle, target.operation, target.id, meta.title);
+  const Tabs = context.component<UiTabsProps>("ui.tabs");
+  const extension = entries.find((e) => e.extension.kind === "tab" && e.extensionId === tabs.tab);
   return (
     <div className="ui-object-page flex min-w-0 flex-col gap-3">
       <ObjectHeader
-        context={props.context}
-        operation={props.target.operation}
-        label={props.target.metadata.label}
+        context={context}
+        operation={target.operation}
+        label={target.metadata.label}
         title={meta.title}
         {...(meta.status ? { status: meta.status } : {})}
-        canEdit={Boolean(props.target.canUpdate && props.schema)}
-        editing={editing}
-        onToggleEdit={() => {
-          setTab("records");
-          setEditing((v) => !v);
-        }}
+        {...(meta.statusKey ? { statusKey: meta.statusKey } : {})}
+        canEdit={Boolean(target.canUpdate && props.schema)}
+        editing={tabs.editing}
+        extensionActions={entries
+          .filter((e) => e.extension.kind === "action")
+          .map((e) => cardExtensionView(context, card, e))}
+        onToggleEdit={tabs.onToggleEdit}
       >
-        <Tabs label={props.target.metadata.label} activeId={tab} onSelect={setTab} items={items} />
+        <Tabs label={target.metadata.label} items={tabs.items} activeId={tabs.tab} onSelect={tabs.setTab} />
       </ObjectHeader>
-      {tab === "about" ? (
-        <ObjectType context={props.context} operation={props.target.operation} label={props.target.metadata.label} />
-      ) : (
-        <ObjectRecords {...props} editing={editing} meta={meta} onClose={onClose} />
-      )}
+      {extension
+        ? cardExtensionView(context, card, extension)
+        : renderRecords({ ...props, ...tabs, meta, entries, card })}
     </div>
   );
 }
 
-type DetailsProps = BodyProps & {
-  readonly editing: boolean;
-  readonly meta: ReturnType<typeof readViewMeta>;
-  readonly onClose: () => void;
-};
-
-function EditPanel(p: DetailsProps): ReactElement | null {
-  if (!p.editing || !p.schema) return null;
-  return (
-    <ObjectEditForm
-      context={p.context}
-      prefix={p.target.prefix}
-      id={p.target.id}
-      entity={p.loaded.entity}
-      schema={p.schema}
-      onCancel={p.onClose}
-      onSaved={() => {
-        p.onClose();
-        p.onChanged();
-      }}
-    />
-  );
-}
-
-function ObjectRecords(p: DetailsProps): ReactElement {
-  const [tab, setTab] = useState("work");
-  const milestone = p.target.prefix === "milestone";
-  const linkCount = new Set([...parseEdges(p.meta.incoming), ...parseEdges(p.meta.outgoing)].map(({ id }) => id)).size;
-  const { context, revision, target, loaded, meta, schema, onChanged } = p;
-  const identity = { context, revision, id: target.id };
-  const fields = { entity: loaded.entity, metadata: target.metadata, owner: target.prefix, skip: meta.skip };
-  const relations = {
-    context,
-    entityId: target.id,
-    prefix: target.prefix,
-    outgoing: meta.outgoing,
-    incoming: meta.incoming,
-    schema,
-    onChanged,
-  };
-  return (
-    <>
-      <EditPanel {...p} />
-      {milestone && <MilestoneTabs context={context} tab={tab} setTab={setTab} count={linkCount} />}
-      {milestone && tab === "work" && (
-        <MilestoneWork {...identity} criterion={loaded.entity.criterion} date={loaded.entity.target_date} />
-      )}
-      {(!milestone || tab === "details") && <ObjectDetails {...identity} {...fields} />}
-      {(!milestone || tab === "relations") && <RelationsEditor {...relations} />}
-    </>
+function renderRecords(props: Parameters<typeof ObjectRecords>[0]) {
+  const { context, target } = props;
+  return props.tab === "about" ? (
+    <ObjectType context={context} operation={target.operation} label={target.metadata.label} />
+  ) : (
+    <ObjectRecords {...props} />
   );
 }
 
@@ -134,6 +68,9 @@ export default function ObjectPageView({ context }: UiReactComponentProps): Reac
   const [reloadTick, setReloadTick] = useState(0);
   const { detail, loaded, error } = useLoadedObject(context, target, reloadTick);
   const schema = useObjectSchema(context, target);
+  const onChanged = useCallback(() => {
+    setReloadTick((n) => n + 1);
+  }, []);
   if (error) {
     const Alert = context.component<UiAlertProps>("ui.alert");
     return <Alert variant="problem">{error}</Alert>;
@@ -141,15 +78,14 @@ export default function ObjectPageView({ context }: UiReactComponentProps): Reac
   if (!target || !detail || !loaded) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
   return (
     <ObjectBody
+      key={`${target.operation}:${target.id}`}
       context={context}
       target={target}
       detail={detail}
       loaded={loaded}
       schema={schema}
       revision={reloadTick}
-      onChanged={() => {
-        setReloadTick((n) => n + 1);
-      }}
+      onChanged={onChanged}
     />
   );
 }

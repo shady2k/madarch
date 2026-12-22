@@ -50,19 +50,9 @@ export function CollectionBody({
   projection,
 }: BodyProps): ReactElement {
   const { selection, onInspect, onClose } = useInspectState();
-  const FilterBar = context.component("ui.filter-bar");
-  const filterBar = (
-    <FilterBar
-      placeholder={t("filter-records")}
-      facets={facets}
-      query={filter.query}
-      selected={filter.facets}
-      onChange={onFilterChange}
-    />
-  );
   return (
     <div className="flex min-w-0 flex-col gap-1.5 md:gap-2">
-      {inlineFilters ? filterBar : <div className="hidden md:block">{filterBar}</div>}
+      {inlineFilters ? <EmbeddedFilterBar {...{ context, facets, filter, onFilterChange }} /> : null}
       <CollectionMatches
         context={context}
         target={target}
@@ -72,8 +62,32 @@ export function CollectionBody({
         onChange={onFilterChange}
         onInspect={onInspect}
       />
-      <RecordDetailSheet context={context} target={target} selection={selection} onClose={onClose} />
+      <RecordDetailSheet
+        context={context}
+        target={target}
+        selection={selection}
+        dateFields={projection.caps.dateFields}
+        onClose={onClose}
+      />
     </div>
+  );
+}
+
+function EmbeddedFilterBar({
+  context,
+  facets,
+  filter,
+  onFilterChange,
+}: Pick<BodyProps, "context" | "facets" | "filter" | "onFilterChange">): ReactElement {
+  const FilterBar = context.component("ui.filter-bar");
+  return (
+    <FilterBar
+      placeholder={t("filter-records")}
+      facets={facets}
+      query={filter.query}
+      selected={filter.facets}
+      onChange={onFilterChange}
+    />
   );
 }
 
@@ -85,13 +99,19 @@ function EmptyMatches({
   readonly onReset: () => void;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
+  const Card = context.component("ui.card");
   return (
-    <div className="rounded-md border border-line p-4">
-      <p className="text-small">{t("no-matches")}</p>
-      <Button variant="outline" size="sm" onClick={onReset}>
-        {t("reset-filter")}
-      </Button>
-    </div>
+    <Card
+      className="shadow-none"
+      content={
+        <>
+          <p className="m-0 text-small">{t("no-matches")}</p>
+          <Button variant="outline" size="sm" fit onClick={onReset}>
+            {t("reset-filter")}
+          </Button>
+        </>
+      }
+    />
   );
 }
 

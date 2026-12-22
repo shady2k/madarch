@@ -1,14 +1,10 @@
+import type { BrowserContribution } from "./browser-contribution.ts";
+export type { BrowserContribution } from "./browser-contribution.ts";
+import { matchRoutePage, pageAllowed, resolveRouteEntry } from "./slot-routes.ts";
 import { t } from "./messages.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import {
-  hashHref,
-  type UiComponentContext,
-  type UiComponentNode,
-  type UiContribution,
-  type UiPageDefaultRule,
-  type UiSlots,
-} from "@madarch/contract-ui";
-import { selectPath } from "./binding.ts";
+import { hashHref, type UiComponentContext, type UiComponentNode } from "@madarch/contract-ui";
+import { applySlotUpdate, type SlotUpdate, validExtension } from "./slot-update.ts";
 import {
   renderNode,
   renderPage as renderPageEntry,
@@ -18,16 +14,15 @@ import {
 } from "./compose.ts";
 import { alert } from "./dom-host.ts";
 import * as reg from "./react-registry.tsx";
-import { addRenderer, makeRenderBlock, type RendererContribution, type RendererEntry } from "./render-block.ts";
-
-export type BrowserContribution =
-  | RendererContribution
-  | (UiContribution & { readonly slot: "component"; readonly render: UiSlots["component"] })
-  | (UiContribution & { readonly slot: "page"; readonly render?: UiSlots["page"] })
-  | (UiContribution & { readonly slot: "theme"; readonly render?: UiSlots["theme"] });
+import { addRenderer, makeRenderBlock, type RendererEntry } from "./render-block.ts";
 
 type NavPages = NonNullable<UiComponentContext["pages"]>;
-type RenderExtra = { readonly route?: readonly string[]; readonly pages?: NavPages; readonly reload?: () => void };
+type RenderExtra = Pick<ComposeEnv, "discoveryCurrent" | "invalidateDiscovery"> & {
+  readonly route?: readonly string[];
+  readonly pages?: NavPages;
+  readonly reload?: () => void;
+  readonly setPageTitle?: UiComponentContext["setPageTitle"];
+};
 type Ops = readonly OperationDescriptor[];
 type Invoke = UiComponentContext["invoke"];
 type EnvFn = (o: Ops, i: Invoke, s: AbortSignal, e?: RenderExtra) => ComposeEnv;
@@ -41,38 +36,6 @@ const toPage = (item: Extract<BrowserContribution, { slot: "page" }>): PageEntry
         ...(item.framework ? { framework: item.framework } : {}),
       }
     : undefined;
-
-async function matchesDefaultRule(rule: UiPageDefaultRule, env: ComposeEnv): Promise<boolean> {
-  if (!rule.when) return true;
-  const { operation, input, select, exists } = rule.when;
-  if (!env.operations.some((op) => op.name === operation)) return false;
-  const result = await env.invoke(operation, input ?? {}, env.signal).catch(() => undefined);
-  return Boolean(selectPath(result, select)) === (exists ?? true);
-}
-
-async function pickDefaultPage(pages: ReadonlyMap<string, PageEntry>, env: ComposeEnv): Promise<PageEntry | undefined> {
-  const candidates = [...pages.values()]
-    .filter((entry) => entry.page.defaultRoute !== undefined)
-    .sort((a, b) => (b.page.defaultRoute?.priority ?? 0) - (a.page.defaultRoute?.priority ?? 0));
-  for (const entry of candidates) {
-    if (entry.page.defaultRoute && (await matchesDefaultRule(entry.page.defaultRoute, env))) return entry;
-  }
-  return pages.values().next().value;
-}
-
-function matchRoutePage(pages: ReadonlyMap<string, PageEntry>, parts: readonly string[]): PageEntry | undefined {
-  const prefix = parts[0];
-  if (!prefix) return undefined;
-  return [...pages.values()].find(
-    (e) => e.page.route?.prefix === prefix && (e.page.route.arity === undefined || e.page.route.arity === parts.length),
-  );
-}
-
-async function resolveRouteEntry(pages: ReadonlyMap<string, PageEntry>, parts: readonly string[], env: ComposeEnv) {
-  const [head, second] = parts;
-  if (head === "page" && second) return pages.get(second);
-  return head ? matchRoutePage(pages, parts) : pickDefaultPage(pages, env);
-}
 
 type CMap = Map<string, ComponentEntry>;
 type PMap = Map<string, PageEntry>;
@@ -108,9 +71,15 @@ function collectNavPages(pages: ReadonlyMap<string, PageEntry>): NavPages {
   return out;
 }
 
+function updateComponent(item: Extract<BrowserContribution, { slot: "component" }>, registry: reg.ComponentRegistry) {
+  if (!item.componentId) return false;
+  const previous = registry.get(item.componentId);
+  reg.applyComponentSlot(registry, item.componentId, item.render, item.framework);
+  return previous?.framework !== registry.get(item.componentId)?.framework;
+}
+
 function applyOne(item: BrowserContribution, registry: reg.ComponentRegistry, pages: PMap, renderers: RMap): boolean {
-  if (item.slot === "component")
-    return (reg.applyComponentSlot(registry, item.componentId, item.render, item.framework), false);
+  if (item.slot === "component") return updateComponent(item, registry);
   if (item.slot === "renderer") {
     for (const fmt of item.formats ?? []) renderers.delete(fmt);
     addRenderer(renderers, item);
@@ -128,7 +97,7 @@ function routeMethods(pages: ReadonlyMap<string, PageEntry>, envFor: EnvFn) {
       renderNode(n, envFor(o, i, s, e)),
     renderPage: (id: string, o: Ops, i: Invoke, s: AbortSignal, e?: RenderExtra) => {
       const entry = pages.get(id);
-      return entry ? renderPageEntry(entry, envFor(o, i, s, e)) : undefined;
+      return entry && pageAllowed(entry, o) ? renderPageEntry(entry, envFor(o, i, s, e)) : undefined;
     },
     resolveRouteEntry: (p: readonly string[], o: Ops, i: Invoke, s: AbortSignal, e?: RenderExtra) =>
       resolveRouteEntry(pages, p, envFor(o, i, s, e)),
@@ -143,6 +112,8 @@ function routeMethods(pages: ReadonlyMap<string, PageEntry>, envFor: EnvFn) {
 export function loadSlots(contributions: readonly BrowserContribution[]) {
   const { components, pages, renderers, renderBlock } = collectRegistry(contributions);
   const registry = reg.createComponentRegistry(components);
+  const declarations = new Map(contributions.filter(validExtension).map((item) => [item.extensionId, item]));
+  const extensions = () => [...declarations.values()].map(({ extensionId, extension }) => ({ extensionId, extension }));
   const component = reg.createComponentLookup(components, registry);
   const pageBus = reg.createVersionBus();
   let navPages = collectNavPages(pages);
@@ -154,6 +125,7 @@ export function loadSlots(contributions: readonly BrowserContribution[]) {
     invoke,
     signal,
     pages: extra?.pages ?? navPages,
+    objectExtensions: extensions(),
     ...extra,
   });
   return {
@@ -167,8 +139,10 @@ export function loadSlots(contributions: readonly BrowserContribution[]) {
     get navPages() {
       return navPages;
     },
-    update: (changed: readonly BrowserContribution[]) => {
-      if (!changed.reduce((hit, item) => applyOne(item, registry, pages, renderers) || hit, false)) return;
+    update: (batch: SlotUpdate | readonly BrowserContribution[], removed: SlotUpdate["removed"] = []) => {
+      const update: SlotUpdate = "changed" in batch ? batch : { changed: batch, removed };
+      const remove = { pages, renderers, declarations, registry };
+      if (!applySlotUpdate(update, remove, (item) => applyOne(item, registry, pages, renderers))) return;
       navPages = collectNavPages(pages);
       pageBus.bump();
     },

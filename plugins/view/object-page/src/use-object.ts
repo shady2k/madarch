@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { record, route, type UiComponentContext } from "@madarch/contract-ui";
 import { parseEditSchema, type ParsedEditSchema } from "./schema-edit.ts";
 import type { CollectionPresentation, Detail } from "./sections.tsx";
-
 export interface ResolvedObject {
   readonly operation: string;
   readonly prefix: string;
@@ -11,111 +10,171 @@ export interface ResolvedObject {
   readonly metadata: CollectionPresentation;
   readonly canUpdate: boolean;
 }
-
 export interface LoadedObject {
   readonly response: Record<string, unknown>;
   readonly entity: Record<string, unknown>;
 }
-
+interface ScopedState<T> {
+  readonly key: string;
+  readonly operations: UiComponentContext["operations"];
+  readonly invoke: UiComponentContext["invoke"];
+  readonly value: T;
+}
+interface FetchSpec {
+  readonly detail: Detail | undefined;
+  readonly unavailable: string | null;
+  readonly key: string;
+  readonly id?: string;
+}
 const strProp = (props: UiComponentContext["props"], key: string, fallback?: string): string | undefined =>
   typeof props?.[key] === "string" ? props[key] : fallback;
-
+const hasOp = (operations: UiComponentContext["operations"], name: string): boolean =>
+  operations.some((op) => op.name === name);
+const matchesScope = <T>(
+  state: ScopedState<T> | null,
+  key: string,
+  operations: UiComponentContext["operations"],
+  invoke: UiComponentContext["invoke"],
+): state is ScopedState<T> =>
+  state !== null && state.key === key && state.operations === operations && state.invoke === invoke;
 export function resolveObject(context: UiComponentContext): ResolvedObject | undefined {
   const parts = context.route ?? route();
-  const opName = strProp(context.props, "operation", parts[1]);
-  const id = strProp(context.props, "id", parts[2]);
+  const [opName, id] = [strProp(context.props, "operation", parts[1]), strProp(context.props, "id", parts[2])];
   if (!opName || !id) return undefined;
   const descriptor = context.operations.find((candidate) => candidate.name === opName);
   if (!descriptor?.collection) return undefined;
   const prefix = descriptor.name.replace(/\.list$/, "");
-  const canUpdate =
-    context.operations.some((op) => op.name === `${prefix}.update`) &&
-    context.operations.some((op) => op.name === `${prefix}.schema`);
+  const schemaOp = descriptor.collection.schemaOperation ?? `${prefix}.schema`;
+  const canUpdate = hasOp(context.operations, `${prefix}.update`) && hasOp(context.operations, schemaOp);
   return { operation: descriptor.name, prefix, id, metadata: descriptor.collection, canUpdate };
 }
-
-async function fetchObject(context: UiComponentContext, target: ResolvedObject, detail: Detail): Promise<LoadedObject> {
-  const response = record(await context.invoke(detail.operation, { [detail.inputField]: target.id }, context.signal));
+function linkAbort(parent: AbortSignal) {
+  const controller = new AbortController();
+  const onAbort = () => {
+    controller.abort(parent.reason);
+  };
+  if (parent.aborted) controller.abort(parent.reason);
+  else parent.addEventListener("abort", onAbort, { once: true });
+  return {
+    controller,
+    cleanup: () => {
+      parent.removeEventListener("abort", onAbort);
+      controller.abort();
+    },
+  };
+}
+async function fetchObject(
+  operations: UiComponentContext["operations"],
+  invoke: UiComponentContext["invoke"],
+  signal: AbortSignal,
+  id: string,
+  detail: Detail,
+): Promise<LoadedObject> {
+  if (!hasOp(operations, detail.operation)) throw new Error(t("object-unavailable"));
+  const response = record(await invoke(detail.operation, { [detail.inputField]: id }, signal));
   if (!response) throw new Error(t("object-unavailable"));
   const entity = detail.entityField ? record(response[detail.entityField]) : response;
   if (!entity) throw new Error(t("object-unavailable"));
   return { response, entity };
 }
-
-const PREFETCH_KEY = "madarch.prefetched-object";
-
-function readPrefetchedEntry(operation: string, id: string): Record<string, unknown> | null {
-  try {
-    const raw = sessionStorage.getItem(PREFETCH_KEY);
-    if (!raw) return null;
-    sessionStorage.removeItem(PREFETCH_KEY);
-    const parsed = record(JSON.parse(raw));
-    return parsed?.operation === operation && parsed.id === id ? (record(parsed.response) ?? null) : null;
-  } catch {
-    return null;
-  }
-}
-
-function consumePrefetchedObject(target: ResolvedObject, detail: Detail): LoadedObject | null {
-  const response = readPrefetchedEntry(detail.operation, target.id);
-  if (!response) return null;
-  const entity = detail.entityField ? record(response[detail.entityField]) : response;
-  return entity ? { response, entity } : null;
-}
-
-export function useLoadedObject(context: UiComponentContext, target: ResolvedObject | undefined, reloadTick: number) {
+function readRequestSpec(operations: UiComponentContext["operations"], target: ResolvedObject | undefined): FetchSpec {
   const detail = target?.metadata.detail;
-  const [loaded, setLoaded] = useState<LoadedObject | null>(null);
-  const [error, setError] = useState<string | null>(
-    !target ? t("object-unavailable") : detail ? null : t("no-object-page"),
-  );
-  useEffect(() => {
-    if (!target || !detail) return;
-    if (reloadTick === 0) {
-      const prefetched = consumePrefetchedObject(target, detail);
-      if (prefetched) {
-        setError(null);
-        setLoaded(prefetched);
-        return;
-      }
-    }
-    let active = true;
-    void fetchObject(context, target, detail)
-      .then((res) => {
-        if (active) {
-          setError(null);
-          setLoaded(res);
-        }
-      })
-      .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : t("object-unavailable"));
-      });
-    return () => {
-      active = false;
-    };
-  }, [context, target, detail, reloadTick]);
-  return { detail, loaded, error };
+  if (!target) return { detail, unavailable: t("object-unavailable"), key: "" };
+  if (!detail) return { detail, unavailable: t("no-object-page"), key: "" };
+  const unavailable = hasOp(operations, detail.operation) ? null : t("object-unavailable");
+  return { detail, unavailable, key: `${target.operation}:${target.id}:${detail.operation}`, id: target.id };
 }
-
+function visibleLoadedState(
+  pending: boolean,
+  spec: FetchSpec,
+  loaded: ScopedState<LoadedObject> | null,
+  error: ScopedState<string> | null,
+  operations: UiComponentContext["operations"],
+  invoke: UiComponentContext["invoke"],
+) {
+  if (pending) return { detail: spec.detail, loaded: null, error: null };
+  const current = !spec.unavailable && matchesScope(loaded, spec.key, operations, invoke) ? loaded.value : null;
+  const currentError = matchesScope(error, spec.key, operations, invoke) ? error.value : null;
+  return { detail: spec.detail, loaded: current, error: spec.unavailable ?? currentError };
+}
+function runObjectFetch(
+  scope: { key: string; operations: UiComponentContext["operations"]; invoke: UiComponentContext["invoke"] },
+  signal: AbortSignal,
+  id: string,
+  detail: Detail,
+  setLoaded: (s: ScopedState<LoadedObject> | null) => void,
+  setError: (s: ScopedState<string> | null) => void,
+) {
+  const linked = linkAbort(signal);
+  void fetchObject(scope.operations, scope.invoke, linked.controller.signal, id, detail)
+    .then((value) => {
+      if (linked.controller.signal.aborted) return;
+      setError(null);
+      setLoaded({ ...scope, value });
+    })
+    .catch((err: unknown) => {
+      if (linked.controller.signal.aborted) return;
+      setLoaded(null);
+      setError({ ...scope, value: err instanceof Error ? err.message : t("object-unavailable") });
+    });
+  return linked.cleanup;
+}
+export function useLoadedObject(context: UiComponentContext, target: ResolvedObject | undefined, reloadTick: number) {
+  const { operations, invoke, signal, discoveryCurrent } = context;
+  const pending = discoveryCurrent === false;
+  const spec = readRequestSpec(operations, target);
+  const { key, id, unavailable, detail } = spec;
+  const [op, inputField, idField, entityField] = [
+    detail?.operation,
+    detail?.inputField,
+    detail?.idField,
+    detail?.entityField,
+  ];
+  const [loaded, setLoaded] = useState<ScopedState<LoadedObject> | null>(null);
+  const [error, setError] = useState<ScopedState<string> | null>(null);
+  useEffect(() => {
+    if (pending || unavailable || !id || !op || !inputField) {
+      setLoaded(null);
+      setError(null);
+      return;
+    }
+    const req: Detail = {
+      operation: op,
+      inputField,
+      idField: idField ?? "id",
+      ...(entityField ? { entityField } : {}),
+    };
+    return runObjectFetch({ key, operations, invoke }, signal, id, req, setLoaded, setError);
+  }, [pending, operations, invoke, signal, id, op, inputField, idField, entityField, key, unavailable, reloadTick]);
+  return visibleLoadedState(pending, spec, loaded, error, operations, invoke);
+}
+function readSchemaTarget(context: UiComponentContext, target: ResolvedObject | undefined) {
+  const operation = target ? (target.metadata.schemaOperation ?? `${target.prefix}.schema`) : undefined;
+  const allowed = operation !== undefined && hasOp(context.operations, operation);
+  return { operation, active: context.discoveryCurrent !== false && allowed, fields: target?.metadata.fields };
+}
 export function useObjectSchema(
   context: UiComponentContext,
   target: ResolvedObject | undefined,
 ): ParsedEditSchema | null {
-  const [schema, setSchema] = useState<ParsedEditSchema | null>(null);
+  const { operations, invoke, signal } = context;
+  const { operation, active, fields } = readSchemaTarget(context, target);
+  const [schema, setSchema] = useState<ScopedState<ParsedEditSchema | null> | null>(null);
   useEffect(() => {
-    if (!target || !context.operations.some((op) => op.name === `${target.prefix}.schema`)) return;
-    let active = true;
-    void context
-      .invoke(`${target.prefix}.schema`, {}, context.signal)
+    if (!active || !operation) {
+      setSchema(null);
+      return;
+    }
+    const linked = linkAbort(signal);
+    void invoke(operation, {}, linked.controller.signal)
       .then((res) => {
-        if (active) setSchema(parseEditSchema(res, target.metadata.fields ?? {}));
+        if (!linked.controller.signal.aborted)
+          setSchema({ key: operation, operations, invoke, value: parseEditSchema(res, fields ?? {}) });
       })
       .catch(() => {
-        if (active) setSchema(null);
+        if (!linked.controller.signal.aborted) setSchema(null);
       });
-    return () => {
-      active = false;
-    };
-  }, [context, target]);
-  return schema;
+    return linked.cleanup;
+  }, [operations, invoke, signal, operation, active, fields]);
+  return active && operation && matchesScope(schema, operation, operations, invoke) ? schema.value : null;
 }

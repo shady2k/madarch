@@ -1,7 +1,6 @@
 import path from "node:path";
+import type { CatalogSnapshot } from "@madarch/contract-marketplace";
 import { createMarketplace } from "@madarch/plugin-marketplace";
-
-type CatalogSnapshot = ReturnType<ReturnType<typeof createMarketplace>["builtin"]>;
 
 export function builtinCatalogOption(): { readonly builtin?: CatalogSnapshot } {
   if (Bun.main !== "") return {};

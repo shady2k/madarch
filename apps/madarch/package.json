@@ -6,6 +6,8 @@
     "madarch": "./src/main.ts"
   },
   "dependencies": {
+    "@madarch/contract-localization": "workspace:*",
+    "@madarch/contract-marketplace": "workspace:*",
     "@madarch/plugin-automation-storage": "workspace:*",
     "@madarch/plugin-automation-runtime": "workspace:*",
     "@madarch/plugin-pg-boss": "workspace:*",
@@ -122,6 +124,7 @@
     "@madarch/plugin-catalog": "workspace:*",
     "@madarch/plugin-glossary": "workspace:*",
     "@madarch/plugin-settings": "workspace:*",
+    "@madarch/plugin-tracker": "workspace:*",
     "@madarch/contract-operation-receipt": "workspace:*",
     "@madarch/plugin-operation-receipts": "workspace:*"
   }

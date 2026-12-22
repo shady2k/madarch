@@ -1,86 +1,94 @@
-import { useState, type ReactElement } from "react";
-import {
-  createRequestId,
-  invokeFormWrite,
-  type UiAlertProps,
-  type UiButtonProps,
-  type UiComponentContext,
-  type UiFormProps,
-  type UiSheetProps,
-} from "@madarch/contract-ui";
+import { useEffect, useState, type ReactElement } from "react";
+import { createRequestId, invokeFormWrite, type UiAlertProps, type UiButtonProps } from "@madarch/contract-ui";
+import type { UiFormProps, UiSheetProps } from "@madarch/contract-ui";
 import { CreateFields, type DraftState } from "./create-fields.tsx";
-import { t } from "./messages.ts";
-
-const INITIAL_DRAFT: DraftState = {
-  identifier: "",
-  name: "",
-  definition: "",
-  synonyms: "",
-  context: "",
-  ambiguous: "",
-  status: "active",
-};
-
-function buildPayload(draft: DraftState) {
-  const synonyms = draft.synonyms
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return {
-    requestId: createRequestId(),
-    identifier: draft.identifier.trim(),
-    name: draft.name.trim(),
-    definition: draft.definition.trim(),
-    status: draft.status,
-    ...(synonyms.length ? { synonyms } : {}),
-    ...(draft.context.trim() ? { context: draft.context.trim() } : {}),
-    ...(draft.ambiguous.trim() ? { ambiguous: draft.ambiguous.trim() } : {}),
-  };
+import { t, tKey } from "./messages.ts";
+import type { GlossaryEnv, GlossarySchema } from "./model.ts";
+function initialDraft(schema: GlossarySchema | null): DraftState {
+  const out: DraftState = {};
+  for (const [name] of schema?.fields ?? []) out[name] = schema?.rules[name]?.values?.[0] ?? "";
+  return out;
 }
-
-function useCreateSubmit(context: UiComponentContext, onCreated: () => void, onClose: () => void) {
-  const [draft, setDraft] = useState<DraftState>(INITIAL_DRAFT);
+const fieldValue = (raw: string, rule: GlossarySchema["rules"][string] | undefined) => {
+  if (rule?.type === "text-list") {
+    const list = raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return list.length ? list : undefined;
+  }
+  return raw || !rule?.nullable ? raw : undefined;
+};
+function buildPayload(draft: DraftState, schema: GlossarySchema | null) {
+  const payload: Record<string, unknown> = { requestId: createRequestId() };
+  for (const [name] of schema?.fields ?? []) {
+    const value = fieldValue((draft[name] ?? "").trim(), schema?.rules[name]);
+    if (value !== undefined) payload[name] = value;
+  }
+  return payload;
+}
+const missingRequired = (draft: DraftState, schema: GlossarySchema) =>
+  schema.fields.some(
+    ([n]) => !schema.rules[n]?.nullable && !schema.rules[n]?.values?.length && !(draft[n] ?? "").trim(),
+  );
+const draftError = (draft: DraftState, schema: GlossarySchema | null) =>
+  !schema?.fields.length ? t("schema-unavailable") : missingRequired(draft, schema) ? t("create-required") : "";
+function useCreateSubmit(env: GlossaryEnv, onCreated: () => void, onClose: () => void) {
+  const { context, bindings, schema } = env;
+  const [draft, setDraft] = useState<DraftState>(() => initialDraft(schema));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setDraft(initialDraft(schema));
+  }, [schema]);
   const submit = async () => {
-    if (!draft.identifier.trim() || !draft.name.trim() || !draft.definition.trim()) {
-      setError(t("create-required"));
+    const op = bindings?.operations?.create;
+    if (!op || !context.operations.some(({ name }) => name === op)) {
+      setError(t("create-failed"));
+      return;
+    }
+    const invalid = draftError(draft, schema);
+    if (invalid) {
+      setError(invalid);
       return;
     }
     setSaving(true);
     setError("");
-    const outcome = await invokeFormWrite(() =>
-      context.invoke("glossary-term.create", buildPayload(draft), context.signal),
-    );
+    const outcome = await invokeFormWrite(() => context.invoke(op, buildPayload(draft, schema), context.signal));
     setSaving(false);
     if (outcome === "committed") {
-      setDraft(INITIAL_DRAFT);
+      setDraft(initialDraft(schema));
       onCreated();
       onClose();
     } else setError(outcome === "unknown" ? t("create-unknown") : t("create-failed"));
   };
   return { draft, setDraft, error, saving, submit };
 }
-
 function CreateForm(p: {
-  readonly context: UiComponentContext;
+  readonly env: GlossaryEnv;
   readonly state: ReturnType<typeof useCreateSubmit>;
   readonly onClose: () => void;
 }): ReactElement {
-  const Form = p.context.component<UiFormProps>("ui.form");
-  const Button = p.context.component<UiButtonProps>("ui.button");
-  const onSubmit = (e: { preventDefault: () => void }) => {
-    e.preventDefault();
-    void p.state.submit();
-  };
-  const onPatch = (patch: Partial<DraftState>) => {
-    p.state.setDraft((prev) => ({ ...prev, ...patch }));
-  };
+  const [Form, Button] = [
+    p.env.context.component<UiFormProps>("ui.form"),
+    p.env.context.component<UiButtonProps>("ui.button"),
+  ];
   return (
-    <Form onSubmit={onSubmit}>
-      <CreateFields context={p.context} draft={p.state.draft} onPatch={onPatch} />
+    <Form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void p.state.submit();
+      }}
+    >
+      <CreateFields
+        env={p.env}
+        draft={p.state.draft}
+        onPatch={(n, v) => {
+          p.state.setDraft((prev) => ({ ...prev, [n]: v }));
+        }}
+      />
       <div className="flex items-center gap-2 pt-2">
-        <Button type="submit" size="sm" disabled={p.state.saving}>
+        <Button type="submit" size="sm" disabled={p.state.saving || !p.env.schema?.fields.length}>
           {t("create-submit")}
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={p.onClose}>
@@ -90,20 +98,19 @@ function CreateForm(p: {
     </Form>
   );
 }
-
 export function CreateTermDrawer(p: {
-  readonly context: UiComponentContext;
+  readonly env: GlossaryEnv;
   readonly open: boolean;
   readonly onClose: () => void;
   readonly onCreated: () => void;
 }): ReactElement | null {
-  const Sheet = p.context.component<UiSheetProps>("ui.sheet");
-  const Alert = p.context.component<UiAlertProps>("ui.alert");
-  const state = useCreateSubmit(p.context, p.onCreated, p.onClose);
+  const [Sheet, Alert] = [
+    p.env.context.component<UiSheetProps>("ui.sheet"),
+    p.env.context.component<UiAlertProps>("ui.alert"),
+  ];
+  const state = useCreateSubmit(p.env, p.onCreated, p.onClose);
   if (!p.open) return null;
-  const onOpenChange = (next: boolean) => {
-    if (!next) p.onClose();
-  };
+  const [op, hintKey] = [p.env.bindings?.operations?.create, p.env.bindings?.createHintKey];
   return (
     <Sheet
       open
@@ -111,15 +118,19 @@ export function CreateTermDrawer(p: {
       title={t("create-title")}
       closeLabel={t("close")}
       className="w-[min(460px,_94vw)]"
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => {
+        if (!next) p.onClose();
+      }}
     >
-      <p className="m-0 mb-3 text-[var(--fs-small)] text-secondary">{t("create-hint")}</p>
+      {hintKey && op ? (
+        <p className="m-0 mb-3 text-[var(--fs-small)] text-secondary">{tKey(hintKey, { operation: op })}</p>
+      ) : null}
       {state.error ? (
         <Alert variant="problem" className="mb-3">
           {state.error}
         </Alert>
       ) : null}
-      <CreateForm context={p.context} state={state} onClose={p.onClose} />
+      <CreateForm env={p.env} state={state} onClose={p.onClose} />
     </Sheet>
   );
 }

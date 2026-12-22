@@ -1,3 +1,4 @@
+import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
 import {
   aiFor,
   aiProvider,
@@ -112,7 +113,7 @@ function mockDriverPlugin(runFn: MockRunFn, close = () => Promise.resolve()): Pl
 }
 const grantsOf = (hasWs: boolean) => ({
   "graph-operations": { read: [graph.name], provide: [graphOperations.name] },
-  ...(hasWs ? { workspace: { read: [], provide: [workspaceOperations.name] } } : {}),
+  ...(hasWs ? { workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] } } : {}),
   "fill.agent": { read: [], provide: [fillAgent.name] },
   "ai-storage-memory": { read: [], provide: [aiStore.name] },
   "ai.mock": { read: [], provide: [MOCK_DRIVER.name] },
@@ -178,12 +179,10 @@ type KOpts = {
   readonly providerAvailability?: (owner: string) => boolean;
 };
 const DEFAULT_POLICY: AiPolicy = { workspaceId: "g-fill", enabled: true, profileId: "p-mock", driverId: "mock" };
-const emptyCatalog = () => ({ templates: [], plugins: [] });
-const EMPTY_CATALOG = { catalog: () => Promise.resolve(emptyCatalog()), builtin: emptyCatalog };
 const NOW = () => "2026-12-20T00:00:00.000Z";
 const makeWs = (file?: string) => {
   if (!file) return { plugins: [] as Plugin[], providers: [], has: false, lang: undefined };
-  const ws = createWorkspace({ stateFile: file, catalog: EMPTY_CATALOG, available: new Set() });
+  const ws = createWorkspace({ stateFile: file, available: new Set() });
   const providers = [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }];
   return { plugins: [ws.plugin], providers, has: true, lang: ws.contentLanguage };
 };

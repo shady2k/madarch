@@ -6,33 +6,25 @@ every shipped face, where it came from, and what madarch ships of it. The
 licence texts are copied verbatim from the upstream repositories and sit
 beside the faces they cover; they are not modified.
 
-## Geist Variable (upright and italic)
+## Geist Mono Variable (upright and italic)
 
 - Upstream: [vercel/geist-font](https://github.com/vercel/geist-font), release
   [v1.10.0](https://github.com/vercel/geist-font/releases/tag/v1.10.0), asset
-  `geist-font-v1.10.0.zip`, files `geist-font/Geist/webfonts/Geist[wght].woff2`
-  and `geist-font/Geist/webfonts/Geist-Italic[wght].woff2` inside that asset.
-- Shipped as: `public/fonts/GeistVariable.woff2` (sha-256 starts
-  `67bf41ef6cef0fc7`) and `public/fonts/GeistVariable-Italic.woff2` (sha-256
-  starts `8f9705d0a8cec531`).
+  `geist-font-v1.10.0.zip`, files
+  `geist-font/GeistMono/webfonts/GeistMono[wght].woff2` and
+  `geist-font/GeistMono/webfonts/GeistMono-Italic[wght].woff2`.
+- Shipped as: `public/fonts/GeistMonoVariable.woff2` (sha-256 starts
+  `a3046bc79f889894`) and `public/fonts/GeistMonoVariable-Italic.woff2`
+  (sha-256 starts `91c98ea1f2d6a313`).
 - Format: WOFF2 variable font, axis `wght` 100-900. Covers latin, latin-ext
   and cyrillic, checked against the release files (code points U+0410, U+0430,
   U+0401 and U+0462 present).
 - Licence: SIL Open Font License 1.1, upstream `geist-font/OFL.txt` in the
   same release, shipped verbatim as `public/fonts/Geist-OFL.txt`.
 
-## Geist Mono Variable (upright and italic)
-
-- Upstream: same release as above, files
-  `geist-font/GeistMono/webfonts/GeistMono[wght].woff2` and
-  `geist-font/GeistMono/webfonts/GeistMono-Italic[wght].woff2`.
-- Shipped as: `public/fonts/GeistMonoVariable.woff2` (sha-256 starts
-  `a3046bc79f889894`) and `public/fonts/GeistMonoVariable-Italic.woff2`
-  (sha-256 starts `91c98ea1f2d6a313`).
-- Format: WOFF2 variable font, axis `wght` 100-900, same Cyrillic coverage as
-  the sans.
-- Licence: SIL Open Font License 1.1, covered by the same
-  `public/fonts/Geist-OFL.txt`.
+> Note: Geist Variable sans (`GeistVariable.woff2` / `GeistVariable-Italic.woff2`)
+> was removed when `--font-sans` switched to the system UI stack. No SF Pro font
+> files are shipped.
 
 ## Source Serif 4 Variable (upright and italic)
 

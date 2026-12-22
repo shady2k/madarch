@@ -51,6 +51,14 @@ function shortBuildSha(raw: string | undefined): string | undefined {
   return trimmed && BUILD_SHA_RE.test(trimmed) ? trimmed.slice(0, 7).toLowerCase() : undefined;
 }
 
+function shellRouteProps(currentRoute: readonly string[] | undefined, raw: UiShellProps) {
+  return {
+    ...(currentRoute ? { currentRoute } : {}),
+    ...(raw.activePage ? { activePage: raw.activePage } : {}),
+    ...(raw.pageTitles ? { pageTitles: raw.pageTitles } : {}),
+  };
+}
+
 export default function ShellPlugin({ context, props }: UiReactComponentProps<UiShellProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiShellProps;
   const buildSha = shortBuildSha(raw.buildSha);
@@ -73,17 +81,13 @@ export default function ShellPlugin({ context, props }: UiReactComponentProps<Ui
     >
       <ShellHeader
         {...shared}
+        buildSha={buildSha}
         spaces={state.spaces}
         onSpaceChange={state.setSelectedSpace}
         onToggleCollapse={state.onToggleCollapse}
         onOpenMobile={state.onOpenMobile}
       />
-      <ShellBody
-        {...shared}
-        onMobileChange={state.setMobileOpen}
-        {...(currentRoute ? { currentRoute } : {})}
-        {...(raw.activePage ? { activePage: raw.activePage } : {})}
-      >
+      <ShellBody {...shared} onMobileChange={state.setMobileOpen} {...shellRouteProps(currentRoute, raw)}>
         {raw.children}
       </ShellBody>
     </div>

@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import { expect, test } from "bun:test";
 import type { UiChoiceMenuProps, UiReactComponentProps } from "../packages/contracts/ui/src/index.ts";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";

@@ -9,6 +9,7 @@ import { createGraphOperations, graphOperations, progressiveReadToolSchemas } fr
 import { createPostgresGraphStorage } from "@madarch/plugin-graph-storage";
 import { createMemoryGraphStorage } from "@madarch/plugin-graph-memory";
 import { buildEntityWiring, buildSeedRows } from "./entities.ts";
+import { OPTIONAL_UI_SLOTS } from "./web-plugins.ts";
 import { buildFillWiring } from "./fill.ts";
 import type { Host } from "./host.ts";
 
@@ -158,6 +159,7 @@ export function buildRuntimeWiring(
   const g = mergeAutomation(graph, auto);
   const ids = new Map(g.providers.map(({ owner }) => [owner, owner === "graph-operations" ? "graph" : owner]));
   for (const id of ids.values()) available.add(id);
+  for (const id of OPTIONAL_UI_SLOTS) available.add(id);
   const allowRegistration = graphMode !== "none";
   const ops = createOperations({
     host,

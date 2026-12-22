@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import type { UiButtonProps, UiChoiceMenuProps, UiComponentContext, UiSheetProps } from "@madarch/contract-ui";
+import { fieldLabel } from "./detail-data.ts";
 import { t } from "./messages.ts";
 import { restoreSheetFocus, type Projection } from "./projection-state.ts";
 import { RelatedFilter } from "./related-filter.tsx";
@@ -16,6 +17,7 @@ interface SheetSharedProps {
   readonly onOpenAboutType?: () => void;
 }
 interface SheetProps extends SheetSharedProps {
+  readonly target: ResolvedCollection;
   readonly open: boolean;
   readonly onClose: () => void;
   readonly onReturnFocus?: () => HTMLElement | null;
@@ -53,7 +55,7 @@ export function ProjectionSheets(p: AllSheetsProps): ReactElement {
   };
   return (
     <>
-      <MobileFiltersSheet {...p} open={p.filtersOpen} onClose={p.onCloseFilters} {...retF} />
+      <MobileFiltersSheet {...p} target={target} open={p.filtersOpen} onClose={p.onCloseFilters} {...retF} />
       <AboutViewSheet {...about} />
     </>
   );
@@ -65,28 +67,23 @@ export interface FacetGroup {
   readonly options: readonly { readonly value: string; readonly label: string }[];
 }
 
-export function hasConfigOptions(p: Projection): boolean {
+function hasConfigOptions(p: Projection): boolean {
   return p.caps.columns.length > 0 || p.caps.measures.length > 0 || Boolean(p.caps.relationKey);
 }
 
-const fieldChoiceLabels = () => ({
-  status: t("status"),
-  priority: t("priority"),
-  lines: t("lines"),
-  bytes: t("bytes"),
-});
-const toOptions = (fields: readonly { name: string }[], labels: Record<string, string>) =>
-  fields.map(({ name }) => ({ value: name, label: labels[name] ?? name }));
+const toOptions = (target: ResolvedCollection, fields: readonly { name: string }[]) =>
+  fields.map(({ name }) => ({ value: name, label: fieldLabel(target, name) }));
 
-export function ProjectionOptions({
+function ProjectionOptions({
   context,
+  target,
   projection: p,
 }: {
   readonly context: UiComponentContext;
+  readonly target: ResolvedCollection;
   readonly projection: Projection;
 }): ReactElement {
   const Choice = context.component<UiChoiceMenuProps>("ui.choice-menu");
-  const labels = fieldChoiceLabels();
   const cols = p.caps.columns;
   const measures = p.caps.measures;
   return (
@@ -94,8 +91,9 @@ export function ProjectionOptions({
       {cols.length > 0 && (
         <Choice
           label={t("column-field")}
+          testId="collection-group-by"
           value={p.column}
-          options={toOptions(cols, labels)}
+          options={toOptions(target, cols)}
           onChange={(v) => {
             p.change("column", v);
           }}
@@ -105,7 +103,7 @@ export function ProjectionOptions({
         <Choice
           label={t("area-measure")}
           value={p.measure}
-          options={toOptions(measures, labels)}
+          options={toOptions(target, measures)}
           onChange={(v) => {
             p.change("measure", v);
           }}
@@ -132,7 +130,9 @@ function FiltersSheetBody(p: SheetProps): ReactElement {
         selected={p.filter.facets}
         onChange={p.onFilterChange}
       />
-      {hasConfigOptions(p.projection) ? <ProjectionOptions context={p.context} projection={p.projection} /> : null}
+      {hasConfigOptions(p.projection) ? (
+        <ProjectionOptions context={p.context} target={p.target} projection={p.projection} />
+      ) : null}
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
         {p.onOpenAboutType ? (
           <Button variant="outline" size="sm" onClick={openAbout}>

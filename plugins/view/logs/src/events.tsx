@@ -1,27 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { hashHref, record, type UiAlertProps, type UiButtonProps } from "@madarch/contract-ui";
 import type { UiComponentContext, UiPageHeaderProps, UiReactComponentProps } from "@madarch/contract-ui";
-import { EventRow, type EventItem } from "./event-row.tsx";
+import { toFeedItem, topicFacets, type EventItem } from "./event-row.tsx";
 import { t } from "./messages.ts";
 import { matchIds, searchGraphIds, useEntityNames } from "./names.ts";
 
-type Props = { readonly embedded?: boolean; readonly limit?: number };
+type Props = { readonly embedded?: boolean; readonly limit?: number; readonly operation?: string };
+type FeedSpec = { op: string; limit: number; topic: string; q: string; cur: string | undefined };
+type FeedCfg = { enabled: boolean; op: string; limit: number };
+const opOf = (raw?: string) => (typeof raw === "string" && raw.trim() ? raw.trim() : "events.list");
 type Names = ReadonlyMap<string, string>;
 type State = { items: readonly EventItem[]; cursor?: string; hasEvents?: boolean; status: string };
-const opt = (value: string, label: string) => ({ value, label });
-const topicFacets = () => [
-  {
-    id: "topic",
-    label: t("filter-topic"),
-    options: [
-      opt("entity.created", t("topic-created")),
-      opt("entity.updated", t("topic-updated")),
-      opt("entity.deleted", t("topic-deleted")),
-      opt("relation.created", t("topic-relation-created")),
-      opt("relation.deleted", t("topic-relation-deleted")),
-    ],
-  },
-];
 const asRows = (raw: unknown): EventItem[] => {
   const rows = record(raw)?.items;
   if (!Array.isArray(rows)) return [];
@@ -50,18 +39,16 @@ const graphIdsFor = (ctx: UiComponentContext, search: string, cur?: string) =>
   search && !cur && ctx.operations.some((o) => o.name === "graph.search")
     ? searchGraphIds(ctx, search, ctx.signal)
     : undefined;
-async function fetchFeed(ctx: UiComponentContext, names: Names, limit: number, topic: string, q: string, cur?: string) {
+async function fetchFeed(ctx: UiComponentContext, names: Names, { op, limit, topic, q, cur }: FeedSpec) {
   const search = q.trim();
-  const gPromise = graphIdsFor(ctx, search, cur);
-  const gIds = gPromise ? await gPromise : [];
+  const gIds = (await graphIdsFor(ctx, search, cur)) ?? [];
   if (ctx.signal.aborted) return null;
-  const call = (s: string, c?: string) =>
-    ctx.invoke("events.list", feedInput(limit, topic, s, c), ctx.signal).catch(() => null);
+  const call = (s: string, c?: string) => ctx.invoke(op, feedInput(limit, topic, s, c), ctx.signal).catch(() => null);
   const raw = await call(search, cur);
   const extra = raw && search && !cur ? matchIds(names, gIds, search) : [];
   return extra.length ? mergeFeeds([raw, ...(await Promise.all(extra.map((id) => call(id))))], limit) : raw;
 }
-function useEventFeed(ctx: UiComponentContext, enabled: boolean, limit: number, namesRef: { current: Names }) {
+function useEventFeed(ctx: UiComponentContext, { enabled, op, limit }: FeedCfg, namesRef: { current: Names }) {
   const [[query, setQuery], [topic, setTopic], [tick, setTick]] = [useState(""), useState(""), useState(0)];
   const [state, setState] = useState<State>({ items: [], status: "loading" });
   const [reqId, ctrl, busy] = [useRef(0), useRef<AbortController | null>(null), useRef(false)];
@@ -74,12 +61,12 @@ function useEventFeed(ctx: UiComponentContext, enabled: boolean, limit: number, 
       [ctrl.current, busy.current] = [nextCtrl, true];
       setState((p) => ({ ...p, status: cursor ? "loadingMore" : "loading" }));
       const signal = AbortSignal.any([ctx.signal, nextCtrl.signal]);
-      const raw = await fetchFeed({ ...ctx, signal }, namesRef.current, limit, topic, query, cursor);
+      const raw = await fetchFeed({ ...ctx, signal }, namesRef.current, { op, limit, topic, q: query, cur: cursor });
       if (reqId.current !== id || signal.aborted) return;
       busy.current = false;
       setState((p) => (raw ? mergePage(p, raw, !filtered && !cursor, cursor) : { ...p, items: [], status: "error" }));
     },
-    [ctx, enabled, filtered, limit, namesRef, query, topic],
+    [ctx, enabled, filtered, limit, namesRef, op, query, topic],
   );
   useEffect(() => {
     void load();
@@ -88,18 +75,27 @@ function useEventFeed(ctx: UiComponentContext, enabled: boolean, limit: number, 
       busy.current = false;
     };
   }, [load]);
+  const reset = () => {
+    setQuery("");
+    setTopic("");
+  };
   const refresh = () => {
     setTick((n) => n + 1);
     void load();
   };
-  return { query, topic, setQuery, setTopic, state, load, refresh, tick, filtered };
+  return { query, topic, setQuery, setTopic, state, load, refresh, reset, tick, filtered };
 }
-type HeaderProps = { ctx: UiComponentContext; embedded: boolean; onRefresh: () => void };
-function EventHeader({ ctx, embedded, onRefresh }: HeaderProps): ReactElement {
-  const [PageHeader, Button] = [
-    ctx.component<UiPageHeaderProps>("ui.page-header"),
-    ctx.component<UiButtonProps>("ui.button"),
-  ];
+function EventHeader({
+  ctx,
+  embedded,
+  onRefresh,
+}: {
+  ctx: UiComponentContext;
+  embedded: boolean;
+  onRefresh: () => void;
+}) {
+  const PageHeader = ctx.component<UiPageHeaderProps>("ui.page-header");
+  const Button = ctx.component<UiButtonProps>("ui.button");
   const refresh = (
     <Button variant="outline" size="sm" onClick={onRefresh}>
       {t("refresh")}
@@ -117,40 +113,37 @@ function EventHeader({ ctx, embedded, onRefresh }: HeaderProps): ReactElement {
   );
 }
 type BodyProps = { ctx: UiComponentContext; enabled: boolean; feed: ReturnType<typeof useEventFeed>; names: Names };
-function EventFeedBody({ ctx, enabled, feed: { state, filtered, load }, names }: BodyProps) {
-  const [Skeleton, Alert] = [
-    ctx.component<{ readonly label: string }>("ui.skeleton"),
-    ctx.component<UiAlertProps>("ui.alert"),
-  ];
-  const [Card, Button] = [ctx.component("ui.card"), ctx.component<UiButtonProps>("ui.button")];
+function EventFeedBody({ ctx, enabled, feed: { state, filtered, load, reset }, names }: BodyProps) {
+  const Skeleton = ctx.component<{ readonly label: string }>("ui.skeleton");
+  const Alert = ctx.component<UiAlertProps>("ui.alert");
+  const LogViewer = ctx.component("ui.log-viewer");
   if (!enabled || state.status === "error") return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
   if (state.status === "loading") return <Skeleton label={t("loading")} />;
-  if (!state.items.length)
-    return filtered ? (
-      <Card title={t("events-no-matches")} />
-    ) : (
-      <Card title={t("events-empty-title")} description={t("events-empty")} />
-    );
+  const more = state.cursor
+    ? {
+        loadMoreLabel: t("load-more"),
+        loadingMore: state.status === "loadingMore",
+        onLoadMore: () => void load(state.cursor),
+      }
+    : {};
   return (
-    <>
-      <div className="flex min-w-0 flex-col gap-2">
-        {state.items.map((item) => (
-          <EventRow key={`${item.id}-${String(item.seq)}`} context={ctx} item={item} names={names} />
-        ))}
-      </div>
-      {state.cursor ? (
-        <Button variant="outline" disabled={state.status === "loadingMore"} onClick={() => void load(state.cursor)}>
-          {t("load-more")}
-        </Button>
-      ) : null}
-    </>
+    <LogViewer
+      feed={state.items.map((item) => toFeedItem(ctx, item, names))}
+      filtered={filtered}
+      emptyTitle={t("events-empty-title")}
+      emptyDescription={t("events-empty")}
+      noMatchesTitle={t("events-no-matches")}
+      onReset={reset}
+      {...more}
+    />
   );
 }
 export default function EventsView({ context, props }: UiReactComponentProps<Props>): ReactElement {
   const opts = (props ?? context.props ?? {}) as Props;
-  const [embedded, enabled] = [Boolean(opts.embedded), context.operations.some(({ name }) => name === "events.list")];
+  const op = opOf(opts.operation);
+  const [embedded, enabled] = [Boolean(opts.embedded), context.operations.some(({ name }) => name === op)];
   const namesRef = useRef<Names>(new Map());
-  const feed = useEventFeed(context, enabled, opts.limit ?? (embedded ? 20 : 50), namesRef);
+  const feed = useEventFeed(context, { enabled, op, limit: opts.limit ?? (embedded ? 20 : 50) }, namesRef);
   const names = useEntityNames(context, feed.state.items, feed.tick);
   useEffect(() => {
     namesRef.current = names;
@@ -165,6 +158,7 @@ export default function EventsView({ context, props }: UiReactComponentProps<Pro
       <EventHeader ctx={context} embedded={embedded} onRefresh={feed.refresh} />
       {!embedded && feed.state.hasEvents ? (
         <FilterBar
+          collapsible
           placeholder={t("search-placeholder")}
           facets={topicFacets()}
           query={feed.query}

@@ -7,10 +7,16 @@ import {
   type UiPageHeaderProps,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
-import { t } from "./messages.ts";
+import { label as tKey, t } from "./messages.ts";
 
-const REPOSITORIES = "repository.list";
-const DOCUMENTS = "document.list";
+interface SourceSectionConfig {
+  readonly operation: string;
+  readonly titleField?: string;
+  readonly referenceFields?: readonly string[];
+  readonly requireReference?: boolean;
+  readonly labelKey?: string;
+  readonly emptyKey?: string;
+}
 
 interface Source {
   readonly id: string;
@@ -18,90 +24,119 @@ interface Source {
   readonly reference?: string;
 }
 
-function documentPath(row: Record<string, unknown>): unknown {
-  return row.path;
+const optStr = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+const strList = (v: unknown): readonly string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+const firstStr = (row: Record<string, unknown>, keys: readonly string[]) =>
+  keys.map((k) => row[k]).find((v): v is string => typeof v === "string");
+
+function readSection(raw: unknown): SourceSectionConfig | undefined {
+  const row = record(raw);
+  const operation = optStr(row?.operation);
+  if (!row || !operation) return undefined;
+  const [titleField, labelKey, emptyKey] = [optStr(row.titleField), optStr(row.labelKey), optStr(row.emptyKey)];
+  return {
+    operation,
+    ...(titleField ? { titleField } : {}),
+    referenceFields: strList(row.referenceFields),
+    ...(row.requireReference === true ? { requireReference: true } : {}),
+    ...(labelKey ? { labelKey } : {}),
+    ...(emptyKey ? { emptyKey } : {}),
+  };
 }
 
-function repositoryRevision(row: Record<string, unknown>): unknown {
-  return row.default_branch ?? row.tree_snapshot;
+function readSections(raw: unknown): readonly SourceSectionConfig[] {
+  const sections = record(raw)?.sections;
+  return Array.isArray(sections) ? sections.flatMap((entry) => readSection(entry) ?? []) : [];
 }
 
-function parseSources(raw: unknown, documents: boolean): readonly Source[] | null {
+function parseSources(raw: unknown, section: SourceSectionConfig, titleField?: string): readonly Source[] | null {
   const items: unknown = record(raw)?.items ?? raw;
   if (!Array.isArray(items)) return null;
-  const selectReference = documents ? documentPath : repositoryRevision;
+  const refKeys = section.referenceFields ?? [];
   return items.flatMap((item) => {
     const row = record(item);
     if (!row || typeof row.id !== "string") return [];
-    const title = row.name ?? row.title;
+    const title = titleField ? row[titleField] : firstStr(row, ["title", "name"]);
     if (typeof title !== "string") return [];
-    const reference = selectReference(row);
-    if (documents && typeof reference !== "string") return [];
-    return [{ id: row.id, title, ...(typeof reference === "string" ? { reference } : {}) }];
+    const reference = firstStr(row, refKeys);
+    if (section.requireReference && reference === undefined) return [];
+    return [{ id: row.id, title, ...(reference !== undefined ? { reference } : {}) }];
   });
 }
 
-function useSources(context: UiComponentContext, operation: string) {
-  const enabled = context.operations.some(({ name }) => name === operation);
+function useSources(context: UiComponentContext, section: SourceSectionConfig) {
+  const descriptor = context.operations.find(({ name }) => name === section.operation);
+  const titleField = section.titleField ?? descriptor?.collection?.titleField;
+  const refKey = (section.referenceFields ?? []).join("\0");
   const [sources, setSources] = useState<readonly Source[] | null>();
   useEffect(() => {
-    if (!enabled) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([context.signal, controller.signal]);
     void context
-      .invoke(operation, {}, signal)
+      .invoke(section.operation, {}, signal)
       .then(
-        (result) => parseSources(result, operation === DOCUMENTS),
+        (res) => parseSources(res, section, titleField),
         () => null,
       )
-      .then((result) => {
-        if (!signal.aborted) setSources(result);
+      .then((res) => {
+        if (!signal.aborted) setSources(res);
       });
     return () => {
       controller.abort();
     };
-  }, [context, enabled, operation]);
-  return { enabled, sources };
+  }, [context, section.operation, section.requireReference, titleField, refKey]);
+  return sources;
 }
 
-function SourceList({
-  context,
-  operation,
-  entries,
-  query,
-}: {
+type ListProps = {
   readonly context: UiComponentContext;
-  readonly operation: string;
-  readonly entries: ReturnType<typeof useSources>;
+  readonly section: SourceSectionConfig;
+  readonly sources: readonly Source[] | null | undefined;
   readonly query: string;
-}): ReactElement | null {
+};
+
+function SourceList({ context, section, sources, query }: ListProps): ReactElement {
   const Card = context.component("ui.card");
   const Skeleton = context.component("ui.skeleton");
-  if (!entries.enabled) return null;
-  if (entries.sources === undefined) return <Skeleton label={t("loading")} />;
-  if (entries.sources === null) return <p role="status">{t("unavailable")}</p>;
-  if (!entries.sources.length) return <p>{operation === DOCUMENTS ? t("no-documents") : t("empty")}</p>;
-  const matches = entries.sources.filter(({ title, reference }) =>
-    [title, reference].some((value) => value?.toLowerCase().includes(query)),
+  if (sources === undefined) return <Skeleton label={t("loading")} />;
+  if (sources === null) return <p role="status">{t("unavailable")}</p>;
+  if (!sources.length) return <p>{section.emptyKey ? tKey(section.emptyKey) : t("empty")}</p>;
+  const matches = sources.filter(({ title, reference }) =>
+    [title, reference].some((v) => v?.toLowerCase().includes(query)),
   );
   if (!matches.length) return <p role="status">{t("no-match")}</p>;
   return (
     <div className="grid gap-2">
       {matches.map(({ id, title, reference }) => (
-        <Card key={id} title={title} href={hashHref("collection", operation, id)} meta={reference} />
+        <Card key={id} title={title} href={hashHref("collection", section.operation, id)} meta={reference} />
       ))}
     </div>
   );
 }
 
-export default function Sources({ context }: UiReactComponentProps): ReactElement {
+function SourceSection(p: Omit<ListProps, "sources">): ReactElement {
+  const sources = useSources(p.context, p.section);
+  return (
+    <>
+      {p.section.labelKey ? (
+        <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
+          {tKey(p.section.labelKey)}
+        </h2>
+      ) : null}
+      <SourceList {...p} sources={sources} />
+    </>
+  );
+}
+
+export default function Sources({ context, props }: UiReactComponentProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Input = context.component<UiInputProps>("ui.input");
-  const repositories = useSources(context, REPOSITORIES);
-  const documents = useSources(context, DOCUMENTS);
   const [query, setQuery] = useState("");
-  const common = { context, query: query.trim().toLowerCase() };
-  if (!repositories.enabled && !documents.enabled) {
+  const enabled = readSections(props ?? context.props).filter((s) =>
+    context.operations.some(({ name }) => name === s.operation),
+  );
+  if (!enabled.length) {
     return (
       <section>
         <PageHeader title={t("title")} />
@@ -109,6 +144,7 @@ export default function Sources({ context }: UiReactComponentProps): ReactElemen
       </section>
     );
   }
+  const needle = query.trim().toLowerCase();
   return (
     <section className="grid gap-3">
       <PageHeader title={t("title")} />
@@ -121,13 +157,9 @@ export default function Sources({ context }: UiReactComponentProps): ReactElemen
           setQuery(event.target.value);
         }}
       />
-      <SourceList {...common} operation={REPOSITORIES} entries={repositories} />
-      {documents.enabled ? (
-        <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
-          {t("documents")}
-        </h2>
-      ) : null}
-      <SourceList {...common} operation={DOCUMENTS} entries={documents} />
+      {enabled.map((section) => (
+        <SourceSection key={section.operation} context={context} section={section} query={needle} />
+      ))}
     </section>
   );
 }

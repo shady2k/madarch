@@ -1,5 +1,5 @@
 import { ObjectStatements } from "./statements.tsx";
-import { fieldLabel, t } from "./messages.ts";
+import { displayLabel, t } from "./messages.ts";
 import { classifyEntityFields, SystemMetadataStrip, TagBadges } from "./field-format.tsx";
 import { type ReactNode, type ReactElement } from "react";
 import {
@@ -7,6 +7,7 @@ import {
   record,
   text,
   type UiBadgeProps,
+  type UiBadgeVariant,
   type UiButtonProps,
   type UiComponentContext,
   type UiPageHeaderProps,
@@ -20,27 +21,40 @@ interface FieldsProps {
   readonly skip: readonly (string | undefined)[];
   readonly metadata: CollectionPresentation;
   readonly owner: string;
+  readonly schema?: { readonly fields: readonly { readonly name: string; readonly kind: string }[] } | null;
 }
 
 const SECTION_HEADING =
   "m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]";
+const DONE_STATUSES = new Set(["completed", "done", "accepted", "verified", "closed"]);
+const RISK_STATUSES = new Set(["blocked", "failed", "rejected", "cancelled"]);
 
-function FormattedFields({
-  context,
-  fields,
-}: {
+function statusVariant(key: string | undefined): UiBadgeVariant {
+  if (key && DONE_STATUSES.has(key)) return "code";
+  if (key && RISK_STATUSES.has(key)) return "attention";
+  return "proc";
+}
+
+function FormattedFields(p: {
   readonly context: UiComponentContext;
   readonly fields: readonly { name: string; format: string; source: string }[];
+  readonly labelFor: (name: string) => string;
 }): ReactElement {
-  const ReadingContent = context.component("ui.reading-content");
-  const DiagramFrame = context.component("ui.diagram-frame");
+  const ReadingContent = p.context.component("ui.reading-content");
+  const DiagramFrame = p.context.component("ui.diagram-frame");
+  const Sequence = p.context.component("ui.sequence-view");
   return (
     <>
-      {fields.map(({ name, format, source }) => (
-        <section key={name} className={format === "mermaid" ? "min-w-0" : "max-w-[var(--prose)]"}>
-          <h2 className={SECTION_HEADING}>{fieldLabel(name) ?? t("formatted-content")}</h2>
+      {p.fields.map(({ name, format, source }) => (
+        <section
+          key={name}
+          className={format === "mermaid" || format === "sequence" ? "min-w-0" : "max-w-[var(--prose)]"}
+        >
+          <h2 className={SECTION_HEADING}>{p.labelFor(name)}</h2>
           {format === "mermaid" ? (
-            <DiagramFrame title={fieldLabel(name) ?? t("formatted-content")} format={format} source={source} />
+            <DiagramFrame title={p.labelFor(name)} format={format} source={source} />
+          ) : format === "sequence" ? (
+            <Sequence source={source} />
           ) : (
             <ReadingContent source={source} format={format} />
           )}
@@ -58,9 +72,13 @@ function ObjectFields(p: FieldsProps): ReactElement {
   return (
     <div className="flex flex-col gap-3">
       <SystemMetadataStrip context={context} items={system} />
-      <TagBadges context={context} tags={tags} />
+      <TagBadges context={context} tags={tags} label={displayLabel("tags", p)} />
       {items.length ? <DefinitionList items={items} /> : null}
-      <FormattedFields context={context} fields={formatted} />
+      <FormattedFields
+        context={context}
+        fields={formatted}
+        labelFor={(name) => displayLabel(name, p, t("formatted-content"))}
+      />
       {Object.keys(technical).length ? (
         <Disclosure label={t("technical-details")}>
           <pre className="m-0 overflow-x-auto font-mono text-small text-ink">{text(technical)}</pre>
@@ -76,17 +94,19 @@ interface ObjectHeaderProps {
   readonly label: string;
   readonly title: string;
   readonly status?: string;
+  readonly statusKey?: string;
   readonly canEdit: boolean;
   readonly editing: boolean;
   readonly onToggleEdit: () => void;
   readonly children?: ReactNode;
+  readonly extensionActions?: ReactNode;
 }
 
 export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
-  const { context, operation, label, title, status, canEdit, editing, onToggleEdit, children } = p;
+  const { context, operation, label, title, status, statusKey, canEdit, editing, onToggleEdit, children } = p;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
-  const PageHeader = context.component<UiPageHeaderProps & { titleScale?: "project" | undefined }>("ui.page-header");
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
   const actions = canEdit ? (
     <Button type="button" variant="outline" size="default" onClick={onToggleEdit}>
@@ -97,13 +117,14 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
     <PageHeader
       variant="entity"
       title={title}
-      titleScale={operation === "milestone.list" ? "project" : undefined}
-      badge={status ? <Badge>{status}</Badge> : undefined}
+      badgePosition="above"
+      badge={status ? <Badge variant={statusVariant(statusKey)}>{status}</Badge> : undefined}
       breadcrumbs={<Breadcrumb items={[{ label: t("home"), href: "#" }, { label }]} />}
       actions={
         <>
           <a href={returnHref(operation)}>{t("back-to-list")}</a>
           {actions}
+          {p.extensionActions}
         </>
       }
     >
@@ -118,51 +139,41 @@ function returnHref(operation: string): string {
 }
 
 export function ObjectDetails(p: FieldsProps & { id: string; revision: number }): ReactElement {
-  const { actors, participants, steps } = p.entity;
-  const Sequence = p.context.component("ui.sequence-view");
+  const hasComp = p.context.hasReactComponent;
+  const canShowStatements = Boolean(hasComp?.("ui.evidence-panel") && hasComp("ui.statement-link"));
   return (
     <>
       <ObjectProvenance context={p.context} entity={p.entity} />
-      {steps != null && (participants ?? actors) != null && (
-        <Sequence participants={participants ?? actors} steps={steps} />
-      )}
       <ObjectFields {...p} />
-      <ObjectStatements context={p.context} id={p.id} revision={p.revision} />
+      {canShowStatements ? <ObjectStatements context={p.context} id={p.id} revision={p.revision} /> : null}
     </>
   );
 }
 
+const PROVENANCE_KEYS: readonly string[] = ["source", "commit", "verifiedAt", "verified_at", "origin"];
+
 function hasProvenance(entity: Readonly<Record<string, unknown>>): boolean {
   const prov = record(entity.provenance);
-  const keys = ["source", "commit", "verifiedAt", "verified_at", "origin"];
-  return keys.some((k) => typeof entity[k] === "string" || typeof prov?.[k] === "string");
+  return PROVENANCE_KEYS.some((k) => typeof entity[k] === "string" || typeof prov?.[k] === "string");
 }
 
-function ObjectProvenance({
-  context,
-  entity,
-}: {
+function ObjectProvenance(p: {
   readonly context: UiComponentContext;
   readonly entity: Readonly<Record<string, unknown>>;
 }): ReactElement | null {
-  if (!hasProvenance(entity)) return null;
-  const ProvenanceBadge = context.component("ui.provenance-badge");
-  const provenance = { ...record(entity.provenance), ...entity };
-  return (
-    <ProvenanceBadge
-      source={provenance.source}
-      commit={provenance.commit}
-      verifiedAt={provenance.verifiedAt}
-      verified_at={provenance.verified_at}
-    />
-  );
+  if (!hasProvenance(p.entity)) return null;
+  const ProvenanceBadge = p.context.component("ui.provenance-badge");
+  const prov: Record<string, unknown> = { ...record(p.entity.provenance), ...p.entity };
+  return <ProvenanceBadge {...Object.fromEntries(PROVENANCE_KEYS.slice(0, 4).map((k) => [k, prov[k]]))} />;
 }
 
-export function objectTitle(
-  entity: Readonly<Record<string, unknown>>,
-  field: string | undefined,
-  fallback: string,
-): string {
-  const title = entity[field ?? "title"] ?? entity.name;
-  return typeof title === "string" && title.trim() ? title : fallback;
+const TITLE_FALLBACKS = ["title", "name"] as const;
+
+export function objectTitle(entity: Readonly<Record<string, unknown>>, field: string | undefined, fb: string): string {
+  const keys = field ? [field, ...TITLE_FALLBACKS] : TITLE_FALLBACKS;
+  for (const key of keys) {
+    const value = entity[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return fb;
 }

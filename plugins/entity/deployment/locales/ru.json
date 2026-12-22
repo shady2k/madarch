@@ -1,5 +1,16 @@
 {
+  "description": "Развёртывания сервисов в окружениях",
+  "field-authorId": "ID автора",
+  "field-checkResult": "Результат проверки",
+  "field-commitSha": "Коммит",
+  "field-deployedAt": "Дата развёртывания",
+  "field-releaseVersion": "Версия релиза",
+  "field-status": "Статус",
   "menu": "Развёртывания",
+  "rel-deployedTo:forward": "Развёрнуто в",
+  "rel-deployedTo:inverse": "Входящая: Развёрнуто в",
+  "rel-executedBy:forward": "Выполняется",
+  "rel-executedBy:inverse": "Входящая: Выполняется",
   "space": "Сущности",
   "title": "Развёртывание"
 }

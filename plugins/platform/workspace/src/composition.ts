@@ -1,25 +1,15 @@
-import type { UpdatePluginsInput, WorkspaceRecord } from "./store.ts";
-
-interface CatalogEntry {
-  readonly id: string;
-  readonly builtin: boolean;
-  readonly plugins?: readonly string[];
-  readonly requires?: readonly string[];
-}
-
-type Catalog = { templates: readonly CatalogEntry[]; plugins: readonly CatalogEntry[] };
-export interface WorkspaceCatalog {
-  catalog(signal: AbortSignal): Promise<Catalog>;
-  builtin(): Pick<Catalog, "templates">;
-}
+import type { PluginContext } from "@madarch/plugin-api";
+import { marketplaceCatalog, type MarketplaceCatalog } from "@madarch/contract-marketplace";
+import type { CatalogItem as CatalogEntry, CatalogSnapshot as Catalog } from "@madarch/contract-marketplace";
+import type { UpdatePluginsInput, WorkspaceRecord, WorkspaceStore } from "./store.ts";
 
 function templateMembers(template: CatalogEntry): readonly string[] {
   return [...(template.plugins ?? []), template.id];
 }
 
-export function selectedPlugins(record: WorkspaceRecord, catalog: WorkspaceCatalog): readonly string[] {
+export function selectedPlugins(record: WorkspaceRecord, templates: () => Catalog["templates"]): readonly string[] {
   if (record.compositionVersion === 1 || !record.template) return record.plugins;
-  const template = catalog.builtin().templates.find((item) => item.id === record.template);
+  const template = templates().find((item) => item.id === record.template);
   if (!template || (record.plugins.length && !record.plugins.includes(template.id))) return record.plugins;
   return [...new Set([...record.plugins, ...templateMembers(template)])];
 }
@@ -88,4 +78,40 @@ export function resolveComposition(
   validateAdded(added, items, available, template);
   validateDependencies(next, items, available);
   return { enable: [...next], disable: [...removed], ...selectedTemplate(next, template, previousTemplate) };
+}
+
+export function catalogLookup(ctx: PluginContext): () => MarketplaceCatalog {
+  return () => {
+    ctx.signal.throwIfAborted();
+    const service = ctx.get(marketplaceCatalog);
+    if (!service) throw new Error("Marketplace catalog unavailable");
+    return service;
+  };
+}
+
+export async function readCatalog<T>(
+  lookup: () => MarketplaceCatalog,
+  signal: AbortSignal,
+  apply: (result: Catalog) => T,
+): Promise<T> {
+  const service = lookup();
+  const result = await service.catalog(signal);
+  signal.throwIfAborted();
+  if (lookup() !== service) throw new Error("Marketplace catalog changed. Retry the request.");
+  return apply(result);
+}
+
+export function enabledPlugins(store: WorkspaceStore, id: string, catalog?: () => MarketplaceCatalog) {
+  const record = id ? store.get(id) : undefined;
+  if (!record) return undefined;
+  try {
+    return new Set(
+      selectedPlugins(record, () => {
+        if (!catalog) throw new Error("Marketplace catalog unavailable");
+        return catalog().builtin().templates;
+      }),
+    );
+  } catch {
+    return new Set<string>();
+  }
 }

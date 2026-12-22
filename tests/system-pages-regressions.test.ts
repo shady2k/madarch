@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
@@ -10,6 +10,7 @@ import { buildRootContext } from "../plugins/interface/web/src/workspace-node-ho
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
@@ -22,6 +23,11 @@ import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import SpaceSwitcherPlugin from "../plugins/ui/space-switcher/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import glossaryEn from "../plugins/entity/glossary-term/locales/en.json";
+import glossaryRu from "../plugins/entity/glossary-term/locales/ru.json";
+import taskEn from "../plugins/entity/task/locales/en.json";
+import taskRu from "../plugins/entity/task/locales/ru.json";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import CatalogView from "../plugins/view/catalog/src/browser.tsx";
 import SettingsView from "../plugins/view/settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -30,11 +36,22 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 const { createRoot } = __modules["react-dom/client"] as {
   readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
 };
+const LOCALES = { task: { en: taskEn, ru: taskRu }, "glossary-term": { en: glossaryEn, ru: glossaryRu } } as const;
 const op = (name: string, owner: string, label?: string): OperationDescriptor => ({
   name,
   owner,
   description: name,
-  ...(label ? { collection: { space: "Entities", label, columns: ["title"] } } : {}),
+  ...(label
+    ? {
+        collection: {
+          space: "Entities",
+          label,
+          columns: ["title"],
+          schemaOperation: `${owner}.schema`,
+          ...(owner in LOCALES ? { locales: LOCALES[owner as keyof typeof LOCALES] } : {}),
+        },
+      }
+    : {}),
 });
 const OPS: readonly OperationDescriptor[] = [
   op("task.list", "task", "Tasks"),
@@ -50,6 +67,7 @@ const OPS: readonly OperationDescriptor[] = [
 const WIDGETS = Object.entries({
   "ui.shell": ShellPlugin,
   "ui.button": ButtonPlugin,
+  "ui.card": CardPlugin,
   "ui.badge": BadgePlugin,
   "ui.input": InputPlugin,
   "ui.icon": IconPlugin,
@@ -108,7 +126,7 @@ function makeMediaStub(desktop: boolean) {
   };
 }
 
-async function mountPage(id: string, route: readonly string[], withShell = false) {
+async function mountPage(id: string, route: readonly string[], withShell = false, props = {}) {
   installLocalization(makeI18n());
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
   const slots = loadSlots(
@@ -120,7 +138,7 @@ async function mountPage(id: string, route: readonly string[], withShell = false
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
-  const view = SharedReact.createElement(slots.component(id), { context: ctx });
+  const view = SharedReact.createElement(slots.component(id), { context: ctx, ...props });
   const body = withShell
     ? SharedReact.createElement(
         "div",
@@ -180,7 +198,9 @@ void test("catalog keeps areas collapsed without permanent detail column on desk
   for (const isDesktop of [true, false]) {
     sessionStorage.clear();
     const restore = makeMediaStub(isDesktop);
-    const view = await mountPage("view.catalog", ["catalog"]);
+    const view = await mountPage("view.catalog", ["catalog"], false, {
+      catalog: PRODUCT_MANAGEMENT_PRESET.views.catalog,
+    });
     try {
       assert.equal(document.querySelector(".cat-preview"), null);
       const allAreas = [...view.host.querySelectorAll("button[aria-pressed]")].find((b) =>

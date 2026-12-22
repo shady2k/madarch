@@ -6,12 +6,21 @@ import { runG6 } from "../gates/g6.ts";
 import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
 import * as H from "./harness.ts";
 
-const GATE_SCOPE = Object.fromEntries(
-  ["preset/dev-workspace", "fill/repo", "fill/markdown", "fill/db-schema"].map((plugin) => [
-    `plugins/${plugin}/src/index.ts`,
-    "export {};\n",
-  ]),
-);
+const GATE_SCOPE = {
+  ...Object.fromEntries(
+    ["preset/dev-workspace", "fill/repo", "fill/markdown", "fill/db-schema"].map((plugin) => [
+      `plugins/${plugin}/src/index.ts`,
+      "export {};\n",
+    ]),
+  ),
+  "plugins/renderer/mermaid/src/worker-client.ts": [
+    "function spawnWorker() {",
+    'const entry = new URL("./engine.ts", import.meta.url);',
+    'if (entry.pathname.startsWith("/$bunfs/")) entry.pathname = "/$bunfs/root/plugins/renderer/mermaid/src/engine.js";',
+    "return new Worker(entry);",
+    "}",
+  ].join("\n"),
+};
 
 const ml = (n: number): string =>
   Array.from({ length: n }, (_, i) => `export const v${String(i)} = ${String(i)};`).join("\n") + "\n";

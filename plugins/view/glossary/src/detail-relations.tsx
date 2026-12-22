@@ -1,23 +1,23 @@
 import { useEffect, useState, type ReactElement } from "react";
 import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { loadTermRelations, type GlossaryRelation, type GlossaryTerm } from "./model.ts";
+import { loadTermRelations, type GlossaryBindings, type GlossaryRelation, type GlossaryTerm } from "./model.ts";
 
 type Loaded = { readonly termId: string; readonly rows: readonly GlossaryRelation[] };
 type Jump = (term: GlossaryTerm) => void;
 
-export function useTermRelations(context: UiComponentContext, termId: string) {
+export function useTermRelations(context: UiComponentContext, termId: string, bindings?: GlossaryBindings) {
   const [state, setState] = useState<Loaded | null>(null);
   useEffect(() => {
     if (!termId) return;
     let active = true;
-    void loadTermRelations(context, termId).then((rows) => {
+    void loadTermRelations(context, termId, bindings).then((rows) => {
       if (active && !context.signal.aborted) setState({ termId, rows });
     });
     return () => {
       active = false;
     };
-  }, [context, termId]);
+  }, [context, termId, bindings]);
   const ready = Boolean(termId) && state?.termId === termId;
   return { loading: Boolean(termId) && !ready, rows: ready ? state.rows : [] };
 }
@@ -35,7 +35,7 @@ function RelationRow(p: {
   };
   const body = p.match ? (
     <Button variant="link" size="content" className="justify-start text-left" onClick={jump}>
-      {p.match.name}
+      {p.match.title}
     </Button>
   ) : (
     <span className="min-w-0 break-words text-[var(--fs-small)] text-ink [font-family:var(--font-mono)]">
@@ -59,27 +59,27 @@ export function DrawerRelations(p: {
 }): ReactElement {
   const Skeleton = p.context.component("ui.skeleton");
   const heading = p.loading ? t("relations") : `${t("relations")} · ${String(p.relations.length)}`;
-  const rows = p.relations.map((rel) => (
-    <RelationRow
-      key={rel.id}
-      context={p.context}
-      rel={rel}
-      match={p.terms.find((x) => x.id === rel.targetId)}
-      onJump={p.onJump}
-    />
-  ));
+  const body = p.loading ? (
+    <Skeleton label={t("loading-relations")} />
+  ) : !p.relations.length ? (
+    <p className="m-0 py-2 text-[var(--fs-small)] text-muted">{t("no-relations")}</p>
+  ) : (
+    p.relations.map((rel) => (
+      <RelationRow
+        key={rel.id}
+        context={p.context}
+        rel={rel}
+        match={p.terms.find((x) => x.id === rel.targetId)}
+        onJump={p.onJump}
+      />
+    ))
+  );
   return (
     <div>
       <h2 className="mb-1 mt-2 text-[var(--fs-h2)] font-semibold text-ink [font-family:var(--font-serif)]">
         {heading}
       </h2>
-      {p.loading ? (
-        <Skeleton label={t("loading-relations")} />
-      ) : !p.relations.length ? (
-        <p className="m-0 py-2 text-[var(--fs-small)] text-muted">{t("no-relations")}</p>
-      ) : (
-        rows
-      )}
+      {body}
     </div>
   );
 }

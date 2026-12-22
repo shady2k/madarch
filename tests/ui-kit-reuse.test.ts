@@ -106,7 +106,13 @@ test("provider definitions and unstructured strings do not count as consumers", 
       [ORPHAN]: PROVIDER,
       [NAV]: 'const duplicate = { slot: "component", componentId: "ui.orphan" }; const text = "ui.orphan";',
     }),
-  ).toEqual(["ui-arch/ui-plugin-registry", "ui-arch/ui-plugin-registry"]);
+  ).toEqual([
+    "ui-arch/unapproved-ui-plugin",
+    "ui-arch/unapproved-ui-plugin",
+    "ui-arch/unapproved-ui-plugin",
+    "ui-arch/ui-plugin-registry",
+    "ui-arch/ui-plugin-registry",
+  ]);
 });
 
 test("permits kit ownership, entity field controls, theme selectors, root hooks and catalog widgets", () => {
@@ -143,7 +149,7 @@ test("recognizes context.component calls and rootComponentId across packages whi
     rules({
       [ORPHAN]: `${PROVIDER}\nconst Self = context.component("ui.orphan");`,
     }),
-  ).toEqual(["ui-arch/ui-plugin-registry"]);
+  ).toEqual(["ui-arch/unapproved-ui-plugin", "ui-arch/unapproved-ui-plugin", "ui-arch/ui-plugin-registry"]);
 });
 
 test("allows role=tablist in ui.tabs owner but rejects duplicate tablist in other plugins/ui packages", () => {
@@ -161,7 +167,7 @@ test("allows role=tablist in ui.tabs owner but rejects duplicate tablist in othe
       "plugins/ui/page-tabs/src/browser.tsx": '<div role="tablist" />;',
       [HOME]: 'const Tabs = context.component("ui.tabs");',
     }),
-  ).toEqual(["ui-arch/no-handrolled-widget"]);
+  ).toEqual(["ui-arch/no-handrolled-widget", "ui-arch/unapproved-ui-plugin"]);
   expect(
     rules({
       "plugins/ui/shell/src/page-tabs.tsx": '<div role="tablist" />;',
@@ -178,7 +184,13 @@ test("rejects duplicate componentId owners even with an external consumer and gr
       "plugins/ui/page-tabs/src/browser.tsx": '<div role="tablist" />;',
       "plugins/ui/shell/src/page-tabs.tsx": 'const Tabs = context.component("ui.tabs");',
     }),
-  ).toEqual(["ui-arch/no-handrolled-widget", "ui-arch/no-handrolled-widget", "ui-arch/ui-plugin-registry"]);
+  ).toEqual([
+    "ui-arch/no-handrolled-widget",
+    "ui-arch/no-handrolled-widget",
+    "ui-arch/unapproved-ui-plugin",
+    "ui-arch/unapproved-ui-plugin",
+    "ui-arch/ui-plugin-registry",
+  ]);
 });
 
 test("rejects a view registration colliding with ui.tabs without granting a tablist exemption", () => {
@@ -189,5 +201,10 @@ test("rejects a view registration colliding with ui.tabs without granting a tabl
       "plugins/ui/shell/src/page-tabs.tsx": 'const Tabs = context.component("ui.tabs");',
       [HOME]: 'const duplicate = { slot: "component", componentId: "ui.tabs" }; <nav role="tablist" />;',
     }),
-  ).toEqual(["ui-arch/no-handrolled-widget", "ui-arch/no-handrolled-widget", "ui-arch/ui-plugin-registry"]);
+  ).toEqual([
+    "ui-arch/no-handrolled-widget",
+    "ui-arch/no-handrolled-widget",
+    "ui-arch/unapproved-ui-plugin",
+    "ui-arch/ui-plugin-registry",
+  ]);
 });

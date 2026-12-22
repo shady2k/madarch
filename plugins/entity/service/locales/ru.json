@@ -1,5 +1,20 @@
 {
+  "description": "Сервисы и точки входа",
+  "field-frameworks": "Фреймворки",
+  "field-language": "Язык",
+  "field-name": "Имя",
+  "field-path": "Путь",
+  "field-purpose": "Назначение",
+  "field-runtime": "Среда выполнения",
   "menu": "Сервисы",
+  "rel-code.service.contains:forward": "Сервис содержит",
+  "rel-code.service.contains:inverse": "Входящая: Сервис содержит",
+  "rel-container.contains-component:forward": "Содержит компонент",
+  "rel-container.contains-component:inverse": "Входящая: Содержит компонент",
+  "rel-publishes:forward": "Публикует",
+  "rel-publishes:inverse": "Входящая: Публикует",
+  "rel-subscribes:forward": "Подписано на",
+  "rel-subscribes:inverse": "Входящая: Подписано на",
   "space": "Сущности",
   "title": "Сервис"
 }

@@ -15,55 +15,37 @@ export interface ParsedEditSchema {
   readonly relationsIn: readonly string[];
 }
 
-const MULTILINE = new Set([
-  "body",
-  "summary",
-  "context",
-  "decision",
-  "consequences",
-  "options",
-  "recommendation",
-  "rationale",
-  "criterion",
-  "statement",
-  "description",
-]);
-
 function strArr(value: unknown): readonly string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }
 
-function ruleKind(name: string, type: string, values: readonly string[], isMd: boolean): EditFieldKind {
+function ruleKind(type: string, values: readonly string[], isMd: boolean): EditFieldKind {
   if (values.length > 0) return "enum";
   if (type === "boolean") return "boolean";
   if (type === "integer" || type === "bigint") return "number";
   if (type === "text-list") return "list";
-  return isMd || MULTILINE.has(name) ? "multiline" : "text";
+  return isMd ? "multiline" : "text";
+}
+
+interface RawFieldRule {
+  readonly type?: unknown;
+  readonly values?: unknown;
 }
 
 function parseRule(name: string, rawRule: unknown, keys: ReadonlySet<string>, isMd: boolean): EditableField {
-  const rule = record(rawRule) ?? {};
-  const type = typeof rule.type === "string" ? rule.type : "text";
+  const rule = (record(rawRule) ?? {}) as RawFieldRule;
+  const kindType = typeof rule.type === "string" ? rule.type : "text";
   const values = strArr(rule.values);
   return {
     name,
-    kind: ruleKind(name, type, values, isMd),
+    kind: ruleKind(kindType, values, isMd),
     immutable: keys.has(name),
     ...(values.length > 0 ? { values } : {}),
   };
 }
 
-function parseLegacy(name: string, raw: Record<string, unknown>, md: Readonly<Record<string, string>>): EditableField {
-  const values = name === "status" ? strArr(raw.statuses) : name === "priority" ? strArr(raw.priorities) : [];
-  const kind: EditFieldKind =
-    values.length > 0
-      ? "enum"
-      : name === "tags"
-        ? "list"
-        : md[name] === "markdown" || MULTILINE.has(name)
-          ? "multiline"
-          : "text";
-  return { name, kind, immutable: false, ...(values.length > 0 ? { values } : {}) };
+function parseLegacy(name: string, md: Readonly<Record<string, string>>): EditableField {
+  return { name, kind: md[name] === "markdown" ? "multiline" : "text", immutable: false };
 }
 
 export function parseEditSchema(rawSchema: unknown, md: Readonly<Record<string, string>> = {}): ParsedEditSchema {
@@ -77,7 +59,7 @@ export function parseEditSchema(rawSchema: unknown, md: Readonly<Record<string, 
     const fields = Object.entries(rules).map(([name, r]) => parseRule(name, r, keys, md[name] === "markdown"));
     return { fields, relationsOut, relationsIn };
   }
-  const fields = strArr(raw.fields).map((name) => parseLegacy(name, raw, md));
+  const fields = strArr(raw.fields).map((name) => parseLegacy(name, md));
   return { fields, relationsOut, relationsIn };
 }
 
@@ -96,12 +78,13 @@ export function buildInitialDraft(
   return out;
 }
 
-function coerce(field: EditableField, raw: string): unknown {
+function coerce(field: EditableField, raw: string, prevValue?: unknown): unknown {
   const trimmed = raw.trim();
-  if (!trimmed && field.kind !== "list") return undefined;
+  const isList = field.kind === "list" || Array.isArray(prevValue);
+  if (!trimmed && !isList) return undefined;
   if (field.kind === "number") return Number(trimmed);
   if (field.kind === "boolean") return trimmed === "true";
-  if (field.kind === "list") {
+  if (isList) {
     return trimmed
       .split(",")
       .map((s) => s.trim())
@@ -121,7 +104,7 @@ export function buildPatch(
     const prev = valueToDraft(entity[field.name]);
     const next = draft[field.name];
     if (next === undefined || next === prev) continue;
-    const coerced = coerce(field, next);
+    const coerced = coerce(field, next, entity[field.name]);
     if (coerced !== undefined) patch[field.name] = coerced;
   }
   return patch;

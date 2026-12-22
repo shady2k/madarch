@@ -27,7 +27,8 @@
       "rule",
       "diagram",
       "service",
-      "component"
+      "component",
+      "view.tracker"
     ]
   }
 }

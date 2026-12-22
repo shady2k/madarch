@@ -6,6 +6,8 @@ export const schema = {
   title: t("title"),
   locales,
   menu: t("menu"),
+  idPrefix: "ms-",
+  summaryField: "criterion",
   titleField: "name",
   fields: {
     identifier: {
@@ -24,6 +26,10 @@ export const schema = {
     },
     criterion: {
       type: "text",
+      nullable: true,
+    },
+    criteria: {
+      type: "text-list",
       nullable: true,
     },
   },

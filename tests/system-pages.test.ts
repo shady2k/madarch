@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
@@ -13,6 +13,7 @@ import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
 import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
@@ -20,9 +21,14 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import glossaryEn from "../plugins/entity/glossary-term/locales/en.json";
+import glossaryRu from "../plugins/entity/glossary-term/locales/ru.json";
+import taskEn from "../plugins/entity/task/locales/en.json";
+import taskRu from "../plugins/entity/task/locales/ru.json";
 import CatalogView from "../plugins/view/catalog/src/browser.tsx";
 import { createCatalog } from "../plugins/view/catalog/src/index.ts";
 import GlossaryView from "../plugins/view/glossary/src/browser.tsx";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { createGlossary } from "../plugins/view/glossary/src/index.ts";
 import { createSettings } from "../plugins/view/settings/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -31,7 +37,15 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 const { createRoot } = __modules["react-dom/client"] as {
   readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
 };
-const col = (space: string, label: string) => ({ space, label, columns: ["title"] });
+const LOCALES = { task: { en: taskEn, ru: taskRu }, "glossary-term": { en: glossaryEn, ru: glossaryRu } } as const;
+const col = (space: string, label: string, owner: keyof typeof LOCALES) => ({
+  space,
+  label,
+  columns: ["title"],
+  schemaOperation: `${owner}.schema`,
+  ...(owner === "glossary-term" ? { titleField: "name", summaryField: "definition" } : {}),
+  locales: LOCALES[owner],
+});
 const op = (name: string, owner: string, c?: ReturnType<typeof col>): OperationDescriptor => ({
   name,
   owner,
@@ -39,9 +53,9 @@ const op = (name: string, owner: string, c?: ReturnType<typeof col>): OperationD
   ...(c ? { collection: c } : {}),
 });
 const OPS: readonly OperationDescriptor[] = [
-  op("task.list", "task", col("Entities", "Tasks")),
+  op("task.list", "task", col("Entities", "Tasks", "task")),
   op("task.schema", "task"),
-  op("glossary-term.list", "glossary-term", col("Entities", "Glossary")),
+  op("glossary-term.list", "glossary-term", col("Entities", "Glossary", "glossary-term")),
   op("glossary-term.schema", "glossary-term"),
   op("glossary-term.get", "glossary-term"),
   op("glossary-term.create", "glossary-term"),
@@ -49,6 +63,7 @@ const OPS: readonly OperationDescriptor[] = [
 ];
 const WIDGETS = Object.entries({
   "ui.button": ButtonPlugin,
+  "ui.card": CardPlugin,
   "ui.badge": BadgePlugin,
   "ui.input": InputPlugin,
   "ui.icon": IconPlugin,
@@ -66,8 +81,16 @@ const WIDGETS = Object.entries({
 const REPLIES: Readonly<Record<string, unknown>> = {
   "graph.counts": { "task.list": 18, "glossary-term.list": 5 },
   "glossary-term.schema": {
-    fields: ["identifier", "name"],
-    fieldRules: { identifier: { type: "text" } },
+    fields: ["identifier", "name", "definition", "status"],
+    key: ["identifier"],
+    titleField: "name",
+    summaryField: "definition",
+    fieldRules: {
+      identifier: { type: "text" },
+      name: { type: "text" },
+      definition: { type: "text" },
+      status: { type: "value-set-value", values: ["active", "deprecated"] },
+    },
     relations: { out: ["defines"] },
   },
   "task.schema": {
@@ -140,12 +163,18 @@ async function mountSystemPage(id: string, route: readonly string[], lang: "ru" 
   const slots = makeSlots();
   const invoke = (name: string) => Promise.resolve(REPLIES[name] ?? {});
   const extra = { route, pages: translateNavPages(slots.navPages), reload: () => undefined };
-  const ctx = buildRootContext(slots, id, { operations: OPS, signal: new AbortController().signal }, invoke, extra);
+  const ctx = {
+    ...buildRootContext(slots, id, { operations: OPS, signal: new AbortController().signal }, invoke, extra),
+    ...(id === "view.glossary" ? { props: { glossary: PRODUCT_MANAGEMENT_PRESET.views.glossary } } : {}),
+  };
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
   await SharedReact.act(async () => {
-    const view = SharedReact.createElement(slots.component(id), { context: ctx });
+    const view = SharedReact.createElement(
+      slots.component(id),
+      id === "view.glossary" ? { glossary: PRODUCT_MANAGEMENT_PRESET.views.glossary } : { context: ctx },
+    );
     root.render(SharedReact.createElement(UiRuntimeContext.Provider, { value: ctx }, view));
     await new Promise((r) => setTimeout(r, 15));
   });
@@ -163,7 +192,7 @@ void test("catalog and glossary render live data in RU and EN", async () => {
   for (const [id, route, lang, expectText] of [
     ["view.catalog", ["catalog"], "ru", "Каталог сущностей"],
     ["view.catalog", ["catalog"], "en", "Entity catalog"],
-    ["view.glossary", ["glossary"], "ru", "Активен"],
+    ["view.glossary", ["glossary"], "ru", "Активно"],
     ["view.glossary", ["glossary"], "en", "Active"],
   ] as const) {
     const view = await mountSystemPage(id, route, lang);

@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
@@ -8,8 +8,10 @@ import { record, type UiComponentContext } from "../packages/contracts/ui/src/in
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import Home from "../plugins/view/home/src/browser.tsx";
-import { setup as baseSetup, source } from "./statement-ui-fixture.ts";
+import { setup as baseSetup } from "../test-support/statement-ui-fixture.ts";
+import { source } from "./statement-ui-fixture.ts";
 import { ObjectStatements } from "../plugins/view/object-page/src/statements.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -29,7 +31,7 @@ function setup() {
   };
   const component: UiComponentContext["component"] = (id) => (id === "ui.tabs" ? tabs(id) : context.component(id));
   const operations = [...context.operations, { name: "milestone.list", owner: "milestone", description: "" }];
-  return { context: { ...context, invoke, component, operations }, calls };
+  return { context: { ...context, invoke, component, operations, props: PRODUCT_MANAGEMENT_PRESET.views.home }, calls };
 }
 
 function withHomeSections(result: unknown) {
@@ -164,7 +166,7 @@ async function verifySource(calls: [string, unknown][]) {
 function verifyStatementDetails() {
   assert.deepEqual(
     [...dialog().querySelectorAll("dt")].slice(0, 4).map((el) => el.textContent),
-    ["Acceptance", "Source availability", "Meaning check", "Freshness"],
+    ["Acceptance", "Source availability", "Support", "Freshness"],
   );
   assert.match(dialog().textContent, /Stale — Source changed/);
   assert.match(dialog().textContent, /applies to the recorded source revision/);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { hashHref, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
+import { isDesktopViewport } from "./projection-ui-helpers.ts";
 import { projectionCapabilities, viewOptions } from "./projection.ts";
 
 export const urlParams = (): URLSearchParams => new URLSearchParams(location.hash.split("?")[1]);
@@ -14,10 +15,10 @@ export function updateParams(params: URLSearchParams): void {
 export const isAborted = (err: unknown, signal: AbortSignal): boolean =>
   signal.aborted || (typeof err === "object" && err !== null && "name" in err && err.name === "AbortError");
 
-function useSchema(context: UiComponentContext, prefix: string): unknown {
+function useSchema(context: UiComponentContext, prefix: string, schemaOp?: string): unknown {
   const [schema, setSchema] = useState<unknown>(undefined);
   useEffect(() => {
-    const operation = `${prefix}.schema`;
+    const operation = schemaOp ?? `${prefix}.schema`;
     if (context.signal.aborted || !context.operations.some(({ name }) => name === operation)) return;
     let active = true;
     void context
@@ -31,19 +32,13 @@ function useSchema(context: UiComponentContext, prefix: string): unknown {
     return () => {
       active = false;
     };
-  }, [context, prefix]);
+  }, [context, prefix, schemaOp]);
   return schema;
 }
 
 function fieldPreference(params: URLSearchParams, key: string, fields: readonly { name: string }[]): string {
   const selected = params.get(key);
   return fields.find(({ name }) => name === selected)?.name ?? fields[0]?.name ?? "";
-}
-
-function isDesktopViewport(): boolean {
-  return typeof window === "undefined" || typeof window.matchMedia !== "function"
-    ? true
-    : window.matchMedia("(min-width: 700px)").matches;
 }
 
 type AutoHashRef = { current: string | null };
@@ -97,21 +92,23 @@ function resolveViewState(
   return { view, explicitView };
 }
 
+const needsSchemaLoad = (params: URLSearchParams, persistDefault: boolean, desktop: boolean) =>
+  params.has("related") || params.has("view") || (persistDefault && desktop);
+
 function deriveProjectionMeta(
   context: UiComponentContext,
   prefix: string,
   schema: unknown,
   params: URLSearchParams,
   persistDefault: boolean,
+  schemaOp = `${prefix}.schema`,
 ) {
   const caps = projectionCapabilities(prefix, schema);
   const views = viewOptions(caps);
   const desktop = isDesktopViewport();
-  const hasSchemaOp = context.operations.some(({ name }) => name === `${prefix}.schema`);
-  const needsSchema = params.has("related") || params.has("view") || (persistDefault && desktop);
-  const pending = schema === undefined && hasSchemaOp && needsSchema;
-  const preferBoard = persistDefault && desktop && views.includes("board");
-  return { caps, views, pending, preferBoard };
+  const hasSchemaOp = context.operations.some(({ name }) => name === schemaOp);
+  const pending = schema === undefined && hasSchemaOp && needsSchemaLoad(params, persistDefault, desktop);
+  return { caps, views, pending, preferBoard: persistDefault && desktop && views.includes("board") };
 }
 
 function makeProjectionChanger(
@@ -132,13 +129,20 @@ function makeProjectionChanger(
   };
 }
 
-export function useProjection(context: UiComponentContext, prefix: string, operation?: string) {
-  const schema = useSchema(context, prefix);
+export function useProjection(context: UiComponentContext, prefix: string, operation?: string, schemaOp?: string) {
+  const schema = useSchema(context, prefix, schemaOp);
   const [autoBoard, setAutoBoard] = useState(false);
   const autoHashRef = useRef<string | null>(null);
   const [params, setParams] = useProjectionParams(autoHashRef, setAutoBoard);
   const persistDefault = operation !== undefined;
-  const { caps, views, pending, preferBoard } = deriveProjectionMeta(context, prefix, schema, params, persistDefault);
+  const { caps, views, pending, preferBoard } = deriveProjectionMeta(
+    context,
+    prefix,
+    schema,
+    params,
+    persistDefault,
+    schemaOp,
+  );
   useAutoBoardView(!pending && preferBoard && !params.has("view"), operation, autoHashRef, setParams, setAutoBoard);
   const { view, explicitView } = resolveViewState(views, params, autoBoard, preferBoard);
   const column = fieldPreference(params, "column", caps.columns);
@@ -148,33 +152,16 @@ export function useProjection(context: UiComponentContext, prefix: string, opera
   return { caps, views, view, explicitView, column, measure, related, pending, change };
 }
 
-export function restoreSheetFocus(event: Event, getTarget?: () => HTMLElement | null): void {
-  const target = getTarget?.();
-  if (!target?.isConnected) return;
-  event.preventDefault();
-  target.focus();
-}
-
-export function visibleViewTrigger(root: HTMLElement | null): HTMLElement | null {
-  if (!root) return null;
-  const desktop = isDesktopViewport();
-  const [first, second] = desktop ? ["view-menu", "view-menu-mobile"] : ["view-menu-mobile", "view-menu"];
-  return (
-    root.querySelector<HTMLElement>(`[data-testid='${first}']`) ??
-    root.querySelector<HTMLElement>(`[data-testid='${second}']`)
-  );
-}
-
-export const ABOUT_VIEW_OPTION = "__about__";
-export const activeFilterCount = (facets: Readonly<Record<string, string>>, related: string) =>
-  Object.values(facets).filter(Boolean).length + Number(Boolean(related));
-export const filterAriaLabel = (base: string, count: number) => (count > 0 ? `${base} (${String(count)})` : base);
+export {
+  ABOUT_VIEW_OPTION,
+  activeFilterCount,
+  filterAriaLabel,
+  restoreSheetFocus,
+  visibleViewTrigger,
+} from "./projection-ui-helpers.ts";
 export const viewMenuOptions = (p: Projection) => {
   const labels = { list: t("list"), board: t("board"), tree: t("tree"), treemap: t("treemap") };
-  return [
-    ...p.views.map((id) => ({ value: id, label: labels[id] })),
-    { value: ABOUT_VIEW_OPTION, label: t("about-view") },
-  ];
+  return [...p.views.map((id) => ({ value: id, label: labels[id] })), { value: "__about__", label: t("about-view") }];
 };
 
 export type Projection = ReturnType<typeof useProjection>;

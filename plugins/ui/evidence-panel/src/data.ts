@@ -1,39 +1,47 @@
 import { record, type UiComponentContext } from "@madarch/contract-ui";
+import type { Bindings } from "./messages.ts";
 
 export type Data = Readonly<Record<string, unknown>>;
-export type Statement = { id: string; text: string; entity: Data; outgoing: readonly unknown[] };
+export type Statement = {
+  id: string;
+  text: string;
+  entity: Data;
+  outgoing: readonly unknown[];
+  incoming?: readonly unknown[];
+};
 export type Source =
   | { restricted: true }
   | { restricted: false; target: string; statementId: string; evidence: Data | undefined; note: string | undefined };
 export const str = (value: unknown) => (typeof value === "string" && value.trim() ? value : undefined);
+const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 
-function parse(value: unknown): Statement[] {
+const textOf = (entity: Data | undefined, field?: string) =>
+  field && typeof entity?.[field] === "string" ? entity[field] : undefined;
+function parse(value: unknown, fields?: Bindings["fields"]): Statement[] {
   const row = record(value);
   const entity = record(row?.entity);
-  if (!entity || typeof entity.id !== "string" || typeof entity.text !== "string") return [];
-  return [{ id: entity.id, text: entity.text, entity, outgoing: Array.isArray(row?.outgoing) ? row.outgoing : [] }];
+  const text = textOf(entity, fields?.text);
+  if (!entity || typeof entity.id !== "string" || text === undefined) return [];
+  return [{ id: entity.id, text, entity, outgoing: listOf(row?.outgoing), incoming: listOf(row?.incoming) }];
 }
 
-export async function query(ctx: UiComponentContext, operation: string, input: Data) {
-  if (!ctx.operations.some((op) => op.name === operation)) return null;
-  const response = record(await ctx.invoke(operation, input, ctx.signal).catch(() => undefined));
-  return Array.isArray(response?.items) ? response.items.flatMap(parse) : null;
+export async function query(ctx: UiComponentContext, op: string | undefined, input: Data, fields?: Bindings["fields"]) {
+  if (!op || !ctx.operations.some((entry) => entry.name === op)) return null;
+  const response = record(await ctx.invoke(op, input, ctx.signal).catch(() => undefined));
+  return Array.isArray(response?.items) ? response.items.flatMap((item) => parse(item, fields)) : null;
 }
 
-export function sources(row: Statement): Source[] {
-  return row.outgoing.flatMap((raw): Source[] => {
+export function sources(row: Statement, relation?: Bindings["relation"]): Source[] {
+  if (!relation) return [];
+  const inverse = relation.direction === "inverse";
+  const edges = inverse ? (row.incoming ?? []) : row.outgoing;
+  const targetKey = inverse ? "fromId" : "toId";
+  return edges.flatMap((raw): Source[] => {
     const edge = record(raw);
     if (edge?.redacted === true) return [{ restricted: true }];
-    if (edge?.relationType !== "grounded-in" || typeof edge.toId !== "string") return [];
-    return [
-      {
-        restricted: false,
-        target: edge.toId,
-        statementId: row.id,
-        evidence: record(edge.evidence),
-        note: str(edge.note),
-      },
-    ];
+    const target = edge?.[targetKey];
+    if (!edge || edge.relationType !== relation.id || typeof target !== "string") return [];
+    return [{ restricted: false, target, statementId: row.id, evidence: record(edge.evidence), note: str(edge.note) }];
   });
 }
 
@@ -53,7 +61,8 @@ async function sourceTitle(ctx: UiComponentContext, id: string, detail: Detail) 
   return entity ? (str(entity[detail.titleField ?? "title"]) ?? id) : null;
 }
 
-export async function loadStatement(ctx: UiComponentContext, id: string) {
-  if (!ctx.operations.some((op) => op.name === "statement.get")) return null;
-  return parse(await ctx.invoke("statement.get", { id }, ctx.signal).catch(() => null))[0] ?? null;
+export async function loadStatement(ctx: UiComponentContext, id: string, bindings?: Bindings) {
+  const op = bindings?.operations?.get;
+  if (!op || !ctx.operations.some((entry) => entry.name === op)) return null;
+  return parse(await ctx.invoke(op, { id }, ctx.signal).catch(() => null), bindings.fields)[0] ?? null;
 }

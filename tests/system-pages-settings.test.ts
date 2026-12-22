@@ -1,4 +1,6 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
+import { createMarketplace } from "../plugins/platform/marketplace/src/index.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -51,13 +53,10 @@ const WIDGETS = Object.entries({
   "view.settings": SettingsView,
 });
 const REPLIES: Readonly<Record<string, unknown>> = {
-  "template.state": { applied: false, state: null, preset: { id: "product-management", title: "PM" } },
+  "template.state": { applied: false, state: null, preset: { id: "product-management", title: "Product management" } },
   "marketplace.list": { plugins: [{ id: "system.entity.adr", title: "ADRs", category: "entity" }], sources: [] },
 };
-const emptyCatalog = {
-  catalog: () => Promise.resolve({ templates: [], plugins: [] }),
-  builtin: () => ({ templates: [] }),
-};
+
 const findBtn = (root: Element, label: string) =>
   [...root.querySelectorAll("button")].find((b) => b.textContent === label);
 const assertCleanI18n = (s: string) => {
@@ -146,7 +145,6 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
   const host = makeHost(workspaceId);
   const workspace = createWorkspace({
     stateFile,
-    catalog: emptyCatalog,
     available: new Set(["graph"]),
     onActiveChange: (ws) => {
       host.setWorkspace(ws.id);
@@ -154,6 +152,7 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
   });
   const kernel = createKernel({
     plugins: [
+      createMarketplace({ pluginsRoot: "", builtin: { templates: [], plugins: [] } }).plugin,
       workspace.plugin,
       createOperations({
         host,
@@ -162,7 +161,8 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
       }),
     ],
     grants: {
-      workspace: { read: [], provide: [workspaceOperations.name] },
+      marketplace: { provide: ["operations.provider.marketplace", marketplaceCatalog.name] },
+      workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
       operations: { read: [workspaceOperations.name], provide: ["operations"] },
     },
   });
@@ -187,6 +187,7 @@ async function saveRussianLanguage(env: WsEnv): Promise<void> {
   try {
     assert.ok(admin.text().includes("madarch") && admin.text().includes("ADRs") && admin.text().includes("Выключен"));
     assert.equal(findBtn(admin.host, "English")?.getAttribute("aria-pressed"), "true");
+    assert.ok(admin.text().includes("Система управления продуктом"));
     assertCleanI18n(admin.text());
     await SharedReact.act(() => {
       findBtn(admin.host, "Русский")?.click();

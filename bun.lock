@@ -6,6 +6,7 @@
       "name": "madarch-kernel-v2",
       "devDependencies": {
         "@eslint/js": "9.39.2",
+        "@happy-dom/global-registrator": "20.14.5",
         "@types/bun": "1.3.10",
         "@types/node": "22.15.3",
         "@types/pg": "8.23.1",
@@ -28,6 +29,8 @@
         "@madarch/contract-ai": "workspace:*",
         "@madarch/contract-automation": "workspace:*",
         "@madarch/contract-fill": "workspace:*",
+        "@madarch/contract-localization": "workspace:*",
+        "@madarch/contract-marketplace": "workspace:*",
         "@madarch/contract-operation-receipt": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
@@ -110,6 +113,7 @@
         "@madarch/plugin-task": "workspace:*",
         "@madarch/plugin-telemetry": "workspace:*",
         "@madarch/plugin-theme-default": "workspace:*",
+        "@madarch/plugin-tracker": "workspace:*",
         "@madarch/plugin-translation": "workspace:*",
         "@madarch/plugin-ui-alert": "workspace:*",
         "@madarch/plugin-ui-badge": "workspace:*",
@@ -179,6 +183,19 @@
     },
     "packages/contracts/i18n": {
       "name": "@madarch/contract-i18n",
+    },
+    "packages/contracts/localization": {
+      "name": "@madarch/contract-localization",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "packages/contracts/marketplace": {
+      "name": "@madarch/contract-marketplace",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
     },
     "packages/contracts/network": {
       "name": "@madarch/contract-network",
@@ -538,6 +555,7 @@
       "name": "@madarch/plugin-web",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-localization": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
@@ -612,12 +630,15 @@
       "name": "@madarch/plugin-i18n",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-localization": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
         "i18next": "25.8.18",
       },
     },
     "plugins/platform/marketplace": {
       "name": "@madarch/plugin-marketplace",
       "dependencies": {
+        "@madarch/contract-marketplace": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -663,6 +684,7 @@
     "plugins/platform/workspace": {
       "name": "@madarch/plugin-workspace",
       "dependencies": {
+        "@madarch/contract-marketplace": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1188,6 +1210,15 @@
         "react": "19.3.0",
       },
     },
+    "plugins/view/tracker": {
+      "name": "@madarch/plugin-tracker",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
   },
   "packages": {
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.15.0", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-mB6TH8bRutv8sIO6/nfUzPbTGU+8wYgrK/YCl77CZppBw+LJngYIWVqho5W5ZdkUc7gApjw973HrRIAwfu6Cbg=="],
@@ -1331,6 +1362,10 @@
     "@madarch/contract-graph": ["@madarch/contract-graph@workspace:packages/contracts/graph"],
 
     "@madarch/contract-i18n": ["@madarch/contract-i18n@workspace:packages/contracts/i18n"],
+
+    "@madarch/contract-localization": ["@madarch/contract-localization@workspace:packages/contracts/localization"],
+
+    "@madarch/contract-marketplace": ["@madarch/contract-marketplace@workspace:packages/contracts/marketplace"],
 
     "@madarch/contract-network": ["@madarch/contract-network@workspace:packages/contracts/network"],
 
@@ -1515,6 +1550,8 @@
     "@madarch/plugin-telemetry": ["@madarch/plugin-telemetry@workspace:plugins/platform/telemetry"],
 
     "@madarch/plugin-theme-default": ["@madarch/plugin-theme-default@workspace:plugins/ui/theme-default"],
+
+    "@madarch/plugin-tracker": ["@madarch/plugin-tracker@workspace:plugins/view/tracker"],
 
     "@madarch/plugin-translation": ["@madarch/plugin-translation@workspace:plugins/platform/translation"],
 

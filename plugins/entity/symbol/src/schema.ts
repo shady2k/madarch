@@ -6,6 +6,8 @@ export const schema = {
   title: t("title"),
   locales,
   menu: t("menu"),
+  idPrefix: "symbol-",
+  summaryField: "qualified_name",
   titleField: "name",
   fields: {
     code: { type: "text", nullable: true },

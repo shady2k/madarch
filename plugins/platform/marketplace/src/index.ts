@@ -1,3 +1,4 @@
+import { marketplaceCatalog, type CatalogItem, type CatalogSnapshot } from "@madarch/contract-marketplace";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import {
@@ -6,8 +7,6 @@ import {
   readBuiltinCatalog,
   readSources,
   writeSources,
-  type CatalogItem,
-  type CatalogSnapshot,
   type ExternalSource,
 } from "./catalog.ts";
 
@@ -122,20 +121,7 @@ export function createMarketplace(options: MarketplaceOptions) {
   for (const extra of options.initialSources ?? []) {
     if (!sources.some((item) => item.id === extra.id)) sources.push(extra);
   }
-  const plugin: Plugin = {
-    manifest: {
-      id: "marketplace",
-      description: "Built-in and external plugin and template catalog",
-      requires: [],
-      provides: [marketplaceOperations.name],
-    },
-    setup(ctx) {
-      const operations = [listOp(options, sources), addSourceOp(options, sources)];
-      ctx.provide(marketplaceOperations, Object.freeze({ owner: "marketplace", prefix: "marketplace", operations }));
-    },
-  };
-  return {
-    plugin,
+  const service = {
     catalog: async (signal: AbortSignal) => {
       const previous = [...sources];
       const snapshot = await collectCatalog(options, previous, signal);
@@ -145,4 +131,18 @@ export function createMarketplace(options: MarketplaceOptions) {
     },
     builtin: () => (builtin ??= options.builtin ?? readBuiltinCatalog(options.pluginsRoot)),
   };
+  const plugin: Plugin = {
+    manifest: {
+      id: "marketplace",
+      description: "Built-in and external plugin and template catalog",
+      requires: [],
+      provides: [marketplaceOperations.name, marketplaceCatalog.name],
+    },
+    setup(ctx) {
+      ctx.provide(marketplaceCatalog, service);
+      const operations = [listOp(options, sources), addSourceOp(options, sources)];
+      ctx.provide(marketplaceOperations, Object.freeze({ owner: "marketplace", prefix: "marketplace", operations }));
+    },
+  };
+  return { plugin, builtin: service.builtin };
 }

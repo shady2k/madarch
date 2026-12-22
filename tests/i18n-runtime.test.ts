@@ -23,7 +23,12 @@ function stubBrowser() {
   const language = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   const oldDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
   const oldLanguages = Object.getOwnPropertyDescriptor(navigator, "languages");
-  const document = { documentElement: { lang: "" } };
+  const document = {
+    documentElement: {
+      lang: "en",
+      getAttribute: () => "en",
+    },
+  };
   const saved = new Map([["madarch.language", "fr-CA"]]);
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
@@ -46,7 +51,7 @@ test("resolves the saved locale, applies overlays and reports live language chan
   const priorRuntime = localization();
   const { saved, document, reset } = stubBrowser();
   try {
-    await bootLocalization({ "test.records": { "fr-CA": { title: "Dossiers" } } });
+    const stop = await bootLocalization({ "test.records": { "fr-CA": { title: "Dossiers" } } });
     const runtime = localization();
     expect(runtime?.language()).toBe("fr-CA");
     expect(document.documentElement.lang).toBe("fr-CA");
@@ -65,6 +70,10 @@ test("resolves the saved locale, applies overlays and reports live language chan
       "5 записей",
       "1.5 записи",
     ]);
+    stop();
+    expect(localization()).toBeUndefined();
+    expect(document.documentElement.lang).toBe("en");
+    expect(t("title")).toBe("Records");
     saved.clear();
     await bootLocalization({ "test.records": null });
     expect(localization()?.language()).toBe("ru");

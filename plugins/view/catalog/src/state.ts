@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
+import type { CatalogBindings } from "./bindings.ts";
 import { groupAreas, loadCatalogEntries, matchesQuery, type CatalogEntry } from "./model.ts";
 
 const STORAGE_KEY = "madarch.catalog.state";
@@ -11,17 +12,17 @@ interface SavedCatalogState {
   readonly expanded: readonly string[];
 }
 
-export function useCatalogData(context: UiComponentContext) {
+export function useCatalogData(context: UiComponentContext, config?: CatalogBindings) {
   const [entries, setEntries] = useState<readonly CatalogEntry[]>();
   useEffect(() => {
     let active = true;
-    void loadCatalogEntries(context).then((rows) => {
+    void loadCatalogEntries(context, config).then((rows) => {
       if (active && !context.signal.aborted) setEntries(rows);
     });
     return () => {
       active = false;
     };
-  }, [context]);
+  }, [context, config]);
   return entries;
 }
 

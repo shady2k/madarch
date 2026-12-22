@@ -1,7 +1,6 @@
 import type { ReactElement } from "react";
 import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiSheetProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { FIELD_LABELS, RELATION_LABELS } from "./metadata.ts";
 import { entryHref, openEntryLabel, type CatalogArea, type CatalogEntry } from "./model.ts";
 
 function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): ReactElement {
@@ -13,7 +12,7 @@ function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): Re
           key={field.name}
           className="grid grid-cols-2 gap-2.5 border-b border-[var(--border-subtle)] py-2 [overflow-wrap:anywhere]"
         >
-          <span className="text-[var(--fs-body)] text-ink">{FIELD_LABELS.get(field.name)?.() ?? field.name}</span>
+          <span className="text-[var(--fs-body)] text-ink">{field.label}</span>
           <span className="text-[var(--fs-small)] text-secondary">{field.kind}</span>
         </div>
       ))}
@@ -21,15 +20,15 @@ function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): Re
   );
 }
 
-type RelationsProps = { readonly context: UiComponentContext; readonly relations: readonly string[] };
+type RelationsProps = { readonly context: UiComponentContext; readonly relations: CatalogEntry["relations"] };
 function RelationsBadges({ context, relations }: RelationsProps): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   if (!relations.length) return <p className="m-0 text-[var(--fs-small)] text-muted">{t("no-relations")}</p>;
   return (
     <div className="flex flex-wrap items-center gap-2">
       {relations.map((rel) => (
-        <Badge key={rel} variant="outline">
-          {RELATION_LABELS.get(rel)?.() ?? rel}
+        <Badge key={`${rel.id}:${rel.direction}`} variant="outline">
+          {rel.label}
         </Badge>
       ))}
     </div>
@@ -73,6 +72,8 @@ export function CatalogDetailSheet({ context, entry, onClose, onCloseAutoFocus }
     title: entry?.label ?? t("title"),
     closeLabel: t("close"),
     showCloseLabel: true,
+    className:
+      "sheet-overlay-subtle sm:!w-[min(420px,_92vw)] [&_h2]:!text-[21px] [&_h2]:[font-family:var(--font-serif)]",
     onCloseAutoFocus,
     onOpenChange: handleChange,
   };
@@ -82,8 +83,7 @@ export function CatalogDetailSheet({ context, entry, onClose, onCloseAutoFocus }
 const AREA_BASE = "grid min-h-[35px] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2.5 py-1.5 text-left";
 const AREA_ON = `${AREA_BASE} bg-[var(--surface-active)] font-medium text-ink`;
 const AREA_OFF = `${AREA_BASE} text-secondary`;
-const LIST_OPEN =
-  "m-0 mb-3 grid list-none gap-0.5 border-b border-line p-0 pb-2.5 min-[741px]:grid-cols-2 min-[741px]:gap-x-4 min-[1180px]:grid-cols-3";
+const LIST_OPEN = "m-0 grid list-none gap-0.5 p-0 min-[741px]:grid-cols-2 min-[741px]:gap-x-4 min-[1180px]:grid-cols-3";
 const LIST_CLOSED = "m-0 hidden list-none gap-0.5 p-0";
 
 type RowProps = {
@@ -125,11 +125,12 @@ type MenuProps = {
   readonly onSelect: (areaId: string) => void;
 };
 export function AreaMenu(p: MenuProps): ReactElement {
+  const Card = p.context.component("ui.card");
   const rows = [
     { id: "", label: t("all-areas"), count: p.allCount },
     ...p.areas.map((a) => ({ id: a.id, label: a.label, count: a.items.length })),
   ];
-  return (
+  const list = (
     <ul className={p.open ? LIST_OPEN : LIST_CLOSED} aria-label={t("areas-label")} data-testid="catalog-area-menu">
       {rows.map((r) => (
         <AreaRow
@@ -144,4 +145,5 @@ export function AreaMenu(p: MenuProps): ReactElement {
       ))}
     </ul>
   );
+  return <Card variant="ruled" className={p.open ? "mb-3" : "hidden"} content={list} />;
 }

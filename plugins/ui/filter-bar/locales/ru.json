@@ -1,3 +1,5 @@
 {
-  "filter-records": "Фильтр записей…"
+  "filter-records": "Фильтр записей…",
+  "filters": "Фильтры",
+  "reset-filters": "Сбросить фильтры"
 }

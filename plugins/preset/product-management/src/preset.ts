@@ -1,55 +1,14 @@
+import { views } from "./views.ts";
 import { t } from "./messages.ts";
 import type { OperationProvider } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
-
-type ProductEntityType =
-  | "statement"
-  | "task"
-  | "requirement"
-  | "use-case"
-  | "milestone"
-  | "adr"
-  | "open-question"
-  | "rule"
-  | "diagram"
-  | "component"
-  | "glossary-term"
-  | "person"
-  | "document"
-  | "environment"
-  | "deployment"
-  | "host";
-
-interface ProductEntityEntry {
-  readonly id: string;
-  readonly entityType: ProductEntityType;
-  readonly tokenName: string;
-  readonly owner: string;
-  readonly prefix: string;
-  readonly readPermission: string;
-  readonly writePermission: string;
-  readonly sectionLabel: string;
-}
-
-interface PresetProviderBinding {
-  readonly token: ServiceToken<OperationProvider>;
-  readonly owner: string;
-  readonly prefix: string;
-}
-
-interface ProductSection {
-  readonly id: ProductEntityType;
-  readonly label: string;
-  readonly listOperation: string;
-  readonly entityType: ProductEntityType;
-}
 
 export const productManagement: ServiceToken<OperationProvider> = {
   name: "preset.product-management",
   version: "1.0.0",
 };
 
-const ENTITY_SPECS: readonly (readonly [ProductEntityType, string])[] = [
+const ENTITY_SPECS = [
   ["statement", t("section-statement")],
   ["task", t("section-task")],
   ["requirement", t("section-requirement")],
@@ -66,9 +25,9 @@ const ENTITY_SPECS: readonly (readonly [ProductEntityType, string])[] = [
   ["environment", t("section-environment")],
   ["deployment", t("section-deployment")],
   ["host", t("section-host")],
-];
+] as const;
 
-const ENTITIES: readonly ProductEntityEntry[] = Object.freeze(
+const ENTITIES = Object.freeze(
   ENTITY_SPECS.map(([entityType, sectionLabel]) =>
     Object.freeze({
       id: `system.entity.${entityType}`,
@@ -83,7 +42,7 @@ const ENTITIES: readonly ProductEntityEntry[] = Object.freeze(
   ),
 );
 
-const sections: readonly ProductSection[] = Object.freeze(
+const sections = Object.freeze(
   ENTITIES.map((entry) =>
     Object.freeze({
       id: entry.entityType,
@@ -94,7 +53,7 @@ const sections: readonly ProductSection[] = Object.freeze(
   ),
 );
 
-const entityBindings: readonly PresetProviderBinding[] = ENTITIES.map((entry) =>
+const entityBindings = ENTITIES.map((entry) =>
   Object.freeze({
     token: Object.freeze({ name: entry.tokenName, version: "1.0.0" }),
     owner: entry.owner,
@@ -108,17 +67,15 @@ const entityGrants = Object.fromEntries(
   ENTITIES.map((e) => [e.id, Object.freeze({ read: ["graph"], provide: [e.tokenName] })]),
 );
 
-const TITLE = t("title");
-const DESCRIPTION = t("description");
+const summary = { title: t("title"), description: t("description") };
 
 export const PRODUCT_MANAGEMENT_PRESET = Object.freeze({
+  views,
   id: "product-management",
-  title: TITLE,
-  description: DESCRIPTION,
+  ...summary,
   sections,
   defaultSettings: Object.freeze({
-    title: TITLE,
-    description: DESCRIPTION,
+    ...summary,
     visibleSections: Object.freeze(sections.map((section) => section.id)),
   }),
   plugins: ENTITIES,

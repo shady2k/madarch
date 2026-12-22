@@ -1,6 +1,7 @@
-import type { ReactElement } from "react";
 import { enumLabel, localization } from "@madarch/contract-i18n";
+import type { ReactElement } from "react";
 import type { UiBadgeProps, UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
+import { fieldLabel } from "./detail-data.ts";
 import { t } from "./messages.ts";
 import type { Projection } from "./projection-state.ts";
 import type { ResolvedCollection } from "./use-collection.ts";
@@ -23,19 +24,19 @@ function entityTypeTitle(target: ResolvedCollection): string {
   return target.metadata.label;
 }
 
-function rowStatus(row: Record<string, unknown>): string {
-  return typeof row.status === "string" ? row.status.trim() : "";
+function rowFieldValue(row: Record<string, unknown>, fieldName: string): string {
+  const raw = row[fieldName];
+  return typeof raw === "string" ? raw.trim() : "";
 }
 
-function hasStatusField(projection: Projection, rows: readonly Record<string, unknown>[]): boolean {
-  if (projection.caps.columns.some(({ name }) => name === "status")) return true;
-  return rows.some((row) => Boolean(rowStatus(row)));
-}
-
-function tallyStatuses(rows: readonly Record<string, unknown>[], allowed: readonly string[]): Map<string, number> {
+function tallyValues(
+  rows: readonly Record<string, unknown>[],
+  fieldName: string,
+  allowed: readonly string[],
+): Map<string, number> {
   const counts = new Map<string, number>(allowed.map((value) => [value, 0]));
   for (const row of rows) {
-    const key = rowStatus(row);
+    const key = rowFieldValue(row, fieldName);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return counts;
@@ -43,21 +44,26 @@ function tallyStatuses(rows: readonly Record<string, unknown>[], allowed: readon
 
 const toStatusCount = (target: ResolvedCollection, value: string, count: number): StatusCount => ({
   value,
-  label: value ? enumLabel(target.prefix, target.metadata.locales, value) : t("unassigned"),
+  label: value ? enumLabel(target.owner ?? target.prefix, target.metadata.locales, value) : t("unassigned"),
   count,
 });
 
-function computeStatusCounts(
+function groupColumn(projection: Projection) {
+  return projection.caps.columns.find(({ name }) => name === projection.column) ?? projection.caps.columns[0];
+}
+
+function computeCounts(
   target: ResolvedCollection,
   projection: Projection,
   rows: readonly Record<string, unknown>[] | null | undefined,
-): readonly StatusCount[] {
-  if (!rows?.length || !hasStatusField(projection, rows)) return [];
-  const statusField = projection.caps.columns.find(({ name }) => name === "status");
-  const counts = tallyStatuses(rows, statusField?.values ?? []);
-  return [...counts.entries()]
+): { readonly field: string; readonly items: readonly StatusCount[] } | null {
+  const col = groupColumn(projection);
+  if (!rows?.length || !col) return null;
+  const counts = tallyValues(rows, col.name, col.values ?? []);
+  const items = [...counts.entries()]
     .filter(([, count]) => count > 0)
     .map(([value, count]) => toStatusCount(target, value, count));
+  return items.length ? { field: col.name, items } : null;
 }
 
 export function AboutViewStatusSection(p: {
@@ -66,14 +72,14 @@ export function AboutViewStatusSection(p: {
   readonly projection: Projection;
   readonly rows?: readonly Record<string, unknown>[] | null;
 }): ReactElement | null {
-  const items = computeStatusCounts(p.target, p.projection, p.rows);
-  if (!items.length) return null;
+  const grouped = computeCounts(p.target, p.projection, p.rows);
+  if (!grouped) return null;
   const Badge = p.context.component<UiBadgeProps>("ui.badge");
   return (
     <div className="flex flex-col gap-1.5 border-t border-line pt-3" data-testid="about-view-status-counts">
-      <span className="text-small font-medium text-ink">{t("about-view-status-counts")}</span>
+      <span className="text-small font-medium text-ink">{fieldLabel(p.target, grouped.field)}</span>
       <div className="flex flex-wrap gap-1.5">
-        {items.map((item) => (
+        {grouped.items.map((item) => (
           <Badge
             key={item.value || "unassigned"}
             variant="outline"

@@ -4,13 +4,6 @@ import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-
 
 const LONG_TAG = "superlongunbrokentagwithoutanyspaces012345678901234567890123456789";
 
-interface StartupPerf {
-  readonly describeCalls: number;
-  readonly descriptorCalls: number;
-  readonly lang: string;
-  readonly sidebarText: string;
-}
-
 interface CardSnapshot {
   readonly tags: readonly string[];
   readonly tagsWrap: boolean;
@@ -85,22 +78,33 @@ async function readNetCounts(page: CdpPage): Promise<NetCounts> {
   })()`);
 }
 
-async function measureStartup(page: CdpPage, url: string): Promise<StartupPerf> {
+type LoadHook = (cb: (() => void) | undefined) => void;
+async function navigateAndLoad(page: CdpPage, url: string, setHook: LoadHook): Promise<void> {
+  const loaded = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      setHook(undefined);
+      reject(new Error(`loadEventFired timeout: ${url}`));
+    }, 15_000);
+    setHook(() => {
+      clearTimeout(timer);
+      setHook(undefined);
+      resolve();
+    });
+  });
   await page.navigate(url);
+  await loaded;
+}
+async function measureStartup(page: CdpPage, url: string, setHook: LoadHook) {
+  await navigateAndLoad(page, url, setHook);
   await page.waitFor('document.querySelector("[data-testid=ui-shell]")');
-  await page.evalJs('localStorage.setItem("madarch.language", "ru"); location.reload();');
-  await page.waitFor(
-    'document.documentElement.lang === "ru" && Boolean(document.querySelector("#app-nav a")) && !document.querySelector("#workspace")?.textContent?.includes("Загрузка")',
-  );
-  return page.evalJs<StartupPerf>(`(() => {
-    const urls = performance.getEntriesByType("resource").map((e) => e.name);
-    return {
-      describeCalls: urls.filter((u) => u.includes("/api/operations/describe")).length,
-      descriptorCalls: urls.filter((u) => u.includes("/api/operations?include=descriptors")).length,
-      lang: document.documentElement.lang,
-      sidebarText: document.querySelector("#app-nav")?.textContent ?? "",
-    };
-  })()`);
+  await page.evalJs('localStorage.setItem("madarch.language", "ru")');
+  await navigateAndLoad(page, "about:blank", setHook);
+  await navigateAndLoad(page, url, setHook);
+  const ready =
+    'document.documentElement?.lang === "ru" && Boolean(document.querySelector("#app-nav a")) && !document.querySelector("#workspace")?.textContent?.includes("Загрузка")';
+  await page.waitFor(ready);
+  const sel = `({ lang: document.documentElement.lang, sidebarText: document.querySelector("#app-nav")?.textContent ?? "" })`;
+  return { ...(await readNetCounts(page)), ...(await page.evalJs<{ lang: string; sidebarText: string }>(sel)) };
 }
 
 async function inspectCard(page: CdpPage, taskId: string, msId: string): Promise<CardSnapshot> {
@@ -186,20 +190,13 @@ async function assertDetailSheet(page: CdpPage, msId: string, layout: "desktop" 
   assert.equal(sheet.table, layout === "desktop", `${layout}: unexpected desktop table visibility`);
   assert.equal(sheet.wrapped, true, "sheet tag badges must enable wrap mode");
   assert.ok(sheet.overflowPx <= 0, `${layout} sheet must not overflow page (+${String(sheet.overflowPx)}px)`);
-  assert.ok(
-    sheet.sheetOverflowPx <= 0,
-    `${layout} sheet must not overflow drawer (+${String(sheet.sheetOverflowPx)}px)`,
-  );
+  assert.ok(sheet.sheetOverflowPx <= 0, `${layout} sheet overflow (+${String(sheet.sheetOverflowPx)}px)`);
 }
 
-async function assertStartupAndList(page: CdpPage, url: string) {
-  const perf = await measureStartup(page, url);
+async function assertStartupAndList(page: CdpPage, url: string, setHook: LoadHook) {
+  const perf = await measureStartup(page, url, setHook);
   assert.equal(perf.describeCalls, 0, "expected 0 /api/operations/describe calls on startup");
-  assert.equal(
-    perf.descriptorCalls,
-    1,
-    `expected exactly 1 descriptor batch call, got ${String(perf.descriptorCalls)}`,
-  );
+  assert.equal(perf.descriptorCalls, 1, `expected 1 descriptor batch call, got ${String(perf.descriptorCalls)}`);
   assert.equal(perf.lang, "ru");
   assert.equal(perf.sidebarText.includes("ENTITIES"), false, "sidebar must not mix English ENTITIES");
   assert.equal(perf.sidebarText.includes("Tasks"), false, "sidebar must not mix English Tasks");
@@ -216,11 +213,17 @@ void test(
   { timeout: 60_000 },
   async () => {
     const server = await startMemoryWebServer();
-    const page = await launchCdpPage();
+    let onLoad: (() => void) | undefined;
+    const page = await launchCdpPage((m) => {
+      if (m === "Page.loadEventFired") onLoad?.();
+    });
+    const setHook: LoadHook = (cb) => {
+      onLoad = cb;
+    };
     try {
       const { msId, taskId } = await seedWorkspace(server);
       await page.setViewport(1440, 900);
-      await assertStartupAndList(page, server.url);
+      await assertStartupAndList(page, server.url, setHook);
       await assertDetailSheet(page, msId, "desktop");
       await assertThemeAndCard(page, taskId, msId, "light");
       const afterCard = await readNetCounts(page);

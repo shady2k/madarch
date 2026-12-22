@@ -1,4 +1,4 @@
-import { fieldLabel, t } from "./messages.ts";
+import { displayLabel, t } from "./messages.ts";
 import { useRef, useState, type ReactElement } from "react";
 import {
   type UiAlertProps,
@@ -8,6 +8,7 @@ import {
   type UiFormProps,
 } from "@madarch/contract-ui";
 import { checkUpdate, prepareUpdate, sendUpdate, type UpdateInput } from "./check-update.ts";
+import type { CollectionPresentation } from "./sections.tsx";
 import { EditControl } from "./edit-control.tsx";
 import { buildInitialDraft, buildPatch, type EditableField, type ParsedEditSchema } from "./schema-edit.ts";
 
@@ -16,16 +17,15 @@ const checkMessages = {
   "update-present": () => t("update-present"),
   "update-conflict": () => t("update-conflict"),
 };
-
 const writeMessages = {
   conflict: () => t("update-conflict"),
   rolled_back: () => t("write-rolled-back"),
   rejected: () => t("update-failed"),
   unknown: () => t("write-unknown"),
 };
-
 interface EditBodyProps {
   readonly prefix: string;
+  readonly metadata: CollectionPresentation;
   readonly context: UiComponentContext;
   readonly fields: readonly EditableField[];
   readonly draft: Readonly<Record<string, string>>;
@@ -35,10 +35,10 @@ interface EditBodyProps {
   readonly onSubmit: (event: { preventDefault: () => void }) => void;
   readonly onCancel: () => void;
 }
-
 function EditFormBody({
   context,
   prefix,
+  metadata,
   fields,
   draft,
   saving,
@@ -54,11 +54,12 @@ function EditFormBody({
       <div className="flex flex-col gap-3">
         {fields.map((field) => (
           <FieldLabel key={field.name} stacked small emphasis>
-            {fieldLabel(field.name) ?? field.name}
+            {displayLabel(field.name, { owner: prefix, metadata })}
             <EditControl
               context={context}
               prefix={prefix}
               field={field}
+              metadata={metadata}
               value={draft[field.name] ?? ""}
               onChange={(next) => {
                 onField(field.name, next);
@@ -94,6 +95,7 @@ function EditActions({
 interface EditFormProps {
   readonly context: UiComponentContext;
   readonly prefix: string;
+  readonly metadata: CollectionPresentation;
   readonly id: string;
   readonly entity: Readonly<Record<string, unknown>>;
   readonly schema: ParsedEditSchema;
@@ -151,6 +153,7 @@ function ObjectEditFormInner(props: EditFormProps): ReactElement {
       <EditFormBody
         context={props.context}
         prefix={props.prefix}
+        metadata={props.metadata}
         fields={editable}
         draft={state.draft}
         saving={state.saving}

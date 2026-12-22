@@ -1,7 +1,8 @@
+import type { IdentifiedUiModule } from "./unique-extensions.ts";
+export type { IdentifiedUiModule } from "./unique-extensions.ts";
+import { uniqueExtensions } from "./unique-extensions.ts";
 import type { UiContribution, UiModule } from "@madarch/contract-ui";
-
 export type UiSlotValue = { readonly owner: string; readonly value: UiModule | readonly UiModule[] | undefined };
-export type IdentifiedUiModule = { readonly key: string; readonly module: UiModule };
 export type PrebuiltCheck = { readonly contentHash?: string; readonly invalidated?: ReadonlySet<string> };
 export type TrackedSlot = {
   readonly gen: number;
@@ -10,7 +11,6 @@ export type TrackedSlot = {
   readonly mod: UiModule;
   readonly css: UiModule;
 };
-
 export type PrebuiltModuleRef = {
   readonly index: number;
   readonly slot: UiModule["slot"];
@@ -33,7 +33,6 @@ export const contentHash = (code: string): string =>
 export const slotPathId = (item: IdentifiedUiModule): string =>
   contentHash(`${item.key}\0${item.module.slot}\0${uiModuleId(item.module)}`);
 export const combinedCssFingerprint = (fps: readonly string[]): string => contentHash(fps.join("\0"));
-
 export function nativeEntryPath(entry: string): string {
   try {
     return decodeURIComponent(entry);
@@ -41,19 +40,16 @@ export function nativeEntryPath(entry: string): string {
     return entry;
   }
 }
-
 export const jsBlob = (code: string): Blob => new Blob([code], { type: "text/javascript; charset=utf-8" });
-
 export function uiModuleId(mod: UiModule): string {
+  if (mod.slot === "object-extension") return mod.extensionId;
   if (mod.slot === "component") return mod.componentId;
   if (mod.slot === "renderer") return mod.formats.join(",");
   if (mod.slot === "page") return mod.pageId;
   return mod.themeId;
 }
-
 const isUiSlotValue = (item: unknown): item is UiSlotValue =>
   typeof item === "object" && item !== null && !Array.isArray(item) && "owner" in item && "value" in item;
-
 function assertUniqueComponents(modules: readonly UiModule[]): void {
   const seen = new Set<string>();
   for (const mod of modules) {
@@ -62,7 +58,6 @@ function assertUniqueComponents(modules: readonly UiModule[]): void {
     seen.add(mod.componentId);
   }
 }
-
 export function flattenSlotEntries(
   items: readonly (UiSlotValue | UiModule | readonly UiModule[] | undefined)[],
 ): IdentifiedUiModule[] {
@@ -79,11 +74,9 @@ export function flattenSlotEntries(
     });
   }
   assertUniqueComponents(out.map((item) => item.module));
-  return out;
+  return uniqueExtensions(out);
 }
-
 type Hasher = { update(data: string): unknown };
-
 function hashThemeParts(hasher: Hasher, mod: Extract<UiModule, { readonly slot: "theme" }>): void {
   hasher.update(mod.css ?? "");
   for (const [k, v] of Object.entries(mod.stylesheets ?? {}).sort(([a], [b]) => a.localeCompare(b)))
@@ -91,13 +84,15 @@ function hashThemeParts(hasher: Hasher, mod: Extract<UiModule, { readonly slot: 
   for (const [k, b] of Object.entries(mod.fonts ?? {}).sort(([a], [b]) => a.localeCompare(b)))
     hasher.update(`\0f:${k}:${String(b.size)}`);
 }
-
 function hashNonThemeParts(hasher: Hasher, mod: Exclude<UiModule, { readonly slot: "theme" }>): void {
+  if (mod.slot === "object-extension") {
+    hasher.update(JSON.stringify(mod.extension));
+    return;
+  }
   if (mod.slot === "page") hasher.update(JSON.stringify(mod.page));
   if (mod.slot !== "renderer" && mod.framework) hasher.update(`\0fw:${mod.framework}`);
   hasher.update(`\0e:${mod.entry ? nativeEntryPath(mod.entry) : ""}`);
 }
-
 function moduleFingerprint(item: IdentifiedUiModule, hash = "", generation = 0): string {
   const { module: mod } = item;
   const hasher = new Bun.CryptoHasher("sha256");
@@ -106,14 +101,13 @@ function moduleFingerprint(item: IdentifiedUiModule, hash = "", generation = 0):
   else hashNonThemeParts(hasher, mod);
   return hasher.digest("hex").slice(0, 12);
 }
-
 export function contributionKey(item: UiContribution): string {
-  if (item.slot === "component") return `component:${item.componentId ?? ""}`;
-  if (item.slot === "page") return `page:${item.pageId ?? ""}`;
-  if (item.slot === "renderer") return `renderer:${(item.formats ?? []).join(",")}`;
-  return `theme:${item.themeId ?? ""}`;
+  const id =
+    item.slot === "object-extension"
+      ? item.extensionId
+      : (item.componentId ?? item.pageId ?? item.themeId ?? item.formats?.join(",") ?? "");
+  return `${item.slot}:${id}`;
 }
-
 export const isBunfsPath = (p: string): boolean => p.startsWith("/$bunfs/") || /^[A-Za-z]:[\\/]~BUN[\\/]/.test(p);
 const fileName = (p: string): string => p.split(/[\\/]/).pop() ?? p;
 const sameCompiledEntry = (ref: string, entry?: string): boolean =>
@@ -123,19 +117,16 @@ function matchesEntryAndHash(ref: PrebuiltModuleRef, mod: UiModule, hash?: strin
   if (ref.entry !== undefined && ref.entry !== entry && !sameCompiledEntry(ref.entry, entry)) return false;
   return ref.hash === undefined || hash === undefined || ref.hash === hash;
 }
-
 function matchesMeta(ref: PrebuiltModuleRef, mod: UiModule, hash?: string): boolean {
   if (ref.slot !== mod.slot || ref.id !== uiModuleId(mod)) return false;
   if (ref.version !== undefined && ref.version !== mod.version) return false;
   return matchesEntryAndHash(ref, mod, hash);
 }
-
 function lookupRef(prebuilt: PrebuiltUiAssets | undefined, key: string): PrebuiltModuleRef | undefined {
   if (!prebuilt || !Object.hasOwn(prebuilt.byKey, key)) return undefined;
   const ref = prebuilt.byKey[key];
   return ref && prebuilt.modules[ref.index] !== undefined ? ref : undefined;
 }
-
 function prebuiltRef(
   prebuilt: PrebuiltUiAssets | undefined,
   item: IdentifiedUiModule,
@@ -145,14 +136,12 @@ function prebuiltRef(
   const ref = lookupRef(prebuilt, item.key);
   return ref && matchesMeta(ref, item.module, check?.contentHash) ? ref : undefined;
 }
-
 export const hasPrebuiltRef = (p: PrebuiltUiAssets | undefined, i: IdentifiedUiModule, c?: PrebuiltCheck): boolean =>
   prebuiltRef(p, i, c) !== undefined;
 export const prebuiltModuleIndex = (p: PrebuiltUiAssets | undefined, i: IdentifiedUiModule, c?: PrebuiltCheck) =>
   prebuiltRef(p, i, c)?.index;
 export const prebuiltStyle = (p: PrebuiltUiAssets | undefined, i: IdentifiedUiModule, c?: PrebuiltCheck) =>
   p && hasPrebuiltRef(p, i, c) && Object.hasOwn(p.styles, i.key) ? p.styles[i.key] : undefined;
-
 export function trackModuleChange(prev: TrackedSlot | undefined, item: IdentifiedUiModule, hash = "") {
   if (!prev) {
     return {
@@ -167,7 +156,6 @@ export function trackModuleChange(prev: TrackedSlot | undefined, item: Identifie
   const fp = moduleFingerprint(item, nextHash, gen);
   return { next: { gen, fp, hash: nextHash, mod: item.module, css: { ...item.module } as UiModule }, changed: true };
 }
-
 export function createPrebuiltBlobCache(prebuilt: PrebuiltUiAssets | undefined): (index: number) => Blob {
   const cache = new Map<number, Blob>();
   return (index: number): Blob => {

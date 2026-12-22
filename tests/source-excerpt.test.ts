@@ -80,6 +80,8 @@ async function registerFixtures(k: ReturnType<typeof createKernel>) {
 void test("Git excerpts enforce workspace read access, evidence, and exact bounded lines", async () => {
   const { k, read, deny } = await start();
   try {
+    const descriptor = await k.use(operations, (ops) => ops.describe("source.excerpt"));
+    assert.equal(descriptor?.entityKind, "code.file");
     const range = (await read({ ...request, lineStart: 1, lineEnd: 1 })) as {
       status: string;
       lines: number[];

@@ -8,6 +8,7 @@ import {
 } from "@madarch/contract-ui";
 import { AreaDisclosure, CatalogToolbar, SectionEntries } from "./list-parts.tsx";
 import { t } from "./messages.ts";
+import type { CatalogBindings } from "./bindings.ts";
 import type { CatalogEntry } from "./model.ts";
 import { AreaMenu, CatalogDetailSheet } from "./parts.tsx";
 import { useCatalogData, useCatalogState, type CatalogState } from "./state.ts";
@@ -85,11 +86,14 @@ function CatalogBody({ context, entries }: CatalogBodyProps): ReactElement {
   );
 }
 
-export default function CatalogView({ context }: UiReactComponentProps): ReactElement {
+export default function CatalogView({
+  context,
+  props,
+}: UiReactComponentProps<{ readonly catalog?: CatalogBindings }>): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Skeleton = context.component("ui.skeleton");
-  const entries = useCatalogData(context);
+  const entries = useCatalogData(context, props?.catalog);
   const actions = (
     <Button href={hashHref("settings")} variant="outline" size="sm" className="shrink-0 px-2.5 font-medium">
       {t("settings")}
@@ -97,8 +101,8 @@ export default function CatalogView({ context }: UiReactComponentProps): ReactEl
   );
   return (
     <article className="cat-page min-w-0">
-      <div className="mb-4 border-b border-line pb-4">
-        <PageHeader title={t("title")} actions={actions} className="mb-0" />
+      <div className="mb-4 border-b border-line pb-3">
+        <PageHeader title={t("title")} actions={actions} className="!mb-0" />
       </div>
       {entries === undefined ? <Skeleton label={t("title")} /> : null}
       {entries && !entries.length ? <p role="status">{t("unavailable")}</p> : null}

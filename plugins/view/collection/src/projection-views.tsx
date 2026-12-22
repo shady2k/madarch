@@ -1,74 +1,11 @@
-import { followRecord, recordHref } from "./record-navigation.ts";
+import { followRecord } from "./record-navigation.ts";
 import { usePathGroups } from "./path-group-state.ts";
 import { useState, type ReactElement } from "react";
-import { enumLabel } from "@madarch/contract-i18n";
-import { hashHref, text, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import type { UiButtonProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { buildTree, measure, tileSpan, type Folder, type Row } from "./projection.ts";
-import type { Projection } from "./projection-state.ts";
-import { buildTableProps, type ResolvedCollection } from "./use-collection.ts";
-
-interface Props {
-  readonly context: UiComponentContext;
-  readonly target: ResolvedCollection;
-  readonly projection: Projection;
-  readonly rows: readonly Row[];
-  readonly onInspect?: (selection: { row: Row; column: string; value: unknown }) => void;
-}
-
-type RecordLinkProps = Pick<Props, "context" | "target" | "onInspect"> & { readonly row: Row };
-const rowLabel = (row: Row, column: string, id: unknown) => text(row[column] ?? row.title ?? row.path ?? id);
-
-function RecordLink({ context, target, row, onInspect }: RecordLinkProps): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
-  const column = target.metadata.columns[0] ?? "title";
-  const id = row[target.metadata.detail?.idField ?? "id"];
-  const label = rowLabel(row, column, id);
-  if (typeof id !== "string" && !onInspect) return <span className="break-all">{label}</span>;
-  const onClick = () => {
-    if (onInspect) onInspect({ row, column, value: row[column] ?? label });
-    else if (typeof id === "string") location.hash = recordHref(hashHref("collection", target.operation, id));
-  };
-  return (
-    <Button
-      variant="ghost"
-      size="content"
-      className="max-w-full whitespace-normal break-all text-left"
-      onClick={onClick}
-    >
-      {label}
-    </Button>
-  );
-}
-
-const keys = (target: ResolvedCollection, row: Row, index: number) =>
-  text(row[target.metadata.detail?.idField ?? "id"] ?? index);
-
-function Board({ context, target, projection, rows, onInspect }: Props): ReactElement {
-  const buckets = new Map<string, Row[]>();
-  for (const row of rows) {
-    const key = text(row[projection.column] ?? "");
-    const bucket = buckets.get(key) ?? [];
-    bucket.push(row);
-    buckets.set(key, bucket);
-  }
-  const column = projection.caps.columns.find(({ name }) => name === projection.column);
-  const columns = new Set([...(column?.values ?? []), ...buckets.keys()]);
-  const Card = context.component("ui.card");
-  const linkBase = { context, target, ...(onInspect ? { onInspect } : {}) };
-  return (
-    <div className="flex gap-3 overflow-x-auto">
-      {[...columns].map((value) => (
-        <section key={value} className="flex min-w-56 flex-1 flex-col gap-2 rounded-md border border-line p-3">
-          <h3>{value ? enumLabel(target.prefix, target.metadata.locales, value) : t("unassigned")}</h3>
-          {buckets.get(value)?.map((row, index) => (
-            <Card key={keys(target, row, index)} content={<RecordLink {...linkBase} row={row} />} />
-          ))}
-        </section>
-      ))}
-    </div>
-  );
-}
+import { buildTree, measure, tileSpan, type Folder } from "./projection.ts";
+import { Board, keys, RecordLink, type ProjectionViewProps as Props } from "./projection-board.tsx";
+import { buildTableProps } from "./use-collection.ts";
 
 type FolderProps = Omit<Props, "rows"> & { readonly folder: Folder };
 
@@ -116,30 +53,35 @@ function FolderTiles({
   ...p
 }: FolderProps & { readonly open: (name: string) => void }): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
-  const cls = "min-w-0 rounded-md border border-line p-1";
+  const Card = p.context.component("ui.card");
   return (
     <div className="grid grid-cols-12 gap-1">
       {[...current.folders.values()].map((child) => (
-        <div key={child.name} className={`${cls} ${tileSpan(child.weight, current.weight)}`}>
-          <Button
-            variant="ghost"
-            size="content"
-            className="max-w-full whitespace-normal break-all"
-            onClick={() => {
-              open(child.name);
-            }}
-          >
-            {t("folder-count", { name: child.label, size: child.count })}
-          </Button>
-        </div>
+        <Card
+          key={child.name}
+          variant="tile"
+          className={tileSpan(child.weight, current.weight)}
+          content={
+            <Button
+              variant="ghost"
+              size="content"
+              className="max-w-full whitespace-normal [overflow-wrap:anywhere]"
+              onClick={() => {
+                open(child.name);
+              }}
+            >
+              {t("folder-count", { name: child.label, size: child.count })}
+            </Button>
+          }
+        />
       ))}
       {current.rows.map((row, index) => (
-        <div
+        <Card
           key={keys(p.target, row, index)}
-          className={`${cls} ${tileSpan(measure(row, p.projection.measure), current.weight)}`}
-        >
-          <RecordLink {...p} row={row} />
-        </div>
+          variant="tile"
+          className={tileSpan(measure(row, p.projection.measure), current.weight)}
+          content={<RecordLink {...p} row={row} />}
+        />
       ))}
     </div>
   );

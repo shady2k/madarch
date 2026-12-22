@@ -9,6 +9,7 @@ interface ShellBodyProps {
   readonly selectedSpace: string;
   readonly currentRoute?: readonly string[];
   readonly activePage?: UiShellProps["activePage"];
+  readonly pageTitles?: UiShellProps["pageTitles"];
   readonly collapsed: boolean;
   readonly mobileOpen: boolean;
   readonly onMobileChange: (open: boolean) => void;
@@ -26,13 +27,13 @@ function DesktopNav({
   const Sidebar = context.component<UiSidebarProps>("nav.sidebar");
   return (
     <aside
-      className="app-nav hidden w-[240px] wide:w-[260px] shrink-0 bg-chrome md:flex"
+      className="app-nav hidden w-[240px] wide:w-[260px] min-h-0 shrink-0 overflow-hidden bg-chrome md:flex"
       id="app-nav"
       aria-label={labels.documentNavigation}
       hidden={collapsed}
     >
-      <div className="flex min-h-0 h-full w-full flex-col px-[14px] wide:px-[18px]">
-        <nav className="min-h-0 flex-1 overflow-y-auto pb-4 pr-2 [scrollbar-gutter:stable]" aria-label={labels.pages}>
+      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden px-[14px] wide:px-[18px]">
+        <nav className="flex min-h-0 flex-1 flex-col overflow-hidden pb-4" aria-label={labels.pages}>
           <Sidebar
             selectedSpace={selectedSpace}
             {...(currentRoute ? { route: currentRoute } : {})}
@@ -62,9 +63,9 @@ function MobileNav({
       side="left"
       title={labels.navigation}
       closeLabel={labels.closeNavigation}
-      className="w-[260px] bg-chrome"
+      className="sheet-body-fixed w-[260px] bg-chrome"
     >
-      <nav aria-label={labels.mobileNavigation} className="overflow-y-auto">
+      <nav aria-label={labels.mobileNavigation} className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
         <Sidebar
           selectedSpace={selectedSpace}
           {...(currentRoute ? { route: currentRoute } : {})}
@@ -90,6 +91,7 @@ export function ShellBody(props: ShellBodyProps): ReactElement {
           context={props.context}
           route={props.currentRoute ?? []}
           {...(props.activePage ? { activePage: props.activePage } : {})}
+          {...(props.pageTitles ? { pageTitles: props.pageTitles } : {})}
         />
         <div className="shell-scroll min-h-0 flex-1 overflow-y-auto">
           <div className="shell-document">

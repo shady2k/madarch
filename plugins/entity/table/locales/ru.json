@@ -1,5 +1,12 @@
 {
+  "description": "Структура данных в базе",
+  "field-constraint": "Ограничение",
+  "field-name": "Имя",
+  "field-schema": "Схема",
+  "field-unsupported": "Не поддерживается",
   "menu": "Таблицы",
+  "rel-code.table-database:forward": "Таблица в базе данных",
+  "rel-code.table-database:inverse": "Входящая: Таблица в базе данных",
   "space": "Сущности",
   "title": "Таблица"
 }

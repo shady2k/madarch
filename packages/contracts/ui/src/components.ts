@@ -1,4 +1,4 @@
-import type { UiPageDefinition } from "./page.ts";
+import type { UiCollectionBinding, UiPageDefinition } from "./page.ts";
 
 export type UiRef<T> = ((instance: T | null) => void) | { current: T | null } | null;
 
@@ -27,7 +27,7 @@ export interface UiHtmlProps {
   readonly "data-state"?: string;
 }
 
-export type UiButtonVariant = "default" | "outline" | "ghost" | "link";
+export type UiButtonVariant = "default" | "outline" | "ghost" | "link" | "nav";
 export type UiButtonSize = "default" | "sm" | "content" | "icon" | "icon-sm";
 
 export interface UiButtonProps extends UiHtmlProps {
@@ -133,6 +133,7 @@ export interface UiShellProps {
   readonly children?: unknown;
   readonly route?: readonly string[];
   readonly activePage?: { readonly pageId: string; readonly route: readonly string[]; readonly page: UiPageDefinition };
+  readonly pageTitles?: Readonly<Record<string, string>>;
   readonly title?: string;
   readonly locale?: string;
   readonly buildSha?: string;
@@ -144,6 +145,7 @@ export interface UiSearchProps {
   readonly placeholder?: string;
   readonly label?: string;
   readonly limit?: number;
+  readonly collections?: Readonly<Record<string, UiCollectionBinding>>;
   readonly glossaryOperation?: string;
   readonly shellSearch?: boolean;
   readonly onNavigate?: () => void;
@@ -168,6 +170,7 @@ export interface UiSidebarProps {
 export interface UiPageHeaderProps extends UiHtmlProps {
   readonly title: string;
   readonly variant?: "default" | "entity";
+  readonly badgePosition?: "above" | "inline";
   readonly titleControl?: unknown;
   readonly description?: string;
   readonly badge?: unknown;

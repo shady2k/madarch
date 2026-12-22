@@ -1,74 +1,32 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
-import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
+import { installLocalization } from "../packages/contracts/i18n/src/index.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
-import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
-import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
-import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
-import ChoiceMenuPlugin from "../plugins/ui/choice-menu/src/browser.tsx";
-import DefinitionListPlugin from "../plugins/ui/definition-list/src/browser.tsx";
-import FormPlugin from "../plugins/ui/form/src/browser.tsx";
-import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
-import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
-import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
-import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
-import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
-import GlossaryView from "../plugins/view/glossary/src/browser.tsx";
+import {
+  GLOSSARY_BINDINGS,
+  GLOSSARY_OPS,
+  GLOSSARY_SCHEMA_REPLY,
+  GLOSSARY_WIDGETS,
+  makeGlossaryI18n,
+} from "../test-support/glossary-ui-fixture.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { createRoot } = __modules["react-dom/client"] as {
   readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
 };
-const OPS: readonly OperationDescriptor[] = [
-  { name: "glossary-term.list", owner: "glossary-term", description: "glossary-term.list" },
-  { name: "glossary-term.schema", owner: "glossary-term", description: "glossary-term.schema" },
-  { name: "glossary-term.get", owner: "glossary-term", description: "glossary-term.get" },
-];
+const OPS = GLOSSARY_OPS.filter((o) => o.name !== "glossary-term.create");
 const TERMS = [
   { id: "t1", identifier: "T-1", name: "Kernel", definition: "Minimal core", status: "active" },
   { id: "t2", identifier: "T-2", name: "Legacy Core", definition: "Old core", status: "deprecated" },
   { id: "t3", identifier: "T-3", name: "Plugin", definition: "Capability unit", status: "active" },
 ];
-const WIDGETS = Object.entries({
-  "ui.alert": AlertPlugin,
-  "ui.badge": BadgePlugin,
-  "ui.button": ButtonPlugin,
-  "ui.choice-menu": ChoiceMenuPlugin,
-  "ui.definition-list": DefinitionListPlugin,
-  "ui.field-label": FormPlugin,
-  "ui.form": FormPlugin,
-  "ui.icon": IconPlugin,
-  "ui.input": InputPlugin,
-  "ui.page-header": PageHeaderPlugin,
-  "ui.sheet": SheetPlugin,
-  "ui.skeleton": SkeletonPlugin,
-  "ui.textarea": TextareaPlugin,
-  "view.glossary": GlossaryView,
-});
-
-function makeI18n(lang: "ru" | "en"): Localization {
-  return {
-    language: () => lang,
-    languages: () => ["ru", "en"],
-    select: () => undefined,
-    subscribe: () => () => undefined,
-    translate: (_ns, dicts, key, vals) =>
-      (dicts[lang]?.[key] ?? dicts.en?.[key] ?? key).replace(/{{\s*([\w-]+)\s*}}/g, (m, k: string) =>
-        vals && Object.hasOwn(vals, k) ? String(vals[k]) : m,
-      ),
-  };
-}
-const flush = () =>
-  SharedReact.act(async () => {
-    await new Promise((r) => setTimeout(r, 0));
-  });
+const flush = () => SharedReact.act(() => new Promise<void>((r) => setTimeout(r, 0)));
 const click = async (el: Element | null | undefined) => {
   assert.ok(el instanceof HTMLElement);
   await SharedReact.act(async () => {
@@ -112,52 +70,60 @@ const wrappedInput = (wp: Parameters<typeof InputPlugin>[0]) => {
   const { onChange, ...rest } = (wp.props ?? {}) as Record<string, unknown>;
   return InputPlugin({ ...wp, props: { ...rest, onInput: onChange } as never });
 };
-const makeSlots = () => {
-  const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
-  return loadSlots(
-    WIDGETS.map(([id, r], i) => ({
-      ...react,
+const makeSlots = () =>
+  loadSlots(
+    GLOSSARY_WIDGETS.map(([id, r], i) => ({
+      slot: "component",
+      version: "1.0.0",
+      framework: "react",
       url: `/g${String(i)}.js`,
       componentId: id,
       render: id === "ui.input" ? wrappedInput : r,
     })),
   );
-};
+const glossaryInvoke = (items: readonly unknown[], total: number) => (name: string) =>
+  Promise.resolve(
+    name === "glossary-term.list"
+      ? { items, total }
+      : name === "glossary-term.schema"
+        ? GLOSSARY_SCHEMA_REPLY
+        : { outgoing: [], incoming: [] },
+  );
 async function mountAt(hash: string, lang: "ru" | "en", items: readonly unknown[] = TERMS, total = items.length) {
   history.replaceState(null, "", hash);
-  installLocalization(makeI18n(lang));
-  const slots = makeSlots();
-  const invoke = (name: string) => {
-    if (name === "glossary-term.list") return Promise.resolve({ items, total });
-    if (name === "glossary-term.schema")
-      return Promise.resolve({ fields: ["identifier", "name"], relations: { out: ["defines"] } });
-    return Promise.resolve({ outgoing: [], incoming: [] });
-  };
-  const extra = { route: ["glossary"], pages: [], reload: () => undefined };
-  const ctx = buildRootContext(
+  installLocalization(makeGlossaryI18n(lang));
+  const [slots, extra] = [makeSlots(), { route: ["glossary"], pages: [], reload: () => undefined }];
+  const base = buildRootContext(
     slots,
     "view.glossary",
     { operations: OPS, signal: new AbortController().signal },
-    invoke,
+    glossaryInvoke(items, total),
     extra,
   );
-  const host = document.createElement("div");
-  document.body.append(host);
+  const ctx = { ...base, props: { glossary: GLOSSARY_BINDINGS } };
+  const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   await SharedReact.act(async () => {
-    const view = SharedReact.createElement(slots.component("view.glossary"), { context: ctx });
-    root.render(SharedReact.createElement(UiRuntimeContext.Provider, { value: ctx }, view));
+    root.render(
+      SharedReact.createElement(
+        UiRuntimeContext.Provider,
+        { value: ctx },
+        SharedReact.createElement(slots.component("view.glossary"), { glossary: GLOSSARY_BINDINGS }),
+      ),
+    );
     await new Promise((r) => setTimeout(r, 10));
   });
-  const stop = async () => {
-    await SharedReact.act(() => {
-      root.unmount();
-    });
-    host.remove();
-    history.replaceState(null, "", "#glossary");
-    installLocalization(undefined);
+  return {
+    host,
+    stop: async () => {
+      await SharedReact.act(() => {
+        root.unmount();
+      });
+      host.remove();
+      history.replaceState(null, "", "#glossary");
+      installLocalization(undefined);
+    },
   };
-  return { host, stop };
 }
 
 void test("glossary About View opens from view menu without changing URL, switches to About type, and restores focus on Escape", async () => {
@@ -187,7 +153,7 @@ void test("glossary view, query, and status filter persist in URL across board s
     await setSearch(view.host, "Core");
     assert.match(location.hash, /q=Core/);
     await click(btnByText(view.host, "Фильтры"));
-    await click(btnByText(view.host, "Активен"));
+    await click(btnByText(view.host, "Активно"));
     assert.match(location.hash, /q=Core.*facet\.status=active|facet\.status=active.*q=Core/);
     const panel = await openAboutMenu(view.host.querySelector("[data-testid=glossary-view-menu]"));
     assert.equal(panel.querySelector("[data-testid=about-view-count]")?.textContent, "1 из 3");

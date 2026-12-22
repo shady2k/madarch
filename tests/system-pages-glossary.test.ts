@@ -1,22 +1,19 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
-import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
+import { installLocalization } from "../packages/contracts/i18n/src/index.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
-import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
-import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
-import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
-import FormPlugin from "../plugins/ui/form/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
-import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
-import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
-import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
-import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
-import GlossaryView from "../plugins/view/glossary/src/browser.tsx";
+import {
+  GLOSSARY_BINDINGS,
+  GLOSSARY_OPS,
+  GLOSSARY_SCHEMA_REPLY,
+  GLOSSARY_WIDGETS,
+  makeGlossaryI18n,
+} from "../test-support/glossary-ui-fixture.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -29,36 +26,8 @@ type MountOpts = {
   readonly calls?: Call[];
   readonly inputAsOnInput?: boolean;
 };
-const OPS: readonly OperationDescriptor[] = [
-  {
-    name: "glossary-term.list",
-    owner: "glossary-term",
-    description: "glossary-term.list",
-    collection: { space: "Entities", label: "Glossary", columns: ["title"] },
-  },
-  { name: "glossary-term.schema", owner: "glossary-term", description: "glossary-term.schema" },
-  { name: "glossary-term.get", owner: "glossary-term", description: "glossary-term.get" },
-  { name: "glossary-term.create", owner: "glossary-term", description: "glossary-term.create" },
-];
-const WIDGETS = Object.entries({
-  "ui.alert": AlertPlugin,
-  "ui.badge": BadgePlugin,
-  "ui.button": ButtonPlugin,
-  "ui.field-label": FormPlugin,
-  "ui.form": FormPlugin,
-  "ui.input": InputPlugin,
-  "ui.page-header": PageHeaderPlugin,
-  "ui.sheet": SheetPlugin,
-  "ui.skeleton": SkeletonPlugin,
-  "ui.textarea": TextareaPlugin,
-  "view.glossary": GlossaryView,
-});
 const REPLIES: Readonly<Record<string, unknown>> = {
-  "glossary-term.schema": {
-    fields: ["identifier", "name"],
-    fieldRules: { identifier: { type: "text" } },
-    relations: { out: ["defines"] },
-  },
+  "glossary-term.schema": GLOSSARY_SCHEMA_REPLY,
   "glossary-term.get": { outgoing: [], incoming: [] },
 };
 const findBtn = (root: ParentNode, label: string) =>
@@ -69,73 +38,68 @@ const flush = () =>
   });
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
-function makeI18n(): Localization {
   return {
-    language: () => "en",
-    languages: () => ["ru", "en"],
-    select: () => undefined,
-    subscribe: () => () => undefined,
-    translate: (_ns, dicts, key, vals) =>
-      (dicts.en?.[key] ?? key).replace(/{{\s*([\w-]+)\s*}}/g, (m, k: string) =>
-        vals && Object.hasOwn(vals, k) ? String(vals[k]) : m,
-      ),
+    promise: new Promise<T>((res) => {
+      resolve = res;
+    }),
+    resolve,
   };
 }
 function makeGlossarySlots(inputAsOnInput: boolean) {
-  const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
   const wrapped = (p: Parameters<typeof InputPlugin>[0]) => {
     const { onChange, ...rest } = (p.props ?? {}) as Record<string, unknown>;
     return InputPlugin({ ...p, props: { ...rest, onInput: onChange } as never });
   };
-  const renderFor = (id: string, render: (typeof WIDGETS)[number][1]) =>
-    id === "ui.input" && inputAsOnInput ? wrapped : render;
   return loadSlots(
-    WIDGETS.map(([id, render], i) => ({
-      ...react,
+    GLOSSARY_WIDGETS.map(([id, render], i) => ({
+      slot: "component",
+      version: "1.0.0",
+      framework: "react",
       url: `/c${String(i)}.js`,
       componentId: id,
-      render: renderFor(id, render),
+      render: id === "ui.input" && inputAsOnInput ? wrapped : render,
     })),
   );
 }
+const unmountView = async (root: { unmount(): void }, host: Element) => {
+  await SharedReact.act(() => {
+    root.unmount();
+  });
+  host.remove();
+  history.replaceState(null, "", "#glossary");
+  installLocalization(undefined);
+};
 async function mountGlossary(opts: MountOpts) {
-  installLocalization(makeI18n());
-  const slots = makeGlossarySlots(Boolean(opts.inputAsOnInput));
-  const calls = opts.calls ?? [];
+  installLocalization(makeGlossaryI18n("en"));
+  const [slots, calls] = [makeGlossarySlots(Boolean(opts.inputAsOnInput)), opts.calls ?? []];
   const invoke = (name: string, input: unknown) => {
     calls.push({ op: name, input });
     return opts.invoke(name, input);
   };
   const extra = { route: ["glossary"], pages: [], reload: () => undefined };
-  const ctx = buildRootContext(
-    slots,
-    "view.glossary",
-    { operations: OPS, signal: new AbortController().signal },
-    invoke,
-    extra,
-  );
-  const host = document.createElement("div");
-  document.body.appendChild(host);
+  const ctx = {
+    ...buildRootContext(
+      slots,
+      "view.glossary",
+      { operations: GLOSSARY_OPS, signal: new AbortController().signal },
+      invoke,
+      extra,
+    ),
+    props: { glossary: GLOSSARY_BINDINGS },
+  };
+  const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   await SharedReact.act(async () => {
-    const view = SharedReact.createElement(slots.component("view.glossary"), { context: ctx });
-    root.render(SharedReact.createElement(UiRuntimeContext.Provider, { value: ctx }, view));
+    root.render(
+      SharedReact.createElement(
+        UiRuntimeContext.Provider,
+        { value: ctx },
+        SharedReact.createElement(slots.component("view.glossary"), { glossary: GLOSSARY_BINDINGS }),
+      ),
+    );
     await new Promise((r) => setTimeout(r, 15));
   });
-  const stop = async () => {
-    await SharedReact.act(() => {
-      root.unmount();
-    });
-    host.remove();
-    history.replaceState(null, "", "#glossary");
-    installLocalization(undefined);
-  };
-  return { host, stop };
+  return { host, stop: () => unmountView(root, host) };
 }
 
 void test("glossary paginates past 500 terms, shows total 501, and searches term 501", async () => {
@@ -155,10 +119,10 @@ void test("glossary paginates past 500 terms, shows total 501, and searches term
   };
   const view = await mountGlossary({ calls, invoke, inputAsOnInput: true });
   try {
-    const offsets = calls
-      .filter((c) => c.op === "glossary-term.list")
-      .map((c) => (c.input as { offset: number }).offset);
-    assert.deepEqual(offsets, [0, 500]);
+    assert.deepEqual(
+      calls.filter((c) => c.op === "glossary-term.list").map((c) => (c.input as { offset: number }).offset),
+      [0, 500],
+    );
     assert.ok(view.host.textContent.includes("501"));
     const search = view.host.querySelector<HTMLInputElement>('input[type="search"]');
     assert.ok(search);
@@ -192,11 +156,13 @@ async function runRaceChecks(host: Element, pending: PendingMap): Promise<void> 
     [...host.querySelectorAll("button")].find((b) => b.textContent.includes("Term Alpha"))?.click();
   });
   assert.ok(document.body.textContent.includes("Loading relations…"));
-  const alphaOut = [
-    { id: "e1", relationType: "relatesTo", toId: "b" },
-    { id: "e2", relationType: "relatesTo", toId: "c" },
-  ];
-  await resolveNext(pending, "a", 0, { outgoing: alphaOut, incoming: [] });
+  await resolveNext(pending, "a", 0, {
+    outgoing: [
+      { id: "e1", relationType: "relatesTo", toId: "b" },
+      { id: "e2", relationType: "relatesTo", toId: "c" },
+    ],
+    incoming: [],
+  });
   assert.ok(findBtn(document.body, "Term Gamma"));
   await SharedReact.act(() => {
     findBtn(document.body, "Term Beta")?.click();
@@ -221,8 +187,7 @@ void test("glossary detail drawer hides stale links and drops late responses on 
   const invoke = (name: string, input: unknown) => {
     if (name === "glossary-term.list") return Promise.resolve({ items: RACE_TERMS, total: RACE_TERMS.length });
     if (name !== "glossary-term.get") return Promise.resolve(REPLIES[name] ?? {});
-    const d = deferred<unknown>();
-    const id = (input as { id: string }).id;
+    const [d, id] = [deferred<unknown>(), (input as { id: string }).id];
     pending.set(id, [...(pending.get(id) ?? []), d]);
     return d.promise;
   };

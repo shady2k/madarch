@@ -31,10 +31,15 @@ async function measureActionLinkContrast(page: CdpPage, theme: "light" | "dark")
 }
 
 async function clickCenter(page: CdpPage, selectorJs: string): Promise<void> {
-  const pt = await page.evalJs<{ x: number; y: number } | null>(`(() => {
+  const pt = await page.evalJs<{ x: number; y: number } | null>(`(async () => {
     const el = ${selectorJs};
     if (!el) return null;
-    el.scrollIntoView({ block: "center" });
+    const dialog = el.closest("[role='dialog']");
+    if (!dialog) el.scrollIntoView({ block: "center" });
+    else void getComputedStyle(dialog).transform;
+    const anims = [...el.getAnimations(), ...(dialog?.getAnimations() ?? [])];
+    await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null;
   })()`);
@@ -114,6 +119,28 @@ async function verifyFilterPersistence(page: CdpPage, url: string): Promise<void
   await page.evalJs(`sessionStorage.clear();`);
 }
 
+async function assertDesktopSheet(page: CdpPage): Promise<void> {
+  await page.setViewport(1284, 900);
+  await page.waitFor(
+    `(() => {
+      const sheet = document.querySelector("[role='dialog']");
+      return Boolean(
+        sheet &&
+          getComputedStyle(sheet).transform === "none" &&
+          sheet.getAnimations().every((a) => a.playState !== "running"),
+      );
+    })()`,
+  );
+  const layout = await page.evalJs<{ width: number; fontSize: string; font: string }>(`(() => {
+    const sheet = document.querySelector("[role='dialog']");
+    const title = getComputedStyle(sheet.querySelector("h2"));
+    return { width: sheet.getBoundingClientRect().width, fontSize: title.fontSize, font: title.fontFamily };
+  })()`);
+  assert.ok(Math.abs(layout.width - 420) <= 0.5, `expected desktop sheet width ~420px, got ${String(layout.width)}`);
+  assert.equal(layout.fontSize, "21px");
+  assert.match(layout.font, /Source Serif/i);
+}
+
 async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   await page.setViewport(1440, 900);
   await page.navigate(`${url}/#catalog`);
@@ -125,6 +152,7 @@ async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
     `Math.round(document.querySelector("header.shell-toolbar").getBoundingClientRect().height)`,
   );
   assert.equal(headerH, 56);
+  assert.equal(await page.evalJs(`getComputedStyle(document.querySelector(".cat-page header")).marginBottom`), "0px");
   await assertToolbarAndSingleLine(page, "1440px");
   await page.setViewport(1284, 800);
   await assertToolbarAndSingleLine(page, "1284px");
@@ -137,6 +165,7 @@ async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-requirement']"))`);
   await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button")`);
   await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .cat-preview a.ui-button[href]"))`);
+  await assertDesktopSheet(page);
   assert.ok((await measureActionLinkContrast(page, "light")) >= 15, "light theme action link contrast < 15:1");
   assert.ok((await measureActionLinkContrast(page, "dark")) >= 15, "dark theme action link contrast < 15:1");
   await clickCenter(page, `document.querySelector("[role='dialog'] button[aria-label]")`);
@@ -165,22 +194,19 @@ async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
   await page.navigate("about:blank");
   await page.setViewport(390, 844);
   await page.navigate(`${url}/#catalog`);
-  await page.waitFor(
-    `Boolean(document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button"))`,
-  );
+  const reqSel = `Boolean(document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button"))`;
+  await page.waitFor(reqSel);
   await page.evalJs(`sessionStorage.clear();`);
   await page.navigate("about:blank");
   await page.navigate(`${url}/#catalog`);
-  await page.waitFor(
-    `Boolean(document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button"))`,
-  );
+  await page.waitFor(reqSel);
   const overflow = await page.evalJs<boolean>(
     `document.documentElement.scrollWidth > document.documentElement.clientWidth`,
   );
   assert.equal(overflow, false, "mobile #catalog must not overflow horizontally");
   await assertMobileToggle(page);
   const mark = await page.evalJs<string>(`document.querySelector("[data-testid='nav-brand-mark']")?.textContent || ""`);
-  assert.equal(mark, "m");
+  assert.equal(mark, "m·");
   await clickCenter(page, `document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button")`);
   await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-requirement']"))`);
   await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button")`);

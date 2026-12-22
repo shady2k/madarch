@@ -47,6 +47,10 @@ function listOp(rt: EntityRuntime): OperationSpec {
     inputExample: { partOf: "milestone-id", limit: 20, offset: 0 },
     mode: "read",
     collection: {
+      schemaOperation: "task.schema",
+      titleField: "title",
+      idPrefix: TASK_TYPE_RULE.createIdPrefix,
+      summaryField: "summary",
       locales,
       space: t("space"),
       label: t("label"),

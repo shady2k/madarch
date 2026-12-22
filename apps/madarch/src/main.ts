@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
+import { marketplaceCatalog } from "@madarch/contract-marketplace";
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
-import { collectPrebuiltUi, workspaceWeb } from "./web.ts";
+import { collectPrebuiltUi, webForServe } from "./web.ts";
+import { OPTIONAL_UI_SLOTS } from "./web-plugins.ts";
 import { builtinCatalogOption } from "./catalog-macro.ts" with { type: "macro" };
 import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 import { createKernel } from "@madarch/kernel";
@@ -24,15 +26,6 @@ const COMPILED_CATALOG = builtinCatalogOption().builtin;
 const BUILTIN_CATALOG_OPT = COMPILED_CATALOG ? { builtinCatalog: COMPILED_CATALOG } : undefined;
 const isCollectUi = (args: readonly string[]): boolean =>
   !COMPILED_WEB.prebuilt && args.length === 1 && args[0] === "--collect-prebuilt-ui";
-const webForServe = (
-  serve: boolean,
-  getKernel: () => AppKernel,
-  plugins: readonly { manifest: ReturnType<Parameters<typeof workspaceWeb>[0]["plugins"]>[number] }[],
-) => {
-  if (!serve) return undefined;
-  const host = { health: () => getKernel().health(), plugins: () => plugins.map((p) => p.manifest), ...COMPILED_WEB };
-  return workspaceWeb(host);
-};
 function resolveGraphMode(pgUrl: string | undefined, graphEnv: string | undefined): GraphMode {
   const wantMemory = graphEnv === "memory";
   if (pgUrl && wantMemory) throw new Error("Cannot combine MADARCH_PG_URL with MADARCH_GRAPH=memory");
@@ -92,7 +85,9 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ...rendererPlugins(),
     ...(pgUrl ? [createPostgres({ connectionString: pgUrl })] : []),
   ];
-  const web = webForServe(serve, getKernel, plugins);
+  const isUiSlotEnabled = (owner: string): boolean =>
+    !OPTIONAL_UI_SLOTS.has(owner) || (start.workspace.enabledPlugins(host.current().workspaceId)?.has(owner) ?? true);
+  const web = webForServe(serve, COMPILED_WEB, getKernel, (l) => host.subscribe(l), plugins, isUiSlotEnabled);
   plugins.push(...(web?.plugins ?? []));
   const kernel = createKernel({
     plugins,
@@ -112,7 +107,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     },
   });
   holder.kernel = kernel;
-  return { kernel, catalog: start.catalog, webhooksEnabled: extra.webhooksEnabled };
+  return { kernel, webhooksEnabled: extra.webhooksEnabled };
 }
 function formatOutput(result: { readonly format?: "text"; readonly output: unknown }): string {
   if (result.format === "text") return String(result.output);
@@ -126,11 +121,11 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
     return;
   }
   const host = readHost(process.env, true);
-  const { kernel, catalog, webhooksEnabled } = compose(host, pgUrl, true, graphMode);
+  const { kernel, webhooksEnabled } = compose(host, pgUrl, true, graphMode);
   try {
-    await catalog(host.current().signal);
     await kernel.start();
     if (!kernel.health().ready) throw new Error("Web host failed to start");
+    await kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
     await verifyWebhooks(kernel, webhooksEnabled);
     const url = resolveServerUrl(process.env);
     console.log(`madarch listening at ${url}`);
@@ -175,6 +170,5 @@ async function runApp(args: readonly string[]): Promise<void> {
   if (args[0] === "mcp") return runMcpApp(args, compose(readHost(process.env), pgUrl, false, graphMode).kernel);
   return runCliApp(args, pgUrl, graphMode);
 }
-
 const cliArgs = process.argv.slice(2);
 await (isCollectUi(cliArgs) ? collectPrebuiltUi() : runApp(cliArgs));

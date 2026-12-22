@@ -24,53 +24,53 @@ const schemaOp = (): OperationSpec => ({
   mode: "read",
   handler: () => Promise.resolve(ADR_TYPE_RULE),
 });
-function getOp(rt: EntityRuntime): OperationSpec {
-  return {
-    name: "adr.get",
-    description: "Get adr",
-    permission: "adr.read",
-    inputSchema: idSchema,
-    mode: "read",
-    handler: async (raw, ctx) => {
-      const id = (raw as { id: string }).id;
-      const entity = (await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${id}`])).snapshot.entities.get(id);
-      if (!entity) return null;
-      const { snapshot: sn } = await loadSnapshot<AdrEntity>(rt, ctx, "adr", { edgeEndpointId: id });
-      return {
-        entity,
-        outgoing: filterRelations(sn, { entityId: id, direction: "out", includeInactive: false }),
-        incoming: filterRelations(sn, { entityId: id, direction: "in", includeInactive: false }),
-      };
+const getOp = (rt: EntityRuntime): OperationSpec => ({
+  name: "adr.get",
+  description: "Get adr",
+  permission: "adr.read",
+  inputSchema: idSchema,
+  mode: "read",
+  handler: async (raw, ctx) => {
+    const id = (raw as { id: string }).id;
+    const entity = (await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${id}`])).snapshot.entities.get(id);
+    if (!entity) return null;
+    const { snapshot: sn } = await loadSnapshot<AdrEntity>(rt, ctx, "adr", { edgeEndpointId: id });
+    return {
+      entity,
+      outgoing: filterRelations(sn, { entityId: id, direction: "out", includeInactive: false }),
+      incoming: filterRelations(sn, { entityId: id, direction: "in", includeInactive: false }),
+    };
+  },
+});
+const listOp = (rt: EntityRuntime): OperationSpec => ({
+  name: "adr.list",
+  description: "List adrs filtered by type-specific fields or tag",
+  permission: "adr.read",
+  inputSchema: listAdrsSchema,
+  mode: "read",
+  collection: {
+    schemaOperation: "adr.schema",
+    titleField: "title",
+    idPrefix: ADR_TYPE_RULE.createIdPrefix,
+    summaryField: "summary",
+    locales,
+    space: t("space"),
+    label: t("label"),
+    columns: ["title", "status", "date"],
+    detail: {
+      operation: "adr.get",
+      idField: "id",
+      inputField: "id",
+      entityField: "entity",
+      titleField: "title",
+      outgoingField: "outgoing",
+      incomingField: "incoming",
     },
-  };
-}
-function listOp(rt: EntityRuntime): OperationSpec {
-  return {
-    name: "adr.list",
-    description: "List adrs filtered by type-specific fields or tag",
-    permission: "adr.read",
-    inputSchema: listAdrsSchema,
-    mode: "read",
-    collection: {
-      locales,
-      space: t("space"),
-      label: t("label"),
-      columns: ["title", "status", "date"],
-      detail: {
-        operation: "adr.get",
-        idField: "id",
-        inputField: "id",
-        entityField: "entity",
-        titleField: "title",
-        outgoingField: "outgoing",
-        incomingField: "incoming",
-      },
-      fields: { context: "markdown", decision: "markdown", consequences: "markdown" },
-    },
-    handler: async (raw, ctx) =>
-      filterAdrs((await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot, raw as AdrListInput),
-  };
-}
+    fields: { context: "markdown", decision: "markdown", consequences: "markdown" },
+  },
+  handler: async (raw, ctx) =>
+    filterAdrs((await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot, raw as AdrListInput),
+});
 const searchOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.search",
   description: "Search adrs",

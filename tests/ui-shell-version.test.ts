@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -30,6 +30,9 @@ const REPO_OPS: readonly OperationDescriptor[] = [
 
 const testIdText = (root: ParentNode, id: string): string | null | undefined =>
   root.querySelector(`[data-testid="${id}"]`)?.textContent;
+
+const versionParts = (root: ParentNode): string[] =>
+  [...root.querySelectorAll(`[data-testid="nav-brand-version"] bdi`)].map((el) => el.textContent);
 
 function contributions(): readonly BrowserContribution[] {
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
@@ -80,7 +83,7 @@ function makeRepoFetchStub(calledOps: string[]): typeof fetch {
   }) as typeof fetch;
 }
 
-void test("ui.shell renders m brand logo without duplicate version lines or repository.list calls", async () => {
+void test("ui.shell renders m· brand mark and app version · short build SHA without repository.list calls", async () => {
   const invoked: string[] = [];
   const el = await mountShell(
     REPO_OPS,
@@ -92,26 +95,28 @@ void test("ui.shell renders m brand logo without duplicate version lines or repo
   );
   assert.deepEqual(invoked, []);
   assert.equal(el.querySelector(`[data-testid="ui-shell"]`)?.getAttribute("data-build-sha"), "a1b2c3d");
-  assert.equal(testIdText(el, "nav-brand-mark"), "m");
+  assert.equal(testIdText(el, "nav-brand-mark"), "m·");
   assert.equal(el.querySelector(`[data-testid="nav-brand"] strong`)?.textContent, "madarch");
-  assert.equal(testIdText(el, "nav-brand-version-desktop"), undefined);
-  assert.equal(testIdText(el, "nav-brand-version-mobile"), undefined);
+  assert.equal(testIdText(el, "nav-brand-version"), "v2 · a1b2c3d");
+  assert.deepEqual(versionParts(el), ["v2", " · a1b2c3d"]);
   assert.equal(testIdText(el, "nav-brand")?.includes("f54188b"), false);
   const sidebarText = el.querySelector("aside#app-nav")?.textContent ?? "";
   assert.equal(sidebarText.includes("v2"), false);
   assert.equal(sidebarText.includes("a1b2c3d"), false);
 });
 
-void test("ui.shell renders brand mark consistently when buildSha is missing or invalid", async () => {
+void test("ui.shell omits build SHA and separator when buildSha is missing or invalid", async () => {
   const withoutSha = await mountShell(REPO_OPS, () => Promise.resolve({ items: [] }));
   assert.equal(withoutSha.querySelector(`[data-testid="ui-shell"]`)?.getAttribute("data-build-sha"), null);
-  assert.equal(testIdText(withoutSha, "nav-brand-mark"), "m");
-  assert.equal(testIdText(withoutSha, "nav-brand-version-desktop"), undefined);
+  assert.equal(testIdText(withoutSha, "nav-brand-mark"), "m·");
+  assert.equal(testIdText(withoutSha, "nav-brand-version"), "v2");
+  assert.deepEqual(versionParts(withoutSha), ["v2"]);
 
   const invalidSha = await mountShell(REPO_OPS, () => Promise.resolve({ items: [] }), "not-a-sha");
   assert.equal(invalidSha.querySelector(`[data-testid="ui-shell"]`)?.getAttribute("data-build-sha"), null);
-  assert.equal(testIdText(invalidSha, "nav-brand-mark"), "m");
-  assert.equal(testIdText(invalidSha, "nav-brand-version-mobile"), undefined);
+  assert.equal(testIdText(invalidSha, "nav-brand-mark"), "m·");
+  assert.equal(testIdText(invalidSha, "nav-brand-version"), "v2");
+  assert.deepEqual(versionParts(invalidSha), ["v2"]);
 });
 
 void test("workspaceLoaderScript validates buildSha before embedding it into boot call", () => {
@@ -139,8 +144,8 @@ void test("boot forwards buildSha to WorkspaceApp and ui.shell without calling r
   }
   assert.deepEqual(calledOps, []);
   assert.equal(document.querySelector(`[data-testid="ui-shell"]`)?.getAttribute("data-build-sha"), "deadbee");
-  assert.equal(testIdText(document, "nav-brand-version-desktop"), undefined);
-  assert.equal(testIdText(document, "nav-brand-version-mobile"), undefined);
+  assert.equal(testIdText(document, "nav-brand-version"), "v2 · deadbee");
+  assert.deepEqual(versionParts(document), ["v2", " · deadbee"]);
   assert.equal(testIdText(document, "nav-brand")?.includes("9999999"), false);
 });
 

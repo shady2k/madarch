@@ -14,6 +14,8 @@ export function buildRootContext(
     readonly route: readonly string[];
     readonly pages: NonNullable<UiComponentContext["pages"]>;
     readonly reload: () => void;
+    readonly setPageTitle?: UiComponentContext["setPageTitle"];
+    readonly discoveryCurrent?: boolean;
   },
 ): UiComponentContext {
   return {
@@ -25,7 +27,11 @@ export function buildRootContext(
     renderBlock: slots.renderBlock,
     renderComponent: (node, sig) => slots.renderComponent(node, ops.operations, invoke, sig ?? ops.signal, extra),
     component: slots.component,
-    ...extra,
+    route: extra.route,
+    pages: extra.pages,
+    reload: extra.reload,
+    ...(extra.setPageTitle ? { setPageTitle: extra.setPageTitle } : {}),
+    ...(extra.discoveryCurrent !== undefined ? { discoveryCurrent: extra.discoveryCurrent } : {}),
   };
 }
 
@@ -47,24 +53,28 @@ export function buildNodeContext(
     renderBlock: env.renderBlock,
     renderComponent: (child, sig) => renderNode(child, env, sig ?? env.signal, depth + 1, next),
     component: env.component,
+    hasReactComponent: (id) => env.components.get(id)?.framework === "react",
+    ...extensionContext(env),
     ...(env.route ? { route: env.route } : {}),
     ...(env.pages ? { pages: env.pages } : {}),
     ...(env.reload ? { reload: env.reload } : {}),
+    ...(env.setPageTitle ? { setPageTitle: env.setPageTitle } : {}),
     ...(resolved.data !== undefined ? { data: resolved.data } : {}),
     ...(node.props !== undefined ? { props: node.props } : {}),
     ...(resolved.children !== undefined ? { children: resolved.children } : {}),
   };
 }
 
-export function useBinding(node: UiComponentNode, env: ComposeEnv) {
+export function useBinding(node: UiComponentNode, env: Pick<ComposeEnv, "operations" | "invoke" | "signal">) {
+  const { operations, invoke, signal } = env;
   const [bound, setBound] = useState<{ readonly ready: boolean; readonly data?: unknown; readonly error?: string }>(
     () => ({ ready: !node.binding }),
   );
   useEffect(() => {
     if (!node.binding) return;
     let active = true;
-    void resolveBinding(node.binding, env.operations, env.invoke, env.signal).then((res) => {
-      if (!active || env.signal.aborted) return;
+    void resolveBinding(node.binding, operations, invoke, signal).then((res) => {
+      if (!active || signal.aborted) return;
       setBound({
         ready: true,
         ...(res.data !== undefined ? { data: res.data } : {}),
@@ -74,7 +84,7 @@ export function useBinding(node: UiComponentNode, env: ComposeEnv) {
     return () => {
       active = false;
     };
-  }, [env, node.binding]);
+  }, [operations, invoke, signal, node.binding]);
   return bound;
 }
 
@@ -123,3 +133,10 @@ export function useDomNode(
   }, [active, depth, enabled, env, node]);
   return domEl;
 }
+
+const extensionContext = (env: ComposeEnv) => ({
+  ...(env.objectExtensions ? { objectExtensions: env.objectExtensions } : {}),
+  ...(env.objectCardOptions ? { objectCardOptions: env.objectCardOptions } : {}),
+  ...(env.invalidateDiscovery ? { invalidateDiscovery: env.invalidateDiscovery } : {}),
+  ...(env.discoveryCurrent !== undefined ? { discoveryCurrent: env.discoveryCurrent } : {}),
+});

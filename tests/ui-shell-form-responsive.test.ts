@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -149,9 +149,10 @@ void test("ui.shell expands space-switcher on narrow screens and hides divider o
   assert.match(trigger.className, /\bmax-w-full\b/);
 });
 
-void test("theme-default removes duplicate mobile workspace padding and scopes 21px mobile title to home and milestone", () => {
+void test("theme-default removes duplicate mobile workspace padding and route-scoped milestone title rules", () => {
   const tokens = readFileSync("plugins/ui/theme-default/src/styles/tokens.css", "utf8");
   const styles = readFileSync("plugins/ui/theme-default/src/styles/index.css", "utf8");
+  const pageHeader = readFileSync("plugins/ui/page-header/src/browser.tsx", "utf8");
   assert.match(tokens, /--fs-title:\s*26px;/);
   assert.doesNotMatch(tokens, /--fs-title:\s*21px;/);
   assert.match(tokens, /--fs-home-title:\s*26px;/);
@@ -160,14 +161,8 @@ void test("theme-default removes duplicate mobile workspace padding and scopes 2
   assert.match(tokens, /--fs-home-lead-mobile:\s*18px;/);
   assert.match(styles, /main#workspace\s*\{\s*padding:\s*0;/);
   assert.match(styles, /\.shell-product-switcher\s*\{\s*min-inline-size:\s*96px;/);
-  assert.match(
-    styles,
-    /main#workspace\[data-page="object"\]\[data-route="collection\/milestone\.list"\] h1\s*\{[^}]*var\(--fs-home-title\)/,
-  );
-  assert.match(
-    styles,
-    /main#workspace\[data-page="object"\]\[data-route="collection\/milestone\.list"\] h1\s*\{[^}]*var\(--fs-home-title-mobile\)/,
-  );
+  assert.doesNotMatch(styles, /collection\/milestone\.list/);
+  assert.match(pageHeader, /!text-\[21px\]\s+min-\[741px\]:!text-\[26px\]/);
 });
 
 void test("ru locales use concise Решения and Правила menu labels", () => {

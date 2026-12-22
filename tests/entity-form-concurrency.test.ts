@@ -1,4 +1,4 @@
-import "../plugins/renderer/mermaid/src/dom-init.ts";
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UiComponentContext, UiInputProps, UiReactComponentProps } from "../packages/contracts/ui/src/index.ts";
@@ -121,6 +121,7 @@ function mountEdit(
         prefix,
         id,
         entity,
+        metadata: { label: prefix, space: "Test", columns: [field] },
         onSaved,
         onCancel: () => {},
         schema: parseEditSchema({ fields: [field] }),
