@@ -17,6 +17,10 @@ function asStateNode(item: unknown): TemplateStateNode | undefined {
   if (v["id"] !== STATE_ID || v["entityType"] !== "workspace.template") return undefined;
   return v as unknown as TemplateStateNode;
 }
+function latestState(latest: TemplateStateNode | null, item: unknown): TemplateStateNode | null {
+  const node = asStateNode(item);
+  return node && (!latest || node.version >= latest.version) ? node : latest;
+}
 async function readState(rt: TemplateRuntime, scope: Scope, signal: AbortSignal): Promise<TemplateStateNode | null> {
   let latest: TemplateStateNode | null = null;
   const seen = new Set<string>();
@@ -28,10 +32,7 @@ async function readState(rt: TemplateRuntime, scope: Scope, signal: AbortSignal)
       { nodeType: "workspace.template", limit: rt.pageSize, ...(cursor ? { cursor } : {}) },
       signal,
     );
-    for (const item of page.items) {
-      const node = asStateNode(item);
-      if (node && (!latest || node.version >= latest.version)) latest = node;
-    }
+    latest = page.items.reduce(latestState, latest);
     if (page.cursor === undefined || seen.has(page.cursor)) return latest;
     seen.add(page.cursor);
     cursor = page.cursor;
@@ -46,13 +47,14 @@ async function safeApply(
   signal: AbortSignal,
 ) {
   try {
-    const { outcome } = await rt.backend.apply(
-      scope,
-      requestId,
-      [{ kind: "node", value: { ...node, entityType: "workspace.template" } }],
-      signal,
-    );
-    return outcome;
+    return (
+      await rt.backend.apply(
+        scope,
+        requestId,
+        [{ kind: "node", value: { ...node, entityType: "workspace.template" } }],
+        signal,
+      )
+    ).outcome;
   } catch {
     return "unknown" as const;
   }

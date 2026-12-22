@@ -45,6 +45,10 @@ type Seed = { invoke: Operations["invoke"]; ids: Set<string>; requestId: string;
 const ownerName = "madarch kernel-v2";
 const rolledBack = new Error("Seed write rolled back");
 const unknown = new Error("Seed write outcome unknown");
+const outcomes = new Map<unknown, string>([
+  [rolledBack, "rolled_back"],
+  [unknown, "unknown"],
+]);
 async function write(seed: Seed, name: string, key: string, input: Record<string, unknown>) {
   const r = record(
     await seed.invoke(name, { ...input, requestId: JSON.stringify(["dev.seed", seed.requestId, name, key]) }),
@@ -106,7 +110,7 @@ async function seedDataset(seed: Seed) {
 async function seedWorkspace(rt: PresetRuntime, requestId: string, ctx: OperationContext) {
   const signal = AbortSignal.any([rt.lifecycle, ctx.signal]);
   const scope = rt.resolveScope(ctx);
-  if (!scope.graphId || !scope.subject || !scope.revision || !ctx.invoke) throw new Error("Forbidden");
+  if (![scope.graphId, scope.subject, scope.revision].every(Boolean) || !ctx.invoke) throw new Error("Forbidden");
   const call = ctx.invoke;
   const seed: Seed = {
     invoke: (name, input) => call(name, input, signal),
@@ -118,7 +122,8 @@ async function seedWorkspace(rt: PresetRuntime, requestId: string, ctx: Operatio
     return { outcome: "committed", value: await seedDataset(seed) };
   } catch (error) {
     if (seed.writes > 0) return { outcome: "unknown" };
-    if (error === rolledBack || error === unknown) return { outcome: error === rolledBack ? "rolled_back" : "unknown" };
+    const outcome = outcomes.get(error);
+    if (outcome) return { outcome };
     throw error;
   }
 }
