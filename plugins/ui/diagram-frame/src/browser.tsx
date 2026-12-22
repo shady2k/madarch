@@ -31,7 +31,8 @@ const ZOOM = [
   [400, "[zoom:4]"],
 ] as const;
 const NORMAL = 7;
-const INITIAL: ZoomState = { mode: "actual", step: NORMAL };
+const INITIAL: ZoomState = { mode: "fit", step: NORMAL };
+const ACTUAL_NORMAL: ZoomState = { mode: "actual", step: NORMAL };
 
 function ratioPct(rendered: number, natural: number): number | null {
   return rendered > 0 && natural > 0 ? (rendered / natural) * 100 : null;
@@ -83,14 +84,14 @@ function stepButtons(state: ZoomState, boxRef: RefObject<HTMLDivElement | null>)
     {
       label: t("actual-size"),
       text: t("actual-size"),
-      resolve: () => INITIAL,
+      resolve: () => ACTUAL_NORMAL,
       disabled: false,
       pressed: isActualNormal,
     },
     {
       label: t("fit"),
       text: t("fit"),
-      resolve: () => ({ mode: "fit" as const, step: NORMAL }),
+      resolve: () => INITIAL,
       disabled: false,
       pressed: isFit,
     },

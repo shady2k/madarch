@@ -129,16 +129,14 @@ function assertFitMetrics(fit: Metrics): void {
 }
 
 async function assertActualAndFit(page: CdpPage, scope: string, viewportW: number, item: DiagramCase): Promise<void> {
-  assertActualMetrics(await readMetrics(page, scope, item.targets), viewportW, item);
-  await clickScopeButton(page, scope, "Fit");
   const fit = await readMetrics(page, scope, item.targets);
   assertFitMetrics(fit);
+  assert.ok(fit.docScrollW <= viewportW + 2, `fit overflowed viewport: ${JSON.stringify(fit)}`);
   if (viewportW <= 420 && fit.svgW < fit.natW - 10) await assertZoomFromFit(page, scope, item, fit);
   await clickScopeButton(page, scope, "Actual size");
-  const back = await readMetrics(page, scope, item.targets);
-  assert.equal(back.mode, "actual");
-  assert.equal(back.output, "100%");
-  assertLabelsReadable(back, item.targets, `${item.id} back-to-100%`);
+  assertActualMetrics(await readMetrics(page, scope, item.targets), viewportW, item);
+  await clickScopeButton(page, scope, "Fit");
+  assertFitMetrics(await readMetrics(page, scope, item.targets));
 }
 
 async function verifyDialog(page: CdpPage, viewportW: number, item: DiagramCase): Promise<void> {
@@ -154,13 +152,23 @@ async function verifyDialog(page: CdpPage, viewportW: number, item: DiagramCase)
 
 async function verifyMarkdownMermaidFitsColumn(page: CdpPage, viewportW: number): Promise<void> {
   await page.waitFor(`Boolean(document.querySelector("main#workspace article .diagram-mermaid-browser > svg"))`);
-  const md = await page.evalJs<{ svgW: number; colW: number; docW: number }>(`(() => {
+  const md = await page.evalJs<{ svgW: number; colW: number; frameW: number; docW: number; issues: string[] }>(`(() => {
     const a = document.querySelector("main#workspace article");
     const svg = a?.querySelector(".diagram-mermaid-browser > svg");
-    if (!a || !svg) throw new Error("markdown mermaid svg missing");
-    return { svgW: Math.round(svg.getBoundingClientRect().width), colW: Math.round(a.clientWidth), docW: Math.round(document.documentElement.scrollWidth) };
+    const frame = document.querySelector("main#workspace .diagram-frame");
+    const h2 = frame?.closest("section")?.querySelector("h2");
+    if (!a || !svg || !frame || !h2) throw new Error("markdown mermaid or diagram frame missing");
+    const issues = [
+      !a.closest("section")?.className.includes("max-w-[var(--prose)]") ? "md missing --prose" : "",
+      frame.closest("section")?.className.includes("max-w-[var(--prose)]") ? "diagram wrapped in --prose" : "",
+      document.querySelectorAll("main#workspace h2.text-section").length ? "found h2.text-section" : "",
+      getComputedStyle(h2).fontSize !== "17px" ? "h2 size=" + getComputedStyle(h2).fontSize : "",
+    ].filter(Boolean);
+    return { svgW: Math.round(svg.getBoundingClientRect().width), colW: Math.round(a.clientWidth), frameW: Math.round(frame.clientWidth), docW: Math.round(document.documentElement.scrollWidth), issues };
   })()`);
   assert.ok(md.svgW <= md.colW + 2 && md.docW <= viewportW + 2, `markdown mermaid overflowed: ${JSON.stringify(md)}`);
+  assert.deepEqual(md.issues, [], `layout issues: ${JSON.stringify(md)}`);
+  if (viewportW >= 1440) assert.ok(md.frameW > md.colW + 100, `diagram stayed prose-width: ${JSON.stringify(md)}`);
 }
 
 async function verifyViewportAndThemes(page: CdpPage, url: string, width: number, height: number): Promise<void> {
