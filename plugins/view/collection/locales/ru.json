@@ -12,6 +12,7 @@
   "create": "Создать",
   "create-failed": "Не удалось создать запись.",
   "create-label": "Создать: {{label}}",
+  "find-record": "Найти запись",
   "filter-records": "Фильтр записей…",
   "hide-form": "Скрыть форму",
   "home": "Главная",

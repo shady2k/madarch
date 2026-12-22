@@ -73,7 +73,11 @@ void test("createThemeCssProvider compiles arbitrary [&...] variants such as [&_
   const files = ["plugins/view/collection/src/collection-header.tsx", "plugins/ui/alert/src/browser.tsx"];
   const provider = createThemeCssProvider(
     () => (themeMod ? [themeMod] : []),
-    () => Promise.resolve([...files.map((file) => readFileSync(file, "utf8")), "[color:red] [invalid] [key]:"]),
+    () =>
+      Promise.resolve([
+        ...files.map((file) => readFileSync(file, "utf8")),
+        "max-md:[&_h1]:!mb-0 [color:red] [invalid] [key]:",
+      ]),
   );
   const css = await (await provider()).text();
   assert.match(css, /\.\\\[\\&_h1\\\]\\:sr-only\s+h1\s*\{[\s\S]*?position:\s*absolute/);
@@ -114,7 +118,10 @@ void test("useCollectionRows ignores AbortError on language/context switch and p
       );
       assert.equal(root.querySelector('[role="alert"]')?.textContent ?? null, null);
       assert.equal(root.querySelector('[data-testid="collection-count"]')?.textContent, "5");
-      assert.equal(root.querySelectorAll("section h3").length, 2);
+      assert.deepEqual(
+        [...root.querySelectorAll("section h3")].map((heading) => heading.textContent),
+        ["В работе · 5"],
+      );
     }),
   ));
 

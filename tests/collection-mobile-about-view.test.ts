@@ -204,8 +204,8 @@ void test("Mobile: single list render, real menu focus return, filters sheet Esc
     await mountAt(root, `${hashHref("collection", "task.list")}?q=Alpha`);
     assert.equal(root.querySelector("table.ui-table"), null);
     assert.equal(root.querySelectorAll("[data-testid='mobile-record-row']").length, 7);
-    const viewBtn = root.querySelector("[data-testid='view-menu-mobile']");
-    assert.equal(aboutCount(await openAbout(viewBtn, "view-menu-mobile-__about__")), "7 of 18");
+    const viewBtn = root.querySelector("[data-testid='view-menu']");
+    assert.equal(aboutCount(await openAbout(viewBtn, "view-menu-__about__")), "7 of 18");
     await esc();
     await waitForFocus(viewBtn, "Escape restores mobile view menu focus");
     const filterBtn = root.querySelector<HTMLElement>("[data-testid='mobile-filters-trigger']");
@@ -233,7 +233,7 @@ void test("Embedded mobile collection keeps filter bar visible and list keeps se
     await mountAt(root, hashHref("collection", "task.list"), makeCtx(makeTasks(100), 101));
     assert.match(root.textContent, /100 из 101/);
     assert.equal(
-      aboutCount(await openAbout(root.querySelector("[data-testid='view-menu-mobile']"), "view-menu-mobile-__about__")),
+      aboutCount(await openAbout(root.querySelector("[data-testid='view-menu']"), "view-menu-__about__")),
       "100 из 101",
     );
     await esc();
