@@ -67,12 +67,13 @@ function scanWorker(node: ts.Node, sf: ts.SourceFile, scan: Scan, permitted?: ts
 }
 
 function fixedWorker(sf: ts.SourceFile, scan: Scan): ts.Node | undefined {
-  if (sf.fileName !== client) return;
+  if (sf.fileName !== client) return undefined;
   const entries = sf.statements.filter((node): node is ts.FunctionDeclaration => isFixedEntry(node, sf));
   scan.fixedEntries += entries.length;
   const statement = entries[0]?.body?.statements[2];
   if (statement && ts.isReturnStatement(statement) && statement.expression && ts.isNewExpression(statement.expression))
     return statement.expression.expression;
+  return undefined;
 }
 
 function ambientReference(checker: ts.TypeChecker, node: ts.Identifier): boolean {
