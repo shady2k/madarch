@@ -44,8 +44,16 @@ function useShellState(operations: UiComponentContext["operations"], routeKey: s
   };
 }
 
+const BUILD_SHA_RE = /^[0-9a-f]{7,40}$/i;
+
+function shortBuildSha(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  return trimmed && BUILD_SHA_RE.test(trimmed) ? trimmed.slice(0, 7).toLowerCase() : undefined;
+}
+
 export default function ShellPlugin({ context, props }: UiReactComponentProps<UiShellProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiShellProps;
+  const buildSha = shortBuildSha(raw.buildSha);
   const labels = shellLabels(raw.labels);
   const currentRoute = raw.route ?? context.route;
   const state = useShellState(context.operations, (currentRoute ?? []).join("/"));
@@ -61,10 +69,10 @@ export default function ShellPlugin({ context, props }: UiReactComponentProps<Ui
       className="shell flex h-dvh flex-col overflow-hidden bg-chrome text-ink [font-family:var(--font-sans)] text-body fixed inset-0"
       data-initially-collapsed={String(state.collapsed)}
       data-testid="ui-shell"
+      {...(buildSha ? { "data-build-sha": buildSha } : {})}
     >
       <ShellHeader
         {...shared}
-        {...(raw.buildSha ? { buildSha: raw.buildSha } : {})}
         spaces={state.spaces}
         onSpaceChange={state.setSelectedSpace}
         onToggleCollapse={state.onToggleCollapse}

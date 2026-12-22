@@ -14,43 +14,24 @@ interface ShellHeaderProps {
   readonly onToggleCollapse: () => void;
   readonly mobileOpen: boolean;
   readonly onOpenMobile: () => void;
-  readonly buildSha?: string;
 }
 
-const BUILD_SHA_RE = /^[0-9a-f]{7,40}$/i;
-
-function shortBuildSha(raw: string | undefined): string | undefined {
-  const trimmed = raw?.trim();
-  return trimmed && BUILD_SHA_RE.test(trimmed) ? trimmed.slice(0, 7).toLowerCase() : undefined;
-}
-
-function BrandMark({ buildSha }: { readonly buildSha?: string }): ReactElement {
-  const version = t("version");
-  const sha = shortBuildSha(buildSha);
-  const desktopVersion = sha ? `${version} · ${sha}` : version;
+function BrandMark(): ReactElement {
   return (
     <a
-      className="shell-brand flex flex-col justify-center leading-none"
+      className="shell-brand inline-flex items-center gap-2 leading-none"
       aria-label={t("brand")}
       href="#"
       data-testid="nav-brand"
     >
-      <strong className="leading-[1.1]">{t("brand")}</strong>
-      <span aria-hidden="true" className="leading-[1.1]">
+      <span
+        aria-hidden="true"
+        data-testid="nav-brand-mark"
+        className="shell-brand-mark inline-flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-action-bg text-[13px] font-bold leading-none text-action-ink"
+      >
         {t("brand-mark")}
       </span>
-      <small
-        className="mt-0.5 hidden font-mono text-[10px] font-normal leading-none tracking-normal text-muted tabular-nums min-[700px]:block"
-        data-testid="nav-brand-version-desktop"
-      >
-        {desktopVersion}
-      </small>
-      <small
-        className="mt-0.5 block font-mono text-[10px] font-normal leading-none tracking-normal text-muted tabular-nums min-[700px]:hidden"
-        data-testid="nav-brand-version-mobile"
-      >
-        {version}
-      </small>
+      <strong className="leading-[1.1]">{t("brand")}</strong>
     </a>
   );
 }
@@ -100,7 +81,7 @@ function ToolbarStart(props: ShellHeaderProps): ReactElement {
   const SpaceSwitcher = props.context.component<UiSpaceSwitcherProps>("ui.space-switcher");
   return (
     <div className="shell-toolbar-start">
-      <BrandMark {...(props.buildSha ? { buildSha: props.buildSha } : {})} />
+      <BrandMark />
       <NavToggles {...props} />
       {props.spaces.length > 0 ? (
         <>

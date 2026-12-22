@@ -162,6 +162,14 @@ void test("sidebar renders single non-sticky bottom block in order and deduplica
   assert.equal(logsModules.find((m) => m.slot === "page" && m.pageId === "events")?.page?.nav?.section, "bottom");
 });
 
+function assertGlobe(trigger: HTMLButtonElement | null | undefined): asserts trigger is HTMLButtonElement {
+  assert.ok(trigger && trigger.className.includes("!w-7") && trigger.className.includes("!h-7"));
+  assert.ok(!trigger.className.includes("md:!w-auto") && trigger.getAttribute("data-variant") === "ghost");
+  assert.equal(trigger.getAttribute("aria-label"), "Interface language: English");
+  assert.equal(trigger.getAttribute("title"), "Interface language: English");
+  assert.ok(trigger.querySelector(`svg[data-icon="globe"]`) && !trigger.querySelector(`svg[data-icon="chevron-down"]`));
+}
+
 void test("language switcher renders compact 28x28 globe icon trigger for narrow screens", async () => {
   const prev = [document.documentElement.lang, localization(), localStorage.getItem("madarch.language")] as const;
   localStorage.setItem("madarch.language", "en");
@@ -181,9 +189,7 @@ void test("language switcher renders compact 28x28 globe icon trigger for narrow
       document.body.append(view);
     });
     const trigger = view?.querySelector<HTMLButtonElement>(`[data-testid="language-switcher"]`);
-    assert.ok(trigger && trigger.className.includes("!w-7") && trigger.className.includes("!h-7"));
-    assert.ok(trigger.querySelector(`svg[data-icon="globe"]`));
-    assert.equal(trigger.getAttribute("aria-label"), "Interface language: English");
+    assertGlobe(trigger);
     await SharedReact.act(() => {
       trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
@@ -226,6 +232,8 @@ void test("home badge uses madarch · sha and reading card uses sans-serif headi
   assert.equal(revBadge.textContent, "madarch · ec082c0");
   const heading = homeEl.querySelector("section.home-reading-group h3");
   assert.ok(heading?.className.includes("--font-sans") && !heading.className.includes("--font-serif"));
+  const itemLabel = homeEl.querySelector(`section.home-reading-group a[href^="#collection/file.list/"] span span span`);
+  assert.ok(itemLabel?.className.includes("font-medium"));
   assert.ok(
     homeEl.querySelector(`section.home-reading-group a[href^="#collection/file.list/"] svg[data-icon="arrow-right"]`),
   );

@@ -1,7 +1,7 @@
 {
   "allSpaces": "All spaces",
   "brand": "madarch",
-  "brand-mark": "m·",
+  "brand-mark": "m",
   "closeNavigation": "Close",
   "documentNavigation": "Document navigation",
   "hideSidebar": "Hide sidebar",
@@ -12,7 +12,7 @@
   "refresh": "Refresh",
   "search": "Search",
   "search-shortcut": "Ctrl K",
-  "searchPlaceholder": "Search…",
+  "searchPlaceholder": "Search pages and entities",
   "showSidebar": "Show sidebar",
   "space": "Space",
   "switchTheme": "Switch color theme",

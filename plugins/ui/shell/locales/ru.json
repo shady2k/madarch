@@ -1,7 +1,7 @@
 {
   "allSpaces": "Все пространства",
   "brand": "madarch",
-  "brand-mark": "m·",
+  "brand-mark": "m",
   "closeNavigation": "Закрыть",
   "documentNavigation": "Навигация по документам",
   "hideSidebar": "Скрыть боковую панель",
@@ -12,7 +12,7 @@
   "refresh": "Обновить",
   "search": "Поиск",
   "search-shortcut": "Ctrl K",
-  "searchPlaceholder": "Поиск…",
+  "searchPlaceholder": "Поиск по страницам и сущностям",
   "showSidebar": "Показать боковую панель",
   "space": "Пространство",
   "switchTheme": "Переключить цветовую тему",

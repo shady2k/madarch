@@ -261,14 +261,29 @@
 
 .shell-brand {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   color: var(--text);
   font-size: 15px;
   letter-spacing: -0.035em;
   text-decoration: none;
 }
 
-.shell-brand span {
-  display: none;
+.shell-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 24px;
+  block-size: 24px;
+  flex: none;
+  border-radius: var(--radius-control);
+  background: var(--action-bg);
+  color: var(--action-ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
 }
 
 .shell-product-divider {
@@ -408,12 +423,6 @@
     font-size: var(--fs-meta);
   }
 
-  .shell-toolbar .shell-language-slot {
-    padding-inline: 5px;
-    gap: 2px;
-    font-size: var(--fs-meta);
-  }
-
   .shell-actions a[href="#automations"] {
     inline-size: 28px;
     padding-inline: 0;
@@ -428,11 +437,6 @@
   .shell-toolbar .btn-collapse,
   .shell-brand strong {
     display: none;
-  }
-
-  .shell-brand span {
-    display: inline;
-    font-weight: 700;
   }
 
   .shell-product-link {
@@ -634,7 +638,7 @@ main h1 {
 
 /* 4.2 The heading ladder: scoped to .reading so card/section headings are not broken. */
 .reading h2 {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--fs-h2);
   line-height: var(--fs-h2-line);
   font-weight: 600;
@@ -643,7 +647,7 @@ main h1 {
 }
 
 .reading h3 {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--fs-h3);
   line-height: var(--fs-h3-line);
   font-weight: 600;
@@ -4533,6 +4537,7 @@ main#workspace[data-page="object"][data-route="collection/milestone.list"] h1 {
 .home-project-map .home-lead .statement-link,
 .home-project-map .statement-section[data-section=""] :is(p, li, .statement-link),
 .home-project-map .statement-section[data-section="overview"] :is(p, li, .statement-link) {
+  font-family: var(--font-serif);
   font-size: var(--fs-home-lead);
   line-height: 1.5;
 }
@@ -4588,7 +4593,6 @@ main#workspace[data-page="object"][data-route="collection/milestone.list"] h1 {
 
 .statement-link > sup {
   color: var(--facet-arch);
-  font-family: var(--font-mono);
   margin-inline-start: 0.3em;
 }
 

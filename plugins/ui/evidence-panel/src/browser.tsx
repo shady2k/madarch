@@ -69,14 +69,15 @@ const stmtText = (topic: Props["topic"], section: string, row: Statement) => {
     text
   );
 };
-const HEAD_BODY = "m-0 text-[16px] font-semibold leading-[1.35] text-ink [font-family:var(--font-serif)]";
-const HEAD_SECTION = "m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]";
-const HEAD_SUB = "m-0 text-[length:var(--fs-h3)] font-semibold leading-[var(--fs-h3-line)] text-ink";
+const HEAD_BODY = "m-0 text-[16px] font-semibold leading-[1.35] text-ink [font-family:var(--font-sans)]";
+const HEAD_SECTION = "m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-sans)]";
+const HEAD_SUB =
+  "m-0 text-[length:var(--fs-h3)] font-semibold leading-[var(--fs-h3-line)] text-ink [font-family:var(--font-sans)]";
 const sectionTitle = (sections: Props["sections"], section: string, mode?: Mode) => {
   const title = mode !== "lead" && sections && Object.hasOwn(sections, section) ? sections[section] : undefined;
   return title ? <h3 className={mode === "body" ? HEAD_BODY : HEAD_SUB}>{title}</h3> : null;
 };
-const GROUP_CLS = { lead: "home-lead", body: "flex flex-col gap-[28px]" } as const;
+const GROUP_CLS = { lead: "home-lead [font-family:var(--font-serif)]", body: "flex flex-col gap-[28px]" } as const;
 function StatementGroups(p: { rows: readonly Statement[]; options: Props; open: (s: Selection) => void }) {
   const mode = p.options.sectionMode;
   const cls = mode ? GROUP_CLS[mode] : "statement-groups";
