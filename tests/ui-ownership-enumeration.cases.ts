@@ -1,3 +1,27 @@
+export const platformTokenCases = [
+  [
+    "interface/web/src/platform-assets.ts",
+    'const RESERVED = new Set(["class"]); function collectObjectKeys(key: string) { return !RESERVED.has(key); }',
+    "class",
+    [["ui-ownership/field", "class"]],
+  ],
+  [
+    "interface/webhooks/src/inbound-rules.ts",
+    'export const FORBIDDEN_KEYS = new Set(["role"]);',
+    "role",
+    [["ui-ownership/field", "role"]],
+  ],
+  [
+    "ui/button/src/styles.ts",
+    'const DISPLAY_TOKENS = new Set(["grid", "block", "flex"]);',
+    "block",
+    [
+      ["ui-ownership/dictionary", "block"],
+      ["ui-ownership/field", "block"],
+    ],
+  ],
+] as const;
+
 export const enumerationNegatives = [
   [
     "view/a/shorthand-keys.ts",
@@ -70,11 +94,51 @@ export const enumerationNegatives = [
   ["view/a/done.ts", 'const DONE_STATUSES = new Set(["completed", "done"]);', "status", "done"],
   ["view/a/risk.ts", 'const RISK_STATUSES = new Set(["blocked", "failed"]);', "status", "blocked"],
   ["view/a/multiline.ts", 'const MULTILINE = new Set(["body"]);', "field", "body"],
+  ["view/a/block-entity-type.ts", 'declare const entityType: string; entityType === "block";', "entity", "block"],
+  ["view/a/block-prefix.ts", 'declare const prefix: string; prefix === "block";', "entity", "block"],
+  ["view/a/block-kind-string.ts", 'declare const kind: string; kind === "block";', "entity", "block"],
+  ["view/a/block-array.ts", 'const values = ["block"]; void values;', "entity", "block"],
+  ["view/a/block-includes-string.ts", 'declare const kind: string; ["block"].includes(kind);', "entity", "block"],
+  ["view/a/block-local-kind.ts", 'declare const ext: { kind: "block" }; ext.kind === "block";', "entity", "block"],
+  [
+    "view/a/block-extension-nonmember.ts",
+    'import type { UiModule } from "@madarch/contract-ui"; declare const entry: Extract<UiModule, { slot: "object-extension" }>; entry.extension.kind === ("milestone" as string);',
+    "entity",
+    "milestone",
+  ],
+  [
+    "interface/web/slot-update-nonmember.ts",
+    'import type { UiModule } from "@madarch/contract-ui"; function validKind(e: Record<string, unknown>) { return ["tab", "action", "milestone"].includes(String(e.kind)); } function validDecl(v: unknown) { return validKind(Object(v) as Record<string, unknown>); } export function valid(item: UiModule) { return item.slot === "object-extension" && validDecl(item.extension); }',
+    "entity",
+    "milestone",
+  ],
+  [
+    "ui/form/src/bad-css.ts",
+    'import type { UiFieldLabelProps } from "@madarch/contract-ui"; const FLAGS: ReadonlyArray<readonly [keyof UiFieldLabelProps, string]> = [["stacked", "block"]]; void FLAGS;',
+    "entity",
+    "block",
+  ],
+  [
+    "ui/form/src/bad-local-keyof.ts",
+    'interface LocalProps { readonly block?: boolean } const FLAGS: ReadonlyArray<readonly [keyof LocalProps, string]> = [["block", "block"]]; void FLAGS;',
+    "entity",
+    "block",
+  ],
+  ["ui/form/src/css-outside-contract.ts", 'const cls = ["block", "flex"]; void cls;', "entity", "block"],
 ] as const;
+
 export const enumerationPositives = [
   [
     "interface/web/slot-update.ts",
     'import type { UiModule } from "@madarch/contract-ui";\nfunction validKind(e: Record<string, unknown>) { return ["tab", "action", "block"].includes(String(e.kind)) && Number.isInteger(e.order); }\nfunction validDeclaration(value: unknown) { return validKind(Object(value) as Record<string, unknown>); }\nexport function valid(item: UiModule) { return item.slot === "object-extension" && validDeclaration(item.extension); }',
+  ],
+  [
+    "view/object-page/object-records.tsx",
+    'import type { UiModule } from "@madarch/contract-ui"; declare const entries: readonly Extract<UiModule, { slot: "object-extension" }>[]; entries.filter((e) => e.extension.kind === "block");',
+  ],
+  [
+    "ui/form/src/browser.tsx",
+    'import type { UiFieldLabelProps } from "@madarch/contract-ui"; const LABEL_FLAGS: ReadonlyArray<readonly [keyof UiFieldLabelProps, string]> = [["stacked", "grid gap-1"], ["block", "block"]]; void LABEL_FLAGS;',
   ],
   [
     "ui/card/src/card-props.ts",
