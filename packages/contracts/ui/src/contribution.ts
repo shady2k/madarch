@@ -2,17 +2,16 @@ import type { ServiceToken } from "@madarch/plugin-api";
 import type { UiFramework, UiSlots } from "./runtime.ts";
 import type { UiPageDefinition, UiObjectExtension } from "./page.ts";
 
+type DataFormat = Readonly<{ format: string; version: string }>;
 type UiSlot = keyof UiSlots;
 
 export type UiModule = { readonly version: string } & (
   | ObjectExtensionSlot
   | { readonly slot: "renderer"; readonly formats: readonly string[]; readonly entry: string }
-  | {
-      readonly slot: "component";
-      readonly componentId: string;
-      readonly entry: string;
-      readonly framework?: UiFramework;
-    }
+  | ({ readonly slot: "component"; readonly componentId: string; readonly entry: string } & (
+      | { readonly framework?: UiFramework; readonly renders?: never }
+      | { readonly framework: "react"; readonly renders: DataFormat }
+    ))
   | {
       readonly slot: "page";
       readonly pageId: string;
@@ -48,6 +47,7 @@ export type UiContribution =
       readonly pageId?: never;
       readonly themeId?: never;
       readonly formats?: never;
+      readonly renders?: never;
       readonly page?: never;
       readonly framework?: never;
     });
@@ -56,6 +56,7 @@ interface AssetContribution {
   readonly version: string;
   readonly url: string;
   readonly runtimeUrl?: string;
+  readonly renders?: DataFormat;
   readonly formats?: readonly string[];
   readonly componentId?: string;
   readonly pageId?: string;

@@ -21,7 +21,16 @@ function named(
   if (!addOnce(seen, `${mod.slot}:${id}`)) return [];
   const fw = mod.framework ? { framework: mod.framework } : {};
   return mod.slot === "component"
-    ? [{ slot: "component", version: mod.version, url, componentId: id, ...fw }]
+    ? [
+        {
+          slot: "component",
+          version: mod.version,
+          url,
+          componentId: id,
+          ...fw,
+          ...(mod.renders && { renders: mod.renders }),
+        },
+      ]
     : [{ slot: "page", version: mod.version, url, pageId: id, page: mod.page, ...fw }];
 }
 

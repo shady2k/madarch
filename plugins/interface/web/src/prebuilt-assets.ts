@@ -91,6 +91,7 @@ function hashNonThemeParts(hasher: Hasher, mod: Exclude<UiModule, { readonly slo
     return;
   }
   if (mod.slot === "page") hasher.update(JSON.stringify(mod.page));
+  if (mod.slot === "component" && mod.renders) hasher.update(JSON.stringify(mod.renders));
   if (mod.slot !== "renderer" && mod.framework) hasher.update(`\0fw:${mod.framework}`);
   hasher.update(`\0e:${mod.entry ? nativeEntryPath(mod.entry) : ""}`);
 }

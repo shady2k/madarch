@@ -39,12 +39,20 @@ function buildDescriptor(b: OperationBase, s: OperationSpec): D {
   const col = s.collection && s.mode !== "write" ? cloneEx(s.name, s.collection) : undefined;
   const optional = {
     entityKind: s.entityKind,
+    objectRole: s.objectRole,
     inputDescription: s.inputDescription,
     inputExample: ex,
     collection: col,
   };
   const present = Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined));
   return Object.freeze({ name: s.name, owner: b.owner, description: s.description, ...present });
+}
+function checkObjectRole(s: OperationSpec, mode: "read" | "write", scope: OperationScope): void {
+  const role = s.objectRole;
+  if (role === undefined) return;
+  const valid = mode === "write" ? role === "save-view" : ["blocks", "rows", "views"].some((v) => v === role);
+  if (!valid || scope !== "workspace" || (role === "rows" && !s.entityKind))
+    throw new Error(`Invalid object role: ${s.name}`);
 }
 export function compileSpec(b: OperationBase, s: OperationSpec): CompiledOperation {
   if (!s.name.startsWith(`${b.prefix}.`) || !OP_RE.test(s.name)) throw new Error(`Invalid operation name: ${s.name}`);
@@ -54,6 +62,7 @@ export function compileSpec(b: OperationBase, s: OperationSpec): CompiledOperati
   const scope: unknown = s.scope ?? "workspace";
   if (scope !== "app" && scope !== "workspace") throw new Error(`Invalid operation scope: ${s.name}`);
   const mode = s.mode === "write" ? "write" : "read";
+  checkObjectRole(s, mode, scope);
   const parse = compileValidator(s.name, s.inputSchema);
   const descriptor = buildDescriptor(b, s);
   return Object.freeze({ permission: s.permission, scope, mode, parse, handler: s.handler, descriptor });
