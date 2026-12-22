@@ -98,7 +98,7 @@ void test("preset orders cards and binds filters, board, evidence, sources and g
   assert.equal(evidence.section, "overview");
   assert.deepEqual(
     views.sources.sections.map((s) => s.referenceFields),
-    [["default_branch", "tree_snapshot"], ["path"]],
+    [["default_branch", "tree_snapshot"]],
   );
   assert.deepEqual(views.collections["glossary-term.list"].navigation, {
     pageId: "glossary",

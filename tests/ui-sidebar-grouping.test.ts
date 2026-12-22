@@ -23,14 +23,13 @@ const makeOp = (name: string, space: string, label: string): OperationDescriptor
 
 const pairs = (spec: string) => spec.split(",").map((row) => row.split(":") as [string, string]);
 const SAMPLE_ENTITIES = pairs(
-  "host.list:Хосты,database.list:Базы данных,file.list:Файлы,component.list:Компоненты,document.list:Документы,person.list:Люди,adr.list:ADR,requirement.list:Требования,task.list:Задачи,milestone.list:Вехи,custom-widget.list:Виджеты",
+  "host.list:Хосты,database.list:Базы данных,file.list:Файлы,component.list:Компоненты,person.list:Люди,adr.list:ADR,requirement.list:Требования,task.list:Задачи,milestone.list:Вехи,custom-widget.list:Виджеты",
 );
 const RU_ORDER = [
   ["area:tasks", "Задачи"],
   ["area:requirements", "Требования"],
   ["area:rnd", "НИОКР"],
   ["area:organization", "Организация"],
-  ["area:documentation", "Документация"],
   ["area:architecture", "Архитектура"],
   ["area:code", "Код"],
   ["area:data", "Данные"],
@@ -40,7 +39,7 @@ const RU_ORDER = [
 const EN_ORDER = [
   ["area:tasks", "Tasks"],
   ["area:rnd", "R&D"],
-  ["area:documentation", "Documentation"],
+  ["area:architecture", "Architecture"],
 ] as const;
 
 function makeSlots() {
@@ -119,7 +118,6 @@ const RU_COUNTS: Readonly<Record<string, number>> = Object.fromEntries(
       ["requirement", 4],
       ["adr", 2],
       ["person", 1],
-      ["document", 5],
       ["component", 2],
       ["file", 9],
       ["database", 1],
@@ -128,7 +126,7 @@ const RU_COUNTS: Readonly<Record<string, number>> = Object.fromEntries(
   ).map(([k, v]) => [`${k}.list`, v]),
 );
 const RU_FACETS = pairs(
-  "requirements:key,architecture:arch,code:code,data:code,tasks:proc,rnd:key,organization:proc,documentation:key,infrastructure:arch",
+  "requirements:key,architecture:arch,code:code,data:code,tasks:proc,rnd:key,organization:proc,infrastructure:arch",
 ).map(([k, f]) => [`area:${k}`, f] as const);
 
 void test("nav.sidebar groups Russian entities by area instead of Entities", async () => {
@@ -160,7 +158,7 @@ void test("nav.sidebar groups English entities, omits empty areas, and toggles i
   const ops = [
     makeOp("task.list", "Entities", "Tasks"),
     makeOp("adr.list", "Entities", "ADRs"),
-    makeOp("document.list", "Entities", "Documents"),
+    makeOp("software-system.list", "Entities", "Software systems"),
   ];
   const mounted = await mountSidebar(ops, "en");
   try {

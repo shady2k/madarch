@@ -1,0 +1,17 @@
+{
+  "description": "Machine-readable interface specification between systems",
+  "field-apiVersion": "API version",
+  "field-format": "Format",
+  "field-path": "Path",
+  "field-specVersion": "Spec version",
+  "field-title": "Title",
+  "menu": "Contracts",
+  "rel-contains:forward": "Contains",
+  "rel-contains:inverse": "Contained in",
+  "rel-hasDocumentation:forward": "Has documentation",
+  "rel-hasDocumentation:inverse": "Documents contract",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "space": "Entities",
+  "title": "Contract"
+}

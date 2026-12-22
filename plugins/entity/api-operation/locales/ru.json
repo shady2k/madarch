@@ -1,0 +1,18 @@
+{
+  "description": "Вызываемое действие, объявленное контрактом интерфейса",
+  "field-httpMethod": "HTTP-метод",
+  "field-name": "Имя",
+  "field-path": "Путь",
+  "field-public": "Публичная",
+  "field-rpc": "RPC",
+  "field-summary": "Сводка",
+  "menu": "Операции API",
+  "rel-hasInput:forward": "Принимает вход",
+  "rel-hasInput:inverse": "Вход операции",
+  "rel-hasOutput:forward": "Возвращает выход",
+  "rel-hasOutput:inverse": "Выход операции",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "space": "Сущности",
+  "title": "Операция API"
+}

@@ -6,5 +6,6 @@
   "no-match": "No sources match this filter",
   "filter": "Filter sources…",
   "documents": "Source documents",
-  "no-documents": "No source documents have recorded paths"
+  "no-documents": "No source documents have recorded paths",
+  "repositories": "Repositories"
 }

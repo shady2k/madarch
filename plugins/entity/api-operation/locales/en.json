@@ -1,0 +1,18 @@
+{
+  "description": "Callable action declared by an interface contract",
+  "field-httpMethod": "HTTP method",
+  "field-name": "Name",
+  "field-path": "Path",
+  "field-public": "Public",
+  "field-rpc": "RPC",
+  "field-summary": "Summary",
+  "menu": "API operations",
+  "rel-hasInput:forward": "Has input",
+  "rel-hasInput:inverse": "Input of operation",
+  "rel-hasOutput:forward": "Has output",
+  "rel-hasOutput:inverse": "Output of operation",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "space": "Entities",
+  "title": "API operation"
+}

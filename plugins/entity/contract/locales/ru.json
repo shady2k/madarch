@@ -1,0 +1,17 @@
+{
+  "description": "Машиночитаемое описание интерфейса между системами",
+  "field-apiVersion": "Версия API",
+  "field-format": "Формат",
+  "field-path": "Путь",
+  "field-specVersion": "Версия спецификации",
+  "field-title": "Название",
+  "menu": "Контракты",
+  "rel-contains:forward": "Содержит",
+  "rel-contains:inverse": "Входит в состав",
+  "rel-hasDocumentation:forward": "Имеет документацию",
+  "rel-hasDocumentation:inverse": "Документирует контракт",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "space": "Сущности",
+  "title": "Контракт"
+}

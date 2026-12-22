@@ -10,13 +10,18 @@ import { createEntityRule } from "../plugins/entity/rule/src/index.ts";
 import { createEntityComponent } from "../plugins/entity/component/src/index.ts";
 import { createEntityDeployment } from "../plugins/entity/deployment/src/index.ts";
 import { createEntityDiagram } from "../plugins/entity/diagram/src/index.ts";
-import { createEntityDocument } from "../plugins/entity/document/src/index.ts";
+import { createEntityBoundedContext } from "../plugins/entity/bounded-context/src/index.ts";
+import { createEntityContract } from "../plugins/entity/contract/src/index.ts";
+import { createEntityCrosscuttingConcept } from "../plugins/entity/crosscutting-concept/src/index.ts";
+import { createEntityDomain } from "../plugins/entity/domain/src/index.ts";
 import { createEntityEnvironment } from "../plugins/entity/environment/src/index.ts";
 import { createEntityGlossaryTerm } from "../plugins/entity/glossary-term/src/index.ts";
 import { createEntityHost } from "../plugins/entity/host/src/index.ts";
 import { createEntityMilestone } from "../plugins/entity/milestone/src/index.ts";
+import { createEntityApiOperation } from "../plugins/entity/api-operation/src/index.ts";
 import { createEntityPerson } from "../plugins/entity/person/src/index.ts";
 import { createEntityRequirement } from "../plugins/entity/requirement/src/index.ts";
+import { createEntitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
 import { createEntityStatement } from "../plugins/entity/statement/src/index.ts";
 import { createEntityTask } from "../plugins/entity/task/src/index.ts";
 import { createEntityUseCase } from "../plugins/entity/use-case/src/index.ts";
@@ -37,10 +42,15 @@ const ALL_PREFIXES = [
   "component",
   "glossary-term",
   "person",
-  "document",
   "environment",
   "deployment",
   "host",
+  "software-system",
+  "crosscutting-concept",
+  "domain",
+  "bounded-context",
+  "contract",
+  "api-operation",
 ] as const;
 const scopeOf = (ctx: OperationContext) => ({
   graphId: ctx.workspaceId,
@@ -81,10 +91,15 @@ function entityPlugins(opts: { resolveScope: typeof scopeOf; now: () => string }
     createEntityComponent(opts),
     createEntityGlossaryTerm(opts),
     createEntityPerson(opts),
-    createEntityDocument(opts),
     createEntityEnvironment(opts),
     createEntityDeployment(opts),
     createEntityHost(opts),
+    createEntitySoftwareSystem(opts),
+    createEntityCrosscuttingConcept(opts),
+    createEntityDomain(opts),
+    createEntityBoundedContext(opts),
+    createEntityContract(opts),
+    createEntityApiOperation(opts),
   ];
 }
 export function createProductManagementRuntime(
@@ -115,7 +130,7 @@ export function createProductManagementRuntime(
     );
   return { kernel, call, list, describeAll };
 }
-void test("product-management template creates clean workspace with all 16 entities and 0 demo records", async () => {
+void test("product-management template creates clean workspace with all 21 entities and excludes document", async () => {
   const rt = createProductManagementRuntime(createMemoryGraphStorage(), PRODUCT_MANAGEMENT_PRESET.permissions);
   await rt.kernel.start();
   try {
@@ -124,8 +139,10 @@ void test("product-management template creates clean workspace with all 16 entit
     const preset = await rt.call<{ id: string; title: string; sections: Array<{ id: string }> }>("template.describe");
     assert.deepEqual(
       [preset.id, preset.title, preset.sections.length],
-      ["product-management", "Product management", 16],
+      ["product-management", "Product management", 21],
     );
+    assert.ok(!preset.sections.some((section) => section.id === "document"));
+    assert.ok(!PRODUCT_MANAGEMENT_PRESET.permissions.includes("document.read"));
     const applied = await rt.call<{ outcome: string; applied: boolean }>("template.apply", { requestId: "apply-1" });
     assert.deepEqual([applied.outcome, applied.applied], ["committed", true]);
     for (const prefix of ALL_PREFIXES) {

@@ -1,0 +1,22 @@
+import { locales, t } from "./messages.ts";
+
+export const schema = {
+  prefix: "software-system",
+  catalogId: "c4.software-system",
+  kind: "c4.software-system",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
+  idPrefix: "sys-",
+  titleField: "name",
+  summaryField: "description",
+  fields: {
+    name: { type: "text" },
+    description: { type: "text", nullable: true },
+  },
+  key: ["name"],
+  relations: {
+    out: ["hasPart", "partOf", "software-system.contains", "architecture.serves-domain"],
+    in: ["hasPart", "software-system.contains", "describes", "documents"],
+  },
+} as const;

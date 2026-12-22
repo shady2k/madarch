@@ -52,6 +52,9 @@ const LOCAL_PERMISSIONS = Object.freeze([
   "deployment.write",
   "host.read",
   "host.write",
+  ...["software-system", "crosscutting-concept", "domain", "bounded-context", "contract", "api-operation"].flatMap(
+    (p) => [`${p}.read`, `${p}.write`],
+  ),
   "service.read",
   "service.write",
   "repository.read",
