@@ -58,9 +58,19 @@ function contextFor(
     signal,
   };
 }
+function snapshot({ fiber, caps, errors }: Entry) {
+  return {
+    id: caps.id,
+    state: states[fiber.state],
+    missingRequires: states[fiber.state] === "pending" ? missing(fiber, caps) : undefined,
+    errors: errors.length ? [...errors] : undefined,
+  };
+}
 export class Composition {
   private readonly fibers = new Map<string, Entry>();
+  private readonly failed = new Map<string, ReturnType<typeof snapshot>>();
   private stopped = false;
+  private readonly scope: Context;
   constructor(
     readonly tracer: Tracer,
     private readonly logs?: Observability["subscribeWhen"],
@@ -70,7 +80,6 @@ export class Composition {
   ) {
     this.scope = [...labels].reduce((ctx, [key, label]) => ctx.isolate(key, label), base);
   }
-  private readonly scope: Context;
   fork(ids: ReadonlySet<string>): Composition {
     // Only staged providers get new Cordis slots; unchanged injections keep their identity.
     const labels = new Map(this.labels);
@@ -89,61 +98,53 @@ export class Composition {
     return [...this.fibers].flatMap(([id, entry]) => (!ids || ids.has(id) ? [entry] : []));
   }
   private observe(scope: Context, id: string): void {
-    const logger = this.tracer.loggerFor(id);
     const off = scope.on("internal/status", (fiber: Fiber, previous: FiberState) => {
       if (fiber.parent !== scope) return;
       const state = states[fiber.state];
       if (state === "disposed") off();
-      logger.log("plugin.status", { previous: states[previous], state });
+      this.tracer.loggerFor(id).log("plugin.status", { previous: states[previous], state });
     }) as () => void;
   }
   async start({ plugin, caps }: AdmittedPlugin): Promise<void> {
     if (this.stopped) return;
     if (this.fibers.has(caps.id)) throw new Error("Duplicate plugin ID");
     const stop = new AbortController();
-    let local = new AbortController();
     const errors: unknown[] = [];
     const { tracer, live, scope: staged, logs: subscribe } = this;
     const scope = staged.extend();
     this.observe(scope, caps.id);
     const fiber = scope.plugin({
       inject: [...caps.requires],
-      apply: async (ctx: Context) => {
-        local = new AbortController();
-        if (stop.signal.aborted) local.abort();
+      apply: (ctx: Context) => {
+        const local = new AbortController();
         ctx.effect(() => local.abort.bind(local));
-        await record(
-          () => plugin.setup(contextFor(ctx, caps, local.signal, tracer, logs, optionalScope, errors)),
-          errors,
-        );
+        const signal = AbortSignal.any([stop.signal, local.signal]);
+        return record(() => plugin.setup(contextFor(ctx, caps, signal, tracer, logs, optionalScope, errors)), errors);
       },
     });
-    stop.signal.addEventListener(
-      "abort",
-      () => {
-        local.abort();
-      },
-      { once: true },
-    );
     const entry = { fiber, caps, errors, published: false, abort: stop.abort.bind(stop) };
     const logs: PluginContext["logs"] = subscribe && {
       subscribe: (listener) => subscribe(listener, () => entry.published),
     };
     const optionalScope = () => (entry.published ? live.scope : staged);
+    this.failed.delete(caps.id);
     this.fibers.set(caps.id, entry);
-    await fiber.await();
+    await fiber.await().catch(async (error: unknown) => {
+      entry.abort();
+      await fiber.dispose().finally(() => {
+        this.fibers.delete(caps.id);
+        this.failed.set(caps.id, snapshot(entry));
+      });
+      throw error;
+    });
   }
   plugins() {
-    return this.select().map(({ fiber, caps, errors }) => ({
-      id: caps.id,
-      state: states[fiber.state],
-      missingRequires: states[fiber.state] === "pending" ? missing(fiber, caps) : undefined,
-      errors: errors.length ? [...errors] : undefined,
-    }));
+    return [
+      ...[...this.failed.values()].map((item) => ({ ...item, errors: item.errors?.slice() })),
+      ...this.select().map(snapshot),
+    ];
   }
-  has(name: Capability): boolean {
-    return read(this.scope, capability(name)) !== undefined;
-  }
+  has = (name: Capability): boolean => read(this.scope, capability(name)) !== undefined;
   get<T>(token: ServiceToken<T>): T {
     const value = read(this.scope, capability(token)) as T | undefined;
     if (value === undefined) throw new Error(`Missing service: ${token.name}`);
@@ -171,10 +172,9 @@ export class Composition {
   }
   async stop(ids?: ReadonlySet<string>): Promise<void> {
     this.halt(ids);
-    const entries = this.select(ids).reverse();
-    const results = await Promise.allSettled(entries.map(async ({ fiber }) => fiber.dispose()));
+    const dispose = async ({ fiber }: Entry) => fiber.dispose();
+    const results = await Promise.allSettled(this.select(ids).reverse().map(dispose));
     if (ids) this.fibers.clear();
-    const failed = results.find((result) => result.status === "rejected");
-    if (failed?.status === "rejected") throw failed.reason as unknown;
+    for (const result of results) if (result.status === "rejected") throw result.reason as unknown;
   }
 }

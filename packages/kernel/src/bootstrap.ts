@@ -15,7 +15,7 @@ interface Kernel {
   start(): Promise<void>;
   stop(): Promise<void>;
   health(): ReturnType<typeof health>;
-  plugins(): ReturnType<Activation["plugins"]>;
+  plugins: Activation["plugins"];
   replace(plugin: Plugin): Promise<void>;
   recover(plugin: Plugin, wait: (delay: number) => Promise<void>, limit: number): Promise<void>;
   recovery(): { recovering: boolean; failures: number; error?: unknown };
@@ -42,7 +42,7 @@ export function createKernel(options: KernelOptions = {}): Kernel {
   let started = false;
   return {
     observability: telemetry,
-    plugins: () => activation.plugins(),
+    plugins: (view) => activation.plugins(view),
     replace: (plugin) => activation.replace(plugin),
     recover: (plugin, wait, limit) => supervisor.recover(plugin, wait, limit),
     recovery: () => supervisor.state(),

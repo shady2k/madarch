@@ -78,8 +78,8 @@ export class Activation {
     if (ready && this.logReady !== undefined) this.logReady = true;
     return ready;
   }
-  plugins() {
-    return this.current?.lifecycle.plugins() ?? [];
+  plugins(view?: "candidate") {
+    return (view === "candidate" ? this.candidate : this.current)?.lifecycle.plugins() ?? [];
   }
   hasService(name: Capability): boolean {
     return !this.closed && Boolean(this.current?.lifecycle.has(name));

@@ -12,9 +12,17 @@ activation. Staged replacements are not visible before publication. Each item ha
   were recorded. These values are for trusted host diagnostics, not public logs.
 
 Watch `plugin.status` in `kernel.observability.logs` for transitions. Its fields
-include `plugin`, `previous` and `state`. Unlike the snapshot, the journal also
-records staged and retiring fibers. A failed start still rejects and rolls back:
-watch the journal for `failed`; the final snapshot is `disposed` with the errors.
+include `plugin`, `previous` and `state`, never raw errors. The journal records
+staged and retiring fibers as well as the current activation.
+
+- **Initial start:** `kernel.plugins()` shows `failed` during the corresponding
+  transition and `disposed` with startup and cleanup errors after rollback.
+- **Replacement:** `kernel.plugins()` continues to show the current activation.
+  In a host `plugin.status` subscriber, read `kernel.plugins("candidate")` at
+  the `failed` transition to inspect the candidate's errors by plugin ID. This
+  view exists only while a replacement is staged; once it rejects, the promise
+  carries the failure, the candidate view is empty, and the old activation remains.
+
 `kernel.health()` keeps its existing shape and checks, including required
 published services. `Plugin` still has one entry point (`setup`), with cleanup
 registered through reversible effects.

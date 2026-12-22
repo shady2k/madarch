@@ -140,3 +140,43 @@ void test("pending dependency does not report ready or start setup", async () =>
   ]);
   assert.equal(runs, 0);
 });
+
+void test("host diagnostics expose a failed candidate without exporting the errors", async () => {
+  const manifest = { id: "sample", requires: [], provides: [source] };
+  const kernel = createKernel({
+    grants: { sample: { provide: [source] } },
+    plugins: [
+      {
+        manifest,
+        setup(ctx) {
+          ctx.provide(source, 1);
+        },
+      },
+    ],
+  });
+  await kernel.start();
+  const fault = new Error("private candidate error detail");
+  const snapshots: ReturnType<Kernel["plugins"]>[] = [];
+  const off = kernel.observability.logs.subscribe(({ message, fields }) => {
+    if (message === "plugin.status" && fields.state === "failed") snapshots.push(kernel.plugins("candidate"));
+  });
+  try {
+    await assert.rejects(
+      kernel.replace({
+        manifest,
+        setup() {
+          throw fault;
+        },
+      }),
+      (error: unknown) => error === fault,
+    );
+    assert.deepEqual(snapshots, [[{ id: "sample", state: "failed", missingRequires: undefined, errors: [fault] }]]);
+    assert.deepEqual(kernel.plugins("candidate"), []);
+    assert.equal(kernel.plugins()[0]?.state, "active");
+    assert.equal(await kernel.use(source, (value) => value), 1);
+    assert.ok(!JSON.stringify(kernel.observability.records()).includes(fault.message));
+  } finally {
+    await off();
+    await kernel.stop();
+  }
+});
