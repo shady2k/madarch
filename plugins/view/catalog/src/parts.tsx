@@ -70,10 +70,10 @@ export function CatalogDetailSheet({ context, entry, onClose, onCloseAutoFocus }
     side: "right" as const,
     variant: "detail" as const,
     title: entry?.label ?? t("title"),
+    titleSize: "heading" as const,
     closeLabel: t("close"),
     showCloseLabel: true,
-    className:
-      "sheet-overlay-subtle sm:!w-[min(420px,_92vw)] [&_h2]:!text-[24px] [&_h2]:!leading-[1.25] [font-family:var(--font-sans)] [&_h2]:![font-family:var(--font-sans)]",
+    className: "sheet-overlay-subtle sm:!w-[min(420px,_92vw)] [font-family:var(--font-sans)]",
     onCloseAutoFocus,
     onOpenChange: handleChange,
   };

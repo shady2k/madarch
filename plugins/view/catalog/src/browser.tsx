@@ -83,11 +83,7 @@ export default function CatalogView({
   return (
     <article className="cat-page min-w-0 [font-family:var(--font-sans)]">
       <div className="mb-4 border-b border-line pb-3">
-        <PageHeader
-          title={t("title")}
-          actions={actions}
-          className="!mb-0 [&_h1]:![font-family:var(--font-sans)] [&_h1]:!text-[24px] [&_h1]:!leading-[1.25]"
-        />
+        <PageHeader title={t("title")} titleStyle="sans" actions={actions} className="!mb-0" />
       </div>
       {entries === undefined ? <Skeleton label={t("title")} /> : null}
       {entries && !entries.length ? <p role="status">{t("unavailable")}</p> : null}
