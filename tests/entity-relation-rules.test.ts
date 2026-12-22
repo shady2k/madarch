@@ -11,6 +11,7 @@ import { createEntityDirectory, entityDirectory } from "../plugins/entity/direct
 import { createEntityEnvironment, entityEnvironment } from "../plugins/entity/environment/src/index.ts";
 import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
 import { createEntityModule, entityModule } from "../plugins/entity/module/src/index.ts";
+import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/index.ts";
 import { createEntityRepository, entityRepository } from "../plugins/entity/repository/src/index.ts";
 import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
 import { createEntitySymbol, entitySymbol } from "../plugins/entity/symbol/src/index.ts";
@@ -18,13 +19,13 @@ import { createEntityTable, entityTable } from "../plugins/entity/table/src/inde
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
-
 const ENTITIES = [
   ["task", entityTask, createEntityTask],
   ["adr", entityAdr, createEntityAdr],
   ["diagram", entityDiagram, createEntityDiagram],
   ["component", entityComponent, createEntityComponent],
   ["service", entityService, createEntityService],
+  ["person", entityPerson, createEntityPerson],
   ["repository", entityRepository, createEntityRepository],
   ["directory", entityDirectory, createEntityDirectory],
   ["file", entityFile, createEntityFile],
@@ -34,7 +35,6 @@ const ENTITIES = [
   ["table", entityTable, createEntityTable],
   ["environment", entityEnvironment, createEntityEnvironment],
 ] as const;
-
 type WriteEntity = { outcome: string; value?: { entity: { id: string } } };
 type WriteLink = {
   outcome: string;
@@ -46,7 +46,6 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
   subject: ctx.principal.id,
   revision: ctx.revision,
 });
-
 function buildGrants(): Record<string, { read: readonly string[]; provide: readonly string[] }> {
   const entries: Array<readonly [string, { read: readonly string[]; provide: readonly string[] }]> = [
     ["memory-graph", { read: [], provide: [graph.name] }],
@@ -55,7 +54,6 @@ function buildGrants(): Record<string, { read: readonly string[]; provide: reado
   ];
   return Object.fromEntries(entries);
 }
-
 function makeHelpers(call: <T>(name: string, input: unknown) => Promise<T>) {
   let seq = 0;
   const req = () => `r-${String(++seq)}`;
@@ -77,7 +75,6 @@ function makeHelpers(call: <T>(name: string, input: unknown) => Promise<T>) {
     call<WriteLink>(`${prefix}.relation.unlink`, { requestId: req(), relationType, fromId, toId });
   return { create, link, unlink };
 }
-
 async function boot() {
   const graphHarness = createMemoryGraph();
   const host = createTestHost("alice", "graph-rel-rules", PERMS);
@@ -96,7 +93,6 @@ async function boot() {
     kernel.use(operations, (ops: Operations) => ops.invoke(name, input)) as Promise<T>;
   return { kernel, call, ...makeHelpers(call) };
 }
-
 async function seedCore(env: Awaited<ReturnType<typeof boot>>) {
   const svc = await env.create("service", { name: "core" });
   const task = await env.create("task", { id: "tsk-1", title: "Task" });
@@ -105,7 +101,6 @@ async function seedCore(env: Awaited<ReturnType<typeof boot>>) {
   const diagram = await env.create("diagram", { id: "dgm-1", title: "Dgm", format: "mermaid", content: "A-->B" });
   return { svc, task, adr, comp, diagram };
 }
-
 async function seedWaveOne(env: Awaited<ReturnType<typeof boot>>) {
   const repo = await env.create("repository", { name: "repo" });
   const dir = await env.create("directory", { path: "src", ownerId: repo });
@@ -117,7 +112,6 @@ async function seedWaveOne(env: Awaited<ReturnType<typeof boot>>) {
   const envNode = await env.create("environment", { name: "stand", type: "staging" });
   return { repo, dir, file, mod, sym, db, table, envNode };
 }
-
 async function assertCoreGuards(): Promise<void> {
   const env = await boot();
   try {
@@ -201,14 +195,10 @@ async function assertImplementedBy(): Promise<void> {
     assert.equal(repeat.value.relation.id, id);
     const c = await env.call<{ outgoing: { id: string }[] }>("component.get", { id: comp });
     const m = await env.call<{ incoming: { id: string }[] }>("module.get", { id: mod });
-    assert.deepEqual(
-      c.outgoing.map((edge) => edge.id),
-      [id],
-    );
-    assert.deepEqual(
-      m.incoming.map((edge) => edge.id),
-      [id],
-    );
+    assert.equal(c.outgoing.length, 1);
+    assert.equal(c.outgoing[0]?.id, id);
+    assert.equal(m.incoming.length, 1);
+    assert.equal(m.incoming[0]?.id, id);
     await assert.rejects(() => env.link("component", rel, comp, svc), /Operation failed/);
     await assert.rejects(() => env.link("module", rel, svc, mod), /Operation failed/);
     assert.equal((await env.unlink("module", rel, comp, mod)).value?.relation.active, false);
@@ -217,8 +207,32 @@ async function assertImplementedBy(): Promise<void> {
   }
 }
 
+async function assertOwnerNavigation(): Promise<void> {
+  const env = await boot();
+  try {
+    const { comp } = await seedCore(env);
+    const person = await env.create("person", { uid: "maintainer", name: "Maintainer" });
+    type Edge = { fromId: string; toId: string; relationType: string };
+    type Get = { incoming: Edge[]; outgoing: Edge[] };
+    const inbound = async () => (await env.call<Get>("component.get", { id: comp })).incoming;
+    assert.equal(
+      (await inbound()).some((e) => e.relationType === "owns"),
+      false,
+    );
+    for (const relationType of ["owns", "authored"]) {
+      await env.link("person", relationType, person, comp);
+      assert.ok((await inbound()).some((e) => e.relationType === relationType && e.fromId === person));
+      const { outgoing } = await env.call<Get>("person.get", { id: person });
+      assert.ok(outgoing.some((e) => e.relationType === relationType && e.toId === comp));
+    }
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
 void describe("declarative relation ownership, direction, and endpoint validation", () => {
   void it("forbids task/adr/diagram/component from linking foreign pairs or wrong directions", assertCoreGuards);
+  void it("retains owners and other relations declared by the opposite endpoint", assertOwnerNavigation);
   void it("shares a validated implementation edge between component and module", assertImplementedBy);
   void it("preserves valid links, idempotency, edge IDs, and validates unlink", assertValidAndUnlink);
   void it("enforces wave-1 keyOnly and endpoint rules declared on entity schemas", assertWaveOneGuards);

@@ -23,7 +23,6 @@ export const RELATION_RULES = Object.freeze({
   }),
 });
 export const RELATION_TYPES = Object.freeze([...new Set([...RELATION_RULES.out, ...RELATION_RULES.in])]);
-type RelationType = (typeof RELATION_RULES.out)[number] | (typeof RELATION_RULES.in)[number];
 export interface EntityBase {
   readonly id: string;
   readonly entityType: string;
@@ -36,19 +35,11 @@ export interface EntityBase {
   readonly updatedAt: string;
   readonly updatedBy: string;
 }
-export type RelationEdge = Edge & {
-  readonly relationType: RelationType;
-  readonly note?: string;
-  readonly version: number;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-  readonly updatedBy: string;
-};
 export interface EntitySnapshot<T extends EntityBase> {
   readonly nodeIds: ReadonlySet<string>;
   readonly nodes: ReadonlyMap<string, Node>;
   readonly entities: ReadonlyMap<string, T>;
-  readonly edges: ReadonlyMap<string, RelationEdge>;
+  readonly edges: ReadonlyMap<string, Edge>;
 }
 export interface EntityRuntime {
   readonly backend: Graph;
@@ -61,10 +52,6 @@ export interface EntityRuntime {
 }
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function isRelationEdge(edge: Edge): edge is Edge & RelationEdge {
-  const types = RELATION_TYPES as readonly string[];
-  return types.includes(edge.relationType) && typeof edge["version"] === "number";
 }
 export function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Scope; signal: AbortSignal } {
   rt.assertActive();
@@ -94,11 +81,8 @@ export async function loadSnapshot<T extends EntityBase>(
       entities.set(node.id, node as unknown as T);
     }
   }
-  const edges = new Map(
-    [...raw.edges].filter((entry): entry is [string, Edge & RelationEdge] => isRelationEdge(entry[1])),
-  );
   rt.assertActive();
-  return { scope, signal, snapshot: { nodeIds: raw.nodeIds, nodes: raw.nodes, entities, edges } };
+  return { scope, signal, snapshot: { nodeIds: raw.nodeIds, nodes: raw.nodes, entities, edges: raw.edges } };
 }
 function isNewer(current: unknown, next: Record<string, unknown>): boolean {
   if (typeof current !== "object" || current === null || !("version" in current)) return true;
@@ -121,11 +105,11 @@ function foldNode<T extends EntityBase>(
   const match = val["entityType"] === expectedType && typeof val["version"] === "number";
   if (match && isNewer(state.entities.get(id), val)) state.entities.set(id, val as unknown as T);
 }
-function foldEdge(edges: Map<string, RelationEdge>, val: Record<string, unknown>): void {
-  if (isEdgeLike(val) && isRelationEdge(val) && isNewer(edges.get(val.id), val)) edges.set(val.id, val);
+function foldEdge(edges: Map<string, Edge>, val: Record<string, unknown>): void {
+  if (isEdgeLike(val) && isNewer(edges.get(val.id), val)) edges.set(val.id, val);
 }
 function foldItem<T extends EntityBase>(
-  state: { nodeIds: Set<string>; nodes: Map<string, Node>; entities: Map<string, T>; edges: Map<string, RelationEdge> },
+  state: { nodeIds: Set<string>; nodes: Map<string, Node>; entities: Map<string, T>; edges: Map<string, Edge> },
   item: unknown,
   expectedType: string,
 ): void {
@@ -143,7 +127,7 @@ export async function loadByIds<T extends EntityBase>(
   const nodeIds = new Set<string>();
   const nodes = new Map<string, Node>();
   const entities = new Map<string, T>();
-  const edges = new Map<string, RelationEdge>();
+  const edges = new Map<string, Edge>();
   const page = await rt.backend.read(scope, { ids: [...new Set(ids)] }, signal);
   signal.throwIfAborted();
   const state = { nodeIds, nodes, entities, edges };
