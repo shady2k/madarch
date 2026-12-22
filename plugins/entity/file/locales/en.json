@@ -1,0 +1,23 @@
+{
+  "description": "File paths, language, and size",
+  "field-added_at": "Added at",
+  "field-blob": "Blob",
+  "field-bytes": "Size (bytes)",
+  "field-class": "Class",
+  "field-commit_count": "Commit count",
+  "field-form": "Form",
+  "field-language": "Language",
+  "field-languages": "Languages",
+  "field-last_change": "Last change",
+  "field-lines": "Lines",
+  "field-mode": "Mode",
+  "field-path": "Path",
+  "field-removed_at": "Removed at",
+  "menu": "Files",
+  "rel-code.file-repository:forward": "File in repository",
+  "rel-code.file-repository:inverse": "Incoming: File in repository",
+  "rel-imports:forward": "Imports",
+  "rel-imports:inverse": "Incoming: Imports",
+  "space": "Entities",
+  "title": "File"
+}

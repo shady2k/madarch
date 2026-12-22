@@ -1,0 +1,20 @@
+{
+  "action-failed": "Не удалось выполнить действие.",
+  "an-empty-workspace-with-no-preset-entities": "Пустое пространство без преднастроенных сущностей.",
+  "create-a-workspace": "Создать новое",
+  "create-from-template": "Создать по шаблону",
+  "from-scratch": "С нуля",
+  "from-template": "По шаблону",
+  "how-would-you-like-to-start": "С чего начнём?",
+  "loading": "Загрузка…",
+  "my-workspace": "Моё пространство",
+  "no-saved-workspaces-yet": "Сохранённых пространств пока нет.",
+  "no-templates-found": "Шаблоны пока не найдены.",
+  "onboarding": "Начало работы",
+  "open-existing-workspace": "Открыть существующее",
+  "open-name": "Открыть: {{name}}",
+  "template": "Шаблон",
+  "working": "Выполняется",
+  "workspace": "Рабочее пространство",
+  "workspace-name": "Название пространства"
+}

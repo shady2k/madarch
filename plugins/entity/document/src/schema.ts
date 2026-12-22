@@ -1,0 +1,49 @@
+import { locales, t } from "./messages.ts";
+export const schema = {
+  prefix: "document",
+  catalogId: "local.document",
+  kind: "doc.document",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
+  idPrefix: "doc-",
+  summaryField: "content",
+  titleField: "title",
+  fields: {
+    identifier: {
+      type: "text",
+    },
+    kind: {
+      type: "value-set-value",
+      values: ["overview", "guide", "runbook", "note"],
+    },
+    title: {
+      type: "text",
+    },
+    content: {
+      type: "text",
+    },
+    commands: {
+      type: "text-list",
+      nullable: true,
+    },
+    path: {
+      type: "path",
+      nullable: true,
+    },
+    sourceLineStart: { type: "integer", nullable: true },
+    sourceRef: {
+      type: "text",
+      nullable: true,
+    },
+    verifiedAt: {
+      type: "timestamp",
+      nullable: true,
+    },
+  },
+  key: ["identifier"],
+  relations: {
+    out: ["documents", "describes", "defines", "hasPart", "linksTo", "partOf", "uses", "ownedBy", "authoredBy"],
+    in: ["documents", "describes", "defines", "hasPart", "linksTo", "partOf", "authored", "owns"],
+  },
+} as const;
