@@ -22,7 +22,7 @@ console.log(`Fill boundary fixtures passed (${String(runFillBoundaryFixtures())}
 console.log(`AI boundary fixtures passed (${String(runAiBoundaryFixtures())} negative cases)`);
 
 console.log(`UI import boundary fixtures passed (${String(runUiImportBoundaryFixtures())} pairs)`);
-console.log(`UI Kit visual guard fixtures passed (${String(runUiKitVisualGuardFixtures())} cases)`);
+console.log(`UI Kit visual guard fixtures passed (${String(runUiKitVisualGuardFixtures())} pairs)`);
 runAppsBoundaryFixtures();
 runEntityRuntimeBoundaryFixtures();
 runTokenBoundaryFixtures();

@@ -80,12 +80,7 @@ function collectSources(
   checker: ts.TypeChecker,
 ): void {
   for (const { file, source } of parsed) {
-    const collect = (node: ts.Node): void => {
-      if (ts.isObjectLiteralExpression(node)) registry.collect(node, file, checker);
-      else if (ts.isCallExpression(node)) registry.collectCall(node, file, checker);
-      ts.forEachChild(node, collect);
-    };
-    collect(source);
+    registry.collectSource(source, file, checker);
   }
 }
 

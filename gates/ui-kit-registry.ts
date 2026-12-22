@@ -1,56 +1,17 @@
-import fs from "node:fs";
-import path from "node:path";
 import ts from "typescript";
 import { add, lineOf, type Violation } from "./scan.ts";
-import { APPROVED_UI_PLUGINS, approvedComponentIds } from "./ui-approved-plugins.ts";
-import catalog from "./ui-catalog-allowlist.json";
-import { propExpr, resolveComponentIds } from "./ui-component-ids.ts";
+import { approvedComponentIds } from "./ui-approved-plugins.ts";
+import { propExpr } from "./ui-component-ids.ts";
+import { isContributionForwarder } from "./ui-forwarder.ts";
+import { resolveObjects, resolvePropStrings, type ResolvedObject } from "./ui-object-props.ts";
+import * as R from "./ui-registration.ts";
+import * as F from "./ui-registry-files.ts";
 import { staticStrings } from "./ui-static-values.ts";
 
-const OPTIONAL = new Set(["ui.master-detail", "ui.charts", "ui.reading-content", "ui.file-card", "ui.log-viewer"]);
-const PLUGIN = /^plugins\//;
-const PROVIDER = /^plugins\/ui\/(?!theme-)[^/]+\//;
-const CONSUMER = /^(?:plugins\/(?:view|nav|interface\/web|preset)\/|apps\/)/;
-const WEB_ASSET_ADAPTER = "plugins/interface/web/src/ui-assets.ts";
+export { isRegistrySource } from "./ui-registry-files.ts";
 
-function packageKey(file: string): string {
-  const parts = file.split("/");
-  return parts[0] === "plugins" ? parts.slice(0, 3).join("/") : parts.slice(0, 2).join("/");
-}
-
-export function isRegistrySource(file: string): boolean {
-  return PLUGIN.test(file) || CONSUMER.test(file);
-}
-
-function isWebContributionForwarder(node: ts.ObjectLiteralExpression, file: string): boolean {
-  if (file !== WEB_ASSET_ADAPTER || !propExpr(node, "url")) return false;
-  const fn = ts.findAncestor(node, ts.isFunctionDeclaration);
-  return fn?.name?.text === "named";
-}
-
-function listUiPluginDirs(root: string, files: readonly string[]): Set<string> {
-  const found = new Set<string>();
-  for (const file of files) {
-    const [, group, pkg] = file.split("/");
-    if (file.startsWith("plugins/ui/") && group === "ui" && pkg) found.add(`plugins/ui/${pkg}`);
-  }
-  const uiDir = path.join(root, "plugins/ui");
-  if (!fs.existsSync(uiDir)) return found;
-  for (const entry of fs.readdirSync(uiDir, { withFileTypes: true })) {
-    if (entry.isDirectory()) found.add(`plugins/ui/${entry.name}`);
-  }
-  return found;
-}
-
-function checkUiPluginDirs(root: string, files: readonly string[], out: Violation[]): void {
-  for (const pkg of [...listUiPluginDirs(root, files)].sort()) {
-    if (!Object.hasOwn(APPROVED_UI_PLUGINS, pkg)) {
-      add(out, "ui-arch/unapproved-ui-plugin", pkg, 1, `${pkg} is not in gates/ui-approved-plugins.ts`);
-    }
-  }
-}
-
-type ProviderEntry = { id: string; file: string; line: number; unresolved?: boolean };
+type ProviderEntry = { id: string; file: string; line: number; unresolved?: boolean; reason?: string };
+type RegSets = { registered: Set<ts.ObjectLiteralExpression>; spreads: Set<ts.ObjectLiteralExpression> };
 
 export class UiKitRegistry {
   private readonly providers: ProviderEntry[] = [];
@@ -58,30 +19,85 @@ export class UiKitRegistry {
 
   private addConsumer(id: string, file: string): void {
     const owners = this.consumers.get(id) ?? new Set<string>();
-    owners.add(packageKey(file));
+    owners.add(F.packageKey(file));
     this.consumers.set(id, owners);
   }
 
-  private collectProvider(node: ts.ObjectLiteralExpression, file: string, checker: ts.TypeChecker): void {
-    if (isWebContributionForwarder(node, file)) return;
-    const line = lineOf(node.getSourceFile(), node.getStart());
-    const ids = resolveComponentIds(propExpr(node, "componentId"), checker);
-    if (!ids?.length) this.providers.push({ id: "<unresolved>", file, line, unresolved: true });
-    else for (const id of new Set(ids)) this.providers.push({ id, file, line });
+  private unresolved(file: string, line: number, reason: string): void {
+    this.providers.push({ id: "<unresolved>", file, line, unresolved: true, reason });
   }
 
-  collect(node: ts.ObjectLiteralExpression, file: string, checker: ts.TypeChecker): void {
-    const slot = propExpr(node, "slot");
-    if (isRegistrySource(file) && staticStrings(slot, checker).includes("component")) {
-      this.collectProvider(node, file, checker);
+  private record(state: ResolvedObject, file: string, line: number, checker: ts.TypeChecker, strict: boolean): void {
+    const slots = resolvePropStrings(state.slot, checker);
+    if (!slots) {
+      if (strict) this.unresolved(file, line, "uiPlugin module has unresolved slot");
+      return;
     }
-    if (!CONSUMER.test(file) || slot) return;
-    for (const id of staticStrings(propExpr(node, "componentId"), checker)) this.addConsumer(id, file);
-    for (const id of staticStrings(propExpr(node, "rootComponentId"), checker)) this.addConsumer(id, file);
+    if (!slots.includes("component")) return;
+    const ids = resolvePropStrings(state.componentId, checker);
+    if (!ids?.length) this.unresolved(file, line, `slot "component" has unresolved componentId`);
+    else for (const id of ids) this.providers.push({ id, file, line });
+  }
+
+  private collectReg(call: ts.CallExpression, file: string, checker: ts.TypeChecker, sets: RegSets): void {
+    const modArg = call.arguments[1];
+    if (!modArg) return;
+    const sf = call.getSourceFile();
+    const res = R.resolveModules(modArg, checker);
+    if (res.unresolved) {
+      this.unresolved(file, lineOf(sf, call.getStart()), "uiPlugin module is not statically resolvable");
+    }
+    for (const state of res.objects) {
+      state.literals.forEach((lit) => sets.registered.add(lit));
+      state.spreadSources.forEach((lit) => sets.spreads.add(lit));
+      this.record(state, file, lineOf(sf, state.literals[0]?.getStart() ?? call.getStart()), checker, true);
+    }
+  }
+
+  private collectConsumers(node: ts.ObjectLiteralExpression, file: string, checker: ts.TypeChecker): void {
+    for (const k of ["componentId", "rootComponentId"]) {
+      for (const id of staticStrings(propExpr(node, k), checker)) this.addConsumer(id, file);
+    }
+  }
+
+  private collectObj(
+    node: ts.ObjectLiteralExpression,
+    file: string,
+    b: R.UiContractBindings,
+    checker: ts.TypeChecker,
+    skip: ReadonlySet<ts.ObjectLiteralExpression>,
+  ): void {
+    const states = F.mayDeclareSlot(node) ? (resolveObjects(node, checker) ?? []) : [];
+    const line = lineOf(node.getSourceFile(), node.getStart());
+    const kept = skip.has(node) ? [] : states.filter((s) => !isContributionForwarder(node, s, file, b, checker));
+    for (const state of kept) this.record(state, file, line, checker, false);
+    const isProvider = states.some((s) => {
+      const slots = resolvePropStrings(s.slot, checker);
+      return !!slots?.includes("component") || (!!propExpr(node, "slot") && !slots);
+    });
+    if (F.CONSUMER.test(file) && !isProvider) this.collectConsumers(node, file, checker);
+  }
+
+  collectSource(source: ts.SourceFile, file: string, checker: ts.TypeChecker): void {
+    if (!F.isRegistrySource(file)) return;
+    const b = R.collectUiContractBindings(source);
+    const sets: RegSets = { registered: new Set(), spreads: new Set() };
+    const passCalls = (n: ts.Node): void => {
+      if (ts.isCallExpression(n) && R.isRegistrationCall(n, file, b, checker)) this.collectReg(n, file, checker, sets);
+      if (ts.isCallExpression(n)) this.collectCall(n, file, checker);
+      ts.forEachChild(n, passCalls);
+    };
+    passCalls(source);
+    const skip = new Set([...sets.registered, ...sets.spreads]);
+    const passObjs = (n: ts.Node): void => {
+      if (ts.isObjectLiteralExpression(n)) this.collectObj(n, file, b, checker, skip);
+      ts.forEachChild(n, passObjs);
+    };
+    passObjs(source);
   }
 
   collectCall(node: ts.CallExpression, file: string, checker: ts.TypeChecker): void {
-    if (!(PROVIDER.test(file) || CONSUMER.test(file)) || node.arguments.length === 0) return;
+    if (!(F.PROVIDER.test(file) || F.CONSUMER.test(file)) || node.arguments.length === 0) return;
     if (!ts.isPropertyAccessExpression(node.expression) || node.expression.name.text !== "component") return;
     for (const id of staticStrings(node.arguments[0], checker)) this.addConsumer(id, file);
   }
@@ -89,30 +105,22 @@ export class UiKitRegistry {
   owns(file: string, id: string): boolean {
     const owners = this.providers.filter((entry) => entry.id === id);
     const [owner] = owners;
-    return owners.length === 1 && !!owner && PROVIDER.test(owner.file) && packageKey(owner.file) === packageKey(file);
+    return (
+      owners.length === 1 && !!owner && F.PROVIDER.test(owner.file) && F.packageKey(owner.file) === F.packageKey(file)
+    );
   }
 
   private isConsumedExternally(id: string, file: string): boolean {
-    const providerPkg = packageKey(file);
+    const providerPkg = F.packageKey(file);
     const owners = this.consumers.get(id);
     return owners !== undefined && [...owners].some((owner) => owner !== providerPkg);
   }
 
-  private allowedCatalog(out: Violation[]): Set<string> {
-    const allowed = new Set<string>();
-    for (const [id, entry] of Object.entries(catalog)) {
-      if (OPTIONAL.has(id) && typeof entry.reason === "string" && entry.reason.trim()) allowed.add(id);
-      else add(out, "ui-arch/ui-plugin-registry", "gates/ui-catalog-allowlist.json", 1, `Invalid catalog entry ${id}`);
-    }
-    return allowed;
-  }
-
   private checkApproved(entry: ProviderEntry, out: Violation[]): void {
-    const pkg = packageKey(entry.file);
-    const allowed = approvedComponentIds(pkg);
-    if (entry.unresolved || !allowed?.has(entry.id)) {
+    const pkg = F.packageKey(entry.file);
+    if (entry.unresolved || !approvedComponentIds(pkg)?.has(entry.id)) {
       const msg = entry.unresolved
-        ? `slot "component" has unresolved componentId`
+        ? (entry.reason ?? `slot "component" has unresolved componentId`)
         : `${entry.id} in ${pkg} is not in gates/ui-approved-plugins.ts`;
       add(out, "ui-arch/unapproved-ui-plugin", entry.file, entry.line, msg);
     }
@@ -129,14 +137,14 @@ export class UiKitRegistry {
         `duplicate provider for ${entry.id} (${existing})`,
       );
     } else seen.set(entry.id, entry.file);
-    if (PROVIDER.test(entry.file) && !allowed.has(entry.id) && !this.isConsumedExternally(entry.id, entry.file)) {
+    if (F.PROVIDER.test(entry.file) && !allowed.has(entry.id) && !this.isConsumedExternally(entry.id, entry.file)) {
       add(out, "ui-arch/ui-plugin-registry", entry.file, entry.line, `${entry.id} has no consumer componentId`);
     }
   }
 
   check(out: Violation[], root = "", files: readonly string[] = []): void {
-    if (root) checkUiPluginDirs(root, files, out);
-    const allowed = this.allowedCatalog(out);
+    if (root) F.checkUiPluginDirs(root, files, out);
+    const allowed = F.allowedCatalog(out);
     const seen = new Map<string, string>();
     for (const entry of this.providers) {
       this.checkApproved(entry, out);
