@@ -24,6 +24,8 @@ export function placement(op: OpDesc, config: CatalogBindings) {
       };
     }
   }
+  const space = op.collection?.space.trim();
+  if (!areas.length && space) return { areaId: `space:${space}`, areaOrder: 0, areaLabel: space, section: "" };
   return { areaId: "other", areaOrder: areas.length, areaLabel: t("area-other"), section: "" };
 }
 

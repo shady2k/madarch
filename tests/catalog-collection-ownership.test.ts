@@ -5,7 +5,7 @@ import { installLocalization, type Localization } from "../packages/contracts/i1
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { catalogFieldLabel } from "../plugins/view/catalog/src/field-labels.ts";
-import { loadCatalogEntries, matchesQuery, type CatalogEntry } from "../plugins/view/catalog/src/model.ts";
+import { groupAreas, loadCatalogEntries, matchesQuery, type CatalogEntry } from "../plugins/view/catalog/src/model.ts";
 import { orderedFieldItems } from "../plugins/view/collection/src/detail-data.ts";
 import { ownerFieldLabel } from "../plugins/view/collection/src/messages.ts";
 import { projectionCapabilities } from "../plugins/view/collection/src/projection.ts";
@@ -131,6 +131,24 @@ function relationContext(schemaName: string): UiComponentContext {
     renderComponent: () => Promise.resolve(document.createElement("div")),
   };
 }
+
+void test("catalog groups unconfigured collections by their declared spaces", async () => {
+  const [widget] = WIDGET_OPS;
+  assert.ok(widget?.collection);
+  const other = {
+    ...widget,
+    name: "other.list",
+    collection: { ...widget.collection, space: "Independent", label: "Other widgets" },
+  };
+  const rows = await loadCatalogEntries({ ...relationContext("unused"), operations: [widget, other] });
+  assert.deepEqual(
+    groupAreas(rows).map(({ label, items }) => [label, items.map(({ listOp }) => listOp)]),
+    [
+      ["Independent", ["other.list"]],
+      ["Custom", ["widget.list"]],
+    ],
+  );
+});
 
 void test("catalog resolves each direction from the visible collection that owns its labels", async () => {
   const [widget, schemaOp] = WIDGET_OPS;
