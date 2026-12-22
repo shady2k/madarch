@@ -25,7 +25,7 @@ const scope = () => ({ graphId: crypto.randomUUID(), subject: "fixture", revisio
 const node = (id: string) => ({ kind: "node", value: { id, entityType: id === "parent" ? "container" : "item" } });
 const edge = (id: string) => ({ ...group, id, toId: id, active: true });
 const positionOf = (value: unknown) => (value as { value: { position: string } }).value.position;
-const committed = { outcome: "committed" };
+const committed = { outcome: "committed" } as const;
 
 test("ordered writes serialize on PostgreSQL and include hidden neighbors without rewriting them", async () => {
   await withGraph(async (backend) => {
@@ -52,5 +52,84 @@ test("ordered writes serialize on PostgreSQL and include hidden neighbors withou
     expect([positionOf(await read("b")), positionOf(await read("c"))].sort()).toEqual(["a2", "a3"]);
     expect(await append("b")).toEqual(results[0]);
     expect(await read("hidden")).toEqual(hidden);
+  });
+});
+
+test("moves preserve evidence and replay checks current rights, anchor and owner policy", async () => {
+  await withGraph(async (backend) => {
+    const sc = scope(),
+      sig = NO_ABORT();
+    await backend.apply(sc, "seed", ["parent", "a", "b"].map(node), sig);
+    const link = (id: string) =>
+      backend.apply(sc, id, [], sig, {
+        ordered: {
+          action: "link",
+          ...edge(id),
+          canRead: () => true,
+          accepts: () => true,
+          metadata: { evidence: "original" },
+        },
+      });
+    await link("a");
+    await link("b");
+    const read = async () => (await backend.read(sc, { edgeEndpointId: "parent" }, sig)).items;
+    const before = await read();
+    const move = (req: string, canRead = (_n: { id: string }) => true, singleOwner = false) =>
+      backend.apply(sc, req, [], sig, {
+        ordered: {
+          action: "move",
+          ...edge("b"),
+          expectedVersion: 1,
+          placement: { at: "before", edgeId: "a" },
+          canRead,
+          accepts: () => true,
+          singleOwner,
+        },
+      });
+    const result = await move("move");
+    expect(result).toMatchObject({
+      outcome: "committed",
+      value: { entity: { id: "b", evidence: "original", version: 2 } },
+    });
+    expect(result.value?.entity).not.toHaveProperty("position");
+    const after = await read();
+    expect(after[0]).toEqual(before[0]);
+    expect(positionOf(after[1]) < positionOf(after[0])).toBe(true);
+    expect(await move("move")).toEqual(result);
+    expect(await move("move", (n) => n.id !== "a")).toEqual({ outcome: "rolled_back", conflict: "placement" });
+    await expect(move("move", undefined, true)).rejects.toThrow("request conflict");
+    expect(await move("stale")).toEqual({ outcome: "rolled_back", conflict: "version" });
+    expect(await read()).toEqual(after);
+    const events = await backend.listEvents?.(sc, { topic: "relation.updated" }, sig);
+    expect(events?.items.map((e) => e.entityId)).toEqual(["b"]);
+  });
+});
+
+test("inserting strictly between equal keys and changing a legacy cohort both fail without writes", async () => {
+  await withGraph(async (backend) => {
+    const sc = scope(),
+      sig = NO_ABORT();
+    await backend.apply(sc, "seed", ["parent", "a", "b", "c"].map(node), sig);
+    const write = () =>
+      backend.apply(sc, "insert", [], sig, {
+        ordered: {
+          action: "link",
+          ...edge("c"),
+          placement: { at: "after", edgeId: "a" },
+          canRead: () => true,
+          accepts: () => true,
+        },
+      });
+    const seed = (id: string, position?: string) => ({ kind: "edge", value: { ...edge(id), position, version: 1 } });
+    for (const [req, position] of [
+      ["equal", "a0"],
+      ["legacy", undefined],
+    ] as const) {
+      await backend.apply(sc, req, [seed("a", position), seed("b", "a0")], sig);
+      const read = async () => (await backend.read(sc, { edgeEndpointId: "parent" }, sig)).items;
+      const before = await read();
+      expect(await write()).toEqual({ outcome: "rolled_back", conflict: "placement" });
+      expect(await read()).toEqual(before);
+    }
   });
 });

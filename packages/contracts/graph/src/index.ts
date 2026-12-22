@@ -74,9 +74,7 @@ export interface ApplyOutcome {
   readonly conflict?: "version" | "relations" | "placement";
   readonly value?: { readonly entity: unknown; readonly unchanged?: true };
 }
-export type Placement =
-  | { readonly at: "first" | "last" }
-  | { readonly at: "before" | "after"; readonly edgeId: string };
+type Placement = { readonly at: "first" | "last" } | { readonly at: "before" | "after"; readonly edgeId: string };
 type Endpoint = { readonly id: string; readonly entityType: string };
 export type OrderedEdge = {
   readonly id: string;
