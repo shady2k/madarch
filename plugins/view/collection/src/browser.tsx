@@ -86,14 +86,11 @@ function CollectionTabBody(p: {
   readonly onSelect: (tab: string) => void;
   readonly onTotal: (total: number) => void;
 }): ReactElement {
-  const back = () => {
-    p.onSelect("records");
-  };
   const about = () => {
     p.onSelect("about");
   };
   if (p.activeTab !== "records") {
-    return <CollectionAboutType context={p.context} target={p.target} onBack={back} />;
+    return <CollectionAboutType context={p.context} target={p.target} />;
   }
   return (
     <CollectionRecords

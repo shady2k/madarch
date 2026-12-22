@@ -108,7 +108,7 @@ export default function ChoiceMenuPlugin({ context, props }: UiReactComponentPro
   const meta = resolveChoiceMeta(raw);
 
   return (
-    <DropdownMenuPrimitive.Root {...meta.rootProps}>
+    <DropdownMenuPrimitive.Root modal={raw.modal ?? true} {...meta.rootProps}>
       <DropdownMenuPrimitive.Trigger asChild disabled={meta.disabled}>
         {renderTrigger(context, raw, meta)}
       </DropdownMenuPrimitive.Trigger>

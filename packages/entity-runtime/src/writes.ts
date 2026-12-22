@@ -4,7 +4,6 @@ import { edgeId, keyId, keyOwner, keyRelation } from "./identity.ts";
 import { resolveWriteTarget } from "./legacy-key.ts";
 import * as S from "./schema.ts";
 type Meta = { updatedAt: string; updatedBy: string };
-
 const keyEid = (s: S.EntitySchema, id: string, o?: string) =>
   !s.keyEdge || !o
     ? undefined

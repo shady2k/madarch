@@ -7,6 +7,7 @@ import {
   record,
   text,
   type UiBadgeProps,
+  type UiBadgeVariant,
   type UiButtonProps,
   type UiComponentContext,
   type UiPageHeaderProps,
@@ -20,10 +21,19 @@ interface FieldsProps {
   readonly skip: readonly (string | undefined)[];
   readonly metadata: CollectionPresentation;
   readonly owner: string;
+  readonly schema?: { readonly fields: readonly { readonly name: string }[] } | null;
 }
 
 const SECTION_HEADING =
   "m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]";
+const DONE_STATUSES = new Set(["completed", "done", "accepted", "verified", "closed"]);
+const RISK_STATUSES = new Set(["blocked", "failed", "rejected", "cancelled"]);
+
+function statusVariant(key: string | undefined): UiBadgeVariant {
+  if (key && DONE_STATUSES.has(key)) return "code";
+  if (key && RISK_STATUSES.has(key)) return "attention";
+  return "proc";
+}
 
 function FormattedFields({
   context,
@@ -76,6 +86,7 @@ interface ObjectHeaderProps {
   readonly label: string;
   readonly title: string;
   readonly status?: string;
+  readonly statusKey?: string;
   readonly canEdit: boolean;
   readonly editing: boolean;
   readonly onToggleEdit: () => void;
@@ -83,11 +94,15 @@ interface ObjectHeaderProps {
   readonly extensionActions?: ReactNode;
 }
 
+type PageHeaderExt = UiPageHeaderProps & {
+  readonly badgePosition?: "above" | "inline";
+};
+
 export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
-  const { context, operation, label, title, status, canEdit, editing, onToggleEdit, children } = p;
+  const { context, operation, label, title, status, statusKey, canEdit, editing, onToggleEdit, children } = p;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
-  const PageHeader = context.component<UiPageHeaderProps & { titleScale?: "project" | undefined }>("ui.page-header");
+  const PageHeader = context.component<PageHeaderExt>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
   const actions = canEdit ? (
     <Button type="button" variant="outline" size="default" onClick={onToggleEdit}>
@@ -98,8 +113,8 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
     <PageHeader
       variant="entity"
       title={title}
-      titleScale={operation === "milestone.list" ? "project" : undefined}
-      badge={status ? <Badge>{status}</Badge> : undefined}
+      badgePosition="above"
+      badge={status ? <Badge variant={statusVariant(statusKey)}>{status}</Badge> : undefined}
       breadcrumbs={<Breadcrumb items={[{ label: t("home"), href: "#" }, { label }]} />}
       actions={
         <>
@@ -140,31 +155,24 @@ function hasProvenance(entity: Readonly<Record<string, unknown>>): boolean {
   return keys.some((k) => typeof entity[k] === "string" || typeof prov?.[k] === "string");
 }
 
-function ObjectProvenance({
-  context,
-  entity,
-}: {
+function ObjectProvenance(p: {
   readonly context: UiComponentContext;
   readonly entity: Readonly<Record<string, unknown>>;
 }): ReactElement | null {
-  if (!hasProvenance(entity)) return null;
-  const ProvenanceBadge = context.component("ui.provenance-badge");
-  const provenance = { ...record(entity.provenance), ...entity };
+  if (!hasProvenance(p.entity)) return null;
+  const ProvenanceBadge = p.context.component("ui.provenance-badge");
+  const prov = { ...record(p.entity.provenance), ...p.entity };
   return (
     <ProvenanceBadge
-      source={provenance.source}
-      commit={provenance.commit}
-      verifiedAt={provenance.verifiedAt}
-      verified_at={provenance.verified_at}
+      source={prov.source}
+      commit={prov.commit}
+      verifiedAt={prov.verifiedAt}
+      verified_at={prov.verified_at}
     />
   );
 }
 
-export function objectTitle(
-  entity: Readonly<Record<string, unknown>>,
-  field: string | undefined,
-  fallback: string,
-): string {
+export function objectTitle(entity: Readonly<Record<string, unknown>>, field: string | undefined, fb: string): string {
   const title = entity[field ?? "title"] ?? entity.name;
-  return typeof title === "string" && title.trim() ? title : fallback;
+  return typeof title === "string" && title.trim() ? title : fb;
 }

@@ -73,6 +73,8 @@ export function CatalogDetailSheet({ context, entry, onClose, onCloseAutoFocus }
     title: entry?.label ?? t("title"),
     closeLabel: t("close"),
     showCloseLabel: true,
+    className:
+      "sheet-overlay-subtle sm:!w-[min(420px,_92vw)] [&_h2]:!text-[21px] [&_h2]:[font-family:var(--font-serif)]",
     onCloseAutoFocus,
     onOpenChange: handleChange,
   };

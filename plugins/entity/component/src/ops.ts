@@ -58,6 +58,9 @@ function listOp(rt: EntityRuntime): OperationSpec {
     inputSchema: listComponentsSchema,
     mode: "read",
     collection: {
+      schemaOperation: "component.schema",
+      titleField: "title",
+      summaryField: "summary",
       locales,
       space: t("space"),
       label: t("label"),

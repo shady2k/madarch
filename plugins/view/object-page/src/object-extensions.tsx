@@ -47,12 +47,17 @@ export function cardTabLabel({ extensionId, extension }: Entry): string {
     : extension.label;
 }
 
-export function activeCardTab(tabs: readonly Entry[], selected?: string, preferred?: string): string {
-  const exists = (id: string | undefined) => id === "details" || tabs.some((tab) => tab.extensionId === id);
+export function activeCardTab(
+  tabs: readonly Entry[],
+  selected?: string,
+  preferred?: string,
+  fallback = "details",
+): string {
+  const exists = (id: string | undefined) => tabs.some((tab) => tab.extensionId === id);
   if (selected && exists(selected)) return selected;
-  if (selected) return "details";
+  if (selected) return fallback;
   if (preferred && exists(preferred)) return preferred;
-  return priorityTab(tabs) ?? "details";
+  return priorityTab(tabs) ?? fallback;
 }
 
 function priorityTab(tabs: readonly Entry[]): string | undefined {

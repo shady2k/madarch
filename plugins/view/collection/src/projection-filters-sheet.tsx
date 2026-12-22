@@ -65,7 +65,7 @@ export interface FacetGroup {
   readonly options: readonly { readonly value: string; readonly label: string }[];
 }
 
-export function hasConfigOptions(p: Projection): boolean {
+function hasConfigOptions(p: Projection): boolean {
   return p.caps.columns.length > 0 || p.caps.measures.length > 0 || Boolean(p.caps.relationKey);
 }
 
@@ -78,7 +78,7 @@ const fieldChoiceLabels = () => ({
 const toOptions = (fields: readonly { name: string }[], labels: Record<string, string>) =>
   fields.map(({ name }) => ({ value: name, label: labels[name] ?? name }));
 
-export function ProjectionOptions({
+function ProjectionOptions({
   context,
   projection: p,
 }: {
@@ -94,6 +94,7 @@ export function ProjectionOptions({
       {cols.length > 0 && (
         <Choice
           label={t("column-field")}
+          testId="collection-group-by"
           value={p.column}
           options={toOptions(cols, labels)}
           onChange={(v) => {

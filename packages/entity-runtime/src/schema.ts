@@ -26,6 +26,7 @@ export interface EntitySchema {
   readonly locales?: NonNullable<import("@madarch/contract-operations").OperationDescriptor["collection"]>["locales"];
   readonly menu: string;
   readonly titleField: string;
+  readonly summaryField?: string;
   readonly fields: Readonly<Record<string, Field>>;
   readonly key: readonly string[];
   readonly legacyKey?: readonly string[];
@@ -112,11 +113,9 @@ export function validateFields(s: EntitySchema, fields: RecordData, patch: boole
   if (!patch) checkRequired(s, fields);
   return fields;
 }
-const RESERVED = new Set(
-  "id entityType version createdAt updatedAt updatedBy requestId ownerId ownerEvidence evidence validFrom producerId fillMode".split(
-    " ",
-  ),
-);
+const SYSTEM = "id entityType version createdAt updatedAt updatedBy";
+const INPUT = "requestId ownerId ownerEvidence evidence validFrom producerId fillMode";
+const RESERVED = new Set(`${SYSTEM} ${INPUT}`.split(" "));
 const okStrs = (v: unknown, one = false): v is readonly string[] =>
   Array.isArray(v) && (!one || v.length > 0) && v.every((x: unknown) => typeof x === "string" && x.trim());
 const checkPair = (k: string, p: unknown) => {
@@ -145,7 +144,7 @@ export function validateSchema(s: EntitySchema): EntitySchema {
   if (!/^[a-z][a-z0-9-]*$/.test(s.prefix) || !s.key.length || new Set(s.key).size !== s.key.length)
     throw new Error("Invalid entity");
   checkKeyFields(s);
-  for (const f of [...s.key, ...(s.legacyKey ?? []), s.titleField])
+  for (const f of [...s.key, ...(s.legacyKey ?? []), s.titleField, ...[s.summaryField].filter((f) => f !== undefined)])
     if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
   for (const [n, f] of Object.entries(s.fields)) checkField(n, f);
   checkRelations(s.relations);

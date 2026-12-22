@@ -63,6 +63,13 @@
     background: var(--bg-ground);
   }
 
+  input,
+  button,
+  select,
+  textarea {
+    font-family: var(--font-sans);
+  }
+
   aside.sidebar {
     width: 240px;
     flex-shrink: 0;

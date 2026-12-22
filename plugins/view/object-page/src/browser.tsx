@@ -1,54 +1,71 @@
+import { useObjectTabs } from "./object-tabs.ts";
 import { type BodyProps, readViewMeta } from "./record-view-meta.ts";
-import { recordTabs, t } from "./messages.ts";
-import { useCallback, useMemo, useState, type ReactElement } from "react";
-import { hashHref, type UiAlertProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import {
+  hashHref,
+  type UiAlertProps,
+  type UiComponentContext,
+  type UiTabsProps,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
 import { ObjectHeader } from "./sections.tsx";
 import { cardExtensionView, useCardExtensions } from "./object-extensions.tsx";
 import { ObjectRecords } from "./object-records.tsx";
 import { resolveObject, useLoadedObject, useObjectSchema } from "./use-object.ts";
 
-function useRecordTabs() {
-  const [editing, setEditing] = useState(false);
-  const [tab, setTab] = useState("records");
-  const onToggleEdit = () => {
-    setTab("records");
-    setEditing((value) => !value);
-  };
-  const onClose = () => {
-    setEditing(false);
-  };
-  return { editing, tab, setTab, onToggleEdit, onClose };
+function usePageTitle(operation: string, id: string, title: string) {
+  const routeKey = hashHref("collection", operation, id);
+  useEffect(() => {
+    if (typeof window !== "undefined")
+      window.dispatchEvent(new CustomEvent("madarch:page-title", { detail: { routeKey, title } }));
+  }, [routeKey, title]);
 }
 
 function ObjectBody(props: BodyProps): ReactElement {
-  const { editing, tab, setTab, onToggleEdit, onClose } = useRecordTabs();
   const { context, target } = props;
   const { entries, card } = useCardExtensions(props);
-  const meta = readViewMeta(props.target, props.detail, props.loaded);
-
+  const meta = readViewMeta(target, props.detail, props.loaded);
+  const tabs = useObjectTabs(context, target.prefix === "milestone", meta.linkCount, entries);
+  usePageTitle(target.operation, target.id, meta.title);
+  const Tabs = context.component<UiTabsProps>("ui.tabs");
+  const extension = entries.find((e) => e.extension.kind === "tab" && e.extensionId === tabs.tab);
   return (
     <div className="ui-object-page flex min-w-0 flex-col gap-3">
       <ObjectHeader
-        context={props.context}
-        operation={props.target.operation}
-        label={props.target.metadata.label}
+        context={context}
+        operation={target.operation}
+        label={target.metadata.label}
         title={meta.title}
         {...(meta.status ? { status: meta.status } : {})}
-        canEdit={Boolean(props.target.canUpdate && props.schema)}
-        editing={editing}
+        {...(meta.statusKey ? { statusKey: meta.statusKey } : {})}
+        canEdit={Boolean(target.canUpdate && props.schema)}
+        editing={tabs.editing}
         extensionActions={entries
           .filter((e) => e.extension.kind === "action")
           .map((e) => cardExtensionView(context, card, e))}
-        onToggleEdit={onToggleEdit}
+        onToggleEdit={tabs.onToggleEdit}
       >
-        <RecordTabs context={context} label={target.metadata.label} activeId={tab} onSelect={setTab} />
+        <Tabs
+          label={tabs.label ?? target.metadata.label}
+          items={tabs.items}
+          activeId={tabs.tab}
+          onSelect={tabs.setTab}
+        />
       </ObjectHeader>
-      {tab === "about" ? (
-        <ObjectType context={props.context} operation={props.target.operation} label={props.target.metadata.label} />
-      ) : (
-        <ObjectRecords {...props} editing={editing} meta={meta} onClose={onClose} entries={entries} card={card} />
-      )}
+      {extension
+        ? cardExtensionView(context, card, extension)
+        : renderRecords({ ...props, ...tabs, meta, entries, card })}
     </div>
+  );
+}
+
+function renderRecords(props: Parameters<typeof ObjectRecords>[0]) {
+  const { context, target } = props;
+  return props.tab === "about" ? (
+    <ObjectType context={context} operation={target.operation} label={target.metadata.label} />
+  ) : (
+    <ObjectRecords {...props} />
   );
 }
 
@@ -95,17 +112,4 @@ function ObjectType({
       <a href={hashHref("collection", operation) + "?tab=about"}>{label}</a>
     </section>
   );
-}
-
-function RecordTabs({
-  context,
-  ...props
-}: {
-  context: UiComponentContext;
-  label: string;
-  activeId: string;
-  onSelect: (id: string) => void;
-}) {
-  const Tabs = context.component("ui.tabs");
-  return <Tabs {...props} items={recordTabs()} />;
 }
