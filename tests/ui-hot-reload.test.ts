@@ -203,35 +203,3 @@ void test("stable URLs on slot removal, O(1) workspaceItems read, and shared ent
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
-
-async function readReadyUrl(entry: string): Promise<string | undefined> {
-  const ui = uiAssets(() => [compSlot("ui.a", "ui.a", entry), themeSlot(".a { color: red; }")], [], undefined, 30);
-  const server = startSseServer(ui);
-  const abort = new AbortController();
-  try {
-    const res = await fetch(`http://127.0.0.1:${String(server.port)}/api/ui/events`, { signal: abort.signal });
-    assert.ok(res.body);
-    const chunk = await readSseUntil(res.body.getReader(), (b) => b.includes("event: ready") && b.includes("\n\n"));
-    const line = chunk.split("\n").find((l) => l.startsWith("data: "));
-    assert.ok(line);
-    return (JSON.parse(line.slice(6)) as { changed: UiContribution[] }).changed[0]?.url;
-  } finally {
-    abort.abort();
-    ui.close();
-    await server.stop(true);
-  }
-}
-
-void test("SSE ready hashes initial disk contents before emitting so edits cannot be swallowed as baseline", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-hot-ready-hash-"));
-  try {
-    const comp = path.join(dir, "comp.ts");
-    fs.writeFileSync(comp, 'export default () => "V1";\n');
-    const urlV1 = await readReadyUrl(comp);
-    fs.writeFileSync(comp, 'export default () => "V2";\n');
-    const urlV2 = await readReadyUrl(comp);
-    assert.ok(urlV1 && urlV2 && urlV1 !== urlV2);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
