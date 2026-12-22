@@ -169,4 +169,4 @@ export const PM_S = "PRODUCT_MANAGEMENT_PRESET,productManagement,createProductMa
 export const OBJECT_SYMBOLS =
   "objectRefSchema,fieldRuleSchema,blockRefSchema,objectLayoutSchema,filterSchema,sortSchema,viewSpecSchema,rowsInputSchema,validateView,collectionRecordSchema,queryRecordSchema,savedViewRecordSchema,saveViewInputSchema,ViewPermissions,CollectionRecord,QueryRecord,SavedViewRecord,ObjectRef,FieldRule,BlockRef,ObjectLayout,LayoutNode,Region,Scalar,JsonValue,Filter,Sort,ViewSpec,RowsInput,RowsResult";
 export const OBJECT_UI_SYMBOLS =
-  "BlockRef,FieldRule,Filter,JsonValue,LayoutNode,ObjectRef,Region,RowsInput,RowsResult,Sort,ViewSpec,UiBodyItem,UiDataRendererProps,UiIntent,UiLayout,UiObjectModel,UiObjectSchema,UiRelation,UiTarget,selectLayout,validateLayout,LayoutError,";
+  "BlockRef,FieldRule,Filter,JsonValue,LayoutNode,ObjectRef,Region,RowsInput,RowsResult,Sort,ViewSpec,UiBodyItem,UiDataRendererProps,UiIntent,UiLayout,UiObjectModel,UiObjectSchema,UiRelation,UiTarget,selectLayout,validateLayout,LayoutError,resolveObjectBinding,resolveObjectRole,";

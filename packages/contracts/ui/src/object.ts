@@ -1,3 +1,4 @@
+import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { BlockRef, FieldRule, JsonValue, ObjectLayout, ObjectRef } from "@madarch/contract-object";
 export type UiLayout = ObjectLayout;
 export type UiTarget = Readonly<{ kind: "page"; pageId: string } | { kind: "object"; ref: ObjectRef }>;
@@ -27,3 +28,41 @@ export type UiObjectModel = Readonly<{
 }>;
 export type UiIntent = Readonly<{ kind: "open-object"; ref: ObjectRef }>;
 export type UiDataRendererProps<T> = Readonly<{ value: T; onIntent: (intent: UiIntent) => void }>;
+
+type Binding = Readonly<{
+  owner: string;
+  schema: string;
+  detail: NonNullable<NonNullable<OperationDescriptor["collection"]>["detail"]>;
+}>;
+function objectBinding(op: OperationDescriptor, kind: string): Binding | undefined {
+  const { detail, schemaOperation } = op.collection ?? {};
+  if (op.entityKind !== kind || !detail || !schemaOperation) return undefined;
+  return { owner: op.owner, schema: schemaOperation, detail };
+}
+export function resolveObjectBinding(operations: readonly OperationDescriptor[], kind: string): Binding | undefined {
+  const byName = new Map(operations.map((op) => [op.name, op]));
+  if (byName.size !== operations.length) return undefined;
+  const bindings = operations.flatMap((op) => objectBinding(op, kind) ?? []);
+  const first = bindings[0];
+  if (!first || !bindings.every((b) => sameBinding(first, b))) return undefined;
+  const owned = (name: string) => byName.get(name)?.owner === first.owner;
+  return owned(first.schema) && owned(first.detail.operation) ? first : undefined;
+}
+function sameBinding(a: Binding, b: Binding): boolean {
+  return (
+    a.owner === b.owner &&
+    a.schema === b.schema &&
+    Object.keys(a.detail).length === Object.keys(b.detail).length &&
+    Object.entries(a.detail).every(
+      ([key, value]) => Object.hasOwn(b.detail, key) && Reflect.get(b.detail, key) === value,
+    )
+  );
+}
+export function resolveObjectRole(
+  operations: readonly OperationDescriptor[],
+  role: NonNullable<OperationDescriptor["objectRole"]>,
+  kind?: string,
+): OperationDescriptor | undefined {
+  const matches = operations.filter((op) => op.objectRole === role && (role !== "rows" || op.entityKind === kind));
+  return matches.length === 1 ? matches[0] : undefined;
+}

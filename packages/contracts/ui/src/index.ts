@@ -160,3 +160,4 @@ export type {
   UiTarget,
 } from "./object.ts";
 export { selectLayout, validateLayout, type LayoutError } from "./layout.ts";
+export { resolveObjectBinding, resolveObjectRole } from "./object.ts";
