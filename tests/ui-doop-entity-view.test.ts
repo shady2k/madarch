@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import { hashHref, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
-import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
-import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
+import { createComponentLookup, UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Breadcrumb from "../plugins/ui/breadcrumb/src/browser.tsx";
@@ -27,26 +27,23 @@ import ObjectPageView from "../plugins/view/object-page/src/browser.tsx";
 import RelationsView from "../plugins/view/relations/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const REGISTRY = createComponentLookup(
-  new Map(
-    Object.entries({
-      "ui.badge": Badge,
-      "ui.breadcrumb": Breadcrumb,
-      "ui.button": Button,
-      "ui.card": Card,
-      "ui.choice-menu": ChoiceMenu,
-      "ui.definition-list": Definitions,
-      "ui.filter-bar": FilterBar,
-      "ui.icon": Icon,
-      "ui.input": Input,
-      "ui.page-header": PageHeader,
-      "ui.sheet": Sheet,
-      "ui.table": Table,
-      "ui.tabs": Tabs,
-      "view.relations": RelationsView,
-    }).map(([n, r]) => [n, { render: r, framework: "react" as const }]),
-  ),
-);
+const UI_MAP = [
+  ["ui.badge", Badge],
+  ["ui.breadcrumb", Breadcrumb],
+  ["ui.button", Button],
+  ["ui.card", Card],
+  ["ui.choice-menu", ChoiceMenu],
+  ["ui.definition-list", Definitions],
+  ["ui.filter-bar", FilterBar],
+  ["ui.icon", Icon],
+  ["ui.input", Input],
+  ["ui.page-header", PageHeader],
+  ["ui.sheet", Sheet],
+  ["ui.table", Table],
+  ["ui.tabs", Tabs],
+  ["view.relations", RelationsView],
+] as const;
+const REGISTRY = createComponentLookup(new Map(UI_MAP.map(([n, render]) => [n, { render, framework: "react" }])));
 
 const OPS: UiComponentContext["operations"] = (
   [
@@ -88,20 +85,16 @@ const makeCtx = (
   renderComponent: () => Promise.resolve(document.createElement("div")),
 });
 async function withLocale(lang: "en" | "ru", run: () => Promise<void>): Promise<void> {
-  const [prevLang, prevRuntime, prevStored] = [
-    document.documentElement.lang,
-    localization(),
-    localStorage.getItem("madarch.language"),
-  ];
+  const prev = [document.documentElement.lang, localization(), localStorage.getItem("madarch.language")] as const;
   localStorage.setItem("madarch.language", lang);
   try {
     await bootLocalization({});
     await run();
   } finally {
-    installLocalization(prevRuntime);
-    document.documentElement.lang = prevLang;
-    if (prevStored === null) localStorage.removeItem("madarch.language");
-    else localStorage.setItem("madarch.language", prevStored);
+    installLocalization(prev[1]);
+    document.documentElement.lang = prev[0];
+    if (prev[2] === null) localStorage.removeItem("madarch.language");
+    else localStorage.setItem("madarch.language", prev[2]);
   }
 }
 async function withWorkspace(run: (root: HTMLElement) => Promise<void>): Promise<void> {
@@ -115,20 +108,31 @@ async function withWorkspace(run: (root: HTMLElement) => Promise<void>): Promise
       for (const btn of closeBtns) btn.click();
       await flush();
     });
+    await SharedReact.act(() => {
+      roots.get(root)?.unmount();
+    });
     for (const el of document.body.querySelectorAll(".sheet-drawer, [data-radix-portal]")) el.remove();
     sessionStorage.removeItem("madarch.prefetched-object");
     history.replaceState(null, "", prevHash || "#");
     root.remove();
   }
 }
+const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom/client");
+const roots = new WeakMap<HTMLElement, ReturnType<typeof createRoot>>();
 const flush = () =>
-  Promise.resolve()
-    .then(() => Promise.resolve())
-    .then(() => Promise.resolve());
+  new Promise<void>((r) => {
+    queueMicrotask(() => {
+      queueMicrotask(r);
+    });
+  });
 const mountView = (root: HTMLElement, hash: string, view: typeof CollectionView, ctx: UiComponentContext) =>
   SharedReact.act(async () => {
+    roots.get(root)?.unmount();
     history.replaceState(null, "", hash);
-    root.replaceChildren(mountReactComponent(view, ctx));
+    const mounted = createRoot(root);
+    roots.set(root, mounted);
+    const el = SharedReact.createElement(view, { context: ctx, ...(ctx.props ? { props: ctx.props } : {}) });
+    mounted.render(SharedReact.createElement(UiRuntimeContext.Provider, { value: ctx }, el));
     await flush();
   });
 const clickByText = async (container: ParentNode, selector: string, needle: string) => {
@@ -174,22 +178,16 @@ void test("ALX-4993: localizes all entity titleField and column headers in RU an
 void test("Doop entity view: header, type action, single-column inspect, and board inspect", () =>
   withWorkspace(async (root) => {
     await mountView(root, hashHref("collection", "milestone.list"), CollectionView, makeCtx("milestone.list"));
-    assert.ok(
-      root.querySelector("header.page-header-entity") && root.querySelector("[data-testid='entity-type-switcher']"),
-    );
+    assert.ok(root.querySelector("header.page-header-entity [data-testid='entity-type-switcher']"));
     assert.equal(root.querySelector("[role='tab']"), null);
     assert.equal(root.querySelector("[data-testid='collection-about-type']")?.textContent.trim(), "О типе");
     assert.ok(root.querySelector('a[href="#collection/milestone.list/m-1"]'));
     await clickByText(root, "tbody td button", "Подробности");
     assert.match(document.body.querySelector(".sheet-drawer")?.textContent ?? "", /M1 Release/);
-    const boardCtx = makeCtx(
-      "task.list",
-      (op) =>
-        op === "task.schema"
-          ? { fieldRules: { title: { type: "text" }, status: { type: "text", values: ["in_progress"] } } }
-          : undefined,
-      [{ name: "task.schema", owner: "task", description: "Schema" }],
-    );
+    const schema = { fieldRules: { title: { type: "text" }, status: { type: "text", values: ["in_progress"] } } };
+    const boardCtx = makeCtx("task.list", (op) => (op === "task.schema" ? schema : undefined), [
+      { name: "task.schema", owner: "task", description: "Schema" },
+    ]);
     const boardHash = `${hashHref("collection", "task.list")}?view=board`;
     await mountView(root, boardHash, CollectionView, boardCtx);
     await clickByText(root, "section button", "Fix bullets");
