@@ -15,5 +15,11 @@
     "plugins/storage/postgres/src/event-log.ts",
     "plugins/storage/postgres/src/outbox.ts",
     "plugins/storage/postgres/src/storage.ts"
-  ]
+  ],
+  "adapters": {
+    "plugins/queue/pg-boss": {
+      "id": "pg-boss",
+      "file": "plugins/queue/pg-boss/src/postgres.ts"
+    }
+  }
 }

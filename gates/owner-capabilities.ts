@@ -25,6 +25,9 @@ const member = (node: ts.Node): node is Member =>
   ts.isGetAccessorDeclaration(node) ||
   ts.isPropertyDeclaration(node);
 
+const directMember = (entry: Member, field: Member): boolean =>
+  ts.isPropertyAssignment(entry) && field.parent === entry.initializer;
+
 export class OwnerCapabilities {
   constructor(
     private readonly checker: ts.TypeChecker,
@@ -74,16 +77,20 @@ export class OwnerCapabilities {
     for (const field of grants) {
       if (mayGrantStorage(id, field === "provide")) continue;
       const decl = type.getProperty(field)?.valueDeclaration;
-      if (decl && member(decl) && this.memberStorage(decl)) return `grant ${field}: ${id || "unknown plugin"}`;
+      if (this.copiedMember(node, decl)) return `grant ${field}: ${id || "unknown plugin"}`;
     }
     return undefined;
+  }
+
+  private copiedMember(node: Member, decl: ts.Node | undefined): boolean {
+    return !!decl && member(decl) && !directMember(node, decl) && this.memberStorage(decl);
   }
 
   private manifestRule(node: Member, file: string): string | undefined {
     const key = this.names.key(node.name) ?? "";
     if (!manifestRead.has(key) && key !== "provides") return undefined;
     const dir = packageDirOf(file);
-    const allowed = key === "provides" ? isStorageDriver(dir) : isStorageReader(dir);
+    const allowed = key === "provides" ? isStorageDriver(dir) : isStorageReader(dir, file);
     return !allowed && this.memberStorage(node) ? key : undefined;
   }
 
@@ -93,7 +100,7 @@ export class OwnerCapabilities {
     const target = node.arguments[0];
     if (!verb || !target || !this.hasStorage(target)) return undefined;
     const dir = packageDirOf(file);
-    const allowed = verb === "provide" ? isStorageDriver(dir) : isStorageReader(dir);
+    const allowed = verb === "provide" ? isStorageDriver(dir) : isStorageReader(dir, file);
     return allowed ? undefined : `raw storage token: ${verb}`;
   }
 

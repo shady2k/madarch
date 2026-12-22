@@ -24,7 +24,7 @@ function importTarget(node: ts.Node): ts.Expression | undefined {
   return ts.isCallExpression(node) && moduleLoad(node.expression) ? node.arguments[0] : undefined;
 }
 
-const ownsRaw = (dir: string | null): boolean => dir === rawContractDir || isStorageOwner(dir);
+const ownsRaw = (dir: string | null, file: string): boolean => dir === rawContractDir || isStorageOwner(dir, file);
 const rawImport = (file: string, spec: string, resolved: string | null): boolean =>
   npmNameOf(spec) === rawContract ||
   resolveTargetDir(file, spec, resolved) === rawContractDir ||
@@ -39,7 +39,7 @@ function staticImport(ctx: Options, node: ts.Node, file: string, dir: string | n
   const spec = ctx.names.string(target);
   if (spec === undefined) return undefined; // G1 rejects dynamic imports and require regardless of the argument.
   const resolved = resolveSpec(ctx.root, file, spec, ctx.compiler, ctx.resolution);
-  if (!ownsRaw(dir) && rawImport(file, spec, resolved)) return "G3/raw-storage-import";
+  if (!ownsRaw(dir, file) && rawImport(file, spec, resolved)) return "G3/raw-storage-import";
   return nonStaticImport(node) && isStorageRef(spec, resolved) ? "G3/no-storage-dep" : undefined;
 }
 
@@ -63,15 +63,31 @@ function outboxRef(node: ts.Expression, ctx: Options, seen = new Set<ts.Node>())
 
 type Access = ts.PropertyAccessExpression | ts.ElementAccessExpression;
 const loose = ts.TypeFlags.Any | ts.TypeFlags.Unknown;
-function maybeMethod(type: ts.Type): boolean {
-  if (type.isUnionOrIntersection()) return type.types.some(maybeMethod);
-  return (type.flags & loose) !== 0 || type.getCallSignatures().length > 0 || type.getSymbol()?.name === "Function";
+function maybeMethod(type: ts.Type, looseMember: boolean): boolean {
+  if (type.isUnionOrIntersection()) return type.types.some((part) => maybeMethod(part, looseMember));
+  return (
+    (looseMember && (type.flags & loose) !== 0) ||
+    type.getCallSignatures().length > 0 ||
+    type.getSymbol()?.name === "Function"
+  );
+}
+
+function explicitMember(ctx: Options, receiver: ts.Expression, name: string): boolean {
+  const type = ctx.checker.getNonNullableType(ctx.checker.getTypeAtLocation(receiver));
+  return !!type.getProperty(name);
+}
+
+function usedAsMethod(node: Access, ctx: Options, name: string): boolean {
+  const parent = node.parent;
+  const called = ts.isCallExpression(parent) && parent.expression === node;
+  const type = ctx.checker.getTypeAtLocation(node);
+  return maybeMethod(type, called || explicitMember(ctx, node.expression, name));
 }
 
 function reservedMember(node: Access, ctx: Options): boolean {
-  const name = property(node, ctx.names);
+  const name = property(node, ctx.names) ?? "";
   if (name === "execute") return outboxRef(node.expression, ctx);
-  return api.has(name ?? "") && maybeMethod(ctx.checker.getTypeAtLocation(node));
+  return api.has(name) && usedAsMethod(node, ctx, name);
 }
 
 function bindingKey(node: ts.BindingElement, ctx: Options): string | undefined {
@@ -85,7 +101,7 @@ function reservedBinding(node: ts.BindingElement, ctx: Options): boolean {
     const decl = node.parent.parent;
     return ts.isVariableDeclaration(decl) && !!decl.initializer && outboxRef(decl.initializer, ctx);
   }
-  return api.has(key ?? "") && maybeMethod(ctx.checker.getTypeAtLocation(node.name));
+  return api.has(key ?? "") && maybeMethod(ctx.checker.getTypeAtLocation(node.name), true);
 }
 
 function reservedApi(node: ts.Node, ctx: Options): boolean {
@@ -120,7 +136,7 @@ function opaqueTransaction(node: ts.Node, ctx: Options): boolean {
 
 function disallowedApi(node: ts.Node, ctx: Options, file: string, dir: string): boolean {
   if (ts.isIdentifier(node) && node.text === "SQL_FILES") return !isSqlFile(file);
-  return !ownsRaw(dir) && reservedApi(node, ctx);
+  return !ownsRaw(dir, file) && reservedApi(node, ctx);
 }
 
 export function checkOwnerAccess(ctx: Options, node: ts.Node, source: ts.SourceFile, file: string): void {

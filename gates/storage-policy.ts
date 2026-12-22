@@ -17,9 +17,22 @@ export function isStorageSpecAllowed(pkgDir: string | null, spec: string): boole
 export const rawContract = "@madarch/contract-storage";
 export const rawName = "storage";
 export const rawContractDir = "packages/contracts/storage";
-export const isStorageReader = (dir: string | null): boolean => dir !== null && Object.hasOwn(owners.readers, dir);
+const adapters = new Map(Object.entries(owners.adapters));
+export const isStorageReader = (dir: string | null, file: string): boolean => {
+  if (dir === null) return false;
+  const adapter = adapters.get(dir);
+  return (
+    Object.hasOwn(owners.readers, dir) ||
+    file === adapter?.file ||
+    (adapter !== undefined && file === `${dir}/package.json`)
+  );
+};
 export const isStorageDriver = (dir: string | null): boolean => dir === owners.driver;
-export const isStorageOwner = (dir: string | null): boolean => isStorageDriver(dir) || isStorageReader(dir);
+export const isStorageOwner = (dir: string | null, file: string): boolean =>
+  isStorageDriver(dir) || isStorageReader(dir, file);
 export const isSqlFile = (file: string): boolean => owners.sqlFiles.includes(file);
 export const mayGrantStorage = (id: string | undefined, provide: boolean): boolean =>
-  provide ? id === owners.provider : Object.values(owners.readers).some((reader) => reader === id);
+  provide
+    ? id === owners.provider
+    : Object.values(owners.readers).some((reader) => reader === id) ||
+      Object.values(owners.adapters).some((adapter) => adapter.id === id);

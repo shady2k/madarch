@@ -12,6 +12,8 @@ const DECL = "G2/raw-storage-manifest";
 const GRANT = "G2/raw-storage-grant";
 const IMPORT = "G3/raw-storage-import";
 const CALL = "G3/raw-storage-api";
+const adapter = "plugins/queue/pg-boss/src/postgres.ts";
+const queue = "plugins/queue/pg-boss/src/index.ts";
 const exactSql = "plugins/storage/auth/src/statements.ts";
 const app = "apps/madarch/src/wire.ts";
 const config = JSON.stringify({
@@ -19,6 +21,9 @@ const config = JSON.stringify({
 });
 const storage = "packages/contracts/storage/src/index.ts";
 const entries: [string, string, string][] = [
+  [queue, 'import { storage } from "@madarch/contract-storage";', IMPORT],
+  [queue, "tx.query(statement, params);", CALL],
+  [queue, 'export const manifest = { requires: ["storage"] };', DECL],
   [local, 'import { storage } from "@madarch/contract-storage";', IMPORT],
   [local, 'export { storage as raw } from "@alias";', IMPORT],
   [local, 'void import("@madarch/contract-storage");', IMPORT],
@@ -94,10 +99,12 @@ export function runOwnerBoundaryFixtures(): number {
     [owner]:
       'import { storage } from "@madarch/contract-storage"; export const manifest = { requires: [storage.name] };',
     [local]:
-      'export const manifest = { requires: ["auth.store"] }; export function search(req: {query:string}) {const {query: text} = req; return text;}',
+      'export const manifest = { requires: ["auth.store"] }; export function search(req: {query:string}) {const {query: text} = req; return text;} export function unpack(data: Record<string, unknown>) { return typeof data.query === "string" ? data.query : ""; }',
     "packages/contracts/auth/src/index.ts": "export type Validator = (payload: object) => boolean;",
 
-    [app]: grants('"auth-storage-postgres"', 'read: ["storage"]'),
+    [adapter]:
+      'import { storage } from "@madarch/contract-storage"; export const manifest = { requires: [storage.name] }; tx.query(statement, params);',
+    [app]: `${grants('"auth-storage-postgres"', 'read: ["storage"]')} export const queueGrants = { "pg-boss": { read: ["storage"] } };`,
     [exactSql]: sql,
   };
   withTempDir(valid, (root) =>

@@ -25,14 +25,14 @@ function checkDependencies(json: Record<string, unknown>, file: string, out: Vio
     const spec =
       typeof version === "string" && version.startsWith("npm:") ? version.slice(4).replace(/(?<=.)@[^@]*$/, "") : key;
     if (isStorageRef(spec, null) && !isStorageSpecAllowed(dir, spec)) add(out, "G3/no-storage-dep", file, 1, key);
-    if (npmNameOf(spec) === rawContract && !isStorageOwner(dir)) add(out, "G3/raw-storage-import", file, 1, key);
+    if (npmNameOf(spec) === rawContract && !isStorageOwner(dir, file)) add(out, "G3/raw-storage-import", file, 1, key);
   }
 }
 
 function checkJson(root: string, file: string, out: Violation[]): void {
   const json = readJson(path.join(root, file));
   checkDependencies(json, file, out);
-  if (isStorageReader(packageDirOf(file))) return;
+  if (isStorageReader(packageDirOf(file), file)) return;
   for (const manifest of [json, record(json.madarch), record(json.manifest), record(record(json.madarch).manifest)]) {
     for (const field of ["requires", "optional"]) {
       const caps = manifest[field];
