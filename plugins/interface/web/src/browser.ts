@@ -2,6 +2,8 @@ import { t } from "./messages.ts";
 import { createElement } from "react";
 import { alert, element, mount } from "./dom-host.ts";
 import { mountWorkspaceRoot } from "./react-mount.tsx";
+import { createVersionBus } from "./react-registry.tsx";
+import type { SlotUpdate } from "./slot-update.ts";
 import { loadSlots, type BrowserContribution } from "./slots.ts";
 import { WorkspaceApp } from "./workspace-app.tsx";
 
@@ -13,7 +15,8 @@ function renderUnavailable(host: Element, diagnostic: string): void {
 }
 
 export interface BootHandle {
-  readonly applyUpdate: (changed: readonly BrowserContribution[]) => void;
+  readonly applyUpdate: (changed: readonly BrowserContribution[], removed?: SlotUpdate["removed"]) => void;
+  readonly invalidateAccess: () => void;
 }
 
 export function boot(
@@ -33,23 +36,34 @@ export function boot(
       renderUnavailable(app, "Missing root UI component configuration");
       return undefined;
     }
-    const entry = slots.components.get(rootComponentId);
-    if (!entry || entry.framework !== "react") {
+    if (slots.components.get(rootComponentId)?.framework !== "react") {
       renderUnavailable(app, `Root component unavailable or unsupported: ${rootComponentId}`);
       return undefined;
     }
-    mountWorkspaceRoot(app, createElement(WorkspaceApp, { slots, rootComponentId, ...(buildSha ? { buildSha } : {}) }));
-    return {
-      applyUpdate(changed) {
-        try {
-          slots.update(changed);
-        } catch {
-          // Keep previously mounted working components on update failure.
-        }
-      },
-    };
+    const access = createVersionBus();
+    const workspace = createElement(WorkspaceApp, {
+      slots,
+      access,
+      rootComponentId,
+      ...(buildSha ? { buildSha } : {}),
+    });
+    mountWorkspaceRoot(app, workspace);
+    return liveHandle(slots, access.bump);
   } catch (err: unknown) {
     renderUnavailable(app, err instanceof Error ? err.message : "Workspace boot failed");
     return undefined;
   }
+}
+
+function liveHandle(slots: ReturnType<typeof loadSlots>, invalidateAccess: () => void): BootHandle {
+  return {
+    invalidateAccess,
+    applyUpdate(changed, removed = []) {
+      try {
+        slots.update({ changed, removed });
+      } catch {
+        // Keep previously mounted working components on update failure.
+      }
+    },
+  };
 }

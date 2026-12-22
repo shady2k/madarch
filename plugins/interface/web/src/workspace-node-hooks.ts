@@ -47,6 +47,8 @@ export function buildNodeContext(
     renderBlock: env.renderBlock,
     renderComponent: (child, sig) => renderNode(child, env, sig ?? env.signal, depth + 1, next),
     component: env.component,
+    hasReactComponent: (id) => env.components.get(id)?.framework === "react",
+    ...extensionContext(env),
     ...(env.route ? { route: env.route } : {}),
     ...(env.pages ? { pages: env.pages } : {}),
     ...(env.reload ? { reload: env.reload } : {}),
@@ -56,7 +58,7 @@ export function buildNodeContext(
   };
 }
 
-export function useBinding(node: UiComponentNode, env: ComposeEnv) {
+export function useBinding(node: UiComponentNode, env: Pick<ComposeEnv, "operations" | "invoke" | "signal">) {
   const [bound, setBound] = useState<{ readonly ready: boolean; readonly data?: unknown; readonly error?: string }>(
     () => ({ ready: !node.binding }),
   );
@@ -123,3 +125,10 @@ export function useDomNode(
   }, [active, depth, enabled, env, node]);
   return domEl;
 }
+
+const extensionContext = (env: ComposeEnv) => ({
+  ...(env.objectExtensions ? { objectExtensions: env.objectExtensions } : {}),
+  ...(env.objectCardOptions ? { objectCardOptions: env.objectCardOptions } : {}),
+  ...(env.invalidateDiscovery ? { invalidateDiscovery: env.invalidateDiscovery } : {}),
+  ...(env.discoveryCurrent !== undefined ? { discoveryCurrent: env.discoveryCurrent } : {}),
+});

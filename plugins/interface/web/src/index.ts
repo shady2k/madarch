@@ -83,8 +83,7 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = []): Plugin
         shellAssets = undefined;
         throw error;
       }));
-      const { prebuilt, uiWatchIntervalMs: interval, uiInputStamp: stamp } = host;
-      const ui = uiAssets(slotValues, Object.values(FACET_CLASSES), prebuilt, interval, stamp);
+      const ui = liveAssets(host, slotValues);
       const hostname = host.hostname ?? "127.0.0.1";
       const origin = bindOrigin(host, hostname, host.port);
       ctx.effect(() => {
@@ -102,4 +101,16 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = []): Plugin
       });
     },
   };
+}
+
+function liveAssets(host: WebHost, slotValues: Parameters<typeof collectInto>[1]) {
+  const available = () => slotValues().filter(({ owner }) => host.isUiSlotEnabled?.(owner) ?? true);
+  return uiAssets(
+    available,
+    Object.values(FACET_CLASSES),
+    host.prebuilt,
+    host.uiWatchIntervalMs,
+    host.uiInputStamp,
+    host.subscribeAccess,
+  );
 }

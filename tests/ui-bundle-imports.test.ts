@@ -85,7 +85,7 @@ void test("all bundled UI modules, web.js, and platform assets use only mapped b
       "/localization.js",
       "/platform/runtime.js",
       ...Object.values(PLATFORM_IMPORT_MAP),
-      ...list.filter((item) => item.slot !== "theme").map((item) => item.url),
+      ...list.flatMap((item) => (item.slot === "theme" || item.slot === "object-extension" ? [] : [item.url])),
     ];
     const loader = await (await fetch(`${base}/workspace.js`)).text();
     assert.match(loader, /bootLocalization/);

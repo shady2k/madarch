@@ -1,3 +1,4 @@
+import { HOT_RELOAD_LINES } from "./live-reload-script.ts";
 import type { UiContribution } from "@madarch/contract-ui";
 import { diffSnapshot, type UiUpdateEvent } from "./build-prebuilt.ts";
 import { contributionKey } from "./prebuilt-assets.ts";
@@ -68,6 +69,7 @@ export function createUiEventHub(
   watchMs: number,
   refresh?: () => Promise<void>,
   prepare?: () => Promise<readonly UiContribution[]>,
+  subscribeAccess?: (listener: () => void) => () => void,
 ) {
   const listeners = new Set<(event: UiUpdateEvent) => void>();
   const state = createSyncer(listeners);
@@ -84,9 +86,13 @@ export function createUiEventHub(
     },
     subscribe: (listener: (event: UiUpdateEvent) => void): (() => void) => {
       listeners.add(listener);
+      const release = subscribeAccess?.(() => {
+        listener({ revision: state.rev(), changed: [], removed: [], invalidateAccess: true });
+      });
       ticker.start();
       ticker.poll();
       return () => {
+        release?.();
         listeners.delete(listener);
         if (listeners.size === 0) ticker.stop();
       };
@@ -108,12 +114,6 @@ export function createUiEventsResponse(
   server?.timeout(request, 0);
   return createSseResponse(request, ui, baseHeaders);
 }
-
-const HOT_RELOAD_LINES = [
-  `const itemKey = (it) => it.slot === "component" ? "c:" + it.componentId : it.slot === "page" ? "p:" + it.pageId : "r:" + (it.formats || []).join(",");`,
-  `const swapCss = (url) => { const cur = document.querySelector('link[rel="stylesheet"][href^="/web.css"]'); if (!cur || cur.getAttribute("href") === url) return; const next = document.createElement("link"); next.rel = "stylesheet"; next.href = url; next.onload = () => cur.remove(); next.onerror = () => { next.remove(); console.error("[madarch:hot-reload] Theme CSS failed:", url); }; cur.after(next); };`,
-  `const attachLiveReload = (handle, loaded) => { if (!handle || typeof handle.applyUpdate !== "function" || typeof EventSource !== "function") return; const applied = new Map(loaded.map((it) => [itemKey(it), it.url])); const pending = new Map(loaded.map((it) => [itemKey(it), { seq: 0, url: it.url }])); let seq = 0; const onEvent = (ev) => { let data; try { data = JSON.parse(ev.data); } catch (err) { console.error("[madarch:hot-reload] Bad event:", err); return; } if (data && typeof data.themeUrl === "string") swapCss(data.themeUrl); const batch = []; for (const it of Array.isArray(data?.changed) ? data.changed : []) { const k = itemKey(it); if (pending.get(k)?.url === it.url) continue; const id = ++seq; pending.set(k, { seq: id, url: it.url }); batch.push({ it, k, id }); } if (!batch.length) return; Promise.all(batch.map(({ it, k, id }) => loadItem(it).then((r) => ({ ...r, k, id })))).then((res) => { const ok = []; for (const r of res) { if (pending.get(r.k)?.seq !== r.id) continue; if (r.ok) { applied.set(r.k, r.item.url); ok.push(r.item); } else { pending.set(r.k, { seq: r.id, url: applied.get(r.k) }); console.error("[madarch:hot-reload] Module reload failed, keeping previous:", r.item.url, r.err); } } if (ok.length) handle.applyUpdate(ok); }); }; const es = new EventSource("/api/ui/events"); es.addEventListener("ready", onEvent); es.addEventListener("ui-update", onEvent); };`,
-];
 
 function bootBuildShaArg(raw: string | undefined): string {
   const trimmed = raw?.trim();
@@ -138,7 +138,15 @@ export function workspaceLoaderScript(
     `const rootId = ${JSON.stringify(rootComponentId ?? null)};`,
     `const lazyLoader = (url) => { let attempt = 0; return () => { const suffix = attempt === 0 ? "" : (url.includes("?") ? "&" : "?") + "retry=" + String(attempt); attempt += 1; return import(url + suffix).then((mod) => mod.default); }; };`,
     `const badExport = (it, mod) => it.slot === "component" ? typeof mod.default !== "function" : mod.default !== undefined && typeof mod.default !== "function";`,
-    `const loadItem = (item) => item.slot === "renderer" ? Promise.resolve({ ok: true, item: { ...item, load: lazyLoader(item.url) } }) : import(item.url).then((mod) => badExport(item, mod) ? { ok: false, item, err: new Error("Invalid UI module export") } : { ok: true, item: { ...item, render: mod.default } }, (err) => ({ ok: false, item, err }));`,
+    `const loadItem = async (source) => {
+      try {
+        if (source.slot === "object-extension") return { ok: true, source, item: source };
+        if (source.slot === "renderer") return { ok: true, source, item: { ...source, load: lazyLoader(source.url) } };
+        const mod = await import(source.url);
+        if (badExport(source, mod)) throw new Error("Invalid UI module export");
+        return { ok: true, source, item: { ...source, render: mod.default } };
+      } catch (err) { return { ok: false, source, item: source, err }; }
+    };`,
     ...HOT_RELOAD_LINES,
     `Promise.all(items.map(loadItem)).then((res) => { const rootFail = res.find((r) => !r.ok && rootId && r.item.slot === "component" && r.item.componentId === rootId); if (rootFail) { const msg = rootFail.err instanceof Error ? rootFail.err.message : "Root UI module failed to load"; boot([], rootId, msg); return; } const loaded = res.filter((r) => r.ok).map((r) => r.item); attachLiveReload(boot(loaded, rootId${bootExtra}), loaded); }, (err) => { boot([], rootId, err instanceof Error ? err.message : "Workspace load failed"); });`,
   ].join("\n");

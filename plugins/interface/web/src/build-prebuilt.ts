@@ -36,7 +36,7 @@ export function styleSources(
   check?: PrebuiltCheck,
 ) {
   const mod = item.module;
-  if (mod.slot === "theme") return [];
+  if (mod.slot === "theme" || mod.slot === "object-extension") return [];
   if (mod.slot === "renderer") {
     const cached = prebuiltStyle(prebuilt, item, check);
     if (cached !== undefined) return [Promise.resolve(cached)];
@@ -82,16 +82,24 @@ export interface UiUpdateEvent {
   readonly changed: readonly UiContribution[];
   readonly removed: readonly { readonly slot: UiContribution["slot"]; readonly id: string }[];
   readonly themeUrl?: string;
+  readonly invalidateAccess?: boolean;
 }
 
 const removedId = (item: UiContribution): string =>
-  item.componentId ?? item.pageId ?? item.themeId ?? (item.formats ?? []).join(",");
+  (item.slot === "object-extension" ? item.extensionId : undefined) ??
+  item.componentId ??
+  item.pageId ??
+  item.themeId ??
+  (item.formats ?? []).join(",");
+
+const contributionFingerprint = (item?: UiContribution): string | undefined =>
+  item?.slot === "object-extension" ? JSON.stringify(item) : item?.url;
 
 function collectChanged(prev: ReadonlyMap<string, UiContribution>, nextMap: ReadonlyMap<string, UiContribution>) {
   const changed: UiContribution[] = [];
   let themeUrl: string | undefined;
   for (const [key, item] of nextMap) {
-    if (prev.get(key)?.url === item.url) continue;
+    if (contributionFingerprint(prev.get(key)) === contributionFingerprint(item)) continue;
     if (item.slot === "theme") themeUrl = item.url;
     else changed.push(item);
   }

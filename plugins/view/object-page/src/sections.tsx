@@ -80,6 +80,7 @@ interface ObjectHeaderProps {
   readonly editing: boolean;
   readonly onToggleEdit: () => void;
   readonly children?: ReactNode;
+  readonly extensionActions?: ReactNode;
 }
 
 export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
@@ -104,6 +105,7 @@ export function ObjectHeader(p: ObjectHeaderProps): ReactElement {
         <>
           <a href={returnHref(operation)}>{t("back-to-list")}</a>
           {actions}
+          {p.extensionActions}
         </>
       }
     >

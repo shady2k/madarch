@@ -37,6 +37,10 @@ export interface ComposeEnv {
   readonly route?: readonly string[];
   readonly pages?: UiComponentContext["pages"];
   readonly reload?: () => void;
+  readonly objectExtensions?: UiComponentContext["objectExtensions"];
+  readonly objectCardOptions?: UiComponentContext["objectCardOptions"];
+  readonly discoveryCurrent?: boolean;
+  readonly invalidateDiscovery?: () => void;
 }
 
 function wrapAlert(node: UiComponentNode, message: string): HTMLElement {

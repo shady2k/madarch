@@ -111,7 +111,7 @@ void test("prebuilt UI assets preserve slot identity, decode spaces, collect asy
     const prebuilt = await buildPrebuiltUiAssets(slots, { shellEntry: files.shell, localizationEntry: files.loc });
     const ui = uiAssets(() => slots, [], prebuilt);
     const [renderer] = ui.list();
-    assert.ok(renderer);
+    assert.ok(renderer?.slot === "renderer");
     assert.equal(
       await countBlobAllocs(async () => {
         assert.equal(await ui.hasAsset(renderer.url), true);
@@ -144,19 +144,19 @@ void test("prebuilt entry matching accepts compiled /$bunfs/ paths with matching
     };
     const sameBase = makeUi("/$bunfs/root/" + path.basename(files.first));
     const [okItem] = sameBase.list();
-    assert.ok(okItem);
+    assert.ok(okItem?.slot === "component");
     assert.equal(await sameBase.hasAsset(okItem.url), true);
     assert.match((await (await sameBase.asset(okItem.url))?.text()) ?? "", /FIRST_RENDERER/);
     const badBase = makeUi("/$bunfs/root/other.ts");
     const [badBaseItem] = badBase.list();
-    assert.ok(badBaseItem);
+    assert.ok(badBaseItem?.slot === "component");
     assert.equal(await badBase.hasAsset(badBaseItem.url), false);
     const otherDisk = path.join(dir, "sub", path.basename(files.first));
     fs.mkdirSync(path.dirname(otherDisk), { recursive: true });
     fs.writeFileSync(otherDisk, 'export default () => "DISK_OVERRIDE";\n');
     const disk = makeUi(otherDisk);
     const [diskItem] = disk.list();
-    assert.ok(diskItem);
+    assert.ok(diskItem?.slot === "component");
     assert.match((await (await disk.asset(diskItem.url))?.text()) ?? "", /DISK_OVERRIDE/);
     sameBase.close();
     badBase.close();
