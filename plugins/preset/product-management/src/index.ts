@@ -34,7 +34,9 @@ export function createProductManagement(options: ProductManagementOptions): Plug
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");
       const controller = new AbortController();
-      ctx.effect(() => () => controller.abort(new Error("Product management preset stopped")));
+      ctx.effect(() => () => {
+        controller.abort(new Error("Product management preset stopped"));
+      });
       const rt: TemplateRuntime = { backend, resolveScope, lifecycle: controller.signal, maxPages, pageSize, now };
       ctx.provide(
         productManagement,
