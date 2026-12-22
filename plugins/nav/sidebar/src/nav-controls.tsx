@@ -17,15 +17,19 @@ const BOTTOM_ORDER: Readonly<Record<string, number>> = {
   settings: 2,
 };
 
-const LINK_BASE =
-  "nav-link flex w-full items-center gap-2.5 border-0 !rounded-[var(--radius-row)] !px-[10px] !py-[9px] text-small !font-normal no-underline";
-const LINK_ACTIVE = "nav-current bg-[var(--surface-active)] !text-ink";
-const LINK_IDLE = "text-secondary";
+const LINK_ACTIVE = "nav-link nav-current";
+const LINK_IDLE = "nav-link";
 
-export function navLinkProps(href: string, active: boolean, className: string, onNavigate?: () => void): UiButtonProps {
+export function navLinkProps(
+  href: string,
+  active: boolean,
+  size: UiButtonProps["size"],
+  className: string,
+  onNavigate?: () => void,
+): UiButtonProps {
   return {
-    variant: "ghost",
-    size: "content",
+    variant: "nav",
+    ...(size !== undefined ? { size } : {}),
     href,
     className,
     ...(active ? { "aria-current": "page" as const } : {}),
@@ -114,7 +118,7 @@ function PageLinkRow({
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <Button {...navLinkProps(item.href, active, `${LINK_BASE} ${active ? LINK_ACTIVE : LINK_IDLE}`, onNavigate)}>
+    <Button {...navLinkProps(item.href, active, "default", active ? LINK_ACTIVE : LINK_IDLE, onNavigate)}>
       <Icon name={item.page.nav?.icon ?? "file-text"} size={16} className="shrink-0" />
       <span className="min-w-0 flex-1 truncate">{item.page.title ?? item.page.id}</span>
       <PageCountBadge context={context} {...(total !== undefined ? { total } : {})} />

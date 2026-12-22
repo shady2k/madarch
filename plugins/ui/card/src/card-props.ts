@@ -21,7 +21,8 @@ export interface CardRowItem {
   readonly className?: string;
 }
 
-export type CardVariant = "map" | "reading" | "tile";
+export type CardVariant = "map" | "reading" | "tile" | "soft" | "ruled";
+const CARD_VARIANTS = new Set<CardVariant>(["map", "reading", "tile", "soft", "ruled"]);
 
 export interface CardProps {
   readonly title?: string;
@@ -123,7 +124,9 @@ function readRichFields(
   const out: Record<string, unknown> = {};
   const rawVariant = pickVal(props, data, "variant");
   const variant: CardVariant | undefined =
-    rawVariant === "map" || rawVariant === "reading" || rawVariant === "tile" ? rawVariant : undefined;
+    typeof rawVariant === "string" && CARD_VARIANTS.has(rawVariant as CardVariant)
+      ? (rawVariant as CardVariant)
+      : undefined;
   assignOpt(out, "href", resolvePathHref(props) ?? resolvePathHref(data));
   assignOpt(out, "badges", parseList(pickVal(props, data, "badges"), parseBadge));
   assignOpt(out, "items", parseList(pickVal(props, data, "items"), parseItem));

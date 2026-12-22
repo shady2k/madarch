@@ -1,10 +1,22 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { cn, type UiBadgeProps, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
-import { readCardProps, type CardBadgeItem, type CardProps, type CardRowItem } from "./card-props.ts";
+import { cn, type UiReactComponentProps } from "@madarch/contract-ui";
+import { readCardProps, type CardRowItem } from "./card-props.ts";
+import { CardHeader, CardMeta, hasCardHead, type CardHostProps } from "./header.tsx";
 import { CardItems } from "./items.tsx";
 
-type HostProps = { readonly context: UiComponentContext; readonly card: CardProps };
-type BodyProps = HostProps & { readonly elements: readonly HTMLElement[]; readonly hasHead?: boolean };
+type BodyProps = CardHostProps & { readonly elements: readonly HTMLElement[] };
+type SectionVariant = "reading" | "soft" | "ruled";
+
+const SECTION_STYLES: Readonly<
+  Record<SectionVariant, { readonly tag: "section" | "div"; readonly className: string }>
+> = {
+  reading: { tag: "section", className: "ui-card-reading flex min-w-0 flex-col gap-2" },
+  soft: {
+    tag: "section",
+    className: "ui-card-soft flex min-w-0 flex-col gap-2 rounded-[var(--radius-panel)] bg-[var(--surface-soft)] p-3",
+  },
+  ruled: { tag: "div", className: "ui-card-ruled flex min-w-0 flex-col gap-2 border-b border-line pb-2.5" },
+};
 
 function ChildHost({ elements }: { readonly elements: readonly HTMLElement[] }): ReactElement | null {
   const ref = useRef<HTMLDivElement>(null);
@@ -26,119 +38,54 @@ function CardRows({ rows }: { readonly rows: readonly CardRowItem[] }): ReactEle
   );
 }
 
-function headingText(card: CardProps) {
-  if (!card.href) return card.title;
-  return (
-    <a href={card.href} className="break-words [overflow-wrap:anywhere] text-ink no-underline hover:underline">
-      {card.title}
-    </a>
-  );
-}
-
-function cardTitleClass(variant: CardProps["variant"]): string {
-  const size =
-    variant === "reading" || variant === "map"
-      ? "text-[16px] leading-[1.35]"
-      : "text-[length:var(--fs-h3)] leading-[var(--fs-h3-line)]";
-  return cn(
-    "m-0 min-w-0 break-words [overflow-wrap:anywhere] font-semibold text-ink [font-family:var(--font-sans)]",
-    size,
-  );
-}
-
-function CardHeader({ context, card }: HostProps) {
-  if (!card.title && !card.badge) return null;
-  const Badge = context.component<UiBadgeProps>("ui.badge");
-  const cls = cn(
-    "flex min-w-0 flex-wrap items-baseline justify-between gap-2",
-    card.variant === "reading" && "border-b border-line pb-1.5",
-  );
-  return (
-    <div className={cls}>
-      {card.title ? <h3 className={cardTitleClass(card.variant)}>{headingText(card)}</h3> : null}
-      {card.badge ? <Badge variant="outline">{card.badge}</Badge> : null}
-    </div>
-  );
-}
-
-function CardBadges({ context, badges }: { context: UiComponentContext; badges: readonly CardBadgeItem[] }) {
-  if (!badges.length) return null;
-  const Badge = context.component<UiBadgeProps>("ui.badge");
-  const render = (item: CardBadgeItem) => <Badge variant={item.variant ?? "outline"}>{item.label}</Badge>;
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1">
-      {badges.map((item, idx) =>
-        item.href ? (
-          <a key={`${item.label}-${String(idx)}`} href={item.href} className="no-underline">
-            {render(item)}
-          </a>
-        ) : (
-          <span key={`${item.label}-${String(idx)}`}>{render(item)}</span>
-        ),
-      )}
-    </div>
-  );
-}
-
-function CardMeta({ context, card }: HostProps) {
-  return (
-    <>
-      {card.description ? (
-        <p className="m-0 break-words [overflow-wrap:anywhere] text-small text-secondary">{card.description}</p>
-      ) : null}
-      {card.meta ? (
-        <span className="min-w-0 break-words [overflow-wrap:anywhere] text-meta text-muted">{card.meta}</span>
-      ) : null}
-      {card.badges ? <CardBadges context={context} badges={card.badges} /> : null}
-    </>
-  );
-}
-
-function CardBody({ context, card, elements, hasHead }: BodyProps): ReactElement {
+function CardContent({ context, card, elements }: BodyProps): ReactElement {
   const items = {
     ...(card.emptyMessage ? { emptyMessage: card.emptyMessage } : {}),
     ...(card.variant ? { variant: card.variant } : {}),
   };
-  const cls = hasHead ? "flex min-w-0 flex-col gap-2 px-4 pb-4 pt-3" : "flex min-w-0 flex-col gap-2 p-4";
   return (
-    <div className={cls}>
+    <>
       {card.items ? <CardItems context={context} items={card.items} {...items} /> : null}
       {card.rows ? <CardRows rows={card.rows} /> : null}
       {card.content ?? null}
       <ChildHost elements={elements} />
-    </div>
+    </>
   );
 }
 
-function ReadingCard({ context, card, elements }: BodyProps): ReactElement {
-  const itemProps = card.emptyMessage ? { emptyMessage: card.emptyMessage } : {};
+function SectionCard({
+  context,
+  card,
+  elements,
+  variant,
+}: BodyProps & { readonly variant: SectionVariant }): ReactElement {
+  const { tag: Tag, className } = SECTION_STYLES[variant];
   return (
-    <section className={cn("ui-card-reading flex min-w-0 flex-col gap-2", card.className)} data-variant="reading">
+    <Tag className={cn(className, card.className)} data-variant={variant}>
       <CardHeader context={context} card={card} />
       <CardMeta context={context} card={card} />
-      {card.items ? <CardItems context={context} items={card.items} variant="reading" {...itemProps} /> : null}
-      {card.rows ? <CardRows rows={card.rows} /> : null}
-      {card.content ?? null}
-      <ChildHost elements={elements} />
-    </section>
+      <CardContent context={context} card={card} elements={elements} />
+    </Tag>
   );
 }
 
-function TileCard({ card, elements }: Omit<BodyProps, "context">): ReactElement {
+function TileCard({ context, card, elements }: BodyProps): ReactElement {
+  const hasHead = hasCardHead(card);
   const cls = cn(
-    "ui-card min-w-0 max-w-full rounded-[var(--radius-row)] border border-line bg-[var(--surface-card)] p-1",
+    "ui-card min-w-0 max-w-full space-y-1 rounded-[var(--radius-row)] border border-line bg-[var(--surface-card)] p-1",
     card.className,
   );
   return (
     <div className={cls} data-variant="tile">
-      {card.content ?? null}
-      <ChildHost elements={elements} />
+      {hasHead ? (
+        <div className="flex min-w-0 flex-col gap-1">
+          <CardHeader context={context} card={card} />
+          <CardMeta context={context} card={card} />
+        </div>
+      ) : null}
+      <CardContent context={context} card={card} elements={elements} />
     </div>
   );
-}
-
-function hasCardHead(card: CardProps): boolean {
-  return Boolean(card.title || card.badge || card.description || card.meta || card.badges?.length);
 }
 
 function DefaultCard({ context, card, elements }: BodyProps): ReactElement {
@@ -149,6 +96,7 @@ function DefaultCard({ context, card, elements }: BodyProps): ReactElement {
     card.className,
   );
   const headCls = hasBody ? "flex min-w-0 flex-col gap-1 px-4 pt-4" : "flex min-w-0 flex-col gap-1 px-4 py-4";
+  const bodyCls = hasHead ? "flex min-w-0 flex-col gap-2 px-4 pb-4 pt-3" : "flex min-w-0 flex-col gap-2 p-4";
   return (
     <section className={cls}>
       {hasHead ? (
@@ -157,7 +105,11 @@ function DefaultCard({ context, card, elements }: BodyProps): ReactElement {
           <CardMeta context={context} card={card} />
         </div>
       ) : null}
-      {hasBody ? <CardBody context={context} card={card} elements={elements} hasHead={hasHead} /> : null}
+      {hasBody ? (
+        <div className={bodyCls}>
+          <CardContent context={context} card={card} elements={elements} />
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -165,7 +117,9 @@ function DefaultCard({ context, card, elements }: BodyProps): ReactElement {
 export default function CardComponent({ context }: UiReactComponentProps): ReactElement {
   const card = readCardProps(context);
   const elements = [...(card.element ? [card.element] : []), ...(context.children ?? [])];
-  if (card.variant === "reading") return <ReadingCard context={context} card={card} elements={elements} />;
-  if (card.variant === "tile") return <TileCard card={card} elements={elements} />;
+  if (card.variant === "reading" || card.variant === "soft" || card.variant === "ruled") {
+    return <SectionCard context={context} card={card} elements={elements} variant={card.variant} />;
+  }
+  if (card.variant === "tile") return <TileCard context={context} card={card} elements={elements} />;
   return <DefaultCard context={context} card={card} elements={elements} />;
 }

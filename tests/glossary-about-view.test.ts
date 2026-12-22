@@ -84,8 +84,8 @@ const waitForFocus = async (expected: Element | null, msg: string) => {
   for (let i = 0; i < 20 && document.activeElement !== expected; i += 1) await new Promise((r) => setTimeout(r, 0));
   assert.equal(document.activeElement, expected, msg);
 };
-const btnByText = (r: ParentNode, s: string) =>
-  [...r.querySelectorAll("button")].find((b) => b.textContent.trim() === s);
+const btnByText = (root: ParentNode, label: string) =>
+  [...root.querySelectorAll("button")].find((b) => b.textContent.trim() === label);
 const setSearch = async (host: Element, value: string) => {
   const input = host.querySelector<HTMLInputElement>("input[type=search]");
   assert.ok(input);

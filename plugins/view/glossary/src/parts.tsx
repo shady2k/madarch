@@ -57,7 +57,7 @@ function BoardColumn(p: ColProps): ReactElement {
   const [Badge, Card] = [p.context.component<UiBadgeProps>("ui.badge"), p.context.component("ui.card")];
   const content = (
     <>
-      <div className="mb-2 flex items-center gap-2">
+      <div className="flex items-center gap-2">
         <span className="text-[var(--fs-small)] font-semibold text-ink">{p.label}</span>
         <Badge variant={p.code === "active" ? "proc" : "outline"}>{String(p.items.length)}</Badge>
       </div>
@@ -68,9 +68,7 @@ function BoardColumn(p: ColProps): ReactElement {
       </div>
     </>
   );
-  return (
-    <Card variant="reading" className="rounded-[var(--radius-panel)] bg-[var(--surface-soft)] p-3" content={content} />
-  );
+  return <Card variant="soft" content={content} />;
 }
 type BoardProps = { context: UiComponentContext; terms: readonly GlossaryTerm[]; onOpen: (t: GlossaryTerm) => void };
 export function GlossaryBoard({ context, terms, onOpen }: BoardProps): ReactElement {

@@ -14,10 +14,8 @@ import {
 import { GroupToggle, navLinkProps, PageLinks } from "./nav-controls.tsx";
 import { groupBySpace, useSectionCounts, type SpaceGroup, type SpaceItem } from "./spaces.ts";
 
-const NAV_ACTIVE =
-  "nav-link nav-current my-px flex w-full items-center gap-2.5 border-0 !rounded-[var(--radius-row)] bg-[var(--surface-active)] !px-[10px] !py-[7px] text-small !font-[550] !text-ink no-underline";
-const NAV_IDLE =
-  "nav-link my-px flex w-full items-center gap-2.5 border-0 !rounded-[var(--radius-row)] !px-[10px] !py-[7px] text-small !font-normal text-secondary no-underline";
+const NAV_ACTIVE = "nav-link nav-current my-px";
+const NAV_IDLE = "nav-link my-px";
 const TOP_CLASS = "nav-top-group flex shrink-0 flex-col gap-1 border-b border-line pb-2";
 const SCROLL_CLASS =
   "nav-scroll-groups flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain pb-2 pt-1 [scrollbar-gutter:stable]";
@@ -43,7 +41,7 @@ function SpaceSectionRow({
   return (
     <li>
       <Button
-        {...navLinkProps(hashHref("collection", item.name), current, current ? NAV_ACTIVE : NAV_IDLE, onNavigate)}
+        {...navLinkProps(hashHref("collection", item.name), current, "sm", current ? NAV_ACTIVE : NAV_IDLE, onNavigate)}
       >
         <Icon name="file-text" size={16} className="shrink-0 text-muted" />
         <span className="min-w-0 flex-1 truncate">{item.label}</span>
@@ -110,7 +108,7 @@ function HomeLink({
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <Button {...navLinkProps("#", isHome, isHome ? NAV_ACTIVE : NAV_IDLE, onNavigate)}>
+    <Button {...navLinkProps("#", isHome, "sm", isHome ? NAV_ACTIVE : NAV_IDLE, onNavigate)}>
       <Icon name="home" size={16} className="shrink-0 text-muted" />
       <span className="min-w-0 flex-1 truncate">{t("home")}</span>
     </Button>

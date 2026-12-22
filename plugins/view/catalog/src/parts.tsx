@@ -126,25 +126,25 @@ type MenuProps = {
   readonly onSelect: (areaId: string) => void;
 };
 export function AreaMenu(p: MenuProps): ReactElement {
+  const Card = p.context.component("ui.card");
   const rows = [
     { id: "", label: t("all-areas"), count: p.allCount },
     ...p.areas.map((a) => ({ id: a.id, label: a.label, count: a.items.length })),
   ];
-  return (
-    <div className={p.open ? "mb-3 border-b border-line pb-2.5" : undefined}>
-      <ul className={p.open ? LIST_OPEN : LIST_CLOSED} aria-label={t("areas-label")} data-testid="catalog-area-menu">
-        {rows.map((r) => (
-          <AreaRow
-            key={r.id || "all"}
-            context={p.context}
-            id={r.id}
-            label={r.label}
-            count={r.count}
-            active={p.selectedArea === r.id}
-            onSelect={p.onSelect}
-          />
-        ))}
-      </ul>
-    </div>
+  const list = (
+    <ul className={p.open ? LIST_OPEN : LIST_CLOSED} aria-label={t("areas-label")} data-testid="catalog-area-menu">
+      {rows.map((r) => (
+        <AreaRow
+          key={r.id || "all"}
+          context={p.context}
+          id={r.id}
+          label={r.label}
+          count={r.count}
+          active={p.selectedArea === r.id}
+          onSelect={p.onSelect}
+        />
+      ))}
+    </ul>
   );
+  return <Card variant="ruled" className={p.open ? "mb-3" : "hidden"} content={list} />;
 }
