@@ -1,3 +1,4 @@
+const { storageRules } = module.require("./gates/storage-dependencies.cjs");
 const err = (name, from, to) => ({ name, severity: "error", from, to });
 const [K, E] = ["^packages/kernel/src/", "\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$"];
 const [API, APP] = ["packages/plugin-api/src/index\\.ts$", "^apps/madarch/"];
@@ -160,15 +161,13 @@ module.exports = {
     appBuiltin("app-fs-telemetry-only", "(?:telemetry|cli-profile)", "fs"),
     appBuiltin("app-child-process-start-flow-only", "start-flow", "child_process"),
     b("apps-madarch-boundary", APP, `^(${APP_OK})`),
-    noDep("no-storage-deps-pg", "^plugins/storage/postgres/", "pg"),
+    ...storageRules(NM, noDep, err),
     noDep(
       "no-ai-sdk-outside-drivers",
       "^plugins/ai/acp/",
       "(openai|@anthropic-ai/sdk|@google/genai|@agentclientprotocol/sdk|@modelcontextprotocol/sdk)",
     ),
     noDep("no-mcp-sdk-outside-transports", "^plugins/(ai/acp|interface/mcp)/", "@modelcontextprotocol/server"),
-    noDep("no-storage-deps-other", "(?!)", "(postgres|better-sqlite3|sqlite|typegraph|@nicia-ai/typegraph)"),
-    err("no-storage-deps-drizzle", { path: "^(packages|plugins|apps)/" }, { path: `${NM}drizzle-orm($|/)` }),
   ],
   options: {
     tsPreCompilationDeps: true,

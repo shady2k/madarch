@@ -89,12 +89,19 @@ void test("all bundled UI modules, web.js, and platform assets use only mapped b
   try {
     await kernel.start();
     const list = (await (await fetch(`${base}/api/ui`)).json()) as UiContribution[];
+    const themeRuntimeUrls = list.flatMap((item) =>
+      item.slot === "theme" && item.runtimeUrl ? [item.runtimeUrl] : [],
+    );
+    assert.ok(themeRuntimeUrls.length > 0, "expected a theme runtime bundle");
     const jsPaths = [
       "/web.js",
       "/localization.js",
       "/platform/runtime.js",
       ...Object.values(PLATFORM_IMPORT_MAP),
-      ...list.flatMap((item) => (item.slot === "theme" || item.slot === "object-extension" ? [] : [item.url])),
+      ...list.flatMap((item) => {
+        if (item.slot === "object-extension") return [];
+        return [...(item.slot === "theme" ? [] : [item.url]), ...(item.runtimeUrl ? [item.runtimeUrl] : [])];
+      }),
     ];
     const loader = await (await fetch(`${base}/workspace.js`)).text();
     assert.ok(loader.includes('from "@madarch/contract-localization"'));

@@ -39,7 +39,7 @@ function trackOne(
   warmed?: ReadonlySet<UiModule>,
 ): EntryItem {
   const prev = seen.get(item.key);
-  const entryPath = item.module.slot === "theme" ? undefined : item.module.entry;
+  const entryPath = item.module.entry;
   if (prev && prev.mod !== item.module && entryPath && !warmed?.has(item.module)) store.invalidate(entryPath);
   const hash = resolveHash(item, entryPath, store, prebuilt, invalidated);
   const { next, changed } = pre.trackModuleChange(prev, item, hash);
@@ -55,7 +55,7 @@ function diskPaths(
 ) {
   const out = new Set<string>();
   for (const i of snap) {
-    const e = i.module.slot !== "theme" && i.module.entry ? pre.nativeEntryPath(i.module.entry) : undefined;
+    const e = i.module.entry ? pre.nativeEntryPath(i.module.entry) : undefined;
     if (e && !pre.isBunfsPath(e) && keep(i, e)) out.add(e);
   }
   return [...out];

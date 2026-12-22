@@ -9,7 +9,7 @@ export type FixtureCounts = { pairs: number; guards: number };
 
 const ROOT = process.cwd();
 const BASE =
-  "gates/limits.json,tsconfig.json,eslint.config.js,.dependency-cruiser.cjs,knip.json,package.json,apps/madarch/package.json,packages/kernel/package.json,packages/plugin-api/package.json,.github/CODEOWNERS,.github/workflows/check.yml".split(
+  "gates/limits.json,gates/storage-owners.json,gates/storage-dependencies.cjs,tsconfig.json,eslint.config.js,.dependency-cruiser.cjs,knip.json,package.json,apps/madarch/package.json,packages/kernel/package.json,packages/plugin-api/package.json,.github/CODEOWNERS,.github/workflows/check.yml".split(
     ",",
   );
 function linkNodeModules(dir: string, files: Record<string, string>): void {
