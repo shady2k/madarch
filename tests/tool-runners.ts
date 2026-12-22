@@ -68,21 +68,30 @@ export async function runAsyncPair(pass: () => Promise<unknown>, fail: () => Pro
 }
 
 export async function withSharedEslint<T>(run: (lint: LintFn) => Promise<T>): Promise<T> {
-  return withAsyncTempDir(H.copyBase({}), async (dir) => {
-    const eslint = new ESLint({ cwd: dir });
-    const lint: LintFn = async (rel, code) => {
-      const full = path.join(dir, rel);
-      fs.mkdirSync(path.dirname(full), { recursive: true });
-      fs.writeFileSync(full, code, "utf8");
-      try {
-        const results = await eslint.lintFiles([rel]);
-        const failed = results.some((r) => r.errorCount > 0 || r.fatalErrorCount > 0 || r.warningCount > 0);
-        return { status: failed ? 1 : 0, stdout: JSON.stringify(results), stderr: "" };
-      } finally {
-        fs.writeFileSync(full, "export {};\n", "utf8");
-        await eslint.lintFiles([rel]);
-      }
-    };
-    return run(lint);
-  });
+  // CI=true enables @typescript-eslint singleRun, switching reused paths to
+  // createIsolatedProgram without tsconfig strictNullChecks.
+  const prevSingleRun = process.env.TSESTREE_SINGLE_RUN;
+  process.env.TSESTREE_SINGLE_RUN = "false";
+  try {
+    return await withAsyncTempDir(H.copyBase({}), async (dir) => {
+      const eslint = new ESLint({ cwd: dir });
+      const lint: LintFn = async (rel, code) => {
+        const full = path.join(dir, rel);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, code, "utf8");
+        try {
+          const results = await eslint.lintFiles([rel]);
+          const failed = results.some((r) => r.errorCount > 0 || r.fatalErrorCount > 0 || r.warningCount > 0);
+          return { status: failed ? 1 : 0, stdout: JSON.stringify(results), stderr: "" };
+        } finally {
+          fs.writeFileSync(full, "export {};\n", "utf8");
+          await eslint.lintFiles([rel]);
+        }
+      };
+      return run(lint);
+    });
+  } finally {
+    if (prevSingleRun === undefined) delete process.env.TSESTREE_SINGLE_RUN;
+    else process.env.TSESTREE_SINGLE_RUN = prevSingleRun;
+  }
 }
