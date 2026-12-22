@@ -5,51 +5,24 @@ import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
 import { isWebOrContractFile, scanWebOrContractFile } from "./ui-web-coupling.ts";
 
-const RAW_CONTROL_TAGS = new Set([
-  "button",
-  "input",
-  "select",
-  "option",
-  "optgroup",
-  "textarea",
-  "label",
-  "form",
-  "details",
-  "summary",
-  "dialog",
-  "progress",
-  "meter",
-]);
+const RAW_CONTROL_TAGS = new Set(
+  "button input select option optgroup textarea label form details summary dialog progress meter".split(" "),
+);
 
 const TABLE_TAGS = new Set(["table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col"]);
 
-const DRAWING_TAGS = new Set([
-  "svg",
-  "canvas",
-  "g",
-  "defs",
-  "marker",
-  "mask",
-  "clipPath",
-  "pattern",
-  "linearGradient",
-  "radialGradient",
-  "stop",
-  "path",
-  "rect",
-  "circle",
-  "ellipse",
-  "line",
-  "polyline",
-  "polygon",
-  "use",
-  "symbol",
-]);
+const DRAWING_TAGS = new Set(
+  "svg canvas g defs marker mask clipPath pattern linearGradient radialGradient stop path rect circle ellipse line polyline polygon use symbol".split(
+    " ",
+  ),
+);
 
 const DOM_FACTORIES = new Set(["createElement", "createElementNS"]);
 const DOM_HTML_SINKS = new Set(["innerHTML", "outerHTML", "insertAdjacentHTML"]);
 const RAW_COLOR_RE =
   /(?:^|[\s:'"`[(])(?:#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?|oklch)\s*\()|\b(?:bg|text|border|ring|fill|stroke)-\[#/;
+const CONTRACT_STORAGE = new Set(["localStorage", "sessionStorage", "indexedDB"]);
+const CONTRACT_DOM = new Set(["document", "window", "navigator"]);
 
 function isUiPluginFile(rel: string): boolean {
   if (!/^plugins\/(ui|view|nav)\//.test(rel)) return false;
@@ -120,6 +93,65 @@ function checkDomCall(node: ts.Node, file: string, sf: ts.SourceFile, out: Viola
   }
 }
 
+const GLOBAL_RECEIVERS = new Set(["globalThis", "self", "window"]);
+function isGlobalReceiver(node: ts.Expression): boolean {
+  while (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isTypeAssertionExpression(node)
+  )
+    node = node.expression;
+  return ts.isIdentifier(node) && GLOBAL_RECEIVERS.has(node.text);
+}
+function isIgnoredIdentifier(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (ts.isPropertyAccessExpression(parent) && parent.name === node) return !isGlobalReceiver(parent.expression);
+  const named = ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent) || ts.isBindingElement(parent);
+  if (named && (parent as { propertyName?: ts.Node }).propertyName === node) return true;
+  return (parent as { name?: ts.Node }).name === node;
+}
+function checkContractName(sf: ts.SourceFile, file: string, pos: number, name: string, out: Violation[]): void {
+  const line = S.lineOf(sf, pos);
+  if (CONTRACT_STORAGE.has(name)) {
+    S.add(out, "ui-arch/contract-storage", file, line, `packages/contracts must not use ${name}`);
+  } else if (CONTRACT_DOM.has(name)) {
+    S.add(out, "ui-arch/contract-dom", file, line, `packages/contracts must not use ${name}`);
+  }
+}
+function checkElementAccess(sf: ts.SourceFile, file: string, node: ts.ElementAccessExpression, out: Violation[]): void {
+  if (isGlobalReceiver(node.expression) && ts.isStringLiteralLike(node.argumentExpression)) {
+    checkContractName(sf, file, node.getStart(sf), node.argumentExpression.text, out);
+  }
+}
+function isReflectGet(callee: ts.Expression): boolean {
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== "get") return false;
+  return ts.isIdentifier(callee.expression) && callee.expression.text === "Reflect";
+}
+function checkReflectGet(sf: ts.SourceFile, file: string, node: ts.CallExpression, out: Violation[]): void {
+  if (!isReflectGet(node.expression)) return;
+  const [target, key] = node.arguments;
+  if (!target || !key || !isGlobalReceiver(target) || !ts.isStringLiteralLike(key)) return;
+  checkContractName(sf, file, node.getStart(sf), key.text, out);
+}
+function checkContractNode(sf: ts.SourceFile, file: string, node: ts.Node, out: Violation[]): void {
+  if (ts.isIdentifier(node)) {
+    if (!isIgnoredIdentifier(node)) checkContractName(sf, file, node.getStart(sf), node.text, out);
+  } else if (ts.isElementAccessExpression(node)) {
+    checkElementAccess(sf, file, node, out);
+  } else if (ts.isCallExpression(node)) {
+    checkReflectGet(sf, file, node, out);
+  }
+}
+function scanContractIo(root: string, file: string, out: Violation[]): void {
+  const sf = S.parseTs(root, file);
+  const visit = (node: ts.Node): void => {
+    if (ts.isTypeNode(node)) return;
+    checkContractNode(sf, file, node, out);
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+}
 function scanUiFile(root: string, file: string, out: Violation[]): void {
   const sf = S.parseTs(root, file);
   const visit = (node: ts.Node): void => {
@@ -140,6 +172,7 @@ export function runUiArchitecture(root: string): Violation[] {
   for (const file of S.walkFiles(root)) {
     if (isUiPluginFile(file)) scanUiFile(root, file, out);
     if (isWebOrContractFile(file)) scanWebOrContractFile(root, file, out);
+    if (file.startsWith("packages/contracts/") && S.CODE_EXTS.has(path.extname(file))) scanContractIo(root, file, out);
   }
   return out;
 }
