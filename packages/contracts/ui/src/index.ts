@@ -29,7 +29,7 @@ export {
   text,
   type UiFacet,
 } from "./helpers.ts";
-export { colorTheme, type UiColorTheme } from "./theme.ts";
+export { colorTheme, installColorTheme, type ColorTheme, type UiColorTheme } from "./theme.ts";
 export type {
   UiCollectionBinding,
   UiComponentNode,

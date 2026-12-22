@@ -50,6 +50,8 @@ const DOM_FACTORIES = new Set(["createElement", "createElementNS"]);
 const DOM_HTML_SINKS = new Set(["innerHTML", "outerHTML", "insertAdjacentHTML"]);
 const RAW_COLOR_RE =
   /(?:^|[\s:'"`[(])(?:#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?|oklch)\s*\()|\b(?:bg|text|border|ring|fill|stroke)-\[#/;
+const CONTRACT_STORAGE = new Set(["localStorage", "sessionStorage", "indexedDB"]);
+const CONTRACT_DOM = new Set(["document", "window", "navigator"]);
 
 function isUiPluginFile(rel: string): boolean {
   if (!/^plugins\/(ui|view|nav)\//.test(rel)) return false;
@@ -120,6 +122,38 @@ function checkDomCall(node: ts.Node, file: string, sf: ts.SourceFile, out: Viola
   }
 }
 
+const DECLARATION_KINDS: Array<(node: ts.Node) => boolean> = [
+  ts.isVariableDeclaration,
+  ts.isParameter,
+  ts.isFunctionDeclaration,
+  ts.isClassDeclaration,
+  ts.isImportSpecifier,
+  ts.isExportSpecifier,
+  ts.isBindingElement,
+  ts.isPropertySignature,
+];
+function isDeclarationName(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (ts.isPropertyAssignment(parent) && parent.name === node) return true;
+  return DECLARATION_KINDS.some((match) => match(parent)) && (parent as { name?: ts.Node }).name === node;
+}
+
+function scanContractIo(root: string, file: string, out: Violation[]): void {
+  const sf = S.parseTs(root, file);
+  const visit = (node: ts.Node): void => {
+    if (ts.isTypeNode(node)) return;
+    if (ts.isIdentifier(node) && !isDeclarationName(node)) {
+      const line = S.lineOf(sf, node.getStart(sf));
+      if (CONTRACT_STORAGE.has(node.text)) {
+        S.add(out, "ui-arch/contract-storage", file, line, `packages/contracts must not use ${node.text}`);
+      } else if (CONTRACT_DOM.has(node.text)) {
+        S.add(out, "ui-arch/contract-dom", file, line, `packages/contracts must not use ${node.text}`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+}
 function scanUiFile(root: string, file: string, out: Violation[]): void {
   const sf = S.parseTs(root, file);
   const visit = (node: ts.Node): void => {
@@ -140,6 +174,7 @@ export function runUiArchitecture(root: string): Violation[] {
   for (const file of S.walkFiles(root)) {
     if (isUiPluginFile(file)) scanUiFile(root, file, out);
     if (isWebOrContractFile(file)) scanWebOrContractFile(root, file, out);
+    if (file.startsWith("packages/contracts/") && S.CODE_EXTS.has(path.extname(file))) scanContractIo(root, file, out);
   }
   return out;
 }

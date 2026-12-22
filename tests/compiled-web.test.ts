@@ -7,6 +7,7 @@ import { launchCdpPage } from "./ui-browser-cdp.test.ts";
 interface UiItem {
   readonly slot: string;
   readonly url?: string;
+  readonly runtimeUrl?: string;
   readonly extensionId?: string;
   readonly extension?: {
     readonly kind?: string;
@@ -55,9 +56,9 @@ async function assertAssets(url: string): Promise<void> {
   assert.deepEqual(JSON.parse(await fetchOk(`${url}/health`, "json")), { live: true, ready: true });
   await fetchOk(`${url}/`, "text/html");
   assert.deepEqual(JSON.parse(await fetchOk(`${url}/api/locales`, "json")), {});
-  const contributions = (JSON.parse(await fetchOk(`${url}/api/ui`, "json")) as UiItem[]).filter(
-    (i) => i.slot !== "theme",
-  );
+  const allContributions = JSON.parse(await fetchOk(`${url}/api/ui`, "json")) as UiItem[];
+  const contributions = allContributions.filter((i) => i.slot !== "theme");
+  const themeRuntime = allContributions.filter((i) => i.slot === "theme" && i.runtimeUrl).length;
   assert.ok(contributions.length > 10, "expected full workspace UI contributions");
   for (const p of ["/web.js", "/localization.js", "/platform/runtime.js", ...Object.values(PLATFORM_IMPORT_MAP)]) {
     await fetchOk(`${url}${p}`, "javascript");
@@ -69,7 +70,11 @@ async function assertAssets(url: string): Promise<void> {
   );
   const match = /^const items = (\[.*\]);$/m.exec(await fetchOk(`${url}/workspace.js`, "javascript"));
   assert.ok(match?.[1], "workspace loader missing items array");
-  assert.equal((JSON.parse(match[1]) as UiItem[]).length, contributions.length, "workspace loader dropped UI modules");
+  assert.equal(
+    (JSON.parse(match[1]) as UiItem[]).length,
+    contributions.length + themeRuntime,
+    "workspace loader dropped UI modules",
+  );
 }
 
 async function assertThemeAndCatalog(url: string): Promise<void> {

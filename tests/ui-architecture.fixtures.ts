@@ -183,6 +183,46 @@ const PAIRS: readonly Pair[] = [
 `,
     },
   },
+  {
+    name: "contract-storage",
+    rule: "ui-arch/contract-storage",
+    passFiles: {
+      "packages/contracts/ui/src/theme.ts": `export const key = "localStorage";\nexport type T = { localStorage?: string };\n`,
+    },
+    failFiles: {
+      "packages/contracts/ui/src/theme.ts": `export const read = () => localStorage.getItem("madarch.color-theme");\n`,
+    },
+  },
+  {
+    name: "contract-session-storage",
+    rule: "ui-arch/contract-storage",
+    passFiles: {
+      "packages/contracts/ui/src/theme.ts": `export const subscribe = () => undefined;\n`,
+    },
+    failFiles: {
+      "packages/contracts/ui/src/theme.ts": `export const save = (value: string) => sessionStorage.setItem("k", value);\n`,
+    },
+  },
+  {
+    name: "contract-dom",
+    rule: "ui-arch/contract-dom",
+    passFiles: {
+      "packages/contracts/ui/src/theme.ts": `export const apply = (value: string) => value;\n`,
+    },
+    failFiles: {
+      "packages/contracts/ui/src/theme.ts": `export const apply = (value: string) => { document.documentElement.dataset.theme = value; };\n`,
+    },
+  },
+  {
+    name: "contract-window",
+    rule: "ui-arch/contract-dom",
+    passFiles: {
+      "packages/contracts/ui/src/theme.ts": `export type Listener = () => void;\n`,
+    },
+    failFiles: {
+      "packages/contracts/ui/src/theme.ts": `export const listen = (fn: () => void) => window.addEventListener("storage", fn);\n`,
+    },
+  },
 ];
 
 export function runUiArchitectureFixtures(): number {

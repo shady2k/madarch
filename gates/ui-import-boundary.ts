@@ -117,6 +117,6 @@ function allowedGeneratedImport(node: ts.Node, spec: ts.Node, sf: ts.SourceFile)
     sf.fileName === "plugins/interface/web/src/workspace-loader.ts" &&
     ts.isCallExpression(node) &&
     node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-    ["item.url", "url + suffix"].includes(spec.getText(sf))
+    ["item.url", "item.runtimeUrl", "url + suffix"].includes(spec.getText(sf))
   );
 }

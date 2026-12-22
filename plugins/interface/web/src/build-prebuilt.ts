@@ -55,7 +55,7 @@ async function collectModuleBundles(items: readonly IdentifiedUiModule[]) {
   const byKey: Record<string, PrebuiltModuleRef> = {};
   const styles: Record<string, string> = {};
   for (const item of items) {
-    if (item.module.slot === "theme" || !item.module.entry) continue;
+    if (!item.module.entry) continue;
     const entry = nativeEntryPath(item.module.entry);
     let index = byPath.get(entry);
     if (index === undefined) {
@@ -68,7 +68,7 @@ async function collectModuleBundles(items: readonly IdentifiedUiModule[]) {
       index,
       slot: item.module.slot,
       id: uiModuleId(item.module),
-      entry,
+      ...(item.module.slot === "theme" ? {} : { entry }),
       version: item.module.version,
       hash: contentHash(code),
     };
