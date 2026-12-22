@@ -115,12 +115,11 @@ export function buildEntityWiring(
   const opts = { resolveScope, pageSize: 200, now };
   const template = resolveTemplate(templateEnv, seedEnv);
   const preset = template === "dev-workspace" ? DEV_WORKSPACE_PRESET : PRODUCT_MANAGEMENT_PRESET;
-  const entityPlugins = preset.plugins.map((entry) => ENTITY_REGISTRY[entry.entityType].create(opts));
-  const entityProviders = preset.plugins.map((entry) => ({
-    token: ENTITY_REGISTRY[entry.entityType].token,
-    owner: entry.owner,
-    prefix: entry.prefix,
-  }));
+  const entries = preset.plugins.flatMap(({ entityType, owner, prefix }) =>
+    entityType === "service" ? [] : [{ ...ENTITY_REGISTRY[entityType], owner, prefix }],
+  );
+  const entityPlugins = entries.map(({ create }) => create(opts));
+  const entityProviders = entries.map(({ token, owner, prefix }) => ({ token, owner, prefix }));
   const presetPlugin = template === "dev-workspace" ? createDevWorkspace(opts) : createProductManagement(opts);
   const presetProvider =
     template === "dev-workspace"

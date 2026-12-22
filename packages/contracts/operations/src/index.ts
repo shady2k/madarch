@@ -56,7 +56,7 @@ export interface Operations {
   list(): readonly string[];
   describeAll?(): readonly OperationDescriptor[];
   describe(name: string): OperationDescriptor | undefined;
-  invoke(name: string, input: unknown, signal?: AbortSignal): Promise<unknown>;
+  invoke: (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
 }
 export interface OperationRegistry {
   register(provider: OperationProvider, binding: { readonly owner: string; readonly prefix: string }): () => void;

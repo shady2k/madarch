@@ -6,7 +6,7 @@ import { DEV_WORKSPACE_PRESET, createDevWorkspace } from "../plugins/preset/dev-
 import { createEntityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityComponent } from "../plugins/entity/component/src/index.ts";
 import { createEntityDiagram } from "../plugins/entity/diagram/src/index.ts";
-import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
+import { createEntityService } from "../plugins/entity/service/src/index.ts";
 import { createEntityTask } from "../plugins/entity/task/src/index.ts";
 import type { TaskEntity } from "../plugins/entity/task/src/spec.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
@@ -43,10 +43,7 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
 
 async function setup(permissions: readonly string[] = DEV_WORKSPACE_PRESET.permissions, pageSize = 2) {
   const graphHarness = createMemoryGraph();
-  const providers = [
-    ...DEV_WORKSPACE_PRESET.providerBindings,
-    { prefix: "service", owner: "service", token: entityService },
-  ];
+  const providers = DEV_WORKSPACE_PRESET.providerBindings;
   const host = createTestHost("alice", "graph-a", [...permissions, "service.write"]);
   let tick = 0;
   const now = () => `2026-12-19T19:00:${String(tick++).padStart(2, "0")}.000Z`;
@@ -64,7 +61,6 @@ async function setup(permissions: readonly string[] = DEV_WORKSPACE_PRESET.permi
     grants: {
       "memory-graph": { read: [], provide: ["graph"] },
       ...DEV_WORKSPACE_PRESET.grants,
-      "system.entity.service": { read: ["graph"], provide: [entityService.name] },
       operations: {
         read: providers.map(({ token }) => token.name),
         provide: [operations.name],
@@ -186,7 +182,13 @@ async function runSeedAndPresetCheck(call: Caller, listOps: () => Promise<readon
   const preset = await call<typeof DEV_WORKSPACE_PRESET>("dev.preset", {});
   assert.deepEqual(
     preset.plugins.map((p) => p.id),
-    ["system.entity.task", "system.entity.adr", "system.entity.diagram", "system.entity.component"],
+    [
+      "system.entity.task",
+      "system.entity.adr",
+      "system.entity.diagram",
+      "system.entity.component",
+      "system.entity.service",
+    ],
   );
   const first = await call<WriteResult<{ createdNodes: number; createdEdges: number }>>("dev.seed", {
     requestId: "seed-1",

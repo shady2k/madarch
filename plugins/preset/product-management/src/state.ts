@@ -51,7 +51,7 @@ async function safeApply(
       await rt.backend.apply(
         scope,
         requestId,
-        [{ kind: "node", value: { ...node, entityType: "workspace.template" } }],
+        [{ kind: "node", value: { ...node, id: STATE_ID, entityType: "workspace.template" } }],
         signal,
       )
     ).outcome;

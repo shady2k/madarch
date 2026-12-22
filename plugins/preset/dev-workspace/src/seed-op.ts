@@ -21,13 +21,14 @@ const requestIdSchema: OperationSchema = {
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }
-function addId(ids: Set<string>, item: unknown) {
+type Existing = Record<"node" | "edge", Set<string>>;
+function addId(ids: Existing, item: unknown) {
   const { kind, value } = record(item);
   const id = record(value)["id"];
-  if ((kind === "node" || kind === "edge") && typeof id === "string") ids.add(`${kind}:${id}`);
+  if ((kind === "node" || kind === "edge") && typeof id === "string") ids[kind].add(id);
 }
 async function readExistingIds(rt: PresetRuntime, scope: Scope, signal: AbortSignal) {
-  const ids = new Set<string>();
+  const ids: Existing = { node: new Set(), edge: new Set() };
   const seen = new Set<string>();
   let cursor: string | undefined;
   for (let i = 0; i < rt.maxPages; i++) {
@@ -41,7 +42,7 @@ async function readExistingIds(rt: PresetRuntime, scope: Scope, signal: AbortSig
   }
   throw new Error("Graph pagination limit exceeded");
 }
-type Seed = { invoke: Operations["invoke"]; ids: Set<string>; requestId: string; writes: number };
+type Seed = { invoke: Operations["invoke"]; ids: Existing; requestId: string; writes: number };
 const ownerName = "madarch kernel-v2";
 const rolledBack = new Error("Seed write rolled back");
 const unknown = new Error("Seed write outcome unknown");
@@ -57,7 +58,7 @@ async function write(seed: Seed, name: string, key: string, input: Record<string
   seed.writes++;
   return r["value"];
 }
-function entityId(result: unknown): string {
+function readCreatedId(result: unknown): string {
   const id = record(record(result)["entity"])["id"];
   if (typeof id !== "string") throw unknown;
   return id;
@@ -65,17 +66,18 @@ function entityId(result: unknown): string {
 async function resolveOwner(seed: Seed) {
   const input = { name: ownerName };
   const found = await seed.invoke("service.resolve", input);
-  return entityId(found ?? (await write(seed, "service.create", ownerName, input)));
+  return readCreatedId(found ?? (await write(seed, "service.create", ownerName, input)));
 }
 async function seedNode(seed: Seed, { id, entityType, ...fields }: WorkspaceEntity, ownerId: string | undefined) {
-  if (seed.ids.has(`node:${id}`)) return { id, created: false };
+  if (seed.ids.node.has(id)) return { id, created: false };
   const op = `${entityType}.create`;
-  if (entityType !== "component") return { id: entityId(await write(seed, op, id, { ...fields, id })), created: true };
+  if (entityType !== "component")
+    return { id: readCreatedId(await write(seed, op, id, { ...fields, id })), created: true };
   const key = { name: fields.title, ownerId };
   const found = await seed.invoke("component.resolve", key);
   return found
-    ? { id: entityId(found), created: false }
-    : { id: entityId(await write(seed, op, id, { ...fields, ...key })), created: true };
+    ? { id: readCreatedId(found), created: false }
+    : { id: readCreatedId(await write(seed, op, id, { ...fields, ...key })), created: true };
 }
 const owner = { decides: "adr", describes: "diagram", depends_on: "component", implements: "task", blocks: "task" };
 async function seedLink(seed: Seed, edge: WorkspaceEdge, ids: ReadonlyMap<string, string>) {
@@ -83,13 +85,13 @@ async function seedLink(seed: Seed, edge: WorkspaceEdge, ids: ReadonlyMap<string
   const toId = ids.get(edge.toId);
   if (!fromId || !toId) throw new Error("Missing seed endpoint");
   const id = `${edge.relationType}:${fromId}:${toId}`;
-  if (seed.ids.has(`edge:${id}`)) return false;
+  if (seed.ids.edge.has(id)) return false;
   await write(seed, `${owner[edge.relationType]}.relation.link`, id, { ...edge, fromId, toId });
   return true;
 }
 async function seedDataset(seed: Seed) {
   const { entities, edges } = buildSeedDataset();
-  const needsOwner = entities.some(({ id, entityType }) => entityType === "component" && !seed.ids.has(`node:${id}`));
+  const needsOwner = entities.some(({ id, entityType }) => entityType === "component" && !seed.ids.node.has(id));
   const ownerId = needsOwner ? await resolveOwner(seed) : undefined;
   const ids = new Map<string, string>();
   let createdNodes = 0;

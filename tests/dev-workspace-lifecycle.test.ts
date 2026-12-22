@@ -6,7 +6,7 @@ import { DEV_WORKSPACE_PRESET, createDevWorkspace } from "../plugins/preset/dev-
 import { createEntityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityComponent } from "../plugins/entity/component/src/index.ts";
 import { createEntityDiagram } from "../plugins/entity/diagram/src/index.ts";
-import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
+import { createEntityService } from "../plugins/entity/service/src/index.ts";
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
@@ -25,10 +25,7 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
 async function setup() {
   const graphHarness = createMemoryGraph();
   const host = createTestHost("alice", "graph-a", DEV_WORKSPACE_PRESET.permissions);
-  const providers = [
-    ...DEV_WORKSPACE_PRESET.providerBindings,
-    { token: entityService, prefix: "service", owner: "service" },
-  ];
+  const providers = DEV_WORKSPACE_PRESET.providerBindings;
   const kernel = createKernel({
     plugins: [
       graphHarness.plugin,
@@ -43,7 +40,6 @@ async function setup() {
     grants: {
       "memory-graph": { read: [], provide: ["graph"] },
       ...DEV_WORKSPACE_PRESET.grants,
-      "system.entity.service": { read: ["graph"], provide: [entityService.name] },
       operations: {
         read: providers.map(({ token }) => token.name),
         provide: [operations.name],

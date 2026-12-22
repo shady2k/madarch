@@ -7,6 +7,7 @@ import { discover, recordReceipt, requireReceipt, resolveSink } from "./receipt.
 import * as R from "./registry.ts";
 type Opts = {
   host: A.Host;
+  startup?: { host: A.Host; bind: (invoke: O.Operations["invoke"]) => void } | undefined;
   ruleHost?: (a: O.RuleAuthority) => A.Host | undefined;
   providers?: readonly R.ProviderBinding[];
   allowRegistration?: boolean;
@@ -48,8 +49,7 @@ const lookupOp = (ic: InvokeCtx, name: string) => {
   A.assertActive(ic.state);
   const e = ic.state.table.get(name);
   if (!e || (ic.client && !S.clientOperation(e))) throw new Error(A.ERR_NOT_FOUND);
-  const run = ic.scope?.binding.runPrincipal;
-  if (run && !allowedRun(run, e)) throw new Error(A.ERR_NOT_FOUND);
+  if (ic.scope && !allowedRun(ic.scope.binding.runPrincipal, e)) throw new Error(A.ERR_NOT_FOUND);
   requireReceipt(ic, e.mode);
   return e;
 };
@@ -76,7 +76,7 @@ async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: Abo
     const ctx = Object.freeze({
       ...{ principal: Object.freeze({ id: access.principal.id }), workspaceId, revision, opaque },
       signal: sig,
-      invoke: A.bindInvoke(check, sig, (n, i, s) => execute(ic, n, i, s)),
+      invoke: A.bindInvoke(check, sig, scope?.childInvoke ?? ((n, i, s) => execute(ic, n, i, s))),
       describeWorkspaceReads: (ns: readonly string[]) => (
         check(),
         discover(opt.host, opt.providerAvailability, state, ns, true)
@@ -130,7 +130,7 @@ function scopedApi(opt: Opts, state: OpState): O.ScopedOperations {
   return Object.freeze({ invoke });
 }
 export function createOperations(options: Opts): Plugin {
-  const tok = options.receiptSinkToken;
+  const { receiptSinkToken: tok, startup } = options;
   resolveSink(tok, options.onReceipt);
   const bindings = R.validateBindings(options.providers ?? []);
   const requires = [...bindings.map((b) => b.token.name), ...(tok ? [tok.name] : [])];
@@ -159,6 +159,7 @@ export function createOperations(options: Opts): Plugin {
         state.abort.abort(new Error(A.ERR_STOPPED));
         if (active === state) active = undefined;
       });
+      if (startup) startup.bind(makeApi({ ...options, host: startup.host }, state).invoke);
       ctx.provide(O.operations, makeApi(options, state));
       if (options.ruleHost) ctx.provide(O.scopedOperations, scopedApi(options, state));
       const reg: O.OperationRegistry["register"] = (p, b) => (A.assertActive(state), R.registerProvider(table, b, p));

@@ -131,22 +131,20 @@ const fillPrefixes = (providers: readonly { prefix: string }[]) =>
   providers.flatMap(({ prefix }) => (["graph", "dev", "template"].includes(prefix) ? [] : [prefix]));
 const resolveRuleHost = (host: Host, pg: boolean, override?: (binding: RuleAuthority) => Host | undefined) =>
   override ?? (pg ? (binding: RuleAuthority) => resolveAutomationHost(host, binding) : undefined);
+type WiringOptions = {
+  worker?: boolean;
+  ruleHost?: (binding: RuleAuthority) => Host | undefined;
+  startup?: Parameters<typeof createOperations>[0]["startup"];
+  onReceipt?: Parameters<typeof createOperations>[0]["onReceipt"];
+  builtinCatalog?: Parameters<typeof buildStartWiring>[3];
+};
 export function buildRuntimeWiring(
   host: Host,
   graphMode: "none" | "memory" | "postgres",
   serve: boolean,
-  {
-    worker = serve,
-    ruleHost: override,
-    onReceipt,
-    builtinCatalog,
-  }: {
-    worker?: boolean;
-    ruleHost?: (binding: RuleAuthority) => Host | undefined;
-    onReceipt?: Parameters<typeof createOperations>[0]["onReceipt"];
-    builtinCatalog?: Parameters<typeof buildStartWiring>[3];
-  } = {},
+  options: WiringOptions = {},
 ) {
+  const { worker = serve, ruleHost: override, onReceipt, startup, builtinCatalog } = options;
   const available = new Set<string>();
   const start = buildStartWiring(host, process.env, available, builtinCatalog);
   if (serve) restoreWorkspace(host, start.workspace);
@@ -162,6 +160,7 @@ export function buildRuntimeWiring(
   const allowRegistration = graphMode !== "none";
   const ops = createOperations({
     host,
+    startup,
     providers: [...g.providers, ...start.providers, ...auto.providers],
     allowRegistration,
     ...receiptOpt(graphMode, onReceipt),
