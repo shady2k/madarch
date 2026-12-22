@@ -11,7 +11,7 @@ import * as SQL from "./statements.ts";
 
 function queueRun(svc: Storage): AutomationStore["queueRun"] {
   return async (run, stage, signal, triggeredAt) => {
-    const result = await svc.transaction(signal, async (tx) => {
+    const result = await svc.transaction(signal, async (tx, handle) => {
       const rule = await tx.query(SQL.lockRuleRevision, [
         run.workspaceId,
         run.ruleId,
@@ -23,7 +23,7 @@ function queueRun(svc: Storage): AutomationStore["queueRun"] {
         !(await tx.query(SQL.createRun, [run.workspaceId, run.runId, run.startedAt, JSON.stringify(run)])).rows.length
       )
         return true;
-      await stage(tx);
+      await stage(handle);
       return true;
     });
     if (result.outcome !== "committed") throw new Error(`Automation queue: ${result.outcome}`, { cause: result.cause });

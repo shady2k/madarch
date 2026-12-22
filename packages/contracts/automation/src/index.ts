@@ -59,7 +59,7 @@ export interface AutomationStore {
   createRun(run: AutomationRun & { readonly status: "running" }, signal: AbortSignal): Promise<void>;
   queueRun(
     run: AutomationRun & { readonly status: "queued" },
-    stage: (transaction: object) => Promise<void>,
+    stage: (transaction: symbol) => Promise<void>,
     signal: AbortSignal,
     triggeredAt?: string,
   ): Promise<boolean>;

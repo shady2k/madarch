@@ -9,7 +9,33 @@ import {
   type PlatformEvent,
 } from "../../packages/contracts/queue/src/index.ts";
 import { storage, type Storage } from "../../packages/contracts/storage/src/index.ts";
-import { NO_ABORT, gate } from "./pg-helpers.ts";
+import { NO_ABORT, gate, withStorage } from "./pg-helpers.ts";
+
+async function rejectInvalidHandle(store: Storage, handle: symbol) {
+  await assert.rejects(store.outbox.stage(handle, []), /live transaction/);
+  await assert.rejects(
+    store.outbox.relay(handle, () => Promise.resolve()),
+    /live transaction/,
+  );
+  await assert.rejects(store.eventLog?.append(handle, []) ?? Promise.resolve(), /live transaction/);
+}
+
+void test("staging accepts only an active handle issued by the same storage service", async () => {
+  await withStorage("handle-owner", 1, async (owner) => {
+    await withStorage("handle-foreign", 1, async (foreign) => {
+      const tx = await owner.transaction(NO_ABORT(), async (sql, handle) => {
+        assert.equal(typeof handle, "symbol");
+        await owner.outbox.stage(handle, []);
+        await rejectInvalidHandle(owner, Symbol());
+        await rejectInvalidHandle(owner, sql as unknown as symbol);
+        await rejectInvalidHandle(foreign, handle);
+        return handle;
+      });
+      assert.equal(tx.outcome, "committed");
+      await rejectInvalidHandle(owner, tx.value);
+    });
+  });
+});
 
 async function stageAndFail(delivery: Delivery): Promise<void> {
   const kernel = kernelFor(false);
@@ -23,12 +49,12 @@ async function stageAndFail(delivery: Delivery): Promise<void> {
         delivery.subscriptionId,
         delivery.channel,
       ]);
-      const saved = await store.transaction(NO_ABORT(), (tx) =>
-        store.outbox.stage(tx, [{ key, payload: JSON.stringify(delivery) }]),
+      const saved = await store.transaction(NO_ABORT(), (_tx, handle) =>
+        store.outbox.stage(handle, [{ key, payload: JSON.stringify(delivery) }]),
       );
       assert.equal(saved.outcome, "committed");
-      const relay = await store.transaction(NO_ABORT(), (tx) =>
-        store.outbox.relay(tx, () => {
+      const relay = await store.transaction(NO_ABORT(), (_tx, handle) =>
+        store.outbox.relay(handle, () => {
           throw new Error("Injected failure after staging and before delivery");
         }),
       );
@@ -79,9 +105,10 @@ async function stageChanges(store: Storage, events: PlatformEvents, base: Platfo
     tx.query("CREATE TABLE IF NOT EXISTS queue_atomic_fixture (id text PRIMARY KEY)"),
   );
   const change = (id: string, rollback: boolean) =>
-    store.transaction(NO_ABORT(), async (tx) => {
+    store.transaction(NO_ABORT(), async (tx, handle) => {
+      assert.equal(typeof handle, "symbol");
       await tx.query("INSERT INTO queue_atomic_fixture VALUES ($1)", [id]);
-      await events.stage(tx, { ...base, id });
+      await events.stage(handle, { ...base, id });
       if (rollback) throw new Error("Rollback domain write and event");
     });
   assert.equal((await change(`${base.id}:rollback`, true)).outcome, "rolled_back");
@@ -95,7 +122,7 @@ async function stageChanges(store: Storage, events: PlatformEvents, base: Platfo
     outcome: "committed",
     value: { domain: [{ id: base.id }], outbox: [{ key: expectedKeys[0] }] },
   });
-  await assert.rejects(events.stage({}, base), /live transaction/);
+  await assert.rejects(events.stage(Symbol(), base), /live transaction/);
 }
 
 void test(
