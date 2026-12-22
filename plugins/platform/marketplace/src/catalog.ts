@@ -1,14 +1,7 @@
 import type { CatalogItem, CatalogSnapshot } from "@madarch/contract-marketplace";
+import type { MarketplaceFiles } from "@madarch/contract-marketplace-files";
 import type { NetworkGateway } from "@madarch/contract-network";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-export interface ExternalSource {
-  readonly id: string;
-  readonly url: string;
-  readonly label: string;
-}
+import { readLocalIndex, type ExternalSource } from "./sources.ts";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, fallback = ""): string => (typeof v === "string" && v.trim() ? v.trim() : fallback);
@@ -64,29 +57,30 @@ function buildBuiltinItem(raw: Record<string, unknown>, category: string, dirNam
   });
 }
 
-function readPackageItem(pkgFile: string, category: string, dirName: string): CatalogItem | undefined {
-  if (!fs.existsSync(pkgFile)) return undefined;
-  const raw = JSON.parse(fs.readFileSync(pkgFile, "utf8")) as unknown;
+function readPackageItem(
+  pkgFile: string,
+  category: string,
+  dirName: string,
+  files: MarketplaceFiles,
+): CatalogItem | undefined {
+  if (!files.exists(pkgFile)) return undefined;
+  const raw = files.readJson(pkgFile);
   if (!isRecord(raw)) throw new Error(`Invalid catalog manifest: ${pkgFile}`);
   return buildBuiltinItem(raw, category, dirName);
 }
 
-function listSubdirs(dir: string): string[] {
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort();
+function listSubdirs(dir: string, files: MarketplaceFiles): readonly string[] {
+  return files.exists(dir) ? files.listDirs(dir) : [];
 }
 
-export function readBuiltinCatalog(pluginsRoot: string): CatalogSnapshot {
+export function readBuiltinCatalog(pluginsRoot: string, files: MarketplaceFiles): CatalogSnapshot {
   const templates: CatalogItem[] = [];
   const plugins: CatalogItem[] = [];
-  for (const category of listSubdirs(pluginsRoot)) {
-    const catDir = path.join(pluginsRoot, category);
-    for (const name of listSubdirs(catDir)) {
-      const item = readPackageItem(path.join(catDir, name, "package.json"), category, name);
+  for (const category of listSubdirs(pluginsRoot, files)) {
+    const catDir = files.join(pluginsRoot, category);
+    for (const name of listSubdirs(catDir, files)) {
+      const pkgFile = files.join(catDir, name, "package.json");
+      const item = readPackageItem(pkgFile, category, name, files);
       if (!item) continue;
       if (item.kind === "template") templates.push(item);
       else plugins.push(item);
@@ -132,41 +126,18 @@ async function readRemoteIndex(url: string, signal: AbortSignal, gateway: Networ
   return JSON.parse(decodeUtf8.decode(res.body)) as unknown;
 }
 
-function readLocalIndex(url: string): unknown {
-  const filePath = url.startsWith("file://") ? fileURLToPath(url) : url;
-  return JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
-}
-
 export async function loadExternalIndex(
   source: ExternalSource,
   signal: AbortSignal,
   gateway: NetworkGateway,
+  files: MarketplaceFiles,
 ): Promise<CatalogSnapshot> {
   const raw = isRemoteIndex(source.url)
     ? await readRemoteIndex(source.url, signal, gateway)
-    : readLocalIndex(source.url);
+    : readLocalIndex(source.url, files);
   if (!isRecord(raw)) throw new Error("Invalid external index");
   return Object.freeze({
     templates: parseExternalArray(raw.templates, "template", source.id),
     plugins: parseExternalArray(raw.plugins, "plugin", source.id),
   });
-}
-
-export function readSources(file: string | undefined): ExternalSource[] {
-  if (!file || !fs.existsSync(file)) return [];
-  const raw = JSON.parse(fs.readFileSync(file, "utf8")) as unknown;
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter(
-      (item): item is Record<string, unknown> => isRecord(item) && Boolean(str(item.id)) && Boolean(str(item.url)),
-    )
-    .map((item) => Object.freeze({ id: str(item.id), url: str(item.url), label: str(item.label) || str(item.id) }));
-}
-
-export function writeSources(file: string | undefined, sources: readonly ExternalSource[]): void {
-  if (!file) return;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${crypto.randomUUID()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(sources, null, 2) + "\n", "utf8");
-  fs.renameSync(tmp, file);
 }

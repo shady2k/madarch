@@ -1,4 +1,5 @@
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
+import { workspaceState, type WorkspaceStateStore } from "@madarch/contract-workspace-state";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationProvider } from "@madarch/contract-operations";
 import { catalogLookup, enabledPlugins } from "./composition.ts";
@@ -15,11 +16,12 @@ function workspacePlugin(options: WorkspaceOptions, install: (lookup: CatalogLoo
     manifest: {
       id: "workspace",
       description: "Workspace creation, switching, and persisted plugin configuration",
-      requires: [],
+      requires: [workspaceState.name],
       optional: [marketplaceCatalog.name],
       provides: [workspaceOperations.name],
     },
     setup(ctx) {
+      if (!ctx.get(workspaceState)) throw new Error("Workspace state storage unavailable");
       const catalog = catalogLookup(ctx);
       ctx.effect(() => install(catalog));
       const operations = [...readOps(options.store), ...writeOps(options, catalog)];
@@ -28,8 +30,13 @@ function workspacePlugin(options: WorkspaceOptions, install: (lookup: CatalogLoo
   };
 }
 
-export function createWorkspace(options: Omit<WorkspaceOptions, "store"> & { readonly stateFile: string }) {
-  const store = createWorkspaceStore(options.stateFile);
+export function createWorkspace(
+  options: Omit<WorkspaceOptions, "store"> & {
+    readonly stateFile: string;
+    readonly storage: WorkspaceStateStore;
+  },
+) {
+  const store = createWorkspaceStore(options.storage, options.stateFile);
   let catalog: CatalogLookup | undefined;
   return {
     plugin: workspacePlugin({ ...options, store }, (lookup) => {

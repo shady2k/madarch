@@ -1,0 +1,32 @@
+const WS = "plugins/platform/workspace";
+const MP = "plugins/platform/marketplace";
+const WSC = "packages/contracts/workspace-state";
+const MPC = "packages/contracts/marketplace-files";
+const WSP = "plugins/storage/workspace";
+const MPS = "plugins/storage/marketplace";
+const MARKET = "packages/contracts/marketplace";
+const NET = "packages/contracts/network";
+const TO = { typeOnlyInternal: true };
+
+export function fileStoragePluginSpecs(api: string, co: string) {
+  return [
+    [
+      WSC,
+      "@madarch/contract-workspace-state",
+      "RawWorkspaceRecord,WorkspaceDiskState,WorkspaceStateStore,workspaceState",
+      api,
+      {},
+      TO,
+    ],
+    [MPC, "@madarch/contract-marketplace-files", "MarketplaceFiles,marketplaceFiles", api, {}, TO],
+    [WSP, "@madarch/plugin-workspace-storage", "createWorkspaceStorage", `${api},${WSC}`],
+    [MPS, "@madarch/plugin-marketplace-storage", "createMarketplaceStorage", `${api},${MPC}`],
+    [WS, "@madarch/plugin-workspace", "createWorkspace,workspaceOperations", `${api},${co},${MARKET},${WSC}`],
+    [
+      MP,
+      "@madarch/plugin-marketplace",
+      "createMarketplace,marketplaceOperations",
+      `${api},${co},${MARKET},${NET},${MPC}`,
+    ],
+  ] as const;
+}

@@ -2,6 +2,7 @@ import { runUiOwnershipFixtures } from "./ui-ownership.fixtures.ts";
 import { runAiBoundaryFixtures } from "./ai-boundary.fixtures.ts";
 import { runAppsBoundaryFixtures } from "./apps-boundary.fixtures.ts";
 import { runEntityRuntimeBoundaryFixtures } from "./entity-runtime-boundary.fixtures.ts";
+import { runFileIoFixtures } from "./file-io.fixtures.ts";
 import { runFillBoundaryFixtures } from "./fill-boundary.fixtures.ts";
 import { runG1ToG4Fixtures } from "./g1-g4.fixtures.ts";
 import { runG5AndG6Fixtures } from "./g5-g6.fixtures.ts";
@@ -19,6 +20,7 @@ if (totalPairs === 0 || g5AndG6.guards === 0) throw new Error("Fixtures did not 
 console.log(
   `All ${String(totalPairs)} paired G1-G6 + UI-architecture fixtures passed (${String(g5AndG6.guards)} parse-error guard)`,
 );
+console.log(`File I/O boundary fixtures passed (${String(runFileIoFixtures())} cases)`);
 console.log(`Fill boundary fixtures passed (${String(runFillBoundaryFixtures())} negative files)`);
 console.log(`AI boundary fixtures passed (${String(runAiBoundaryFixtures())} negative cases)`);
 

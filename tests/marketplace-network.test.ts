@@ -11,6 +11,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
+import { storageFixture } from "./storage-fixture.ts";
 
 const emptyCatalog = { templates: [], plugins: [] } as const;
 const encoder = new TextEncoder();
@@ -25,16 +26,22 @@ function gatewayPlugin(gateway: NetworkGateway): Plugin {
 }
 
 function marketplaceKernel(networkPlugin: Plugin, url: string) {
+  const storage = storageFixture();
   const marketplace = createMarketplace({
     pluginsRoot: "",
+    files: storage.marketplaceFiles,
     builtin: emptyCatalog,
     initialSources: [{ id: "remote", url, label: "Remote" }],
   });
   return createKernel({
-    plugins: [networkPlugin, marketplace.plugin],
+    plugins: [networkPlugin, storage.marketplaceStorage.plugin, marketplace.plugin],
     grants: {
       network: { provide: [network.name] },
-      marketplace: { read: [network.name], provide: [marketplaceCatalog.name, marketplaceOperations.name] },
+      "marketplace-storage": { provide: ["marketplace.files"] },
+      marketplace: {
+        read: [network.name, "marketplace.files"],
+        provide: [marketplaceCatalog.name, marketplaceOperations.name],
+      },
     },
   });
 }

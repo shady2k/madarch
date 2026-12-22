@@ -1,5 +1,3 @@
-import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
-import { createMarketplace } from "../plugins/platform/marketplace/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
@@ -16,6 +14,7 @@ import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
+import { marketplaceGrant, storageFixture, storageGrants, workspaceGrant } from "./storage-fixture.ts";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
@@ -56,7 +55,6 @@ const REPLIES: Readonly<Record<string, unknown>> = {
   "template.state": { applied: false, state: null, preset: { id: "product-management", title: "Product management" } },
   "marketplace.list": { plugins: [{ id: "system.entity.adr", title: "ADRs", category: "entity" }], sources: [] },
 };
-
 const findBtn = (root: Element, label: string) =>
   [...root.querySelectorAll("button")].find((b) => b.textContent === label);
 const assertCleanI18n = (s: string) => {
@@ -66,7 +64,6 @@ const assertCleanI18n = (s: string) => {
   );
   assert.doesNotMatch(s, /\{\{[^}]+\}\}/);
 };
-
 function makeI18n(lang: "ru" | "en"): Localization {
   return {
     language: () => lang,
@@ -79,7 +76,6 @@ function makeI18n(lang: "ru" | "en"): Localization {
       ),
   };
 }
-
 async function mountSettings(invoke: (name: string, input: unknown) => Promise<unknown>) {
   installLocalization(makeI18n("ru"));
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
@@ -116,7 +112,6 @@ async function mountSettings(invoke: (name: string, input: unknown) => Promise<u
   };
   return { host, text: () => host.textContent, stop };
 }
-
 function makeHost(workspaceId = "") {
   const signal = new AbortController().signal;
   let active = workspaceId;
@@ -143,8 +138,10 @@ function makeHost(workspaceId = "") {
 
 async function bootWorkspace(stateFile: string, workspaceId = "") {
   const host = makeHost(workspaceId);
+  const storage = storageFixture();
   const workspace = createWorkspace({
     stateFile,
+    storage: storage.workspaceState,
     available: new Set(["graph"]),
     onActiveChange: (ws) => {
       host.setWorkspace(ws.id);
@@ -153,7 +150,8 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
   const kernel = createKernel({
     plugins: [
       createNetwork(),
-      createMarketplace({ pluginsRoot: "", builtin: { templates: [], plugins: [] } }).plugin,
+      ...storage.plugins,
+      storage.marketplacePlugin,
       workspace.plugin,
       createOperations({
         host,
@@ -163,8 +161,9 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
     ],
     grants: {
       network: { provide: ["network"] },
-      marketplace: { read: ["network"], provide: ["operations.provider.marketplace", marketplaceCatalog.name] },
-      workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
+      ...storageGrants,
+      marketplace: marketplaceGrant,
+      workspace: workspaceGrant,
       operations: { read: [workspaceOperations.name], provide: ["operations"] },
     },
   });

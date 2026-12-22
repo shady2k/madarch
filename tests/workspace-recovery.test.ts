@@ -1,5 +1,3 @@
-import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
-import { createMarketplace } from "../plugins/platform/marketplace/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -10,8 +8,9 @@ import { test } from "node:test";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { writeLocked } from "../plugins/platform/workspace/src/file-state.ts";
+import { writeLocked } from "../plugins/storage/workspace/src/lock.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
+import { marketplaceGrant, storageFixture, storageGrants, workspaceGrant } from "./storage-fixture.ts";
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
@@ -45,8 +44,10 @@ function makeHost(permissions: string[], workspaceId: string) {
 
 async function bootRecovery(dir: string, workspaceId: string) {
   const host = makeHost(["workspace.read", "workspace.write"], workspaceId);
+  const storage = storageFixture();
   const workspace = createWorkspace({
     stateFile: path.join(dir, "workspaces.json"),
+    storage: storage.workspaceState,
     available: new Set(["graph"]),
     onActiveChange: (ws) => {
       host.setWorkspace(ws.id);
@@ -55,7 +56,8 @@ async function bootRecovery(dir: string, workspaceId: string) {
   const kernel = createKernel({
     plugins: [
       createNetwork(),
-      createMarketplace({ pluginsRoot: "", builtin: { templates: [], plugins: [] } }).plugin,
+      ...storage.plugins,
+      storage.marketplacePlugin,
       workspace.plugin,
       createOperations({
         host,
@@ -68,8 +70,9 @@ async function bootRecovery(dir: string, workspaceId: string) {
     ],
     grants: {
       network: { provide: ["network"] },
-      marketplace: { read: ["network"], provide: ["operations.provider.marketplace", marketplaceCatalog.name] },
-      workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
+      ...storageGrants,
+      marketplace: marketplaceGrant,
+      workspace: workspaceGrant,
       operations: { read: [workspaceOperations.name], provide: ["operations"] },
     },
   });

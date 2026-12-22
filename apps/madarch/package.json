@@ -133,6 +133,10 @@
     "@madarch/plugin-settings": "workspace:*",
     "@madarch/plugin-tracker": "workspace:*",
     "@madarch/contract-operation-receipt": "workspace:*",
-    "@madarch/plugin-operation-receipts": "workspace:*"
+    "@madarch/plugin-operation-receipts": "workspace:*",
+    "@madarch/contract-workspace-state": "workspace:*",
+    "@madarch/contract-marketplace-files": "workspace:*",
+    "@madarch/plugin-workspace-storage": "workspace:*",
+    "@madarch/plugin-marketplace-storage": "workspace:*"
   }
 }

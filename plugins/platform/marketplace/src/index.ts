@@ -1,15 +1,10 @@
 import { marketplaceCatalog, type CatalogItem, type CatalogSnapshot } from "@madarch/contract-marketplace";
+import { marketplaceFiles, type MarketplaceFiles } from "@madarch/contract-marketplace-files";
 import { network, type NetworkGateway } from "@madarch/contract-network";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
-import {
-  assertUniqueCatalog,
-  loadExternalIndex,
-  readBuiltinCatalog,
-  readSources,
-  writeSources,
-  type ExternalSource,
-} from "./catalog.ts";
+import { assertUniqueCatalog, loadExternalIndex, readBuiltinCatalog } from "./catalog.ts";
+import { readSources, writeSources, type ExternalSource } from "./sources.ts";
 
 export const marketplaceOperations: ServiceToken<OperationProvider> = {
   name: "operations.provider.marketplace",
@@ -18,6 +13,7 @@ export const marketplaceOperations: ServiceToken<OperationProvider> = {
 
 interface MarketplaceOptions {
   readonly pluginsRoot: string;
+  readonly files: MarketplaceFiles;
   readonly builtin?: CatalogSnapshot;
   readonly sourcesFile?: string;
   readonly initialSources?: readonly ExternalSource[];
@@ -51,11 +47,11 @@ async function collectCatalog(
   signal: AbortSignal,
   gateway: NetworkGateway,
 ): Promise<{ templates: CatalogItem[]; plugins: CatalogItem[] }> {
-  const builtin = options.builtin ?? readBuiltinCatalog(options.pluginsRoot);
+  const builtin = options.builtin ?? readBuiltinCatalog(options.pluginsRoot, options.files);
   const templates = [...builtin.templates];
   const plugins = [...builtin.plugins];
   for (const source of sources) {
-    const ext = await loadExternalIndex(source, signal, gateway);
+    const ext = await loadExternalIndex(source, signal, gateway, options.files);
     templates.push(...ext.templates);
     plugins.push(...ext.plugins);
   }
@@ -114,7 +110,7 @@ function addSourceOp(
       ctx.signal.throwIfAborted();
       if (previous.length !== sources.length || previous.some((item, i) => item !== sources[i]))
         throw new Error("Catalog sources changed. Retry the request.");
-      writeSources(options.sourcesFile, next);
+      writeSources(options.sourcesFile, next, options.files);
       sources.splice(0, sources.length, ...next);
       const count = (items: readonly CatalogItem[]) => items.filter((item) => item.source === source.id).length;
       return {
@@ -132,7 +128,7 @@ export function createMarketplace(options: MarketplaceOptions) {
     if (!gateway) throw new Error("Missing network gateway");
     return gateway;
   };
-  const sources = readSources(options.sourcesFile);
+  const sources = readSources(options.sourcesFile, options.files);
   for (const extra of options.initialSources ?? []) {
     if (!sources.some((item) => item.id === extra.id)) sources.push(extra);
   }
@@ -144,18 +140,19 @@ export function createMarketplace(options: MarketplaceOptions) {
         throw new Error("Catalog sources changed. Retry the request.");
       return snapshot;
     },
-    builtin: () => (builtin ??= options.builtin ?? readBuiltinCatalog(options.pluginsRoot)),
+    builtin: () => (builtin ??= options.builtin ?? readBuiltinCatalog(options.pluginsRoot, options.files)),
   };
   const plugin: Plugin = {
     manifest: {
       id: "marketplace",
       description: "Built-in and external plugin and template catalog",
-      requires: [network.name],
+      requires: [network.name, marketplaceFiles.name],
       provides: [marketplaceOperations.name, marketplaceCatalog.name],
     },
     setup(ctx) {
       const resolved = ctx.get(network);
       if (!resolved) throw new Error("Missing network gateway");
+      if (!ctx.get(marketplaceFiles)) throw new Error("Marketplace files storage unavailable");
       gateway = resolved;
       ctx.provide(marketplaceCatalog, service);
       const operations = [listOp(options, sources, getNetwork), addSourceOp(options, sources, getNetwork)];

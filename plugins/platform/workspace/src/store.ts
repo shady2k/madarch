@@ -1,4 +1,5 @@
-import { readState, slugify, uniqueId, writeLocked, writeState, type RawWorkspaceRecord } from "./file-state.ts";
+import type { RawWorkspaceRecord, WorkspaceDiskState, WorkspaceStateStore } from "@madarch/contract-workspace-state";
+import { slugify, uniqueId } from "./file-state.ts";
 import { normalizeContentLanguage, readContentLanguage, readStrictContentLanguage } from "./language.ts";
 
 export interface WorkspaceRecord {
@@ -66,10 +67,9 @@ function mergePlugins(current: readonly string[], update: UpdatePluginsInput): r
   return dedupe([...current.filter((p) => !drop.has(p)), ...(update.enable ?? [])]);
 }
 
-function createRecord(file: string, input: CreateWorkspaceInput, now: () => string): WorkspaceRecord {
+function createRecord(state: WorkspaceDiskState, input: CreateWorkspaceInput, now: () => string): WorkspaceRecord {
   const name = input.name.trim();
   if (!name) throw new Error("Workspace name is required");
-  const state = readState(file);
   const id = input.id?.trim() ? input.id.trim() : uniqueId(slugify(name), state.workspaces);
   if (state.workspaces.some((w) => w.id === id)) throw new Error("Workspace already exists");
   const stamp = now();
@@ -88,22 +88,23 @@ function createRecord(file: string, input: CreateWorkspaceInput, now: () => stri
   );
   state.workspaces.push(record);
   state.lastWorkspaceId = record.id;
-  writeState(file, state);
   return record;
 }
 
-function openRecord(file: string, workspaceId: string): WorkspaceRecord {
-  const state = readState(file);
+function openRecord(state: WorkspaceDiskState, workspaceId: string): WorkspaceRecord {
   const found = state.workspaces.find((w) => w.id === workspaceId);
   if (!found) throw new Error("Workspace not found");
   const record = freezeRecord(found, true);
   state.lastWorkspaceId = record.id;
-  writeState(file, state);
   return record;
 }
 
-function updateRecord(file: string, workspaceId: string, change: PluginUpdate, now: () => string): WorkspaceRecord {
-  const state = readState(file);
+function updateRecord(
+  state: WorkspaceDiskState,
+  workspaceId: string,
+  change: PluginUpdate,
+  now: () => string,
+): WorkspaceRecord {
   const idx = state.workspaces.findIndex((w) => w.id === workspaceId);
   const current = idx >= 0 ? state.workspaces[idx] : undefined;
   if (!current) throw new Error("Workspace not found");
@@ -119,17 +120,15 @@ function updateRecord(file: string, workspaceId: string, change: PluginUpdate, n
     updatedAt: now(),
   };
   state.workspaces[idx] = nextRaw;
-  writeState(file, state);
   return freezeRecord(nextRaw, false);
 }
 
 function updateSettingsRecord(
-  file: string,
+  state: WorkspaceDiskState,
   workspaceId: string,
   update: UpdateSettingsInput,
   now: () => string,
 ): WorkspaceRecord {
-  const state = readState(file);
   const idx = state.workspaces.findIndex((w) => w.id === workspaceId);
   const current = idx >= 0 ? state.workspaces[idx] : undefined;
   if (!current) throw new Error("Workspace not found");
@@ -138,31 +137,31 @@ function updateSettingsRecord(
     true,
   );
   state.workspaces[idx] = updated;
-  writeState(file, state);
   return updated;
 }
 
 export function createWorkspaceStore(
+  storage: WorkspaceStateStore,
   stateFile: string,
   now: () => string = () => new Date().toISOString(),
 ): WorkspaceStore {
   return {
-    list: () => Object.freeze(readState(stateFile).workspaces.map((w) => freezeRecord(w, false))),
+    list: () => Object.freeze(storage.read(stateFile).workspaces.map((w) => freezeRecord(w, false))),
     get: (id) => {
-      const found = readState(stateFile).workspaces.find((w) => w.id === id);
+      const found = storage.read(stateFile).workspaces.find((w) => w.id === id);
       return found ? freezeRecord(found, false) : undefined;
     },
     lastWorkspaceId: () => {
-      const state = readState(stateFile);
+      const state = storage.read(stateFile);
       return state.lastWorkspaceId && state.workspaces.some((w) => w.id === state.lastWorkspaceId)
         ? state.lastWorkspaceId
         : null;
     },
-    create: (input) => writeLocked(stateFile, () => createRecord(stateFile, input, now)),
-    open: (workspaceId) => writeLocked(stateFile, () => openRecord(stateFile, workspaceId)),
+    create: (input) => storage.transact(stateFile, (state) => createRecord(state, input, now)),
+    open: (workspaceId) => storage.transact(stateFile, (state) => openRecord(state, workspaceId)),
     updatePlugins: (workspaceId, update) =>
-      writeLocked(stateFile, () => updateRecord(stateFile, workspaceId, update, now)),
+      storage.transact(stateFile, (state) => updateRecord(state, workspaceId, update, now)),
     updateSettings: (workspaceId, update) =>
-      writeLocked(stateFile, () => updateSettingsRecord(stateFile, workspaceId, update, now)),
+      storage.transact(stateFile, (state) => updateSettingsRecord(state, workspaceId, update, now)),
   };
 }

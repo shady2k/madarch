@@ -23,13 +23,10 @@ const DAGS =
     .split(",")
     .map((r) => r.split(":"));
 const CONTRACTS = [
-  ..."event-log,storage,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace"
+  ..."event-log,storage,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace,workspace-state,marketplace-files"
     .split(",")
     .map((n) => (n === "storage" ? [n, C("event-log")] : [n])),
-  ["ui", OP],
-  ["fill", C("source")],
-  ["i18n", UI],
-  ["localization", C("i18n")],
+  ...Object.entries({ ui: OP, fill: C("source"), i18n: UI, localization: C("i18n") }),
 ];
 const UI_OWN = [
   ["icon", "lucide-react"],
@@ -41,8 +38,10 @@ const APP_OK = [
   own("apps/madarch"),
   "packages/kernel/src/bootstrap\\.ts$",
   API,
-  C("(renderer|ai|source|fill|operation-receipt|automation|operations|marketplace|localization)"),
-  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai|operation-receipts|automation)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network|automation-operations|automation)|queue/pg-boss|ai/acp|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|automations|logs|sources|catalog|glossary|settings|tracker)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|block|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host|software-system|crosscutting-concept|domain|bounded-context|contract|api-operation)|preset/(dev-workspace|product-management))/src/index\\.ts$",
+  C(
+    "(renderer|ai|source|fill|operation-receipt|automation|operations|marketplace|workspace-state|marketplace-files|localization)",
+  ),
+  "plugins/(source/(git|worktree)|storage/(postgres|graph|graph-memory|ai|operation-receipts|automation|workspace|marketplace)|data/graph|data/graph-operations|platform/(i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network|automation-operations|automation)|queue/pg-boss|ai/acp|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view)|view/(home|collection|object-page|relations|onboarding|automations|logs|sources|catalog|glossary|settings|tracker)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|block|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host|software-system|crosscutting-concept|domain|bounded-context|contract|api-operation)|preset/(dev-workspace|product-management))/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
 const PLUGINS = [
@@ -67,8 +66,10 @@ const PLUGINS = [
   `plugin-source-worktree-boundary|plugins/source/worktree|${API}|${C("source")}|(?:node:)?(fs|crypto|path)$`,
   `source-excerpt-boundary|plugins/platform/source-excerpt|${API}|${C("(operations|source)")}`,
   `plugin-fill-boundary|plugins/platform/fill|${API}|${C("(fill|operations|ai|source)")}|${P("fill-plan")}`,
-  `plugin-workspace-boundary|plugins/platform/workspace|${API}|${OP}|${C("marketplace")}|(?:node:)?(fs|path)$`,
-  `plugin-marketplace-boundary|plugins/platform/marketplace|${API}|${OP}|${C("(marketplace|network)")}|(?:node:)?(fs|path|url)$`,
+  `plugin-workspace-storage-boundary|plugins/storage/workspace|${API}|${C("workspace-state")}|(?:node:)?(fs|path)$`,
+  `plugin-marketplace-storage-boundary|plugins/storage/marketplace|${API}|${C("marketplace-files")}|(?:node:)?(fs|path|url)$`,
+  `plugin-workspace-boundary|plugins/platform/workspace|${API}|${OP}|${C("(marketplace|workspace-state)")}`,
+  `plugin-marketplace-boundary|plugins/platform/marketplace|${API}|${OP}|${C("(marketplace|network|marketplace-files)")}`,
   `plugin-cli-boundary|plugins/interface/cli|${API}|${OP}|${NM}commander($|/)`,
   `plugin-mcp-boundary|plugins/interface/mcp|${OP}|${NM}@modelcontextprotocol/server($|/)`,
   `web-boundary|plugins/interface/web|${API}|${C("(operations|ui|i18n|localization)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,

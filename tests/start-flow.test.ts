@@ -8,9 +8,14 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
-import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
+import { marketplaceGrant, storageFixture, storageGrants, workspaceGrant } from "./storage-fixture.ts";
 import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
+
+const START_PROVIDERS = [
+  { token: workspaceOperations, owner: "workspace", prefix: "workspace" },
+  { token: marketplaceOperations, owner: "marketplace", prefix: "marketplace" },
+];
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
@@ -49,10 +54,16 @@ function makeHost(permissions: string[], workspaceId = "") {
 
 function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<typeof makeHost>) {
   const stateFile = path.join(dir, "workspaces.json");
-  const store = createWorkspaceStore(stateFile);
-  const marketplace = createMarketplace({ pluginsRoot, sourcesFile: path.join(dir, "sources.json") });
+  const storage = storageFixture();
+  const store = createWorkspaceStore(storage.workspaceState, stateFile);
+  const marketplace = createMarketplace({
+    pluginsRoot,
+    files: storage.marketplaceFiles,
+    sourcesFile: path.join(dir, "sources.json"),
+  });
   const workspace = createWorkspace({
     stateFile,
+    storage: storage.workspaceState,
     available: new Set(["graph", "task", "adr", "diagram", "component", "dev-workspace"]),
     onActiveChange: (ws) => {
       host.setWorkspace(ws.id);
@@ -61,20 +72,16 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
   const kernel = createKernel({
     plugins: [
       createNetwork(),
+      ...storage.plugins,
       workspace.plugin,
       marketplace.plugin,
-      createOperations({
-        host,
-        providers: [
-          { token: workspaceOperations, owner: "workspace", prefix: "workspace" },
-          { token: marketplaceOperations, owner: "marketplace", prefix: "marketplace" },
-        ],
-      }),
+      createOperations({ host, providers: START_PROVIDERS }),
     ],
     grants: {
       network: { read: [], provide: ["network"] },
-      workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
-      marketplace: { read: ["network"], provide: [marketplaceOperations.name, marketplaceCatalog.name] },
+      ...storageGrants,
+      workspace: workspaceGrant,
+      marketplace: marketplaceGrant,
       operations: { read: [workspaceOperations.name, marketplaceOperations.name], provide: [operations.name] },
     },
   });
@@ -114,14 +121,15 @@ void test("workspace plugin persists workspaces, switches, and remembers last wo
   const dir = makeTempDir("madarch-persist-");
   const file = path.join(dir, "workspaces.json");
   try {
-    const store1 = createWorkspaceStore(file);
+    const storage = storageFixture();
+    const store1 = createWorkspaceStore(storage.workspaceState, file);
     const first = store1.create({ name: "First Space", plugins: ["task"] });
     const second = store1.create({ name: "Second Space", template: "dev-workspace" });
     assert.equal(store1.lastWorkspaceId(), second.id);
     store1.open(first.id);
     assert.equal(store1.lastWorkspaceId(), first.id);
     store1.updatePlugins(first.id, { enable: ["adr", "diagram"], disable: ["task"] });
-    const store2 = createWorkspaceStore(file);
+    const store2 = createWorkspaceStore(storage.workspaceState, file);
     assert.deepEqual(
       [store2.lastWorkspaceId(), store2.list().length, store2.get(first.id)?.plugins],
       [first.id, 2, ["adr", "diagram"]],
