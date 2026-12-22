@@ -18,6 +18,7 @@ const waveOne = [
   "Environment",
   "Deployment",
   "Host",
+  ..."SoftwareSystem CrosscuttingConcept Domain BoundedContext Contract ApiOperation".split(" "),
 ];
 
 export function entityPluginSpecs(contracts: string, runtime: string) {
@@ -173,4 +174,6 @@ export const NODE_BUILTINS = new Set(["node:fs", "node:path", "node:os", "node:c
 
 export const DW_S =
   "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";
+export const ARCH_ENT =
+  "plugins/entity/software-system,plugins/entity/crosscutting-concept,plugins/entity/domain,plugins/entity/bounded-context,plugins/entity/contract,plugins/entity/api-operation";
 export const PM_S = "PRODUCT_MANAGEMENT_PRESET,productManagement,createProductManagement";

@@ -25,6 +25,12 @@ import { createEntityPerson, entityPerson } from "@madarch/plugin-person";
 import { createEntityStatement, entityStatement } from "@madarch/plugin-statement";
 import { createEntityTask, entityTask } from "@madarch/plugin-task";
 import { createEntityUseCase, entityUseCase } from "@madarch/plugin-use-case";
+import { createEntityBoundedContext, entityBoundedContext } from "@madarch/plugin-bounded-context";
+import { createEntityContract, entityContract } from "@madarch/plugin-contract";
+import { createEntityCrosscuttingConcept, entityCrosscuttingConcept } from "@madarch/plugin-crosscutting-concept";
+import { createEntityDomain, entityDomain } from "@madarch/plugin-domain";
+import { createEntityApiOperation, entityApiOperation } from "@madarch/plugin-api-operation";
+import { createEntitySoftwareSystem, entitySoftwareSystem } from "@madarch/plugin-software-system";
 import { buildCodeWiring } from "./code-entities.ts";
 import type { Host } from "./host.ts";
 import type { MemoryGraphSeed } from "@madarch/plugin-graph-memory";
@@ -51,7 +57,13 @@ type EntityType =
   | "document"
   | "environment"
   | "deployment"
-  | "host";
+  | "host"
+  | "software-system"
+  | "crosscutting-concept"
+  | "domain"
+  | "bounded-context"
+  | "contract"
+  | "api-operation";
 type TemplateName = "product-management" | "dev-workspace";
 
 const SEED_EPOCH = "1970-01-01T00:00:00.000Z";
@@ -73,6 +85,12 @@ const ENTITY_REGISTRY = {
   environment: { token: entityEnvironment, create: createEntityEnvironment },
   deployment: { token: entityDeployment, create: createEntityDeployment },
   host: { token: entityHost, create: createEntityHost },
+  "software-system": { token: entitySoftwareSystem, create: createEntitySoftwareSystem },
+  "crosscutting-concept": { token: entityCrosscuttingConcept, create: createEntityCrosscuttingConcept },
+  domain: { token: entityDomain, create: createEntityDomain },
+  "bounded-context": { token: entityBoundedContext, create: createEntityBoundedContext },
+  contract: { token: entityContract, create: createEntityContract },
+  "api-operation": { token: entityApiOperation, create: createEntityApiOperation },
 } as const;
 
 export function buildSeedRows(host: Host, seedEnv?: string): MemoryGraphSeed | undefined {

@@ -162,7 +162,7 @@ const ownerHeaders = [
 ] as const;
 void test("ALX-4993: localizes entity columns through real owner descriptors in RU and EN", async () => {
   const descriptors = await entityDescriptors();
-  assert.equal(descriptors.length, 24);
+  assert.equal(descriptors.length, 29);
   for (const lang of ["ru", "en"] as const) {
     await withLocale(lang, () => {
       const ctx = { ...makeCtx(""), operations: descriptors };

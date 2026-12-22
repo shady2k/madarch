@@ -29,7 +29,7 @@ const wireHost = () =>
         "fill.read",
         "fill.write",
         "graph.read",
-        ...["service", "document", "repository", "file"].flatMap((p) => [`${p}.read`, `${p}.write`]),
+        ...["service", "symbol", "repository", "file"].flatMap((p) => [`${p}.read`, `${p}.write`]),
       ],
     }),
   });
@@ -51,7 +51,7 @@ function makeScenarioBehavior(mode: "success" | "overspend" | "unknown", docId: 
       client,
       mcpServerId,
       "tools/call",
-      { name: "graph.search", arguments: { type: "document", fields: { title: "README" } } },
+      { name: "graph.search", arguments: { type: "symbol", fields: { name: "search" } } },
       { sessionId },
     );
     assert.match(JSON.stringify(search), new RegExp(docId()));
@@ -74,7 +74,7 @@ function makeScenarioBehavior(mode: "success" | "overspend" | "unknown", docId: 
   };
 }
 
-const WIRE_PREFIXES = ["service", "document", "repository", "file"] as const;
+const WIRE_PREFIXES = ["service", "symbol", "repository", "file"] as const;
 const wireAuth = (host: ReturnType<typeof wireHost>, runId: string): RuleAuthority => {
   const a = host.current();
   const runPrincipal = {
@@ -106,7 +106,7 @@ async function runWireCase(
     await svc.invoke("fill.run", { source: { kind: "git-repo" } });
     const d =
       (
-        (await svc.invoke("graph.search", { type: "document", fields: { title: "README" } })) as {
+        (await svc.invoke("graph.search", { type: "symbol", fields: { name: "search" } })) as {
           items: { id: string }[];
         }
       ).items[0]?.id ?? "";

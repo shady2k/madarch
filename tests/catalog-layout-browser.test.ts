@@ -219,7 +219,7 @@ void test(
     const page = await launchCdpPage();
     try {
       await server.invoke("workspace.create", { name: "Catalog Test", template: "product-management", language: "ru" });
-      await server.invoke("workspace.update-plugins", { enable: ["person", "document", "database", "table"] });
+      await server.invoke("workspace.update-plugins", { enable: ["person", "domain", "database", "table"] });
       await verifyDesktopCatalog(page, server.url);
       await verifyMobileCatalog(page, server.url);
       await page.evalJs(`(async () => {
