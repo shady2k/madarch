@@ -174,7 +174,7 @@ function runKnipFixtures(): number {
   const [vx, ox] = [`${API}/view.tsx`, `${API}/orphan.tsx`];
   const kp = H.copyBase({
     "gates/run.ts": "export {};\n",
-    "tests/run-fixtures.ts": "import \"@happy-dom/global-registrator\";\n",
+    "tests/run-fixtures.ts": 'import "@happy-dom/global-registrator";\n',
     [`${API}/index.ts`]:
       'import type { Pool } from "@types/pg";\nimport type { ReactNode } from "@types/react";\nimport type { Root } from "@types/react-dom/client";\nimport { u } from "./lib.ts";\nimport { V } from "./view.tsx";\nexport const P = (x?: Pool, r?: ReactNode, d?: Root): unknown[] => [x, r, d, u, V];\n',
     [`${API}/lib.ts`]: "export const u = 1;\n",
