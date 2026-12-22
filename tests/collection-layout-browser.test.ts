@@ -42,6 +42,7 @@ async function checkLayout(page: CdpPage, desktop: boolean): Promise<void> {
     hasOverflow: boolean;
     headings: string[];
     columnHeights: number[];
+    cardHeights: number[];
     firstRecordVisible: boolean;
     wordsWrap: boolean;
   }>(`(() => {
@@ -57,6 +58,7 @@ async function checkLayout(page: CdpPage, desktop: boolean): Promise<void> {
       hasOverflow: document.documentElement.scrollWidth > innerWidth ||
         Boolean(board && board.scrollWidth > board.clientWidth),
       headings: [...(board?.querySelectorAll("h3") ?? [])].map((h) => h.textContent),
+      cardHeights: [...(board?.querySelectorAll(".ui-card") ?? [])].map((el) => el.getBoundingClientRect().height),
       columnHeights: [...(board?.children ?? [])].map((el) => el.getBoundingClientRect().height),
       firstRecordVisible: record.getBoundingClientRect().bottom < innerHeight,
       wordsWrap: !board || (getComputedStyle(record).wordBreak !== "break-all" &&
@@ -70,6 +72,7 @@ async function checkLayout(page: CdpPage, desktop: boolean): Promise<void> {
     assert.equal(layout.headings.length, 5);
     assert.ok(layout.headings.every((title) => title.endsWith(" · 1")));
     assert.equal(new Set(layout.columnHeights).size, 1);
+    assert.equal(new Set(layout.cardHeights).size, 1, JSON.stringify(layout.cardHeights));
   }
 }
 

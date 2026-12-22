@@ -89,7 +89,7 @@ function BoardCard(p: RecordLinkProps): ReactElement {
       className="min-h-28 shadow-none [&_.text-meta]:font-mono"
       content={
         <div className="flex flex-col gap-1">
-          <div className="min-h-[3em]">
+          <div className="min-h-[4.75em] text-small leading-[1.5]">
             <RecordLink {...p} />
           </div>
           {caption ? <span className="text-small text-secondary">{caption}</span> : null}
