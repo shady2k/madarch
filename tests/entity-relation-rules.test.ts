@@ -201,6 +201,8 @@ async function assertImplementedBy(): Promise<void> {
     assert.equal(m.incoming[0]?.id, id);
     await assert.rejects(() => env.link("component", rel, comp, svc), /Operation failed/);
     await assert.rejects(() => env.link("module", rel, svc, mod), /Operation failed/);
+    await assert.rejects(() => env.link("component", rel, mod, comp), /Operation failed/);
+    await assert.rejects(() => env.link("module", rel, mod, comp), /Operation failed/);
     assert.equal((await env.unlink("module", rel, comp, mod)).value?.relation.active, false);
   } finally {
     await env.kernel.stop();
@@ -229,7 +231,6 @@ async function assertOwnerNavigation(): Promise<void> {
     await env.kernel.stop();
   }
 }
-
 void describe("declarative relation ownership, direction, and endpoint validation", () => {
   void it("forbids task/adr/diagram/component from linking foreign pairs or wrong directions", assertCoreGuards);
   void it("retains owners and other relations declared by the opposite endpoint", assertOwnerNavigation);

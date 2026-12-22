@@ -11,7 +11,7 @@
   "field-title": "Title",
   "label": "Components",
   "rel-component.implemented-by:forward": "Implemented by module",
-  "rel-component.implemented-by:inverse": "Implements component",
+  "rel-component.implemented-by:inverse": "Implements",
   "space": "Entities",
   "title": "Component",
   "value-active": "Active",

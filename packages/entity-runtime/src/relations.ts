@@ -8,7 +8,7 @@ export interface RelationRule {
   readonly keyEdge?: { readonly relationType: string };
   readonly relations: RelationRules;
 }
-export type EdgeIdFn = (rel: string, fromId: string, toId: string) => string | undefined | Promise<string>;
+export type EdgeIdFn = (rel: string, fromId: string, toId: string) => string | undefined | Promise<string | undefined>;
 export const checkId = (v: unknown): string => {
   const s = string(v);
   if (!/^[a-z0-9][a-z0-9._:-]*$/.test(s)) throw new Error(`Invalid id: ${s}`);

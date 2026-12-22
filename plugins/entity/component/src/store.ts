@@ -15,7 +15,10 @@ export const RELATION_RULES = Object.freeze({
   ] as const),
   keyOnly: Object.freeze(["container.contains-component"] as const),
   endpoints: Object.freeze({
-    [IMPLEMENTED_BY]: [["component"], ["module"]] as const,
+    [IMPLEMENTED_BY]: Object.freeze([
+      Object.freeze(["component"] as const),
+      Object.freeze(["module"] as const),
+    ] as const),
     "container.contains-component": Object.freeze([
       Object.freeze(["service"] as const),
       Object.freeze(["component"] as const),
