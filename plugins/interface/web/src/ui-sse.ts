@@ -1,3 +1,4 @@
+import { UI_HOST_RELOAD_MODULE } from "./live-reload-script.ts";
 import type { UiContribution } from "@madarch/contract-ui";
 import type { UiUpdateEvent } from "./build-prebuilt.ts";
 
@@ -86,15 +87,32 @@ function createLifecycle(signal: AbortSignal) {
   };
 }
 
+function sendInitial(
+  c: ReadableStreamDefaultController<Uint8Array>,
+  enc: TextEncoder,
+  ready: UiUpdateEvent,
+  legacy: boolean,
+): boolean {
+  if (!legacy) return sendSse(c, enc, "ready", ready);
+  // Old loaders import changed components. Reuse a declared slot to reload before any registry updates.
+  const component = ready.changed.find((item) => item.slot === "component");
+  if (component) {
+    const changed = [{ ...component, url: UI_HOST_RELOAD_MODULE }];
+    sendSse(c, enc, "ui-update", { revision: ready.revision, changed, removed: [] });
+  }
+  return false;
+}
+
 export function createSseResponse(
   request: Request,
   ui: UiEventsSource,
   baseHeaders: Readonly<Record<string, string>>,
+  legacy = false,
 ): Response {
   const enc = new TextEncoder();
   const life = createLifecycle(request.signal);
   const begin = (c: ReadableStreamDefaultController<Uint8Array>, items?: readonly UiContribution[] | null) => {
-    if (life.isClosed() || !sendSse(c, enc, "ready", ui.readyEvent(items))) {
+    if (life.isClosed() || !sendInitial(c, enc, ui.readyEvent(items), legacy)) {
       life.close(c);
       return;
     }
