@@ -7,6 +7,8 @@ import { buildEntityWiring } from "../apps/madarch/src/entities.ts";
 import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
 import { storage } from "../packages/contracts/storage/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
+import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { assertActiveDisposed, assertSelfBoot, checkReject } from "./plugin-isolated-boot-support.ts";
 
@@ -65,7 +67,9 @@ const ADAPTERS: Readonly<Record<string, Loader>> = {
   "plugins/platform/fill": (m) => [call(m, "createFill")],
   "plugins/platform/i18n": (m) => [call(m, "createI18n")],
   "plugins/platform/marketplace": (m) =>
-    wrapped(m, "createMarketplace", [{ catalog: { list: () => [], resolve: () => undefined } }]),
+    wrapped(m, "createMarketplace", [
+      { pluginsRoot: path.resolve(ROOT, "plugins"), files: createMarketplaceStorage().storage },
+    ]),
   "plugins/platform/network": (m) => [call(m, "createNetwork")],
   "plugins/platform/operations": (m) => [call(m, "createOperations", [{ host: host(), providers: [] }])],
   "plugins/platform/source-excerpt": (m) => [call(m, "createSourceExcerpt")],
@@ -73,7 +77,10 @@ const ADAPTERS: Readonly<Record<string, Loader>> = {
   "plugins/platform/translation": (m) => [
     call(m, "createTranslation", [{ ai: { generate: () => Promise.resolve({ text: "" }) } }]),
   ],
-  "plugins/platform/workspace": (m, dir) => wrapped(m, "createWorkspace", [{ stateFile: path.join(dir, "ws.json") }]),
+  "plugins/platform/workspace": (m, dir) =>
+    wrapped(m, "createWorkspace", [
+      { stateFile: path.join(dir, "ws.json"), storage: createWorkspaceStorage().storage },
+    ]),
   "plugins/queue/pg-boss": (m) => [call(m, "createPgBossQueue")],
   "plugins/renderer/archify": (m) => [call(m, "createArchify")],
   "plugins/renderer/likec4": (m) => [call(m, "createLikeC4")],
@@ -85,7 +92,9 @@ const ADAPTERS: Readonly<Record<string, Loader>> = {
   "plugins/storage/automation": (m) => [call(m, "createPostgresAutomationStorage")],
   "plugins/storage/graph": (m) => [call(m, "createPostgresGraphStorage")],
   "plugins/storage/graph-memory": (m) => [call(m, "createMemoryGraphStorage")],
+  "plugins/storage/marketplace": (m) => wrapped(m, "createMarketplaceStorage", []),
   "plugins/storage/operation-receipts": (m) => [call(m, "createPostgresOperationReceipts")],
+  "plugins/storage/workspace": (m) => wrapped(m, "createWorkspaceStorage", []),
 };
 
 function readPackageEntry(rel: string): string {

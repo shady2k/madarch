@@ -9,6 +9,8 @@ type Allowed = [file: string, code: string];
 const DENIED: readonly Denied[] = [
   ["plugins/platform/workspace/src/bad.ts", 'import fs from "node:fs";\nexport const x = fs;'],
   [BAD, 'import fs from "fs";\nexport const x = fs;'],
+  [BAD, 'const fs = require("node:fs");\nexport const x = fs;'],
+  [BAD, 'export const fs = import("node:fs");'],
   [BAD, 'export const f = Bun.file("x");'],
   [BAD, 'export const w = Bun.write("x", "y");'],
   [BAD, "const { write } = Bun;\nexport const w = write;"],

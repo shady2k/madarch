@@ -63,6 +63,15 @@ function moduleSpec(node: ts.Node): string | undefined {
   return node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier) ? node.moduleSpecifier.text : undefined;
 }
 
+function callModuleSpec(node: ts.Node): string | undefined {
+  if (!ts.isCallExpression(node) || node.arguments.length !== 1) return undefined;
+  const [only] = node.arguments;
+  if (!only || !ts.isStringLiteralLike(only)) return undefined;
+  if (node.expression.kind === ts.SyntaxKind.ImportKeyword) return only.text;
+  if (ts.isIdentifier(node.expression) && node.expression.text === "require") return only.text;
+  return undefined;
+}
+
 function bindingName(el: ts.BindingElement): string {
   if (el.propertyName) {
     if (ts.isIdentifier(el.propertyName) || ts.isStringLiteralLike(el.propertyName)) return el.propertyName.text;
@@ -87,7 +96,7 @@ export function checkFileIo(root: string, files: readonly string[] = S.walkFiles
     if (SKIP_RE.test(file) || SKIP_FILES.has(file)) continue;
     const source = S.parseTs(root, file);
     const visit = (node: ts.Node): void => {
-      const spec = moduleSpec(node);
+      const spec = moduleSpec(node) ?? callModuleSpec(node);
       if (spec && NODE_FS_RE.test(spec) && !inOwners(file, NODE_FS_OWNERS))
         S.add(out, RULE, file, S.lineOf(source, node.getStart(source)), spec);
       const method = bunMethod(node);
