@@ -1,0 +1,115 @@
+flowchart TD
+  subgraph App["apps/madarch — единственная точка композиции"]
+    APP["host.ts: HostAccess, PLATFORM_PERMISSIONS, grants"]
+    WIRE["start-flow.ts / graph-wiring.ts / entities.ts: сборка плагинов"]
+  end
+  subgraph Core["Микроядро и SDK"]
+    KERNEL["packages/kernel: композиция, lifecycle, capabilities, tracing"]
+    SDK["packages/plugin-api: Plugin, PluginContext, ServiceToken, Migration"]
+  end
+  subgraph Contracts["Публичные контракты packages/contracts/*"]
+    C_ST["contract-storage: Storage, storage"]
+    C_GR["contract-graph: Graph / GraphStorage, graph / graph.storage"]
+    C_OP["contract-operations: Operations, OperationSpec, operations"]
+    C_AI["contract-ai: Ai, AiStore, ai.store"]
+    C_UI["contract-ui: UI Kit, страницы и компоненты"]
+    C_AUTH["contract-auth: Auth + AuthStore — план ALX-5284"]
+    C_MCP["contract-mcp: MCP HTTP — план ALX-5285"]
+    C_OTHER["event-log, queue, automation, fill, renderer, network, i18n, operation-receipt"]
+  end
+  subgraph GraphLayer["Граф: пользовательские знания и связи"]
+    DATA_GRAPH["plugins/data/graph: system.graph, Graph над graph.storage"]
+    DATA_OPS["plugins/data/graph-operations: graph.read/counts/apply/search/show/text/schema"]
+    ST_GRAPH["plugins/storage/graph: madarch_graph_justifications / receipts / revisions"]
+  end
+  subgraph SysTables["Системные таблицы PostgreSQL: оперативное состояние, не граф"]
+    ST_PG["plugins/storage/postgres: единый пул, madarch_migrations / outbox / events"]
+    ST_AI["plugins/storage/ai: ai_workspace_policies / ai_budget_reservations"]
+    ST_AUTO["plugins/storage/automation: automation_rules / runs / progress"]
+    ST_RECEIPT["plugins/storage/operation-receipts: квитанции в eventLog"]
+    ST_AUTH["plugins/storage/auth: auth_* — план ALX-5284/5285"]
+    QUEUE_PG["plugins/queue/pg-boss: очередь и задания"]
+  end
+  subgraph AuthLayer["Авторизация"]
+    AUTH_LOCAL["plugins/auth/local: правила доступа, операции auth.* — план ALX-5284/5285"]
+  end
+  subgraph Platform["Платформа и AI"]
+    P_OPS["plugins/platform/operations: реестр и диспетчер операций"]
+    P_EVENTS["plugins/platform/events"]
+    P_AUTO["plugins/platform/automation"]
+    P_FILL["plugins/platform/fill: fill.plan / fill.run"]
+    P_AI["plugins/platform/ai: сессии, бюджеты, резервы"]
+    P_TRANS["plugins/platform/translation"]
+    P_VALIDATOR["plugins/platform/contract-validator: strict / boundary — план ALX-5303"]
+  end
+  subgraph Interface["Интерфейсы"]
+    I_WEB["plugins/interface/web: HTTP, /api/operations/invoke, UI"]
+    I_CLI["plugins/interface/cli: commander, invoke, connect, mcp, graph"]
+    I_MCP["plugins/interface/mcp: MCP stdio; HTTP /mcp — план ALX-5285"]
+    I_HOOK["plugins/interface/webhooks"]
+  end
+  subgraph Entities["Сущности и представления"]
+    ENTITIES["plugins/entity/*: 48 типов сущностей графа как плагины"]
+    VIEWS["plugins/view/*: catalog, collection, object-page, home, glossary, relations, settings, logs"]
+    UIKIT["plugins/ui/*: базовые компоненты UI Kit"]
+    RENDER["plugins/renderer/*: mermaid, likec4, archify"]
+    PRESETS["plugins/preset/*: product-management, dev-workspace"]
+  end
+  subgraph Settings["Настройки: файлы, окружение, grants — не таблицы и не сущности"]
+    CFG_FILES["MADARCH_HOME/workspaces.json, marketplace-sources.json"]
+    CFG_ENV["MADARCH_PG_URL, MADARCH_GRAPH, MADARCH_TEMPLATE, MADARCH_SEED, MADARCH_WEB_*"]
+  end
+
+  APP --> KERNEL
+  APP --> SDK
+  APP --> CFG_FILES
+  APP --> CFG_ENV
+  WIRE --> APP
+  SDK --> KERNEL
+  KERNEL --> SDK
+  ST_PG -. реализует .-> C_ST
+  ST_GRAPH --> C_ST
+  ST_GRAPH -. реализует .-> C_GR
+  ST_AI --> C_ST
+  ST_AI -. реализует .-> C_AI
+  ST_AUTO --> C_ST
+  ST_AUTO -. реализует .-> C_OTHER
+  ST_RECEIPT --> C_OTHER
+  QUEUE_PG -. реализует .-> C_OTHER
+  ST_AUTH -.-> C_ST
+  ST_AUTH -.-> C_AUTH
+  DATA_GRAPH --> C_GR
+  DATA_GRAPH --> C_OP
+  DATA_OPS --> C_GR
+  DATA_OPS --> C_OP
+  DATA_OPS --> C_OTHER
+  AUTH_LOCAL -.-> C_AUTH
+  P_OPS --> C_OP
+  P_OPS --> C_OTHER
+  P_EVENTS --> C_OTHER
+  P_AUTO --> C_OTHER
+  P_AUTO --> C_OP
+  P_AUTO --> ST_AUTO
+  P_FILL --> C_OTHER
+  P_FILL --> C_OP
+  P_FILL --> C_AI
+  P_AI --> C_AI
+  P_AI --> ST_AI
+  P_TRANS --> C_AI
+  P_TRANS --> C_GR
+  P_VALIDATOR -.-> C_OP
+  P_VALIDATOR -.-> KERNEL
+  I_WEB --> C_OP
+  I_WEB --> C_UI
+  I_WEB -.-> C_AUTH
+  I_CLI --> C_OP
+  I_CLI --> C_OTHER
+  I_MCP --> C_OP
+  I_MCP -.-> C_MCP
+  I_HOOK --> C_OTHER
+  ENTITIES --> C_GR
+  ENTITIES --> C_OP
+  VIEWS --> C_UI
+  UIKIT --> C_UI
+  RENDER --> C_OTHER
+  PRESETS --> ENTITIES
