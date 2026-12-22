@@ -6,6 +6,8 @@ import { activeCardTab, cardTabLabel, type cardExtensions } from "./object-exten
 
 type Entries = ReturnType<typeof cardExtensions>["entries"];
 
+const firstTab = (base: readonly { readonly id: string }[], details: string) => base[0]?.id ?? details;
+
 function selectedTab(
   base: readonly { readonly id: string }[],
   entries: Entries,
@@ -13,10 +15,10 @@ function selectedTab(
   selected?: string,
   preferred?: string,
 ) {
-  const isBase = (id: string | undefined) => base.some((item) => item.id === id);
-  if (isBase(selected)) return selected ?? details;
-  if (!selected && isBase(preferred)) return preferred ?? details;
-  const fallback = selected ? details : (base[0]?.id ?? details);
+  const isBase = (id: string): boolean => base.some((item) => item.id === id);
+  if (selected && isBase(selected)) return selected;
+  if (!selected && preferred && isBase(preferred)) return preferred;
+  const fallback = selected ? details : firstTab(base, details);
   return activeCardTab(entries, selected, preferred, fallback);
 }
 
