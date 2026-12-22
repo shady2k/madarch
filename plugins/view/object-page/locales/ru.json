@@ -56,5 +56,6 @@
   "record-details": "Сведения о записи",
   "search-target-placeholder": "Поиск по названию…",
   "no-target-matches": "Ничего не найдено.",
-  "enter-id-manually": "Указать ID вручную"
+  "enter-id-manually": "Указать ID вручную",
+  "search-truncated": "Показаны первые совпадения — уточните запрос."
 }

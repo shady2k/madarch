@@ -106,44 +106,40 @@ function useCollectionPicker(context: UiComponentContext) {
     [context.operations],
   );
   const [targetCol, setTargetCol] = useState<string>(colOptions[0]?.value ?? "");
-  const candidates = useTargetCandidates(context, targetCol);
-  return { colOptions, targetCol, setTargetCol, candidates };
+  const [query, setQuery] = useState("");
+  const found = useTargetCandidates(context, targetCol, query);
+  return {
+    colOptions,
+    targetCol,
+    onCol: setTargetCol,
+    query,
+    onQuery: setQuery,
+    candidates: found.items,
+    loading: found.loading,
+    truncated: found.truncated,
+  };
 }
 
 function AddRelationFormInner(props: AddRelProps): ReactElement {
-  const picker = useCollectionPicker(props.context);
+  const { context, schema, onCancel } = props;
+  const picker = useCollectionPicker(context);
   const state = useAddRelation(props);
-  const Alert = props.context.component<UiAlertProps>("ui.alert");
-  const Form = props.context.component<UiFormProps>("ui.form");
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  const Form = context.component<UiFormProps>("ui.form");
+  const { dir, relTypes, activeRel, setDir: onDir, setRelType: onRel, targetId, setTargetId: onTarget } = state;
   return (
     <div className="flex min-w-0 w-full max-w-full flex-col gap-2">
       {state.error ? <Alert variant="problem">{state.error}</Alert> : null}
       <Form onSubmit={state.submit} className="min-w-0 w-full max-w-full">
         <fieldset className="flex min-w-0 w-full max-w-full flex-col gap-2" disabled={state.locked}>
-          <DirectionControls
-            context={props.context}
-            schema={props.schema}
-            dir={state.dir}
-            relTypes={state.relTypes}
-            activeRel={state.activeRel}
-            onDir={state.setDir}
-            onRel={state.setRelType}
-          />
-          <TargetPicker
-            context={props.context}
-            colOptions={picker.colOptions}
-            targetCol={picker.targetCol}
-            candidates={picker.candidates}
-            targetId={state.targetId}
-            onCol={picker.setTargetCol}
-            onTarget={state.setTargetId}
-          />
+          <DirectionControls {...{ context, schema, dir, relTypes, activeRel, onDir, onRel }} />
+          <TargetPicker {...{ context, ...picker, targetId, onTarget }} />
         </fieldset>
         <RelationSubmitRow
-          context={props.context}
+          context={context}
           state={state}
           label={relationActionLabel(state)}
-          {...(props.onCancel ? { onCancel: props.onCancel } : {})}
+          {...(onCancel ? { onCancel } : {})}
         />
       </Form>
     </div>

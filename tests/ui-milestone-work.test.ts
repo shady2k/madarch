@@ -134,6 +134,16 @@ const objectExtensions = trackerModules
   )
   .map(({ extensionId, extension }) => ({ extensionId, extension }));
 
+const PAGES = (
+  [
+    ["collection", 2],
+    ["object", 3],
+  ] as const
+).map(([pageId, arity]) => ({
+  pageId,
+  href: "#collection",
+  page: { id: pageId, route: { prefix: "collection", arity }, nodes: [] },
+}));
 function context(): UiComponentContext {
   const regMap = new Map(
     Object.entries(registry).map(([name, render]) => [name, { render, framework: "react" as const }]),
@@ -144,6 +154,7 @@ function context(): UiComponentContext {
     componentId: "view.object-page",
     signal: new AbortController().signal,
     component: lookup,
+    pages: PAGES,
     operations,
     invoke: (operation, input) => Promise.resolve(respond(operation, input)),
     renderBlock: () => document.createElement("div"),

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { UiComponentContext } from "@madarch/contract-ui";
-import { resolveToken, type InlineLink } from "./inline-links-resolve.ts";
+import { resolveTokens, type InlineLink } from "./inline-links-resolve.ts";
 import { linkAbort } from "./link-abort.ts";
 
 export type InlineLinkMap = ReadonlyMap<string, InlineLink>;
@@ -8,6 +8,17 @@ export type InlineLinkMap = ReadonlyMap<string, InlineLink>;
 const EMPTY_LINKS: InlineLinkMap = new Map();
 const REF_RE = /(?<![\w/:.-])([A-Z][A-Z0-9]*-\d+|[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)+)(?![\w/-])/g;
 const MAX_TOKENS = 20;
+const SKIP_LINK_FIELDS = new Set([
+  "id",
+  "entityType",
+  "version",
+  "createdAt",
+  "created_at",
+  "updatedAt",
+  "updated_at",
+  "updatedBy",
+  "updated_by",
+]);
 
 const cleanToken = (raw: string): string => raw.replace(/[.,;:]+$/, "");
 const isCandidate = (token: string): boolean =>
@@ -34,22 +45,21 @@ export function useInlineLinks(
     key: "",
     links: EMPTY_LINKS,
   });
-  const canSearch = context.operations.some((op) => op.name === "graph.search");
-  const tokens = canSearch ? extractReferenceTokens(texts) : [];
+  const { operations, invoke, signal } = context;
+  const canRead = operations.some((op) => op.name === "graph.read");
+  const tokens = canRead ? extractReferenceTokens(texts) : [];
   const key = tokens.length ? `${currentId}\0${tokens.join("\0")}` : "";
   useEffect(() => {
     if (!key) return;
-    const linked = linkAbort(context.signal);
-    void Promise.all(
-      tokens.map(
-        async (token) => [token, await resolveToken(context, token, currentId, linked.controller.signal)] as const,
-      ),
-    ).then((entries) => {
-      if (linked.controller.signal.aborted) return;
-      setState({ key, links: new Map(entries.filter((e): e is readonly [string, InlineLink] => e[1] !== undefined)) });
-    });
+    const linked = linkAbort(signal);
+    void resolveTokens({ ...context, operations, invoke, signal }, tokens, currentId, linked.controller.signal).then(
+      (links) => {
+        if (linked.controller.signal.aborted) return;
+        setState({ key, links });
+      },
+    );
     return linked.cleanup;
-  }, [context, currentId, key]);
+  }, [operations, invoke, signal, currentId, key]);
   return key && state.key === key ? state.links : EMPTY_LINKS;
 }
 
@@ -97,7 +107,7 @@ export function collectLinkableTexts(
 ): string[] {
   const texts = leadText ? [leadText] : [];
   for (const [name, value] of Object.entries(entity)) {
-    if (skip.includes(name) || name === "tags" || typeof value !== "string") continue;
+    if (skip.includes(name) || SKIP_LINK_FIELDS.has(name) || typeof value !== "string") continue;
     texts.push(value);
   }
   return texts;

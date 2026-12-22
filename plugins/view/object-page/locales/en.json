@@ -56,5 +56,6 @@
   "record-details": "Record details",
   "search-target-placeholder": "Search by name…",
   "no-target-matches": "No matching objects.",
-  "enter-id-manually": "Enter ID manually"
+  "enter-id-manually": "Enter ID manually",
+  "search-truncated": "Showing the first matches — refine your search."
 }
