@@ -39,11 +39,14 @@ function scanImport(file: string, target: string, spec: string, scan: Scan, line
     S.add(scan.errors, "G1/mermaid-boundary", file, line, `Generator runtime import: ${spec}`);
 }
 
+function isFixedEntry(node: ts.Node, sf: ts.SourceFile): boolean {
+  if (!ts.isFunctionDeclaration(node) || node.name?.text !== "spawnWorker") return false;
+  const statements = node.body?.statements.map((statement) => statement.getText(sf));
+  return JSON.stringify(statements) === JSON.stringify(fixedEntry);
+}
+
 function scanWorker(node: ts.Node, sf: ts.SourceFile, scan: Scan): void {
-  if (sf.fileName === client && ts.isFunctionDeclaration(node) && node.name?.text === "spawnWorker") {
-    const statements = node.body?.statements.map((statement) => statement.getText(sf));
-    if (JSON.stringify(statements) === JSON.stringify(fixedEntry)) scan.fixedEntries++;
-  }
+  if (sf.fileName === client && isFixedEntry(node, sf)) scan.fixedEntries++;
   if (!ts.isNewExpression(node) || !/\b(?:Shared)?Worker\b/.test(node.expression.getText(sf))) return;
   scan.launches++;
   if (sf.fileName !== client || node.getText(sf) !== "new Worker(entry)")
