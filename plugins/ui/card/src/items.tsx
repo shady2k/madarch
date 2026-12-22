@@ -15,7 +15,10 @@ function ItemContent({
   readonly structured: boolean;
   readonly linkLabel: boolean;
 }): ReactElement {
-  const cls = cn("break-words [overflow-wrap:anywhere]", structured ? "text-[15px] leading-[1.4]" : "text-small");
+  const cls = cn(
+    "break-words [overflow-wrap:anywhere]",
+    structured ? "text-[15px] font-medium leading-[1.4]" : "text-small font-medium",
+  );
   const label =
     linkLabel && item.href ? (
       <a href={item.href} className={cn(cls, "text-ink no-underline hover:underline")}>

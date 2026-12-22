@@ -179,10 +179,8 @@ async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
   );
   assert.equal(overflow, false, "mobile #catalog must not overflow horizontally");
   await assertMobileToggle(page);
-  const ver = await page.evalJs<string>(
-    `document.querySelector("[data-testid='nav-brand-version-mobile']")?.textContent || ""`,
-  );
-  assert.equal(ver, "v2");
+  const mark = await page.evalJs<string>(`document.querySelector("[data-testid='nav-brand-mark']")?.textContent || ""`);
+  assert.equal(mark, "m");
   await clickCenter(page, `document.querySelector("main#workspace [data-testid='catalog-area-requirements'] button")`);
   await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-requirement']"))`);
   await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button")`);

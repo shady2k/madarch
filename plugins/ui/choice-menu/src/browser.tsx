@@ -25,7 +25,7 @@ function ChoiceMenuList({
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
     <DropdownMenuPrimitive.Portal>
-      <DropdownMenuPrimitive.Content align="start" sideOffset={4} className={CONTENT_CLASS}>
+      <DropdownMenuPrimitive.Content align={raw.compactIcon ? "end" : "start"} sideOffset={4} className={CONTENT_CLASS}>
         <DropdownMenuPrimitive.Label className="px-2.5 py-1.5 text-small font-medium text-muted">
           {raw.label}
         </DropdownMenuPrimitive.Label>
@@ -63,34 +63,54 @@ function resolveChoiceMeta(raw: UiChoiceMenuProps) {
   return { currentLabel, disabled, triggerText, rootProps, testAttr };
 }
 
-export default function ChoiceMenuPlugin({ context, props }: UiReactComponentProps<UiChoiceMenuProps>): ReactElement {
-  const raw = (props ?? context.props) as UiChoiceMenuProps;
+function renderTrigger(
+  context: UiComponentContext,
+  raw: UiChoiceMenuProps,
+  meta: ReturnType<typeof resolveChoiceMeta>,
+): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
+  const triggerLabel = `${raw.label}: ${meta.currentLabel}`;
+  if (raw.compactIcon) {
+    return (
+      <Button
+        variant="ghost"
+        size="icon"
+        disabled={meta.disabled}
+        disabledReason={raw.disabledReason ?? ""}
+        className={cn("shrink-0", raw.className)}
+        aria-label={triggerLabel}
+        title={triggerLabel}
+        {...meta.testAttr}
+      >
+        <Icon name={raw.compactIcon} size={16} className="shrink-0" />
+      </Button>
+    );
+  }
+  return (
+    <Button
+      variant="outline"
+      size="default"
+      disabled={meta.disabled}
+      disabledReason={raw.disabledReason ?? ""}
+      className={cn("w-full max-w-full min-w-0 justify-between gap-2 overflow-hidden", raw.className ?? "sm:w-48")}
+      aria-label={triggerLabel}
+      {...meta.testAttr}
+    >
+      <span className="min-w-0 flex-1 truncate text-left">{meta.triggerText}</span>
+      <Icon name="chevron-down" size={15} className="shrink-0 text-muted" />
+    </Button>
+  );
+}
+
+export default function ChoiceMenuPlugin({ context, props }: UiReactComponentProps<UiChoiceMenuProps>): ReactElement {
+  const raw = (props ?? context.props) as UiChoiceMenuProps;
   const meta = resolveChoiceMeta(raw);
 
   return (
     <DropdownMenuPrimitive.Root {...meta.rootProps}>
       <DropdownMenuPrimitive.Trigger asChild disabled={meta.disabled}>
-        <Button
-          variant="outline"
-          size="default"
-          disabled={meta.disabled}
-          disabledReason={raw.disabledReason ?? ""}
-          className={cn("w-full max-w-full min-w-0 justify-between gap-2 overflow-hidden", raw.className ?? "sm:w-48")}
-          aria-label={`${raw.label}: ${meta.currentLabel}`}
-          {...meta.testAttr}
-        >
-          {raw.compactIcon ? <Icon name={raw.compactIcon} size={16} className="shrink-0 md:hidden" /> : null}
-          <span className={cn("min-w-0 flex-1 truncate text-left", raw.compactIcon && "hidden md:inline")}>
-            {meta.triggerText}
-          </span>
-          <Icon
-            name="chevron-down"
-            size={15}
-            className={cn("shrink-0 text-muted", raw.compactIcon && "hidden md:inline-block")}
-          />
-        </Button>
+        {renderTrigger(context, raw, meta)}
       </DropdownMenuPrimitive.Trigger>
       <ChoiceMenuList context={context} raw={raw} />
     </DropdownMenuPrimitive.Root>

@@ -80,7 +80,7 @@ function makeRepoFetchStub(calledOps: string[]): typeof fetch {
   }) as typeof fetch;
 }
 
-void test("ui.shell shows v2 · <shortSha> on desktop and v2 on mobile, never using tree_snapshot", async () => {
+void test("ui.shell renders m brand logo without duplicate version lines or repository.list calls", async () => {
   const invoked: string[] = [];
   const el = await mountShell(
     REPO_OPS,
@@ -91,22 +91,24 @@ void test("ui.shell shows v2 · <shortSha> on desktop and v2 on mobile, never us
     "A1B2C3D4e5f60718293a4b5c6d7e8f9a0b1c2d3e",
   );
   assert.deepEqual(invoked, []);
-  assert.equal(testIdText(el, "nav-brand-version-desktop"), "v2 · a1b2c3d");
-  assert.equal(testIdText(el, "nav-brand-version-mobile"), "v2");
+  assert.equal(testIdText(el, "nav-brand-mark"), "m");
+  assert.equal(el.querySelector(`[data-testid="nav-brand"] strong`)?.textContent, "madarch");
+  assert.equal(testIdText(el, "nav-brand-version-desktop"), undefined);
+  assert.equal(testIdText(el, "nav-brand-version-mobile"), undefined);
   assert.equal(testIdText(el, "nav-brand")?.includes("f54188b"), false);
   const sidebarText = el.querySelector("aside#app-nav")?.textContent ?? "";
   assert.equal(sidebarText.includes("v2"), false);
   assert.equal(sidebarText.includes("a1b2c3d"), false);
 });
 
-void test("ui.shell falls back to v2 when buildSha is missing or invalid", async () => {
+void test("ui.shell renders brand mark consistently when buildSha is missing or invalid", async () => {
   const withoutSha = await mountShell(REPO_OPS, () => Promise.resolve({ items: [] }));
-  assert.equal(testIdText(withoutSha, "nav-brand-version-desktop"), "v2");
-  assert.equal(testIdText(withoutSha, "nav-brand-version-mobile"), "v2");
+  assert.equal(testIdText(withoutSha, "nav-brand-mark"), "m");
+  assert.equal(testIdText(withoutSha, "nav-brand-version-desktop"), undefined);
 
   const invalidSha = await mountShell(REPO_OPS, () => Promise.resolve({ items: [] }), "not-a-sha");
-  assert.equal(testIdText(invalidSha, "nav-brand-version-desktop"), "v2");
-  assert.equal(testIdText(invalidSha, "nav-brand-version-mobile"), "v2");
+  assert.equal(testIdText(invalidSha, "nav-brand-mark"), "m");
+  assert.equal(testIdText(invalidSha, "nav-brand-version-mobile"), undefined);
 });
 
 void test("workspaceLoaderScript validates buildSha before embedding it into boot call", () => {
@@ -133,8 +135,9 @@ void test("boot forwards buildSha to WorkspaceApp and ui.shell without calling r
     globalThis.fetch = origFetch;
   }
   assert.deepEqual(calledOps, []);
-  assert.equal(testIdText(document, "nav-brand-version-desktop"), "v2 · deadbee");
-  assert.equal(testIdText(document, "nav-brand-version-mobile"), "v2");
+  assert.equal(testIdText(document, "nav-brand-mark"), "m");
+  assert.equal(testIdText(document, "nav-brand-version-desktop"), undefined);
+  assert.equal(testIdText(document, "nav-brand-version-mobile"), undefined);
   assert.equal(testIdText(document, "nav-brand")?.includes("9999999"), false);
 });
 
