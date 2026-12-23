@@ -1,16 +1,11 @@
 import { useMemo, type ReactElement } from "react";
-import {
-  extractBodyFields,
-  extractFieldRules,
-  extractSchemaIdentity,
-  isJsonValue,
-  parseRawBodyItems,
-  type ObjectLayout,
-  type Region,
-} from "@madarch/contract-object";
+import { isJsonValue, type ObjectLayout, type Region } from "@madarch/contract-object";
 import {
   resolveObjectBinding,
+  selectLayout,
+  validateLayout,
   type JsonValue,
+  type LayoutAvailable,
   type LayoutNode,
   type ObjectRef,
   type UiAlertProps,
@@ -23,7 +18,7 @@ import {
   type UiRelation,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { parseRelations } from "./relations.ts";
+import { loadObjectModel, type LoadedObjectModel } from "./model.ts";
 
 type ObjectPageContractTypes = {
   readonly ref: ObjectRef;
@@ -37,15 +32,15 @@ type ObjectPageContractTypes = {
   readonly body: UiBodyItem;
   readonly relation: UiRelation;
   readonly model: UiObjectModel;
+  readonly available: LayoutAvailable;
+  readonly loaded: LoadedObjectModel;
 };
 
-const OBJECT_CONTRACT_HELPERS = {
-  extractBodyFields,
-  extractFieldRules,
-  extractSchemaIdentity,
+const OBJECT_PAGE_HELPERS = {
   isJsonValue,
-  parseRawBodyItems,
-  parseRelations,
+  loadObjectModel,
+  selectLayout,
+  validateLayout,
 };
 
 export default function ObjectPage({ context }: UiReactComponentProps): ReactElement {
@@ -57,7 +52,7 @@ export default function ObjectPage({ context }: UiReactComponentProps): ReactEle
   );
   const _contract: Partial<ObjectPageContractTypes> = binding ? { binding } : {};
   void _contract;
-  void OBJECT_CONTRACT_HELPERS;
+  void OBJECT_PAGE_HELPERS;
   return (
     <Alert variant="warning" title={t("object")}>
       {binding?.detail.operation ?? t("notFound")}
