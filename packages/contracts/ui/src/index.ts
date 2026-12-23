@@ -24,7 +24,7 @@ export type {
 import type { UiComponentNode, UiPageDefinition } from "./page.ts";
 import type { UiModule, UiToken } from "./contribution.ts";
 export type { UiModule, UiToken, UiContribution } from "./contribution.ts";
-import type { Plugin } from "@madarch/plugin-api";
+import type { ExtensionDeclaration, Plugin } from "@madarch/plugin-api";
 
 export {
   cn,
@@ -108,6 +108,26 @@ function overridePage(definition: UiPageDefinition, overrides: PageOverrides): U
   };
 }
 
+export function uiExtensions(module: UiModule | readonly UiModule[]): readonly ExtensionDeclaration[] {
+  const modules: readonly UiModule[] = Array.isArray(module) ? module : [module];
+  return Object.freeze(
+    modules.map((item): ExtensionDeclaration => {
+      switch (item.slot) {
+        case "component":
+          return Object.freeze({ slot: item.slot, id: item.componentId });
+        case "page":
+          return Object.freeze({ slot: item.slot, id: item.pageId });
+        case "theme":
+          return Object.freeze({ slot: item.slot, id: item.themeId });
+        case "object-extension":
+          return Object.freeze({ slot: item.slot, id: item.extensionId });
+        case "renderer":
+          return Object.freeze({ slot: item.slot, formats: Object.freeze([...item.formats]) });
+      }
+    }),
+  );
+}
+
 export function uiPlugin(
   token: UiToken,
   module: UiModule | readonly UiModule[],
@@ -115,6 +135,8 @@ export function uiPlugin(
 ): Plugin & {
   withNodeProps(componentId: string, props: NonNullable<UiComponentNode["props"]>, page?: PageOverrides): Plugin;
 } {
+  const extensions = uiExtensions(module);
+  const serviceToken: UiToken = { name: token.name, version: token.version };
   return {
     withNodeProps(componentId, props, page) {
       const modules: readonly UiModule[] = Array.isArray(module) ? module : [module];
@@ -132,9 +154,14 @@ export function uiPlugin(
         version,
       );
     },
-    manifest: { version, id: token.name, requires: [], provides: [token] },
+    manifest: {
+      version,
+      id: token.name,
+      requires: [],
+      provides: [{ name: token.name, version: token.version, extensions }],
+    },
     setup(context) {
-      context.provide(token, module);
+      context.provide(serviceToken, module);
     },
   };
 }

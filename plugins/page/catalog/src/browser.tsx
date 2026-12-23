@@ -60,6 +60,40 @@ type CatalogBodyProps = {
   readonly entries: readonly CatalogEntry[];
   readonly plugins: Awaited<ReturnType<typeof loadPlugins>>;
 };
+type CatalogGridProps = {
+  readonly context: UiComponentContext;
+  readonly state: ReturnType<typeof useCatalogState>;
+  readonly entries: readonly CatalogEntry[];
+  readonly plugins: Awaited<ReturnType<typeof loadPlugins>>;
+  readonly admin: boolean;
+  readonly onInspect: (entry: CatalogEntry, trigger: HTMLElement | null) => void;
+  readonly update: ReturnType<typeof usePluginUpdate>;
+};
+
+function CatalogGrid({ context, state, entries, plugins, admin, onInspect, update }: CatalogGridProps): ReactElement {
+  const showServiceFilter = admin && [...plugins.values()].some((plugin) => plugin.catalogService);
+  return (
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-3 min-[1180px]:grid-cols-[168px_minmax(0,1fr)] min-[1180px]:gap-x-5">
+      <div className="col-start-1 row-start-1 min-w-0 min-[1180px]:col-span-2">
+        <CatalogToolbar context={context} state={state} showServiceFilter={showServiceFilter} />
+      </div>
+      <div className="col-start-2 row-start-1 min-w-0 min-[1180px]:col-start-1 min-[1180px]:row-start-2">
+        <CatalogAreas context={context} state={state} />
+      </div>
+      <div className="col-span-2 col-start-1 row-start-2 min-w-0 min-[1180px]:col-span-1 min-[1180px]:col-start-2">
+        <CatalogDirectory
+          context={context}
+          entries={entries}
+          plugins={plugins}
+          admin={admin}
+          onInspect={onInspect}
+          update={update}
+        />
+      </div>
+    </div>
+  );
+}
+
 function CatalogBody({ context, entries, plugins }: CatalogBodyProps): ReactElement {
   const admin = context.discoveryCurrent !== false && canManagePlugins(context);
   const serviceIds = new Set(
@@ -74,19 +108,20 @@ function CatalogBody({ context, entries, plugins }: CatalogBodyProps): ReactElem
   };
   return (
     <div className="cat-root min-w-0 text-body text-ink">
-      <CatalogToolbar context={context} state={state} showServiceFilter={admin && serviceIds.size > 0} />
-      {update.failed ? <Alert variant="problem">{t("update-failed")}</Alert> : null}
-      <div className="grid min-w-0 gap-3 min-[1180px]:grid-cols-[168px_minmax(0,1fr)] min-[1180px]:items-start min-[1180px]:gap-5">
-        <CatalogAreas context={context} state={state} />
-        <CatalogDirectory
-          context={context}
-          entries={state.visible}
-          plugins={plugins}
-          admin={admin}
-          onInspect={inspect}
-          update={update}
-        />
-      </div>
+      {update.failed ? (
+        <Alert variant="problem" className="mb-3">
+          {t("update-failed")}
+        </Alert>
+      ) : null}
+      <CatalogGrid
+        context={context}
+        state={state}
+        entries={state.visible}
+        plugins={plugins}
+        admin={admin}
+        onInspect={inspect}
+        update={update}
+      />
       <CatalogDetailSheet context={context} entry={state.detailEntry} onCloseAutoFocus={restore} onClose={close} />
     </div>
   );

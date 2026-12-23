@@ -12,7 +12,10 @@
   "madarch": {
     "id": "host",
     "requires": [
-      "graph"
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
     ]
   }
 }

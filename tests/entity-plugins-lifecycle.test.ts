@@ -1,11 +1,12 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
-import type { AdrEntity } from "../plugins/entity/adr/src/spec.ts";
+import { ADR_TYPE_RULE, type AdrEntity } from "../plugins/entity/adr/src/spec.ts";
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
-import type { TaskEntity } from "../plugins/entity/task/src/spec.ts";
+import { TASK_TYPE_RULE, type TaskEntity } from "../plugins/entity/task/src/spec.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
@@ -45,13 +46,25 @@ async function boot(graphHarness: ReturnType<typeof createMemoryGraph>, enableAd
     graphHarness.plugin,
     createEntityTask({ resolveScope, now }),
     ...(enableAdr ? [createEntityAdr({ resolveScope, now })] : []),
-    createOperations({ host, providers: enableAdr ? [taskBinding, adrBinding] : [taskBinding] }),
+    createOperations({
+      validator: createContractValidator(),
+      host,
+      providers: enableAdr ? [taskBinding, adrBinding] : [taskBinding],
+    }),
   ];
   const grants = {
     "memory-graph": { read: [], provide: [{ name: "graph", version: "1.0.0" }] },
-    "system.entity.task": { read: [{ name: "graph", version: "1.0.0" }], provide: [entityTask] },
+    "system.entity.task": {
+      read: [{ name: "graph", version: "1.0.0" }],
+      provide: [{ ...entityTask, extensions: [{ slot: "entity", id: TASK_TYPE_RULE.kind }] }],
+    },
     ...(enableAdr
-      ? { "system.entity.adr": { read: [{ name: "graph", version: "1.0.0" }], provide: [entityAdr] } }
+      ? {
+          "system.entity.adr": {
+            read: [{ name: "graph", version: "1.0.0" }],
+            provide: [{ ...entityAdr, extensions: [{ slot: "entity", id: ADR_TYPE_RULE.kind }] }],
+          },
+        }
       : {}),
     operations: { read: [entityTask, entityAdr], provide: [operations] },
   };

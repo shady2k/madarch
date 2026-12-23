@@ -1,7 +1,22 @@
 import type { PluginContext } from "@madarch/plugin-api";
 import { marketplaceCatalog, type MarketplaceCatalog } from "@madarch/contract-marketplace";
-import type { CatalogItem as CatalogEntry, CatalogSnapshot as Catalog } from "@madarch/contract-marketplace";
-import { dependencyClosure, dependencyIndex, effectivePlugins, type PluginPolicy } from "./plugin-policy.ts";
+import type {
+  CatalogItem as CatalogEntry,
+  CatalogSnapshot as Catalog,
+  ContractRef,
+} from "@madarch/contract-marketplace";
+import {
+  contractGraph,
+  contractLabel,
+  dependencyClosure,
+  effectivePlugins,
+  providersForContract,
+  providesContract,
+  readyFor,
+  unmetContracts,
+  type ContractGraph,
+  type PluginPolicy,
+} from "./plugin-policy.ts";
 import type { UpdatePluginsInput, WorkspaceRecord, WorkspaceStore } from "./store.ts";
 
 function templateMembers(template: CatalogEntry): readonly string[] {
@@ -54,24 +69,60 @@ type Previous = Readonly<{
   template?: string | undefined;
   disabledPlugins?: readonly string[] | undefined;
 }>;
-function expandAdded(added: Set<string>, blocked: ReadonlySet<string>, deps: ReturnType<typeof dependencyIndex>) {
-  for (const id of dependencyClosure(added, deps)) {
+function expandAdded(
+  added: Set<string>,
+  blocked: ReadonlySet<string>,
+  graph: ContractGraph,
+  policy: PluginPolicy,
+  context: { active: ReadonlySet<string>; available: ReadonlySet<string> },
+) {
+  const resolved = dependencyClosure(added, graph, policy, { ...context, blocked });
+  for (const id of resolved) {
     if (blocked.has(id)) throw new Error(`Cannot disable a plugin needed by this update: ${id}`);
     added.add(id);
   }
 }
+function validateStorageReplacement(
+  id: string,
+  contract: ContractRef,
+  ids: ReadonlySet<string>,
+  active: ReadonlySet<string>,
+  graph: ContractGraph,
+  policy: PluginPolicy,
+) {
+  const replacement = providersForContract(graph, contract).some(
+    (provider) => provider !== id && active.has(provider) && readyFor(policy, provider, contract),
+  );
+  if (replacement) return;
+  const boundary = unmetContracts(ids, active, graph, policy).find((missing) => missing.contract.name === "storage");
+  const detail = boundary
+    ? `${boundary.dependent} requires contract ${contractLabel(boundary.contract)}`
+    : `no ready storage provider remains for ${contractLabel(contract)}`;
+  throw new Error(`Cannot disable last storage provider ${id}: ${detail}`);
+}
+
 function validateRemaining(
   ids: ReadonlySet<string>,
   active: ReadonlySet<string>,
-  blocked: ReadonlySet<string>,
-  deps: ReturnType<typeof dependencyIndex>,
+  withdrawn: ReadonlySet<string>,
+  before: ReadonlySet<string>,
+  graph: ContractGraph,
+  policy: PluginPolicy,
 ) {
-  for (const id of ids)
-    for (const dep of deps.get(id) ?? []) {
-      if (blocked.has(dep) || (active.has(id) && !active.has(dep)))
-        throw new Error(`Cannot disable ${dep}: required by ${id}`);
+  for (const id of withdrawn) {
+    if (!before.has(id)) continue;
+    for (const contract of graph.provides.get(id) ?? []) {
+      if (contract.name === "storage") validateStorageReplacement(id, contract, ids, active, graph, policy);
     }
+  }
+  for (const { dependent, contract } of unmetContracts(ids, active, graph, policy)) {
+    const provider = [...withdrawn].find((id) => providesContract(graph, id, contract));
+    if (provider)
+      throw new Error(`Cannot disable ${provider}: ${dependent} requires contract ${contractLabel(contract)}`);
+    throw new Error(`Cannot disable: ${dependent} requires contract ${contractLabel(contract)}`);
+  }
 }
+
 function builtinItems(catalog: Catalog) {
   return new Map(
     [...catalog.plugins, ...catalog.templates].filter((item) => item.builtin).map((item) => [item.id, item]),
@@ -98,18 +149,18 @@ export function resolveComposition(
   update: UpdatePluginsInput,
 ): UpdatePluginsInput {
   const { template, removed, added, blocked } = selectionPlan(catalog, policy, current, update);
-  const deps = dependencyIndex(catalog, policy);
+  const graph = contractGraph(catalog);
   const requested = new Set(added);
   const disabled = new Set([...(current.disabledPlugins ?? []), ...blocked]);
-  const before = effectivePlugins(current.plugins, new Set(current.disabledPlugins), deps, policy);
-  expandAdded(added, blocked, deps);
+  const before = effectivePlugins(current.plugins, new Set(current.disabledPlugins), graph, policy);
+  expandAdded(added, blocked, graph, policy, { active: before, available });
   validateAdded(added, builtinItems(catalog), available, template);
   for (const id of added) disabled.delete(id);
   const explicit = keepExplicit(added, implicitDefaults(policy, before, removed), requested);
   const next = new Set([...current.plugins.filter((id) => !removed.has(id)), ...explicit]);
-  const active = effectivePlugins([...next], disabled, deps, policy);
+  const active = effectivePlugins([...next], disabled, graph, policy);
   const protectedIds = new Set([...active, ...[...before].filter((id) => !removed.has(id))]);
-  validateRemaining(protectedIds, active, blocked, deps);
+  validateRemaining(protectedIds, active, new Set([...blocked, ...removed]), before, graph, policy);
   return {
     enable: [...next],
     disable: [...removed],
@@ -143,7 +194,7 @@ export function recordPlugins(record: WorkspaceRecord, snapshot: Catalog, policy
   return effectivePlugins(
     selectedPlugins(record, () => snapshot.templates),
     new Set(record.disabledPlugins),
-    dependencyIndex(snapshot, policy),
+    contractGraph(snapshot),
     policy,
   );
 }

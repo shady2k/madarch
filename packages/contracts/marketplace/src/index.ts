@@ -1,4 +1,14 @@
-import type { ServiceToken } from "@madarch/plugin-api";
+import type { ExtensionDeclaration, ServiceToken } from "@madarch/plugin-api";
+
+export interface ContractRef {
+  readonly name: string;
+  readonly version: string;
+}
+
+export interface DependentContracts {
+  readonly id: string;
+  readonly contracts: readonly ContractRef[];
+}
 
 export interface CatalogItem {
   readonly id: string;
@@ -10,7 +20,9 @@ export interface CatalogItem {
   readonly source: string;
   readonly builtin: boolean;
   readonly plugins?: readonly string[];
-  readonly requires?: readonly string[];
+  readonly provides?: readonly ContractRef[];
+  readonly requires?: readonly ContractRef[];
+  readonly extensions?: readonly ExtensionDeclaration[];
   /** Hide service types from the ordinary entity directory. */
   readonly catalogService?: boolean;
 }
@@ -24,6 +36,8 @@ export interface WorkspacePlugin extends Omit<CatalogItem, "category"> {
   readonly requiredReason?: Readonly<{ en: string; ru: string }>;
   readonly enables: readonly string[];
   readonly dependents: readonly string[];
+  /** Contract failures for each blocking dependent, so the UI can name the missing contract. */
+  readonly dependentContracts?: readonly DependentContracts[];
 }
 
 export interface CatalogSnapshot {

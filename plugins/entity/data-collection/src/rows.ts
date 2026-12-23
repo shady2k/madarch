@@ -2,7 +2,6 @@ import { graph, type Scope } from "@madarch/contract-graph";
 import {
   parseQueryFilter,
   parseQuerySort,
-  parseViewSpec,
   type RowFieldMeta,
   type RowsResult,
   type ViewSpec,
@@ -11,29 +10,23 @@ import type { OperationContext, OperationDescriptor, OperationSpec } from "@mada
 import type { PluginContext } from "@madarch/plugin-api";
 import { readSnapshot, type Node } from "@madarch/entity-runtime";
 import { compareRows, matchFilter, matchSearch, toJsonRows, type Row } from "./filter.ts";
+import { rowsInput } from "./rows.operation-schemas.ts";
 import { schema } from "./schema.ts";
 
-type Data = Readonly<Record<string, unknown>>;
 type ResolveScope = (c: OperationContext) => Scope;
 
-const isRec = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
 const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const parseIntBound = (raw: unknown, fb: number, min: number, max: number): number =>
   typeof raw === "number" && Number.isInteger(raw) && raw >= min ? Math.min(raw, max) : fb;
 
-function parseInput(raw: unknown) {
-  if (!isRec(raw)) throw new Error("Expected object");
-  const id = nonEmpty(raw["id"]);
-  if (!id) throw new Error("Expected id");
-  const search = typeof raw["search"] === "string" ? raw["search"].trim() : "";
-  const settings = raw["settings"] !== undefined ? parseViewSpec(raw["settings"]) : undefined;
-  if (raw["settings"] !== undefined && !settings) throw new Error("Invalid view settings");
+function normalizeRowsInput(raw: unknown) {
+  const input = raw as { id: string; search?: string; offset?: number; limit?: number; settings?: ViewSpec };
   return {
-    id,
-    search,
-    offset: parseIntBound(raw["offset"], 0, 0, 10000),
-    limit: parseIntBound(raw["limit"], 50, 1, 200),
-    ...(settings ? { settings } : {}),
+    ...input,
+    id: input.id.trim(),
+    search: input.search?.trim() ?? "",
+    offset: parseIntBound(input.offset, 0, 0, 10000),
+    limit: parseIntBound(input.limit, 50, 1, 200),
   };
 }
 
@@ -71,7 +64,7 @@ function buildView(node: Node, sort: ViewSpec["sort"], settings?: ViewSpec): Vie
   return { ...(cols ? { columns: cols } : {}), ...(sort ? { sort } : {}), ...settings };
 }
 
-function filterAndOrder(rows: readonly Row[], node: Node, input: ReturnType<typeof parseInput>) {
+function filterAndOrder(rows: readonly Row[], node: Node, input: ReturnType<typeof normalizeRowsInput>) {
   const filter = input.settings?.filter ?? parseJsonField(node["defaultFilterJson"], parseQueryFilter);
   const sort = input.settings?.sort ?? parseJsonField(node["defaultSortJson"], parseQuerySort);
   const matched = rows.filter((r) => (!filter || matchFilter(r, filter)) && matchSearch(r, input.search));
@@ -82,7 +75,7 @@ function buildRowsResult(
   node: Node,
   desc: OperationDescriptor,
   rawRows: unknown,
-  input: ReturnType<typeof parseInput>,
+  input: ReturnType<typeof normalizeRowsInput>,
 ): RowsResult {
   const allRows = toJsonRows(rawRows);
   const { ordered, sort } = filterAndOrder(allRows, node, input);
@@ -121,7 +114,7 @@ async function runCollectionRows(
   if (!backend) throw new Error("Missing graph");
   const signal = AbortSignal.any([ctx.signal, context.signal]);
   signal.throwIfAborted();
-  const input = parseInput(raw);
+  const input = normalizeRowsInput(raw);
   const node = (
     await readSnapshot(backend, resolveScope(context), signal, 50, { ids: [`node:${input.id}`] })
   ).nodes.get(input.id);
@@ -140,7 +133,7 @@ export function createCollectionRowsOp(ctx: PluginContext, resolveScope: Resolve
     mode: "read",
     scope: "workspace",
     objectRole: "rows",
-    inputSchema: { parse: parseInput },
+    inputSchema: rowsInput,
     handler: (raw, context) => runCollectionRows(ctx, resolveScope, raw, context),
   };
 }

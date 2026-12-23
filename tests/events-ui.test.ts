@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -56,6 +57,7 @@ function makeKernel(host: ReturnType<typeof makeHost>) {
       createGraphOperations({ resolveScope, onAccessChange: () => () => {} }),
       createGraphOperations({ resolveScope, onAccessChange: () => () => {}, mode: "events" }),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
         allowRegistration: true,
@@ -98,8 +100,8 @@ const lookup = createComponentLookup(
 );
 const UI_OPS = [
   { name: "events.list", owner: "events-operations", description: "List events" },
-  { name: "task.list", owner: "entity.task", description: "List tasks" },
-  { name: "adr.list", owner: "entity.adr", description: "List ADRs" },
+  { name: "task.list", owner: "entity.task", entityKind: "task", description: "List tasks" },
+  { name: "adr.list", owner: "entity.adr", entityKind: "adr", description: "List ADRs" },
 ];
 type InvokeFn = (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
 async function mountView(

@@ -2,6 +2,7 @@ import { graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildProvider } from "./ops.ts";
+import { COMPONENT_TYPE_RULE } from "./spec.ts";
 import type { EntityRuntime } from "./store.ts";
 export const entityComponent: ServiceToken<OperationProvider> = { name: "entity.component", version: "1.0.0" };
 interface EntityPluginOptions {
@@ -17,7 +18,12 @@ export function createEntityComponent(options: EntityPluginOptions): Plugin {
   if (!Number.isInteger(pageSize) || pageSize <= 0) throw new Error("Invalid pageSize");
   const now = options.now ?? (() => new Date().toISOString());
   return {
-    manifest: { version: "0.1.0", id: "system.entity.component", requires: [graph], provides: [entityComponent] },
+    manifest: {
+      version: "0.1.0",
+      id: "system.entity.component",
+      requires: [graph],
+      provides: [{ ...entityComponent, extensions: [{ slot: "entity", id: COMPONENT_TYPE_RULE.kind }] }],
+    },
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");

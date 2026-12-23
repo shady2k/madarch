@@ -5,6 +5,14 @@ import { idSchema, schedulePreviewSchema } from "./automation.operation-schemas.
 import { AUTO_LOC, listOp, operation } from "./operations-factory.ts";
 import { parseId, parseSchedulePreview } from "./rule-input.ts";
 
+export function visibleRun({ audit, trigger, safeParams: _safeParams, ...run }: A.AutomationRun) {
+  void _safeParams;
+  return {
+    ...run,
+    ...(audit && { audit: { actor: audit.actor, via: audit.via } }),
+    ...(trigger?.kind === "schedule" && { trigger }),
+  };
+}
 export function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
   return [
     listOp("automation.rule.list", "List automation rules", AUTO_LOC.ruleList, async (ctx) => ({
@@ -22,7 +30,7 @@ export function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
       }),
     ),
     listOp("automation.run.list", "List automation runs", AUTO_LOC.runList, async (ctx) => ({
-      items: await store.listRuns(ctx.workspaceId, ctx.signal),
+      items: (await store.listRuns(ctx.workspaceId, ctx.signal)).map(visibleRun),
     })),
     operation(
       "automation.run.get",
@@ -33,7 +41,9 @@ export function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
       parseId,
       async ({ id }, ctx) => {
         const run = await store.getRun(ctx.workspaceId, id, ctx.signal);
-        return run ? { run, progress: await store.listProgress(ctx.workspaceId, id, ctx.signal) } : { run: null };
+        return run
+          ? { run: visibleRun(run), progress: await store.listProgress(ctx.workspaceId, id, ctx.signal) }
+          : { run: null };
       },
     ),
     schedulePreviewOp(),

@@ -1,9 +1,7 @@
 import type { Logger, ServiceToken } from "@madarch/plugin-api";
-import type * as O from "@madarch/contract-operations";
-import type { ReceiptSink } from "@madarch/contract-operation-receipt";
+import type { OperationReceipt, ReceiptSink } from "@madarch/contract-operation-receipt";
 import { awaitWithSignal, buildReceipt, clientOperation } from "@madarch/operation-scope";
 import * as A from "./access.ts";
-type Outcome = "committed" | "rolled_back" | "unknown";
 type Avail = ((ws: string) => (o: string, name: string) => boolean) | undefined;
 type Entry = A.GenerationState["table"] extends Map<string, infer V> ? V : never;
 export const resolveSink = (
@@ -19,21 +17,21 @@ export const resolveSink = (
 };
 export async function recordReceipt(
   sink: ReceiptSink,
-  binding: O.RuleAuthority,
-  meta: readonly [string, unknown, unknown, Outcome],
+  receipt: Omit<OperationReceipt, "resultDigest" | "occurredAt">,
+  result: unknown,
   log: Logger,
 ): Promise<void> {
-  const [op, args, res, outcome] = meta;
+  const { operation, outcome } = receipt;
   const sig = AbortSignal.timeout(2_000);
   try {
-    const r = await buildReceipt(binding, op, args, res, outcome);
+    const r = await buildReceipt(receipt, result);
     await awaitWithSignal(
       Promise.resolve().then(() => sink.append(r, sig)),
       sig,
     );
   } catch {
     const reason = sig.aborted ? "timeout" : "append_failed";
-    log.log("operation.receipt append failed", { operation: op, outcome, reason });
+    log.log("operation.receipt append failed", { operation, outcome, reason });
   }
 }
 const denyClient = (h: A.Host, e: Entry, c: boolean) =>

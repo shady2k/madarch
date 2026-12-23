@@ -11,6 +11,7 @@ export interface OutboxEntry {
   readonly payload: string;
 }
 interface EventLogQuery {
+  readonly id?: string | undefined;
   readonly workspaceId: string;
   readonly topic?: string | undefined;
   readonly entityType?: string | undefined;

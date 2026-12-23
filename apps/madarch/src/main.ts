@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+import { uiExtensions, type UiModule } from "@madarch/contract-ui";
+import { entityExtensions } from "@madarch/entity-runtime";
 import { network } from "@madarch/contract-network";
 import { eventLog } from "@madarch/contract-event-log";
 import { mcp } from "@madarch/contract-mcp";
@@ -42,12 +44,12 @@ function requireKernel(kernel: AppKernel | undefined): AppKernel {
   if (!kernel) throw new Error("Kernel not initialized");
   return kernel;
 }
-function webhooksWiring(raw: string | undefined, enabled: (workspaceId: string) => boolean) {
+function webhooksWiring(raw: string | undefined, journal: boolean, enabled: (workspaceId: string) => boolean) {
   if (raw?.trim() !== "1") return { enabled: false, plugins: [], grants: {} };
   return {
     enabled: true,
-    plugins: [createWebhooks({ routes: {}, subscriptions: [], workspaceEnabled: enabled })],
-    grants: { webhooks: { read: [network], provide: [webhooks] } },
+    plugins: [createWebhooks({ routes: {}, subscriptions: [], journal, workspaceEnabled: enabled })],
+    grants: { webhooks: { read: [network, ...(journal ? [eventLog] : [])], provide: [webhooks] } },
   };
 }
 function optionalWiring(
@@ -58,7 +60,7 @@ function optionalWiring(
 ) {
   const telemetry = telemetryWiring(env.MADARCH_TELEMETRY_FILE);
   const ai = buildAiWiring(host, pgUrl, env);
-  const hook = webhooksWiring(env.MADARCH_WEBHOOKS, webhooksEnabled);
+  const hook = webhooksWiring(env.MADARCH_WEBHOOKS, Boolean(pgUrl), webhooksEnabled);
   const base = {
     plugins: [...telemetry.plugins, ...ai.plugins, ...hook.plugins],
     grants: { ...telemetry.grants, ...ai.grants, ...hook.grants },
@@ -131,6 +133,17 @@ function composeWeb(
     () => enabled(host.current().workspaceId, "mcp"),
   );
 }
+function buildExtensionInspector(
+  web: { readonly slots: readonly { readonly name: string }[] } | undefined,
+  providers: readonly { readonly token: { readonly name: string } }[],
+) {
+  const uiSlotNames = new Set((web?.slots ?? []).map((slot) => slot.name));
+  const entityNames = new Set(providers.map((p) => p.token.name).filter((name) => name.startsWith("entity.")));
+  return ({ name }: { readonly name: string }) => {
+    if (uiSlotNames.has(name)) return (value: unknown) => uiExtensions(value as UiModule | readonly UiModule[]);
+    return entityNames.has(name) ? entityExtensions : undefined;
+  };
+}
 function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
@@ -149,6 +162,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const kernel = createKernel({
     plugins,
     interceptServiceCall: runtime.validator.interceptServiceCall,
+    inspectExtensions: buildExtensionInspector(web, g.providers),
     grants: {
       [runtime.validator.manifest.id]: {},
       ...extra.grants,

@@ -14,6 +14,8 @@
     "@madarch/contract-queue": "workspace:*",
     "@madarch/contract-localization": "workspace:*",
     "@madarch/contract-marketplace": "workspace:*",
+    "@madarch/contract-ui": "workspace:*",
+    "@madarch/entity-runtime": "workspace:*",
     "@madarch/plugin-automation-storage": "workspace:*",
     "@madarch/plugin-automation-runtime": "workspace:*",
     "@madarch/plugin-pg-boss": "workspace:*",

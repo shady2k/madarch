@@ -7,6 +7,8 @@ export const eventsListSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
+    id: nonEmpty,
+    technical: { type: "boolean" },
     topic: nonEmpty,
     entityType: nonEmpty,
     entityId: nonEmpty,

@@ -7,6 +7,8 @@ const isoOffset = z.iso.datetime({ offset: true });
 const okCur = (v: string) => /^\d{1,19}$/.test(v) && BigInt(v) <= 9223372036854775807n;
 const okSince = (v: string) => isoOffset.safeParse(v).success && Number.isFinite(Date.parse(v));
 type EventsListInput = {
+  id?: string;
+  technical?: boolean;
   topic?: string;
   entityType?: string;
   entityId?: string;
@@ -20,6 +22,51 @@ function validateEventsList(raw: unknown): boolean {
   if (input.since !== undefined && !okSince(input.since)) return false;
   if (input.cursor !== undefined && !okCur(input.cursor)) return false;
   return true;
+}
+type Load = NonNullable<Graph["listEvents"]>;
+type EventPage = Awaited<ReturnType<Load>>;
+function causeLookup(page: EventPage, load: (id: string) => Promise<EventPage>) {
+  const causes = new Map(page.items.map((event) => [event.id, Promise.resolve(true)]));
+  return (id: string) => {
+    const known = causes.get(id);
+    if (known) return known;
+    const result = load(id).then(({ items }) => items.some((item) => item.id === id));
+    causes.set(id, result);
+    return result;
+  };
+}
+async function projectEvent(
+  { audit, ...row }: EventPage["items"][number],
+  visible: (id: string) => Promise<boolean>,
+  detail: boolean,
+) {
+  if (!audit) return row;
+  const { actor, via, runId, causedBy, effectivePrincipal } = audit;
+  return {
+    ...row,
+    audit: {
+      actor,
+      via,
+      ...(runId && { runId }),
+      ...(causedBy && (await visible(causedBy.eventId)) && { causedBy }),
+      ...(detail && { effectivePrincipal }),
+    },
+  };
+}
+function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, life: AbortSignal) {
+  return async (raw: unknown, context: OperationContext) => {
+    const sig = AbortSignal.any([life, context.signal]);
+    sig.throwIfAborted();
+    const sc = resolve(context);
+    if (!sc.graphId || !sc.subject || !sc.revision) throw new Error("Forbidden");
+    const { technical, ...query } = raw as EventsListInput;
+    const load = backend.listEvents?.bind(backend);
+    if (!load) return { items: [] };
+    const page = await load(sc, query, sig);
+    const visible = causeLookup(page, (id) => load(sc, { id, limit: 1 }, sig));
+    const detail = technical === true && context.can?.("events.audit.read") === true;
+    return { ...page, items: await Promise.all(page.items.map((event) => projectEvent(event, visible, detail))) };
+  };
 }
 type Group = { readonly owner: string; readonly operations: readonly OperationSpec[] };
 export type TranslationHost = { ownerOperations: (g: Graph, p: readonly string[]) => readonly Group[] };
@@ -58,13 +105,7 @@ export const createEventsOperationsPlugin = (
       const [backend, reg] = [ctx.get(graph), ctx.get(operationRegistry)];
       if (!backend || !reg) throw new Error("Missing graph or operation registry");
       const life = new AbortController();
-      const handler = (raw: unknown, context: OperationContext) => {
-        const sig = AbortSignal.any([life.signal, context.signal]);
-        sig.throwIfAborted();
-        const sc = resolveScope(context);
-        if (!sc.graphId || !sc.subject || !sc.revision) throw new Error("Forbidden");
-        return backend.listEvents?.(sc, raw as EventsListInput, sig) ?? Promise.resolve({ items: [] });
-      };
+      const handler = eventHandler(backend, resolveScope, life.signal);
       const off = reg.register(makeEventsOp(handler), { owner: "events-operations", prefix: "events" });
       const host = translation ? ctx.get(translation) : undefined;
       for (const { owner, operations } of host?.ownerOperations(backend, ownerPrefixes) ?? []) {

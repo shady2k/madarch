@@ -1,11 +1,24 @@
 export {
+  checkExtensionGrant,
+  extensionKey,
+  extensionMap,
+  extensionsChecksum,
+  normalizeExtensions,
+  parseCapabilityVersions,
+  verifyProvidedExtensions,
+  type ExtensionDeclaration,
+  type ExtensionInspector,
+  type ExtensionMap,
+  type ExtensionResolver,
+} from "./extensions.ts";
+export {
   JSON_DICTIONARY_PATTERN,
   MAX_JSON_DEPTH,
   jsonDictionary,
   jsonValueDefinitions,
   jsonValueRef,
 } from "./json-schema.ts";
-
+import { parseRefExtensions, type ExtensionDeclaration } from "./extensions.ts";
 export type Disposable = () => void | Promise<void>;
 type ControlArgument = "signal" | "callback" | "handle" | "operation-provider" | "client-grant" | readonly string[];
 
@@ -38,7 +51,9 @@ export interface Logger {
 export interface ExtensionPoint<T> {
   subscribe(listener: T): Disposable;
 }
-type Capability = Pick<ServiceToken<unknown>, "name" | "version">;
+type Capability = Pick<ServiceToken<unknown>, "name" | "version"> & {
+  readonly extensions?: readonly ExtensionDeclaration[];
+};
 export interface PluginManifest {
   id: string;
   /** Plugin release version, independent of its contracts. */
@@ -73,11 +88,11 @@ export function isReleaseVersion(version: unknown): version is string {
 export function contractReference(ref: unknown): Capability {
   if (ref === null || typeof ref !== "object" || Array.isArray(ref))
     throw new Error("Invalid capability reference: expected { name, version }");
-  const { name, version } = ref as Partial<Capability>;
+  const { name, version, extensions } = ref as Partial<Capability>;
   if (typeof name !== "string" || !name || /@|\.v\d+$/.test(name))
     throw new Error(`Invalid capability name: ${String(name)}`);
   if (!isReleaseVersion(version)) throw new Error(`Invalid capability version: ${name}`);
-  return { name, version };
+  return parseRefExtensions(name, version, extensions);
 }
 function contractRefs(refs: unknown, id: string, field: string): readonly Capability[] {
   if (!Array.isArray(refs)) throw new Error(`Invalid manifest field: ${id}.${field}`);

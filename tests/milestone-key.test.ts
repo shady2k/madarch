@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -27,7 +28,7 @@ async function bootMilestone() {
     plugins: [
       harness.plugin,
       ...defs.map(([, , create]) => create({ resolveScope })),
-      createOperations({ host, providers }),
+      createOperations({ validator: createContractValidator(), host, providers }),
     ],
     grants: {
       "memory-graph": { read: [], provide: [graph] },
@@ -93,6 +94,11 @@ async function verifyRenameAndUpsert(env: MsEnv, id: string, ruleId: string): Pr
     "milestone.list",
     {},
   );
+  const archived = await env.call<typeof list>("milestone.list", { where: { status: "archived" } });
+  assert.equal(archived.total, 0);
+  await env.call("milestone.update", { requestId: "m-active", id, patch: { status: "active" } });
+  assert.equal((await env.call<typeof list>("milestone.list", { where: { status: "active" } })).items[0]?.id, id);
+  await assert.rejects(() => env.call("milestone.list", { where: { arbitrary: "active" } }), /Invalid input/);
   assert.equal(list.total, 1);
   assert.deepEqual(
     [list.items[0]?.id, list.items[0]?.identifier, list.items[0]?.name],

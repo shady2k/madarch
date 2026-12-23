@@ -84,7 +84,7 @@ export function startPluginSpecs(api: string, ui: string) {
     [
       "packages/contracts/marketplace",
       "@madarch/contract-marketplace",
-      "CatalogItem,CatalogSnapshot,MarketplaceCatalog,WorkspacePlugin,marketplaceCatalog",
+      "CatalogItem,CatalogSnapshot,ContractRef,DependentContracts,MarketplaceCatalog,WorkspacePlugin,marketplaceCatalog",
       api,
     ],
     [
@@ -116,7 +116,7 @@ const PAGE_SPECS = (ui: string, cob: string, react: { react: string }) =>
   [
     ["plugins/page/object", "@madarch/plugin-page-object", "createPageObject,pageObjectUi", `${ui},${cob}`, react],
     ["plugins/page/automations", "@madarch/plugin-page-automations", "createAutomationsView,automationsUi", ui, react],
-    ["plugins/page/logs", "@madarch/plugin-page-logs", "createLogs,logsUi", ui, react],
+    ["plugins/page/logs", "@madarch/plugin-page-logs", "createLogs,logsUi", `${ui},packages/contracts/audit`, react],
     ["plugins/page/sources", "@madarch/plugin-page-sources", "createSources,sourcesUi", ui, react],
     ["plugins/page/home", "@madarch/plugin-page-home", "createHome,homeUi", ui, react],
   ] as const;

@@ -31,6 +31,24 @@ function invokeAt(origin: string) {
   };
 }
 
+async function expectInvalid(origin: string, name: string, input: object) {
+  const result = await callApp(origin, ["invoke", name, JSON.stringify(input)]);
+  assert.equal(result.status, 1, JSON.stringify(result.output));
+}
+
+async function checkRows(origin: string, query: string, collection: string, savedSettings: ViewSpec) {
+  const invoke = invokeAt(origin);
+  for (const [op, id] of [
+    ["data-query.rows", query],
+    ["data-collection.rows", collection],
+  ] as const) {
+    const rows: RowsResult = await invoke<RowsResult>(op, { id, settings: savedSettings });
+    assert.equal(rows.format, "row-set");
+    assert.deepEqual(rows.view?.filter, savedSettings.filter);
+    await expectInvalid(origin, op, { id, settings: { filter: { ...savedSettings.filter, unexpected: true } } });
+  }
+}
+
 async function checkRoundTrip(origin: string) {
   const invoke = invokeAt(origin);
   const common = { sourceOperation: "task.list", sourceKind: "task" };
@@ -60,13 +78,14 @@ async function checkRoundTrip(origin: string) {
   });
   assert.equal(updated.version, read.version + 1);
   assert.deepEqual(updated.settings, settings);
-  for (const [op, id] of [
-    ["data-query.rows", query],
-    ["data-collection.rows", collection],
-  ] as const) {
-    const rows: RowsResult = await invoke<RowsResult>(op, { id, settings: read.settings });
-    assert.equal(rows.format, "row-set");
-  }
+  await expectInvalid(origin, "saved-view.save", {
+    source,
+    id: read.ref.id,
+    title: "Should not be saved",
+    settings: { ...read.settings, unexpected: true },
+  });
+  assert.deepEqual((await list()).views, [updated]);
+  await checkRows(origin, query, collection, read.settings);
 }
 
 serveTest(
