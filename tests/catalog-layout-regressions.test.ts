@@ -156,7 +156,7 @@ void test("theme compiler emits the responsive area column and no permanent deta
 function assertDetailSheet(lang: "en" | "ru", expected: readonly string[]): void {
   const preview = document.querySelector(".cat-preview");
   assert.ok(preview);
-  const openLink = preview.querySelector<HTMLAnchorElement>('a.ui-button[href="#glossary"]');
+  const openLink = preview.querySelector<HTMLAnchorElement>('a.ui-button[href="#catalog"]');
   assert.ok(openLink?.className.includes("bg-action-bg") && openLink.className.includes("text-action-ink"));
   for (const label of expected) assert.ok(preview.textContent.includes(label), `${lang}: missing ${label}`);
   for (const raw of ["identifier", "ambiguous", "defines"]) {
@@ -171,8 +171,7 @@ async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string],
     const row = view.host.querySelector('[data-testid="catalog-row-glossary-term"]');
     assert.ok(row);
     assert.match(view.host.querySelector('[data-testid="catalog-summary"]')?.textContent ?? "", /23/);
-    assert.ok(row.querySelector('h2 a.ui-button[href="#glossary"]'));
-    const links = row.querySelectorAll('a.ui-button[href="#glossary"]');
+    const links = row.querySelectorAll('a.ui-button[href="#catalog"]');
     assert.equal(links.length, 2);
     assert.equal(links[1]?.textContent, texts[0]);
     const inspectBtn = [...row.querySelectorAll("button")].find((b) => b.textContent === texts[1]);

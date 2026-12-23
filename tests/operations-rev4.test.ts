@@ -34,7 +34,9 @@ function makeHost(perms: string[] = ["echo.read", "echo.write"]) {
   };
   return { host: { current, subscribe }, revoke };
 }
-const textSchema = (gate?: ReturnType<typeof deferred>): OperationSchema => ({
+const textSchema = (
+  gate?: ReturnType<typeof deferred>,
+): Extract<OperationSchema, { parse(input: unknown): unknown }> => ({
   parse: (input: unknown) => {
     const check = () => {
       const t = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;

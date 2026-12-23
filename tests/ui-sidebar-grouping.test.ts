@@ -34,7 +34,6 @@ const RU_ORDER = [
   ["area:code", "Код"],
   ["area:data", "Данные"],
   ["area:infrastructure", "Инфраструктура"],
-  ["area:other", "Прочее"],
 ] as const;
 const EN_ORDER = [
   ["area:tasks", "Tasks"],
@@ -68,7 +67,7 @@ async function mountSidebar(
   ops: readonly OperationDescriptor[],
   lang: "ru" | "en",
   props: Record<string, unknown> = {},
-  counts: Readonly<Record<string, number>> = {},
+  counts: Readonly<Record<string, number>> = Object.fromEntries(ops.map((op) => [op.name, 1])),
   pages = catalogPages(),
 ) {
   const prev = localization();
@@ -115,6 +114,8 @@ const RU_COUNTS: Readonly<Record<string, number>> = Object.fromEntries(
   (
     [
       ["task", 3],
+      ["milestone", 0],
+      ["custom-widget", 0],
       ["requirement", 4],
       ["adr", 2],
       ["person", 1],
@@ -145,7 +146,7 @@ void test("nav.sidebar groups Russian entities by area instead of Entities", asy
     const taskLinks = [...(taskSection?.querySelectorAll("a.nav-link") ?? [])].map((a) =>
       a.querySelector("span")?.textContent.trim(),
     );
-    assert.deepEqual(taskLinks, ["Вехи", "Задачи"]);
+    assert.deepEqual(taskLinks, ["Задачи"]);
     const facet = (key: string) =>
       mounted.el.querySelector(`section[data-space="${key}"] .nav-count`)?.getAttribute("data-variant");
     for (const [area, expected] of RU_FACETS) assert.equal(facet(area), expected);
@@ -161,7 +162,7 @@ void test("nav.sidebar groups English entities, omits empty areas, and toggles i
     makeOp("software-system.list", "Entities", "Software systems"),
     makeOp("state-event.list", "Entities", "State events"),
   ];
-  const mounted = await mountSidebar(ops, "en");
+  const mounted = await mountSidebar(ops, "en", {}, { "task.list": 1, "adr.list": 1, "state-event.list": 1 });
   try {
     const sections = readSections(mounted.el);
     assert.deepEqual(
@@ -169,7 +170,7 @@ void test("nav.sidebar groups English entities, omits empty areas, and toggles i
       EN_ORDER.map(([k, l]) => [k, l]),
     );
     assert.equal(mounted.el.textContent.includes("Entities"), false);
-    assert.ok(sections.find(({ key }) => key === "area:architecture")?.items.includes("#collection/state-event.list"));
+    assert.ok(sections.find(({ key }) => key === "area:architecture")?.items.includes("#catalog"));
     const btn = mounted.el.querySelector<HTMLButtonElement>('section[data-space="area:tasks"] button.nav-group');
     const list = mounted.el.querySelector<HTMLUListElement>('section[data-space="area:tasks"] ul');
     const rndList = mounted.el.querySelector<HTMLUListElement>('section[data-space="area:rnd"] ul');
@@ -202,30 +203,30 @@ async function assertSelected(
 
 void test("nav.sidebar keeps custom spaces distinct from colliding area keys", async () => {
   const fileOp = makeOp("file.list", "Entities", "Files");
-  const customOp = makeOp("custom.code", "code", "Snippets");
+  const customOp = makeOp("custom-code.list", "code", "Snippets");
   const all = [
-    ["area:code", "Код", ["#collection/file.list"]],
-    ["space:code", "code", ["#collection/custom.code"]],
+    ["area:code", "Код", ["#catalog"]],
+    ["space:code", "code", ["#catalog"]],
   ] as const;
   await assertSelected([customOp, fileOp], undefined, all);
   await assertSelected([fileOp, customOp], undefined, all);
-  await assertSelected([fileOp, customOp], "code", [["space:code", "code", ["#collection/custom.code"]]]);
-  await assertSelected([fileOp, customOp], "area:code", [["area:code", "Код", ["#collection/file.list"]]]);
-  await assertSelected([fileOp, customOp], "Entities", [["area:code", "Код", ["#collection/file.list"]]]);
+  await assertSelected([fileOp, customOp], "code", [["space:code", "code", ["#catalog"]]]);
+  await assertSelected([fileOp, customOp], "area:code", [["area:code", "Код", ["#catalog"]]]);
+  await assertSelected([fileOp, customOp], "Entities", [["area:code", "Код", ["#catalog"]]]);
   const mixed = [
     makeOp("task.list", "Сущности", "Задачи"),
-    makeOp("fixture.entities", "Core", "Entities"),
+    makeOp("fixture-entities.list", "Core", "Entities"),
     makeOp("docs.list", "Docs", "Guides"),
   ];
-  await assertSelected(mixed, "Сущности", [["area:tasks", "Задачи", ["#collection/task.list"]]]);
-  await assertSelected(mixed, "Core", [["space:Core", "Core", ["#collection/fixture.entities"]]]);
-  await assertSelected(mixed, "tasks", [["area:tasks", "Задачи", ["#collection/task.list"]]]);
+  await assertSelected(mixed, "Сущности", [["area:tasks", "Задачи", ["#catalog"]]]);
+  await assertSelected(mixed, "Core", [["space:Core", "Core", ["#catalog"]]]);
+  await assertSelected(mixed, "tasks", [["area:tasks", "Задачи", ["#catalog"]]]);
   const p = PM.views.catalog.presentation;
   const custom = catalogPages({
     ...PM.views.catalog,
     presentation: { ...p, locales: { ...p.locales, ru: { ...p.locales.ru, "catalog-area-rnd": "Исследования" } } },
   });
-  const ov = await mountSidebar([makeOp("adr.list", "Сущности", "ADR")], "ru", {}, {}, custom);
+  const ov = await mountSidebar([makeOp("adr.list", "Сущности", "ADR")], "ru", {}, { "adr.list": 1 }, custom);
   try {
     assert.deepEqual(
       readSections(ov.el).map((s) => [s.key, s.label]),
@@ -233,5 +234,24 @@ void test("nav.sidebar keeps custom spaces distinct from colliding area keys", a
     );
   } finally {
     ov.restore();
+  }
+});
+
+void test("an explicitly pinned zero-count type stays visible without a badge", async () => {
+  const key = "madarch.sidebar.pins";
+  localStorage.setItem(key, JSON.stringify(["milestone.list"]));
+  const mounted = await mountSidebar(
+    [makeOp("milestone.list", "Entities", "Milestones")],
+    "en",
+    {},
+    { "milestone.list": 0 },
+  );
+  try {
+    const row = mounted.el.querySelector("section[data-space] a.nav-link");
+    assert.equal(row?.textContent.trim(), "Milestones");
+    assert.equal(row.querySelector(".nav-count"), null);
+  } finally {
+    localStorage.removeItem(key);
+    mounted.restore();
   }
 });

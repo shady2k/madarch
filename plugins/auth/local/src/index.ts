@@ -20,6 +20,7 @@ function delegation(input: unknown): Omit<Delegation, "principalId" | "workspace
 const committed = (value: unknown) => ({ outcome: "committed", value });
 function op<T>(
   name: string,
+  locales: NonNullable<OperationSpec["locales"]>,
   mode: "read" | "write",
   parse: (input: unknown) => T,
   handler: (input: T, context: Parameters<OperationSpec["handler"]>[1]) => Promise<unknown>,
@@ -29,6 +30,7 @@ function op<T>(
     mode,
     permission: "auth.manage",
     description: name,
+    locales,
     inputSchema: { parse },
     handler: (input, ctx) => {
       if (ctx.runPrincipal) throw new Error("Auth management requires direct access");
@@ -41,40 +43,53 @@ const bound = (input: ReturnType<typeof delegation>, ctx: Parameters<OperationSp
   principalId: ctx.principal.id,
   workspaceId: ctx.workspaceId,
 });
+const AUTH_LOCALES = {
+  issue: { en: { title: "Issue access token" }, ru: { title: "Выпуск токена доступа" } },
+  list: { en: { title: "List access tokens" }, ru: { title: "Список токенов доступа" } },
+  revoke: { en: { title: "Revoke access token" }, ru: { title: "Отзыв токена доступа" } },
+  approve: { en: { title: "Approve device pairing" }, ru: { title: "Подтверждение сопряжения" } },
+  reject: { en: { title: "Reject device pairing" }, ru: { title: "Отклонение сопряжения" } },
+};
+const pairOps = (svc: Auth): OperationSpec[] => [
+  op(
+    "auth.pairing.approve",
+    AUTH_LOCALES.approve,
+    "write",
+    (i) => ({ pairingSecret: stringField(i, "code"), input: delegation(i) }),
+    async ({ pairingSecret, input }, ctx) =>
+      committed(await svc.approvePairing(pairingSecret, bound(input, ctx), ctx.signal)),
+  ),
+  op(
+    "auth.pairing.reject",
+    AUTH_LOCALES.reject,
+    "write",
+    (i) => ({ pairingSecret: stringField(i, "code") }),
+    async ({ pairingSecret }, ctx) => committed(await svc.rejectPairing(pairingSecret, ctx.principal.id, ctx.signal)),
+  ),
+];
 function provider(svc: Auth): OperationProvider {
   return {
     owner: "auth-local",
     prefix: "auth",
     operations: [
-      op("auth.tokens.issue", "write", delegation, async (input, ctx) =>
+      op("auth.tokens.issue", AUTH_LOCALES.issue, "write", delegation, async (input, ctx) =>
         committed(await svc.issueToken(bound(input, ctx), ctx.signal)),
       ),
       op(
         "auth.tokens.list",
+        AUTH_LOCALES.list,
         "read",
         () => null,
         (_, ctx) => svc.listTokens(ctx.workspaceId, ctx.signal),
       ),
       op(
         "auth.tokens.revoke",
+        AUTH_LOCALES.revoke,
         "write",
         (i) => stringField(i, "id"),
         async (id, ctx) => committed(await svc.revokeToken(ctx.workspaceId, id, ctx.signal)),
       ),
-      op(
-        "auth.pairing.approve",
-        "write",
-        (i) => ({ pairingSecret: stringField(i, "code"), input: delegation(i) }),
-        async ({ pairingSecret, input }, ctx) =>
-          committed(await svc.approvePairing(pairingSecret, bound(input, ctx), ctx.signal)),
-      ),
-      op(
-        "auth.pairing.reject",
-        "write",
-        (i) => ({ pairingSecret: stringField(i, "code") }),
-        async ({ pairingSecret }, ctx) =>
-          committed(await svc.rejectPairing(pairingSecret, ctx.principal.id, ctx.signal)),
-      ),
+      ...pairOps(svc),
     ],
   };
 }
