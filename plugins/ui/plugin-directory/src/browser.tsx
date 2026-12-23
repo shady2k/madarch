@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import { useRef, type ReactElement, type ReactNode } from "react";
 import { messages } from "@madarch/contract-i18n";
 import type {
   UiButtonProps,
@@ -22,7 +22,8 @@ type RowProps = {
 function RowTitle({ context, item }: Pick<RowProps, "context" | "item">): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
-  const { label, href, aboutHref, icon } = item;
+  const { label, href, aboutHref, onAbout, icon } = item;
+  const trigger = useRef<HTMLButtonElement>(null);
   const about = t("about", { name: label });
   return (
     <div className="flex min-w-0 items-center gap-2 [overflow-wrap:anywhere]">
@@ -38,6 +39,20 @@ function RowTitle({ context, item }: Pick<RowProps, "context" | "item">): ReactE
         <Button href={aboutHref} size="icon-sm" variant="ghost" aria-label={about} title={about} className="shrink-0">
           <Icon name="info" size={16} />
         </Button>
+      ) : onAbout ? (
+        <Button
+          ref={trigger}
+          size="icon-sm"
+          variant="ghost"
+          aria-label={about}
+          title={about}
+          className="shrink-0"
+          onClick={() => {
+            if (trigger.current) onAbout(trigger.current);
+          }}
+        >
+          <Icon name="info" size={16} />
+        </Button>
       ) : null}
     </div>
   );
@@ -47,21 +62,31 @@ function PluginRow({ context, item, onChange }: RowProps): ReactElement {
   const Switch = context.component<UiPluginSwitchProps>("ui.plugin-switch");
   const { id, label, description, state, dependenciesToEnable, dependents, retainsRecords } = item;
   return (
-    <li className="grid min-w-0 gap-2 py-2.5 md:grid-cols-[minmax(0,1fr)_minmax(10rem,18rem)] md:gap-4">
+    <li
+      data-testid={item.testId}
+      className={
+        state ? "grid min-w-0 gap-2 py-2.5 md:grid-cols-[minmax(0,1fr)_minmax(10rem,18rem)] md:gap-4" : "min-w-0 py-2.5"
+      }
+    >
       <div className="min-w-0">
-        <RowTitle context={context} item={item} />
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3">
+          <RowTitle context={context} item={item} />
+          {item.meta as ReactNode}
+        </div>
         {description ? <p className="m-0 text-small text-secondary [overflow-wrap:anywhere]">{description}</p> : null}
       </div>
-      <Switch
-        state={state}
-        {...(dependenciesToEnable ? { dependenciesToEnable } : {})}
-        {...(dependents ? { dependents } : {})}
-        {...(retainsRecords ? { retainsRecords } : {})}
-        label={label}
-        onChange={(enabled) => {
-          onChange(id, enabled);
-        }}
-      />
+      {state ? (
+        <Switch
+          state={state}
+          {...(dependenciesToEnable ? { dependenciesToEnable } : {})}
+          {...(dependents ? { dependents } : {})}
+          {...(retainsRecords ? { retainsRecords } : {})}
+          label={label}
+          onChange={(enabled) => {
+            onChange(id, enabled);
+          }}
+        />
+      ) : null}
     </li>
   );
 }
