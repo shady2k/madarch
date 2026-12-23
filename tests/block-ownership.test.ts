@@ -32,6 +32,13 @@ async function startFixture(perms: readonly string[] = ALL_PERMS) {
   ] as const;
   const providers = defs.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
   const host = createTestHost("owner", "ws-1", [...perms]);
+  const revoke = (perm: string) => {
+    host.set(
+      "owner",
+      "ws-1",
+      host.current().permissions.filter((p) => p !== perm),
+    );
+  };
   const kernel = createKernel({
     plugins: [
       createMemoryGraphStorage(),
@@ -52,7 +59,7 @@ async function startFixture(perms: readonly string[] = ALL_PERMS) {
   const call = <T>(name: string, input: unknown) =>
     kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
   const desc = (name: string) => kernel.use(operations, (api) => api.describe(name));
-  return { kernel, call, desc };
+  return { kernel, call, desc, revoke };
 }
 
 async function seedOrderedBlocks(call: <T>(name: string, input: unknown) => Promise<T>) {
@@ -110,16 +117,111 @@ test("block dynamic ownership publishes acceptsBlocks, links ordered blocks with
   }
 });
 
+async function expectRejects(p: Promise<unknown>, pattern?: RegExp): Promise<void> {
+  try {
+    await p;
+  } catch (err) {
+    if (pattern) expect(err instanceof Error ? err.message : String(err)).toMatch(pattern);
+    return;
+  }
+  throw new Error("Expected promise to reject");
+}
+
 test("block.list-by-owner rejects when owner read access is denied", async () => {
   const { kernel, call } = await startFixture(["block.read"]);
   try {
-    let failed = false;
-    try {
-      await call("block.list-by-owner", { owner: { entityKind: "milestone", id: "ms-1" } });
-    } catch {
-      failed = true;
-    }
-    expect(failed).toBe(true);
+    await expectRejects(call("block.list-by-owner", { owner: { entityKind: "milestone", id: "ms-1" } }));
+  } finally {
+    await kernel.stop();
+  }
+});
+
+test("block.list-by-owner distinguishes missing owner from empty owner", async () => {
+  const { kernel, call } = await startFixture();
+  try {
+    await expectRejects(call("block.list-by-owner", { owner: { entityKind: "milestone", id: "missing-id" } }));
+    const emptyMs = await call<{ value: { entity: { id: string } } }>("milestone.create", {
+      requestId: "req-empty-ms",
+      identifier: "M-EMPTY",
+      name: "Empty Milestone",
+    });
+    const res = await call<{ items: unknown[]; blocks: unknown[] }>("block.list-by-owner", {
+      owner: { entityKind: "milestone", id: emptyMs.value.entity.id },
+    });
+    expect(res).toEqual({ items: [], blocks: [] });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+const stmtPayload = (requestId: string, name: string, text: string) => ({
+  requestId,
+  page: "p1",
+  name,
+  section: null,
+  order: 1,
+  text,
+  language: "en",
+  author: "owner",
+  authorKind: "person",
+  availability: "available",
+  support: "supported",
+  acceptance: "proposed",
+  freshness: "fresh",
+  staleReason: null,
+});
+
+async function linkFirstBlockStatement(
+  call: <T>(name: string, input: unknown) => Promise<T>,
+  reqPrefix: string,
+  text: string,
+) {
+  const seeded = await seedOrderedBlocks(call);
+  const listed = await call<{ blocks: { id: string }[] }>("block.list-by-owner", {
+    owner: { entityKind: "milestone", id: seeded.msId },
+  });
+  const firstBlock = listed.blocks[0];
+  if (!firstBlock) throw new Error("Expected seeded block");
+  const st = await call<{ value: { entity: { id: string } } }>(
+    "statement.create",
+    stmtPayload(`${reqPrefix}-st`, `${reqPrefix}-name`, text),
+  );
+  const linkRes = await call<{ outcome: string }>("block.relation.link", {
+    requestId: `${reqPrefix}-bs`,
+    relationType: "has-statement",
+    fromId: firstBlock.id,
+    toId: st.value.entity.id,
+    placement: { at: "last" },
+  });
+  expect(linkRes.outcome).toBe("committed");
+  return seeded.msId;
+}
+
+test("block.list-by-owner reads target statements amid unrelated noise", async () => {
+  const { kernel, call } = await startFixture();
+  try {
+    const msId = await linkFirstBlockStatement(call, "noise", "Secret statement text");
+    await call("statement.create", stmtPayload("req-st-noise", "noise-stmt", "Unrelated statement"));
+    await call("block.create", { requestId: "req-b-noise", name: "noise", title: "Unrelated block" });
+    const full = await call<{ items: { value: string }[] }>("block.list-by-owner", {
+      owner: { entityKind: "milestone", id: msId },
+    });
+    expect(full.items.map((i) => i.value)).toEqual(["Secret statement text", "Alpha"]);
+  } finally {
+    await kernel.stop();
+  }
+});
+
+test("block.list-by-owner rejects when statement.read is denied", async () => {
+  const { kernel, call, revoke } = await startFixture();
+  try {
+    const msId = await linkFirstBlockStatement(call, "deny", "Protected statement");
+    const before = await call<{ items: { value: string }[] }>("block.list-by-owner", {
+      owner: { entityKind: "milestone", id: msId },
+    });
+    expect(before.items.map((i) => i.value)).toEqual(["Protected statement", "Alpha"]);
+    revoke("statement.read");
+    await expectRejects(call("block.list-by-owner", { owner: { entityKind: "milestone", id: msId } }));
   } finally {
     await kernel.stop();
   }

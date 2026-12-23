@@ -10,6 +10,7 @@ import {
   type UiObjectCardContext,
   type UiObjectModel,
 } from "@madarch/contract-ui";
+import type { ObjectEditActions } from "./edit-actions.tsx";
 import { t } from "./messages.ts";
 import { BodyRegion, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
 
@@ -43,25 +44,25 @@ export class LayoutErrorBoundary extends Component<BoundaryProps, BoundaryState>
   }
 }
 
-export function BaseLayoutView({
-  context,
-  model,
-  binding,
-}: {
+interface LayoutSharedProps {
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
   readonly binding: UiObjectBinding;
-}): ReactElement {
+  readonly actions?: ObjectEditActions;
+}
+
+export function BaseLayoutView({ context, model, binding, actions }: LayoutSharedProps): ReactElement {
+  const extra = actions ? { actions } : {};
   return (
     <div
       className="ui-object-page flex min-w-0 flex-col gap-4"
       data-layout-mode="base"
       data-entity-kind={model.ref.entityKind}
     >
-      <TitleRegion context={context} model={model} binding={binding} />
-      <PropertiesRegion context={context} model={model} binding={binding} />
+      <TitleRegion context={context} model={model} binding={binding} {...extra} />
+      <PropertiesRegion context={context} model={model} binding={binding} {...extra} />
       <BodyRegion context={context} model={model} binding={binding} />
-      <RelationsRegion context={context} model={model} />
+      <RelationsRegion context={context} model={model} {...extra} />
     </div>
   );
 }
@@ -73,11 +74,8 @@ function collectHoistedFields(node: LayoutNode, out: Set<string>): void {
   }
 }
 
-interface CustomNodeProps {
+interface CustomNodeProps extends LayoutSharedProps {
   readonly node: LayoutNode;
-  readonly context: UiComponentContext;
-  readonly model: UiObjectModel;
-  readonly binding: UiObjectBinding;
   readonly hoistedFields: ReadonlySet<string>;
   readonly card: UiObjectCardContext;
   readonly onFallback: (reason: string) => void;
@@ -104,12 +102,15 @@ function renderExtensionNode(p: CustomNodeProps & { readonly extensionId: string
 function renderRegionNode(
   p: CustomNodeProps & { readonly region: "title" | "properties" | "body" | "relations" },
 ): ReactElement {
-  const { context, model, binding, hoistedFields, region } = p;
-  if (region === "title") return <TitleRegion context={context} model={model} binding={binding} />;
+  const { context, model, binding, hoistedFields, actions, region } = p;
+  const extra = actions ? { actions } : {};
+  if (region === "title") return <TitleRegion context={context} model={model} binding={binding} {...extra} />;
   if (region === "properties")
-    return <PropertiesRegion context={context} model={model} binding={binding} excludedFields={hoistedFields} />;
+    return (
+      <PropertiesRegion context={context} model={model} binding={binding} excludedFields={hoistedFields} {...extra} />
+    );
   if (region === "body") return <BodyRegion context={context} model={model} binding={binding} />;
-  return <RelationsRegion context={context} model={model} />;
+  return <RelationsRegion context={context} model={model} {...extra} />;
 }
 
 function renderFieldNode(p: CustomNodeProps & { readonly field: string; readonly format: string }): ReactElement {
@@ -137,17 +138,17 @@ function CustomNodeView(p: CustomNodeProps): ReactElement {
   );
 }
 
-export function CustomLayoutView(p: {
-  readonly layout: UiLayout;
-  readonly available: LayoutAvailable;
-  readonly context: UiComponentContext;
-  readonly model: UiObjectModel;
-  readonly binding: UiObjectBinding;
-  readonly card: UiObjectCardContext;
-  readonly onFallback: (reason: string) => void;
-}): ReactElement {
+export function CustomLayoutView(
+  p: LayoutSharedProps & {
+    readonly layout: UiLayout;
+    readonly available: LayoutAvailable;
+    readonly card: UiObjectCardContext;
+    readonly onFallback: (reason: string) => void;
+  },
+): ReactElement {
+  const extra = p.actions ? { actions: p.actions } : {};
   const checked = validateLayout(p.layout, p.model.schema, p.available);
-  if (!checked.ok) return <BaseLayoutView context={p.context} model={p.model} binding={p.binding} />;
+  if (!checked.ok) return <BaseLayoutView context={p.context} model={p.model} binding={p.binding} {...extra} />;
   const hoistedFields = new Set<string>();
   collectHoistedFields(checked.layout.root, hoistedFields);
   return (
@@ -163,6 +164,7 @@ export function CustomLayoutView(p: {
         binding={p.binding}
         hoistedFields={hoistedFields}
         card={p.card}
+        {...extra}
         onFallback={p.onFallback}
       />
     </div>

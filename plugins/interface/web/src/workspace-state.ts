@@ -1,9 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { parseTarget, targetHref, type UiComponentContext, type UiTabState, type UiTarget } from "@madarch/contract-ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { UiTabState } from "@madarch/contract-ui";
 import { pageAllowed } from "./slot-routes.ts";
 import type { loadSlots } from "./slots.ts";
 import { translateNavPages } from "./translate-operations.ts";
 import type { useWorkspaceOperations } from "./workspace-operations.ts";
+
+import { parseWorkspaceHash, type HashState } from "./workspace-hash.ts";
+export { useLegacyObjectNormalize, useShellScroll, useTabScrollSync } from "./workspace-hash.ts";
+
+export function useHashState() {
+  const [hashState, setHashState] = useState<HashState>(() => parseWorkspaceHash(location.hash));
+  const syncHash = useCallback(() => {
+    setHashState(parseWorkspaceHash(location.hash));
+  }, []);
+  useEffect(() => {
+    window.addEventListener("hashchange", syncHash);
+    window.addEventListener("popstate", syncHash);
+    return () => {
+      window.removeEventListener("hashchange", syncHash);
+      window.removeEventListener("popstate", syncHash);
+    };
+  }, [syncHash]);
+  return { hashState, syncHash };
+}
 
 const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const EMPTY_TITLES: Readonly<Record<string, string>> = {};
@@ -14,35 +33,6 @@ interface ScopedMap<T> {
   readonly map: Readonly<Record<string, T>>;
 }
 
-function safeRouteParts(hash: string): { readonly parts: readonly string[]; readonly malformed: boolean } {
-  const [path = ""] = hash.slice(1).split("?", 1);
-  if (!path) return { parts: [""], malformed: false };
-  const raw = path.split("/");
-  const parts: string[] = [];
-  for (const seg of raw) {
-    try {
-      parts.push(decodeURIComponent(seg));
-    } catch {
-      return { parts: [], malformed: true };
-    }
-  }
-  return { parts, malformed: false };
-}
-
-interface HashState {
-  readonly rawHash: string;
-  readonly route: readonly string[];
-  readonly target?: UiTarget;
-  readonly malformed: boolean;
-}
-
-function readHashState(): HashState {
-  const rawHash = location.hash;
-  const { parts, malformed } = safeRouteParts(rawHash);
-  const target = malformed ? undefined : parseTarget(rawHash);
-  return { rawHash, route: parts, ...(target ? { target } : {}), malformed };
-}
-
 export function usePageTitles(scope: number, enabled: boolean) {
   const [state, setState] = useState<ScopedMap<string>>({ scope, map: EMPTY_TITLES });
   useEffect(() => {
@@ -50,14 +40,12 @@ export function usePageTitles(scope: number, enabled: boolean) {
   }, [scope]);
   const setPageTitle = useCallback(
     (routeKey: string, title: string) => {
-      if (!enabled) return;
+      if (!enabled || !routeKey || RESERVED_KEYS.has(routeKey) || !title.trim()) return;
       const trimmed = title.trim();
-      if (!routeKey || RESERVED_KEYS.has(routeKey) || !trimmed) return;
       setState((prev) => {
         if (prev.scope > scope) return prev;
         const base = prev.scope === scope ? prev.map : EMPTY_TITLES;
-        if (Object.hasOwn(base, routeKey) && base[routeKey] === trimmed) return prev;
-        return { scope, map: { ...base, [routeKey]: trimmed } };
+        return base[routeKey] === trimmed ? prev : { scope, map: { ...base, [routeKey]: trimmed } };
       });
     },
     [scope, enabled],
@@ -67,8 +55,7 @@ export function usePageTitles(scope: number, enabled: boolean) {
       if (!routeKey || RESERVED_KEYS.has(routeKey)) return;
       setState((prev) => {
         if (prev.scope !== scope || !Object.hasOwn(prev.map, routeKey)) return prev;
-        const next = Object.fromEntries(Object.entries(prev.map).filter(([k]) => k !== routeKey));
-        return { scope, map: next };
+        return { scope, map: Object.fromEntries(Object.entries(prev.map).filter(([k]) => k !== routeKey)) };
       });
     },
     [scope],
@@ -82,84 +69,41 @@ export function useTabStates(scope: number, enabled: boolean, activeKey: string 
   useEffect(() => {
     setState((prev) => (prev.scope >= scope ? prev : { scope, map: EMPTY_TAB_STATES }));
   }, [scope]);
-  const setTabState = useCallback(
-    (patch: Partial<UiTabState>) => {
-      if (!enabled || !activeKey || RESERVED_KEYS.has(activeKey)) return;
+  const setTabStateFor = useCallback(
+    (key: string, patch: Partial<UiTabState>) => {
+      if (!enabled || !key || RESERVED_KEYS.has(key)) return;
       setState((prev) => {
         if (prev.scope > scope) return prev;
         const base = prev.scope === scope ? prev.map : EMPTY_TAB_STATES;
-        const current = base[activeKey] ?? {};
-        return { scope, map: { ...base, [activeKey]: { ...current, ...patch } } };
+        return { scope, map: { ...base, [key]: { ...(base[key] ?? {}), ...patch } } };
       });
     },
-    [scope, enabled, activeKey],
+    [scope, enabled],
   );
-  const tabState = enabled && activeKey && state.scope === scope ? state.map[activeKey] : undefined;
-  return { tabState, setTabState };
-}
-
-export function useHashState(): HashState {
-  const [hashState, setHashState] = useState<HashState>(() => readHashState());
-  useEffect(() => {
-    const onHash = () => {
-      setHashState(readHashState());
-    };
-    window.addEventListener("hashchange", onHash);
-    window.addEventListener("popstate", onHash);
-    return () => {
-      window.removeEventListener("hashchange", onHash);
-      window.removeEventListener("popstate", onHash);
-    };
-  }, []);
-  return hashState;
-}
-
-function singleEntityKind(
-  ops: ReturnType<typeof useWorkspaceOperations>["operations"],
-  opName: string,
-): string | undefined {
-  const matches = ops.filter((op) => op.name === opName && Boolean(op.entityKind));
-  return matches.length === 1 ? matches[0]?.entityKind : undefined;
-}
-
-function legacyObjectTarget(
-  routeParts: readonly string[],
-  ops: ReturnType<typeof useWorkspaceOperations>,
-): UiTarget | undefined {
-  const [head, opName, id] = routeParts;
-  if (!ops.loaded || head !== "collection" || routeParts.length !== 3 || !opName || !id) return undefined;
-  const entityKind = singleEntityKind(ops.operations, opName);
-  return entityKind ? { kind: "object", ref: { entityKind, id } } : undefined;
-}
-
-export function useLegacyObjectNormalize(
-  routeParts: readonly string[],
-  ops: ReturnType<typeof useWorkspaceOperations>,
-): UiTarget | undefined {
-  const normalized = useMemo(() => legacyObjectTarget(routeParts, ops), [ops, routeParts]);
-  useEffect(() => {
-    if (!normalized || typeof window === "undefined") return;
-    const nextHash = targetHref(normalized);
-    if (location.hash !== nextHash) window.history.replaceState(null, "", nextHash);
-  }, [normalized]);
-  return normalized;
-}
-
-export function useShellScroll() {
-  const target = useRef<UiComponentContext["scroll"]>(undefined);
-  const onScrollContainer = useCallback((ctrl: UiComponentContext["scroll"]) => {
-    target.current = ctrl;
-  }, []);
-  const scroll = useMemo<NonNullable<UiComponentContext["scroll"]>>(
-    () => ({
-      top: () => target.current?.top() ?? 0,
-      to: (top: number) => {
-        target.current?.to(top);
-      },
-    }),
-    [],
+  const setTabState = useCallback(
+    (patch: Partial<UiTabState>) => {
+      if (activeKey) setTabStateFor(activeKey, patch);
+    },
+    [activeKey, setTabStateFor],
   );
-  return { scroll, onScrollContainer };
+  const clearTabState = useCallback(
+    (key: string) => {
+      if (!key || RESERVED_KEYS.has(key)) return;
+      setState((prev) => {
+        if (prev.scope !== scope || !Object.hasOwn(prev.map, key)) return prev;
+        return { scope, map: Object.fromEntries(Object.entries(prev.map).filter(([k]) => k !== key)) };
+      });
+    },
+    [scope],
+  );
+  const tabStates = enabled && state.scope === scope ? state.map : EMPTY_TAB_STATES;
+  const tabState = activeKey ? tabStates[activeKey] : undefined;
+  return { tabState, tabStates, setTabState, setTabStateFor, clearTabState };
+}
+
+export function useWorkspaceExtra<T extends Readonly<Record<string, unknown>>>(fields: T): T {
+  const vals = Object.values(fields);
+  return useMemo(() => fields, vals);
 }
 
 export function useAllowedPages(

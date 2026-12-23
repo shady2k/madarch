@@ -77,7 +77,7 @@ async function loadBlocks(
 ): Promise<readonly UiBodyItem[]> {
   const blockOps = context.operations.filter((op) => op.objectRole === "blocks");
   if (blockOps.length !== 1 || !blockOps[0]) return [];
-  const res = await context.invoke(blockOps[0].name, { owner: ref }, signal).catch(() => undefined);
+  const res = await context.invoke(blockOps[0].name, { owner: ref }, signal);
   return parseRawBodyItems(res);
 }
 
@@ -106,6 +106,11 @@ function verifyIdentity(
 export interface LoadedObjectModel {
   readonly model: UiObjectModel;
   readonly binding: UiObjectBinding;
+  readonly prefix: string;
+  readonly rawEntity: Readonly<Record<string, unknown>>;
+  readonly rawSchema: Readonly<Record<string, unknown>>;
+  readonly outgoing: unknown;
+  readonly incoming: unknown;
 }
 
 function assembleModel(
@@ -114,6 +119,7 @@ function assembleModel(
   ref: ObjectRef,
   schema: UiObjectSchema,
   entity: Readonly<Record<string, unknown>>,
+  rawSchema: Readonly<Record<string, unknown>>,
   dObj: Readonly<Record<string, unknown>>,
   blockItems: readonly UiBodyItem[],
 ): LoadedObjectModel {
@@ -124,6 +130,11 @@ function assembleModel(
   const revision = typeof rawRev === "number" && Number.isFinite(rawRev) ? rawRev : 0;
   return {
     binding,
+    prefix: binding.detail.operation.replace(/\.get$/, ""),
+    rawEntity: entity,
+    rawSchema,
+    outgoing: binding.detail.outgoingField ? dObj[binding.detail.outgoingField] : undefined,
+    incoming: binding.detail.incomingField ? dObj[binding.detail.incomingField] : undefined,
     model: {
       ref,
       owner: binding.owner,
@@ -143,7 +154,7 @@ function unwrapLoaded(schemaRaw: unknown, detailRaw: unknown, binding: UiObjectB
   const entity = binding.detail.entityField ? record(dObj[binding.detail.entityField]) : dObj;
   const schema = buildSchema(sObj, binding, ref);
   if (!entity || !schema || !verifyIdentity(entity, schema, binding, ref)) return undefined;
-  return { dObj, entity, schema };
+  return { dObj, entity, rawSchema: sObj, schema };
 }
 
 export async function loadObjectModel(
@@ -160,5 +171,5 @@ export async function loadObjectModel(
   const parsed = unwrapLoaded(schemaRaw, detailRaw, binding, ref);
   if (!parsed) throw new Error("unavailable");
   const blockItems = parsed.schema.acceptsBlocks ? await loadBlocks(context, ref, signal) : [];
-  return assembleModel(context, binding, ref, parsed.schema, parsed.entity, parsed.dObj, blockItems);
+  return assembleModel(context, binding, ref, parsed.schema, parsed.entity, parsed.rawSchema, parsed.dObj, blockItems);
 }

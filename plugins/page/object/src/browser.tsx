@@ -7,6 +7,7 @@ import {
   type UiObjectCardContext,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
+import type { ObjectEditActions } from "./edit-actions.tsx";
 import { BaseLayoutView, CustomLayoutView, LayoutErrorBoundary, PageFallbackAlert } from "./layout-renderer.tsx";
 import { t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
@@ -41,11 +42,12 @@ function LayoutSwitch(p: {
   readonly layoutKey: string;
   readonly failedKey: string | null;
   readonly card: UiObjectCardContext;
+  readonly actions: ObjectEditActions;
   readonly onFallback: () => void;
 }): ReactElement {
-  const { context, loaded, available, layoutKey, failedKey, card, onFallback } = p;
+  const { context, loaded, available, layoutKey, failedKey, card, actions, onFallback } = p;
   const selection = useMemo(() => selectLayout(loaded.model.schema, available), [loaded.model.schema, available]);
-  const baseView = <BaseLayoutView context={context} model={loaded.model} binding={loaded.binding} />;
+  const baseView = <BaseLayoutView context={context} model={loaded.model} binding={loaded.binding} actions={actions} />;
   if (selection.kind !== "custom" || failedKey === layoutKey) return baseView;
   return (
     <LayoutErrorBoundary resetKey={layoutKey} onError={onFallback} fallback={baseView}>
@@ -56,9 +58,37 @@ function LayoutSwitch(p: {
         model={loaded.model}
         binding={loaded.binding}
         card={card}
+        actions={actions}
         onFallback={onFallback}
       />
     </LayoutErrorBoundary>
+  );
+}
+
+function useEditActions(
+  context: UiComponentContext,
+  loaded: LoadedObjectModel,
+  onReload: () => void,
+): ObjectEditActions {
+  const [editing, setEditing] = useState(false);
+  const canEdit = Boolean(
+    context.hasReactComponent?.("view.object") &&
+    context.operations.some((op) => op.name === `${loaded.prefix}.update`),
+  );
+  return useMemo(
+    () => ({
+      loaded,
+      canEdit,
+      editing,
+      onToggleEdit: () => {
+        setEditing((v) => !v);
+      },
+      onCloseEdit: () => {
+        setEditing(false);
+      },
+      onChanged: onReload,
+    }),
+    [loaded, canEdit, editing, onReload],
   );
 }
 
@@ -81,6 +111,7 @@ function RenderedObject(p: {
     () => makeCardContext(loaded, context.operations, onReload),
     [loaded, context.operations, onReload],
   );
+  const actions = useEditActions(context, loaded, onReload);
   return (
     <LayoutErrorBoundary
       resetKey={`base:${layoutKey}`}
@@ -94,6 +125,7 @@ function RenderedObject(p: {
         layoutKey={layoutKey}
         failedKey={failedKey}
         card={card}
+        actions={actions}
         onFallback={triggerFallback}
       />
     </LayoutErrorBoundary>

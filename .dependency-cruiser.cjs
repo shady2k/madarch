@@ -33,12 +33,10 @@ const CONTRACTS = [
   ["i18n", UI],
   ["localization", C("i18n")],
 ];
-const UI_OWN = [
-  ["icon", "lucide-react"],
-  ["sheet", "@radix-ui/react-dialog"],
-  ["dialog", "@radix-ui/react-dialog"],
-  ["choice-menu", "@radix-ui/react-dropdown-menu"],
-];
+const UI_OWN =
+  "icon:lucide-react,sheet:@radix-ui/react-dialog,dialog:@radix-ui/react-dialog,choice-menu:@radix-ui/react-dropdown-menu"
+    .split(",")
+    .map((r) => r.split(":"));
 const APP_OK = [
   own("apps/madarch"),
   "packages/kernel/src/bootstrap\\.ts$",
@@ -81,6 +79,7 @@ const PLUGINS = [
   `plugin-likec4-boundary|plugins/renderer/likec4|${API}|${RN}|${NM}likec4($|/)`,
   `plugin-archify-boundary|plugins/renderer/archify|${API}|${RN}|(?:node:)?(fs|path|os|child_process|url)$`,
   `plugin-renderer-registry-boundary|plugins/renderer/registry|${API}|${RN}`,
+  `page-object-boundary|plugins/page/object|${UI}|${C("object")}|${NM}react($|/)`,
 ].map((row) => {
   const [n, d, ...x] = row.split("|");
   return pb(n, d, x.join("|"));
@@ -155,8 +154,8 @@ module.exports = {
     ),
     b(
       "ui-view-boundary",
-      "^plugins/(view/[^/]+|page/[^/]+|nav/[^/]+|ui/(?!(?:icon|sheet|dialog|choice-menu)/)[^/]+)/",
-      `^(${own("plugins/$1")}|${UI}|${C("object")}|${NM}react($|/))`,
+      "^plugins/(view/[^/]+|nav/[^/]+|ui/(?!(?:icon|sheet|dialog|choice-menu)/)[^/]+)/",
+      `^(${own("plugins/$1")}|${UI}|${NM}react($|/))`,
     ),
     ...UI_OWN.map(([n, d]) => pb(`ui-${n}-boundary`, `plugins/ui/${n}`, `${UI}|${NM}(react|${d})($|/)`)),
     appBuiltin("app-fs-telemetry-only", "(?:telemetry|cli-profile)", "fs"),

@@ -2,28 +2,17 @@ import { graph, type Graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
 import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
+import {
+  parseOwnerInput,
+  resolveEntityDescriptors,
+  unwrapDetailEntity,
+  verifyOwnerAccess,
+  type Data,
+  type OwnerInput,
+} from "./list-owner-access.ts";
 import { schema } from "./schema.ts";
 
-type Data = Readonly<Record<string, unknown>>;
 type ResolveScope = (c: OperationContext) => Scope;
-interface OwnerInput {
-  readonly entityKind: string;
-  readonly id: string;
-}
-
-const isRecord = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
-const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
-
-function parseOwnerInput(raw: unknown): OwnerInput {
-  if (!isRecord(raw) || Object.keys(raw).some((k) => k !== "owner")) throw new Error("Expected { owner }");
-  const owner = raw["owner"];
-  if (!isRecord(owner) || Object.keys(owner).some((k) => k !== "entityKind" && k !== "id")) {
-    throw new Error("Invalid owner ref");
-  }
-  const [entityKind, id] = [nonEmpty(owner["entityKind"]), nonEmpty(owner["id"])];
-  if (!entityKind || !id) throw new Error("Invalid owner ref");
-  return { entityKind, id };
-}
 
 function compareEdges(a: Edge, b: Edge): number {
   const posA = typeof a["position"] === "string" ? a["position"] : "";
@@ -32,78 +21,67 @@ function compareEdges(a: Edge, b: Edge): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-function resolveOwnerDescriptors(reads: readonly OperationDescriptor[], entityKind: string) {
-  const candidates = reads.filter((d) => d.entityKind === entityKind && d.collection?.detail !== undefined);
-  const first = candidates[0];
-  if (!first?.collection?.detail || candidates.some((c) => c.owner !== first.owner)) return undefined;
-  const schemaOp = first.collection.schemaOperation ?? `${first.name.replace(/\.list$/, "")}.schema`;
-  const detailOp = first.collection.detail.operation;
-  const hasSchema = reads.some((d) => d.name === schemaOp && d.owner === first.owner);
-  const hasDetail = reads.some((d) => d.name === detailOp && d.owner === first.owner);
-  return hasSchema && hasDetail ? { schemaOp, detail: first.collection.detail } : undefined;
-}
-
-function schemaAcceptsBlocks(schemaRes: unknown, entityKind: string): boolean {
-  if (!isRecord(schemaRes) || schemaRes["kind"] !== entityKind || typeof schemaRes["entityType"] !== "string") {
-    return false;
-  }
-  const pres = isRecord(schemaRes["presentation"]) ? schemaRes["presentation"] : undefined;
-  return pres?.["acceptsBlocks"] === true;
-}
-
-async function verifyOwnerAccess(owner: OwnerInput, context: OperationContext, signal: AbortSignal): Promise<void> {
-  const reads = context.describeWorkspaceReads?.();
-  if (!reads || !context.invoke) throw new Error("Owner unavailable");
-  const binding = resolveOwnerDescriptors(reads, owner.entityKind);
-  if (!binding) throw new Error("Owner unavailable");
-  const schemaRes = await context.invoke(binding.schemaOp, {}, signal);
-  if (!schemaAcceptsBlocks(schemaRes, owner.entityKind)) throw new Error("Owner does not accept blocks");
-  await context.invoke(binding.detail.operation, { [binding.detail.inputField]: owner.id }, signal);
-}
-
 function orderedTargets(edges: Iterable<Edge>, fromId: string, relationType: string): Edge[] {
   return [...edges]
     .filter((e) => e.active && e.fromId === fromId && e.relationType === relationType)
     .sort(compareEdges);
 }
 
-function statementText(s: Node): string {
-  if (typeof s["text"] === "string") return s["text"];
-  return typeof s["statement"] === "string" ? s["statement"] : "";
+function statementText(s: Data): string {
+  return typeof s["text"] === "string" ? s["text"] : typeof s["statement"] === "string" ? s["statement"] : "";
 }
 
-function blockValue(block: Node, statements: readonly Node[]): string {
+function blockValue(block: Node, statements: readonly Data[]): string {
   if (statements.length > 0) return statements.map(statementText).filter(Boolean).join("\n\n");
-  if (typeof block["title"] === "string") return block["title"];
-  return typeof block["name"] === "string" ? block["name"] : "";
+  return typeof block["title"] === "string" ? block["title"] : typeof block["name"] === "string" ? block["name"] : "";
 }
 
-async function loadBlockStatements(
-  backend: Graph,
-  scope: Scope,
-  blockId: string,
+async function readNodesByIds(backend: Graph, scope: Scope, ids: readonly string[], signal: AbortSignal) {
+  const nodes = new Map<string, Node>();
+  const uniq = [...new Set(ids)];
+  for (let i = 0; i < uniq.length; i += 200) {
+    const chunk = uniq.slice(i, i + 200).map((id) => `node:${id}`);
+    const snap = await readSnapshot(backend, scope, signal, 50, { ids: chunk });
+    for (const [id, node] of snap.nodes) nodes.set(id, node);
+  }
+  return nodes;
+}
+
+async function fetchAuthorizedStatements(
+  stmtIds: readonly string[],
+  reads: readonly OperationDescriptor[],
+  context: OperationContext,
   signal: AbortSignal,
-): Promise<Node[]> {
-  const stmtSnap = await readSnapshot(backend, scope, signal, 50, { edgeEndpointId: blockId, limit: 200 });
-  const stmtEdges = orderedTargets(stmtSnap.edges.values(), blockId, "has-statement");
-  if (!stmtEdges.length) return [];
-  const stmtNodesSnap = await readSnapshot(backend, scope, signal, 50, { nodeType: "statement", limit: 200 });
-  return stmtEdges
-    .map((e) => stmtNodesSnap.nodes.get(e.toId))
-    .filter((n): n is Node => n !== undefined && n.entityType === "statement");
+): Promise<ReadonlyMap<string, Data>> {
+  if (!stmtIds.length) return new Map();
+  const binding = resolveEntityDescriptors(reads, "doc.statement");
+  if (!binding || !context.invoke) throw new Error("Statement read forbidden");
+  const uniq = [...new Set(stmtIds)];
+  const results = await Promise.all(
+    uniq.map(async (id) => {
+      const raw = await context.invoke?.(binding.detail.operation, { [binding.detail.inputField]: id }, signal);
+      return [id, unwrapDetailEntity(raw, binding.detail)] as const;
+    }),
+  );
+  const map = new Map<string, Data>();
+  for (const [id, entity] of results) {
+    if (entity && entity[binding.detail.idField] === id) map.set(id, entity);
+  }
+  return map;
 }
 
-async function readOrderedBlocks(backend: Graph, scope: Scope, ownerId: string, signal: AbortSignal) {
-  const ownerSnap = await readSnapshot(backend, scope, signal, 50, { edgeEndpointId: ownerId, limit: 200 });
-  const blockEdges = orderedTargets(ownerSnap.edges.values(), ownerId, "has-block");
-  if (!blockEdges.length) return { items: [], blocks: [] };
-  const blocksSnap = await readSnapshot(backend, scope, signal, 50, { nodeType: "block", limit: 200 });
+function formatBlocks(
+  ordered: readonly Node[],
+  edgeLists: readonly (readonly Edge[])[],
+  stmtMap: ReadonlyMap<string, Data>,
+) {
   const items: { readonly kind: "value"; readonly id: string; readonly format: "plain"; readonly value: string }[] = [];
   const blocks: { readonly id: string; readonly title: string; readonly name: string }[] = [];
-  for (const edge of blockEdges) {
-    const block = blocksSnap.nodes.get(edge.toId);
-    if (!block || block.entityType !== "block") continue;
-    const value = blockValue(block, await loadBlockStatements(backend, scope, block.id, signal));
+  for (let i = 0; i < ordered.length; i += 1) {
+    const block = ordered[i];
+    if (!block) continue;
+    const stmts = (edgeLists[i] ?? []).map((e) => stmtMap.get(e.toId)).filter((s): s is Data => s !== undefined);
+    const value = blockValue(block, stmts);
     blocks.push({
       id: block.id,
       title: typeof block["title"] === "string" ? block["title"] : "",
@@ -112,6 +90,34 @@ async function readOrderedBlocks(backend: Graph, scope: Scope, ownerId: string, 
     if (value) items.push({ kind: "value", id: block.id, format: "plain", value });
   }
   return { items, blocks };
+}
+
+async function loadOrderedBlocks(
+  backend: Graph,
+  scope: Scope,
+  ownerId: string,
+  reads: readonly OperationDescriptor[],
+  context: OperationContext,
+  signal: AbortSignal,
+) {
+  const ownerSnap = await readSnapshot(backend, scope, signal, 50, { edgeEndpointId: ownerId, limit: 200 });
+  const blockEdges = orderedTargets(ownerSnap.edges.values(), ownerId, "has-block");
+  if (!blockEdges.length) return { items: [], blocks: [] };
+  const blockNodes = await readNodesByIds(
+    backend,
+    scope,
+    blockEdges.map((e) => e.toId),
+    signal,
+  );
+  const ordered = blockEdges.map((e) => blockNodes.get(e.toId)).filter((n): n is Node => n?.entityType === "block");
+  const edgeLists = await Promise.all(
+    ordered.map(async (b) => {
+      const snap = await readSnapshot(backend, scope, signal, 50, { edgeEndpointId: b.id, limit: 200 });
+      return orderedTargets(snap.edges.values(), b.id, "has-statement");
+    }),
+  );
+  const stmtIds = edgeLists.flatMap((list) => list.map((e) => e.toId));
+  return formatBlocks(ordered, edgeLists, await fetchAuthorizedStatements(stmtIds, reads, context, signal));
 }
 
 export function createBlockListByOwnerOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {
@@ -129,9 +135,11 @@ export function createBlockListByOwnerOp(ctx: PluginContext, resolveScope: Resol
       if (!backend) throw new Error("Missing graph");
       const signal = AbortSignal.any([ctx.signal, context.signal]);
       signal.throwIfAborted();
+      const reads = context.describeWorkspaceReads?.();
+      if (!reads) throw new Error("Owner unavailable");
       const owner = raw as OwnerInput;
-      await verifyOwnerAccess(owner, context, signal);
-      return readOrderedBlocks(backend, resolveScope(context), owner.id, signal);
+      await verifyOwnerAccess(owner, reads, context, signal);
+      return loadOrderedBlocks(backend, resolveScope(context), owner.id, reads, context, signal);
     },
   };
 }

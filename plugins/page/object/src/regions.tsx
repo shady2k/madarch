@@ -1,6 +1,5 @@
 import type { ReactElement } from "react";
 import {
-  hashHref,
   relationSources,
   resolveObjectBinding,
   targetHref,
@@ -11,6 +10,7 @@ import {
   type UiObjectModel,
   type UiPageHeaderProps,
 } from "@madarch/contract-ui";
+import { EmbeddedRelationsEditor, ObjectEditPanel, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
 import { fieldLabel, relationLabel, t } from "./messages.ts";
 
@@ -18,25 +18,26 @@ export { FormatValue };
 
 const HEADING_CLS = "m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]";
 
-export function TitleRegion({
-  context,
-  model,
-  binding,
-}: {
+interface RegionBaseProps {
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
   readonly binding: UiObjectBinding;
-}): ReactElement {
+  readonly actions?: ObjectEditActions;
+}
+
+export function TitleRegion({ context, model, binding, actions }: RegionBaseProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
-  const listHref = hashHref("collection", binding.listOperation);
+  const crumbs = [{ label: t("home"), href: "#" }, { label: binding.collection.label }];
   return (
     <div data-region="title">
       <PageHeader
         variant="entity"
         title={model.title}
-        breadcrumbs={<Breadcrumb items={[{ label: t("home"), href: "#" }, { label: binding.collection.label }]} />}
-        actions={<a href={listHref}>{t("back-to-list")}</a>}
+        breadcrumbs={<Breadcrumb items={crumbs} />}
+        actions={
+          <TitleActions context={context} listOperation={binding.listOperation} {...(actions ? { actions } : {})} />
+        }
       />
     </div>
   );
@@ -47,12 +48,8 @@ export function PropertiesRegion({
   model,
   binding,
   excludedFields,
-}: {
-  readonly context: UiComponentContext;
-  readonly model: UiObjectModel;
-  readonly binding: UiObjectBinding;
-  readonly excludedFields?: ReadonlySet<string>;
-}): ReactElement {
+  actions,
+}: RegionBaseProps & { readonly excludedFields?: ReadonlySet<string> }): ReactElement {
   const items = Object.entries(model.properties)
     .filter(([key]) => !excludedFields?.has(key))
     .map(([key, value]) => ({
@@ -60,10 +57,12 @@ export function PropertiesRegion({
       label: fieldLabel(key, binding.owner, binding.collection.locales),
       value: safeText(value),
     }));
-  if (!items.length) return <section data-region="properties" />;
+  const editPanel = <ObjectEditPanel context={context} {...(actions ? { actions } : {})} />;
+  if (!items.length) return <section data-region="properties">{editPanel}</section>;
   const DefinitionList = context.component("ui.definition-list");
   return (
     <section data-region="properties" className="flex flex-col gap-2">
+      {editPanel}
       <h2 className={HEADING_CLS}>{t("properties")}</h2>
       <DefinitionList items={items} />
     </section>
@@ -96,15 +95,7 @@ function EmbedItem({
   );
 }
 
-export function BodyRegion({
-  context,
-  model,
-  binding,
-}: {
-  readonly context: UiComponentContext;
-  readonly model: UiObjectModel;
-  readonly binding: UiObjectBinding;
-}): ReactElement {
+export function BodyRegion({ context, model, binding }: Omit<RegionBaseProps, "actions">): ReactElement {
   return (
     <section data-region="body" className="flex flex-col gap-3">
       {model.body.map((item) =>
@@ -125,7 +116,7 @@ export function BodyRegion({
   );
 }
 
-export function RelationsRegion({
+function ReadOnlyRelations({
   context,
   model,
 }: {
@@ -157,4 +148,23 @@ export function RelationsRegion({
       )}
     </section>
   );
+}
+
+export function RelationsRegion({
+  context,
+  model,
+  actions,
+}: {
+  readonly context: UiComponentContext;
+  readonly model: UiObjectModel;
+  readonly actions?: ObjectEditActions;
+}): ReactElement {
+  if (actions && context.hasReactComponent?.("view.object")) {
+    return (
+      <section data-region="relations" className="flex flex-col gap-2">
+        <EmbeddedRelationsEditor context={context} actions={actions} />
+      </section>
+    );
+  }
+  return <ReadOnlyRelations context={context} model={model} />;
 }

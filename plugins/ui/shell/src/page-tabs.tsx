@@ -10,8 +10,14 @@ import { t } from "./messages.ts";
 
 interface OpenTab {
   readonly key: string;
+  readonly scope: string;
   readonly href: string;
   readonly fallbackTitle: string;
+}
+
+function tabScope(key: string): string {
+  const idx = key.indexOf("|");
+  return idx >= 0 ? key.slice(0, idx) : "";
 }
 
 function titleOverride(
@@ -33,22 +39,23 @@ function resolveOpenTab(
   activePage: UiShellProps["activePage"] | undefined,
 ): OpenTab | undefined {
   if (activeTab) {
-    return {
-      key: activeTab.key,
-      href: activeTab.href,
-      fallbackTitle: activeTab.title || pageFallback(activePage) || activeTab.key,
-    };
+    const fallbackTitle =
+      activeTab.target.kind === "object"
+        ? activeTab.target.ref.id
+        : pageFallback(activePage) || activeTab.target.pageId;
+    return { key: activeTab.key, scope: tabScope(activeTab.key), href: activeTab.href, fallbackTitle };
   }
   if (!activePage || hashHref(...activePage.route) !== routeKey) return undefined;
-  return { key: routeKey, href: routeKey, fallbackTitle: pageFallback(activePage) };
+  return { key: routeKey, scope: "", href: routeKey, fallbackTitle: pageFallback(activePage) };
 }
 
 function upsertTab(previous: readonly OpenTab[], next: OpenTab): readonly OpenTab[] {
-  const existing = previous.find((item) => item.key === next.key);
-  if (!existing) return [...previous, next];
+  const scoped = previous.filter((item) => item.scope === next.scope);
+  const existing = scoped.find((item) => item.key === next.key);
+  if (!existing) return [...scoped, next];
   return existing.fallbackTitle === next.fallbackTitle && existing.href === next.href
-    ? previous
-    : previous.map((item) => (item.key === next.key ? next : item));
+    ? scoped
+    : scoped.map((item) => (item.key === next.key ? next : item));
 }
 
 function activate(next: string): void {
@@ -75,30 +82,40 @@ function navigateTab(href: string, onSelectTab?: UiShellProps["onSelectTab"]): v
   else activate(href);
 }
 
+function useScopedTabs(active: OpenTab | undefined, current: boolean) {
+  const [tabs, setTabs] = useState<readonly OpenTab[]>([]);
+  useEffect(() => {
+    if (!current) {
+      setTabs([]);
+      return;
+    }
+    if (active) setTabs((previous) => upsertTab(previous, active));
+  }, [current, active?.key, active?.scope, active?.href, active?.fallbackTitle]);
+  const visibleTabs = current ? tabs.filter((item) => !active || item.scope === active.scope) : [];
+  return { visibleTabs, setTabs };
+}
+
 export function OpenPageTabs(p: OpenPageTabsProps): ReactElement {
   const { context, route, activeTab, activePage, pageTitles, onSelectTab, onCloseTab } = p;
   const Tabs = context.component<UiTabsProps>("ui.tabs");
   const routeKey = hashHref(...route);
   const activeKey = activeTab?.key ?? routeKey;
   const active = resolveOpenTab(activeTab, routeKey, activePage);
-  const [tabs, setTabs] = useState<readonly OpenTab[]>([]);
-  useEffect(() => {
-    if (active) setTabs((previous) => upsertTab(previous, active));
-  }, [active?.key, active?.href, active?.fallbackTitle]);
+  const { visibleTabs, setTabs } = useScopedTabs(active, context.discoveryCurrent !== false);
   const handleSelect = (id: string) => {
-    const found = tabs.find((item) => item.key === id);
+    const found = visibleTabs.find((item) => item.key === id);
     if (found) navigateTab(found.href, onSelectTab);
   };
   const handleClose = (closed: string) => {
-    const next = adjacentTab(tabs, closed);
+    const next = adjacentTab(visibleTabs, closed);
     if (!next) return;
-    setTabs(tabs.filter((item) => item.key !== closed));
+    setTabs(visibleTabs.filter((item) => item.key !== closed));
     onCloseTab?.(closed);
     if (closed === activeKey) navigateTab(next.href, onSelectTab);
   };
   return (
     <Tabs
-      items={tabs.map((item) => ({
+      items={visibleTabs.map((item) => ({
         id: item.key,
         label: titleOverride(context, item.key, pageTitles) ?? item.fallbackTitle,
         href: item.href,

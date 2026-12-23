@@ -9,7 +9,7 @@ const OPTIONAL = new Set(["ui.master-detail", "ui.charts", "ui.reading-content",
 
 const PLUGIN = /^plugins\//;
 export const PROVIDER = /^plugins\/ui\/(?!theme-)[^/]+\//;
-export const CONSUMER = /^(?:plugins\/(?:view|nav|interface\/web|preset)\/|apps\/)/;
+export const CONSUMER = /^(?:plugins\/(?:view|page|nav|interface\/web|preset)\/|apps\/)/;
 
 export function packageKey(file: string): string {
   const parts = file.split("/");
