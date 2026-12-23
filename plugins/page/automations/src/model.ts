@@ -41,6 +41,10 @@ function useLists(context: UiComponentContext, bindings?: Bindings) {
   };
 }
 
+function checkWrite(value: unknown) {
+  const outcome = record(value)?.outcome;
+  if (outcome !== undefined && outcome !== "committed") throw new Error("Automation write failed");
+}
 export function usePage(context: UiComponentContext, bindings?: Bindings) {
   const lists = useLists(context, bindings);
   const [tab, setTab] = useState<Tab>("rules");
@@ -61,7 +65,7 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
     setPending(true);
     setFailed(false);
     try {
-      await context.invoke(action, input, context.signal);
+      checkWrite(await context.invoke(action, input, context.signal));
       if (!context.signal.aborted) lists.refresh();
     } catch {
       if (!context.signal.aborted) setFailed(true);

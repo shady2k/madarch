@@ -84,7 +84,7 @@ async function createSession(s: SessionIn) {
 
 export function createFillAgent(): Plugin {
   return {
-    manifest: { id: "fill.agent", requires: [], provides: [fillAgent.name] },
+    manifest: { version: "1.0.0", id: "fill.agent", requires: [], provides: [fillAgent] },
     setup(ctx) {
       ctx.provide(
         fillAgent,

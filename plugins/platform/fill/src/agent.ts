@@ -39,6 +39,13 @@ const requireScoped = (s: RunState): { rp: RunPrincipal; inv: Operations["invoke
   if (!s.runPrincipal || !s.scopedInvoke) throw new AiError("forbidden", "Agent fill requires RunPrincipal");
   return { rp: s.runPrincipal, inv: s.scopedInvoke };
 };
+function schemasFor(s: RunState, kinds: ReadonlySet<string>, inv: Operations["invoke"]) {
+  return Promise.all(
+    [...s.catalog.writable]
+      .filter(([kind]) => kinds.has(kind))
+      .map(async ([k, pf]) => [k, pf, await inv(`${pf}.schema`, {}, s.signal)] as const),
+  );
+}
 export async function runAgentFill<R>(
   rt: AgentRt,
   s: RunState,
@@ -52,14 +59,13 @@ export async function runAgentFill<R>(
   const allow = new Set(tools.map((t) => t.name));
   const readTool = (n: string, a: unknown, sg: AbortSignal) =>
     allow.has(n) ? inv(n, a, sg) : Promise.reject(new AiError("forbidden", "Graph read unavailable"));
-  const schemas = await Promise.all(
-    [...s.catalog.writable].map(async ([k, pf]) => [k, pf, await inv(`${pf}.schema`, {}, s.signal)] as const),
-  );
+  const kinds = new Set(i.kinds ?? s.catalog.writable.keys());
+  const schemas = await schemasFor(s, kinds, inv);
   const sess = await p.createSession({
     schemas,
     contentLanguage: rt.lang?.(i.scope.graphId) ?? "en",
     input: i,
-    allowedKinds: new Set(s.catalog.writable.keys()),
+    allowedKinds: kinds,
     now: rt.now,
     readTool,
     signal: s.signal,

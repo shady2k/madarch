@@ -68,7 +68,7 @@ export const sample: OperationProvider = {
 };
 function samplePlugin(operations: OperationProvider["operations"]): Plugin {
   return {
-    manifest: { id: "sample", requires: [], provides: [provider.name] },
+    manifest: { version: "2.4.0", id: "sample", requires: [], provides: [provider] },
     setup(ctx) {
       ctx.provide<OperationProvider>(provider, { ...sample, operations });
     },
@@ -99,10 +99,10 @@ export function createWebFixture(port: number, renderer = true, localeOverlay?: 
     tokens,
   );
   const grants = {
-    ...Object.fromEntries(tokens.map(({ name }) => [name, { read: [], provide: [name] }])),
-    sample: { read: [], provide: [provider.name] },
-    operations: { read: [provider.name], provide: ["operations"] },
-    web: { read: ["operations", ...tokens.map(({ name }) => name)], provide: [] },
+    ...Object.fromEntries(tokens.map((token) => [token.name, { read: [], provide: [token] }])),
+    sample: { read: [], provide: [provider] },
+    operations: { read: [provider], provide: [{ name: "operations", version: "1.0.0" }] },
+    web: { read: [{ name: "operations", version: "1.0.0" }, ...tokens], provide: [] },
   };
   function compose(enabled: boolean) {
     const contents = enabled ? sample.operations : sample.operations.filter(({ name }) => name !== "sample.list");

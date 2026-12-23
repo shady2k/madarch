@@ -9,6 +9,7 @@ import {
   scopedOperations,
   type Operations,
   type RuleAuthority,
+  operationRegistry,
 } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createAcpProvider } from "../plugins/ai/acp/src/index.ts";
@@ -158,7 +159,7 @@ for (const mode of ["success", "overspend", "unknown"] as const) {
         ...start.grants,
         operations: {
           read: [...g.opReads, ...start.opReads],
-          provide: ["operations", "operations.registry", "operations.scoped"],
+          provide: [operations, operationRegistry, scopedOperations],
         },
       },
     });

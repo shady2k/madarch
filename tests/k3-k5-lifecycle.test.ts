@@ -19,14 +19,14 @@ void test("migration checksum mismatch on replace rejects before side effects an
   let applied = 0;
   let setups = 0;
   const make = (tag: string, checksum: string): Plugin => ({
-    manifest: { id: "p", requires: [], provides: [svcTok.name] },
+    manifest: { version: "0.1.0", id: "p", requires: [], provides: [svcTok] },
     migrations: [{ id: "m1", checksum, apply: () => void applied++ }],
     setup(ctx) {
       setups++;
       ctx.provide(svcTok, { run: () => Promise.resolve(tag) });
     },
   });
-  const kernel = createKernel({ plugins: [make("v1", "sha-1")], grants: { p: { provide: [svcTok.name] } } });
+  const kernel = createKernel({ plugins: [make("v1", "sha-1")], grants: { p: { provide: [svcTok] } } });
   await kernel.start();
   await assert.rejects(kernel.replace(make("v2", "sha-2")), /Incompatible migrations/);
   assert.deepEqual({ applied, setups }, { applied: 1, setups: 1 });
@@ -35,40 +35,40 @@ void test("migration checksum mismatch on replace rejects before side effects an
   await kernel.stop();
 });
 
-function manifestPlugin(description: string, onSetup: () => void): Plugin {
+function manifestPlugin(version: string, onSetup: () => void): Plugin {
   return {
-    manifest: { id: "p", requires: [], provides: [svcTok.name], description },
+    manifest: { version, id: "p", requires: [], provides: [svcTok] },
     setup(ctx) {
       onSetup();
-      ctx.provide(svcTok, { run: () => Promise.resolve(description) });
+      ctx.provide(svcTok, { run: () => Promise.resolve(version) });
     },
   };
 }
 
 void test("manifest checksum pinned in grants rejects mismatched replacement and post-admit mutation", async () => {
   let badSetup = 0;
-  const base = manifestPlugin("v1", () => {});
+  const base = manifestPlugin("1.0.0", () => {});
   const pinned = manifestChecksum(base.manifest);
-  const kernel = createKernel({ plugins: [base], grants: { p: { provide: [svcTok.name], checksum: pinned } } });
+  const kernel = createKernel({ plugins: [base], grants: { p: { provide: [svcTok], checksum: pinned } } });
   await kernel.start();
   await assert.rejects(
     kernel.replace(
-      manifestPlugin("v2", () => {
+      manifestPlugin("2.0.0", () => {
         badSetup++;
       }),
     ),
     /Manifest checksum mismatch/,
   );
   assert.equal(badSetup, 0);
-  assert.equal(await kernel.use(svcTok, (s) => s.run()), "v1");
-  const mutable = manifestPlugin("v1", () => {
+  assert.equal(await kernel.use(svcTok, (s) => s.run()), "1.0.0");
+  const mutable = manifestPlugin("1.0.0", () => {
     badSetup++;
   });
   await assert.rejects(
     kernel.recover(
       mutable,
       async () => {
-        mutable.manifest.description = "tampered";
+        mutable.manifest.version = "3.0.0";
         await Promise.resolve();
       },
       1,
@@ -86,7 +86,7 @@ function drainPlugin(
   release: ReturnType<typeof deferred>,
 ): Plugin {
   return {
-    manifest: { id: "p", requires: [], provides: [svcTok.name] },
+    manifest: { version: "0.1.0", id: "p", requires: [], provides: [svcTok] },
     setup(ctx) {
       signals.push(ctx.signal);
       ctx.provide(svcTok, {
@@ -102,7 +102,7 @@ function drainPlugin(
 
 function abortablePlugin(entered: ReturnType<typeof deferred>): Plugin {
   return {
-    manifest: { id: "p", requires: [], provides: [svcTok.name] },
+    manifest: { version: "0.1.0", id: "p", requires: [], provides: [svcTok] },
     setup(ctx) {
       ctx.provide(svcTok, {
         run: () =>
@@ -122,7 +122,7 @@ void test("replace drains active calls before aborting old signal while stop abo
   const signals: AbortSignal[] = [];
   const kernel = createKernel({
     plugins: [drainPlugin("v1", signals, entered, release)],
-    grants: { p: { provide: [svcTok.name] } },
+    grants: { p: { provide: [svcTok] } },
   });
   await kernel.start();
   const inFlight = kernel.use(svcTok, (s) => s.run());
@@ -144,41 +144,41 @@ void test("replace drains active calls before aborting old signal while stop abo
 });
 
 void test("health.ready enforces required host services with exact reason and preserves empty start", async () => {
-  const empty = createKernel({ requiredServices: [svcTok.name] });
+  const empty = createKernel({ requiredServices: [svcTok] });
   await empty.start();
-  assert.deepEqual(empty.health(), { live: true, ready: false, reason: "Missing required services: svc" });
+  assert.deepEqual(empty.health(), { live: true, ready: false, reason: "Missing required services: svc@1.0.0" });
   await empty.stop();
   let dropSvc: Disposable | undefined;
   const p1: Plugin = {
-    manifest: { id: "p1", requires: [], provides: [svcTok.name] },
+    manifest: { version: "0.1.0", id: "p1", requires: [], provides: [svcTok] },
     setup(ctx) {
       dropSvc = ctx.provide(svcTok, { run: () => Promise.resolve("ok") });
     },
   };
   const p2: Plugin = {
-    manifest: { id: "p2", requires: [], provides: [extraTok.name] },
+    manifest: { version: "0.1.0", id: "p2", requires: [], provides: [extraTok] },
     setup(ctx) {
       ctx.provide(extraTok, { ok: () => true });
     },
   };
-  const grants = { p1: { provide: [svcTok.name] }, p2: { provide: [extraTok.name] } };
-  const partial = createKernel({ plugins: [p1], grants, requiredServices: [svcTok.name, extraTok.name] });
+  const grants = { p1: { provide: [svcTok] }, p2: { provide: [extraTok] } };
+  const partial = createKernel({ plugins: [p1], grants, requiredServices: [svcTok, extraTok] });
   await partial.start();
-  assert.deepEqual(partial.health(), { live: true, ready: false, reason: "Missing required services: extra" });
+  assert.deepEqual(partial.health(), { live: true, ready: false, reason: "Missing required services: extra@1.0.0" });
   await partial.stop();
-  const full = createKernel({ plugins: [p1, p2], grants, requiredServices: [svcTok.name, extraTok.name] });
+  const full = createKernel({ plugins: [p1, p2], grants, requiredServices: [svcTok, extraTok] });
   await full.start();
   assert.deepEqual(full.health(), { live: true, ready: true });
   assert.ok(dropSvc);
   await dropSvc();
-  assert.deepEqual(full.health(), { live: true, ready: false, reason: "Missing required services: svc" });
+  assert.deepEqual(full.health(), { live: true, ready: false, reason: "Missing required services: svc@1.0.0" });
   await full.stop();
 });
 
 void test("stop after v2 publication aborts retiring v1 request waiting on ctx.signal", async () => {
   const [entered, v2Ready] = [deferred(), deferred()];
   const v2: Plugin = {
-    manifest: { id: "p", requires: [], provides: [svcTok.name] },
+    manifest: { version: "0.1.0", id: "p", requires: [], provides: [svcTok] },
     setup(ctx) {
       ctx.provide(svcTok, { run: () => Promise.resolve("v2") });
       v2Ready.resolve();
@@ -186,7 +186,7 @@ void test("stop after v2 publication aborts retiring v1 request waiting on ctx.s
   };
   const kernel = createKernel({
     plugins: [abortablePlugin(entered)],
-    grants: { p: { provide: [svcTok.name] } },
+    grants: { p: { provide: [svcTok] } },
   });
   await kernel.start();
   const inFlight = kernel.use(svcTok, (s) => s.run());
@@ -206,26 +206,26 @@ void test("replace rejects when another admitted plugin manifest was mutated aft
   let aSetups = 0;
   let bSetups = 0;
   const a: Plugin = {
-    manifest: { id: "a", requires: [], provides: [svcTok.name], description: "clean" },
+    manifest: { version: "0.1.0", id: "a", requires: [], provides: [svcTok] },
     setup(ctx) {
       aSetups++;
       ctx.provide(svcTok, { run: () => Promise.resolve("a") });
     },
   };
   const makeB = (tag: string): Plugin => ({
-    manifest: { id: "b", requires: [], provides: [extraTok.name], description: tag },
+    manifest: { version: tag, id: "b", requires: [], provides: [extraTok] },
     setup(ctx) {
       bSetups++;
       ctx.provide(extraTok, { ok: () => true });
     },
   });
   const kernel = createKernel({
-    plugins: [a, makeB("b1")],
-    grants: { a: { provide: [svcTok.name] }, b: { provide: [extraTok.name] } },
+    plugins: [a, makeB("1.0.0")],
+    grants: { a: { provide: [svcTok] }, b: { provide: [extraTok] } },
   });
   await kernel.start();
-  a.manifest.description = "tampered";
-  await assert.rejects(kernel.replace(makeB("b2")), /Manifest checksum mismatch: a/);
+  a.manifest.version = "9.0.0";
+  await assert.rejects(kernel.replace(makeB("2.0.0")), /Manifest checksum mismatch: a/);
   assert.deepEqual({ aSetups, bSetups }, { aSetups: 1, bSetups: 1 });
   assert.equal(await kernel.use(svcTok, (s) => s.run()), "a");
   await kernel.stop();
