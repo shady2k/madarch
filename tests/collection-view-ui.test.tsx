@@ -124,8 +124,7 @@ const ALL_ALLOWED: UiCollectionViewProps["allowed"] = [
 
 function stubDesktop(desktop: boolean): () => void {
   const original = window.matchMedia;
-  window.matchMedia = (query) =>
-    Object.defineProperty(original.call(window, query), "matches", { value: desktop });
+  window.matchMedia = (query) => Object.defineProperty(original.call(window, query), "matches", { value: desktop });
   return () => {
     window.matchMedia = original;
   };
@@ -161,7 +160,10 @@ for (const desktop of [true, false]) {
       assert.deepEqual(intents, [{ kind: "open", ref: { entityKind: "task", id: "t-1" } }]);
       const readOnly = render([]);
       assert.match(readOnly.textContent, /Alpha/);
-      assert.equal(controls(readOnly).some((control) => control.textContent === "Alpha"), false);
+      assert.equal(
+        controls(readOnly).some((control) => control.textContent === "Alpha"),
+        false,
+      );
       assert.equal(intents.length, 1);
     } finally {
       restore();

@@ -86,15 +86,16 @@ function PrimaryCell(
 function renderPrimary(p: CellProps, label: string): ReactElement | undefined {
   const id = p.isPrimary ? recordId(p.row, p.idField) : undefined;
   if (!id) return undefined;
-  if (p.onOpen) return (
-    <RecordOpenButton
-      context={p.context}
-      id={id}
-      label={label}
-      className="max-w-full whitespace-normal break-words text-left text-ink"
-      onOpen={p.onOpen}
-    />
-  );
+  if (p.onOpen)
+    return (
+      <RecordOpenButton
+        context={p.context}
+        id={id}
+        label={label}
+        className="max-w-full whitespace-normal break-words text-left text-ink"
+        onOpen={p.onOpen}
+      />
+    );
   return p.operation ? <PrimaryCell {...p} id={id} op={p.operation} label={label} /> : undefined;
 }
 
