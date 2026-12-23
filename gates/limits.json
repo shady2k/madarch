@@ -80,7 +80,8 @@
     "packages/operation-spec": 145,
     "packages/contracts/operation-receipt": 60,
     "packages/operation-scope": 180,
-    "plugins/storage/operation-receipts": 65
+    "plugins/storage/operation-receipts": 65,
+    "plugins/platform/contract-validator": 520
   },
   "kernelFileLimits": {
     "bootstrap.ts": 80,
@@ -227,6 +228,7 @@
     "packages/operation-spec": [],
     "packages/contracts/operation-receipt": [],
     "packages/operation-scope": [],
-    "plugins/storage/operation-receipts": []
+    "plugins/storage/operation-receipts": [],
+    "plugins/platform/contract-validator": ["ajv@8.17.1"]
   }
 }

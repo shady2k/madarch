@@ -39,6 +39,7 @@ const CR_S =
   "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer";
 const [GQ, GOP_NPM] = ["packages/graph-query", { zod: "4.6.7" }];
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
+const CV = "plugins/platform/contract-validator";
 const [MCP, DW, PM] = ["plugins/interface/mcp", "plugins/preset/dev-workspace", "plugins/preset/product-management"];
 const APP_INT = `plugins/auth/local,plugins/storage/auth,packages/contracts/marketplace,packages/contracts/marketplace-files,packages/contracts/workspace-state,plugins/storage/workspace,plugins/storage/marketplace,${LOCALIZATION},plugins/platform/automation,plugins/queue/pg-boss,packages/contracts/automation,plugins/storage/automation,plugins/platform/automation-operations,${CO},plugins/platform/i18n,plugins/ui/language-switcher,${K},${API},${CR},${CR_REC},${AI_APP_INT},${PG},${GS},${GM},${OR_PG},${GR},${GOP},${OP},${FILL_APP_INT},plugins/platform/telemetry,plugins/platform/translation,plugins/platform/network,plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/interface/webhooks,plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${E.UI_KIT_APP_INT},plugins/page/object,plugins/page/home,plugins/page/onboarding,plugins/page/logs,plugins/page/sources,plugins/page/automations,plugins/page/catalog,plugins/page/settings,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/data-collection,plugins/entity/data-query,plugins/entity/saved-view,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/block,plugins/entity/statement,plugins/entity/milestone,plugins/entity/adr,plugins/entity/open-question,plugins/entity/rule,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${E.EXTENDED_ENTITIES},${DW},plugins/preset/product-management`;
 const ER_S =
@@ -70,6 +71,7 @@ const SPECS: readonly Spec[] = [
   [OS, "@madarch/operation-spec", "OperationBase,CompiledOperation,assertBindingId,compileSpec", CO, {}, TO],
   [OSCOPE, "@madarch/operation-scope", OSCOPE_S, `${CO},${CR_REC}`, {}, TO],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO},${CR_REC},${OS},${OSCOPE}`, {}],
+  [CV, "@madarch/plugin-contract-validator", "createContractValidator", API, { ajv: "8.17.1" }, TO],
   ["plugins/platform/telemetry", "@madarch/plugin-telemetry", "createTelemetry", API, {}, TO],
   ...aiPluginSpecs(API, CS, TO),
   ...fillPluginSpecs(API, CO, TO),
