@@ -2,9 +2,11 @@ import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
+import { workspaceState } from "@madarch/contract-workspace-state";
 import { createMarketplace, marketplaceOperations } from "@madarch/plugin-marketplace";
 import { createNetwork } from "@madarch/plugin-network";
 import { createWorkspace, workspaceOperations } from "@madarch/plugin-workspace";
+import { createWorkspaceStorage } from "@madarch/plugin-workspace-storage";
 import type { Host } from "./host.ts";
 
 type BuiltinCatalog = NonNullable<Parameters<typeof createMarketplace>[0]["builtin"]>;
@@ -72,6 +74,7 @@ export function buildStartWiring(
   builtinCatalog?: BuiltinCatalog,
 ) {
   const stateDir = resolveStateDir(env);
+  const workspaceStorage = createWorkspaceStorage();
   const marketplace = createMarketplace({
     pluginsRoot: path.resolve(import.meta.dirname, "../../../plugins"),
     ...(builtinCatalog ? { builtin: builtinCatalog } : {}),
@@ -84,14 +87,15 @@ export function buildStartWiring(
       host.setWorkspace(record.id, true);
     },
   });
-  const plugins = [createNetwork(), workspace.plugin, marketplace.plugin];
+  const plugins = [createNetwork(), workspaceStorage.plugin, workspace.plugin, marketplace.plugin];
   const providers = [
     { token: workspaceOperations, owner: "workspace", prefix: "workspace" },
     { token: marketplaceOperations, owner: "marketplace", prefix: "marketplace" },
   ];
   const grants = {
     network: { read: [], provide: ["network"] },
-    workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
+    "workspace-storage": { read: [], provide: [workspaceState.name] },
+    workspace: { read: [marketplaceCatalog.name, workspaceState.name], provide: [workspaceOperations.name] },
     marketplace: { read: ["network"], provide: [marketplaceOperations.name, marketplaceCatalog.name] },
   };
   return {

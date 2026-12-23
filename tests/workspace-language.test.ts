@@ -10,6 +10,7 @@ import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
+import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
@@ -44,6 +45,7 @@ function makeWorkspaceHost(permissions: string[], workspaceId = "") {
 
 async function bootWorkspace(dir: string, permissions: string[], workspaceId = "") {
   const host = makeWorkspaceHost(permissions, workspaceId);
+  const storage = createWorkspaceStorage();
   const workspace = createWorkspace({
     stateFile: path.join(dir, "workspaces.json"),
     available: new Set(["graph"]),
@@ -55,6 +57,7 @@ async function bootWorkspace(dir: string, permissions: string[], workspaceId = "
     plugins: [
       createNetwork(),
       createMarketplace({ pluginsRoot: "", builtin: { templates: [], plugins: [] } }).plugin,
+      storage.plugin,
       workspace.plugin,
       createOperations({
         host,
@@ -68,7 +71,8 @@ async function bootWorkspace(dir: string, permissions: string[], workspaceId = "
     grants: {
       network: { provide: ["network"] },
       marketplace: { read: ["network"], provide: ["operations.provider.marketplace", marketplaceCatalog.name] },
-      workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
+      "workspace-storage": { provide: ["workspace.state"] },
+      workspace: { read: [marketplaceCatalog.name, "workspace.state"], provide: [workspaceOperations.name] },
       operations: { read: [workspaceOperations.name], provide: ["operations"] },
     },
   });
