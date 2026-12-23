@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import type { UiComponentContext } from "@madarch/contract-ui";
 import { LanguageControls } from "./language-controls.tsx";
+import { SECTION_CLS, SECTION_TITLE_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
 import { templateDisplayName, type TemplateInfo, type WorkspaceInfo } from "./model.ts";
 import { TemplateEditor } from "./template-editor.tsx";
@@ -25,19 +26,26 @@ function workspaceFlags(context: UiComponentContext, ws: WorkspaceInfo | null, t
   };
 }
 
-function WorkspaceLanguages({
-  workspace,
-  ...props
-}: {
-  readonly workspace: WorkspaceInfo | null;
+type SectionProps = {
   readonly context: UiComponentContext;
-  readonly canEdit: boolean;
+  readonly workspace: WorkspaceInfo | null;
+  readonly template: TemplateInfo | null;
   readonly onSaved: () => void;
+};
+
+function WorkspaceLanguages({
+  p,
+  canEdit,
+}: {
+  readonly p: SectionProps;
+  readonly canEdit: boolean;
 }): ReactElement | null {
-  if (!workspace) return null;
-  const { id, contentLanguage, translationLanguages } = workspace;
+  if (!p.workspace) return null;
+  const { id, contentLanguage, translationLanguages } = p.workspace;
+  const props = { context: p.context, canEdit, onSaved: p.onSaved };
   return (
-    <>
+    <section className={SECTION_CLS}>
+      <h2 className={SECTION_TITLE_CLS}>{t("languages")}</h2>
       <LanguageControls
         key={JSON.stringify([id, "single", contentLanguage])}
         mode="single"
@@ -50,29 +58,28 @@ function WorkspaceLanguages({
         saved={translationLanguages.join(", ")}
         {...props}
       />
-    </>
+    </section>
   );
 }
 
-export function WorkspaceSection(p: {
-  readonly context: UiComponentContext;
-  readonly workspace: WorkspaceInfo | null;
-  readonly template: TemplateInfo | null;
-  readonly onSaved: () => void;
-}): ReactElement {
+export function WorkspaceSection(p: SectionProps): ReactElement {
   const f = workspaceFlags(p.context, p.workspace, p.template);
   return (
-    <section className="min-w-0">
-      <h2 className="m-0 text-[var(--fs-h2)] font-semibold text-ink [font-family:var(--font-serif)]">{t("space")}</h2>
-      <p className="mb-2.5 mt-1 text-[var(--fs-body)] text-secondary">{t("admin-scope")}</p>
-      {!p.workspace ? <p className="text-[var(--fs-small)] text-muted">{t("workspace-unavailable")}</p> : null}
-      <DetailRow label={t("name")} value={p.workspace?.name ?? "—"} />
-      <DetailRow label={t("template")} value={templateDisplayName(p.workspace?.template, p.template)} />
-      <WorkspaceLanguages workspace={p.workspace} context={p.context} canEdit={f.canEditLang} onSaved={p.onSaved} />
-      {!f.canEditLang ? <p className="mb-0 mt-2 text-[var(--fs-small)] text-secondary">{t("admin-readonly")}</p> : null}
-      {f.canEditTemplate && p.template ? (
-        <TemplateEditor context={p.context} template={p.template} onSaved={p.onSaved} />
-      ) : null}
-    </section>
+    <>
+      <section className="min-w-0">
+        <h2 className={SECTION_TITLE_CLS}>{t("space")}</h2>
+        <p className="mb-2.5 mt-1 text-[var(--fs-body)] text-secondary">{t("admin-scope")}</p>
+        {!p.workspace ? <p className="text-[var(--fs-small)] text-muted">{t("workspace-unavailable")}</p> : null}
+        <DetailRow label={t("name")} value={p.workspace?.name ?? "—"} />
+        <DetailRow label={t("template")} value={templateDisplayName(p.workspace?.template, p.template)} />
+        {!f.canEditLang ? (
+          <p className="mb-0 mt-2 text-[var(--fs-small)] text-secondary">{t("admin-readonly")}</p>
+        ) : null}
+        {f.canEditTemplate && p.template ? (
+          <TemplateEditor context={p.context} template={p.template} onSaved={p.onSaved} />
+        ) : null}
+      </section>
+      <WorkspaceLanguages p={p} canEdit={f.canEditLang} />
+    </>
   );
 }
