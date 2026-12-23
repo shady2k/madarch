@@ -1,6 +1,10 @@
 #!/usr/bin/env bun
 import { uiExtensions, type UiModule } from "@madarch/contract-ui";
 import { entityExtensions } from "@madarch/entity-runtime";
+import { network } from "@madarch/contract-network";
+import { eventLog } from "@madarch/contract-event-log";
+import { mcp } from "@madarch/contract-mcp";
+import { auth, authStore } from "@madarch/contract-auth";
 import { operations, type Operations } from "@madarch/contract-operations";
 import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
@@ -15,7 +19,7 @@ import { createMcp } from "@madarch/plugin-mcp";
 import { runClient } from "./client.ts";
 import { authOperations, createLocalAuth } from "@madarch/plugin-auth-local";
 import { createPostgresAuthStorage } from "@madarch/plugin-auth-storage";
-import { createPostgres } from "@madarch/plugin-postgres";
+import { createPostgres, storageGrant } from "@madarch/plugin-postgres";
 import { buildAiWiring } from "./ai.ts";
 import { createWebhooks, webhooks } from "@madarch/plugin-webhooks";
 import { buildRuntimeWiring, restoreWorkspace } from "./graph-wiring.ts";
@@ -45,7 +49,7 @@ function webhooksWiring(raw: string | undefined, enabled: (workspaceId: string) 
   return {
     enabled: true,
     plugins: [createWebhooks({ routes: {}, subscriptions: [], workspaceEnabled: enabled })],
-    grants: { webhooks: { read: ["network"], provide: [webhooks.name] } },
+    grants: { webhooks: { read: [network], provide: [webhooks] } },
   };
 }
 function optionalWiring(
@@ -67,9 +71,9 @@ async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void
   if (enabled && kernel.health().ready) await kernel.use(webhooks, () => undefined);
 }
 const postgresGrants = {
-  postgres: { read: [], provide: ["storage", "eventLog"] },
-  "auth-storage-postgres": { read: ["storage"], provide: ["auth.store"] },
-  "auth-local": { read: ["auth.store"], provide: ["auth", authOperations.name] },
+  postgres: { read: [], provide: [storageGrant, eventLog] },
+  "auth-storage-postgres": { read: [storageGrant], provide: [authStore] },
+  "auth-local": { read: [authStore], provide: [auth, authOperations] },
 };
 const postgresPlugins = (pgUrl: string | undefined) =>
   pgUrl
@@ -110,7 +114,6 @@ function composeWeb(
   serve: boolean,
   getKernel: () => AppKernel,
   host: Host,
-  plugins: ReturnType<typeof runtimePlugins>,
   enabled: (workspace: string, id: string) => boolean,
   pg: boolean,
 ) {
@@ -124,7 +127,6 @@ function composeWeb(
     COMPILED_WEB,
     getKernel,
     (l) => host.subscribe(l),
-    plugins,
     isUiSlotEnabled,
     host,
     pg,
@@ -155,7 +157,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const { g, start, opProvides } = runtime;
   const extra = optionalWiring(host, pgUrl, process.env, (id) => runtime.pluginEnabled(id, "webhooks"));
   const plugins = runtimePlugins(runtime, extra, serve, pgUrl);
-  const web = composeWeb(serve, getKernel, host, plugins, runtime.pluginEnabled, Boolean(pgUrl));
+  const web = composeWeb(serve, getKernel, host, runtime.pluginEnabled, Boolean(pgUrl));
   plugins.push(...(web?.plugins ?? []));
   const kernel = createKernel({
     plugins,
@@ -168,7 +170,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
       ...start.grants,
       ...web?.grants,
       ...rendererGrants,
-      ...(serve ? { mcp: { read: [], provide: ["mcp"] } } : {}),
+      ...(serve ? { mcp: { read: [], provide: [mcp] } } : {}),
       operations: {
         read: [...g.opReads, ...start.opReads],
         provide: opProvides,

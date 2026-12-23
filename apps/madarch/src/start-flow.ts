@@ -1,3 +1,4 @@
+import { network } from "@madarch/contract-network";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,7 @@ import { createMarketplace, marketplaceOperations } from "@madarch/plugin-market
 import { createMarketplaceStorage } from "@madarch/plugin-marketplace-storage";
 import { createNetwork } from "@madarch/plugin-network";
 import { createWorkspace, workspaceOperations } from "@madarch/plugin-workspace";
+import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import { createWorkspaceStorage } from "@madarch/plugin-workspace-storage";
 import type { Host } from "./host.ts";
 
@@ -71,13 +73,13 @@ function resolveStateDir(env: NodeJS.ProcessEnv): string {
 
 function startGrants() {
   return {
-    network: { read: [], provide: ["network"] },
-    "workspace-storage": { read: [], provide: [workspaceState.name] },
-    "marketplace-storage": { read: [], provide: [marketplaceFiles.name] },
-    workspace: { read: [marketplaceCatalog.name, workspaceState.name], provide: [workspaceOperations.name] },
+    network: { read: [], provide: [network] },
+    "workspace-storage": { read: [], provide: [workspaceState] },
+    "marketplace-storage": { read: [], provide: [marketplaceFiles] },
+    workspace: { read: [marketplaceCatalog, workspaceState], provide: [workspaceOperations] },
     marketplace: {
-      read: ["network", marketplaceFiles.name],
-      provide: [marketplaceOperations.name, marketplaceCatalog.name],
+      read: [network, marketplaceFiles],
+      provide: [marketplaceOperations, marketplaceCatalog],
     },
   };
 }
@@ -95,6 +97,9 @@ type StartOptions = {
   initializeWorkspace?: (() => Promise<void>) | undefined;
   policy?: Parameters<typeof createWorkspace>[0]["policy"];
 };
+const navigationDefaults = (template: string | undefined) =>
+  template === PRODUCT_MANAGEMENT_PRESET.id ? PRODUCT_MANAGEMENT_PRESET.views.navigation : undefined;
+
 export function buildStartWiring(
   host: Host,
   env: NodeJS.ProcessEnv,
@@ -103,8 +108,7 @@ export function buildStartWiring(
 ) {
   const { builtinCatalog, initializeWorkspace, policy } = options ?? {};
   const stateDir = resolveStateDir(env);
-  const workspaceStorage = createWorkspaceStorage();
-  const marketplaceStorage = createMarketplaceStorage();
+  const [workspaceStorage, marketplaceStorage] = [createWorkspaceStorage(), createMarketplaceStorage()];
   const marketplace = createMarketplace({
     pluginsRoot: path.resolve(import.meta.dirname, "../../../plugins"),
     ...(builtinCatalog ? { builtin: builtinCatalog } : {}),
@@ -115,6 +119,7 @@ export function buildStartWiring(
     available,
     ...(policy ? { policy } : {}),
     onActiveChange: workspaceActivation(host, initializeWorkspace),
+    navigationDefaults,
   });
   const plugins = [
     createNetwork(),
@@ -132,6 +137,6 @@ export function buildStartWiring(
     plugins,
     providers,
     grants: startGrants(),
-    opReads: [workspaceOperations.name, marketplaceOperations.name],
+    opReads: [workspaceOperations, marketplaceOperations],
   };
 }

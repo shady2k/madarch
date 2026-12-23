@@ -1,11 +1,12 @@
 import type { ReactElement } from "react";
-import type {
-  UiButtonProps,
-  UiChoiceMenuProps,
-  UiComponentContext,
-  UiInputProps,
-  UiPluginDirectoryItem,
-  UiPluginDirectoryProps,
+import {
+  DEFAULT_COLLECTION_VIEW,
+  type UiButtonProps,
+  type UiChoiceMenuProps,
+  type UiComponentContext,
+  type UiInputProps,
+  type UiPluginDirectoryItem,
+  type UiPluginDirectoryProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { entryHref, formatAreaCounts, type CatalogEntry } from "./model.ts";
@@ -40,7 +41,9 @@ function entryMeta(context: UiComponentContext, entry: CatalogEntry): ReactEleme
   return (
     <>
       {entryCount(context, entry)}
-      {entry.queryHref && !entry.pageId && Pin ? <Pin operation={entry.listOp} label={entry.label} /> : null}
+      {entry.queryHref && !entry.pageId && Pin ? (
+        <Pin operation={entry.listOp} view={DEFAULT_COLLECTION_VIEW} label={entry.label} />
+      ) : null}
     </>
   );
 }

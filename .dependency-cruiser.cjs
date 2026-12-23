@@ -27,7 +27,7 @@ const CONTRACTS = [
   ..."event-log,storage,auth,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace,workspace-state,marketplace-files,object"
     .split(",")
     .map((n) => (n === "storage" ? [n, C("event-log")] : [n])),
-  ["ui", `${OP}|${C("object")}`],
+  ["ui", `${OP}|${C("(object|workspace-state)")}`],
   ["mcp", OP],
   ["fill", C("source")],
   ["i18n", UI],
@@ -41,7 +41,9 @@ const APP_OK = [
   own("apps/madarch"),
   "packages/kernel/src/bootstrap\\.ts$",
   API,
-  C("(renderer|ai|source|fill|operation-receipt|automation|operations|marketplace|localization)"),
+  C(
+    "(renderer|ai|source|fill|operation-receipt|automation|operations|marketplace|localization|auth|event-log|graph|mcp|network|queue|storage)",
+  ),
   "plugins/(auth/local|source/(git|worktree)|storage/(auth|postgres|graph|graph-memory|ai|operation-receipts|automation|workspace|marketplace)|data/graph|data/graph-operations|platform/(contract-validator|i18n|source-excerpt|operations|workspace|marketplace|fill|telemetry|translation|ai|network|automation-operations|automation)|queue/pg-boss|ai/acp|fill/(repo|markdown|db-schema|agent)|interface/(cli|web|mcp|webhooks)|nav/sidebar|ui/(language-switcher|button|badge|input|textarea|form|choice-menu|alert|page-header|icon|sheet|shell|space-switcher|search|tabs|provenance-badge|theme-default|table|card|filter-bar|master-detail|charts|reading-content|breadcrumb|file-card|log-viewer|disclosure|dialog|skeleton|definition-list|evidence-panel|statement-link|diagram-frame|sequence-view|view-selector|view-tools|view-inspector|view-options|collection-view|relations)|page/(object|home|onboarding|logs|sources|automations|catalog|settings)|renderer/(markdown|mermaid|likec4|archify|registry)|entity/(task|data-collection|data-query|saved-view|block|statement|requirement|use-case|milestone|adr|open-question|rule|diagram|component|service|repository|directory|file|module|symbol|database|table|glossary-term|person|document|environment|deployment|host|software-system|crosscutting-concept|domain|bounded-context|contract|api-operation|state-machine|state|transition|state-event|runtime-scenario|scenario-step|external-system|technology|acceptance-criterion|commit|test-case|test-result|defect|release|ci-workflow|ci-job|incident|known-issue)|preset/(dev-workspace|product-management))/src/index\\.ts$|packages/contracts/(workspace-state|marketplace-files)/src/index\\.ts$",
   "(?:node:)?(child_process|os|path|fs)$",
 ].join("|");
@@ -54,7 +56,7 @@ const PLUGINS = [
   `plugin-ai-storage-boundary|plugins/storage/ai|${API}|${C("(storage|ai)")}`,
   `plugin-operation-receipts-boundary|plugins/storage/operation-receipts|${API}|${C("(event-log|operation-receipt)")}`,
   `plugin-ai-platform-boundary|plugins/platform/ai|${API}|${AI}|${P("ai-run-support")}`,
-  `plugin-ai-driver-boundary|plugins/ai/acp|${API}|${AI}|${P("ai-run-support")}|${NM}(@agentclientprotocol/sdk|@modelcontextprotocol/server|zod)($|/)|(?:node:)?(child_process|stream)$`,
+  `plugin-ai-driver-boundary|plugins/ai/acp|${API}|${AI}|${P("ai-run-support")}|${NM}(@agentclientprotocol/sdk|@modelcontextprotocol/server)($|/)|(?:node:)?(child_process|stream)$`,
   `plugin-graph-boundary|plugins/data/graph|${API}|${GR}|${NM}fractional-indexing/src/index\\.js$`,
   `plugin-graph-operations-boundary|plugins/data/graph-operations|${API}|${C("(graph|operations|i18n)")}|${P("graph-query")}|${NM}zod($|/)`,
   `plugin-translation-boundary|plugins/platform/translation|${API}|${AI}`,
@@ -75,7 +77,7 @@ const PLUGINS = [
   `plugin-marketplace-boundary|plugins/platform/marketplace|${API}|${OP}|${C("(marketplace|marketplace-files|network)")}`,
   `plugin-cli-boundary|plugins/interface/cli|${API}|${OP}|${NM}commander($|/)`,
   `plugin-mcp-boundary|plugins/interface/mcp|${API}|${OP}|${C("mcp")}|${NM}@modelcontextprotocol/server($|/)`,
-  `web-boundary|plugins/interface/web|${API}|${C("(operations|ui|i18n|localization|auth|mcp)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,
+  `web-boundary|plugins/interface/web|${API}|${C("(operations|ui|i18n|localization|auth|mcp|workspace-state)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,
   `ui-markdown-boundary|plugins/renderer/markdown|${UI}|${NM}(dompurify|marked)($|/)`,
   `ui-mermaid-boundary|plugins/renderer/mermaid|${API}|${C("(renderer|ui)")}|${NM}(@happy-dom/global-registrator|dompurify|mermaid)($|/)`,
   `plugin-likec4-boundary|plugins/renderer/likec4|${API}|${RN}|${NM}likec4($|/)`,
@@ -109,7 +111,7 @@ module.exports = {
     ),
     ...CONTRACTS.map(([n, x]) => pb(`contract-${n}-boundary`, `packages/contracts/${n}`, x ? `${API}|${x}` : API)),
     pb("entity-runtime-boundary", "packages/entity-runtime", `${API}|${GR}|${OP}`),
-    b("graph-query-boundary", "^packages/graph-query/", `^(${own("packages/graph-query")}|${GR}|${OP}|${NM}zod($|/))`),
+    b("graph-query-boundary", "^packages/graph-query/", `^(${own("packages/graph-query")}|${GR}|${OP}|${API})`),
     pb("ai-run-support-boundary", "packages/ai-run-support", AI),
     pb("fill-plan-boundary", "packages/fill-plan", C("fill")),
     to("fill-plan-type-only", "packages/fill-plan", C("fill")),

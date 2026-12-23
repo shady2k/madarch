@@ -21,7 +21,7 @@ const token: ServiceToken<{ nested: { write(input: unknown): string }; open(): {
 function setup(mode: "strict" | "boundary", calls: string[]) {
   const validator = createContractValidator({ mode });
   const provider: Plugin = {
-    manifest: { id: "example", requires: [], provides: [token.name] },
+    manifest: { version: "0.1.0", id: "example", requires: [], provides: [token] },
     setup(ctx) {
       const nested = { write: () => (calls.push("write"), "ok") };
       ctx.provide(token, Object.freeze({ nested: Object.freeze(nested), open: () => nested }));
@@ -29,7 +29,7 @@ function setup(mode: "strict" | "boundary", calls: string[]) {
   };
   return createKernel({
     plugins: [validator, provider],
-    grants: { [validator.manifest.id]: {}, example: { provide: [token.name] } },
+    grants: { [validator.manifest.id]: {}, example: { provide: [token] } },
     interceptServiceCall: validator.interceptServiceCall,
   });
 }
@@ -79,7 +79,7 @@ test("untrusted descriptors are refused without invoking their loader", async ()
 test("an untrusted watchdog fallback prevents activation without invoking the loader", async () => {
   let executions = 0;
   const plugin: Plugin = {
-    manifest: { id: "example", requires: [], provides: [] },
+    manifest: { version: "0.1.0", id: "example", requires: [], provides: [] },
     setup() {
       executions++;
     },
@@ -104,12 +104,12 @@ test("an untrusted watchdog fallback prevents activation without invoking the lo
 
 test("provide rejects a missing required method before publication", async () => {
   const incomplete: Plugin = {
-    manifest: { id: "example", requires: [], provides: [token.name] },
+    manifest: { version: "0.1.0", id: "example", requires: [], provides: [token] },
     setup(ctx) {
       ctx.provide(token, { nested: {}, open() {} } as unknown as NonNullable<typeof token.type>);
     },
   };
-  const kernel = createKernel({ plugins: [incomplete], grants: { example: { provide: [token.name] } } });
+  const kernel = createKernel({ plugins: [incomplete], grants: { example: { provide: [token] } } });
   try {
     await assert.rejects(kernel.start(), /nested.write/);
     expect(kernel.health().ready).toBe(false);
@@ -124,7 +124,7 @@ function operationProvider(
   inputSchema: OperationSpec["inputSchema"] = operationSchemas[0],
 ): Plugin {
   return {
-    manifest: { id: "example", requires: [], provides: [token.name] },
+    manifest: { version: "0.1.0", id: "example", requires: [], provides: [token] },
     setup(ctx) {
       ctx.provide(token, {
         owner: "example",
@@ -170,8 +170,8 @@ test("boundary runs a declarative schema before additional validation and dispat
   const kernel = createKernel({
     plugins: [provider, ops],
     grants: {
-      example: { provide: [providerToken.name] },
-      operations: { read: [providerToken.name], provide: [operations.name] },
+      example: { provide: [providerToken] },
+      operations: { read: [providerToken], provide: [operations] },
     },
   });
   try {

@@ -31,13 +31,19 @@
       },
       "dependencies": {
         "@madarch/contract-ai": "workspace:*",
+        "@madarch/contract-auth": "workspace:*",
         "@madarch/contract-automation": "workspace:*",
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-fill": "workspace:*",
+        "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-localization": "workspace:*",
         "@madarch/contract-marketplace": "workspace:*",
         "@madarch/contract-marketplace-files": "workspace:*",
+        "@madarch/contract-mcp": "workspace:*",
+        "@madarch/contract-network": "workspace:*",
         "@madarch/contract-operation-receipt": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/contract-queue": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/contract-source": "workspace:*",
         "@madarch/contract-workspace-state": "workspace:*",
@@ -274,6 +280,9 @@
     },
     "packages/contracts/object": {
       "name": "@madarch/contract-object",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
     },
     "packages/contracts/operation-receipt": {
       "name": "@madarch/contract-operation-receipt",
@@ -318,6 +327,7 @@
       "dependencies": {
         "@madarch/contract-object": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/contract-workspace-state": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -346,7 +356,7 @@
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
-        "zod": "4.6.7",
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "packages/kernel": {
@@ -381,7 +391,6 @@
         "@madarch/contract-ai": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "@modelcontextprotocol/server": "2.6.0",
-        "zod": "4.6.7",
       },
     },
     "plugins/auth/local": {
@@ -868,6 +877,7 @@
         "@madarch/contract-mcp": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
+        "@madarch/contract-workspace-state": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "react": "19.3.0",
         "react-dom": "19.3.0",

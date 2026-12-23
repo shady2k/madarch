@@ -55,6 +55,8 @@ export interface OperationSpec extends OperationMetadata {
   readonly permission: string;
   readonly scope?: OperationScope;
   readonly inputSchema: OperationSchema;
+  readonly optionalInput?: true;
+  readonly dispatch?: OperationDispatch;
   readonly validate?: (input: unknown) => boolean;
   readonly mode?: "read" | "write";
   readonly handler: (input: unknown, context: OperationContext) => Promise<unknown>;

@@ -4,98 +4,57 @@ export interface ExtensionDeclaration {
   readonly formats?: readonly string[];
 }
 export type ExtensionInspector = (value: unknown) => readonly ExtensionDeclaration[];
-export type ExtensionResolver = (service: {
-  readonly name: string;
-  readonly version: string;
-  readonly key: string;
-}) => ExtensionInspector | undefined;
+type Svc = { readonly name: string; readonly version: string; readonly key: string };
+export type ExtensionResolver = (service: Svc) => ExtensionInspector | undefined;
 export type ExtensionMap = ReadonlyMap<string, readonly ExtensionDeclaration[]>;
-type ExtCapability =
-  | string
-  | { readonly name: string; readonly version: string; readonly extensions?: readonly ExtensionDeclaration[] };
+type Ref = { readonly name: string; readonly version: string; readonly extensions?: readonly ExtensionDeclaration[] };
 
-function validFormats(slot: string, formats?: readonly string[]): readonly string[] | undefined {
-  if (formats === undefined) return undefined;
-  if (!formats.length || formats.some((f) => !f.trim())) throw new Error(`Invalid extension formats for slot: ${slot}`);
-  return Object.freeze([...formats]);
+const checkFormats = (slot: string, f?: readonly string[]) => {
+  if (f !== undefined && (!f.length || f.some((x) => !x.trim())))
+    throw new Error(`Invalid extension formats for slot: ${slot}`);
+  return f === undefined ? undefined : Object.freeze([...f]);
+};
+function normalizeOne({ slot, id, formats }: ExtensionDeclaration): ExtensionDeclaration {
+  if (!slot.trim() || (id !== undefined && !id.trim())) throw new Error(`Invalid extension slot or id: ${slot}`);
+  const norm = checkFormats(slot, formats);
+  return Object.freeze({ slot, ...(id !== undefined ? { id } : {}), ...(norm ? { formats: norm } : {}) });
 }
-
-function normalizeExtension(ext: ExtensionDeclaration): ExtensionDeclaration {
-  if (!ext.slot.trim()) throw new Error("Invalid extension slot");
-  if (ext.id !== undefined && !ext.id.trim()) throw new Error(`Invalid extension id for slot: ${ext.slot}`);
-  const formats = validFormats(ext.slot, ext.formats);
-  return Object.freeze({
-    slot: ext.slot,
-    ...(ext.id !== undefined ? { id: ext.id } : {}),
-    ...(formats !== undefined ? { formats } : {}),
-  });
-}
-
-export function normalizeExtensions(exts: readonly ExtensionDeclaration[]): readonly ExtensionDeclaration[] {
-  return Object.freeze(exts.map(normalizeExtension));
-}
-
-export function extensionKey(ext: ExtensionDeclaration): string {
-  if (ext.id !== undefined) return `${ext.slot}:${ext.id}`;
-  if (ext.formats !== undefined) return `${ext.slot}:formats:${[...ext.formats].sort().join(",")}`;
-  return ext.slot;
-}
-
-export function extensionMap(refs: readonly ExtCapability[] = [], keyOf: (ref: ExtCapability) => string): ExtensionMap {
+export const normalizeExtensions = (exts: readonly ExtensionDeclaration[]) => Object.freeze(exts.map(normalizeOne));
+export const parseRefExtensions = (name: string, version: string, ext: unknown): Ref => {
+  if (ext === undefined) return { name, version };
+  if (!Array.isArray(ext)) throw new Error(`Invalid capability extensions: ${name}`);
+  return { name, version, extensions: normalizeExtensions(ext as readonly ExtensionDeclaration[]) };
+};
+export const extensionKey = ({ slot, id, formats }: ExtensionDeclaration): string =>
+  id !== undefined
+    ? `${slot}:${id}`
+    : formats !== undefined
+      ? `${slot}:formats:${[...formats].sort().join(",")}`
+      : slot;
+export function extensionMap(refs: readonly Ref[] = [], keyOf: (ref: Ref) => string): ExtensionMap {
   const result = new Map<string, readonly ExtensionDeclaration[]>();
-  for (const ref of refs) {
-    if (typeof ref === "string" || ref.extensions === undefined) continue;
-    result.set(keyOf(ref), normalizeExtensions(ref.extensions));
-  }
+  for (const r of refs) if (r.extensions !== undefined) result.set(keyOf(r), normalizeExtensions(r.extensions));
   return result;
 }
-
-function serviceKeysToCheck(
-  requested: ExtensionMap,
-  allowed: ExtensionMap,
-  serviceIds: ReadonlyMap<string, { readonly name: string; readonly version: string }>,
-  resolver?: ExtensionResolver,
-): Set<string> {
-  const keys = new Set([...requested.keys(), ...allowed.keys()]);
-  if (!resolver) return keys;
-  for (const [key, { name, version }] of serviceIds) {
-    if (resolver({ name, version, key })) keys.add(key);
-  }
-  return keys;
-}
-
-export function checkAllowedExtensions(
-  requested: ExtensionMap,
-  allowed: ExtensionMap,
-  serviceIds: ReadonlyMap<string, { readonly name: string; readonly version: string }>,
-  resolver?: ExtensionResolver,
-): void {
-  for (const key of serviceKeysToCheck(requested, allowed, serviceIds, resolver)) {
-    const actual = requested.get(key);
-    const permittedKeys = new Set((allowed.get(key) ?? []).map(extensionKey));
-    for (const ext of actual ?? []) {
-      const extKey = extensionKey(ext);
-      if (!permittedKeys.has(extKey)) throw new Error(`Unauthorized extension: ${extKey} for ${key}`);
-    }
-  }
-}
-
-export function extensionsChecksum(map: ExtensionMap): readonly (readonly [string, readonly string[]])[] {
-  return [...map].map(([key, list]) => [key, list.map(extensionKey).sort()] as const);
-}
-
+export const extensionsChecksum = (map: ExtensionMap): readonly (readonly [string, readonly string[]])[] =>
+  [...map].map(([key, list]) => [key, list.map(extensionKey).sort()] as const);
+const checkGrantKey = (key: string, req: ExtensionMap, allowed: ExtensionMap): void => {
+  const permitted = new Set((allowed.get(key) ?? []).map(extensionKey));
+  for (const ext of req.get(key) ?? [])
+    if (!permitted.has(extensionKey(ext))) throw new Error(`Unauthorized extension: ${extensionKey(ext)} for ${key}`);
+};
 export function checkExtensionGrant(
-  provides: readonly ExtCapability[],
+  provides: readonly Ref[],
   requested: ExtensionMap,
   allowed: ExtensionMap,
-  keyOf: (ref: ExtCapability) => string,
-  parseRef: (ref: ExtCapability) => { readonly name: string; readonly version: string },
+  keyOf: (ref: Ref) => string,
+  parseRef: (ref: Ref) => { readonly name: string; readonly version: string },
   resolver?: ExtensionResolver,
 ): void {
-  const ids = new Map(provides.map((ref) => [keyOf(ref), parseRef(ref)] as const));
-  checkAllowedExtensions(requested, allowed, ids, resolver);
+  const keys = new Set([...requested.keys(), ...allowed.keys()]);
+  if (resolver) for (const ref of provides) if (resolver({ ...parseRef(ref), key: keyOf(ref) })) keys.add(keyOf(ref));
+  for (const key of keys) checkGrantKey(key, requested, allowed);
 }
-
 export function verifyProvidedExtensions(
   serviceKey: string,
   declared: readonly ExtensionDeclaration[] | undefined,
@@ -106,38 +65,16 @@ export function verifyProvidedExtensions(
     if (declared !== undefined) throw new Error(`Missing extension descriptor for service: ${serviceKey}`);
     return;
   }
-  const actual = normalizeExtensions(inspector(value));
-  const declaredKeys = new Set((declared ?? []).map(extensionKey));
-  const actualKeys = new Set(actual.map(extensionKey));
-  for (const key of actualKeys) {
-    if (!declaredKeys.has(key)) throw new Error(`Undeclared extension: ${key} for ${serviceKey}`);
-  }
-  for (const key of declaredKeys) {
-    if (!actualKeys.has(key)) throw new Error(`Missing extension: ${key} for ${serviceKey}`);
-  }
+  const [declaredKeys, actualKeys] = [
+    new Set((declared ?? []).map(extensionKey)),
+    new Set(normalizeExtensions(inspector(value)).map(extensionKey)),
+  ];
+  for (const k of actualKeys) if (!declaredKeys.has(k)) throw new Error(`Undeclared extension: ${k} for ${serviceKey}`);
+  for (const k of declaredKeys) if (!actualKeys.has(k)) throw new Error(`Missing extension: ${k} for ${serviceKey}`);
 }
-
-export function readServiceMember(value: unknown, key: string): unknown {
-  return value !== null && (typeof value === "object" || typeof value === "function")
-    ? Reflect.get(value, key)
-    : undefined;
-}
-
-export function checkRequiredMethods(
-  serviceName: string,
-  methods: readonly string[] | undefined,
-  value: unknown,
-): void {
-  for (const method of methods ?? []) {
-    if (typeof method.split(".").reduce<unknown>(readServiceMember, value) !== "function") {
-      throw new Error(`Incomplete service: ${serviceName}.${method}`);
-    }
-  }
-}
-
 export function parseCapabilityVersions(
-  refs: readonly ExtCapability[] | undefined,
-  parseRef: (ref: ExtCapability) => { readonly key: string; readonly version: string },
+  refs: readonly Ref[] | undefined,
+  parseRef: (ref: Ref) => { readonly key: string; readonly version: string },
 ): ReadonlyMap<string, string> {
   const result = new Map<string, string>();
   for (const ref of refs ?? []) {
@@ -147,12 +84,4 @@ export function parseCapabilityVersions(
     result.set(key, version);
   }
   return result;
-}
-
-export function parseCapabilityRef(ref: ExtCapability): { name: string; key: string; version: string } {
-  const { name, version } = typeof ref === "string" ? { name: ref, version: "1.0.0" } : ref;
-  if (!name || /@|\.v\d+$/.test(name)) throw new Error(`Invalid capability name: ${name}`);
-  const major = /^(0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.exec(version)?.[1];
-  if (major === undefined) throw new Error(`Invalid capability version: ${name} ${version}`);
-  return { name, key: `${name}@${major}`, version };
 }

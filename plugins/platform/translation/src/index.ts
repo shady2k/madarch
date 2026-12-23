@@ -74,11 +74,11 @@ export function createTranslation(
   const aiToken = aiConsumerId ? aiFor(aiConsumerId) : undefined;
   return {
     manifest: {
+      version: "0.1.0",
       id: "translation",
-      description: "AI-backed UI overlay and graph field translation with glossary and validation",
       requires: [],
-      optional: [...(aiToken ? [aiToken.name] : []), ...(options.operations ? [options.operations.name] : [])],
-      provides: [translation.name],
+      optional: [...(aiToken ? [aiToken] : []), ...(options.operations ? [options.operations] : [])],
+      provides: [translation],
     },
     setup(context) {
       const ai = "ai" in options ? options.ai : createAiTranslationPort(aiToken ? context.get(aiToken) : undefined);

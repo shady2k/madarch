@@ -1,3 +1,4 @@
+import { operations } from "@madarch/contract-operations";
 import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import { createAutomationsView, automationsUi } from "@madarch/plugin-page-automations";
 import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidence-panel";
@@ -65,7 +66,7 @@ function webGrants(plugins: readonly Plugin[], slots: readonly Slot[]) {
     ...Object.fromEntries(
       slots.map((slot) => [slot.name, { read: [], provide: providesById.get(slot.name) ?? [slot] }]),
     ),
-    web: { read: ["operations", ...slots], provide: [] },
+    web: { read: [operations, ...slots], provide: [] },
   };
 }
 
@@ -213,6 +214,11 @@ export const essentialUiIds = [
   textareaUi,
   formUi,
   disclosureUi,
+  pluginDirectoryUi,
+  pluginSwitchUi,
+  cardUi,
+  filterBarUi,
+  alertUi,
 ].map(uiCatalogId);
 
 export function workspaceUiPlugins() {

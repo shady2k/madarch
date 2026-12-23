@@ -66,11 +66,16 @@ export function GroupToggle({
   );
 }
 
-function isPageVisible(item: NavPage, operations: UiComponentContext["operations"]): boolean {
+function hasPageOperations(page: NavPage["page"], operations: UiComponentContext["operations"]): boolean {
+  const has = (op: string) => operations.some(({ name }) => name === op);
+  const any = page.nav?.anyOperation;
+  return (page.requiresAll?.every(has) ?? true) && (!any?.length || any.some(has));
+}
+
+function isPageVisible(item: NavPage, operations: UiComponentContext["operations"], configured: boolean): boolean {
   const nav = item.page.nav;
-  if (!nav || nav.hidden) return false;
-  const required = nav.anyOperation;
-  return !required?.length || required.some((op) => operations.some(({ name }) => name === op));
+  if ((!nav && !configured) || nav?.hidden || !item.href) return false;
+  return hasPageOperations(item.page, operations);
 }
 
 function isLinkActive(item: NavPage, route: readonly string[], activePage?: UiSidebarProps["activePage"]): boolean {
@@ -83,10 +88,15 @@ function selectSectionPages(
   pages: UiComponentContext["pages"],
   operations: UiComponentContext["operations"],
   section: "top" | "bottom",
+  sharedPages: readonly string[] | undefined,
 ): readonly NavPage[] {
   const matched = (pages ?? []).filter(
-    (item) => isPageVisible(item, operations) && (item.page.nav?.section ?? "top") === section,
+    (item) =>
+      (!sharedPages || sharedPages.includes(item.pageId)) &&
+      isPageVisible(item, operations, sharedPages !== undefined) &&
+      (item.page.nav?.section ?? "top") === section,
   );
+  if (sharedPages) return [...matched].sort((a, b) => sharedPages.indexOf(a.pageId) - sharedPages.indexOf(b.pageId));
   if (section !== "bottom") return matched;
   return [...matched].sort((a, b) => (BOTTOM_ORDER[a.pageId] ?? 99) - (BOTTOM_ORDER[b.pageId] ?? 99));
 }
@@ -153,7 +163,7 @@ export function PageLinks({
   readonly activePage?: UiSidebarProps["activePage"];
   readonly onNavigate: (() => void) | undefined;
 }): ReactElement | null {
-  const pages = selectSectionPages(context.pages, context.operations, section);
+  const pages = selectSectionPages(context.pages, context.operations, section, context.navigation?.navigation?.pages);
   if (!pages.length) return null;
   const links = pages.map((item) => {
     const countOp = section === "top" ? pageCountOps?.[item.pageId] : undefined;

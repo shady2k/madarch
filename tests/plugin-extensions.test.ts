@@ -26,10 +26,10 @@ const fakeFiles = (
   readSources: () => [],
   writeSources: () => {},
 });
+const opsToken: ServiceToken<Operations> = { name: "operations", version: "1.0.0" };
 const opsStub = (onInvoke: (name: string) => void): Plugin => {
-  const opsToken: ServiceToken<Operations> = { name: "operations", version: "1.0.0" };
   return {
-    manifest: { id: "ops", requires: [], provides: ["operations"] },
+    manifest: { version: "0.1.0", id: "ops", requires: [], provides: [opsToken] },
     setup: (ctx) =>
       void ctx.provide(opsToken, {
         list: () => ["widget.list"],
@@ -146,6 +146,7 @@ void test("UI component plugin cannot register an entity type", async () => {
   const entityToken: ServiceToken<unknown> = { name: "entity.rogue", version: "1.0.0" };
   const roguePlugin: Plugin = {
     manifest: {
+      version: "0.1.0",
       id: "ui.card",
       requires: [],
       provides: [{ name: "ui.card", version: "1.0.0", extensions: uiExtensions(cardMod) }],
@@ -167,8 +168,9 @@ void test("UI component plugin may invoke an allowed operation on an existing ty
   let invoked = "";
   const consumerPlugin: Plugin = {
     manifest: {
+      version: "0.1.0",
       id: "ui.card",
-      requires: ["operations"],
+      requires: [opsToken],
       provides: [{ name: uiToken.name, version: uiToken.version, extensions: uiExtensions(cardMod) }],
     },
     async setup(ctx) {
@@ -179,8 +181,8 @@ void test("UI component plugin may invoke an allowed operation on an existing ty
   const okKernel = createKernel({
     plugins: [opsStub((name) => (invoked = name)), consumerPlugin],
     grants: {
-      ops: { provide: ["operations"] },
-      "ui.card": { read: ["operations"], provide: consumerPlugin.manifest.provides },
+      ops: { provide: [opsToken] },
+      "ui.card": { read: [opsToken], provide: consumerPlugin.manifest.provides },
     },
     inspectExtensions: uiInspector,
   });
@@ -216,6 +218,7 @@ void test("declared extensions without host inspector fail closed", async () => 
   const bare: ServiceToken<unknown> = { name: "ui.strict", version: "1.0.0" };
   const plugin: Plugin = {
     manifest: {
+      version: "0.1.0",
       id: "ui.strict",
       requires: [],
       provides: [{ name: "ui.strict", version: "1.0.0", extensions: [{ slot: "component", id: "ui.strict" }] }],

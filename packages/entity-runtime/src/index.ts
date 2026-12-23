@@ -35,8 +35,9 @@ export function defineEntity(
   };
   const create = (o: Options): Plugin => ({
     manifest: {
+      version: "0.1.0",
       id: `system.entity.${prefix}`,
-      requires: [graph.name],
+      requires: [graph],
       provides: [{ name: token.name, version: token.version, extensions }],
     },
     setup(ctx) {

@@ -50,6 +50,8 @@ export type {
   UiObjectCardContext,
   UiObjectExtension,
   UiPageNavigation,
+  UiNavigationView,
+  UiNavigationSnapshot,
   UiPageRoute,
 } from "./page.ts";
 export type {
@@ -128,6 +130,7 @@ export function uiExtensions(module: UiModule | readonly UiModule[]): readonly E
 export function uiPlugin(
   token: UiToken,
   module: UiModule | readonly UiModule[],
+  version = "0.1.0",
 ): Plugin & {
   withNodeProps(componentId: string, props: NonNullable<UiComponentNode["props"]>, page?: PageOverrides): Plugin;
 } {
@@ -147,9 +150,11 @@ export function uiPlugin(
           const updated = page ? overridePage(definition, page) : definition;
           return { ...item, pageId: page?.id ?? item.pageId, page: updated };
         }),
+        version,
       );
     },
     manifest: {
+      version,
       id: token.name,
       requires: [],
       provides: [{ name: token.name, version: token.version, extensions }],
@@ -202,6 +207,8 @@ export type {
   UiViewSelectorProps,
   UiViewToolsProps,
 } from "./collection-view.ts";
+export { DEFAULT_COLLECTION_VIEW, navigationViewHref, navigationViewLabel, readNavigationViews } from "./navigation.ts";
+export type { WorkspaceNavigation, WorkspaceNavigationView } from "@madarch/contract-workspace-state";
 export { resolveObjectBinding } from "./object.ts";
 export type { UiBodyItem, UiLayout, UiObjectBinding, UiObjectModel, UiObjectSchema, UiRelation } from "./object.ts";
 export { selectLayout, validateLayout } from "./layout.ts";

@@ -30,10 +30,10 @@ async function bootMilestone() {
       createOperations({ host, providers }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: [graph.name] },
-      operations: { read: providers.map(({ token }) => token.name), provide: [operations.name] },
-      "system.entity.milestone": { read: [graph.name], provide: [entityMilestone.name] },
-      "system.entity.rule": { read: [graph.name], provide: [entityRule.name] },
+      "memory-graph": { read: [], provide: [graph] },
+      operations: { read: providers.map(({ token }) => token), provide: [operations] },
+      "system.entity.milestone": { read: [graph], provide: [entityMilestone] },
+      "system.entity.rule": { read: [graph], provide: [entityRule] },
     },
   });
   await kernel.start();
