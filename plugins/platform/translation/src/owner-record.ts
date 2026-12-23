@@ -31,6 +31,7 @@ export type OwnerBackend = {
 export type OwnerOpSpec = {
   readonly name: string;
   readonly description: string;
+  readonly locales?: Readonly<Record<string, Readonly<{ readonly title: string }>>>;
   readonly permission: string;
   readonly entityKind: string;
   readonly mode: "read" | "write";

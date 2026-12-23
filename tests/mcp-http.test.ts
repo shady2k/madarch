@@ -52,6 +52,24 @@ test("list and call use the operations supplied for each request", async () => {
   expect(await (await call(operations([]))).json()).toMatchObject({ result: { isError: true } });
 });
 
+test("operations.describe rejects extra properties on tools/call", async () => {
+  const ops: Operations = {
+    list: () => ["graph.schema"],
+    describe: (name) => (name === "graph.schema" ? { name, owner: "graph", description: "Graph schema" } : undefined),
+    invoke: () => Promise.resolve({}),
+  };
+  const ok = await handle(
+    request("tools/call", { name: "operations.describe", arguments: { name: "graph.schema" } }),
+    ops,
+  );
+  expect(await ok.json()).toMatchObject({ result: { structuredContent: { name: "graph.schema" } } });
+  const extra = await handle(
+    request("tools/call", { name: "operations.describe", arguments: { name: "graph.schema", extra: 1 } }),
+    ops,
+  );
+  expect(await extra.json()).toMatchObject({ result: { isError: true } });
+});
+
 test("rejects non-POST requests with 405", async () => {
   const reply = await handle(new Request("https://example.test/mcp"), operations([]));
   expect(reply.status).toBe(405);

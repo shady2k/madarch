@@ -190,6 +190,32 @@ void test("translation languages are canonical, distinct, persisted, and exclude
   }
 });
 
+void test("workspace creation validates and stores translation languages with the content language", async () => {
+  const dir = makeTempDir("madarch-create-languages-");
+  const env = await bootWorkspace(dir, ["workspace.read", "workspace.write"]);
+  try {
+    for (const translationLanguages of [null, ["bad tag"], [42]]) {
+      await assert.rejects(() => env.call("workspace.create", { name: "Invalid", translationLanguages }));
+    }
+    await env.call("workspace.create", {
+      name: "Example",
+      contentLanguage: "ru",
+      translationLanguages: [" RU ", "EN", "en", "pt-br"],
+    });
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, "workspaces.json"), "utf8")) as {
+      workspaces: { contentLanguage: string; translationLanguages: string[] }[];
+    };
+    assert.equal(saved.workspaces.length, 1);
+    const [workspace] = saved.workspaces;
+    assert.ok(workspace);
+    assert.equal(workspace.contentLanguage, "ru");
+    assert.deepEqual(workspace.translationLanguages, ["en", "pt-BR"]);
+  } finally {
+    await env.kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 void test("workspace.update-settings requires workspace.write permission", async () => {
   const dir = makeTempDir("madarch-lang-perm-");
   fs.writeFileSync(

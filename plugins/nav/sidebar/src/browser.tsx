@@ -1,3 +1,4 @@
+import { usePins } from "./pins.ts";
 import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import {
@@ -52,14 +53,13 @@ function SpaceSectionRow(p: {
 
 interface SectionProps {
   readonly context: UiComponentContext;
-  readonly group: SpaceGroup;
+  readonly group: Omit<SpaceGroup, "items"> & { readonly items: readonly (SpaceItem & { href: string })[] };
   readonly counts: ReadonlyMap<string, number>;
-  readonly queryHrefs: ReadonlyMap<string, string>;
   readonly activeHref?: string;
   readonly onNavigate?: () => void;
 }
 
-function SpaceSection({ context, group, counts, queryHrefs, activeHref, onNavigate }: SectionProps): ReactElement {
+function SpaceSection({ context, group, counts, activeHref, onNavigate }: SectionProps): ReactElement {
   const [open, setOpen] = useState(true);
   const facet = facetForGroup(group.id.toLowerCase());
   return (
@@ -75,7 +75,7 @@ function SpaceSection({ context, group, counts, queryHrefs, activeHref, onNaviga
       <ul hidden={!open} className="m-0 list-none pl-5">
         {group.items.map((item) => {
           const total = counts.get(item.name);
-          const href = queryHrefs.get(item.name) ?? hashHref("catalog");
+          const { href } = item;
           return (
             <SpaceSectionRow
               key={item.name}
@@ -84,7 +84,7 @@ function SpaceSection({ context, group, counts, queryHrefs, activeHref, onNaviga
               href={href}
               facet={facet}
               current={Boolean(activeHref && href === activeHref)}
-              {...(total !== undefined ? { total } : {})}
+              {...(total !== undefined && total > 0 ? { total } : {})}
               {...(onNavigate ? { onNavigate } : {})}
             />
           );
@@ -137,6 +137,21 @@ function sidebarExtras(raw: UiSidebarProps, activeHref?: string) {
   };
 }
 
+function routedGroups(
+  groups: readonly SpaceGroup[],
+  counts: ReadonlyMap<string, number>,
+  pins: ReadonlySet<string>,
+  queryHrefs: ReadonlyMap<string, string>,
+) {
+  return groups.flatMap((group) => {
+    const items = group.items.flatMap((item) => {
+      const href = queryHrefs.get(item.name);
+      return href && ((counts.get(item.name) ?? 0) > 0 || pins.has(item.name)) ? [{ ...item, href }] : [];
+    });
+    return items.length ? [{ ...group, items }] : [];
+  });
+}
+
 export default function SidebarNavigation({ context, props }: UiReactComponentProps<UiSidebarProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSidebarProps;
   const sidebarConfig = useMemo(() => readSidebarConfig(context.pages), [context.pages]);
@@ -145,7 +160,8 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
   const queryHrefs = useQueryHrefs(context);
   const route = raw.route ?? context.route ?? [];
   const { isHome, activeHref } = routeInfo(route);
-  const visible = visibleGroups(groups, raw.selectedSpace);
+  const pins = usePins();
+  const visible = routedGroups(visibleGroups(groups, raw.selectedSpace), counts, pins, queryHrefs);
   const { navExtra, pageLinksExtra } = sidebarExtras(raw, activeHref);
   const navProp = raw.onNavigate ? { onNavigate: raw.onNavigate } : {};
   return (
@@ -164,7 +180,7 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
       </div>
       <div className={SCROLL_CLASS} data-section="groups">
         {visible.map((g) => (
-          <SpaceSection key={g.key} context={context} group={g} counts={counts} queryHrefs={queryHrefs} {...navExtra} />
+          <SpaceSection key={g.key} context={context} group={g} counts={counts} {...navExtra} />
         ))}
       </div>
       <PageLinks context={context} section="bottom" route={route} onNavigate={raw.onNavigate} {...pageLinksExtra} />

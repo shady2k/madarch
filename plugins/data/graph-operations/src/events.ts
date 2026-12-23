@@ -23,6 +23,22 @@ function validateEventsList(raw: unknown): boolean {
 }
 type Group = { readonly owner: string; readonly operations: readonly OperationSpec[] };
 export type TranslationHost = { ownerOperations: (g: Graph, p: readonly string[]) => readonly Group[] };
+const EVENTS_META = {
+  name: "events.list",
+  description: "List workspace events",
+  permission: "graph.read",
+  locales: { en: { title: "List events" }, ru: { title: "Список событий" } },
+};
+function makeEventsOp(handler: OperationSpec["handler"]) {
+  const op = Object.freeze({
+    ...EVENTS_META,
+    mode: "read" as const,
+    inputSchema: eventsListSchema,
+    validate: validateEventsList,
+    handler,
+  });
+  return Object.freeze({ owner: "events-operations", prefix: "events", operations: Object.freeze([op]) });
+}
 export const createEventsOperationsPlugin = (
   resolveScope: (c: OperationContext) => Scope,
   translation?: ServiceToken<TranslationHost>,
@@ -42,16 +58,7 @@ export const createEventsOperationsPlugin = (
         if (!sc.graphId || !sc.subject || !sc.revision) throw new Error("Forbidden");
         return backend.listEvents?.(sc, raw as EventsListInput, sig) ?? Promise.resolve({ items: [] });
       };
-      const meta = { name: "events.list", description: "List workspace events", permission: "graph.read" };
-      const op = Object.freeze({
-        ...meta,
-        mode: "read" as const,
-        inputSchema: eventsListSchema,
-        validate: validateEventsList,
-        handler,
-      });
-      const provider = Object.freeze({ owner: "events-operations", prefix: "events", operations: Object.freeze([op]) });
-      const off = reg.register(provider, { owner: "events-operations", prefix: "events" });
+      const off = reg.register(makeEventsOp(handler), { owner: "events-operations", prefix: "events" });
       const host = translation ? ctx.get(translation) : undefined;
       for (const { owner, operations } of host?.ownerOperations(backend, ownerPrefixes) ?? []) {
         ctx.effect(() => reg.register({ owner, prefix: owner, operations: [...operations] }, { owner, prefix: owner }));

@@ -75,6 +75,7 @@ function excerptProvider(git: SourceProvider, ops: Operations): OperationProvide
   const operation = {
     name: "source.excerpt",
     description: "Read exact Git lines of a visible statement source",
+    locales: { en: { title: "Read source excerpt" }, ru: { title: "Чтение фрагмента исходного кода" } },
     permission: "file.read",
     entityKind: "code.file",
     mode: "read" as const,

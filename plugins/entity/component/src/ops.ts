@@ -23,13 +23,29 @@ import {
   settle,
   type EntityRuntime,
 } from "./store.ts";
+const COMPONENT_OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
+  schema: ["Component schema", "Схема компонента"],
+  get: ["Read component", "Чтение компонента"],
+  resolve: ["Resolve component", "Поиск компонента по ключу"],
+  search: ["Search components", "Поиск компонентов"],
+  summary: ["Component summary", "Сводка компонентов"],
+};
 function componentRead(
   name: string,
   description: string,
   inputSchema: OperationSpec["inputSchema"],
   handler: OperationSpec["handler"],
 ): OperationSpec {
-  return { name: `component.${name}`, description, inputSchema, handler, permission: "component.read", mode: "read" };
+  const [en, ru] = COMPONENT_OP_TITLES[name] ?? [name, name];
+  return {
+    name: `component.${name}`,
+    description,
+    locales: { en: { title: en }, ru: { title: ru } },
+    inputSchema,
+    handler,
+    permission: "component.read",
+    mode: "read",
+  };
 }
 function schemaOp(): OperationSpec {
   return componentRead("schema", "Return the component entity type descriptor", emptySchema, () =>
@@ -63,6 +79,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "component.list",
     description: "List components filtered by type-specific fields or tag",
+    locales: { en: { title: "List components" }, ru: { title: "Список компонентов" } },
     permission: "component.read",
     inputSchema: listComponentsSchema,
     mode: "read",
@@ -112,6 +129,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "component.update",
     description: "Update fields of an existing component entity while preserving identity and history",
+    locales: { en: { title: "Update component" }, ru: { title: "Изменение компонента" } },
     permission: "component.write",
     inputSchema: updateSchema,
     mode: "write",

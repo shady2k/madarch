@@ -59,9 +59,14 @@ async function write(raw: unknown, context: Ctx, prefix: string, backend: OwnerB
   });
 }
 function baseSpec(prefix: string, mode: "read" | "write", description: string) {
+  const locales =
+    mode === "read"
+      ? { en: { title: `Read ${prefix} translation` }, ru: { title: `Чтение перевода (${prefix})` } }
+      : { en: { title: `Write ${prefix} translation` }, ru: { title: `Запись перевода (${prefix})` } };
   return {
     name: `${prefix}.translation.${mode}`,
     description,
+    locales,
     permission: `${prefix}.${mode}`,
     entityKind: prefix,
     mode,

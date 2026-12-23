@@ -23,7 +23,7 @@ const sourceWithPath = {
   additionalProperties: false,
   required: ["path"],
   properties: {
-    kind: { type: "string", enum: ["git-repo", "directory"] },
+    kind: { anyOf: [{ type: "string", enum: ["git-repo", "directory"] }, { type: "null" }] },
     path: nonBlank,
     commitSha: nonBlank,
     repository: nonBlank,
@@ -35,13 +35,15 @@ const sourceWithRoot = {
   type: "object",
   additionalProperties: false,
   properties: {
-    kind: { type: "string", enum: ["git-repo"] },
+    kind: { anyOf: [{ type: "string", enum: ["git-repo"] }, { type: "null" }] },
     ...sourceBase,
   },
 } as const;
 
 const runCommon = {
   producers: nonBlankList,
+  kinds: nonBlankList,
+  mode: { type: "string", enum: ["deterministic", "agent"] },
   budget,
   requestId: nonBlank,
   validFrom: nonBlank,

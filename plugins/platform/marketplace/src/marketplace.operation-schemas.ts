@@ -4,7 +4,7 @@ export const listSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
-    kind: { type: "string", enum: ["all", "templates", "plugins"] },
+    kind: { anyOf: [{ type: "string", enum: ["all", "templates", "plugins"] }, { type: "null" }] },
     source: { type: "string" },
   },
 } as const;

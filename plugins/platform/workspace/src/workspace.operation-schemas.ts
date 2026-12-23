@@ -15,6 +15,7 @@ export const createSchema = {
     id: { type: "string" },
     template: { type: "string" },
     contentLanguage: { type: "string" },
+    translationLanguages: nonBlankList,
     plugins: nonBlankList,
   },
 } as const;
@@ -45,4 +46,10 @@ export const updateSettingsSchema = {
   },
 } as const;
 
-export const operationSchemas = [emptySchema, createSchema, openSchema, updatePluginsSchema, updateSettingsSchema] as const;
+export const operationSchemas = [
+  emptySchema,
+  createSchema,
+  openSchema,
+  updatePluginsSchema,
+  updateSettingsSchema,
+] as const;

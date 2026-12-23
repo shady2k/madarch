@@ -21,6 +21,7 @@ function delegation(input: unknown): Omit<Delegation, "principalId" | "workspace
 const committed = (value: unknown) => ({ outcome: "committed", value });
 function op<T>(
   name: string,
+  locales: NonNullable<OperationSpec["locales"]>,
   mode: "read" | "write",
   inputSchema: OperationSpec["inputSchema"],
   parse: (input: unknown) => T,
@@ -31,6 +32,7 @@ function op<T>(
     mode,
     permission: "auth.manage",
     description: name,
+    locales,
     inputSchema,
     validate: (input) => {
       parse(input);
@@ -47,13 +49,21 @@ const bound = (input: ReturnType<typeof delegation>, ctx: Parameters<OperationSp
   principalId: ctx.principal.id,
   workspaceId: ctx.workspaceId,
 });
+const AUTH_LOCALES = {
+  issue: { en: { title: "Issue access token" }, ru: { title: "Выпуск токена доступа" } },
+  list: { en: { title: "List access tokens" }, ru: { title: "Список токенов доступа" } },
+  revoke: { en: { title: "Revoke access token" }, ru: { title: "Отзыв токена доступа" } },
+  approve: { en: { title: "Approve device pairing" }, ru: { title: "Подтверждение сопряжения" } },
+  reject: { en: { title: "Reject device pairing" }, ru: { title: "Отклонение сопряжения" } },
+};
 function tokenOps(svc: Auth): OperationSpec[] {
   return [
-    op("auth.tokens.issue", "write", issueSchema, delegation, async (input, ctx) =>
+    op("auth.tokens.issue", AUTH_LOCALES.issue, "write", issueSchema, delegation, async (input, ctx) =>
       committed(await svc.issueToken(bound(input, ctx), ctx.signal)),
     ),
     op(
       "auth.tokens.list",
+      AUTH_LOCALES.list,
       "read",
       emptySchema,
       () => null,
@@ -61,6 +71,7 @@ function tokenOps(svc: Auth): OperationSpec[] {
     ),
     op(
       "auth.tokens.revoke",
+      AUTH_LOCALES.revoke,
       "write",
       revokeSchema,
       (i) => stringField(i, "id"),
@@ -68,29 +79,30 @@ function tokenOps(svc: Auth): OperationSpec[] {
     ),
   ];
 }
+const pairOps = (svc: Auth): OperationSpec[] => [
+  op(
+    "auth.pairing.approve",
+    AUTH_LOCALES.approve,
+    "write",
+    approveSchema,
+    (i) => ({ pairingSecret: stringField(i, "code"), input: delegation(i) }),
+    async ({ pairingSecret, input }, ctx) =>
+      committed(await svc.approvePairing(pairingSecret, bound(input, ctx), ctx.signal)),
+  ),
+  op(
+    "auth.pairing.reject",
+    AUTH_LOCALES.reject,
+    "write",
+    rejectSchema,
+    (i) => ({ pairingSecret: stringField(i, "code") }),
+    async ({ pairingSecret }, ctx) => committed(await svc.rejectPairing(pairingSecret, ctx.principal.id, ctx.signal)),
+  ),
+];
 function provider(svc: Auth): OperationProvider {
   return {
     owner: "auth-local",
     prefix: "auth",
-    operations: [
-      ...tokenOps(svc),
-      op(
-        "auth.pairing.approve",
-        "write",
-        approveSchema,
-        (i) => ({ pairingSecret: stringField(i, "code"), input: delegation(i) }),
-        async ({ pairingSecret, input }, ctx) =>
-          committed(await svc.approvePairing(pairingSecret, bound(input, ctx), ctx.signal)),
-      ),
-      op(
-        "auth.pairing.reject",
-        "write",
-        rejectSchema,
-        (i) => ({ pairingSecret: stringField(i, "code") }),
-        async ({ pairingSecret }, ctx) =>
-          committed(await svc.rejectPairing(pairingSecret, ctx.principal.id, ctx.signal)),
-      ),
-    ],
+    operations: [...tokenOps(svc), ...pairOps(svc)],
   };
 }
 export function createLocalAuth(): Plugin {
