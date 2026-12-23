@@ -43,6 +43,11 @@ export const DIAGRAM_TYPE_RULE = Object.freeze({
   formats: DIAGRAM_FORMATS,
   relationTypes: RELATION_TYPES,
   relations: RELATION_RULES,
+  presentation: Object.freeze({
+    version: "1.0.0" as const,
+    bodyFields: Object.freeze([{ field: "content", format: "mermaid" }]),
+    acceptsBlocks: true,
+  }),
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 export const listDiagramsSchema: OperationSchema = {
