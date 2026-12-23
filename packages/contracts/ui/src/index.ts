@@ -51,6 +51,7 @@ export type {
   UiObjectExtension,
   UiPageNavigation,
   UiNavigationView,
+  UiNavigationSnapshot,
   UiPageRoute,
 } from "./page.ts";
 export type {
@@ -177,15 +178,8 @@ export type {
   UiViewSelectorProps,
   UiViewToolsProps,
 } from "./collection-view.ts";
-export {
-  DEFAULT_COLLECTION_VIEW,
-  navigationViewHref,
-  navigationViewLabel,
-  parseNavigationSnapshot,
-  readNavigationViews,
-  type UiNavigationSnapshot,
-} from "./navigation.ts";
-export { type WorkspaceNavigation, type WorkspaceNavigationView } from "@madarch/contract-workspace-state";
+export { DEFAULT_COLLECTION_VIEW, navigationViewHref, navigationViewLabel, readNavigationViews } from "./navigation.ts";
+export type { WorkspaceNavigation, WorkspaceNavigationView } from "@madarch/contract-workspace-state";
 export { resolveObjectBinding } from "./object.ts";
 export type { UiBodyItem, UiLayout, UiObjectBinding, UiObjectModel, UiObjectSchema, UiRelation } from "./object.ts";
 export { selectLayout, validateLayout } from "./layout.ts";

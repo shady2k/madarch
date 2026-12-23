@@ -75,7 +75,7 @@ const PLUGINS = [
   `plugin-marketplace-boundary|plugins/platform/marketplace|${API}|${OP}|${C("(marketplace|marketplace-files|network)")}`,
   `plugin-cli-boundary|plugins/interface/cli|${API}|${OP}|${NM}commander($|/)`,
   `plugin-mcp-boundary|plugins/interface/mcp|${API}|${OP}|${C("mcp")}|${NM}@modelcontextprotocol/server($|/)`,
-  `web-boundary|plugins/interface/web|${API}|${C("(operations|ui|i18n|localization|auth|mcp)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,
+  `web-boundary|plugins/interface/web|${API}|${C("(operations|ui|i18n|localization|auth|mcp|workspace-state)")}|${NM}(react|react-dom|tailwindcss)($|/)|(?:node:)?(fs|path)$`,
   `ui-markdown-boundary|plugins/renderer/markdown|${UI}|${NM}(dompurify|marked)($|/)`,
   `ui-mermaid-boundary|plugins/renderer/mermaid|${API}|${C("(renderer|ui)")}|${NM}(@happy-dom/global-registrator|dompurify|mermaid)($|/)`,
   `plugin-likec4-boundary|plugins/renderer/likec4|${API}|${RN}|${NM}likec4($|/)`,

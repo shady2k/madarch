@@ -3,15 +3,12 @@ import type { MarketplaceCatalog } from "@madarch/contract-marketplace";
 import type { OperationSpec } from "@madarch/contract-operations";
 import { readCatalog, recordPlugins, resolveComposition, selectedPlugins } from "./composition.ts";
 import { listPlugins, type PluginPolicy } from "./plugin-policy.ts";
-import { navigationOps } from "./navigation.ts";
-import type { WorkspaceNavigation } from "@madarch/contract-workspace-state";
-import type { WorkspaceRecord, WorkspaceStore } from "./store.ts";
+import { navigationOps, type NavigationOptions } from "./navigation.ts";
+import type { WorkspaceRecord } from "./store.ts";
 
-export interface WorkspaceOptions {
-  readonly store: WorkspaceStore;
+export interface WorkspaceOptions extends NavigationOptions {
   readonly policy?: PluginPolicy;
   readonly available: ReadonlySet<string>;
-  readonly navigationDefaults?: (template: string | undefined) => WorkspaceNavigation | undefined;
   readonly onActiveChange?: (workspace: WorkspaceRecord) => void | Promise<void>;
 }
 

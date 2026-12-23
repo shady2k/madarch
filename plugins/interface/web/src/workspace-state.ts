@@ -1,7 +1,7 @@
-import { parseNavigationSnapshot, type UiNavigationSnapshot } from "@madarch/contract-ui";
+import { parseNavigation } from "@madarch/contract-workspace-state";
+import { record, type UiNavigationSnapshot, type UiTabState } from "@madarch/contract-ui";
 import { invoke } from "./operations-client.ts";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { UiTabState } from "@madarch/contract-ui";
 import { pageAllowed } from "./slot-routes.ts";
 import type { loadSlots } from "./slots.ts";
 import { translateNavPages } from "./translate-operations.ts";
@@ -121,6 +121,17 @@ export function useAllowedPages(
     );
     return translateNavPages(allowed);
   }, [slots, pagesVersion, language, operations, current]);
+}
+
+function parseNavigationSnapshot(raw: unknown): UiNavigationSnapshot | undefined {
+  const value = record(raw);
+  if (typeof value?.workspaceId !== "string" || typeof value.principalId !== "string") return undefined;
+  try {
+    const navigation = value.navigation === null ? null : parseNavigation(value.navigation);
+    return { workspaceId: value.workspaceId, principalId: value.principalId, navigation };
+  } catch {
+    return undefined;
+  }
 }
 
 export function useWorkspaceNavigation(

@@ -1,9 +1,14 @@
 import type { OperationSpec } from "@madarch/contract-operations";
 import { parseNavigation, type WorkspaceNavigation } from "@madarch/contract-workspace-state";
 import { parseEmpty } from "./input.ts";
-import type { WorkspaceOptions } from "./operations.ts";
+import type { WorkspaceStore } from "./store.ts";
 
-function readNavigation({ store, navigationDefaults }: WorkspaceOptions): OperationSpec {
+export interface NavigationOptions {
+  readonly store: WorkspaceStore;
+  readonly navigationDefaults?: (template: string | undefined) => WorkspaceNavigation | undefined;
+}
+
+function readNavigation({ store, navigationDefaults }: NavigationOptions): OperationSpec {
   return {
     name: "workspace.navigation",
     description: "Read the current workspace shared navigation and the personal pin scope",
@@ -25,7 +30,7 @@ function readNavigation({ store, navigationDefaults }: WorkspaceOptions): Operat
   };
 }
 
-function writeNavigation({ store }: WorkspaceOptions): OperationSpec {
+function writeNavigation({ store }: NavigationOptions): OperationSpec {
   return {
     name: "workspace.update-navigation",
     description: "Replace the ordered pages and collection view keys in the current workspace shared menu",
@@ -45,6 +50,6 @@ function writeNavigation({ store }: WorkspaceOptions): OperationSpec {
   };
 }
 
-export function navigationOps(options: WorkspaceOptions) {
+export function navigationOps(options: NavigationOptions) {
   return { read: readNavigation(options), write: writeNavigation(options) };
 }

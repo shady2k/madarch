@@ -1,4 +1,3 @@
-import { record } from "./helpers.ts";
 import { resolveObjectBinding } from "./object.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { ObjectRef } from "@madarch/contract-object";
@@ -72,13 +71,19 @@ function extractQueryItems(raw: unknown): readonly unknown[] {
   return Array.isArray(items) ? items : [];
 }
 
+function queryDestination(item: unknown): { id: string; operation: string } | undefined {
+  if (!item || typeof item !== "object") return undefined;
+  const { id, sourceOperation, requiredParentRelation } = item as Record<string, unknown>;
+  return typeof id === "string" && id.trim() && typeof sourceOperation === "string" && !requiredParentRelation
+    ? { id, operation: sourceOperation }
+    : undefined;
+}
+
 function collectQueryHrefs(out: Map<string, string>, items: readonly unknown[], entityKind: string): void {
   for (const item of items) {
-    const rec = record(item);
-    if (!rec || rec["requiredParentRelation"]) continue;
-    const [id, srcOp] = [rec["id"], rec["sourceOperation"]];
-    if (typeof id === "string" && id.trim() && typeof srcOp === "string" && !out.has(srcOp)) {
-      out.set(srcOp, targetHref({ kind: "object", ref: { entityKind, id } }));
+    const candidate = queryDestination(item);
+    if (candidate && !out.has(candidate.operation)) {
+      out.set(candidate.operation, targetHref({ kind: "object", ref: { entityKind, id: candidate.id } }));
     }
   }
 }

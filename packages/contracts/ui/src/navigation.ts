@@ -1,38 +1,18 @@
-import { parseViewSpec } from "@madarch/contract-object";
-import { parseNavigation, type WorkspaceNavigation } from "@madarch/contract-workspace-state";
 import { readPresentation, type UiPresentation } from "./type-presentation.ts";
 import { record } from "./helpers.ts";
-import type { UiNavigationView } from "./page.ts";
-import type { UiComponentContext } from "./runtime.ts";
+import type { UiNavigationView, UiNavPage } from "./page.ts";
 import { parseTarget, targetHref } from "./target.ts";
 
 export const DEFAULT_COLLECTION_VIEW = "default";
 
-export interface UiNavigationSnapshot {
-  readonly workspaceId: string;
-  readonly principalId: string;
-  readonly navigation: WorkspaceNavigation | null;
-}
-
-export function parseNavigationSnapshot(raw: unknown): UiNavigationSnapshot | undefined {
-  const value = record(raw);
-  if (typeof value?.workspaceId !== "string" || typeof value.principalId !== "string") return undefined;
-  try {
-    const navigation = value.navigation === null ? null : parseNavigation(value.navigation);
-    return { workspaceId: value.workspaceId, principalId: value.principalId, navigation };
-  } catch {
-    return undefined;
-  }
-}
-
 function readView(candidate: unknown): UiNavigationView | undefined {
   const view = record(candidate);
   if (typeof view?.key !== "string" || !view.key.trim() || typeof view.labelKey !== "string") return undefined;
-  const settings = parseViewSpec(view.settings);
+  const settings = record(view.settings) as UiNavigationView["settings"] | undefined;
   return settings ? { key: view.key, labelKey: view.labelKey, settings } : undefined;
 }
 
-function navigationNodes(pages: UiComponentContext["pages"]) {
+function navigationNodes(pages: readonly UiNavPage[] | undefined) {
   return (pages ?? []).flatMap(({ page }) => page.nodes);
 }
 
@@ -48,7 +28,7 @@ function collectViews(out: Map<string, UiNavigationView[]>, operation: string, b
 }
 
 export function readNavigationViews(
-  pages: UiComponentContext["pages"],
+  pages: readonly UiNavPage[] | undefined,
 ): ReadonlyMap<string, readonly UiNavigationView[]> {
   const out = new Map<string, UiNavigationView[]>();
   for (const { props } of navigationNodes(pages)) {
@@ -64,7 +44,7 @@ export function navigationViewHref(href: string, view: string): string | undefin
   return targetHref({ kind: "object", ref: target.ref, ...(view === DEFAULT_COLLECTION_VIEW ? {} : { view }) });
 }
 
-export function navigationViewLabel(pages: UiComponentContext["pages"], key: string): UiPresentation | undefined {
+export function navigationViewLabel(pages: readonly UiNavPage[] | undefined, key: string): UiPresentation | undefined {
   return navigationNodes(pages)
     .map(({ props }) => readPresentation(record(props?.catalog)?.presentation))
     .find((presentation) => presentation?.locales.en && Object.hasOwn(presentation.locales.en, key));

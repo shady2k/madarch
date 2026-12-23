@@ -1,8 +1,14 @@
 import type { ReactElement } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import type { UiNavigationSnapshot } from "./navigation.ts";
 import type { UiActiveTab, UiTabState, UiTarget } from "./target.ts";
-import type { UiComponentNode, UiObjectCardContext, UiObjectExtension, UiPageDefinition } from "./page.ts";
+import type {
+  UiComponentNode,
+  UiObjectCardContext,
+  UiObjectExtension,
+  UiPageDefinition,
+  UiNavigationSnapshot,
+  UiNavPage,
+} from "./page.ts";
 
 type Invoke = (operation: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
 export interface UiRenderOptions {
@@ -38,7 +44,7 @@ export interface UiComponentContext {
   readonly setTabState?: (patch: Partial<UiTabState>) => void;
   readonly navigation?: UiNavigationSnapshot;
   readonly objectRouteAvailable?: boolean;
-  readonly pages?: readonly { readonly pageId: string; readonly href: string; readonly page: UiPageDefinition }[];
+  readonly pages?: readonly UiNavPage[];
   readonly reload?: () => void;
   readonly setPageTitle?: (routeKey: string, title: string) => void;
   readonly clearPageTitle?: (routeKey: string) => void;
