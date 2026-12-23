@@ -7,7 +7,6 @@ export const productManagement: ServiceToken<OperationProvider> = {
   name: "preset.product-management",
   version: "1.0.0",
 };
-
 const ENTITIES = Object.freeze([
   entityEntry("statement", t("section-statement")),
   entityEntry("task", t("section-task")),
@@ -67,15 +66,12 @@ const sections = Object.freeze(ENTITIES.map(sectionOf));
 function sectionOf({ entityType, sectionLabel }: (typeof ENTITIES)[number]) {
   return Object.freeze({ id: entityType, label: sectionLabel, listOperation: `${entityType}.list`, entityType });
 }
-
 const readPermissions = Object.freeze([...ENTITIES.map((e) => e.readPermission), "template.read"]);
 const writePermissions = Object.freeze([...ENTITIES.map((e) => e.writePermission), "template.write"]);
 const entityGrants = Object.fromEntries(
   ENTITIES.map((e) => [e.id, Object.freeze({ read: ["graph"], provide: [e.tokenName] })]),
 );
-
 const summary = { title: t("title"), description: t("description") };
-
 export const PRODUCT_MANAGEMENT_PRESET = Object.freeze({
   views,
   id: "product-management",
