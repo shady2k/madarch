@@ -94,14 +94,15 @@ function fixture(rule: AutomationRule, entered?: (input: unknown) => void) {
   });
 }
 
+const dispatchInput = (depth: number): unknown =>
+  Array.from({ length: depth }).reduce<unknown>((value) => [value], { source: "one-time" });
 async function startRun(kernel: ReturnType<typeof createKernel>, rule: AutomationRule): Promise<AutomationRun> {
-  const receipt = await kernel.use(operations, (ops) =>
-    ops.invoke("automation.run.start", {
-      id: rule.ruleId,
-      revision: rule.revision,
-      input: { source: "one-time", nested: [false, null, { arbitrary: 0 }] },
-    }),
-  );
+  const receipt = await kernel.use(operations, async (ops) => {
+    const start = (depth: number) =>
+      ops.invoke("automation.run.start", { id: rule.ruleId, revision: rule.revision, input: dispatchInput(depth) });
+    await assert.rejects(() => start(63), /Invalid input/);
+    return start(62);
+  });
   return (receipt as { value: AutomationRun }).value;
 }
 
@@ -135,7 +136,7 @@ void test(
       await kernel.use(automationStore, (store) => store.saveRule(rule, null, signal));
       const run = await startRun(client, rule);
       assert.equal(run.status, "queued");
-      assert.deepEqual(await started.promise, { source: "one-time", nested: [false, null, { arbitrary: 0 }] });
+      assert.deepEqual(await started.promise, dispatchInput(62));
       await verifyDefaults(kernel, rule, signal);
       await kernel.use(automationStore, (store) => verifyProgress(store, run, signal));
       await kernel.use(automationRuntime, async (runtime) => {

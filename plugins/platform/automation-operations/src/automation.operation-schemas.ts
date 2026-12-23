@@ -1,5 +1,6 @@
-import { jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
+import { MAX_JSON_DEPTH, jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
 
+const payloadDepth = MAX_JSON_DEPTH - 1;
 const nonBlank = { type: "string", pattern: "\\S" } as const;
 
 export const emptySchema = {
@@ -28,11 +29,17 @@ const trigger = {
     { ...emptySchema, required: ["cron", "timeZone"], properties: { cron: nonBlank, timeZone: nonBlank } },
   ],
 } as const;
-const definitions = jsonValueDefinitions();
+const definitions = jsonValueDefinitions(payloadDepth);
 export const ruleSchema = {
   ...emptySchema,
   required: ["name", "enabled", "trigger", "operation"],
-  properties: { name: nonBlank, enabled: { type: "boolean" }, trigger, operation: nonBlank, input: jsonValueRef() },
+  properties: {
+    name: nonBlank,
+    enabled: { type: "boolean" },
+    trigger,
+    operation: nonBlank,
+    input: jsonValueRef(payloadDepth),
+  },
   definitions,
 } as const;
 export const updateSchema = {
@@ -42,7 +49,7 @@ export const updateSchema = {
 } as const;
 export const dispatchSchema = {
   ...revisionSchema,
-  properties: { ...revisionSchema.properties, input: jsonValueRef() },
+  properties: { ...revisionSchema.properties, input: jsonValueRef(payloadDepth) },
   definitions,
 } as const;
 

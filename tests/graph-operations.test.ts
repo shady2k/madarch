@@ -246,3 +246,19 @@ void test("graph operations handle canonical retry after unknown and in-flight a
   });
   await kernel.stop();
 });
+
+void test("graph.apply accepts a fact at its operation-root JSON depth limit", async () => {
+  const kernel = makeStack(hostFixture());
+  const fact = (depth: number): unknown => Array.from({ length: depth }).reduce<unknown>((value) => [value], "leaf");
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      const apply = (depth: number) =>
+        ops.invoke("graph.apply", { requestId: `depth-${String(depth)}`, changes: [sup("deep", fact(depth), T0)] });
+      await assert.rejects(() => apply(61), /Invalid input/);
+      assert.deepEqual(await apply(60), { outcome: "committed" });
+    });
+  } finally {
+    await kernel.stop();
+  }
+});

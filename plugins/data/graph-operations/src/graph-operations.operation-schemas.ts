@@ -1,5 +1,6 @@
-import { jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
+import { MAX_JSON_DEPTH, jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
 
+const payloadDepth = MAX_JSON_DEPTH - 4;
 const nonEmpty = { type: "string", minLength: 1 } as const;
 
 export const eventsListSchema = {
@@ -48,7 +49,7 @@ const support = {
     value: {
       ...closed,
       required: ["id", "fact", "validFrom"],
-      properties: { id: nonEmpty, fact: jsonValueRef(), validFrom: nonEmpty },
+      properties: { id: nonEmpty, fact: jsonValueRef(payloadDepth), validFrom: nonEmpty },
     },
   },
 } as const;
@@ -60,7 +61,7 @@ const revoke = {
     value: { ...closed, required: ["id", "revokedAt"], properties: { id: nonEmpty, revokedAt: nonEmpty } },
   },
 } as const;
-const definitions = jsonValueDefinitions();
+const definitions = jsonValueDefinitions(payloadDepth);
 function applySchema(items: typeof support | typeof revoke | { anyOf: readonly [typeof support, typeof revoke] }) {
   return {
     ...closed,

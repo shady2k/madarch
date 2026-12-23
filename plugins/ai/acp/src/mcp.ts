@@ -2,9 +2,13 @@ import type * as A from "@madarch/contract-ai";
 import { fromMcpServer } from "@agentclientprotocol/sdk/experimental/mcp-server";
 import type { McpAdmissionRequest, McpOverAcpProvider, McpServerRegistration } from "@agentclientprotocol/sdk/unstable";
 import { fromJsonSchema, McpServer, type JsonSchemaType } from "@modelcontextprotocol/server";
-import { jsonDictionary, jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
+import { MAX_JSON_DEPTH, jsonDictionary, jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const fallbackSchema = fromJsonSchema({ ...jsonDictionary(jsonValueRef()), definitions: jsonValueDefinitions() });
+const payloadDepth = MAX_JSON_DEPTH - 1;
+const fallbackSchema = fromJsonSchema({
+  ...jsonDictionary(jsonValueRef(payloadDepth)),
+  definitions: jsonValueDefinitions(payloadDepth),
+});
 const schemaOf = (t: A.AiTool) => {
   if (isRec(t.parameters)) {
     try {
