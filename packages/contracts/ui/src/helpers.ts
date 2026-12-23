@@ -1,5 +1,4 @@
 import type { UiComponentContext } from "./runtime.ts";
-
 export function hashHref(...path: string[]): string {
   return `#${path.map(encodeURIComponent).join("/")}`;
 }
@@ -134,15 +133,28 @@ export function readProvenance(sources: readonly (Record<string, unknown> | unde
   };
 }
 
-function startOp(props: Readonly<Record<string, unknown>> | undefined): string | undefined {
-  const value = record(record(record(props?.automations)?.operations)?.run)?.start;
-  return typeof value === "string" ? value : undefined;
+function runStart(binding: NonNullable<NonNullable<UiComponentContext["props"]>["automations"]>) {
+  return binding.operations?.run?.start;
+}
+function workflowId(
+  node: NonNullable<UiComponentContext["pages"]>[number]["page"]["nodes"][number],
+  names: ReadonlySet<string>,
+) {
+  const binding = node.props?.automations;
+  if (!binding) return undefined;
+  const workflow = binding.defaultWorkflow;
+  const start = runStart(binding);
+  return workflow && start && names.has(start) && names.has(workflow.operation) ? workflow.id : undefined;
 }
 
+/** The preset chooses the prominent workflow; consumers share its canonical route. */
 export function fillTarget(context: UiComponentContext): string | undefined {
-  const available = new Set(context.operations.map(({ name }) => name));
-  const page = (context.pages ?? []).find((entry) =>
-    entry.page.nodes.some((node) => available.has(startOp(node.props) ?? "")),
-  );
-  return page?.href;
+  const names = new Set(context.operations.map(({ name }) => name));
+  for (const entry of context.pages ?? []) {
+    for (const node of entry.page.nodes) {
+      const id = workflowId(node, names);
+      if (id) return `${entry.href}/${encodeURIComponent(id)}`;
+    }
+  }
+  return undefined;
 }

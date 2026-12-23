@@ -1,3 +1,4 @@
+import { fillWorkflow } from "./profiles.ts";
 import { views } from "./views.ts";
 import { entitySectionLabel, hasEntitySection, t } from "./messages.ts";
 import manifest from "../package.json";
@@ -40,6 +41,7 @@ export const PRODUCT_MANAGEMENT_PRESET = Object.freeze({
   views,
   id: manifest.madarch.id,
   pluginIds,
+  workflows: [fillWorkflow],
   ...summary,
   sections,
   defaultSettings: Object.freeze({

@@ -55,6 +55,10 @@ const cloneEx = (name: string, value: unknown): unknown => {
   if (typeof raw !== "string") throw new Error(`Invalid operation inputExample: ${name}`);
   return freeze(JSON.parse(raw) as unknown);
 };
+function dispatchOf(s: OperationSpec): unknown {
+  const schema = s.inputSchema;
+  return "parse" in schema && schema.dispatch ? cloneEx(s.name, schema.dispatch) : undefined;
+}
 function buildDescriptor(b: OperationBase, s: OperationSpec): D {
   if (s.inputDescription !== undefined) assertStr(s.inputDescription, "inputDescription", s.name);
   if (s.entityKind !== undefined) assertStr(s.entityKind, "entityKind", s.name, true);
@@ -68,6 +72,7 @@ function buildDescriptor(b: OperationBase, s: OperationSpec): D {
     inputExample: ex,
     collection: col,
     locales: loc,
+    dispatch: dispatchOf(s),
   };
   const present = Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined));
   return Object.freeze({ name: s.name, owner: b.owner, description: s.description, ...present });

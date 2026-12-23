@@ -11,11 +11,17 @@ function text(value: unknown): string {
 export function parseId(value: unknown) {
   return { id: text(object(value).id) };
 }
+export function parseDispatch(value: unknown) {
+  const input = object(value).input;
+  return { ...parseRevision(value), ...(input === undefined ? {} : { dispatch: { input } }) };
+}
 export function parseRevision(value: unknown) {
   return { ...parseId(value), revision: text(object(value).revision) };
 }
 function parseTrigger(value: unknown): AutomationRule["trigger"] {
   const trigger = object(value);
+  if (trigger.manual === true && Object.keys(trigger).length === 1) return { manual: true };
+  if (trigger.manual !== undefined) throw new Error("Expected one trigger");
   if (trigger.topic !== undefined) {
     if (trigger.cron !== undefined || trigger.timeZone !== undefined) throw new Error("Expected one trigger");
     return { topic: text(trigger.topic) };

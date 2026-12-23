@@ -12,10 +12,20 @@ export interface OperationContext {
   readonly scopedInvoke?: Operations["invoke"];
   readonly describeWorkspaceReads?: (names?: readonly string[]) => readonly OperationDescriptor[];
 }
+type DispatchChoice = { readonly value: string; readonly label: string };
+export type DispatchField = { readonly path: readonly [string, ...string[]]; readonly label: string } & (
+  | { readonly type: "string"; readonly required?: boolean }
+  | { readonly type: "choice"; readonly options: readonly DispatchChoice[] }
+  | { readonly type: "entity-kinds" }
+);
+export interface OperationDispatch {
+  readonly fields: readonly DispatchField[];
+  readonly locales: Readonly<Record<string, Readonly<Record<string, string>>>>;
+}
 type SchemaType = "object" | "array" | "string" | "integer" | "number" | "boolean";
 type Nullable<T extends SchemaType> = readonly [T, "null"] | readonly ["null", T];
 export type OperationSchema =
-  | { parse(input: unknown): unknown }
+  | { parse(input: unknown): unknown; readonly dispatch?: OperationDispatch }
   | {
       readonly type: "object" | Nullable<"object">;
       readonly additionalProperties: false;
@@ -60,6 +70,7 @@ interface OperationMetadata {
 }
 export interface OperationDescriptor extends OperationMetadata, Pick<OperationSpec, "name" | "description"> {
   readonly owner: string;
+  readonly dispatch?: OperationDispatch;
 }
 export interface OperationProvider {
   readonly owner: string;

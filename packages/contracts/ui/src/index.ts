@@ -1,3 +1,4 @@
+export type { DispatchField, OperationDispatch } from "@madarch/contract-operations";
 export type {
   RelationReference,
   Renderer,
