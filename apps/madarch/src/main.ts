@@ -16,7 +16,7 @@ import { createPostgresAuthStorage } from "@madarch/plugin-auth-storage";
 import { createPostgres } from "@madarch/plugin-postgres";
 import { buildAiWiring } from "./ai.ts";
 import { createWebhooks, webhooks } from "@madarch/plugin-webhooks";
-import { buildRuntimeWiring } from "./graph-wiring.ts";
+import { buildRuntimeWiring, restoreWorkspace } from "./graph-wiring.ts";
 import { readHost, type Host } from "./host.ts";
 import { isServeInvocation, openBrowser, parseServeArgs, resolveServerUrl } from "./start-flow.ts";
 import { telemetryWiring } from "./telemetry.ts";
@@ -105,7 +105,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     },
   });
   holder.kernel = kernel;
-  return { kernel, seed: seed.run, webhooksEnabled: extra.webhooksEnabled };
+  return { kernel, seed: seed.run, webhooksEnabled: extra.webhooksEnabled, start };
 }
 function memorySeed(host: Host, graphMode: GraphMode) {
   const enabled = graphMode === "memory" && process.env.MADARCH_SEED?.trim().toLowerCase() === "dev-workspace";
@@ -146,10 +146,11 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
     return;
   }
   const host = readHost(process.env, true);
-  const { kernel, seed, webhooksEnabled } = compose(host, pgUrl, true, graphMode);
+  const { kernel, seed, webhooksEnabled, start } = compose(host, pgUrl, true, graphMode);
   try {
     await kernel.start();
     if (!kernel.health().ready) throw new Error("Web host failed to start");
+    restoreWorkspace(host, start.workspace);
     await kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
     await seed();
     await verifyWebhooks(kernel, webhooksEnabled);

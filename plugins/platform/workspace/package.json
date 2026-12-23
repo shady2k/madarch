@@ -7,8 +7,9 @@
   },
   "dependencies": {
     "@madarch/contract-marketplace": "workspace:*",
-    "@madarch/plugin-api": "workspace:*",
-    "@madarch/contract-operations": "workspace:*"
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/contract-workspace-state": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
   },
   "madarch": {
     "id": "workspace"

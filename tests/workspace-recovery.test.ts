@@ -10,8 +10,8 @@ import { test } from "node:test";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { writeLocked } from "../plugins/platform/workspace/src/file-state.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
+import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
@@ -45,6 +45,7 @@ function makeHost(permissions: string[], workspaceId: string) {
 
 async function bootRecovery(dir: string, workspaceId: string) {
   const host = makeHost(["workspace.read", "workspace.write"], workspaceId);
+  const storage = createWorkspaceStorage();
   const workspace = createWorkspace({
     stateFile: path.join(dir, "workspaces.json"),
     available: new Set(["graph"]),
@@ -56,6 +57,7 @@ async function bootRecovery(dir: string, workspaceId: string) {
     plugins: [
       createNetwork(),
       createMarketplace({ pluginsRoot: "", builtin: { templates: [], plugins: [] } }).plugin,
+      storage.plugin,
       workspace.plugin,
       createOperations({
         host,
@@ -69,7 +71,8 @@ async function bootRecovery(dir: string, workspaceId: string) {
     grants: {
       network: { provide: ["network"] },
       marketplace: { read: ["network"], provide: ["operations.provider.marketplace", marketplaceCatalog.name] },
-      workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
+      "workspace-storage": { provide: ["workspace.state"] },
+      workspace: { read: [marketplaceCatalog.name, "workspace.state"], provide: [workspaceOperations.name] },
       operations: { read: [workspaceOperations.name], provide: ["operations"] },
     },
   });
@@ -141,16 +144,17 @@ void test("workspace.open validates record before saving lastWorkspaceId", async
   }
 });
 
-void test("writeLocked recovers dead-pid and expired locks while keeping active locks", () => {
+void test("workspace transact recovers dead-pid and expired locks while keeping active locks", () => {
   const dir = makeTempDir("madarch-lock-");
   const file = path.join(dir, "workspaces.json");
   const lock = `${file}.lock`;
+  const { storage } = createWorkspaceStorage();
   try {
     const exited = spawnSync(process.execPath, ["-e", ""]);
     fs.mkdirSync(lock);
     fs.writeFileSync(path.join(lock, "owner.json"), JSON.stringify({ pid: exited.pid, createdAt: Date.now() }));
     assert.equal(
-      writeLocked(file, () => "recovered-pid"),
+      storage.transact(file, () => "recovered-pid"),
       "recovered-pid",
     );
     assert.equal(fs.existsSync(lock), false);
@@ -158,12 +162,12 @@ void test("writeLocked recovers dead-pid and expired locks while keeping active 
     const old = new Date(Date.now() - 60_000);
     fs.utimesSync(lock, old, old);
     assert.equal(
-      writeLocked(file, () => "recovered-age"),
+      storage.transact(file, () => "recovered-age"),
       "recovered-age",
     );
     assert.equal(fs.existsSync(lock), false);
-    writeLocked(file, () => {
-      assert.throws(() => writeLocked(file, () => "nested"));
+    storage.transact(file, () => {
+      assert.throws(() => storage.transact(file, () => "nested"));
       assert.equal(fs.existsSync(lock), true);
     });
     assert.equal(fs.existsSync(lock), false);

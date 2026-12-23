@@ -5,7 +5,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { CLI_PROCESS_TIMEOUT_MS, waitForServerUrl } from "../tests/cli-timeout.ts";
-import { storageFixture } from "./storage-fixture.ts";
+import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
+import { createWorkspaceStore } from "../plugins/platform/workspace/src/store.ts";
 
 async function freePort(): Promise<number> {
   const probe = createServer();
@@ -36,19 +37,8 @@ function appEnv(extra: NodeJS.ProcessEnv, home: string, origin: string, port: nu
 
 function seedWorkspace(home: string, workspace?: { id: string; plugins: readonly string[] }): void {
   if (!workspace) return;
-  storageFixture().workspaceState.transact(resolve(home, "workspaces.json"), (state) => {
-    const stamp = "2026-01-01T00:00:00.000Z";
-    const record = {
-      ...workspace,
-      name: workspace.id,
-      contentLanguage: "en",
-      compositionVersion: 1 as const,
-      createdAt: stamp,
-      updatedAt: stamp,
-    };
-    state.workspaces.push(record);
-    state.lastWorkspaceId = workspace.id;
-  });
+  const store = createWorkspaceStore(createWorkspaceStorage().storage, resolve(home, "workspaces.json"));
+  store.create({ name: workspace.id, ...workspace });
 }
 
 export async function withAppServer<T>(

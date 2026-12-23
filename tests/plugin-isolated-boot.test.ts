@@ -88,6 +88,7 @@ const ADAPTERS: Readonly<Record<string, Loader>> = {
   "plugins/storage/graph": (m) => [call(m, "createPostgresGraphStorage")],
   "plugins/storage/graph-memory": (m) => [call(m, "createMemoryGraphStorage")],
   "plugins/storage/operation-receipts": (m) => [call(m, "createPostgresOperationReceipts")],
+  "plugins/storage/workspace": (m) => wrapped(m, "createWorkspaceStorage", []),
 };
 
 function readPackageEntry(rel: string): string {
