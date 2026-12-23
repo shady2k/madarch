@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { graph } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
 import {
   operations,
   type OperationContext,
   type OperationProvider,
   type OperationSpec,
   type Operations,
+  operationRegistry,
 } from "../packages/contracts/operations/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -28,7 +30,7 @@ const schemaOp: OperationSpec = {
   handler: () => Promise.resolve({ translatableFields: ["title", "description"] }),
 };
 const taskPlugin: Plugin = {
-  manifest: { id: "task-fixture", requires: [], provides: [taskOps.name] },
+  manifest: { version: "0.1.0", id: "task-fixture", requires: [], provides: [taskOps] },
   setup: (ctx) => {
     ctx.provide(taskOps, { owner: "task", prefix: "task", operations: [schemaOp] });
   },
@@ -51,6 +53,24 @@ function host(permissions: string[]) {
     subscribe: () => () => {},
   };
 }
+const grants = {
+  "graph-storage-memory": { read: [], provide: [graphStorage] },
+  "system.graph": {
+    read: [graphStorage],
+    provide: [graph],
+  },
+  "graph-operations": { read: [graph], provide: [graphOperations] },
+  "events-operations": {
+    read: [graph, operationRegistry, translation],
+    provide: [],
+  },
+  "task-fixture": { read: [], provide: [taskOps] },
+  translation: { read: [], provide: [translation] },
+  operations: {
+    read: [graphOperations, taskOps],
+    provide: [operations, operationRegistry],
+  },
+};
 function testKernel(h: ReturnType<typeof host>) {
   return createKernel({
     plugins: [
@@ -67,6 +87,7 @@ function testKernel(h: ReturnType<typeof host>) {
         ownerPrefixes: ["task"],
       }),
       createOperations({
+        validator: createContractValidator(),
         host: h,
         providers: [
           { token: graphOperations, owner: "graph-operations", prefix: "graph" },
@@ -75,15 +96,7 @@ function testKernel(h: ReturnType<typeof host>) {
         allowRegistration: true,
       }),
     ],
-    grants: {
-      "graph-storage-memory": { read: [], provide: ["graph.storage"] },
-      "system.graph": { read: ["graph.storage"], provide: ["graph"] },
-      "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
-      "events-operations": { read: ["graph", "operations.registry", translation.name], provide: [] },
-      "task-fixture": { read: [], provide: [taskOps.name] },
-      translation: { read: [], provide: [translation.name] },
-      operations: { read: [graphOperations.name, taskOps.name], provide: ["operations", "operations.registry"] },
-    },
+    grants,
   });
 }
 async function withOps<T>(

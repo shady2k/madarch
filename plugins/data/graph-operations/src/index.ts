@@ -4,8 +4,15 @@ import type { OperationContext, OperationProvider, OperationSpec } from "@madarc
 import { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { progressiveReads, snapshotOf } from "@madarch/graph-query";
-import { DEFAULT_KINDS, makeApplySchema, readSchema } from "./schemas.ts";
+import { DEFAULT_KINDS, makeApplySchema } from "./schemas.ts";
+import { countsSchema, readSchema } from "./graph-operations.operation-schemas.ts";
 import { createEventsOperationsPlugin, type TranslationHost } from "./events.ts";
+const isoOffset = z.iso.datetime({ offset: true });
+type ReadInput = { cursor?: string; limit?: number; asOf?: string };
+const validateRead = (raw: unknown): boolean => {
+  const { asOf } = raw as ReadInput;
+  return asOf === undefined || isoOffset.safeParse(asOf).success;
+};
 export const graphOperations: ServiceToken<OperationProvider> = { name: "graph.operations", version: "1.0.0" };
 interface GraphOperationsOptions {
   readonly resolveScope: (c: OperationContext) => Scope;
@@ -47,10 +54,10 @@ function countVisible(page: Awaited<ReturnType<Graph["read"]>>, types: readonly 
   }
   return new Map([...ids].map(([t, m]) => [t, m.size]));
 }
-const countsSchema = z.object({ collections: z.array(z.string().regex(/^[a-z][a-z0-9-]*\.list$/)).max(256) }).strict();
 const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
   name: "graph.counts",
   description: "Count visible graph nodes for readable collections",
+  locales: { en: { title: "Count records" }, ru: { title: "Подсчёт записей" } },
   permission: "graph.read",
   mode: "read",
   inputSchema: countsSchema,
@@ -61,7 +68,7 @@ const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
     const { scope, signal } = readAccess(rt, context);
     const readable = (ns: readonly string[]) =>
       (context.describeWorkspaceReads?.(ns) ?? []).filter((op) => op.collection).map((op) => op.name);
-    const names = readable([...new Set((raw as z.infer<typeof countsSchema>).collections)]);
+    const names = readable([...new Set((raw as { collections: string[] }).collections)]);
     if (!names.length) return {};
     const [types, at] = [names.map((n) => n.slice(0, -5)), Date.now()];
     const totals =
@@ -75,12 +82,14 @@ const buildReadOp = (rt: OpRuntime): OperationSpec =>
   Object.freeze({
     name: "graph.read",
     description: "Read a scoped page from the bound graph",
+    locales: { en: { title: "Read graph" }, ru: { title: "Чтение графа" } },
     permission: "graph.read",
     inputSchema: readSchema,
+    validate: validateRead,
     mode: "read" as const,
     handler: async (raw: unknown, context: OperationContext) => {
       const { scope, signal } = readAccess(rt, context);
-      const { cursor, limit, asOf } = raw as z.infer<typeof readSchema>;
+      const { cursor, limit, asOf } = raw as ReadInput;
       const rawQ = { ...(cursor && { cursor }), ...(limit && { limit }), ...(asOf && { asOf }) };
       const q = rt.cursors.resolve(rawQ, scope);
       signal.throwIfAborted();
@@ -93,6 +102,7 @@ const buildApplyOp = (rt: OpRuntime, applySchema: ReturnType<typeof makeApplySch
   Object.freeze({
     name: "graph.apply",
     description: "Apply an idempotent batch of changes to the bound graph",
+    locales: { en: { title: "Apply graph changes" }, ru: { title: "Применение изменений графа" } },
     permission: "graph.apply",
     inputSchema: applySchema,
     mode: "write" as const,
@@ -127,7 +137,7 @@ export function createGraphOperations(options: GraphOperationsOptions): Plugin {
   const applySchema = makeApplySchema(options.allowedKinds ?? DEFAULT_KINDS);
   const maxCursors = options.maxCursors ?? 1024;
   return {
-    manifest: { id: "graph-operations", requires: [graph.name], provides: [graphOperations.name] },
+    manifest: { version: "0.1.0", id: "graph-operations", requires: [graph], provides: [graphOperations] },
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");

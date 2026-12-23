@@ -1,0 +1,146 @@
+import { useId, useRef, useState, type ReactElement, type RefObject } from "react";
+import {
+  cn,
+  type UiButtonProps,
+  type UiPluginSwitchProps,
+  type UiReactComponentProps,
+  type UiComponentType,
+} from "@madarch/contract-ui";
+import { Details, readState, t, type SwitchDetails } from "./details.tsx";
+
+function SwitchThumb({ enabled }: { readonly enabled: boolean }): ReactElement {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex h-5 w-9 items-center rounded-full border border-line p-0.5",
+        enabled ? "justify-end bg-action-bg" : "justify-start bg-[var(--surface-hover)]",
+      )}
+    >
+      <span className={cn("size-3.5 rounded-full", enabled ? "bg-action-ink" : "bg-muted")} />
+    </span>
+  );
+}
+
+function Toggle({
+  Button,
+  label,
+  descriptionId,
+  details,
+  switchRef,
+  onClick,
+}: {
+  readonly Button: UiComponentType<UiButtonProps>;
+  readonly label: string;
+  readonly descriptionId: string | undefined;
+  readonly details: SwitchDetails;
+  readonly switchRef: RefObject<HTMLButtonElement | null>;
+  readonly onClick: () => void;
+}): ReactElement {
+  return (
+    <Button
+      ref={switchRef}
+      role="switch"
+      variant="ghost"
+      size="icon"
+      aria-label={label}
+      aria-checked={details.enabled}
+      aria-busy={details.pending}
+      disabled={details.disabled}
+      {...(descriptionId ? { "aria-describedby": descriptionId } : {})}
+      className="h-8! w-11! shrink-0"
+      onClick={onClick}
+    >
+      <SwitchThumb enabled={details.enabled} />
+    </Button>
+  );
+}
+
+function useRequest(details: SwitchDetails, onChange: UiPluginSwitchProps["onChange"]) {
+  const [requested, setRequested] = useState(false);
+  const switchRef = useRef<HTMLButtonElement>(null);
+  const needsConfirmation = details.retained || details.activeDependents.length > 0 || details.required.length > 0;
+  const toggle = () => {
+    if (needsConfirmation) setRequested(!requested);
+    else onChange(!details.enabled);
+  };
+  const resolve = (accepted: boolean) => {
+    setRequested(false);
+    switchRef.current?.focus();
+    if (accepted) onChange(!details.enabled);
+  };
+  return {
+    switchRef,
+    toggle,
+    resolve,
+    showDetails: details.disabled || needsConfirmation,
+    confirm: requested && !details.disabled && needsConfirmation,
+  };
+}
+
+function Confirmation({
+  Button,
+  enabled,
+  resolve,
+}: {
+  readonly Button: UiComponentType<UiButtonProps>;
+  readonly enabled: boolean;
+  readonly resolve: (accepted: boolean) => void;
+}): ReactElement {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      <Button
+        size="sm"
+        onClick={() => {
+          resolve(true);
+        }}
+      >
+        {enabled ? t("disable") : t("enable")}
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          resolve(false);
+        }}
+      >
+        {t("cancel")}
+      </Button>
+    </div>
+  );
+}
+
+function SwitchControl({
+  context,
+  props,
+}: {
+  readonly context: UiReactComponentProps["context"];
+  readonly props: UiPluginSwitchProps;
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const details = readState(props);
+  const request = useRequest(details, props.onChange);
+  const descriptionId = useId();
+  return (
+    <div className="grid min-w-0 justify-items-start gap-1.5" data-state={props.state.status}>
+      <Toggle
+        Button={Button}
+        label={props.label}
+        descriptionId={request.showDetails ? descriptionId : undefined}
+        details={details}
+        switchRef={request.switchRef}
+        onClick={request.toggle}
+      />
+      {request.showDetails ? <Details id={descriptionId} state={props.state} details={details} /> : null}
+      {request.confirm ? <Confirmation Button={Button} enabled={details.enabled} resolve={request.resolve} /> : null}
+    </div>
+  );
+}
+
+export default function PluginSwitch({
+  context,
+  props,
+}: UiReactComponentProps<UiPluginSwitchProps>): ReactElement | null {
+  if (!props?.state) return null;
+  return <SwitchControl key={props.state.status} context={context} props={props} />;
+}

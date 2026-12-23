@@ -1,3 +1,4 @@
+import { graph } from "@madarch/contract-graph";
 import { createEntityService, entityService } from "@madarch/plugin-service";
 import { createEntityRepository, entityRepository } from "@madarch/plugin-repository";
 import { createEntityDirectory, entityDirectory } from "@madarch/plugin-directory";
@@ -34,7 +35,7 @@ export function buildCodeWiring(options: Options) {
     plugins: codeEntities.map(([, , create]) => create(options)),
     providers: codeEntities.map(([prefix, token]) => ({ prefix, token, owner: prefix })),
     grants: Object.fromEntries(
-      codeEntities.map(([prefix, token]) => [`system.entity.${prefix}`, { read: ["graph"], provide: [token.name] }]),
+      codeEntities.map(([prefix, token]) => [`system.entity.${prefix}`, { read: [graph], provide: [token] }]),
     ),
   };
 }

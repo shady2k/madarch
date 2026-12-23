@@ -8,7 +8,7 @@ import { createOperations } from "../plugins/platform/operations/src/index.ts";
 const token: ServiceToken<OperationProvider> = { name: "test.workspace-availability", version: "1.0.0" };
 const names = ["demo.alpha", "demo.beta"];
 const provider: Plugin = {
-  manifest: { id: "demo", requires: [], provides: [token.name] },
+  manifest: { version: "0.1.0", id: "demo", requires: [], provides: [token] },
   setup(ctx) {
     ctx.provide(token, {
       owner: "demo",
@@ -51,8 +51,8 @@ void test("operation listing takes one fresh availability snapshot per workspace
   const kernel = createKernel({
     plugins: [provider, registry],
     grants: {
-      demo: { read: [], provide: [token.name] },
-      operations: { read: [token.name], provide: [operations.name] },
+      demo: { read: [], provide: [token] },
+      operations: { read: [token], provide: [operations] },
     },
   });
   await kernel.start();

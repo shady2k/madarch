@@ -148,7 +148,7 @@ function buildOpsPlugin(providerToken: { readonly name: string; readonly version
 export function createUiServer(port: number, searchOverride?: { readonly token: UiToken; readonly plugin: Plugin }) {
   const providerToken = { name: "fixture.provider", version: "1.0.0" } as const;
   const providerPlugin: Plugin = {
-    manifest: { id: "fixture", requires: [], provides: [providerToken.name] },
+    manifest: { version: "0.1.0", id: "fixture", requires: [], provides: [providerToken] },
     setup(ctx) {
       ctx.provide<OperationProvider>(providerToken, DATA_OPS);
     },
@@ -167,10 +167,10 @@ export function createUiServer(port: number, searchOverride?: { readonly token: 
     tokens,
   );
   const grants = {
-    ...Object.fromEntries(tokens.map(({ name }) => [name, { read: [], provide: [name] }])),
-    fixture: { read: [], provide: [providerToken.name] },
-    operations: { read: [providerToken.name], provide: ["operations"] },
-    web: { read: ["operations", ...tokens.map(({ name }) => name)], provide: [] },
+    ...Object.fromEntries(tokens.map((token) => [token.name, { read: [], provide: [token] }])),
+    fixture: { read: [], provide: [providerToken] },
+    operations: { read: [providerToken], provide: [{ name: "operations", version: "1.0.0" }] },
+    web: { read: [{ name: "operations", version: "1.0.0" }, ...tokens], provide: [] },
   };
   const runtime = createKernel({
     plugins: [providerPlugin, buildOpsPlugin(providerToken), ...entries.map(([, plugin]) => plugin), web],

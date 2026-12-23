@@ -30,6 +30,8 @@ type RenderExtra = Partial<
     | "clearPageTitle"
     | "route"
     | "pages"
+    | "navigation"
+    | "objectRouteAvailable"
     | "reload"
     | "setPageTitle"
   >

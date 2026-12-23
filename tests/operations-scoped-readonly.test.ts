@@ -22,7 +22,7 @@ const spec = (name: string, mode: "read" | "write") => ({
 });
 const ops = [spec("fixture.read", "read"), spec("fixture.write", "write")];
 const plugin: Plugin = {
-  manifest: { id: "fixture", requires: [], provides: [token.name] },
+  manifest: { version: "0.1.0", id: "fixture", requires: [], provides: [token] },
   setup: (ctx) => void ctx.provide(token, { owner: "fixture", prefix: "fixture", operations: ops }),
 };
 const id = "worker-1",
@@ -53,8 +53,8 @@ void test("read-only scoped invoke accepts an empty writeOperations list", async
       createOperations({ host, ruleHost: () => host, providers: [{ token, owner: "fixture", prefix: "fixture" }] }),
     ],
     grants: {
-      fixture: { provide: [token.name] },
-      operations: { read: [token.name], provide: [operations.name, scopedOperations.name] },
+      fixture: { provide: [token] },
+      operations: { read: [token], provide: [operations, scopedOperations] },
     },
   });
   await kernel.start();
