@@ -45,6 +45,7 @@ const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> =
   "plugins/view/glossary": ["view.glossary"],
   "plugins/view/home": ["view.home"],
   "plugins/view/logs": ["view.logs", "view.events"],
+  "plugins/page/object": ["page.object"],
   "plugins/view/object-page": ["view.object"],
   "plugins/view/onboarding": ["view.onboarding"],
   "plugins/view/relations": ["view.relations"],
