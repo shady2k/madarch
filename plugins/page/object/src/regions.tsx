@@ -1,16 +1,14 @@
 import type { ReactElement } from "react";
 import {
   relationSources,
-  resolveObjectBinding,
   targetHref,
-  type UiAlertProps,
-  type UiBodyItem,
   type UiComponentContext,
   type UiObjectBinding,
   type UiObjectModel,
   type UiPageHeaderProps,
 } from "@madarch/contract-ui";
 import { EmbeddedRelationsEditor, ObjectEditPanel, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
+import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
 import { fieldLabel, relationLabel, t } from "./messages.ts";
 
@@ -69,38 +67,12 @@ export function PropertiesRegion({
   );
 }
 
-function EmbedItem({
-  context,
-  item,
-}: {
-  readonly context: UiComponentContext;
-  readonly item: Extract<UiBodyItem, { kind: "embed" }>;
-}): ReactElement {
-  const accessible = resolveObjectBinding(context.operations, item.ref.source.entityKind) !== undefined;
-  if (!accessible) {
-    const Alert = context.component<UiAlertProps>("ui.alert");
-    return <Alert variant="problem">{t("embed-unavailable")}</Alert>;
-  }
-  const href = targetHref({
-    kind: "object",
-    ref: item.ref.source,
-    ...(item.ref.view ? { view: item.ref.view.id } : {}),
-  });
-  return (
-    <div data-embed-id={item.id} className="rounded-[var(--radius-card)] border border-line p-3">
-      <a href={href} className="text-small text-ink underline underline-offset-2">
-        {item.ref.source.id}
-      </a>
-    </div>
-  );
-}
-
 export function BodyRegion({ context, model, binding }: Omit<RegionBaseProps, "actions">): ReactElement {
   return (
     <section data-region="body" className="flex flex-col gap-3">
       {model.body.map((item) =>
         item.kind === "embed" ? (
-          <EmbedItem key={item.id} context={context} item={item} />
+          <EmbedItemView key={item.id} context={context} item={item} parentRef={model.ref} />
         ) : (
           <div key={item.id} data-body-item={item.id}>
             <FormatValue

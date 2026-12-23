@@ -17,6 +17,11 @@ import { createDefinitionList, definitionListUi } from "@madarch/plugin-ui-defin
 import { createSkeleton, skeletonUi } from "@madarch/plugin-ui-skeleton";
 import { createDialog, dialogUi } from "@madarch/plugin-ui-dialog";
 import { createDisclosure, disclosureUi } from "@madarch/plugin-ui-disclosure";
+import { createViewSelector, viewSelectorUi } from "@madarch/plugin-ui-view-selector";
+import { createViewTools, viewToolsUi } from "@madarch/plugin-ui-view-tools";
+import { createViewInspector, viewInspectorUi } from "@madarch/plugin-ui-view-inspector";
+import { createViewOptions, viewOptionsUi } from "@madarch/plugin-ui-view-options";
+import { createCollectionView, collectionViewUi } from "@madarch/plugin-ui-collection-view";
 import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
 import { createSidebar, sidebarUi } from "@madarch/plugin-sidebar";
 import { createHome, homeUi } from "@madarch/plugin-home";
@@ -159,6 +164,11 @@ const UI_ENTRIES = [
   [skeletonUi, createSkeleton],
   [dialogUi, createDialog],
   [disclosureUi, createDisclosure],
+  [viewSelectorUi, createViewSelector],
+  [viewToolsUi, createViewTools],
+  [viewInspectorUi, createViewInspector],
+  [viewOptionsUi, createViewOptions],
+  [collectionViewUi, createCollectionView],
 ] as const;
 
 const UI_SLOTS = UI_ENTRIES.map(([slot]) => slot);
