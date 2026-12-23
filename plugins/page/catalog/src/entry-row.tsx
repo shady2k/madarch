@@ -10,18 +10,36 @@ type EntryRowProps = {
   readonly entry: CatalogEntry;
   readonly onInspect: (trigger: HTMLElement | null) => void;
 };
+function EntryCount({
+  context,
+  count,
+  href,
+}: {
+  context: UiComponentContext;
+  count: number;
+  href: string | undefined;
+}) {
+  const label = t("record-count", { count });
+  const className = "whitespace-nowrap tabular-nums";
+  if (!href) return <span className={`${className} text-small text-secondary`}>{label}</span>;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button href={href} variant="link" size="content" className={className}>
+      {label}
+    </Button>
+  );
+}
+
 function EntryActions({ context, entry, onInspect }: EntryRowProps): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
+  const href = entryHref(entry);
   const Pin = context.hasReactComponent?.("nav.sidebar.pin") ? context.component("nav.sidebar.pin") : undefined;
+  const canPin = Boolean(entry.queryHref && !entry.pageId);
   const trigger = useRef<HTMLButtonElement>(null);
   return (
     <div className="flex items-center gap-2">
-      {entry.count === undefined ? null : (
-        <Button href={entryHref(entry)} variant="link" size="content" className="whitespace-nowrap tabular-nums">
-          {t("record-count", { count: entry.count })}
-        </Button>
-      )}
-      {Pin ? <Pin operation={entry.listOp} label={entry.label} /> : null}
+      {entry.count !== undefined ? <EntryCount context={context} count={entry.count} href={href} /> : null}
+      {canPin && Pin ? <Pin operation={entry.listOp} label={entry.label} /> : null}
       <Button
         ref={trigger}
         variant="ghost"
@@ -41,18 +59,18 @@ function EntryActions({ context, entry, onInspect }: EntryRowProps): ReactElemen
 export function EntryRow(props: EntryRowProps): ReactElement {
   const { context, entry } = props;
   const Button = context.component<UiButtonProps>("ui.button");
+  const href = entryHref(entry);
   return (
     <div className={ROW_CLS} data-testid={`catalog-row-${entry.prefix}`}>
       <div className="min-w-0">
-        <div>
-          <Button
-            href={entryHref(entry)}
-            variant="ghost"
-            size="content"
-            className="!text-body !font-semibold !text-ink"
-          >
-            {entry.label}
-          </Button>
+        <div className="text-body font-semibold text-ink">
+          {href ? (
+            <Button href={href} variant="ghost" size="content" className="!text-body !font-semibold !text-ink">
+              {entry.label}
+            </Button>
+          ) : (
+            entry.label
+          )}
         </div>
         <p
           className="!m-0 text-small leading-4 text-secondary [overflow-wrap:anywhere] min-[741px]:truncate"
