@@ -2,7 +2,8 @@ import { presentation, t } from "./messages.ts";
 import type { Graph, Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import { PRODUCT_MANAGEMENT_PRESET } from "./preset.ts";
-import { STATE_ID, isObj, mergeSettings, type TemplateWriteInput, type TemplateStateNode, schemas } from "./schema.ts";
+import { STATE_ID, isObj, mergeSettings, type TemplateStateNode, schemas } from "./schema.ts";
+import { applySchema, configureSchema, emptySchema } from "./template.operation-schemas.ts";
 export interface TemplateRuntime {
   readonly backend: Graph;
   readonly resolveScope: (context: OperationContext) => Scope;
@@ -74,7 +75,7 @@ export function stateOp(rt: TemplateRuntime): OperationSpec {
     description: t("read-the-applied-workspace-template-state-and-settings"),
     locales: { en: { title: "Read template state" }, ru: { title: "Чтение состояния шаблона" } },
     permission: "template.read",
-    inputSchema: schemas.empty,
+    inputSchema: emptySchema,
     mode: "read",
     handler: async (_raw, ctx) => {
       const { scope, signal } = resolveAccess(rt, ctx);
@@ -95,13 +96,13 @@ export function applyOp(rt: TemplateRuntime): OperationSpec {
     description: t("idempotently-apply-the-product-management-template-without-demo-records"),
     locales: { en: { title: "Apply template" }, ru: { title: "Применение шаблона" } },
     permission: "template.write",
-    inputSchema: schemas.apply,
+    inputSchema: applySchema,
     mode: "write",
     handler: async (raw, ctx) => {
       const { scope, signal } = resolveAccess(rt, ctx);
       const existing = await readState(rt, scope, signal);
       if (existing) return Object.freeze({ outcome: "already_applied" as const, applied: false, state: existing });
-      const { requestId, settings: patch } = raw as TemplateWriteInput;
+      const { requestId, settings: patch } = schemas.apply.parse(raw);
       const settings = mergeSettings(PRODUCT_MANAGEMENT_PRESET.defaultSettings, patch);
       const now = rt.now();
       const node: TemplateStateNode = Object.freeze({
@@ -129,13 +130,13 @@ export function configureOp(rt: TemplateRuntime): OperationSpec {
     description: t("update-workspace-template-settings-while-preserving-existing-records-and-applied-state"),
     locales: { en: { title: "Configure template" }, ru: { title: "Настройка шаблона" } },
     permission: "template.write",
-    inputSchema: schemas.configure,
+    inputSchema: configureSchema,
     mode: "write",
     handler: async (raw, ctx) => {
       const { scope, signal } = resolveAccess(rt, ctx);
       const existing = await readState(rt, scope, signal);
       if (!existing) throw new Error("Template is not applied");
-      const { requestId, settings: patch } = raw as TemplateWriteInput;
+      const { requestId, settings: patch } = schemas.configure.parse(raw);
       const settings = mergeSettings(existing.settings, patch);
       const node: TemplateStateNode = Object.freeze({
         ...existing,

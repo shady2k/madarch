@@ -1,4 +1,5 @@
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -99,6 +100,7 @@ function makeK(opts: { skip?: string[]; extra?: FillProducer[]; term?: string } 
       createGraph(),
       ...act.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: act.map(([p, token]) => ({ token, owner: p, prefix: p })),
         allowRegistration: true,
@@ -175,12 +177,30 @@ void test("fill.plan orders deterministic before gaps and skips missing producer
   const k = makeK({ extra: [agent] });
   await k.start();
   try {
+    const defaultPlan = (await k.use(operations, (o) => o.invoke("fill.plan", undefined))) as {
+      steps: Array<{ id: string }>;
+    };
+    assert.ok(defaultPlan.steps.length > 0);
     const p = (await k.use(operations, (o) =>
       o.invoke("fill.plan", { producers: ["agent", "repo", "markdown", "missing"] }),
     )) as { steps: Array<{ id: string }>; skipped: string[] };
     assert.deepEqual([p.steps.map((s) => s.id), p.skipped], [["repo", "markdown", "agent"], ["missing"]]);
   } finally {
     await k.stop();
+  }
+});
+void test("fill.run accepts source.kind null as default git-repo", async () => {
+  const fx = makeMdFixture();
+  const k = makeK();
+  await k.start();
+  try {
+    const resNull = (await k.use(operations, (o) =>
+      o.invoke("fill.run", { source: { kind: null, path: fx.dir }, producers: ["markdown"], requestId: "null-kind" }),
+    )) as Env;
+    assert.equal(resNull.outcome, "committed");
+  } finally {
+    await k.stop();
+    fx.cleanup();
   }
 });
 void test("fill.run skips disabled entity plugins fail-closed without orphan nodes", async () => {
