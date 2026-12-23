@@ -1,7 +1,10 @@
 import type { ReactElement } from "react";
-import { hashHref, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
+import { ObjectEditForm } from "./object-edit.tsx";
+import { RelationsEditor } from "./relations-editor.tsx";
+import { returnHref } from "./return-href.ts";
 
 export interface ObjectEditActions {
   readonly loaded: LoadedObjectModel;
@@ -14,11 +17,9 @@ export interface ObjectEditActions {
 
 export function TitleActions({
   context,
-  listOperation,
   actions,
 }: {
   readonly context: UiComponentContext;
-  readonly listOperation: string;
   readonly actions?: ObjectEditActions;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
@@ -29,7 +30,7 @@ export function TitleActions({
           {actions.editing ? t("close-edit") : t("edit")}
         </Button>
       ) : null}
-      <a href={hashHref("collection", listOperation)}>{t("back-to-list")}</a>
+      <a href={returnHref(context)}>{t("back-to-list")}</a>
     </div>
   );
 }
@@ -41,18 +42,12 @@ export function ObjectEditPanel({
   readonly context: UiComponentContext;
   readonly actions?: ObjectEditActions;
 }): ReactElement | null {
-  if (!actions?.editing || !context.hasReactComponent?.("view.object")) return null;
-  const ViewObject = context.component("view.object");
+  if (!actions?.editing) return null;
   const { loaded, onCloseEdit, onChanged } = actions;
   return (
-    <ViewObject
-      mode="edit"
-      prefix={loaded.prefix}
-      owner={loaded.binding.owner}
-      metadata={loaded.binding.collection}
-      id={loaded.model.ref.id}
-      entity={loaded.rawEntity}
-      rawSchema={loaded.rawSchema}
+    <ObjectEditForm
+      context={context}
+      loaded={loaded}
       onCancel={onCloseEdit}
       onSaved={() => {
         onCloseEdit();
@@ -69,18 +64,6 @@ export function EmbeddedRelationsEditor({
   readonly context: UiComponentContext;
   readonly actions?: ObjectEditActions;
 }): ReactElement | null {
-  if (!actions || !context.hasReactComponent?.("view.object")) return null;
-  const ViewObject = context.component("view.object");
-  const { loaded, onChanged } = actions;
-  return (
-    <ViewObject
-      mode="relations"
-      prefix={loaded.prefix}
-      entityId={loaded.model.ref.id}
-      outgoing={loaded.outgoing}
-      incoming={loaded.incoming}
-      rawSchema={loaded.rawSchema}
-      onChanged={onChanged}
-    />
-  );
+  if (!actions || !context.hasReactComponent?.("ui.relations")) return null;
+  return <RelationsEditor context={context} loaded={actions.loaded} onChanged={actions.onChanged} />;
 }

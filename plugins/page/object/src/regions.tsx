@@ -33,9 +33,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
         variant="entity"
         title={model.title}
         breadcrumbs={<Breadcrumb items={crumbs} />}
-        actions={
-          <TitleActions context={context} listOperation={binding.listOperation} {...(actions ? { actions } : {})} />
-        }
+        actions={<TitleActions context={context} {...(actions ? { actions } : {})} />}
       />
     </div>
   );
@@ -131,7 +129,7 @@ export function RelationsRegion({
   readonly model: UiObjectModel;
   readonly actions?: ObjectEditActions;
 }): ReactElement {
-  if (actions && context.hasReactComponent?.("view.object")) {
+  if (actions && context.hasReactComponent?.("ui.relations")) {
     return (
       <section data-region="relations" className="flex flex-col gap-2">
         <EmbeddedRelationsEditor context={context} actions={actions} />

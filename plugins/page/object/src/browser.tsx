@@ -71,10 +71,7 @@ function useEditActions(
   onReload: () => void,
 ): ObjectEditActions {
   const [editing, setEditing] = useState(false);
-  const canEdit = Boolean(
-    context.hasReactComponent?.("view.object") &&
-    context.operations.some((op) => op.name === `${loaded.prefix}.update`),
-  );
+  const canEdit = context.operations.some((op) => op.name === `${loaded.prefix}.update`);
   return useMemo(
     () => ({
       loaded,

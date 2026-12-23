@@ -27,11 +27,16 @@ function EmbedFallbackLink(p: {
     ref: p.item.ref.source,
     ...(p.item.ref.view ? { view: p.item.ref.view.id } : {}),
   });
+  const Card = p.context.component("ui.card");
   return (
-    <div data-embed-id={p.item.id} className="rounded-[var(--radius-card)] border border-line p-3">
-      <a href={href} className="text-small text-ink underline underline-offset-2">
-        {p.item.ref.source.id}
-      </a>
+    <div data-embed-id={p.item.id}>
+      <Card
+        content={
+          <a href={href} className="text-small text-ink underline underline-offset-2">
+            {p.item.ref.source.id}
+          </a>
+        }
+      />
     </div>
   );
 }
@@ -43,14 +48,22 @@ function resolveRowSetView(context: UiComponentContext) {
   );
 }
 
-function AboutBanner(p: { readonly source: ObjectRef; readonly show: boolean }): ReactElement | null {
+function AboutBanner(p: {
+  readonly context: UiComponentContext;
+  readonly source: ObjectRef;
+  readonly fields: readonly { readonly key: string; readonly label: string; readonly type: string }[];
+  readonly show: boolean;
+}): ReactElement | null {
   if (!p.show) return null;
+  const Card = p.context.component("ui.card");
+  const DefinitionList = p.context.component("ui.definition-list");
+  const items = p.fields.map((f) => ({ id: f.key, label: f.label, value: f.type }));
   return (
-    <div
-      className="rounded-[var(--radius-control)] border border-line p-2 text-meta text-muted"
-      data-testid="embed-about"
-    >
-      {`${p.source.entityKind}/${p.source.id}`}
+    <div data-testid="embed-about">
+      <Card
+        title={`${t("about-type")} · ${p.source.entityKind}/${p.source.id}`}
+        content={items.length ? <DefinitionList items={items} /> : <p className="m-0 text-meta text-muted">{p.source.entityKind}</p>}
+      />
     </div>
   );
 }
@@ -90,7 +103,7 @@ function LoadedRowsBody(p: {
   return (
     <div data-embed-id={p.item.id} className="flex min-w-0 flex-col gap-2">
       <View {...viewProps} />
-      <AboutBanner source={p.item.ref.source} show={showAbout} />
+      <AboutBanner context={p.context} source={p.item.ref.source} fields={p.data.fields ?? []} show={showAbout} />
     </div>
   );
 }
