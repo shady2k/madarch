@@ -1,0 +1,12 @@
+{
+  "description": "Хранилища и миграции",
+  "field-dbms": "СУБД",
+  "field-migrations": "Миграции",
+  "field-name": "Имя",
+  "field-path": "Путь",
+  "menu": "Базы данных",
+  "rel-code.database-repository:forward": "База данных в репозитории",
+  "rel-code.database-repository:inverse": "Входящая: База данных в репозитории",
+  "space": "Сущности",
+  "title": "База данных"
+}

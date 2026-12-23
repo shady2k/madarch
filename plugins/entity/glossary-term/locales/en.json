@@ -1,0 +1,17 @@
+{
+  "description": "Terms and their meanings",
+  "field-ambiguous": "Do not confuse with",
+  "field-context": "Context",
+  "field-definition": "Definition",
+  "field-identifier": "Key",
+  "field-name": "Term",
+  "field-status": "Status",
+  "field-synonyms": "Synonyms",
+  "menu": "Glossary",
+  "rel-relatesTo:forward": "Relates to",
+  "rel-relatesTo:inverse": "Incoming: Relates to",
+  "space": "Entities",
+  "title": "Glossary term",
+  "value-active": "Active",
+  "value-deprecated": "Deprecated"
+}
