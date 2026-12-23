@@ -48,7 +48,7 @@ function Toggle({
       aria-busy={details.pending}
       disabled={details.disabled}
       {...(descriptionId ? { "aria-describedby": descriptionId } : {})}
-      className="h-8! w-11! shrink-0"
+      className="h-8! w-11! shrink-0 justify-self-end"
       onClick={onClick}
     >
       <SwitchThumb enabled={details.enabled} />
@@ -69,12 +69,14 @@ function useRequest(details: SwitchDetails, onChange: UiPluginSwitchProps["onCha
     switchRef.current?.focus();
     if (accepted) onChange(!details.enabled);
   };
+  const confirm = requested && !details.disabled && needsConfirmation;
+  const hasDependencies = details.required.length > 0 || details.activeDependents.length > 0;
   return {
     switchRef,
     toggle,
     resolve,
-    showDetails: details.disabled || needsConfirmation,
-    confirm: requested && !details.disabled && needsConfirmation,
+    showDetails: details.disabled || hasDependencies || confirm,
+    confirm,
   };
 }
 
@@ -131,7 +133,9 @@ function SwitchControl({
         switchRef={request.switchRef}
         onClick={request.toggle}
       />
-      {request.showDetails ? <Details id={descriptionId} state={props.state} details={details} /> : null}
+      {request.showDetails ? (
+        <Details id={descriptionId} state={props.state} details={details} showRetained={request.confirm} />
+      ) : null}
       {request.confirm ? <Confirmation Button={Button} enabled={details.enabled} resolve={request.resolve} /> : null}
     </div>
   );

@@ -58,11 +58,17 @@ async function assertFocusReturned(page: CdpPage, label: string): Promise<void> 
   assert.equal(focused, true, `expected focus to return to About type button after ${label}`);
 }
 
-async function assertCatalogLayout(page: CdpPage, width: number, height: number): Promise<void> {
-  await page.setViewport(width, height);
-  const layout = await page.evalJs<{
+const retentionNotesExpr = `(document.querySelector(".cat-page").textContent ?? "").split("records and relationships are kept").length - 1`;
+
+async function assertRetentionNotes(page: CdpPage, expected: number): Promise<void> {
+  assert.equal(await page.evalJs<number>(retentionNotesExpr), expected, `retention notices: ${String(expected)}`);
+}
+
+async function readCatalogLayout(page: CdpPage) {
+  return page.evalJs<{
     menuVisible: boolean;
     toggleVisible: boolean;
+    toggleOnFilterRow: boolean;
     sideBySide: boolean;
     completeRows: number;
     overflow: boolean;
@@ -77,10 +83,13 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
     const { top, bottom } = scroller.getBoundingClientRect();
     const first = rows[0].getBoundingClientRect();
     const area = menu.getBoundingClientRect();
+    const toggleRect = toggle.getBoundingClientRect();
+    const search = page.querySelector("input[type=search]").getBoundingClientRect();
     const font = (selector) => getComputedStyle(document.querySelector(selector)).fontFamily;
     return {
       menuVisible: area.height > 0,
-      toggleVisible: toggle.getBoundingClientRect().height > 0,
+      toggleVisible: toggleRect.height > 0,
+      toggleOnFilterRow: toggleRect.height === 0 || Math.abs(toggleRect.top - search.top) <= 4,
       sideBySide: Math.abs(area.top - first.top) < 24 && area.right < first.left,
       completeRows: rows.filter((row) => {
         const bounds = row.getBoundingClientRect();
@@ -90,9 +99,16 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
       fonts: [".cat-page h1", ".cat-page li a", ".cat-page input"].map(font),
     };
   })()`);
+}
+
+async function assertCatalogLayout(page: CdpPage, width: number, height: number): Promise<void> {
+  await page.setViewport(width, height);
+  const layout = await readCatalogLayout(page);
   assert.equal(layout.menuVisible, width >= 1180, `${String(width)}px: area column visibility`);
   assert.equal(layout.toggleVisible, width < 1180, `${String(width)}px: compact selector visibility`);
+  assert.equal(layout.toggleOnFilterRow, true, `${String(width)}px: compact selector shares the filter row`);
   assert.equal(layout.sideBySide, width >= 1180, `${String(width)}px: area column placement`);
+  await assertRetentionNotes(page, 0);
   assert.equal(layout.overflow, false, `${String(width)}px: horizontal overflow`);
   assert.match(layout.fonts[0] ?? "", /system-ui/, `${String(width)}px: catalog heading font`);
   assert.equal(new Set(layout.fonts).size, 1, `${String(width)}px: catalog typography ${layout.fonts.join(" / ")}`);
@@ -237,11 +253,14 @@ async function verifyPluginSwitch(page: CdpPage, server: Awaited<ReturnType<type
     statement: "Kept record",
   });
   assert.equal(entity.outcome, "committed");
+  await assertRetentionNotes(page, 0);
   await clickCenter(page, control);
   await page.waitFor(`Boolean(${button("Cancel")})`);
   assert.match(await page.evalJs<string>(`${select(row)}.textContent`), /records and relationships are kept/);
+  await assertRetentionNotes(page, 1);
   await clickCenter(page, button("Cancel"));
   assert.equal(await page.evalJs(`${control}.getAttribute("aria-checked")`), "true");
+  await assertRetentionNotes(page, 0);
   await clickCenter(page, control);
   await clickCenter(page, button("Disable"));
   await page.waitFor(`!${select(row)}`);
@@ -269,7 +288,11 @@ void test(
     const server = await startMemoryWebServer();
     const page = await launchCdpPage();
     try {
-      await server.invoke("workspace.create", { name: "Catalog Test", template: "product-management", language: "ru" });
+      await server.invoke("workspace.create", {
+        name: "Catalog Test",
+        template: "product-management",
+        contentLanguage: "ru",
+      });
       await server.invoke("workspace.update-plugins", { enable: ["person", "domain", "database", "table"] });
       await verifyDesktopCatalog(page, server.url);
       await page.navigate(`${server.url}/#catalog`);

@@ -38,13 +38,15 @@ test("variant B has independent navigation and preserves data behind an explicit
     expect(about?.querySelector('[data-icon="info"]')).not.toBeNull();
     const control = findButton(host, "Sample type");
     expect(control.getAttribute("aria-checked")).toBe("true");
-    expect(host.textContent).toContain("Existing records and relationships are kept");
+    expect(host.textContent).not.toContain("Existing records and relationships are kept");
     act(() => {
       control.click();
     });
+    expect(host.textContent.split("Existing records and relationships are kept").length - 1).toBe(1);
     act(() => {
       findButton(host, "Cancel").click();
     });
+    expect(host.textContent).not.toContain("Existing records and relationships are kept");
     expect(document.activeElement).toBe(control);
     expect(control.getAttribute("aria-checked")).toBe("true");
     act(() => {

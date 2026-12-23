@@ -116,7 +116,7 @@ export function CatalogToolbar({
   const Input = context.component<UiInputProps>("ui.input");
   const Choice = context.component<UiChoiceMenuProps>("ui.choice-menu");
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-2.5">
       <Input
         type="search"
         aria-label={t("search-placeholder")}
