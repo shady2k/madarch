@@ -114,8 +114,15 @@ function createOp(
       parseCreate(input);
       return true;
     },
-    inputDescription: "Object with name and optional id, template, contentLanguage, translationLanguages, plugins",
-    inputExample: { name: "My Space", template: "dev-workspace", contentLanguage: "en", translationLanguages: ["ru"] },
+    inputDescription:
+      "Object with name and optional id, template, contentLanguage, translationLanguages, timeZone, plugins",
+    inputExample: {
+      name: "My Space",
+      template: "dev-workspace",
+      contentLanguage: "en",
+      translationLanguages: ["ru"],
+      timeZone: "Europe/Moscow",
+    },
     handler: async (input, ctx) => {
       const request = parseCreate(input);
       const create = async (selection: { enable?: readonly string[] }) => {
@@ -195,7 +202,7 @@ function updatePluginsOp(
 function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): OperationSpec {
   return {
     name: "workspace.update-settings",
-    description: "Update the source language and configured translation languages for the current workspace",
+    description: "Update the source language, translation languages, and time zone for the current workspace",
     locales: { en: { title: "Update workspace settings" }, ru: { title: "Обновление настроек пространства" } },
     permission: "workspace.write",
     scope: "workspace",
@@ -205,8 +212,9 @@ function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): Operatio
       parseUpdateSettings(input);
       return true;
     },
-    inputDescription: "Object with contentLanguage (BCP 47 tag), translationLanguages (BCP 47 tag list), or both",
-    inputExample: { contentLanguage: "en", translationLanguages: ["ru"] },
+    inputDescription:
+      "Object with contentLanguage (BCP 47 tag), translationLanguages (BCP 47 tag list), and/or timeZone (IANA time zone)",
+    inputExample: { contentLanguage: "en", translationLanguages: ["ru"], timeZone: "Europe/Moscow" },
     async handler(input, ctx) {
       ctx.signal.throwIfAborted();
       const record = store.updateSettings(ctx.workspaceId, parseUpdateSettings(input));

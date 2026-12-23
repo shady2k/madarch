@@ -34,13 +34,20 @@ export interface UiPluginDirectoryItem extends Omit<UiPluginSwitchProps, "label"
   readonly testId?: string;
 }
 
+export type UiPluginDirectoryMode = "plugins" | "selection";
+
 export interface UiPluginDirectoryProps {
   readonly groups: readonly {
     readonly id: string;
     readonly title?: string;
     readonly items: readonly UiPluginDirectoryItem[];
   }[];
-  readonly onChange: (id: string, enabled: boolean) => void;
+  readonly mode?: UiPluginDirectoryMode;
+  readonly selected?: readonly string[];
+  readonly onToggle?: (id: string) => void;
+  readonly onSelectAll?: (ids: readonly string[]) => void;
+  readonly onClearSelection?: () => void;
+  readonly onChange?: (id: string, enabled: boolean) => void;
   readonly controls?: unknown;
   readonly emptyMessage?: string;
 }

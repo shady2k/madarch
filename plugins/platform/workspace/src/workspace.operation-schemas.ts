@@ -16,6 +16,7 @@ export const createSchema = {
     template: { type: "string" },
     contentLanguage: { type: "string" },
     translationLanguages: nonBlankList,
+    timeZone: { type: "string" },
     plugins: nonBlankList,
   },
 } as const;
@@ -43,6 +44,7 @@ export const updateSettingsSchema = {
   properties: {
     contentLanguage: { type: "string" },
     translationLanguages: nonBlankList,
+    timeZone: { type: "string" },
   },
 } as const;
 

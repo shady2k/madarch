@@ -1,4 +1,8 @@
-import { normalizeTranslationLanguages, parseOptionalContentLanguage } from "./language.ts";
+import {
+  normalizeTranslationLanguages,
+  parseOptionalContentLanguage,
+  parseOptionalTimeZone,
+} from "./language.ts";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const optStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -26,6 +30,7 @@ export function parseCreate(input: unknown) {
   const id = optStr(input.id);
   const template = optStr(input.template);
   const contentLanguage = parseOptionalContentLanguage(input.contentLanguage);
+  const timeZone = parseOptionalTimeZone(input.timeZone);
   const plugins = parseStringList(input.plugins, "plugins");
   const translationLanguages = parseStringList(input.translationLanguages, "translationLanguages");
   return {
@@ -33,6 +38,7 @@ export function parseCreate(input: unknown) {
     ...(id ? { id } : {}),
     ...(template ? { template } : {}),
     ...(contentLanguage ? { contentLanguage } : {}),
+    ...(timeZone ? { timeZone } : {}),
     ...(plugins ? { plugins } : {}),
     ...(translationLanguages ? { translationLanguages } : {}),
   };
@@ -54,13 +60,16 @@ export function parseUpdatePlugins(input: unknown) {
 
 export function parseUpdateSettings(input: unknown) {
   if (!isRecord(input)) throw new Error("Expected object");
-  const allowed = ["contentLanguage", "translationLanguages"];
+  const allowed = ["contentLanguage", "translationLanguages", "timeZone"];
   if (Object.keys(input).some((key) => !allowed.includes(key))) throw new Error("Unexpected settings field");
   const contentLanguage = parseOptionalContentLanguage(input.contentLanguage);
+  const timeZone = parseOptionalTimeZone(input.timeZone);
   const raw = parseStringList(input.translationLanguages, "translationLanguages");
-  if (contentLanguage === undefined && raw === undefined) throw new Error("Expected at least one setting");
+  if (contentLanguage === undefined && raw === undefined && timeZone === undefined)
+    throw new Error("Expected at least one setting");
   return {
     ...(contentLanguage === undefined ? {} : { contentLanguage }),
+    ...(timeZone === undefined ? {} : { timeZone }),
     ...(raw === undefined ? {} : { translationLanguages: normalizeTranslationLanguages(raw, "") }),
   };
 }

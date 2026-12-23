@@ -7,6 +7,7 @@ import {
   idSchema,
   revisionSchema,
   ruleSchema,
+  schedulePreviewSchema,
   updateSchema,
 } from "./automation.operation-schemas.ts";
 import {
@@ -15,9 +16,11 @@ import {
   parseId,
   parseRevision,
   parseRule,
+  parseSchedulePreview,
   parseUpdate,
   validateRule,
 } from "./rule-input.ts";
+import { CronExpressionParser } from "cron-parser";
 
 export const automationOperations: ServiceToken<O.OperationProvider> = {
   name: "operations.provider.automation",
@@ -58,6 +61,7 @@ const AUTO_LOC = {
   runGet: { en: { title: "Read automation run" }, ru: { title: "Чтение запуска автоматизации" } },
   runStart: { en: { title: "Start automation run" }, ru: { title: "Запуск автоматизации" } },
   runCancel: { en: { title: "Cancel automation run" }, ru: { title: "Отмена запуска автоматизации" } },
+  schedulePreview: { en: { title: "Preview schedule runs" }, ru: { title: "Предпросмотр запусков по расписанию" } },
 };
 function listOp(
   name: string,
@@ -98,6 +102,19 @@ function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
       async ({ id }, ctx) => {
         const run = await store.getRun(ctx.workspaceId, id, ctx.signal);
         return run ? { run, progress: await store.listProgress(ctx.workspaceId, id, ctx.signal) } : { run: null };
+      },
+    ),
+    operation(
+      "automation.schedule.preview",
+      "Preview the next runs for a cron schedule and time zone",
+      AUTO_LOC.schedulePreview,
+      "read",
+      schedulePreviewSchema,
+      parseSchedulePreview,
+      async ({ cron, timeZone, count }) => {
+        const parser = CronExpressionParser.parse(cron, { tz: timeZone, currentDate: new Date() });
+        const occurrences = Array.from({ length: count }, () => parser.next().toISOString());
+        return { occurrences };
       },
     ),
   ];

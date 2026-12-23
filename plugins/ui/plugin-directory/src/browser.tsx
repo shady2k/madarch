@@ -10,13 +10,14 @@ import type {
 } from "@madarch/contract-ui";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
+import { SelectionDirectory } from "./selection.tsx";
 
 const t = messages("ui.plugin-directory", { en, ru });
 
 type RowProps = {
   readonly context: UiReactComponentProps["context"];
   readonly item: UiPluginDirectoryItem;
-  readonly onChange: UiPluginDirectoryProps["onChange"];
+  readonly onChange: NonNullable<UiPluginDirectoryProps["onChange"]>;
 };
 
 function RowTitle({ context, item }: Pick<RowProps, "context" | "item">): ReactElement {
@@ -91,12 +92,10 @@ function PluginRow({ context, item, onChange }: RowProps): ReactElement {
   );
 }
 
-export default function PluginDirectory({
-  context,
-  props,
-}: UiReactComponentProps<UiPluginDirectoryProps>): ReactElement | null {
+function PluginsDirectory({ context, props }: UiReactComponentProps<UiPluginDirectoryProps>): ReactElement | null {
   const input = props;
-  if (!input?.groups) return null;
+  if (!input?.groups || !input.onChange) return null;
+  const onChange = input.onChange;
   const Card = context.component("ui.card");
   const groups = input.groups.filter((group) => group.items.length > 0);
   return (
@@ -114,7 +113,7 @@ export default function PluginDirectory({
           content={
             <ul className="m-0 list-none divide-y divide-line p-0">
               {group.items.map((item) => (
-                <PluginRow key={item.id} context={context} item={item} onChange={input.onChange} />
+                <PluginRow key={item.id} context={context} item={item} onChange={onChange} />
               ))}
             </ul>
           }
@@ -122,4 +121,8 @@ export default function PluginDirectory({
       ))}
     </div>
   );
+}
+
+export default function PluginDirectory(props: UiReactComponentProps<UiPluginDirectoryProps>): ReactElement | null {
+  return props.props?.mode === "selection" ? <SelectionDirectory {...props} /> : <PluginsDirectory {...props} />;
 }
