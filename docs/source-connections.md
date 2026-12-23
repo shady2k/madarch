@@ -1,0 +1,9 @@
+# Workspace sources
+
+Open **Sources → Connect source** and choose an enabled source type. Use an absolute path on the Madarch server for a local folder or Git repository. Selecting a folder which is itself a Git worktree shows the detected branch, commit, and sanitized remote address. Nested repositories are listed but are not connected implicitly. Connect them individually to use Git snapshots instead of the containing folder's files.
+
+In the fill workflow, select a connected source. A Git revision is optional after you have selected a repository; leaving it blank means the selected repository's current `HEAD`. A scheduled run uses the saved source ID and the same access check as a manual run. Disconnecting the source invalidates that ID and removes its managed Git cache. Existing rules that supplied only a revision need a source selected before they can run again.
+
+**Server setup:** `MADARCH_SOURCE_LOCAL_ROOTS` lists comma-separated absolute directories permitted for local sources. Use dedicated directories containing only data intended to be shared with workspace members. `MADARCH_SOURCE_GIT_HOSTS` lists comma-separated trusted hostnames for remote Git; enforce outbound network restrictions at deployment. Both lists are empty by default. The remote URI must use HTTPS or SSH. HTTPS credentials can be supplied via an operator-configured `MADARCH_SOURCE_GIT_ASKPASS` executable. SSH identity and known-hosts files can be configured through `MADARCH_SOURCE_GIT_SSH_CONFIG`; batch mode and strict host-key checking are enabled. Do not put tokens in source URLs.
+
+Remote caches live under `MADARCH_HOME/sources/<workspace-id>/<source-id>` and are fetched before fill. For the operator-only legacy path, a configured `MADARCH_FILL_SOURCE_ROOT` still works when an explicit Git revision is supplied; the app no longer uses its current directory as an implicit source.

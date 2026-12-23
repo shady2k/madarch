@@ -7,9 +7,10 @@ import { createFillDbSchema, fillDbSchema } from "@madarch/plugin-fill-db-schema
 import { createFillMarkdown, fillMarkdown } from "@madarch/plugin-fill-markdown";
 import { createFillRepo, fillRepo } from "@madarch/plugin-fill-repo";
 import { createSourceExcerpt } from "@madarch/plugin-source-excerpt";
-import { createGitSource } from "@madarch/plugin-source-git";
+import { createGitSource, localSourcePolicy } from "@madarch/plugin-source-git";
 import { createWorktreeSource } from "@madarch/plugin-source-worktree";
 import { type FillProducer, fill } from "@madarch/contract-fill";
+import { join } from "node:path";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import {
   DB_SCHEMA_KINDS,
@@ -55,7 +56,14 @@ function buildFillGrants(active: readonly ActiveExtractor[], useAgent: boolean) 
     "source-excerpt": { read: [gitSource, operations, operationRegistry], provide: [] },
     ...(useAgent ? { "fill.agent": { read: [], provide: [fillAgent] } } : {}),
     "platform.fill": {
-      read: [operations, operationRegistry, gitSource, ...producers, ...(useAgent ? [fillAgent, FILL_AGENT_AI] : [])],
+      read: [
+        operations,
+        operationRegistry,
+        gitSource,
+        worktreeSource,
+        ...producers,
+        ...(useAgent ? [fillAgent, FILL_AGENT_AI] : []),
+      ],
       provide: [fill],
     },
   };
@@ -67,31 +75,65 @@ function producerGate(enabled?: (workspace: string, id: string) => boolean) {
     ? { producerEnabled: (workspace: string, id: string) => enabled(workspace, catalogProducerId(id)) }
     : {};
 }
+type ConnectionOptions = NonNullable<NonNullable<Parameters<typeof createFill>[0]>["connections"]>;
+function sourceWiring(
+  env: NodeJS.ProcessEnv,
+  stateDir: string,
+  store: ConnectionOptions["store"],
+  enabled: ConnectionOptions["enabled"],
+) {
+  const sourceRoot = env.MADARCH_FILL_SOURCE_ROOT?.trim();
+  const localPath = localSourcePolicy(split(env.MADARCH_SOURCE_LOCAL_ROOTS));
+  const hosts = split(env.MADARCH_SOURCE_GIT_HOSTS);
+  const transport = (url: URL): Readonly<Record<string, string>> =>
+    url.protocol === "ssh:" && env.MADARCH_SOURCE_GIT_SSH_CONFIG
+      ? {
+          GIT_SSH_COMMAND:
+            "ssh -F " + shellArg(env.MADARCH_SOURCE_GIT_SSH_CONFIG) + " -o BatchMode=yes -o StrictHostKeyChecking=yes",
+        }
+      : url.protocol === "https:" && env.MADARCH_SOURCE_GIT_ASKPASS
+        ? { GIT_ASKPASS: env.MADARCH_SOURCE_GIT_ASKPASS }
+        : {};
+  const connections = {
+    cachePath: (workspace: string, source: string) =>
+      join(stateDir, "sources", safeSegment(workspace), safeSegment(source)),
+    store,
+    enabled,
+  };
+  return {
+    sourceRoot,
+    connections,
+    plugins: [
+      createGitSource(sourceRoot, { localPath, hosts, transport }),
+      createWorktreeSource(undefined, localPath),
+      createSourceExcerpt(),
+    ],
+  };
+}
 export function buildFillWiring(
   env: NodeJS.ProcessEnv,
-  cwd: string,
+  stateDir: string,
+  store: ConnectionOptions["store"],
   readTools: readonly AiTool[],
   resolveContentLanguage?: (workspaceId: string) => string | undefined,
   pluginEnabled?: (workspaceId: string, id: string) => boolean,
 ) {
-  const sourceRoot = env.MADARCH_FILL_SOURCE_ROOT?.trim() || cwd;
+  const { sourceRoot, connections, plugins } = sourceWiring(env, stateDir, store, pluginEnabled ?? (() => true));
   const disabled = parseDisabled(env.MADARCH_FILL_DISABLED);
   const useAgent = !disabled.has("agent");
   const active = FILL_EXTRACTORS.filter((entry) => !disabled.has(entry.id)).map(({ token, create }) => ({
     token,
     plugin: create(),
   }));
-  const producerTokens = active.map((entry) => entry.token);
   return {
     plugins: [
       ...active.map((entry) => entry.plugin),
       ...(useAgent ? [createFillAgent()] : []),
-      createGitSource(sourceRoot),
-      createWorktreeSource(sourceRoot),
-      createSourceExcerpt(),
+      ...plugins,
       createFill({
-        producerTokens,
-        sourceRoot,
+        producerTokens: active.map((entry) => entry.token),
+        ...(sourceRoot ? { sourceRoot } : {}),
+        connections,
         readTools,
         ...producerGate(pluginEnabled),
         ...(useAgent ? { agentToken: fillAgent } : {}),
@@ -107,3 +149,11 @@ export function buildFillWiring(
     opReads: [] as ServiceToken<unknown>[],
   };
 }
+
+const split = (raw?: string) =>
+  raw
+    ?.split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean) ?? [];
+const shellArg = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
+const safeSegment = (id: string) => (id === "." || id === ".." ? id.replaceAll(".", "%2E") : encodeURIComponent(id));
