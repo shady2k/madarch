@@ -1,5 +1,5 @@
 import { views } from "./views.ts";
-import { hasEntitySection, t } from "./messages.ts";
+import { entitySectionLabel, hasEntitySection, t } from "./messages.ts";
 import manifest from "../package.json";
 import type { OperationProvider } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
@@ -10,7 +10,7 @@ export const productManagement: ServiceToken<OperationProvider> = {
 };
 const pluginIds = Object.freeze(manifest.madarch.plugins);
 const ENTITIES = Object.freeze(
-  pluginIds.filter(hasEntitySection).map((kind) => entityEntry(kind, t(`section-${kind}`))),
+  pluginIds.filter(hasEntitySection).map((kind) => entityEntry(kind, entitySectionLabel(kind))),
 );
 
 function entityEntry<const Kind extends string>(entityType: Kind, sectionLabel: string) {
