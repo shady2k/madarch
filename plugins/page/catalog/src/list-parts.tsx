@@ -52,7 +52,7 @@ export function CatalogToolbar({
         onChange={searchChange}
       />
       <span
-        className="justify-self-end whitespace-nowrap tabular-nums text-[var(--fs-small)] text-secondary"
+        className="justify-self-end whitespace-nowrap tabular-nums text-small text-secondary"
         data-testid="catalog-summary"
       >
         {formatAreaCounts(state.visible)}

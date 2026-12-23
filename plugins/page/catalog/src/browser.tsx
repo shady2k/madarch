@@ -37,7 +37,7 @@ function CatalogBody({ context, entries }: CatalogBodyProps): ReactElement {
     state.setDetailOp("");
   };
   return (
-    <div className="cat-root min-w-0 text-[var(--fs-body)] text-ink">
+    <div className="cat-root min-w-0 text-body text-ink">
       <CatalogToolbar context={context} state={state} />
       <div className="grid min-w-0 gap-3 min-[1180px]:grid-cols-[168px_minmax(0,1fr)] min-[1180px]:items-start min-[1180px]:gap-5">
         <AreaMenu

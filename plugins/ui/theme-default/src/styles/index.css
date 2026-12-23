@@ -43,6 +43,7 @@
   --text-small: var(--fs-small);
   --text-meta: var(--fs-meta);
   --text-code: var(--fs-code);
+  --text-badge: var(--fs-badge);
 }
 
 @layer base {
@@ -1752,8 +1753,7 @@ likec4-view {
 }
 
 .arch-views h2,
-.arch-elements h2,
-main section h2 {
+.arch-elements h2 {
   font-size: var(--fs-h2);
 }
 

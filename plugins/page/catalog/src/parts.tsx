@@ -4,7 +4,7 @@ import { t } from "./messages.ts";
 import { entryHref, openEntryLabel, type CatalogArea, type CatalogEntry } from "./model.ts";
 
 function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): ReactElement {
-  if (!fields.length) return <p className="m-0 text-[var(--fs-small)] text-muted">{t("no-fields")}</p>;
+  if (!fields.length) return <p className="m-0 text-small text-muted">{t("no-fields")}</p>;
   return (
     <div className="flex flex-col">
       {fields.map((field) => (
@@ -12,8 +12,8 @@ function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): Re
           key={field.name}
           className="grid grid-cols-2 gap-2.5 border-b border-[var(--border-subtle)] py-2 [overflow-wrap:anywhere]"
         >
-          <span className="text-[var(--fs-body)] text-ink">{field.label}</span>
-          <span className="text-[var(--fs-small)] text-secondary">{field.kind}</span>
+          <span className="text-body text-ink">{field.label}</span>
+          <span className="text-small text-secondary">{field.kind}</span>
         </div>
       ))}
     </div>
@@ -23,7 +23,7 @@ function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): Re
 type RelationsProps = { readonly context: UiComponentContext; readonly relations: CatalogEntry["relations"] };
 function RelationsBadges({ context, relations }: RelationsProps): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
-  if (!relations.length) return <p className="m-0 text-[var(--fs-small)] text-muted">{t("no-relations")}</p>;
+  if (!relations.length) return <p className="m-0 text-small text-muted">{t("no-relations")}</p>;
   return (
     <div className="flex flex-wrap items-center gap-2">
       {relations.map((rel) => (
@@ -35,12 +35,12 @@ function RelationsBadges({ context, relations }: RelationsProps): ReactElement {
   );
 }
 
-const DETAIL_H3 = "mt-5 text-[var(--fs-h2)] font-semibold text-ink";
+const DETAIL_H3 = "mt-5 text-h2 font-semibold text-ink";
 function DetailBody({ context, entry }: { readonly context: UiComponentContext; readonly entry: CatalogEntry }) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <section className="cat-preview min-w-0">
-      <p className="m-0 text-[var(--fs-body)] text-secondary">{entry.about}</p>
+      <p className="m-0 text-body text-secondary">{entry.about}</p>
       <div className="mt-3">
         <Button href={entryHref(entry)} className="shrink-0">
           {openEntryLabel(entry)}
@@ -106,9 +106,7 @@ function AreaRow(p: RowProps): ReactElement {
         className={p.active ? AREA_ON : AREA_OFF}
       >
         <span className="min-w-0 truncate text-left">{p.label}</span>
-        <span className="shrink-0 text-right tabular-nums text-[var(--fs-small)] text-secondary">
-          {String(p.count)}
-        </span>
+        <span className="shrink-0 text-right tabular-nums text-small text-secondary">{String(p.count)}</span>
       </Button>
     </li>
   );

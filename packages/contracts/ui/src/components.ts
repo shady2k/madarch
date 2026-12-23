@@ -138,7 +138,7 @@ export interface UiSheetProps {
 
 export interface UiPageHeaderProps extends UiHtmlProps {
   readonly title: string;
-  readonly variant?: "default" | "entity";
+  readonly variant?: "default" | "entity" | "section";
   readonly badgePosition?: "above" | "inline";
   readonly hideTitle?: boolean;
   readonly compact?: boolean;

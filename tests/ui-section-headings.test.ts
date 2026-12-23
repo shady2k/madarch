@@ -5,6 +5,7 @@ import type { UiComponentContext, UiReactComponent } from "../packages/contracts
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import OnboardingView from "../plugins/page/onboarding/src/browser.tsx";
+import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import SourcesView from "../plugins/page/sources/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -100,5 +101,35 @@ void test("onboarding and sources render section headings with text-h2", async (
     assertHeadingTokens(sourcesHost.querySelectorAll("h2"));
   } finally {
     sourcesHost.remove();
+  }
+});
+
+void test("ui.page-header section variant renders h2 with text-h2 and description with text-body", async () => {
+  const ctx = makeContext(() => Promise.resolve({}), []);
+  const host = await mount(
+    () =>
+      SharedReact.createElement(PageHeaderPlugin, {
+        context: ctx,
+        props: { variant: "section", title: "Интерфейс", description: "Личные параметры отображения." },
+      }),
+    ctx,
+  );
+  try {
+    const header = host.querySelector(".page-header-section");
+    assert.ok(header, "expected .page-header-section wrapper");
+    const h2 = header.querySelector("h2");
+    assert.ok(h2, "expected h2 inside section header");
+    assert.equal(h2.textContent.trim(), "Интерфейс");
+    assert.ok(h2.classList.contains("text-h2"));
+    assert.ok(h2.classList.contains("font-semibold"));
+    assert.ok(h2.className.includes("leading-[var(--fs-h2-line)]"));
+    assert.ok(h2.className.includes("[font-family:var(--font-serif)]"));
+    const desc = header.querySelector("p");
+    assert.ok(desc, "expected description paragraph");
+    assert.equal(desc.textContent.trim(), "Личные параметры отображения.");
+    assert.ok(desc.classList.contains("text-body"));
+    assert.equal(header.querySelector("h1"), null, "section variant must not render h1");
+  } finally {
+    host.remove();
   }
 });
